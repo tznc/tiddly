@@ -31,7 +31,7 @@ it("captures chats messaging the orchestrator and tracking their own card on the
   const wiki = new TestWiki();
   const { iframeDoc, iframeQueries, user } = await wiki.open();
   await iframeQueries.findByText("Changes are persisted in the selected wiki folder.");
-  await user.click(await iframeQueries.findByRole("button", { name: /^Agents/ }));
+  await user.click(await iframeQueries.findByRole("button", { name: /^AI Agents/ }));
   const orchestrator = within(await iframeQueries.findByRole("group", { name: "Orchestrator" }));
 
   await user.type(orchestrator.getByPlaceholderText(/ask the agent/i), "Start a reading list chat{Enter}");

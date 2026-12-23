@@ -1,0 +1,145 @@
+/** Workshop drafts: one tiddler each, so work in progress is saved with the wiki and is never run. */
+import { readWorkshopPack, slugify, type WorkshopDraft } from "./pack";
+
+type Fields = Record<string, string>;
+
+/** What the workshop edits: a plugin and the sample notes its preview runs against. */
+export interface Draft extends WorkshopDraft {
+  notes: SampleNote[];
+}
+
+export interface SampleNote {
+  title: string;
+  tags: string;
+  text: string;
+}
+
+export interface DraftWiki {
+  allTitles(): string[];
+  getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
+}
+
+export const DRAFT_PREFIX = "$:/config/Tiddly/Workshop/";
+const PACK_PREFIX = "$:/plugins/user/";
+
+export const packTitleOf = (slug: string) => PACK_PREFIX + slug;
+
+export const DEFAULT_NOTES: SampleNote[] = [
+  { title: "Dune", tags: "Book", text: "Frank Herbert, 1965" },
+  { title: "Emma", tags: "Book", text: "Jane Austen, 1815" },
+  { title: "Buy milk", tags: "Task", text: "" },
+];
+
+export const STARTER_SOURCE = `import { useState } from "react";
+import { Button, Input } from "tiddly";
+
+export default function MyPlugin({ wiki }) {
+  const [tag, setTag] = useState("Book");
+  const titles = wiki.filter(\`[tag[\${tag}]sort[title]]\`);
+
+  return (
+    <div>
+      <Input aria-label="Tag" value={tag} onChange={(event) => setTag(event.target.value)} />
+      <ul>
+        {titles.map((title) => (
+          <li key={title}>
+            <Button variant="ghost" onClick={() => wiki.open(title)}>{title}</Button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+`;
+
+const isText = (value: unknown): value is string => typeof value === "string";
+const list = <T>(value: unknown, keys: (keyof T)[]): T[] =>
+  (Array.isArray(value) ? value : []).filter((item) => item && keys.every((key) => isText(item[key]))) as T[];
+
+const parseDraft = (slug: string, text: unknown): Draft | null => {
+  try {
+    const value = JSON.parse(String(text)) as Partial<Draft> | null;
+    if (!value || !isText(value.source)) return null;
+    return {
+      slug,
+      name: isText(value.name) ? value.name : slug,
+      description: isText(value.description) ? value.description : "",
+      source: value.source,
+      sidebar: value.sidebar === true,
+      assets: list(value.assets, ["name", "type", "text"]),
+      notes: list(value.notes, ["title", "tags", "text"]),
+    };
+  } catch {
+    return null;
+  }
+};
+
+export const draftFields = ({ slug, ...draft }: Draft): Fields => ({
+  title: DRAFT_PREFIX + slug,
+  type: "application/json",
+  text: JSON.stringify(draft),
+});
+
+export const packFields = (wiki: DraftWiki, slug: string): Fields | undefined => {
+  const fields = wiki.getTiddler(packTitleOf(slug))?.fields;
+  return fields && Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, String(value)]));
+};
+
+/** Every plugin the workshop can open: saved drafts, and workshop packs that have none (an import). */
+export const listDrafts = (wiki: DraftWiki): Draft[] => {
+  const drafts = new Map<string, Draft>();
+  for (const title of wiki.allTitles()) {
+    if (title.startsWith(DRAFT_PREFIX)) {
+      const slug = title.slice(DRAFT_PREFIX.length);
+      const draft = slugify(slug) === slug && parseDraft(slug, wiki.getTiddler(title)?.fields.text);
+      if (draft) drafts.set(slug, draft);
+    }
+  }
+  for (const title of wiki.allTitles()) {
+    const slug = title.slice(PACK_PREFIX.length);
+    if (!title.startsWith(PACK_PREFIX) || drafts.has(slug) || slug.includes("/")) continue;
+    const pack = packFields(wiki, slug);
+    const draft = pack && readWorkshopPack(pack);
+    if (draft) drafts.set(slug, { ...draft, notes: DEFAULT_NOTES });
+  }
+  return [...drafts.values()].sort((a, b) => a.name.localeCompare(b.name));
+};
+
+/** A new plugin with a slug no plugin in the wiki uses, first-party or not. */
+export const newDraft = (wiki: DraftWiki, name: string): Draft => {
+  const base = slugify(name);
+  const taken = (slug: string) => wiki.getTiddler(DRAFT_PREFIX + slug) || wiki.getTiddler(packTitleOf(slug));
+  let slug = base;
+  for (let n = 2; taken(slug); n++) slug = `${base}-${n}`;
+  return {
+    slug,
+    name: name.trim(),
+    description: "",
+    source: STARTER_SOURCE,
+    sidebar: true,
+    assets: [],
+    notes: DEFAULT_NOTES,
+  };
+};
+
+export type DraftStatus = "draft" | "edited" | "review" | "off" | "on";
+
+/** Where a plugin stands. `running` is the text of the pack the wiki booted with, if any. */
+export const draftStatus = (
+  draft: Draft,
+  pack: Fields | undefined,
+  running: string | undefined,
+  disabled: boolean,
+): DraftStatus => {
+  if (!pack) return "draft";
+  const { notes: _notes, ...plugin } = draft;
+  const packed = readWorkshopPack(pack);
+  const same = (value: WorkshopDraft) =>
+    JSON.stringify([value.name, value.description, value.source, value.sidebar, assetKey(value)]);
+  if (!packed || same(packed) !== same(plugin)) return "edited";
+  if (disabled) return "off";
+  return running === pack.text ? "on" : "review";
+};
+
+const assetKey = ({ assets }: WorkshopDraft) =>
+  assets.map(({ name, type, text }) => [name, type, text]).sort(([a], [b]) => (a < b ? -1 : 1));

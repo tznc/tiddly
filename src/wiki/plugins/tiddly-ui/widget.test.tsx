@@ -1,0 +1,99 @@
+import { act } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as kit from "./kit";
+
+class Base {
+  parentDomNode: Element | null = null;
+  domNodes: Node[] = [];
+  attributes = {};
+  computeAttributes() {}
+  execute() {}
+}
+
+describe("kit.widget", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+    vi.unstubAllGlobals();
+  });
+
+  const mountWidget = (component: Parameters<typeof kit.widget>[1], wiki: object) => {
+    const Widget = kit.widget(Base as never, component);
+    const widget = new Widget();
+    (widget as unknown as { wiki: object }).wiki = wiki;
+    act(() => widget.render(document.body, null));
+    return widget;
+  };
+
+  it("renders again when a tiddler changes, and unmounts on destroy", () => {
+    const get = vi.fn(() => ({ fields: { text: "one" } }));
+    const widget = mountWidget(({ wiki }) => <p>{String(wiki.get("Note")?.text)}</p>, { getTiddler: get });
+    expect(document.body.textContent).toBe("one");
+    get.mockReturnValue({ fields: { text: "two" } });
+    act(() => void widget.refresh({ Note: true }));
+    expect(document.body.textContent).toBe("two");
+    act(() => widget.onDestroy?.());
+    expect(document.body.textContent).toBe("");
+  });
+
+  it("shows the error in place when a component throws", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    mountWidget(() => {
+      throw new Error("no such list");
+    }, {});
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("no such list");
+    log.mockRestore();
+  });
+
+  it("saves only the given fields of a tiddler, with the wiki's own timestamps", () => {
+    const addTiddler = vi.fn();
+    vi.stubGlobal("$tw", {
+      Tiddler: class {
+        fields: object;
+        constructor(...parts: { fields?: object }[]) {
+          this.fields = Object.assign({}, ...parts.map((part) => part?.fields ?? part));
+        }
+      },
+    });
+    mountWidget(({ wiki }) => <button onClick={() => wiki.save({ title: "Dune", rating: "5" })}>Rate</button>, {
+      getTiddler: () => ({ fields: { title: "Dune", text: "Sand" } }),
+      getCreationFields: () => ({ created: "new" }),
+      getModificationFields: () => ({ modified: "now" }),
+      addTiddler,
+    });
+    act(() => document.querySelector("button")?.click());
+    expect(addTiddler.mock.calls[0][0].fields).toEqual({
+      title: "Dune",
+      text: "Sand",
+      rating: "5",
+      created: "new",
+      modified: "now",
+    });
+  });
+
+  it("passes the plugin's files as URLs or text", () => {
+    const files: Record<string, object> = {
+      "$:/a/logo.png": { type: "image/png", text: "iVBORw==" },
+      "$:/a/icon.svg": { type: "image/svg+xml", text: '<svg fill="#f00"/>' },
+      "$:/a/books.json": { type: "application/json", text: '["Dune"]' },
+    };
+    let assets = {};
+    const Widget = kit.widget(
+      Base as never,
+      (props) => {
+        assets = props.assets;
+        return null;
+      },
+      "$:/a/",
+    );
+    const widget = new Widget();
+    Object.assign(widget, {
+      wiki: { filterTiddlers: () => Object.keys(files), getTiddler: (title: string) => ({ fields: files[title] }) },
+    });
+    act(() => widget.render(document.body, null));
+    expect(assets).toEqual({
+      "logo.png": "data:image/png;base64,iVBORw==",
+      "icon.svg": "data:image/svg+xml,%3Csvg%20fill%3D%22%23f00%22%2F%3E",
+      "books.json": '["Dune"]',
+    });
+  });
+});

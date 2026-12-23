@@ -1511,6 +1511,11 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
             title: "$:/plugins/tiddly-editor/markdown-storage.js",
             moduleType: "tiddly-save-transform",
           },
+          {
+            entryPoint: path.join(editorSourceDir, "link-relinker.ts"),
+            title: "$:/plugins/tiddly-editor/link-relinker.js",
+            moduleType: "relinker",
+          },
         ],
         tailwindSources: [editorSourceDir],
       }),
