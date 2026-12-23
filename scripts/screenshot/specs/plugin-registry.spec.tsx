@@ -135,7 +135,7 @@ it("captures installing a theme from the pinned catalog", async () => {
   await captureDocument(document, {
     name: "plugin-registry-04-trust-catalog-community",
     expectations: [
-      "Searching 'board' leaves 'Agents' and 'Command palette' under 'Built-in' and 'Kanban' under a 'Tiddly catalog' section noted as picked by Tiddly and pinned to a checksum.",
+      "Searching 'board' leaves 'AI Agents' and 'Command palette' under 'Built-in' and 'Kanban' under a 'Tiddly catalog' section noted as picked by Tiddly and pinned to a checksum.",
       "A 'Community' section below it is noted as shared by other users and not reviewed by Tiddly.",
       "A red 'Sign in to use the plugin registry.' message shows while the built-in and catalog entries stay listed.",
     ],

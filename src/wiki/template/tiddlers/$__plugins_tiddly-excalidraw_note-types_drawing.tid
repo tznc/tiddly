@@ -1,0 +1,9 @@
+title: $:/plugins/tiddly-excalidraw/note-types/drawing
+tags: $:/tags/tiddly/note-type
+caption: Drawing
+description: A sketch or diagram
+icon: pencil-ruler
+order: 30
+new-type: application/vnd.excalidraw+json
+new-text: {"type":"excalidraw","version":2,"source":"tiddly","elements":[],"appState":{},"files":{}}
+
