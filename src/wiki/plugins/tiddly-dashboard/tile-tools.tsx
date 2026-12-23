@@ -42,7 +42,8 @@ export function TileTools({ name, size, grid, move, drag, resize, remove }: Tile
         data-tool="move"
         aria-label={`Move ${name}. Use the arrow keys or drag.`}
         title="Drag to move, or use the arrow keys"
-        className="touch-none cursor-grab px-2 active:cursor-grabbing pointer-coarse:min-h-10 pointer-coarse:min-w-10"
+        size="icon"
+        className="touch-none cursor-grab active:cursor-grabbing"
         onPointerDown={(event) => {
           if (event.button === 0) drag(event.currentTarget, event.nativeEvent);
         }}
@@ -76,7 +77,7 @@ export function TileTools({ name, size, grid, move, drag, resize, remove }: Tile
         data-tool="remove"
         aria-label={`Remove ${name}`}
         title="Remove"
-        className="px-2 pointer-coarse:min-h-10 pointer-coarse:min-w-10"
+        size="icon"
         onClick={remove}
       >
         <X aria-hidden />

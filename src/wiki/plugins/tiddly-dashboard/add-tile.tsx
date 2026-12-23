@@ -127,7 +127,7 @@ function AddTileBody({ cards, choices, add }: AddTileProps): ReactElement {
     <>
       <div className="flex items-center gap-2">
         {kind && (
-          <Button variant="ghost" aria-label="Back" title="Back" className="px-2" onClick={() => setKind(undefined)}>
+          <Button variant="ghost" aria-label="Back" title="Back" size="icon" onClick={() => setKind(undefined)}>
             <ArrowLeft aria-hidden />
           </Button>
         )}

@@ -54,9 +54,9 @@ button.tiddly-tile-row { cursor: pointer; }
 .home-note-card .tiddly-tile-text { margin: 0; }
 .home-note-open { padding: 0 28px 0 0; border: 0; background: none; color: var(--foreground); font: inherit; font-size: 13px; font-weight: 500; line-height: 20px; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 .home-note-open::after { content: ""; position: absolute; inset: 0; }
-.home-note-pin-btn { position: absolute; top: 6px; right: 6px; z-index: 1; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted-foreground); cursor: pointer; }
+.home-note-pin-btn { position: absolute; top: 6px; right: 6px; z-index: 1; display: grid; place-items: center; width: var(--icon-button); height: var(--icon-button); padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted-foreground); cursor: pointer; }
 
 @media (pointer: coarse) {
   .tiddly-tile-action, .tiddly-tile-list .tiddly-tile-row { min-height: 40px; }
-  .home-note-pin-btn { width: 40px; height: 40px; top: 0; right: 0; }
+  .home-note-pin-btn { top: 0; right: 0; }
 }
