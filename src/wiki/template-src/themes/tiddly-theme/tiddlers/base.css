@@ -682,7 +682,18 @@ body.tc-body.tiddly-graph-locked button[aria-label="Move to trash"] {
   }
 }
 
-@media (max-width: 767px) {
+/* Phones and tablets: the same query as useIsCompact in plugins/hooks/use-mobile.ts. */
+@media (max-width: 1023px), (max-width: 1279px) and (pointer: coarse) {
+  .tb-search {
+    min-width: 120px;
+  }
+
+  .tb-search > span:nth-child(2) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .river-menu-item {
     height: 44px;
   }

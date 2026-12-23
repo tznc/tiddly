@@ -18,6 +18,8 @@ import {
   Menu,
   Moon,
   Network,
+  PanelLeft,
+  PanelRight,
   Plus,
   Search,
   Settings,
@@ -102,7 +104,7 @@ import { Card, CardContent, CardHeader } from "../plugins/components/ui/card";
 import { Popover, PopoverContent, PopoverTrigger } from "../plugins/components/ui/popover";
 import { canPublish, openPublish, PUBLISH_LABEL } from "../plugins/lib/publish-entry";
 import { Tabs, TabsTrigger } from "../plugins/components/ui/tabs";
-import { useIsMobile } from "../plugins/hooks/use-mobile";
+import { useIsMobile, useIsTablet } from "../plugins/hooks/use-mobile";
 import { confirmInWiki } from "../plugins/lib/confirm";
 import { cn } from "../plugins/lib/utils";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../../components/sheet";
@@ -122,6 +124,7 @@ import { revealDetailsPanel } from "./details-panel";
 import { DetailsPanelFrame } from "./details-panel-frame";
 import { DetailsPanelToggle } from "./details-panel-toggle";
 import { formatInspectorTimestamp } from "./inspector-timestamp";
+import { setSidebarShown, useSidebarShown } from "./sidebar-shown";
 import type { TwRequire } from "../plugins/lib/tw-widget";
 import { collectDrawingSvgs, loadSceneRenderer } from "../plugins/tiddly-excalidraw/export-svgs";
 
@@ -129,7 +132,7 @@ const NAVIGATE_OPEN_SOLO_MESSAGE = "tiddly:navigate-open-solo";
 const NAVIGATE_OPEN_SOLO_EVENT = "tiddly-shell:navigate-open-solo";
 /** Opens or closes the phone sidebar drawer. The header and the sidebar are separate React roots. */
 const SIDEBAR_DRAWER_EVENT = "tiddly-shell:sidebar-drawer";
-/** Holds the tiddler whose details sheet is open on a phone. `$:/temp/` tiddlers are never saved. */
+/** Holds the tiddler whose details sheet is open on a phone or tablet. `$:/temp/` tiddlers are never saved. */
 const DETAILS_TITLE = "$:/temp/tiddly-shell/details";
 
 declare const $tw: {
@@ -310,6 +313,10 @@ function Header({
   const [toast, setToast] = useState<{ message: string; outputDir: string } | null>(null);
   const menuRootRef = useRef<HTMLDivElement | null>(null);
   const isMobile = useIsMobile();
+  const isTablet = useIsTablet();
+  const sidebarShown = useSidebarShown();
+  const sidebarAction = isMobile ? "Open sidebar" : sidebarShown ? "Hide sidebar" : "Show sidebar";
+  const hasDetails = inspectedTitle($tw.wiki, currentTiddler) !== "";
 
   useEffect(() => {
     let cancelled = false;
@@ -445,15 +452,16 @@ function Header({
 
   return (
     <header className="tb [-webkit-app-region:drag]">
-      {isMobile && (
+      {(isMobile || isTablet) && (
         <Button
           variant="ghost"
-          className="-ml-2 size-10 shrink-0 p-0 [-webkit-app-region:no-drag]"
+          className="-ml-2 h-full w-[44px] shrink-0 justify-center border-0 p-0 [-webkit-app-region:no-drag]"
           type="button"
-          aria-label="Open sidebar"
-          onClick={() => setSidebarDrawerOpen(true)}
+          aria-label={sidebarAction}
+          title={sidebarAction}
+          onClick={() => (isMobile ? setSidebarDrawerOpen(true) : setSidebarShown(!sidebarShown))}
         >
-          <Menu aria-hidden className="size-5" />
+          {isMobile ? <Menu aria-hidden className="size-5" /> : <PanelLeft aria-hidden className="size-5" />}
         </Button>
       )}
       <div className="tb-brand [-webkit-app-region:no-drag]" ref={menuRootRef}>
@@ -612,11 +620,24 @@ function Header({
         aria-label="Open command menu"
         data-tiddly-part="header:search"
       >
-        <Search aria-hidden className="tb-search-ico" size={13} />
+        <Search aria-hidden className="tb-search-ico shrink-0" size={13} />
         <span>Search, jump, or run a command…</span>
         <span className="kbd">⌘K</span>
       </button>
-      {!isMobile && <DetailsPanelToggle hasDetails={inspectedTitle($tw.wiki, currentTiddler) !== ""} />}
+      {isTablet && (
+        <Button
+          variant="ghost"
+          className="-mr-2 h-full w-[44px] shrink-0 justify-center border-0 p-0 [-webkit-app-region:no-drag]"
+          type="button"
+          aria-label="Show details"
+          title="Show details"
+          disabled={!hasDetails}
+          onClick={() => $tw.wiki.addTiddler({ title: DETAILS_TITLE, text: currentTiddler })}
+        >
+          <PanelRight aria-hidden className="size-5" />
+        </Button>
+      )}
+      {!isMobile && !isTablet && <DetailsPanelToggle hasDetails={hasDetails} />}
       {createOpen && (
         <div
           style={{
@@ -1401,6 +1422,9 @@ function Sidebar({
   onOpenJournal,
 }: SidebarProps): ReactElement {
   const isMobile = useIsMobile();
+  const isTablet = useIsTablet();
+  const sidebarShown = useSidebarShown();
+  const hidden = isTablet && !sidebarShown;
   const wiki = $tw.wiki;
   const trashed = trashedTitleSet(wiki);
   const showsReminders = hasView(REMINDERS_VIEW_TITLE) && remindersCount > 0;
@@ -1410,7 +1434,15 @@ function Sidebar({
     .filter((t) => !trashed.has(t));
 
   return (
-    <SidebarProvider className={cn("shrink-0", isMobile ? "w-0" : "w-(--sidebar-width)")}>
+    <SidebarProvider
+      className={cn(
+        "shrink-0",
+        isTablet && "overflow-hidden transition-[width] duration-200 motion-reduce:transition-none",
+        isMobile || hidden ? "w-0" : "w-(--sidebar-width)",
+      )}
+      // React 18 has no `inert` prop, so it goes through as a plain attribute.
+      {...(hidden ? { inert: "" } : {})}
+    >
       <SidebarDrawerListener />
       <ShadcnSidebar collapsible={isMobile ? "offcanvas" : "none"} className="border-r border-sidebar-border">
         <SidebarContent className="pt-1">
@@ -1752,11 +1784,13 @@ function GraphSelectionReveal(): null {
   return null;
 }
 
-/** The right-hand pane on desktop; on a phone, a sheet opened from a tiddler's More menu. */
+/** The right-hand pane on desktop; a sheet from the bottom on a phone, and from the right on a tablet. */
 function Inspector({ focusedTitle, detailsTitle, closeDetails, navigate }: InspectorProps): ReactElement | null {
   const isMobile = useIsMobile();
-  const title = inspectedTitle($tw.wiki, (isMobile && detailsTitle) || focusedTitle);
-  if (!isMobile)
+  const isTablet = useIsTablet();
+  const isSheet = isMobile || isTablet;
+  const title = inspectedTitle($tw.wiki, (isSheet && detailsTitle) || focusedTitle);
+  if (!isSheet)
     return title ? (
       <DetailsPanelFrame>
         {title === GRAPH_VIEW_TITLE && <GraphSelectionReveal />}
@@ -1765,7 +1799,10 @@ function Inspector({ focusedTitle, detailsTitle, closeDetails, navigate }: Inspe
     ) : null;
   return (
     <Sheet open={detailsTitle !== "" && title !== ""} onOpenChange={(open) => !open && closeDetails()}>
-      <SheetContent side="bottom" className="max-h-[75vh] gap-0 rounded-t-xl">
+      <SheetContent
+        side={isMobile ? "bottom" : "right"}
+        className={cn("gap-0", isMobile ? "max-h-[75vh] rounded-t-xl" : "[&_aside]:w-full [&_aside]:border-l-0")}
+      >
         <SheetHeader>
           <SheetTitle>Details</SheetTitle>
           <SheetDescription className="sr-only">Properties, tags and backlinks of this tiddler.</SheetDescription>
@@ -1776,7 +1813,7 @@ function Inspector({ focusedTitle, detailsTitle, closeDetails, navigate }: Inspe
             closeDetails();
             navigate(target);
           }}
-          className="min-h-0"
+          className="min-h-0 flex-1"
         />
       </SheetContent>
     </Sheet>
