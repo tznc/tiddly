@@ -3,13 +3,13 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { capture } from "../capture.ts";
 import { button, wiki } from "../dom.ts";
-import { openNewWiki } from "../flows.ts";
+import { openNewWiki, pollDiskEverySecond } from "../flows.ts";
 import { useApp } from "../harness.ts";
 
 const app = useApp("external");
 let dir = "";
 
-const POLL = { timeout: 75_000, intervals: [1_000] };
+const POLL = { timeout: 15_000, intervals: [500] };
 const body = (title: string) => `.tc-tiddler-frame[data-tiddler-title="${title}"] .ProseMirror`;
 const SEEDED = "Welcome to your local TiddlyWiki.";
 
@@ -36,12 +36,12 @@ test("typing in GettingStarted keeps its text on disk", async () => {
 });
 
 test("a .tid file written by another program shows up in the wiki", async () => {
-  test.setTimeout(120_000);
+  const ui = wiki(app.page);
+  await pollDiskEverySecond(app);
   writeFileSync(
     join(dir, "tiddlers", "Field notes.tid"),
     "title: Field notes\ntype: text/vnd.tiddlywiki\n\nWritten by another editor.\n",
   );
-  const ui = wiki(app.page);
   await expect
     .poll(() => ui.eval<boolean>("return win.$tw.wiki.tiddlerExists('Field notes');"), {
       message: "the syncer loads the new file",
@@ -60,7 +60,6 @@ test("a .tid file written by another program shows up in the wiki", async () => 
 });
 
 test("a disk edit to an open tiddler shows in its editor", async () => {
-  test.setTimeout(120_000);
   writeFileSync(
     join(dir, "tiddlers", "Field notes.tid"),
     "title: Field notes\ntype: text/vnd.tiddlywiki\n\nRewritten by another editor.\n",

@@ -1,6 +1,6 @@
-/* The tour: two screens on desktop with the chapters pinned, one screen elsewhere. */
+/* The tour: one screen, every chapter at once. */
 .tour {
-  --h: 2;
+  --h: 1;
   --hm: 2;
 }
 .tour > div {
@@ -53,67 +53,8 @@
   background: var(--color-surface);
 }
 
-/* Pinned: the chapter texts are rows on the left, the figures share one cell on the right. */
-.isPinned .track {
-  position: relative;
-}
-.isPinned .pin {
-  position: sticky;
-  top: calc(var(--ifm-navbar-height) + 48px);
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  grid-template-rows: repeat(3, auto) 1fr;
-  gap: 0 24px;
-  height: calc(100svh - var(--ifm-navbar-height) - 48px - 96px);
-  max-height: 620px;
-}
-.isPinned .chap {
-  display: contents;
-}
-.isPinned .text {
-  padding: 22px 0 22px 24px;
-  border-left: 2px solid var(--color-line);
-  opacity: 0.5;
-  transition:
-    border-color var(--dur-3),
-    opacity var(--dur-3);
-}
-.isPinned .chap:nth-child(1) .text {
-  grid-row: 1;
-}
-.isPinned .chap:nth-child(2) .text {
-  grid-row: 2;
-}
-.isPinned .chap:nth-child(3) .text {
-  grid-row: 3;
-}
-.isPinned .isOn .text {
-  border-left-color: var(--color-action);
-  opacity: 1;
-}
-.isPinned .fig {
-  grid-row: 1 / -1;
-  height: 100%;
-  opacity: 0;
-  visibility: hidden;
-  transform: translateY(8px);
-  transition:
-    opacity var(--dur-3) var(--ease-out),
-    transform var(--dur-3) var(--ease-out),
-    visibility 0s linear var(--dur-3);
-}
-.isPinned .isOn .fig {
-  opacity: 1;
-  visibility: visible;
-  transform: none;
-  transition-delay: 0s;
-}
-
-/* Wide with reduced motion: one screen, three columns. */
-@media (min-width: 1024px) and (prefers-reduced-motion: reduce) {
-  .tour {
-    --h: 1;
-  }
+/* Wide: three columns. */
+@media (min-width: 1024px) {
   .pin {
     flex-direction: row;
     gap: 24px;
@@ -123,6 +64,7 @@
     display: flex;
     flex: 1 1 0;
     flex-direction: column;
+    align-items: stretch;
     gap: 20px;
     min-width: 0;
   }
@@ -136,11 +78,8 @@
   }
 }
 
-/* Tablet: one screen, each figure beside its text. */
+/* Tablet: each figure beside its text. */
 @media (min-width: 640px) and (max-width: 1023px) {
-  .tour {
-    --h: 1;
-  }
   .pin {
     gap: 24px;
     height: 100%;
