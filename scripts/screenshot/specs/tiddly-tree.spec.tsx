@@ -44,7 +44,7 @@ it("captures creating a tree and fanning out a child card", async () => {
     ],
   });
 
-  await user.click(await iframeQueries.findByRole("button", { name: "← Trees" }));
+  await user.click(await iframeQueries.findByRole("button", { name: "Back to Trees" }));
   await iframeQueries.findByText("Untitled Tree");
   await captureDocument(iframeDoc, {
     name: "tiddly-tree-04-doc-list-with-tree",

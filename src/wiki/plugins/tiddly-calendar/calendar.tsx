@@ -367,7 +367,7 @@ function EventCard({ event, onEdit }: { event: CalendarEvent; onEdit: (event: Ca
         <div className="mt-0.5 text-xs text-muted-foreground">{formatEventTimeRange(event)}</div>
         {event.location ? (
           <div className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
-            <MapPin aria-hidden size={12} />
+            <MapPin aria-hidden />
             {event.location}
           </div>
         ) : null}

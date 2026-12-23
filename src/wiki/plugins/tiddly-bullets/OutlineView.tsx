@@ -196,7 +196,7 @@ function CollapseToggle({
       }
       tabIndex={-1}
     >
-      <ChevronRight aria-hidden size={12} className={collapsed ? "" : "rotate-90"} />
+      <ChevronRight aria-hidden className={collapsed ? "" : "rotate-90"} />
     </button>
   );
 }

@@ -7,7 +7,7 @@ import {
   type Ref,
 } from "react";
 
-import { ArrowDown, ArrowUp } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp } from "lucide-react";
 import { Button } from "../components/ui/button";
 import {
   TREE_ORDER_FIELD,
@@ -283,8 +283,14 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   return (
     <div className="flex h-full flex-col overflow-hidden">
       <div className="flex shrink-0 items-center gap-3 border-b border-border px-5 py-2.5">
-        <Button type="button" variant="ghost" className="h-7 px-2 text-[12.5px]" onClick={onBack}>
-          ← Trees
+        <Button
+          type="button"
+          variant="ghost"
+          className="h-7 px-2 text-[12.5px]"
+          aria-label="Back to Trees"
+          onClick={onBack}
+        >
+          <ArrowLeft aria-hidden /> Trees
         </Button>
         <span className="truncate text-[13.5px] font-semibold text-foreground">{rootTitle}</span>
         <span className="ml-auto text-[11px] text-muted-foreground">
@@ -528,8 +534,8 @@ function Card({
           <CardActionButton label="+ Sibling" onClick={onAddSiblingAfter} />
           <CardActionButton label="Indent" onClick={onIndent} />
           <CardActionButton label="Outdent" onClick={onOutdent} />
-          <CardActionButton label="Move up" icon={<ArrowUp aria-hidden size={11} />} onClick={onMoveUp} />
-          <CardActionButton label="Move down" icon={<ArrowDown aria-hidden size={11} />} onClick={onMoveDown} />
+          <CardActionButton label="Move up" icon={<ArrowUp aria-hidden />} onClick={onMoveUp} />
+          <CardActionButton label="Move down" icon={<ArrowDown aria-hidden />} onClick={onMoveDown} />
           <CardActionButton label="Delete" onClick={onDelete} />
         </div>
       )}

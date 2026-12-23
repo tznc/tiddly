@@ -192,7 +192,7 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
         <DialogDescription className="sr-only">Search notes and run quick actions.</DialogDescription>
         <Command shouldFilter={false} className="flex flex-col overflow-hidden">
           <div className="flex items-center gap-[9px] px-3.5 h-[46px] border-b border-border shrink-0">
-            <Search className="size-[15px] text-muted-foreground shrink-0" />
+            <Search className="text-muted-foreground" />
             <Command.Input
               className="flex-1 bg-transparent border-0 outline-none text-[13.5px] text-foreground placeholder:text-muted-foreground p-0 font-[inherit]"
               value={query}

@@ -337,7 +337,7 @@ function ChatBody({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; c
                     onClick={() => store.stop(chat.id)}
                     type="button"
                   >
-                    <Square className="size-3.5" />
+                    <Square />
                   </Button>
                 ) : (
                   <Button
@@ -346,7 +346,7 @@ function ChatBody({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; c
                     disabled={blocked || !draft.trim()}
                     type="submit"
                   >
-                    <SendHorizontal className="size-3.5" />
+                    <SendHorizontal />
                   </Button>
                 )}
               </TooltipTrigger>
@@ -392,7 +392,7 @@ function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore;
           type="button"
           variant="ghost"
         >
-          <Settings2 className="size-3.5" />
+          <Settings2 />
         </Button>
         <ChatConfigDialog api={api} chat={chat} onOpenChange={setConfiguring} open={configuring} store={store} />
         <Button
@@ -402,7 +402,7 @@ function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore;
           type="button"
           variant="ghost"
         >
-          {chat.minimized ? <ChevronUp className="size-3.5" /> : <Minus className="size-3.5" />}
+          {chat.minimized ? <ChevronUp /> : <Minus />}
         </Button>
         <Button
           aria-label="Close chat"
@@ -411,7 +411,7 @@ function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore;
           type="button"
           variant="ghost"
         >
-          <X className="size-3.5" />
+          <X />
         </Button>
       </header>
       {!chat.minimized && <ChatBody api={api} chat={chat} store={store} />}
@@ -459,7 +459,7 @@ export function AgentDock({
                 {working}
               </Badge>
             )}
-            {!expanded && <ChevronUp className="size-3.5" />}
+            {!expanded && <ChevronUp />}
           </button>
           {expanded && (
             <>
@@ -471,7 +471,7 @@ export function AgentDock({
                 type="button"
                 variant="ghost"
               >
-                <Settings2 className="size-3.5" />
+                <Settings2 />
               </Button>
               <Button
                 aria-label="Minimise agents"
@@ -480,7 +480,7 @@ export function AgentDock({
                 type="button"
                 variant="ghost"
               >
-                <Minus className="size-3.5" />
+                <Minus />
               </Button>
             </>
           )}
@@ -536,7 +536,7 @@ export function AgentDock({
                     type="button"
                     variant="ghost"
                   >
-                    <Trash2 className="size-3.5" />
+                    <Trash2 />
                   </Button>
                 </li>
               ))}
