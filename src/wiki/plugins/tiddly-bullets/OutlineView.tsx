@@ -20,6 +20,7 @@ import {
   type KeyboardEvent,
   type ReactElement,
 } from "react";
+import { ChevronRight } from "lucide-react";
 
 import {
   ROOT_ID,
@@ -195,19 +196,7 @@ function CollapseToggle({
       }
       tabIndex={-1}
     >
-      <svg
-        viewBox="0 0 10 10"
-        width="9"
-        height="9"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className={collapsed ? "" : "rotate-90"}
-      >
-        <path d="M3 1.5L7 5L3 8.5" />
-      </svg>
+      <ChevronRight aria-hidden size={12} className={collapsed ? "" : "rotate-90"} />
     </button>
   );
 }
