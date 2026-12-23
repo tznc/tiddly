@@ -1,0 +1,21 @@
+title: $:/plugins/tauri-shim/block-note-scripts.js
+type: application/javascript
+module-type: startup
+
+/* A note may hold HTML, and script in its frames and links could reach the app and the account.
+ * By now the page has loaded its own script files, so from here on only code that TiddlyWiki
+ * evaluates (its modules and approved plugins) may run. This comes before the first note
+ * renders, and frames inside notes inherit the policy. 'self' must stay out: a note's frame could
+ * then load the TiddlyWiki core and boot modules of its own. */
+exports.name = "block-note-scripts";
+exports.platforms = ["browser"];
+exports.after = ["load-modules"];
+exports.before = ["startup"];
+exports.synchronous = true;
+
+exports.startup = function() {
+	var meta = document.createElement("meta");
+	meta.httpEquiv = "Content-Security-Policy";
+	meta.content = "script-src 'unsafe-eval'; worker-src blob: data:";
+	document.head.appendChild(meta);
+};

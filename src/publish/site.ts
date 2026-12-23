@@ -37,10 +37,30 @@ type TwWiki = {
 };
 export type Tw = { version: string; Wiki: new () => TwWiki; wiki: TwWiki };
 
-/** The site's files by path, and the tiddlers whose page has a note where an app-only part stood. */
-export type Site = { files: Record<string, string>; appOnly: string[] };
+/** An image tiddler to upload as a file. */
+export type SiteImage = { path: string; tiddler: string; size: number };
 
-export type Selection = { included: string[]; excluded: { title: string; reason: string }[] };
+/** The site's files by path, the images its pages show, and the tiddlers whose page has a note where an app-only part stood. */
+export type Site = { files: Record<string, string>; images: SiteImage[]; appOnly: string[] };
+
+export type Selection = {
+  included: string[];
+  excluded: { title: string; reason: string }[];
+  /** Images, which are public only if an included tiddler shows them. */
+  images: string[];
+};
+
+/** The image types browsers show and pub.tiddly.app serves. */
+export const IMAGE_EXTENSIONS: Record<string, string> = {
+  "image/jpg": "jpg",
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/gif": "gif",
+  "image/webp": "webp",
+  "image/avif": "avif",
+  "image/svg+xml": "svg",
+  "image/x-icon": "ico",
+};
 
 const parseTags = (tags = "") => [...tags.matchAll(/\[\[(.*?)\]\]|(\S+)/g)].map((m) => m[1] ?? m[2]);
 
@@ -48,19 +68,21 @@ export const selectTiddlers = (tiddlers: Fields[], excludeTags: string[]): Selec
   const blocked = new Set(excludeTags.map((t) => t.toLowerCase()));
   const included: string[] = [];
   const excluded: Selection["excluded"] = [];
+  const images: string[] = [];
   for (const t of tiddlers) {
     const title = t.title ?? "";
     const tag = parseTags(t.tags).find((x) => blocked.has(x.toLowerCase()));
     if (title.startsWith("$:/")) excluded.push({ title, reason: "system" });
     else if (t["draft.of"] !== undefined || title.startsWith("Draft of '")) excluded.push({ title, reason: "draft" });
     else if (tag) excluded.push({ title, reason: `excluded tag: ${tag.toLowerCase()}` });
+    else if (t.type?.startsWith("image/")) images.push(title);
     else included.push(title);
   }
   const byTitle = (a: { title: string } | string, b: { title: string } | string) => {
     const [x, y] = [typeof a === "string" ? a : a.title, typeof b === "string" ? b : b.title];
     return x < y ? -1 : x > y ? 1 : 0;
   };
-  return { included: included.sort(byTitle), excluded: excluded.sort(byTitle) };
+  return { included: included.sort(byTitle), excluded: excluded.sort(byTitle), images: images.sort(byTitle) };
 };
 
 /** What the app writes into a new wiki's GettingStarted note (seed_defaults in mod.rs, WELCOME_TEXT in web.rs). */
@@ -220,6 +242,38 @@ for (const name of ${JSON.stringify([...names])}) exports[name] = AppOnly;
 `,
 });
 
+// Stands for the way from a page to the site's root, until the page is written.
+const ROOT = "tiddly-site:/";
+
+// Adds the images that the included tiddlers show to `w`, as links to files.
+// Rendering without any image finds them: a tiddler asks for its images by title,
+// and a filter cannot list an image that only a left-out tiddler uses.
+const addImages = (w: TwWiki, tiddlers: Fields[], { included, images }: Selection, root: string) => {
+  if (images.length === 0) return [];
+  const asked = new Set<string>();
+  const { getTiddler } = w;
+  w.getTiddler = (title) => {
+    asked.add(title);
+    return getTiddler.call(w, title);
+  };
+  renderPages(w, included);
+  w.getTiddler = getTiddler;
+
+  const used = images.filter((title) => asked.has(title));
+  const slugs = pageSlugs(used);
+  const uploads: SiteImage[] = [];
+  for (const title of used) {
+    const { _size, ...image } = tiddlers.find((t) => t.title === title)!;
+    const extension = IMAGE_EXTENSIONS[image.type ?? ""];
+    const path = `images/${slugs.get(title)}.${extension}`;
+    const elsewhere = image._canonical_uri;
+    if (!elsewhere && !extension) continue;
+    if (!elsewhere) uploads.push({ path, tiddler: title, size: Number(_size ?? 0) });
+    w.addTiddler({ ...image, text: "", _canonical_uri: elsewhere ?? root + path });
+  }
+  return uploads;
+};
+
 const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
@@ -309,7 +363,7 @@ const page = (o: {
 <body>
 <header><a href="${o.home}">${escapeHtml(o.siteTitle)}</a></header>
 <main>
-${o.body}
+${o.body.replaceAll(ROOT, o.home)}
 </main>
 <footer>Published with <a href="https://tiddly.app">Tiddly</a></footer>
 </body>
@@ -320,8 +374,10 @@ const siteTitleOf = (tiddlers: Fields[], options: SiteOptions) =>
   tiddlers.find((t) => t.title === "$:/SiteTitle")?.text?.trim() || options.slug;
 
 export const buildStaticSite = (tw: Tw, tiddlers: Fields[], options: SiteOptions): Site => {
-  const { included } = selectTiddlers(tiddlers, options.excludeTags);
+  const selection = selectTiddlers(tiddlers, options.excludeTags);
+  const { included } = selection;
   const w = renderWiki(tw, tiddlers, new Set(included), options);
+  const images = addImages(w, tiddlers, selection, ROOT);
   const { pages, appOnly } = renderPages(w, included);
   const slugs = pageSlugs(included);
   const base = `${options.publicOrigin}/${options.username}/${options.slug}/`;
@@ -376,14 +432,16 @@ export const buildStaticSite = (tw: Tw, tiddlers: Fields[], options: SiteOptions
 ${urls.map((u) => `<url><loc>${escapeHtml(u)}</loc></url>`).join("\n")}
 </urlset>
 `;
-  return { files, appOnly };
+  return { files, images, appOnly };
 };
 
 // `coreJs` is the external core the app's wiki loads (/wiki/tiddlywikicore-<v>.js);
 // in Node it can be rendered instead.
 export const buildInteractiveSite = (tw: Tw, tiddlers: Fields[], options: SiteOptions, coreJs?: string): Site => {
-  const { included } = selectTiddlers(tiddlers, options.excludeTags);
+  const selection = selectTiddlers(tiddlers, options.excludeTags);
+  const { included } = selection;
   const w = renderWiki(tw, tiddlers, new Set(included), options);
+  const images = addImages(w, tiddlers, selection, "");
   const { appWidgets, appOnly } = renderPages(w, included);
   if (appWidgets.size) w.addTiddler(appOnlyModule(appWidgets));
   const defaults = defaultNotes(tw, tiddlers, included);
@@ -397,5 +455,5 @@ export const buildInteractiveSite = (tw: Tw, tiddlers: Fields[], options: SiteOp
     [`tiddlywikicore-${tw.version}.js`]:
       coreJs ?? tw.wiki.renderTiddler("text/plain", "$:/core/templates/tiddlywiki5.js"),
   };
-  return { files, appOnly };
+  return { files, images, appOnly };
 };

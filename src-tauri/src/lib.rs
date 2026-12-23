@@ -39,6 +39,8 @@ mod e2e;
 pub mod graph;
 pub mod history;
 mod ics;
+#[cfg(desktop)]
+mod leaving;
 mod pdf_writeback;
 pub mod plugin_guide;
 mod publish;
@@ -73,11 +75,11 @@ pub use terminal::{AgentProvider, TerminalSessionInfo, TerminalState};
 pub type TwFields = BTreeMap<String, String>;
 
 pub(crate) use app_core::{
-    approval_key, tw_timestamp_now, user_approval_key, AppResult, ApprovalKey, ExportMode,
-    ExportSubwikiResponse, ExportTheme, MarkdownStorageState, OrgItem, OrgItemUpdate,
-    PluginBootState, PluginList, PluginReview, SubwikiListResponse, SubwikiRecord,
+    approval_key, disabled_config_titles, tw_timestamp_now, user_approval_key, AppResult,
+    ApprovalKey, ExportMode, ExportSubwikiResponse, ExportTheme, MarkdownStorageState, OrgItem,
+    OrgItemUpdate, PluginBootState, PluginList, PluginReview, SubwikiListResponse, SubwikiRecord,
     TwPutTiddlerResult, WikiSummary, DEFAULT_DESKTOP_WINDOW_LABEL, DEFAULT_RECIPE,
-    MARKDOWN_STORAGE_SETTING, PLUGIN_DISABLED_PREFIX,
+    MARKDOWN_STORAGE_SETTING,
 };
 pub use app_core::{AppCore, PlatformMode, SharedAppState};
 
@@ -99,6 +101,8 @@ const VIEW_ZOOM_IN_MENU_ID: &str = "view-zoom-in";
 const VIEW_ZOOM_OUT_MENU_ID: &str = "view-zoom-out";
 #[cfg(desktop)]
 const WINDOW_RELOAD_MENU_ID: &str = "window-reload";
+#[cfg(desktop)]
+const QUIT_MENU_ID: &str = "quit";
 #[cfg(desktop)]
 const FILE_REINDEX_SEARCH_MENU_ID: &str = "file-reindex-search";
 #[cfg(desktop)]
@@ -1299,19 +1303,41 @@ fn read_canvas_file(path: String) -> AppResult<String> {
 }
 
 /// Every tiddler of the active wiki with all its fields, for the pub.tiddly.app site builder.
+/// Images come without their bytes: `publish_upload` reads those of the images a page shows.
 #[tauri::command]
 fn publish_tiddlers(
     state: State<'_, AppHost>,
     window_label: Option<String>,
 ) -> AppResult<Vec<TwFields>> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
-    let (_, notes) = core.notes_on_disk(window_label_from_invoke(window_label).as_str())?;
-    Ok(publish::all_tiddlers(notes))
+    let label = window_label_from_invoke(window_label);
+    let (_, mut all) = core.notes_on_disk(label.as_str())?;
+    all.extend(
+        core.wiki_store_for_invocation(label.as_str())?
+            .image_snapshot(),
+    );
+    Ok(publish::all_tiddlers(all))
 }
 
 /// Uploads a built site to presigned R2 URLs; poll `publish_upload_progress` meanwhile.
 #[tauri::command]
-async fn publish_upload(files: Vec<publish::PublishFile>) -> AppResult<()> {
+async fn publish_upload(
+    mut files: Vec<publish::PublishFile>,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<()> {
+    if files.iter().any(|file| file.tiddler.is_some()) {
+        let core = state.core.lock().map_err(|error| error.to_string())?;
+        let label = window_label_from_invoke(window_label);
+        let store = core.wiki_store_for_invocation(label.as_str())?;
+        for file in &mut files {
+            if let Some(title) = &file.tiddler {
+                let image = store.get_tiddler(title)?;
+                let text = image.get("text").map(String::as_str).unwrap_or_default();
+                file.bytes = Some(app_core::image_bytes(text));
+            }
+        }
+    }
     tauri::async_runtime::spawn_blocking(move || {
         publish::upload(&files, publish::http_put, |progress| {
             if let Ok(mut p) = publish::PROGRESS.lock() {
@@ -1489,25 +1515,35 @@ fn set_plugin_disabled(
 ) -> AppResult<()> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let config_title = format!("{PLUGIN_DISABLED_PREFIX}{title}");
+    let config_titles = disabled_config_titles(title.trim());
     let (wiki_root, before, after) = {
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
-        let before = store.get_tiddler(&config_title).ok();
+        let read = |store: &app_core::WikiStore| -> Vec<Option<TwFields>> {
+            config_titles
+                .iter()
+                .map(|config_title| store.get_tiddler(config_title).ok())
+                .collect()
+        };
+        let before = read(store);
         store.set_plugin_disabled(&title, disabled)?;
-        let after = store.get_tiddler(&config_title).ok();
+        let after = read(store);
         (store.wiki_root().display().to_string(), before, after)
     };
     if let Ok(connection) = core.connection() {
-        match &after {
-            Some(fields) => record_sync_save(
-                &connection,
-                &wiki_root,
-                &config_title,
-                before.as_ref(),
-                fields,
-            ),
-            None if before.is_some() => record_sync_delete(&connection, &wiki_root, &config_title),
-            None => {}
+        for ((config_title, before), after) in config_titles.iter().zip(&before).zip(&after) {
+            match after {
+                Some(fields) if before.as_ref() != Some(fields) => record_sync_save(
+                    &connection,
+                    &wiki_root,
+                    config_title,
+                    before.as_ref(),
+                    fields,
+                ),
+                None if before.is_some() => {
+                    record_sync_delete(&connection, &wiki_root, config_title)
+                }
+                _ => {}
+            }
         }
     }
     Ok(())
@@ -2632,7 +2668,7 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(title_bar::init());
     #[cfg(desktop)]
-    let builder = builder.plugin(zoom::init());
+    let builder = builder.plugin(zoom::init()).plugin(leaving::init());
     let builder = builder
         .plugin(tauri_plugin_deep_link::init())
         .setup(move |app| {
@@ -2692,6 +2728,11 @@ pub fn run() {
         )
         .plugin(tauri_plugin_opener::init())
         .on_window_event(|window, event| {
+            #[cfg(desktop)]
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                leaving::request(window.app_handle(), window.label(), leaving::Leave::Close);
+            }
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 if let Ok(mut core) = window.state::<AppHost>().core.lock() {
                     core.detach_window_binding(window.label());
@@ -2725,11 +2766,10 @@ pub fn run() {
                     eprintln!("[tiddly] could not change the zoom: {error}");
                 }
             }
+            QUIT_MENU_ID => leaving::quit(app),
             WINDOW_RELOAD_MENU_ID => {
                 let label = focused_webview_window_label(app);
-                if let Some(window) = app.get_webview_window(&label) {
-                    let _ = window.eval("window.location.reload()");
-                }
+                leaving::request(app, &label, leaving::Leave::Reload);
             }
             OPEN_WIKI_MENU_ID => {
                 let target = focused_webview_window_label(app);
@@ -2873,6 +2913,10 @@ pub fn run() {
     let builder = builder.invoke_handler(tauri::generate_handler![
         #[cfg(target_os = "macos")]
         title_bar::title_bar_double_click,
+        #[cfg(desktop)]
+        leaving::leave_window,
+        #[cfg(desktop)]
+        leaving::stay_in_window,
         zoom::ui_zoom,
         zoom::set_ui_zoom,
         zoom::step_ui_zoom,
@@ -3053,6 +3097,14 @@ fn build_desktop_menu<R: tauri::Runtime, M: Manager<R>>(
         None::<&str>,
     )?;
 
+    // The system's own Quit ends the app without closing its windows, so nothing could be saved.
+    let quit = MenuItem::with_id(
+        manager,
+        QUIT_MENU_ID,
+        "Quit tiddly",
+        true,
+        Some("CmdOrCtrl+Q"),
+    )?;
     let app_menu = SubmenuBuilder::new(manager, "tiddly")
         .about(Some(AboutMetadata::default()))
         .separator()
@@ -3062,7 +3114,7 @@ fn build_desktop_menu<R: tauri::Runtime, M: Manager<R>>(
         .hide_others()
         .show_all()
         .separator()
-        .quit()
+        .item(&quit)
         .build()?;
     let file_menu = {
         #[cfg(target_os = "macos")]
