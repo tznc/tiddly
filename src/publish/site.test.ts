@@ -204,7 +204,7 @@ describe("parts that need the app", () => {
 describe("drawings", () => {
   const scene = '{"type":"excalidraw","elements":[{"id":"a"}]}';
   const broken = '{"type":"excalidraw","elements":[{"id":"b"}]}';
-  const svg = '<svg xmlns="http://www.w3.org/2000/svg"><a href="#Secret Plan"><path d="M0 0"/></a></svg>';
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"><a href="#Q3 > Secret Plan"><path d="M0 0"/></a></svg>';
   const type = "application/vnd.excalidraw+json";
   const wiki = [
     { title: "Home", text: "The plan: {{Floor plan}}" },

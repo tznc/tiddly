@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 
@@ -12,14 +11,18 @@ describe("supabasePublishDeps", () => {
 
   it("renders drawings with the wiki's own drawing plugin", async () => {
     const user = createClient("http://127.0.0.1:54321", "anon-key");
-    const renderSvg = async (scene: { elements: { id: string }[] }) => ({
-      outerHTML: `<svg>${scene.elements[0].id}</svg>`,
-    });
+    const renderSvg = async (scene: { elements: { id: string }[] }) => {
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.textContent = scene.elements[0].id;
+      return svg;
+    };
     const modules = {
       execute: (title: string) => (title === "$:/plugins/tiddly-excalidraw/editor.js" ? { renderSvg } : {}),
     };
     const iframe = { contentWindow: { $tw: { modules } } } as unknown as HTMLIFrameElement;
     const scene = '{"elements":[{"id":"a"}]}';
-    expect(await supabasePublishDeps(user, () => iframe).drawings([scene])).toEqual({ [scene]: "<svg>a</svg>" });
+    expect(await supabasePublishDeps(user, () => iframe).drawings([scene])).toEqual({
+      [scene]: '<svg xmlns="http://www.w3.org/2000/svg">a</svg>',
+    });
   });
 });

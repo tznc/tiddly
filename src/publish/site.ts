@@ -117,7 +117,7 @@ const APP_ONLY = `<span class="tiddly-app-only">${APP_ONLY_TEXT}</span>`;
 // A drawing as wikitext that shows its picture, or a note when it could not be rendered. Links
 // go: they do not work inside a picture, and one may name a tiddler that is left out.
 const drawingPicture = (drawings: SiteOptions["drawings"], scene = "") => {
-  const svg = drawings?.[scene]?.replace(/<\/?a\b[^>]*>/g, "");
+  const svg = drawings?.[scene]?.replace(/<\/?a\b(?:"[^"]*"|[^">])*>/g, "");
   return svg ? `<img alt=<<currentTiddler>> src="data:image/svg+xml,${encodeURIComponent(svg)}">` : APP_ONLY;
 };
 
