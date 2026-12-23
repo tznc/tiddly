@@ -52,6 +52,14 @@ const SHELL_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+/** Every lucide icon by name, for icons that plugins name in a field. A library module, so it loads on first use. */
+const LUCIDE_ICONS_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-shell/lucide-icons.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "library",
+  ...TiddlerBuilder,
+};
+
 const TRASH_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-trash/trash.js",
   type: ADAPTOR_TIDDLER.type,
@@ -89,6 +97,13 @@ const HOME_TIDDLER: TiddlerHeader = {
 
 const CALENDAR_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-calendar/calendar.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
+const JOURNAL_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-journal/journal.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
@@ -349,19 +364,12 @@ const shellHomeSourceFile = path.join(buildDir, "..", "wiki", "template-src", "s
 const trashCoreSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-trash", "trash-core.ts");
 const sharedUtilsSourceFile = path.join(buildDir, "..", "wiki", "plugins", "shared-utils.ts");
 const unwrittenNoteSourceFile = path.join(buildDir, "..", "wiki", "plugins", "unwritten-note.ts");
-const journalListSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-inbox", "journal-list.ts");
-const journalManagerWidgetSourceFile = path.join(
-  buildDir,
-  "..",
-  "wiki",
-  "plugins",
-  "tiddly-inbox",
-  "journal-manager-widget.ts",
-);
+const journalSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-journal");
 const cmdkSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-cmdk");
 const remindersSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-reminders");
 const bulletsSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-bullets", "index.tsx");
 const treeSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-tree");
+const boardSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-board");
 const canvasSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-canvas");
 const excalidrawSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-excalidraw");
 const pdfSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-pdf");
@@ -402,13 +410,16 @@ const themeSourceDir = path.join(buildDir, "..", "wiki", "template-src", "themes
 const tailwindConfigPath = path.join(buildDir, "..", "..", "tailwind.config.cjs");
 const tiddlersDir = path.join(generatedTemplateDir, "tiddlers");
 const generatedAdaptorTid = path.join(tiddlersDir, "tauri-syncadaptor.tid");
+const noteMenuSourceFile = path.join(buildDir, "..", "wiki", "template-src", "note-menu.ts");
 const generatedShellTid = path.join(tiddlersDir, "tiddly-shell.tid");
+const generatedLucideIconsTid = path.join(tiddlersDir, "tiddly-shell-lucide-icons.tid");
 const generatedTrashTid = path.join(tiddlersDir, "tiddly-trash.tid");
 const generatedInboxTid = path.join(tiddlersDir, "tiddly-inbox.tid");
 const generatedAllTid = path.join(tiddlersDir, "tiddly-all.tid");
 const generatedGraphTid = path.join(tiddlersDir, "tiddly-graph.tid");
 const generatedHomeTid = path.join(tiddlersDir, "tiddly-home.tid");
 const generatedCalendarTid = path.join(tiddlersDir, "tiddly-calendar.tid");
+const generatedJournalTid = path.join(tiddlersDir, "tiddly-journal.tid");
 const generatedWorkflowsTid = path.join(tiddlersDir, "tiddly-workflows.tid");
 const generatedCmdkTid = path.join(tiddlersDir, "tiddly-cmdk.tid");
 const generatedTagEditorTid = path.join(tiddlersDir, "tiddly-tag-editor.tid");
@@ -435,6 +446,7 @@ const generatedOrgParserTid = path.join(tiddlersDir, "tiddly-org-parser.tid");
 const generatedOrgEditorTid = path.join(tiddlersDir, "tiddly-org-editor.tid");
 const generatedTreeTid = path.join(tiddlersDir, "tiddly-tree.tid");
 const generatedUiKitTid = path.join(tiddlersDir, "tiddly-ui-kit.tid");
+const generatedBoardTid = path.join(tiddlersDir, "tiddly-board.tid");
 const generatedCanvasTid = path.join(tiddlersDir, "tiddly-canvas.tid");
 const generatedExcalidrawLibTid = path.join(tiddlersDir, "tiddly-excalidraw-editor.tid");
 const generatedPdfTid = path.join(tiddlersDir, "tiddly-pdf.tid");
@@ -454,6 +466,7 @@ const watchTargets = [
   templateDir,
   adaptorSourceFile,
   shellSourceFile,
+  noteMenuSourceFile,
   siteTitleMarkSourceFile,
   trashSourceFile,
   inboxSourceFile,
@@ -467,9 +480,8 @@ const watchTargets = [
   shellHomeSourceFile,
   trashCoreSourceFile,
   sharedUtilsSourceFile,
+  journalSourceDir,
   unwrittenNoteSourceFile,
-  journalListSourceFile,
-  journalManagerWidgetSourceFile,
   cmdkSourceDir,
   tagEditorSourceDir,
   remindersSourceDir,
@@ -482,6 +494,7 @@ const watchTargets = [
   bulletsSourceFile,
   treeSourceDir,
   uiKitSourceDir,
+  boardSourceDir,
   canvasSourceDir,
   excalidrawSourceDir,
   pdfSourceDir,
@@ -746,6 +759,23 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
     await fs.writeFile(generatedShellTid, `${SHELL_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
+  async function generateLucideIconsTiddler() {
+    const result = await esbuildBuild({
+      stdin: { contents: 'export { icons } from "lucide";', resolveDir: buildDir },
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      minify: true,
+      write: false,
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedLucideIconsTid, `${LUCIDE_ICONS_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
   async function generateTrashTiddler() {
     const result = await esbuildBuild({
       entryPoints: [trashSourceFile],
@@ -848,6 +878,25 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
     const code = result.outputFiles[0].text;
     await fs.mkdir(tiddlersDir, { recursive: true });
     await fs.writeFile(generatedCalendarTid, `${CALENDAR_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
+  async function generateJournalTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [path.join(journalSourceDir, "index.tsx")],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedJournalTid, `${JOURNAL_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
   async function generateWorkflowsTiddler() {
@@ -1378,12 +1427,14 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
     await Promise.all([
       generateAdaptorTiddler(),
       generateShellTiddler(),
+      generateLucideIconsTiddler(),
       generateTrashTiddler(),
       generateInboxTiddler(),
       generateAllTiddler(),
       generateGraphTiddler(),
       generateHomeTiddler(),
       generateCalendarTiddler(),
+      generateJournalTiddler(),
       generateZettelkastenTiddler(),
       generateOrgTiddler(),
       generateWorkflowsTiddler(),
@@ -1406,6 +1457,23 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
       generateBulletsTiddler(),
       generateTreeTiddler(),
       generateUiKitTiddler(),
+      generatePluginPack({
+        sourceDir: boardSourceDir,
+        outputTidPath: generatedBoardTid,
+        generatedJsTiddlers: [
+          {
+            entryPoint: path.join(boardSourceDir, "index.tsx"),
+            title: "$:/plugins/tiddly-board/board.js",
+            moduleType: "widget",
+          },
+          {
+            entryPoint: path.join(boardSourceDir, "relinker.ts"),
+            title: "$:/plugins/tiddly-board/relinker.js",
+            moduleType: "relinker",
+          },
+        ],
+        tailwindSources: [],
+      }),
       generateCanvasTiddler(),
       generateExcalidrawLibTiddler(),
       generatePdfTiddlers(),
