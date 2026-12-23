@@ -5,4 +5,4 @@ import LemmaScript
 
 opaque TreeNodeMap : Type
 
-opaque childrenOf (nodes : TreeNodeMap) (parentTitle : String) : Array String
+opaque childrenOfAll (nodes : TreeNodeMap) (parents : Array String) : Array String
