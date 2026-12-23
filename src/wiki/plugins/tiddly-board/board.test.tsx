@@ -101,6 +101,27 @@ describe("BoardView", () => {
     expect(text()).toContain("Theirs");
   });
 
+  it("adds an existing note, or creates one from a new title", async () => {
+    const user = await open();
+    await user.click(column("Doing").getByRole("button", { name: "Add card" }));
+    const input = column("Doing").getByRole("combobox");
+    await user.type(input, "ORDER");
+    expect(
+      column("Doing")
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["Create “ORDER”", "Order wood"]);
+    await user.keyboard("{ArrowDown}{Enter}");
+    await waitFor(() => expect(cards("Doing")).toEqual(["Order wood"]));
+    await user.type(input, "Sand  the door{Enter}");
+    await waitFor(() => expect(cards("Doing")).toEqual(["Order wood", "Sand the door"]));
+    expect(tw.wiki.getTiddler("Sand the door")?.fields.created).toBeTruthy();
+    expect(tw.wiki.getTiddler("Order wood")?.fields.text).toBe("About Order wood");
+    await user.type(input, "buy paint{Enter}");
+    expect(await column("Doing").findByText("“Buy paint” is already on this board.")).toBeTruthy();
+    expect(cards("Doing")).toHaveLength(2);
+  });
+
   it("adds, renames and reorders columns", async () => {
     const user = await open("");
     for (const name of ["Todo", "Done"]) {

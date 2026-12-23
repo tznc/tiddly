@@ -13,7 +13,9 @@ import {
 import { Input } from "../components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { cn } from "../lib/utils";
+import { AddCard } from "./add-card";
 import {
+  addCard,
   addColumn,
   BOARD_TAG,
   deleteColumn,
@@ -34,8 +36,11 @@ type Listener = (changes: Record<string, unknown>) => void;
 
 export interface BoardWiki {
   getTiddler(title: string): { fields: Fields } | undefined;
+  tiddlerExists(title: string): boolean;
   isShadowTiddler(title: string): boolean;
+  filterTiddlers(filter: string): string[];
   addTiddler(tiddler: unknown): void;
+  getCreationFields(): Fields;
   getModificationFields(): Fields;
   addEventListener(type: "change", listener: Listener): void;
   removeEventListener(type: "change", listener: Listener): void;
@@ -183,6 +188,18 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
     rescueFocus(() => null);
   };
 
+  const add = (column: BoardColumn, name: string): string | null => {
+    const now = parseBoard(readSource(wiki, title));
+    if (now.columns.some((entry) => entry.cards.some((card) => card.title === name))) {
+      return `“${name}” is already on this board.`;
+    }
+    if (!wiki.tiddlerExists(name) && !wiki.isShadowTiddler(name)) {
+      wiki.addTiddler(new Tiddler(wiki.getCreationFields(), { title: name, text: "" }, wiki.getModificationFields()));
+    }
+    edit((current) => addCard(current, column.key, name));
+    return null;
+  };
+
   const cardContent = (card: BoardCard, column: BoardColumn): ReactNode => {
     const note = wiki.getTiddler(card.title);
     const tags = note?.fields.tags;
@@ -244,6 +261,7 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
         title: naming === column.key ? <ColumnName onDone={nameColumn} value={column.name} /> : undefined,
         actions: <Menu items={columnMenu(column, index)} label={`Column actions for ${column.name}`} />,
         intro: <BoardText render={renderText} text={column.text} type={type} />,
+        footer: <AddCard board={title} onAdd={(name) => add(column, name)} wiki={wiki} />,
         cards: column.cards.map((card) => ({
           id: card.key,
           name: card.title,
