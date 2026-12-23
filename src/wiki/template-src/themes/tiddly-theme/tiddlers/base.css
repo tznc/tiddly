@@ -712,6 +712,12 @@ body.tc-body.tiddly-graph-locked button[aria-label="Move to trash"] {
   display: none !important;
 }
 
+/* The graph covers the whole story column, whatever frame and padding it sits in. */
+main:has(.tiddly-graph-page) {
+  position: relative;
+  overflow: hidden;
+}
+
 /* Anchors (src/wiki/plugins/anchors.ts): places user plugins insert content. Hidden while
  * nothing is tagged for them. */
 [data-tiddly-anchor]:empty {

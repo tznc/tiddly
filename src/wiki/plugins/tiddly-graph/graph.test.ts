@@ -1,12 +1,10 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   GraphInspector,
-  GraphPage,
   deriveGraphAnalysis,
-  parseGraphSelectionTitle,
   loadGraphNetwork,
   loadGraphNodeDetail,
   requireGraphBridge,
@@ -15,15 +13,9 @@ import {
   type GraphDetailLite,
   type GraphNetworkLite,
 } from "./graph";
+import { GraphPage } from "./graph-page";
 
-vi.mock("echarts", () => ({
-  init: vi.fn(() => ({
-    on: vi.fn(),
-    setOption: vi.fn(),
-    resize: vi.fn(),
-    dispose: vi.fn(),
-  })),
-}));
+vi.mock("./graph-chart", () => ({ GraphChart: () => null }));
 
 type BridgeHost = Omit<Window, "__TW_TAURI_BRIDGE__"> & { __TW_TAURI_BRIDGE__?: Record<string, unknown> };
 
@@ -88,15 +80,83 @@ describe("GraphPage + GraphInspector", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders graph page content and network stats", async () => {
-    setBridge({
-      graph_network: vi.fn().mockResolvedValue(exampleNetwork),
-      graph_node_detail: vi.fn().mockResolvedValue(exampleDetail),
-    });
+  const openPage = (network: GraphNetworkLite) => {
+    const graphNetwork = vi.fn().mockResolvedValue(network);
+    setBridge({ graph_network: graphNetwork, graph_node_detail: vi.fn().mockResolvedValue(exampleDetail) });
+    return { graphNetwork, page: render(React.createElement(GraphPage, { navigate: vi.fn() })) };
+  };
+
+  it("says in plain words how many notes and links there are", async () => {
+    openPage(exampleNetwork);
+    await screen.findByText("3 notes, 1 link, 1 tag");
+    expect(screen.queryByText(/in another note to link them/)).toBeNull();
+    expect(screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Zoom out",
+      "Zoom in",
+      "Fit the whole graph",
+    ]);
+  });
+
+  it("tells how to make a link when notes have none, and what the page is for when there are no notes", async () => {
+    const notes = exampleNetwork.nodes.slice(0, 2);
+    const { page } = openPage({ nodes: notes, edges: [], stats: { nodeCount: 2, edgeCount: 0 } });
+    await screen.findByText("2 notes, no links yet");
+    expect(screen.getByText(/in another note to link them/)).toBeTruthy();
+    page.unmount();
+    resetGraphStoreForTests();
+
+    openPage({ nodes: [], edges: [], stats: { nodeCount: 0, edgeCount: 0 } });
+    await screen.findByText("No notes yet");
+  });
+
+  it("asks for the network again on each visit, so a new link shows", async () => {
+    const { graphNetwork, page } = openPage({ ...exampleNetwork, edges: [] });
+    await screen.findByText("3 notes, no links yet");
+    page.unmount();
+    graphNetwork.mockResolvedValue(exampleNetwork);
     render(React.createElement(GraphPage, { navigate: vi.fn() }));
-    await screen.findByText("Graph · all tiddlers", {}, { timeout: 1000 });
-    await screen.findByText(/3 visible \/ 3 total nodes/i, {}, { timeout: 1000 });
-    expect(screen.queryByRole("button", { name: "Node A" })).toBeNull();
+    await screen.findByText("3 notes, 1 link, 1 tag");
+  });
+
+  it("lets go of a selected note that is gone when the graph loads again", async () => {
+    const { graphNetwork, page } = openPage(exampleNetwork);
+    await screen.findByText("3 notes, 1 link, 1 tag");
+    act(() => selectGraphNode("Node A"));
+    expect(screen.getByRole("status").textContent).toBe("Selected Node A. 1 link.");
+    page.unmount();
+    graphNetwork.mockResolvedValue({ ...exampleNetwork, nodes: exampleNetwork.nodes.slice(1) });
+    render(React.createElement(GraphPage, { navigate: vi.fn() }));
+    await screen.findByText("2 notes, no links yet, 1 tag");
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
+
+  it("keeps a selected tag, which has no note, when the graph loads again", async () => {
+    const tagged = { ...exampleNetwork, edges: [{ source: "Node A", target: "trip", relation: "tag" as const }] };
+    const { graphNetwork, page } = openPage(tagged);
+    await screen.findByText("3 notes, no links yet, 1 tag");
+    act(() => selectGraphNode("trip"));
+    page.unmount();
+    graphNetwork.mockResolvedValue({ ...tagged, nodes: tagged.nodes.slice(0, 2) });
+    render(React.createElement(GraphPage, { navigate: vi.fn() }));
+    await screen.findByText("2 notes, no links yet, 1 tag");
+    expect(screen.getByRole("status").textContent).toBe("Selected trip. Tag on 1 note.");
+  });
+
+  it("says that a large graph is being drawn, before the slow layout starts", async () => {
+    const nodes = Array.from({ length: 600 }, (_, i) => ({ id: `N${i}`, title: `N${i}`, degree: 0, nodeType: "note" }));
+    openPage({ nodes, edges: [], stats: { nodeCount: 600, edgeCount: 0 } });
+    await screen.findByText("Drawing the graph…");
+    await waitFor(() => expect(screen.queryByText("Drawing the graph…")).toBeNull());
+  });
+
+  it("offers another try when the network does not load", async () => {
+    const graphNetwork = vi.fn().mockRejectedValueOnce(new Error("locked")).mockResolvedValue(exampleNetwork);
+    setBridge({ graph_network: graphNetwork, graph_node_detail: vi.fn() });
+    render(React.createElement(GraphPage, { navigate: vi.fn() }));
+    expect((await screen.findByRole("alert")).textContent).toContain("locked");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText("3 notes, 1 link, 1 tag");
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("inspector tabs switch and filters change visible counts", async () => {
@@ -134,7 +194,7 @@ describe("GraphPage + GraphInspector", () => {
       ),
     );
 
-    await screen.findByText("Graph · all tiddlers", {}, { timeout: 1000 });
+    await screen.findByText("3 notes, 1 link, 1 tag");
     selectGraphNode("Node A");
     await waitFor(() => expect(graphNodeDetail).toHaveBeenCalledWith("Node A"), { timeout: 1000 });
     await screen.findByText("project", {}, { timeout: 1000 });
@@ -153,12 +213,6 @@ describe("GraphPage + GraphInspector", () => {
 
     selectGraphNode("Node A");
     await screen.findByText("project", {}, { timeout: 1000 });
-  });
-
-  it("selection payload parser supports alternate graph click shapes", () => {
-    expect(parseGraphSelectionTitle({ data: { name: "Node B" } })).toBe("Node B");
-    expect(parseGraphSelectionTitle({ data: { id: "Node C" } })).toBe("Node C");
-    expect(parseGraphSelectionTitle({ name: "Node A" })).toBe("Node A");
   });
 
   it("latest selection wins when previous detail request resolves late", async () => {
@@ -182,7 +236,7 @@ describe("GraphPage + GraphInspector", () => {
       ),
     );
 
-    await screen.findByText("Graph · all tiddlers", {}, { timeout: 1000 });
+    await screen.findByText("3 notes, 1 link, 1 tag");
     selectGraphNode("Node A");
     selectGraphNode("Node B");
 
@@ -216,7 +270,7 @@ describe("GraphPage + GraphInspector", () => {
       ),
     );
 
-    await screen.findByText("Graph · all tiddlers", {}, { timeout: 1000 });
+    await screen.findByText("3 notes, 1 link, 1 tag");
     selectGraphNode("Node A");
     await screen.findByText(/Loading node details/i, {}, { timeout: 1000 });
   });
@@ -233,7 +287,7 @@ describe("GraphPage + GraphInspector", () => {
       ),
     );
 
-    await screen.findByText("Graph · all tiddlers", {}, { timeout: 1000 });
+    await screen.findByText("3 notes, 1 link, 1 tag");
     selectGraphNode("Node A");
     await screen.findByText("Inspected", {}, { timeout: 1000 });
     await screen.findByText("Tags", {}, { timeout: 1000 });
@@ -257,7 +311,7 @@ describe("GraphPage + GraphInspector", () => {
       ),
     );
 
-    await screen.findByText("Graph · all tiddlers", {}, { timeout: 1000 });
+    await screen.findByText("3 notes, 1 link, 1 tag");
     const graphRoot = container.querySelector("section");
     const inspectorRoot = container.querySelector("aside");
     expect(graphRoot).toBeTruthy();

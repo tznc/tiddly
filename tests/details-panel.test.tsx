@@ -72,7 +72,7 @@ it("shows a hidden panel when a graph node is selected, without changing the sav
   const { iframeQueries, iframeWin, isPanelShown, show, toggle, user } = await open();
   await user.click(toggle);
   show("$:/plugins/tiddly-graph/ui/GraphView");
-  await iframeQueries.findByText("Graph · all tiddlers");
+  await iframeQueries.findByRole("region", { name: "Graph" });
   const select = () =>
     iframeWin.dispatchEvent(
       new (iframeWin as unknown as typeof globalThis).CustomEvent("tiddly-graph:select-node", {

@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useSyncExternalStore, useState, type ReactElement } from "react";
-import * as echarts from "echarts";
+import { useMemo, useSyncExternalStore, useState, type ReactElement } from "react";
 
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader } from "../components/ui/card";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
+import { buildGraphModel } from "./graph-layout";
 
 export type GraphNodeLite = { id: string; title: string; degree: number; nodeType: string };
 export type GraphEdgeLite = { source: string; target: string; relation: "wikilink" | "tag" };
@@ -24,12 +24,9 @@ type GraphBridge = {
   graph_node_detail: (title: string) => Promise<GraphDetailLite>;
 };
 
-const GRAPH_SELECT_NODE_EVENT = "tiddly-graph:select-node";
-
 declare const window: Window &
   typeof globalThis & {
     __TW_TAURI_BRIDGE__?: Partial<GraphBridge>;
-    __TW_WIKI_IFRAME_PRELOAD__?: boolean;
   };
 
 const BRIDGE_MISSING_ERROR = "Graph bridge is unavailable: window.__TW_TAURI_BRIDGE__ is missing.";
@@ -109,13 +106,20 @@ const setState = (updater: (prev: GraphStoreState) => GraphStoreState): void => 
   emit();
 };
 
-const ensureNetworkLoaded = (): void => {
-  if (store.networkPending || store.state.network) return;
+/** Asks for the network again, so a link written since the last visit shows. The old one stays until then. */
+export const reloadNetwork = (): void => {
+  if (store.networkPending) return;
   store.networkPending = true;
   setState((prev) => ({ ...prev, networkError: null }));
   void loadGraphNetwork()
     .then((network) => {
+      // An unchanged network keeps its identity, so the graph is not laid out and fitted again.
+      const same = JSON.stringify(network) === JSON.stringify(store.state.network);
+      if (same) return;
       setState((prev) => ({ ...prev, network }));
+      const { nodes } = buildGraphModel(network, { links: true, tags: true });
+      const { selectedTitle } = store.state;
+      if (selectedTitle && !nodes.some((node) => node.id === selectedTitle)) selectGraphNode("");
     })
     .catch((error) => {
       setState((prev) => ({
@@ -129,25 +133,13 @@ const ensureNetworkLoaded = (): void => {
     });
 };
 
-export const parseGraphSelectionTitle = (payload: unknown): string => {
-  if (!payload || typeof payload !== "object") return "";
-  const root = payload as {
-    name?: unknown;
-    id?: unknown;
-    data?: { id?: unknown; name?: unknown; title?: unknown };
-  };
-  const candidates = [root.data?.id, root.data?.name, root.data?.title, root.id, root.name];
-  for (const candidate of candidates) {
-    if (typeof candidate !== "string") continue;
-    const trimmed = candidate.trim();
-    if (trimmed) return trimmed;
-  }
-  return "";
-};
-
+/** Selects a node and loads its details; "" clears the selection. */
 export const selectGraphNode = (title: string): void => {
-  if (!title) return;
   store.detailRequestId += 1;
+  if (!title) {
+    setState((prev) => ({ ...prev, selectedTitle: "", detail: null, detailLoading: false, detailError: null }));
+    return;
+  }
   const requestId = store.detailRequestId;
   setState((prev) => ({ ...prev, selectedTitle: title, detail: null, detailLoading: true, detailError: null }));
   void loadGraphNodeDetail(title)
@@ -181,7 +173,7 @@ const subscribe = (listener: () => void): (() => void) => {
 
 const getSnapshot = (): GraphStoreState => store.state;
 
-const useGraphStore = (): GraphStoreState => useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+export const useGraphStore = (): GraphStoreState => useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
 /** Goes up on every selection, also of the node that is already selected. */
 export const useGraphSelectionCount = (): number => useSyncExternalStore(subscribe, () => store.detailRequestId);
@@ -315,96 +307,6 @@ export const deriveGraphAnalysis = (nodes: GraphNodeLite[], edges: GraphEdgeLite
   };
 };
 
-interface GraphPageProps {
-  navigate: (title: string) => void;
-}
-
-export const GraphPage = ({ navigate: _navigate }: GraphPageProps): ReactElement => {
-  const snapshot = useGraphStore();
-  const chartContainerRef = useRef<HTMLDivElement | null>(null);
-  const chartRef = useRef<echarts.ECharts | null>(null);
-  useEffect(() => {
-    ensureNetworkLoaded();
-  }, []);
-
-  useEffect(() => {
-    if (!window.__TW_WIKI_IFRAME_PRELOAD__) return;
-    const handler = (event: Event): void => {
-      const detail = (event as CustomEvent<{ title?: unknown }>).detail;
-      const title = typeof detail?.title === "string" ? detail.title.trim() : "";
-      if (title) selectGraphNode(title);
-    };
-    window.addEventListener(GRAPH_SELECT_NODE_EVENT, handler);
-    return () => window.removeEventListener(GRAPH_SELECT_NODE_EVENT, handler);
-  }, []);
-
-  const derived = useMemo(() => deriveGraphView(snapshot), [snapshot]);
-  const canRenderChart = !/jsdom/i.test(navigator.userAgent);
-
-  useEffect(() => {
-    if (!canRenderChart) return;
-    const container = chartContainerRef.current;
-    if (!container) return;
-    const chart = echarts.init(container);
-    chartRef.current = chart;
-    chart.on("click", (payload: unknown) => {
-      selectGraphNode(parseGraphSelectionTitle(payload));
-    });
-    const resizes = new ResizeObserver(() => chart.resize());
-    resizes.observe(container);
-    return () => {
-      resizes.disconnect();
-      chart.dispose();
-      chartRef.current = null;
-    };
-  }, [canRenderChart]);
-
-  useEffect(() => {
-    if (!canRenderChart) return;
-    const chart = chartRef.current;
-    if (!chart) return;
-    chart.setOption({
-      series: [
-        {
-          type: "graph",
-          layout: "force",
-          roam: true,
-          label: { show: true },
-          data: derived.visibleNodes.map((node) => ({
-            id: node.id,
-            name: node.title,
-            symbolSize: 10 + Math.min(24, node.degree * 2),
-          })),
-          links: derived.visibleEdges.map((edge) => ({ source: edge.source, target: edge.target })),
-        },
-      ],
-    });
-    chart.resize();
-  }, [canRenderChart, derived.visibleEdges, derived.visibleNodes]);
-
-  return (
-    <section className="mx-auto w-full max-w-[1100px] bg-transparent p-4">
-      <div className="mb-2 text-lg font-semibold text-foreground">Graph · all tiddlers</div>
-      <div className="mb-3 text-sm text-muted-foreground">
-        {derived.totals.visibleNodes} visible / {derived.totals.totalNodes} total nodes · {derived.totals.visibleEdges}{" "}
-        visible / {derived.totals.totalEdges} total edges
-      </div>
-      {snapshot.networkError ? (
-        <div className="mb-3 rounded border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
-          {snapshot.networkError}
-        </div>
-      ) : null}
-      <div className="rounded bg-card p-2">
-        {canRenderChart ? (
-          <div ref={chartContainerRef} style={{ height: "360px" }} />
-        ) : (
-          <div className="p-3 text-xs text-muted-foreground">Graph canvas unavailable in this environment.</div>
-        )}
-      </div>
-    </section>
-  );
-};
-
 interface GraphInspectorProps {
   navigate: (title: string) => void;
 }
@@ -412,10 +314,6 @@ interface GraphInspectorProps {
 export const GraphInspector = ({ navigate }: GraphInspectorProps): ReactElement => {
   const [tab, setTab] = useState<GraphTab>("node");
   const snapshot = useGraphStore();
-  useEffect(() => {
-    ensureNetworkLoaded();
-  }, []);
-
   const derived = useMemo(() => deriveGraphView(snapshot), [snapshot]);
   const analysis = useMemo(
     () => deriveGraphAnalysis(derived.visibleNodes, derived.visibleEdges, snapshot.selectedTitle),
