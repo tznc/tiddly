@@ -1,15 +1,35 @@
 import { type RefObject, useEffect, useState } from "react";
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../components/alert-dialog";
 import { Button } from "../components/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/dialog";
 import { Input } from "../components/input";
-import { addBrowserWiki, browserWikis, browserWikiUrl, listedWikis, renameBrowserWiki } from "./browser-wikis";
+import { webDeleteWiki } from "../lib/api";
+import {
+  addBrowserWiki,
+  browserWikis,
+  browserWikiUrl,
+  listedWikis,
+  removeBrowserWiki,
+  renameBrowserWiki,
+} from "./browser-wikis";
+import { UNSAVED } from "./open-wiki";
 import { idbStorage } from "./wiki-storage";
 
 /** Web only: gives the wiki switcher in the iframe this browser's wikis
  * (`tiddly:wiki-list`, on `tiddly:request-wikis`), opens the one it picks
- * (`tiddly:open-wiki`), asks for a name on New wiki… (`tiddly:new-wiki`), and
- * keeps the open wiki's name on the list (`tiddly:wiki-title`). */
+ * (`tiddly:open-wiki`), asks for a name on New wiki… (`tiddly:new-wiki`),
+ * keeps the open wiki's name on the list (`tiddly:wiki-title`), and deletes
+ * the open wiki once confirmed (`tiddly:delete-wiki`). */
 export const BrowserWikisHost = ({
   frame,
   activeId,
@@ -17,10 +37,11 @@ export const BrowserWikisHost = ({
 }: {
   frame: RefObject<HTMLIFrameElement | null>;
   activeId: string;
-  go: (url: string) => void;
+  go: (url: string, replace?: boolean) => void;
 }) => {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
+  const [deleting, setDeleting] = useState<{ name: string; state?: "busy" | "failed" }>();
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -38,6 +59,9 @@ export const BrowserWikisHost = ({
       } else if (type === "tiddly:new-wiki") {
         setName("");
         setOpen(true);
+      } else if (type === "tiddly:delete-wiki") {
+        const wiki = browserWikis(localStorage).find((w) => w.id === activeId);
+        if (wiki) setDeleting({ name: wiki.name });
       }
     };
     window.addEventListener("message", onMessage);
@@ -50,41 +74,91 @@ export const BrowserWikisHost = ({
     go(browserWikiUrl(addBrowserWiki(localStorage, name)));
   };
 
+  const remove = async (name: string) => {
+    setDeleting({ name, state: "busy" });
+    try {
+      await webDeleteWiki();
+      removeBrowserWiki(localStorage, activeId);
+      const [next] = await listedWikis(localStorage, idbStorage, "");
+      go(browserWikiUrl(next?.id ?? UNSAVED), true);
+    } catch (error) {
+      console.error("[tiddly] could not delete the wiki", error);
+      setDeleting({ name, state: "failed" });
+    }
+  };
+
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent>
-        <form
-          className="grid gap-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (name.trim() && !taken) create();
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>New wiki</DialogTitle>
-          </DialogHeader>
-          <label htmlFor="new-wiki-name" className="grid gap-2 text-sm font-medium">
-            Name
-            <Input id="new-wiki-name" autoFocus value={name} onChange={(e) => setName(e.currentTarget.value)} />
-          </label>
-          <p className="text-sm text-muted-foreground">
-            The wiki is kept in this browser until you save it to your account.
-          </p>
-          {taken && (
-            <p role="alert" className="text-sm text-destructive">
-              You already have a wiki with this name.
+    <>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <form
+            className="grid gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (name.trim() && !taken) create();
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>New wiki</DialogTitle>
+            </DialogHeader>
+            <label htmlFor="new-wiki-name" className="grid gap-2 text-sm font-medium">
+              Name
+              <Input id="new-wiki-name" autoFocus value={name} onChange={(e) => setName(e.currentTarget.value)} />
+            </label>
+            <p className="text-sm text-muted-foreground">
+              The wiki is kept in this browser until you save it to your account.
             </p>
-          )}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={!name.trim() || taken}>
-              Create wiki
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+            {taken && (
+              <p role="alert" className="text-sm text-destructive">
+                You already have a wiki with this name.
+              </p>
+            )}
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={!name.trim() || taken}>
+                Create wiki
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <AlertDialog
+        open={!!deleting}
+        onOpenChange={(next) => {
+          if (!next && deleting?.state !== "busy") setDeleting(undefined);
+        }}
+      >
+        {deleting && (
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete “{deleting.name}”?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Its notes are kept only in this browser. You cannot get them back.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            {deleting.state === "failed" && (
+              <p role="alert" className="text-sm text-destructive">
+                The wiki could not be deleted. Try again.
+              </p>
+            )}
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={deleting.state === "busy"}>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                variant="destructive"
+                disabled={deleting.state === "busy"}
+                onClick={(event) => {
+                  event.preventDefault();
+                  void remove(deleting.name);
+                }}
+              >
+                {deleting.state === "busy" ? "Deleting…" : "Delete wiki"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        )}
+      </AlertDialog>
+    </>
   );
 };

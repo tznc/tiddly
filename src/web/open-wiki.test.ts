@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   accountWikiUrl,
+  deleteWiki,
   isBrowserWiki,
   moveBrowserWiki,
   resolveWiki,
@@ -114,6 +115,17 @@ describe("moveBrowserWiki", () => {
     await expect(moveBrowserWiki(storage, "unsaved", ID)).rejects.toThrow("storage is full");
     expect(records.get("files")).toBe("{}");
     expect(records.get("db")).toBe("outbox");
+  });
+});
+
+describe("deleteWiki", () => {
+  it("removes one wiki's notes and its sync records, never the keys or another wiki", async () => {
+    const records = new Set(["files", "db", "secrets", "local-a/files", "local-a/db"]);
+    const storage = { remove: async (key: string) => void records.delete(key) };
+    await deleteWiki(storage, "local-a");
+    expect([...records]).toEqual(["files", "db", "secrets"]);
+    await deleteWiki(storage, "unsaved");
+    expect([...records]).toEqual(["secrets"]);
   });
 });
 

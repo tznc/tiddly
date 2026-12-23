@@ -30,14 +30,26 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
  * wiki's records under the account wiki's id (open-wiki.ts). */
 const MOVE_TO_ACCOUNT = "web_move_to_account";
 
+/** Not a core command: Delete wiki… removes the open wiki's records. */
+const DELETE_WIKI = "web_delete_wiki";
+
 export const serveCore = (
   loadCore: () => Promise<WasmCore>,
   save: (saved: SavedWiki) => Promise<void>,
   moveTo: (wikiId: string) => Promise<void> = async () => {},
+  remove: () => Promise<void> = async () => {},
 ) => {
   let core: Promise<WasmCore> | undefined;
+  let deleted = false;
   const answer = async ({ id, cmd, args }: CoreRequest): Promise<CoreResponse> => {
     try {
+      // A late save would bring the wiki's notes back.
+      if (deleted) throw new Error("This wiki was deleted.");
+      if (cmd === DELETE_WIKI) {
+        await remove();
+        deleted = true;
+        return { id, result: "null" };
+      }
       if (cmd === MOVE_TO_ACCOUNT) {
         await moveTo((JSON.parse(args) as { wikiId: string }).wikiId);
         return { id, result: "null" };

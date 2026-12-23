@@ -21,7 +21,7 @@ import { SyncProvider } from "./sync/SyncProvider";
 import { applyThemeModeClass, THEME_MODE_STORAGE_KEY, THEME_TIDDLER_TITLE } from "./wiki/theme-mode";
 import { bridge, installTauriBridge, removeTauriBridge } from "./wiki/bridge";
 
-const goTo = (url: string) => window.location.assign(url);
+const goTo = (url: string, replace = false) => (replace ? window.location.replace(url) : window.location.assign(url));
 
 // Install the bridge on the parent window eagerly so window.parent.__TW_TAURI_BRIDGE__
 // is already set before any iframe element is created. This prevents a race where

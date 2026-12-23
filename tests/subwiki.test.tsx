@@ -136,6 +136,19 @@ describe("subwiki", () => {
     const asked = fromShell("tiddly:new-wiki");
     await user.click(newWiki);
     await expect(asked).resolves.toEqual({ type: "tiddly:new-wiki" });
+
+    await user.click(menuButton);
+    const remove = fromShell("tiddly:delete-wiki");
+    await user.click(await iframeQueries.findByRole("button", { name: "Delete wiki…" }));
+    await expect(remove).resolves.toEqual({ type: "tiddly:delete-wiki" });
+
+    iframeWin.postMessage(
+      { type: "tiddly:wiki-list", activeId: "6f1c2a8e", wikis: [{ id: local, name: "Recipes" }] },
+      "*",
+    );
+    await user.click(menuButton);
+    await iframeQueries.findByRole("button", { name: "New wiki…" });
+    await waitFor(() => expect(iframeQueries.queryByRole("button", { name: "Delete wiki…" })).toBeNull());
   });
 
   it("shows where a browser wiki is saved, and the save button, at the end of the top bar", async () => {

@@ -738,5 +738,8 @@ export const syncJoin = (remoteWikiId: string) => tauriInvoke<void>("sync_join",
 /** Web only: after Save to account, keeps the browser's records under the account wiki `wikiId`. */
 export const webMoveToAccount = (wikiId: string) => tauriInvoke<void>("web_move_to_account", { wikiId });
 
+/** Web only: removes the open wiki's records from this browser. */
+export const webDeleteWiki = () => tauriInvoke<void>("web_delete_wiki", {});
+
 /** Runs one push/pull round for the open wiki. */
 export const syncNow = () => tauriInvoke<SyncReport>("sync_now", withWindowLabel());
