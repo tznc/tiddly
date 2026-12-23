@@ -1,5 +1,6 @@
 declare const $tw: {
   browser?: boolean;
+  hooks?: { addHook(name: "th-navigating", hook: (event: { navigateTo?: string }) => unknown): void };
 };
 declare const require: TwRequire;
 declare const exports: Record<string, unknown>;
@@ -7,6 +8,7 @@ declare const exports: Record<string, unknown>;
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { CanvasPane } from "./canvas-pane";
+import { listCanvases, openCanvas } from "./canvas-wiki";
 import type { TwRequire } from "../lib/tw-widget";
 
 const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
@@ -48,4 +50,9 @@ class CanvasPaneWidget extends BaseWidget {
 
 if ($tw.browser) {
   exports["tiddly-canvas-pane"] = CanvasPaneWidget;
+  // A canvas opened from anywhere shows in the pane, beside its note in the river.
+  $tw.hooks?.addHook("th-navigating", (event) => {
+    if (event.navigateTo && listCanvases().includes(event.navigateTo)) openCanvas(event.navigateTo);
+    return event;
+  });
 }

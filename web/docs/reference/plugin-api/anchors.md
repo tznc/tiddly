@@ -28,8 +28,36 @@ tags: $:/tags/tiddly/anchor/sidebar-nav
 <$link to="Reading list" class="tiddly-nav-item">Reading list</$link>
 ```
 
-Create Reading list first. To remove the link, remove the tag or disable the contributing pack. For a dashboard tile use [HomeWidget](../plugins/tiddly-home.md). Header contributions can sit outside the story navigator, so test navigation from the actual location.
+Create Reading list first. To remove the link, remove the tag or disable the contributing pack. For a dashboard tile use [HomeWidget](../plugins/tiddly-dashboard.md). A link in any anchor opens its page.
 
+
+## Note types
+
+Tag a tiddler `$:/tags/tiddly/note-type` to offer a kind of note. The **New…** menu in the header and the [command palette](../plugins/tiddly-cmdk.md) list every kind. A disabled pack's kinds disappear.
+
+| Field | Meaning |
+| --- | --- |
+| `caption` | Name in the menu. Required. |
+| `description` | One line below the name. |
+| `icon` | [lucide](https://lucide.dev/icons) icon name, such as `chef-hat`. |
+| `order` | Number. Lower comes first; the default is 100. Note is always first. |
+| `command` | Command palette label. The default is `New` and the caption. |
+| `new-title` | Title of the new tiddler. `{YYYY-0MM-0DD}` becomes today's date. The default is the caption. |
+| `new-tags`, `new-text`, `new-<field>` | Every other field of the new tiddler. |
+| `if-exists` | `open` opens a tiddler that already has the title. Otherwise the new title gets a number. |
+| `focus` | `text` puts the cursor in the body. The default is the title. |
+
+```text
+title: $:/plugins/user/recipes/note-types/recipe
+tags: $:/tags/tiddly/note-type
+caption: Recipe
+description: Ingredients and steps
+icon: chef-hat
+new-title: New recipe
+new-tags: Recipe
+```
+
+A kind that needs more puts [action widgets](https://tiddlywiki.com/#ActionWidgets) in its text. They run only when the user picks the kind, and must create and open the tiddler. `<<noteTitle>>` holds a title that is free to use. System titles are refused and an existing tiddler is never overwritten.
 
 ## Verify registration and placement
 

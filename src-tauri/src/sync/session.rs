@@ -175,6 +175,18 @@ pub fn store_local_keys(
     secrets.set(&secret_name(user_id), &keys.to_bytes())
 }
 
+/// The identity secret of every account whose keys this device holds, signed in
+/// or not. Signing out removes them.
+pub fn stored_identities(secrets: &dyn SecretStore) -> Result<Vec<[u8; KEY_LEN]>, String> {
+    let names = secrets.names()?;
+    let stored = names.iter().filter(|name| name.starts_with(SECRET_PREFIX));
+    Ok(stored
+        .filter_map(|name| secrets.get(name).ok().flatten())
+        .filter_map(|bytes| LocalKeys::from_bytes(&bytes).ok())
+        .map(|keys| keys.identity.secret())
+        .collect())
+}
+
 /// The backup: the identity key and the recovery device.
 fn backup_bytes(identity: &IdentityKey, recovery_id: Uuid, recovery: &DeviceKeys) -> Vec<u8> {
     [

@@ -9,6 +9,9 @@
 mod anki;
 mod app_core;
 mod babel_trust;
+#[cfg(not(target_arch = "wasm32"))]
+#[doc(hidden)]
+pub mod bench;
 mod cite;
 mod cite_sources;
 pub mod graph;
@@ -22,9 +25,9 @@ mod workflows;
 pub type TwFields = std::collections::BTreeMap<String, String>;
 
 pub(crate) use app_core::{
-    tw_timestamp_now, AppResult, ExportMode, ExportSubwikiResponse, ExportTheme, PluginList,
-    SubwikiListResponse, SubwikiRecord, TwPutTiddlerResult, WikiSummary,
-    DEFAULT_DESKTOP_WINDOW_LABEL, DEFAULT_RECIPE, PLUGIN_DISABLED_PREFIX,
+    disabled_config_titles, tw_timestamp_now, AppResult, ExportMode, ExportSubwikiResponse,
+    ExportTheme, PluginList, SubwikiListResponse, SubwikiRecord, TwPutTiddlerResult, WikiSummary,
+    DEFAULT_DESKTOP_WINDOW_LABEL, DEFAULT_RECIPE,
 };
 pub use app_core::{AppCore, PlatformMode, SharedAppState};
 pub use web::{account_name, WebCore};

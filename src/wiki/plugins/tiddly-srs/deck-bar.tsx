@@ -87,7 +87,7 @@ function NewDeckDialog({
           </DialogDescription>
         </DialogHeader>
         <form
-          className="flex flex-col gap-3 py-2"
+          className="flex flex-col gap-3 pt-2"
           onSubmit={(event) => {
             event.preventDefault();
             save();
@@ -111,15 +111,15 @@ function NewDeckDialog({
               Matches {plural(counts.cards, "card")} in {plural(counts.notes, "note")}
             </p>
           )}
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={!canSave}>
+              Save deck
+            </Button>
+          </DialogFooter>
         </form>
-        <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button disabled={!canSave} onClick={save}>
-            Save deck
-          </Button>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

@@ -13,11 +13,7 @@ it("captures preview plugins badged in Settings > Plugins, and one turned off", 
   await wiki.open();
   const user = userEvent.setup();
   await act(async () => {
-    window.dispatchEvent(
-      new MessageEvent("message", {
-        data: { type: "tiddly:open-settings", tab: "plugins" },
-      }),
-    );
+    window.postMessage({ type: "tiddly:open-settings", tab: "plugins" }, "*");
   });
   const dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
   const agents = await dialog.findByRole("switch", { name: "AI Agents" });
