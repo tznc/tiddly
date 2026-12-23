@@ -299,6 +299,7 @@ function Header({
   const [exportBusy, setExportBusy] = useState(false);
   const [toast, setToast] = useState<{ message: string; outputDir: string } | null>(null);
   const menuRootRef = useRef<HTMLDivElement | null>(null);
+  const endRef = useRef<HTMLDivElement | null>(null);
   const isMobile = useIsMobile();
 
   useEffect(() => {
@@ -382,6 +383,18 @@ function Header({
     return () => window.removeEventListener("tiddly:open-configure-subwiki-modal", onOpenConfigure as EventListener);
   }, []);
 
+  // Plugins can add any number of buttons here; the search box gives way to them (base.css).
+  useEffect(() => {
+    const end = endRef.current;
+    if (!end || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      const width = [...end.children].reduce((sum, child) => sum + child.getBoundingClientRect().width, 0);
+      end.parentElement?.style.setProperty("--tb-end-content", `${Math.ceil(width) + 10}px`);
+    });
+    for (const child of end.children) observer.observe(child);
+    return () => observer.disconnect();
+  }, []);
+
   useEffect(() => {
     if (!menuOpen) return;
     const onDown = (event: MouseEvent) => {
@@ -454,7 +467,7 @@ function Header({
             type="button"
             onClick={() => setMenuOpen((open) => !open)}
           >
-            {heading || "TiddlyWiki"}
+            <span className="truncate">{heading || "TiddlyWiki"}</span>
             <ChevronDown
               aria-hidden
               className={cn(
@@ -535,50 +548,16 @@ function Header({
         </div>
       </div>
       <div className="tb-divider" />
-      <nav className="tb-crumb [-webkit-app-region:no-drag]" aria-label="Breadcrumb">
+      <nav className="tb-crumb" aria-label="Breadcrumb">
         {currentTiddler && (
           <>
-            <strong className="cursor-default truncate whitespace-nowrap">{crumbLabel(currentTiddler)}</strong>
+            <strong className="cursor-default truncate whitespace-nowrap [-webkit-app-region:no-drag]">
+              {crumbLabel(currentTiddler)}
+            </strong>
           </>
         )}
       </nav>
       <div className="tb-spacer" />
-      <Anchor name="header-actions" className="tb-anchor [-webkit-app-region:no-drag]" />
-      <div
-        className="tb-seg [-webkit-app-region:no-drag]"
-        role="group"
-        aria-label="Header controls"
-        data-tiddly-part="header:controls"
-      >
-        {hasView(GRAPH_VIEW_TITLE) && (
-          <button
-            className="tb-icon"
-            type="button"
-            aria-label="Graph view"
-            title="Graph"
-            onClick={() => navigateOpenSolo(GRAPH_VIEW_TITLE)}
-          >
-            <GraphIcon />
-            <span>Graph</span>
-          </button>
-        )}
-        {canToggleColorScheme && (
-          <Button
-            variant="ghost"
-            className="tb-icon tb-icon-only"
-            type="button"
-            aria-label={nextIsDarkMode ? "Switch to dark" : "Switch to light"}
-            title={nextIsDarkMode ? "Switch to dark" : "Switch to light"}
-            onClick={() => {
-              localStorage.setItem(THEME_MODE_STORAGE_KEY, String(!nextIsDarkMode));
-              applyThemeModeClass(nextIsDarkMode);
-              setIsDarkMode(nextIsDarkMode);
-            }}
-          >
-            {nextIsDarkMode ? <Moon aria-hidden size={13} /> : <Sun aria-hidden size={13} />}
-          </Button>
-        )}
-      </div>
       <button
         className="tb-search [-webkit-app-region:no-drag]"
         onClick={openCmdk}
@@ -590,6 +569,44 @@ function Header({
         <span>Search, jump, or run a command…</span>
         <span className="kbd">⌘K</span>
       </button>
+      <div className="tb-end" ref={endRef}>
+        <Anchor name="header-actions" className="tb-anchor [-webkit-app-region:no-drag]" />
+        <div
+          className="tb-seg [-webkit-app-region:no-drag]"
+          role="group"
+          aria-label="Header controls"
+          data-tiddly-part="header:controls"
+        >
+          {hasView(GRAPH_VIEW_TITLE) && (
+            <button
+              className="tb-icon"
+              type="button"
+              aria-label="Graph view"
+              title="Graph"
+              onClick={() => navigateOpenSolo(GRAPH_VIEW_TITLE)}
+            >
+              <GraphIcon />
+              <span>Graph</span>
+            </button>
+          )}
+          {canToggleColorScheme && (
+            <Button
+              variant="ghost"
+              className="tb-icon tb-icon-only"
+              type="button"
+              aria-label={nextIsDarkMode ? "Switch to dark" : "Switch to light"}
+              title={nextIsDarkMode ? "Switch to dark" : "Switch to light"}
+              onClick={() => {
+                localStorage.setItem(THEME_MODE_STORAGE_KEY, String(!nextIsDarkMode));
+                applyThemeModeClass(nextIsDarkMode);
+                setIsDarkMode(nextIsDarkMode);
+              }}
+            >
+              {nextIsDarkMode ? <Moon aria-hidden size={13} /> : <Sun aria-hidden size={13} />}
+            </Button>
+          )}
+        </div>
+      </div>
       {createOpen && (
         <div
           style={{
