@@ -92,7 +92,7 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
               className={`shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`}
               aria-hidden
             >
-              <ChevronRight size={14} />
+              <ChevronRight />
             </span>
             <span className="truncate font-medium text-foreground">{note.title}</span>
           </span>

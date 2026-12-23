@@ -40,6 +40,7 @@ describe("title field", () => {
         tiddlerExists: (title: string) => store.has(title),
         isShadowTiddler: () => false,
         filterTiddlers: () => [],
+        getTiddlersWithTag: () => [],
         relinkTiddler: () => {},
         addTiddler: (tiddler: FakeTiddler) => store.set(String(tiddler.fields.title), tiddler),
         deleteTiddler: (title: string) => store.delete(title),

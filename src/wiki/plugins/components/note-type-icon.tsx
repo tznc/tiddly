@@ -36,7 +36,7 @@ export function NoteTypeIcon({ name }: { name: string }): ReactElement {
 /** Marks a note in a list with its kind. */
 export function NoteKind({ type }: { type: Pick<NoteType, "icon" | "name"> }): ReactElement {
   return (
-    <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground [&_svg]:size-4">
+    <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
       <NoteTypeIcon name={type.icon} />
       {type.name}
     </span>

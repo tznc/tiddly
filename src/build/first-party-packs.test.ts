@@ -15,6 +15,15 @@ describe("parseTid", () => {
 });
 
 describe("foldIntoPluginPacks", () => {
+  it("packs tiddlers that keep the title of a renamed plugin", () => {
+    const files = new Map([["old.tid", "title: $:/plugins/tiddly-old/ui/View\n\nview"]]);
+    const { write } = foldIntoPluginPacks(files, [{ ...plugins[0], formerSlug: "tiddly-old" }]);
+    expect(write.map((file) => file.fileName)).toEqual(["tiddly-graph.plugin.tid"]);
+    expect(Object.keys(JSON.parse(parseTid(write[0].content).text).tiddlers)).toEqual([
+      "$:/plugins/tiddly-old/ui/View",
+    ]);
+  });
+
   it("folds a plugin's modules and template tiddlers into one JSON pack", () => {
     const files = new Map([
       [
