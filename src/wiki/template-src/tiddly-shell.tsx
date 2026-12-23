@@ -71,7 +71,7 @@ import { CANVAS_OPEN_STATE_TITLE, CANVAS_PANE_TITLE } from "../plugins/tiddly-ca
 import { openCanvasPane } from "../plugins/tiddly-canvas/canvas-wiki";
 import { TREE_VIEW_TITLE } from "../plugins/tiddly-tree/tree-core";
 import { WORKFLOWS_VIEW_TITLE } from "../plugins/tiddly-workflows/shared";
-import { GraphInspector } from "../plugins/tiddly-graph/graph";
+import { GraphInspector, useGraphSelectionCount } from "../plugins/tiddly-graph/graph";
 import { AiActionsMenu } from "../plugins/tiddly-ai/actions-menu";
 import { AgentDock, PLUGIN_INSTRUCTIONS, WIKI_SYSTEM_PROMPT } from "../plugins/tiddly-ai/agent-dock";
 import { AgentBoard, BOARD_VIEW_TITLE } from "../plugins/tiddly-ai/board";
@@ -113,6 +113,8 @@ import {
   SidebarSeparator,
   useSidebar,
 } from "../../components/sidebar";
+import { revealDetailsPanel, useDetailsPanelOpen } from "./details-panel";
+import { DetailsPanelToggle } from "./details-panel-toggle";
 import { formatInspectorTimestamp } from "./inspector-timestamp";
 import type { TwRequire } from "../plugins/lib/tw-widget";
 import { collectDrawingSvgs, loadSceneRenderer } from "../plugins/tiddly-excalidraw/export-svgs";
@@ -592,6 +594,7 @@ function Header({
         <span>Search, jump, or run a command…</span>
         <span className="kbd">⌘K</span>
       </button>
+      {!isMobile && <DetailsPanelToggle hasDetails={inspectedTitle($tw.wiki, currentTiddler) !== ""} />}
       {createOpen && (
         <div
           style={{
@@ -1707,13 +1710,31 @@ const watchAgentBoard = (api: TiddlyAiApi) => {
   }
 };
 
+/** The panel is the only place that shows a selected node, so selecting one brings a hidden panel back. */
+function GraphSelectionReveal(): null {
+  const count = useGraphSelectionCount();
+  const seen = useRef(count);
+  useEffect(() => {
+    if (count === seen.current) return;
+    seen.current = count;
+    // Not in the effect itself: revealing flushes a render, which React does not allow there.
+    queueMicrotask(revealDetailsPanel);
+  }, [count]);
+  return null;
+}
+
 /** The right-hand pane on desktop; on a phone, a sheet opened from a tiddler's More menu. */
 function Inspector({ focusedTitle, detailsTitle, closeDetails, navigate }: InspectorProps): ReactElement | null {
   const isMobile = useIsMobile();
+  const isOpen = useDetailsPanelOpen();
   const title = inspectedTitle($tw.wiki, (isMobile && detailsTitle) || focusedTitle);
   if (!isMobile)
     return title ? (
-      <InspectorPanel focusedTitle={title} navigate={navigate} className="w-[304px] shrink-0 border-l" />
+      // Hidden, not unmounted, so the panel comes back on the tab it was on.
+      <div className={cn("h-full", isOpen ? "flex" : "hidden")}>
+        {title === GRAPH_VIEW_TITLE && <GraphSelectionReveal />}
+        <InspectorPanel focusedTitle={title} navigate={navigate} className="w-[304px] shrink-0 border-l" />
+      </div>
     ) : null;
   return (
     <Sheet open={detailsTitle !== "" && title !== ""} onOpenChange={(open) => !open && closeDetails()}>
