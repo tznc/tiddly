@@ -3,11 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
 import App from "../src/App";
-import { twPutTiddler } from "../src/lib/api";
+import { subwikiAdd, subwikiSwitch, twPutTiddler } from "../src/lib/api";
 import { resetTauriMocks, setCommandHandler } from "./setup";
 import { TestWiki } from "./test-utils";
 
 const calls: Record<string, unknown>[] = [];
+let published: Record<string, unknown>[] = [];
 vi.mock("@tauri-apps/plugin-deep-link", () => ({
   getCurrent: vi.fn(async () => null),
   onOpenUrl: vi.fn(async () => () => {}),
@@ -16,7 +17,7 @@ vi.mock("../src/sync/auth", async (importOriginal) => {
   const table = (rows: unknown) => ({
     select: () => ({
       maybeSingle: async () => ({ data: rows, error: null }),
-      order: async () => ({ data: [], error: null }),
+      order: async () => ({ data: published, error: null }),
     }),
   });
   return {
@@ -45,8 +46,9 @@ vi.mock("../src/sync/auth", async (importOriginal) => {
 });
 
 afterEach(() => {
-  calls.length = 0;
   cleanup();
+  calls.length = 0;
+  published = [];
   resetTauriMocks();
 });
 
@@ -78,6 +80,48 @@ it("opens from the wiki, previews the real tiddlers and publishes them", async (
   session.iframe && wiki.disposeWikiShellIframe();
 }, 90000);
 
+it("proposes an address and a home page, and says when the first upload fails", async () => {
+  setCommandHandler("publish_upload", () => {
+    published = [
+      { slug: "notizen-fur-arzte", mode: "static", published_at: null, size_bytes: 0, current_version: null },
+    ];
+    throw new Error("The connection was lost");
+  });
+  render(<App />);
+  const wiki = new TestWiki();
+  await wiki.open();
+  await twPutTiddler("$:/SiteTitle", { title: "$:/SiteTitle", text: "Notizen für Ärzte 日本" });
+  await twPutTiddler("Tomatoes", { title: "Tomatoes", text: "Stake them early." });
+
+  window.postMessage({ type: "tiddly:open-publish" }, "*");
+  const dialog = await screen.findByRole("dialog", { name: "Publish to the web" });
+  await within(dialog).findByText("Notizen für Ärzte 日本");
+  expect((within(dialog).getByLabelText("Address") as HTMLInputElement).value).toBe("notizen-fur-arzte");
+  const home = within(dialog).getByLabelText("Home page") as HTMLSelectElement;
+  expect([...home.options].map((o) => o.value)).toEqual(["", "GettingStarted", "Tomatoes"]);
+  expect(home.value).toBe("");
+
+  await userEvent.setup().click(within(dialog).getByRole("button", { name: "Publish" }));
+  expect((await within(dialog).findByRole("alert")).textContent).toContain("The connection was lost");
+  await within(dialog).findByText(/Not live yet/);
+  expect(within(dialog).queryByRole("button", { name: "Republish" })).toBeNull();
+  wiki.disposeWikiShellIframe();
+}, 90000);
+
+it("names the sub wiki that is open", async () => {
+  render(<App />);
+  const wiki = new TestWiki();
+  await wiki.open();
+  const recipes = await subwikiAdd("Recipes", `${wiki.rootPath}/recipes`);
+  await subwikiSwitch(recipes.id);
+
+  window.postMessage({ type: "tiddly:open-publish" }, "*");
+  const dialog = await screen.findByRole("dialog", { name: "Publish to the web" });
+  await within(dialog).findByText("Recipes");
+  expect((within(dialog).getByLabelText("Address") as HTMLInputElement).value).toBe("recipes");
+  wiki.disposeWikiShellIframe();
+}, 90000);
+
 it("publishes a wiki with a drawing and app pages, and names those tiddlers", async () => {
   const uploads: { url: string; body: string }[] = [];
   setCommandHandler("publish_upload", (args) => {
@@ -93,7 +137,7 @@ it("publishes a wiki with a drawing and app pages, and names those tiddlers", as
 
   window.postMessage({ type: "tiddly:open-publish" }, "*");
   const dialog = await screen.findByRole("dialog", { name: "Publish to the web" });
-  await within(dialog).findByText("Sketch");
+  await within(dialog).findByText("Sketch", { selector: "li" });
   await userEvent.setup().click(within(dialog).getByRole("button", { name: "Publish" }));
   const affected = await within(dialog).findByRole("list", { name: "Have a note on the site" });
   expect(affected.textContent).toBe("SketchWeek");

@@ -1,8 +1,18 @@
 // @vitest-environment node
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { buildInteractiveSite, buildStaticSite, pageSlugs, selectTiddlers, type SiteOptions, type Tw } from "./site";
+import {
+  buildInteractiveSite,
+  buildStaticSite,
+  defaultHome,
+  pageSlugs,
+  selectTiddlers,
+  type SiteOptions,
+  type Tw,
+  WELCOME_TEXTS,
+} from "./site";
 
 const require = createRequire(import.meta.url);
 let tw: Tw;
@@ -200,5 +210,53 @@ describe("buildInteractiveSite", () => {
     expect(site["index.html"]).toContain("Getting Started");
     expect(site["index.html"]).not.toContain("launch codes");
     expect(site["index.html"]).not.toContain("Draft of");
+  });
+});
+
+describe("the home page", () => {
+  const welcome = { title: "GettingStarted", text: WELCOME_TEXTS[0] };
+  const opens = (text: string) => ({ title: "$:/DefaultTiddlers", text });
+  const starter = [welcome, { title: "Tomatoes", text: "Stake them early." }, opens("[[GettingStarted]]")];
+  const homeOf = (list: { title: string; text: string }[]) =>
+    defaultHome(tw, list, selectTiddlers(list, ["private"]).included);
+  const defaultsIn = (html: string) => {
+    const w = new tw.Wiki();
+    const store = JSON.parse(html.match(/<script class="tiddlywiki-tiddler-store"[^>]*>([\s\S]*?)<\/script>/)![1]);
+    for (const t of store) w.addTiddler(t);
+    return w.filterTiddlers("[{$:/DefaultTiddlers}enlist-input[]]");
+  };
+
+  it("is the first default tiddler, but never the unedited welcome note", () => {
+    expect(homeOf(tiddlers)).toBe("Home");
+    expect(homeOf(starter)).toBe("");
+    expect(homeOf([{ ...welcome, text: "My garden diary" }, ...starter.slice(1)])).toBe("GettingStarted");
+    expect(homeOf([...starter.slice(0, 2), opens("GettingStarted Tomatoes")])).toBe("Tomatoes");
+    expect(homeOf([starter[1], { title: "$:/config/Start", text: "Tomatoes" }, opens("[{$:/config/Start}]")])).toBe(
+      "Tomatoes",
+    );
+  });
+
+  it("falls back to the list of pages", () => {
+    const { files } = buildStaticSite(tw, starter, OPTIONS);
+    expect(files["index.html"]).not.toContain("Welcome to your local TiddlyWiki");
+    expect(files["index.html"]).toContain('<a href="tomatoes/">Tomatoes</a>');
+    const interactive = buildInteractiveSite(tw, starter, { ...OPTIONS, mode: "interactive" }).files;
+    expect(defaultsIn(interactive["index.html"])).toEqual([]);
+  });
+
+  it("is the chosen note in both formats", () => {
+    const options = { ...OPTIONS, home: "Getting Started" };
+    expect(buildStaticSite(tw, tiddlers, options).files["index.html"]).toMatch(/<article>\s*<h1[^>]*>Steps/);
+    expect(defaultsIn(buildInteractiveSite(tw, tiddlers, options).files["index.html"])).toEqual(["Getting Started"]);
+    const leftOut = buildStaticSite(tw, tiddlers, { ...OPTIONS, home: "Secret Plan" }).files;
+    expect(leftOut["index.html"]).not.toContain("<article>");
+  });
+
+  it("knows every welcome text the app writes", () => {
+    const rust = ["src-tauri/src/app_core/mod.rs", "src-tauri/src/web.rs"]
+      .map((path) => readFileSync(path, "utf8").replace(/\\\n\s*/g, ""))
+      .join("\n");
+    for (const text of WELCOME_TEXTS) expect(rust).toContain(JSON.stringify(text));
+    expect(rust.match(/"Welcome to (your|Tiddly)/g)).toHaveLength(WELCOME_TEXTS.length);
   });
 });

@@ -56,6 +56,8 @@ const Harness = ({ gate }: { gate: Promise<void> }) => {
       onOpenChange={() => {}}
       signedIn
       username={username}
+      wikiName="Garden Notes"
+      defaultHome="Home"
       defaultSlug="notes"
       published={published}
       selection={selection}
@@ -121,7 +123,7 @@ it("captures claiming a username, previewing and publishing", async () => {
     name: "publish-04-live",
     expectations: [
       "'Live at https://pub.tiddly.app/alice/notes/' shows as a link, and a box below it says which tiddlers show a note: Garden Sketch and This Week.",
-      "The button now reads Republish, and 'Your published wikis' lists pub.tiddly.app/alice/notes/ (pages) with an Unpublish button.",
+      "The button now reads Republish, and 'Your published wikis' lists pub.tiddly.app/alice/notes/ as a link with Copy link and Unpublish buttons.",
     ],
   });
 }, 60000);
@@ -136,7 +138,7 @@ it("captures the Publish dialog over a real wiki", async () => {
 
   window.postMessage({ type: "tiddly:open-publish" }, "*");
   const dialog = await screen.findByRole("dialog", { name: "Publish to the web" });
-  await within(dialog).findByText("Tomatoes");
+  await within(dialog).findByText("Tomatoes", { selector: "li" });
   await userEvent.setup().click(within(dialog).getByText(/left out/));
   await within(dialog).findByText(/Seed Budget/);
   await captureDocument(document, {
