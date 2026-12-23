@@ -6,7 +6,8 @@ import { buildSearchEntries } from "./search-entries";
 import { toPlainSnippet } from "./snippet";
 import { listPaletteCommands, type PaletteCommand } from "./commands";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
-import { listNoteTypes, NEW_NOTE_EVENT, type NoteType, type NoteTypeWiki } from "../lib/note-types";
+import { NoteKind } from "../components/note-type-icon";
+import { listNoteTypes, NEW_NOTE_EVENT, noteTypeOf, type NoteType, type NoteTypeWiki } from "../lib/note-types";
 import { canPublish, openPublish, PUBLISH_LABEL } from "../lib/publish-entry";
 import type { TwRequire } from "../lib/tw-widget";
 
@@ -149,6 +150,11 @@ function Palette({ navigate }: PaletteProps): ReactElement {
     ...noteTypes.map((type) => ({ id: `new:${type.id}`, label: type.command, run: () => create(type) })),
     ...(canPublish() ? [{ id: "publish", label: PUBLISH_LABEL, run: openPublish }] : []),
   ].filter((action) => matches(action.label));
+  const kindOf = (title: string) => noteTypeOf(noteTypes, $tw.wiki.getTiddler(title)?.fields ?? {});
+  const kindMark = (title: string) => {
+    const kind = kindOf(title);
+    return kind && <NoteKind type={kind} />;
+  };
   const pendingOptions = pending?.options?.(target, query) ?? [];
 
   const closeAndReset = () => {
@@ -304,7 +310,8 @@ function Palette({ navigate }: PaletteProps): ReactElement {
                               </span>
                             ) : null}
                           </span>
-                          {entry.snippet ? (
+                          {kindMark(entry.title)}
+                          {entry.snippet && !kindOf(entry.title)?.fields.type?.startsWith("application/") ? (
                             <span className="text-[11.5px] text-muted-foreground overflow-hidden text-ellipsis whitespace-nowrap max-w-[200px]">
                               {toPlainSnippet(entry.snippet)}
                             </span>
@@ -324,6 +331,7 @@ function Palette({ navigate }: PaletteProps): ReactElement {
                           <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
                             {entry.title}
                           </span>
+                          {kindMark(entry.title)}
                         </Command.Item>
                       ))}
                 </Command.Group>

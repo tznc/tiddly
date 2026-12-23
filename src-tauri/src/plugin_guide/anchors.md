@@ -89,6 +89,9 @@ can create. Disabling the plugin removes the entry. Fields:
       "new-text": "! Ingredients\n\n! Steps"
     }
 
+All and search show the kind of a note that has every tag in `new-tags`. A kind without tags is
+known by its `new-type`, unless that is a text type.
+
 A kind that needs more puts action wikitext in its text. It then creates and opens the tiddler
 itself; `<<noteTitle>>` is a title that is free to use. The actions run only when the user picks
 the entry:
