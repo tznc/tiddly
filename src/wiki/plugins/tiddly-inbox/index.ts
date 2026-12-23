@@ -73,6 +73,7 @@ interface WidgetInstance {
   refresh?(changedTiddlers: Record<string, boolean>): boolean;
   render(parent: Element, nextSibling: Element | null): void;
   execute(): void;
+  dispatchEvent(event: Record<string, unknown>): boolean;
   domNodes: Element[];
   parentDomNode?: Element | null;
   invokeAction(triggeringWidget: unknown, event: unknown): boolean;
@@ -476,7 +477,7 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     item.dataset.tiddlyPart = "inbox:item";
     item.dataset.tiddlyTitle = title;
     item.onclick = () => {
-      $tw.rootWidget.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+      this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
     };
     const head = document.createElement("div");
     head.style.cssText = "display:flex;justify-content:space-between;gap:10px;align-items:flex-start;";
@@ -485,7 +486,7 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     hTitle.style.cursor = "pointer";
     hTitle.onclick = (event) => {
       event.stopPropagation();
-      $tw.rootWidget.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+      this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
     };
     const actions = document.createElement("div");
     actions.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";

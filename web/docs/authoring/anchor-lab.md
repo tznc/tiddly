@@ -4,7 +4,7 @@ description: Try all eight Tiddly UI anchors with one downloadable TiddlyWiki pa
 
 # Test all eight UI anchors
 
-Use the [two Reading notes](./first-plugin.md#prepare-two-notes) and create an ordinary tiddler called Reading list. Enable Inbox, Agents and Calendar in the practice wiki if available. The example only contributes display elements. Opening a tab or viewing a column does not run an agent.
+Use the [two Reading notes](./first-plugin.md#prepare-two-notes) and create an ordinary tiddler called Reading list. Enable Inbox, AI Agents and Calendar in the practice wiki if available. The example only contributes display elements. Opening a tab or viewing a column does not run an agent.
 
 <a href="/examples/reading-anchors.tid" download>Download reading-anchors.tid</a>. Inspect and [approve the pack](../guides/review-plugins.md). Each inner tiddler has one tag made by appending the name below to `$:/tags/tiddly/anchor/`.
 
