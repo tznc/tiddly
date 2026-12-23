@@ -72,6 +72,17 @@ describe("plugin safe mode", () => {
     stop();
   });
 
+  it("does not take the browser's layout notice for a broken plugin, and still reports the next error", async () => {
+    const { posted, stop } = collectMessages();
+    const frameWindow = runPreloadInFrame([{ title: PACK, text: "{}" }]);
+    const notice = "ResizeObserver loop completed with undelivered notifications.";
+
+    for (const message of [notice, "boom"]) frameWindow.dispatchEvent(new ErrorEvent("error", { message }));
+
+    await waitFor(() => expect(posted).toEqual([{ type: "tiddly:boot-error", message: "boom" }]));
+    stop();
+  });
+
   it.each([
     ["before the page is drawn", "startup"],
     ["after the page is drawn", "render"],
