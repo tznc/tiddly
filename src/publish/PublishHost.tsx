@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 
-import { publishTiddlers, publishUploadProgress } from "../lib/api";
+import { publishTiddlers, publishUploadProgress, subwikiList } from "../lib/api";
 import { supabase } from "../sync/auth";
+import { addressFor } from "./address";
 import { claimUsername, publishWiki, unpublishWiki, type PublishOptions } from "./client";
 import { listPublished, type PublishedWiki, supabasePublishDeps } from "./deps";
 import { PublishDialog, type PublishProgress } from "./PublishDialog";
-import { pageSlugs, selectTiddlers, type Fields, type Selection } from "./site";
+import { defaultHome, selectTiddlers, type Fields, type Selection } from "./site";
 
 /** Emitted by the native File > Publish… menu item. */
 export const OPEN_PUBLISH_EVENT = "open-publish";
@@ -14,13 +15,11 @@ export const OPEN_PUBLISH_EVENT = "open-publish";
 const wikiIframe = () => document.querySelector<HTMLIFrameElement>('iframe[title="TiddlyWiki"]');
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-const slugFor = (tiddlers: Fields[]) => {
-  const title = tiddlers.find((t) => t.title === "$:/SiteTitle")?.text?.trim() || "wiki";
-  return (
-    pageSlugs([title])
-      .get(title)!
-      .replace(/[^a-z0-9-]/g, "") || "wiki"
-  );
+/** The open sub wiki's name, or the main wiki's title. */
+const openWikiName = async (tiddlers: Fields[]) => {
+  const { activeSubwikiId, subwikis } = await subwikiList();
+  const subwiki = subwikis.find((w) => w.id === activeSubwikiId);
+  return subwiki?.name ?? tiddlers.find((t) => t.title === "$:/SiteTitle")?.text?.trim() ?? "";
 };
 
 /** Binds the publish dialog to Supabase, the publish client and the open wiki. */
@@ -30,7 +29,9 @@ export const PublishHost = () => {
   const [username, setUsername] = useState<string | null>(null);
   const [published, setPublished] = useState<PublishedWiki[]>([]);
   const [tiddlers, setTiddlers] = useState<Fields[]>([]);
+  const [wikiName, setWikiName] = useState("");
   const [selection, setSelection] = useState<Selection | null>(null);
+  const [home, setHome] = useState("");
   const [progress, setProgress] = useState<PublishProgress | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -58,18 +59,25 @@ export const PublishHost = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const preview = (all: Fields[], excludeTags: string[]) => {
+    const next = selectTiddlers(all, excludeTags);
+    setSelection(next);
+    setHome(deps ? defaultHome(deps.tw(), all, next.included) : "");
+  };
+
   useEffect(() => {
     if (!open) return;
     setResult(null);
     setError(null);
     refresh().catch((e) => setError(message(e)));
-    publishTiddlers().then(
-      (all) => {
+    publishTiddlers()
+      .then(async (all) => {
+        setWikiName(await openWikiName(all));
         setTiddlers(all);
-        setSelection(selectTiddlers(all, ["private"]));
-      },
-      (e) => setError(message(e)),
-    );
+        preview(all, ["private"]);
+      })
+      .catch((e) => setError(message(e)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, refresh]);
 
   if (!supabase || !deps) return null;
@@ -102,10 +110,11 @@ export const PublishHost = () => {
           setProgress({ step });
         });
         setResult(url);
-        setPublished(await listPublished(supabase!));
       } finally {
         clearInterval(timer);
         setProgress(null);
+        // After a failure too: the address is taken, but nothing is live there yet.
+        await listPublished(supabase!).then(setPublished, () => {});
       }
     });
 
@@ -115,7 +124,9 @@ export const PublishHost = () => {
       onOpenChange={setOpen}
       signedIn={signedIn}
       username={username}
-      defaultSlug={slugFor(tiddlers)}
+      wikiName={wikiName}
+      defaultSlug={addressFor(wikiName)}
+      defaultHome={home}
       published={published}
       selection={selection}
       progress={progress}
@@ -126,7 +137,7 @@ export const PublishHost = () => {
         window.postMessage({ type: "tiddly:open-sync" }, "*");
       }}
       onClaim={(name) => run(async () => setUsername(await claimUsername(deps, name)))}
-      onPreview={(tags) => setSelection(selectTiddlers(tiddlers, tags))}
+      onPreview={(tags) => preview(tiddlers, tags)}
       onPublish={onPublish}
       onUnpublish={(slug) =>
         run(async () => {
