@@ -145,7 +145,7 @@ NewZettelWidget.prototype.invokeAction = function (this: WidgetInstance & NewZet
     }),
   );
   addTitleToStoryTop(wiki, this.storyTitle, title);
-  $tw.rootWidget.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+  this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
   return true;
 };
@@ -275,7 +275,7 @@ RandomZettelWidget.prototype.invokeAction = function (this: WidgetInstance & Ran
   const target = pickRandomZettelTitle(titles, this.actionTiddler);
   if (!target) return true;
   addTitleToStoryTop(wiki, this.storyTitle, target);
-  $tw.rootWidget.dispatchEvent({ type: "tm-navigate", navigateTo: target });
+  this.dispatchEvent({ type: "tm-navigate", navigateTo: target });
   return true;
 };
 
@@ -334,6 +334,7 @@ ZettelkastenManagerWidget.prototype.renderList = function (this: ZettelkastenMan
   const tab = this.zettelTab ?? "all";
   const titles = tab === "all" ? allTitles : groups[tab];
   const self = this;
+  const dispatchEvent = this.dispatchEvent.bind(this);
 
   const rerender = () => {
     container.replaceChildren();
@@ -355,6 +356,7 @@ ZettelkastenManagerWidget.prototype.renderList = function (this: ZettelkastenMan
     capture.appendChild(
       mkBtn(`New ${TAB_LABELS[zettelType]}`, () => {
         NewZettelWidget.prototype.invokeAction.call({
+          dispatchEvent,
           wiki,
           zettelType,
           storyTitle: "$:/StoryList",
@@ -365,6 +367,7 @@ ZettelkastenManagerWidget.prototype.renderList = function (this: ZettelkastenMan
   capture.appendChild(
     mkBtn("Rediscover a note", () => {
       RandomZettelWidget.prototype.invokeAction.call({
+        dispatchEvent,
         wiki,
         actionTiddler: undefined,
         storyTitle: "$:/StoryList",
@@ -414,7 +417,7 @@ ZettelkastenManagerWidget.prototype.renderList = function (this: ZettelkastenMan
     row.style.cssText =
       "display:flex;justify-content:space-between;gap:10px;align-items:center;border:1px solid var(--border);border-radius:10px;padding:8px 12px;cursor:pointer;";
     row.onclick = () => {
-      $tw.rootWidget.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+      this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
     };
     const label = document.createElement("span");
     label.textContent = title;
@@ -468,6 +471,7 @@ ZettelkastenHomeWidget.prototype.refresh = function (
 
 ZettelkastenHomeWidget.prototype.renderSummary = function (this: ZettelkastenHomeInstance, container: HTMLElement) {
   const wiki = this.wiki;
+  const dispatchEvent = this.dispatchEvent.bind(this);
   const titles = listZettelTitles(wiki);
   const groups = groupZettelsByType(titles, (title) => wiki.getTiddler(title)?.fields);
 
@@ -482,6 +486,7 @@ ZettelkastenHomeWidget.prototype.renderSummary = function (this: ZettelkastenHom
   const actions = [
     tileButton("New Zettel", () => {
       NewZettelWidget.prototype.invokeAction.call({
+        dispatchEvent,
         wiki,
         zettelType: DEFAULT_ZETTEL_TYPE,
         storyTitle: "$:/StoryList",
@@ -492,6 +497,7 @@ ZettelkastenHomeWidget.prototype.renderSummary = function (this: ZettelkastenHom
     actions.push(
       tileButton("Rediscover a note", () => {
         RandomZettelWidget.prototype.invokeAction.call({
+          dispatchEvent,
           wiki,
           actionTiddler: undefined,
           storyTitle: "$:/StoryList",
