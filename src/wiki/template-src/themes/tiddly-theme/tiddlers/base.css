@@ -338,6 +338,32 @@ a {
   display: contents;
 }
 
+/* Web app: where the wiki is kept, and the button that saves it to an account. */
+.tb-save {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.tb-save-action {
+  height: 26px;
+  padding: 0 12px;
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.tb-save-action:hover {
+  background: color-mix(in srgb, var(--primary) 88%, black);
+  color: var(--primary-foreground);
+}
+
 .tb-brand {
   flex-shrink: 1;
   min-width: 0;
@@ -371,6 +397,34 @@ a {
     min-width: 0;
     height: 28px;
     padding: 0;
+  }
+
+  /* The save line takes a second row, so nothing leaves the screen. */
+  .tb:has(> .tb-end > .tb-save) {
+    flex-wrap: wrap;
+    row-gap: 0;
+    height: auto;
+    min-height: 40px;
+  }
+
+  .tb:has(> .tb-end > .tb-save) .tb-brand {
+    flex: 1 1 0;
+    height: 40px;
+  }
+
+  .tb-save {
+    order: 2;
+    flex: 0 0 calc(100% + 24px);
+    justify-content: space-between;
+    margin: 0 -12px;
+    padding: 4px 12px;
+    border-top: 0.5px solid var(--border);
+    font-size: 13px;
+  }
+
+  .tb-save-action {
+    height: 44px;
+    font-size: 14px;
   }
 }
 
@@ -518,6 +572,12 @@ a {
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.river-menu-separator {
+  height: 0.5px;
+  margin: 6px 0;
+  background: var(--border);
 }
 
 .river-menu-item:hover {

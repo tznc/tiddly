@@ -1,57 +1,47 @@
-import { useEffect } from "react";
+import { type RefObject, useEffect, useState } from "react";
 
-import { Button } from "../components/button";
 import { syncJoin } from "../lib/api";
 import { openedWiki, shouldJoin, UNSAVED } from "../web/open-wiki";
 import { useSync } from "./SyncProvider";
 
-/** Web only: the browser wiki is kept in IndexedDB until it syncs to an
- * account; an account wiki opened here needs a sign-in first. Hidden until
- * the sync status is known (`undefined`) and once linked. */
-export const SaveToAccountBanner = ({
-  linkedWikiId,
-  accountWiki = false,
-  onSave,
-}: {
-  linkedWikiId: string | null | undefined;
-  accountWiki?: boolean;
-  onSave: () => void;
-}) =>
-  linkedWikiId === null ? (
-    <div
-      role="status"
-      className="flex items-center justify-between gap-4 border-b border-border bg-muted px-4 py-2 text-sm"
-    >
-      <span>
-        {accountWiki
-          ? "Connect this browser to your account to open this wiki."
-          : "This wiki is saved in this browser only."}
-      </span>
-      <Button size="sm" onClick={onSave}>
-        {accountWiki ? "Connect" : "Save to account"}
-      </Button>
-    </div>
-  ) : null;
+/** Web only: what the top bar says about where the wiki is kept, and its
+ * button. The browser wiki is kept in IndexedDB until it syncs to an account;
+ * an account wiki opened here needs a sign-in first. `null` (nothing shown)
+ * until the sync status is known (`undefined`) and once linked. */
+export const saveState = (linkedWikiId: string | null | undefined, accountWiki = false) => {
+  if (linkedWikiId !== null) return null;
+  return accountWiki
+    ? { status: "Not connected yet", action: "Connect to account" }
+    : { status: "Saved in this browser", action: "Save to account" };
+};
 
-/** The banner for the open wiki; opens the sync panel (SyncPanelHost). */
-export const SaveToAccount = () => {
+/** Sends the save state into the wiki iframe, where the top bar draws it; its
+ * button opens the sync panel (SyncPanelHost). The top bar asks for the state
+ * once it mounts (`tiddly:request-save-state`). */
+export const SaveToAccount = ({ frame }: { frame: RefObject<HTMLIFrameElement | null> }) => {
   const sync = useSync();
   const status = sync?.state.status ?? null;
-  const join = import.meta.env.MODE === "web" && shouldJoin(openedWiki.id, status);
+  const web = import.meta.env.MODE === "web";
+  const join = web && shouldJoin(openedWiki.id, status);
+  const [joinFailed, setJoinFailed] = useState(false);
+  const shown = web && sync && status && (!join || joinFailed);
+  const state = shown ? saveState(status.linkedWikiId, openedWiki.id !== UNSAVED) : null;
 
   useEffect(() => {
     if (!join || !sync) return;
-    syncJoin(openedWiki.id).then(sync.driver.requestNow, (error: unknown) =>
-      console.error("[tiddly] sync: could not open the account wiki", error),
-    );
+    syncJoin(openedWiki.id).then(sync.driver.requestNow, (error: unknown) => {
+      console.error("[tiddly] sync: could not open the account wiki", error);
+      setJoinFailed(true);
+    });
   }, [join]);
 
-  if (import.meta.env.MODE !== "web" || !sync || join) return null;
-  return (
-    <SaveToAccountBanner
-      linkedWikiId={status ? status.linkedWikiId : undefined}
-      accountWiki={openedWiki.id !== UNSAVED}
-      onSave={() => window.postMessage({ type: "tiddly:open-sync" }, "*")}
-    />
-  );
+  useEffect(() => {
+    const send = () => frame.current?.contentWindow?.postMessage({ type: "tiddly:save-state", state }, "*");
+    send();
+    const onMessage = (event: MessageEvent) => event.data?.type === "tiddly:request-save-state" && send();
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [state?.action]);
+
+  return null;
 };
