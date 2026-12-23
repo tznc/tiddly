@@ -9,9 +9,6 @@ export const TRASH_STORE_TITLE = "$:/TiddlyTrash" as const;
 
 export const TRASH_VIEW_TITLE = "$:/plugins/tiddly-trash/ui/TrashView" as const;
 export const INBOX_VIEW_TITLE = "$:/plugins/tiddly-inbox/ui/InboxView" as const;
-export const JOURNAL_VIEW_TITLE = "$:/plugins/tiddly-inbox/ui/JournalView" as const;
-/** When text is `yes`, the journal pager is shown and the story lists journal entries only. */
-export const JOURNAL_MODE_STATE_TITLE = "$:/state/tiddly-ui/journal-mode" as const;
 export const INBOX_LABEL = "inbox" as const;
 export const ARCHIVE_LABEL = "archive" as const;
 export const SNOOZE_UNTIL_FIELD = "inbox-snooze-until" as const;
@@ -21,6 +18,8 @@ export type TrashItemV1 = {
   /** Snapshot of tiddler fields at trash time (stringified values). */
   fields: Record<string, string | undefined>;
   trashedAt: string;
+  /** Snapshots of the tree cards that went to trash with this tiddler. */
+  cards?: Record<string, string | undefined>[];
 };
 
 //@ skip
@@ -56,19 +55,20 @@ export function serializeStore(store: TrashStoreV1): string {
   return JSON.stringify(store, null, 2);
 }
 
-/** The first note keeps its title as the key. Later ones get a free key, so no entry is overwritten. */
+/** The first note keeps its title as the key. Later ones get a free key, so no entry or its cards are overwritten. */
 export function upsertItem(
   store: TrashStoreV1,
   title: string,
   fields: Record<string, string | undefined>,
   trashedAt: string,
+  cards: Record<string, string | undefined>[] = [],
 ): TrashStoreV1 {
   const key = uniqueRestoreTitle(title, new Set(Object.keys(store.items)));
   return {
     version: 1,
     items: {
       ...store.items,
-      [key]: { fields: { ...fields }, trashedAt },
+      [key]: { fields: { ...fields }, trashedAt, ...(cards.length ? { cards } : {}) },
     },
   };
 }

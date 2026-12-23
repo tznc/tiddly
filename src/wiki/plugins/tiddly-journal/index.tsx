@@ -5,8 +5,8 @@
 import { createRoot, type Root } from "react-dom/client";
 import type { TwRequire, TwWidget } from "../lib/tw-widget";
 import { formatDayKeyLocal } from "../tiddly-calendar/calendar-core";
-import { JOURNAL_VIEW_TITLE, type JournalTw, prepareEntry, readJournal } from "./journal-core";
-import { readUnwrittenNote } from "../unwritten-note";
+import { type Journal, JOURNAL_VIEW_TITLE, type JournalTw, prepareEntry, readJournal } from "./journal-core";
+import { discardUnwrittenNote, readUnwrittenNote } from "../unwritten-note";
 import { JournalPage } from "./journal-page";
 
 declare const require: TwRequire;
@@ -14,6 +14,7 @@ declare const exports: Record<string, unknown>;
 declare const $tw: JournalTw & {
   browser?: boolean;
   wiki: {
+    addEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
     getTiddlerList(title: string): string[];
     isShadowTiddler(title: string): boolean;
     makeTranscludeWidget(title: string, options: Record<string, unknown>): TwWidget;
@@ -22,14 +23,20 @@ declare const $tw: JournalTw & {
 };
 
 const EDITOR_TITLE = "$:/plugins/tiddly-editor/ViewTemplateBody";
+/** The page's old title, and the state that used to open it. Other plugins may still use them. */
+const OLD_VIEW_TITLE = "$:/plugins/tiddly-inbox/ui/JournalView";
+const OLD_MODE_TITLE = "$:/state/tiddly-ui/journal-mode";
 const STORY_TITLE = "$:/StoryList";
 const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 
 class JournalPageWidget extends BaseWidget {
   private root: Root | null = null;
   private today = "";
+  /** When the page first showed this day. A title with a time keeps it while the entry is still empty. */
+  private since = new Date();
   private clock: ReturnType<typeof setInterval> | undefined;
   private entries = new Set<TwWidget>();
+  private prepared = new Set<string>();
 
   render(parent: Element, nextSibling: Element | null): void {
     this.parentDomNode = parent;
@@ -50,9 +57,11 @@ class JournalPageWidget extends BaseWidget {
   };
 
   private update(): void {
-    this.today = formatDayKeyLocal(new Date());
-    const journal = readJournal($tw);
-    prepareEntry($tw, journal, this.today);
+    const now = new Date();
+    if (formatDayKeyLocal(now) !== this.today) this.since = now;
+    this.today = formatDayKeyLocal(now);
+    const journal = readJournal($tw, this.since);
+    this.prepare(journal, this.today);
     this.root?.render(
       <JournalPage
         journal={journal}
@@ -60,8 +69,14 @@ class JournalPageWidget extends BaseWidget {
         writeEntry={$tw.wiki.isShadowTiddler(EDITOR_TITLE) ? undefined : this.writeEntry}
         mountEntry={this.mountEntry}
         openNote={this.openNote}
+        prepareDay={this.prepareDay}
       />,
     );
+  }
+
+  private prepare(journal: Journal, day: string): void {
+    prepareEntry($tw, journal, day);
+    this.prepared.add(journal.entryOf(day));
   }
 
   /** Renders a note's body as the story does, so every type of note shows and edits as usual. */
@@ -80,8 +95,10 @@ class JournalPageWidget extends BaseWidget {
     };
   };
 
-  private writeEntry = (): void => {
-    const entry = readUnwrittenNote($tw.wiki, readJournal($tw).entryOf(this.today));
+  private prepareDay = (day: string): void => this.prepare(readJournal($tw, this.since), day);
+
+  private writeEntry = (day: string): void => {
+    const entry = readUnwrittenNote($tw.wiki, readJournal($tw, this.since).entryOf(day));
     this.dispatchEvent({ type: "tm-new-tiddler", paramObject: entry });
   };
 
@@ -100,13 +117,20 @@ class JournalPageWidget extends BaseWidget {
     window.removeEventListener("focus", this.checkDay);
     this.root?.unmount();
     this.root = null;
+    for (const title of this.prepared) discardUnwrittenNote($tw.wiki, title);
   }
 }
 
 if ($tw.browser) {
   exports["tiddly-journal-page"] = JournalPageWidget;
+  // The name that this page's widget had in tiddly-shell.
+  exports["tiddly-journal-manager"] = JournalPageWidget;
 
   $tw.hooks.addHook("th-navigating", (event) => {
+    // A link on the page to a blank entry stays on the page, where that entry is.
+    if (event?.navigateTo === OLD_VIEW_TITLE || readUnwrittenNote($tw.wiki, event?.navigateTo ?? "")) {
+      event.navigateTo = JOURNAL_VIEW_TITLE;
+    }
     if (!event?.navigateTo || event.navigateTo === JOURNAL_VIEW_TITLE) return event;
     const story = $tw.wiki.getTiddlerList(STORY_TITLE);
     if (story.includes(JOURNAL_VIEW_TITLE)) {
@@ -114,5 +138,11 @@ if ($tw.browser) {
       $tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(STORY_TITLE), { title: STORY_TITLE, list }));
     }
     return event;
+  });
+
+  $tw.wiki.addEventListener("change", (changes) => {
+    if (!changes[OLD_MODE_TITLE] || $tw.wiki.getTiddlerText(OLD_MODE_TITLE, "").trim() !== "yes") return;
+    $tw.wiki.deleteTiddler(OLD_MODE_TITLE);
+    window.dispatchEvent(new CustomEvent("tiddly-shell:navigate-open-solo", { detail: { title: JOURNAL_VIEW_TITLE } }));
   });
 }
