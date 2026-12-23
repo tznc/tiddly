@@ -1,6 +1,6 @@
 import { createRoot, type Root } from "react-dom/client";
 
-import Editor, { readRichNote } from "./Editor";
+import Editor, { readRichNote, TEXT_STYLES } from "./Editor";
 import { TitleEditor } from "./title-editor";
 import type { TwRequire } from "../lib/tw-widget";
 
@@ -57,6 +57,7 @@ class TiddlyEditorWidget extends BaseWidget {
     if (!note) {
       this.addEventListeners([{ type: "tm-tiddly-source", handler: this.onSourceButton }]);
       this.setVariable("currentTiddler", title);
+      this.setVariable("tiddly-text-styles", TEXT_STYLES);
       this.setVariable("tiddly-source-mode", this.sourceOpen ? "edit" : readonly ? "readonly" : "view");
       this.makeChildWidgets([SOURCE_NOTE]);
       this.renderChildren(parent, nextSibling);
