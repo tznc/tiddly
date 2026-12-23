@@ -89,6 +89,7 @@ import {
   saveOrchestrator,
 } from "../plugins/tiddly-ai/orchestrator";
 import { installTiddlyAi, type AiProvider, type TiddlyAiApi } from "../plugins/tiddly-ai/client";
+import { openTodaysJournal, todaysJournalTitle } from "../plugins/tiddly-inbox/journal-entry";
 import { listJournalTitles } from "../plugins/tiddly-inbox/journal-list";
 import { listInboxTitles } from "../plugins/tiddly-inbox/inbox-core";
 import { JournalManagerWidget } from "../plugins/tiddly-inbox/journal-manager-widget";
@@ -2505,20 +2506,23 @@ class RiverHeaderWidget extends ReactWidget {
 class SidebarWidget extends ReactWidget {
   private openJournal = (): void => {
     const wiki = $tw.wiki;
+    const titles = listJournalTitles(wiki, $tw.utils.formatDateString.bind($tw.utils));
+    if (titles.length === 0) {
+      openTodaysJournal($tw, this.navigateOpenSolo);
+      return;
+    }
     const prevMode = wiki.getTiddler(JOURNAL_MODE_STATE_TITLE);
     wiki.addTiddler(new $tw.Tiddler(prevMode, { title: JOURNAL_MODE_STATE_TITLE, text: "yes" }));
     const prevPage = wiki.getTiddler("$:/state/tiddly-ui/journal/page");
     wiki.addTiddler(new $tw.Tiddler(prevPage, { title: "$:/state/tiddly-ui/journal/page", text: "1" }));
-    const titles = listJournalTitles(wiki, $tw.utils.formatDateString.bind($tw.utils));
-    const first = titles[0];
-    if (first) this.navigateOpenSolo(first);
-    else this.navigateOpenSolo(HOME_VIEW_TITLE);
+    this.navigateOpenSolo(titles[0]);
   };
 
   protected renderReact(): ReactElement {
     const wiki = $tw.wiki;
     const activeTiddler = wiki.filterTiddlers("[list[$:/StoryList]]")[0] ?? "";
-    const journalMode = wiki.getTiddlerText(JOURNAL_MODE_STATE_TITLE, "").trim() === "yes";
+    const journalMode =
+      wiki.getTiddlerText(JOURNAL_MODE_STATE_TITLE, "").trim() === "yes" || activeTiddler === todaysJournalTitle($tw);
     const inboxCount = listInboxTitles(wiki).length;
     const remindersStore = parseReminderStore(wiki.getTiddlerText(REMINDERS_STORE_TITLE, ""));
     const remindersCount =
