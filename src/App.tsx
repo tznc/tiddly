@@ -9,11 +9,14 @@ import Wiki from "./Wiki";
 import { useWikiDeepLinks } from "./deep-link";
 import {
   getSharedAppState,
+  type Leave,
+  leaveWindow,
   openDesktopPath,
   openRecentWiki,
   openSyncedWiki,
   pickFolder,
   type SharedAppState,
+  stayInWindow,
   WikiSummary,
   windowLabel,
 } from "./lib/api";
@@ -55,8 +58,9 @@ function App() {
         },
         { target: windowLabel() },
       ),
-      listen<WikiSummary[]>("open-recent-wikis", (event) => {
-        setRecentPickerWikis(event.payload);
+      listen<Leave>("leave-window", (event) => void saveAndLeave(event.payload), { target: windowLabel() }),
+      listen<WikiSummary[]>("open-recent-wikis", (event) => setRecentPickerWikis(event.payload), {
+        target: windowLabel(),
       }),
     ]);
     setUnlistens(toUnlisten);
@@ -86,6 +90,20 @@ function App() {
       import.meta.hot?.off?.("tiddlywiki:rebuilt", onRebuilt);
     };
   }, []);
+
+  async function saveAndLeave(leave: Leave) {
+    try {
+      await leaveWiki(iframeRef.current, () => leaveWindow(leave));
+    } catch (reason) {
+      void stayInWindow();
+      toast.error(String(reason).replace(/^Error: /, ""), {
+        id: "leave-window",
+        duration: Number.POSITIVE_INFINITY,
+        action: { label: leave === "close" ? "Close anyway" : "Reload anyway", onClick: () => void leaveWindow(leave) },
+        cancel: { label: "Cancel", onClick: () => {} },
+      });
+    }
+  }
 
   async function runTransition(factory: () => Promise<SharedAppState>) {
     setError(null);
@@ -218,6 +236,7 @@ function App() {
       <main className="relative grid min-h-screen">
         <Wiki key={`${currentWiki.id}:${wikiRebuildVersion}`} wikiId={currentWiki.id} iframeRef={iframeRef} />
       </main>
+      {recentPickerModal}
       <Toaster />
     </>
   );

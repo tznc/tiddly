@@ -39,6 +39,8 @@ mod e2e;
 pub mod graph;
 pub mod history;
 mod ics;
+#[cfg(desktop)]
+mod leaving;
 mod pdf_writeback;
 pub mod plugin_guide;
 mod publish;
@@ -99,6 +101,8 @@ const VIEW_ZOOM_IN_MENU_ID: &str = "view-zoom-in";
 const VIEW_ZOOM_OUT_MENU_ID: &str = "view-zoom-out";
 #[cfg(desktop)]
 const WINDOW_RELOAD_MENU_ID: &str = "window-reload";
+#[cfg(desktop)]
+const QUIT_MENU_ID: &str = "quit";
 #[cfg(desktop)]
 const FILE_REINDEX_SEARCH_MENU_ID: &str = "file-reindex-search";
 #[cfg(desktop)]
@@ -2664,7 +2668,7 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(title_bar::init());
     #[cfg(desktop)]
-    let builder = builder.plugin(zoom::init());
+    let builder = builder.plugin(zoom::init()).plugin(leaving::init());
     let builder = builder
         .plugin(tauri_plugin_deep_link::init())
         .setup(move |app| {
@@ -2724,6 +2728,11 @@ pub fn run() {
         )
         .plugin(tauri_plugin_opener::init())
         .on_window_event(|window, event| {
+            #[cfg(desktop)]
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                leaving::request(window.app_handle(), window.label(), leaving::Leave::Close);
+            }
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 if let Ok(mut core) = window.state::<AppHost>().core.lock() {
                     core.detach_window_binding(window.label());
@@ -2757,11 +2766,10 @@ pub fn run() {
                     eprintln!("[tiddly] could not change the zoom: {error}");
                 }
             }
+            QUIT_MENU_ID => leaving::quit(app),
             WINDOW_RELOAD_MENU_ID => {
                 let label = focused_webview_window_label(app);
-                if let Some(window) = app.get_webview_window(&label) {
-                    let _ = window.eval("window.location.reload()");
-                }
+                leaving::request(app, &label, leaving::Leave::Reload);
             }
             OPEN_WIKI_MENU_ID => {
                 let target = focused_webview_window_label(app);
@@ -2905,6 +2913,10 @@ pub fn run() {
     let builder = builder.invoke_handler(tauri::generate_handler![
         #[cfg(target_os = "macos")]
         title_bar::title_bar_double_click,
+        #[cfg(desktop)]
+        leaving::leave_window,
+        #[cfg(desktop)]
+        leaving::stay_in_window,
         zoom::ui_zoom,
         zoom::set_ui_zoom,
         zoom::step_ui_zoom,
@@ -3085,6 +3097,14 @@ fn build_desktop_menu<R: tauri::Runtime, M: Manager<R>>(
         None::<&str>,
     )?;
 
+    // The system's own Quit ends the app without closing its windows, so nothing could be saved.
+    let quit = MenuItem::with_id(
+        manager,
+        QUIT_MENU_ID,
+        "Quit tiddly",
+        true,
+        Some("CmdOrCtrl+Q"),
+    )?;
     let app_menu = SubmenuBuilder::new(manager, "tiddly")
         .about(Some(AboutMetadata::default()))
         .separator()
@@ -3094,7 +3114,7 @@ fn build_desktop_menu<R: tauri::Runtime, M: Manager<R>>(
         .hide_others()
         .show_all()
         .separator()
-        .quit()
+        .item(&quit)
         .build()?;
     let file_menu = {
         #[cfg(target_os = "macos")]
