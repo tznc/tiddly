@@ -253,10 +253,39 @@ a {
   display: contents;
 }
 
-/* Phones keep the search box last. */
+.tb-brand {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.tb-brand .river-menu-wrap {
+  min-width: 0;
+}
+
+.tb-mark {
+  flex-shrink: 0;
+}
+
+.tb-title {
+  max-width: 100%;
+}
+
+/* Phones have room for icons only. The search button stays last. */
 @media (max-width: 767px) {
+  .tb-divider,
+  .tb-crumb,
+  .tb-icon > span:last-child,
+  .tb-search > span {
+    display: none;
+  }
+
   .tb-search {
     order: 1;
+    flex: 0 0 36px;
+    justify-content: center;
+    min-width: 0;
+    height: 28px;
+    padding: 0;
   }
 }
 
@@ -269,21 +298,7 @@ a {
   }
 
   .tb-brand {
-    flex-shrink: 1;
-    min-width: 0;
     max-width: calc(var(--tb-side) - 110px);
-  }
-
-  .tb-brand .river-menu-wrap {
-    min-width: 0;
-  }
-
-  .tb-mark {
-    flex-shrink: 0;
-  }
-
-  .tb-title {
-    max-width: 100%;
   }
 
   .tb-crumb {
