@@ -69,6 +69,15 @@ describe("parseWikitextToDoc", () => {
     });
   });
 
+  it("opens indented list lines, and reads them by their markers alone as TiddlyWiki does", () => {
+    const plain = parseWikitextToDoc("* One\n* Two\n** Three");
+    expect(parseWikitextToDoc("  * One\n  * Two\n  ** Three")).toEqual(plain);
+    expect(parseWikitextToDoc("* One\n  * Two\n\t** Three")).toEqual(plain);
+    for (const marker of ["#", ">", ";", ":"]) {
+      expect(parseWikitextToDoc(` ${marker} One`)).toEqual(parseWikitextToDoc(`${marker} One`));
+    }
+  });
+
   it("parses definition list items", () => {
     const doc = parseWikitextToDoc("; Term\n: Description");
     expect(doc.content[0]).toEqual({
