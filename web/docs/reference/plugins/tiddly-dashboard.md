@@ -12,6 +12,34 @@ Add a card to the Home grid with a tagged tiddler. The grid includes both ordina
 
 **Documented card tag** · The grid needs the Dashboards plugin. Transclude the card body in an ordinary tiddler to test its content independently.
 
+## Dashboards
+
+A dashboard is a tiddler with the tag `$:/tags/Dashboard`. Its title is its name, and the sidebar lists it under Home. The text has one `<$tile/>` for each tile:
+
+```text
+title: Reading
+tags: $:/tags/Dashboard
+type: text/vnd.tiddlywiki
+
+<$tiddly-dashboard>
+<$tile list="[tag[Book]]" title="To read" size="wide"/>
+<$tile note="Weekly plan"/>
+<$tile links="[[Reading list]] https://example.com" title="Links"/>
+<$tile show="$:/plugins/tiddly-inbox/ui/HomeWidget"/>
+</$tiddly-dashboard>
+```
+
+| Attribute | Value |
+| --- | --- |
+| `list` | A filter. The tile lists the first 10 notes that match. |
+| `note` | Title of a note to show in full. |
+| `links` | Note titles and web addresses, as a TiddlyWiki list. |
+| `show` | Title of a card tiddler, such as one tagged `$:/tags/HomeWidget`. |
+| `title` | Tile title. A `note` or `show` tile has a title without it. |
+| `size` | `wide` for two columns, `full` for the whole row. |
+
+Home is a dashboard that also shows every card tagged `$:/tags/HomeWidget`. Tiles that it lists come first. It is part of the app, so each wiki has it, and opening a wiki writes nothing. An older version of the app shows "Undefined widget" on the other dashboards.
+
 ## Card fields
 
 | Field | Value |
@@ -36,7 +64,7 @@ Use these classes in the card body to match the built-in cards.
 
 ## Grid widgets
 
-`<$tiddly-dashboard/>` renders the collection (`<$tiddly-home-grid/>` is its earlier name). `<$tiddly-notes-home-widget/>` renders the built-in notes tile. To contribute one tile, supply its content in a tiddler. Embedding the grid inside its own card risks recursion.
+`<$tiddly-dashboard/>` renders the collection (`<$tiddly-home-grid/>` is its earlier name). `<$tiddly-notes-home-widget/>` renders the built-in notes tile. To contribute one tile, supply its content in a tiddler. A dashboard does not draw another dashboard inside it.
 
 ## Example
 

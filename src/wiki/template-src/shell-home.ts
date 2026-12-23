@@ -9,6 +9,8 @@ export const HOME_TITLE = "Home" as const;
  *   one would show up as a second Notes tile.
  */
 export const HOME_VIEW_TITLE = "$:/plugins/tiddly-home/ui/HomeView" as const;
+/** On every dashboard except Home, whose title the shell knows. */
+export const DASHBOARD_TAG = "$:/tags/Dashboard" as const;
 export const HOME_WIDGET_TAG = "$:/tags/HomeWidget" as const;
 export const HOME_WIDGET_HIDDEN_TAG = "$:/tags/HomeWidgetHidden" as const;
 export const HOME_WIDGET_PRIORITY_FIELD = "home-widget-priority" as const;

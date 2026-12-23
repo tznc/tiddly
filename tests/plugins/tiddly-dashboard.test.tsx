@@ -179,4 +179,82 @@ describe("home integration", () => {
       expect(iframeDoc.querySelector('[data-tiddler-title="My page"] .home-notes-widget')).toBeTruthy(),
     );
   });
+
+  const DASHBOARD_FIELDS = { tags: "$:/tags/Dashboard", type: "text/vnd.tiddlywiki" };
+  const dashboardText = (...tiles: string[]) => ["<$tiddly-dashboard>", ...tiles, "</$tiddly-dashboard>"].join("\n");
+  const frame = (iframeDoc: Document, title: string) => {
+    const element = iframeDoc.querySelector<HTMLElement>(`[data-tiddler-title="${title}"]`);
+    if (!element) throw new Error(`${title} is not open`);
+    return within(element);
+  };
+
+  it("lists a tagged tiddler in the sidebar and shows only its own tiles", async () => {
+    const { iframeDoc, iframeQueries, iframeWin, user } = await openHome({
+      Reading: {
+        ...DASHBOARD_FIELDS,
+        text: dashboardText(
+          '<$tile show="$:/plugins/tiddly-inbox/ui/HomeWidget"/>',
+          '<$tile list="[tag[Book]]" title="To read" size="wide"/>',
+          '<$tile note="Weekly plan"/>',
+          '<$tile links="[[Weekly plan]] https://example.com" title="Links"/>',
+          '<$tile show="$:/plugins/gone/tile"/>',
+        ),
+      },
+      Dune: { tags: "Book", text: "Sand" },
+      "Weekly plan": { text: "Call the printers" },
+    });
+    expect(notesWidget(iframeDoc).queryByText("Reading")).toBeNull();
+    expect(within(iframeDoc.querySelector(".home-inbox-widget") as HTMLElement).queryByText("Reading")).toBeNull();
+
+    await user.click(await iframeQueries.findByRole("button", { name: "Reading" }));
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["Reading"]));
+    const page = frame(iframeDoc, "Reading");
+    const headings = iframeDoc.querySelectorAll('[data-tiddler-title="Reading"] .home-grid-page :is(h1, h2)');
+    expect([...headings].map((heading) => heading.textContent)).toEqual([
+      "Reading",
+      "Inbox",
+      "To read",
+      "Weekly plan",
+      "Links",
+    ]);
+    page.getByText("Call the printers");
+    page.getByText(/plugin may be turned off/);
+    expect(page.getByRole("link", { name: "example.com" }).getAttribute("href")).toBe("https://example.com");
+
+    const list = page.getByRole("heading", { name: "To read" }).parentElement as HTMLElement;
+    await user.click(within(list).getByRole("button", { name: "Dune" }));
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["Dune"]));
+  });
+
+  it("does not draw a dashboard inside a dashboard", async () => {
+    const { iframeDoc, iframeQueries, user } = await openHome({
+      Loop: { ...DASHBOARD_FIELDS, text: dashboardText('<$tile note="Loop"/>') },
+    });
+    await user.click(await iframeQueries.findByRole("button", { name: "Loop" }));
+    await waitFor(() => frame(iframeDoc, "Loop").getByText("A dashboard cannot show another dashboard."));
+  });
+
+  it("orders Home by its saved list and still shows a tile it does not list", async () => {
+    const { iframeDoc } = await openHome({
+      "$:/plugins/tiddly-home/ui/HomeView": {
+        "editor.readonly": "yes",
+        type: "text/vnd.tiddlywiki",
+        text: '<$tiddly-home-grid>\n<$tile show="$:/plugins/tiddly-inbox/ui/HomeWidget"/>\n</$tiddly-home-grid>',
+      },
+    });
+    await waitFor(() => {
+      const names = [...iframeDoc.querySelectorAll(".home-widget-card > h2")].map((heading) => heading.textContent);
+      expect(names).toEqual(["Inbox", "Today", "Notes", "Flashcards", "Zettelkasten"]);
+    });
+  });
+
+  it("writes nothing to the wiki when Home and a dashboard open", async () => {
+    const { iframeQueries, iframeWin, user } = await openHome({
+      Empty: { ...DASHBOARD_FIELDS, text: dashboardText() },
+    });
+    await user.click(await iframeQueries.findByRole("button", { name: "Empty" }));
+    await iframeQueries.findByText("This dashboard has no tiles yet.");
+    const { wiki: tw } = (iframeWin as unknown as { $tw: { wiki: { tiddlerExists(title: string): boolean } } }).$tw;
+    expect(tw.tiddlerExists("$:/plugins/tiddly-home/ui/HomeView")).toBe(false);
+  });
 });
