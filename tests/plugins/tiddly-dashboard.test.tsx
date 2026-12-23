@@ -306,7 +306,9 @@ describe("home integration", () => {
       title,
     );
 
-  it("creates a dashboard from the sidebar with its name ready to edit", async () => {
+  const focusedText = (iframeWin: Window) => iframeWin.document.activeElement?.textContent;
+
+  it("creates a dashboard from the sidebar with its name ready to edit, then moves it to the Trash", async () => {
     const { iframeQueries, iframeWin, user } = await openHome();
     await user.click(await iframeQueries.findByRole("button", { name: "New dashboard" }));
     const name = await iframeQueries.findByRole("textbox", { name: "Dashboard name" });
@@ -318,6 +320,18 @@ describe("home integration", () => {
     await user.keyboard("Reading{Enter}");
     await waitFor(() => expect(storyList(iframeWin)).toEqual(["Reading"]));
     expect(titleExists(iframeWin, "New dashboard")).toBe(false);
+    await waitFor(() => expect(focusedText(iframeWin)).toBe("Reading"));
+
+    await user.click(await iframeQueries.findByRole("button", { name: "Dashboard menu" }));
+    await user.click(await iframeQueries.findByRole("menuitem", { name: "Rename" }));
+    await iframeQueries.findByRole("textbox", { name: "Dashboard name" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(focusedText(iframeWin)).toBe("Reading"));
+
+    await user.click(await iframeQueries.findByRole("button", { name: "Dashboard menu" }));
+    await user.click(await iframeQueries.findByRole("menuitem", { name: "Move to Trash" }));
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["$:/plugins/tiddly-home/ui/HomeView"]));
+    expect(titleExists(iframeWin, "Reading")).toBe(false);
   });
 
   it("creates a dashboard from the command palette", async () => {

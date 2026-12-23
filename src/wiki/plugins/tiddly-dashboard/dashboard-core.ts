@@ -14,7 +14,7 @@ export interface Tile {
   size?: string;
 }
 
-interface ParseNode {
+export interface ParseNode {
   type: string;
   attributes?: Record<string, { type: string; value?: unknown }>;
   children?: ParseNode[];
@@ -26,6 +26,21 @@ export const readTiles = (nodes: ParseNode[] = []): Tile[] =>
     const strings = Object.entries(node.attributes ?? {}).filter(([, attribute]) => attribute.type === "string");
     return [Object.fromEntries(strings.map(([name, attribute]) => [name, String(attribute.value)]))];
   });
+
+const quoted = (value: string): string => {
+  if (!value.includes('"')) return `"${value}"`;
+  if (!value.includes("'")) return `'${value}'`;
+  return `"""${value}${value.endsWith('"') ? " " : ""}"""`;
+};
+
+/** The text of a dashboard with these tiles. */
+export const dashboardText = (tiles: Tile[]): string => {
+  const lines = tiles.map((tile) => {
+    const attributes = Object.entries(tile).map(([name, value]) => ` ${name}=${quoted(value)}`);
+    return `<$tile${attributes.join("")}/>`;
+  });
+  return ["<$tiddly-dashboard>", ...lines, "</$tiddly-dashboard>"].join("\n");
+};
 
 /**
  * The tiles on Home: the ones it lists, then every other registered tile, so a new plugin's tile
