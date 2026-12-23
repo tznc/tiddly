@@ -153,7 +153,7 @@ const downloadPlugin = async (title: string) => {
   link.href = URL.createObjectURL(new Blob([JSON.stringify([pack], null, 2)], { type: "application/json" }));
   link.download = `${title.split("/").pop()}.json`;
   link.click();
-  URL.revokeObjectURL(link.href);
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
   return link.download;
 };
 
