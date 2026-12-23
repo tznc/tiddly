@@ -42,6 +42,7 @@ describe("shell on a tablet", () => {
   it("opens the inspector as a sheet from the header, for tiddlers and the graph", async () => {
     const { iframeQueries, user } = await wiki.open({ tablet: true });
     expect(iframeQueries.queryByText("Properties")).toBeNull();
+    expect(iframeQueries.queryByRole("button", { name: "Details panel" })).toBeNull();
 
     await user.click(iframeQueries.getByRole("button", { name: "Show details" }));
     const details = within(await iframeQueries.findByRole("dialog", { name: "Details" }));

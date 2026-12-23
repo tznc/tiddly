@@ -1428,7 +1428,7 @@ function Sidebar({
       className={cn(
         "shrink-0",
         isTablet && "overflow-hidden transition-[width] duration-200 motion-reduce:transition-none",
-        isMobile || hidden ? "w-0" : "w-[248px]",
+        isMobile || hidden ? "w-0" : "w-(--sidebar-width)",
       )}
       // React 18 has no `inert` prop, so it goes through as a plain attribute.
       {...(hidden ? { inert: "" } : {})}
