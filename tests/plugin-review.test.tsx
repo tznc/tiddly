@@ -33,12 +33,15 @@ describe("plugin review", () => {
     render(<PluginReviewDialog title={PACK} onClose={() => {}} onApproved={onApproved} />);
     const review = await screen.findByRole("alertdialog", { name: "Review Probe" });
     await within(review).findByText(`${PACK}/probe.js`);
-    return { onApproved, review, approve: within(review).getByRole("button", { name: "Approve and reload" }) };
+    const approve = within(review).getByRole("button", { name: "Approve and reload" }) as HTMLButtonElement;
+    const scanned = () => waitFor(() => expect(approve.disabled).toBe(false));
+    await scanned();
+    return { onApproved, review, approve, scanned };
   };
 
   it("refuses a version saved while the review was open and shows it for a new review", async () => {
     const user = userEvent.setup();
-    const { onApproved, review, approve } = await openReview();
+    const { onApproved, review, approve, scanned } = await openReview();
     await save([`${PACK}/probe.js`, ADDED]);
 
     await user.click(approve);
@@ -50,6 +53,7 @@ describe("plugin review", () => {
     expect(onApproved).not.toHaveBeenCalled();
     expect((await pluginBootState()).pending).toEqual([PACK]);
 
+    await scanned();
     await user.click(approve);
 
     await waitFor(() => expect(onApproved).toHaveBeenCalled());
