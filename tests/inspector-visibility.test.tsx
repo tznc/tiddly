@@ -58,7 +58,7 @@ describe("tiddler inspector visibility", () => {
     const { iframeQueries, iframeWin, user } = await wiki.open({ phone: true });
     const { wiki: tw } = (iframeWin as unknown as TwWindow).$tw;
     tw.addTiddler({ title: "$:/StoryList", list: "$:/plugins/tiddly-reminders/ui/RemindersView" });
-    await iframeQueries.findByText("Reminders", { selector: ".tc-title *" });
+    await iframeQueries.findByText(/Schedule a one-off/);
 
     await user.click(await iframeQueries.findByTitle("More actions", { selector: "button" }));
     expect(await iframeQueries.findByText("permalink", { exact: false })).toBeTruthy();
