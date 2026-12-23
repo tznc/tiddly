@@ -4,19 +4,7 @@ name: supabase-tests
 # runs leave out: tests/supabase/ (Vitest) and e2e/tests/supabase/ (the real app).
 on:
   pull_request:
-    paths:
-      - "src/sync/**"
-      - "src/publish/**"
-      - "src/lib/api.ts"
-      - "src-tauri/src/sync/**"
-      - "src-tauri/src/sync_commands.rs"
-      - "supabase/**"
-      - "tests/supabase/**"
-      - "vitest.supabase.config.ts"
-      - "e2e/tests/supabase/**"
-      - "e2e/supabase.ts"
-      - "e2e/playwright.supabase.config.ts"
-      - ".github/workflows/supabase-tests.yml"
+  merge_group:
   workflow_dispatch:
 
 concurrency:
@@ -34,8 +22,36 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
+  # A required check must report on every PR, so the suites skip at job level
+  # (a skipped job counts as passing) rather than by a workflow paths filter.
+  changes:
+    name: supabase-tests / changes
+    runs-on: ubuntu-24.04
+    outputs:
+      stack: ${{ steps.diff.outputs.stack }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            echo "stack=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "stack=$(scripts/ci/changed.sh "$BASE" "$GITHUB_SHA" \
+            src/sync src/publish src/lib/api.ts \
+            src-tauri/src/sync src-tauri/src/sync_commands.rs \
+            supabase tests/supabase vitest.supabase.config.ts \
+            e2e/tests/supabase e2e/supabase.ts e2e/playwright.supabase.config.ts \
+            .github/workflows/supabase-tests.yml scripts/ci/changed.sh)" >> "$GITHUB_OUTPUT"
+
   vitest:
     name: supabase-tests / vitest
+    needs: changes
+    if: needs.changes.outputs.stack == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -83,6 +99,8 @@ jobs:
 
   e2e:
     name: supabase-tests / e2e
+    needs: changes
+    if: needs.changes.outputs.stack == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:

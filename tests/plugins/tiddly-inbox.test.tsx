@@ -15,7 +15,7 @@ const clickInboxItemAction = async (
     return strong?.textContent?.trim() === title;
   });
   if (!card) throw new Error(`Inbox card not found for ${title}`);
-  const btn = Array.from(card.querySelectorAll("button")).find((el) => el.textContent?.trim() === actionLabel) as
+  const btn = Array.from(card.querySelectorAll("button")).find((el) => el.getAttribute("aria-label") === actionLabel) as
     | HTMLButtonElement
     | undefined;
   if (!btn) throw new Error(`${actionLabel} button not found for ${title}`);
