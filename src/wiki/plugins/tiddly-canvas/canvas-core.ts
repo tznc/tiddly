@@ -104,6 +104,12 @@ export const removeCanvasLink = (text: string, canvas: string, target: string): 
   return (text.slice(0, block.start).trimEnd() + text.slice(block.end)).trimEnd();
 };
 
+/** Names the canvas by its new title in the links drawn on it. */
+export const renameCanvasLinks = (text: string, from: string, to: string): string => {
+  const block = findBlock(text, from);
+  return block ? text.slice(0, block.start) + renderBlock(to, block.links) + text.slice(block.end) : text;
+};
+
 /** Plain-text preview of a tiddler for a card: markup and canvas link blocks removed. */
 export const cardExcerpt = (text: string, max = 120): string => {
   const plain = text

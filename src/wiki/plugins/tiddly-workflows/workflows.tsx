@@ -6,7 +6,9 @@ import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader } from "../components/ui/card";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
+import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
 
+import { takeNewRequest } from "../lib/note-types";
 import {
   ACTION_TYPES,
   ACTION_TYPE_LABELS,
@@ -23,6 +25,9 @@ import {
   type WorkflowActionType,
   type WorkflowDefinition,
 } from "./shared";
+
+/** The Workflow kind in the New… menu sets this tiddler. */
+export const NEW_WORKFLOW_TITLE = "$:/temp/tiddly-workflows/new";
 
 export interface WikiTiddler {
   fields: Record<string, unknown>;
@@ -321,21 +326,20 @@ function WorkflowEditorDialog({ wiki, Tiddler, editing, onClose }: EditorDialogP
             Enabled
           </label>
 
-          <div>
+          <div className="*:w-full">
             <label className="mb-1 block text-xs font-semibold text-muted-foreground">Trigger</label>
-            <select
-              className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm shadow-sm"
+            <NativeSelect
               value={draft.trigger}
               onChange={(event) =>
                 setDraft((prev) => ({ ...prev, trigger: event.currentTarget.value as WorkflowDefinition["trigger"] }))
               }
             >
               {TRIGGER_TYPES.map((trigger) => (
-                <option key={trigger} value={trigger}>
+                <NativeSelectOption key={trigger} value={trigger}>
                   {TRIGGER_LABELS[trigger]}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
+            </NativeSelect>
           </div>
 
           {draft.trigger === "interval" && (
@@ -499,6 +503,10 @@ export function WorkflowsPage({ wiki, Tiddler }: WorkflowsPageProps): ReactEleme
       return undefined;
     }
   }, []);
+
+  useEffect(() => {
+    if (takeNewRequest(wiki, NEW_WORKFLOW_TITLE)) setEditing("new");
+  }, [wiki, version]);
 
   const runNow = async (title: string) => {
     setRunError(null);

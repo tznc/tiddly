@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import App from "../../src/App";
 import { twPutTiddler, twRenameTiddler } from "../../src/lib/api";
-import { TestWiki } from "../test-utils";
+import { clickNewNote, openNote, TestWiki, waitForTiddlerSynced } from "../test-utils";
 
 const findTidFileByTitle = (wiki: TestWiki, title: string): string | null => {
   for (const basename of wiki.listTidBasenames()) {
@@ -126,7 +126,7 @@ describe("tiddly-editor integration", () => {
     wiki = new TestWiki();
     const { iframeQueries, user } = await wiki.open();
 
-    await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
+    await clickNewNote(iframeQueries, user);
     await waitFor(() => expect(findTidFileByTitle(wiki!, "Untitled")).toBeTruthy());
 
     await twRenameTiddler("Untitled", "Renamed Note Live");
@@ -146,7 +146,7 @@ describe("tiddly-editor integration", () => {
     wiki = new TestWiki();
     const { iframeQueries, iframeBody, user } = await wiki.open();
 
-    await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
+    await clickNewNote(iframeQueries, user);
     await typeBodyAndWait(wiki, iframeBody, user, "Untitled", "river-button-created-body");
 
     await waitFor(() => {
@@ -157,10 +157,30 @@ describe("tiddly-editor integration", () => {
     });
   });
 
+  it("saves the text as soon as the editor loses focus, so a quick New note cannot reopen it", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeWin } = await wiki.open();
+    await twPutTiddler("Untitled", { text: "", type: "text/vnd.tiddlywiki" });
+    await waitForTiddlerSynced(iframeWin, "Untitled");
+    openNote(iframeWin, "Untitled");
+    const body = await waitFor(() => {
+      const element = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Untitled"] .ProseMirror');
+      if (!element) throw new Error("the editor is not open");
+      return element as HTMLElement & { editor: { commands: { insertContent(text: string): void } } };
+    });
+    const { $tw } = iframeWin as unknown as { $tw: { wiki: { getTiddlerText(title: string): string } } };
+
+    body.focus();
+    body.editor.commands.insertContent("Buy oat milk");
+    body.blur();
+    expect($tw.wiki.getTiddlerText("Untitled")).toBe("Buy oat milk");
+  });
+
   it("keeps readonly untitled as live tiddler without creating draft files", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeQueries, iframeBody, iframeWin, user } = await wiki.open();
+    const { iframeBody, iframeWin, user } = await wiki.open();
 
     await twPutTiddler("Untitled", {
       text: "Read-only untitled",
@@ -177,7 +197,7 @@ describe("tiddly-editor integration", () => {
       expect(tw.wiki.getTiddler("Untitled")?.fields?.["editor.readonly"]).toBe("yes");
     });
 
-    await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
+    openNote(iframeWin, "Untitled");
 
     const frame = await waitFor(
       () => {
@@ -212,7 +232,7 @@ describe("tiddly-editor integration", () => {
     wiki = new TestWiki();
     const { iframeQueries, iframeBody, user } = await wiki.open();
 
-    await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
+    await clickNewNote(iframeQueries, user);
     await typeBodyAndWait(
       wiki,
       iframeBody,
@@ -364,7 +384,7 @@ describe("tiddly-editor integration", () => {
     wiki = new TestWiki();
     const { iframeQueries, iframeBody, user } = await wiki.open();
 
-    await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
+    await clickNewNote(iframeQueries, user);
     await typeBodyAndWait(wiki, iframeBody, user, "Untitled", '<<now "YYYY">> custom-macro');
 
     await waitFor(() => {
