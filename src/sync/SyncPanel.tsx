@@ -284,7 +284,7 @@ const LinkOnWeb = ({ busy, run, actions, web }: StepProps & { web: WebWiki }) =>
   if (accountWikiId) {
     return (
       <Step title="Open this wiki" text="This wiki is in your account, but not in this browser yet.">
-        <Button disabled={busy} onClick={() => run(() => actions.join(accountWikiId))}>
+        <Button className="max-sm:h-11" disabled={busy} onClick={() => run(() => actions.join(accountWikiId))}>
           Connect to account
         </Button>
       </Step>
@@ -292,14 +292,19 @@ const LinkOnWeb = ({ busy, run, actions, web }: StepProps & { web: WebWiki }) =>
   }
   return (
     <Step
-      title="Upload this wiki"
+      title="Save this wiki"
       text="Your notes are encrypted in this browser first. Only you and people you share the wiki with can read them."
     >
-      <Button disabled={busy} onClick={() => run(actions.enable)}>
+      <Button className="max-sm:h-11" disabled={busy} onClick={() => run(actions.enable)}>
         {busy ? "Saving…" : "Save this wiki to your account"}
       </Button>
       {hasWikis && (
-        <Button variant="link" disabled={busy} onClick={() => run(() => actions.openWeb("dashboard"))}>
+        <Button
+          variant="link"
+          className="max-sm:h-11"
+          disabled={busy}
+          onClick={() => run(() => actions.openWeb("dashboard"))}
+        >
           Open a wiki from your account
         </Button>
       )}
