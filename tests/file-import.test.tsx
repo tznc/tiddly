@@ -133,7 +133,7 @@ describe("adding a plugin from a file", () => {
     await userEvent.click(within(confirm).getByRole("button", { name: "Import" }));
     await waitFor(() => expect([...saved.keys()]).toEqual([KANBAN.title]));
     const review = expect.objectContaining({ action: expect.objectContaining({ label: "Review" }) });
-    expect(notice).toHaveBeenCalledWith(`"${KANBAN.title}" is a plugin`, review);
+    expect(notice).toHaveBeenCalledWith("Plugin imported", review);
   });
 
   it("leaves other dropped files to the wiki, but never lets the browser open them", async () => {
