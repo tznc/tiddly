@@ -106,6 +106,12 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: listenMock,
 }));
 
+/** The plugin bundles its own `@tauri-apps/api`, which the mocks above do not reach. */
+vi.mock("@tauri-apps/plugin-deep-link", () => ({
+  getCurrent: vi.fn(async () => null),
+  onOpenUrl: vi.fn(async () => () => {}),
+}));
+
 let prevGetElementError: ReturnType<typeof getConfig>["getElementError"];
 let prevAsyncUtilTimeout: number;
 
