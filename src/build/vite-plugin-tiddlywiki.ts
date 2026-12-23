@@ -410,6 +410,7 @@ const themeSourceDir = path.join(buildDir, "..", "wiki", "template-src", "themes
 const tailwindConfigPath = path.join(buildDir, "..", "..", "tailwind.config.cjs");
 const tiddlersDir = path.join(generatedTemplateDir, "tiddlers");
 const generatedAdaptorTid = path.join(tiddlersDir, "tauri-syncadaptor.tid");
+const noteMenuSourceFile = path.join(buildDir, "..", "wiki", "template-src", "note-menu.ts");
 const generatedShellTid = path.join(tiddlersDir, "tiddly-shell.tid");
 const generatedTrashTid = path.join(tiddlersDir, "tiddly-trash.tid");
 const generatedInboxTid = path.join(tiddlersDir, "tiddly-inbox.tid");
@@ -463,6 +464,7 @@ const watchTargets = [
   templateDir,
   adaptorSourceFile,
   shellSourceFile,
+  noteMenuSourceFile,
   siteTitleMarkSourceFile,
   trashSourceFile,
   inboxSourceFile,

@@ -187,6 +187,7 @@ function evalWidgetBundle(
       formatDateString: () => string;
     };
     rootWidget: { dispatchEvent: () => void };
+    modules: { execute: () => unknown };
     hooks: { addHook: () => void };
   },
 ): Record<string, unknown> {
@@ -217,6 +218,7 @@ for (const { moduleTitle, browserExportKeys } of widgetBundleCases) {
           formatDateString: () => "",
         },
         rootWidget: { dispatchEvent: () => {} },
+        modules: { execute: () => ({ navigator: { prototype: {} } }) },
         hooks: { addHook: () => {} },
       });
       for (const key of browserExportKeys) {

@@ -125,6 +125,7 @@ it("captures Convert to Zettel and note-stage cycling from the ViewToolbar", asy
   });
 
   await user.click(addBtn);
+  await user.click(await plainNoteFrame().findByTitle("More actions", { selector: "button" }));
   const cycleBtn = await plainNoteFrame().findByTitle("Change note stage", { selector: "button" });
   expect(cycleBtn.textContent ?? "").toContain("fleeting");
   expect(plainNoteFrame().queryByTitle("Convert to Zettel")).toBeNull();
@@ -137,6 +138,7 @@ it("captures Convert to Zettel and note-stage cycling from the ViewToolbar", asy
   });
 
   await user.click(cycleBtn);
+  await user.click(await plainNoteFrame().findByTitle("More actions", { selector: "button" }));
   const cycledBtn = await plainNoteFrame().findByTitle("Change note stage", { selector: "button" });
   expect(cycledBtn.textContent ?? "").toContain("literature");
 
