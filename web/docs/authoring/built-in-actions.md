@@ -8,7 +8,7 @@ Use a TiddlyWiki [action widget](https://tiddlywiki.com/#ActionWidgets) inside a
 
 ## Add a priority button to each row
 
-Enable **Tasks**. In a disposable wiki, add this wikitext to a view containing a list of test notes tagged `Reading`.
+Enable **Org-mode**. In a disposable wiki, add this wikitext to a view containing a list of test notes tagged `Reading`.
 
 ```text
 <$list filter="[tag[Reading]sort[title]]">
@@ -17,7 +17,7 @@ Enable **Tasks**. In a disposable wiki, add this wikitext to a view containing a
 </$list>
 ```
 
-The core [ListWidget](https://tiddlywiki.com/#ListWidget) supplies the row’s [current title](https://tiddlywiki.com/#Current%20Tiddler). The [Tasks action](../reference/plugins/tiddly-org.md#action-cyclepriority) expects `$tiddler`. A missing target can return success while changing nothing. Start with an unprioritized note and click once. Check for `A` only on that row.
+The core [ListWidget](https://tiddlywiki.com/#ListWidget) supplies the row’s [current title](https://tiddlywiki.com/#Current%20Tiddler). The [Org-mode action](../reference/plugins/tiddly-org.md#action-cyclepriority) expects `$tiddler`. A missing target can return success while changing nothing. Start with an unprioritized note and click once. Check for `A` only on that row.
 
 ## Add a follow-up and editing controls
 
@@ -37,16 +37,16 @@ Insert the following **inside** the list, before the line break. Enable Reminder
 
 ## Handle optional dependencies
 
-For an optional button, check the registered widget before rendering its action. The following example uses the core [modules filter](https://tiddlywiki.com/#modules%20Operator) to check for the Tasks module. The list uses a separate variable so `currentTiddler` remains the book.
+For an optional button, check the registered widget before rendering its action. The following example uses the core [modules filter](https://tiddlywiki.com/#modules%20Operator) to check for the Org-mode module. The list uses a separate variable so `currentTiddler` remains the book.
 
 ```text
-<$list filter="[[widget]modules[]match[$:/plugins/tiddly-org/org.js]]" variable="taskModule" emptyMessage="Tasks unavailable">
+<$list filter="[[widget]modules[]match[$:/plugins/tiddly-org/org.js]]" variable="taskModule" emptyMessage="Org-mode unavailable">
   <$button>Next state<$action-settodo $tiddler=<<currentTiddler>>/></$button>
 </$list>
 ```
 
 A module check cannot guarantee a particular export across releases. Static plugin review can also flag unknown widgets before a conditional runs. If the pack needs a missing widget, enable that dependency or provide a separate optional pack.
 
-Avoid using broad actions as generic callbacks. For example, [Inbox](../reference/plugins/tiddly-inbox.md#action-markdone) can archive the entire Inbox when no target matches.
+Avoid using broad actions as generic callbacks.
 
-[Run the same view with Tasks enabled and disabled](./dependencies.md).
+[Run the same view with Org-mode enabled and disabled](./dependencies.md).

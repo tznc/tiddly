@@ -10,7 +10,7 @@ export const PUBLIC_ORIGIN = "https://pub.tiddly.app";
 const SIGN_BATCH = 1000;
 
 export type PublishMode = "static" | "interactive";
-export type PublishOptions = { slug: string; mode: PublishMode; excludeTags: string[] };
+export type PublishOptions = { slug: string; mode: PublishMode; excludeTags: string[]; home?: string };
 export type PublishStep = { step: "building" | "uploading" | "finishing" };
 
 export type PublishDeps = {
@@ -54,6 +54,7 @@ export const publishWiki = async (
     mode: options.mode,
     excludeTags: options.excludeTags,
     publicOrigin: PUBLIC_ORIGIN,
+    home: options.home,
   };
   const { files, images } =
     options.mode === "static"

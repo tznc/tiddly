@@ -299,9 +299,8 @@ export interface TauriBridge {
   /**
    * Registers output/exit callbacks against the outer shell's own `terminal-output` /
    * `terminal-exit` Tauri event listeners -- the wiki iframe has no Tauri IPC of its
-   * own, so it can't call `listen()` directly (see AGENTS.md's "Bridge Surface"). The
-   * listeners are set up once, lazily, on first subscription. Returns an unsubscribe
-   * function.
+   * own, so it can't call `listen()` directly. The listeners are set up once, lazily,
+   * on first subscription. Returns an unsubscribe function.
    */
   terminal_subscribe: (
     onOutput: (payload: TerminalOutputPayload) => void,

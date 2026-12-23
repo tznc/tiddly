@@ -901,14 +901,15 @@ fn tw_get_tiddler(
 ) -> AppResult<TwFields> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let store = core.wiki_store_for_invocation_mut(label.as_str())?;
-    match store.get_tiddler(&title) {
-        Ok(fields) => Ok(fields),
-        Err(_) => {
-            store.reload_from_disk()?;
-            store.get_tiddler(&title)
-        }
+    if let Ok(fields) = core
+        .wiki_store_for_invocation(label.as_str())?
+        .get_tiddler(&title)
+    {
+        return Ok(fields);
     }
+    core.reload_and_record_external_edits(label.as_str())?;
+    core.wiki_store_for_invocation(label.as_str())?
+        .get_tiddler(&title)
 }
 
 /// Queues a local save for upload when the wiki is linked to a sync server.
@@ -1282,11 +1283,12 @@ fn publish_tiddlers(
     window_label: Option<String>,
 ) -> AppResult<Vec<TwFields>> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
-    let store =
-        core.wiki_store_for_invocation_mut(window_label_from_invoke(window_label).as_str())?;
-    store.reload_from_disk()?;
-    let mut all = store.note_snapshot();
-    all.extend(store.image_snapshot());
+    let label = window_label_from_invoke(window_label);
+    let (_, mut all) = core.notes_on_disk(label.as_str())?;
+    all.extend(
+        core.wiki_store_for_invocation(label.as_str())?
+            .image_snapshot(),
+    );
     Ok(publish::all_tiddlers(all))
 }
 
@@ -2170,11 +2172,9 @@ fn semantic_search(
 ) -> AppResult<SemanticSearchResponse> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let store = core.wiki_store_for_invocation_mut(label.as_str())?;
-    store.reload_from_disk()?;
-    let notes = store.note_snapshot();
+    let (wiki_root, notes) = core.notes_on_disk(label.as_str())?;
     let (hits, debug_info) = rag::search(
-        store.wiki_root(),
+        &wiki_root,
         &notes,
         &query,
         limit.unwrap_or(25),
@@ -2213,10 +2213,8 @@ fn rag_index_status(
 ) -> AppResult<RagIndexStatus> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let store = core.wiki_store_for_invocation_mut(label.as_str())?;
-    store.reload_from_disk()?;
-    let notes = store.note_snapshot();
-    let status = rag::status(store.wiki_root(), &notes, &tw_timestamp_now())?;
+    let (wiki_root, notes) = core.notes_on_disk(label.as_str())?;
+    let status = rag::status(&wiki_root, &notes, &tw_timestamp_now())?;
     Ok(RagIndexStatus {
         ready: status.ready,
         docs_indexed: status.docs_indexed,
@@ -2234,15 +2232,13 @@ fn rag_reindex(
 ) -> AppResult<RagReindexResponse> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let store = core.wiki_store_for_invocation_mut(label.as_str())?;
-    store.reload_from_disk()?;
-    let notes = store.note_snapshot();
+    let (wiki_root, notes) = core.notes_on_disk(label.as_str())?;
     let mode = if full.unwrap_or(false) {
         "manual_full"
     } else {
         "manual"
     };
-    let _ = rag::reindex(store.wiki_root(), &notes, &tw_timestamp_now(), mode)?;
+    let _ = rag::reindex(&wiki_root, &notes, &tw_timestamp_now(), mode)?;
     Ok(RagReindexResponse {
         status: if full.unwrap_or(false) {
             "completed".to_string()
@@ -2355,14 +2351,8 @@ fn graph_reindex(
 ) -> AppResult<GraphIndexStatus> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let (wiki_root, notes) = {
-        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
-        store.reload_from_disk()?;
-        (
-            store.wiki_root().display().to_string(),
-            store.note_snapshot(),
-        )
-    };
+    let (wiki_root, notes) = core.notes_on_disk(label.as_str())?;
+    let wiki_root = wiki_root.display().to_string();
     let connection = core.connection()?;
     graph::full_reindex(
         &connection,
@@ -2733,8 +2723,8 @@ pub fn run() {
                     Ok(core) => core,
                     Err(_) => return,
                 };
-                if let Ok(store) = core.wiki_store_for_invocation_mut(&target) {
-                    let _ = store.reload_from_disk();
+                let _ = core.reload_and_record_external_edits(&target);
+                if let Ok(store) = core.wiki_store_for_invocation(&target) {
                     let notes = store.note_snapshot();
                     let _ = rag::reindex(
                         store.wiki_root(),
