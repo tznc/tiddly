@@ -52,7 +52,7 @@ it("captures the live document preview of a tiddler built from transclusions", a
   await user.click(frame.querySelector('button[aria-label="Preview"]') as HTMLButtonElement);
   const preview = await waitFor(
     () => {
-      const element = frame.querySelector('iframe[title="Document preview"]');
+      const element = frame.querySelector('iframe[aria-label="Document preview"]');
       expect(element?.getAttribute("srcdoc")).toContain("Why we surveyed.");
       return element as HTMLIFrameElement;
     },
@@ -76,7 +76,7 @@ it("captures the live document preview of a tiddler built from transclusions", a
   await waitFor(() => expect(preview.getAttribute("srcdoc")).toContain("revised"), { timeout: 15000 });
 
   await user.click(frame.querySelector('button[aria-label="Hide preview"]') as HTMLButtonElement);
-  await waitFor(() => expect(frame.querySelector('iframe[title="Document preview"]')).toBeNull());
+  await waitFor(() => expect(frame.querySelector('iframe[aria-label="Document preview"]')).toBeNull());
 
   wiki.disposeWikiShellIframe();
 }, 120000);
