@@ -1,0 +1,8 @@
+title: $:/plugins/tiddly-zettelkasten/note-types/zettel
+tags: $:/tags/tiddly/note-type
+caption: Zettel
+description: A fleeting note for the Zettelkasten
+icon: sticky-note
+order: 20
+
+<$action-newzettel/>
