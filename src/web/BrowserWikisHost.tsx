@@ -1,8 +1,10 @@
 import { type RefObject, useEffect, useState } from "react";
+import { toast } from "sonner";
 
 import { Button } from "../components/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/dialog";
 import { Input } from "../components/input";
+import { leaveWiki } from "../lib/leave-wiki";
 import { addBrowserWiki, browserWikis, browserWikiUrl, listedWikis, renameBrowserWiki } from "./browser-wikis";
 import { idbStorage } from "./wiki-storage";
 
@@ -21,6 +23,11 @@ export const BrowserWikisHost = ({
 }) => {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
+  /** Opens a wiki once the open one has saved its last changes. */
+  const leaveFor = (url: () => string) =>
+    leaveWiki(frame.current, async () => go(url())).catch((reason: unknown) => {
+      toast.error(reason instanceof Error ? reason.message : String(reason));
+    });
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -34,7 +41,7 @@ export const BrowserWikisHost = ({
       } else if (type === "tiddly:open-wiki") {
         // Only a wiki on this browser's list: the id becomes an address.
         const id = event.data.id;
-        if (browserWikis(localStorage).some((w) => w.id === id)) go(browserWikiUrl(id));
+        if (browserWikis(localStorage).some((w) => w.id === id)) void leaveFor(() => browserWikiUrl(id));
       } else if (type === "tiddly:new-wiki") {
         setName("");
         setOpen(true);
@@ -47,7 +54,7 @@ export const BrowserWikisHost = ({
   const taken = open && browserWikis(localStorage).some((w) => w.name.toLowerCase() === name.trim().toLowerCase());
   const create = () => {
     setOpen(false);
-    go(browserWikiUrl(addBrowserWiki(localStorage, name)));
+    void leaveFor(() => browserWikiUrl(addBrowserWiki(localStorage, name)));
   };
 
   return (
