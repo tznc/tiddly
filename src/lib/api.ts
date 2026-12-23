@@ -163,8 +163,22 @@ export const pluginReview = (title: string) => tauriInvoke<PluginReview>("plugin
 export const approvePlugin = (title: string, hash: string) =>
   tauriInvoke<void>("approve_plugin", withWindowLabel({ title, hash }));
 
-/** Saves a plugin pack as a `.json` file the user picks. Resolves with the path, or null if cancelled. */
-export const exportPlugin = (title: string) => tauriInvoke<string | null>("export_plugin", withWindowLabel({ title }));
+/** Downloads a plugin pack in the format of the desktop's `export_plugin`. */
+const downloadPlugin = async (title: string) => {
+  const { bag: _bag, revision: _revision, ...pack } = await twGetTiddler(title);
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([JSON.stringify([pack], null, 2)], { type: "application/json" }));
+  link.download = `${title.split("/").pop()}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+  return link.download;
+};
+
+/** Saves a plugin pack as a `.json` file: a path the user picks (null if cancelled), or a download on the web. */
+export const exportPlugin = (title: string) => {
+  if (import.meta.env.MODE === "web") return downloadPlugin(title);
+  return tauriInvoke<string | null>("export_plugin", withWindowLabel({ title }));
+};
 
 export type BabelLang = "sh" | "bash" | "python" | "node";
 

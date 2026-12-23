@@ -102,6 +102,8 @@ const SettingsDialog = ({
   onOpenAdvanced,
   onWikiChanged,
 }: SettingsDialogProps) => {
+  // A browser has no wiki folder, no shell and no plugin catalog.
+  const isWeb = import.meta.env.MODE === "web";
   const [list, setList] = useState<PluginList | null>(null);
   const [storage, setStorage] = useState<MarkdownStorageState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -126,10 +128,11 @@ const SettingsDialog = ({
     if (!open) return;
     setError(null);
     load().catch((err) => setError(String(err)));
+    if (isWeb) return;
     getMarkdownStorage()
       .then(setStorage)
       .catch((err) => setError(String(err)));
-  }, [open]);
+  }, [open, isWeb]);
 
   const [conversion, setConversion] = useState<string | null>(null);
 
@@ -186,18 +189,20 @@ const SettingsDialog = ({
           orientation="vertical"
           value={current}
           onValueChange={setCurrent}
-          className="flex min-h-0 flex-1 flex-row gap-0"
+          className="flex min-h-0 min-w-0 flex-1 flex-col gap-0 sm:flex-row"
         >
-          <aside className="flex w-48 shrink-0 flex-col gap-3 border-r border-border bg-muted/50 p-3">
+          <aside className="flex shrink-0 flex-col gap-3 border-b border-border bg-muted/50 p-3 sm:w-48 sm:border-r sm:border-b-0">
             <DialogTitle className="px-2 pt-1 text-sm">Settings</DialogTitle>
             <DialogDescription className="sr-only">Settings for this wiki.</DialogDescription>
-            <TabsList className="w-full items-stretch gap-0.5 bg-transparent p-0">
+            <TabsList className="w-full items-stretch gap-0.5 bg-transparent p-0 max-sm:flex-row! max-sm:flex-wrap max-sm:justify-start">
               <SettingsTab value="plugins" icon={<PuzzleIcon />}>
                 Plugins
               </SettingsTab>
-              <SettingsTab value="behaviour" icon={<SlidersHorizontalIcon />}>
-                Behaviour
-              </SettingsTab>
+              {!isWeb && (
+                <SettingsTab value="behaviour" icon={<SlidersHorizontalIcon />}>
+                  Behaviour
+                </SettingsTab>
+              )}
               <SettingsTab value="appearance" icon={<PaletteIcon />}>
                 Appearance
               </SettingsTab>
@@ -237,14 +242,16 @@ const SettingsDialog = ({
                 onExport={(title) => {
                   exportPlugin(title).catch((err) => setError(String(err)));
                 }}
-                onPublish={setPublishing}
+                onPublish={isWeb ? undefined : setPublishing}
               />
             )}
             <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setBrowsing(true)}>
-                Browse plugins
-              </Button>
-              <Button variant="outline" onClick={onOpenAdvanced}>
+              {!isWeb && (
+                <Button variant="outline" onClick={() => setBrowsing(true)}>
+                  Browse plugins
+                </Button>
+              )}
+              <Button variant="outline" className="max-sm:min-h-11" onClick={onOpenAdvanced}>
                 Advanced settings
               </Button>
             </div>
@@ -300,7 +307,7 @@ const SettingsDialog = ({
   );
 };
 
-const paneClass = "flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto p-6";
+const paneClass = "flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto p-4 sm:p-6";
 
 interface SettingsTabProps {
   value: string;
@@ -311,7 +318,7 @@ interface SettingsTabProps {
 const SettingsTab = ({ value, icon, children }: SettingsTabProps) => (
   <TabsTrigger
     value={value}
-    className="h-auto flex-none justify-start gap-2 px-2 py-1.5 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-primary dark:data-[state=active]:text-primary-foreground"
+    className="h-auto flex-none justify-start gap-2 px-2 py-1.5 max-sm:min-h-11 max-sm:w-auto! data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-primary dark:data-[state=active]:text-primary-foreground"
   >
     {icon}
     {children}
@@ -489,7 +496,13 @@ const PluginRowItem = ({ row, enabled, busy, onToggle, onReview, onExport, onPub
                 </Button>
               )}
               {onExport && (
-                <Button size="sm" variant="ghost" aria-label={`Export ${row.name}`} onClick={() => onExport(row.title)}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="max-sm:min-h-11"
+                  aria-label={`Export ${row.name}`}
+                  onClick={() => onExport(row.title)}
+                >
                   Export
                 </Button>
               )}
@@ -498,6 +511,7 @@ const PluginRowItem = ({ row, enabled, busy, onToggle, onReview, onExport, onPub
               <Button
                 size="sm"
                 variant="outline"
+                className="max-sm:min-h-11"
                 aria-label={`Review ${row.name}`}
                 disabled={busy}
                 onClick={() => onReview(row.title)}
