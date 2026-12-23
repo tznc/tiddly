@@ -217,7 +217,7 @@ for (const { moduleTitle, browserExportKeys } of widgetBundleCases) {
           formatDateString: () => "",
         },
         rootWidget: { dispatchEvent: () => {} },
-        modules: { execute: () => ({ navigator: { prototype: {} } }) },
+        modules: { execute: () => ({ navigator: { prototype: {} }, "action-confirm": { prototype: {} } }) },
         hooks: { addHook: () => {} },
         wiki: { addEventListener: () => {}, getTiddler: () => undefined, getTiddlerList: () => [] },
       });
