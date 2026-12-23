@@ -52,6 +52,14 @@ const SHELL_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+/** Every lucide icon by name, for icons that plugins name in a field. A library module, so it loads on first use. */
+const LUCIDE_ICONS_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-shell/lucide-icons.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "library",
+  ...TiddlerBuilder,
+};
+
 const TRASH_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-trash/trash.js",
   type: ADAPTOR_TIDDLER.type,
@@ -404,6 +412,7 @@ const tiddlersDir = path.join(generatedTemplateDir, "tiddlers");
 const generatedAdaptorTid = path.join(tiddlersDir, "tauri-syncadaptor.tid");
 const noteMenuSourceFile = path.join(buildDir, "..", "wiki", "template-src", "note-menu.ts");
 const generatedShellTid = path.join(tiddlersDir, "tiddly-shell.tid");
+const generatedLucideIconsTid = path.join(tiddlersDir, "tiddly-shell-lucide-icons.tid");
 const generatedTrashTid = path.join(tiddlersDir, "tiddly-trash.tid");
 const generatedInboxTid = path.join(tiddlersDir, "tiddly-inbox.tid");
 const generatedAllTid = path.join(tiddlersDir, "tiddly-all.tid");
@@ -748,6 +757,23 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
     const code = result.outputFiles[0].text;
     await fs.mkdir(tiddlersDir, { recursive: true });
     await fs.writeFile(generatedShellTid, `${SHELL_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
+  async function generateLucideIconsTiddler() {
+    const result = await esbuildBuild({
+      stdin: { contents: 'export { icons } from "lucide";', resolveDir: buildDir },
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      minify: true,
+      write: false,
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedLucideIconsTid, `${LUCIDE_ICONS_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
   async function generateTrashTiddler() {
@@ -1401,6 +1427,7 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
     await Promise.all([
       generateAdaptorTiddler(),
       generateShellTiddler(),
+      generateLucideIconsTiddler(),
       generateTrashTiddler(),
       generateInboxTiddler(),
       generateAllTiddler(),
