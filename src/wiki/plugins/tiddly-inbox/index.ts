@@ -47,7 +47,6 @@ import {
   TRASH_STORE_TITLE,
   parseStore,
   serializeStore,
-  upsertItem,
 } from "../tiddly-trash/trash-core";
 import { AlarmClock, Check, createElement as createIcon, type IconNode, Tag, Trash2 } from "lucide";
 import { isProtectedTitle } from "../shared-utils";
@@ -133,18 +132,9 @@ function writeTrashStore(wiki: Wiki, store: ReturnType<typeof parseStore>): void
 
 function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[]): void {
   if (!titles.length) return;
-  let store = readTrashStore(wiki);
-  const now = new Date().toISOString();
-  for (const title of titles) {
-    const tiddler = wiki.getTiddler(title);
-    if (!tiddler) continue;
-    const fieldsSnap = tiddlerFieldsToSerializable(tiddler.fields);
-    fieldsSnap.title = title;
-    store = upsertItem(store, title, fieldsSnap, now);
-  }
+  const { store, removed } = stashNotes(readTrashStore(wiki), wiki, titles, tiddlerFieldsToSerializable);
   writeTrashStore(wiki, store);
-  for (const title of titles) {
-    if (!wiki.getTiddler(title)) continue;
+  for (const title of removed) {
     removeTitleFromStoryList(wiki, storyTitle, title);
     wiki.deleteTiddler(title);
   }

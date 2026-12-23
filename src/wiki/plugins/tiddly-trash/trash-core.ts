@@ -21,6 +21,8 @@ export type TrashItemV1 = {
   /** Snapshot of tiddler fields at trash time (stringified values). */
   fields: Record<string, string | undefined>;
   trashedAt: string;
+  /** Snapshots of the tree cards that went to trash with this tiddler. */
+  cards?: Record<string, string | undefined>[];
 };
 
 //@ skip
@@ -56,18 +58,23 @@ export function serializeStore(store: TrashStoreV1): string {
   return JSON.stringify(store, null, 2);
 }
 
-/** Original title must be the key (pre-restore identity in the store). */
+/**
+ * Stores a tiddler under its title. An earlier entry with cards of its own
+ * keeps that key, so trashing a new tree of the same name cannot erase it.
+ */
 export function upsertItem(
   store: TrashStoreV1,
   title: string,
   fields: Record<string, string | undefined>,
   trashedAt: string,
+  cards: Record<string, string | undefined>[] = [],
 ): TrashStoreV1 {
+  const key = store.items[title]?.cards ? uniqueRestoreTitle(title, new Set(Object.keys(store.items))) : title;
   return {
     version: 1,
     items: {
       ...store.items,
-      [title]: { fields: { ...fields }, trashedAt },
+      [key]: { fields: { ...fields }, trashedAt, ...(cards.length ? { cards } : {}) },
     },
   };
 }

@@ -24,6 +24,8 @@ Query a tree by root, identify immediate children and preserve sibling order.
 
 Moving a branch between trees requires updating root references throughout the branch. Use the tree UI to maintain those relationships.
 
+Edit a tree's title to rename it: its cards follow. A tree goes to [Trash](./tiddly-trash.md) with its cards, and restoring it brings them back.
+
 ## Example
 
 ```text

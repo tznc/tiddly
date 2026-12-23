@@ -2,7 +2,7 @@ import path from "node:path";
 import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
-import { TestWiki, Verifier } from "../test-utils";
+import { TestWiki, Verifier, waitForTiddlerSynced } from "../test-utils";
 import { twPutTiddler } from "../../src/lib/api";
 
 describe("trash integration", () => {
@@ -54,6 +54,94 @@ describe("trash integration", () => {
       expect(Verifier.tiddlerContains(toTrashTidPath(), body)).toBeTruthy();
       expect(Verifier.tiddlerContains(trashTidPath(), body)).toBeFalsy();
     });
+  });
+
+  const TREE = {
+    Book: { tags: "$:/tags/TreeRoot" },
+    "Book/Card 1": { text: "one", "tree-root": "Book", "tree-parent": "Book", "tree-order": "1000" },
+    "Book/Card 2": { text: "two", "tree-root": "Book", "tree-parent": "Book/Card 1", "tree-order": "1000" },
+  };
+  type Fields = Record<string, unknown>;
+  const openTree = async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const session = await openWiki();
+    for (const [title, fields] of Object.entries(TREE)) await twPutTiddler(title, fields);
+    for (const title of Object.keys(TREE)) await waitForTiddlerSynced(session.iframeWin, title);
+    const tw = (
+      session.iframeWin as unknown as {
+        $tw: {
+          wiki: { getTiddler(title: string): { fields: Fields } | undefined; addTiddler(fields: Fields): void };
+          rootWidget: { invokeActionString(actions: string): void };
+        };
+      }
+    ).$tw;
+    return {
+      ...session,
+      fields: (title: string) => tw.wiki.getTiddler(title)?.fields,
+      add: (fields: Fields) => tw.wiki.addTiddler(fields),
+      act: (actions: string) => tw.rootWidget.invokeActionString(actions),
+    };
+  };
+
+  it("takes a tree's cards to Trash with it and brings them back", async () => {
+    const { act, fields, iframeQueries, user } = await openTree();
+    act('<$action-movetotrash $tiddler="Book"/>');
+    for (const title of Object.keys(TREE)) expect(fields(title)).toBeUndefined();
+
+    await user.click(await iframeQueries.findByText("Trash", { selector: "button *" }));
+    await user.click(await iframeQueries.findByRole("button", { name: "Restore" }));
+    for (const [title, original] of Object.entries(TREE)) {
+      expect(fields(title)).toMatchObject({ ...original, ...("tags" in original ? { tags: [original.tags] } : {}) });
+    }
+  });
+
+  it("keeps two trashed trees of the same name apart, and leaves a live one alone", async () => {
+    const { act, add, fields } = await openTree();
+    act('<$action-movetotrash $tiddler="Book"/>');
+    add({ title: "Book", tags: "$:/tags/TreeRoot", text: "second" });
+    add({ title: "Book/Card 1", text: "new", "tree-root": "Book", "tree-parent": "Book" });
+    act('<$action-movetotrash $tiddler="Book"/>');
+    add({ title: "Book", text: "third" });
+
+    act('<$action-restorefromtrash $tiddler="Book"/>');
+    expect(fields("Book")?.text).toBe("third");
+    expect(fields("Book/Card 1")).toMatchObject({ text: "one", "tree-root": "Book (from trash)" });
+    expect(fields("Book/Card 2")).toMatchObject({ "tree-root": "Book (from trash)", "tree-parent": "Book/Card 1" });
+
+    act('<$action-restorefromtrash $tiddler="Book (from trash)"/>');
+    expect(fields("Book (from trash) 2")?.text).toBe("second");
+    expect(fields("Book/Card 1 (from trash)")).toMatchObject({
+      text: "new",
+      "tree-root": "Book (from trash) 2",
+      "tree-parent": "Book (from trash) 2",
+    });
+
+    act('<$action-movetotrash $tiddler="Book"/>');
+    add({ title: "Book", text: "live" });
+    act('<$action-deleteforeverfromtrash $tiddler="Book"/>');
+    expect(fields("Book")?.text).toBe("live");
+  });
+
+  it("moves a card to Trash with the cards under it", async () => {
+    const { act, fields } = await openTree();
+    act('<$action-movetotrash $tiddler="Book/Card 1"/>');
+    expect(fields("Book")).toBeTruthy();
+    expect(fields("Book/Card 2")).toBeUndefined();
+    act('<$action-restorefromtrash $tiddler="Book/Card 1"/>');
+    expect(fields("Book/Card 2")).toMatchObject({ "tree-root": "Book", "tree-parent": "Book/Card 1" });
+  });
+
+  it("renames a tree and keeps its cards", async () => {
+    const { add, fields, iframeQueries, user } = await openTree();
+    add({ title: "$:/StoryList", list: ["Book"] });
+    const title = await iframeQueries.findByText("Book", { selector: ".tc-title" });
+    await user.clear(title);
+    await user.type(title, "Novel{Enter}");
+    await waitFor(() => expect(fields("Novel")).toBeTruthy());
+    expect(fields("Book")).toBeUndefined();
+    expect(fields("Book/Card 1")).toMatchObject({ text: "one", "tree-root": "Novel", "tree-parent": "Novel" });
+    expect(fields("Book/Card 2")).toMatchObject({ "tree-root": "Novel", "tree-parent": "Book/Card 1" });
   });
 
   it("empties trash from the Trash view", async () => {

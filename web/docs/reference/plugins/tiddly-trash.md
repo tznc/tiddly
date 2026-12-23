@@ -26,6 +26,8 @@ Supply `$tiddler` for one exact title or `$filter` for a selection. The actions 
 | `action-restorefromtrash` | Reinstates a stored copy. Title collisions can produce a `(from trash)` suffix with a number if needed. |
 | `action-deleteforeverfromtrash` | Removes the stored copy from Trash. Require explicit confirmation in your own UI before invoking this action. |
 
+A [tree](./tiddly-tree.md) goes to Trash with all its cards, and a card with the cards under it. Restoring the entry brings them back.
+
 ## Manager
 
 `<$tiddly-trash-manager/>` lists trashed titles. Prefer its controls for interactive [recovery](../../guides/restore-tiddlers.md). Deleting a file outside Tiddly bypasses the move action.

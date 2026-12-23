@@ -1,8 +1,11 @@
 import { useRef, useEffect, type KeyboardEvent } from "react";
 
+import { cardsOf, repointCard } from "../lib/tree-family";
+
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
   wiki: {
+    filterTiddlers(filter: string): string[];
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     tiddlerExists(title: string): boolean;
     isShadowTiddler(title: string): boolean;
@@ -52,6 +55,12 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
       return;
     }
     $tw.wiki.addTiddler(new $tw.Tiddler(existing, { title: newTitle }));
+    // A tree's cards name it as their root and parent, so they follow the new title.
+    for (const title of cardsOf($tw.wiki, tiddlerTitle)) {
+      const card = $tw.wiki.getTiddler(title);
+      const pointers = repointCard(card?.fields ?? {}, new Map([[tiddlerTitle, newTitle]]));
+      if (Object.keys(pointers).length > 0) $tw.wiki.addTiddler(new $tw.Tiddler(card, pointers));
+    }
     if (tiddlerTitle !== newTitle) {
       $tw.wiki.deleteTiddler(tiddlerTitle);
     }
