@@ -18,7 +18,6 @@ import {
   Menu,
   Moon,
   Network,
-  PanelLeft,
   PanelRight,
   Plus,
   Search,
@@ -102,7 +101,7 @@ import { Card, CardContent, CardHeader } from "../plugins/components/ui/card";
 import { Popover, PopoverContent, PopoverTrigger } from "../plugins/components/ui/popover";
 import { canPublish, openPublish, PUBLISH_LABEL } from "../plugins/lib/publish-entry";
 import { Tabs, TabsTrigger } from "../plugins/components/ui/tabs";
-import { useIsMobile, useIsTablet } from "../plugins/hooks/use-mobile";
+import { useIsCompact, useIsMobile } from "../plugins/hooks/use-mobile";
 import { confirmInWiki } from "../plugins/lib/confirm";
 import { cn } from "../plugins/lib/utils";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../../components/sheet";
@@ -121,13 +120,12 @@ import {
 import { revealDetailsPanel, useDetailsPanelOpen } from "./details-panel";
 import { DetailsPanelToggle } from "./details-panel-toggle";
 import { formatInspectorTimestamp } from "./inspector-timestamp";
-import { setSidebarShown, useSidebarShown } from "./sidebar-shown";
 import type { TwRequire } from "../plugins/lib/tw-widget";
 import { collectDrawingSvgs, loadSceneRenderer } from "../plugins/tiddly-excalidraw/export-svgs";
 
 const NAVIGATE_OPEN_SOLO_MESSAGE = "tiddly:navigate-open-solo";
 const NAVIGATE_OPEN_SOLO_EVENT = "tiddly-shell:navigate-open-solo";
-/** Opens or closes the phone sidebar drawer. The header and the sidebar are separate React roots. */
+/** Opens or closes the sidebar drawer on a phone or tablet. The header and the sidebar are separate React roots. */
 const SIDEBAR_DRAWER_EVENT = "tiddly-shell:sidebar-drawer";
 /** Holds the tiddler whose details sheet is open on a phone or tablet. `$:/temp/` tiddlers are never saved. */
 const DETAILS_TITLE = "$:/temp/tiddly-shell/details";
@@ -308,9 +306,7 @@ function Header({
   const [toast, setToast] = useState<{ message: string; outputDir: string } | null>(null);
   const menuRootRef = useRef<HTMLDivElement | null>(null);
   const isMobile = useIsMobile();
-  const isTablet = useIsTablet();
-  const sidebarShown = useSidebarShown();
-  const sidebarAction = isMobile ? "Open sidebar" : sidebarShown ? "Hide sidebar" : "Show sidebar";
+  const isCompact = useIsCompact();
   const hasDetails = inspectedTitle($tw.wiki, currentTiddler) !== "";
 
   useEffect(() => {
@@ -445,16 +441,16 @@ function Header({
 
   return (
     <header className="tb [-webkit-app-region:drag]">
-      {(isMobile || isTablet) && (
+      {isCompact && (
         <Button
           variant="ghost"
           className="-ml-2 h-full w-[44px] shrink-0 justify-center border-0 p-0 [-webkit-app-region:no-drag]"
           type="button"
-          aria-label={sidebarAction}
-          title={sidebarAction}
-          onClick={() => (isMobile ? setSidebarDrawerOpen(true) : setSidebarShown(!sidebarShown))}
+          aria-label="Open sidebar"
+          title="Open sidebar"
+          onClick={() => setSidebarDrawerOpen(true)}
         >
-          {isMobile ? <Menu aria-hidden className="size-5" /> : <PanelLeft aria-hidden className="size-5" />}
+          <Menu aria-hidden className="size-5" />
         </Button>
       )}
       <div className="tb-brand [-webkit-app-region:no-drag]" ref={menuRootRef}>
@@ -617,7 +613,7 @@ function Header({
         <span>Search, jump, or run a command…</span>
         <span className="kbd">⌘K</span>
       </button>
-      {isTablet && (
+      {isCompact && !isMobile && (
         <Button
           variant="ghost"
           className="-mr-2 h-full w-[44px] shrink-0 justify-center border-0 p-0 [-webkit-app-region:no-drag]"
@@ -630,7 +626,7 @@ function Header({
           <PanelRight aria-hidden className="size-5" />
         </Button>
       )}
-      {!isMobile && !isTablet && <DetailsPanelToggle hasDetails={hasDetails} />}
+      {!isCompact && <DetailsPanelToggle hasDetails={hasDetails} />}
       {createOpen && (
         <div
           style={{
@@ -1383,7 +1379,7 @@ const setSidebarDrawerOpen = (open: boolean): void => {
   window.dispatchEvent(new CustomEvent(SIDEBAR_DRAWER_EVENT, { detail: open }));
 };
 
-/** Wraps a sidebar action so that it also closes the phone drawer. */
+/** Wraps a sidebar action so that it also closes the drawer. */
 const closingDrawer =
   <Args extends unknown[]>(action: (...args: Args) => void) =>
   (...args: Args): void => {
@@ -1392,7 +1388,11 @@ const closingDrawer =
   };
 
 function SidebarDrawerListener(): null {
-  const { setOpenMobile } = useSidebar();
+  const { isMobile, setOpenMobile } = useSidebar();
+  // Else unfolding with the drawer open would bring it back on the next fold.
+  useEffect(() => {
+    if (!isMobile) setOpenMobile(false);
+  }, [isMobile, setOpenMobile]);
   useEffect(() => {
     const onDrawer = (event: Event) => setOpenMobile((event as CustomEvent<boolean>).detail);
     window.addEventListener(SIDEBAR_DRAWER_EVENT, onDrawer);
@@ -1412,10 +1412,7 @@ function Sidebar({
   navigateHome,
   onOpenJournal,
 }: SidebarProps): ReactElement {
-  const isMobile = useIsMobile();
-  const isTablet = useIsTablet();
-  const sidebarShown = useSidebarShown();
-  const hidden = isTablet && !sidebarShown;
+  const isCompact = useIsCompact();
   const wiki = $tw.wiki;
   const trashed = trashedTitleSet(wiki);
 
@@ -1424,17 +1421,9 @@ function Sidebar({
     .filter((t) => !trashed.has(t));
 
   return (
-    <SidebarProvider
-      className={cn(
-        "shrink-0",
-        isTablet && "overflow-hidden transition-[width] duration-200 motion-reduce:transition-none",
-        isMobile || hidden ? "w-0" : "w-(--sidebar-width)",
-      )}
-      // React 18 has no `inert` prop, so it goes through as a plain attribute.
-      {...(hidden ? { inert: "" } : {})}
-    >
+    <SidebarProvider className={cn("shrink-0", isCompact ? "w-0" : "w-(--sidebar-width)")}>
       <SidebarDrawerListener />
-      <ShadcnSidebar collapsible={isMobile ? "offcanvas" : "none"} className="border-r border-sidebar-border">
+      <ShadcnSidebar collapsible={isCompact ? "offcanvas" : "none"} className="border-r border-sidebar-border">
         <SidebarContent className="pt-1">
           <SidebarMenu>
             {hasView(HOME_VIEW_TITLE) && (
@@ -1773,10 +1762,12 @@ function GraphSelectionReveal(): null {
 /** The right-hand pane on desktop; a sheet from the bottom on a phone, and from the right on a tablet. */
 function Inspector({ focusedTitle, detailsTitle, closeDetails, navigate }: InspectorProps): ReactElement | null {
   const isMobile = useIsMobile();
-  const isTablet = useIsTablet();
-  const isSheet = isMobile || isTablet;
+  const isSheet = useIsCompact();
   const isOpen = useDetailsPanelOpen();
   const title = inspectedTitle($tw.wiki, (isSheet && detailsTitle) || focusedTitle);
+  useEffect(() => {
+    if (!isSheet && detailsTitle) closeDetails();
+  }, [isSheet, detailsTitle, closeDetails]);
   if (!isSheet)
     return title ? (
       // Hidden, not unmounted, so the panel comes back on the tab it was on.

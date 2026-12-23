@@ -20,12 +20,23 @@ const wikiIframeHeadPreload = readFileSync(
   "utf8",
 );
 
-const narrowMatchMedia = (query: string) => `window.matchMedia = (media) => ({
+const SCREEN_QUERIES = { phone: "max-width", tablet: "1023px", desktop: "none" };
+
+const narrowMatchMedia = (query: string) => `window.__TEST_SCREEN_QUERY__ = "${query}";
+window.matchMedia = (media) => ({
   media,
-  matches: media.includes("${query}"),
-  addEventListener() {},
-  removeEventListener() {},
+  get matches() { return media.includes(window.__TEST_SCREEN_QUERY__); },
+  addEventListener: (_type, listener) => window.addEventListener("resize", listener),
+  removeEventListener: (_type, listener) => window.removeEventListener("resize", listener),
 });`;
+
+/** Folds, unfolds or widens a wiki that was opened as a phone or tablet. */
+export const changeScreen = (iframeWin: Window, screen: keyof typeof SCREEN_QUERIES): void => {
+  Object.assign(iframeWin, { __TEST_SCREEN_QUERY__: SCREEN_QUERIES[screen] });
+  act(() => {
+    iframeWin.dispatchEvent(new (iframeWin as unknown as typeof globalThis).Event("resize"));
+  });
+};
 
 export type WikiOpenSession = {
   iframe: HTMLIFrameElement;
@@ -146,7 +157,7 @@ export class TestWiki {
     });
     const preload = `<script>${wikiIframeHeadPreload}${
       bootPlugins ? `\nwindow.__TIDDLY_BOOT_PLUGINS__ = ${JSON.stringify(bootPlugins).replace(/</g, "\\u003c")};` : ""
-    }${phone || tablet ? `\n${narrowMatchMedia(phone ? "max-width" : "1023px")}` : ""}</script>`;
+    }${phone || tablet ? `\n${narrowMatchMedia(SCREEN_QUERIES[phone ? "phone" : "tablet"])}` : ""}</script>`;
     const wikiPage = inject("wikiPage");
     if (!wikiPage) throw new Error("public/wiki/index.html is missing: run `npm run build:wiki`");
     const wikiHtml = wikiPage.replace(PRELOAD_SLOT, () => preload);
@@ -175,7 +186,7 @@ export class TestWiki {
       throw new Error("iframe body missing");
     }
     const iframeQueries = within(iframeBody);
-    if (phone) await iframeQueries.findByRole("button", { name: "Open sidebar" });
+    if (phone || tablet) await iframeQueries.findByRole("button", { name: "Open sidebar" });
     else await iframeQueries.findByText("Settings");
 
     if (!iframeWin) {
