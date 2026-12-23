@@ -14,7 +14,7 @@ import { Toolbar } from "./Toolbar";
 import { TableToolbar } from "./TableToolbar";
 import { wikitextExtensions } from "./wikitext/extensions";
 import { parseWikitextToDoc } from "./wikitext/parseWikitext";
-import { readsTheSame, type ParseNode } from "./wikitext/roundTrip";
+import { readsTheSame, showsSource, type ParseNode } from "./wikitext/roundTrip";
 import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
 import type { WikiDocJSON } from "./wikitext/types";
 import { isMarkdownTiddlerType } from "../shared-utils";
@@ -30,7 +30,7 @@ declare const $tw: {
   wiki: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     addTiddler(tiddler: unknown): void;
-    parseText(type: string, text: string): { tree: ParseNode[] };
+    parseText(type: string, text: string, options?: { parseAsInline: boolean }): { tree: ParseNode[] };
   };
 };
 
@@ -505,17 +505,21 @@ const noteContent = (text: string, markdown: boolean): JSONContent | string =>
 const noteText = (editor: TiptapEditor, markdown: boolean): string =>
   markdown ? keepCitations(serializeEditorContent(editor)) : serializeDocToWikitext(editor.getJSON() as WikiDocJSON);
 
-/** False when the first key press in the rich editor would change what TiddlyWiki reads in the note. */
-export const richEditorKeeps = (tiddlerTitle: string, fields: Record<string, unknown> | undefined): boolean => {
+/** False when the rich editor would show plugin source, or change what TiddlyWiki reads in the note on a key press. */
+export const richEditorFits = (tiddlerTitle: string, fields: Record<string, unknown> | undefined): boolean => {
   const text = String(fields?.text ?? "");
   const markdown = isMarkdownTiddler(fields);
   try {
     const content = noteContent(text, markdown);
     const editor = new TiptapEditor({ element: null, extensions: noteExtensions(tiddlerTitle, markdown), content });
     const saved = noteText(editor, markdown);
+    const { doc } = editor.state;
     editor.destroy();
     const type = markdown ? "text/x-markdown" : "text/vnd.tiddlywiki";
-    return readsTheSame(text, saved, (source) => $tw.wiki.parseText(type, source).tree);
+    return (
+      readsTheSame(text, saved, (source) => $tw.wiki.parseText(type, source).tree) &&
+      !showsSource(doc, (source) => $tw.wiki.parseText("text/vnd.tiddlywiki", source, { parseAsInline: true }).tree)
+    );
   } catch {
     return false;
   }

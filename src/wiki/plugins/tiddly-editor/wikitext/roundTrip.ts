@@ -1,6 +1,11 @@
 // Can the rich editor save this note without changing what TiddlyWiki reads in it? Compares
 // TiddlyWiki's own parse trees, not rendered HTML: HTML leaves out the text of a closed
 // <$reveal> or an empty <$list>, so a loss there would go unseen.
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+
+import { serializeInline } from "./inline";
+import type { WikiNodeJSON } from "./types";
+
 export type ParseNode = { type?: string; tag?: string; text?: string; children?: ParseNode[]; [key: string]: unknown };
 
 const POSITIONS = new Set(["start", "end", "rule", "openTagStart", "openTagEnd", "closeTagStart", "closeTagEnd"]);
@@ -55,4 +60,42 @@ export function readsTheSame(text: string, saved: string, parse: (text: string) 
   const hidden = (source: string) => (source.match(HIDDEN_RE) ?? []).join("\n");
   const tree = (source: string) => JSON.stringify(children(parse(source)));
   return hidden(saved) === hidden(text) && tree(saved) === tree(text);
+}
+
+// Wikitext rules that the rich editor draws itself, or that still read well as typed. Any other
+// rule, a plugin's included, would show the reader its source.
+const READABLE_RULES = new Set(
+  (
+    "bold italic underscore strikethrough superscript subscript styleinline codeinline " +
+    "prettylink extlink wikilink wikilinkprefix syslink image dash entity commentinline"
+  ).split(" "),
+);
+
+const isPlaceholder = ({ rule, type, tag = "" }: ParseNode): boolean =>
+  rule === "html" && type === "element" && String(document.createElement(tag)) === "[object HTMLUnknownElement]";
+
+const isSizedImage = ({ rule, attributes = {} }: ParseNode): boolean =>
+  rule === "image" && Object.keys(attributes as object).some((name) => name !== "source" && name !== "tooltip");
+
+const isSource = (node: ParseNode): boolean =>
+  isSizedImage(node) ||
+  (node.rule !== undefined && !READABLE_RULES.has(String(node.rule)) && !isPlaceholder(node)) ||
+  (node.children ?? []).some(isSource);
+
+/** True when the rich editor would show the source of a macro, widget, transclusion or plugin rule in `doc`. */
+export function showsSource(doc: ProseMirrorNode, parseInline: (text: string) => ParseNode[]): boolean {
+  let found = false;
+  doc.descendants((node) => {
+    // A widget block draws its own content.
+    if (found || node.type.name === "widgetBlock") return false;
+    if (!node.isTextblock || node.type.spec.code) return true;
+    const source = serializeInline((node.toJSON() as WikiNodeJSON).content);
+    // Letters, digits and plain punctuation need no parser.
+    if (!/[^\p{L}\p{N}\s.,;:'"()?!-]/u.test(source)) return false;
+    const nodes = parseInline(source);
+    // A pragma, such as \whitespace, reads as nothing.
+    found = nodes.length === 0 || nodes.some(isSource);
+    return false;
+  });
+  return found;
 }

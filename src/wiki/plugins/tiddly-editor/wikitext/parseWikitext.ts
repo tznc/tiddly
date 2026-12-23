@@ -267,7 +267,7 @@ function parseListBlock(lines: string[], startIdx: number): { nodes: WikiNodeJSO
 function macroCallCandidate(trimmed: string): WikiNodeJSON | null {
   if (!trimmed.startsWith("<<") || trimmed.startsWith("<<<") || !trimmed.endsWith(">>")) return null;
   const inner = trimmed.slice(2, -2).trim();
-  if (!inner) return null;
+  if (!inner || inner.includes(">>")) return null;
   const spaceIdx = inner.indexOf(" ");
   const name = spaceIdx === -1 ? inner : inner.slice(0, spaceIdx);
   const argsSource = spaceIdx === -1 ? "" : inner.slice(spaceIdx + 1).trim();
@@ -277,7 +277,8 @@ function macroCallCandidate(trimmed: string): WikiNodeJSON | null {
 function transcludeCandidate(trimmed: string): WikiNodeJSON | null {
   if (!trimmed.startsWith("{{") || !trimmed.endsWith("}}")) return null;
   const inner = trimmed.slice(2, -2);
-  if (!inner) return null;
+  // Braces inside: a {{{ filter }}}, or several transclusions on one line.
+  if (!inner || /[{}]/.test(inner)) return null;
   const parts = inner.split("||");
   return { type: "transcludeBlock", attrs: { title: parts[0] ?? "", template: parts[1] ?? null } };
 }

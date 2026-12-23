@@ -1,6 +1,6 @@
 import { createRoot, type Root } from "react-dom/client";
 
-import Editor, { richEditorKeeps } from "./Editor";
+import Editor, { richEditorFits } from "./Editor";
 import { TitleEditor } from "./title-editor";
 import type { TwRequire } from "../lib/tw-widget";
 
@@ -52,7 +52,7 @@ class TiddlyEditorWidget extends BaseWidget {
     this.title = title;
     this.editorText = String(tiddler?.fields.text ?? "");
 
-    if (this.sourceOpen || !richEditorKeeps(title, tiddler?.fields)) {
+    if (this.sourceOpen || !richEditorFits(title, tiddler?.fields)) {
       this.addEventListeners([{ type: "tm-tiddly-source", handler: this.onSourceButton }]);
       this.setVariable("currentTiddler", title);
       this.setVariable("tiddly-source-mode", this.sourceOpen ? "edit" : readonly ? "readonly" : "view");

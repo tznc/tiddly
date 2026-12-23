@@ -478,4 +478,22 @@ describe("tiddly-editor integration", () => {
     }
     expect(afterClick).toEqual(ordinary);
   });
+
+  it("shows the result of macros, transclusions and widgets inside a sentence, and their source with Edit", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeWin, user } = await wiki.open();
+    wikiOf(iframeWin).addTiddler({ title: "Dune", pages: "412" });
+    const text =
+      'Read {{Dune!!pages}} pages, <<qualify "x">> and press <kbd>Enter</kbd>.\n\n* {{{ [[Dune]get[pages]] }}} in a list';
+    const frame = await showNote(iframeBody, iframeWin, "Reading", text);
+
+    const shown = frame.querySelector(".tiddly-source-note")?.textContent;
+    expect(shown).toMatch(/Read 412 pages, x-\S+ and press Enter\./);
+    expect(shown).toContain("412 in a list");
+    expect(frame.querySelector("kbd")?.textContent).toBe("Enter");
+
+    await user.click(Array.from(frame.querySelectorAll("button")).find((b) => b.textContent?.trim() === "Edit")!);
+    expect((await waitFor(() => frame.querySelector("textarea")!)).value).toBe(text);
+  });
 });
