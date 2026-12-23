@@ -149,14 +149,17 @@ export function TileTools({
           data-tool="rename"
           aria-label={`Rename ${name}`}
           title="Rename"
-          className="min-w-0 flex-1 justify-start gap-1.5 px-1.5 font-medium pointer-coarse:min-h-10"
+          className="group/name min-w-0 flex-1 justify-start gap-1.5 px-1.5 font-medium pointer-coarse:min-h-10"
           onClick={() => {
             startRename();
             setRenaming(true);
           }}
         >
           <span className="truncate">{name}</span>
-          <Pencil aria-hidden className="shrink-0 text-muted-foreground" />
+          <Pencil
+            aria-hidden
+            className="shrink-0 text-muted-foreground opacity-0 group-hover/name:opacity-100 group-focus-visible/name:opacity-100 pointer-coarse:opacity-100"
+          />
         </Button>
       )}
       {!renaming && sizes.length > 0 && (
