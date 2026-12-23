@@ -12,7 +12,11 @@ export interface FirstPartyPlugin {
 export const FIRST_PARTY_PLUGINS: FirstPartyPlugin[] = [
   { slug: "tiddly-home", name: "Home", description: "Home page and its widget grid." },
   { slug: "tiddly-editor", name: "Editor", description: "Rich text editor for tiddlers." },
-  { slug: "tiddly-ai", name: "AI Agents", description: "Agent board and AI actions on tiddlers." },
+  {
+    slug: "tiddly-ai",
+    name: "AI Agents",
+    description: "AI actions on tiddlers, and the agent board when Boards is on too.",
+  },
   { slug: "tiddly-all", name: "All tiddlers", description: "List of every tiddler in the wiki." },
   { slug: "tiddly-board", name: "Boards", description: "Kanban boards that organize your notes in columns." },
   { slug: "tiddly-bullets", name: "Bullets", description: "Outline editing for bullet lists." },

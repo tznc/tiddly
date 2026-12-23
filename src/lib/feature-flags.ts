@@ -11,7 +11,7 @@ export const PREVIEW_FEATURES = [
   {
     id: "ai",
     name: "AI Agents",
-    description: "Agent board and AI actions on tiddlers.",
+    description: "AI actions on tiddlers, and the agent board when Boards is on too.",
     plugins: ["tiddly-ai"],
   },
   {
