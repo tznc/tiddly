@@ -7,6 +7,8 @@ const HIDDEN_BUTTONS_TITLE = "$:/state/tiddly-shell/hidden-buttons";
 /** Exists in a window for one note, where the page template leaves out all but the note. */
 const NOTE_WINDOW_TITLE = "$:/state/tiddly-shell/note-window";
 
+/** It downloads a file, which the wiki's frame may not do. The Export dialog of tiddly-docs has its formats. */
+const CORE_EXPORT_BUTTON = "$:/core/ui/Buttons/export-tiddler";
 const OPEN_WINDOW_BUTTON = "$:/core/ui/Buttons/open-window";
 /** These use a part of the page that a window for one note leaves out. */
 const NOT_IN_NOTE_WINDOW = [
@@ -53,7 +55,7 @@ export const installNoteWindow = (tw: Tw, shell: Shell) => {
   });
   const isNoteWindow = shell.note !== undefined;
   const hidden = isNoteWindow ? NOT_IN_NOTE_WINDOW : shell.canOpenWindows ? [] : [OPEN_WINDOW_BUTTON];
-  wiki.addTiddler({ title: HIDDEN_BUTTONS_TITLE, text: "", list: hidden });
+  wiki.addTiddler({ title: HIDDEN_BUTTONS_TITLE, text: "", list: [CORE_EXPORT_BUTTON, ...hidden] });
   if (isNoteWindow) {
     wiki.addTiddler({ title: NOTE_WINDOW_TITLE, text: "yes" });
     keepOneNote(wiki, shell);

@@ -34,6 +34,16 @@ describe("tiddly-docs shell wrappers", () => {
     ]);
   });
 
+  it("map saving a note's data to its shell command", async () => {
+    await bridge.docs_save_data("tid", "title: Ana", "/out", "Ana");
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("docs_save_data", {
+      target: "tid",
+      data: "title: Ana",
+      folder: "/out",
+      fileStem: "Ana",
+    });
+  });
+
   it("are exposed to the wiki iframe through the bridge", async () => {
     await bridge.docs_formats();
     await bridge.docs_render(request, "html");

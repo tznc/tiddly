@@ -465,6 +465,10 @@ export const docsRender = (request: DocRequest, target: string) =>
 export const docsExport = (request: DocRequest, targets: string[], folder: string, fileStem: string) =>
   tauriInvoke<DocExportResult[]>("docs_export", { request, targets, folder, fileStem });
 
+/** Writes `data`, a note's fields as `tid`, `json` or `csv`, to `<fileStem>.<target>` in `folder`. */
+export const docsSaveData = (target: string, data: string, folder: string, fileStem: string) =>
+  tauriInvoke<DocExportResult>("docs_save_data", { target, data, folder, fileStem });
+
 /** --- Embedded AI agent terminals (portable-pty backed) ------------------------- */
 
 export type AgentProvider = "cursor" | "claude" | "codex";

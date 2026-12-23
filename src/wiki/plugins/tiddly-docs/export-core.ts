@@ -9,6 +9,9 @@ const LABELS: Record<string, string> = {
   typst: "Typst",
   odt: "OpenDocument (ODT)",
   epub: "EPUB",
+  tid: "TID (.tid)",
+  json: "JSON",
+  csv: "CSV",
 };
 
 export const targetLabel = (id: string): string => LABELS[id] ?? id;
