@@ -27,5 +27,24 @@ describe("first-party view titles", () => {
     });
     expect(frame.querySelector(".tc-title")?.textContent?.trim()).toBe("Reminders");
     expect(iframeBody.querySelector("nav.tb-crumb")?.textContent?.trim()).toBe("Reminders");
-  }, 20000);
+  });
+
+  it("keeps the title on screen when the note is saved", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeWin } = await wiki.open();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+
+    $tw.wiki.addTiddler({ title: "My note", text: "first" });
+    $tw.wiki.addTiddler({ title: "$:/StoryList", list: ["My note"] });
+    const title = await waitFor(() => {
+      const element = iframeBody.querySelector('[data-tiddler-title="My note"] .tc-title');
+      expect(element?.textContent).toBe("My note");
+      return element!;
+    });
+
+    $tw.wiki.addTiddler({ title: "My note", text: "second", tags: ["saved"] });
+    await waitFor(() => expect(iframeBody.textContent).toContain("saved"));
+    expect(title.isConnected).toBe(true);
+  });
 });

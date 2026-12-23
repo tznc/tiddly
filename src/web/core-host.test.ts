@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { serveCore } from "./core-host";
+import { RELOAD_KEYS, serveCore } from "./core-host";
+import type { SavedWiki } from "./wiki-storage";
 
 const DB = new Uint8Array([1, 2, 3]);
 
@@ -57,15 +58,53 @@ describe("serveCore", () => {
     expect(load).toHaveBeenCalledOnce();
   });
 
-  it("saves the keys too after a sync command, so a saved wiki stays linked", async () => {
+  it("saves the keys a sync command changed, so a saved wiki stays linked", async () => {
     const save = vi.fn(async () => {});
-    const handle = serveCore(async () => core(), save);
+    const wiki = core();
+    wiki.exportSecrets.mockReturnValueOnce("{}");
+    const handle = serveCore(async () => wiki, save);
     await handle({ id: 1, cmd: "sync_enable", args: "{}" });
-    expect(save).toHaveBeenCalledWith({
-      files: '{"tiddlers/A.tid":"x"}',
-      secrets: '{"device-key":"AAEC"}',
-      db: DB,
+    expect(save).toHaveBeenCalledWith({ secrets: '{"device-key":"AAEC"}' });
+    expect(save).toHaveBeenCalledWith({ files: '{"tiddlers/A.tid":"x"}', db: DB });
+  });
+
+  it("does not save keys that no command changed", async () => {
+    const save = vi.fn(async (_saved: SavedWiki) => {});
+    const handle = serveCore(async () => core(), save);
+    for (const cmd of ["sync_set_auth", "sync_status", "sync_now"]) await handle({ id: 1, cmd, args: "{}" });
+    expect(save.mock.calls.filter(([saved]) => "secrets" in saved)).toEqual([]);
+  });
+
+  it("saves keys made by a command that then failed", async () => {
+    const save = vi.fn(async () => {});
+    const wiki = core(() => {
+      throw new Error("no answer");
     });
+    wiki.exportSecrets.mockReturnValueOnce("{}");
+    const handle = serveCore(async () => wiki, save);
+    await expect(handle({ id: 1, cmd: "sync_setup_keys", args: "{}" })).resolves.toEqual({ id: 1, error: "no answer" });
+    expect(save.mock.calls).toEqual([[{ secrets: '{"device-key":"AAEC"}' }]]);
+  });
+
+  it("still shows the recovery key when the new keys were not saved, and saves them with the next command", async () => {
+    const wiki = core(() => '"RECOVERY-KEY"');
+    wiki.exportSecrets.mockReturnValueOnce("{}");
+    const save = vi.fn(async (_saved: object) => {}).mockRejectedValueOnce(new Error("storage is full"));
+    const handle = serveCore(async () => wiki, save);
+    const shown = { id: 1, result: '"RECOVERY-KEY"' };
+    await expect(handle({ id: 1, cmd: "sync_setup_keys", args: "{}" })).resolves.toEqual(shown);
+    save.mockClear();
+    await handle({ id: 2, cmd: "sync_status", args: "{}" });
+    expect(save).toHaveBeenCalledExactlyOnceWith({ secrets: '{"device-key":"AAEC"}' });
+  });
+
+  it("answers an error when signing out could not remove the keys from this browser", async () => {
+    const wiki = core();
+    wiki.exportSecrets.mockReturnValueOnce('{"device-key":"AAEC"}').mockReturnValue("{}");
+    const save = async () => Promise.reject(new Error("storage is full"));
+    const handle = serveCore(async () => wiki, save);
+    const failed = { id: 1, error: "storage is full" };
+    await expect(handle({ id: 1, cmd: "sync_sign_out", args: "{}" })).resolves.toEqual(failed);
   });
 
   it("saves the approval key with an approved plugin, never with the device keys", async () => {
@@ -115,5 +154,93 @@ describe("serveCore", () => {
       handle({ id: 2, cmd: "web_move_to_account", args: '{"wikiId":"w-1"}' }),
     ]);
     expect(order).toEqual(["save", "move"]);
+  });
+});
+
+describe("serveCore in two tabs", () => {
+  type Keys = Record<string, string>;
+  const MINE = "sync-user-ada";
+
+  const browser = () => {
+    let stored: Keys = {};
+    const tabs: { reload: () => Promise<unknown>; online: boolean }[] = [];
+    const openTab = () => {
+      let keys: Keys = { ...stored };
+      let signedIn = true;
+      const run: Record<string, () => void> = {
+        sync_setup_keys: () => (keys[MINE] = "AAEC"),
+        sync_now: () => (keys["key-log-head-ada"] = `${Number(keys["key-log-head-ada"] ?? 0) + 1}`),
+        sync_sign_out: () => {
+          signedIn = false;
+          delete keys[MINE];
+        },
+        pin: () => (keys["identity-pins-ada"] = "BB"),
+      };
+      const wasm = {
+        invoke: (cmd: string) => {
+          run[cmd]?.();
+          return "null";
+        },
+        exportSecrets: () => JSON.stringify(keys),
+        importSecrets: (json: string) => void (keys = JSON.parse(json)),
+      };
+      const tab = { online: true, reload: async (): Promise<unknown> => undefined };
+      const handle = serveCore(
+        async () => wasm,
+        async ({ secrets }) => {
+          if (!secrets) return;
+          const merged = { ...stored, ...(JSON.parse(secrets) as Record<string, string | null>) };
+          stored = Object.fromEntries(Object.entries(merged).filter((entry): entry is [string, string] => !!entry[1]));
+          await Promise.all(tabs.filter((other) => other !== tab && other.online).map((other) => other.reload()));
+        },
+        undefined,
+        async () => JSON.stringify(stored),
+      );
+      tab.reload = () => handle({ id: 0, cmd: RELOAD_KEYS, args: "{}" });
+      tabs.push(tab);
+      return {
+        tab,
+        do: (cmd: string) => handle({ id: 1, cmd, args: "{}" }),
+        keys: () => keys,
+        signedIn: () => signedIn,
+      };
+    };
+    return { openTab, stored: () => stored };
+  };
+
+  const twoTabs = async () => {
+    const shared = browser();
+    const [a, b] = [shared.openTab(), shared.openTab()];
+    await a.do("sync_set_auth");
+    await b.do("sync_set_auth");
+    return { a, b, stored: shared.stored };
+  };
+
+  it("keeps the keys one tab sets up, and gives them to the other", async () => {
+    const { a, b, stored } = await twoTabs();
+    await a.do("sync_setup_keys");
+    await b.do("sync_set_auth");
+    await b.do("sync_now");
+    expect(stored()).toMatchObject({ [MINE]: "AAEC", "key-log-head-ada": "1" });
+    expect(b.keys()[MINE]).toBe("AAEC");
+  });
+
+  it("does not bring the keys back after the other tab signs out", async () => {
+    const { a, b, stored } = await twoTabs();
+    await a.do("sync_setup_keys");
+    await a.do("sync_sign_out");
+    await b.do("sync_set_auth");
+    await b.do("pin");
+    expect(stored()).toEqual({ "identity-pins-ada": "BB" });
+    expect(b.keys()[MINE]).toBeUndefined();
+    expect(b.signedIn()).toBe(false);
+  });
+
+  it("signs out of keys the tab never heard about", async () => {
+    const { a, b, stored } = await twoTabs();
+    b.tab.online = false;
+    await a.do("sync_setup_keys");
+    await b.do("sync_sign_out");
+    expect(stored()).toEqual({});
   });
 });
