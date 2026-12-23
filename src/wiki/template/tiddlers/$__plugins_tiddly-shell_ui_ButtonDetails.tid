@@ -5,6 +5,7 @@ list-before:
 description: Show this tiddler's properties, tags and backlinks
 
 \whitespace trim
+<%if [<currentTiddler>!prefix[$:/]] %>
 <span class="tiddly-phone-only">
 	<$button tooltip="Show properties, tags and backlinks" aria-label="Details" class=<<tv-config-toolbar-class>>>
 		<$action-setfield $tiddler="$:/temp/tiddly-shell/details" text=<<currentTiddler>>/>
@@ -12,3 +13,4 @@ description: Show this tiddler's properties, tags and backlinks
 		<span class="tc-btn-text">Details</span>
 	</$button>
 </span>
+<%endif%>

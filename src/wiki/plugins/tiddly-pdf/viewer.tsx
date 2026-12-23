@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Minus, PanelLeft, Plus } from "lucide-react";
 import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 
 import { Button } from "../components/ui/button";
@@ -243,10 +244,10 @@ export const PdfViewer = ({
           title="Outline and page thumbnails"
           onClick={() => setSidebar((on) => !on)}
         >
-          ☰
+          <PanelLeft aria-hidden />
         </Button>
         <Button variant="ghost" aria-label="Previous page" disabled={page <= 1} onClick={() => goTo(page - 1)}>
-          ‹
+          <ChevronLeft aria-hidden />
         </Button>
         <Input
           aria-label="Page number"
@@ -260,15 +261,15 @@ export const PdfViewer = ({
         />
         <span className="text-sm text-muted-foreground">/ {total}</span>
         <Button variant="ghost" aria-label="Next page" disabled={page >= total} onClick={() => goTo(page + 1)}>
-          ›
+          <ChevronRight aria-hidden />
         </Button>
         <span className="mx-1" />
         <Button variant="ghost" aria-label="Zoom out" onClick={() => stepZoom(-1)}>
-          −
+          <Minus aria-hidden />
         </Button>
         <span className="w-12 text-center text-sm">{Math.round(zoom * 100)}%</span>
         <Button variant="ghost" aria-label="Zoom in" onClick={() => stepZoom(1)}>
-          +
+          <Plus aria-hidden />
         </Button>
         <Button variant="ghost" onClick={fitWidth}>
           Fit width
@@ -325,10 +326,10 @@ export const PdfViewer = ({
         {search && search.matches.length > 1 && (
           <>
             <Button variant="ghost" aria-label="Previous match" onClick={() => void runSearch(-1)}>
-              ↑
+              <ArrowUp aria-hidden />
             </Button>
             <Button variant="ghost" aria-label="Next match" onClick={() => void runSearch(1)}>
-              ↓
+              <ArrowDown aria-hidden />
             </Button>
           </>
         )}
