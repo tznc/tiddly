@@ -91,12 +91,13 @@ import {
   useSidebar,
 } from "../../components/sidebar";
 import { formatInspectorTimestamp } from "./inspector-timestamp";
+import { setSidebarShown, useSidebarShown } from "./sidebar-shown";
 import type { TwRequire } from "../plugins/lib/tw-widget";
 import { collectDrawingSvgs, loadSceneRenderer } from "../plugins/tiddly-excalidraw/export-svgs";
 
 const NAVIGATE_OPEN_SOLO_MESSAGE = "tiddly:navigate-open-solo";
 const NAVIGATE_OPEN_SOLO_EVENT = "tiddly-shell:navigate-open-solo";
-/** Toggles the sidebar, or closes the phone drawer. The header and the sidebar are separate React roots. */
+/** Opens or closes the phone sidebar drawer. The header and the sidebar are separate React roots. */
 const SIDEBAR_DRAWER_EVENT = "tiddly-shell:sidebar-drawer";
 /** Holds the tiddler whose details sheet is open on a phone or tablet. `$:/temp/` tiddlers are never saved. */
 const DETAILS_TITLE = "$:/temp/tiddly-shell/details";
@@ -278,6 +279,10 @@ function Header({
   const menuRootRef = useRef<HTMLDivElement | null>(null);
   const isMobile = useIsMobile();
   const isTablet = useIsTablet();
+  const sidebarShown = useSidebarShown();
+  const sidebarAction = isMobile ? "Open sidebar" : sidebarShown ? "Hide sidebar" : "Show sidebar";
+  // Plugin pages have no properties, tags or backlinks. Graph lists its selected node instead.
+  const hasDetails = currentTiddler === GRAPH_VIEW_TITLE || isEligibleFocusedTiddler($tw.wiki, currentTiddler);
 
   useEffect(() => {
     let cancelled = false;
@@ -416,8 +421,9 @@ function Header({
           variant="ghost"
           className="-ml-2 size-10 shrink-0 justify-center border-0 p-0 [-webkit-app-region:no-drag]"
           type="button"
-          aria-label={isMobile ? "Open sidebar" : "Toggle sidebar"}
-          onClick={() => sendSidebarDrawer("toggle")}
+          aria-label={sidebarAction}
+          title={sidebarAction}
+          onClick={() => (isMobile ? setSidebarDrawerOpen(true) : setSidebarShown(!sidebarShown))}
         >
           {isMobile ? <Menu aria-hidden className="size-5" /> : <PanelLeft aria-hidden className="size-5" />}
         </Button>
@@ -576,7 +582,8 @@ function Header({
           className="-mr-2 size-10 shrink-0 justify-center border-0 p-0 [-webkit-app-region:no-drag]"
           type="button"
           aria-label="Show details"
-          disabled={!currentTiddler}
+          title="Show details"
+          disabled={!hasDetails}
           onClick={() => $tw.wiki.addTiddler({ title: DETAILS_TITLE, text: currentTiddler })}
         >
           <PanelRight aria-hidden className="size-5" />
@@ -1343,28 +1350,25 @@ function hasView(title: string): boolean {
   return $tw.wiki.tiddlerExists(title) || $tw.wiki.isShadowTiddler(title);
 }
 
-const sendSidebarDrawer = (action: "toggle" | "close"): void => {
-  window.dispatchEvent(new CustomEvent(SIDEBAR_DRAWER_EVENT, { detail: action }));
+const setSidebarDrawerOpen = (open: boolean): void => {
+  window.dispatchEvent(new CustomEvent(SIDEBAR_DRAWER_EVENT, { detail: open }));
 };
 
 /** Wraps a sidebar action so that it also closes the phone drawer. */
 const closingDrawer =
   <Args extends unknown[]>(action: (...args: Args) => void) =>
   (...args: Args): void => {
-    sendSidebarDrawer("close");
+    setSidebarDrawerOpen(false);
     action(...args);
   };
 
 function SidebarDrawerListener(): null {
-  const { setOpenMobile, toggleSidebar } = useSidebar();
+  const { setOpenMobile } = useSidebar();
   useEffect(() => {
-    const onDrawer = (event: Event) => {
-      if ((event as CustomEvent<string>).detail === "toggle") toggleSidebar();
-      else setOpenMobile(false);
-    };
+    const onDrawer = (event: Event) => setOpenMobile((event as CustomEvent<boolean>).detail);
     window.addEventListener(SIDEBAR_DRAWER_EVENT, onDrawer);
     return () => window.removeEventListener(SIDEBAR_DRAWER_EVENT, onDrawer);
-  }, [setOpenMobile, toggleSidebar]);
+  }, [setOpenMobile]);
   return null;
 }
 
@@ -1380,9 +1384,9 @@ function Sidebar({
   onOpenJournal,
 }: SidebarProps): ReactElement {
   const isMobile = useIsMobile();
-  const [open, setOpen] = useState(true);
   const isTablet = useIsTablet();
-  const hidden = isTablet && !open;
+  const sidebarShown = useSidebarShown();
+  const hidden = isTablet && !sidebarShown;
   const wiki = $tw.wiki;
   const trashed = trashedTitleSet(wiki);
 
@@ -1392,8 +1396,6 @@ function Sidebar({
 
   return (
     <SidebarProvider
-      open={open}
-      onOpenChange={setOpen}
       className={cn(
         "shrink-0",
         isTablet && "overflow-hidden transition-[width] duration-200 motion-reduce:transition-none",
