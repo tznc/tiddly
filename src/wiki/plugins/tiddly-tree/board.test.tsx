@@ -533,6 +533,22 @@ describe("Board: Cmd+Enter while typing", () => {
     expect(store.size).toBe(3);
   });
 
+  it("removes a new card without text when another card is clicked, unless text arrived from outside", async () => {
+    const { store, user } = setup();
+    await user.dblClick(screen.getByText("Alpha one"));
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    await user.click(screen.getByText("Alpha two"));
+    expect(texts()).toEqual(["Alpha one", "Alpha two"]);
+    expect(document.querySelector<HTMLElement>("[aria-current]")?.dataset.card).toBe("Root/Card 1b");
+
+    await user.dblClick(screen.getByText("Alpha one"));
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    const title = editor().closest<HTMLElement>("[data-card]")?.dataset.card ?? "";
+    seedCard(store, title, "Outside", "Root/Card 1", 1500);
+    await user.click(screen.getByText("Alpha two"));
+    expect(texts()).toEqual(["Alpha one", "Outside", "Alpha two"]);
+  });
+
   it("removes a new card without text on Escape and goes back, but keeps one with text", async () => {
     const { store, user } = setup();
     await user.dblClick(screen.getByText("Alpha one"));

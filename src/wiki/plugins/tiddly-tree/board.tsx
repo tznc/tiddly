@@ -186,7 +186,12 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
 
   const commitEdit = (): void => {
     if (!editingTitle) return;
-    saveDraft();
+    const created = newCardRef.current;
+    const isEmpty = draftRef.current.trim() === "" && $tw.wiki.getTiddlerText(editingTitle, "").trim() === "";
+    if (created?.title === editingTitle && isEmpty) {
+      $tw.wiki.deleteTiddler(created.title);
+      select(created.from);
+    } else saveDraft();
     setEditingTitle(null);
     focusBoard();
   };
@@ -203,16 +208,6 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   const focusToolbar = (): void => {
     const toolbar = toolbarRef.current;
     (toolbar?.querySelector<HTMLElement>('button[tabindex="0"]') ?? toolbar?.querySelector("button"))?.focus();
-  };
-
-  const cancelEdit = (): void => {
-    const created = newCardRef.current;
-    if (created?.title === editingTitle && draftRef.current.trim() === "") {
-      $tw.wiki.deleteTiddler(created.title);
-      select(created.from);
-    }
-    setEditingTitle(null);
-    focusBoard();
   };
 
   const startNewCard = (placement: Placement): void => {
@@ -347,7 +342,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
       // Without text there is nothing to go on from, so pressing the keys again leaves no row of empty cards.
       if (editingTitle && draftRef.current.trim() !== "") addSiblingAfter(editingTitle);
     },
-    cancelEdit,
+    commitEdit,
     editBlur: handleEditBlur,
     leaveToToolbar: focusToolbar,
     hover,
@@ -439,7 +434,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
 interface CardHandlers {
   addChild: (parent: string) => void;
   addAfterEdited: () => void;
-  cancelEdit: () => void;
+  commitEdit: () => void;
   editBlur: (event: ReactFocusEvent<HTMLElement>) => void;
   leaveToToolbar: () => void;
   hover: (title: string | null) => void;
@@ -561,7 +556,7 @@ const Card = memo(function Card({ title, text, selected, editing, dimmed, handle
               if (!event.repeat) board().addAfterEdited();
             } else if (event.key === "Escape") {
               event.preventDefault();
-              board().cancelEdit();
+              board().commitEdit();
             }
           }}
           onBlur={(event) => board().editBlur(event)}
