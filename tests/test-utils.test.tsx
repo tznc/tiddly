@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { render } from "@testing-library/react";
+import { render, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import App from "../src/App";
 import { TestWiki } from "./test-utils";
@@ -23,6 +23,19 @@ describe("test teardown", () => {
     iframeWin.close();
 
     expect(() => syncer.updateDirtyStatus()).not.toThrow();
+  });
+
+  it("lets a late sync end after the page it belongs to was replaced", async () => {
+    render(<App />);
+    const wiki = new TestWiki();
+    const { iframe, iframeWin } = await wiki.open();
+    const { syncer } = (iframeWin as SyncerWindow).$tw;
+
+    iframe.src = "about:blank";
+    await waitFor(() => expect(iframeWin.document).toBeUndefined());
+
+    expect(() => syncer.updateDirtyStatus()).not.toThrow();
+    wiki.disposeWikiShellIframe();
   });
 
   it("unmounts the app that the previous test rendered", () => {
