@@ -78,6 +78,7 @@ describe("flashcard review", () => {
     expect(
       tw.wiki.renderText("text/html", "text/vnd.tiddlywiki", "The {{c1::mitochondria::organelle}} works"),
     ).toContain('<span class="tiddly-cloze" title="organelle">mitochondria</span>');
+    expect(tw.wiki.renderText("text/html", "text/x-markdown", "The {{c1::cell}} works")).toContain("cell</span> works");
 
     await user.click(await iframeQueries.findByRole("button", { name: "Review view" }));
     await waitFor(() =>
