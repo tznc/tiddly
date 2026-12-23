@@ -2,6 +2,7 @@ name: e2e
 
 on:
   pull_request:
+    branches: [main]
     types: [opened, synchronize, reopened]
   merge_group:
   # A PR can restore a cache saved on main, but not one saved by another PR.

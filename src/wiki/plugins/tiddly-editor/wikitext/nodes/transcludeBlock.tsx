@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { Node } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 
@@ -6,8 +7,21 @@ import { focusBlock, useBlockFocus } from "../useBlockFocus";
 import { cardSummary, showsAsCard, TransclusionCard } from "./transclusionCard";
 
 declare const $tw: {
-  wiki: { getTiddler(title: string): { fields: Record<string, unknown> } | undefined };
+  wiki: {
+    getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
+    addEventListener(type: "change", listener: () => void): void;
+    removeEventListener(type: "change", listener: () => void): void;
+  };
 };
+
+const subscribeToWiki = (onChange: () => void) => {
+  $tw.wiki.addEventListener("change", onChange);
+  return () => $tw.wiki.removeEventListener("change", onChange);
+};
+
+/** A tiddler's fields, kept current. The wiki replaces the tiddler object on each change. */
+const useTiddlerFields = (title: string) =>
+  useSyncExternalStore(subscribeToWiki, () => $tw.wiki.getTiddler(title))?.fields;
 
 function transclusionSource(title: string, template: string): string {
   return template ? `{{${title}||${template}}}` : `{{${title}}}`;
@@ -18,7 +32,7 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
   const title = String(node.attrs.title ?? "");
   const template = String(node.attrs.template ?? "");
 
-  const fields = $tw.wiki.getTiddler(title)?.fields;
+  const fields = useTiddlerFields(title);
   if (!focused && !showsAsCard({ title, template, type: fields?.type })) {
     return (
       <NodeViewWrapper
