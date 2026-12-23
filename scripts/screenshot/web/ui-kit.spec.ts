@@ -72,3 +72,21 @@ test("ui-kit: an example cannot read the site's storage", async ({ page }) => {
 render(<Read />);`);
   await expect(page.frameLocator('iframe[title="Example 1"]').getByText("SecurityError")).toBeVisible();
 });
+
+test("ui-kit: the callbacks guide validates, then saves to the wiki", async ({ page }, info) => {
+  await page.goto("/docs/reference/ui-kit/callbacks/");
+  await page.locator('iframe[title="Example 3"]').scrollIntoViewIfNeeded();
+  const frame = page.frameLocator('iframe[title="Example 3"]');
+  await frame.getByRole("button", { name: "Add to reading list" }).click();
+  await expect(frame.getByRole("alert")).toHaveText("Enter a title.");
+  await frame.getByLabel("New book").fill("Emma");
+  await frame.getByRole("button", { name: "Add to reading list" }).click();
+  await expect(frame.getByText("Reading list: Dune, Emma")).toBeVisible();
+  await expect(frame.getByRole("alert")).toHaveCount(0);
+  await capture(page, {
+    name: `ui-kit-04-callbacks-saved-${info.project.name}`,
+    expectations: [
+      "The Add book example shows an empty New book input, an Add to reading list button and the line Reading list: Dune, Emma.",
+    ],
+  });
+});

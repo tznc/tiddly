@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   KIT_PREVIEW_PATH,
   KIT_PREVIEW_SANDBOX,
+  createMemoryWiki,
   isHeightMessage,
   isShowMessage,
   kitPreviewHeaders,
@@ -37,4 +38,12 @@ test("examples reach the preview as show messages, not in its URL", () => {
   assert.equal(isShowMessage({ type: "tiddly-ui-preview:show", code: "<Input />", dark: false }), true);
   assert.equal(isShowMessage({ type: "tiddly-ui-preview:show", code: 1, dark: false }), false);
   assert.equal(isShowMessage({ type: "tiddly-ui-preview:height", height: 1 }), false);
+});
+
+test("examples save to an in-memory wiki that reads like $tw.wiki", () => {
+  const wiki = createMemoryWiki({ "Reading list": "Dune" });
+  assert.equal(wiki.getTiddlerText("Reading list"), "Dune");
+  assert.equal(wiki.getTiddlerText("Missing", "none"), "none");
+  wiki.setText("Reading list", "text", undefined, "Dune, Emma");
+  assert.equal(wiki.getTiddlerText("Reading list"), "Dune, Emma");
 });

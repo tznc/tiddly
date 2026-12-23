@@ -1,10 +1,11 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { LiveError, LivePreview, LiveProvider } from "react-live";
 import * as kit from "@tiddly/ui-kit";
-import { type HeightMessage, isShowMessage, rendersItself } from "@site/src/lib/kit-preview";
+import { createMemoryWiki, type HeightMessage, isShowMessage, rendersItself } from "@site/src/lib/kit-preview";
 
 // What an example can use: every kit export, as a plugin gets from
-// require("$:/plugins/tiddly-ui/kit.js"), plus `kit` itself and React's hooks.
+// require("$:/plugins/tiddly-ui/kit.js"), plus `kit` itself, React's hooks and
+// `wiki`, an in-memory stand-in for the widget's `this.wiki`.
 const scope = {
   ...kit,
   kit,
@@ -12,6 +13,7 @@ const scope = {
   useEffect: kit.React.useEffect,
   useRef: kit.React.useRef,
   useCallback: kit.React.useCallback,
+  wiki: createMemoryWiki({ "Reading list": "Dune" }),
 };
 
 const applyTheme = (dark: boolean) => {

@@ -62,6 +62,7 @@ export default function KitPlayground({ code: initial, number }: { code: string;
         rows={initial.split("\n").length}
         spellCheck={false}
         value={code}
+        wrap="off"
       />
     </div>
   );
