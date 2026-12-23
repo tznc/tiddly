@@ -127,10 +127,12 @@ export interface PublishFile {
   url: string;
   body: string;
   contentType: string;
+  /** Upload the image this tiddler holds instead of `body`. */
+  tiddler?: string;
 }
 
 /** PUTs a built site to presigned R2 URLs; poll {@link publishUploadProgress} meanwhile. */
-export const publishUpload = (files: PublishFile[]) => tauriInvoke<void>("publish_upload", { files });
+export const publishUpload = (files: PublishFile[]) => tauriInvoke<void>("publish_upload", withWindowLabel({ files }));
 
 export const publishUploadProgress = () => tauriInvoke<{ done: number; total: number }>("publish_upload_progress");
 

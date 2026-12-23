@@ -45,6 +45,7 @@ vi.mock("../src/sync/auth", async (importOriginal) => {
 });
 
 afterEach(() => {
+  calls.length = 0;
   cleanup();
   resetTauriMocks();
 });
@@ -75,4 +76,34 @@ it("opens from the wiki, previews the real tiddlers and publishes them", async (
   expect(page?.body).toContain("Visible to all");
   expect(uploads.some((u) => u.body.includes("keep out"))).toBe(false);
   session.iframe && wiki.disposeWikiShellIframe();
+}, 90000);
+
+it("uploads the images that public tiddlers show, and no other", async () => {
+  const uploads: { url: string; body: string; tiddler?: string }[] = [];
+  setCommandHandler("publish_upload", (args) => {
+    uploads.push(...(args as { files: { url: string; body: string; tiddler?: string }[] }).files);
+    return null;
+  });
+  render(<App />);
+  const wiki = new TestWiki();
+  await wiki.open();
+  for (const title of ["Photo", "Passport"])
+    await twPutTiddler(title, { title, type: "image/png", text: "iVBORw0KGgo=" });
+  await twPutTiddler("Trip", { title: "Trip", text: "{{Photo}}" });
+  await twPutTiddler("Diary", { title: "Diary", text: "{{Passport}}", tags: "private" });
+
+  window.postMessage({ type: "tiddly:open-publish" }, "*");
+  const dialog = await screen.findByRole("dialog", { name: "Publish to the web" });
+  const pub = await within(dialog).findByRole("list", { name: "Will be public" });
+  expect(within(pub).getByText("Trip")).toBeTruthy();
+  expect(within(pub).queryByText("Photo")).toBeNull();
+  await userEvent.setup().click(within(dialog).getByRole("button", { name: "Publish" }));
+  await within(dialog).findByRole("link", { name: "https://pub.tiddly.app/alice/notes/" });
+
+  expect(uploads.filter((u) => u.tiddler).map((u) => [u.tiddler, u.url])).toEqual([
+    ["Photo", "https://r2.test/images/photo.png"],
+  ]);
+  expect(uploads.find((u) => u.url === "https://r2.test/trip/index.html")?.body).toContain('src="../images/photo.png"');
+  expect(uploads.some((u) => (u.url + u.body).toLowerCase().includes("passport"))).toBe(false);
+  wiki.disposeWikiShellIframe();
 }, 90000);

@@ -1635,7 +1635,38 @@ impl WikiStore {
             .map(|(title, stored)| (title.clone(), stored.fields.clone()))
             .collect()
     }
+
+    /// Image tiddlers for publishing, with their file size as `_size` in place of the bytes.
+    pub(crate) fn image_snapshot(&self) -> Vec<(String, TwFields)> {
+        self.tiddlers
+            .iter()
+            .filter(|(_, stored)| {
+                let type_ = stored.fields.get("type");
+                type_.is_some_and(|type_| type_.starts_with("image/"))
+            })
+            .map(|(title, stored)| {
+                let mut fields = stored.fields.clone();
+                let text = fields.remove("text").unwrap_or_default();
+                let size = image_bytes(&text).len();
+                fields.insert("_size".to_string(), size.to_string());
+                (title.clone(), fields)
+            })
+            .collect()
+    }
 }
+
+/// The file an image tiddler holds. SVG is plain text in a wiki and base64 in a
+/// vault. Text that is neither goes up as it is: a broken image must not stop a publish.
+pub(crate) fn image_bytes(text: &str) -> Vec<u8> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    if text.trim_start().starts_with('<') {
+        return text.as_bytes().to_vec();
+    }
+    STANDARD
+        .decode(text.split_whitespace().collect::<String>())
+        .unwrap_or_else(|_| text.as_bytes().to_vec())
+}
+
 fn ensure_wiki_info(fs: &dyn Fs, root_dir: &Path) -> AppResult<()> {
     let wiki_info_path = root_dir.join("tiddlywiki.info");
     if fs.exists(&wiki_info_path) {
@@ -2030,6 +2061,18 @@ pub(crate) fn btree_map<const N: usize>(pairs: [(&str, &str); N]) -> TwFields {
         .into_iter()
         .map(|(name, value)| (name.to_string(), value.to_string()))
         .collect()
+}
+
+#[cfg(test)]
+mod image_bytes_tests {
+    use super::image_bytes;
+
+    #[test]
+    fn image_bytes_reads_svg_text_and_base64() {
+        assert_eq!(image_bytes("<svg/>"), b"<svg/>");
+        assert_eq!(image_bytes("PHN2\nZy8+"), b"<svg/>");
+        assert_eq!(image_bytes("not an image"), b"not an image");
+    }
 }
 
 #[cfg(test)]

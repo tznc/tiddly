@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { claimUsername, type PublishDeps, publishWiki, unpublishWiki } from "./client";
+import type { PublishFile } from "../lib/api";
 import type { Tw } from "./site";
 
 const require = createRequire(import.meta.url);
@@ -28,7 +29,7 @@ const TIDDLERS = [
 
 const fakeDeps = (over: Partial<PublishDeps> = {}) => {
   const calls: Record<string, unknown>[] = [];
-  const uploaded: { url: string; contentType: string; body: string }[] = [];
+  const uploaded: PublishFile[] = [];
   const deps: PublishDeps = {
     tw: () => tw,
     coreJs: () => Promise.resolve("/* core */"),
@@ -95,6 +96,21 @@ describe("publishWiki", () => {
       `https://r2.test/tiddlywikicore-${tw.version}.js`,
     ]);
     expect(uploaded.find((f) => f.url.endsWith(".js"))?.body).toBe("/* core */");
+  });
+
+  it("uploads an image by its tiddler title and counts its size", async () => {
+    const photo = { title: "Photo", type: "image/png", _size: "5000" };
+    const page = { title: "Trip", text: "[img[Photo]]" };
+    const { deps, calls, uploaded } = fakeDeps({ tiddlers: () => Promise.resolve([page, photo]) });
+    await publishWiki(deps, OPTIONS);
+    expect(uploaded).toContainEqual({
+      url: "https://r2.test/images/photo.png",
+      body: "",
+      contentType: "image/png",
+      tiddler: "Photo",
+    });
+    const text = uploaded.reduce((n, f) => n + new TextEncoder().encode(f.body).length, 0);
+    expect(calls[0]).toMatchObject({ action: "begin", files: uploaded.length, size: text + 5000 });
   });
 
   it("needs a username first", async () => {

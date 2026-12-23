@@ -1275,6 +1275,7 @@ fn read_canvas_file(path: String) -> AppResult<String> {
 }
 
 /// Every tiddler of the active wiki with all its fields, for the pub.tiddly.app site builder.
+/// Images come without their bytes: `publish_upload` reads those of the images a page shows.
 #[tauri::command]
 fn publish_tiddlers(
     state: State<'_, AppHost>,
@@ -1284,12 +1285,30 @@ fn publish_tiddlers(
     let store =
         core.wiki_store_for_invocation_mut(window_label_from_invoke(window_label).as_str())?;
     store.reload_from_disk()?;
-    Ok(publish::all_tiddlers(store.note_snapshot()))
+    let mut all = store.note_snapshot();
+    all.extend(store.image_snapshot());
+    Ok(publish::all_tiddlers(all))
 }
 
 /// Uploads a built site to presigned R2 URLs; poll `publish_upload_progress` meanwhile.
 #[tauri::command]
-async fn publish_upload(files: Vec<publish::PublishFile>) -> AppResult<()> {
+async fn publish_upload(
+    mut files: Vec<publish::PublishFile>,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<()> {
+    if files.iter().any(|file| file.tiddler.is_some()) {
+        let core = state.core.lock().map_err(|error| error.to_string())?;
+        let label = window_label_from_invoke(window_label);
+        let store = core.wiki_store_for_invocation(label.as_str())?;
+        for file in &mut files {
+            if let Some(title) = &file.tiddler {
+                let image = store.get_tiddler(title)?;
+                let text = image.get("text").map(String::as_str).unwrap_or_default();
+                file.bytes = Some(app_core::image_bytes(text));
+            }
+        }
+    }
     tauri::async_runtime::spawn_blocking(move || {
         publish::upload(&files, publish::http_put, |progress| {
             if let Ok(mut p) = publish::PROGRESS.lock() {

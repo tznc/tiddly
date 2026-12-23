@@ -17,6 +17,7 @@ const props = (over: Partial<PublishDialogProps> = {}): PublishDialogProps => ({
       { title: "$:/StoryList", reason: "system" },
       { title: "Secret Plan", reason: "excluded tag: private" },
     ],
+    images: [],
   },
   progress: null,
   result: null,
@@ -61,6 +62,15 @@ describe("PublishDialog", () => {
     expect(screen.getByText("2 tiddlers will be public")).toBeTruthy();
     expect(screen.getByText(/Secret Plan/).textContent).toContain("excluded tag: private");
     expect(screen.getByText("pub.tiddly.app/alice/notes/")).toBeTruthy();
+  });
+
+  it("says which images go along, when the wiki has any", () => {
+    const { selection } = props();
+    const { rerender } = render(<PublishDialog {...props()} />);
+    const line = "An image is public only if one of these tiddlers shows it.";
+    expect(screen.queryByText(line)).toBeNull();
+    rerender(<PublishDialog {...props({ selection: { ...selection!, images: ["Photo"] } })} />);
+    expect(screen.getByText(line)).toBeTruthy();
   });
 
   it("re-previews when the excluded tags change", async () => {

@@ -11,9 +11,8 @@ beforeAll(
   () =>
     new Promise<void>((resolve) => {
       const $tw = require("tiddlywiki").TiddlyWiki();
-      $tw.boot.argv = ["--version"];
+      $tw.boot.argv = ["+plugins/tiddlywiki/markdown", "--version"];
       $tw.boot.boot(() => {
-        $tw.wiki.addTiddler($tw.loadPluginFolder(`${$tw.boot.corePath}/../plugins/tiddlywiki/markdown`));
         $tw.wiki.addTiddler($tw.loadPluginFolder(`${$tw.boot.corePath}/../themes/tiddlywiki/vanilla`));
         tw = $tw;
         resolve();
@@ -44,7 +43,8 @@ const OPTIONS: SiteOptions = {
 
 describe("selectTiddlers", () => {
   it("leaves out system, draft and private-tagged tiddlers with a reason", () => {
-    const { included, excluded } = selectTiddlers(tiddlers, ["Private"]);
+    const { included, excluded, images } = selectTiddlers(tiddlers, ["Private"]);
+    expect(images).toEqual([]);
     expect(included).toEqual(["Getting Started", "Home", "Leak", "Notes.md"]);
     expect(excluded).toEqual([
       { title: "$:/DefaultTiddlers", reason: "system" },
@@ -72,7 +72,7 @@ describe("pageSlugs", () => {
 });
 
 describe("buildStaticSite", () => {
-  const build = () => buildStaticSite(tw, tiddlers, OPTIONS);
+  const build = () => buildStaticSite(tw, tiddlers, OPTIONS).files;
 
   it("writes one page per included tiddler plus the site files", () => {
     expect(Object.keys(build()).sort()).toEqual([
@@ -129,9 +129,72 @@ describe("buildStaticSite", () => {
   });
 });
 
+describe("images", () => {
+  const wiki = [
+    { title: "Home", text: "{{Photo.png}} [img[Logo]] and the photo again: [img width=40 [Photo.png]]" },
+    { title: "Trip", text: "![the coast](Coast)", type: "text/markdown" },
+    { title: "Gallery", text: '<$list filter="[is[image]]"><$link/><$image source=<<currentTiddler>>/></$list>' },
+    { title: "Named", text: "[img[Tagged]] [[Unused]]" },
+    { title: "Diary", text: "[img[Passport]]", tags: "private" },
+    { title: "$:/DefaultTiddlers", text: "Home" },
+    { title: "Photo.png", type: "image/png", _size: "300" },
+    { title: "Logo", type: "image/svg+xml", _size: "40" },
+    { title: "Coast", type: "image/jpeg", _size: "500" },
+    { title: "Passport", type: "image/jpeg", _size: "900" },
+    { title: "Unused", type: "image/png", _size: "10" },
+    { title: "Tagged", type: "image/png", tags: "private", _size: "10" },
+    { title: "Elsewhere", type: "image/png", _canonical_uri: "https://example.com/a.png" },
+  ];
+  const USED = [
+    { path: "images/coast.jpg", tiddler: "Coast", size: 500 },
+    { path: "images/logo.svg", tiddler: "Logo", size: 40 },
+    { path: "images/photo-png.png", tiddler: "Photo.png", size: 300 },
+  ];
+  const srcs = (html: string) => [...html.matchAll(/<img[^>]*src="([^"]*)"/g)].map((m) => m[1]);
+
+  it("never uploads or names an image that only a private tiddler shows", () => {
+    for (const site of [
+      buildStaticSite(tw, wiki, OPTIONS),
+      buildInteractiveSite(tw, wiki, { ...OPTIONS, mode: "interactive" }),
+    ]) {
+      expect(site.images).toEqual(USED);
+      expect(Object.values(site.files).join()).not.toContain("Passport");
+    }
+  });
+
+  it("links each used image as one file, with no page or index entry", () => {
+    const { files } = buildStaticSite(tw, wiki, OPTIONS);
+    const photo = "images/photo-png.png";
+    expect(srcs(files["index.html"])).toEqual([photo, "images/logo.svg", photo]);
+    expect(srcs(files["home/index.html"])).toEqual([`../${photo}`, "../images/logo.svg", `../${photo}`]);
+    expect(srcs(files["trip/index.html"])).toEqual(["../images/coast.jpg"]);
+    expect(Object.keys(files).filter((path) => /photo|logo|coast/.test(path))).toEqual([]);
+    expect(files["index.html"].split("<nav>")[1]).not.toMatch(/Photo|Logo|Coast/);
+    expect(files["sitemap.xml"]).not.toMatch(/photo|logo|coast/);
+  });
+
+  it("keeps images as separate files in an interactive wiki", () => {
+    const { files } = buildInteractiveSite(tw, wiki, { ...OPTIONS, mode: "interactive" });
+    expect(files["index.html"]).toContain('"_canonical_uri":"images/photo-png.png"');
+  });
+
+  it("points at an image kept elsewhere instead of uploading it", () => {
+    const { files, images } = buildStaticSite(tw, [{ title: "Page", text: "{{Elsewhere}}" }, wiki.at(-1)!], OPTIONS);
+    expect(images).toEqual([]);
+    expect(srcs(files["page/index.html"])).toEqual(["https://example.com/a.png"]);
+  });
+
+  it("lists images apart from the tiddlers that get a page", () => {
+    const { included, images, excluded } = selectTiddlers(wiki, ["private"]);
+    expect(included).toEqual(["Gallery", "Home", "Named", "Trip"]);
+    expect(images).toEqual(["Coast", "Elsewhere", "Logo", "Passport", "Photo.png", "Unused"]);
+    expect(excluded).toContainEqual({ title: "Tagged", reason: "excluded tag: private" });
+  });
+});
+
 describe("buildInteractiveSite", () => {
   it("ships a single TiddlyWiki with only the included tiddlers", () => {
-    const site = buildInteractiveSite(tw, tiddlers, { ...OPTIONS, mode: "interactive" });
+    const site = buildInteractiveSite(tw, tiddlers, { ...OPTIONS, mode: "interactive" }).files;
     const core = `tiddlywikicore-${tw.version}.js`;
     expect(Object.keys(site).sort()).toEqual(["index.html", core]);
     expect(site["index.html"]).toContain(`src="${core}"`);
