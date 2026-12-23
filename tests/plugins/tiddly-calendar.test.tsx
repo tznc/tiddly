@@ -122,6 +122,7 @@ describe("calendar reminders", () => {
     });
     const done = reminderCards().find((c) => c.textContent?.includes("Pay invoice"))!;
     expect(done.querySelector(".line-through")).toBeTruthy();
+    expect(done.textContent).toContain(dueDay);
   }, 30000);
 
   it("brings a completed reminder back when it is rescheduled", async () => {

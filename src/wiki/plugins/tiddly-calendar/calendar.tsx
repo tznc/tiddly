@@ -14,6 +14,7 @@ import {
   type CalendarEvent,
   type CalendarEventDraft,
   colorForSource,
+  dayKeyForEvent,
   formatEventTimeRange,
   icsFileNameForEvent,
   parseCalendarEvent,
@@ -424,8 +425,10 @@ function reminderWhen(item: CalendarItem): string {
   if (item.kind === "deadline") return deadlineLabel({ daysDelta: item.daysDelta } as AgendaEntry);
   if (!item.due) return "Unscheduled";
   const time = { hour: "numeric", minute: "2-digit" } as const;
-  // An overdue reminder is listed under Today, so its own day has to be on the card.
-  if (item.overdue) return new Date(item.due).toLocaleString(undefined, { month: "short", day: "numeric", ...time });
+  // Overdue and completed reminders are listed under Today, so the card names their own day.
+  if (dayKeyForEvent(item.due) !== item.dayKey) {
+    return new Date(item.due).toLocaleString(undefined, { month: "short", day: "numeric", ...time });
+  }
   return new Date(item.due).toLocaleTimeString(undefined, time);
 }
 
