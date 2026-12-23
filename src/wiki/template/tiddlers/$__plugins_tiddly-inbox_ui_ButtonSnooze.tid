@@ -6,5 +6,5 @@ description: Snooze this note for later return to inbox
 \whitespace trim
 <$button tooltip="Snooze note" aria-label="Snooze note" class="tc-btn-invisible">
 <$action-snoozeinbox $tiddler=<<currentTiddler>>/>
-{{$:/core/images/history-button}}
+{{$:/plugins/tiddly-inbox/images/snooze}}
 </$button>
