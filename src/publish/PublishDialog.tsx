@@ -246,6 +246,7 @@ export const PublishDialog = (props: PublishDialogProps) => {
                     <li key={t}>{t}</li>
                   ))}
                 </ul>
+                {selection.images.length > 0 && <p>An image is public only if one of these tiddlers shows it.</p>}
                 <details>
                   <summary className="cursor-pointer opacity-80">{selection.excluded.length} left out</summary>
                   <ul aria-label="Left out" className="max-h-32 overflow-y-auto pl-4 list-disc opacity-80">

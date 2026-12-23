@@ -55,7 +55,7 @@ const roots = new WeakMap<Element, Root>();
 
 /** Renders `element` into `node`, the DOM node a widget owns. Mounting again
  * on the same node re-renders in place. Returns a function that unmounts it;
- * call that from the widget's `removeChildDomNodes`. */
+ * call that from the widget's `onDestroy`. */
 export const mount = (node: Element, element: ReactNode): (() => void) => {
   let root = roots.get(node);
   if (!root) {

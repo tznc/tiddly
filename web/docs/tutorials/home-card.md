@@ -4,7 +4,7 @@ description: "Create a wikitext plugin contribution that lists reading notes on 
 
 # Build a Home card
 
-You’ll add a **Reading queue** card to Home and update its contents without editing the card. Start with a disposable desktop wiki and the Home plugin enabled.
+You’ll add a **Reading queue** card to Home and update its contents without editing the card. Start with a disposable desktop wiki and the Dashboards plugin enabled.
 
 ## Import a book and a card
 
@@ -29,4 +29,4 @@ Add the `Reading` tag to another ordinary note. Return to Home. The card now inc
 
 ## Clean up or package the card
 
-Remove `$:/tags/HomeWidget` from Trial queue to withdraw the card. Move the two practice tiddlers to Trash. To distribute the same contribution, use the [plugin pack example](../reference/plugin-api/plugin-packs.md). See [Home](../reference/plugins/tiddly-home.md) for ordering and visibility.
+Remove `$:/tags/HomeWidget` from Trial queue to withdraw the card. Move the two practice tiddlers to Trash. To distribute the same contribution, use the [plugin pack example](../reference/plugin-api/plugin-packs.md). See [Home](../reference/plugins/tiddly-dashboard.md) for ordering and visibility.
