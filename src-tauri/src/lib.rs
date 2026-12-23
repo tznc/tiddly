@@ -70,11 +70,11 @@ pub use terminal::{AgentProvider, TerminalSessionInfo, TerminalState};
 pub type TwFields = BTreeMap<String, String>;
 
 pub(crate) use app_core::{
-    approval_key, tw_timestamp_now, user_approval_key, AppResult, ApprovalKey, ExportMode,
-    ExportSubwikiResponse, ExportTheme, MarkdownStorageState, OrgItem, OrgItemUpdate,
-    PluginBootState, PluginList, SubwikiListResponse, SubwikiRecord, TwPutTiddlerResult,
-    WikiSummary, DEFAULT_DESKTOP_WINDOW_LABEL, DEFAULT_RECIPE, MARKDOWN_STORAGE_SETTING,
-    PLUGIN_DISABLED_PREFIX,
+    approval_key, disabled_config_titles, tw_timestamp_now, user_approval_key, AppResult,
+    ApprovalKey, ExportMode, ExportSubwikiResponse, ExportTheme, MarkdownStorageState, OrgItem,
+    OrgItemUpdate, PluginBootState, PluginList, SubwikiListResponse, SubwikiRecord,
+    TwPutTiddlerResult, WikiSummary, DEFAULT_DESKTOP_WINDOW_LABEL, DEFAULT_RECIPE,
+    MARKDOWN_STORAGE_SETTING,
 };
 pub use app_core::{AppCore, PlatformMode, SharedAppState};
 
@@ -1467,25 +1467,35 @@ fn set_plugin_disabled(
 ) -> AppResult<()> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let config_title = format!("{PLUGIN_DISABLED_PREFIX}{title}");
+    let config_titles = disabled_config_titles(title.trim());
     let (wiki_root, before, after) = {
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
-        let before = store.get_tiddler(&config_title).ok();
+        let read = |store: &app_core::WikiStore| -> Vec<Option<TwFields>> {
+            config_titles
+                .iter()
+                .map(|config_title| store.get_tiddler(config_title).ok())
+                .collect()
+        };
+        let before = read(store);
         store.set_plugin_disabled(&title, disabled)?;
-        let after = store.get_tiddler(&config_title).ok();
+        let after = read(store);
         (store.wiki_root().display().to_string(), before, after)
     };
     if let Ok(connection) = core.connection() {
-        match &after {
-            Some(fields) => record_sync_save(
-                &connection,
-                &wiki_root,
-                &config_title,
-                before.as_ref(),
-                fields,
-            ),
-            None if before.is_some() => record_sync_delete(&connection, &wiki_root, &config_title),
-            None => {}
+        for ((config_title, before), after) in config_titles.iter().zip(&before).zip(&after) {
+            match after {
+                Some(fields) if before.as_ref() != Some(fields) => record_sync_save(
+                    &connection,
+                    &wiki_root,
+                    config_title,
+                    before.as_ref(),
+                    fields,
+                ),
+                None if before.is_some() => {
+                    record_sync_delete(&connection, &wiki_root, config_title)
+                }
+                _ => {}
+            }
         }
     }
     Ok(())

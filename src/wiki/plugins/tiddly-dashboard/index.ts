@@ -1,6 +1,6 @@
 /**
- * Home grid widgets for TiddlyWiki 5.
- * Built to `$:/plugins/tiddly-home/home.js` (module-type: widget).
+ * Dashboard widgets for TiddlyWiki 5.
+ * Built to `$:/plugins/tiddly-dashboard/dashboard.js` (module-type: widget).
  *
  * Any tiddler (shadow or real) tagged `$:/tags/HomeWidget` is a "home widget" tile.
  * Plugins declare one to add a card to the Home grid without touching this file --
@@ -442,6 +442,8 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
 
 if (typeof $tw !== "undefined" && $tw.browser) {
   exports["tiddly-notes-home-widget"] = NotesHomeWidget;
+  exports["tiddly-dashboard"] = HomeGridWidget;
+  // The name before the rename. Saved copies of the Home page and user pages still embed it.
   exports["tiddly-home-grid"] = HomeGridWidget;
   if ($tw.hooks) {
     $tw.hooks.addHook("th-navigating", function (event) {

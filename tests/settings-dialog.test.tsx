@@ -36,7 +36,7 @@ describe("settings dialog plugin management", () => {
     const dialog = await openSettings();
     const graph = await within(dialog).findByRole("switch", { name: "Graph" });
     expect(graph.getAttribute("aria-checked")).toBe("true");
-    for (const name of ["Home", "Editor"]) {
+    for (const name of ["Dashboards", "Editor"]) {
       expect(within(dialog).getByRole("switch", { name }).hasAttribute("disabled")).toBe(false);
     }
 
@@ -187,7 +187,7 @@ describe("settings dialog plugin management", () => {
     const builtIn = await within(browse).findByRole("list", { name: "Built-in" });
     expect(within(browse).getByText(/Ships with Tiddly/)).toBeTruthy();
     expect(within(browse).getByText(/not reviewed by Tiddly/)).toBeTruthy();
-    expect(within(builtIn).getByRole("button", { name: "Home enabled" }).hasAttribute("disabled")).toBe(true);
+    expect(within(builtIn).getByRole("button", { name: "Dashboards enabled" }).hasAttribute("disabled")).toBe(true);
 
     await user.click(within(builtIn).getByRole("button", { name: "Enable Calendar" }));
     await waitFor(async () => expect((await listPlugins()).disabled).not.toContain("$:/plugins/tiddly-calendar"));

@@ -115,11 +115,11 @@ export const entries: [name: string, slug: string, sections: Record<string, stri
     },
   ],
   [
-    "Home",
-    "tiddly-home",
+    "Dashboards",
+    "tiddly-dashboard",
     {
-      "card-fields": ["$:/tags/HomeWidget", "$:/tags/HomeWidgetHidden", "home-widget-priority"],
-      "grid-widgets": ["tiddly-home-grid", "tiddly-notes-home-widget"],
+      "card-fields": ["$:/tags/HomeWidget", "$:/tags/HomeWidgetHidden", "home-widget-priority", "tile-page"],
+      "grid-widgets": ["tiddly-dashboard", "tiddly-home-grid", "tiddly-notes-home-widget"],
     },
   ],
   [
