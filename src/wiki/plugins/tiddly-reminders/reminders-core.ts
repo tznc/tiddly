@@ -102,6 +102,22 @@ export function restoreReminder(reminder: ReminderV1): ReminderV1 {
   return { ...rest };
 }
 
+/** Without seconds: the schedule editor drops them, and that is not a new date. */
+function scheduleKey(schedule: ReminderSchedule): string {
+  if (schedule.type === "once") return `once ${String(schedule.at).slice(0, 16)}`;
+  if (schedule.type === "interval") return `interval ${String(schedule.anchorAt).slice(0, 16)} ${schedule.everyDays}`;
+  return `weekly ${schedule.time} ${schedule.daysOfWeek.join()}`;
+}
+
+/** Applies an edit. A completed reminder with a new schedule is due again. */
+export function editReminder(reminder: ReminderV1, text: string, schedule: ReminderSchedule): ReminderV1 {
+  const edited = { ...reminder, text, schedule };
+  if (!reminder.done || scheduleKey(schedule) === scheduleKey(reminder.schedule)) return edited;
+  const { doneAt, ...open } = edited;
+  // If it now repeats, the next date follows the completion, not the day it was created.
+  return { ...open, done: false, lastCompletedAt: doneAt };
+}
+
 function addDays(date: Date, days: number): Date {
   const next = new Date(date);
   next.setDate(next.getDate() + days);

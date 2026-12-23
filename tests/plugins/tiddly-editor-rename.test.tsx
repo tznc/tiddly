@@ -40,11 +40,11 @@ describe("typing on after a note gets its name", () => {
   });
 
   it("starts a new note in its title and goes on to the body on Enter", async () => {
-    const { iframeQueries, iframeDoc, iframeWin, user } = await wiki.open();
+    const { iframeQueries, iframeDoc, user } = await wiki.open();
 
     await clickNewNote(iframeQueries, user);
     await waitFor(() => expect(iframeDoc.activeElement?.className).toContain("tc-title"));
-    expect(iframeWin.getSelection()?.toString()).toBe("Untitled");
+    expect(iframeDoc.activeElement?.getAttribute("aria-placeholder")).toBe("Untitled");
     await user.keyboard("Groceries{Enter}eggs");
 
     await expectSaved("Groceries", "eggs");
