@@ -650,3 +650,29 @@ describe("bundler: tiddly-cite source panel", () => {
     expect(panel).toContain("<$action-pdf-open-beside tiddler=<<pdf>>/>");
   });
 });
+
+describe("bundler: tiddly-ui kit library", () => {
+  const title = "$:/plugins/tiddly-ui/kit.js";
+  let body = "";
+  let fields: Record<string, string> = {};
+  beforeAll(async () => {
+    body = await readGeneratedModuleFromLooseTidOrPack(title);
+    const pack = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-ui");
+    fields = (JSON.parse(pack) as { tiddlers: Record<string, Record<string, string>> }).tiddlers[title];
+  });
+
+  it("is a library module that plugin widgets require", () => {
+    expect(fields["module-type"]).toBe("library");
+  });
+
+  it("exports React, mount and the form components without requiring anything", () => {
+    const module = { exports: {} as Record<string, unknown> };
+    new Function("module", "exports", "require", body)(module, module.exports, (id: string) => {
+      throw new Error(`unexpected require ${id}`);
+    });
+    for (const key of ["mount", "h", "Button", "Field", "FieldLabel", "Input", "Textarea", "NativeSelect", "Dialog"]) {
+      expect(module.exports[key], key).toBeDefined();
+    }
+    expect(typeof (module.exports.React as { createElement?: unknown }).createElement).toBe("function");
+  });
+});
