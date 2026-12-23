@@ -65,10 +65,13 @@ it("captures editing a text/x-org tiddler as Org source", async () => {
   });
 
   await user.click(editor);
-  await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
+  const titleLine = `#+TITLE: ${TITLE}\n`;
+  const toFirstHeading = `{Control>}{Home}{/Control}{ArrowRight>${titleLine.length}/}`;
+  await user.keyboard(`${toFirstHeading}{Alt>}{ArrowDown}{/Alt}`);
   await waitFor(() =>
     expect(draftText()).toBe(
-      `* WAIT Hear back from facilities\n${ORG.replace("* WAIT Hear back from facilities\n", "")}`.trimEnd() + "\n",
+      `${titleLine}* WAIT Hear back from facilities\n${ORG.replace("* WAIT Hear back from facilities\n", "")}`.trimEnd() +
+        "\n",
     ),
   );
   await user.keyboard("{Tab}");
@@ -76,7 +79,7 @@ it("captures editing a text/x-org tiddler as Org source", async () => {
   await captureDocument(iframeDoc, {
     name: "org-source-editor-02-moved-folded",
     expectations: [
-      "The editor's first line is now '* WAIT Hear back from facilities'.",
+      "The editor's first heading, below the '#+TITLE:' line, is now '* WAIT Hear back from facilities'.",
       "The '* TODO [#B] Plan next week :review:' heading follows it, folded: its body lines are hidden behind a small fold placeholder.",
     ],
   });
@@ -86,7 +89,7 @@ it("captures editing a text/x-org tiddler as Org source", async () => {
   await user.click(await frame(draft).findByTitle(/Confirm changes/i, { selector: "button" }));
   await waitFor(() =>
     expect(String(tw.wiki.getTiddler(TITLE)?.fields.text)).toMatch(
-      /^\* WAIT Hear back from facilities\n\*\* TODO \[#B\] Plan next week/,
+      /^#\+TITLE: Weekly review\.org\n\* WAIT Hear back from facilities\n\*\* TODO \[#B\] Plan next week/,
     ),
   );
   expect(tw.wiki.getTiddler(TITLE)?.fields.type).toBe("text/x-org");
