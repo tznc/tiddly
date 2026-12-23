@@ -5,6 +5,7 @@ import App from "../App";
 import { followThemePreference } from "../wiki/theme-mode";
 import { supabase } from "../sync/auth";
 import { openedWiki, resolveWiki, wikiParam } from "./open-wiki";
+import { StartGate } from "./StartProblem";
 import { installTauriShim } from "./tauri-shim";
 import { connectWorkerCore } from "./worker-core";
 
@@ -22,4 +23,10 @@ installTauriShim(window as unknown as Record<string, unknown>, async () => {
 });
 followThemePreference();
 
-export default App;
+const WebApp = () => (
+  <StartGate>
+    <App />
+  </StartGate>
+);
+
+export default WebApp;
