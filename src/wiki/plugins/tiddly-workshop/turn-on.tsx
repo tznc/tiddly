@@ -17,25 +17,18 @@ const STATUS_LABELS: Record<DraftStatus, string> = {
   on: "On",
 };
 
-const isSavedOnly = (status: DraftStatus, canTurnOn: boolean) =>
-  !canTurnOn && (status === "review" || status === "off");
-
 /** How the workshop names a plugin's status. */
-export const statusLabel = (status: DraftStatus, canTurnOn: boolean) =>
-  isSavedOnly(status, canTurnOn) ? "Saved, off" : STATUS_LABELS[status];
+export const statusLabel = (status: DraftStatus) => STATUS_LABELS[status];
 
 /** Saves the draft as a plugin and asks the user to review it. It runs with their notes only after that. */
 export const TurnOn = ({
   draft,
   status,
-  canTurnOn,
   working,
   turnOn,
 }: {
   draft: Draft;
   status: (draft: Draft) => DraftStatus;
-  /** False on the web, which can only save the plugin. */
-  canTurnOn: boolean;
   /** Whether the code compiles. */
   working: boolean;
   turnOn: (draft: Draft) => Promise<void>;
@@ -43,9 +36,6 @@ export const TurnOn = ({
   const [error, setError] = useState<string | null>(null);
   const current = status(draft);
   if (current === "on") return <span className="px-2 text-sm text-success">On</span>;
-  if (isSavedOnly(current, canTurnOn)) {
-    return <span className="px-2 text-sm text-muted-foreground">{statusLabel(current, canTurnOn)}</span>;
-  }
   return (
     <>
       {error && (
@@ -60,7 +50,7 @@ export const TurnOn = ({
           turnOn(draft).catch((reason) => setError(String((reason as Error)?.message ?? reason)));
         }}
       >
-        {!canTurnOn && current === "draft" ? "Save plugin" : BUTTON_LABELS[current]}
+        {BUTTON_LABELS[current]}
       </Button>
     </>
   );

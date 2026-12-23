@@ -38,7 +38,6 @@ export interface WorkshopStore {
   status: (draft: Draft) => DraftStatus;
   /** Whether the wiki runs this plugin now, also in an older version. */
   isOn: (draft: Draft) => boolean;
-  canTurnOn: boolean;
   /** Saves the draft as a plugin and asks the app to review it. */
   turnOn: (draft: Draft) => Promise<void>;
 }
@@ -52,7 +51,6 @@ export type WorkshopWiki = DraftWiki & {
 interface Shell {
   __TW_TAURI_BRIDGE__?: {
     tw_put_tiddler: (title: string, fields: Record<string, string>) => Promise<unknown>;
-    can_turn_on_plugins?: () => boolean;
   };
   __TIDDLY_BOOT_PLUGINS__?: { title?: string; text?: string }[];
 }
@@ -79,7 +77,6 @@ export const wikiStore = (wiki: WorkshopWiki, shell: Shell, sync: () => void): W
       return draftStatus(draft, packFields(wiki, draft.slug), running(draft), disabled);
     },
     isOn: (draft) => running(draft) !== undefined,
-    canTurnOn: shell.__TW_TAURI_BRIDGE__?.can_turn_on_plugins?.() !== false,
     turnOn: async (draft) => {
       const title = packTitleOf(draft.slug);
       const bridge = shell.__TW_TAURI_BRIDGE__;
@@ -218,7 +215,6 @@ const Workspace = ({
         <TurnOn
           draft={draft}
           status={store.status}
-          canTurnOn={store.canTurnOn}
           working={problem === null}
           turnOn={(current) => {
             flush();
@@ -351,7 +347,7 @@ export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement 
               <div className="min-w-0 flex-1 px-1">
                 <div className="truncate text-sm font-medium">{draft.name}</div>
                 <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-                  <Badge className="shrink-0">{statusLabel(store.status(draft), store.canTurnOn)}</Badge>
+                  <Badge className="shrink-0">{statusLabel(store.status(draft))}</Badge>
                   <span className="truncate">{draft.description}</span>
                 </div>
               </div>
