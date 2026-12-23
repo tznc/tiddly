@@ -3,9 +3,8 @@ tags: $:/tags/Stylesheet
 type: text/css
 
 .home-grid-page { container-type: inline-size; }
-.home-grid-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+.home-grid-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
 .home-grid-header h1 { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
-.home-grid-header h1:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; border-radius: 4px; }
 .home-grid-body { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 16px; align-items: start; }
 .home-widget-card[data-size="full"] { grid-column: 1 / -1; }
 @container (min-width: 576px) {

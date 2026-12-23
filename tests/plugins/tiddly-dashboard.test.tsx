@@ -306,8 +306,6 @@ describe("home integration", () => {
       title,
     );
 
-  const focusedText = (iframeWin: Window) => iframeWin.document.activeElement?.textContent;
-
   it("creates a dashboard from the sidebar with its name ready to edit", async () => {
     const { iframeQueries, iframeWin, user } = await openHome();
     await user.click(await iframeQueries.findByRole("button", { name: "New dashboard" }));
@@ -320,13 +318,6 @@ describe("home integration", () => {
     await user.keyboard("Reading{Enter}");
     await waitFor(() => expect(storyList(iframeWin)).toEqual(["Reading"]));
     expect(titleExists(iframeWin, "New dashboard")).toBe(false);
-    await waitFor(() => expect(focusedText(iframeWin)).toBe("Reading"));
-
-    await user.click(await iframeQueries.findByRole("button", { name: "Dashboard menu" }));
-    await user.click(await iframeQueries.findByRole("menuitem", { name: "Rename" }));
-    await iframeQueries.findByRole("textbox", { name: "Dashboard name" });
-    await user.keyboard("{Escape}");
-    await waitFor(() => expect(focusedText(iframeWin)).toBe("Reading"));
   });
 
   it("creates a dashboard from the command palette", async () => {
