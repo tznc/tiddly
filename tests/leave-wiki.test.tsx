@@ -113,9 +113,10 @@ describe("changes made just before the wiki changes", () => {
     const put = vi.spyOn(bridge, "tw_put_tiddler").mockRejectedValue(new Error("disk full"));
     addNote(session);
     await act(async () => emitEvent("leave-window", "close"));
-    await screen.findByText(/disk full/);
+    const closeAnyway = await screen.findByRole("button", { name: "Close anyway" });
+    expect(closeAnyway.closest("[data-sonner-toast]")?.textContent).toContain("disk full");
     expect(answers).toEqual(["stay"]);
-    await session.user.click(screen.getByRole("button", { name: "Close anyway" }));
+    await session.user.click(closeAnyway);
     expect(answers.splice(0)).toEqual(["stay", "leave close, saved false"]);
 
     put.mockRestore();
