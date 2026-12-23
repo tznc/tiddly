@@ -17,7 +17,7 @@ it("captures the Home grid on a freshly opened wiki", async () => {
     name: "wiki-home-01-default",
     expectations: [
       "The sidebar lists Home, Inbox, Journal, All, Trash, and Settings buttons, with no Archive button.",
-      "The main content area shows a 'Home' heading, a Customize button, and a Notes widget card listing the seeded GettingStarted note.",
+      "The main content area shows a 'Home' heading, an Edit tiles button, and a Notes widget card listing the seeded GettingStarted note.",
     ],
   });
 

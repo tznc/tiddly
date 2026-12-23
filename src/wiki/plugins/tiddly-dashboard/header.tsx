@@ -1,4 +1,4 @@
-import { Check, Copy, Ellipsis, Pencil, RotateCcw, Settings, Trash2 } from "lucide-react";
+import { Check, Copy, Ellipsis, LayoutDashboard, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type ReactElement } from "react";
 import { createPortal } from "react-dom";
 
@@ -18,7 +18,7 @@ import {
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
 import { Input } from "../components/ui/input";
-import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
+import { AddTile, type AddTileProps } from "./add-tile";
 import { TileTools, type TileToolsProps } from "./tile-tools";
 
 export interface HeaderProps {
@@ -30,8 +30,6 @@ export interface HeaderProps {
   isStart: boolean;
   /** A new dashboard starts with its name open for editing, and a renamed one with its name focused. */
   nameOnOpen?: "edit" | "focus";
-  /** Every tile that a plugin or note offers to Home. */
-  widgets: Array<{ title: string; caption: string; hidden: boolean }>;
   /** Returns what is wrong with the name, or null. `keepFocus` is false when the user clicked elsewhere. */
   rename: (name: string, keepFocus: boolean) => string | null;
   duplicate: () => void;
@@ -39,7 +37,9 @@ export interface HeaderProps {
   /** Missing when the Trash plugin is off. */
   moveToTrash?: () => void;
   reset: () => void;
-  setHidden: (title: string, hidden: boolean) => void;
+  addTile: AddTileProps;
+  /** Where an empty dashboard offers to add its first tile. */
+  emptySlot?: HTMLElement;
   editing: boolean;
   setEditing: (editing: boolean) => void;
   /** Puts back the tile that was removed last. */
@@ -97,31 +97,6 @@ function NameField({
   );
 }
 
-function Customize({ widgets, setHidden }: Pick<HeaderProps, "widgets" | "setHidden">) {
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button>
-          <Settings aria-hidden /> Customize
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-60">
-        <p className="tiddly-tile-text">Show on Home</p>
-        {widgets.map((widget) => (
-          <label key={widget.title} className="flex cursor-pointer items-center gap-2 py-1 text-sm">
-            <input
-              type="checkbox"
-              checked={!widget.hidden}
-              onChange={(event) => setHidden(widget.title, !event.target.checked)}
-            />
-            <span>{widget.caption}</span>
-          </label>
-        ))}
-      </PopoverContent>
-    </Popover>
-  );
-}
-
 export function DashboardHeader(props: HeaderProps): ReactElement {
   const { title, isHome, isStart, moveToTrash } = props;
   const [renaming, setRenaming] = useState(props.nameOnOpen === "edit");
@@ -150,16 +125,12 @@ export function DashboardHeader(props: HeaderProps): ReactElement {
           {title}
         </h1>
       )}
-      <div className="ml-auto flex shrink-0 gap-2">
-        {props.editing && props.undo && (
-          <Button data-tool="no-tiles" onClick={props.undo}>
-            Undo
-          </Button>
-        )}
-        {isHome && <Customize widgets={props.widgets} setHidden={props.setHidden} />}
-        {props.hasMenu && props.canEdit && (
+      <div className="ml-auto flex flex-wrap justify-end gap-2">
+        {props.editing && props.undo && <Button onClick={props.undo}>Undo</Button>}
+        {props.editing && props.canEdit && !props.emptySlot && <AddTile {...props.addTile} />}
+        {props.hasMenu && props.canEdit && !props.emptySlot && (
           <Button aria-pressed={props.editing} onClick={() => props.setEditing(!props.editing)}>
-            {props.editing ? "Done" : "Edit tiles"}
+            {!props.editing && <LayoutDashboard aria-hidden />} {props.editing ? "Done" : "Edit tiles"}
           </Button>
         )}
         {props.hasMenu && (
@@ -210,6 +181,7 @@ export function DashboardHeader(props: HeaderProps): ReactElement {
       {props.tools.map(({ slot, ...tool }, index) => (
         <Fragment key={index}>{createPortal(<TileTools {...tool} />, slot)}</Fragment>
       ))}
+      {props.canEdit && props.emptySlot && createPortal(<AddTile {...props.addTile} />, props.emptySlot)}
       <Dialog open={resetting} onOpenChange={setResetting}>
         <DialogContent className="gap-3 sm:max-w-md">
           <DialogTitle>Reset Home?</DialogTitle>
