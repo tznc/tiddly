@@ -84,20 +84,29 @@ describe("describeCounts", () => {
 });
 
 describe("describeNode", () => {
-  it("says what a node is joined to", () => {
-    const input = network(
-      ["A", "B", "C"],
-      [
-        ["A", "B"],
-        ["A", "travel", "tag"],
-      ],
-    );
-    const model = buildGraphModel(input, everything);
-    expect(["A", "C", "travel"].map((id) => describeNode(model, id))).toEqual([
-      "1 link",
-      "Not linked yet",
-      "Tag on 1 note",
-    ]);
+  const input = network(
+    ["A", "B", "C", "D", "E"],
+    [
+      ["A", "B"],
+      ["A", "A"],
+      ["A", "Gone"],
+      ["A", "travel", "tag"],
+      ["C", "travel", "tag"],
+      ["C", "$:/tags/Macro", "tag"],
+      ["E", "Gone"],
+    ],
+  );
+
+  it.each([
+    ["A", "1 link, 1 to a missing note, 1 tag"],
+    ["B", "1 link"],
+    ["C", "No links yet, 1 tag"],
+    ["D", "Not linked yet"],
+    ["E", "1 link to a missing note"],
+    ["travel", "Tag on 2 notes"],
+    ["Gone", "Missing note, linked from 2 notes"],
+  ])("says what %s is joined to", (id, expected) => {
+    expect(describeNode(input, id)).toBe(expected);
   });
 });
 
@@ -168,6 +177,13 @@ describe("pickLabels", () => {
   it("names the most linked notes of a crowd even across a smaller node", () => {
     const crowd = numbered(40).map((title, index) => spot(title, 300 + 100 * index, 0));
     expect(pickLabels([...crowd, spot("hub", 0, 0, 9), spot("leaf", 0, 16, 1)], "")).toContain("hub");
+  });
+
+  it("names the neighbours of the node in use before other notes, also across a node", () => {
+    const spots = [spot("picked", 0, 0), spot("friend", 200, 0), spot("hub", 230, 0, 9), spot("under", 200, 16)];
+    const labels = pickLabels(spots, "picked", new Set(["friend"]));
+    expect(labels).toContain("friend");
+    expect(labels).not.toContain("hub");
   });
 
   it("labels everything when there is room", () => {
