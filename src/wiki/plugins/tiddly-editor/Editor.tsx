@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor, type JSONContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Code from "@tiptap/extension-code";
@@ -8,7 +8,7 @@ import TaskItem from "@tiptap/extension-task-item";
 import Image from "@tiptap/extension-image";
 import { TableKit } from "@tiptap/extension-table";
 import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
-import { Extension, type Editor as TiptapEditor } from "@tiptap/core";
+import { Extension, Editor as TiptapEditor, type Extensions } from "@tiptap/core";
 import { Markdown } from "tiptap-markdown";
 
 import { SAVE_NOW_EVENT } from "../lib/save-now";
@@ -16,7 +16,9 @@ import { Toolbar } from "./Toolbar";
 import { TableToolbar } from "./TableToolbar";
 import { wikitextExtensions } from "./wikitext/extensions";
 import { parseWikitextToDoc } from "./wikitext/parseWikitext";
+import { readsTheSame, type ParseNode } from "./wikitext/roundTrip";
 import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
+import type { WikiDocJSON } from "./wikitext/types";
 import { isMarkdownTiddlerType } from "../shared-utils";
 import { eraseUnwrittenNote, readUnwrittenNote, type UnwrittenNoteTw, writeUnwrittenNote } from "../unwritten-note";
 import { createCitationChipsExtension } from "./citation-chips";
@@ -29,7 +31,7 @@ import { EmbedBlock } from "./markdown-embed";
 import { BabelCodeBlock } from "./babel-codeblock-view";
 import { selectTitle } from "./title-editor";
 
-declare const $tw: UnwrittenNoteTw;
+declare const $tw: UnwrittenNoteTw & { wiki: { parseText(type: string, text: string): { tree: ParseNode[] } } };
 
 type Tiddler = {
   fields?: Record<string, unknown>;
@@ -38,6 +40,8 @@ type Tiddler = {
 interface EditorProps {
   tiddlerTitle: string;
   tiddler: Tiddler | undefined;
+  /** The note as already read by `readRichNote`. */
+  note?: RichNote;
   readonly?: boolean;
   /** Called with the text just before the editor saves it. */
   onSave?: (text: string) => void;
@@ -92,7 +96,7 @@ type SlashItem = {
 };
 
 // Tailwind's reset makes headings, lists, quotes and code look like plain text; these give each its look back.
-const TEXT_STYLES = [
+export const TEXT_STYLES = [
   "[&_.ProseMirror>:first-child]:mt-0 [&_h1]:mt-5 [&_h1]:mb-1.5 [&_h2]:mt-4 [&_h2]:mb-1 [&_h3]:mt-3 [&_h3]:mb-1",
   "[&_h1]:text-[1.75em] [&_h2]:text-[1.4em] [&_h3]:text-[1.15em] [&_:is(h1,h2,h3)]:font-bold [&_:is(h1,h2,h3)]:leading-[1.3] [&_:is(h4,h5,h6)]:font-semibold",
   "[&_:is(ul,ol)]:my-1 [&_:is(ul,ol)]:pl-6 [&_ul]:list-disc [&_ul_ul]:list-[circle] [&_ol]:list-decimal [&_li]:marker:text-muted-foreground",
@@ -454,9 +458,86 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
   });
 }
 
-export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave }: EditorProps) {
+// tiptap-markdown drops a line break after formatting, which joins the words on both sides.
+const softBreakAsSpace = (md: { renderer: { rules: Record<string, () => string> } }) => {
+  md.renderer.rules.softbreak = () => " ";
+};
+const SoftBreaksAsSpaces = Extension.create({
+  name: "softBreaksAsSpaces",
+  addStorage: () => ({ markdown: { parse: { setup: softBreakAsSpace } } }),
+});
+
+export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensions =>
+  markdown
+    ? [
+        // Markdown has no underline: the note would lose it on save.
+        StarterKit.configure({ codeBlock: false, underline: false, link: { openOnClick: false, autolink: true } }),
+        BabelCodeBlock.configure({ title: tiddlerTitle }),
+        TaskList,
+        TaskItem.configure({ nested: true }),
+        // As a block of its own, an image is saved on the same line as the block after it.
+        Image.configure({ inline: true }),
+        TableKit.configure({ table: { resizable: false } }),
+        Placeholder.configure({ placeholder: "Type '/' for commands" }),
+        Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
+        SoftBreaksAsSpaces,
+        EmbedBlock,
+        TitleKey,
+        createSlashExtension([...SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
+        createOrgShortcutExtension(tiddlerTitle),
+        createCitationExtension(),
+        createCitationChipsExtension(),
+      ]
+    : [
+        StarterKit.configure({ codeBlock: false, code: false, link: { openOnClick: false, autolink: true } }),
+        // Tiptap takes every other mark off code. TiddlyWiki has bold code, but no code in a link.
+        Code.extend({ excludes: "link" }),
+        BabelCodeBlock.configure({ title: tiddlerTitle }),
+        TaskList,
+        TaskItem.configure({ nested: true }),
+        // TiddlyWiki images sit inside a line of text; as a block of its own, an image was not saved.
+        Image.configure({ inline: true }),
+        TableKit.configure({ table: { resizable: false } }),
+        Placeholder.configure({ placeholder: "Type '/' for commands" }),
+        ...wikitextExtensions(tiddlerTitle),
+        TitleKey,
+        createSlashExtension([...WIKITEXT_SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
+        createOrgShortcutExtension(tiddlerTitle),
+        createCitationExtension(),
+        createCitationChipsExtension(),
+      ];
+
+const noteText = (editor: TiptapEditor, markdown: boolean): string =>
+  markdown ? keepCitations(serializeEditorContent(editor)) : serializeDocToWikitext(editor.getJSON() as WikiDocJSON);
+
+/** A note as the rich editor holds it, and the text it saves for that. */
+export type RichNote = { content: JSONContent; text: string };
+
+const openNote = (title: string, fields: Record<string, unknown> | undefined): RichNote => {
+  const text = String((fields ?? readUnwrittenNote($tw.wiki, title))?.text ?? "");
+  const markdown = isMarkdownTiddler(fields);
+  const content = markdown ? text : (parseWikitextToDoc(text) as JSONContent);
+  const editor = new TiptapEditor({ element: null, extensions: noteExtensions(title, markdown), content });
+  const note = { content: editor.getJSON(), text: noteText(editor, markdown) };
+  editor.destroy();
+  return note;
+};
+
+/** Undefined when the first key press in the rich editor would change what TiddlyWiki reads in the note. */
+export const readRichNote = (title: string, fields: Record<string, unknown> | undefined): RichNote | undefined => {
+  const type = isMarkdownTiddler(fields) ? "text/x-markdown" : "text/vnd.tiddlywiki";
+  const parse = (source: string) => $tw.wiki.parseText(type, source).tree;
+  try {
+    const note = openNote(title, fields);
+    // A note that does not exist yet has nothing to lose, and TiddlyWiki has nothing to draw.
+    return !fields || readsTheSame(String(fields.text ?? ""), note.text, parse) ? note : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, onSave }: EditorProps) {
   const [unwritten] = useState(() => (tiddler ? undefined : readUnwrittenNote($tw.wiki, tiddlerTitle)));
-  const initialText = String((tiddler?.fields ?? unwritten)?.text ?? "");
   const markdown = isMarkdownTiddler(tiddler?.fields);
   const saver = useMemo(
     () =>
@@ -467,55 +548,22 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
     [tiddlerTitle, markdown, onSave, unwritten],
   );
   const [, forceToolbarUpdate] = useState(0);
+  const [opened] = useState(() => note ?? openNote(tiddlerTitle, tiddler?.fields));
+  const lastText = useRef(opened.text);
 
   const editor = useEditor({
     editable: !readonly,
     // Not while someone types elsewhere: the Journal adds the new day at midnight.
     autofocus: unwritten && !document.activeElement?.matches("input, textarea, [contenteditable]") ? "end" : false,
-    extensions: markdown
-      ? [
-          // Markdown has no underline: the note would lose it on save.
-          StarterKit.configure({ codeBlock: false, underline: false, link: { openOnClick: false, autolink: true } }),
-          BabelCodeBlock.configure({ title: tiddlerTitle }),
-          TaskList,
-          TaskItem.configure({ nested: true }),
-          // As a block of its own, an image is saved on the same line as the block after it.
-          Image.configure({ inline: true }),
-          TableKit.configure({ table: { resizable: false } }),
-          Placeholder.configure({ placeholder: "Type '/' for commands" }),
-          Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
-          EmbedBlock,
-          TitleKey,
-          createSlashExtension([...SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
-          createOrgShortcutExtension(tiddlerTitle),
-          createCitationExtension(),
-          createCitationChipsExtension(),
-        ]
-      : [
-          StarterKit.configure({ codeBlock: false, code: false, link: { openOnClick: false, autolink: true } }),
-          // Tiptap takes every other mark off code. TiddlyWiki has bold code, but no code in a link.
-          Code.extend({ excludes: "link" }),
-          BabelCodeBlock.configure({ title: tiddlerTitle }),
-          TaskList,
-          TaskItem.configure({ nested: true }),
-          // TiddlyWiki images sit inside a line of text; as a block of its own, an image was not saved.
-          Image.configure({ inline: true }),
-          TableKit.configure({ table: { resizable: false } }),
-          Placeholder.configure({ placeholder: "Type '/' for commands" }),
-          ...wikitextExtensions(tiddlerTitle),
-          TitleKey,
-          createSlashExtension([...WIKITEXT_SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
-          createOrgShortcutExtension(tiddlerTitle),
-          createCitationExtension(),
-          createCitationChipsExtension(),
-        ],
-    content: markdown ? initialText : (parseWikitextToDoc(initialText) as JSONContent),
+    extensions: noteExtensions(tiddlerTitle, markdown),
+    content: opened.content,
     onUpdate: ({ editor: nextEditor }) => {
       forceToolbarUpdate((n) => n + 1);
       if (readonly) return;
-      const text = markdown
-        ? keepCitations(serializeEditorContent(nextEditor))
-        : serializeDocToWikitext(nextEditor.getJSON());
+      const text = noteText(nextEditor, markdown);
+      // A click can change the document (a last empty line) without changing the text.
+      if (text === lastText.current) return;
+      lastText.current = text;
       saver.schedule(text);
     },
     onSelectionUpdate: () => forceToolbarUpdate((n) => n + 1),
