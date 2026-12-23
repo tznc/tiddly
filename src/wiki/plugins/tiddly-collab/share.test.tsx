@@ -131,4 +131,37 @@ describe("tiddly-collab share dialog", () => {
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.getByRole("alert").textContent).toMatch(/safety number .* changed/i);
   });
+
+  it("offers to set up sync for a wiki that is only on this device", async () => {
+    bridge({
+      collab_members: vi.fn(async () => {
+        throw "not_linked: Sync is not enabled for this wiki.";
+      }),
+    });
+    const post = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
+    const user = userEvent.setup();
+    render(<ShareButton />);
+    await user.click(screen.getByRole("button", { name: "Share" }));
+    const setUp = await screen.findByRole("button", { name: "Set up sync" });
+    expect(screen.queryByText("Loading members…")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await user.click(setUp);
+    expect(post).toHaveBeenCalledWith({ type: "tiddly:open-sync" }, "*");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    post.mockRestore();
+  });
+
+  it("stops loading when members cannot be read, and tries again on request", async () => {
+    const collab_members = vi.fn(async () => [owner, editor]);
+    collab_members.mockRejectedValueOnce("network: Could not reach the sync server.");
+    bridge({ collab_members });
+    const user = userEvent.setup();
+    render(<ShareButton />);
+    await user.click(screen.getByRole("button", { name: "Share" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Could not reach the sync server.");
+    expect(screen.queryByText("Loading members…")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Gina Google")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 });
