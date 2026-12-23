@@ -1,7 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { it } from "vitest";
 import App from "../../../src/App";
-import { approvePlugin, openDesktopPath, pluginBootState, twPutTiddler } from "../../../src/lib/api";
+import { approvePlugin, openDesktopPath, pluginBootState, pluginReview, twPutTiddler } from "../../../src/lib/api";
 import { TestWiki } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
 
@@ -14,7 +14,7 @@ it("captures the safe mode banner after a plugin breaks boot", async () => {
     name: "Probe",
     text: JSON.stringify({ tiddlers: {} }),
   });
-  await approvePlugin("$:/plugins/user/probe");
+  await approvePlugin("$:/plugins/user/probe", (await pluginReview("$:/plugins/user/probe")).hash);
   render(<App />);
   await wiki.open({ bootPlugins: (await pluginBootState()).approved });
 
