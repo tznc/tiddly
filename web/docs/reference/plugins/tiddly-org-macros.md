@@ -10,11 +10,11 @@ Expand Org-style triple-brace expressions in the context of the current tiddler.
 
 **Plugin**  `$:/plugins/tiddly-org-macros`
 
-**Bundled library** · The library supplies definitions. Expansion also depends on the Tasks parser and widgets. Test local definitions separately.
+**Bundled library** · The library supplies definitions. Expansion also depends on the Org-mode parser and widgets. Test local definitions separately.
 
 ## Library
 
-The library supplies tiddlers under `$:/org-macros/` tagged `$:/tags/Macro/Org`. [Tasks](./tiddly-org.md) supplies the parser rule and widgets.
+The library supplies tiddlers under `$:/org-macros/` tagged `$:/tags/Macro/Org`. [Org-mode](./tiddly-org.md) supplies the parser rule and widgets.
 
 | Expression | Source |
 | --- | --- |

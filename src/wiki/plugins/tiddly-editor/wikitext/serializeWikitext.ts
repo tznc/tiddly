@@ -7,14 +7,33 @@ function trimTrailingBlank(lines: string[]): string[] {
   return out;
 }
 
+const LISTS = new Set(["bulletList", "orderedList", "taskList", "definitionList", "blockquote"]);
+
+/**
+ * TiddlyWiki list items, `>` quotes and table cells hold one line of inline text. Any other block in
+ * them is reduced to its lines of text: the note keeps every word, and loses only the block's look.
+ */
+function inlineLines(node: WikiNodeJSON): string[] {
+  if (node.type === "codeBlock") {
+    const code = nodeText(node).split("\n");
+    return code.filter((line) => line.trim() !== "").map((line) => `\`${line}\``);
+  }
+  if (node.type === "paragraph" || node.type === "heading") return [serializeInline(node.content)];
+  if (node.content) return node.content.flatMap(inlineLines);
+  return [trimTrailingBlank(blocksToLines([node])).join(" ")];
+}
+
+const inlineText = (nodes: WikiNodeJSON[]): string => nodes.flatMap(inlineLines).join("<br>");
+
 function serializeListItems(items: WikiNodeJSON[], prefix: string): string[] {
   const lines: string[] = [];
   for (const item of items) {
     const children = item.content ?? [];
-    const paragraphNode = children.find((c) => c.type === "paragraph");
-    const nested = children.filter((c) => c !== paragraphNode);
-    lines.push(`${prefix} ${serializeInline(paragraphNode?.content)}`.trimEnd());
-    for (const container of nested) lines.push(...serializeContainerAtPrefix(container, prefix));
+    const task = item.type === "taskItem" ? (item.attrs?.checked ? "[x] " : "[ ] ") : "";
+    lines.push(`${prefix} ${task}${inlineText(children.filter((c) => !LISTS.has(c.type)))}`.trimEnd());
+    for (const list of children.filter((c) => LISTS.has(c.type))) {
+      lines.push(...serializeContainerAtPrefix(list, prefix));
+    }
   }
   return lines;
 }
@@ -29,11 +48,8 @@ function serializeDefinitionItems(items: WikiNodeJSON[], prefix: string): string
 function serializeBlockquoteList(content: WikiNodeJSON[], prefix: string): string[] {
   const lines: string[] = [];
   for (const node of content) {
-    if (node.type === "paragraph") {
-      lines.push(`${prefix} ${serializeInline(node.content)}`.trimEnd());
-    } else {
-      lines.push(...serializeContainerAtPrefix(node, prefix));
-    }
+    if (LISTS.has(node.type)) lines.push(...serializeContainerAtPrefix(node, prefix));
+    else lines.push(...inlineLines(node).map((line) => `${prefix} ${line}`.trimEnd()));
   }
   return lines;
 }
@@ -41,6 +57,7 @@ function serializeBlockquoteList(content: WikiNodeJSON[], prefix: string): strin
 function serializeContainerAtPrefix(node: WikiNodeJSON, parentPrefix: string): string[] {
   switch (node.type) {
     case "bulletList":
+    case "taskList":
       return serializeListItems(node.content ?? [], `${parentPrefix}*`);
     case "orderedList":
       return serializeListItems(node.content ?? [], `${parentPrefix}#`);
@@ -57,7 +74,7 @@ function serializeTable(node: WikiNodeJSON): string[] {
   return (node.content ?? []).map((row) => {
     const rowType = (row.attrs?.rowType as string | null) ?? "";
     const cells = (row.content ?? []).map((cell) => {
-      const text = serializeInline(cell.content?.[0]?.content);
+      const text = inlineText(cell.content ?? []);
       return cell.type === "tableHeader" ? `!${text}` : text;
     });
     return `|${cells.join("|")}|${rowType}`;
@@ -119,6 +136,7 @@ function blocksToLines(nodes: WikiNodeJSON[]): string[] {
         lines.push("<<<", ...trimTrailingBlank(blocksToLines(node.content ?? [])), "<<<", "");
         break;
       case "bulletList":
+      case "taskList":
         lines.push(...serializeListItems(node.content ?? [], "*"), "");
         break;
       case "orderedList":
@@ -127,9 +145,15 @@ function blocksToLines(nodes: WikiNodeJSON[]): string[] {
       case "definitionList":
         lines.push(...serializeDefinitionItems(node.content ?? [], ""), "");
         break;
-      case "blockquote":
-        lines.push(...serializeBlockquoteList(node.content ?? [], ">"), "");
+      case "blockquote": {
+        // A `>` quote holds only text and lists; a `<<<` quote also keeps headings, code and tables.
+        const content = node.content ?? [];
+        const isPlain = content.every((child) => child.type === "paragraph" || LISTS.has(child.type));
+        const holdsQuote = content.some((child) => child.type === "quoteblock");
+        if (isPlain || holdsQuote) lines.push(...serializeBlockquoteList(content, ">"), "");
+        else lines.push("<<<", ...trimTrailingBlank(blocksToLines(content)), "<<<", "");
         break;
+      }
       default:
         break;
     }
