@@ -103,7 +103,13 @@ export const BrowserWikisHost = ({
             </DialogHeader>
             <label htmlFor="new-wiki-name" className="grid gap-2 text-sm font-medium">
               Name
-              <Input id="new-wiki-name" autoFocus value={name} onChange={(e) => setName(e.currentTarget.value)} />
+              <Input
+                id="new-wiki-name"
+                className="max-sm:h-11"
+                autoFocus
+                value={name}
+                onChange={(e) => setName(e.currentTarget.value)}
+              />
             </label>
             <p className="text-sm text-muted-foreground">
               The wiki is kept in this browser until you save it to your account.
@@ -114,10 +120,10 @@ export const BrowserWikisHost = ({
               </p>
             )}
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+              <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => setOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={!name.trim() || taken}>
+              <Button type="submit" className="max-sm:h-11" disabled={!name.trim() || taken}>
                 Create wiki
               </Button>
             </DialogFooter>
@@ -144,9 +150,12 @@ export const BrowserWikisHost = ({
               </p>
             )}
             <AlertDialogFooter>
-              <AlertDialogCancel disabled={deleting.state === "busy"}>Cancel</AlertDialogCancel>
+              <AlertDialogCancel className="max-sm:h-11" disabled={deleting.state === "busy"}>
+                Cancel
+              </AlertDialogCancel>
               <AlertDialogAction
                 variant="destructive"
+                className="max-sm:h-11"
                 disabled={deleting.state === "busy"}
                 onClick={(event) => {
                   event.preventDefault();
