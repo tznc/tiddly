@@ -93,7 +93,7 @@ export type CardAction = "edit" | "addChild" | "addAfter" | "outdent" | "indent"
 
 interface BoardProps {
   rootTitle: string;
-  /** Shows a button back to the list of trees. */
+  /** Shows the title and a button back to the list of trees. Left out in a note, which has its own title. */
   onBack?: () => void;
 }
 
@@ -336,17 +336,24 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   handlersRef.current = handlers;
 
   return (
-    <div ref={rootRef} style={{ height }} className="flex h-full flex-col overflow-hidden">
-      <div className="flex shrink-0 items-center gap-3 border-b border-border px-5 py-2.5">
-        {onBack && (
-          <Button type="button" variant="ghost" className="h-7 px-2 text-[12.5px]" onClick={onBack}>
-            ← Trees
-          </Button>
-        )}
-        <span className="truncate text-[13.5px] font-semibold text-foreground">{rootTitle}</span>
-        <span className="ml-auto text-[11px] text-muted-foreground">
-          ↑↓←→ move · Enter edit · ⌘Enter new card · Tab indent · ⇧Tab outdent · ⌥F10 actions
-        </span>
+    // A note gives the board its height. The Trees page does not.
+    <div ref={rootRef} style={{ height: onBack && height }} className="flex h-full flex-col overflow-hidden">
+      <div className="@container shrink-0">
+        <div
+          className={`flex items-center gap-3 border-b border-border px-5 py-2.5 ${onBack ? "" : "@max-[560px]:hidden"}`}
+        >
+          {onBack && (
+            <>
+              <Button type="button" variant="ghost" className="h-7 px-2 text-[12.5px]" onClick={onBack}>
+                ← Trees
+              </Button>
+              <span className="truncate text-[13.5px] font-semibold text-foreground">{rootTitle}</span>
+            </>
+          )}
+          <span className="ml-auto text-[11px] text-muted-foreground @max-[560px]:hidden">
+            ↑↓←→ move · Enter edit · ⌘Enter new card · Tab indent · ⇧Tab outdent · ⌥F10 actions
+          </span>
+        </div>
       </div>
       <div
         ref={setContainer}

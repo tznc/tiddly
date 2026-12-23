@@ -532,3 +532,32 @@ describe("Board: Cmd+Enter while typing", () => {
     expect((await screen.findByRole("tooltip")).textContent).toBe("Add card after⌘Enter");
   });
 });
+
+describe("Board: inside a note", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  const setup = (onBack?: () => void) => {
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(900);
+    const { container } = render(
+      <main style={{ overflowY: "auto" }}>
+        <Board rootTitle="Root" onBack={onBack} />
+      </main>,
+    );
+    return container.querySelector<HTMLElement>("main > div");
+  };
+
+  it("fills the height the note gives it and does not repeat the note's title", () => {
+    expect(setup()?.style.height).toBe("");
+    expect(screen.queryByText("Root")).toBeNull();
+  });
+
+  it("takes the height of the pane and shows the title on the Trees page", () => {
+    expect(setup(() => {})?.style.height).toBe("804px");
+    expect(screen.getByText("Root")).toBeTruthy();
+  });
+});
