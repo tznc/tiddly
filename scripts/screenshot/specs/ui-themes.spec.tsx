@@ -46,7 +46,7 @@ for (const { slug, mode, look } of cases) {
     await twPutTiddler(THEME_CONFIG_TITLE, { text: slug });
     const { iframeDoc, iframeQueries, user } = await wiki.open();
 
-    await iframeQueries.findByText("Trees", { selector: "button *" });
+    await iframeQueries.findByText("All", { selector: "button *" });
     const wantDark = mode === "dark";
     if (iframeDoc.documentElement.classList.contains("dark") !== wantDark) {
       await user.click(await iframeQueries.findByLabelText(wantDark ? "Switch to dark" : "Switch to light"));
