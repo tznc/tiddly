@@ -986,24 +986,11 @@ function RiverHeader({
   const filterLabel = filterMode.type === "all" ? "All" : `${filterMode.type}: ${filterMode.value}`;
 
   return (
-    <div
-      className={cn(
-        "river-hd sticky top-0 z-[3] mx-auto w-full max-w-[800px] border-b border-border bg-background px-7 py-2.5",
-      )}
-    >
-      <div className="river-tabs" role="tablist" aria-label="Story views">
-        <span className="river-tab active" role="tab" aria-selected="true">
-          <RiverIcon /> River
-        </span>
-        <span className="river-tab" role="tab" aria-selected="false">
-          <ListIcon /> List
-        </span>
-      </div>
-      <div className="river-hd-spacer" />
+    <div className={cn("river-hd sticky top-0 z-[3] mx-auto w-full border-b border-border bg-background px-5 py-2.5")}>
+      <span className="river-meta mono">
+        {openCount} open · {workspaceCount} in workspace
+      </span>
       <div className="river-actions" ref={menuRootRef}>
-        <span className="river-meta mono">
-          {openCount} open · {workspaceCount} in workspace
-        </span>
         <div className="river-menu-wrap">
           <button
             className={cn("river-act", filterMode.type !== "all" && "river-act-active")}
@@ -2004,23 +1991,6 @@ function LinkIcon() {
       <path d="M5.5 8.5l3-3" />
       <path d="M4.2 9.8l-1.1 1.1a2 2 0 102.8 2.8L7 12.6" />
       <path d="M9.8 4.2l1.1-1.1a2 2 0 10-2.8-2.8L7 1.4" />
-    </svg>
-  );
-}
-
-function RiverIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <rect x="3" y="4" width="18" height="4" rx="1" />
-      <rect x="3" y="11" width="18" height="4" rx="1" />
-      <rect x="3" y="18" width="18" height="3" rx="1" />
     </svg>
   );
 }
