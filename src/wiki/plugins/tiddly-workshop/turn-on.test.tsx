@@ -9,7 +9,7 @@ const draft: Draft = newDraft({ allTitles: () => [], getTiddler: () => undefined
 
 const setup = (props: Partial<Parameters<typeof TurnOn>[0]> = {}) => {
   const turnOn = vi.fn(async () => {});
-  render(<TurnOn draft={draft} status={() => "draft"} canTurnOn working turnOn={turnOn} {...props} />);
+  render(<TurnOn draft={draft} status={() => "draft"} working turnOn={turnOn} {...props} />);
   return { turnOn: props.turnOn ?? turnOn, user: userEvent.setup() };
 };
 
@@ -30,18 +30,6 @@ describe("TurnOn", () => {
   it("says that the plugin is on, and has nothing to press", () => {
     setup({ status: () => "on" });
     expect(screen.getByText("On")).toBeTruthy();
-    expect(screen.queryByRole("button")).toBeNull();
-  });
-
-  it("only saves the plugin where plugins cannot be turned on", async () => {
-    const { turnOn, user } = setup({ canTurnOn: false });
-    await user.click(screen.getByRole("button", { name: "Save plugin" }));
-    expect(turnOn).toHaveBeenCalledWith(draft);
-  });
-
-  it.each(["review", "off"] as const)("says that a saved plugin is off there, and has nothing to press: %s", (now) => {
-    setup({ canTurnOn: false, status: () => now });
-    expect(screen.getByText("Saved, off")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
   });
 
