@@ -24,6 +24,14 @@ test("Ctrl+K opens the command menu and Escape closes it", async () => {
   await expect.poll(() => ui.count({ role: "dialog", name: "Command Menu" })).toBe(0);
 });
 
+test("the search box sits in the centre of the window", async () => {
+  const offset = await wiki(app.page).eval<number>(
+    `var box = doc.querySelector('.tb-search').getBoundingClientRect();
+     return Math.abs((box.left + box.right) / 2 - win.innerWidth / 2);`,
+  );
+  expect(offset).toBeLessThanOrEqual(1);
+});
+
 test("searching jumps to a matching tiddler", async () => {
   const ui = wiki(app.page);
   await ui.click(button("Open command menu"));
