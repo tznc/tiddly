@@ -40,7 +40,7 @@ export function FindNote({
       onKeyDown={(event) => event.key === "Escape" && setOpen(false)}
     >
       <div className="flex h-8 items-center gap-2 rounded-md border border-border bg-card px-2.5 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40 pointer-coarse:h-11">
-        <SearchIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+        <SearchIcon aria-hidden className="shrink-0 text-muted-foreground" />
         <Command.Input
           value={query}
           placeholder="Find a note"

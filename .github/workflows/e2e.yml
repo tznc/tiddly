@@ -23,20 +23,22 @@ defaults:
 
 env:
   CARGO_INCREMENTAL: 0
+  # Without debug info the app builds and restores faster. Panics still name file and line.
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
-  # Skips the suite for changes that cannot affect the desktop app: the website,
-  # docs, Cloudflare workers, Supabase (sync specs skip in CI), Lean proofs and
-  # other workflows. Filtering per job keeps the check reporting in the merge queue.
-  changes:
-    name: e2e / changes
+  desktop:
+    name: e2e / playwright / ubuntu-24.04
     runs-on: ubuntu-24.04
-    outputs:
-      app: ${{ steps.diff.outputs.app }}
+    # A cold debug build takes up to 20 minutes, the suite about 5.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      # Skips the suite for changes that cannot affect the desktop app: the website,
+      # docs, Cloudflare workers, Supabase (sync specs skip in CI), Lean proofs and
+      # other workflows. A step, not a job of its own, which would wait for a runner too.
       - id: diff
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
@@ -48,17 +50,8 @@ jobs:
           self=$(scripts/ci/changed.sh "$BASE" "$GITHUB_SHA" .github/workflows/e2e.yml scripts/ci/changed.sh)
           if [[ $app == true || $self == true ]]; then echo app=true; else echo app=false; fi >> "$GITHUB_OUTPUT"
 
-  desktop:
-    name: e2e / playwright / ubuntu-24.04
-    needs: changes
-    if: needs.changes.outputs.app == 'true'
-    runs-on: ubuntu-24.04
-    # A cold debug build takes up to 20 minutes, the suite about 5.
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
       - name: Install Rust stable
+        if: steps.diff.outputs.app == 'true'
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: stable
@@ -66,10 +59,12 @@ jobs:
       # Tauri's build dependencies, plus Xvfb for a display and xdotool,
       # which drives the native File menu and folder dialog.
       - name: Install system packages
+        if: steps.diff.outputs.app == 'true'
         timeout-minutes: 20
         run: scripts/ci/apt-install.sh libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev patchelf xvfb xdotool
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.diff.outputs.app == 'true'
         with:
           workspaces: |
             src-tauri -> target
@@ -77,6 +72,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Setup Node.js
+        if: steps.diff.outputs.app == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
@@ -86,23 +82,39 @@ jobs:
             e2e/package-lock.json
 
       - name: Install the app's packages
+        if: steps.diff.outputs.app == 'true'
         run: npm ci
 
       - name: Install the suite
+        if: steps.diff.outputs.app == 'true'
         working-directory: e2e
         run: npm ci
 
       - name: Type-check the suite
+        if: steps.diff.outputs.app == 'true'
         working-directory: e2e
         run: npm run -s typecheck
 
       - name: Build the app with the e2e feature
+        if: steps.diff.outputs.app == 'true'
         working-directory: e2e
         run: npm run build:app
 
       - name: Run the e2e suite under Xvfb
+        if: steps.diff.outputs.app == 'true'
         working-directory: e2e
-        run: xvfb-run --auto-servernum --server-args="-screen 0 1280x800x24" npm test
+        # The apps on one display must run one at a time, so each half gets its own.
+        run: |
+          half() {
+            xvfb-run --server-num="9$1" --server-args="-screen 0 1280x800x24" \
+              npm test -- --shard="$1/2" --output="test-results/$1" 2>&1 | sed "s/^/[$1] /"
+          }
+          half 1 & first=$!
+          half 2 & second=$!
+          status=0
+          wait "$first" || status=1
+          wait "$second" || status=1
+          exit "$status"
 
       # Each spec's app writes app.log to its own temp folder.
       - name: Upload the report

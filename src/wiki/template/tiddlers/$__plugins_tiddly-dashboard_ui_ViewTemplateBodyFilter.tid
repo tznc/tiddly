@@ -1,0 +1,5 @@
+title: $:/plugins/tiddly-dashboard/ui/ViewTemplateBodyFilter
+tags: $:/tags/ViewTemplateBodyFilter
+list-before:
+
+[all[current]field:title[$:/plugins/tiddly-home/ui/HomeView]then[$:/plugins/tiddly-dashboard/ui/ViewTemplateBody]] [all[current]tag[$:/tags/Dashboard]then[$:/plugins/tiddly-dashboard/ui/ViewTemplateBody]]

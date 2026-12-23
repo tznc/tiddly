@@ -368,10 +368,10 @@ export const GraphInspector = (_props: { navigate: (title: string) => void }): R
           disabled={!selectedTitle}
           onClick={() => setTab("details")}
         >
-          <FileTextIcon aria-hidden className="size-[13px]" /> Details
+          <FileTextIcon aria-hidden /> Details
         </TabsTrigger>
         <TabsTrigger active={tab === "overview"} className="insp-tab" onClick={() => setTab("overview")}>
-          <ChartNoAxesColumnIcon aria-hidden className="size-[13px]" /> Overview
+          <ChartNoAxesColumnIcon aria-hidden /> Overview
         </TabsTrigger>
       </Tabs>
       <div className="min-h-0 flex-1 overflow-y-auto">

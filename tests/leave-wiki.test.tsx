@@ -1,11 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import App from "../src/App";
 import { openDesktopPath, subwikiAdd, subwikiList } from "../src/lib/api";
-import { emitEvent } from "./setup";
+import { emitEvent, setCommandHandler } from "./setup";
 import { getAppState, TestWiki, type WikiOpenSession } from "./test-utils";
 
 const DEBOUNCE_IS_OVER_MS = 2500;
@@ -98,5 +98,44 @@ describe("changes made just before the wiki changes", () => {
     expect(existsSync(noteIn(main))).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, DEBOUNCE_IS_OVER_MS));
     expect(existsSync(noteIn(other.rootPath))).toBe(false);
+  });
+
+  it("are saved before the window closes, or the user decides", async () => {
+    Element.prototype.setPointerCapture = () => {};
+    const { main, session } = await openWithSubwiki();
+    const answers: string[] = [];
+    setCommandHandler(
+      "leave_window",
+      (args) => void answers.push(`leave ${args?.asked}, saved ${existsSync(noteIn(main))}`),
+    );
+    setCommandHandler("stay_in_window", () => void answers.push("stay"));
+    const bridge = session.iframeWin.__TW_TAURI_BRIDGE__!;
+    const put = vi.spyOn(bridge, "tw_put_tiddler").mockRejectedValue(new Error("disk full"));
+    addNote(session);
+    await act(async () => emitEvent("leave-window", "close"));
+    await screen.findByText(/disk full/);
+    expect(answers).toEqual(["stay"]);
+    await session.user.click(screen.getByRole("button", { name: "Close anyway" }));
+    expect(answers.splice(0)).toEqual(["stay", "leave close, saved false"]);
+
+    put.mockRestore();
+    await act(async () => emitEvent("leave-window", "reload"));
+    await waitFor(() => expect(answers).toEqual(["leave reload, saved true"]), { timeout: 4000 });
+  });
+
+  it("are saved before a wiki from Go > Recent Wikis opens", async () => {
+    const { main, session } = await openWithSubwiki();
+    const other = new TestWiki();
+    const { id, displayName } = (await openDesktopPath(other.rootPath)).currentWiki!;
+    await openDesktopPath(main);
+    addNote(session);
+    await act(async () =>
+      emitEvent("open-recent-wikis", [{ id, displayName, rootPath: other.rootPath, platform: "desktop" }]),
+    );
+    const list = await screen.findByRole("dialog");
+    await session.user.click(within(list).getByRole("button", { name: new RegExp(displayName) }));
+    await waitFor(() => expect(getAppState().currentWiki.rootPath).toBe(other.rootPath), { timeout: 4000 });
+    expect(existsSync(noteIn(main))).toBe(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

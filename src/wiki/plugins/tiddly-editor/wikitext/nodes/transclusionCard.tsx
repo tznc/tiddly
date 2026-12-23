@@ -69,7 +69,7 @@ export function TransclusionCard({
           title="Drag to move"
           className="inline-flex size-6 shrink-0 cursor-grab items-center justify-center text-muted-foreground"
         >
-          <GripVertical className="size-4" aria-hidden="true" />
+          <GripVertical aria-hidden="true" />
         </span>
         <button
           type="button"
@@ -90,7 +90,7 @@ export function TransclusionCard({
           <span className="min-w-0 flex-1 truncate text-muted-foreground">{summary.snippet}</span>
         )}
         <button type="button" className={`${iconButton} ml-auto`} aria-label="Edit transclusion" onClick={onEdit}>
-          <Pencil className="size-3.5" aria-hidden="true" />
+          <Pencil aria-hidden="true" />
         </button>
       </div>
       {expanded && <div className="px-2 pb-1">{preview}</div>}
