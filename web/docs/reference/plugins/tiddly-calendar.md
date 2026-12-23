@@ -20,7 +20,7 @@ Tag a tiddler `$:/tags/tiddly/anchor/calendar-views`. Each contribution adds a t
 
 ## Event fields
 
-`<$tiddly-calendar-page/>` displays the calendar. Events carry the `CalendarEvent` tag. The title supplies the summary and the text supplies the description.
+`<$tiddly-calendar-page/>` displays the calendar. **New…**, then **Event** opens its dialog. Events carry the `CalendarEvent` tag. The title supplies the summary and the text supplies the description.
 
 | Fields | Meaning |
 | --- | --- |

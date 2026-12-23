@@ -263,7 +263,8 @@ async function record(app: App): Promise<void> {
   // A rough journal note, written in the rich editor.
   await r.start("note");
   await sleep(800);
-  await r.click(btn("New note"));
+  await r.click(btn("New…"));
+  await r.click(on(ui, { role: "menuitem", name: "Note" }));
   await r.click(on(ui, { css: `${frame("Untitled")} .tc-title` }));
   // Selects the title as a double click would, without a modifier key racing
   // the typing, once the click has focused it.

@@ -1,7 +1,9 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { TwWidget } from "../lib/tw-widget";
+import { PreviewHost } from "../tiddly-editor/wikitext/WikitextPreview";
 import {
   HistoryPanel,
   formatSnapshotTimestamp,
@@ -208,6 +210,38 @@ describe("HistoryPanel", () => {
 
     await waitFor(() => expect(document.querySelector("[data-rendered-markdown]")).toBeTruthy());
     expect(document.querySelector("pre")).toBeNull();
+  });
+
+  it("closes when a link in a version opens a note, which would be behind it", async () => {
+    setBridge({
+      history_list_versions: vi.fn().mockResolvedValue(exampleVersions.slice(0, 1)),
+      history_get_version: vi.fn().mockResolvedValue({ title: "Note", text: "a link", type: "text/x-markdown" }),
+      history_restore_version: vi.fn(),
+      tw_get_tiddler: vi.fn(),
+    });
+    const tw = makeTw();
+    setTw(tw);
+    const host = { getVariable: vi.fn(), dispatchEvent: vi.fn(() => false) };
+
+    render(
+      React.createElement(
+        PreviewHost.Provider,
+        { value: host as unknown as TwWidget },
+        React.createElement(HistoryPanel, { title: "Note" }),
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Version history" }));
+    await screen.findByText("a link");
+    const preview = tw.wiki.makeWidget.mock.results[0].value as unknown as TwWidget;
+
+    act(() => void preview.dispatchEvent({ type: "tm-copy-to-clipboard" }));
+    act(
+      () => void preview.dispatchEvent({ type: "tm-navigate", navigateTo: "Other", navigateSuppressNavigation: true }),
+    );
+    expect(screen.queryByRole("dialog")).not.toBeNull();
+    act(() => void preview.dispatchEvent({ type: "tm-navigate", navigateTo: "Target" }));
+    expect(host.dispatchEvent).toHaveBeenLastCalledWith(expect.objectContaining({ navigateTo: "Target" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("renders non-markdown content (code/HTML/wikitext) raw, not as rich text", async () => {

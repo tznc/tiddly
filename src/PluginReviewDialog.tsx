@@ -101,6 +101,10 @@ const PluginReviewDialog = ({ title, onClose, onApproved }: PluginReviewDialogPr
   };
 
   const name = summary?.name ?? title ?? "";
+  const access =
+    import.meta.env.MODE === "web"
+      ? "it can read, change and delete your notes, use your Tiddly account and send your notes to other websites"
+      : "it can run code on your computer";
   return (
     <AlertDialog open={title !== null} onOpenChange={(open) => !open && onClose()}>
       <AlertDialogContent className="flex max-h-[calc(100dvh-1rem)] flex-col wrap-anywhere">
@@ -108,7 +112,7 @@ const PluginReviewDialog = ({ title, onClose, onApproved }: PluginReviewDialogPr
           <AlertDialogTitle>Review {name}</AlertDialogTitle>
           <AlertDialogDescription>
             {summary?.modules.length
-              ? "This plugin contains JavaScript. Once approved it runs inside your wiki with the same access as the app, so it can run code on your computer. Approve it only if you trust where it came from."
+              ? `This plugin contains JavaScript. Once approved it runs inside your wiki with the same access as the app, so ${access}. Approve it only if you trust where it came from.`
               : "This plugin has no JavaScript. It can change how your wiki looks and add wikitext."}
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -122,7 +126,7 @@ const PluginReviewDialog = ({ title, onClose, onApproved }: PluginReviewDialogPr
             )}
             <details className="group">
               <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-                <ChevronRightIcon aria-hidden className="size-4 group-open:rotate-90" />
+                <ChevronRightIcon aria-hidden className="group-open:rotate-90" />
                 Details
               </summary>
               <div className="flex flex-col gap-3">

@@ -6,7 +6,7 @@ description: "Inspect a TiddlyWiki plugin pack, approve its exact contents and r
 
 Use a [working copy](./back-up-wiki.md) when testing imported code. Check [compatibility](../reference/compatibility.md) for server dependencies and look up any required [built-in widgets](../reference/plugins/index.md).
 
-1. [Import the pack](./import-tiddlers.md). A recognized plugin stays off pending review.
+1. Choose **Settings → Plugins → Add from file** and pick the pack’s `.json` or `.tid` file, or [drop it on the app](./import-tiddlers.md). A recognized plugin stays off pending review.
 2. Choose **Review** from the notification or open **Settings → Plugins** and select **Review** beside the pack. The list shows a short result of the check beside each pack that waits for review.
 3. Read the result of the check, described below. Open **Details** for the place in the code, the JavaScript modules and the replaced tiddlers. A stylesheet pack that connects to the internet deserves investigation. Leave the pack off if you cannot account for something it can do.
 4. If you trust this exact version, choose **Approve and reload**. When the check found warning signs or could not read the pack, tick **I understand and trust this plugin** first. Reopen a page that depends on it and check the expected widget, filter or stylesheet.
@@ -27,6 +27,6 @@ The check can miss things, and no result proves that a plugin is harmless. Some 
 
 ## If the wiki fails to start
 
-Tiddly can restart in safe mode when an installed plugin breaks boot. Installed plugins are then off. Check the most recent changes in Settings before reenabling anything. If startup still fails, reopen your clean working copy and test the packs individually.
+Tiddly restarts in safe mode when an installed plugin throws an error at startup. A bar at the top says so, and all installed plugins are off. Choose **Open plugin settings**, turn off the plugin you added or changed last, then choose **Restart normally**. If startup still fails, reopen your clean working copy and test the packs individually.
 
 If the wiki starts but the widget is missing, verify its module title and dependencies. A real tiddler with the same title as a packaged shadow can mask an update. See [plugin structure](../reference/plugin-api/plugin-packs.md).

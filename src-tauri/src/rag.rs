@@ -1,8 +1,10 @@
 use std::{
     cmp::Ordering,
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
+    sync::{Arc, Mutex, OnceLock},
+    time::SystemTime,
 };
 
 use serde::{Deserialize, Serialize};
@@ -73,11 +75,11 @@ pub fn ensure_index(
     now: &str,
 ) -> Result<RagStatus, String> {
     if let Ok(index) = read_index(root) {
-        return Ok(status_from_index(&index));
+        return Ok(status_from_index(&index.index));
     }
     let index = build_index(notes, now, "startup");
-    write_index(root, &index)?;
-    Ok(status_from_index(&index))
+    let index = write_index(root, index)?;
+    Ok(status_from_index(&index.index))
 }
 
 pub fn reindex(
@@ -87,8 +89,8 @@ pub fn reindex(
     mode: &str,
 ) -> Result<RagStatus, String> {
     let index = build_index(notes, now, mode);
-    write_index(root, &index)?;
-    Ok(status_from_index(&index))
+    let index = write_index(root, index)?;
+    Ok(status_from_index(&index.index))
 }
 
 pub fn incremental_upsert(
@@ -97,24 +99,30 @@ pub fn incremental_upsert(
     fields: &TwFields,
     now: &str,
 ) -> Result<RagStatus, String> {
-    let mut index = read_index(root).unwrap_or_else(|_| RagIndex {
+    let doc = doc_from_fields(title, fields);
+    let mut index = take_index(root).unwrap_or_else(|_| RagIndex {
         version: RAG_VERSION,
         mode: "incremental".to_string(),
         last_indexed_at: now.to_string(),
         docs: Vec::new(),
     });
+    if doc.is_none() && !index.docs.iter().any(|doc| doc.title == title) {
+        let status = status_from_index(&index);
+        put_back_index(root, index);
+        return Ok(status);
+    }
     index.docs.retain(|doc| doc.title != title);
-    if let Some(doc) = doc_from_fields(title, fields) {
+    if let Some(doc) = doc {
         index.docs.push(doc);
     }
     index.last_indexed_at = now.to_string();
     index.mode = "incremental".to_string();
-    write_index(root, &index)?;
-    Ok(status_from_index(&index))
+    let index = write_index(root, index)?;
+    Ok(status_from_index(&index.index))
 }
 
 pub fn incremental_delete(root: &Path, title: &str, now: &str) -> Result<RagStatus, String> {
-    let mut index = read_index(root).unwrap_or_else(|_| RagIndex {
+    let mut index = take_index(root).unwrap_or_else(|_| RagIndex {
         version: RAG_VERSION,
         mode: "incremental".to_string(),
         last_indexed_at: now.to_string(),
@@ -123,8 +131,8 @@ pub fn incremental_delete(root: &Path, title: &str, now: &str) -> Result<RagStat
     index.docs.retain(|doc| doc.title != title);
     index.last_indexed_at = now.to_string();
     index.mode = "incremental".to_string();
-    write_index(root, &index)?;
-    Ok(status_from_index(&index))
+    let index = write_index(root, index)?;
+    Ok(status_from_index(&index.index))
 }
 
 pub fn search(
@@ -134,18 +142,10 @@ pub fn search(
     limit: usize,
     now: &str,
 ) -> Result<(Vec<SearchHit>, SearchDebug), String> {
-    let mut index = match read_index(root) {
-        Ok(index) => index,
-        Err(_) => {
-            let rebuilt = build_index(notes, now, "startup");
-            write_index(root, &rebuilt)?;
-            rebuilt
-        }
+    let index = match read_index(root) {
+        Ok(index) if index.index.version == RAG_VERSION => index,
+        _ => write_index(root, build_index(notes, now, "startup"))?,
     };
-    if index.version != RAG_VERSION {
-        index = build_index(notes, now, "startup");
-        write_index(root, &index)?;
-    }
     Ok(search_index(&index, query, limit))
 }
 
@@ -206,7 +206,12 @@ fn parse_tag_list(value: Option<&String>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn search_index(index: &RagIndex, query: &str, limit: usize) -> (Vec<SearchHit>, SearchDebug) {
+fn search_index(
+    searchable: &Searchable,
+    query: &str,
+    limit: usize,
+) -> (Vec<SearchHit>, SearchDebug) {
+    let index = &searchable.index;
     let q = query.trim().to_lowercase();
     if q.is_empty() {
         return (
@@ -223,71 +228,80 @@ fn search_index(index: &RagIndex, query: &str, limit: usize) -> (Vec<SearchHit>,
         );
     }
     let query_tokens = tokenize_text(&q);
-    let graph = build_graph(index);
+    let Prepared {
+        docs: prepared,
+        graph,
+    } = searchable.prepared();
     let sparse_ranked: Vec<(String, f64, String, Vec<String>)> = index
         .docs
         .iter()
-        .map(|doc| {
-            let title_l = doc.title.to_lowercase();
-            let text_l = doc.text.to_lowercase();
-            let tag_l = doc.tags.join(" ").to_lowercase();
+        .zip(prepared)
+        .filter_map(|(doc, lower)| {
             let mut score = 0.0_f64;
             let mut kinds = Vec::new();
 
-            if title_l.contains(&q) {
+            if lower.title.contains(&q) {
                 score += 5.0;
                 kinds.push("title".to_string());
             }
-            if text_l.contains(&q) {
+            if lower.text.contains(&q) {
                 score += 3.0;
                 kinds.push("body_phrase".to_string());
             }
-            if tag_l.contains(&q) {
+            if lower.tags.contains(&q) {
                 score += 2.0;
                 kinds.push("tag".to_string());
             }
-            let body_tokens = tokenize_text(&text_l);
             let overlap = query_tokens
                 .iter()
-                .filter(|token| body_tokens.contains(*token) || title_l.contains(token.as_str()))
+                .filter(|token| {
+                    lower.tokens.contains(*token) || lower.title.contains(token.as_str())
+                })
                 .count();
             if overlap > 0 {
                 score += (overlap as f64) * 1.2;
                 kinds.push("token_overlap".to_string());
             }
-            let snippet = build_snippet(&doc.text, &query_tokens);
-            (doc.title.clone(), score, snippet, kinds)
+            (score > 0.0).then(|| {
+                (
+                    doc.title.clone(),
+                    score,
+                    build_snippet(&doc.text, &query_tokens),
+                    kinds,
+                )
+            })
         })
-        .filter(|(_, score, _, _)| *score > 0.0)
         .collect();
 
     let dense_ranked: Vec<(String, f64, String, Vec<String>)> = index
         .docs
         .iter()
-        .map(|doc| {
-            let query_vec = query_vector(&query_tokens);
+        .zip(prepared)
+        .filter_map(|(doc, lower)| {
             let mut best_chunk_score = 0.0_f64;
-            let mut best_snippet = String::new();
-            for chunk in &doc.chunks {
-                let chunk_tokens = tokenize_text(&chunk.text.to_lowercase());
-                let chunk_vec = query_vector(&chunk_tokens);
-                let score = cosine_like(&query_vec, &chunk_vec);
+            let mut best_snippet = "";
+            for (chunk, chunk_tokens) in doc.chunks.iter().zip(&lower.chunk_tokens) {
+                let score = token_cosine(&query_tokens, chunk_tokens);
                 if score > best_chunk_score {
                     best_chunk_score = score;
-                    best_snippet = chunk.text.clone();
+                    best_snippet = &chunk.text;
                 }
             }
-            if best_snippet.trim().is_empty() {
-                best_snippet = build_snippet(&doc.text, &query_tokens);
+            if best_chunk_score <= 0.0 {
+                return None;
             }
-            (
+            let snippet = if best_snippet.trim().is_empty() {
+                build_snippet(&doc.text, &query_tokens)
+            } else {
+                best_snippet.to_string()
+            };
+            Some((
                 doc.title.clone(),
                 best_chunk_score,
-                best_snippet,
+                snippet,
                 vec!["dense_chunk".to_string()],
-            )
+            ))
         })
-        .filter(|(_, score, _, _)| *score > 0.0)
         .collect();
 
     let mut ranked = fuse_with_rrf(&sparse_ranked, &dense_ranked);
@@ -336,19 +350,127 @@ fn index_path(root: &Path) -> PathBuf {
     root.join(RAG_DIR).join(RAG_INDEX_FILE)
 }
 
-fn read_index(root: &Path) -> Result<RagIndex, String> {
-    let path = index_path(root);
-    let raw = fs::read_to_string(&path).map_err(|error| error.to_string())?;
-    serde_json::from_str(&raw).map_err(|error| error.to_string())
+/// Size and modification time of an index file.
+type IndexStamp = (u64, SystemTime);
+
+/// An index with the lowercased text and token sets that searching needs,
+/// worked out once on the first search rather than on every query.
+struct Searchable {
+    index: RagIndex,
+    prepared: OnceLock<Prepared>,
 }
 
-fn write_index(root: &Path, index: &RagIndex) -> Result<(), String> {
+struct Prepared {
+    docs: Vec<PreparedDoc>,
+    graph: BTreeMap<String, HashSet<String>>,
+}
+
+struct PreparedDoc {
+    title: String,
+    text: String,
+    tags: String,
+    tokens: HashSet<String>,
+    chunk_tokens: Vec<HashSet<String>>,
+}
+
+impl Searchable {
+    fn new(index: RagIndex) -> Self {
+        Self {
+            index,
+            prepared: OnceLock::new(),
+        }
+    }
+
+    fn prepared(&self) -> &Prepared {
+        self.prepared.get_or_init(|| Prepared {
+            docs: self
+                .index
+                .docs
+                .iter()
+                .map(|doc| {
+                    let text = doc.text.to_lowercase();
+                    PreparedDoc {
+                        title: doc.title.to_lowercase(),
+                        tags: doc.tags.join(" ").to_lowercase(),
+                        tokens: tokenize_text(&text),
+                        text,
+                        chunk_tokens: doc
+                            .chunks
+                            .iter()
+                            .map(|chunk| tokenize_text(&chunk.text.to_lowercase()))
+                            .collect(),
+                    }
+                })
+                .collect(),
+            graph: build_graph(&self.index),
+        })
+    }
+}
+
+/// Parsed index files by path, with the stamp of the file each was read
+/// from or written to, so a search does not parse the file again.
+type IndexCache = Mutex<HashMap<PathBuf, (IndexStamp, Arc<Searchable>)>>;
+
+fn index_cache() -> &'static IndexCache {
+    static CACHE: OnceLock<IndexCache> = OnceLock::new();
+    CACHE.get_or_init(Mutex::default)
+}
+
+fn index_stamp(path: &Path) -> Option<IndexStamp> {
+    let meta = fs::metadata(path).ok()?;
+    Some((meta.len(), meta.modified().ok()?))
+}
+
+fn read_index(root: &Path) -> Result<Arc<Searchable>, String> {
+    let path = index_path(root);
+    let stamp = index_stamp(&path);
+    let mut cache = index_cache().lock().map_err(|error| error.to_string())?;
+    if let Some((cached, index)) = cache.get(&path) {
+        if Some(*cached) == stamp {
+            return Ok(index.clone());
+        }
+    }
+    cache.remove(&path);
+    let raw = fs::read_to_string(&path).map_err(|error| error.to_string())?;
+    let index = Arc::new(Searchable::new(
+        serde_json::from_str(&raw).map_err(|error| error.to_string())?,
+    ));
+    if let Some(stamp) = stamp {
+        cache.insert(path, (stamp, index.clone()));
+    }
+    Ok(index)
+}
+
+/// The index to change and write back, without copying the cached one
+/// when nothing else holds it.
+fn take_index(root: &Path) -> Result<RagIndex, String> {
+    let index = read_index(root)?;
+    if let Ok(mut cache) = index_cache().lock() {
+        cache.remove(&index_path(root));
+    }
+    Ok(Arc::try_unwrap(index).map_or_else(|shared| shared.index.clone(), |owned| owned.index))
+}
+
+/// Caches an index taken with `take_index` again, unchanged.
+fn put_back_index(root: &Path, index: RagIndex) {
+    let path = index_path(root);
+    if let (Some(stamp), Ok(mut cache)) = (index_stamp(&path), index_cache().lock()) {
+        cache.insert(path, (stamp, Arc::new(Searchable::new(index))));
+    }
+}
+
+fn write_index(root: &Path, index: RagIndex) -> Result<Arc<Searchable>, String> {
     let path = index_path(root);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
-    let body = serde_json::to_string_pretty(index).map_err(|error| error.to_string())?;
-    fs::write(path, format!("{body}\n")).map_err(|error| error.to_string())
+    let body = serde_json::to_string(&index).map_err(|error| error.to_string())?;
+    fs::write(&path, format!("{body}\n")).map_err(|error| error.to_string())?;
+    let index = Arc::new(Searchable::new(index));
+    if let (Some(stamp), Ok(mut cache)) = (index_stamp(&path), index_cache().lock()) {
+        cache.insert(path, (stamp, index.clone()));
+    }
+    Ok(index)
 }
 
 fn status_from_index(index: &RagIndex) -> RagStatus {
@@ -369,32 +491,13 @@ fn tokenize_text(text: &str) -> HashSet<String> {
         .collect()
 }
 
-fn query_vector(tokens: &HashSet<String>) -> BTreeMap<String, f64> {
-    let mut vec = BTreeMap::new();
-    for token in tokens {
-        *vec.entry(token.clone()).or_insert(0.0) += 1.0;
+/// Cosine similarity of two token sets, each token weighted 1.
+fn token_cosine(query: &HashSet<String>, chunk: &HashSet<String>) -> f64 {
+    if query.is_empty() || chunk.is_empty() {
+        return 0.0;
     }
-    vec
-}
-
-fn cosine_like(a: &BTreeMap<String, f64>, b: &BTreeMap<String, f64>) -> f64 {
-    let mut dot = 0.0;
-    let mut an = 0.0;
-    let mut bn = 0.0;
-    for (k, av) in a {
-        an += av * av;
-        if let Some(bv) = b.get(k) {
-            dot += av * bv;
-        }
-    }
-    for bv in b.values() {
-        bn += bv * bv;
-    }
-    if an <= f64::EPSILON || bn <= f64::EPSILON {
-        0.0
-    } else {
-        dot / (an.sqrt() * bn.sqrt())
-    }
+    let dot = query.iter().filter(|token| chunk.contains(*token)).count() as f64;
+    dot / ((query.len() as f64).sqrt() * (chunk.len() as f64).sqrt())
 }
 
 fn fuse_with_rrf(
@@ -567,6 +670,88 @@ mod tests {
             .iter()
             .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
             .collect()
+    }
+
+    fn note(title: &str, text: &str) -> (String, TwFields) {
+        (
+            title.to_string(),
+            fields(&[("title", title), ("text", text)]),
+        )
+    }
+
+    const NOW: &str = "20260101000000000";
+
+    #[test]
+    fn search_sees_an_index_file_replaced_on_disk() {
+        let temp = tempdir().unwrap();
+        let notes = vec![note("Zebra", "stripes")];
+        assert_eq!(
+            search(temp.path(), &notes, "stripes", 5, NOW)
+                .unwrap()
+                .0
+                .len(),
+            1
+        );
+        reindex(temp.path(), &[note("Lion", "mane")], NOW, "manual_full").unwrap();
+        assert!(search(temp.path(), &notes, "stripes", 5, NOW)
+            .unwrap()
+            .0
+            .is_empty());
+        fs::remove_file(index_path(temp.path())).unwrap();
+        assert_eq!(
+            search(temp.path(), &notes, "stripes", 5, NOW)
+                .unwrap()
+                .0
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn saving_a_state_tiddler_leaves_the_index_file_alone() {
+        let temp = tempdir().unwrap();
+        incremental_upsert(temp.path(), "Note", &fields(&[("text", "hello")]), NOW).unwrap();
+        let before = fs::metadata(index_path(temp.path()))
+            .unwrap()
+            .modified()
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        incremental_upsert(
+            temp.path(),
+            "$:/StoryList",
+            &fields(&[("list", "Note")]),
+            NOW,
+        )
+        .unwrap();
+        let after = fs::metadata(index_path(temp.path()))
+            .unwrap()
+            .modified()
+            .unwrap();
+        assert_eq!(before, after);
+    }
+
+    #[test]
+    fn upserts_and_deletes_are_searchable_at_once() {
+        let temp = tempdir().unwrap();
+        incremental_upsert(
+            temp.path(),
+            "Owl",
+            &fields(&[("text", "nocturnal bird")]),
+            NOW,
+        )
+        .unwrap();
+        assert_eq!(
+            search(temp.path(), &[], "nocturnal", 5, NOW)
+                .unwrap()
+                .0
+                .len(),
+            1
+        );
+        incremental_delete(temp.path(), "Owl", NOW).unwrap();
+        assert!(search(temp.path(), &[], "nocturnal", 5, NOW)
+            .unwrap()
+            .0
+            .is_empty());
     }
 
     #[test]

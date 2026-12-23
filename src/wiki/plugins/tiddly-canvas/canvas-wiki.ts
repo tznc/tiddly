@@ -1,9 +1,17 @@
 /** Canvas reads and writes against the live `$tw.wiki`. */
 
-import { CANVAS_OPEN_STATE_TITLE, CANVAS_TAG, type Layout, parseLayout, serializeLayout } from "./canvas-core";
+import {
+  CANVAS_OPEN_STATE_TITLE,
+  CANVAS_TAG,
+  type Layout,
+  parseLayout,
+  renameCanvasLinks,
+  serializeLayout,
+} from "./canvas-core";
 
 declare const $tw: {
   wiki: {
+    filterTiddlers(filter: string): string[];
     getTiddlersWithTag(tag: string): string[];
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     getTiddlerText(title: string, defaultText?: string): string;
@@ -36,11 +44,6 @@ export const createCanvas = (): string => {
   return title;
 };
 
-/** Opens the canvas pane on the first canvas, creating one in a wiki that has none. */
-export const openCanvasPane = (): void => {
-  openCanvas(listCanvases()[0] ?? createCanvas());
-};
-
 /** Rewrites a canvas's layout, keeping its other fields. */
 export const updateLayout = (canvas: string, change: (layout: Layout) => Layout): void => {
   const prev = $tw.wiki.getTiddler(canvas);
@@ -53,4 +56,14 @@ export const updateText = (title: string, change: (text: string) => string): voi
   const prev = $tw.wiki.getTiddler(title);
   const text = change($tw.wiki.getTiddlerText(title, ""));
   $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title, text }, $tw.wiki.getModificationFields?.()));
+};
+
+/** Keeps a renamed canvas open, and the links drawn on it. Does nothing for a note that is no canvas. */
+export const followCanvasRename = (from: string, to: string): void => {
+  if (!listCanvases().includes(from)) return;
+  for (const title of $tw.wiki.filterTiddlers("[all[tiddlers]!is[system]]")) {
+    const text = $tw.wiki.getTiddlerText(title, "");
+    if (renameCanvasLinks(text, from, to) !== text) updateText(title, (old) => renameCanvasLinks(old, from, to));
+  }
+  if (readOpenCanvas() === from) openCanvas(to);
 };

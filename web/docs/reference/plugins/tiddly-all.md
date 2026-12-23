@@ -14,7 +14,7 @@ Use the All view to browse notes or reproduce its initial selection in a custom 
 
 ## tiddly-all-manager
 
-`<$tiddly-all-manager/>` mounts the interactive list in `$:/plugins/tiddly-all/ui/AllView`. The manager reads title, tags, creation time and modification time. It combines live titles with titles known to the syncer and removes duplicates.
+`<$tiddly-all-manager/>` mounts the interactive list in `$:/plugins/tiddly-all/ui/AllView`. The manager reads title, tags, creation time and modification time. It combines live titles with titles known to the syncer and removes duplicates. A note that matches a [note type](../plugin-api/anchors.md#note-types) shows the icon and name of that type.
 
 ## Selection
 

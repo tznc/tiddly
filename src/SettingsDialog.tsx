@@ -1,5 +1,5 @@
 import { BookOpenIcon, PaletteIcon, PuzzleIcon, SlidersHorizontalIcon, SparklesIcon } from "lucide-react";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { AiSettings } from "./AiSettings";
 import AppearanceSettings from "./AppearanceSettings";
@@ -21,6 +21,8 @@ import {
   setMarkdownStorage,
   setPluginDisabled,
 } from "./lib/api";
+import { importFiles, readTiddlers } from "./file-import";
+import ImportDialog from "./ImportDialog";
 import { isFeatureEnabled, PREVIEW_FEATURES, type PreviewFeatureId, setFeatureEnabled } from "./lib/feature-flags";
 import PluginReviewDialog from "./PluginReviewDialog";
 import { PluginScanStatus } from "./PluginScan";
@@ -76,14 +78,12 @@ const firstPartyRows: PluginRow[] = [
   docsUrl: `https://tiddly.app/docs/reference/plugins/${plugin.slug}/`,
 }));
 
-/** User plugins, plus themes still waiting for review; approved themes live in Appearance. */
+/** User plugins and languages, plus themes still waiting for review; approved themes live in Appearance. */
 const installedRows = (list: PluginList, unapproved: Set<string>): PluginRow[] => {
   const firstParty = new Set(firstPartyRows.map((row) => row.title));
   return list.installed
     .filter(
-      (plugin) =>
-        (plugin.pluginType === "plugin" || (plugin.pluginType === "theme" && unapproved.has(plugin.title))) &&
-        !firstParty.has(plugin.title),
+      (plugin) => (plugin.pluginType !== "theme" || unapproved.has(plugin.title)) && !firstParty.has(plugin.title),
     )
     .map((plugin) => ({
       title: plugin.title,
@@ -102,6 +102,8 @@ const SettingsDialog = ({
   onOpenAdvanced,
   onWikiChanged,
 }: SettingsDialogProps) => {
+  // A browser has no wiki folder, no shell and no plugin catalog.
+  const isWeb = import.meta.env.MODE === "web";
   const [list, setList] = useState<PluginList | null>(null);
   const [storage, setStorage] = useState<MarkdownStorageState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -110,6 +112,8 @@ const SettingsDialog = ({
   const [reviewing, setReviewing] = useState<string | null>(null);
   const [browsing, setBrowsing] = useState(false);
   const [publishing, setPublishing] = useState<string | null>(null);
+  const [adding, setAdding] = useState<File | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [current, setCurrent] = useState(tab);
   useEffect(() => {
     if (open) setCurrent(tab);
@@ -126,10 +130,11 @@ const SettingsDialog = ({
     if (!open) return;
     setError(null);
     load().catch((err) => setError(String(err)));
+    if (isWeb) return;
     getMarkdownStorage()
       .then(setStorage)
       .catch((err) => setError(String(err)));
-  }, [open]);
+  }, [open, isWeb]);
 
   const [conversion, setConversion] = useState<string | null>(null);
 
@@ -176,6 +181,31 @@ const SettingsDialog = ({
     }
   };
 
+  const pickFile = async (file: File) => {
+    setError(null);
+    try {
+      const tiddlers = await readTiddlers(file);
+      if (!tiddlers.some((fields) => fields["plugin-type"])) throw new Error(`${file.name} has no plugin in it.`);
+      setAdding(file);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const addPlugin = async (file: File) => {
+    setAdding(null);
+    try {
+      const { imported, errors } = await importFiles([file]);
+      if (errors.length > 0) throw new Error(errors[0].message);
+      onWikiChanged();
+      await load();
+      const { pending: waiting } = await pluginBootState();
+      setReviewing(imported.find((title) => waiting.includes(title)) ?? null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   const disabled = new Set(list?.disabled ?? []);
   const userRows = list ? installedRows(list, unapproved) : [];
 
@@ -186,18 +216,20 @@ const SettingsDialog = ({
           orientation="vertical"
           value={current}
           onValueChange={setCurrent}
-          className="flex min-h-0 flex-1 flex-row gap-0"
+          className="flex min-h-0 min-w-0 flex-1 flex-col gap-0 sm:flex-row"
         >
-          <aside className="flex w-48 shrink-0 flex-col gap-3 border-r border-border bg-muted/50 p-3">
+          <aside className="flex shrink-0 flex-col gap-3 border-b border-border bg-muted/50 p-3 sm:w-48 sm:border-r sm:border-b-0">
             <DialogTitle className="px-2 pt-1 text-sm">Settings</DialogTitle>
             <DialogDescription className="sr-only">Settings for this wiki.</DialogDescription>
-            <TabsList className="w-full items-stretch gap-0.5 bg-transparent p-0">
+            <TabsList className="w-full items-stretch gap-0.5 bg-transparent p-0 max-sm:flex-row! max-sm:flex-wrap max-sm:justify-start">
               <SettingsTab value="plugins" icon={<PuzzleIcon />}>
                 Plugins
               </SettingsTab>
-              <SettingsTab value="behaviour" icon={<SlidersHorizontalIcon />}>
-                Behaviour
-              </SettingsTab>
+              {!isWeb && (
+                <SettingsTab value="behaviour" icon={<SlidersHorizontalIcon />}>
+                  Behaviour
+                </SettingsTab>
+              )}
               <SettingsTab value="appearance" icon={<PaletteIcon />}>
                 Appearance
               </SettingsTab>
@@ -211,6 +243,29 @@ const SettingsDialog = ({
               title="Plugins"
               description="Turn plugins on or off for this wiki. The wiki reloads to apply a change."
             />
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" className="max-sm:min-h-11" onClick={() => fileInput.current?.click()}>
+                Add from file
+              </Button>
+              <input
+                ref={fileInput}
+                type="file"
+                accept=".json,.tid"
+                aria-label="Add from file"
+                className="hidden"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  // The same file can be picked again after it was fixed.
+                  event.target.value = "";
+                  if (file) void pickFile(file);
+                }}
+              />
+              {!isWeb && (
+                <Button variant="outline" onClick={() => setBrowsing(true)}>
+                  Browse plugins
+                </Button>
+              )}
+            </div>
             {error && (
               <p role="alert" className="text-sm text-destructive">
                 {error}
@@ -237,14 +292,11 @@ const SettingsDialog = ({
                 onExport={(title) => {
                   exportPlugin(title).catch((err) => setError(String(err)));
                 }}
-                onPublish={setPublishing}
+                onPublish={isWeb ? undefined : setPublishing}
               />
             )}
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setBrowsing(true)}>
-                Browse plugins
-              </Button>
-              <Button variant="outline" onClick={onOpenAdvanced}>
+            <div className="flex justify-end">
+              <Button variant="outline" className="max-sm:min-h-11" onClick={onOpenAdvanced}>
                 Advanced settings
               </Button>
             </div>
@@ -285,6 +337,11 @@ const SettingsDialog = ({
               .catch((err) => setError(String(err)));
           }}
         />
+        <ImportDialog
+          paths={adding && [adding.name]}
+          onClose={() => setAdding(null)}
+          onImport={() => adding && void addPlugin(adding)}
+        />
         <PublishPluginDialog title={publishing} onDone={() => setPublishing(null)} />
         <PluginReviewDialog
           title={reviewing}
@@ -300,7 +357,7 @@ const SettingsDialog = ({
   );
 };
 
-const paneClass = "flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto p-6";
+const paneClass = "flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto p-4 sm:p-6";
 
 interface SettingsTabProps {
   value: string;
@@ -311,7 +368,7 @@ interface SettingsTabProps {
 const SettingsTab = ({ value, icon, children }: SettingsTabProps) => (
   <TabsTrigger
     value={value}
-    className="h-auto flex-none justify-start gap-2 px-2 py-1.5 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-primary dark:data-[state=active]:text-primary-foreground"
+    className="h-auto flex-none justify-start gap-2 px-2 py-1.5 max-sm:min-h-11 max-sm:w-auto! data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-primary dark:data-[state=active]:text-primary-foreground"
   >
     {icon}
     {children}
@@ -489,7 +546,13 @@ const PluginRowItem = ({ row, enabled, busy, onToggle, onReview, onExport, onPub
                 </Button>
               )}
               {onExport && (
-                <Button size="sm" variant="ghost" aria-label={`Export ${row.name}`} onClick={() => onExport(row.title)}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="max-sm:min-h-11"
+                  aria-label={`Export ${row.name}`}
+                  onClick={() => onExport(row.title)}
+                >
                   Export
                 </Button>
               )}
@@ -498,6 +561,7 @@ const PluginRowItem = ({ row, enabled, busy, onToggle, onReview, onExport, onPub
               <Button
                 size="sm"
                 variant="outline"
+                className="max-sm:min-h-11"
                 aria-label={`Review ${row.name}`}
                 disabled={busy}
                 onClick={() => onReview(row.title)}
