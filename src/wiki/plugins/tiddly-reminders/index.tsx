@@ -21,8 +21,8 @@ declare const $tw: {
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 
-import { QUICK_PRESETS, REMINDERS_VIEW_TITLE } from "./reminders-core";
-import { createReminder, RemindersPage } from "./reminders-ui";
+import { QUICK_PRESETS, REMINDERS_STORE_TITLE, REMINDERS_VIEW_TITLE } from "./reminders-core";
+import { createReminder, REMINDERS_CHANGED_EVENT, RemindersPage } from "./reminders-ui";
 
 const Widget = require("$:/core/modules/widgets/widget.js").widget;
 
@@ -66,7 +66,8 @@ RemindersManagerWidget.prototype.render = function (
 };
 
 RemindersManagerWidget.prototype.execute = function () {};
-RemindersManagerWidget.prototype.refresh = function () {
+RemindersManagerWidget.prototype.refresh = function (changedTiddlers: Record<string, boolean>) {
+  if (changedTiddlers[REMINDERS_STORE_TITLE]) window.dispatchEvent(new CustomEvent(REMINDERS_CHANGED_EVENT));
   return false;
 };
 RemindersManagerWidget.prototype.destroy = function (this: WidgetInstance) {

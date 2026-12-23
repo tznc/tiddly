@@ -5,8 +5,10 @@ import Layout from "@theme/Layout";
 import ThemedImage from "@theme/ThemedImage";
 import type { ReactNode } from "react";
 import AppWindow, { PhoneWindow } from "../components/AppWindow";
+import JsonLd from "../components/JsonLd";
 import { Agents, Close, Demo, Questions, Workflows } from "../components/HomeSections";
 import type { DemoVideo } from "../lib/demo-video";
+import { organization, website } from "../lib/structured-data";
 import Tour from "../components/Tour";
 import styles from "./index.module.css";
 
@@ -18,6 +20,7 @@ export default function Home(): ReactNode {
   const video = siteConfig.customFields?.demoVideo as DemoVideo | null;
   return (
     <Layout title="TiddlyWiki for desktop and mobile" description={siteConfig.tagline}>
+      <JsonLd data={[website(), organization()]} />
       <main>
         <div className={styles.hero}>
           <ThemedImage
@@ -25,7 +28,7 @@ export default function Home(): ReactNode {
             alt="Tiddly"
             width={112}
             height={112}
-            sources={{ light: useBaseUrl("/logo-light.png"), dark: useBaseUrl("/logo-dark.png") }}
+            sources={{ light: useBaseUrl("/img/logo-light.webp"), dark: useBaseUrl("/img/logo-dark.webp") }}
           />
           <h1 className={styles.title}>Your knowledge base in every app and on every device</h1>
           <p className={styles.lead}>

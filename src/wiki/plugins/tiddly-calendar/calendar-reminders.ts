@@ -17,8 +17,8 @@ interface ItemBase {
 
 export interface CalendarReminderItem extends ItemBase {
   kind: "reminder";
-  /** ISO time of the next occurrence. */
-  due: string;
+  /** ISO time of the next occurrence; `null` when the stored date can't be read. */
+  due: string | null;
   done: boolean;
   recurring: boolean;
 }
@@ -40,23 +40,25 @@ export function reminderCalendarItems(reminders: ReminderV1[], deadlines: Agenda
   const today = localDayKey(now);
   const items: CalendarItem[] = [];
   for (const r of reminders) {
-    const due = computeDueDate(r, now);
+    const dueDate = computeDueDate(r, now);
+    const due = Number.isNaN(dueDate.getTime()) ? null : dueDate.toISOString();
     const base = {
       kind: "reminder" as const,
       id: r.id,
       text: r.text,
       linkedTiddler: r.linkedTiddler,
       recurring: isRecurring(r.schedule),
+      due,
     };
     if (r.done) {
-      if (r.doneAt && localDayKey(new Date(r.doneAt)) === today) {
-        items.push({ ...base, due: due.toISOString(), dayKey: today, overdue: false, done: true });
+      if (r.doneAt && dayKeyForEvent(r.doneAt) === today) {
+        items.push({ ...base, dayKey: today, overdue: false, done: true });
       }
       continue;
     }
-    const dueDay = localDayKey(due);
+    const dueDay = due ? localDayKey(dueDate) : today;
     const overdue = dueDay < today;
-    items.push({ ...base, due: due.toISOString(), dayKey: overdue ? today : dueDay, overdue, done: false });
+    items.push({ ...base, dayKey: overdue ? today : dueDay, overdue, done: false });
   }
   for (const d of deadlines) {
     const overdue = d.daysDelta < 0;
@@ -80,16 +82,16 @@ export interface AgendaDayGroup {
   entries: AgendaRow[];
 }
 
-/** 0 = overdue, 1 = untimed (all-day events, deadlines), 2 = timed. */
+/** 0 = overdue, 1 = untimed (all-day events, deadlines, unscheduled reminders), 2 = timed. */
 function rank(row: AgendaRow): number {
   if (row.type === "event") return row.event.allDay ? 1 : 2;
   if (row.item.overdue) return 0;
-  return row.item.kind === "deadline" ? 1 : 2;
+  return row.item.kind === "deadline" || !row.item.due ? 1 : 2;
 }
 
 function time(row: AgendaRow): number {
   if (row.type === "event") return row.event.allDay ? 0 : new Date(row.event.start).getTime();
-  return row.item.kind === "reminder" ? new Date(row.item.due).getTime() : 0;
+  return row.item.kind === "reminder" && row.item.due ? new Date(row.item.due).getTime() : 0;
 }
 
 const label = (row: AgendaRow) => (row.type === "event" ? row.event.title : row.item.text);

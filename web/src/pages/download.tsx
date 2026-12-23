@@ -13,6 +13,8 @@ import {
   type PlatformDownloads,
 } from "@site/src/lib/downloads";
 import styles from "./download.module.css";
+import JsonLd from "@site/src/components/JsonLd";
+import { softwareApplication } from "@site/src/lib/structured-data";
 
 const DownloadGlyph = (): ReactNode => (
   <svg
@@ -84,6 +86,7 @@ export default function DownloadPage(): ReactNode {
 
   return (
     <Layout title="Download" description="Download Tiddly for macOS, Windows, Linux, iOS and Android.">
+      <JsonLd data={[softwareApplication()]} />
       <main className={styles.page}>
         <header className={styles.intro}>
           <p className={styles.label}>Version {version}</p>
