@@ -20,12 +20,23 @@ const wikiIframeHeadPreload = readFileSync(
   "utf8",
 );
 
-const narrowMatchMedia = (query: string) => `window.matchMedia = (media) => ({
+const SCREEN_QUERIES = { phone: "max-width", tablet: "1023px", desktop: "none" };
+
+const narrowMatchMedia = (query: string) => `window.__TEST_SCREEN_QUERY__ = "${query}";
+window.matchMedia = (media) => ({
   media,
-  matches: media.includes("${query}"),
-  addEventListener() {},
-  removeEventListener() {},
+  get matches() { return media.includes(window.__TEST_SCREEN_QUERY__); },
+  addEventListener: (_type, listener) => window.addEventListener("resize", listener),
+  removeEventListener: (_type, listener) => window.removeEventListener("resize", listener),
 });`;
+
+/** Folds, unfolds or widens a wiki that was opened as a phone or tablet. */
+export const changeScreen = (iframeWin: Window, screen: keyof typeof SCREEN_QUERIES): void => {
+  Object.assign(iframeWin, { __TEST_SCREEN_QUERY__: SCREEN_QUERIES[screen] });
+  act(() => {
+    iframeWin.dispatchEvent(new (iframeWin as unknown as typeof globalThis).Event("resize"));
+  });
+};
 
 export type WikiOpenSession = {
   iframe: HTMLIFrameElement;
@@ -69,6 +80,35 @@ export const waitForTiddlerSynced = async (iframeWin: Window, title: string): Pr
   await waitFor(() => {
     expect(wiki.getTiddler(title)).toBeTruthy();
   });
+};
+
+/** Creates a note from the header's New… menu, as a user does. */
+export const clickNewNote = async (
+  iframeQueries: WikiOpenSession["iframeQueries"],
+  user: Pick<WikiOpenSession["user"], "click">,
+  kind = "Note",
+): Promise<void> => {
+  await user.click(await iframeQueries.findByRole("button", { name: "New…" }));
+  await user.click(await iframeQueries.findByRole("menuitem", { name: kind }));
+};
+
+/** Finds a note in All and opens it. */
+export const openFromAll = async (
+  iframeQueries: WikiOpenSession["iframeQueries"],
+  user: Pick<WikiOpenSession["user"], "click">,
+  title: string,
+): Promise<void> => {
+  await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
+  await user.click(await iframeQueries.findByText(title, { selector: ".tiddly-all-manager button *" }));
+  await user.click(await iframeQueries.findByRole("button", { name: "Open" }));
+  await waitFor(() => expect(iframeQueries.queryByLabelText("Filter notes by title")).toBeNull());
+};
+
+export const openNote = (iframeWin: Window, title: string): void => {
+  const { $tw } = iframeWin as unknown as {
+    $tw: { wiki: { addTiddler(fields: Record<string, unknown>): void } };
+  };
+  $tw.wiki.addTiddler({ title: "$:/StoryList", list: [title] });
 };
 
 /** Titles of the notes and pages open in the story, top first. */
@@ -128,7 +168,22 @@ export class TestWiki {
    * the test window as the file-URL iframe's parent.
    * `phone` and `tablet` make the wiki's media queries match as on that screen.
    */
-  async open({
+  async open(page?: Parameters<TestWiki["load"]>[0]): Promise<WikiOpenSession> {
+    await openDesktopPath(this.rootPath);
+
+    await act(async () => {
+      emitEvent("app-state-changed", getAppState());
+    });
+    return this.load(page);
+  }
+
+  /** The page as the app reloads it after a switch to another wiki. jsdom cannot reload a page. */
+  reload(): Promise<WikiOpenSession> {
+    this.disposeWikiShellIframe();
+    return this.load();
+  }
+
+  private async load({
     search = "",
     bootPlugins,
     phone = false,
@@ -139,12 +194,6 @@ export class TestWiki {
     phone?: boolean;
     tablet?: boolean;
   } = {}): Promise<WikiOpenSession> {
-    await openDesktopPath(this.rootPath);
-
-    await act(async () => {
-      emitEvent("app-state-changed", getAppState());
-    });
-
     const iframe = await waitFor(() => {
       const iframeCandidates = screen.getAllByLabelText("TiddlyWiki") as HTMLIFrameElement[];
       const candidate = iframeCandidates[iframeCandidates.length - 1];
@@ -153,7 +202,7 @@ export class TestWiki {
     });
     const preload = `<script>${wikiIframeHeadPreload}${
       bootPlugins ? `\nwindow.__TIDDLY_BOOT_PLUGINS__ = ${JSON.stringify(bootPlugins).replace(/</g, "\\u003c")};` : ""
-    }${phone || tablet ? `\n${narrowMatchMedia(phone ? "max-width" : "1023px")}` : ""}</script>`;
+    }${phone || tablet ? `\n${narrowMatchMedia(SCREEN_QUERIES[phone ? "phone" : "tablet"])}` : ""}</script>`;
     const wikiPage = inject("wikiPage");
     if (!wikiPage) throw new Error("public/wiki/index.html is missing: run `npm run build:wiki`");
     const wikiHtml = wikiPage.replace(PRELOAD_SLOT, () => preload);
@@ -182,7 +231,7 @@ export class TestWiki {
       throw new Error("iframe body missing");
     }
     const iframeQueries = within(iframeBody);
-    if (phone) await iframeQueries.findByRole("button", { name: "Open sidebar" });
+    if (phone || tablet) await iframeQueries.findByRole("button", { name: "Open sidebar" });
     else await iframeQueries.findByText("Settings");
 
     if (!iframeWin) {

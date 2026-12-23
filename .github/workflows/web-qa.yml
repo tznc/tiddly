@@ -1,7 +1,7 @@
 name: Web QA
 
-# The web app's signed-in flows (scripts/screenshot/web/*.spec.ts) against a local Supabase
-# stack: Save to account, account wikis, the account and dashboard pages.
+# The web app's flows (scripts/screenshot/web/*.spec.ts) against a local Supabase stack: Save to
+# account, account wikis, the account and dashboard pages, and notes that try to run scripts.
 on:
   pull_request:
     branches: [main]
@@ -9,6 +9,7 @@ on:
       - "src/web/**"
       - "src/sync/**"
       - "src/Wiki.tsx"
+      - "src/wiki/template/tiddlers/**"
       - "src-tauri/src/web.rs"
       - "src-tauri/src/sync/**"
       - "src-tauri/web-core/**"
@@ -69,7 +70,7 @@ jobs:
         run: bash scripts/release/build-web-core.sh web/build/app/core
       - name: Run the QA specs
         working-directory: ${{ github.workspace }}
-        run: npm run qa:web -- --project=desktop app-shell try-storage save-to-account account dashboard
+        run: npm run qa:web -- --project=desktop app-shell try-storage note-scripts plugins save-to-account account dashboard ui-kit
         env:
           SUPABASE_URL: ${{ env.LOCAL_API_URL }}
           SUPABASE_ANON_KEY: ${{ env.LOCAL_ANON_KEY }}

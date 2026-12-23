@@ -48,7 +48,7 @@ export const PluginScanResult = ({ findings }: { findings: ScanFinding[] | null 
   if (!findings)
     return (
       <p role="status" className="m-0 flex items-center gap-2 text-muted-foreground">
-        <LoaderCircleIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
+        <LoaderCircleIcon aria-hidden className="animate-spin motion-reduce:animate-none" />
         Checking this plugin
       </p>
     );
@@ -61,7 +61,7 @@ export const PluginScanResult = ({ findings }: { findings: ScanFinding[] | null 
   return (
     <section role="status" className="flex flex-col gap-2">
       <h4 className={`flex items-center gap-2 font-medium ${isSerious ? "text-destructive" : ""}`}>
-        {isSerious && <TriangleAlertIcon aria-hidden className="size-4 shrink-0" />}
+        {isSerious && <TriangleAlertIcon aria-hidden className="shrink-0" />}
         {HEADINGS[result]}
       </h4>
       {reason && <p className="m-0">Reason: {reason}.</p>}
@@ -116,7 +116,7 @@ export const PluginScanStatus = ({ title }: { title: string }) => {
   const isSerious = result === "warning" || result === "unchecked";
   return (
     <p className={`flex items-center gap-1 text-xs ${isSerious ? "text-destructive" : "text-muted-foreground"}`}>
-      {isSerious && <TriangleAlertIcon aria-hidden className="size-3 shrink-0" />}
+      {isSerious && <TriangleAlertIcon aria-hidden className="shrink-0" />}
       {result === "abilities" ? `Can do ${count} ${count === 1 ? "thing" : "things"}` : HEADINGS[result]}
     </p>
   );

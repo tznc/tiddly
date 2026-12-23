@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import App from "../../src/App";
 import { twPutTiddler, twRenameTiddler } from "../../src/lib/api";
-import { TestWiki } from "../test-utils";
+import { clickNewNote, openNote, TestWiki, waitForTiddlerSynced } from "../test-utils";
 
 const findTidFileByTitle = (wiki: TestWiki, title: string): string | null => {
   for (const basename of wiki.listTidBasenames()) {
@@ -126,7 +126,7 @@ describe("tiddly-editor integration", () => {
     wiki = new TestWiki();
     const { iframeQueries, user } = await wiki.open();
 
-    await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
+    await clickNewNote(iframeQueries, user);
     await waitFor(() => expect(findTidFileByTitle(wiki!, "Untitled")).toBeTruthy());
 
     await twRenameTiddler("Untitled", "Renamed Note Live");
@@ -146,7 +146,7 @@ describe("tiddly-editor integration", () => {
     wiki = new TestWiki();
     const { iframeQueries, iframeBody, user } = await wiki.open();
 
-    await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
+    await clickNewNote(iframeQueries, user);
     await typeBodyAndWait(wiki, iframeBody, user, "Untitled", "river-button-created-body");
 
     await waitFor(() => {
@@ -157,10 +157,30 @@ describe("tiddly-editor integration", () => {
     });
   });
 
+  it("saves the text as soon as the editor loses focus, so a quick New note cannot reopen it", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeWin } = await wiki.open();
+    await twPutTiddler("Untitled", { text: "", type: "text/vnd.tiddlywiki" });
+    await waitForTiddlerSynced(iframeWin, "Untitled");
+    openNote(iframeWin, "Untitled");
+    const body = await waitFor(() => {
+      const element = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Untitled"] .ProseMirror');
+      if (!element) throw new Error("the editor is not open");
+      return element as HTMLElement & { editor: { commands: { insertContent(text: string): void } } };
+    });
+    const { $tw } = iframeWin as unknown as { $tw: { wiki: { getTiddlerText(title: string): string } } };
+
+    body.focus();
+    body.editor.commands.insertContent("Buy oat milk");
+    body.blur();
+    expect($tw.wiki.getTiddlerText("Untitled")).toBe("Buy oat milk");
+  });
+
   it("keeps readonly untitled as live tiddler without creating draft files", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeQueries, iframeBody, iframeWin, user } = await wiki.open();
+    const { iframeBody, iframeWin, user } = await wiki.open();
 
     await twPutTiddler("Untitled", {
       text: "Read-only untitled",
@@ -177,7 +197,7 @@ describe("tiddly-editor integration", () => {
       expect(tw.wiki.getTiddler("Untitled")?.fields?.["editor.readonly"]).toBe("yes");
     });
 
-    await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
+    openNote(iframeWin, "Untitled");
 
     const frame = await waitFor(
       () => {
@@ -212,7 +232,7 @@ describe("tiddly-editor integration", () => {
     wiki = new TestWiki();
     const { iframeQueries, iframeBody, user } = await wiki.open();
 
-    await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
+    await clickNewNote(iframeQueries, user);
     await typeBodyAndWait(
       wiki,
       iframeBody,
@@ -364,7 +384,7 @@ describe("tiddly-editor integration", () => {
     wiki = new TestWiki();
     const { iframeQueries, iframeBody, user } = await wiki.open();
 
-    await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
+    await clickNewNote(iframeQueries, user);
     await typeBodyAndWait(wiki, iframeBody, user, "Untitled", '<<now "YYYY">> custom-macro');
 
     await waitFor(() => {
@@ -374,5 +394,128 @@ describe("tiddly-editor integration", () => {
       expect(tid).toContain('<<now "YYYY">> custom-macro');
       assertNoDraftFiles(wiki!);
     });
+  });
+
+  type NoteWiki = {
+    addTiddler(fields: Record<string, string>): void;
+    getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
+  };
+  const wikiOf = (iframeWin: Window) => (iframeWin as unknown as { $tw: { wiki: NoteWiki } }).$tw.wiki;
+  const textOf = (iframeWin: Window, title: string) => wikiOf(iframeWin).getTiddler(title)?.fields.text;
+  const showNote = async (iframeBody: HTMLElement, iframeWin: Window, title: string, text: string) => {
+    wikiOf(iframeWin).addTiddler({ title, text, type: "text/vnd.tiddlywiki" });
+    openTiddler(iframeWin, title);
+    const frameSelector = `.tc-tiddler-frame[data-tiddler-title="${title}"]`;
+    await waitFor(
+      () => expect(iframeBody.querySelector(`${frameSelector} :is(.ProseMirror, .tiddly-source-note)`)).toBeTruthy(),
+      { timeout: 15000 },
+    );
+    return iframeBody.querySelector<HTMLElement>(frameSelector)!;
+  };
+  const waitForEditorSave = () => new Promise((resolve) => setTimeout(resolve, 400));
+
+  it("never drops text from a note that the rich editor cannot write back", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeWin, user } = await wiki.open();
+
+    const lossy = {
+      Buttons: "Start\n\n<$button>One</$button> and <$button>Two</$button> KEEP-ME\n\nLast words",
+      "List widget": "<$list filter='[tag[x]]'><$link/></$list> trailing words\n\nLast words",
+      "Quote author": "<<<\nQuoted\n<<< Author",
+      "Hard line breaks": '"""\nOne\nTwo\n"""',
+      Formula: "$$\na\nb\n$$",
+      Links: "Start\n\n<$link/>\n\nEnd",
+    };
+    const afterOneKey: Record<string, unknown> = {};
+    for (const [title, text] of Object.entries(lossy)) {
+      const frame = await showNote(iframeBody, iframeWin, title, text);
+      const target = frame.querySelector(".ProseMirror p") ?? frame.querySelector(".tiddly-source-note")!;
+      await user.click(target);
+      await user.keyboard("z");
+      await waitForEditorSave();
+      afterOneKey[title] = String(textOf(iframeWin, title)).replace("z", "").trim();
+    }
+    expect(afterOneKey).toEqual(lossy);
+  });
+
+  it("opens the plain source with Edit, saves exactly what is typed, and shows the note again with Done", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeWin, user } = await wiki.open();
+    const text = '"""\nOne\nTwo\n"""\n\n$$\na\nb\n$$\n\n\n  <$link/>   ';
+    const frame = await showNote(iframeBody, iframeWin, "Poem", text);
+    const button = (name: string) =>
+      Array.from(frame.querySelectorAll("button")).find((element) => element.textContent?.trim() === name);
+
+    expect(frame.querySelectorAll("br")).toHaveLength(2);
+    await user.click(button("Edit")!);
+    const source = await waitFor(() => {
+      const element = frame.querySelector("textarea");
+      expect(element).toBeTruthy();
+      return element!;
+    });
+    expect(source.value).toBe(text);
+    expect(frame.ownerDocument.activeElement).toBe(source);
+    expect([source.selectionStart, source.selectionEnd]).toEqual([0, 0]);
+
+    source.setSelectionRange(text.length, text.length);
+    await user.keyboard("more  words");
+    expect(textOf(iframeWin, "Poem")).toBe(`${text}more  words`);
+    expect(frame.querySelector("textarea")).toBe(source);
+
+    await user.click(button("Done")!);
+    await waitFor(() => expect(frame.querySelector("textarea")).toBeNull());
+    expect(frame.querySelectorAll("br")).toHaveLength(2);
+    await waitFor(() => expect(readTid(findTidFileByTitle(wiki!, "Poem")!)).toContain(`${text}more  words`));
+
+    await user.click(button("Edit")!);
+    await user.clear(await waitFor(() => frame.querySelector("textarea")!));
+    await user.keyboard("Plain words");
+    await user.click(button("Done")!);
+    await waitFor(() => expect(frame.querySelector(".ProseMirror")?.textContent).toBe("Plain words"));
+  });
+
+  it("opens ordinary notes in the rich editor and writes nothing until the text changes", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeWin, user } = await wiki.open();
+
+    const ordinary = {
+      Prose: "! Title\nOne line\nand the next with ''bold'' words\n\n\nLast   words\n",
+      Lists: "* a\n** b\n\n* c\n  \n# one\n# two",
+      Table: "|!Name | Age|\n|Alice| 30 |",
+      Code: "```js\nlet a = 1;\n```",
+      Citation: "As shown [@smith2020, p. 3].",
+      Flashcard: "The {{c1::cell}} divides",
+      Tasks: "Done [/]\n\n* [ ] Call {{Bob}}\n* [x] Print <<now>>",
+    };
+    const afterClick: Record<string, unknown> = {};
+    for (const [title, text] of Object.entries(ordinary)) {
+      const frame = await showNote(iframeBody, iframeWin, title, text);
+      await user.click(frame.querySelector(".ProseMirror")!);
+      await user.keyboard("{ArrowRight}{ArrowDown}");
+      await waitForEditorSave();
+      afterClick[title] = frame.querySelector(".ProseMirror") && textOf(iframeWin, title);
+    }
+    expect(afterClick).toEqual(ordinary);
+  });
+
+  it("shows the result of macros, transclusions and widgets inside a sentence, and their source with Edit", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeWin, user } = await wiki.open();
+    wikiOf(iframeWin).addTiddler({ title: "Dune", pages: "412" });
+    const text =
+      'Read {{Dune!!pages}} pages, printed in <<now "YYYY">>, and press <kbd>Enter</kbd>.\n\n* {{{ [[Dune]get[pages]] }}} in a list';
+    const frame = await showNote(iframeBody, iframeWin, "Reading", text);
+
+    const shown = frame.querySelector(".tiddly-source-note")?.textContent;
+    expect(shown).toMatch(/Read 412 pages, printed in \d{4}, and press Enter\./);
+    expect(shown).toContain("412 in a list");
+    expect(frame.querySelector("kbd")?.textContent).toBe("Enter");
+
+    await user.click(Array.from(frame.querySelectorAll("button")).find((b) => b.textContent?.trim() === "Edit")!);
+    expect((await waitFor(() => frame.querySelector("textarea")!)).value).toBe(text);
   });
 });

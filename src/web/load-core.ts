@@ -8,6 +8,8 @@ export type WasmCore = {
   exportFiles?: () => string;
   exportSecrets?: () => string;
   importSecrets?: (secrets: string) => void;
+  exportApprovalKey?: () => string;
+  importApprovalKey?: (key: string) => void;
   exportDb?: () => Uint8Array;
   importDb?: (db: Uint8Array) => void;
 };
@@ -19,7 +21,7 @@ type CoreModule = {
 
 const importAtRuntime = (url: string): Promise<CoreModule> => import(/* webpackIgnore: true */ /* @vite-ignore */ url);
 
-/** Reopens the wiki `loadSaved` returns (folder, device keys, sync
+/** Reopens the wiki `loadSaved` returns (folder, saved keys, sync
  * database), or starts a fresh wiki when nothing is saved. Fails when a saved
  * record cannot be read: a fresh wiki would then be saved over it. */
 export const loadWebCore = async (
@@ -38,6 +40,13 @@ export const loadWebCore = async (
   } catch (error) {
     // The recovery key brings the device keys back; the notes do not need them.
     console.error("[tiddly] could not restore the saved device keys", error);
+  }
+  const approval = await loadSaved("approval");
+  try {
+    if (approval !== undefined) wiki.importApprovalKey?.(approval as string);
+  } catch (error) {
+    // Without this key the user reviews the plugins again.
+    console.error("[tiddly] could not restore the saved plugin approval key", error);
   }
   const db = await loadSaved("db");
   if (db !== undefined) wiki.importDb?.(db as Uint8Array);
