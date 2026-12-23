@@ -69,6 +69,10 @@ main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"], .tc-tiddler-frame
   flex: 1 1 8rem;
 }
 
+.tc-titlebar > .tc-tiddler-title-icon {
+  flex: none;
+}
+
 /* The title is a field. It fills the row up to the note's edges (the frame's padding) and its buttons. */
 .tc-titlebar > :has(.tc-title[contenteditable]) {
   flex: 1 1 14rem;
