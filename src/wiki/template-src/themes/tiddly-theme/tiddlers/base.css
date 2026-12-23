@@ -64,12 +64,49 @@ main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"], .tc-tiddler-frame
 
 .tc-titlebar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
 }
 
+/* The title is a field. It fills the row up to the note's edges (the frame's padding) and its buttons. */
+.tc-titlebar > :has(.tc-title[contenteditable]) {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.tc-titlebar .tc-title[contenteditable] {
+  width: auto;
+  margin: -1rem -0.5rem 0 -1.25rem;
+  padding: 1rem 0.5rem 0.25rem 1.25rem;
+}
+
+/* The line under a field, drawn inside its padding so that nothing moves. */
+.tc-title[contenteditable] {
+  background:
+    linear-gradient(var(--title-line, transparent) 0 0) 0 calc(100% + 0.25rem) / 100% 2px no-repeat content-box
+    border-box;
+}
+
+@media (hover: hover) {
+  [data-title-hover] {
+    cursor: text;
+  }
+
+  .tc-title[contenteditable]:hover,
+  [data-title-hover] .tc-title[contenteditable] {
+    --title-line: color-mix(in srgb, var(--muted-foreground) 60%, transparent);
+  }
+}
+
+.tc-tiddler-frame .tc-title[contenteditable]:focus {
+  --title-line: var(--ring);
+}
+
+/* Long titles push the toolbar, and its More menu, to a second row instead of off screen. */
 .tc-tiddler-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.125rem;
   margin-left: auto;
@@ -629,12 +666,6 @@ body.tc-body.tiddly-graph-locked button[aria-label="Move to trash"] {
 }
 
 @media (max-width: 767px) {
-  /* Long titles push the toolbar, and its More menu, to a second row instead of off screen. */
-  .tc-titlebar,
-  .tc-tiddler-controls {
-    flex-wrap: wrap;
-  }
-
   .river-menu-item {
     height: 44px;
   }
