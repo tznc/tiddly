@@ -41,4 +41,12 @@ describe("messages after a dropped file is imported", () => {
   it("asks for the review last when notes came with the plugin", async () => {
     expect(await importing("A", "$:/plugins/acme/hello")).toEqual(['success: Imported "A"', "info: Plugin imported"]);
   });
+
+  it("says that the import is running, until it ends", async () => {
+    const loading = vi.spyOn(toast, "loading").mockReturnValue(7);
+    const dismiss = vi.spyOn(toast, "dismiss");
+    await importing("A", "B");
+    expect(loading).toHaveBeenCalledWith("Importing…");
+    await vi.waitFor(() => expect(dismiss).toHaveBeenCalledWith(7));
+  });
 });
