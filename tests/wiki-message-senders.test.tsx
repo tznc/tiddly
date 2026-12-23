@@ -84,6 +84,8 @@ describe("messages into the wiki", () => {
     await send(frame.contentWindow, tiddler("Planted"));
     await send(null, tiddler("Planted"));
     expect(win.$tw.wiki.tiddlerExists("Planted")).toBe(false);
+    await send(frame.contentWindow, null);
+    expect(win.document.querySelector(".tc-error-form")).toBeNull();
 
     win.$tw.browserMessaging.iframeInfoMap["https://library.test/"] = { domNode: frame };
     await send(frame.contentWindow, tiddler("From library"));
