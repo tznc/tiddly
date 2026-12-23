@@ -92,6 +92,8 @@ describe("calendar reminders", () => {
       ]),
     );
     expect(reminderCards()[0].textContent).toContain("Overdue");
+    const dueDay = new Date(items.late.schedule.at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    expect(reminderCards()[0].textContent).toContain(dueDay);
     expect(reminderCards()[0].closest("[data-day]")?.querySelector("div")?.textContent).toBe("Today");
 
     await user.click(await iframeQueries.findByText("New reminder", { selector: "button" }));
