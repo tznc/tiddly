@@ -144,12 +144,14 @@ function Palette({ navigate, createNewNote, openJournal }: PaletteProps): ReactE
       })
     : entries;
 
+  // The first item runs on Enter, so an action only shows while the text matches it.
+  const matches = (label: string): boolean => label.toLowerCase().includes(lowered);
+  const showNewJournal = $tw.wiki.isShadowTiddler(JOURNAL_VIEW_TITLE) && matches("New journal");
+
   const visibleSemantic = semanticResults.slice(0, 25);
   const visibleLexical = lexicalResults.slice(0, 25);
   const tiddlerCommands = target
-    ? listPaletteCommands($tw as unknown as Record<string, unknown>).filter((command) =>
-        command.label.toLowerCase().includes(lowered),
-      )
+    ? listPaletteCommands($tw as unknown as Record<string, unknown>).filter((command) => matches(command.label))
     : [];
   const pendingOptions = pending?.options?.(target, query) ?? [];
 
@@ -239,28 +241,32 @@ function Palette({ navigate, createNewNote, openJournal }: PaletteProps): ReactE
                     ))}
                   </Command.Group>
                 )}
-                <Command.Group heading="Actions" className={groupCls}>
-                  <Command.Item
-                    className={itemCls}
-                    onSelect={() => {
-                      createNewNote();
-                      closeAndReset();
-                    }}
-                  >
-                    <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New note</span>
-                  </Command.Item>
-                  {$tw.wiki.isShadowTiddler(JOURNAL_VIEW_TITLE) && (
-                    <Command.Item
-                      className={itemCls}
-                      onSelect={() => {
-                        openJournal();
-                        closeAndReset();
-                      }}
-                    >
-                      <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New journal</span>
-                    </Command.Item>
-                  )}
-                </Command.Group>
+                {(matches("New note") || showNewJournal) && (
+                  <Command.Group heading="Actions" className={groupCls}>
+                    {matches("New note") && (
+                      <Command.Item
+                        className={itemCls}
+                        onSelect={() => {
+                          createNewNote();
+                          closeAndReset();
+                        }}
+                      >
+                        <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New note</span>
+                      </Command.Item>
+                    )}
+                    {showNewJournal && (
+                      <Command.Item
+                        className={itemCls}
+                        onSelect={() => {
+                          openJournal();
+                          closeAndReset();
+                        }}
+                      >
+                        <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New journal</span>
+                      </Command.Item>
+                    )}
+                  </Command.Group>
+                )}
                 <Command.Group heading="Notes" className={groupCls}>
                   {visibleSemantic.length > 0
                     ? visibleSemantic.map((entry) => (
