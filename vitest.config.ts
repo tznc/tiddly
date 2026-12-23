@@ -17,14 +17,6 @@ export default defineConfig({
     // *.test.mjs files use node:test; `npm run test:scripts` runs them.
     // web/ is the website, with its own tests (`npm test` in web/).
     // tests/supabase/ needs the local Supabase stack: `npm run test:supabase` runs it.
-    // scripts/publish-replica/ needs the local pub.tiddly.app: `npm run test:publish` runs it.
-    exclude: [
-      ...configDefaults.exclude,
-      "**/*.test.mjs",
-      "web/**",
-      "scripts/screenshot/web/**",
-      "tests/supabase/**",
-      "scripts/publish-replica/**",
-    ],
+    exclude: [...configDefaults.exclude, "**/*.test.mjs", "web/**", "scripts/screenshot/web/**", "tests/supabase/**"],
   },
 });
