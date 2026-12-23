@@ -171,12 +171,14 @@ it("captures drawing a canvas link between cards", async () => {
   });
 
   const walkerFile = wiki.listTidBasenames().find((name) => name.startsWith("Walker 2017"));
-  expect(
-    Verifier.tiddlerContains(
-      path.join(wiki.tiddlersDir, walkerFile as string),
-      '<div class="tiddly-canvas-links" data-canvas="Thesis map">[[Memory consolidation]]</div>',
-    ),
-  ).toBe(true);
+  await waitFor(() =>
+    expect(
+      Verifier.tiddlerContains(
+        path.join(wiki.tiddlersDir, walkerFile as string),
+        '<div class="tiddly-canvas-links" data-canvas="Thesis map">[[Memory consolidation]]</div>',
+      ),
+    ).toBe(true),
+  );
 
   wiki.disposeWikiShellIframe();
 }, 60000);
