@@ -44,7 +44,7 @@ impl Device {
     }
 
     fn delete(&mut self, title: &str, wall_ms: u64) {
-        local::record_delete(&self.conn, ROOT, title, wall_ms).unwrap();
+        local::record_delete(&self.conn, ROOT, title, &self.disk[title], wall_ms).unwrap();
         self.disk.remove(title);
     }
 
