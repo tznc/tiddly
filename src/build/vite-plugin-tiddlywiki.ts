@@ -88,8 +88,8 @@ const GRAPH_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
-const HOME_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-home/home.js",
+const DASHBOARD_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-dashboard/dashboard.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
@@ -354,7 +354,7 @@ const inboxSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-inb
 const allSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-all");
 const allSourceFile = path.join(allSourceDir, "index.ts");
 const graphSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-graph", "index.ts");
-const homeSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-home", "index.ts");
+const dashboardSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-dashboard");
 const calendarSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-calendar");
 const calendarSourceFile = path.join(calendarSourceDir, "index.tsx");
 const zettelkastenSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-zettelkasten", "index.ts");
@@ -417,7 +417,7 @@ const generatedTrashTid = path.join(tiddlersDir, "tiddly-trash.tid");
 const generatedInboxTid = path.join(tiddlersDir, "tiddly-inbox.tid");
 const generatedAllTid = path.join(tiddlersDir, "tiddly-all.tid");
 const generatedGraphTid = path.join(tiddlersDir, "tiddly-graph.tid");
-const generatedHomeTid = path.join(tiddlersDir, "tiddly-home.tid");
+const generatedDashboardTid = path.join(tiddlersDir, "tiddly-dashboard.tid");
 const generatedCalendarTid = path.join(tiddlersDir, "tiddly-calendar.tid");
 const generatedJournalTid = path.join(tiddlersDir, "tiddly-journal.tid");
 const generatedWorkflowsTid = path.join(tiddlersDir, "tiddly-workflows.tid");
@@ -472,7 +472,7 @@ const watchTargets = [
   inboxSourceFile,
   allSourceDir,
   graphSourceFile,
-  homeSourceFile,
+  dashboardSourceDir,
   calendarSourceDir,
   zettelkastenSourceFile,
   orgSourceDir,
@@ -844,9 +844,9 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
     await fs.writeFile(generatedGraphTid, `${GRAPH_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
-  async function generateHomeTiddler() {
+  async function generateDashboardTiddler() {
     const result = await esbuildBuild({
-      entryPoints: [homeSourceFile],
+      entryPoints: [path.join(dashboardSourceDir, "index.ts")],
       bundle: true,
       format: "cjs",
       platform: "browser",
@@ -858,7 +858,7 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
 
     const code = result.outputFiles[0].text;
     await fs.mkdir(tiddlersDir, { recursive: true });
-    await fs.writeFile(generatedHomeTid, `${HOME_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+    await fs.writeFile(generatedDashboardTid, `${DASHBOARD_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
   async function generateCalendarTiddler() {
@@ -1432,7 +1432,7 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
       generateInboxTiddler(),
       generateAllTiddler(),
       generateGraphTiddler(),
-      generateHomeTiddler(),
+      generateDashboardTiddler(),
       generateCalendarTiddler(),
       generateJournalTiddler(),
       generateZettelkastenTiddler(),

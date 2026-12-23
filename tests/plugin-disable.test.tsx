@@ -36,7 +36,7 @@ describe("disabled first-party plugins", () => {
   });
 
   it("boots with Home and Editor disabled and hides the Home entry", async () => {
-    const disabled = ["$:/plugins/tiddly-home", "$:/plugins/tiddly-editor"];
+    const disabled = ["$:/plugins/tiddly-dashboard", "$:/plugins/tiddly-editor"];
     render(<App />);
     wiki = new TestWiki();
     const { iframeWin, iframeQueries } = await wiki.open({

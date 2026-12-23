@@ -173,6 +173,33 @@ describe("home integration", () => {
     await waitFor(() => expect(storyList(iframeWin)[0]).toBe("Reading page"));
   });
 
+  it("keeps a Home that was customised before the plugin was renamed", async () => {
+    const { iframeDoc, iframeQueries, iframeWin, user } = await openHome({
+      "$:/plugins/tiddly-home/widgets/notes": {
+        tags: "$:/tags/HomeWidget",
+        caption: "My notes",
+        "home-widget-priority": "10",
+        text: "<$tiddly-notes-home-widget/>",
+      },
+      "$:/plugins/tiddly-inbox/ui/HomeWidget": {
+        tags: "$:/tags/HomeWidget $:/tags/HomeWidgetHidden",
+        caption: "Inbox",
+        "home-widget-priority": "20",
+        text: "<$tiddly-inbox-home-widget/>",
+      },
+      "My page": { text: "<$tiddly-home-grid/>" },
+    });
+    await iframeQueries.findByRole("link", { name: "My notes" });
+    expect(iframeDoc.querySelectorAll(".home-notes-widget")).toHaveLength(1);
+    expect(iframeQueries.queryByRole("link", { name: "Inbox" })).toBeNull();
+
+    await user.click(notesWidget(iframeDoc).getByRole("button", { name: "My page" }));
+    await waitFor(() => expect(storyList(iframeWin)[0]).toBe("My page"));
+    await waitFor(() =>
+      expect(iframeDoc.querySelector('[data-tiddler-title="My page"] .home-notes-widget')).toBeTruthy(),
+    );
+  });
+
   const scrolledRiver = (iframeDoc: Document): Element => {
     const river = iframeDoc.querySelector("main") as Element;
     river.scrollTop = 400;
