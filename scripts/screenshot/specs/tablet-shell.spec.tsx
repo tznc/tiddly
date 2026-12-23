@@ -16,7 +16,7 @@ it("captures the tablet shell: sidebar drawer and details sheet", async () => {
     viewport,
     expectations: [
       "The tiddler has the full width: no sidebar or inspector column.",
-      "The header has a menu button at the left and a panel button at the right.",
+      "The header has a menu button at the left, and a tab with a left arrow is on the right edge.",
     ],
   });
 

@@ -55,12 +55,14 @@ describe("shell on a tablet", () => {
     expect(iframeQueries.queryByRole("dialog", { name: "Sidebar" })).toBeNull();
   });
 
-  it("opens the inspector as a sheet from the header, for tiddlers and the graph", async () => {
+  it("opens the inspector as a sheet from the edge of the window, for tiddlers and the graph", async () => {
     const { iframeQueries, user } = await wiki.open({ tablet: true });
     expect(iframeQueries.queryByText("Properties")).toBeNull();
     expect(iframeQueries.queryByRole("button", { name: "Details panel" })).toBeNull();
 
-    await user.click(iframeQueries.getByRole("button", { name: "Show details" }));
+    const showDetails = iframeQueries.getByRole("button", { name: "Show details" });
+    expect(showDetails.closest("header")).toBeNull();
+    await user.click(showDetails);
     const details = within(await iframeQueries.findByRole("dialog", { name: "Details" }));
     expect(details.getByText("Properties")).toBeTruthy();
     await user.keyboard("{Escape}");
@@ -75,7 +77,6 @@ describe("shell on a tablet", () => {
 
     await user.click(iframeQueries.getByRole("button", { name: "Open sidebar" }));
     await user.click(await iframeQueries.findByRole("button", { name: "Calendar view" }));
-    const showDetails = () => iframeQueries.getByRole("button", { name: "Show details" }) as HTMLButtonElement;
-    await waitFor(() => expect(showDetails().disabled).toBe(true));
+    await waitFor(() => expect(iframeQueries.queryByRole("button", { name: "Show details" })).toBeNull());
   });
 });
