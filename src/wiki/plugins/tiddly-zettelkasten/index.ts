@@ -53,6 +53,7 @@ interface WidgetInstance {
   refresh?(changedTiddlers: Record<string, boolean>): boolean;
   render(parent: Element, nextSibling: Element | null): void;
   execute(): void;
+  dispatchEvent(event: Record<string, unknown>): boolean;
   domNodes: Element[];
   parentDomNode?: Element | null;
   invokeAction(triggeringWidget: unknown, event: unknown): boolean;
@@ -334,7 +335,6 @@ ZettelkastenManagerWidget.prototype.renderList = function (this: ZettelkastenMan
   const tab = this.zettelTab ?? "all";
   const titles = tab === "all" ? allTitles : groups[tab];
   const self = this;
-  const dispatchEvent = this.dispatchEvent.bind(this);
 
   const rerender = () => {
     container.replaceChildren();
@@ -356,8 +356,8 @@ ZettelkastenManagerWidget.prototype.renderList = function (this: ZettelkastenMan
     capture.appendChild(
       mkBtn(`New ${TAB_LABELS[zettelType]}`, () => {
         NewZettelWidget.prototype.invokeAction.call({
-          dispatchEvent,
           wiki,
+          dispatchEvent: (event: Record<string, unknown>) => this.dispatchEvent(event),
           zettelType,
           storyTitle: "$:/StoryList",
         } as unknown as WidgetInstance & NewZettelAttrs);
@@ -367,8 +367,8 @@ ZettelkastenManagerWidget.prototype.renderList = function (this: ZettelkastenMan
   capture.appendChild(
     mkBtn("Rediscover a note", () => {
       RandomZettelWidget.prototype.invokeAction.call({
-        dispatchEvent,
         wiki,
+        dispatchEvent: (event: Record<string, unknown>) => this.dispatchEvent(event),
         actionTiddler: undefined,
         storyTitle: "$:/StoryList",
       } as unknown as WidgetInstance & RandomZettelAttrs);
@@ -471,7 +471,6 @@ ZettelkastenHomeWidget.prototype.refresh = function (
 
 ZettelkastenHomeWidget.prototype.renderSummary = function (this: ZettelkastenHomeInstance, container: HTMLElement) {
   const wiki = this.wiki;
-  const dispatchEvent = this.dispatchEvent.bind(this);
   const titles = listZettelTitles(wiki);
   const groups = groupZettelsByType(titles, (title) => wiki.getTiddler(title)?.fields);
 
@@ -486,8 +485,8 @@ ZettelkastenHomeWidget.prototype.renderSummary = function (this: ZettelkastenHom
   const actions = [
     tileButton("New Zettel", () => {
       NewZettelWidget.prototype.invokeAction.call({
-        dispatchEvent,
         wiki,
+        dispatchEvent: (event: Record<string, unknown>) => this.dispatchEvent(event),
         zettelType: DEFAULT_ZETTEL_TYPE,
         storyTitle: "$:/StoryList",
       } as unknown as WidgetInstance & NewZettelAttrs);
@@ -497,8 +496,8 @@ ZettelkastenHomeWidget.prototype.renderSummary = function (this: ZettelkastenHom
     actions.push(
       tileButton("Rediscover a note", () => {
         RandomZettelWidget.prototype.invokeAction.call({
-          dispatchEvent,
           wiki,
+          dispatchEvent: (event: Record<string, unknown>) => this.dispatchEvent(event),
           actionTiddler: undefined,
           storyTitle: "$:/StoryList",
         } as unknown as WidgetInstance & RandomZettelAttrs);
