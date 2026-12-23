@@ -246,7 +246,7 @@ const Workspace = ({
             )}
           </div>
           {tab !== "code" && (
-            <div className="min-h-0 flex-1 overflow-y-auto max-md:[&_:is(button,input)]:min-h-[44px]">
+            <div className="min-h-0 flex-1 overflow-y-auto max-md:[&_:is(button:not([role=switch]),input,[data-orientation=horizontal]>label)]:min-h-[44px]">
               {tab === "files" && (
                 <>
                   {fileErrors.map((error) => (
