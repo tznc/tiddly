@@ -423,7 +423,10 @@ function EventCard({ event, onEdit }: { event: CalendarEvent; onEdit: (event: Ca
 function reminderWhen(item: CalendarItem): string {
   if (item.kind === "deadline") return deadlineLabel({ daysDelta: item.daysDelta } as AgendaEntry);
   if (!item.due) return "Unscheduled";
-  return new Date(item.due).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const time = { hour: "numeric", minute: "2-digit" } as const;
+  // An overdue reminder is listed under Today, so its own day has to be on the card.
+  if (item.overdue) return new Date(item.due).toLocaleString(undefined, { month: "short", day: "numeric", ...time });
+  return new Date(item.due).toLocaleTimeString(undefined, time);
 }
 
 function ReminderCard({
