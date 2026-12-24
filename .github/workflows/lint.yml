@@ -3,10 +3,13 @@ name: lint
 on:
   pull_request:
   merge_group:
+  # A PR can restore a cache saved on main, but not one saved by another PR.
+  push:
+    branches: [main]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -21,6 +24,7 @@ env:
 jobs:
   js:
     name: lint / js
+    if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -48,7 +52,7 @@ jobs:
       - name: Check for Rust changes
         id: diff
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
           echo "rust=$(scripts/ci/changed.sh "$BASE" "$GITHUB_SHA" ':(glob)src-tauri/**' \
             .github/workflows/lint.yml scripts/ci/changed.sh scripts/ci/apt-install.sh)" >> "$GITHUB_OUTPUT"
@@ -65,6 +69,7 @@ jobs:
         if: steps.diff.outputs.rust == 'true'
         with:
           workspaces: src-tauri
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --all --check
         if: steps.diff.outputs.rust == 'true'
         working-directory: src-tauri

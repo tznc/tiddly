@@ -1,6 +1,8 @@
+import { autocompletion, completionKeymap } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { javascript } from "@codemirror/lang-javascript";
 import { bracketMatching, HighlightStyle, indentOnInput, syntaxHighlighting } from "@codemirror/language";
+import { search, searchKeymap } from "@codemirror/search";
 import { EditorState, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, highlightActiveLine, keymap, lineNumbers } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
@@ -42,6 +44,23 @@ const look = EditorView.theme({
   ".cm-gutters": { backgroundColor: "var(--background)", color: "var(--muted-foreground)", border: "none" },
   ".cm-activeLine": { backgroundColor: "color-mix(in srgb, var(--muted) 50%, transparent)" },
   ".cm-cursor": { borderLeftColor: "var(--foreground)" },
+  "& .cm-panels, & .cm-tooltip": {
+    backgroundColor: "var(--popover)",
+    color: "var(--popover-foreground)",
+    borderColor: "var(--border)",
+  },
+  "& .cm-tooltip-autocomplete ul li[aria-selected]": {
+    backgroundColor: "var(--accent)",
+    color: "var(--accent-foreground)",
+  },
+  "& .cm-textfield, & .cm-button": {
+    background: "var(--background)",
+    color: "var(--foreground)",
+    border: "1px solid var(--input)",
+    borderRadius: "6px",
+  },
+  "& .cm-searchMatch": { backgroundColor: "color-mix(in srgb, var(--primary) 20%, transparent)" },
+  "& .cm-searchMatch-selected": { backgroundColor: "color-mix(in srgb, var(--primary) 45%, transparent)" },
   ".tiddly-workshop-error-line": {
     backgroundColor: "color-mix(in srgb, var(--destructive) 15%, transparent)",
     boxShadow: "inset 3px 0 var(--destructive)",
@@ -84,7 +103,10 @@ export const CodeEditor = ({
           syntaxHighlighting(highlight),
           errorLine,
           look,
-          keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+          EditorView.lineWrapping,
+          search({ top: true }),
+          autocompletion(),
+          keymap.of([...completionKeymap, ...searchKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
           EditorView.contentAttributes.of({ "aria-label": "Plugin code" }),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) change.current(update.state.doc.toString());

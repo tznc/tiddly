@@ -70,6 +70,8 @@ jobs:
         with:
           workspaces: |
             src-tauri -> target
+          # supabase-tests.yml restores this cache too.
+          shared-key: napi
           # Copies from every PR would push main's cache out of the 10 GB limit.
           save-if: ${{ github.ref == 'refs/heads/main' }}
 

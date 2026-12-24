@@ -2,11 +2,16 @@
 import { createRoot, type Root } from "react-dom/client";
 import type { TwRequire, TwWidgetClass } from "../lib/tw-widget";
 import { DRAFT_PREFIX, packTitleOf } from "./drafts";
-import { WorkshopPage, type WorkshopWiki, wikiStore } from "./page";
+import { turnedOnSlug, WorkshopPage, type WorkshopWiki, wikiStore } from "./page";
+import { WORKSHOP_VIEW_TITLE } from "./shared";
 
 declare const require: TwRequire;
 declare const exports: Record<string, unknown>;
-declare const $tw: { browser?: unknown; syncer?: { syncFromServer?: () => void } };
+declare const $tw: {
+  browser?: unknown;
+  hooks?: { addHook: (name: string, hook: () => void) => void };
+  syncer?: { syncFromServer?: () => void; syncadaptor?: { isLoading?: () => boolean } };
+};
 
 const Widget = (require("$:/core/modules/widgets/widget.js") as { widget: TwWidgetClass }).widget;
 
@@ -24,8 +29,11 @@ class WorkshopWidget extends Widget {
 
   paint() {
     const { wiki } = this as unknown as { wiki: WorkshopWiki };
-    const store = wikiStore(wiki, window.parent as Parameters<typeof wikiStore>[1], () =>
-      $tw.syncer?.syncFromServer?.(),
+    const store = wikiStore(
+      wiki,
+      window.parent as Parameters<typeof wikiStore>[1],
+      () => $tw.syncer?.syncFromServer?.(),
+      () => $tw.syncer?.syncadaptor?.isLoading?.() ?? false,
     );
     this.root?.render(<WorkshopPage store={store} />);
   }
@@ -45,3 +53,19 @@ class WorkshopWidget extends Widget {
 }
 
 if ($tw?.browser) exports["tiddly-workshop"] = WorkshopWidget;
+
+// The wiki reloads when a plugin is turned on. This comes back to it, to say that it is on.
+const turnedOn = $tw?.browser ? turnedOnSlug() : null;
+const { __TIDDLY_BOOT_PLUGINS__: running } = (turnedOn ? window.parent : {}) as {
+  __TIDDLY_BOOT_PLUGINS__?: { title?: string }[];
+};
+if (turnedOn && running?.some(({ title }) => title === packTitleOf(turnedOn))) {
+  let isOpened = false;
+  $tw.hooks?.addHook("th-page-refreshed", () => {
+    if (isOpened) return;
+    isOpened = true;
+    window.dispatchEvent(
+      new CustomEvent("tiddly-shell:navigate-open-solo", { detail: { title: WORKSHOP_VIEW_TITLE } }),
+    );
+  });
+}

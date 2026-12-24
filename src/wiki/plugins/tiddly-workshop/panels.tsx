@@ -10,6 +10,9 @@ import type { Draft, SampleNote } from "./drafts";
 import { widgetName } from "./pack";
 import type { LogEntry } from "./preview";
 
+export const NAME_LIMIT = 80;
+export const nameOf = ({ name }: Draft) => name.trim() || "Untitled plugin";
+
 type Change = (change: Partial<Draft>) => void;
 
 /** Reads dropped files. A file with the name of an existing one replaces it. */
@@ -137,7 +140,12 @@ export const SettingsPanel = ({ draft, onChange }: { draft: Draft; onChange: Cha
   <FieldGroup className="p-3">
     <Field>
       <FieldLabel htmlFor="workshop-name">Name</FieldLabel>
-      <Input id="workshop-name" value={draft.name} onChange={(event) => onChange({ name: event.target.value })} />
+      <Input
+        id="workshop-name"
+        maxLength={NAME_LIMIT}
+        value={draft.name}
+        onChange={(event) => onChange({ name: event.target.value })}
+      />
     </Field>
     <Field>
       <FieldLabel htmlFor="workshop-description">Description</FieldLabel>
@@ -145,6 +153,15 @@ export const SettingsPanel = ({ draft, onChange }: { draft: Draft; onChange: Cha
         id="workshop-description"
         value={draft.description}
         onChange={(event) => onChange({ description: event.target.value })}
+      />
+    </Field>
+    <Field>
+      <FieldLabel htmlFor="workshop-attributes">Attributes in the preview</FieldLabel>
+      <Input
+        id="workshop-attributes"
+        placeholder='tag="Book"'
+        value={draft.attributes ?? ""}
+        onChange={(event) => onChange({ attributes: event.target.value })}
       />
     </Field>
     <Field orientation="horizontal">
@@ -173,7 +190,12 @@ export const Console = ({ logs, onClear }: { logs: LogEntry[]; onClear: () => vo
     <section aria-label="Console" className="flex h-40 shrink-0 flex-col border-t border-border">
       <div className="flex items-center justify-between px-3 py-1 text-xs font-medium text-muted-foreground">
         Console
-        <Button variant="ghost" className="px-2 py-0.5 text-xs" disabled={logs.length === 0} onClick={onClear}>
+        <Button
+          variant="ghost"
+          className="min-h-[24px] px-2 py-0.5 text-xs"
+          disabled={logs.length === 0}
+          onClick={onClear}
+        >
           Clear
         </Button>
       </div>

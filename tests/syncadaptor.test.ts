@@ -18,6 +18,7 @@ type AdaptorInstance = {
   isReadOnly: boolean;
   isAnonymous: boolean;
   isReady(): boolean;
+  isLoading(): boolean;
   getStatus(callback: (err: Error | null, ...rest: unknown[]) => void): void;
   getSkinnyTiddlers(callback: (err: Error | null, tiddlers?: unknown[]) => void): void;
   loadTiddler(title: string, callback: (err: Error | null, fields?: unknown) => void): void;
@@ -472,6 +473,26 @@ describe("syncadaptor unload flush", () => {
     await Promise.resolve();
 
     expect(bridge.tw_put_tiddler).toHaveBeenCalledWith("U", expect.any(Object));
+  });
+});
+
+describe("syncadaptor isLoading", () => {
+  it("holds until every saved tiddler of the first sync is in the wiki", async () => {
+    const bridge = makeBridge({
+      tw_get_skinny_tiddlers: vi.fn().mockResolvedValue([{ title: "A", revision: "1" }]),
+      tw_get_tiddler: vi.fn().mockResolvedValue({ title: "A", text: "a" }),
+    });
+    const adaptor = new (evalAdaptor(bridge))({ wiki: { getChangeCount: () => 0, getTiddler: () => undefined } });
+    expect(adaptor.isLoading()).toBe(true);
+    await new Promise<void>((resolve) => adaptor.getUpdatedTiddlers({ tiddlerInfo: {} }, () => resolve()));
+    expect(adaptor.isLoading()).toBe(true);
+    await new Promise<void>((resolve) => adaptor.loadTiddler("A", () => resolve()));
+    expect(adaptor.isLoading()).toBe(false);
+  });
+
+  it("does not wait for an app that is not there", () => {
+    const adaptor = new (evalAdaptor(makeBridge(), makeWindowStub(undefined)))({ wiki: {} });
+    expect(adaptor.isLoading()).toBe(false);
   });
 });
 

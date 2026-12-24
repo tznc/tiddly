@@ -1,4 +1,4 @@
-import { type ReactElement, useState } from "react";
+import { type ReactElement, useEffect, useState } from "react";
 import { Button } from "../components/ui/button";
 import type { Draft, DraftStatus } from "./drafts";
 
@@ -24,16 +24,20 @@ export const statusLabel = (status: DraftStatus) => STATUS_LABELS[status];
 export const TurnOn = ({
   draft,
   status,
-  working,
+  ready,
+  reason,
   turnOn,
 }: {
   draft: Draft;
   status: (draft: Draft) => DraftStatus;
-  /** Whether the code compiles. */
-  working: boolean;
-  turnOn: (draft: Draft) => Promise<void>;
+  /** Whether the draft can run in the wiki as it is now. */
+  ready: boolean;
+  /** Why it cannot, unless the page already says so. */
+  reason?: string | null;
+  turnOn: (draft: Draft) => Promise<unknown>;
 }): ReactElement => {
   const [error, setError] = useState<string | null>(null);
+  useEffect(() => setError(null), [draft]);
   const current = status(draft);
   if (current === "on") return <span className="px-2 text-sm text-success">On</span>;
   return (
@@ -43,8 +47,9 @@ export const TurnOn = ({
           {error}
         </span>
       )}
+      {!error && reason && <span className="text-sm text-muted-foreground">{reason}</span>}
       <Button
-        disabled={!working}
+        disabled={!ready}
         onClick={() => {
           setError(null);
           turnOn(draft).catch((reason) => setError(String((reason as Error)?.message ?? reason)));

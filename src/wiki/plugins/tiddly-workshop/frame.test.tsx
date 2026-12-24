@@ -3,7 +3,7 @@ import { act } from "react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as kit from "../tiddly-ui/kit";
 import { describeValue, type FrameTw, startFrame } from "./frame";
-import { buildWorkshopPack, widgetName, type WorkshopDraft } from "./pack";
+import { buildWorkshopPack, CODE_LINE, widgetName, type WorkshopDraft } from "./pack";
 import type { FrameMessage, RenderMessage } from "./protocol";
 
 type Tw = FrameTw & {
@@ -31,6 +31,8 @@ describe("workshop frame", () => {
       notes: [],
       reset: false,
       dark: false,
+      firstLine: CODE_LINE,
+      attributes: "",
       ...message,
     };
     act(() => void window.dispatchEvent(new MessageEvent("message", { data, source: window })));
@@ -106,10 +108,66 @@ export default () => { throw new Error("no such list"); };`);
 
   it("reports an error thrown while the module loads, and recovers on the next edit", async () => {
     await show('throw new Error("at load"); export default () => <b>never</b>;');
-    expect(logs()).toEqual([expect.objectContaining({ level: "error", text: "Error: at load" })]);
-    expect(page().textContent).toBe("");
+    expect(logs()).toEqual([expect.objectContaining({ level: "error", text: "Error: at load (line 1)" })]);
+    expect(page().querySelector('[role="alert"]')?.textContent).toBe("This plugin did not start. Error: at load");
+    expect(sent).toContainEqual({ type: "tiddly:workshop-failed", run, reason: "load" });
     await show("export default () => <b>back</b>;");
     expect(page().textContent).toBe("back");
+  });
+
+  it("names the line of an error in the code, also in one from a click or a timer", async () => {
+    await show(`const late = () => { throw new Error("late"); };
+setTimeout(late, 1);
+document.addEventListener("click", () => {
+  throw new Error("clicked");
+});
+export default () => <button>Go</button>;`);
+    expect(logs().map(({ text }) => text)).toEqual(["Error: late (line 1)"]);
+    act(() => page().querySelector("button")?.click());
+    expect(logs().at(-1)?.text).toBe("Error: clicked (line 4)");
+  });
+
+  it("ends the timers and listeners of the old code with the next edit", async () => {
+    await show(`setInterval(() => console.log("tick"), 5);
+const frame = () => { console.log("frame"); requestAnimationFrame(frame); };
+frame();
+const again = () => { console.log("again"); setTimeout(again, 5); };
+again();
+document.addEventListener("scroll", () => console.log("scrolled"));
+export default () => null;`);
+    document.dispatchEvent(new Event("scroll"));
+    const texts = logs().map(({ text }) => text);
+    for (const text of ["tick", "frame", "again", "scrolled"]) expect(texts).toContain(text);
+
+    await show("export default () => null;");
+    await settle();
+    document.dispatchEvent(new Event("scroll"));
+    expect(logs()).toEqual([]);
+  });
+
+  it("still removes a listener that the plugin takes away itself", async () => {
+    await show(`const log = () => console.log("resized");
+document.addEventListener("scroll", log);
+document.removeEventListener("scroll", log);
+export default () => null;`);
+    document.dispatchEvent(new Event("scroll"));
+    expect(logs()).toEqual([]);
+  });
+
+  it("does not take the keyboard before the user has used the preview", async () => {
+    const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    const field = "export default () => <input autoFocus />;";
+    await show(field);
+    expect(document.activeElement).toBe(document.body);
+    act(() => void document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })));
+    act(() => page().querySelector("input")?.focus());
+    expect(document.activeElement).toBe(page().querySelector("input"));
+    focus.mockRestore();
+  });
+
+  it("gives the plugin the attributes from the settings", async () => {
+    await show("export default ({ attributes }) => <b>{attributes.tag}</b>;", { attributes: 'tag="Book"' });
+    expect(page().textContent).toBe("Book");
   });
 
   it("drops the files an edit removed", async () => {
@@ -146,6 +204,9 @@ describe("describeValue", () => {
     const values = [undefined, null, 1n, Symbol("s"), () => 1, loop, hostile, Object.create(null), new Error(""), NaN];
     for (const value of values) expect(describeValue(value)).toEqual(expect.any(String));
     expect(describeValue({ a: 1 })).toBe('{"a":1}');
+    expect(describeValue(new Map([["a", 1]]))).toBe('Map [["a",1]]');
+    expect(describeValue(new Set([1, 2]))).toBe("Set [1,2]");
+    expect(describeValue(/x+/g)).toBe("/x+/g");
     expect(describeValue(new TypeError("bad"))).toBe("TypeError: bad");
   });
 });
