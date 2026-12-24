@@ -122,17 +122,5 @@ export const CodeEditor = ({
     view.current?.dispatch({ effects: setErrorLine.of(line) });
   }, [line]);
 
-  return (
-    <div
-      ref={host}
-      className="min-h-0 flex-1 overflow-hidden"
-      onKeyDown={(event) => {
-        // The app's shortcuts for the command palette and a new note would leave the code.
-        if ((event.metaKey || event.ctrlKey) && ["k", "n"].includes(event.key.toLowerCase())) {
-          event.preventDefault();
-          event.nativeEvent.stopPropagation();
-        }
-      }}
-    />
-  );
+  return <div ref={host} className="min-h-0 flex-1 overflow-hidden" />;
 };
