@@ -59,6 +59,10 @@ describe("plugin anchors", () => {
     for (const part of ["sidebar:home", "sidebar:inbox", "sidebar:settings", "header:search", "header:controls"]) {
       expect(iframeDoc.querySelector(`[data-tiddly-part="${part}"]`), part).toBeTruthy();
     }
+    const sidebar = [...iframeDoc.querySelectorAll('[data-tiddly-part^="sidebar:"]')];
+    const names = sidebar.map((node) => node.getAttribute("data-tiddly-part"));
+    expect(names).toContain("sidebar:workshop");
+    expect(new Set(names).size).toBe(names.length);
   }, 30000);
 
   it("adds anchors and part hooks to the Inbox and Board views", async () => {
