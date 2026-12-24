@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { X } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "./lib/utils";
 import { Toaster } from "./components/sonner";
 import { Button } from "./wiki/plugins/components/ui/button";
+import { openNotes } from "./NoteLinks";
 import Wiki from "./Wiki";
 import { useWikiDeepLinks } from "./deep-link";
 import {
@@ -13,6 +15,7 @@ import {
   openDesktopPath,
   openRecentWiki,
   openSyncedWiki,
+  switchWiki,
   pickFolder,
   type SharedAppState,
   stayInWindow,
@@ -63,11 +66,15 @@ function App() {
     };
   }, []);
 
-  // "Open in app" on the tiddly.app dashboard.
-  useWikiDeepLinks((wikiId) => {
-    leaveWiki(iframeRef.current, () => openSyncedWiki(wikiId)).then(setSharedAppState, (reason: unknown) => {
+  // "Open in app" on the tiddly.app dashboard, and permalinks.
+  useWikiDeepLinks(async ({ id, isSynced, hash }) => {
+    try {
+      const next = await leaveWiki(iframeRef.current, () => (isSynced ? openSyncedWiki(id) : switchWiki(id)));
+      flushSync(() => setSharedAppState(next));
+      openNotes(hash);
+    } catch (reason) {
       toast.error(String(reason));
-    });
+    }
   });
 
   useEffect(() => {
@@ -261,7 +268,8 @@ function RecentWikisPickerModal({ wikis, onClose, onPick, isMutating }: RecentWi
           </h2>
           <Button
             aria-label="Close"
-            className="size-9 rounded-full border-0 p-0 text-muted-foreground"
+            size="icon"
+            className="rounded-full text-muted-foreground"
             onClick={onClose}
             type="button"
             variant="ghost"

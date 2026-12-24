@@ -50,7 +50,7 @@ import {
   START_TITLE,
 } from "./dashboard-actions";
 import { findDashboard, homeTiles, moveItem, parseLinks, readTiles, changeTile, type Tile } from "./dashboard-core";
-import { dragTile } from "./drag-tile";
+import { dragCorner, dragTile, showShape, type TileShape } from "./drag-tile";
 import { DashboardHeader } from "./header";
 import { tileChoices } from "./tile-choices";
 import { NEW_DASHBOARD_EVENT } from "./new-dashboard";
@@ -448,13 +448,19 @@ HomeGridWidget.prototype.renderHeader = function (
   };
   const change = (
     index: number,
-    attribute: "size" | "title",
-    value: string,
+    changes: { size?: string; height?: string; title?: string },
     status: string,
     focus?: [number, string],
   ) =>
     save(
-      tilesNow().map((tile, at) => (at === index ? changeTile(tile, attribute, value) : tile)),
+      tilesNow().map((tile, at) =>
+        at === index
+          ? Object.entries(changes).reduce(
+              (next, [name, value]) => changeTile(next, name as keyof typeof changes, value),
+              tile,
+            )
+          : tile,
+      ),
       status,
       focus,
     );
@@ -468,11 +474,21 @@ HomeGridWidget.prototype.renderHeader = function (
     const value = typed?.trim() ?? heading;
     if (value !== heading) {
       const title = value === ownName ? "" : value;
-      change(index, "title", title, `${name} renamed to ${value || ownName || "no name"}`, focus);
+      change(index, { title }, `${name} renamed to ${value || ownName || "no name"}`, focus);
     } else if (next === undefined || isChanged) {
       if (editing) editing.focus = focus;
       this.redraw();
     }
+  };
+  // Saving draws the tiles again. Without a save, a change that came meanwhile does.
+  const holdUntil = <T>(run: (end: (result?: T) => void) => void, save: (result: T) => void) => {
+    const hold = { changed: false };
+    this.hold = hold;
+    run((result) => {
+      this.hold = undefined;
+      if (result !== undefined) save(result);
+      else if (hold.changed) this.redraw();
+    });
   };
   const tools = cards.map(({ card, slot, name, heading, ownName }, index) => ({
     slot,
@@ -484,17 +500,19 @@ HomeGridWidget.prototype.renderHeader = function (
     size: tiles[index].size ?? "",
     grid: card.parentElement as HTMLElement,
     move: (by: number) => move(index, index + by, name),
-    drag: (handle: HTMLElement, event: PointerEvent) => {
-      const drag = { changed: false };
-      this.hold = drag;
-      dragTile(card, handle, event, (to) => {
-        this.hold = undefined;
-        // Saving the new order draws the tiles again.
-        if (to !== undefined) move(index, to, name);
-        else if (drag.changed) this.redraw();
-      });
-    },
-    resize: (size: string) => change(index, "size", size, `${name}: size changed`, [index, "size"]),
+    drag: (handle: HTMLElement, event: PointerEvent) =>
+      holdUntil<number>(
+        (end) => dragTile(card, handle, event, end),
+        (to) => move(index, to, name),
+      ),
+    dragCorner: (corner: HTMLElement, event: PointerEvent, sizes: string[]) =>
+      holdUntil<TileShape>(
+        (end) => dragCorner(card, corner, event, { before: shapeOf(tiles[index]), sizes }, end),
+        ({ size, height }) => change(index, { size, height }, `${name}: size changed`),
+      ),
+    resize: (shape: Partial<TileShape>, tool: string) => change(index, shape, `${name}: size changed`, [index, tool]),
+    height: () => card.offsetHeight,
+    hasHeight: Boolean(shapeOf(tiles[index]).height),
     remove: () => remove(index, name),
   }));
   if (!this.headerRoot) {
@@ -633,11 +651,13 @@ interface TileCard {
   ownName: string;
 }
 
+const shapeOf = ({ size = "", height = "" }: Tile): TileShape => ({ size, height });
+
 HomeGridWidget.prototype.renderTile = function (this: HomeGridInstance, grid: HTMLElement, tile: Tile): TileCard {
   const wiki = this.wiki;
   const card = document.createElement("div");
   card.className = "home-widget-card";
-  if (tile.size) card.dataset.size = tile.size;
+  showShape(card, shapeOf(tile));
   grid.appendChild(card);
   const body = document.createElement("div");
   body.className = "home-widget-body";

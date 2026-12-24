@@ -29,13 +29,19 @@ const setOpen = (next: boolean): void => {
   restore();
 };
 
-export const toggleDetailsPanel = (): void => {
-  setOpen(!open);
+const choose = (next: boolean): void => {
+  setOpen(next);
   try {
     localStorage.setItem(DETAILS_PANEL_STORAGE_KEY, open ? "open" : "closed");
   } catch {
     // Storage is off: the choice lasts until the wiki closes.
   }
+};
+
+export const toggleDetailsPanel = (): void => choose(!open);
+
+export const openDetailsPanel = (): void => {
+  if (!open) choose(true);
 };
 
 /** ⌘\ or Ctrl+\. With Alt it is AltGr, which types a backslash on some keyboards. */

@@ -118,7 +118,7 @@ it("captures Convert to Zettel and note-stage cycling from the ViewToolbar", asy
   await captureDocument(iframeDoc, {
     name: "zettelkasten-05-before-add",
     expectations: [
-      "The 'Plain Note' tiddler's title-bar icon row shows a filled star ('Convert to Zettel') button alongside the close/save/trash icons.",
+      "The 'Plain Note' tiddler's More menu lists 'Convert to Zettel' with a star icon.",
       "No 'note stage' text control is visible yet anywhere in the 'Plain Note' frame.",
     ],
   });
@@ -132,7 +132,7 @@ it("captures Convert to Zettel and note-stage cycling from the ViewToolbar", asy
   await captureDocument(iframeDoc, {
     name: "zettelkasten-06-after-add",
     expectations: [
-      "The filled star ('Convert to Zettel') button is gone from the icon row; the text 'fleeting' appears somewhere in the 'Plain Note' frame (the more-actions dropdown's on-screen position is a known test-harness limitation, not a real layout bug).",
+      "'Convert to Zettel' is gone from the menu; the text 'fleeting' appears somewhere in the 'Plain Note' frame (the more-actions dropdown's on-screen position is a known test-harness limitation, not a real layout bug).",
     ],
   });
 

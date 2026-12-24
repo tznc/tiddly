@@ -88,12 +88,13 @@ it("captures the app tour in light and dark", async () => {
       const frame = iframeBody.querySelector(
         '.tc-tiddler-frame[data-tiddler-title="Trip notes"]',
       ) as HTMLElement | null;
-      expect(frame?.querySelector('button[title="Version history"]')).toBeTruthy();
+      expect(frame?.querySelector('button[title="More actions"]')).toBeTruthy();
       return frame as HTMLElement;
     },
     { timeout: 15000 },
   );
-  await user.click(tripFrame.querySelector('button[title="Version history"]') as HTMLButtonElement);
+  await user.click(tripFrame.querySelector('button[title="More actions"]') as HTMLButtonElement);
+  await user.click(await within(tripFrame).findByTitle("Version history"));
   await iframeQueries.findByText(/Version history · Trip notes/i);
   await iframeQueries.findAllByText("Booked the tram tour for Friday.");
   await captureDocument(iframeDoc, {

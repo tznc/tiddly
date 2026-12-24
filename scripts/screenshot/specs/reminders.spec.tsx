@@ -168,12 +168,11 @@ it("captures the Calendar's Reminders tab (Google Inbox style) through the real 
     return frame as HTMLElement;
   });
   const meetingNotesQueries = within(meetingNotesFrame);
+  await user.click(await meetingNotesQueries.findByTitle("More actions", { selector: "button" }));
   await meetingNotesQueries.findByTitle("Remind me about this", { selector: "button" });
   await captureDocument(iframeDoc, {
     name: "reminders-10-toolbar-button",
-    expectations: [
-      "The MeetingNotes note card's toolbar row (top-right of the card) shows a hand-pointing icon button alongside its other action icons (close, done, delete, more).",
-    ],
+    expectations: ["The MeetingNotes note card's More menu lists 'Remind me about this' with a hand-pointing icon."],
   });
 
   await user.click(await meetingNotesQueries.findByTitle("Remind me about this", { selector: "button" }));

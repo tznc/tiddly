@@ -1,5 +1,5 @@
 import { readdirSync } from "node:fs";
-import { render, waitFor } from "@testing-library/react";
+import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import App from "../src/App";
 import { TestWiki } from "./test-utils";
@@ -29,15 +29,16 @@ const open = async () => {
     show: (title: string) => tw.addTiddler({ title: "$:/StoryList", list: `[[${title}]]` }),
     isPanelShown: () => {
       const panel = iframeDoc.querySelector(".insp-tabs");
-      return panel !== null && panel.closest(".hidden") === null;
+      return panel !== null && panel.closest(".invisible") === null;
     },
   };
 };
 
-it("hides and shows the panel from the button and the shortcut, and keeps its tab", async () => {
+it("hides and shows the panel from the tab on the window's edge and the shortcut, and keeps its tab", async () => {
   const { iframeQueries, isPanelShown, toggle, user } = await open();
   expect(isPanelShown()).toBe(true);
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(toggle.closest("header")).toBeNull();
   await user.click(await iframeQueries.findByRole("button", { name: /Backlinks/ }));
 
   await user.click(toggle);
@@ -94,8 +95,7 @@ it("covers the graph's panel, and is off on a page without details", async () =>
   expect(isPanelShown()).toBe(true);
 
   show("$:/plugins/tiddly-reminders/ui/RemindersView");
-  await waitFor(() => expect((toggle as HTMLButtonElement).disabled).toBe(true));
-  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  await waitFor(() => expect(iframeQueries.queryByRole("button", { name: "Details panel" })).toBeNull());
   await user.keyboard("{Control>}\\{/Control}");
   show("GettingStarted");
   await waitFor(() => expect(isPanelShown()).toBe(true));
@@ -108,4 +108,40 @@ it("remembers the choice on this device and writes nothing to the wiki folder", 
   expect(iframeWin.localStorage.getItem("tiddly-details-panel")).toBe("closed");
   await new Promise((resolve) => setTimeout(resolve, 1500));
   expect(readdirSync(wiki.tiddlersDir)).toEqual(before);
+}, 30000);
+
+it("opens on its Info tab for the note whose menu has Details", async () => {
+  const { iframeDoc, iframeWin, isPanelShown, toggle, user } = await open();
+  const { wiki: tw } = (iframeWin as unknown as TwWindow).$tw;
+  tw.addTiddler({ title: "Soup", text: "leek", servings: "4" });
+  tw.addTiddler({ title: "$:/StoryList", list: "GettingStarted Soup" });
+  const panel = () => within(iframeDoc.querySelector<HTMLElement>(".insp-tabs")!.closest("aside")!);
+  const chooseDetails = async () => {
+    const note = await waitFor(() => {
+      const frame = iframeDoc.querySelector<HTMLElement>('[data-tiddler-title="Soup"]');
+      expect(frame).toBeTruthy();
+      return within(frame!);
+    });
+    await user.click(await note.findByTitle("More actions"));
+    expect(note.queryByRole("menuitem", { name: "info" })).toBeNull();
+    await user.click(await note.findByRole("menuitem", { name: "Details" }));
+  };
+  await user.click(panel().getByRole("button", { name: /Backlinks/ }));
+  await user.click(toggle);
+
+  await chooseDetails();
+  await waitFor(() => expect(isPanelShown()).toBe(true));
+  expect(panel().getAllByText("Soup").length).toBeGreaterThan(0);
+  expect(panel().queryByText("servings")).toBeNull();
+  await user.click(panel().getByRole("button", { name: "Raw" }));
+  expect(panel().getByText("servings").nextElementSibling?.textContent).toBe("4");
+  expect(panel().queryByText("text")).toBeNull();
+
+  await user.click(toggle);
+  await chooseDetails();
+  await waitFor(() => expect(isPanelShown()).toBe(true));
+
+  tw.addTiddler({ title: "$:/StoryList", list: "GettingStarted" });
+  await waitFor(() => expect(panel().queryByText("Soup")).toBeNull());
+  expect(panel().getAllByText("GettingStarted").length).toBeGreaterThan(0);
 }, 30000);

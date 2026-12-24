@@ -68,6 +68,7 @@ describe("canvases as notes", () => {
     expect(text("Plan")).toBe('<div class="tiddly-canvas-links" data-canvas="Atlas">[[Draft]]</div>');
     await iframeQueries.findByTestId("edge Plan→Draft");
 
+    await user.click(await (await frame("Atlas")).findByTitle("More actions"));
     await user.click(await (await frame("Atlas")).findByTitle("Move to trash"));
     await waitFor(() => expect(pane()).toBeUndefined());
     await user.click(await iframeQueries.findByText("Trash", { selector: "button *" }));

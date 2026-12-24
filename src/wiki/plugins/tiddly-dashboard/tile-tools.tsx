@@ -4,7 +4,8 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
-import { sizeChoices } from "./dashboard-core";
+import { HEIGHT_STEP, sizeChoices, tileHeight } from "./dashboard-core";
+import type { TileShape } from "./drag-tile";
 
 export interface TileToolsProps {
   name: string;
@@ -22,7 +23,14 @@ export interface TileToolsProps {
   /** Moves the tile by this many places. */
   move: (by: number) => void;
   drag: (handle: HTMLElement, event: PointerEvent) => void;
-  resize: (size: string) => void;
+  /** `tool` is the control that keeps the focus. */
+  resize: (shape: Partial<TileShape>, tool: string) => void;
+  /** The height of the tile now, in pixels. */
+  height: () => number;
+  /** False when the tile is as high as its content. */
+  hasHeight: boolean;
+  /** Resizes the tile by its corner to one of `sizes` and any height. */
+  dragCorner: (corner: HTMLElement, event: PointerEvent, sizes: string[]) => void;
   remove: () => void;
 }
 
@@ -107,10 +115,16 @@ export function TileTools({
   move,
   drag,
   resize,
+  height,
+  hasHeight,
+  dragCorner,
   remove,
 }: TileToolsProps): ReactElement {
   const [renaming, setRenaming] = useState(false);
   const sizes = sizeChoices(useColumns(grid), size);
+  const fitContent = () => {
+    if (hasHeight) resize({ height: "" }, "corner");
+  };
   return (
     <>
       {/* In the space between the border and the name, so that the name lines up with the content. */}
@@ -168,7 +182,7 @@ export function TileTools({
           data-tool="size"
           aria-label={`Size of ${name}`}
           value={size}
-          onChange={(event) => resize(event.target.value)}
+          onChange={(event) => resize({ size: event.target.value }, "size")}
         >
           {sizes.map((value) => (
             <NativeSelectOption key={value} value={value}>
@@ -182,11 +196,33 @@ export function TileTools({
         data-tool="remove"
         aria-label={`Remove ${name}`}
         title="Remove"
-        className="px-2 pointer-coarse:min-h-10 pointer-coarse:min-w-10"
+        size="icon"
         onClick={remove}
       >
         <X aria-hidden />
       </Button>
+      <Button
+        variant="ghost"
+        data-tool="corner"
+        aria-label={`Resize ${name}. Use the arrow keys or drag. Press Enter to fit the content.`}
+        title="Drag to resize. Double-click to fit the content."
+        className="tiddly-tile-corner"
+        onPointerDown={(event) => {
+          if (event.button === 0) dragCorner(event.currentTarget, event.nativeEvent, sizes);
+        }}
+        onDoubleClick={fitContent}
+        onKeyDown={(event) => {
+          const by = STEPS[event.key];
+          if (event.key !== "Enter" && !by) return;
+          event.preventDefault();
+          if (!by) return fitContent();
+          if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+            return resize({ height: String(tileHeight(height() + by * HEIGHT_STEP)) }, "corner");
+          }
+          const next = sizes[sizes.indexOf(size) + by];
+          if (next !== undefined) resize({ size: next }, "corner");
+        }}
+      />
     </>
   );
 }

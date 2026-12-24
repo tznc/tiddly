@@ -132,6 +132,7 @@ describe("inbox integration", () => {
       expect(frame).toBeTruthy();
       return within(frame!);
     });
+    await user.click(await note.findByTitle("More actions"));
     await user.click(await note.findByTitle("Mark done"));
 
     await waitFor(() => expect($tw.wiki.getTiddler("Soup").fields.tag).toBe("cooking archive"));

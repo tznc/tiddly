@@ -1,0 +1,19 @@
+title: $:/config/ViewToolbarButtons/Visibility/$:/
+
+core/ui/Buttons/close: hide
+plugins/tiddly-ai/ui/ButtonAiActions: hide
+plugins/tiddly-canvas/ui/ButtonLocate: hide
+plugins/tiddly-docs/ui/ButtonExport: hide
+plugins/tiddly-docs/ui/ButtonPreview: hide
+plugins/tiddly-history/ui/ButtonHistory: hide
+plugins/tiddly-inbox/ui/ButtonMarkDone: hide
+plugins/tiddly-inbox/ui/ButtonSnooze: hide
+plugins/tiddly-org/ui/ButtonEditSource: hide
+plugins/tiddly-org/ui/ButtonTodo: hide
+plugins/tiddly-pdf/ui/ButtonOpenBeside: hide
+plugins/tiddly-reminders/ui/ButtonRemind: hide
+plugins/tiddly-trash/ui/ButtonMoveToTrash: hide
+plugins/tiddly-zettelkasten/ui/ButtonAddToZettelkasten: hide
+plugins/tiddly-canvas/ui/ButtonDragToCanvas: hide
+plugins/tiddly-org/ui/TaskProgress: hide
+plugins/tiddly-shell/ui/ButtonCopy: hide

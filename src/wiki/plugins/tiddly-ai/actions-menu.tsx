@@ -37,11 +37,12 @@ export function AiActionsMenu({ api, getFields, save }: AiActionsMenuProps): Rea
   return (
     <Popover onOpenChange={setOpen} open={open}>
       <PopoverTrigger asChild>
-        <button aria-label="AI actions" className="tc-btn-invisible" title="AI actions" type="button">
+        <button aria-label="AI actions" className="tc-btn-invisible tc-popup-keep" title="AI actions" type="button">
           <Sparkles />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-48 p-1">
+      {/* TiddlyWiki closes the note's More menu on a click outside it, and this opens from there. */}
+      <PopoverContent align="end" className="z-[1100] w-48 p-1" onClick={(event) => event.stopPropagation()}>
         {AI_ACTIONS.map((action) => (
           <Button
             className="w-full justify-start px-2 py-1 text-xs"

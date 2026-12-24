@@ -526,7 +526,7 @@ const PluginRowItem = ({ row, enabled, busy, onToggle, onReview, onExport, onPub
               {row.docsUrl && (
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <Button size="icon-xs" variant="ghost" asChild>
+                    <Button size="icon" variant="ghost" asChild>
                       <a href={row.docsUrl} target="_blank" rel="noreferrer" aria-label={`${row.name} docs`}>
                         <BookOpenIcon />
                       </a>

@@ -27,6 +27,7 @@ it("captures the dual-pane version history: full-document diffs with character-l
   await twPutTiddler("Untitled", { text: "# Project Plan\n\nDrafted the plan.", type: "text/x-markdown" });
   await twPutTiddler("Untitled", { text: "# Project Plan\n\nFinal version of the plan.", type: "text/x-markdown" });
 
+  await user.click(frame.querySelector('button[title="More actions"]') as HTMLButtonElement);
   const historyButton = await waitFor(() => {
     const button = frame.querySelector('button[title="Version history"]') as HTMLButtonElement | null;
     expect(button).toBeTruthy();

@@ -60,13 +60,14 @@ it("captures progress cookies in the view toolbar and outline rows", async () =>
   await captureDocument(iframeDoc, {
     name: "org-cookies-01-initial",
     expectations: [
-      "The 'Groceries' toolbar shows a dashed '[40%]' chip next to the clock-face task icon (2 of 5 boxes ticked).",
+      "The 'Groceries' toolbar shows a dashed '[40%]' chip next to the More button (2 of 5 boxes ticked).",
       "The 'Launch plan' outline's 'Prepare' row ends with a small grey '[1/3]'.",
     ],
   });
 
+  await user.click(within(frame("Groceries")).getByTitle("More actions"));
   await user.click(
-    within(frame("Groceries")).getByTitle("Cycle task state", {
+    await within(frame("Groceries")).findByTitle("Cycle task state", {
       selector: "button",
     }),
   );

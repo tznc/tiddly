@@ -8,7 +8,9 @@ import { createRoot, type Root } from "react-dom/client";
 import {
   Calendar,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
+  CodeXml,
   Ellipsis,
   FileText,
   Funnel,
@@ -18,7 +20,6 @@ import {
   List,
   Menu,
   Moon,
-  PanelRight,
   Plus,
   Search,
   Settings,
@@ -29,6 +30,8 @@ import {
 } from "lucide-react";
 
 import { installCoreConfirm } from "./core-confirm";
+import { fitHeaderEnd } from "./header-fit";
+import { installNoteLinks } from "./note-links";
 import { installNoteMenu } from "./note-menu";
 import { runPreview } from "./plugin-preview";
 import { Anchor, HostWidget } from "../plugins/components/anchor";
@@ -72,6 +75,7 @@ import { SRS_REVIEW_VIEW_TITLE } from "../plugins/tiddly-srs/srs-core";
 import { loadDueCards } from "../plugins/tiddly-srs/wiki-cards";
 import { TREE_VIEW_TITLE } from "../plugins/tiddly-tree/tree-core";
 import { WORKFLOWS_VIEW_TITLE } from "../plugins/tiddly-workflows/shared";
+import { WORKSHOP_VIEW_TITLE } from "../plugins/tiddly-workshop/shared";
 import { GraphInspector } from "../plugins/tiddly-graph/graph";
 import { AiActionsMenu } from "../plugins/tiddly-ai/actions-menu";
 import { AgentDock, PLUGIN_INSTRUCTIONS, WIKI_SYSTEM_PROMPT } from "../plugins/tiddly-ai/agent-dock";
@@ -96,6 +100,7 @@ import { NAME_NOTE_TITLE } from "../plugins/shared-utils";
 import { Badge } from "../plugins/components/ui/badge";
 import { Button } from "../plugins/components/ui/button";
 import { Card, CardContent, CardHeader } from "../plugins/components/ui/card";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../plugins/components/ui/collapsible";
 import { Popover, PopoverContent, PopoverTrigger } from "../plugins/components/ui/popover";
 import { canPublish, openPublish, PUBLISH_LABEL } from "../plugins/lib/publish-entry";
 import { Tabs, TabsTrigger } from "../plugins/components/ui/tabs";
@@ -116,10 +121,11 @@ import {
   SidebarSeparator,
   useSidebar,
 } from "../../components/sidebar";
+import { openDetailsPanel } from "./details-panel";
 import { DetailsPanelFrame } from "./details-panel-frame";
 import { focusNoteText } from "../plugins/lib/focus-note";
 import { createNote, listNoteTypes, NEW_NOTE_EVENT, type NoteType, type NoteTypeTw } from "../plugins/lib/note-types";
-import { DetailsPanelToggle } from "./details-panel-toggle";
+import { DetailsPanelToggle, EdgeTab } from "./details-panel-toggle";
 import { formatInspectorTimestamp } from "./inspector-timestamp";
 import type { TwRequire } from "../plugins/lib/tw-widget";
 import { collectDrawingSvgs, loadSceneRenderer } from "../plugins/tiddly-excalidraw/export-svgs";
@@ -128,7 +134,7 @@ const NAVIGATE_OPEN_SOLO_MESSAGE = "tiddly:navigate-open-solo";
 const NAVIGATE_OPEN_SOLO_EVENT = "tiddly-shell:navigate-open-solo";
 /** Opens or closes the sidebar drawer on a phone or tablet. The header and the sidebar are separate React roots. */
 const SIDEBAR_DRAWER_EVENT = "tiddly-shell:sidebar-drawer";
-/** Holds the tiddler whose details sheet is open on a phone or tablet. `$:/temp/` tiddlers are never saved. */
+/** Holds the tiddler that Details was chosen for. `$:/temp/` tiddlers are never saved. */
 const DETAILS_TITLE = "$:/temp/tiddly-shell/details";
 
 declare const $tw: {
@@ -139,7 +145,7 @@ declare const $tw: {
     formatDateString(date: Date, template: string): string;
   };
   hooks?: { addHook(name: "th-page-refreshed", callback: () => void): void };
-  popup?: { cancel(level: number): void };
+  popup?: { popups: unknown[]; cancel(level: number): void };
   syncer?: {
     tiddlerInfo?: Record<string, unknown>;
     syncFromServer?(): void;
@@ -152,7 +158,11 @@ declare const $tw: {
     removeEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
     getTiddlerList(title: string, field?: string): string[];
     getTiddlerBacklinks(targetTitle: string): string[];
-    getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
+    getTiddler(
+      title: string,
+    ):
+      | { fields: Record<string, unknown>; getFieldStrings(options: { exclude: string[] }): Record<string, string> }
+      | undefined;
     getTiddlersWithTag(tag: string): string[];
     getTiddlerText(title: string, defaultText?: string): string;
     tiddlerExists(title: string): boolean;
@@ -320,7 +330,6 @@ function Header({
   const endRef = useRef<HTMLDivElement | null>(null);
   const isMobile = useIsMobile();
   const isCompact = useIsCompact();
-  const hasDetails = inspectedTitle($tw.wiki, currentTiddler) !== "";
 
   useEffect(() => {
     let cancelled = false;
@@ -419,17 +428,8 @@ function Header({
     return () => window.removeEventListener("tiddly:open-configure-subwiki-modal", onOpenConfigure as EventListener);
   }, []);
 
-  // Plugins can add any number of buttons here; the search box gives way to them (base.css).
-  useEffect(() => {
-    const end = endRef.current;
-    if (!end || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => {
-      const width = [...end.children].reduce((sum, child) => sum + child.getBoundingClientRect().width + 10, 0);
-      end.parentElement?.style.setProperty("--tb-end-content", `${Math.ceil(width)}px`);
-    });
-    for (const child of end.children) observer.observe(child);
-    return () => observer.disconnect();
-  }, [isMobile, saveState]);
+  // Plugins can add any number of buttons here.
+  useEffect(() => (endRef.current ? fitHeaderEnd(endRef.current) : undefined), [isMobile, saveState]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -502,7 +502,8 @@ function Header({
       {isCompact && (
         <Button
           variant="ghost"
-          className="-ml-2 h-full w-[44px] shrink-0 justify-center border-0 p-0 [-webkit-app-region:no-drag]"
+          size="icon"
+          className="-ml-2 [-webkit-app-region:no-drag]"
           type="button"
           aria-label="Open sidebar"
           title="Open sidebar"
@@ -716,20 +717,6 @@ function Header({
             </Button>
           )}
         </div>
-        {isCompact && !isMobile && (
-          <Button
-            variant="ghost"
-            className="-mr-2 h-full w-[44px] shrink-0 justify-center border-0 p-0 [-webkit-app-region:no-drag]"
-            type="button"
-            aria-label="Show details"
-            title="Show details"
-            disabled={!hasDetails}
-            onClick={() => $tw.wiki.addTiddler({ title: DETAILS_TITLE, text: currentTiddler })}
-          >
-            <PanelRight aria-hidden />
-          </Button>
-        )}
-        {!isCompact && <DetailsPanelToggle hasDetails={hasDetails} />}
       </div>
       {createOpen && (
         <div
@@ -1337,8 +1324,10 @@ interface InspectorPanelProps {
 }
 
 interface InspectorProps extends Omit<InspectorPanelProps, "className"> {
-  /** The tiddler whose details sheet is open, or "". Phone only. */
+  /** The tiddler that Details was chosen for, or "". */
   detailsTitle: string;
+  /** How many times Details was chosen: each time opens the panel on its first tab. */
+  detailsRequest: number;
   closeDetails: () => void;
 }
 
@@ -1653,6 +1642,18 @@ function Sidebar({
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
+            {hasView(WORKSHOP_VIEW_TITLE) && (
+              <SidebarMenuItem data-tiddly-part="sidebar:workshop">
+                <SidebarMenuButton
+                  isActive={activeTiddler === WORKSHOP_VIEW_TITLE}
+                  aria-label="Workshop view"
+                  onClick={() => navigateOpenSolo(WORKSHOP_VIEW_TITLE)}
+                >
+                  <WorkshopIcon />
+                  <span>Workshop</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
             <Anchor name="sidebar-nav" as="li" />
           </SidebarMenu>
           <SidebarSeparator />
@@ -1842,21 +1843,41 @@ const watchAgentBoard = (api: TiddlyAiApi) => {
 };
 
 /** The right-hand pane on desktop; a sheet from the bottom on a phone, and from the right on a tablet. */
-function Inspector({ focusedTitle, detailsTitle, closeDetails, navigate }: InspectorProps): ReactElement | null {
+function Inspector({
+  focusedTitle,
+  detailsTitle,
+  detailsRequest,
+  closeDetails,
+  navigate,
+}: InspectorProps): ReactElement | null {
   const isMobile = useIsMobile();
   const isSheet = useIsCompact();
-  const title = inspectedTitle($tw.wiki, (isSheet && detailsTitle) || focusedTitle);
+  const title = inspectedTitle($tw.wiki, detailsTitle || focusedTitle);
   useEffect(() => {
-    if (!isSheet && detailsTitle) closeDetails();
-  }, [isSheet, detailsTitle, closeDetails]);
+    if (!isSheet && detailsRequest) openDetailsPanel();
+  }, [detailsRequest]);
+  // The panel follows the story again once another note is on top or the window changes its layout.
+  useEffect(() => closeDetails, [focusedTitle, isSheet, closeDetails]);
   if (!isSheet)
     return title ? (
-      <DetailsPanelFrame>
-        <InspectorPanel focusedTitle={title} navigate={navigate} className="border-l" />
-      </DetailsPanelFrame>
+      <>
+        <DetailsPanelFrame>
+          <InspectorPanel key={detailsRequest} focusedTitle={title} navigate={navigate} className="border-l" />
+        </DetailsPanelFrame>
+        <DetailsPanelToggle />
+      </>
     ) : null;
   return (
     <Sheet open={detailsTitle !== "" && title !== ""} onOpenChange={(open) => !open && closeDetails()}>
+      {!isMobile && title && (
+        <EdgeTab
+          aria-label="Show details"
+          title="Show details"
+          onClick={() => $tw.wiki.addTiddler({ title: DETAILS_TITLE, text: focusedTitle })}
+        >
+          <ChevronLeft aria-hidden />
+        </EdgeTab>
+      )}
       <SheetContent
         side={isMobile ? "bottom" : "right"}
         className={cn("gap-0", isMobile ? "max-h-[75vh] rounded-t-xl" : "[&_aside]:w-full [&_aside]:border-l-0")}
@@ -1888,6 +1909,7 @@ function InspectorPanel({ focusedTitle, navigate, className }: InspectorPanelPro
   const name = String(fields["draft.title"] ?? focusedTitle);
   const rawText = String(fields.text ?? "");
   const wordCount = getWordCount(rawText);
+  const rawFields = wiki.getTiddler(focusedTitle)?.getFieldStrings({ exclude: ["text"] }) ?? {};
 
   const tagsField = fields.tags;
   const tags = parseTwList(tagsField).filter((tag) => tag && !tag.startsWith("$:/"));
@@ -1962,6 +1984,25 @@ function InspectorPanel({ focusedTitle, navigate, className }: InspectorPanelPro
                 )}
               </CardContent>
             </Card>
+            <Collapsible asChild>
+              <Card className="insp-sect">
+                <CollapsibleTrigger asChild>
+                  <Button variant="ghost" className="insp-sect-hd insp-raw">
+                    Raw <ChevronIcon />
+                  </Button>
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <CardContent>
+                    {Object.entries(rawFields).map(([field, value]) => (
+                      <div key={field} className="insp-row">
+                        <span className="k mono">{field}</span>
+                        <span className="v mono">{value}</span>
+                      </div>
+                    ))}
+                  </CardContent>
+                </CollapsibleContent>
+              </Card>
+            </Collapsible>
           </>
         )}
 
@@ -2017,6 +2058,10 @@ function CalendarIcon() {
 
 function TrashIcon() {
   return <Trash2 aria-hidden className="text-muted-foreground" />;
+}
+
+function WorkshopIcon() {
+  return <CodeXml aria-hidden className="text-muted-foreground" />;
 }
 
 function WorkflowIcon() {
@@ -2635,21 +2680,28 @@ class SidebarWidget extends ReactWidget {
 }
 
 class InspectorWidget extends ReactWidget {
+  private detailsRequest = 0;
   private closeDetails = (): void => $tw.wiki.deleteTiddler(DETAILS_TITLE);
 
   /** The base class ignores `$:/temp/` changes. */
   refresh(changedTiddlers: Record<string, boolean>): boolean {
-    if (changedTiddlers[DETAILS_TITLE]) this._root?.render(this.renderReact());
+    if (changedTiddlers[DETAILS_TITLE]) {
+      if ($tw.wiki.tiddlerExists(DETAILS_TITLE)) this.detailsRequest += 1;
+      this._root?.render(this.renderReact());
+    }
     return super.refresh(changedTiddlers);
   }
 
   protected renderReact(): ReactElement {
     const wiki = $tw.wiki;
-    const focusedTitle = wiki.filterTiddlers("[list[$:/StoryList]]")[0] ?? "";
+    const story = wiki.filterTiddlers("[list[$:/StoryList]]");
+    const focusedTitle = story[0] ?? "";
+    const detailsTitle = wiki.getTiddlerText(DETAILS_TITLE, "");
     return (
       <Inspector
         focusedTitle={focusedTitle}
-        detailsTitle={wiki.getTiddlerText(DETAILS_TITLE, "")}
+        detailsTitle={story.includes(detailsTitle) ? detailsTitle : ""}
+        detailsRequest={this.detailsRequest}
         closeDetails={this.closeDetails}
         navigate={this.navigate}
       />
@@ -2726,9 +2778,14 @@ class AiActionsWidget extends BaseWidget {
 
 if ($tw.browser) {
   if ($tw.browser && $tw.hooks) {
+    installNoteLinks($tw as unknown as Parameters<typeof installNoteLinks>[0], {
+      address: () => (window.parent as Window).__TIDDLY_WIKI_ADDRESS__,
+      onMessage: onShellMessage,
+      post: (message) => window.parent.postMessage(message, "*"),
+    });
     installNoteMenu(
       (callback) => $tw.hooks?.addHook("th-page-refreshed", callback),
-      () => $tw.popup?.cancel(0),
+      () => $tw.popup,
     );
   }
 

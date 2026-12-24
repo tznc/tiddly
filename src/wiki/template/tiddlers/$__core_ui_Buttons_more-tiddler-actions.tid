@@ -21,19 +21,37 @@ description: {{$:/language/Buttons/More/Hint}}
 		</span>
 	<%endif%>
 </$button>
-<$reveal state=<<qualify "$:/state/popup/more">> type="popup" position="belowleft">
+<$reveal state=<<qualify "$:/state/popup/more">> type="popup" position="belowleft" retain="yes">
 	<div class="tc-drop-down tiddly-note-menu" role="menu" aria-label={{$:/language/Buttons/More/Hint}}>
 		<$let tv-config-toolbar-icons="yes" tv-config-toolbar-text="yes" tv-config-toolbar-class="tc-btn-invisible">
-			<$list filter="[all[shadows+tiddlers]tag[$:/tags/ViewToolbar]!has[draft.of]] -[[$:/core/ui/Buttons/more-tiddler-actions]]"
+			<$list filter="[all[shadows+tiddlers]tag[$:/tags/ViewToolbar]!has[draft.of]] -[[$:/core/ui/Buttons/more-tiddler-actions]] -[[$:/core/ui/Buttons/info]] -[[$:/core/ui/Buttons/permalink]] -[[$:/core/ui/Buttons/permaview]] -[all[shadows+tiddlers]match[$:/plugins/tiddly-trash/ui/ButtonMoveToTrash]then[$:/core/ui/Buttons/delete]]"
 				variable="listItem"
 			>
-				<$reveal type="match" state=`$:/config/ViewToolbarButtons/Visibility/$(listItem)$` text="hide">
-					<$set name="tv-config-toolbar-class"
-						filter="[<tv-config-toolbar-class>] [<listItem>encodeuricomponent[]addprefix[tc-btn-]]"
-					>
-						<$transclude tiddler=<<listItem>> mode="inline"/>
-					</$set>
-				</$reveal>
+				<$let when={{{ [<listItem>get[toolbar-when]] }}}>
+				<%if [<currentTiddler>subfilter<when>count[]match[0]] %>
+				<div class="tiddly-note-menu-row" role="none">
+					<div class="tiddly-note-menu-entry" role="none">
+						<$set name="tv-config-toolbar-class"
+							filter="[<tv-config-toolbar-class>] [<listItem>encodeuricomponent[]addprefix[tc-btn-]]"
+						>
+							<$transclude tiddler=<<listItem>> mode="inline"/>
+						</$set>
+					</div>
+					<$wikify name="caption" text={{{ [<listItem>get[caption]] }}}>
+						<$let config=`$:/config/ViewToolbarButtons/Visibility/$(listItem)$` starred={{{ [<config>get[text]match[hide]then[false]else[true]] }}}>
+							<$button class="tc-btn-invisible tc-popup-keep tiddly-note-star" role="menuitemcheckbox"
+								aria-checked=<<starred>>
+								aria-label={{{ [<caption>trim[]addprefix[Show in toolbar: ]] }}}
+								tooltip="Show in toolbar"
+							>
+								<$action-setfield $tiddler=<<config>> text={{{ [<starred>match[true]then[hide]else[show]] }}}/>
+								{{$:/plugins/tiddly-shell/images/star}}
+							</$button>
+						</$let>
+					</$wikify>
+				</div>
+				<%endif%>
+				</$let>
 			</$list>
 		</$let>
 	</div>

@@ -12,8 +12,9 @@ describe("the More menu of a note", () => {
   });
   afterEach(() => wiki.disposeWikiShellIframe());
 
-  const openMenu = async () => {
-    const opened = await wiki.open();
+  const openMenu = async (disabledPlugins: string[] = []) => {
+    const search = `?disabledPlugins=${encodeURIComponent(JSON.stringify(disabledPlugins))}`;
+    const opened = await wiki.open({ search });
     const { iframeBody, iframeQueries, user } = opened;
     await user.click(await iframeQueries.findByTitle("More actions", { selector: "button" }));
     await iframeQueries.findByRole("menu", { name: "More actions" });
@@ -22,14 +23,14 @@ describe("the More menu of a note", () => {
         item.getAttribute("aria-label"),
       );
     const focused = () => iframeBody.ownerDocument.activeElement?.getAttribute("aria-label");
-    const isOpen = () => iframeBody.querySelector('[role="menu"]') !== null;
+    const isOpen = () => iframeBody.querySelector('.tc-popup:not([hidden]) > [role="menu"]') !== null;
     return { ...opened, names, focused, isOpen };
   };
 
   it("moves through its entries with the arrow keys, Home and End", async () => {
     const { user, names, focused } = await openMenu();
     const all = names();
-    expect(all).toContain("permalink");
+    expect(all).toContain("Copy");
     await waitFor(() => expect(focused()).toBe(all[0]));
     await user.keyboard("{ArrowDown}");
     expect(focused()).toBe(all[1]);
@@ -53,6 +54,66 @@ describe("the More menu of a note", () => {
   it("closes on a click outside", async () => {
     const { user, isOpen, iframeQueries } = await openMenu();
     await user.click(iframeQueries.getByRole("navigation", { name: "Breadcrumb" }));
+    await waitFor(() => expect(isOpen()).toBe(false));
+  });
+
+  it("has no Delete while it has Move to trash", async () => {
+    const { names } = await openMenu();
+    expect(names()).toContain("Move to trash");
+    expect(names()).not.toContain("Delete this tiddler");
+  });
+
+  it("has Delete when the Trash plugin is off", async () => {
+    const { names } = await openMenu(["$:/plugins/tiddly-trash"]);
+    expect(names()).not.toContain("Move to trash");
+    expect(names()).toContain("Delete this tiddler");
+  });
+
+  it("shows starred entries in the toolbar of every note, and keeps them in the menu", async () => {
+    const { iframeBody, iframeQueries, isOpen, names, user } = await openMenu();
+    const toolbar = () =>
+      [...iframeBody.querySelectorAll(".tc-tiddler-controls button:not([role])")].map((button) =>
+        button.getAttribute("aria-label"),
+      );
+    const star = (checked: boolean) =>
+      iframeQueries.findByRole("menuitemcheckbox", { name: "Show in toolbar: Move to trash", checked });
+    expect(toolbar()).toEqual(["more"]);
+
+    expect(iframeBody.querySelector('[role="menu"] a')).toBeNull();
+    await user.click(await star(false));
+    await waitFor(() => expect(toolbar()).toEqual(["more", "Move to trash"]));
+    expect(isOpen()).toBe(true);
+    expect(names()).toContain("Move to trash");
+
+    await user.click(await star(true));
+    await waitFor(() => expect(toolbar()).toEqual(["more"]));
+  });
+
+  it("reaches the star of an entry with the right arrow key", async () => {
+    const { user, names, focused } = await openMenu();
+    const all = names();
+    await waitFor(() => expect(focused()).toBe(all[0]));
+    await user.keyboard("{ArrowRight}");
+    expect(focused()).toMatch(/^Show in toolbar: /);
+    await user.keyboard("{ArrowDown}");
+    expect(focused()).toBe(all[1]);
+    await user.keyboard("{ArrowRight}{ArrowLeft}");
+    expect(focused()).toBe(all[1]);
+  });
+
+  it("closes and keeps the dialog of the entry open", async () => {
+    const { user, isOpen, iframeQueries } = await openMenu();
+    await user.click(iframeQueries.getByRole("menuitem", { name: "Version history" }));
+    await waitFor(() => expect(isOpen()).toBe(false));
+    expect(await iframeQueries.findByRole("dialog", { name: /Version history/ })).toBeTruthy();
+  });
+
+  it("has the links to the note and to all open notes under Copy", async () => {
+    const { user, names, isOpen, iframeQueries } = await openMenu();
+    expect(names()).not.toContain("permalink");
+    await user.click(iframeQueries.getByRole("menuitem", { name: "Copy" }));
+    await waitFor(() => expect(names()).toEqual(expect.arrayContaining(["Copy", "permalink", "permaview"])));
+    await user.click(iframeQueries.getByRole("menuitem", { name: "permalink" }));
     await waitFor(() => expect(isOpen()).toBe(false));
   });
 });

@@ -140,7 +140,7 @@ export function DashboardHeader(props: HeaderProps): ReactElement {
         {props.hasMenu && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button aria-label="Dashboard menu" title="Dashboard menu" className="px-2.5 pointer-coarse:min-w-10">
+              <Button aria-label="Dashboard menu" title="Dashboard menu" variant="ghost" size="icon">
                 <Ellipsis aria-hidden />
               </Button>
             </DropdownMenuTrigger>

@@ -11,7 +11,7 @@ describe("note toolbar", () => {
     wiki = undefined;
   });
 
-  it("keeps the stage button of a Zettel in the More menu, and styles every icon button", async () => {
+  it("has only the More button, and keeps the stage button of a Zettel in its menu", async () => {
     render(<App />);
     wiki = new TestWiki();
     const { iframeBody, iframeWin, user } = await wiki.open();
@@ -26,13 +26,26 @@ describe("note toolbar", () => {
     });
     const button = (title: string) => toolbar.querySelector<HTMLElement>(`button[title="${title}"]`);
     const titles = () => [...toolbar.querySelectorAll("button")].map((element) => element.title);
-    expect(titles()).toContain("Move to trash");
-    expect(titles()).not.toContain("Change note stage");
-    for (const title of ["Close this tiddler", "More actions"]) {
-      expect([...(button(title)?.classList ?? [])], title).toContain("tc-btn-invisible");
-    }
+    expect(titles()).toEqual(["More actions"]);
+    expect([...button("More actions")!.classList]).toContain("tc-btn-invisible");
 
     await user.click(button("More actions")!);
     await waitFor(() => expect(titles()).toContain("Change note stage"));
+  });
+
+  it("shows the state of a task, which the menu then leaves out", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeWin, user } = await wiki.open();
+    const tw = (iframeWin as unknown as { $tw: { wiki: { addTiddler(fields: Record<string, string>): void } } }).$tw;
+    tw.wiki.addTiddler({ title: "Thesis", text: "x", todo: "TODO" });
+    tw.wiki.addTiddler({ title: "$:/StoryList", list: "Thesis" });
+    const buttons = () => [
+      ...iframeBody.querySelectorAll<HTMLElement>('[data-tiddler-title="Thesis"] .tc-tiddler-controls button'),
+    ];
+    await waitFor(() => expect(buttons().map((button) => button.title)).toContain("Cycle task state"));
+    await user.click(buttons().find((button) => button.title === "More actions")!);
+    await waitFor(() => expect(buttons().map((button) => button.title)).toContain("Mark done"));
+    expect(buttons().filter((button) => button.title === "Cycle task state")).toHaveLength(1);
   });
 });
