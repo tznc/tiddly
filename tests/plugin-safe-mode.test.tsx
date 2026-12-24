@@ -55,7 +55,7 @@ const iframeDisabledPlugins = () => {
   return JSON.parse(new URL(src, "http://localhost").searchParams.get("disabledPlugins") ?? "[]") as string[];
 };
 
-/* When a preloaded plugin breaks boot, the shell reboots the wiki once with installed plugins off. */
+/* When a plugin breaks boot, the shell turns that plugin off. When the wiki still does not start, all are off. */
 describe("plugin safe mode", () => {
   let wiki: TestWiki | undefined;
 
@@ -70,7 +70,9 @@ describe("plugin safe mode", () => {
 
     frameWindow.dispatchEvent(new ErrorEvent("error", { message: "boom" }));
 
-    await waitFor(() => expect(posted).toEqual([{ type: "tiddly:boot-error", message: "boom" }]));
+    await waitFor(() =>
+      expect(posted).toEqual([expect.objectContaining({ type: "tiddly:boot-error", message: "boom" })]),
+    );
     stop();
   });
 
@@ -81,7 +83,9 @@ describe("plugin safe mode", () => {
 
     for (const message of [notice, "boom"]) frameWindow.dispatchEvent(new ErrorEvent("error", { message }));
 
-    await waitFor(() => expect(posted).toEqual([{ type: "tiddly:boot-error", message: "boom" }]));
+    await waitFor(() =>
+      expect(posted).toEqual([expect.objectContaining({ type: "tiddly:boot-error", message: "boom" })]),
+    );
     stop();
   });
 
@@ -96,7 +100,11 @@ describe("plugin safe mode", () => {
     await openedOrNeverDrawn.catch(() => undefined);
 
     await waitFor(() =>
-      expect(posted).toContainEqual({ type: "tiddly:boot-error", message: expect.stringContaining("boom") }),
+      expect(posted).toContainEqual({
+        type: "tiddly:boot-error",
+        message: expect.stringContaining("boom"),
+        stack: expect.stringContaining(`${PACK}/start.js`),
+      }),
     );
     stop();
   });
@@ -125,33 +133,57 @@ describe("plugin safe mode", () => {
     stop();
   });
 
-  it("starts without installed plugins when they froze the last start, and only then", async () => {
-    const marks = () => Object.keys(localStorage).filter((key) => key.startsWith("tiddly.plugins.starting:"));
-    wiki = new TestWiki();
-    await openDesktopPath(wiki.rootPath);
-    await twPutTiddler(PACK, startupPack(""));
-    await approvePlugin(PACK, (await pluginReview(PACK)).hash);
-
-    const first = render(<App />);
-    await screen.findByLabelText("TiddlyWiki");
-    await waitFor(() => expect(marks()).toHaveLength(1));
-    const [key] = marks();
-    const { iframeWin } = await wiki.open({ bootPlugins: (await pluginBootState()).approved });
+  const install = async (name: string) => {
+    const title = `$:/plugins/user/${name}`;
+    await twPutTiddler(title, {
+      type: "application/json",
+      "plugin-type": "plugin",
+      name,
+      text: JSON.stringify({ tiddlers: {} }),
+    });
+    await approvePlugin(title, (await pluginReview(title)).hash);
+    return title;
+  };
+  const running = () => window.__TIDDLY_BOOT_PLUGINS__?.map(({ title }) => title);
+  const startMark = () => Object.keys(localStorage).find((key) => key.startsWith("tiddly.plugins.starting:"));
+  const startWell = async () => {
+    const { iframeWin } = await (wiki as TestWiki).open({ bootPlugins: (await pluginBootState()).approved });
     vi.useFakeTimers();
     window.dispatchEvent(new MessageEvent("message", { data: { type: "tiddly:booted" }, source: iframeWin }));
     vi.advanceTimersByTime(SETTLE_MS);
     vi.useRealTimers();
-    expect(marks()).toEqual([]);
+    expect(startMark()).toBeUndefined();
+  };
+  const freeze = (key: string) => localStorage.setItem(key, String(Date.now() - FROZEN_AFTER_MS - 1));
+
+  it("turns off the plugin that froze the last start, and all of them only when that does not help", async () => {
+    wiki = new TestWiki();
+    await openDesktopPath(wiki.rootPath);
+    const good = await install("good");
+    const first = render(<App />);
+    await screen.findByLabelText("TiddlyWiki");
+    await waitFor(() => expect(startMark()).toBeTruthy());
+    const key = startMark() as string;
+    await startWell();
     first.unmount();
 
+    const bad = await install("bad");
     localStorage.setItem(key, String(Date.now()));
     const other = render(<App />);
     await screen.findByLabelText("TiddlyWiki");
-    expect(screen.queryByText(/safe mode/i)).toBeNull();
+    expect(running()).toEqual([bad, good]);
     other.unmount();
-    expect(marks()).toEqual([]);
+    expect(startMark()).toBeUndefined();
 
-    localStorage.setItem(key, String(Date.now() - FROZEN_AFTER_MS - 1));
+    freeze(key);
+    const repaired = render(<App />);
+    expect(await screen.findByText(/bad stopped the wiki from starting, so it is off/)).toBeTruthy();
+    await waitFor(() => expect(running()).toEqual([good]));
+    expect((await pluginBootState()).disabled).toEqual([bad]);
+    expect(screen.queryByText(/safe mode/i)).toBeNull();
+    repaired.unmount();
+
+    freeze(key);
     const safe = render(<App />);
     expect(await screen.findByText(/safe mode/i)).toBeTruthy();
     window.dispatchEvent(new Event("pagehide"));
@@ -159,11 +191,11 @@ describe("plugin safe mode", () => {
 
     render(<App />);
     expect(await screen.findByText(/safe mode/i)).toBeTruthy();
-    await waitFor(() => expect(iframeDisabledPlugins()).toEqual([PACK]));
-    expect(window.__TIDDLY_BOOT_PLUGINS__).toEqual([]);
+    await waitFor(() => expect(iframeDisabledPlugins()).toEqual(expect.arrayContaining([good, bad])));
+    expect(running()).toEqual([]);
 
     await userEvent.click(screen.getByRole("button", { name: "Restart normally" }));
-    await waitFor(() => expect(iframeDisabledPlugins()).toEqual([]));
+    await waitFor(() => expect(running()).toEqual([good]));
     expect(Number(localStorage.getItem(key))).toBeGreaterThan(Date.now() - FROZEN_AFTER_MS);
   }, 30000);
 
@@ -201,41 +233,38 @@ describe("plugin safe mode", () => {
     stop();
   });
 
-  it("reboots without installed plugins after a boot error and restarts normally on request", async () => {
+  it("turns off the plugin that an error names, and all of them when the next start fails too", async () => {
     const user = userEvent.setup();
     wiki = new TestWiki();
     await openDesktopPath(wiki.rootPath);
-    await twPutTiddler(PACK, {
-      type: "application/json",
-      "plugin-type": "plugin",
-      name: "Probe",
-      text: JSON.stringify({ tiddlers: {} }),
-    });
-    await approvePlugin(PACK, (await pluginReview(PACK)).hash);
+    const [good, bad] = [await install("good"), await install("bad")];
     render(<App />);
     const { iframeWin } = await wiki.open({ bootPlugins: (await pluginBootState()).approved });
     const breakBoot = (source: Window | null) =>
       act(async () => {
-        const data = { type: "tiddly:boot-error", message: "boom" };
+        const data = { type: "tiddly:boot-error", message: "boom", stack: `at eval (${bad}/start.js:1:1)` };
         window.dispatchEvent(new MessageEvent("message", { data, source }));
       });
     await breakBoot(document.body.appendChild(document.createElement("iframe")).contentWindow);
-    expect(iframeDisabledPlugins()).toEqual([]);
+    expect(running()).toEqual([bad, good]);
 
     await breakBoot(iframeWin);
+    expect(await screen.findByText(/bad stopped the wiki from starting, so it is off/)).toBeTruthy();
+    await waitFor(() => expect(running()).toEqual([good]));
+    expect(screen.queryByText(/safe mode/i)).toBeNull();
 
+    await breakBoot((screen.getByLabelText("TiddlyWiki") as HTMLIFrameElement).contentWindow);
     expect(await screen.findByText(/safe mode/i)).toBeTruthy();
-    await waitFor(() => expect(iframeDisabledPlugins()).toEqual([PACK]));
-    expect(window.__TIDDLY_BOOT_PLUGINS__).toEqual([]);
-    expect((await pluginBootState()).disabled).toEqual([]);
+    await waitFor(() => expect(running()).toEqual([]));
+    expect((await pluginBootState()).disabled).toEqual([bad]);
 
     await user.click(screen.getByRole("button", { name: "Open plugin settings" }));
     const settings = await screen.findByRole("dialog", { name: "Settings" });
-    expect(await within(settings).findByRole("switch", { name: "Probe" })).toBeTruthy();
+    expect(await within(settings).findByRole("switch", { name: "good" })).toBeTruthy();
     await user.keyboard("{Escape}");
 
     await user.click(screen.getByRole("button", { name: "Restart normally" }));
-    await waitFor(() => expect(iframeDisabledPlugins()).toEqual([]));
+    await waitFor(() => expect(running()).toEqual([good]));
     expect(screen.queryByText(/safe mode/i)).toBeNull();
   }, 30000);
 });

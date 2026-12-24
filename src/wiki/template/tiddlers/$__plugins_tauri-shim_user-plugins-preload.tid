@@ -16,7 +16,7 @@ type: text/plain
   }
   if (!Array.isArray(packs) || packs.length === 0) return;
   /* A preloaded plugin can throw while TiddlyWiki boots. Report it so the shell can
-   * reboot in safe mode (installed plugins off) instead of leaving a broken wiki. The
+   * reboot without that plugin instead of leaving a broken wiki. The stack names it. The
    * startup tasks run in one go, so boot is over once the task that draws the page and
    * the tasks after it have ended. The browser's notice that a ResizeObserver needs one
    * more frame also arrives as an error event, but nothing broke. */
@@ -25,7 +25,8 @@ type: text/plain
     if (!booting || /^ResizeObserver loop/.test(event.message)) return;
     booting = false;
     try {
-      window.parent.postMessage({ type: "tiddly:boot-error", message: String(event.message || "") }, "*");
+      var stack = [event.message, event.filename, event.error && event.error.stack].join("\n");
+      window.parent.postMessage({ type: "tiddly:boot-error", message: String(event.message || ""), stack: stack }, "*");
     } catch (error) {
       /* No parent to tell. */
     }

@@ -3,9 +3,18 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 
 import { listen } from "@tauri-apps/api/event";
 
-import { pluginBootState, twGetTiddler } from "./lib/api";
+import { pluginBootState, setPluginDisabled, twGetTiddler } from "./lib/api";
 import { listenInWindow } from "./lib/listen-in-window";
-import { didStartFreeze, markStarted, markStarting, SETTLE_MS } from "./lib/plugin-start";
+import {
+  didStartFreeze,
+  faultyPlugins,
+  forgetRepair,
+  markRepaired,
+  markStarted,
+  markStartedWell,
+  markStarting,
+  SETTLE_MS,
+} from "./lib/plugin-start";
 import { previewDisabledPlugins } from "./lib/feature-flags";
 import { Button } from "./components/button";
 import { NoteLinksHost } from "./NoteLinks";
@@ -62,17 +71,51 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
   const [starts, setStarts] = useState(0);
   // Bumped when Settings changes a plugin, to re-read the boot state and reboot the wiki.
   const [bootRequest, setBootRequest] = useState(0);
-  // Set when a preloaded plugin broke boot: the wiki reboots with every installed pack off.
+  /** Names of the plugins that were turned off because the wiki did not start with them. */
+  const [turnedOff, setTurnedOff] = useState<string[]>([]);
+  // Set when the wiki still does not start: it reboots with every installed pack off.
   const [safeMode, setSafeMode] = useState(false);
   // The mark of a frozen start stays, so every start is safe until the user changes that.
   const keepsMark = useRef(false);
   useEffect(() => {
     keepsMark.current = false;
     setSafeMode(false);
+    setTurnedOff([]);
   }, [wikiId]);
-  const forgetFreeze = () => {
+  const forgetFailure = () => {
     keepsMark.current = false;
     markStarted(wikiId);
+    forgetRepair(wikiId);
+    setTurnedOff([]);
+  };
+  const repair = useRef<Promise<void> | null>(null);
+  /** After a failed start: turns off the plugins at fault, or starts in safe mode when none is known. */
+  const recover = (isFrozen: boolean, stack?: string) => {
+    const turnOff = async () => {
+      const { approved, disabled } = await pluginBootState();
+      const on = approved.filter(({ title }) => !disabled.includes(title));
+      const faulty = faultyPlugins(wikiId, on, stack);
+      for (const { title } of faulty) await setPluginDisabled(title, true);
+      return faulty.map(({ title, name }) => name || title);
+    };
+    // One at a time: React runs effects twice in development.
+    repair.current ??= turnOff()
+      .catch((error): string[] => {
+        console.error("[tiddly] failed to turn off the plugin", error);
+        return [];
+      })
+      .then((names) => {
+        repair.current = null;
+        if (names.length === 0) {
+          keepsMark.current = isFrozen;
+          setSafeMode(true);
+          return;
+        }
+        markStarted(wikiId);
+        markRepaired(wikiId);
+        setTurnedOff(names);
+        setBootRequest((n) => n + 1);
+      });
   };
   // Packs pending review, passed along with agent tool calls (the iframe cannot tell).
   const pendingPlugins = useRef<string[]>([]);
@@ -104,9 +147,8 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
     let cancelled = false;
     setDisabledPlugins(null);
     if (!safeMode && didStartFreeze(wikiId)) {
-      console.error("[tiddly] a plugin froze the last start; starting in safe mode");
-      keepsMark.current = true;
-      setSafeMode(true);
+      console.error("[tiddly] a plugin froze the last start");
+      recover(true);
       return;
     }
     pluginBootState()
@@ -117,6 +159,7 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
         // Read synchronously by user-plugins-preload in the iframe, before TiddlyWiki boots.
         window.__TIDDLY_BOOT_PLUGINS__ = approved;
         if (approved.length > 0) markStarting(wikiId);
+        else if (!safeMode) markStartedWell(wikiId, []);
         const disabled = safeMode
           ? [...state.disabled, ...state.approved.map((fields) => fields.title)]
           : state.disabled;
@@ -136,7 +179,7 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
   }, [wikiId, bootRequest, safeMode]);
 
   useEffect(() => {
-    return onWikiMessage(({ type, tab, message }) => {
+    return onWikiMessage(({ type, tab, message, stack }) => {
       if (type === "tiddly:open-settings") openSettings(typeof tab === "string" ? tab : undefined);
       if (type === "tiddly:open-workshop-guide") {
         const guide = "https://tiddly.app/docs/reference/plugins/tiddly-workshop/";
@@ -145,8 +188,8 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
       }
       if (type === "tiddly:boot-error" && window.__TIDDLY_BOOT_PLUGINS__?.length) {
         markStarted(wikiId);
-        console.error("[tiddly] a plugin broke boot; restarting in safe mode", message);
-        setSafeMode(true);
+        console.error("[tiddly] a plugin broke boot", message);
+        recover(false, String(stack ?? ""));
       }
     });
   }, [wikiId]);
@@ -157,7 +200,9 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
     const stop = onWikiMessage(({ type }) => {
       if (type !== "tiddly:booted") return;
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => markStarted(wikiId), SETTLE_MS);
+      const packs = window.__TIDDLY_BOOT_PLUGINS__ ?? [];
+      // Safe mode says nothing about the plugins, which are off then.
+      timer = window.setTimeout(() => packs.length > 0 && markStartedWell(wikiId, packs), SETTLE_MS);
     });
     const onLeave = () => {
       if (!keepsMark.current) markStarted(wikiId);
@@ -174,7 +219,10 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
   const pluginReview = usePluginTools({
     iframeRef,
     pending: pendingPlugins,
-    onPluginsChanged: () => setBootRequest((n) => n + 1),
+    onPluginsChanged: () => {
+      forgetFailure();
+      setBootRequest((n) => n + 1);
+    },
   });
 
   useEffect(() => {
@@ -267,13 +315,15 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
     <SyncProvider wikiId={wikiId} onPulled={reloadFromDisk} onPeers={showPeers}>
       {/* One screen tall: a bar above the wiki shrinks the wiki instead of scrolling the page. */}
       <section className="relative flex h-screen min-h-0 flex-col">
-        {safeMode && (
+        {(safeMode || turnedOff.length > 0) && (
           <div
             role="status"
             className="flex flex-wrap items-center justify-end gap-2 border-b border-border bg-muted px-4 py-2 text-sm in-[.overlay-title-bar]:min-h-(--title-bar-height) in-[.overlay-title-bar]:pl-(--window-buttons-width) max-md:[&_button]:h-11"
           >
             <span className="min-w-60 flex-1">
-              Safe mode: an installed plugin stopped the wiki from starting, so installed plugins are off.
+              {safeMode
+                ? "Safe mode: an installed plugin stopped the wiki from starting, so installed plugins are off."
+                : `${turnedOff.join(", ")} stopped the wiki from starting, so ${turnedOff.length > 1 ? "they are" : "it is"} off.`}
             </span>
             <Button size="sm" onClick={() => openSettings()}>
               Open plugin settings
@@ -282,11 +332,12 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
               size="sm"
               variant="outline"
               onClick={() => {
-                forgetFreeze();
+                if (!safeMode) return setTurnedOff([]);
+                forgetFailure();
                 setSafeMode(false);
               }}
             >
-              Restart normally
+              {safeMode ? "Restart normally" : "Dismiss"}
             </Button>
           </div>
         )}
@@ -330,7 +381,7 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
         tab={settingsTab}
         onOpenChange={setSettingsOpen}
         onPluginsChanged={() => {
-          forgetFreeze();
+          forgetFailure();
           setBootRequest((n) => n + 1);
         }}
         onStorageChanged={reloadFromDisk}
