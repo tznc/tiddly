@@ -6,7 +6,10 @@ import { WorkshopPage, type WorkshopWiki, wikiStore } from "./page";
 
 declare const require: TwRequire;
 declare const exports: Record<string, unknown>;
-declare const $tw: { browser?: unknown; syncer?: { syncFromServer?: () => void } };
+declare const $tw: {
+  browser?: unknown;
+  syncer?: { syncFromServer?: () => void; syncadaptor?: { isLoading?: () => boolean } };
+};
 
 const Widget = (require("$:/core/modules/widgets/widget.js") as { widget: TwWidgetClass }).widget;
 
@@ -24,8 +27,11 @@ class WorkshopWidget extends Widget {
 
   paint() {
     const { wiki } = this as unknown as { wiki: WorkshopWiki };
-    const store = wikiStore(wiki, window.parent as Parameters<typeof wikiStore>[1], () =>
-      $tw.syncer?.syncFromServer?.(),
+    const store = wikiStore(
+      wiki,
+      window.parent as Parameters<typeof wikiStore>[1],
+      () => $tw.syncer?.syncFromServer?.(),
+      () => $tw.syncer?.syncadaptor?.isLoading?.() ?? false,
     );
     this.root?.render(<WorkshopPage store={store} />);
   }

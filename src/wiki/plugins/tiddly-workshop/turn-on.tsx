@@ -31,7 +31,7 @@ export const TurnOn = ({
   status: (draft: Draft) => DraftStatus;
   /** Whether the code compiles. */
   working: boolean;
-  turnOn: (draft: Draft) => Promise<void>;
+  turnOn: (draft: Draft) => Promise<unknown>;
 }): ReactElement => {
   const [error, setError] = useState<string | null>(null);
   const current = status(draft);

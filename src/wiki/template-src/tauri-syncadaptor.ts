@@ -136,6 +136,7 @@ interface SyncAdaptor {
   loadTiddler(title: string, callback: LoadTiddlerCallback): void;
   deleteTiddler(title: string, callback: DeleteTiddlerCallback, options?: DeleteTiddlerOptions): void;
   flush(): Promise<void>;
+  isLoading(): boolean;
 }
 
 interface SyncAdaptorConstructor {
@@ -166,6 +167,8 @@ type LocalAdaptorInstance = SyncAdaptor & {
   prefetched: Map<string, PrefetchedTiddler>;
   /** When the current run of prefetched loads began. */
   loadsStartedAt: number;
+  /** Until the wiki's saved tiddlers are here. A preloaded plugin is, but its unsaved work may not be. */
+  loading: boolean;
 };
 
 type PrefetchedTiddler = {
@@ -394,6 +397,11 @@ type PendingSaveEntry = {
     this.hasPendingEdits = false;
     this.prefetched = new Map();
     this.loadsStartedAt = 0;
+    try {
+      this.loading = Boolean(getBridge());
+    } catch {
+      this.loading = false;
+    }
     this.logger.log("constructed LocalTauriAdaptor");
     if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
       const flushOnUnload = () => {
@@ -638,6 +646,11 @@ type PendingSaveEntry = {
         this.logger.log("loadTiddler: error", title, err);
         callback(err);
       });
+  };
+
+  LocalTauriAdaptor.prototype.isLoading = function (this: LocalAdaptorInstance) {
+    if (this.loadsStartedAt > 0 && this.prefetched.size === 0) this.loading = false;
+    return this.loading;
   };
 
   LocalTauriAdaptor.prototype.flush = async function (this: LocalAdaptorInstance) {

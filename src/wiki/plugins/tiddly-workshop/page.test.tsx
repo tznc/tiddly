@@ -1,11 +1,11 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { draftFields, newDraft } from "./drafts";
+import { type Draft, draftFields, listDrafts, newDraft, packMark } from "./drafts";
 import { buildWorkshopPack } from "./pack";
-import { WorkshopPage, wikiStore } from "./page";
+import { SAVE_DELAY_MS, WorkshopPage, wikiStore } from "./page";
 
-const setup = () => {
+const wikiOf = () => {
   const tiddlers = new Map<string, Record<string, string>>();
   const wiki = {
     allTitles: () => [...tiddlers.keys()],
@@ -13,6 +13,11 @@ const setup = () => {
     addTiddler: (fields: Record<string, string>) => void tiddlers.set(fields.title, fields),
     deleteTiddler: (title: string) => void tiddlers.delete(title),
   };
+  return { tiddlers, wiki };
+};
+
+const setup = () => {
+  const { tiddlers, wiki } = wikiOf();
   const [on, edited, review, draft] = ["Clock", "Diary", "Maps", "Quotes"].map((name) => newDraft(wiki, name));
   const packs = [on, edited, review].map((plugin) => buildWorkshopPack(plugin));
   for (const fields of packs) wiki.addTiddler(fields);
@@ -48,5 +53,108 @@ describe("WorkshopPage", () => {
     await user.click(screen.getByRole("button", { name: "Delete Clock" }));
     await user.click(await screen.findByRole("button", { name: "Delete plugin" }));
     expect([...tiddlers.keys()].filter((title) => title.endsWith("clock"))).toEqual([]);
+  });
+});
+
+describe("WorkshopPage with work from elsewhere", () => {
+  afterEach(cleanup);
+
+  const open = async (prepare: (wiki: ReturnType<typeof wikiOf>["wiki"], draft: Draft) => void = () => {}) => {
+    const { wiki } = wikiOf();
+    const user = userEvent.setup();
+    const draft = newDraft(wiki, "Diary");
+    wiki.addTiddler(draftFields(draft));
+    prepare(wiki, draft);
+    let loading = false;
+    const store = wikiStore(
+      wiki,
+      {},
+      () => {},
+      () => loading,
+    );
+    const { rerender } = render(<WorkshopPage store={store} />);
+    const paint = () => act(() => rerender(<WorkshopPage store={store} />));
+    const saved = () => listDrafts(wiki)[0];
+    const edit = async () => {
+      await user.click(screen.getByRole("button", { name: "Edit Diary" }));
+      await user.click(screen.getByRole("button", { name: "Settings" }));
+    };
+    const pause = () => act(() => new Promise((resolve) => setTimeout(resolve, SAVE_DELAY_MS + 50)));
+    return { wiki, user, draft, store, paint, saved, edit, pause, setLoading: (value: boolean) => (loading = value) };
+  };
+  const description = () => screen.getByLabelText<HTMLInputElement>("Description");
+
+  it("follows what another window saves, and does not save over it", async () => {
+    const { wiki, user, draft, saved, edit, pause, paint } = await open();
+    await edit();
+    wiki.addTiddler(draftFields({ ...draft, description: "From window A" }));
+    paint();
+    expect(description().value).toBe("From window A");
+    await user.type(description(), "!");
+    await pause();
+    expect(saved().description).toBe("From window A!");
+  });
+
+  it("asks which version to keep when both windows changed it", async () => {
+    const { wiki, user, draft, saved, edit, pause, paint } = await open();
+    for (const [button, kept] of [
+      ["Use that version", "Theirs"],
+      ["Keep my version", "Mine"],
+    ]) {
+      wiki.addTiddler(draftFields(draft));
+      paint();
+      await edit();
+      await user.type(description(), "Mine");
+      wiki.addTiddler(draftFields({ ...draft, description: "Theirs" }));
+      await pause();
+      expect(saved().description).toBe("Theirs");
+      await user.click(screen.getByRole("button", { name: button }));
+      expect(description().value).toBe(kept);
+      await user.click(screen.getByRole("button", { name: "All plugins" }));
+      expect(saved().description).toBe(kept);
+    }
+  });
+
+  it("does not bring back a plugin that another window deleted", async () => {
+    const { wiki, user, draft, saved, edit, pause } = await open();
+    await edit();
+    wiki.deleteTiddler(draftFields(draft).title);
+    await user.type(description(), "x");
+    await pause();
+    expect(saved()).toBeUndefined();
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(saved()).toBeUndefined();
+  });
+
+  it("asks before an older draft replaces a version that was installed after it", async () => {
+    const newer = (draft: Draft) => buildWorkshopPack({ ...draft, description: "Newer" }, { version: "0.8.9" });
+    const { user, draft, saved, edit } = await open((wiki, own) => wiki.addTiddler(newer(own)));
+    await edit();
+    expect(screen.getByRole("alert").textContent).toContain("Another version of this plugin was installed");
+    expect(screen.getByRole("button", { name: "Update" }).hasAttribute("disabled")).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Use the installed version" }));
+    expect(description().value).toBe("Newer");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(saved()).toMatchObject({ description: "Newer", installed: packMark(newer(draft)) });
+  });
+
+  it("waits until the wiki has loaded, because a draft can come after its plugin", async () => {
+    const { setLoading, paint } = await open();
+    setLoading(true);
+    paint();
+    expect(screen.getByRole("status").textContent).toBe("Loading your plugins…");
+    expect(screen.queryByRole("button")).toBeNull();
+    setLoading(false);
+    expect(await screen.findByRole("button", { name: "Edit Diary" })).toBeTruthy();
+  });
+
+  it("lists a plugin whose name was emptied, and asks for a tag when a name gives none", async () => {
+    const { user } = await open((wiki, own) => wiki.addTiddler(draftFields({ ...own, name: " " })));
+    expect(screen.getByText("Untitled plugin")).toBeTruthy();
+    await user.type(screen.getByLabelText("New plugin"), "読書");
+    await user.type(screen.getByLabelText(/Latin letters/), "Reading");
+    await user.click(screen.getByRole("button", { name: "Create plugin" }));
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    expect(screen.getByText("<$user-reading/>")).toBeTruthy();
   });
 });

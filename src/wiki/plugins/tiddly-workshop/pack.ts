@@ -107,9 +107,10 @@ export const buildWorkshopPack = (draft: WorkshopDraft, existing?: Fields): Fiel
   const old = Object.keys(innerTiddlers(existing));
   const oldAssets = old.filter((title) => title.startsWith(prefix) || title.startsWith(styles));
   const hasReadme = old.includes(`${packTitle(draft.slug)}/readme`);
+  const name = draft.name.trim() || draft.slug;
   const pack = buildPack(existing, {
     slug: draft.slug,
-    name: draft.name,
+    name,
     description: draft.description,
     remove: ["nav", ...oldAssets],
     tiddlers: {
@@ -119,7 +120,7 @@ export const buildWorkshopPack = (draft: WorkshopDraft, existing?: Fields): Fiel
         "module-type": "widget",
         text: moduleText(draft.slug, compiled.code),
       },
-      page: { caption: draft.name, text: `<$${widgetName(draft.slug)}/>` },
+      page: { caption: name, text: `<$${widgetName(draft.slug)}/>` },
       ...(draft.sidebar && {
         nav: {
           tags: "$:/tags/tiddly/anchor/sidebar-nav",
