@@ -196,7 +196,7 @@ export function TileTools({
         data-tool="remove"
         aria-label={`Remove ${name}`}
         title="Remove"
-        className="px-2 pointer-coarse:min-h-10 pointer-coarse:min-w-10"
+        size="icon"
         onClick={remove}
       >
         <X aria-hidden />

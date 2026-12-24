@@ -334,7 +334,8 @@ function ChatBody({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; c
                 {chat.running ? (
                   <Button
                     aria-label="Stop"
-                    className="size-7 justify-center rounded-full p-0"
+                    size="icon"
+                    className="rounded-full"
                     onClick={() => store.stop(chat.id)}
                     type="button"
                   >
@@ -343,7 +344,8 @@ function ChatBody({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; c
                 ) : (
                   <Button
                     aria-label="Send"
-                    className="size-7 justify-center rounded-full p-0"
+                    size="icon"
+                    className="rounded-full"
                     disabled={blocked || !draft.trim()}
                     type="submit"
                   >
@@ -374,7 +376,7 @@ function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore;
       )}
     >
       <header
-        className="flex h-9 shrink-0 cursor-grab items-center gap-1 border-b border-border bg-muted/40 px-1.5 text-xs"
+        className="flex min-h-9 shrink-0 cursor-grab items-center gap-1 border-b border-border bg-muted/40 px-1.5 text-xs"
         {...reorderProps(store, chat)}
       >
         <button
@@ -387,7 +389,7 @@ function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore;
         </button>
         <Button
           aria-label="Configure"
-          className="size-6 justify-center p-0"
+          size="icon"
           onClick={() => setConfiguring(true)}
           title="Configure"
           type="button"
@@ -398,7 +400,7 @@ function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore;
         <ChatConfigDialog api={api} chat={chat} onOpenChange={setConfiguring} open={configuring} store={store} />
         <Button
           aria-label={chat.minimized ? "Expand chat" : "Minimise chat"}
-          className="size-6 justify-center p-0"
+          size="icon"
           onClick={() => store.setMinimized(chat.id, !chat.minimized)}
           type="button"
           variant="ghost"
@@ -407,7 +409,7 @@ function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore;
         </Button>
         <Button
           aria-label="Close chat"
-          className="size-6 justify-center p-0"
+          size="icon"
           onClick={() => store.setOpen(chat.id, false)}
           type="button"
           variant="ghost"
@@ -466,7 +468,7 @@ export function AgentDock({
   return (
     <div className="pointer-events-none fixed bottom-0 right-4 z-40 flex flex-row-reverse items-end gap-2">
       <div className="pointer-events-auto flex max-h-[calc(100vh-4rem)] w-[300px] flex-col overflow-hidden rounded-t-lg border border-b-0 border-border bg-background shadow-lg">
-        <div className="flex h-9 shrink-0 items-center gap-1 pr-1.5">
+        <div className="flex min-h-9 shrink-0 items-center gap-1 pr-1.5">
           <button
             aria-expanded={expanded}
             className="flex flex-1 items-center gap-2 self-stretch pl-3 text-left text-xs font-medium"
@@ -490,7 +492,7 @@ export function AgentDock({
             <Button
               aria-label="Agent settings"
               aria-pressed={showSettings}
-              className="size-6 justify-center p-0"
+              size="icon"
               onClick={() => setShowSettings(!showSettings)}
               type="button"
               variant="ghost"
@@ -504,7 +506,7 @@ export function AgentDock({
                 <TooltipTrigger asChild>
                   <Button
                     aria-label="Agent board"
-                    className="size-6 justify-center p-0"
+                    size="icon"
                     onClick={() => {
                       // On a phone the open dock would cover the board.
                       if (isMobile) setExpanded(false);
@@ -522,7 +524,7 @@ export function AgentDock({
           )}
           <Button
             aria-label={expanded ? "Minimise agents" : "Expand agents"}
-            className="size-6 justify-center p-0"
+            size="icon"
             onClick={() => setExpanded(!expanded)}
             type="button"
             variant="ghost"
@@ -594,7 +596,8 @@ export function AgentDock({
                   {chat.running && <Spinner aria-label="Working" className="size-3 shrink-0 text-muted-foreground" />}
                   <Button
                     aria-label={`Delete ${chat.title}`}
-                    className="size-6 shrink-0 justify-center p-0 opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+                    size="icon"
+                    className="opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
                     onClick={() => store.deleteChat(chat.id)}
                     type="button"
                     variant="ghost"
