@@ -19,6 +19,11 @@ lean_lib HistoryDiff where
   roots := #[`«history-diff.types», `«history-diff.spec», `«history-diff.def», `«history-diff.proof»]
 
 @[default_target]
+lean_lib SnapshotGc where
+  srcDir := "src/wiki/plugins/tiddly-pdf"
+  roots := #[`«snapshot-gc.types», `«snapshot-gc.def», `«snapshot-gc.proof»]
+
+@[default_target]
 lean_lib TrashCore where
   srcDir := "src/wiki/plugins/tiddly-trash"
   roots := #[`«trash-core.types», `«trash-core.spec», `«trash-core.def», `«trash-core.proof»]
