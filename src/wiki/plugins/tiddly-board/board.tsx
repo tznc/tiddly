@@ -97,7 +97,7 @@ function Menu({ label, items }: { label: string; items: [name: string, run: () =
   return (
     <Popover onOpenChange={setOpen} open={open}>
       <PopoverTrigger asChild>
-        <Button aria-label={label} className="p-0.5" type="button" variant="ghost">
+        <Button aria-label={label} size="icon" type="button" variant="ghost">
           <Ellipsis aria-hidden />
         </Button>
       </PopoverTrigger>

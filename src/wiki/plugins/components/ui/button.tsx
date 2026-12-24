@@ -16,9 +16,14 @@ const buttonVariants = cva(
         destructive:
           "border-transparent bg-destructive text-destructive-foreground hover:bg-destructive/90 hover:text-destructive-foreground",
       },
+      size: {
+        default: "",
+        icon: "size-(--icon-button) shrink-0 justify-center p-0",
+      },
     },
     defaultVariants: {
       variant: "default",
+      size: "default",
     },
   },
 );
@@ -26,8 +31,8 @@ const buttonVariants = cva(
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {}
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { className, variant, ...props },
+  { className, variant, size, ...props },
   ref,
 ) {
-  return <button ref={ref} className={cn(buttonVariants({ variant }), className)} {...props} />;
+  return <button ref={ref} className={cn(buttonVariants({ variant, size }), className)} {...props} />;
 });

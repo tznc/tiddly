@@ -12,6 +12,8 @@ export interface Tile {
   links?: string;
   title?: string;
   size?: string;
+  /** Height in pixels. Without it, a tile is as high as its content. */
+  height?: string;
   /** The tile as someone wrote it, with the place of each attribute. It is saved like this, whatever it holds. */
   written?: { text: string; start: number; places: Record<string, [start: number, end: number]> };
 }
@@ -56,15 +58,27 @@ const tileText = ({ written, ...tile }: Tile): string => {
 };
 
 /** Changes one attribute. An empty value removes it, for the normal size or the tile's own name. */
-export const changeTile = ({ written, ...tile }: Tile, name: "size" | "title", value: string): Tile => {
+export const changeTile = ({ written, ...tile }: Tile, name: "size" | "height" | "title", value: string): Tile => {
   const next: Tile = { ...tile, [name]: value };
   if (!value) delete next[name];
   if (!written) return next;
   const [start, end] = written.places[name] ?? ["<$tile".length, "<$tile".length];
-  const text = written.text.slice(0, start) + (value && ` ${name}=${quoted(value)}`) + written.text.slice(end);
-  // The places are those of the old text.
-  return { ...next, written: { text, start: written.start, places: {} } };
+  const attribute = value && ` ${name}=${quoted(value)}`;
+  const text = written.text.slice(0, start) + attribute + written.text.slice(end);
+  const moved = attribute.length - (end - start);
+  const places = { ...written.places };
+  for (const [other, [from, to]] of Object.entries(places)) {
+    if (from >= end) places[other] = [from + moved, to + moved];
+  }
+  delete places[name];
+  if (value) places[name] = [start, start + attribute.length];
+  return { ...next, written: { text, start: written.start, places } };
 };
+
+export const HEIGHT_STEP = 20;
+
+/** The height that a tile gets for this one, in whole steps and never too low to show its name. */
+export const tileHeight = (pixels: number): number => Math.max(100, Math.round(pixels / HEIGHT_STEP) * HEIGHT_STEP);
 
 /** The sizes that look different in a grid with this many columns, and the tile's own size. */
 export const sizeChoices = (columns: number, size: string): string[] => {

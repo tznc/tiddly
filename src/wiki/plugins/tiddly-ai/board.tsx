@@ -63,12 +63,7 @@ function CardMenu({
   return (
     <Popover onOpenChange={setOpen} open={open}>
       <PopoverTrigger asChild>
-        <Button
-          aria-label={`Card actions for ${task.title}`}
-          className="px-1 py-0 text-xs"
-          type="button"
-          variant="ghost"
-        >
+        <Button aria-label={`Card actions for ${task.title}`} size="icon" type="button" variant="ghost">
           <Ellipsis aria-hidden />
         </Button>
       </PopoverTrigger>

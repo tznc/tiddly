@@ -8,7 +8,9 @@ import { createRoot, type Root } from "react-dom/client";
 import {
   Calendar,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
+  CodeXml,
   Ellipsis,
   FileText,
   Funnel,
@@ -18,7 +20,6 @@ import {
   List,
   Menu,
   Moon,
-  PanelRight,
   Plus,
   Search,
   Settings,
@@ -29,6 +30,7 @@ import {
 } from "lucide-react";
 
 import { installCoreConfirm } from "./core-confirm";
+import { fitHeaderEnd } from "./header-fit";
 import { installNoteLinks } from "./note-links";
 import { installNoteMenu } from "./note-menu";
 import { installNoteWindow } from "./note-window";
@@ -74,6 +76,7 @@ import { SRS_REVIEW_VIEW_TITLE } from "../plugins/tiddly-srs/srs-core";
 import { loadDueCards } from "../plugins/tiddly-srs/wiki-cards";
 import { TREE_VIEW_TITLE } from "../plugins/tiddly-tree/tree-core";
 import { WORKFLOWS_VIEW_TITLE } from "../plugins/tiddly-workflows/shared";
+import { WORKSHOP_VIEW_TITLE } from "../plugins/tiddly-workshop/shared";
 import { GraphInspector } from "../plugins/tiddly-graph/graph";
 import { AiActionsMenu } from "../plugins/tiddly-ai/actions-menu";
 import { AgentDock, PLUGIN_INSTRUCTIONS, WIKI_SYSTEM_PROMPT } from "../plugins/tiddly-ai/agent-dock";
@@ -123,7 +126,7 @@ import { openDetailsPanel } from "./details-panel";
 import { DetailsPanelFrame } from "./details-panel-frame";
 import { focusNoteText } from "../plugins/lib/focus-note";
 import { createNote, listNoteTypes, NEW_NOTE_EVENT, type NoteType, type NoteTypeTw } from "../plugins/lib/note-types";
-import { DetailsPanelToggle } from "./details-panel-toggle";
+import { DetailsPanelToggle, EdgeTab } from "./details-panel-toggle";
 import { formatInspectorTimestamp } from "./inspector-timestamp";
 import type { TwRequire } from "../plugins/lib/tw-widget";
 import { collectDrawingSvgs, loadSceneRenderer } from "../plugins/tiddly-excalidraw/export-svgs";
@@ -328,7 +331,6 @@ function Header({
   const endRef = useRef<HTMLDivElement | null>(null);
   const isMobile = useIsMobile();
   const isCompact = useIsCompact();
-  const hasDetails = inspectedTitle($tw.wiki, currentTiddler) !== "";
 
   useEffect(() => {
     let cancelled = false;
@@ -427,17 +429,8 @@ function Header({
     return () => window.removeEventListener("tiddly:open-configure-subwiki-modal", onOpenConfigure as EventListener);
   }, []);
 
-  // Plugins can add any number of buttons here; the search box gives way to them (base.css).
-  useEffect(() => {
-    const end = endRef.current;
-    if (!end || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => {
-      const width = [...end.children].reduce((sum, child) => sum + child.getBoundingClientRect().width + 10, 0);
-      end.parentElement?.style.setProperty("--tb-end-content", `${Math.ceil(width)}px`);
-    });
-    for (const child of end.children) observer.observe(child);
-    return () => observer.disconnect();
-  }, [isMobile, saveState]);
+  // Plugins can add any number of buttons here.
+  useEffect(() => (endRef.current ? fitHeaderEnd(endRef.current) : undefined), [isMobile, saveState]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -510,7 +503,8 @@ function Header({
       {isCompact && (
         <Button
           variant="ghost"
-          className="-ml-2 h-full w-[44px] shrink-0 justify-center border-0 p-0 [-webkit-app-region:no-drag]"
+          size="icon"
+          className="-ml-2 [-webkit-app-region:no-drag]"
           type="button"
           aria-label="Open sidebar"
           title="Open sidebar"
@@ -724,20 +718,6 @@ function Header({
             </Button>
           )}
         </div>
-        {isCompact && !isMobile && (
-          <Button
-            variant="ghost"
-            className="-mr-2 h-full w-[44px] shrink-0 justify-center border-0 p-0 [-webkit-app-region:no-drag]"
-            type="button"
-            aria-label="Show details"
-            title="Show details"
-            disabled={!hasDetails}
-            onClick={() => $tw.wiki.addTiddler({ title: DETAILS_TITLE, text: currentTiddler })}
-          >
-            <PanelRight aria-hidden />
-          </Button>
-        )}
-        {!isCompact && <DetailsPanelToggle hasDetails={hasDetails} />}
       </div>
       {createOpen && (
         <div
@@ -1663,6 +1643,18 @@ function Sidebar({
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
+            {hasView(WORKSHOP_VIEW_TITLE) && (
+              <SidebarMenuItem data-tiddly-part="sidebar:workshop">
+                <SidebarMenuButton
+                  isActive={activeTiddler === WORKSHOP_VIEW_TITLE}
+                  aria-label="Workshop view"
+                  onClick={() => navigateOpenSolo(WORKSHOP_VIEW_TITLE)}
+                >
+                  <WorkshopIcon />
+                  <span>Workshop</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
             <Anchor name="sidebar-nav" as="li" />
           </SidebarMenu>
           <SidebarSeparator />
@@ -1869,12 +1861,24 @@ function Inspector({
   useEffect(() => closeDetails, [focusedTitle, isSheet, closeDetails]);
   if (!isSheet)
     return title ? (
-      <DetailsPanelFrame>
-        <InspectorPanel key={detailsRequest} focusedTitle={title} navigate={navigate} className="border-l" />
-      </DetailsPanelFrame>
+      <>
+        <DetailsPanelFrame>
+          <InspectorPanel key={detailsRequest} focusedTitle={title} navigate={navigate} className="border-l" />
+        </DetailsPanelFrame>
+        <DetailsPanelToggle />
+      </>
     ) : null;
   return (
     <Sheet open={detailsTitle !== "" && title !== ""} onOpenChange={(open) => !open && closeDetails()}>
+      {!isMobile && title && (
+        <EdgeTab
+          aria-label="Show details"
+          title="Show details"
+          onClick={() => $tw.wiki.addTiddler({ title: DETAILS_TITLE, text: focusedTitle })}
+        >
+          <ChevronLeft aria-hidden />
+        </EdgeTab>
+      )}
       <SheetContent
         side={isMobile ? "bottom" : "right"}
         className={cn("gap-0", isMobile ? "max-h-[75vh] rounded-t-xl" : "[&_aside]:w-full [&_aside]:border-l-0")}
@@ -2055,6 +2059,10 @@ function CalendarIcon() {
 
 function TrashIcon() {
   return <Trash2 aria-hidden className="text-muted-foreground" />;
+}
+
+function WorkshopIcon() {
+  return <CodeXml aria-hidden className="text-muted-foreground" />;
 }
 
 function WorkflowIcon() {

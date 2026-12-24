@@ -1,0 +1,67 @@
+---
+description: "Write, preview and debug your own Tiddly plugins in JSX, inside the app."
+title: "Workshop plugin API for TiddlyWiki"
+sidebar_label: "Workshop"
+---
+
+# Workshop
+
+Write, preview and debug your own Tiddly plugins in JSX, inside the app.
+
+**Plugin**  `$:/plugins/tiddly-workshop`
+
+**Preview feature** · Off by default. Turn on **Plugin workshop** in **Settings**, then open **Workshop** in the sidebar.
+
+## Write a plugin
+
+Name a plugin and select **Create plugin**. The preview runs your code as you type. Tiddly saves each draft with the wiki. The page is the widget `<$tiddly-workshop/>`.
+
+```jsx
+import { useState } from "react";
+import { Button } from "tiddly";
+
+export default function Books({ wiki }) {
+  const [tag] = useState("Book");
+  return wiki.filter(`[tag[${tag}]sort[title]]`).map((title) => (
+    <Button key={title} onClick={() => wiki.open(title)}>{title}</Button>
+  ));
+}
+```
+
+Export one component as the default. Import from `react` or from `tiddly`, the [UI kit](./tiddly-ui.md). Other packages are not available.
+
+## What your component gets
+
+| Prop | Use |
+| --- | --- |
+| `wiki.filter(filter)` | Titles that match a TiddlyWiki filter |
+| `wiki.get(title)` | The fields of a tiddler, or `undefined` |
+| `wiki.save(fields)` | Creates a tiddler, or changes only the fields you give |
+| `wiki.open(title)` | Opens a tiddler |
+| `attributes` | Attributes given to the widget where it is used |
+| `assets["cover.png"]` | A file you added: a `src` for images and audio, the text of others |
+
+The component renders again when the wiki changes.
+
+## Add files
+
+Drop files on the workshop, or select **Add files**. It takes PNG, JPG, GIF, WebP, SVG, MP3, CSS, JSON, CSV, TXT and MD files up to 2 MB each. Tiddly applies CSS files as stylesheets.
+
+## Test and debug
+
+- **Sample notes** are the only notes the preview can read. **Reset notes** brings them back after a test.
+- The console lists logs, errors and the notes your plugin saves.
+- After a mistake, the preview keeps the last version that worked.
+- Tiddly stops loops that do not end. Code that builds such a loop from text can still freeze the app. Your draft stays, and its preview is paused when you open it again.
+
+The preview is a sandboxed frame. It cannot read or change your notes.
+
+## Turn it on
+
+Select **Turn on**. Tiddly saves the plugin and shows what it contains. After you approve it, the wiki reloads and the plugin runs with the same access as the app. Every update needs your approval again.
+
+Widget module in this build — `$:/plugins/tiddly-workshop/workshop.js`. Preview module — `$:/plugins/tiddly-workshop/frame.js`.
+
+[Implementation](https://github.com/tznc/tiddly/blob/78a9e99362922785cf426c010d585de85430a953/src/wiki/plugins/tiddly-workshop/frame.ts) · [Related tests](https://github.com/tznc/tiddly/blob/78a9e99362922785cf426c010d585de85430a953/src/wiki/plugins/tiddly-workshop/frame.test.tsx) · [Version and scope](../compatibility.md#version-and-verification)
+
+[Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)
