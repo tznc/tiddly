@@ -20,10 +20,19 @@ export const packTitle = (slug: string) => {
   return `$:/plugins/user/${slug}`;
 };
 
-const bumpPatch = (version: string | undefined) => {
-  const [major = 0, minor = 0, patch = 0] = (version ?? "").split(".").map((part) => Number.parseInt(part, 10) || 0);
-  return version ? `${major}.${minor}.${patch + 1}` : "0.0.1";
+const bumpVersion = (version: string | undefined) => {
+  if (!version) return "0.0.1";
+  const [release, ...rest] = version.split("-");
+  const [major = 0, minor = 0, patch = 0] = release.split(".").map((part) => Number.parseInt(part, 10) || 0);
+  if (rest.length === 0) return `${major}.${minor}.${patch + 1}`;
+  // A pre-release stays one until its author gives it another version.
+  const label = rest.join("-");
+  const number = /^(.*?)(\d+)$/.exec(label);
+  return `${release}-${number ? number[1] + (Number(number[2]) + 1) : `${label}.1`}`;
 };
+
+/** Fields that belong to the saved file, not to the plugin. */
+const FILE_FIELDS = new Set(["bag", "revision", "created", "creator", "modified", "modifier"]);
 
 export const buildPack = (existing: Fields | undefined, args: WriteArgs): Fields => {
   const title = packTitle(args.slug);
@@ -42,14 +51,16 @@ export const buildPack = (existing: Fields | undefined, args: WriteArgs): Fields
     tiddlers[resolved] = { title: resolved, ...fields };
     tiddlers[resolved].title = resolved;
   }
+  const kept = Object.entries(existing ?? {}).filter(([name]) => !FILE_FIELDS.has(name));
   return {
+    ...Object.fromEntries(kept),
     title,
     type: "application/json",
     "plugin-type": "plugin",
     "plugin-priority": existing?.["plugin-priority"] ?? "100",
     name: args.name ?? existing?.name ?? args.slug,
     description: args.description ?? existing?.description ?? "",
-    version: bumpPatch(existing?.version),
+    version: bumpVersion(existing?.version),
     text: JSON.stringify({ tiddlers }, null, 1),
   };
 };

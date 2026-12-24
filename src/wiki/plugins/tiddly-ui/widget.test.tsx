@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as kit from "./kit";
@@ -96,4 +97,20 @@ describe("kit.widget", () => {
       "books.json": '["Dune"]',
     });
   });
+
+  it("leaves a line of text in an export, which has no browser", async () => {
+    vi.stubGlobal("window", undefined);
+    const tw = createRequire(import.meta.url)("tiddlywiki").TiddlyWiki();
+    tw.boot.argv = ["--version"];
+    await new Promise<void>((resolve) => tw.boot.boot(resolve));
+    vi.unstubAllGlobals();
+    const { widget: Core } = tw.modules.execute("$:/core/modules/widgets/widget.js");
+    const root = tw.wiki.makeWidget(tw.wiki.parseText("text/vnd.tiddlywiki", "Before <$user-demo/> after"), {
+      document: tw.fakeDocument,
+    });
+    root.widgetClasses["user-demo"] = kit.widget(Core, () => <p>Live</p>, "$:/plugins/user/demo/assets/");
+    const page = tw.fakeDocument.createElement("div");
+    root.render(page, null);
+    expect(page.textContent).toBe("Before (<$user-demo/> shows only in Tiddly.) after");
+  }, 60_000);
 });

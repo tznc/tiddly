@@ -101,6 +101,27 @@ pub fn publish_call(auth: &HostedAuth, slug: &str, fields: &TwFields, pack: &str
     )
 }
 
+/// Renames the workshop's widget `user-<slug>`, so that a plugin from the registry and the user's
+/// own plugin of the same name do not replace each other. Only tags and quoted names count.
+fn rename_widget(text: &str, slug: &str) -> String {
+    let widget = format!("user-{slug}");
+    let mut renamed = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(&widget) {
+        let (before, after) = rest.split_at(at);
+        let next = after[widget.len()..].chars().next();
+        let ends = !next.is_some_and(|c| c.is_ascii_alphanumeric() || c == '-');
+        let starts = ["<$", "</$", "\""]
+            .iter()
+            .any(|mark| before.ends_with(mark));
+        renamed.push_str(before);
+        renamed.push_str(if starts && ends { "registry-" } else { "user-" });
+        renamed.push_str(slug);
+        rest = &after[widget.len()..];
+    }
+    renamed + rest
+}
+
 /// The registry copy of a user plugin: titles and references move to the registry
 /// namespace, and local-only fields are dropped. Returns the slug and the pack JSON.
 pub fn to_registry_pack(fields: &TwFields) -> Result<(String, String), String> {
@@ -117,7 +138,15 @@ pub fn to_registry_pack(fields: &TwFields) -> Result<(String, String), String> {
         if matches!(name.as_str(), "bag" | "revision" | "created" | "modified") {
             continue;
         }
-        shared.insert(name.clone(), value.replace(&from, &to));
+        let value = value.replace(&from, &to);
+        shared.insert(
+            name.clone(),
+            if name == "text" {
+                rename_widget(&value, &slug)
+            } else {
+                value
+            },
+        );
     }
     let pack = serde_json::to_string(&[shared]).map_err(|error| error.to_string())?;
     Ok((slug, pack))
@@ -208,6 +237,21 @@ mod tests {
             "https://x.supabase.co/rest/v1/rpc/registry_publish"
         );
         assert_eq!(call.body.unwrap()["p_version"], "0.0.3");
+    }
+
+    #[test]
+    fn publishing_renames_the_workshop_widget_so_both_copies_can_run() {
+        let mut fields = user_pack();
+        fields.insert(
+            "text".into(),
+            r#"{"tiddlers":{"a":{"text":"exports[\"user-habits\"] + <$user-habits/> </$user-habits> <$user-habits.Card/>"},"b":{"text":"<$user-habits-2/> user-habits"}}}"#.into(),
+        );
+        let shared: Vec<TwFields> =
+            serde_json::from_str(&to_registry_pack(&fields).unwrap().1).unwrap();
+        assert_eq!(
+            shared[0]["text"],
+            r#"{"tiddlers":{"a":{"text":"exports[\"registry-habits\"] + <$registry-habits/> </$registry-habits> <$registry-habits.Card/>"},"b":{"text":"<$user-habits-2/> user-habits"}}}"#
+        );
     }
 
     #[test]

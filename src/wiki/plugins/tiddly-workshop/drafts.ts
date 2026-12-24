@@ -96,11 +96,11 @@ export const listDrafts = (wiki: DraftWiki): Draft[] => {
     }
   }
   for (const title of wiki.allTitles()) {
-    const slug = title.slice(PACK_PREFIX.length);
-    if (!title.startsWith(PACK_PREFIX) || drafts.has(slug) || slug.includes("/")) continue;
-    const pack = packFields(wiki, slug);
+    const name = title.slice(PACK_PREFIX.length);
+    if (!title.startsWith(PACK_PREFIX) || name.includes("/")) continue;
+    const pack = packFields(wiki, name);
     const draft = pack && readWorkshopPack(pack);
-    if (draft) drafts.set(slug, { ...draft, notes: DEFAULT_NOTES });
+    if (draft && !drafts.has(draft.slug)) drafts.set(draft.slug, { ...draft, notes: DEFAULT_NOTES });
   }
   return [...drafts.values()].sort((a, b) => a.name.localeCompare(b.name));
 };

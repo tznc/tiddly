@@ -28,6 +28,8 @@ export interface PluginProps {
 declare const $tw: { Tiddler: new (...fields: unknown[]) => unknown };
 
 interface Host extends TwWidget {
+  document?: Document & { isTiddlyWikiFakeDom?: boolean };
+  parseTreeNode?: { tag?: string };
   attributes: Record<string, string>;
   wiki: {
     filterTiddlers(filter: string, widget: unknown): string[];
@@ -105,9 +107,19 @@ export const widget = (Base: TwWidgetClass, View: ComponentType<PluginProps>, as
       this.parentDomNode = parent;
       this.computeAttributes();
       this.execute();
-      const node = document.createElement("div");
+      const page: NonNullable<Host["document"]> = this.host.document ?? document;
+      const node = page.createElement("div");
       parent.insertBefore(node, nextSibling);
       this.domNodes.push(node);
+      if (page.isTiddlyWikiFakeDom) {
+        // An export or a PDF is text without a browser, where React cannot run.
+        node.appendChild(
+          page.createTextNode(`(<${this.host.parseTreeNode?.tag ?? "$plugin"}/> shows only in Tiddly.)`),
+        );
+        return;
+      }
+      // The workshop's stylesheets apply only below this.
+      if (assetPrefix) node.dataset.pluginAssets = assetPrefix;
       this.root = createRoot(node);
       this.readAssets();
       this.paint();
