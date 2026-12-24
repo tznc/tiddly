@@ -24,7 +24,7 @@ description: {{$:/language/Buttons/More/Hint}}
 <$reveal state=<<qualify "$:/state/popup/more">> type="popup" position="belowleft">
 	<div class="tc-drop-down tiddly-note-menu" role="menu" aria-label={{$:/language/Buttons/More/Hint}}>
 		<$let tv-config-toolbar-icons="yes" tv-config-toolbar-text="yes" tv-config-toolbar-class="tc-btn-invisible">
-			<$list filter="[all[shadows+tiddlers]tag[$:/tags/ViewToolbar]!has[draft.of]] -[[$:/core/ui/Buttons/more-tiddler-actions]]"
+			<$list filter="[all[shadows+tiddlers]tag[$:/tags/ViewToolbar]!has[draft.of]] -[[$:/core/ui/Buttons/more-tiddler-actions]] -[all[shadows+tiddlers]match[$:/plugins/tiddly-trash/ui/ButtonMoveToTrash]then[$:/core/ui/Buttons/delete]]"
 				variable="listItem"
 			>
 				<$reveal type="match" state=`$:/config/ViewToolbarButtons/Visibility/$(listItem)$` text="hide">

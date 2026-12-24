@@ -12,8 +12,9 @@ describe("the More menu of a note", () => {
   });
   afterEach(() => wiki.disposeWikiShellIframe());
 
-  const openMenu = async () => {
-    const opened = await wiki.open();
+  const openMenu = async (disabledPlugins: string[] = []) => {
+    const search = `?disabledPlugins=${encodeURIComponent(JSON.stringify(disabledPlugins))}`;
+    const opened = await wiki.open({ search });
     const { iframeBody, iframeQueries, user } = opened;
     await user.click(await iframeQueries.findByTitle("More actions", { selector: "button" }));
     await iframeQueries.findByRole("menu", { name: "More actions" });
@@ -54,5 +55,17 @@ describe("the More menu of a note", () => {
     const { user, isOpen, iframeQueries } = await openMenu();
     await user.click(iframeQueries.getByRole("navigation", { name: "Breadcrumb" }));
     await waitFor(() => expect(isOpen()).toBe(false));
+  });
+
+  it("has no Delete while the toolbar has Move to trash", async () => {
+    const { iframeQueries, names } = await openMenu();
+    expect(iframeQueries.getByRole("button", { name: "Move to trash" })).toBeTruthy();
+    expect(names()).not.toContain("Delete this tiddler");
+  });
+
+  it("has Delete when the Trash plugin is off", async () => {
+    const { iframeQueries, names } = await openMenu(["$:/plugins/tiddly-trash"]);
+    expect(iframeQueries.queryByRole("button", { name: "Move to trash" })).toBeNull();
+    expect(names()).toContain("Delete this tiddler");
   });
 });
