@@ -259,6 +259,26 @@ it.concurrent(
 );
 
 it.concurrent(
+  "keeps the app's shortcuts for the command palette and a new note while the user writes code",
+  withWorkshop(async (qa) => {
+    await qa.create("Keys");
+    await qa.editor.click();
+    for (const key of ["Control", "Meta"]) {
+      await qa.page.keyboard.press(`${key}+k`);
+      await qa.page.getByRole("dialog").waitFor();
+      await qa.page.keyboard.press("Escape");
+      await qa.page.getByRole("dialog").waitFor({ state: "detached" });
+      await qa.editor.click();
+    }
+    const source = (await qa.draft("keys"))?.source;
+    const open = (await qa.titles("[list[$:/StoryList]]")).length;
+    await qa.page.keyboard.press("Meta+n");
+    await vi.waitFor(async () => expect(await qa.titles("[list[$:/StoryList]]")).toHaveLength(open + 1), 5000);
+    expect((await qa.draft("keys"))?.source).toBe(source);
+  }),
+);
+
+it.concurrent(
   "fits on a small phone",
   withWorkshop(async (qa) => {
     await qa.create("Reading list");

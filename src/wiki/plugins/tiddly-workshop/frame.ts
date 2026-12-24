@@ -165,7 +165,10 @@ export const startFrame = (win: FrameWindow, tw: FrameTw) => {
     try {
       const { text } = inner[`${message.pack.title}/widget.js`];
       compileNamed("exports,require,$tw", String(text))(exports, load, tw);
-      widget = tw.wiki.makeWidget(tw.wiki.parseText("text/vnd.tiddlywiki", `<$${message.widget}/>`), { document });
+      widget = tw.wiki.makeWidget(
+        tw.wiki.parseText("text/vnd.tiddlywiki", `<$${message.widget} ${message.attributes}/>`),
+        { document },
+      );
       widget.widgetClasses[message.widget] = exports[message.widget];
       widget.addEventListener("tm-navigate", ({ navigateTo }) => {
         log("info", `Opens “${navigateTo}”. The preview stays on this plugin.`);

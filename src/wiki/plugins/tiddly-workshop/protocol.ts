@@ -13,6 +13,8 @@ export interface RenderMessage {
   pack: Fields;
   /** Name of the widget to show, without `<$` and `/>`. */
   widget: string;
+  /** Attributes for the widget, as written in a note. */
+  attributes: string;
   notes: Fields[];
   /** Starts from the sample notes again. Otherwise the preview keeps what the plugin saved. */
   reset: boolean;

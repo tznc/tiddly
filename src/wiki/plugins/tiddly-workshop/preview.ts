@@ -75,6 +75,7 @@ export const previewMessage = (
       pack: buildWorkshopPack(draft, undefined, compiled),
       firstLine: CODE_LINE,
       widget: widgetName(draft.slug),
+      attributes: draft.attributes ?? "",
       notes: draft.notes.filter(({ title }) => title.trim()).map((note) => ({ ...note })),
       ...options,
     },
@@ -198,7 +199,7 @@ export const useLivePreview = (draft: Draft) => {
     return () => window.clearTimeout(timer);
   }, [state, session]);
 
-  const { source, assets, name, notes } = draft;
+  const { source, assets, name, notes, attributes } = draft;
   const shownNotes = useRef(notes);
   useEffect(() => {
     if (shownNotes.current !== notes) needsReset.current = true;
@@ -207,7 +208,7 @@ export const useLivePreview = (draft: Draft) => {
     const check = () => setResult(compileJsx(latest.current.source));
     const timer = window.setTimeout(state === "ready" ? show : check, PREVIEW_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [state, show, source, assets, name, notes]);
+  }, [state, show, source, assets, name, notes, attributes]);
 
   useEffect(() => {
     const observer = new MutationObserver(() => state === "ready" && show());

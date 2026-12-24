@@ -8,6 +8,8 @@ export interface Draft extends WorkshopDraft {
   notes: SampleNote[];
   /** Marks the installed pack this draft was made from or saved to. */
   installed?: string;
+  /** Attributes the preview gives the widget, as in a note. */
+  attributes?: string;
 }
 
 export interface SampleNote {
@@ -71,6 +73,7 @@ export const parseDraft = (slug: string, text: unknown): Draft | null => {
       assets: list(value.assets, ["name", "type", "text"]),
       notes: list(value.notes, ["title", "tags", "text"]),
       ...(isText(value.installed) && { installed: value.installed }),
+      ...(isText(value.attributes) && { attributes: value.attributes }),
     };
   } catch {
     return null;
