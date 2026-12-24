@@ -83,7 +83,6 @@ test("plugins: a plugin runs only after the user approves it, as it was approved
   });
 });
 
-/* Runs like Hello, and also hangs or throws when told to. */
 const breakable = (name: string) => {
   const title = `$:/plugins/acme/${name.toLowerCase()}`;
   const text = `exports.startup = () => {
@@ -114,7 +113,6 @@ test("plugins: only the plugin that stops the wiki goes off, and safe mode is th
     await at.getByRole("button", { name: `Review ${name}` }).click();
     await at.getByRole("button", { name: "Approve and reload" }).click({ noWaitAfter: true });
   };
-  /* A page that hangs, then a new one, as after closing a frozen app. */
   const freeze = async (at: Page, name: string, start: () => Promise<unknown>) => {
     await at.evaluate((key) => localStorage.setItem(key, "freeze"), `fault-${name}`);
     await start().catch(() => undefined);
