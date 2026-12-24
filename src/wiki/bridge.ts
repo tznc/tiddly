@@ -43,6 +43,7 @@ import {
   pdfExportAnnotated as ipcPdfExportAnnotated,
   pdfSyncAnnotations as ipcPdfSyncAnnotations,
   docsExport as ipcDocsExport,
+  docsSaveData as ipcDocsSaveData,
   docsFormats as ipcDocsFormats,
   docsRender as ipcDocsRender,
   importTiddlerFiles as ipcImportTiddlerFiles,
@@ -295,6 +296,7 @@ export interface TauriBridge {
   docs_formats: () => Promise<DocTarget[]>;
   docs_render: (request: DocRequest, target: string) => Promise<string>;
   docs_export: (request: DocRequest, targets: string[], folder: string, fileStem: string) => Promise<DocExportResult[]>;
+  docs_save_data: (target: string, data: string, folder: string, fileStem: string) => Promise<DocExportResult>;
   terminal_spawn: (provider: AgentProvider, cwd: string, cols: number, rows: number) => Promise<TerminalSessionInfo>;
   terminal_write: (sessionId: string, data: string) => Promise<void>;
   terminal_resize: (sessionId: string, cols: number, rows: number) => Promise<void>;
@@ -522,6 +524,7 @@ export const bridge: TauriBridge = {
   docs_formats: () => ipcDocsFormats(),
   docs_render: (request, target) => ipcDocsRender(request, target),
   docs_export: (request, targets, folder, fileStem) => ipcDocsExport(request, targets, folder, fileStem),
+  docs_save_data: (target, data, folder, fileStem) => ipcDocsSaveData(target, data, folder, fileStem),
   terminal_spawn: (provider, cwd, cols, rows) => ipcTerminalSpawn(provider, cwd, cols, rows),
   terminal_write: (sessionId, data) => ipcTerminalWrite(sessionId, data),
   terminal_resize: (sessionId, cols, rows) => ipcTerminalResize(sessionId, cols, rows),

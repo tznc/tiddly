@@ -1,7 +1,7 @@
 title: $:/plugins/tiddly-docs/ui/ButtonExport
 tags: $:/tags/ViewToolbar
 caption: Export
-description: Export this tiddler as PDF, Word, LaTeX and more
+description: Export this tiddler as PDF, Word, TID and more
 
 \whitespace trim
 <$tiddly-docs-export-button tiddler=<<currentTiddler>>/>

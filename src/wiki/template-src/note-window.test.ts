@@ -3,6 +3,7 @@ import { installNoteWindow } from "./note-window";
 
 const STORY = "$:/StoryList";
 const HIDDEN = "$:/state/tiddly-shell/hidden-buttons";
+const CORE_EXPORT = "$:/core/ui/Buttons/export-tiddler";
 
 const start = (shell: { note?: string; canOpenWindows: boolean }) => {
   const tiddlers = new Map<string, Record<string, unknown>>();
@@ -33,12 +34,12 @@ describe("open in new window", () => {
     const { tw, openWindow } = start({ canOpenWindows: true });
     tw.rootWidget.eventListeners["tm-open-window"].forEach((listener) => listener({ tiddlerTitle: "Ana" }));
     expect(openWindow).toHaveBeenCalledExactlyOnceWith("Ana");
-    expect(tw.wiki.getTiddlerList(HIDDEN)).toEqual([]);
+    expect(tw.wiki.getTiddlerList(HIDDEN)).toEqual([CORE_EXPORT]);
   });
 
   it("is not offered where the app cannot open windows", () => {
     const { tw } = start({ canOpenWindows: false });
-    expect(tw.wiki.getTiddlerList(HIDDEN)).toEqual(["$:/core/ui/Buttons/open-window"]);
+    expect(tw.wiki.getTiddlerList(HIDDEN)).toEqual([CORE_EXPORT, "$:/core/ui/Buttons/open-window"]);
   });
 });
 

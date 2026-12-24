@@ -24,13 +24,23 @@ function setup(bridgeOverrides: Record<string, unknown> = {}) {
         error: null,
       }));
     }),
+    docs_save_data: vi.fn(async (target: string, _data: string, folder: string, stem: string) => ({
+      target,
+      path: `${folder}/${stem}.${target}`,
+      error: null,
+    })),
     ...bridgeOverrides,
   };
   (window as unknown as Host).__TW_TAURI_BRIDGE__ = bridge;
   (globalThis as Host).$tw = {
     wiki: {
       getTiddler: (title: string) =>
-        title === "Note" ? { fields: { title, type: "text/x-markdown", text: "Hello" } } : undefined,
+        title === "Note"
+          ? {
+              fields: { title, type: "text/x-markdown", text: "Hello" },
+              getFieldStrings: () => ({ title, type: "text/x-markdown", text: "Hello" }),
+            }
+          : undefined,
       renderTiddler: () => "",
     },
   };
@@ -78,6 +88,34 @@ describe("ExportButton", () => {
     ]);
     await userEvent.click(screen.getByRole("button", { name: "Open folder" }));
     expect(bridge.open_directory).toHaveBeenCalledWith("/wiki/exports");
+  });
+
+  it("exports the note's fields next to the documents", async () => {
+    const bridge = setup();
+    await openDialog();
+    expect(await screen.findByRole("group", { name: /^TiddlyWiki data/ })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "TID (.tid)", pressed: false }));
+    await userEvent.click(screen.getByRole("button", { name: "Export 2 files" }));
+    await screen.findByText("/wiki/exports/Note.tid");
+    expect(screen.getByText("/wiki/exports/Note.pdf")).toBeTruthy();
+    expect(bridge.docs_export).toHaveBeenCalledOnce();
+    expect(bridge.docs_save_data.mock.calls).toEqual([
+      ["tid", "title: Note\ntype: text/x-markdown\n\nHello", "/wiki/exports", "Note"],
+    ]);
+  });
+
+  it("shows why a note does not fit in a .tid file, and still exports the rest", async () => {
+    const bridge = setup();
+    const { wiki } = (globalThis as Host).$tw as { wiki: { getTiddler: (title: string) => object } };
+    const fields = { title: "Note", quote: "one\ntwo", text: "" };
+    wiki.getTiddler = () => ({ fields, getFieldStrings: () => fields });
+    await openDialog();
+    await userEvent.click(await screen.findByRole("button", { name: "TID (.tid)" }));
+    await userEvent.click(screen.getByRole("button", { name: "JSON" }));
+    await userEvent.click(screen.getByRole("button", { name: "Export 3 files" }));
+    expect(await screen.findByText(/cannot hold the field “quote”/)).toBeTruthy();
+    expect(await screen.findByText("/wiki/exports/Note.json")).toBeTruthy();
+    expect(bridge.docs_save_data).toHaveBeenCalledOnce();
   });
 
   it("shows the error of each failed format", async () => {

@@ -860,6 +860,17 @@ async fn docs_export(
     .map_err(|error| error.to_string())
 }
 
+/// Writes the fields of one note, which the wiki has already put into the format `target`.
+#[tauri::command]
+fn docs_save_data(
+    target: String,
+    data: String,
+    folder: String,
+    file_stem: String,
+) -> docs::ExportResult {
+    docs::save_data(&target, &data, Path::new(&folder), &file_stem)
+}
+
 fn sanitize_ics_file_name(file_name: &str) -> String {
     let base = Path::new(file_name)
         .file_name()
@@ -3051,6 +3062,7 @@ pub fn run() {
         docs_formats,
         docs_render,
         docs_export,
+        docs_save_data,
         subwiki_list,
         subwiki_add,
         subwiki_rename,

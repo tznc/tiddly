@@ -70,6 +70,20 @@ pub struct ExportResult {
     pub error: Option<String>,
 }
 
+impl ExportResult {
+    fn new(target: &str, written: Result<String, String>) -> Self {
+        let (path, error) = match written {
+            Ok(path) => (Some(path), None),
+            Err(error) => (None, Some(error)),
+        };
+        Self {
+            target: target.to_string(),
+            path,
+            error,
+        }
+    }
+}
+
 /// Sent before each target renders: `done` of `total` targets are finished.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -103,29 +117,30 @@ pub fn export_to_dir(
                 .iter()
                 .find(|(name, _)| name == target)
                 .ok_or_else(|| format!("unknown export target '{target}'"))
-                .and_then(|(_, ext)| {
-                    std::fs::create_dir_all(dir)
-                        .map_err(|error| format!("{}: {error}", dir.display()))?;
-                    let path = dir.join(format!("{stem}.{ext}"));
-                    let bytes = render(request, target)?;
-                    std::fs::write(&path, bytes)
-                        .map_err(|error| format!("{}: {error}", path.display()))?;
-                    Ok(path.display().to_string())
-                });
-            match written {
-                Ok(path) => ExportResult {
-                    target: target.clone(),
-                    path: Some(path),
-                    error: None,
-                },
-                Err(error) => ExportResult {
-                    target: target.clone(),
-                    path: None,
-                    error: Some(error),
-                },
-            }
+                .and_then(|(_, ext)| write_file(dir, &stem, ext, &render(request, target)?));
+            ExportResult::new(target, written)
         })
         .collect()
+}
+
+/// The formats that `save_data` writes. Each is also the file extension.
+const DATA_TARGETS: &[&str] = &["tid", "json", "csv"];
+
+/// Writes `data` as `<file_stem>.<target>` into `dir`, which is created if missing.
+pub fn save_data(target: &str, data: &str, dir: &Path, file_stem: &str) -> ExportResult {
+    let written = if DATA_TARGETS.contains(&target) {
+        write_file(dir, &safe_file_stem(file_stem), target, data.as_bytes())
+    } else {
+        Err(format!("unknown export target '{target}'"))
+    };
+    ExportResult::new(target, written)
+}
+
+fn write_file(dir: &Path, stem: &str, ext: &str, bytes: &[u8]) -> Result<String, String> {
+    std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    let path = dir.join(format!("{stem}.{ext}"));
+    std::fs::write(&path, bytes).map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(path.display().to_string())
 }
 
 /// A tiddler title as a file name: no path separators or characters that
@@ -303,6 +318,21 @@ mod tests {
 
     fn render_text(request: &DocRequest, target: &str) -> String {
         String::from_utf8(render(request, target).expect("render succeeds")).expect("utf-8")
+    }
+
+    #[test]
+    fn saves_note_data_under_a_safe_name() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let folder = dir.path().join("exports");
+        let saved = save_data("tid", "title: a/b", &folder, "a/b");
+        assert_eq!(saved.error, None);
+        let text = std::fs::read_to_string(folder.join("a_b.tid")).expect("file");
+        assert_eq!(text, "title: a/b");
+        let refused = save_data("exe", "x", &folder, "a");
+        assert_eq!(
+            refused.error.as_deref(),
+            Some("unknown export target 'exe'")
+        );
     }
 
     #[test]

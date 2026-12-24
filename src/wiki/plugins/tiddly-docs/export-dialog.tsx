@@ -15,14 +15,18 @@ import {
 import { Progress } from "../components/ui/progress";
 import { buildDocRequest, type DocWiki } from "./assemble";
 import { defaultTargets, exportsFolder, targetLabel, toggleTarget } from "./export-core";
+import { DATA_TARGETS, tiddlerData } from "./tiddler-data";
 
 type DocsBridge = {
   docs_formats: () => Promise<DocTarget[]>;
   docs_export: (request: DocRequest, targets: string[], folder: string, fileStem: string) => Promise<DocExportResult[]>;
+  docs_save_data: (target: string, data: string, folder: string, fileStem: string) => Promise<DocExportResult>;
   tw_get_status: () => Promise<{ wikiRootPath: string }>;
   pick_folder: () => Promise<string | null>;
   open_directory: (path: string) => Promise<void>;
 };
+
+type FieldStrings = { getFieldStrings(options: { exclude: string[] }): Record<string, string> };
 
 declare const $tw: { wiki: DocWiki };
 
@@ -36,8 +40,47 @@ const bridge = (): DocsBridge => {
 
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
+/** The sync adaptor adds these to each tiddler; they are not the note's own fields. */
+const SYNC_FIELDS = ["bag", "revision"];
+
+const PRIMARY = "border-primary bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground";
+
 type Destination = "wiki" | "choose";
 type Progress = { target: string; done: number; total: number };
+
+type FormatButtonsProps = {
+  legend: string;
+  hint?: string;
+  ids: string[];
+  selected: string[];
+  disabled: boolean;
+  onToggle: (id: string) => void;
+};
+
+function FormatButtons({ legend, hint, ids, selected, disabled, onToggle }: FormatButtonsProps): ReactElement {
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-2 text-sm font-medium">
+        {legend}
+        {hint && <span className="font-normal text-muted-foreground"> {hint}</span>}
+      </legend>
+      <div className="flex flex-wrap gap-2">
+        {ids.map((id) => (
+          <Button
+            key={id}
+            type="button"
+            aria-pressed={selected.includes(id)}
+            className={selected.includes(id) ? PRIMARY : ""}
+            disabled={disabled}
+            onClick={() => onToggle(id)}
+          >
+            {targetLabel(id)}
+          </Button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
 
 function ExportForm({ title }: { title: string }): ReactElement {
   const [formats, setFormats] = useState<string[]>([]);
@@ -56,7 +99,7 @@ function ExportForm({ title }: { title: string }): ReactElement {
         if (!live) return;
         const ids = targets.map((t) => t.id);
         setFormats(ids);
-        setSelected(defaultTargets($tw.wiki.getTiddler(title)?.fields ?? {}, ids));
+        setSelected(defaultTargets($tw.wiki.getTiddler(title)?.fields ?? {}, [...ids, ...DATA_TARGETS]));
         setWikiFolder(exportsFolder(status.wikiRootPath));
       })
       .catch((e) => live && setError(message(e)));
@@ -66,7 +109,23 @@ function ExportForm({ title }: { title: string }): ReactElement {
   }, [title]);
 
   const running = progress !== null;
+  const choice = {
+    selected,
+    disabled: running,
+    onToggle: (id: string) => setSelected(toggleTarget(selected, id, [...formats, ...DATA_TARGETS])),
+  };
   const count = selected.length;
+
+  const saveData = async (target: string, folder: string): Promise<DocExportResult> => {
+    try {
+      const tiddler = $tw.wiki.getTiddler(title) as FieldStrings | undefined;
+      if (!tiddler) throw new Error(`“${title}” is not saved yet.`);
+      const data = tiddlerData(tiddler.getFieldStrings({ exclude: SYNC_FIELDS }), target);
+      return await bridge().docs_save_data(target, data, folder, title);
+    } catch (e) {
+      return { target, path: null, error: message(e) };
+    }
+  };
 
   const run = async () => {
     setError(null);
@@ -87,7 +146,11 @@ function ExportForm({ title }: { title: string }): ReactElement {
       // One format per call, so the progress bar moves between formats.
       for (const [index, id] of selected.entries()) {
         setProgress({ target: id, done: index, total: count });
-        done.push(...(await bridge().docs_export(request, [id], target, request.title ?? title)));
+        done.push(
+          ...(DATA_TARGETS.includes(id)
+            ? [await saveData(id, target)]
+            : await bridge().docs_export(request, [id], target, request.title ?? title)),
+        );
         setResults([...done]);
       }
       setFolder(target);
@@ -101,25 +164,13 @@ function ExportForm({ title }: { title: string }): ReactElement {
   return (
     <>
       <DialogBody className="flex flex-col gap-4 py-2">
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-2 text-sm font-medium">Formats</legend>
-          <div className="flex flex-wrap gap-2">
-            {formats.map((id) => (
-              <Button
-                key={id}
-                type="button"
-                aria-pressed={selected.includes(id)}
-                className={
-                  selected.includes(id) ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90" : ""
-                }
-                disabled={running}
-                onClick={() => setSelected(toggleTarget(selected, id, formats))}
-              >
-                {targetLabel(id)}
-              </Button>
-            ))}
-          </div>
-        </fieldset>
+        <FormatButtons legend="Document" ids={formats} {...choice} />
+        <FormatButtons
+          legend="TiddlyWiki data"
+          hint="keeps every field; TID and JSON can be imported again"
+          ids={DATA_TARGETS}
+          {...choice}
+        />
         <fieldset className="flex flex-col gap-2 text-sm" disabled={running}>
           <legend className="mb-2 text-sm font-medium">Save to</legend>
           <label className="flex min-w-0 items-center gap-2">
@@ -178,7 +229,12 @@ function ExportForm({ title }: { title: string }): ReactElement {
             Open folder
           </Button>
         )}
-        <Button type="button" className="justify-center" disabled={running || count === 0 || !wikiFolder} onClick={run}>
+        <Button
+          type="button"
+          className={`justify-center ${PRIMARY}`}
+          disabled={running || count === 0 || !wikiFolder}
+          onClick={run}
+        >
           {count === 0 ? "Export" : `Export ${count} ${count === 1 ? "file" : "files"}`}
         </Button>
       </DialogFooter>
@@ -195,7 +251,7 @@ export function ExportButton({ title }: { title: string }): ReactElement {
         type="button"
         variant="ghost"
         aria-label="Export"
-        title="Export as PDF, Word, LaTeX…"
+        title="Export as PDF, Word, TID…"
         className="tc-btn-invisible !border-0 !bg-transparent !shadow-none"
         onClick={() => setOpen(true)}
       >
