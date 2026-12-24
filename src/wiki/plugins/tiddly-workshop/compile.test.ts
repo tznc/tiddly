@@ -115,4 +115,44 @@ export default function Counter({ wiki, attributes }) {
     expect(compileJsx("export default () => <a.b>x</a.c>;")).toMatchObject({ ok: false, line: 1 });
     expect(compileJsx('export default () => <a.b title="</b>"><><i>x</i ></></a.b>;').ok).toBe(true);
   });
+
+  it.each([
+    ["an empty value", "const A = () => {\n  const x = ;\n  return <p>a</p>;\n};\nexport default A;", 2],
+    ["an unclosed list", "export default () => {\n  const list = [1, 2;\n  return <p>{list}</p>;\n};", 2],
+    ["an unclosed condition", "export default () => {\n  if (true {\n    return null;\n  }\n  return <p>a</p>;\n};", 2],
+    ["an unclosed tag around others", "export default () => (\n  <ul>\n    <li>One</li>\n);", 2],
+    ["the second of two problems", "export default () => (\n  <ul>\n    <li>One</li>\n);\nconst x = ;", 2],
+  ])("points at the line of %s in an arrow component", (_name, source, line) => {
+    expect(compileJsx(source)).toMatchObject({ ok: false, line });
+  });
+
+  it("compiles TypeScript", () => {
+    const source = `interface Props { attributes: Record<string, string> }
+export default function Tag({ attributes }: Props) {
+  const tag = attributes.tag as string;
+  return <p>{tag}</p>;
+}`;
+    expect(compileJsx(source)).toMatchObject({ ok: true });
+  });
+
+  it("takes any way to export a default component", () => {
+    for (const source of [
+      'export { Button as default } from "tiddly";',
+      'import { Button } from "tiddly";\nexport { Button as default };',
+      "class Page {}\nexport default Page;",
+    ]) {
+      expect(compileJsx(source), source).toMatchObject({ ok: true });
+    }
+  });
+
+  it("refuses require() of a package, and ignores one in a comment", () => {
+    expect(compileJsx("// x = require('fs')\n/*\nrequire('fs') */\nexport default () => null;").ok).toBe(true);
+    for (const code of ['require("$:/core/modules/utils/utils.js")', "require('fs')", 'import("fs")']) {
+      expect(compileJsx(`export default () => null;\nconst x = ${code};`), code).toMatchObject({
+        ok: false,
+        line: 2,
+        message: expect.stringContaining('is not available. Import from "react" or "tiddly".'),
+      });
+    }
+  });
 });

@@ -1,4 +1,4 @@
-import { jsxLanguage } from "@codemirror/lang-javascript";
+import { tsxLanguage } from "@codemirror/lang-javascript";
 
 export const LOOP_LIMIT_MS = 1000;
 
@@ -10,7 +10,7 @@ const LOOPS = new Set(["WhileStatement", "ForStatement", "DoStatement"]);
  */
 export const guardLoops = (source: string): string => {
   const inserts: { at: number; text: string }[] = [];
-  jsxLanguage.parser.parse(source).iterate({
+  tsxLanguage.parser.parse(source).iterate({
     enter: ({ name, node }) => {
       if (!LOOPS.has(name)) return;
       const body = name === "DoStatement" ? node.firstChild?.nextSibling : node.lastChild;

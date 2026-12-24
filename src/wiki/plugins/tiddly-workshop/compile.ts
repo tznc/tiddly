@@ -1,5 +1,5 @@
 import { transform } from "sucrase";
-import { findSyntaxProblem } from "./syntax";
+import { readSyntax } from "./syntax";
 
 export type CompileResult =
   { ok: true; code: string } | { ok: false; message: string; line: number | null; column: number | null };
@@ -19,27 +19,29 @@ const fail = (message: string, line: number | null = null, column: number | null
  * It never runs the source. The result expects `kit`, `exports` and `require` in scope.
  */
 export const compileJsx = (source: string): CompileResult => {
+  const { tag, errorLine, imports } = readSyntax(source);
+  // An error before the tag can be why the tag looks unclosed.
+  const tagFirst = tag && (errorLine === null || errorLine >= tag.line);
   let code: string;
   try {
     ({ code } = transform(source, {
-      transforms: ["jsx", "imports"],
+      transforms: ["jsx", "typescript", "imports"],
       jsxPragma: "kit.React.createElement",
       jsxFragmentPragma: "kit.React.Fragment",
+      keepUnusedImports: true,
       production: true,
     }));
   } catch (error) {
+    if (tagFirst) return fail(tag.message, tag.line);
     const { message, loc } = error as Error & { loc?: { line: number; column: number } };
-    return fail(message.replace(/\s*\(\d+:\d+\)$/, ""), loc?.line ?? null, loc?.column ?? null);
+    // The compiler often notices the mistake only lines later, or blames the start of the function.
+    const line = errorLine ?? loc?.line ?? null;
+    return fail(message.replace(/\s*\(\d+:\d+\)$/, ""), line, line === loc?.line ? (loc?.column ?? null) : null);
   }
-  const { tag, errorLine } = findSyntaxProblem(source);
-  if (tag) return fail(tag.message, tag.line);
-  // Read from the compiled code: there every import is a `require` call, and one in a string is not.
-  for (const [, name] of code.matchAll(/(?:^|[=;(])\s*require\('([^']+)'\)/gm)) {
-    if (Object.hasOwn(IMPORTS, name)) continue;
-    const line = source.split("\n").findIndex((text) => text.includes(`"${name}"`) || text.includes(`'${name}'`));
-    return fail(`"${name}" is not available. Import from "react" or "tiddly".`, line + 1 || null);
-  }
-  if (!/\bexports\.\s*default\s*=/.test(code)) {
+  if (tagFirst) return fail(tag.message, tag.line);
+  const unknown = imports.find(({ name }) => !Object.hasOwn(IMPORTS, name));
+  if (unknown) return fail(`"${unknown.name}" is not available. Import from "react" or "tiddly".`, unknown.line);
+  if (!/\bexports\.\s*default\s*=|\w+From\(\w+, 'default',/.test(code)) {
     return fail("Export your component: export default function MyPlugin() { … }");
   }
   try {

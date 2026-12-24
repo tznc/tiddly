@@ -80,7 +80,7 @@ export const CodeEditor = ({
           indentOnInput(),
           bracketMatching(),
           highlightActiveLine(),
-          javascript({ jsx: true }),
+          javascript({ jsx: true, typescript: true }),
           syntaxHighlighting(highlight),
           errorLine,
           look,
