@@ -28,6 +28,7 @@ jobs:
           # Keep the verified sources in step with LemmaScript-files.txt.
           echo "lean=$(scripts/ci/changed.sh "$BASE" "$GITHUB_SHA" \
             LemmaScript-files.txt lakefile.lean lake-manifest.json lean-toolchain ':(glob)**/*.lean' \
+            src/wiki/plugins/tiddly-srs/srs-core.ts \
             src/wiki/plugins/tiddly-history/diff.ts \
             src/wiki/plugins/tiddly-pdf/snapshot-gc.ts \
             src/wiki/plugins/tiddly-trash/trash-core.ts \

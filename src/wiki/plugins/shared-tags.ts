@@ -1,3 +1,5 @@
+//@ lean-module shared-tags
+
 export interface TagTreeNode {
   name: string;
   path: string;
@@ -34,11 +36,21 @@ export function stringifyTwList(items: string[]): string {
   return items.map((item) => (item.includes(" ") ? `[[${item}]]` : item)).join(" ");
 }
 
+//@ extern
+function trimTag(tag: string): string {
+  return tag.trim();
+}
+
 export function uniqueTags(tags: string[]): string[] {
-  return Array.from(new Set(tags.map((tag) => tag.trim()).filter(Boolean)));
+  //@ verify
+  //@ ensures forall(t: string, \result.includes(t) <==> t !== "" && exists(tag: string, tags.includes(tag) && trimTag(tag) === t))
+  //@ ensures forall(i: nat, forall(j: nat, i < j && j < \result.length ==> \result[i] !== \result[j]))
+  return [...new Set(tags.map((tag) => trimTag(tag)).filter((tag) => tag !== ""))];
 }
 
 export function mergeTagLists(base: string[], additions: string[]): string[] {
+  //@ verify
+  //@ ensures forall(t: string, \result.includes(t) <==> t !== "" && exists(tag: string, (base.includes(tag) || additions.includes(tag)) && trimTag(tag) === t))
   return uniqueTags([...base, ...additions]);
 }
 
