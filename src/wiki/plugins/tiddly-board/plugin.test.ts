@@ -58,7 +58,7 @@ describe("tiddly-board plugin", () => {
     const kind = listNoteTypes(tw.wiki).find((type) => type.name === "Board")!;
     expect(kind).toMatchObject({ icon: "square-kanban", command: "New board" });
     createNote(tw, tw.rootWidget, kind);
-    const { text, tags } = tw.wiki.getTiddler("Untitled board")!.fields;
+    const { text, tags } = tw.wiki.getTiddler("Untitled")!.fields;
     expect(tags).toEqual([BOARD_TAG]);
     expect(parseBoard({ text: String(text), type: "" }).columns.map((column) => column.name)).toEqual([
       "To do",
