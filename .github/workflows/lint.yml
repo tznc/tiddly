@@ -50,7 +50,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
-          echo "rust=$(scripts/ci/changed.sh "$BASE" "$GITHUB_SHA" ':(glob)src-tauri/**' ':(glob)tests/fixtures/**' \
+          echo "rust=$(scripts/ci/changed.sh "$BASE" "$GITHUB_SHA" ':(glob)src-tauri/**' \
             .github/workflows/lint.yml scripts/ci/changed.sh scripts/ci/apt-install.sh)" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         if: steps.diff.outputs.rust == 'true'
