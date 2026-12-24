@@ -168,7 +168,7 @@ function ActionRow({ action, onChange, onRemove, onMove, canMoveUp, canMoveDown 
         <Button
           type="button"
           variant="ghost"
-          className="h-6 px-2 text-xs"
+          size="icon"
           aria-label="Move up"
           disabled={!canMoveUp}
           onClick={() => onMove(-1)}
@@ -178,7 +178,7 @@ function ActionRow({ action, onChange, onRemove, onMove, canMoveUp, canMoveDown 
         <Button
           type="button"
           variant="ghost"
-          className="h-6 px-2 text-xs"
+          size="icon"
           aria-label="Move down"
           disabled={!canMoveDown}
           onClick={() => onMove(1)}

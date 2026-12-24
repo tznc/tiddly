@@ -258,6 +258,10 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
         <TiddlerImportDropzone
           onImported={reloadFromDisk}
           onReviewPlugins={() => openSettings()}
+          getWorkshop={() => {
+            const frame = iframeRef.current;
+            return frame?.contentDocument?.querySelector(".tiddly-workshop") ? frame.contentWindow : null;
+          }}
           wikiDocument={wikiDocument}
         />
         {pluginReview}

@@ -125,7 +125,7 @@ export function TableToolbar({ editor }: TableToolbarProps) {
                 disabled={disabled}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => run(editor)}
-                className={`flex h-7 w-7 items-center justify-center rounded-[6px] transition-colors disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent ${
+                className={`flex size-(--icon-button) items-center justify-center rounded-[6px] transition-colors disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent ${
                   danger ? "text-destructive hover:bg-destructive/8" : "text-foreground hover:bg-foreground/6"
                 }`}
               >

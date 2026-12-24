@@ -268,7 +268,8 @@ function RecentWikisPickerModal({ wikis, onClose, onPick, isMutating }: RecentWi
           </h2>
           <Button
             aria-label="Close"
-            className="size-9 rounded-full border-0 p-0 text-muted-foreground"
+            size="icon"
+            className="rounded-full text-muted-foreground"
             onClick={onClose}
             type="button"
             variant="ghost"

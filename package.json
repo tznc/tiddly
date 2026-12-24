@@ -12,7 +12,8 @@
     "collab": false,
     "cite": false,
     "canvas": false,
-    "srs": false
+    "srs": false,
+    "workshop": false
   },
   "scripts": {
     "dev": "vite",
