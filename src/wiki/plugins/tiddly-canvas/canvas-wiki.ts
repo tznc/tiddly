@@ -38,8 +38,8 @@ export const writeState = (stateTitle: string, text: string): void => {
 export const openCanvas = (title: string): void => writeState(CANVAS_OPEN_STATE_TITLE, title);
 
 export const createCanvas = (): string => {
-  let title = "Untitled canvas";
-  for (let n = 2; $tw.wiki.tiddlerExists(title); n++) title = `Untitled canvas ${n}`;
+  let title = "Untitled";
+  for (let n = 2; $tw.wiki.tiddlerExists(title); n++) title = `Untitled ${n}`;
   $tw.wiki.addTiddler(new $tw.Tiddler({ title, tags: CANVAS_TAG, type: "application/json", text: "{}" }));
   return title;
 };

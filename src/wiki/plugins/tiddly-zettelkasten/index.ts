@@ -132,7 +132,7 @@ NewZettelWidget.prototype.invokeAction = function (this: WidgetInstance & NewZet
   const zettelType: ZettelType = normalizeZettelType(this.zettelType) ?? DEFAULT_ZETTEL_TYPE;
   const existingTitles = new Set(wiki.filterTiddlers("[all[tiddlers]]"));
   const id = generateZettelId(new Date(), existingZettelIds(wiki));
-  const title = uniqueZettelTitle("New Zettel", existingTitles);
+  const title = uniqueZettelTitle("Untitled", existingTitles);
   const nowStamp = $tw.utils.stringifyDate(new Date());
   wiki.addTiddler(
     new $tw.Tiddler({

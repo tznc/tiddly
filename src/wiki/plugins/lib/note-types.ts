@@ -157,9 +157,12 @@ const userTitle = (pattern: string, formatDate: (template: string) => string): s
   return title.startsWith("$:/") ? "" : title;
 };
 
-/** No text and no tags. A note whose text has not loaded yet is not blank. */
+/** A plain note with no text and no tags. A note whose text has not loaded yet is not blank. */
 const isBlank = (fields: Fields | undefined): boolean =>
-  typeof fields?.text === "string" && !fields.text.trim() && !String(fields.tags ?? "");
+  typeof fields?.text === "string" &&
+  !fields.text.trim() &&
+  !String(fields.tags ?? "") &&
+  (fields.type || PLAIN_NOTE.fields.type) === PLAIN_NOTE.fields.type;
 
 /**
  * Creates a tiddler of this kind. Returns the title to open, or null when the kind's own
@@ -173,7 +176,8 @@ export const createNote = (
 ): string | null => {
   const { wiki } = tw;
   const formatDate = (template: string) => tw.utils.formatDateString(now, template);
-  const base = userTitle(type.titlePattern, formatDate) || userTitle(type.name, formatDate) || UNTITLED;
+  const base =
+    userTitle(type.titlePattern, formatDate) || (type.reuse === "any" && userTitle(type.name, formatDate)) || UNTITLED;
   const taken = (title: string) => wiki.tiddlerExists(title) || wiki.isShadowTiddler(title);
   const reusable = (title: string) =>
     !type.actions && (type.reuse === "any" || (type.reuse === "blank" && isBlank(wiki.getTiddler(title)?.fields)));

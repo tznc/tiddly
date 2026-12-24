@@ -1366,7 +1366,7 @@ function TagTreeItem({
           <button
             type="button"
             className={cn(
-              "mr-0.5 inline-grid size-(--icon-size) shrink-0 place-items-center bg-transparent border-0 p-0 transition-transform duration-150 text-muted-foreground",
+              "inline-grid size-(--icon-size) shrink-0 place-items-center bg-transparent border-0 p-0 transition-transform duration-150 text-muted-foreground/75",
               !isOpen && "-rotate-90",
             )}
             onClick={(event) => {
