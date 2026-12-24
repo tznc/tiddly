@@ -19,20 +19,6 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  ast-grep:
-    name: lint / ast-grep
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "22"
-          cache: npm
-      - run: npm ci --ignore-scripts
-      - run: npx ast-grep test --skip-snapshot-tests
-      - run: npx ast-grep scan
-
   js:
     name: lint / js
     runs-on: ubuntu-24.04
@@ -47,6 +33,8 @@ jobs:
       - run: npx biome format
       - run: npx eslint .
       - run: npx oxlint .
+      - run: npx ast-grep test --skip-snapshot-tests
+      - run: npx ast-grep scan
 
   rust:
     name: lint / rust
@@ -62,7 +50,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
-          echo "rust=$(scripts/ci/changed.sh "$BASE" "$GITHUB_SHA" ':(glob)src-tauri/**' \
+          echo "rust=$(scripts/ci/changed.sh "$BASE" "$GITHUB_SHA" ':(glob)src-tauri/**' ':(glob)tests/fixtures/**' \
             .github/workflows/lint.yml scripts/ci/changed.sh scripts/ci/apt-install.sh)" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         if: steps.diff.outputs.rust == 'true'
