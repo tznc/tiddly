@@ -146,4 +146,17 @@ describe("adding a plugin from a file", () => {
     expect(seen).toHaveBeenCalledOnce();
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
+
+  it("leaves every file dropped on the plugin workshop to the workshop", async () => {
+    vi.stubEnv("MODE", "web");
+    const wikiDocument = openFrame();
+    wikiDocument.body.className = "tiddly-workshop";
+    const seen = vi.fn();
+    wikiDocument.body.addEventListener("drop", seen);
+    render(<TiddlerImportDropzone wikiDocument={wikiDocument} />);
+    drop(wikiDocument, [fileOf("data.json", "{}")]);
+    expect(seen).toHaveBeenCalledOnce();
+    expect(screen.queryByText("Drop to import")).toBeNull();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
 });

@@ -430,6 +430,83 @@ describe("home integration", () => {
     await waitFor(() => expect(headings()).toEqual(["Spice"]));
   });
 
+  const openWideGrid = async () => {
+    const session = await openTiles('<$tile note="Dune"/>');
+    const { iframeDoc, iframeWin, user, button } = session;
+    const inFrame = iframeWin as unknown as {
+      HTMLElement: typeof HTMLElement;
+      MouseEvent: typeof MouseEvent;
+      $tw: { wiki: { getTiddlerText(title: string): string } };
+    };
+    inFrame.HTMLElement.prototype.setPointerCapture = () => {};
+    Object.defineProperty(inFrame.HTMLElement.prototype, "offsetHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return parseFloat(this.style.height) || 200;
+      },
+    });
+    const readStyle = iframeWin.getComputedStyle.bind(iframeWin);
+    iframeWin.getComputedStyle = (element, pseudo) =>
+      element.classList.contains("home-grid-body")
+        ? ({ gridTemplateColumns: "300px 300px 300px", columnGap: "16px" } as CSSStyleDeclaration)
+        : readStyle(element, pseudo);
+    await user.click(await button("Done"));
+    await user.click(await button("Edit tiles"));
+    const card = () => iframeDoc.querySelector<HTMLElement>(".home-widget-card")!;
+    const corner = () => session.iframeQueries.findByRole("button", { name: /^Resize Dune/ });
+    const point = async (type: string, clientX: number, clientY: number) =>
+      fireEvent(await corner(), new inFrame.MouseEvent(type, { bubbles: true, button: 0, clientX, clientY }));
+    const savesTile = (tile: string) =>
+      waitFor(() => expect(inFrame.$tw.wiki.getTiddlerText("Reading")).toContain(tile));
+    const shape = () => [card().dataset.size ?? "", card().style.height];
+    return { ...session, corner, point, savesTile, shape };
+  };
+
+  it("resizes a tile by its corner, and Escape or a change elsewhere does not spoil it", async () => {
+    const { iframeDoc, iframeWin, point, savesTile, shape } = await openWideGrid();
+    await point("pointerdown", 300, 200);
+    await point("pointermove", 420, 205);
+    expect(shape()).toEqual(["", ""]);
+    await point("pointermove", 500, 331);
+    expect(shape()).toEqual(["wide", "340px"]);
+    fireEvent.keyDown(iframeDoc.body, { key: "Escape" });
+    expect(shape()).toEqual(["", ""]);
+
+    await point("pointerdown", 300, 200);
+    await point("pointermove", 500, 200);
+    await changeAnotherNote(iframeWin);
+    await point("pointermove", 900, 260);
+    await point("pointerup", 900, 260);
+    await savesTile('<$tile height="260" size="full" note="Dune"/>');
+
+    await point("pointerdown", 900, 260);
+    await point("pointermove", 300, 0);
+    await point("pointerup", 300, 0);
+    await savesTile('<$tile height="100" note="Dune"/>');
+    await waitFor(() => expect(shape()).toEqual(["", "100px"]));
+  });
+
+  it("resizes a tile with the arrow keys, and Enter or a double click fits it to its content again", async () => {
+    const { iframeDoc, user, corner, savesTile, shape } = await openWideGrid();
+    const focusCorner = async () => (await corner()).focus();
+    await focusCorner();
+    await user.keyboard("{ArrowDown}");
+    await savesTile('<$tile height="220" note="Dune"/>');
+    await waitFor(async () => expect(iframeDoc.activeElement).toBe(await corner()));
+    await user.keyboard("{ArrowRight}");
+    await savesTile('<$tile size="wide" height="220" note="Dune"/>');
+    await waitFor(async () => expect(iframeDoc.activeElement).toBe(await corner()));
+    await user.keyboard("{Enter}");
+    await savesTile('<$tile size="wide" note="Dune"/>');
+
+    await focusCorner();
+    await user.keyboard("{ArrowUp}");
+    await savesTile('<$tile height="180" size="wide" note="Dune"/>');
+    await user.dblClick(await corner());
+    await savesTile('<$tile size="wide" note="Dune"/>');
+    await waitFor(() => expect(shape()).toEqual(["wide", ""]));
+  });
+
   it("fills an empty dashboard without anyone writing a filter", async () => {
     const { iframeDoc, iframeQueries, user } = await openHome({
       Reading: { ...DASHBOARD_FIELDS, text: dashboardText() },

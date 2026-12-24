@@ -137,7 +137,8 @@ function OpenNote({ title, openNote }: { title: string; openNote: (title: string
     <Button
       type="button"
       variant="ghost"
-      className="-my-1 size-8 shrink-0 justify-center p-0 text-muted-foreground"
+      size="icon"
+      className="-my-1 text-muted-foreground"
       aria-label={`Open the note ${title}`}
       title="Open note"
       onClick={() => openNote(title)}

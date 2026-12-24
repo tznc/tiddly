@@ -69,6 +69,7 @@ export function ShareButton({ onOpen }: { onOpen?: (title: string) => void }): R
     <>
       <Button
         variant="ghost"
+        size="icon"
         className="text-muted-foreground"
         aria-label="Share"
         title="Share this wiki"

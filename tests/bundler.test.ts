@@ -171,6 +171,10 @@ const widgetBundleCases: WidgetBundleCase[] = [
     moduleTitle: "$:/plugins/tiddly-workflows/workflows.js",
     browserExportKeys: ["tiddly-workflows-page"],
   },
+  {
+    moduleTitle: "$:/plugins/tiddly-workshop/workshop.js",
+    browserExportKeys: ["tiddly-workshop"],
+  },
 ];
 
 function evalWidgetBundle(

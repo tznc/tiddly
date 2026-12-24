@@ -11,7 +11,7 @@ title: $:/core/ui/PageTemplate
 <$tiddly-header/>
 <$tiddly-cmdk/>
 </$list>
-<div class="flex min-h-0 flex-1 overflow-hidden">
+<div class="relative flex min-h-0 flex-1 overflow-hidden">
 <$list filter="[[$:/state/tiddly-shell/note-window]!is[tiddler]]" variable="wholePage"><$tiddly-sidebar/></$list>
 <div class="tiddly-main flex min-h-0 min-w-0 flex-1">
 <$list filter="[all[shadows+tiddlers]tag[$:/tags/tiddly/MainPane]!has[draft.of]]" variable="listItem">
