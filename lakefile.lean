@@ -29,6 +29,11 @@ lean_lib TrashCore where
   roots := #[`«trash-core.types», `«trash-core.spec», `«trash-core.def», `«trash-core.proof»]
 
 @[default_target]
+lean_lib OrgOutline where
+  srcDir := "src/wiki/plugins/tiddly-org"
+  roots := #[`«org-outline.types», `«org-outline.spec», `«org-outline.def», `«org-outline.proof»]
+
+@[default_target]
 lean_lib BulletsCore where
   srcDir := "src/wiki/plugins/tiddly-bullets"
   roots := #[`«bullets-core.spec», `«bullets-core.def», `«bullets-core.proof»]
