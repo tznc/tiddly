@@ -14,25 +14,23 @@ it("captures opening the canvas pane beside the story river", async () => {
 
   await clickNewNote(iframeQueries, user, "Canvas");
   const select = await iframeQueries.findByRole("combobox", { name: "Canvas" });
-  expect((select as HTMLSelectElement).value).toBe("Untitled canvas");
+  expect((select as HTMLSelectElement).value).toBe("Untitled");
   await iframeQueries.findByText(/drag a tiddler from the story river/i);
   await captureDocument(iframeDoc, {
     name: "tiddly-canvas-01-pane-open",
     expectations: [
-      "A canvas pane sits between the sidebar and the story river, with 'Untitled canvas' in its switcher.",
+      "A canvas pane sits between the sidebar and the story river, with 'Untitled' in its switcher.",
       "The pane shows the empty-state hint about dragging a tiddler from the story river.",
       "The story river is still visible to the right of the pane.",
     ],
   });
 
   await user.click(iframeQueries.getByRole("button", { name: "New canvas" }));
-  await iframeQueries.findByRole("option", { name: "Untitled canvas 2" });
-  expect((iframeQueries.getByRole("combobox", { name: "Canvas" }) as HTMLSelectElement).value).toBe(
-    "Untitled canvas 2",
-  );
+  await iframeQueries.findByRole("option", { name: "Untitled 2" });
+  expect((iframeQueries.getByRole("combobox", { name: "Canvas" }) as HTMLSelectElement).value).toBe("Untitled 2");
   await captureDocument(iframeDoc, {
     name: "tiddly-canvas-02-new-canvas",
-    expectations: ["The canvas switcher now shows 'Untitled canvas 2'."],
+    expectations: ["The canvas switcher now shows 'Untitled 2'."],
   });
 
   await user.click(iframeQueries.getByRole("button", { name: "Close canvas" }));

@@ -34,12 +34,12 @@ describe("CanvasPane", () => {
 
   it("creates a new canvas with a free title and opens it", async () => {
     const store = installFakeWiki();
-    seedCanvas(store, "Untitled canvas");
-    store.set(CANVAS_OPEN_STATE_TITLE, new FakeTiddler({ title: CANVAS_OPEN_STATE_TITLE, text: "Untitled canvas" }));
+    seedCanvas(store, "Untitled");
+    store.set(CANVAS_OPEN_STATE_TITLE, new FakeTiddler({ title: CANVAS_OPEN_STATE_TITLE, text: "Untitled" }));
     render(<CanvasPane />);
     await userEvent.click(screen.getByRole("button", { name: "New canvas" }));
-    expect(store.get("Untitled canvas 2")?.fields.tags).toBe(CANVAS_TAG);
-    expect(openState(store)).toBe("Untitled canvas 2");
+    expect(store.get("Untitled 2")?.fields.tags).toBe(CANVAS_TAG);
+    expect(openState(store)).toBe("Untitled 2");
   });
 
   it("closes the pane", async () => {

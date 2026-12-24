@@ -304,9 +304,9 @@ describe("home integration", () => {
   it("creates a dashboard from the sidebar with its name ready to edit, then moves it to the Trash", async () => {
     const { iframeQueries, iframeWin, user } = await openHome();
     await user.click(await iframeQueries.findByRole("button", { name: "New dashboard" }));
-    const name = await iframeQueries.findByRole("textbox", { name: "Dashboard name" });
+    const name = (await iframeQueries.findByRole("textbox", { name: "Dashboard name" })) as HTMLInputElement;
     await waitFor(() => expect(name.ownerDocument.activeElement).toBe(name));
-    await user.clear(name);
+    expect([name.value, name.placeholder]).toEqual(["", "New dashboard"]);
     await user.keyboard("GettingStarted{Enter}");
     expect((await iframeQueries.findByRole("alert")).textContent).toMatch(/already exists/);
     await user.clear(name);
@@ -335,9 +335,9 @@ describe("home integration", () => {
     expect(drawing("Dashboard")).not.toBe(drawing("Canvas"));
     expect(drawing("Dashboard")).not.toBe(drawing("Note"));
     await user.click(item);
-    const name = await iframeQueries.findByRole("textbox", { name: "Dashboard name" });
+    const name = (await iframeQueries.findByRole("textbox", { name: "Dashboard name" })) as HTMLInputElement;
     await waitFor(() => expect(name.ownerDocument.activeElement).toBe(name));
-    await user.clear(name);
+    expect([name.value, name.placeholder]).toEqual(["", "New dashboard"]);
     await user.keyboard("Reading{Enter}");
     await waitFor(() => expect(storyList(iframeWin)).toEqual(["Reading"]));
   });
@@ -347,6 +347,16 @@ describe("home integration", () => {
     iframeWin.dispatchEvent(new CustomEvent("tiddly-ui-cmdk-open"));
     await user.click(await iframeQueries.findByRole("option", { name: "New dashboard" }));
     await waitFor(() => expect(storyList(iframeWin)).toEqual(["New dashboard"]));
+  });
+
+  it("keeps the name of a new dashboard that is left blank", async () => {
+    const { iframeQueries, iframeWin, user } = await openHome();
+    await user.click(await iframeQueries.findByRole("button", { name: "New dashboard" }));
+    const name = await iframeQueries.findByRole("textbox", { name: "Dashboard name" });
+    await waitFor(() => expect(name.ownerDocument.activeElement).toBe(name));
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(focusedText(iframeWin)).toBe("New dashboard"));
+    expect(iframeQueries.queryByRole("alert")).toBeNull();
   });
 
   it("moves, resizes and removes tiles on Home with the keyboard, and puts a removed tile back", async () => {
@@ -642,7 +652,7 @@ describe("home integration", () => {
     await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
     river = scrolledRiver(iframeDoc);
     await user.click(await iframeQueries.findByRole("button", { name: "New Zettel" }));
-    await waitFor(() => expect(storyList(iframeWin)[0]).toBe("New Zettel"));
+    await waitFor(() => expect(storyList(iframeWin)[0]).toBe("Untitled"));
     await waitFor(() => expect(river.scrollTop).toBe(0));
   });
 
