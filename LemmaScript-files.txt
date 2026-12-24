@@ -6,3 +6,4 @@ src/wiki/plugins/tiddly-bullets/bullets-core.ts
 src/wiki/plugins/tiddly-calendar/calendar-core.ts
 src/wiki/plugins/tiddly-zettelkasten/zettel-core.ts
 src/wiki/plugins/tiddly-tree/tree-core.ts
+src/wiki/plugins/tiddly-board/move-lines.ts

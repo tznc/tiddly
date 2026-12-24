@@ -57,3 +57,8 @@ lean_lib ZettelCore where
 lean_lib TreeCore where
   srcDir := "src/wiki/plugins/tiddly-tree"
   roots := #[`«tree-core.types», `«tree-core.spec», `«tree-core.def», `«tree-core.proof»]
+
+@[default_target]
+lean_lib BoardMoveLines where
+  srcDir := "src/wiki/plugins/tiddly-board"
+  roots := #[`«board-move-lines.types», `«board-move-lines.spec», `«board-move-lines.def», `«board-move-lines.proof»]

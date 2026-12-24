@@ -4,6 +4,8 @@
  * move or replace whole lines, so two people's edits to a board merge line by line.
  */
 
+import { moveLines } from "./move-lines";
+
 export const BOARD_TAG = "$:/tags/Board";
 /** Markdown storage turns a board's wikitext into this type. */
 export const MARKDOWN = "text/x-markdown";
@@ -184,16 +186,11 @@ const findCard = (board: Board, key: string) =>
   board.columns.flatMap((column) => column.cards).find((card) => card.key === key);
 const findColumn = (board: Board, key: string) => board.columns.find((column) => column.key === key);
 
-/** Puts `block` in `column` before its card `index`, or after its last card. Skips the lines of `moved`. */
-const insertCard = (
-  source: BoardSource,
-  column: BoardColumn,
-  index: number,
-  block: string[],
-  moved?: BoardCard,
-): string => {
+/** Puts `card`, a new line or a card of the board, in `column` before its card `index`, or after its last card. */
+const insertCard = (source: BoardSource, column: BoardColumn, index: number, card: string | BoardCard): string => {
+  const moved = typeof card === "string" ? undefined : card;
   const lines = linesOf(source);
-  const others = column.cards.filter((card) => card !== moved);
+  const others = column.cards.filter((other) => other !== moved);
   let at = others[index]?.start ?? others[others.length - 1]?.end;
   let lead: string[] = [];
   if (at === undefined) {
@@ -203,14 +200,9 @@ const insertCard = (
     // A list line straight after a paragraph would be read as part of that paragraph.
     if (at > column.start + 1) lead = [""];
   }
-  if (moved && at >= moved.start && at <= moved.end) return source.text;
-  const keep = (from: number) => !moved || from < moved.start || from >= moved.end;
-  return [
-    ...lines.slice(0, at).filter((_line, i) => keep(i)),
-    ...lead,
-    ...block,
-    ...lines.slice(at).filter((_line, i) => keep(i + at)),
-  ].join("\n");
+  if (typeof card === "string") return [...lines.slice(0, at), ...lead, card, ...lines.slice(at)].join("\n");
+  if (at >= card.start && at <= card.end) return source.text;
+  return moveLines(lines, card.start, card.end, at, lead).join("\n");
 };
 
 /** Moves a card. `index` is its place among the column's other cards. */
@@ -219,14 +211,14 @@ export const moveCard = (source: BoardSource, cardKey: string, columnKey: string
   const card = findCard(board, cardKey);
   const column = findColumn(board, columnKey);
   if (!card || !column) return source.text;
-  return insertCard(source, column, index, linesOf(source).slice(card.start, card.end), card);
+  return insertCard(source, column, index, card);
 };
 
 export const addCard = (source: BoardSource, columnKey: string, title: string): string => {
   const column = findColumn(parseBoard(source), columnKey);
   const syntax = syntaxOf(source);
   if (!column) return source.text;
-  return insertCard(source, column, column.cards.length, [`${syntax.bullet} ${syntax.writeLink(title)}`]);
+  return insertCard(source, column, column.cards.length, `${syntax.bullet} ${syntax.writeLink(title)}`);
 };
 
 const withoutLines = (source: BoardSource, range: Lines | undefined): string =>
