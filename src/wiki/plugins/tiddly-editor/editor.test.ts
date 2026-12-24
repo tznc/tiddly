@@ -61,6 +61,39 @@ describe("tiddly-editor slash helpers", () => {
   });
 });
 
+describe("a widget typed into a note", () => {
+  const enterAfter = (text: string) => {
+    const editor = new TiptapEditor({
+      extensions: [StarterKit, ...wikitextExtensions("My Page")],
+      content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] },
+    });
+    editor.commands.setTextSelection(text.length + 1);
+    editor.commands.keyboardShortcut("Enter");
+    editor.commands.insertContent("Next");
+    const { content = [] } = editor.getJSON();
+    editor.destroy();
+    return content.map(({ type, attrs, content: inner }) => [
+      type,
+      attrs?.tag ?? inner?.map((node) => ("text" in node ? node.text : "")).join(""),
+      attrs?.attrsSource,
+    ]);
+  };
+
+  it("becomes the widget when its line is finished", () => {
+    expect(enterAfter('<$user-books tag="a > b"/>')).toEqual([
+      ["widgetBlock", "user-books", 'tag="a > b"'],
+      ["paragraph", "Next", undefined],
+    ]);
+  });
+
+  it.each(["See <$user-books/>", "<$user-books>", "<$list filter='a/>"])("leaves %s alone", (text) => {
+    expect(enterAfter(text)).toEqual([
+      ["paragraph", text, undefined],
+      ["paragraph", "Next", undefined],
+    ]);
+  });
+});
+
 describe("tiddly-editor mode predicates", () => {
   it("detects editor readonly field", () => {
     expect(isReadonlyEditor({ "editor.readonly": "yes" })).toBe(true);
