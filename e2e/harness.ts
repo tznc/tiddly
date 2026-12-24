@@ -35,7 +35,8 @@ export interface Running {
 export async function launch(name: string): Promise<Running> {
   const root = mkdtempSync(join(tmpdir(), `tiddly-e2e-${name}-`));
   const home = join(root, "home");
-  mkdirSync(home);
+  // `chooseFolder` writes its bookmark here. GTK watches the folder from the start.
+  mkdirSync(join(home, ".config/gtk-3.0"), { recursive: true });
   const socket = join(root, "pw.sock");
   const log = createWriteStream(join(root, "app.log"));
   const proc = spawn(appBinary, [], {

@@ -130,11 +130,12 @@ export function CardToolbar({
                       <Toolbar.Button asChild>
                         <Button
                           variant="ghost"
+                          size="icon"
                           aria-label={label}
                           // Not `disabled`: the button keeps its tooltip, and keeps focus when a move reaches the end.
                           aria-disabled={Boolean(disabled[id])}
                           className={cn(
-                            "shrink-0 justify-center text-muted-foreground aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent max-lg:min-h-[40px] max-lg:min-w-[40px] pointer-coarse:min-h-[40px] pointer-coarse:min-w-[40px]",
+                            "text-muted-foreground aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent",
                             id === "delete" && "hover:text-destructive",
                           )}
                           onClick={() => {

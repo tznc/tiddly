@@ -40,7 +40,7 @@ export const showsAsCard = (attrs: { title: string; template: string | null; typ
   !attrs.template && attrs.type !== EXCALIDRAW_TYPE;
 
 const iconButton =
-  "inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-foreground/5 hover:text-foreground";
+  "inline-flex size-(--icon-button) shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-foreground/5 hover:text-foreground";
 
 /**
  * A block-level transclusion in the editor: folded to a card (title, format, snippet)
@@ -67,7 +67,7 @@ export function TransclusionCard({
           data-drag-handle=""
           aria-label={`Drag to move ${title}`}
           title="Drag to move"
-          className="inline-flex size-6 shrink-0 cursor-grab items-center justify-center text-muted-foreground"
+          className="inline-flex size-(--icon-button) shrink-0 cursor-grab items-center justify-center text-muted-foreground"
         >
           <GripVertical aria-hidden="true" />
         </span>

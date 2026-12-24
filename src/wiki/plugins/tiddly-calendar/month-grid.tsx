@@ -11,7 +11,7 @@ const monthInWords = format({ month: "long", year: "numeric" });
 const dayInWords = format({ weekday: "long", day: "numeric", month: "long", year: "numeric" });
 
 const NAV_BUTTON =
-  "inline-flex size-8 cursor-pointer items-center justify-center rounded-md text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:pointer-events-none aria-disabled:opacity-40";
+  "inline-flex size-(--icon-button) cursor-pointer items-center justify-center rounded-md text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:pointer-events-none aria-disabled:opacity-40";
 const MARK =
   "after:pointer-events-none after:absolute after:bottom-0.5 after:left-1/2 after:size-1.5 after:-translate-x-1/2 after:rounded-full after:border after:border-primary";
 

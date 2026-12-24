@@ -238,6 +238,7 @@ export const PdfViewer = ({
       <div className="tiddly-pdf-toolbar flex flex-wrap items-center gap-1 border-b border-border p-1">
         <Button
           variant="ghost"
+          size="icon"
           aria-label="Contents"
           aria-pressed={sidebar}
           className={sidebar ? "bg-accent" : undefined}
@@ -246,7 +247,13 @@ export const PdfViewer = ({
         >
           <PanelLeft aria-hidden />
         </Button>
-        <Button variant="ghost" aria-label="Previous page" disabled={page <= 1} onClick={() => goTo(page - 1)}>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Previous page"
+          disabled={page <= 1}
+          onClick={() => goTo(page - 1)}
+        >
           <ChevronLeft aria-hidden />
         </Button>
         <Input
@@ -260,15 +267,21 @@ export const PdfViewer = ({
           }}
         />
         <span className="text-sm text-muted-foreground">/ {total}</span>
-        <Button variant="ghost" aria-label="Next page" disabled={page >= total} onClick={() => goTo(page + 1)}>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Next page"
+          disabled={page >= total}
+          onClick={() => goTo(page + 1)}
+        >
           <ChevronRight aria-hidden />
         </Button>
         <span className="mx-1" />
-        <Button variant="ghost" aria-label="Zoom out" onClick={() => stepZoom(-1)}>
+        <Button variant="ghost" size="icon" aria-label="Zoom out" onClick={() => stepZoom(-1)}>
           <Minus aria-hidden />
         </Button>
         <span className="w-12 text-center text-sm">{Math.round(zoom * 100)}%</span>
-        <Button variant="ghost" aria-label="Zoom in" onClick={() => stepZoom(1)}>
+        <Button variant="ghost" size="icon" aria-label="Zoom in" onClick={() => stepZoom(1)}>
           <Plus aria-hidden />
         </Button>
         <Button variant="ghost" onClick={fitWidth}>
@@ -285,6 +298,7 @@ export const PdfViewer = ({
         </Button>
         <Button
           variant="ghost"
+          size="icon"
           aria-label="Export annotated PDF"
           title="Save a copy of this PDF with its annotations, for other PDF apps"
           disabled={exporting}
@@ -325,10 +339,10 @@ export const PdfViewer = ({
         )}
         {search && search.matches.length > 1 && (
           <>
-            <Button variant="ghost" aria-label="Previous match" onClick={() => void runSearch(-1)}>
+            <Button variant="ghost" size="icon" aria-label="Previous match" onClick={() => void runSearch(-1)}>
               <ArrowUp aria-hidden />
             </Button>
-            <Button variant="ghost" aria-label="Next match" onClick={() => void runSearch(1)}>
+            <Button variant="ghost" size="icon" aria-label="Next match" onClick={() => void runSearch(1)}>
               <ArrowDown aria-hidden />
             </Button>
           </>
