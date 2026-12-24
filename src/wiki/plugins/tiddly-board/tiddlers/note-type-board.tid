@@ -4,7 +4,6 @@ caption: Board
 description: Columns of cards to organize your notes
 icon: square-kanban
 order: 40
-new-title: Untitled board
 
 \procedure columns()
 ! To do
