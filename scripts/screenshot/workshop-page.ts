@@ -125,7 +125,7 @@ const openWorkshop = async ({ width = 1440, dark = false, tiddlers = [] }: Optio
             // The wiki asks this first, and does not sync until it has an answer.
             tw_get_status: () => new Promise(() => {}),
             tw_put_tiddler: async (_title, fields) => {
-              calls.packs.push(fields);
+              if (fields["plugin-type"]) calls.packs.push(fields);
               win.$tw.wiki.addTiddler(fields);
             },
           };

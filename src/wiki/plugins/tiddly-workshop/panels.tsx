@@ -155,6 +155,15 @@ export const SettingsPanel = ({ draft, onChange }: { draft: Draft; onChange: Cha
         onChange={(event) => onChange({ description: event.target.value })}
       />
     </Field>
+    <Field>
+      <FieldLabel htmlFor="workshop-attributes">Attributes in the preview</FieldLabel>
+      <Input
+        id="workshop-attributes"
+        placeholder='tag="Book"'
+        value={draft.attributes ?? ""}
+        onChange={(event) => onChange({ attributes: event.target.value })}
+      />
+    </Field>
     <Field orientation="horizontal">
       <FieldLabel htmlFor="workshop-sidebar">Show in the sidebar</FieldLabel>
       <Switch
@@ -181,7 +190,12 @@ export const Console = ({ logs, onClear }: { logs: LogEntry[]; onClear: () => vo
     <section aria-label="Console" className="flex h-40 shrink-0 flex-col border-t border-border">
       <div className="flex items-center justify-between px-3 py-1 text-xs font-medium text-muted-foreground">
         Console
-        <Button variant="ghost" className="px-2 py-0.5 text-xs" disabled={logs.length === 0} onClick={onClear}>
+        <Button
+          variant="ghost"
+          className="min-h-[24px] px-2 py-0.5 text-xs"
+          disabled={logs.length === 0}
+          onClick={onClear}
+        >
           Clear
         </Button>
       </div>

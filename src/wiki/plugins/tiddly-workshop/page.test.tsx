@@ -56,6 +56,40 @@ describe("WorkshopPage", () => {
   });
 });
 
+describe("saving to the app", () => {
+  afterEach(cleanup);
+
+  const open = async () => {
+    const { wiki } = wikiOf();
+    const saved: Record<string, string>[] = [];
+    const bridge = {
+      tw_put_tiddler: async (_title: string, fields: Record<string, string>) => void saved.push(fields),
+    };
+    const store = wikiStore(wiki, { __TW_TAURI_BRIDGE__: bridge }, () => {});
+    const draft = store.create("Diary");
+    return { saved, store, draft, user: userEvent.setup() };
+  };
+
+  it("writes the draft before the review, because the approval reloads the wiki", async () => {
+    const { saved, store, draft } = await open();
+    await store.turnOn(draft, store.pack(draft));
+    expect(saved.map(({ title }) => title)).toEqual([draftFields(draft).title, buildWorkshopPack(draft).title]);
+    expect(JSON.parse(saved[0].text)).toMatchObject({ source: draft.source });
+  });
+
+  it("writes the last edits when the page closes, and nothing when there are none", async () => {
+    const { saved, store, user } = await open();
+    render(<WorkshopPage store={store} />);
+    await user.click(screen.getByRole("button", { name: "Edit Diary" }));
+    window.dispatchEvent(new Event("pagehide"));
+    expect(saved).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    await user.type(screen.getByLabelText("Description"), "Mine");
+    window.dispatchEvent(new Event("pagehide"));
+    expect(saved.map(({ text }) => JSON.parse(text).description)).toEqual(["Mine"]);
+  });
+});
+
 describe("WorkshopPage with work from elsewhere", () => {
   afterEach(cleanup);
 
@@ -146,6 +180,46 @@ describe("WorkshopPage with work from elsewhere", () => {
     expect(screen.queryByRole("button")).toBeNull();
     setLoading(false);
     expect(await screen.findByRole("button", { name: "Edit Diary" })).toBeTruthy();
+  });
+
+  it("comes back to a plugin that was just turned on, and says so once", async () => {
+    sessionStorage.setItem("tiddly.workshop.turned-on", "diary");
+    const { wiki } = wikiOf();
+    const draft = newDraft(wiki, "Diary");
+    const pack = buildWorkshopPack(draft);
+    wiki.addTiddler(draftFields(draft));
+    wiki.addTiddler(pack);
+    const store = wikiStore(wiki, { __TIDDLY_BOOT_PLUGINS__: [pack] }, () => {});
+    render(<WorkshopPage store={store} />);
+    expect(screen.getByText(/Diary is on\./).textContent).toContain("write <$user-diary/>");
+    expect(screen.getByText("On")).toBeTruthy();
+    expect(store.takeTurnedOn()).toBeNull();
+  });
+
+  it("does not offer to turn on a plugin while the UI kit is off", async () => {
+    const { edit } = await open((wiki) =>
+      wiki.addTiddler({ title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-ui", text: "yes" }),
+    );
+    await edit();
+    expect(screen.getByText(/The UI kit is off/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Turn on" }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("takes what a deleted plugin added out of the wiki at once", async () => {
+    const { wiki, draft, store } = await open((own, made) => own.addTiddler(buildWorkshopPack(made)));
+    const calls: unknown[] = [];
+    const title = buildWorkshopPack(draft).title;
+    const approval = "$:/config/Tiddly/PluginApprovals/1a2b/$:/plugins/user/";
+    for (const slug of ["diary", "other"]) wiki.addTiddler({ title: approval + slug, text: "v1" });
+    Object.assign(wiki, {
+      getPluginInfo: () => ({ tiddlers: { [`${title}/nav`]: {} } }),
+      unregisterPluginTiddlers: (_type: null, titles: string[]) => calls.push(["unregister", titles]),
+      unpackPluginTiddlers: () => calls.push(["unpack"]),
+      enqueueTiddlerEvent: (changed: string) => calls.push(["changed", changed]),
+    });
+    store.remove(draft);
+    expect(calls).toEqual([["unregister", [title]], ["unpack"], ["changed", `${title}/nav`]]);
+    expect(wiki.allTitles()).toEqual([`${approval}other`]);
   });
 
   it("lists a plugin whose name was emptied, and asks for a tag when a name gives none", async () => {

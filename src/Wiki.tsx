@@ -1,3 +1,4 @@
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { type RefObject, useEffect, useRef, useState } from "react";
 
 import { listen } from "@tauri-apps/api/event";
@@ -116,6 +117,11 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
   useEffect(() => {
     return onWikiMessage(({ type, tab, message }) => {
       if (type === "tiddly:open-settings") openSettings(typeof tab === "string" ? tab : undefined);
+      if (type === "tiddly:open-workshop-guide") {
+        const guide = "https://tiddly.app/docs/reference/plugins/tiddly-workshop/";
+        if (import.meta.env.MODE === "web") window.open(guide, "_blank", "noopener");
+        else void openUrl(guide);
+      }
       if (type === "tiddly:boot-error" && window.__TIDDLY_BOOT_PLUGINS__?.length) {
         console.error("[tiddly] a plugin broke boot; restarting in safe mode", message);
         setSafeMode(true);

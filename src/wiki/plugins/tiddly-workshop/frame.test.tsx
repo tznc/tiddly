@@ -32,6 +32,7 @@ describe("workshop frame", () => {
       reset: false,
       dark: false,
       firstLine: CODE_LINE,
+      attributes: "",
       ...message,
     };
     act(() => void window.dispatchEvent(new MessageEvent("message", { data, source: window })));
@@ -162,6 +163,11 @@ export default () => null;`);
     act(() => page().querySelector("input")?.focus());
     expect(document.activeElement).toBe(page().querySelector("input"));
     focus.mockRestore();
+  });
+
+  it("gives the plugin the attributes from the settings", async () => {
+    await show("export default ({ attributes }) => <b>{attributes.tag}</b>;", { attributes: 'tag="Book"' });
+    expect(page().textContent).toBe("Book");
   });
 
   it("drops the files an edit removed", async () => {

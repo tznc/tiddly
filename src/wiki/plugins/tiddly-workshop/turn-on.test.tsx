@@ -9,7 +9,7 @@ const draft: Draft = newDraft({ allTitles: () => [], getTiddler: () => undefined
 
 const setup = (props: Partial<Parameters<typeof TurnOn>[0]> = {}) => {
   const turnOn = vi.fn(async () => {});
-  render(<TurnOn draft={draft} status={() => "draft"} working turnOn={turnOn} {...props} />);
+  render(<TurnOn draft={draft} status={() => "draft"} ready turnOn={turnOn} {...props} />);
   return { turnOn: props.turnOn ?? turnOn, user: userEvent.setup() };
 };
 
@@ -33,9 +33,19 @@ describe("TurnOn", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("cannot turn on code that does not compile", () => {
-    setup({ working: false });
+  it("cannot turn on a plugin that does not run, and says why", () => {
+    setup({ ready: false, reason: "It has a loop that does not end." });
     expect(screen.getByRole("button", { name: "Turn on" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByText("It has a loop that does not end.")).toBeTruthy();
+  });
+
+  it("drops the error of the last try once the draft changes", async () => {
+    const turnOn = () => Promise.reject(new Error("Disk full"));
+    const view = render(<TurnOn draft={draft} status={() => "draft"} ready turnOn={turnOn} />);
+    await act(() => userEvent.click(screen.getByRole("button", { name: "Turn on" })));
+    expect(screen.getByRole("alert")).toBeTruthy();
+    view.rerender(<TurnOn draft={{ ...draft }} status={() => "draft"} ready turnOn={turnOn} />);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("shows why saving failed", async () => {
