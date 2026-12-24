@@ -127,7 +127,9 @@ test("a region annotation keeps the text under the box and a snapshot", async ()
 test("reading beside notes quotes a highlight into the literature note", async () => {
   test.setTimeout(150_000);
   const ui = wiki(app.page);
-  await ui.click(button("Read beside notes"));
+  const frame = '.tc-tiddler-frame[data-tiddler-title="Paper.pdf"]';
+  await ui.click({ css: `${frame} button[title="More actions"]` });
+  await ui.click({ css: `${frame} button[title="Read beside notes"]` });
   await expect.poll(() => ui.count({ css: ".tiddly-pdf-slot .tiddly-pdf-page canvas" }), POLL).toBeGreaterThan(0);
   await expect.poll(() => ui.count({ css: '.tc-tiddler-frame[data-tiddler-title="Paper notes"]' })).toBe(1);
 
