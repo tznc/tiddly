@@ -7,10 +7,12 @@ title: $:/core/ui/PageTemplate
 
 <div class="tc-page-container tc-page-view-default flex h-screen flex-col overflow-hidden bg-background">
 <$navigator story="$:/StoryList" history="$:/HistoryList" openLinkFromInsideRiver={{$:/config/Navigation/openLinkFromInsideRiver}} openLinkFromOutsideRiver={{$:/config/Navigation/openLinkFromOutsideRiver}}>
+<$list filter="[[$:/state/tiddly-shell/note-window]!is[tiddler]]" variable="wholePage">
 <$tiddly-header/>
 <$tiddly-cmdk/>
+</$list>
 <div class="relative flex min-h-0 flex-1 overflow-hidden">
-<$tiddly-sidebar/>
+<$list filter="[[$:/state/tiddly-shell/note-window]!is[tiddler]]" variable="wholePage"><$tiddly-sidebar/></$list>
 <div class="tiddly-main flex min-h-0 min-w-0 flex-1">
 <$list filter="[all[shadows+tiddlers]tag[$:/tags/tiddly/MainPane]!has[draft.of]]" variable="listItem">
 <$transclude tiddler=<<listItem>>/>
@@ -19,12 +21,12 @@ title: $:/core/ui/PageTemplate
 <$list filter="[all[shadows+tiddlers]tag[$:/tags/PageTemplate]!has[draft.of]!is[system]]" variable="listItem">
 <$transclude tiddler=<<listItem>>/>
 </$list>
-<$tiddly-river-header/>
+<$list filter="[[$:/state/tiddly-shell/note-window]!is[tiddler]]" variable="wholePage"><$tiddly-river-header/></$list>
 <$transclude tiddler="$:/core/ui/PageTemplate/story"/>
 </main>
 </div>
-<$tiddly-inspector/>
+<$list filter="[[$:/state/tiddly-shell/note-window]!is[tiddler]]" variable="wholePage"><$tiddly-inspector/></$list>
 </div>
-<$tiddly-agent-dock/>
+<$list filter="[[$:/state/tiddly-shell/note-window]!is[tiddler]]" variable="wholePage"><$tiddly-agent-dock/></$list>
 </$navigator>
 </div>

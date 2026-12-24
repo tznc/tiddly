@@ -191,7 +191,12 @@ function evalWidgetBundle(
     rootWidget: { dispatchEvent: () => void };
     modules: { execute: () => unknown };
     hooks: { addHook: () => void };
-    wiki: { addEventListener: () => void; getTiddler: () => undefined; getTiddlerList: () => string[] };
+    wiki: {
+      addTiddler: () => void;
+      addEventListener: () => void;
+      getTiddler: () => undefined;
+      getTiddlerList: () => string[];
+    };
   },
 ): Record<string, unknown> {
   const exports: Record<string, unknown> = {};
@@ -223,7 +228,12 @@ for (const { moduleTitle, browserExportKeys } of widgetBundleCases) {
         rootWidget: { dispatchEvent: () => {} },
         modules: { execute: () => ({ navigator: { prototype: {} }, "action-confirm": { prototype: {} } }) },
         hooks: { addHook: () => {} },
-        wiki: { addEventListener: () => {}, getTiddler: () => undefined, getTiddlerList: () => [] },
+        wiki: {
+          addTiddler: () => {},
+          addEventListener: () => {},
+          getTiddler: () => undefined,
+          getTiddlerList: () => [],
+        },
       });
       for (const key of browserExportKeys) {
         expect(typeof exports[key]).toBe("function");

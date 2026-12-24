@@ -726,3 +726,25 @@ describe("syncadaptor getUpdatedTiddlers", () => {
     expect(await deletions()).toEqual(["Draft of 'Closed' by local", "Plan"]);
   });
 });
+
+describe("syncadaptor in a window for one note", () => {
+  it("neither reads nor writes which notes are open in the wiki", async () => {
+    const skinny = [{ title: "$:/StoryList", revision: "9" }];
+    const bridge = makeBridge({ tw_get_skinny_tiddlers: vi.fn().mockResolvedValue(skinny) });
+    const windowStub = makeWindowStub(bridge);
+    Object.assign(windowStub.parent, { __TIDDLY_NOTE__: "Ana" });
+    const AdaptorClass = evalAdaptor(bridge, windowStub);
+    const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
+    const updates = await new Promise((resolve, reject) => {
+      adaptor.getUpdatedTiddlers(
+        { tiddlerInfo: { "$:/StoryList": { revision: "3" }, "$:/HistoryList": { revision: "3" } } },
+        (err, result) => (err ? reject(err) : resolve(result)),
+      );
+    });
+    expect(updates).toEqual({ modifications: [], deletions: [] });
+
+    const saved = vi.fn();
+    adaptor.saveTiddler({ fields: { title: "$:/StoryList", list: ["Ana"] } }, saved);
+    expect(saved).toHaveBeenCalledWith(null, { bag: "default" }, null);
+  });
+});

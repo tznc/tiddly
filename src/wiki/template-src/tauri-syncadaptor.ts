@@ -186,6 +186,10 @@ type PendingSaveEntry = {
   console.log("[tiddly:adaptor] module IIFE running", { browser: typeof $tw !== "undefined" && $tw.browser });
 
   const DEFAULT_BAG = "default";
+  /** The open notes. A window for one note keeps its own, so it leaves those of the wiki alone. */
+  const OPEN_NOTES_TITLES = ["$:/StoryList", "$:/HistoryList"];
+  const isOwnState = (title: string) =>
+    (window.parent as { __TIDDLY_NOTE__?: string }).__TIDDLY_NOTE__ !== undefined && OPEN_NOTES_TITLES.includes(title);
   const SAVE_DEBOUNCE_MS = 800;
   /** Longest run of prefetched loads before the window gets to handle input and redraw. */
   const MAX_LOAD_RUN_MS = 50;
@@ -512,7 +516,7 @@ type PendingSaveEntry = {
         const modifications: string[] = [];
         $tw.utils.each(tiddlers, (fields) => {
           const title = fields.title;
-          if (!title) {
+          if (!title || isOwnState(title)) {
             return;
           }
           incomingByTitle[title] = fields;
@@ -526,7 +530,7 @@ type PendingSaveEntry = {
         });
         const deletions: string[] = [];
         $tw.utils.each(Object.keys(syncer.tiddlerInfo), (title) => {
-          if (incomingByTitle[title]) return;
+          if (incomingByTitle[title] || isOwnState(title)) return;
           const fields = this.wiki.getTiddler(title)?.fields;
           if (sameWiki && fields && isDraftTiddler(fields)) return;
           deletions.push(title);
@@ -585,8 +589,8 @@ type PendingSaveEntry = {
       return;
     }
     const fields = normalizeFields(tiddler.fields);
-    if (isDraftTiddler(fields)) {
-      this.logger.log("saveTiddler: skipped (draft)", title);
+    if (isDraftTiddler(fields) || isOwnState(title)) {
+      this.logger.log("saveTiddler: skipped (not kept on disk)", title);
       callback(null, { bag: String(options?.tiddlerInfo?.adaptorInfo?.bag ?? DEFAULT_BAG) }, null);
       return;
     }

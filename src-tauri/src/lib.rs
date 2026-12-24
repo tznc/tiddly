@@ -41,6 +41,8 @@ pub mod history;
 mod ics;
 #[cfg(desktop)]
 mod leaving;
+#[cfg(desktop)]
+mod note_window;
 mod pdf_writeback;
 pub mod plugin_guide;
 mod publish;
@@ -2746,7 +2748,10 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(title_bar::init());
     #[cfg(desktop)]
-    let builder = builder.plugin(zoom::init()).plugin(leaving::init());
+    let builder = builder
+        .plugin(zoom::init())
+        .plugin(leaving::init())
+        .plugin(note_window::init());
     let builder = builder
         .plugin(tauri_plugin_deep_link::init())
         .setup(move |app| {
@@ -2997,6 +3002,8 @@ pub fn run() {
         leaving::leave_window,
         #[cfg(desktop)]
         leaving::stay_in_window,
+        #[cfg(desktop)]
+        note_window::open_note_window,
         zoom::ui_zoom,
         zoom::set_ui_zoom,
         zoom::step_ui_zoom,

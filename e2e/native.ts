@@ -23,8 +23,11 @@ function windows(pid: number, name: string): string {
   return xdo("search", "--all", "--onlyvisible", "--pid", String(pid), "--name", `^${name}$`);
 }
 
+/** The ids of the app's visible X windows named exactly `name`. */
+export const windowIds = (pid: number, name: string): string[] => windows(pid, name).split("\n").filter(Boolean);
+
 /** The ids of the app's visible main windows. */
-export const appWindows = (pid: number): string[] => windows(pid, "tiddly").split("\n").filter(Boolean);
+export const appWindows = (pid: number): string[] => windowIds(pid, "tiddly");
 
 /** The first of the app's visible X windows named exactly `name`. */
 async function windowNamed(pid: number, name: string): Promise<string> {

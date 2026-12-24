@@ -421,6 +421,9 @@ export const exportDrawingScenes = (subwikiIds: string[]) =>
 
 export const pickFolder = () => tauriInvoke<string | null>("pick_folder");
 
+/** Desktop only. The window shows this note of the wiki that is open here, and nothing else. */
+export const openNoteWindow = (title: string) => tauriInvoke<void>("open_note_window", { title });
+
 export const openDirectory = (path: string) => tauriInvoke<void>("open_directory", { path });
 
 /** --- Calendar (tiddly-calendar) --------------------------------------- */
