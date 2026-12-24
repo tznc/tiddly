@@ -244,6 +244,14 @@ export const entries: [name: string, slug: string, sections: Record<string, stri
     },
   ],
   [
+    "Workshop",
+    "tiddly-workshop",
+    {
+      "write-a-plugin": ["tiddly-workshop"],
+      "what-your-component-gets": ["wiki", "assets"],
+    },
+  ],
+  [
     "Zettelkasten",
     "tiddly-zettelkasten",
     {

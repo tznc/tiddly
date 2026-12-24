@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  CodeXml,
   Ellipsis,
   FileText,
   Funnel,
@@ -72,6 +73,7 @@ import { SRS_REVIEW_VIEW_TITLE } from "../plugins/tiddly-srs/srs-core";
 import { loadDueCards } from "../plugins/tiddly-srs/wiki-cards";
 import { TREE_VIEW_TITLE } from "../plugins/tiddly-tree/tree-core";
 import { WORKFLOWS_VIEW_TITLE } from "../plugins/tiddly-workflows/shared";
+import { WORKSHOP_VIEW_TITLE } from "../plugins/tiddly-workshop/shared";
 import { GraphInspector } from "../plugins/tiddly-graph/graph";
 import { AiActionsMenu } from "../plugins/tiddly-ai/actions-menu";
 import { AgentDock, PLUGIN_INSTRUCTIONS, WIKI_SYSTEM_PROMPT } from "../plugins/tiddly-ai/agent-dock";
@@ -1639,6 +1641,18 @@ function Sidebar({
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
+            {hasView(WORKSHOP_VIEW_TITLE) && (
+              <SidebarMenuItem data-tiddly-part="sidebar:workshop">
+                <SidebarMenuButton
+                  isActive={activeTiddler === WORKSHOP_VIEW_TITLE}
+                  aria-label="Workshop view"
+                  onClick={() => navigateOpenSolo(WORKSHOP_VIEW_TITLE)}
+                >
+                  <WorkshopIcon />
+                  <span>Workshop</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
             <Anchor name="sidebar-nav" as="li" />
           </SidebarMenu>
           <SidebarSeparator />
@@ -2015,6 +2029,10 @@ function CalendarIcon() {
 
 function TrashIcon() {
   return <Trash2 aria-hidden className="text-muted-foreground" />;
+}
+
+function WorkshopIcon() {
+  return <CodeXml aria-hidden className="text-muted-foreground" />;
 }
 
 function WorkflowIcon() {
