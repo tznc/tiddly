@@ -25,7 +25,7 @@ describe("zettelkasten integration", () => {
   it.each([
     ["Slip Note", "Slip Note"],
     ["Rediscover a note", "Slip Note"],
-    ["New Fleeting", "New Zettel"],
+    ["New Fleeting", "Untitled"],
   ])("clicking %s in the Zettelkasten opens the note", async (text, title) => {
     const { iframeDoc, iframeQueries, user } = await openWithZettel("Slip Note");
 
@@ -36,7 +36,7 @@ describe("zettelkasten integration", () => {
   });
 
   it.each([
-    ["New Zettel", "New Zettel"],
+    ["New Zettel", "Untitled"],
     ["Rediscover a note", "Slip Note"],
   ])("%s on Home opens the note in place of Home", async (label, title) => {
     const { iframeDoc, iframeQueries, user } = await openWithZettel("Slip Note");
@@ -58,10 +58,10 @@ describe("zettelkasten integration", () => {
 
     await waitFor(async () => {
       const story = await twGetTiddler("$:/StoryList");
-      expect(String(story?.list ?? "")).toContain("New Zettel");
+      expect(String(story?.list ?? "")).toContain("Untitled");
     });
 
-    const tiddler = await twGetTiddler("New Zettel");
+    const tiddler = await twGetTiddler("Untitled");
     expect(String(tiddler?.tags ?? "")).toContain("Zettel");
     expect(tiddler?.["note-stage"]).toBe("fleeting");
     expect(String(tiddler?.["zettel-id"] ?? "").length).toBeGreaterThan(0);

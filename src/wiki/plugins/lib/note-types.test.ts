@@ -105,8 +105,16 @@ describe("createNote", () => {
     expect(fields("Team meeting 2026-12-23")).toHaveProperty("modified");
   });
 
+  it("leaves a note without a new-title unnamed, and never reopens it as a plain note", () => {
+    advertise("a", { caption: "Recipe", "new-tags": "Recipe" });
+    advertise("b", { caption: "Memo", "new-type": "text/x-markdown" });
+    expect(create("Recipe")).toBe("Untitled");
+    expect(create("Memo")).toBe("Untitled 2");
+    expect(create("Note")).toBe("Untitled 3");
+  });
+
   it("never overwrites: a taken title gets a number, shadow titles count as taken", () => {
-    advertise("a", { caption: "Recipe" });
+    advertise("a", { caption: "Recipe", "new-title": "Recipe" });
     tw.wiki.addTiddler({ title: "Recipe", text: "mine" });
     expect(create("Recipe")).toBe("Recipe 2");
     expect(create("Recipe")).toBe("Recipe 3");
@@ -138,16 +146,20 @@ describe("createNote", () => {
     advertise("a", { caption: "Evil", "new-title": "$:/core", "new-draft.of": "x", "new-module-type": "startup" });
     advertise("b", { caption: "$:/StoryList" });
     advertise("c", { caption: "Links", "new-title": "a [[b]] | {{c}}" });
-    expect(create("Evil")).toBe("Evil");
-    expect(fields("Evil")).not.toHaveProperty("module-type");
-    expect(fields("Evil")).not.toHaveProperty(["draft.of"]);
-    expect(create("$:/StoryList")).toBe("Untitled");
+    expect(create("Evil")).toBe("Untitled");
+    expect(fields("Untitled")).not.toHaveProperty("module-type");
+    expect(fields("Untitled")).not.toHaveProperty(["draft.of"]);
+    expect(create("$:/StoryList")).toBe("Untitled 2");
     expect(create("Links")).toBe("a b c");
   });
 
   it("runs actions only when the kind is picked, and passes them a free title", () => {
     tw.wiki.addTiddler({ title: "Scan", text: "mine" });
-    advertise("a", { caption: "Scan", text: "<$action-createtiddler $basetitle=<<noteTitle>> text='scanned'/>" });
+    advertise("a", {
+      caption: "Scan",
+      "new-title": "Scan",
+      text: "<$action-createtiddler $basetitle=<<noteTitle>> text='scanned'/>",
+    });
     listNoteTypes(tw.wiki);
     expect(fields("Scan 2")).toBeUndefined();
     expect(create("Scan")).toBeNull();
@@ -220,10 +232,10 @@ describe("built-in note types", () => {
   });
 
   it("creates an empty drawing and an empty canvas", () => {
-    expect(create("Drawing")).toBe("Drawing");
-    expect(fields("Drawing")?.type).toBe("application/vnd.excalidraw+json");
-    expect(JSON.parse(String(fields("Drawing")?.text)).elements).toEqual([]);
-    expect(create("Canvas")).toBe("Untitled canvas");
-    expect(fields("Untitled canvas")).toMatchObject({ tags: ["$:/tags/Canvas"], type: "application/json", text: "{}" });
+    expect(create("Drawing")).toBe("Untitled");
+    expect(fields("Untitled")?.type).toBe("application/vnd.excalidraw+json");
+    expect(JSON.parse(String(fields("Untitled")?.text)).elements).toEqual([]);
+    expect(create("Canvas")).toBe("Untitled 2");
+    expect(fields("Untitled 2")).toMatchObject({ tags: ["$:/tags/Canvas"], type: "application/json", text: "{}" });
   });
 });
