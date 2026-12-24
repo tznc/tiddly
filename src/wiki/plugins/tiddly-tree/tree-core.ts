@@ -175,15 +175,34 @@ export function nextSelectionAfterDelete(nodes: TreeNodeMap, title: string): str
   return null;
 }
 
+/** The parent of `title`, or "" when the tree has no such card. */
+function parentOf(nodes: Record<string, TreeNodeFields>, title: string): string {
+  //@ verify
+  const node: TreeNodeFields | undefined = nodes[title];
+  return node ? node.parent || "" : "";
+}
+
 /** Ancestor chain from the outermost card down to (excluding) `title`. Stops at a `tree-parent` cycle. */
-export function pathToRoot(nodes: TreeNodeMap, rootTitle: string, title: string): string[] {
+export function pathToRoot(nodes: Record<string, TreeNodeFields>, rootTitle: string, title: string): string[] {
+  //@ verify
+  //@ ensures !\result.includes(title)
+  //@ ensures !\result.includes(rootTitle)
+  //@ ensures \result.length > 0 ==> \result[\result.length - 1] === parentOf(nodes, title)
+  //@ ensures forall(k: nat, k + 1 < \result.length ==> \result[k] === parentOf(nodes, \result[k + 1]))
   const path: string[] = [];
-  const seen = new Set<string>([title]);
-  let current = nodes[title]?.parent ?? "";
-  while (current && current !== rootTitle && !seen.has(current)) {
+  const seen = new Set<string>();
+  seen.add(title);
+  let current = parentOf(nodes, title);
+  while (current !== "" && current !== rootTitle && !seen.has(current)) {
+    //@ invariant seen.has(title)
+    //@ invariant forall(t: string, path.includes(t) ==> t !== title && t !== rootTitle)
+    //@ invariant path.length === 0 ==> current === parentOf(nodes, title)
+    //@ invariant path.length > 0 ==> path[path.length - 1] === parentOf(nodes, title) && current === parentOf(nodes, path[0])
+    //@ invariant forall(k: nat, k + 1 < path.length ==> path[k] === parentOf(nodes, path[k + 1]))
+    //@ decreases stepsLeft(nodes, seen, current)
     seen.add(current);
     path.unshift(current);
-    current = nodes[current]?.parent ?? "";
+    current = parentOf(nodes, current);
   }
   return path;
 }
@@ -231,9 +250,14 @@ export function groupedColumns(nodes: TreeNodeMap, rootTitle: string, selected: 
 
 /** First unused `${rootTitle}/Card N` title. */
 export function nextCardTitle(rootTitle: string, existingTitles: ReadonlySet<string>): string {
+  //@ verify
+  //@ type n nat
+  //@ ensures !existingTitles.has(\result)
   let n = 1;
   let candidate = `${rootTitle}/Card ${n}`;
   while (existingTitles.has(candidate)) {
+    //@ invariant candidate === rootTitle + "/Card " + n
+    //@ decreases takenFrom(existingTitles, rootTitle + "/Card ", n)
     n += 1;
     candidate = `${rootTitle}/Card ${n}`;
   }

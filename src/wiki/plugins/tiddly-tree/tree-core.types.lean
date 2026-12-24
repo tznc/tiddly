@@ -5,4 +5,24 @@ import LemmaScript
 
 opaque TreeNodeMap : Type
 
+structure TreeNodeFields where
+  parent : String
+  root : String
+  order : Int
+deriving Repr, Inhabited, DecidableEq
+
 opaque childrenOfAll (nodes : TreeNodeMap) (parents : Array String) : Array String
+
+namespace Pure
+
+def parentOf (nodes : Std.HashMap String TreeNodeFields) (title : String) : String :=
+  if nodes.contains title then
+    let _node_val := nodes[title]!
+    if (_node_val.parent).length > 0 then
+      _node_val.parent
+    else
+      ""
+  else
+    ""
+
+end Pure

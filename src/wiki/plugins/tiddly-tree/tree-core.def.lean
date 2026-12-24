@@ -6,6 +6,34 @@ import «tree-core.spec»
 
 set_option velvet.semantics.termination "total"
 
+method parentOf (nodes : Std.HashMap String TreeNodeFields) (title : String) returns (res : String)
+  do
+    return Pure.parentOf nodes title
+
+method pathToRoot (nodes : Std.HashMap String TreeNodeFields) (rootTitle : String) (title : String) returns (res : Array String)
+  ensures ensures_1: (¬(res.contains title) : Prop)
+  ensures ensures_2: (¬(res.contains rootTitle) : Prop)
+  ensures ensures_3: (res.size > 0 → res[((res.size : Int) - (1 : Int)).toNat]! = Pure.parentOf nodes title : Prop)
+  ensures ensures_4: (∀ k : Nat, k + 1 < res.size → res[k]! = Pure.parentOf nodes res[k + 1]! : Prop)
+  do
+    let mut path : Array String := #[]
+    let mut seen : Std.HashSet String := ∅
+    seen := seen.insert title
+    let _t0 ← parentOf nodes title
+    let mut current : String := _t0
+    while current ≠ "" && current ≠ rootTitle && !(seen.contains current)
+      invariant invariant_1: (seen.contains title : Prop)
+      invariant invariant_2: (∀ t : String, path.contains t → t ≠ title ∧ t ≠ rootTitle : Prop)
+      invariant invariant_3: (path.size = 0 → current = Pure.parentOf nodes title : Prop)
+      invariant invariant_4: (path.size > 0 → path[((path.size : Int) - (1 : Int)).toNat]! = Pure.parentOf nodes title ∧ current = Pure.parentOf nodes path[0]! : Prop)
+      invariant invariant_5: (∀ k : Nat, k + 1 < path.size → path[k]! = Pure.parentOf nodes path[k + 1]! : Prop)
+      decreasing stepsLeft nodes seen current
+    do
+      seen := seen.insert current
+      path := (#[current] ++ path)
+      current ← parentOf nodes current
+    return path
+
 method columnsByDepth (nodes : TreeNodeMap) (rootTitle : String) (maxDepth : Nat) returns (res : Array (Array String))
   ensures ensures_1: (res.size ≤ maxDepth : Prop)
   ensures ensures_2: (∀ k : Nat, k < res.size → (res[k]!).size > 0 : Prop)
@@ -20,3 +48,16 @@ method columnsByDepth (nodes : TreeNodeMap) (rootTitle : String) (maxDepth : Nat
       columns := Array.push columns cards
       cards := childrenOfAll nodes cards
     return columns
+
+method nextCardTitle (rootTitle : String) (existingTitles : Std.HashSet String) returns (res : String)
+  ensures ensures_1: (¬(existingTitles.contains res) : Prop)
+  do
+    let mut n : Nat := 1
+    let mut candidate : String := "" ++ rootTitle ++ "/Card " ++ toString n
+    while existingTitles.contains candidate
+      invariant invariant_1: (candidate = rootTitle ++ "/Card " ++ toString n : Prop)
+      decreasing takenFrom existingTitles (rootTitle ++ "/Card ") n
+    do
+      n := n + 1
+      candidate := "" ++ rootTitle ++ "/Card " ++ toString n
+    return candidate
