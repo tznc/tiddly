@@ -26,7 +26,22 @@ lean_lib TrashCore where
 @[default_target]
 lean_lib BulletsCore where
   srcDir := "src/wiki/plugins/tiddly-bullets"
-  roots := #[`«bullets-core.def», `«bullets-core.proof»]
+  roots := #[`«bullets-core.spec», `«bullets-core.def», `«bullets-core.proof»]
+
+@[default_target]
+lean_lib UnusedTitle where
+  srcDir := "src/wiki/plugins/lib"
+  roots := #[`«unused-title»]
+
+@[default_target]
+lean_lib CalendarCore where
+  srcDir := "src/wiki/plugins/tiddly-calendar"
+  roots := #[`«calendar-core.spec», `«calendar-core.def», `«calendar-core.proof»]
+
+@[default_target]
+lean_lib ZettelCore where
+  srcDir := "src/wiki/plugins/tiddly-zettelkasten"
+  roots := #[`«zettel-core.types», `«zettel-core.spec», `«zettel-core.def», `«zettel-core.proof»]
 
 @[default_target]
 lean_lib TreeCore where
