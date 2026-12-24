@@ -111,7 +111,9 @@ fn rename_widget(text: &str, slug: &str) -> String {
         let (before, after) = rest.split_at(at);
         let next = after[widget.len()..].chars().next();
         let ends = !next.is_some_and(|c| c.is_ascii_alphanumeric() || c == '-');
-        let starts = ["<$", "</$", "\""].iter().any(|mark| before.ends_with(mark));
+        let starts = ["<$", "</$", "\""]
+            .iter()
+            .any(|mark| before.ends_with(mark));
         renamed.push_str(before);
         renamed.push_str(if starts && ends { "registry-" } else { "user-" });
         renamed.push_str(slug);
@@ -139,7 +141,11 @@ pub fn to_registry_pack(fields: &TwFields) -> Result<(String, String), String> {
         let value = value.replace(&from, &to);
         shared.insert(
             name.clone(),
-            if name == "text" { rename_widget(&value, &slug) } else { value },
+            if name == "text" {
+                rename_widget(&value, &slug)
+            } else {
+                value
+            },
         );
     }
     let pack = serde_json::to_string(&[shared]).map_err(|error| error.to_string())?;
