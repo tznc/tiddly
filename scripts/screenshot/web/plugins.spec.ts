@@ -31,7 +31,7 @@ const save = (page: Page, version: string) =>
     await invoke("tw_put_tiddler", { title: fields.title, fields });
   }, pack(version));
 
-const wiki = (page: Page) => page.frameLocator('iframe[src*="/app/wiki/"]');
+const wiki = (page: Page) => page.frameLocator('iframe[src*="/web/wiki/"]');
 
 const runningVersion = async (page: Page) => {
   await expect(wiki(page).getByText("Unsaved wiki").first()).toBeVisible({ timeout: 30_000 });
@@ -53,7 +53,7 @@ const approve = async (page: Page) => {
 };
 
 test("plugins: a plugin runs only after the user approves it, as it was approved", async ({ page }, info) => {
-  await page.goto("/try/");
+  await page.goto("/web/");
   expect(await runningVersion(page)).toBeNull();
   await save(page, "1.0.0");
   await page.reload();

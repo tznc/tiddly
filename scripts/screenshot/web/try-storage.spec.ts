@@ -3,7 +3,7 @@ import { capture } from "./capture";
 
 const NOTE = "Kept in this browser";
 
-const wiki = (page: Page) => page.frameLocator('iframe[src*="/app/wiki/"]');
+const wiki = (page: Page) => page.frameLocator('iframe[src*="/web/wiki/"]');
 
 const savedFiles = (page: Page) =>
   page.evaluate(
@@ -21,7 +21,7 @@ const savedFiles = (page: Page) =>
   );
 
 test("try-storage: an unsaved wiki survives a reload", async ({ page }, info) => {
-  await page.goto("/try/");
+  await page.goto("/web/");
   await expect(wiki(page).getByText("Unsaved wiki").first()).toBeVisible({ timeout: 30_000 });
   expect(await savedFiles(page)).not.toContain(NOTE);
   await capture(page, {

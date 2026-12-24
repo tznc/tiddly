@@ -1,6 +1,6 @@
-// Which wiki the web app opens. /try and /app/ open the browser's unsaved
-// wiki; /app/?wiki=local-<uuid> opens another wiki kept in this browser
-// (browser-wikis.ts); /app/?wiki=<id> or ?wiki=<owner>/<slug> opens a wiki
+// Which wiki the web app opens. /web/ opens the browser's unsaved
+// wiki; /web/?wiki=local-<uuid> opens another wiki kept in this browser
+// (browser-wikis.ts); /web/?wiki=<id> or ?wiki=<owner>/<slug> opens a wiki
 // from the account. Each wiki keeps its own records in IndexedDB (wiki-storage.ts);
 // the device keys are shared, as they belong to this browser, not a wiki.
 
@@ -71,7 +71,7 @@ export const resolveWiki = async (param: string | null, client: WikiClient | nul
 type Record = "files" | "secrets" | "approval" | "db";
 
 /** The IndexedDB key of a wiki's record. The unsaved wiki keeps the keys
- * /try used before there were account wikis. */
+ * it used before there were account wikis. */
 export const storageKey = (wiki: string, record: Record) =>
   wiki === UNSAVED || record === "secrets" ? record : `${wiki}/${record}`;
 

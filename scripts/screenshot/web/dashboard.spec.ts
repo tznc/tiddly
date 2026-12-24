@@ -75,7 +75,7 @@ test("dashboard: synced wikis", async ({ page }, info) => {
   );
   await expect(thesis.getByRole("link", { name: "Open in web" })).toHaveAttribute(
     "href",
-    /^\/app\/\?wiki=me[0-9a-f]{6}\/thesis$/,
+    /^\/web\/\?wiki=me[0-9a-f]{6}\/thesis$/,
   );
   await expect(list.getByText(`Editor · shared by ${friendName}`, { exact: false })).toBeVisible();
   await capture(page, {

@@ -2,7 +2,7 @@
 // (plugins/app-shell.ts) as well as the browser: no browser APIs here.
 
 /** The shell's own route; its static files (wiki/index.html, core/) live below it. */
-export const APP_SHELL_BASE = "/app/";
+export const APP_SHELL_BASE = "/web/";
 
 /** The shell's Tailwind stylesheet, below APP_SHELL_BASE. Only app routes link it. */
 export const APP_SHELL_CSS = "app.css";
@@ -69,7 +69,7 @@ export const docsRedirects = (moved: Record<string, string>): string =>
 
 /**
  * CSP for the app pages. Inline scripts run only by hash: each Docusaurus page
- * has one, which sets the colour mode. The wiki iframe (/app/wiki/index.html)
+ * has one, which sets the colour mode. The wiki iframe (/web/wiki/index.html)
  * does not get it: TiddlyWiki boots from inline scripts and evaluates its modules.
  */
 export const contentSecurityPolicy = (scriptHashes: readonly string[]): string =>
@@ -103,7 +103,7 @@ export const inlineScriptHashes = async (html: string): Promise<string[]> => {
 
 /**
  * Cloudflare Pages `_headers`: the CSP and noindex on each app page. Paths are
- * exact, so the files below /app/ (the wiki iframe) keep the site defaults.
+ * exact, so the files below /web/ (the wiki iframe) keep the site defaults.
  */
 // Build assets carry a content hash in their names, so they never change in place.
 const IMMUTABLE_ASSETS = "/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n";
