@@ -6,6 +6,8 @@ type Fields = Record<string, string>;
 /** What the workshop edits: a plugin and the sample notes its preview runs against. */
 export interface Draft extends WorkshopDraft {
   notes: SampleNote[];
+  /** Marks the installed pack this draft was made from or saved to. */
+  installed?: string;
 }
 
 export interface SampleNote {
@@ -56,7 +58,7 @@ const isText = (value: unknown): value is string => typeof value === "string";
 const list = <T>(value: unknown, keys: (keyof T)[]): T[] =>
   (Array.isArray(value) ? value : []).filter((item) => item && keys.every((key) => isText(item[key]))) as T[];
 
-const parseDraft = (slug: string, text: unknown): Draft | null => {
+export const parseDraft = (slug: string, text: unknown): Draft | null => {
   try {
     const value = JSON.parse(String(text)) as Partial<Draft> | null;
     if (!value || !isText(value.source)) return null;
@@ -68,6 +70,7 @@ const parseDraft = (slug: string, text: unknown): Draft | null => {
       sidebar: value.sidebar === true,
       assets: list(value.assets, ["name", "type", "text"]),
       notes: list(value.notes, ["title", "tags", "text"]),
+      ...(isText(value.installed) && { installed: value.installed }),
     };
   } catch {
     return null;
@@ -85,6 +88,19 @@ export const packFields = (wiki: DraftWiki, slug: string): Fields | undefined =>
   return fields && Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, String(value)]));
 };
 
+/** A short mark of the plugin in a pack: the same for the same code, files and settings. */
+export const packMark = (pack: Fields) => {
+  const packed = readWorkshopPack(pack);
+  const text = packed ? pluginKey(packed) : "";
+  let hash = 0;
+  for (let at = 0; at < text.length; at++) hash = (Math.imul(hash, 31) + text.charCodeAt(at)) | 0;
+  return `${text.length}-${hash >>> 0}`;
+};
+
+/** The text of the saved draft, or undefined when there is none. */
+export const savedDraft = (wiki: DraftWiki, slug: string) =>
+  wiki.getTiddler(DRAFT_PREFIX + slug)?.fields.text as string | undefined;
+
 /** Every plugin the workshop can open: saved drafts, and workshop packs that have none (an import). */
 export const listDrafts = (wiki: DraftWiki): Draft[] => {
   const drafts = new Map<string, Draft>();
@@ -100,14 +116,15 @@ export const listDrafts = (wiki: DraftWiki): Draft[] => {
     if (!title.startsWith(PACK_PREFIX) || name.includes("/")) continue;
     const pack = packFields(wiki, name);
     const draft = pack && readWorkshopPack(pack);
-    if (draft && !drafts.has(draft.slug)) drafts.set(draft.slug, { ...draft, notes: DEFAULT_NOTES });
+    if (draft && !drafts.has(draft.slug))
+      drafts.set(draft.slug, { ...draft, notes: DEFAULT_NOTES, installed: packMark(pack) });
   }
   return [...drafts.values()].sort((a, b) => a.name.localeCompare(b.name));
 };
 
-/** A new plugin with a slug no plugin in the wiki uses, first-party or not. */
-export const newDraft = (wiki: DraftWiki, name: string): Draft => {
-  const base = slugify(name);
+/** A new plugin with a slug no plugin in the wiki uses, first-party or not. `tag` names it in the slug's place. */
+export const newDraft = (wiki: DraftWiki, name: string, tag = ""): Draft => {
+  const base = slugify(tag || name);
   const taken = (slug: string) => wiki.getTiddler(DRAFT_PREFIX + slug) || wiki.getTiddler(packTitleOf(slug));
   let slug = base;
   for (let n = 2; taken(slug); n++) slug = `${base}-${n}`;
@@ -132,14 +149,24 @@ export const draftStatus = (
   disabled: boolean,
 ): DraftStatus => {
   if (!pack) return "draft";
-  const { notes: _notes, ...plugin } = draft;
   const packed = readWorkshopPack(pack);
-  const same = (value: WorkshopDraft) =>
-    JSON.stringify([value.name, value.description, value.source, value.sidebar, assetKey(value)]);
-  if (!packed || same(packed) !== same(plugin)) return "edited";
+  if (!packed || pluginKey(packed) !== pluginKey(draft)) return "edited";
   if (disabled) return "off";
   return running === pack.text ? "on" : "review";
 };
+
+/**
+ * The installed plugin when something other than this draft wrote it, such as an import or an
+ * agent. The draft must not replace it before the user has chosen.
+ */
+export const otherVersion = (draft: Draft, pack: Fields | undefined): WorkshopDraft | null => {
+  if (!pack || draft.installed === packMark(pack)) return null;
+  const packed = readWorkshopPack(pack);
+  return packed && pluginKey(packed) !== pluginKey(draft) ? packed : null;
+};
+
+const pluginKey = (value: WorkshopDraft) =>
+  JSON.stringify([value.name.trim() || value.slug, value.description, value.source, value.sidebar, assetKey(value)]);
 
 const assetKey = ({ assets }: WorkshopDraft) =>
   assets.map(({ name, type, text }) => [name, type, text]).sort(([a], [b]) => (a < b ? -1 : 1));

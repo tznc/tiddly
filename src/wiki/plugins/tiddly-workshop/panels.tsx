@@ -10,6 +10,9 @@ import type { Draft, SampleNote } from "./drafts";
 import { widgetName } from "./pack";
 import type { LogEntry } from "./preview";
 
+export const NAME_LIMIT = 80;
+export const nameOf = ({ name }: Draft) => name.trim() || "Untitled plugin";
+
 type Change = (change: Partial<Draft>) => void;
 
 /** Reads dropped files. A file with the name of an existing one replaces it. */
@@ -137,7 +140,12 @@ export const SettingsPanel = ({ draft, onChange }: { draft: Draft; onChange: Cha
   <FieldGroup className="p-3">
     <Field>
       <FieldLabel htmlFor="workshop-name">Name</FieldLabel>
-      <Input id="workshop-name" value={draft.name} onChange={(event) => onChange({ name: event.target.value })} />
+      <Input
+        id="workshop-name"
+        maxLength={NAME_LIMIT}
+        value={draft.name}
+        onChange={(event) => onChange({ name: event.target.value })}
+      />
     </Field>
     <Field>
       <FieldLabel htmlFor="workshop-description">Description</FieldLabel>

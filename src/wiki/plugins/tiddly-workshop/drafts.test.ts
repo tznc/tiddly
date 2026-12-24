@@ -6,6 +6,8 @@ import {
   draftStatus,
   listDrafts,
   newDraft,
+  otherVersion,
+  packMark,
   packTitleOf,
   STARTER_SOURCE,
 } from "./drafts";
@@ -51,6 +53,20 @@ describe("workshop drafts", () => {
     expect(opened).toMatchObject({ slug: "mypack", assets: draft.assets });
     const edited = { ...opened, source: "edited" };
     expect(listDrafts(wikiOf(byHand, draftFields(edited)))).toEqual([edited]);
+  });
+
+  it("notices a plugin that something else installed over the draft, until the draft is based on it", () => {
+    const own = buildWorkshopPack(draft);
+    const imported = buildWorkshopPack({ ...draft, source: "export default () => <b>Newer</b>;" });
+    expect(otherVersion(draft, undefined)).toBeNull();
+    expect(otherVersion(draft, own)).toBeNull();
+    expect(otherVersion({ ...draft, source: "edited", installed: packMark(own) }, own)).toBeNull();
+    expect(otherVersion({ ...draft, installed: packMark(own) }, imported)?.source).toContain("Newer");
+    expect(otherVersion({ ...draft, installed: packMark(imported) }, imported)).toBeNull();
+  });
+
+  it("takes a tag of the user's choice for a name without Latin letters", () => {
+    expect(newDraft(wikiOf(), "読書", "reading")).toMatchObject({ name: "読書", slug: "reading" });
   });
 
   it("skips damaged drafts instead of failing, and repairs partly damaged ones", () => {

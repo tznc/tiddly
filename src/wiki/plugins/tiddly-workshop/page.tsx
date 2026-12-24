@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactElement, useEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
 import { Badge } from "../components/ui/badge";
 import { onShellMessage } from "../lib/messages";
 import { Button } from "../components/ui/button";
@@ -22,25 +22,37 @@ import {
   type DraftWiki,
   listDrafts,
   newDraft,
+  otherVersion,
   packFields,
+  packMark,
   packTitleOf,
+  parseDraft,
+  savedDraft,
 } from "./drafts";
 import { CodeEditor } from "./editor";
-import { buildWorkshopPack } from "./pack";
-import { addFiles, Console, FilesPanel, NotesPanel, SettingsPanel } from "./panels";
+import { buildWorkshopPack, slugify, type WorkshopDraft } from "./pack";
+import { addFiles, Console, FilesPanel, NAME_LIMIT, nameOf, NotesPanel, SettingsPanel } from "./panels";
 import { useLivePreview } from "./preview";
 import { statusLabel, TurnOn } from "./turn-on";
 
 export interface WorkshopStore {
+  /** Whether the wiki still loads. Until then a draft can be missing here. */
+  loading: () => boolean;
   drafts: () => Draft[];
-  create: (name: string) => Draft;
+  create: (name: string, tag?: string) => Draft;
+  /** The saved text of a draft, to notice when another window or a sync changed it. */
+  saved: (slug: string) => string | undefined;
+  /** The mark of the installed plugin. */
+  mark: (draft: Draft) => string | null;
+  /** The installed plugin and its mark, when it did not come from this draft. */
+  other: (draft: Draft) => { plugin: WorkshopDraft; mark: string } | null;
   save: (draft: Draft) => void;
   remove: (draft: Draft) => void;
   status: (draft: Draft) => DraftStatus;
   /** Whether the wiki runs this plugin now, also in an older version. */
   isOn: (draft: Draft) => boolean;
-  /** Saves the draft as a plugin and asks the app to review it. */
-  turnOn: (draft: Draft) => Promise<void>;
+  /** Saves the draft as a plugin and asks the app to review it. Returns the mark of the pack. */
+  turnOn: (draft: Draft) => Promise<string>;
 }
 
 export type WorkshopWiki = DraftWiki & {
@@ -57,14 +69,30 @@ interface Shell {
 }
 
 /** Drafts kept as tiddlers in the user's wiki. `sync` reads back what the app saved. */
-export const wikiStore = (wiki: WorkshopWiki, shell: Shell, sync: () => void): WorkshopStore => {
+export const wikiStore = (
+  wiki: WorkshopWiki,
+  shell: Shell,
+  sync: () => void,
+  loading: () => boolean = () => false,
+): WorkshopStore => {
   const save = (draft: Draft) => wiki.addTiddler(draftFields(draft));
   const running = ({ slug }: Draft) =>
     shell.__TIDDLY_BOOT_PLUGINS__?.find(({ title }) => title === packTitleOf(slug))?.text;
   return {
+    loading,
     drafts: () => listDrafts(wiki),
-    create: (name) => {
-      const draft = newDraft(wiki, name);
+    saved: (slug) => savedDraft(wiki, slug),
+    mark: ({ slug }) => {
+      const pack = packFields(wiki, slug);
+      return pack ? packMark(pack) : null;
+    },
+    other: (draft) => {
+      const pack = packFields(wiki, draft.slug);
+      const plugin = otherVersion(draft, pack);
+      return pack && plugin ? { plugin, mark: packMark(pack) } : null;
+    },
+    create: (name, tag) => {
+      const draft = newDraft(wiki, name, tag);
       save(draft);
       return draft;
     },
@@ -82,9 +110,11 @@ export const wikiStore = (wiki: WorkshopWiki, shell: Shell, sync: () => void): W
       const title = packTitleOf(draft.slug);
       const bridge = shell.__TW_TAURI_BRIDGE__;
       if (!bridge) throw new Error("Open this wiki in the Tiddly app to turn plugins on.");
-      await bridge.tw_put_tiddler(title, buildWorkshopPack(draft, packFields(wiki, draft.slug)));
+      const pack = buildWorkshopPack(draft, packFields(wiki, draft.slug));
+      await bridge.tw_put_tiddler(title, pack);
       sync();
       window.parent.postMessage({ type: "tiddly:review-plugin", title }, "*");
+      return packMark(pack);
     },
   };
 };
@@ -99,21 +129,51 @@ const TABS = [
   ["settings", "Settings"],
 ] as const;
 
-/** Keeps the draft in state and saves it once typing pauses, and when the workspace closes. */
-const useAutosave = (initial: Draft, save: (draft: Draft) => void) => {
+/**
+ * Keeps the draft in state and saves it once typing pauses, and when the workspace closes. Another
+ * window can save or delete the same draft, so nothing is saved over a change this editor has not seen.
+ */
+const useAutosave = (initial: Draft, store: WorkshopStore) => {
   const [draft, setDraft] = useState(initial);
+  /** Changes when the text of the draft did not come from this editor. */
+  const [revision, setRevision] = useState(0);
+  const [conflict, setConflict] = useState<"changed" | "deleted" | null>(null);
   const unsaved = useRef<Draft | null>(null);
-  const flush = useRef(() => {});
-  flush.current = () => {
-    if (unsaved.current) save(unsaved.current);
+  const seen = useRef(store.saved(initial.slug));
+  const latest = useRef(draft);
+  const save = (next: Draft) => {
+    store.save(next);
+    seen.current = store.saved(next.slug);
     unsaved.current = null;
   };
-  const latest = useRef(draft);
+  /** Shows what another window saved. With unsaved work here, the user decides first. */
+  const follow = () => {
+    const now = store.saved(initial.slug);
+    if (now === seen.current) return true;
+    const theirs = now === undefined ? null : parseDraft(initial.slug, now);
+    if (theirs && !unsaved.current) replace(theirs);
+    else setConflict(now === undefined ? "deleted" : "changed");
+    return false;
+  };
+  const replace = (next: Draft) => {
+    seen.current = store.saved(next.slug);
+    unsaved.current = null;
+    latest.current = next;
+    setDraft(next);
+    setRevision((n) => n + 1);
+    setConflict(null);
+  };
+  const flush = useRef(() => {});
+  flush.current = () => {
+    if (unsaved.current && follow()) save(unsaved.current);
+  };
   const change = (fields: Partial<Draft>) => {
     latest.current = { ...latest.current, ...fields };
     unsaved.current = latest.current;
     setDraft(latest.current);
   };
+  // Every render: the page renders again when a draft changes in the wiki.
+  useEffect(() => void follow());
   useEffect(() => {
     const timer = window.setTimeout(() => flush.current(), SAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
@@ -126,8 +186,33 @@ const useAutosave = (initial: Draft, save: (draft: Draft) => void) => {
       flush.current();
     };
   }, []);
-  return { draft, change, latest, flush: () => flush.current() };
+  return {
+    draft,
+    change,
+    latest,
+    revision,
+    conflict,
+    flush: () => flush.current(),
+    /** Saves the draft of this editor over the other one. */
+    keep: () => {
+      save(latest.current);
+      setConflict(null);
+    },
+    /** Puts another version in the editor. */
+    replace,
+  };
 };
+
+const Notice = ({ children, actions }: { children: ReactNode; actions: [string, () => void][] }) => (
+  <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-border bg-muted px-3 py-2 text-sm">
+    <span className="min-w-60 flex-1">{children}</span>
+    {actions.map(([label, onClick]) => (
+      <Button key={label} onClick={onClick}>
+        {label}
+      </Button>
+    ))}
+  </div>
+);
 
 const Workspace = ({
   initial,
@@ -138,7 +223,11 @@ const Workspace = ({
   store: WorkshopStore;
   onClose: () => void;
 }): ReactElement => {
-  const { draft, change, latest, flush } = useAutosave(initial, store.save);
+  const { draft, change, latest, revision, conflict, flush, keep, replace } = useAutosave(initial, store);
+  /** The pack that an update from here replaces. The wiki reads the new one a moment later. */
+  const replaced = useRef<string | null>(null);
+  const found = store.other(draft);
+  const other = found?.mark === replaced.current ? null : found;
   const [tab, setTab] = useState<(typeof TABS)[number][0]>("code");
   const [dropping, setDropping] = useState(false);
   const [fileErrors, setFileErrors] = useState<string[]>([]);
@@ -203,7 +292,7 @@ const Workspace = ({
           All plugins
         </Button>
         <h2 className="m-0 min-w-0 flex-1 truncate max-md:order-first max-md:basis-full max-md:px-2 text-sm font-semibold">
-          {draft.name || "Untitled plugin"}
+          {nameOf(draft)}
         </h2>
         <Button variant="ghost" disabled={state !== "ready" || problem !== null} onClick={preview.reset}>
           Reset notes
@@ -214,13 +303,52 @@ const Workspace = ({
         <TurnOn
           draft={draft}
           status={store.status}
-          working={problem === null}
-          turnOn={(current) => {
+          working={problem === null && !conflict && !other}
+          turnOn={async (current) => {
             flush();
-            return store.turnOn(current);
+            replaced.current = store.mark(current);
+            change({ installed: await store.turnOn(current) });
+            flush();
           }}
         />
       </header>
+      {conflict === "changed" && (
+        <Notice
+          actions={[
+            ["Use that version", () => replace(parseDraft(draft.slug, store.saved(draft.slug)) ?? draft)],
+            ["Keep my version", keep],
+          ]}
+        >
+          This plugin was changed in another window. Your last edits are not saved yet.
+        </Notice>
+      )}
+      {conflict === "deleted" && (
+        <Notice
+          actions={[
+            ["Close", onClose],
+            ["Keep my version", keep],
+          ]}
+        >
+          This plugin was deleted in another window.
+        </Notice>
+      )}
+      {!conflict && other && (
+        <Notice
+          actions={[
+            [
+              "Use the installed version",
+              () => {
+                const next = { ...draft, ...other.plugin, installed: other.mark };
+                store.save(next);
+                replace(next);
+              },
+            ],
+            ["Keep this draft", () => change({ installed: other.mark })],
+          ]}
+        >
+          Another version of this plugin was installed after this draft. Which one do you want to edit?
+        </Notice>
+      )}
       <div className="grid min-h-0 flex-1 grid-rows-2 md:grid-cols-2 md:grid-rows-1">
         <div className="flex min-h-0 min-w-0 flex-col border-b border-border md:border-r md:border-b-0">
           <Tabs className="border-b border-border px-2 max-md:[&_button]:min-h-[44px]">
@@ -232,7 +360,12 @@ const Workspace = ({
             ))}
           </Tabs>
           <div className={tab === "code" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-            <CodeEditor initial={draft.source} line={problem?.line ?? null} onChange={(source) => change({ source })} />
+            <CodeEditor
+              key={revision}
+              initial={draft.source}
+              line={problem?.line ?? null}
+              onChange={(source) => change({ source })}
+            />
             {problem && (
               <p role="alert" className="m-0 border-t border-border px-3 py-2 text-sm text-destructive">
                 {problem.line ? `Line ${problem.line}: ` : ""}
@@ -308,16 +441,28 @@ const Workspace = ({
 export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement => {
   const [open, setOpen] = useState<Draft | null>(null);
   const [name, setName] = useState("");
+  const [tag, setTag] = useState("");
   const [deleting, setDeleting] = useState<Draft | null>(null);
+  const loading = store.loading();
+  const [, repaint] = useState(0);
+  useEffect(() => {
+    if (!loading) return;
+    const timer = window.setInterval(() => repaint((n) => n + 1), 100);
+    return () => window.clearInterval(timer);
+  }, [loading]);
 
+  if (loading) return <p role="status">Loading your plugins…</p>;
   if (open) return <Workspace key={open.slug} initial={open} store={store} onClose={() => setOpen(null)} />;
 
   const create = (event: FormEvent) => {
     event.preventDefault();
     if (!name.trim()) return;
-    setOpen(store.create(name));
+    setOpen(store.create(name, needsTag ? tag : ""));
     setName("");
+    setTag("");
   };
+  // Tags in notes take only Latin letters, so another name gives no tag to recognise.
+  const needsTag = name.trim() !== "" && slugify(name) === slugify("");
 
   const drafts = store.drafts();
   return (
@@ -331,10 +476,23 @@ export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement 
           <Input
             id="workshop-new"
             placeholder="Reading list"
+            maxLength={NAME_LIMIT}
             value={name}
             onChange={(event) => setName(event.target.value)}
           />
         </Field>
+        {needsTag && (
+          <Field className="flex-1">
+            <FieldLabel htmlFor="workshop-tag">Name in Latin letters, for its tag</FieldLabel>
+            <Input
+              id="workshop-tag"
+              placeholder="reading-list"
+              maxLength={NAME_LIMIT}
+              value={tag}
+              onChange={(event) => setTag(event.target.value)}
+            />
+          </Field>
+        )}
         <Button type="submit" disabled={!name.trim()}>
           Create plugin
         </Button>
@@ -344,16 +502,16 @@ export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement 
           {drafts.map((draft) => (
             <li key={draft.slug} className="flex items-center gap-2 rounded-md border border-border p-2">
               <div className="min-w-0 flex-1 px-1">
-                <div className="truncate text-sm font-medium">{draft.name}</div>
+                <div className="truncate text-sm font-medium">{nameOf(draft)}</div>
                 <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
                   <Badge className="shrink-0">{statusLabel(store.status(draft))}</Badge>
                   <span className="truncate">{draft.description}</span>
                 </div>
               </div>
-              <Button aria-label={`Edit ${draft.name}`} onClick={() => setOpen(draft)}>
+              <Button aria-label={`Edit ${nameOf(draft)}`} onClick={() => setOpen(draft)}>
                 Edit
               </Button>
-              <Button variant="ghost" aria-label={`Delete ${draft.name}`} onClick={() => setDeleting(draft)}>
+              <Button variant="ghost" aria-label={`Delete ${nameOf(draft)}`} onClick={() => setDeleting(draft)}>
                 Delete
               </Button>
             </li>
@@ -363,7 +521,7 @@ export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement 
       <Dialog open={deleting !== null} onOpenChange={(isOpen) => !isOpen && setDeleting(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Delete {deleting?.name}?</DialogTitle>
+            <DialogTitle>Delete {deleting && nameOf(deleting)}?</DialogTitle>
             <DialogDescription>
               {deleting && store.isOn(deleting) && "It is on. Notes that use it will stop showing it. "}
               This deletes its code, files and sample notes. You cannot undo it.
