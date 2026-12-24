@@ -27,6 +27,8 @@ The check can miss things, and no result proves that a plugin is harmless. Some 
 
 ## If the wiki fails to start
 
-Tiddly restarts in safe mode when an installed plugin throws an error at startup. A bar at the top says so, and all installed plugins are off. Choose **Open plugin settings**, turn off the plugin you added or changed last, then choose **Restart normally**. If startup still fails, reopen your clean working copy and test the packs individually.
+When an installed plugin throws an error at startup, Tiddly turns that plugin off and restarts. When a plugin freezes the app, the next start turns off the plugins that are new or changed since the last good start. A bar at the top names them.
+
+If the wiki still does not start, or Tiddly cannot tell which plugin is at fault, it starts in safe mode with all installed plugins off. Choose **Open plugin settings**, turn off the plugin you added or changed last, then choose **Restart normally**. If startup still fails, reopen your clean working copy and test the packs individually.
 
 If the wiki starts but the widget is missing, verify its module title and dependencies. A real tiddler with the same title as a packaged shadow can mask an update. See [plugin structure](../reference/plugin-api/plugin-packs.md).
