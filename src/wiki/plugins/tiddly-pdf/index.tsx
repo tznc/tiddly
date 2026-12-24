@@ -67,9 +67,9 @@ class PdfViewerWidget extends BaseWidget {
     this.domNodes.push(container);
     const title = this.title;
     this.loadDocument = async () => {
-      const pdfjs = await getPdfjs(require, $tw.wiki);
+      const { pdfjs, worker } = await getPdfjs(require, $tw.wiki);
       const data = await loadPdfBytes(title, findBridge(window), $tw.wiki);
-      const doc = await pdfjs.getDocument({ data }).promise;
+      const doc = await pdfjs.getDocument({ data, worker }).promise;
       return { pdfjs, doc };
     };
     this.root = createRoot(container);
