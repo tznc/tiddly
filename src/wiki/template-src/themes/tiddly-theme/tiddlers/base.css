@@ -276,9 +276,8 @@ a {
   border-radius: 6px;
   color: var(--muted-foreground);
   font-size: 12px;
-  min-width: 220px;
   flex: 1;
-  max-width: 460px;
+  max-width: 230px;
   transition: border-color 0.12s;
 }
 
@@ -336,6 +335,22 @@ a {
 
 .tb-end {
   display: contents;
+}
+
+/* Plugin buttons that do not fit scroll here. They never push the search box or leave the window. */
+.tb-anchor {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.tb-anchor > * {
+  flex-shrink: 0;
+}
+
+.tb-anchor[data-crowded] {
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 /* Web app: where the wiki is kept, and the button that saves it to an account. */
@@ -401,8 +416,9 @@ a {
     height: 44px;
   }
 
+  /* Always room for the mark and the arrow of the wiki menu. */
   .tb-brand {
-    flex: 1 1 0;
+    flex: 1 0 62px;
   }
 
   .tb-title {
@@ -471,7 +487,7 @@ a {
    truncate on the left, and wide plugin buttons on the right shrink the search box. */
 @media (min-width: 768px) {
   .tb {
-    --tb-search: max(36px, min(clamp(220px, 36vw, 460px), 100% - 2 * var(--tb-end-content, 0px) - 20px));
+    --tb-search: max(36px, min(230px, 100% - 2 * var(--tb-end-content, 0px) - 20px));
     --tb-side: calc((100% - var(--tb-search)) / 2 - 10px);
   }
 
@@ -503,6 +519,7 @@ a {
   .tb-end {
     display: flex;
     flex: 0 0 var(--tb-side);
+    min-width: 0;
     align-items: center;
     justify-content: flex-end;
     gap: 10px;
