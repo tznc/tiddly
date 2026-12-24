@@ -82,3 +82,34 @@ test("plugins: a plugin runs only after the user approves it, as it was approved
     expectations: ['Settings > Plugins lists "Hello" under Installed plugins with its switch off.'],
   });
 });
+
+test("plugins: a plugin that freezes the start is off the next time", async ({ page, context }, info) => {
+  test.setTimeout(90_000);
+  await page.goto("/try/");
+  await runningVersion(page);
+  await page.evaluate(
+    async (fields) => {
+      const { invoke } = (window as unknown as TauriWindow).__TAURI_INTERNALS__;
+      await invoke("tw_put_tiddler", { title: fields.title, fields });
+    },
+    {
+      ...pack("1.0.0"),
+      text: pack("1.0.0").text.replace("document.documentElement", "for (;;) document.documentElement"),
+    },
+  );
+  await page.reload();
+  await runningVersion(page);
+  await (await openSettings(page)).getByRole("button", { name: "Review Hello" }).click();
+  await page.getByRole("button", { name: "Approve and reload" }).click({ noWaitAfter: true });
+  await new Promise((resolve) => setTimeout(resolve, 8_000));
+  await page.close();
+
+  const next = await context.newPage();
+  await next.goto("/try/");
+  await expect(next.getByText(/Safe mode/)).toBeVisible({ timeout: 30_000 });
+  expect(await runningVersion(next)).toBeNull();
+  await capture(next, {
+    name: `plugins-02-safe-start-${info.project.name}`,
+    expectations: ["A bar says that installed plugins are off, because one stopped the wiki from starting."],
+  });
+});

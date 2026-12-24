@@ -34,7 +34,15 @@ type: text/plain
   window.$tw.hooks = window.$tw.hooks || { names: {} };
   window.$tw.hooks.names["th-page-refreshed"] = [
     function () {
-      if (booting) setTimeout(function () { booting = false; });
+      if (booting) setTimeout(function () {
+        if (!booting) return;
+        booting = false;
+        try {
+          window.parent.postMessage({ type: "tiddly:booted" }, "*");
+        } catch (error) {
+          /* No parent to tell. */
+        }
+      });
     }
   ];
   var preload = window.$tw.preloadTiddlers || [];

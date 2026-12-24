@@ -2,9 +2,11 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../src/App";
 import { approvePlugin, openDesktopPath, pluginBootState, pluginReview, twPutTiddler } from "../src/lib/api";
+import * as api from "../src/lib/api";
+import { FROZEN_AFTER_MS, SETTLE_MS } from "../src/lib/plugin-start";
 import { TestWiki } from "./test-utils";
 
 const PACK = "$:/plugins/user/probe";
@@ -120,6 +122,82 @@ describe("plugin safe mode", () => {
 
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(posted).toEqual([]);
+    stop();
+  });
+
+  it("starts without installed plugins when they froze the last start, and only then", async () => {
+    const marks = () => Object.keys(localStorage).filter((key) => key.startsWith("tiddly.plugins.starting:"));
+    wiki = new TestWiki();
+    await openDesktopPath(wiki.rootPath);
+    await twPutTiddler(PACK, startupPack(""));
+    await approvePlugin(PACK, (await pluginReview(PACK)).hash);
+
+    const first = render(<App />);
+    await screen.findByLabelText("TiddlyWiki");
+    await waitFor(() => expect(marks()).toHaveLength(1));
+    const [key] = marks();
+    const { iframeWin } = await wiki.open({ bootPlugins: (await pluginBootState()).approved });
+    vi.useFakeTimers();
+    window.dispatchEvent(new MessageEvent("message", { data: { type: "tiddly:booted" }, source: iframeWin }));
+    vi.advanceTimersByTime(SETTLE_MS);
+    vi.useRealTimers();
+    expect(marks()).toEqual([]);
+    first.unmount();
+
+    localStorage.setItem(key, String(Date.now()));
+    const other = render(<App />);
+    await screen.findByLabelText("TiddlyWiki");
+    expect(screen.queryByText(/safe mode/i)).toBeNull();
+    other.unmount();
+    expect(marks()).toEqual([]);
+
+    localStorage.setItem(key, String(Date.now() - FROZEN_AFTER_MS - 1));
+    const safe = render(<App />);
+    expect(await screen.findByText(/safe mode/i)).toBeTruthy();
+    window.dispatchEvent(new Event("pagehide"));
+    safe.unmount();
+
+    render(<App />);
+    expect(await screen.findByText(/safe mode/i)).toBeTruthy();
+    await waitFor(() => expect(iframeDisabledPlugins()).toEqual([PACK]));
+    expect(window.__TIDDLY_BOOT_PLUGINS__).toEqual([]);
+
+    await userEvent.click(screen.getByRole("button", { name: "Restart normally" }));
+    await waitFor(() => expect(iframeDisabledPlugins()).toEqual([]));
+    expect(Number(localStorage.getItem(key))).toBeGreaterThan(Date.now() - FROZEN_AFTER_MS);
+  }, 30000);
+
+  it("loads the wiki again for an approved plugin, also when the answer comes at once", async () => {
+    wiki = new TestWiki();
+    await openDesktopPath(wiki.rootPath);
+    render(<App />);
+    const before = await screen.findByLabelText("TiddlyWiki");
+    await twPutTiddler(PACK, startupPack(""));
+    const bootState = vi.spyOn(api, "pluginBootState").mockReturnValue({
+      then: (done: (state: unknown) => void) => {
+        done({ approved: [], pending: [], disabled: [] });
+        return { catch: () => undefined };
+      },
+    } as never);
+    const data = { type: "tiddly:review-plugin", title: PACK };
+    const source = (before as HTMLIFrameElement).contentWindow;
+    act(() => void window.dispatchEvent(new MessageEvent("message", { data, source })));
+    const approve = await screen.findByRole<HTMLButtonElement>("button", { name: "Approve and reload" });
+    await waitFor(() => expect(approve.disabled).toBe(false));
+    await userEvent.click(approve);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Approve and reload" })).toBeNull());
+    await waitFor(() => expect(screen.getByLabelText("TiddlyWiki")).not.toBe(before));
+    bootState.mockRestore();
+  });
+
+  it("tells the app once the wiki has started with its plugins", async () => {
+    const { posted, stop } = collectMessages();
+    render(<App />);
+    wiki = new TestWiki();
+    await wiki.open({ bootPlugins: [startupPack("")] });
+    await waitFor(() =>
+      expect(posted.filter((data) => (data as { type: string }).type === "tiddly:booted")).toHaveLength(1),
+    );
     stop();
   });
 
