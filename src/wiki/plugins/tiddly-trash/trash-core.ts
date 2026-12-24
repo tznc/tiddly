@@ -89,12 +89,18 @@ export function listTrashedTitles(store: TrashStoreV1): string[] {
  * If `candidate` exists in `existingTitles`, try `candidate + suffix`, then numeric suffixes.
  */
 export function uniqueRestoreTitle(candidate: string, existingTitles: Set<string>): string {
+  //@ verify
+  //@ type n nat
+  //@ ensures !existingTitles.has(\result)
+  //@ ensures !existingTitles.has(candidate) ==> \result === candidate
   if (!existingTitles.has(candidate)) return candidate;
   const base = `${candidate} (from trash)`;
   if (!existingTitles.has(base)) return base;
   let n = 2;
   let t = `${base} ${n}`;
   while (existingTitles.has(t)) {
+    //@ invariant t === base + " " + n
+    //@ decreases takenFrom(existingTitles, base + " ", n)
     n += 1;
     t = `${base} ${n}`;
   }

@@ -6,6 +6,25 @@ import «trash-core.spec»
 
 set_option velvet.semantics.termination "total"
 
+method uniqueRestoreTitle (candidate : String) (existingTitles : Std.HashSet String) returns (res : String)
+  ensures ensures_1: (¬(existingTitles.contains res) : Prop)
+  ensures ensures_2: (¬(existingTitles.contains candidate) → res = candidate : Prop)
+  do
+    if !(existingTitles.contains candidate) then
+      return candidate
+    let base := "" ++ candidate ++ " (from trash)"
+    if !(existingTitles.contains base) then
+      return base
+    let mut n : Nat := 2
+    let mut t : String := "" ++ base ++ " " ++ toString n
+    while existingTitles.contains t
+      invariant invariant_1: (t = base ++ " " ++ toString n : Prop)
+      decreasing takenFrom existingTitles (base ++ " ") n
+    do
+      n := n + 1
+      t := "" ++ base ++ " " ++ toString n
+    return t
+
 method isJournalByConfiguredTags (tiddlerTags : Array String) (journalTags : Array String) returns (res : Bool)
   ensures ensures_1: (res ↔ (∃ t : String, journalTags.contains t ∧ tiddlerTags.contains t) : Prop)
   do
