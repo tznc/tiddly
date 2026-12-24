@@ -1,4 +1,5 @@
-import { Node } from "@tiptap/core";
+import { type Editor, Node } from "@tiptap/core";
+import { TextSelection } from "@tiptap/pm/state";
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 
 import { serializeDocToWikitext } from "../serializeWikitext";
@@ -50,6 +51,28 @@ function WidgetBlockView({ node, updateAttributes, editor, getPos }: NodeViewPro
   );
 }
 
+const WIDGET_LINE = /^<\$([A-Za-z][\w.-]*)((?:"[^"]*"|'[^']*'|[^"'>])*)\/>$/;
+
+/** Turns a finished line such as `<$user-books/>` into the widget, so it shows while the note is open. */
+const finishWidget = (editor: Editor) => {
+  const { $from, empty } = editor.state.selection;
+  const line = $from.parent;
+  if (!empty || line.type.name !== "paragraph" || $from.parentOffset !== line.content.size) return false;
+  const match = WIDGET_LINE.exec(line.textContent.trim());
+  if (!match) return false;
+  return editor.commands.command(({ tr, state, dispatch }) => {
+    const { widgetBlock, paragraph } = state.schema.nodes;
+    const widget = widgetBlock.createAndFill({ tag: match[1], attrsSource: match[2].trim() });
+    if (!widget) return false;
+    const start = $from.before();
+    if (dispatch) {
+      tr.replaceWith(start, $from.after(), [widget, paragraph.create()]);
+      tr.setSelection(TextSelection.create(tr.doc, start + widget.nodeSize + 1)).scrollIntoView();
+    }
+    return true;
+  });
+};
+
 export const WidgetBlock = Node.create({
   name: "widgetBlock",
   group: "block",
@@ -65,6 +88,9 @@ export const WidgetBlock = Node.create({
   },
   renderHTML({ HTMLAttributes }) {
     return ["div", { ...HTMLAttributes, "data-type": "widgetBlock" }, 0];
+  },
+  addKeyboardShortcuts() {
+    return { Enter: ({ editor }) => finishWidget(editor) };
   },
   addNodeView() {
     return ReactNodeViewRenderer(WidgetBlockView);
