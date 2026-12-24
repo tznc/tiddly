@@ -30,7 +30,7 @@ describe("the More menu of a note", () => {
   it("moves through its entries with the arrow keys, Home and End", async () => {
     const { user, names, focused } = await openMenu();
     const all = names();
-    expect(all).toContain("permalink");
+    expect(all).toContain("Copy");
     await waitFor(() => expect(focused()).toBe(all[0]));
     await user.keyboard("{ArrowDown}");
     expect(focused()).toBe(all[1]);
@@ -106,5 +106,14 @@ describe("the More menu of a note", () => {
     await user.click(iframeQueries.getByRole("menuitem", { name: "Version history" }));
     await waitFor(() => expect(isOpen()).toBe(false));
     expect(await iframeQueries.findByRole("dialog", { name: /Version history/ })).toBeTruthy();
+  });
+
+  it("has the links to the note and to all open notes under Copy", async () => {
+    const { user, names, isOpen, iframeQueries } = await openMenu();
+    expect(names()).not.toContain("permalink");
+    await user.click(iframeQueries.getByRole("menuitem", { name: "Copy" }));
+    await waitFor(() => expect(names()).toEqual(expect.arrayContaining(["Copy", "permalink", "permaview"])));
+    await user.click(iframeQueries.getByRole("menuitem", { name: "permalink" }));
+    await waitFor(() => expect(isOpen()).toBe(false));
   });
 });

@@ -16,3 +16,4 @@ plugins/tiddly-trash/ui/ButtonMoveToTrash: hide
 plugins/tiddly-zettelkasten/ui/ButtonAddToZettelkasten: hide
 plugins/tiddly-canvas/ui/ButtonDragToCanvas: hide
 plugins/tiddly-org/ui/TaskProgress: hide
+plugins/tiddly-shell/ui/ButtonCopy: hide

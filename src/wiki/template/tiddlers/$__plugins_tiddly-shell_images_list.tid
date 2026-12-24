@@ -1,0 +1,5 @@
+title: $:/plugins/tiddly-shell/images/list
+tags: $:/tags/Image
+
+\parameters (size:"16px")
+<svg width=<<size>> height=<<size>> class="tc-image-tiddly-shell-list tc-image-button" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h.01"/><path d="M3 12h.01"/><path d="M3 19h.01"/><path d="M8 5h13"/><path d="M8 12h13"/><path d="M8 19h13"/></g></svg>
