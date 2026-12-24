@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { expect, test } from "@playwright/test";
 import { capture } from "../capture.ts";
-import { button, shell, wiki } from "../dom.ts";
-import { openNewWiki } from "../flows.ts";
+import { shell, wiki } from "../dom.ts";
+import { newNote, openNewWiki } from "../flows.ts";
 import { useApp } from "../harness.ts";
 import { menu, refocus } from "../native.ts";
 
@@ -26,7 +26,7 @@ test.beforeAll(async () => {
 
 test("each zoom key is one step while typing in a note", async () => {
   const ui = wiki(app.page);
-  await ui.click(button("New note"));
+  await newNote(ui);
   await ui.click({ css: `${note} .ProseMirror` });
   await refocus(app.pid);
   let expected = 100;

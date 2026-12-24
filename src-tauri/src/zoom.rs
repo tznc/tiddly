@@ -64,16 +64,16 @@ fn update(app: &AppHandle, change: impl FnOnce(u16) -> u16) -> AppResult<()> {
         core.update_ui_zoom(change)?
     };
     for window in app.webview_windows().values() {
-        window
-            .set_zoom(factor(percent))
-            .map_err(|error| error.to_string())?;
+        apply(window.as_ref(), percent).map_err(|error| error.to_string())?;
     }
     app.emit(UI_ZOOM_CHANGED_EVENT, percent)
         .map_err(|error| error.to_string())
 }
 
-fn factor(percent: u16) -> f64 {
-    f64::from(percent) / 100.0
+fn apply(webview: &tauri::Webview, percent: u16) -> tauri::Result<()> {
+    #[cfg(target_os = "macos")]
+    crate::title_bar::center_buttons(&webview.window(), percent)?;
+    webview.set_zoom(f64::from(percent) / 100.0)
 }
 
 /// Listens for the zoom keys in every frame and opens each new window at the saved zoom.
@@ -92,7 +92,7 @@ pub fn restore(webview: &tauri::Webview) {
         return;
     };
     let percent = host.core.lock().map_or(DEFAULT, |core| core.ui_zoom());
-    let _ = webview.set_zoom(factor(percent));
+    let _ = apply(webview, percent);
 }
 
 #[cfg(test)]
