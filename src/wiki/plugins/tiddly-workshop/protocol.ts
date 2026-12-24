@@ -2,7 +2,8 @@
 
 type Fields = Record<string, string>;
 
-export type LogLevel = "log" | "info" | "warn" | "error";
+export const LOG_LEVELS = ["log", "info", "warn", "error"] as const;
+export type LogLevel = (typeof LOG_LEVELS)[number];
 
 /** Workshop to frame: run this pack against these sample notes. */
 export interface RenderMessage {
@@ -16,12 +17,16 @@ export interface RenderMessage {
   /** Starts from the sample notes again. Otherwise the preview keeps what the plugin saved. */
   reset: boolean;
   dark: boolean;
+  /** Line of the module on which the plugin's own code starts. */
+  firstLine: number;
 }
 
 /** Frame to workshop. */
 export type FrameMessage =
   | { type: "tiddly:workshop-ready" }
   | { type: "tiddly:workshop-rendered"; run: number }
+  /** The plugin did not load, or has a loop that does not end. It must not run in the wiki. */
+  | { type: "tiddly:workshop-failed"; run: number; reason: "load" | "loop" }
   | { type: "tiddly:workshop-log"; run: number; level: LogLevel; text: string };
 
 export const FRAME_QUERY = "workshop=1";

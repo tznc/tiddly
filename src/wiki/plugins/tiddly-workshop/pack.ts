@@ -1,7 +1,7 @@
 /** Turns a workshop draft into a user plugin pack, and back. */
 import { buildPack, packTitle } from "../../template-src/plugin-write";
 import type { Asset } from "./assets";
-import { compileJsx, IMPORTS } from "./compile";
+import { compileJsx, type CompileResult, IMPORTS } from "./compile";
 
 type Fields = Record<string, string>;
 
@@ -90,8 +90,15 @@ Object.keys(plugin).forEach(function (name) {
 `;
 };
 
-export const buildWorkshopPack = (draft: WorkshopDraft, existing?: Fields): Fields => {
-  const compiled = compileJsx(draft.source);
+/** Line of `widget.js` on which the plugin's own code starts. */
+export const CODE_LINE = moduleText("x", "@@").split("\n").indexOf("@@") + 1;
+
+/** `compiled` saves compiling again when the caller has the result. */
+export const buildWorkshopPack = (
+  draft: WorkshopDraft,
+  existing?: Fields,
+  compiled: CompileResult = compileJsx(draft.source),
+): Fields => {
   if (!compiled.ok) throw new Error(compiled.message);
   const page = pageTitle(draft.slug);
   const prefix = assetPrefix(draft.slug);

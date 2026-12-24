@@ -16,15 +16,15 @@ const fail = (message: string, line: number | null = null, column: number | null
 
 /**
  * Compiles workshop source (one module with JSX and `import`) to a CommonJS body.
- * It never runs the source. The result expects `kit`, `exports` and `require` in scope.
+ * It never runs the source. `runs` is what to compile in its place, with the same lines. The result expects `kit`, `exports` and `require` in scope.
  */
-export const compileJsx = (source: string): CompileResult => {
+export const compileJsx = (source: string, runs = source): CompileResult => {
   const { tag, errorLine, imports } = readSyntax(source);
   // An error before the tag can be why the tag looks unclosed.
   const tagFirst = tag && (errorLine === null || errorLine >= tag.line);
   let code: string;
   try {
-    ({ code } = transform(source, {
+    ({ code } = transform(runs, {
       transforms: ["jsx", "typescript", "imports"],
       jsxPragma: "kit.React.createElement",
       jsxFragmentPragma: "kit.React.Fragment",

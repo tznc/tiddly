@@ -42,11 +42,13 @@ describe("createTick", () => {
   it("stops one long task, but not many short ones", () => {
     let now = 0;
     let endTask = () => {};
+    let stops = 0;
     const tick = createTick(
       () => now,
       (callback) => {
         endTask = callback;
       },
+      () => stops++,
     );
     for (let task = 0; task < 5; task++) {
       tick();
@@ -56,6 +58,8 @@ describe("createTick", () => {
     }
     tick();
     now += LOOP_LIMIT_MS + 1;
+    expect(stops).toBe(0);
     expect(tick).toThrow("A loop ran for more than a second");
+    expect(stops).toBe(1);
   });
 });
