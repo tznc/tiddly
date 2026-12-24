@@ -44,6 +44,15 @@ describe("workshop drafts", () => {
     expect(listDrafts(wikiOf(pack, other)).map(({ slug }) => slug)).toEqual(["shared"]);
   });
 
+  it("keeps edits to a plugin whose title the workshop could not have made", () => {
+    const pack = buildWorkshopPack({ ...draft, slug: "my-pack" });
+    const byHand = { ...pack, title: packTitleOf("MyPack"), text: pack.text.replaceAll("/my-pack", "/MyPack") };
+    const [opened] = listDrafts(wikiOf(byHand));
+    expect(opened).toMatchObject({ slug: "mypack", assets: draft.assets });
+    const edited = { ...opened, source: "edited" };
+    expect(listDrafts(wikiOf(byHand, draftFields(edited)))).toEqual([edited]);
+  });
+
   it("skips damaged drafts instead of failing, and repairs partly damaged ones", () => {
     const bad = ["", "null", "[]", "{}", "{", '{"source":1}', '"text"'].map((text, n) => ({
       title: `${DRAFT_PREFIX}bad-${n}`,

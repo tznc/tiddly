@@ -1,5 +1,5 @@
 /** Turns a workshop draft into a user plugin pack, and back. */
-import { buildPack } from "../../template-src/plugin-write";
+import { buildPack, packTitle } from "../../template-src/plugin-write";
 import type { Asset } from "./assets";
 import { compileJsx, IMPORTS } from "./compile";
 
@@ -20,6 +20,8 @@ export interface WorkshopDraft {
 
 export const slugify = (name: string) =>
   name
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "") || "plugin";
@@ -30,6 +32,30 @@ export const widgetName = (slug: string) => `user-${slug}`;
 export const pageTitle = (slug: string) => `$:/plugins/user/${slug}/page`;
 
 const assetPrefix = (slug: string) => `$:/plugins/user/${slug}/assets/`;
+const stylePrefix = (slug: string) => `$:/plugins/user/${slug}/styles/`;
+
+/** Keeps a stylesheet to the plugin's own elements. A stray brace must not let it out, nor reach the next one. */
+const scopeCss = (slug: string, css: string) => {
+  let depth = 0;
+  const balanced = css.replace(
+    /\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'|[{}]/g,
+    (part) => {
+      if (part.startsWith("/*")) return part.length > 3 && part.endsWith("*/") ? part : `${part}*/`;
+      if (part === "{") depth++;
+      if (part === "}" && depth-- === 0) {
+        depth = 0;
+        return "";
+      }
+      return part;
+    },
+  );
+  return `@scope ([data-plugin-assets=${JSON.stringify(assetPrefix(slug))}]) {\n${balanced}${"}".repeat(depth)}\n}`;
+};
+
+const README = `Made in the Tiddly plugin workshop. It needs the Tiddly app: in another TiddlyWiki it shows nothing.
+
+https://tiddly.app
+`;
 
 const innerTiddlers = (fields: Fields | undefined): Record<string, Fields> => {
   try {
@@ -39,17 +65,28 @@ const innerTiddlers = (fields: Fields | undefined): Record<string, Fields> => {
   }
 };
 
+const KIT_TITLE = "$:/plugins/tiddly-ui/kit.js";
+
 const moduleText = (slug: string, code: string) => {
   const imports = Object.entries(IMPORTS).map(([name, expression]) => `${JSON.stringify(name)}: ${expression}`);
+  const widget = JSON.stringify(widgetName(slug));
+  // Without the kit (another TiddlyWiki, or a kit that is off) a failed `require` would stop the whole wiki.
   return `// Compiled from source.jsx by the Tiddly workshop.
-var kit = require("$:/plugins/tiddly-ui/kit.js");
+var kit = $tw.modules.titles["${KIT_TITLE}"] && require("${KIT_TITLE}");
+if (kit) {
 var plugin = {};
 (function (exports, require) {
 ${code}
 })(plugin, function (name) {
   return { ${imports.join(", ")} }[name];
 });
-exports[${JSON.stringify(widgetName(slug))}] = kit.widget(require("$:/core/modules/widgets/widget.js").widget, plugin.default, ${JSON.stringify(assetPrefix(slug))});
+var base = require("$:/core/modules/widgets/widget.js").widget;
+exports[${widget}] = kit.widget(base, plugin.default, ${JSON.stringify(assetPrefix(slug))});
+Object.keys(plugin).forEach(function (name) {
+  if (typeof plugin[name] !== "function" || !/^[A-Z]/.test(name)) return;
+  exports[${widget} + "." + name] = kit.widget(base, plugin[name], ${JSON.stringify(assetPrefix(slug))});
+});
+}
 `;
 };
 
@@ -58,13 +95,19 @@ export const buildWorkshopPack = (draft: WorkshopDraft, existing?: Fields): Fiel
   if (!compiled.ok) throw new Error(compiled.message);
   const page = pageTitle(draft.slug);
   const prefix = assetPrefix(draft.slug);
-  const assets = draft.assets.map(({ name, type, text }): [string, Fields] => [
-    prefix + name,
-    { type, text, ...(type === "text/css" && { tags: "$:/tags/Stylesheet" }) },
-  ]);
+  const styles = stylePrefix(draft.slug);
+  const assets = draft.assets.map(({ name, type, text }): [string, Fields] => [prefix + name, { type, text }]);
+  const sheets = draft.assets
+    .filter(({ type }) => type === "text/css")
+    .map(({ name, type, text }): [string, Fields] => [
+      styles + name,
+      { type, text: scopeCss(draft.slug, text), tags: "$:/tags/Stylesheet" },
+    ]);
   // Only what the workshop writes is removed: an agent may have added tiddlers of its own.
-  const oldAssets = Object.keys(innerTiddlers(existing)).filter((title) => title.startsWith(prefix));
-  return buildPack(existing, {
+  const old = Object.keys(innerTiddlers(existing));
+  const oldAssets = old.filter((title) => title.startsWith(prefix) || title.startsWith(styles));
+  const hasReadme = old.includes(`${packTitle(draft.slug)}/readme`);
+  const pack = buildPack(existing, {
     slug: draft.slug,
     name: draft.name,
     description: draft.description,
@@ -83,9 +126,11 @@ export const buildWorkshopPack = (draft: WorkshopDraft, existing?: Fields): Fiel
           text: `<$link to="${page}" class="tiddly-nav-item"><$view tiddler="${page}" field="caption"/></$link>`,
         },
       }),
-      ...Object.fromEntries(assets),
+      ...(!hasReadme && { readme: { type: "text/vnd.tiddlywiki", text: README } }),
+      ...Object.fromEntries([...assets, ...sheets]),
     },
   });
+  return { ...pack, list: pack.list ?? "readme" };
 };
 
 /** The draft a pack was built from, or null when it was not made in the workshop. */
@@ -93,8 +138,9 @@ export const readWorkshopPack = (fields: Fields): WorkshopDraft | null => {
   const tiddlers = innerTiddlers(fields);
   const source = tiddlers[`${fields.title}/source.jsx`]?.text;
   if (source === undefined) return null;
-  const slug = fields.title.split("/").pop() ?? "";
-  const prefix = assetPrefix(slug);
+  // A pack made by hand can have a title that the workshop cannot write. It opens as a copy.
+  const slug = slugify(fields.title.split("/").pop() ?? "");
+  const prefix = `${fields.title}/assets/`;
   return {
     slug,
     name: fields.name ?? "",

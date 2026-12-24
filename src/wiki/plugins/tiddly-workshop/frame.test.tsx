@@ -7,6 +7,7 @@ import { buildWorkshopPack, widgetName, type WorkshopDraft } from "./pack";
 import type { FrameMessage, RenderMessage } from "./protocol";
 
 type Tw = FrameTw & {
+  modules: { titles: Record<string, object> };
   boot: { argv: string[]; boot(callback: () => void): void };
   wiki: { getTiddlerText(title: string): string | undefined; addTiddler(fields: object): void };
 };
@@ -47,6 +48,7 @@ describe("workshop frame", () => {
     const { execute } = tw.modules;
     tw.modules.execute = (title) =>
       title === "$:/plugins/tiddly-ui/kit.js" ? { ...kit } : execute.call(tw.modules, title);
+    tw.modules.titles["$:/plugins/tiddly-ui/kit.js"] = {};
     vi.stubGlobal("$tw", tw);
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     document.body.innerHTML = "<div id='wiki'>The whole wiki</div>";
@@ -116,6 +118,7 @@ export default () => { throw new Error("no such list"); };`);
     expect(tw.wiki.getTiddlerText("$:/plugins/user/demo/assets/look.css")).toBe(css.text);
     await show("export default () => <b>x</b>;");
     expect(tw.wiki.getTiddlerText("$:/plugins/user/demo/assets/look.css")).toBeUndefined();
+    expect(tw.wiki.getTiddlerText("$:/plugins/user/demo/styles/look.css")).toBeUndefined();
   });
 
   it("ignores messages that do not come from the workshop", async () => {

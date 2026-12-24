@@ -37,6 +37,30 @@ describe("buildPack", () => {
     expect(inner(second)).toEqual({ [`${TITLE}/page`]: { title: `${TITLE}/page`, text: "c" } });
   });
 
+  it("keeps the fields it does not manage, but none that belong to the saved file", () => {
+    const kept = { author: "Ana", dependents: "$:/a", list: "readme", source: "https://x", "core-version": ">=5.3" };
+    const saved = {
+      ...buildPack(undefined, { slug: "habits" }),
+      ...kept,
+      revision: "7",
+      bag: "default",
+      modified: "1",
+    };
+    const next = buildPack(saved, { slug: "habits" });
+    expect(next).toMatchObject(kept);
+    expect(Object.keys(next)).not.toEqual(expect.arrayContaining(["revision"]));
+    expect(next).not.toHaveProperty("bag");
+    expect(next).not.toHaveProperty("modified");
+  });
+
+  it.each([
+    ["1.4.0", "1.4.1"],
+    ["1.4.0-beta.2", "1.4.0-beta.3"],
+    ["1.4.0-beta", "1.4.0-beta.1"],
+  ])("bumps version %s to %s", (version, next) => {
+    expect(buildPack({ version }, { slug: "habits" }).version).toBe(next);
+  });
+
   it("replaces every inner tiddler when asked", () => {
     const first = buildPack(undefined, { slug: "habits", tiddlers: { page: { text: "a" } } });
     const second = buildPack(first, { slug: "habits", replace: true, tiddlers: { other: { text: "b" } } });
