@@ -6,11 +6,9 @@ description: Show this tiddler's properties, tags and backlinks
 
 \whitespace trim
 <%if [<currentTiddler>!prefix[$:/]] %>
-<span class="tiddly-phone-only">
-	<$button tooltip="Show properties, tags and backlinks" aria-label="Details" class=<<tv-config-toolbar-class>>>
-		<$action-setfield $tiddler="$:/temp/tiddly-shell/details" text=<<currentTiddler>>/>
-		{{$:/plugins/tiddly-shell/images/details}}
-		<span class="tc-btn-text">Details</span>
-	</$button>
-</span>
+<$button tooltip="Show properties, tags and backlinks" aria-label="Details" class=<<tv-config-toolbar-class>>>
+	<$action-setfield $tiddler="$:/temp/tiddly-shell/details" text=<<currentTiddler>>/>
+	{{$:/plugins/tiddly-shell/images/details}}
+	<span class="tc-btn-text">Details</span>
+</$button>
 <%endif%>
