@@ -45,8 +45,9 @@ it("captures exporting a tiddler through the tiddly-docs export dialog", async (
     { timeout: 15000 },
   );
 
+  await user.click(frame.querySelector('button[title="More actions"]') as HTMLButtonElement);
   const exportButton = await waitFor(() => {
-    const button = frame.querySelector('button[title^="Export"]') as HTMLButtonElement | null;
+    const button = frame.querySelector('button[title^="Export as"]') as HTMLButtonElement | null;
     expect(button).toBeTruthy();
     return button as HTMLButtonElement;
   });

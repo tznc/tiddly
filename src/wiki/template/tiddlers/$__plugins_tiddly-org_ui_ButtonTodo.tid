@@ -1,5 +1,6 @@
 title: $:/plugins/tiddly-org/ui/ButtonTodo
 tags: $:/tags/ViewToolbar
+toolbar-when: [has[todo]!is[system]]
 caption: Task state
 description: Cycle this note's task state (none → TODO → NEXT → WAIT → DONE → CANCELLED)
 
@@ -20,5 +21,4 @@ description: Cycle this note's task state (none → TODO → NEXT → WAIT → D
 {{$:/plugins/tiddly-org/images/task}}
 </$button>
 <%endif%>
-<$org-cookie class="tiddly-org-chip"/>
 <%endif%>

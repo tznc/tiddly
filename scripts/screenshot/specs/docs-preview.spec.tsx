@@ -1,4 +1,4 @@
-import { render, waitFor } from "@testing-library/react";
+import { render, waitFor, within } from "@testing-library/react";
 import { it, expect } from "vitest";
 import App from "../../../src/App";
 import { TestWiki } from "../../../tests/test-utils";
@@ -44,12 +44,13 @@ it("captures the live document preview of a tiddler built from transclusions", a
       const element = iframeBody.querySelector(
         '.tc-tiddler-frame[data-tiddler-title="Field study"]',
       ) as HTMLElement | null;
-      expect(element?.querySelector('button[aria-label="Preview"]')).toBeTruthy();
+      expect(element?.querySelector('button[title="More actions"]')).toBeTruthy();
       return element as HTMLElement;
     },
     { timeout: 15000 },
   );
-  await user.click(frame.querySelector('button[aria-label="Preview"]') as HTMLButtonElement);
+  await user.click(frame.querySelector('button[title="More actions"]') as HTMLButtonElement);
+  await user.click(await within(frame).findByRole("menuitem", { name: "Preview" }));
   const preview = await waitFor(
     () => {
       const element = frame.querySelector('iframe[aria-label="Document preview"]');

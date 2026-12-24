@@ -16,20 +16,24 @@ tags: $:/tags/ViewTemplate
 </$list>
 <$transclude tiddler={{{ [<currentTiddler>] :cascade[all[shadows+tiddlers]tag[$:/tags/ViewTemplateTitleFilter]!is[draft]get[text]] :and[!is[blank]else[$:/core/ui/ViewTemplate/title/default]] }}} />
 \end
+\function .starred() [lookup[$:/config/ViewToolbarButtons/Visibility/]!match[hide]then[yes]]
+\function .toolbar-candidate() [.starred[]] [has[toolbar-when]]
 
 <$list filter="[all[current]!field:editor.readonly[yes]!match[$:/plugins/tiddly-ai/ui/BoardView]]">
 <div class="tc-tiddler-title tc-clearfix">
 	<div class="tc-titlebar">
 		<span class="tc-tiddler-controls">
-			<$list filter="[all[shadows+tiddlers]tag[$:/tags/ViewToolbar]!has[draft.of]] :filter[lookup[$:/config/ViewToolbarButtons/Visibility/]!match[hide]]"
+			<$list filter="[all[shadows+tiddlers]tag[$:/tags/ViewToolbar]!has[draft.of]] :filter[.toolbar-candidate[]]"
 				storyview="pop"
 				variable="listItem"
 			>
-				<$let condition={{{ [<listItem>get[condition]] }}}>
+				<$let condition={{{ [<listItem>get[condition]] }}} when={{{ [<listItem>get[toolbar-when]] }}}>
+					<%if [<listItem>.starred[]] [<currentTiddler>subfilter<when>] %>
 					<%if [<condition>!is[blank]] :and[<currentTiddler>subfilter<condition>limit[1]] :else[<condition>is[blank]then[true]] %>
 						<$let tv-config-toolbar-class={{{ [enlist<tv-config-toolbar-class>] [<listItem>encodeuricomponent[]addprefix[tc-btn-]] +[join[ ]] }}}>
 							<$transclude tiddler=<<listItem>>/>
 						</$let>
+					<%endif%>
 					<%endif%>
 				</$let>
 			</$list>

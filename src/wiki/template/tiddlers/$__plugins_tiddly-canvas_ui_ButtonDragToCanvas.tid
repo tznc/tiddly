@@ -1,5 +1,6 @@
 title: $:/plugins/tiddly-canvas/ui/ButtonDragToCanvas
 tags: $:/tags/ViewToolbar
+toolbar-when: [{$:/state/tiddly-canvas/open}is[tiddler]then[yes]]
 caption: Drag to canvas
 description: Drag this tiddler onto the open canvas
 

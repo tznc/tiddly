@@ -14,7 +14,7 @@ Deleting a file from the filesystem can bypass Trash. If the note is missing, ch
 
 ## The note exists but the text changed
 
-1. Open the note and select **Version history** in its toolbar.
+1. Open the note and select **Version history** in its **⋯** menu.
 2. Select a timestamp. **Preview** shows that snapshot. **Changes** compares it to the previous one in the list.
 3. Check the content, tags and type. To recover only a passage, copy it from the preview. To replace the current version, choose **Restore this version**.
 4. Confirm **Restored**, close the dialog and check the note. Restoring records another save.

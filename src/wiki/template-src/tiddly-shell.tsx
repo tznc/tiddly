@@ -144,7 +144,7 @@ declare const $tw: {
     formatDateString(date: Date, template: string): string;
   };
   hooks?: { addHook(name: "th-page-refreshed", callback: () => void): void };
-  popup?: { cancel(level: number): void };
+  popup?: { popups: unknown[]; cancel(level: number): void };
   syncer?: {
     tiddlerInfo?: Record<string, unknown>;
     syncFromServer?(): void;
@@ -2779,7 +2779,7 @@ if ($tw.browser) {
   if ($tw.browser && $tw.hooks) {
     installNoteMenu(
       (callback) => $tw.hooks?.addHook("th-page-refreshed", callback),
-      () => $tw.popup?.cancel(0),
+      () => $tw.popup,
     );
   }
 

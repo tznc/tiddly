@@ -961,6 +961,48 @@ main:has(.tiddly-graph-page) {
   order: -2;
 }
 
+.tiddly-note-menu-row {
+  display: flex;
+  align-items: flex-start;
+}
+
+/* Some entries are only for some notes and draw nothing for the others. */
+.tiddly-note-menu-row:not(:has(.tiddly-note-menu-entry button)) {
+  display: none;
+}
+
+.tiddly-note-menu-entry {
+  flex: 1;
+  min-width: 0;
+}
+
+.tiddly-note-menu-entry :not(button, [hidden]):has(button) {
+  display: block;
+}
+
+.tc-tiddler-controls .tiddly-note-menu .tiddly-note-star {
+  flex: none;
+  width: 30px;
+  justify-content: center;
+  padding: 0;
+}
+
+.tiddly-note-star::after {
+  display: none;
+}
+
+.tc-tiddler-controls .tiddly-note-star svg {
+  color: var(--muted-foreground);
+}
+
+.tc-tiddler-controls .tiddly-note-star[aria-checked="true"] svg {
+  color: var(--primary);
+}
+
+.tiddly-note-star[aria-checked="true"] svg path {
+  fill: currentColor;
+}
+
 /* A menu inside the menu, such as the export formats, opens in place. */
 .tiddly-note-menu .tc-popup:not([hidden]) {
   display: block;
@@ -976,5 +1018,9 @@ main:has(.tiddly-graph-page) {
 
   .tc-tiddler-controls .tiddly-note-menu button {
     height: 44px;
+  }
+
+  .tc-tiddler-controls .tiddly-note-menu .tiddly-note-star {
+    width: 44px;
   }
 }

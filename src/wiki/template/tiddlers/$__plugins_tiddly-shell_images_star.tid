@@ -1,0 +1,5 @@
+title: $:/plugins/tiddly-shell/images/star
+tags: $:/tags/Image
+
+\parameters (size:"16px")
+<svg width=<<size>> height=<<size>> class="tc-image-tiddly-shell-star tc-image-button" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8-6.2-3.2L5.8 21 7 14.2 2 9.3l6.9-1z"/></g></svg>
