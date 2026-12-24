@@ -10,38 +10,39 @@ export const SETTLE_MS = 3_000;
 /** A younger mark can belong to another window that is starting now. */
 export const FROZEN_AFTER_MS = 5_000;
 
-const keyOf = (wikiId: string) => `tiddly.plugins.starting:${wikiId}`;
+type Fact = "starting" | "good" | "repaired";
+const keyOf = (fact: Fact, wikiId: string) => `tiddly.plugins.${fact}:${wikiId}`;
+
+/** Without storage a frozen start is not noticed, and only an error can name a plugin. */
+const write = (fact: Fact, wikiId: string, value: string | null) => {
+  try {
+    if (value === null) localStorage.removeItem(keyOf(fact, wikiId));
+    else localStorage.setItem(keyOf(fact, wikiId), value);
+  } catch {
+    // Blocked or full.
+  }
+};
+const read = (fact: Fact, wikiId: string) => {
+  try {
+    return localStorage.getItem(keyOf(fact, wikiId));
+  } catch {
+    return null;
+  }
+};
 
 /** Marks that the wiki starts with installed plugins. Closing the page normally takes the mark away. */
-export const markStarting = (wikiId: string) => {
-  try {
-    localStorage.setItem(keyOf(wikiId), String(Date.now()));
-  } catch {
-    // Without storage a frozen start is not noticed.
-  }
-};
-
-/** Takes the mark of a start away. */
-export const markStarted = (wikiId: string) => {
-  try {
-    localStorage.removeItem(keyOf(wikiId));
-  } catch {
-    // Nothing was marked either.
-  }
-};
+export const markStarting = (wikiId: string) => write("starting", wikiId, String(Date.now()));
+export const markStarted = (wikiId: string) => write("starting", wikiId, null);
 
 /** Whether the last start of this wiki never finished. */
 export const didStartFreeze = (wikiId: string) => {
-  try {
-    const started = Number(localStorage.getItem(keyOf(wikiId)));
-    return started > 0 && Date.now() - started > FROZEN_AFTER_MS;
-  } catch {
-    return false;
-  }
+  const started = Number(read("starting", wikiId));
+  return started > 0 && Date.now() - started > FROZEN_AFTER_MS;
 };
 
-const goodKeyOf = (wikiId: string) => `tiddly.plugins.good:${wikiId}`;
-const repairedKeyOf = (wikiId: string) => `tiddly.plugins.repaired:${wikiId}`;
+/** Marks that the faulty plugins are off now. When the next start fails too, safe mode is next. */
+export const markRepaired = (wikiId: string) => write("repaired", wikiId, "1");
+export const forgetRepair = (wikiId: string) => write("repaired", wikiId, null);
 
 const fingerprint = (text = "") => {
   let hash = 0;
@@ -53,29 +54,7 @@ const fingerprint = (text = "") => {
 export const markStartedWell = (wikiId: string, packs: Pack[]) => {
   markStarted(wikiId);
   forgetRepair(wikiId);
-  try {
-    const marks = Object.fromEntries(packs.map(({ title, text }) => [title, fingerprint(text)]));
-    localStorage.setItem(goodKeyOf(wikiId), JSON.stringify(marks));
-  } catch {
-    // Without storage only an error can name a plugin.
-  }
-};
-
-/** Marks that the faulty plugins are off now. When the next start fails too, safe mode is next. */
-export const markRepaired = (wikiId: string) => {
-  try {
-    localStorage.setItem(repairedKeyOf(wikiId), "1");
-  } catch {
-    // Without storage each failed start turns off one more plugin.
-  }
-};
-
-export const forgetRepair = (wikiId: string) => {
-  try {
-    localStorage.removeItem(repairedKeyOf(wikiId));
-  } catch {
-    // Nothing was marked either.
-  }
+  write("good", wikiId, JSON.stringify(Object.fromEntries(packs.map(({ title, text }) => [title, fingerprint(text)]))));
 };
 
 /**
@@ -83,16 +62,11 @@ export const forgetRepair = (wikiId: string) => {
  * or changed since the last good start. Empty when that is unknown or did not help.
  */
 export const faultyPlugins = (wikiId: string, packs: Pack[], stack = ""): Pack[] => {
-  let good: Record<string, string> | null = null;
-  try {
-    if (localStorage.getItem(repairedKeyOf(wikiId))) return [];
-    good = JSON.parse(localStorage.getItem(goodKeyOf(wikiId)) ?? "null");
-  } catch {
-    // Unknown.
-  }
+  if (read("repaired", wikiId)) return [];
   const at = ({ title }: Pack) => stack.indexOf(`${title}/`);
   const [named] = packs.filter((pack) => at(pack) >= 0).sort((a, b) => at(a) - at(b));
   if (named) return [named];
+  const good: Record<string, string> | null = JSON.parse(read("good", wikiId) ?? "null");
   if (!good) return packs.length === 1 ? packs : [];
   return packs.filter(({ title, text }) => good[title] !== fingerprint(text));
 };
