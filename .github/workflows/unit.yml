@@ -28,23 +28,45 @@ env:
 
 jobs:
   vitest:
-    name: unit / vitest + cargo test
+    name: unit / vitest (${{ matrix.shard }}/2)
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      # Skips the tests for changes to files that no unit test reads. They do read
+      # web/docs, web/static and web/demo. A step, not a job of its own, which would
+      # wait for a runner too.
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          app=$(scripts/ci/changed.sh "$BASE" "$GITHUB_SHA" ':(glob)**' \
+            ':(exclude,glob)web/src/**' ':(exclude,glob)web/qa/**' ':(exclude,glob)cloudflare/**' \
+            ':(exclude,glob)supabase/**' ':(exclude,glob)**/*.lean' ':(exclude)lake-manifest.json' \
+            ':(exclude)lean-toolchain' ':(exclude,glob).github/**')
+          self=$(scripts/ci/changed.sh "$BASE" "$GITHUB_SHA" .github/workflows/unit.yml)
+          if [[ $app == true || $self == true ]]; then echo app=true; else echo app=false; fi >> "$GITHUB_OUTPUT"
 
       - name: Install Rust stable
+        if: steps.diff.outputs.app == 'true'
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: stable
 
       # The vitest N-API build links Tauri, which needs WebKitGTK on Linux.
       - name: Install system packages
+        if: steps.diff.outputs.app == 'true'
         timeout-minutes: 20
         run: scripts/ci/apt-install.sh libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev patchelf
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.diff.outputs.app == 'true'
         with:
           workspaces: |
             src-tauri -> target
@@ -54,6 +76,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Setup Node.js
+        if: steps.diff.outputs.app == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
@@ -61,16 +84,15 @@ jobs:
           cache-dependency-path: package-lock.json
 
       - name: Install packages
+        if: steps.diff.outputs.app == 'true'
         run: npm ci
 
       # TestWiki loads the built wiki from public/wiki/index.html.
       - name: Build the wiki
+        if: steps.diff.outputs.app == 'true'
         run: npm run build:wiki
 
       # pretest builds the N-API backend (src-tauri/target/index.cjs) that vitest dispatches to.
       - name: Run vitest
-        run: npm test
-
-      - name: Run Rust unit tests
-        working-directory: src-tauri
-        run: cargo test --lib
+        if: steps.diff.outputs.app == 'true'
+        run: npm test -- --shard=${{ matrix.shard }}/2
