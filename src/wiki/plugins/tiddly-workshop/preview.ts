@@ -2,8 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type CompileResult, compileJsx } from "./compile";
 import type { Draft } from "./drafts";
 import { guardLoops } from "./loop-guard";
-import { buildWorkshopPack, widgetName } from "./pack";
-import { FRAME_QUERY, type FrameMessage, LOG_TEXT_LIMIT, type LogLevel, type RenderMessage } from "./protocol";
+import { buildWorkshopPack, CODE_LINE, widgetName } from "./pack";
+import {
+  FRAME_QUERY,
+  type FrameMessage,
+  LOG_LEVELS,
+  LOG_TEXT_LIMIT,
+  type LogLevel,
+  type RenderMessage,
+} from "./protocol";
 
 export interface LogEntry {
   id: number;
@@ -19,6 +26,9 @@ const LOG_LIMIT = 200;
 const START_LIMIT_MS = 30_000;
 /** Longest a frame may take to answer. It cannot when the plugin hangs it or leads it to another page. */
 export const ANSWER_LIMIT_MS = 5000;
+
+/** How long a shown plugin counts as one that can still hang the app, for instance from a timer. */
+export const SETTLE_MS = 10_000;
 
 /**
  * Remembers which plugin is being run. A plugin can hang the whole app, and opening it again
@@ -54,16 +64,16 @@ export const previewMessage = (
   draft: Draft,
   options: Pick<RenderMessage, "run" | "reset" | "dark">,
 ): { compiled: CompileResult; message: RenderMessage | null } => {
-  const compiled = compileJsx(draft.source);
+  const guarded = compileJsx(draft.source, guardLoops(draft.source));
+  // The added checks can break code that is fine without them.
+  const compiled = guarded.ok ? guarded : compileJsx(draft.source);
   if (!compiled.ok) return { compiled, message: null };
-  // Adding the loop checks cannot be allowed to break code that compiles.
-  const guarded = guardLoops(draft.source);
-  const source = compileJsx(guarded).ok ? guarded : draft.source;
   return {
     compiled,
     message: {
       type: "tiddly:workshop-render",
-      pack: buildWorkshopPack({ ...draft, source }),
+      pack: buildWorkshopPack(draft, undefined, compiled),
+      firstLine: CODE_LINE,
       widget: widgetName(draft.slug),
       notes: draft.notes.filter(({ title }) => title.trim()).map((note) => ({ ...note })),
       ...options,
@@ -90,6 +100,11 @@ export const useLivePreview = (draft: Draft) => {
   const [logs, setLogs] = useState<LogEntry[]>([]);
   /** Changes to load the frame again from nothing. */
   const [session, setSession] = useState(0);
+  /** Why the version on screen must not run in the wiki. */
+  const [failure, setFailure] = useState<"load" | "loop" | null>(null);
+  /** The draft the preview last ran to the end. */
+  const [shown, setShown] = useState<Draft | null>(null);
+  const running = useRef(draft);
   const run = useRef(0);
   const needsReset = useRef(true);
   const answer = useRef(0);
@@ -105,8 +120,10 @@ export const useLivePreview = (draft: Draft) => {
     setResult(compiled);
     if (!message) return;
     run.current = message.run;
+    running.current = latest.current;
     needsReset.current = false;
     setLogs([]);
+    setFailure(null);
     markRunning(latest.current.slug);
     frame.current?.contentWindow?.postMessage(message, "*");
     window.clearTimeout(answer.current);
@@ -145,9 +162,15 @@ export const useLivePreview = (draft: Draft) => {
       } else if (data?.type === "tiddly:workshop-rendered") {
         if (data.run !== run.current) return;
         window.clearTimeout(answer.current);
-        markRunning(null);
+        answer.current = window.setTimeout(() => markRunning(null), SETTLE_MS);
+        setShown(running.current);
+      } else if (data?.type === "tiddly:workshop-failed") {
+        if (data.run === run.current) setFailure(data.reason === "loop" ? "loop" : "load");
       } else if (data?.type === "tiddly:workshop-log" && data.run === run.current) {
-        setLogs((entries) => addLog(entries, data.level, String(data.text).slice(0, LOG_TEXT_LIMIT)));
+        // A plugin can send this too, with anything in it.
+        const { level, text } = data;
+        if (typeof text !== "string" || !LOG_LEVELS.includes(level)) return;
+        setLogs((entries) => addLog(entries, level, text.slice(0, LOG_TEXT_LIMIT)));
       }
     };
     // Leaving is no hang. A run that already took too long keeps its mark, and so does a paused one.
@@ -194,6 +217,9 @@ export const useLivePreview = (draft: Draft) => {
 
   const problem = result && !result.ok ? result : null;
   return {
+    failure,
+    /** Whether the draft as it is now has run here. */
+    isShown: shown?.source === source && shown.assets === assets,
     frame,
     onLoad,
     frameUrl: useMemo(frameUrl, []),
