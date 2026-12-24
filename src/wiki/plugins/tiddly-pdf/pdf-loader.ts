@@ -43,7 +43,10 @@ export const findBridge = (win: Window): PdfBridge | undefined => {
   }
 };
 
-let pdfjsPromise: Promise<typeof PdfJs> | null = null;
+/** Pass `worker` to `getDocument`. A document that finds the worker by itself destroys it on close, for every open PDF. */
+export type LoadedPdfjs = { pdfjs: typeof PdfJs; worker?: PdfJs.PDFWorker };
+
+let pdfjsPromise: Promise<LoadedPdfjs> | null = null;
 
 /** Resolves true once the worker posts its first message, false if it errors or stays silent. */
 const workerStarts = (worker: Worker, timeoutMs = 4000): Promise<boolean> =>
@@ -62,7 +65,7 @@ const workerStarts = (worker: Worker, timeoutMs = 4000): Promise<boolean> =>
  * (some webviews, `file://` pages), the worker code runs on the main thread instead (pdf.js
  * "fake worker"): slower to parse, but the PDF still opens.
  */
-export const getPdfjs = (require: (title: string) => unknown, wiki: TextWiki): Promise<typeof PdfJs> => {
+export const getPdfjs = (require: (title: string) => unknown, wiki: TextWiki): Promise<LoadedPdfjs> => {
   pdfjsPromise ??= (async () => {
     const pdfjs = require(PDFJS_MODULE_TITLE) as typeof PdfJs;
     const source = wiki.getTiddlerText(PDFJS_WORKER_TITLE, "") ?? "";
@@ -73,12 +76,11 @@ export const getPdfjs = (require: (title: string) => unknown, wiki: TextWiki): P
       worker = null;
     }
     if (worker && (await workerStarts(worker))) {
-      pdfjs.GlobalWorkerOptions.workerPort = worker;
-    } else {
-      worker?.terminate();
-      (globalThis as { pdfjsWorker?: unknown }).pdfjsWorker = new Function(`${source};return pdfjsWorker;`)();
+      return { pdfjs, worker: new pdfjs.PDFWorker({ port: worker as unknown as null }) };
     }
-    return pdfjs;
+    worker?.terminate();
+    (globalThis as { pdfjsWorker?: unknown }).pdfjsWorker = new Function(`${source};return pdfjsWorker;`)();
+    return { pdfjs };
   })();
   return pdfjsPromise;
 };
