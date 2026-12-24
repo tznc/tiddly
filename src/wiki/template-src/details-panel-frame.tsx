@@ -96,9 +96,13 @@ export const DetailsPanelFrame = ({ children }: { children: ReactNode }) => {
 
   return (
     // Hidden, not unmounted, so the panel comes back on the tab it was on. No frame without a panel inside.
+    // Only the panel moves: the note takes its new width at once, so it rewraps once and keeps the reading position.
     <div
       ref={frame}
-      className={cn("relative h-full shrink-0 not-has-[>aside]:hidden [&>aside]:w-full", isOpen ? "flex" : "hidden")}
+      className={cn(
+        "flex h-full shrink-0 transition-[translate,visibility] duration-200 ease-out not-has-[>aside]:hidden motion-reduce:transition-none [&>aside]:w-full",
+        isOpen ? "relative" : "invisible absolute inset-y-0 right-0 translate-x-full",
+      )}
       style={{ width }}
     >
       {max > MIN_WIDTH && (

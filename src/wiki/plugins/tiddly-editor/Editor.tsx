@@ -600,7 +600,7 @@ export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, 
   if (!editor) return null;
 
   return (
-    <div className={`group/editor relative w-full ${readonly ? "" : "mt-6"}`}>
+    <div className={`group/editor relative w-full ${readonly ? "" : "mt-6 pointer-coarse:mt-[40px]"}`}>
       {!readonly ? <Toolbar editor={editor} /> : null}
       {!readonly ? <InsertDialog editor={editor} tiddlerTitle={tiddlerTitle} /> : null}
       <div className="rounded-[10px] border border-border bg-card">

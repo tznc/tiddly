@@ -38,7 +38,7 @@ export function NewMenu({ listTypes, onCreate }: NewMenuProps): ReactElement {
           aria-label="New…"
           title="New…"
           data-tiddly-part="header:new"
-          className="h-7 shrink-0 gap-1.5 px-2.5 py-0 text-[11.5px] font-medium max-md:w-9 max-md:justify-center max-md:px-0 [-webkit-app-region:no-drag]"
+          className="h-7 shrink-0 gap-1.5 px-2.5 py-0 text-[11.5px] font-medium max-md:size-(--icon-button) max-md:justify-center max-md:border-transparent max-md:bg-transparent max-md:px-0 max-md:shadow-none [-webkit-app-region:no-drag]"
         >
           <Plus aria-hidden />
           <span className="max-md:hidden">New…</span>

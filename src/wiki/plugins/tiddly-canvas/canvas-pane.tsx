@@ -57,7 +57,7 @@ export const CanvasPane = ({ onOpen }: { onOpen?: (title: string) => void }): Re
         <span className="text-xs text-muted-foreground">{cardCount} cards</span>
         <div className="flex-1" />
         <Button onClick={act(() => openCanvas(createCanvas()))}>New canvas</Button>
-        <Button variant="ghost" aria-label="Close canvas" onClick={act(() => openCanvas(""))}>
+        <Button variant="ghost" size="icon" aria-label="Close canvas" onClick={act(() => openCanvas(""))}>
           <XIcon aria-hidden />
         </Button>
       </header>
