@@ -58,9 +58,10 @@ export async function menu(pid: number, menuIndex: number, itemIndex: number, wi
 export async function chooseFolder(pid: number, dir: string): Promise<void> {
   const env = readFileSync(`/proc/${pid}/environ`, "utf8").split("\0");
   const config = env.find((entry) => entry.startsWith("XDG_CONFIG_HOME="))?.split("=")[1] ?? "";
-  writeFileSync(join(config, "gtk-3.0/bookmarks"), `${pathToFileURL(dir).href}\n`);
   await windowNamed(pid, "Select Folder");
   await expect(async () => {
+    // Written on each try, because GTK can miss a change while the dialog opens.
+    writeFileSync(join(config, "gtk-3.0/bookmarks"), `${pathToFileURL(dir).href}\n`);
     // GTK needs time to read the bookmark, and then to open its folder.
     await pause(800);
     const dialog = windows(pid, "Select Folder");
