@@ -44,7 +44,12 @@ const add = (wiki: ActionWiki, base: string, text: string): string => {
   return title;
 };
 
-export const createDashboard = (wiki: ActionWiki): string => add(wiki, "New dashboard", dashboardText([]));
+const NEW_NAME = "New dashboard";
+
+export const createDashboard = (wiki: ActionWiki): string => add(wiki, NEW_NAME, dashboardText([]));
+
+/** Nobody has named this dashboard yet: it is still saved as "New dashboard" or "New dashboard 1". */
+export const isUnnamed = (title: string): boolean => new RegExp(`^${NEW_NAME}( \\d+)?$`).test(title);
 
 /** `tiles` is what Home shows. Home's own text does not list all of them. */
 export const duplicateDashboard = (wiki: ActionWiki, title: string, tiles: Tile[]): string =>
