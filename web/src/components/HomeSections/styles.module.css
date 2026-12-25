@@ -15,7 +15,7 @@
   background: var(--color-surface);
 }
 
-/* Agents and questions: text on the left, the figure or the list on the right. */
+/* AI and questions: text on the left, the figure or the list on the right. */
 .split {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -30,34 +30,29 @@
   margin: 20px 0 0;
   color: var(--color-muted);
 }
-.clis {
-  display: grid;
-  max-width: 30em;
-  margin: 32px 0 0;
-  padding: 0;
-  list-style: none;
-}
-.clis li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 48px;
-  margin: 0;
-  border-bottom: 1px solid var(--color-line);
-}
-.clis code {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--color-ink);
-  font-size: 15px;
-}
-.clis span {
-  color: var(--color-muted);
-  font-size: 15px;
-}
 .splitText .note {
   font-size: var(--t-small);
+}
+
+.ai {
+  height: auto;
+}
+.integrations {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 24px 40px;
+  margin: 56px 0 0;
+}
+.integrations div {
+  padding-top: 16px;
+  border-top: 1px solid var(--color-line);
+}
+.integrations dt {
+  font-weight: 500;
+}
+.integrations dd {
+  margin: 4px 0 0;
+  color: var(--color-muted);
 }
 
 /* The agent dock: a chat window beside the dock, both resting on the bottom edge like in the app. */
@@ -326,6 +321,9 @@
   .dockScene {
     height: 480px;
   }
+  .integrations {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .closeHead {
     flex-direction: column;
     align-items: flex-start;
@@ -333,7 +331,6 @@
 }
 
 @media (max-width: 639px) {
-  .agents,
   .faq {
     --hm: 2;
   }
@@ -344,6 +341,9 @@
   .dockScene {
     height: 460px;
     padding: 16px 12px 0;
+  }
+  .integrations {
+    grid-template-columns: minmax(0, 1fr);
   }
   .window {
     display: none;

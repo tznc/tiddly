@@ -46,30 +46,35 @@ const MINUS = "M5 12h14";
 const CLOSE = "M18 6 6 18 M6 6l12 12";
 const SEND = "M3 3l3 9-3 9 19-9Z M6 12h16";
 
-export function Agents(): ReactNode {
+// What agents do in a wiki: a title, then one sentence or two.
+const INTEGRATIONS: [string, string][] = [
+  ["Actions on a note", "Summarize a note, improve its writing or get tag suggestions from the note's own menu."],
+  [
+    "Tasks that are notes",
+    "Write a task card, and Tiddly starts an agent for it. Turn on Boards to see the cards in columns.",
+  ],
+  [
+    "Plugins on request",
+    "An agent can write, check and preview a TiddlyWiki plugin. Nothing runs in your wiki until you approve it.",
+  ],
+  ["Memory you can read", "Agents keep what they learn in ordinary notes, so you can read, edit or delete it."],
+];
+
+export function AiNative(): ReactNode {
   return (
-    <Section id="agents" className={styles.agents} surface>
+    <Section id="ai" className={styles.ai} surface>
       <div className={styles.split}>
         <div className={styles.splitText}>
-          <h2>Agents in a dock, beside your notes</h2>
+          <h2>AI native: agents work inside your wiki</h2>
           <p>
-            On desktop, the agent dock sits at the bottom of the window. The orchestrator is always open there: ask it
-            for something and it answers, or it opens a new chat for the work and starts it. Each chat edits the same
-            notes you do.
+            Open the agent dock beside your notes and say what you need. The orchestrator answers, or opens a chat that
+            does the work. Agents read and write the same notes you do.
           </p>
-          <ul className={styles.clis} aria-label="Agent command-line tools Tiddly can run">
-            <li>
-              <code>claude</code>
-              <span>Claude Code</span>
-            </li>
-            <li>
-              <code>codex</code>
-              <span>Codex</span>
-            </li>
-          </ul>
-          <p className={styles.note}>
-            Agents run with your own Claude Code or Codex login. Tiddly finds them on your PATH.
+          <p>
+            Use your own Claude Code or Codex login on a computer, your own API key on any plan, or hosted models on
+            Sync and Pro. <Link to="/docs/service/ai/">Choose an AI provider</Link>
           </p>
+          <p className={styles.note}>AI Agents is a preview. Turn it on in Settings, under Plugins.</p>
         </div>
         <figure
           className={styles.dockScene}
@@ -135,6 +140,14 @@ export function Agents(): ReactNode {
           </div>
         </figure>
       </div>
+      <dl className={styles.integrations}>
+        {INTEGRATIONS.map(([title, text]) => (
+          <div key={title}>
+            <dt>{title}</dt>
+            <dd>{text}</dd>
+          </div>
+        ))}
+      </dl>
     </Section>
   );
 }
