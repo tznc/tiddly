@@ -63,8 +63,8 @@ html[data-tiddly-theme="tiddlywiki"] .tiddly-note-body :not(pre) > code {
   color: var(--tw-code);
 }
 
-/* While you edit a note, its text has an outline, as in TiddlyWiki's own editor. */
-html[data-tiddly-theme="tiddlywiki"] .tiddly-note-body:has(> * .ProseMirror[contenteditable="true"]) {
+/* The text of a draft has an outline, as in TiddlyWiki's own editor. */
+html[data-tiddly-theme="tiddlywiki"] .tc-tiddler-edit-frame .tiddly-note-body {
   padding-inline: 8px;
   border: 1px solid var(--border);
 }
