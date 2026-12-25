@@ -20,7 +20,7 @@ The Tiddly theme supports light and dark mode. It offers five styles:
 
 ## TiddlyWiki's themes
 
-Snow White and Vanilla change the look of your notes. The header, the sidebar and the command menu stay. Both take their colors from the Tiddly palette, so they support light and dark mode.
+Snow White and Vanilla use TiddlyWiki's own colors and your system font, in light and dark mode. The header, the sidebar and the command menu stay. The two themes share their colors and type. Snow White adds shadows, and Vanilla is flat.
 
 ## Installing a theme
 

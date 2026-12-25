@@ -30,7 +30,9 @@ exports.startup = function() {
   var COLOR_SCHEME_TITLE = "$:/temp/tiddly/color-scheme";
   var text = function(title) { return ($tw.wiki.getTiddlerText(title) || "").trim(); };
   var activeTheme = function() { return text(THEME_TITLE) || TIDDLY_THEME; };
+  var isTiddlyWikiTheme = function() { return activeTheme().indexOf("$:/themes/tiddlywiki/") === 0; };
   var tiddlySlug = function() {
+    if (isTiddlyWikiTheme()) return "tiddlywiki";
     if (activeTheme() !== TIDDLY_THEME) return "";
     var style = text(STYLE_CONFIG_TITLE);
     if (!style) return text(LEGACY_CONFIG_TITLE);
@@ -39,10 +41,10 @@ exports.startup = function() {
     var slug = style.slice(prefix.length);
     return slug === "default" ? "" : slug;
   };
-  // A theme without tiddly-color-schemes is light only. TiddlyWiki's own themes take both from the Tiddly palette.
+  // A theme without tiddly-color-schemes is light only. TiddlyWiki's own themes have a palette for both.
   var colorScheme = function() {
     var plugin = $tw.wiki.getTiddler(activeTheme());
-    var fallback = activeTheme().indexOf("$:/themes/tiddlywiki/") === 0 ? "light dark" : "light";
+    var fallback = isTiddlyWikiTheme() ? "light dark" : "light";
     var schemes = $tw.utils.parseStringArray((plugin && plugin.fields["tiddly-color-schemes"]) || fallback) || [];
     var light = schemes.indexOf("light") !== -1;
     var dark = schemes.indexOf("dark") !== -1;

@@ -1,5 +1,5 @@
 import { themeCss } from "./css";
-import { FIRST_PARTY_THEMES, isFirstPartyTheme } from "./first-party";
+import { FIRST_PARTY_THEMES, isFirstPartyTheme, TIDDLYWIKI_PALETTE } from "./first-party";
 
 const STYLE_ID = "tiddly-themes";
 
@@ -8,7 +8,7 @@ export const installThemeStyles = (doc: Document = document): void => {
   if (doc.getElementById(STYLE_ID)) return;
   const style = doc.createElement("style");
   style.id = STYLE_ID;
-  style.textContent = themeCss(FIRST_PARTY_THEMES);
+  style.textContent = themeCss([...FIRST_PARTY_THEMES, TIDDLYWIKI_PALETTE]);
   doc.head.appendChild(style);
 };
 

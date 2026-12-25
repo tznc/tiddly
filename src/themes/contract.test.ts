@@ -144,5 +144,8 @@ describe("theme contract", () => {
     expect(tiddlySlug({ theme: undefined, style: undefined, legacy: " mono " })).toBe("mono");
     expect(tiddlySlug({ theme: tiddly, style: "$:/themes/acme/dusk/styles/ember", legacy: "mono" })).toBe("");
     expect(tiddlySlug({ theme: "$:/themes/acme/dusk", style: tiddlyStyleTitle("nord"), legacy: "mono" })).toBe("");
+    for (const theme of ["$:/themes/tiddlywiki/snowwhite", "$:/themes/tiddlywiki/vanilla"]) {
+      expect(tiddlySlug({ theme, style: tiddlyStyleTitle("nord"), legacy: "mono" })).toBe("tiddlywiki");
+    }
   });
 });

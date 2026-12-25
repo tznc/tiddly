@@ -78,6 +78,15 @@ describe("TiddlyWiki themes in the app layout", () => {
     expect(styles(iframeDoc)).toMatch(/\.tc-tiddler-frame \{[^}]*background-color: var\(\\-\\-card\)/);
   }, 30000);
 
+  it("gives the notes and the app TiddlyWiki's own colours under Snow White and Vanilla", async () => {
+    const { iframeDoc } = await openWith("$:/themes/tiddlywiki/vanilla");
+
+    await waitFor(() => expect(iframeDoc.documentElement.dataset.tiddlyTheme).toBe("tiddlywiki"));
+    await waitFor(() => expect(document.documentElement.dataset.tiddlyTheme).toBe("tiddlywiki"));
+    expect(styles(iframeDoc)).toContain('html[data-tiddly-theme="tiddlywiki"]{--color-bg:#f4f4f4;');
+    expect(document.getElementById("tiddly-themes")?.textContent).toContain('html[data-tiddly-theme="tiddlywiki"]');
+  }, 30000);
+
   it("keeps the light and dark toggle under Snow White", async () => {
     const { iframeDoc, user } = await openWith(SNOW_WHITE);
     await waitFor(() => expect(styles(iframeDoc)).toContain("@layer tiddlywiki-theme {"));
@@ -120,9 +129,11 @@ describe("TiddlyWiki themes in the app layout", () => {
     await waitFor(async () => expect((await twGetTiddler("$:/theme")).text).toBe(SNOW_WHITE));
     await waitFor(() => expect(styles(iframeDoc)).toContain("@layer tiddlywiki-theme {"));
     expect(appParts(iframeDoc)).toHaveLength(3);
+    expect(iframeDoc.documentElement.dataset.tiddlyTheme).toBe("tiddlywiki");
 
     await user.click(within(themes).getByRole("radio", { name: /^Tiddly/ }));
     await waitFor(() => expect(styles(iframeDoc)).not.toContain("@layer tiddlywiki-theme {"));
+    expect(iframeDoc.documentElement.dataset.tiddlyTheme).toBeUndefined();
     expect(appParts(iframeDoc)).toHaveLength(3);
   }, 30000);
 

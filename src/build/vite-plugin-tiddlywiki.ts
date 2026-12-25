@@ -12,7 +12,7 @@ import autoprefixer from "autoprefixer";
 import { type Plugin, transformWithEsbuild } from "vite";
 import { themeCss } from "../themes/css";
 import { COLOR_SCHEMES_FIELD, STYLE_TAG, TIDDLY_THEME } from "../themes/contract";
-import { FIRST_PARTY_THEMES } from "../themes/first-party";
+import { FIRST_PARTY_THEMES, TIDDLYWIKI_PALETTE } from "../themes/first-party";
 import { FIRST_PARTY_PLUGINS } from "../wiki/plugins/registry";
 import { foldIntoPluginPacks } from "./first-party-packs";
 import { excalidrawBundlePlugin } from "./excalidraw-bundle";
@@ -586,6 +586,16 @@ function firstPartyThemesTiddler(): Record<string, string> {
     type: "text/css",
     tags: "$:/tags/Stylesheet",
     text: themeCss(FIRST_PARTY_THEMES),
+  };
+}
+
+// The colours of TiddlyWiki's own themes, which load without the Tiddly theme.
+function tiddlyWikiPaletteTiddler(): Record<string, string> {
+  return {
+    title: "$:/plugins/tiddly-layout/tiddlywiki-palette",
+    type: "text/css",
+    tags: "$:/tags/Stylesheet",
+    text: themeCss([TIDDLYWIKI_PALETTE]),
   };
 }
 
@@ -1545,7 +1555,7 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
       generatePluginPack({
         sourceDir: layoutSourceDir,
         outputTidPath: generatedLayoutTid,
-        extraTiddlers: [themeFontsTiddler()],
+        extraTiddlers: [themeFontsTiddler(), tiddlyWikiPaletteTiddler()],
         tailwindSources: [
           path.join(layoutSourceDir, twSourceGlob),
           path.join(buildDir, "..", "wiki", "template-src", twSourceGlob),

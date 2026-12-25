@@ -8,13 +8,15 @@
  * light/dark toggle only for a theme that supports both. web/docs documents this contract.
  */
 import { TIDDLY_THEME_TITLE } from "../wiki/theme-mode";
-import { FIRST_PARTY_THEMES } from "./first-party";
+import { FIRST_PARTY_THEMES, TIDDLYWIKI_PALETTE } from "./first-party";
 
 export const STYLE_TAG = "$:/tags/Tiddly/ThemeStyle";
 export const LAYOUT_TAG = "$:/tags/Layout";
 export const COLOR_SCHEMES_FIELD = "tiddly-color-schemes";
 /** The selected style's title; the selected theme is TiddlyWiki's own `$:/theme`. */
 export const STYLE_CONFIG_TITLE = "$:/config/tiddly/theme-style";
+/** TiddlyWiki's own themes, which share its own colours. */
+const TIDDLYWIKI_THEME_PREFIX = "$:/themes/tiddlywiki/";
 /** Written by the wiki's theme startup: `light`, `dark` or `both`, from the active theme. */
 export const COLOR_SCHEME_TITLE = "$:/temp/tiddly/color-scheme";
 
@@ -111,7 +113,7 @@ export const tiddlyStyleTitle = (slug: string): string => `${TIDDLY_THEME_TITLE}
 
 /**
  * The first-party palette slug to apply, or "" for the default palette. Palettes belong to
- * the Tiddly theme. A wiki saved before styles existed keeps its old slug in `legacy`.
+ * the Tiddly theme; TiddlyWiki's own themes have theirs. A wiki saved before styles existed keeps its old slug in `legacy`.
  */
 export const tiddlySlug = ({
   theme,
@@ -122,6 +124,7 @@ export const tiddlySlug = ({
   style: string | undefined;
   legacy: string | undefined;
 }): string => {
+  if (theme?.trim().startsWith(TIDDLYWIKI_THEME_PREFIX)) return TIDDLYWIKI_PALETTE.slug;
   if (theme?.trim() && theme.trim() !== TIDDLY_THEME_TITLE) return "";
   const selected = style?.trim() ?? "";
   if (!selected) return legacy?.trim() ?? "";
@@ -152,13 +155,12 @@ export const TIDDLY_THEME: ThemeManifest = manifest(
   ["light", "dark"],
 );
 
-/** TiddlyWiki's own themes, bundled in the wiki. Their colours come from the Tiddly palette, which
- *  has light and dark values. */
+/** TiddlyWiki's own themes, bundled in the wiki. */
 const tiddlyWikiTheme = (slug: string, name: string, description: string) =>
-  manifest(`$:/themes/tiddlywiki/${slug}`, name, description, [], [], ["light", "dark"]);
+  manifest(`${TIDDLYWIKI_THEME_PREFIX}${slug}`, name, description, [], [], ["light", "dark"]);
 
 export const BUNDLED_THEMES: ThemeManifest[] = [
   TIDDLY_THEME,
-  tiddlyWikiTheme("snowwhite", "Snow White", "TiddlyWiki's default look."),
-  tiddlyWikiTheme("vanilla", "Vanilla", "TiddlyWiki's plain base theme."),
+  tiddlyWikiTheme("snowwhite", "Snow White", "TiddlyWiki's default look: Vanilla with shadows."),
+  tiddlyWikiTheme("vanilla", "Vanilla", "TiddlyWiki's plain look, with flat notes."),
 ];
