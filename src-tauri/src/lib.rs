@@ -30,6 +30,8 @@ mod anki;
 mod app_core;
 mod babel;
 mod babel_trust;
+#[cfg(not(target_os = "android"))]
+mod browser;
 pub mod catalog;
 mod cite;
 mod cite_sources;
@@ -2822,19 +2824,21 @@ pub fn run() {
                 })
                 .build(),
         )
-        .plugin(tauri_plugin_opener::init())
-        .on_window_event(|window, event| {
-            #[cfg(desktop)]
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                leaving::request(window.app_handle(), window.label(), leaving::Leave::Close);
+        .plugin(tauri_plugin_opener::init());
+    #[cfg(not(target_os = "android"))]
+    let builder = builder.plugin(browser::init());
+    let builder = builder.on_window_event(|window, event| {
+        #[cfg(desktop)]
+        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+            api.prevent_close();
+            leaving::request(window.app_handle(), window.label(), leaving::Leave::Close);
+        }
+        if matches!(event, tauri::WindowEvent::Destroyed) {
+            if let Ok(mut core) = window.state::<AppHost>().core.lock() {
+                core.detach_window_binding(window.label());
             }
-            if matches!(event, tauri::WindowEvent::Destroyed) {
-                if let Ok(mut core) = window.state::<AppHost>().core.lock() {
-                    core.detach_window_binding(window.label());
-                }
-            }
-        });
+        }
+    });
     // Menus exist on desktop only.
     #[cfg(desktop)]
     let builder = builder.on_menu_event(|app, event| {
@@ -3055,6 +3059,16 @@ pub fn run() {
         pick_folder,
         pick_ics_files,
         pick_bibliography_files,
+        #[cfg(not(target_os = "android"))]
+        browser::browser_open,
+        #[cfg(not(target_os = "android"))]
+        browser::browser_place,
+        #[cfg(not(target_os = "android"))]
+        browser::browser_go,
+        #[cfg(not(target_os = "android"))]
+        browser::browser_send,
+        #[cfg(not(target_os = "android"))]
+        browser::browser_close,
         calendar_open_url,
         calendar_export_ics_file,
         pdf_export_annotated,

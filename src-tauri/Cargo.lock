@@ -4085,7 +4085,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2a180dd8642fa45cdb7dd721cd4c11b1cadd4929ce112ebd8b9f5803cc79d536"
 dependencies = [
  "bitflags 2.13.2",
+ "block2",
  "dispatch2",
+ "libc",
  "objc2",
 ]
 
@@ -6662,6 +6664,7 @@ dependencies = [
  "chrono",
  "crypto_box",
  "ed25519-dalek",
+ "gtk",
  "hkdf",
  "hmac",
  "keyring",
@@ -6675,6 +6678,7 @@ dependencies = [
  "notify",
  "objc2",
  "objc2-app-kit",
+ "objc2-core-foundation",
  "objc2-foundation",
  "portable-pty",
  "rmcp",
@@ -6702,6 +6706,8 @@ dependencies = [
  "weavon-data",
  "weavon-pdf",
  "weavon-templates",
+ "webkit2gtk",
+ "wry",
  "x25519-dalek",
  "zip",
  "zstd",

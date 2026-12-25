@@ -83,6 +83,17 @@ tokio = { version = "1", features = ["macros", "rt"] }
 # wiki_watch.rs: reload a wiki as soon as its files change on disk.
 notify = "8"
 
+[target.'cfg(not(target_os = "android"))'.dependencies]
+# browser: the same wry that Tauri runs on.
+wry = { version = "0.54", default-features = false, features = ["os-webview"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"
+webkit2gtk = "2.0"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2-core-foundation = "0.3"
+
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 tauri-plugin-single-instance = { version = "~2.3", features = ["deep-link"] }
 
