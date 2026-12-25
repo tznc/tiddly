@@ -151,3 +151,14 @@ export const TIDDLY_THEME: ThemeManifest = manifest(
   [],
   ["light", "dark"],
 );
+
+/** TiddlyWiki's own themes, bundled in the wiki. Their colours come from the Tiddly palette, which
+ *  has light and dark values. */
+const tiddlyWikiTheme = (slug: string, name: string, description: string) =>
+  manifest(`$:/themes/tiddlywiki/${slug}`, name, description, [], [], ["light", "dark"]);
+
+export const BUNDLED_THEMES: ThemeManifest[] = [
+  TIDDLY_THEME,
+  tiddlyWikiTheme("snowwhite", "Snow White", "TiddlyWiki's default look."),
+  tiddlyWikiTheme("vanilla", "Vanilla", "TiddlyWiki's plain base theme."),
+];

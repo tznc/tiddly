@@ -5,6 +5,7 @@ import { RadioGroup, RadioGroupItem } from "./components/radio-group";
 import { pluginBootState, twGetTiddler, twPutTiddler } from "./lib/api";
 import { applyUiTheme } from "./themes/apply";
 import {
+  BUNDLED_THEMES,
   readThemePack,
   STYLE_CONFIG_TITLE,
   TIDDLY_THEME,
@@ -52,9 +53,9 @@ interface AppearanceSettingsProps {
   onWikiChanged: () => void;
 }
 
-/** Installed themes, with Tiddly first, and the active theme's styles and layouts. */
+/** The bundled themes, with Tiddly first, then the installed ones, and the active theme's styles and layouts. */
 const AppearanceSettings = ({ onWikiChanged }: AppearanceSettingsProps) => {
-  const [themes, setThemes] = useState<ThemeManifest[]>([TIDDLY_THEME]);
+  const [themes, setThemes] = useState<ThemeManifest[]>(BUNDLED_THEMES);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -72,7 +73,7 @@ const AppearanceSettings = ({ onWikiChanged }: AppearanceSettingsProps) => {
     ]).then(([approved, theme, style, legacy, layout]) => {
       if (cancelled) return;
       const installed = approved.flatMap((fields) => readThemePack(fields) ?? []);
-      setThemes([TIDDLY_THEME, ...installed]);
+      setThemes([...BUNDLED_THEMES, ...installed]);
       const active = theme || TIDDLY_THEME.title;
       const slug = tiddlySlug({ theme: active, style, legacy });
       setSelection({

@@ -424,6 +424,7 @@ const sharedPluginSourceFile = path.join(buildDir, "..", "wiki", "plugins", "sha
 const pluginRegistrySourceFile = path.join(buildDir, "..", "wiki", "plugins", "registry.ts");
 const firstPartyThemesSourceDir = path.join(buildDir, "..", "themes");
 const themeSourceDir = path.join(buildDir, "..", "wiki", "template-src", "themes", "tiddly-theme");
+const layoutSourceDir = path.join(buildDir, "..", "wiki", "template-src", "layout");
 const tailwindConfigPath = path.join(buildDir, "..", "..", "tailwind.config.cjs");
 const tiddlersDir = path.join(generatedTemplateDir, "tiddlers");
 const generatedAdaptorTid = path.join(tiddlersDir, "tauri-syncadaptor.tid");
@@ -478,6 +479,7 @@ const generatedPdfjsTid = path.join(tiddlersDir, "tiddly-pdf-pdfjs.tid");
 const generatedPdfWorkerTid = path.join(tiddlersDir, "tiddly-pdf-worker.tid");
 const generatedExcalidrawWidgetTid = path.join(tiddlersDir, "tiddly-excalidraw-widget.tid");
 const generatedExcalidrawParserTid = path.join(tiddlersDir, "tiddly-excalidraw-parser.tid");
+const generatedLayoutTid = path.join(tiddlersDir, "tiddly-layout.tid");
 const generatedThemeTid = path.join(tiddlersDir, "tiddly-theme.tid");
 const generatedEditorTid = path.join(tiddlersDir, "tiddly-editor.tid");
 const generatedEditorWidgetsTid = path.join(tiddlersDir, "tiddly-editor-widgets.tid");
@@ -532,6 +534,7 @@ const watchTargets = [
   pluginRegistrySourceFile,
   firstPartyThemesSourceDir,
   themeSourceDir,
+  layoutSourceDir,
   tailwindConfigPath,
 ];
 
@@ -569,7 +572,7 @@ const themeFontStylesheets = [
 
 function themeFontsTiddler(): Record<string, string> {
   return {
-    title: "$:/themes/tiddly-theme/fonts",
+    title: "$:/plugins/tiddly-layout/fonts",
     type: "text/css",
     tags: "$:/tags/Stylesheet",
     text: themeFontStylesheets.map((sheet) => inlineFontsourceCss(requireFromBuild.resolve(sheet))).join("\n"),
@@ -1536,9 +1539,15 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
       generatePluginPack({
         sourceDir: themeSourceDir,
         outputTidPath: generatedThemeTid,
-        extraTiddlers: [themeFontsTiddler(), firstPartyThemesTiddler(), ...themeStyleTiddlers()],
+        extraTiddlers: [firstPartyThemesTiddler(), ...themeStyleTiddlers()],
+        tailwindSources: [],
+      }),
+      generatePluginPack({
+        sourceDir: layoutSourceDir,
+        outputTidPath: generatedLayoutTid,
+        extraTiddlers: [themeFontsTiddler()],
         tailwindSources: [
-          path.join(themeSourceDir, twSourceGlob),
+          path.join(layoutSourceDir, twSourceGlob),
           path.join(buildDir, "..", "wiki", "template-src", twSourceGlob),
           path.join(buildDir, "..", "wiki", "plugins", twSourceGlob),
           path.join(shellComponentsSourceDir, twSourceGlob),

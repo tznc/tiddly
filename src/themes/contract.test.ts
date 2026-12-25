@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FIRST_PARTY_THEMES } from "./first-party";
-import { TIDDLY_THEME, parseTwList, readThemePack, tiddlySlug, tiddlyStyleTitle } from "./contract";
+import { BUNDLED_THEMES, TIDDLY_THEME, parseTwList, readThemePack, tiddlySlug, tiddlyStyleTitle } from "./contract";
 
 const pack = (fields: Record<string, string>, tiddlers: Record<string, Record<string, string>>) => ({
   "plugin-type": "theme",
@@ -130,6 +130,11 @@ describe("theme contract", () => {
       ...FIRST_PARTY_THEMES.map((theme) => theme.name),
     ]);
     expect(TIDDLY_THEME.styles[1]?.title).toBe(tiddlyStyleTitle(FIRST_PARTY_THEMES[0]?.slug ?? ""));
+  });
+
+  it("offers the Tiddly theme first, then TiddlyWiki's own themes in light and dark", () => {
+    expect(BUNDLED_THEMES.map((theme) => theme.name)).toEqual(["Tiddly", "Snow White", "Vanilla"]);
+    expect(BUNDLED_THEMES.every((theme) => theme.canToggleColorScheme)).toBe(true);
   });
 
   it("picks the Tiddly palette from the selected style, the old slug, or the default", () => {

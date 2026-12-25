@@ -39,10 +39,11 @@ exports.startup = function() {
     var slug = style.slice(prefix.length);
     return slug === "default" ? "" : slug;
   };
-  // A theme without tiddly-color-schemes is light only.
+  // A theme without tiddly-color-schemes is light only. TiddlyWiki's own themes take both from the Tiddly palette.
   var colorScheme = function() {
     var plugin = $tw.wiki.getTiddler(activeTheme());
-    var schemes = $tw.utils.parseStringArray((plugin && plugin.fields["tiddly-color-schemes"]) || "light") || [];
+    var fallback = activeTheme().indexOf("$:/themes/tiddlywiki/") === 0 ? "light dark" : "light";
+    var schemes = $tw.utils.parseStringArray((plugin && plugin.fields["tiddly-color-schemes"]) || fallback) || [];
     var light = schemes.indexOf("light") !== -1;
     var dark = schemes.indexOf("dark") !== -1;
     return light && dark ? "both" : dark ? "dark" : "light";
@@ -57,7 +58,17 @@ exports.startup = function() {
     else root.removeAttribute("data-tiddly-theme");
   };
   applyUiTheme();
+  // A theme may ship its own page template. TiddlyWiki swaps the shadow without a change event, so the old page would stay.
+  var PAGE_TITLE = "$:/core/ui/PageTemplate";
+  var pageSource = $tw.wiki.getShadowSource(PAGE_TITLE);
+  var redrawPage = function() {
+    var source = $tw.wiki.getShadowSource(PAGE_TITLE);
+    if (source === pageSource) return;
+    pageSource = source;
+    $tw.wiki.enqueueTiddlerEvent(PAGE_TITLE);
+  };
   $tw.wiki.addEventListener("change", function(changes) {
+    if (Object.prototype.hasOwnProperty.call(changes, THEME_TITLE)) $tw.utils.nextTick(redrawPage);
     var watched = [THEME_TITLE, STYLE_CONFIG_TITLE, LEGACY_CONFIG_TITLE, activeTheme()];
     for (var i = 0; i < watched.length; i++) {
       if (Object.prototype.hasOwnProperty.call(changes, watched[i])) return applyUiTheme();

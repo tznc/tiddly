@@ -35,7 +35,7 @@ import { installNoteLinks } from "./note-links";
 import { installNoteMenu } from "./note-menu";
 import { installNoteWindow } from "./note-window";
 import { runPreview } from "./plugin-preview";
-import { Anchor, HostWidget } from "../plugins/components/anchor";
+import { Anchor, HostWidget, Wikitext } from "../plugins/components/anchor";
 import { NewMenu } from "../plugins/components/new-menu";
 import { installConfirmDialog } from "../plugins/components/confirm-dialog";
 import { installLeaveWiki, type LeaveWiki } from "./leave-wiki";
@@ -1334,6 +1334,53 @@ interface InspectorProps extends Omit<InspectorPanelProps, "className"> {
 
 type InspectorTab = "info" | "links";
 
+interface SidebarGroupToggleProps {
+  label: string;
+  open: boolean;
+  onToggle: () => void;
+}
+
+function SidebarGroupToggle({ label, open, onToggle }: SidebarGroupToggleProps): ReactElement {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      className="flex items-center h-6 w-full gap-1.5 pl-2 pr-2.5 text-[10.5px] font-semibold tracking-[0.06em] uppercase text-muted-foreground/75 select-none cursor-pointer bg-transparent border-0 text-left"
+      onClick={onToggle}
+    >
+      <span
+        className={cn(
+          "grid size-(--icon-size) shrink-0 place-items-center transition-transform duration-150",
+          !open && "-rotate-90",
+        )}
+      >
+        <ChevronIcon />
+      </span>
+      {label}
+    </button>
+  );
+}
+
+/** TiddlyWiki's own sidebar tabs (Open, Recent, Tools, More), and those that plugins add to them. */
+function CoreTabsGroup(): ReactElement {
+  const [open, setOpen] = useState(false);
+  // A link in the tabs opens a note, so on a phone it also closes the drawer.
+  const closeDrawerOnLink = (event: { target: EventTarget }) => {
+    if ((event.target as Element).closest("a")) setSidebarDrawerOpen(false);
+  };
+  return (
+    <div className="tiddly-core-tabs flex flex-col mb-1" data-tiddly-part="sidebar:tiddlywiki">
+      <SidebarGroupToggle label="TiddlyWiki" open={open} onToggle={() => setOpen(!open)} />
+      {open && (
+        // The links inside take the keyboard themselves; this only listens for their clicks.
+        <div role="presentation" onClick={closeDrawerOnLink}>
+          <Wikitext label="sidebar tabs" text="{{$:/core/ui/SideBarSegments/tabs}}" />
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface TagsGroupProps {
   userTiddlers: string[];
   navigate: (title: string) => void;
@@ -1424,21 +1471,7 @@ function TagsGroup({ userTiddlers, navigate }: TagsGroupProps): ReactElement {
 
   return (
     <div className="flex flex-col mb-1">
-      <button
-        type="button"
-        className="flex items-center h-6 w-full gap-1.5 pl-2 pr-2.5 text-[10.5px] font-semibold tracking-[0.06em] uppercase text-muted-foreground/75 select-none cursor-pointer bg-transparent border-0 text-left"
-        onClick={() => setOpen(!open)}
-      >
-        <span
-          className={cn(
-            "grid size-(--icon-size) shrink-0 place-items-center transition-transform duration-150",
-            !open && "-rotate-90",
-          )}
-        >
-          <ChevronIcon />
-        </span>
-        Tags
-      </button>
+      <SidebarGroupToggle label="Tags" open={open} onToggle={() => setOpen(!open)} />
       {open &&
         tagTree.map((node) => (
           <TagTreeItem
@@ -1659,6 +1692,7 @@ function Sidebar({
           </SidebarMenu>
           <SidebarSeparator />
           <TagsGroup userTiddlers={userTiddlers} navigate={navigate} />
+          <CoreTabsGroup />
         </SidebarContent>
         <SidebarFooter className="p-0">
           <SidebarSeparator className="mx-0 w-full" />

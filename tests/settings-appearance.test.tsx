@@ -134,7 +134,7 @@ describe("settings appearance", () => {
         .getAttribute("aria-checked"),
     ).toBe("true");
     expect(within(themes).getByText("Dark only")).toBeTruthy();
-    expect(within(themes).getByText("Light and dark")).toBeTruthy();
+    expect(within(themes).getAllByText("Light and dark")).toHaveLength(3);
 
     await user.click(dusk);
     await waitFor(async () => expect(await textOf("$:/theme")).toBe(DUSK));

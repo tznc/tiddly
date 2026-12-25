@@ -4,7 +4,7 @@ description: "How Tiddly themes work, and how to write one with styles, layouts 
 
 # Themes
 
-A theme in Tiddly is a TiddlyWiki theme plugin: a plugin tiddler with `plugin-type: theme`. The tiddler `$:/theme` holds the title of the active theme. Tiddly ships one built-in theme, Tiddly, with the title `$:/themes/tiddly-theme`.
+A theme in Tiddly is a TiddlyWiki theme plugin: a plugin tiddler with `plugin-type: theme`. The tiddler `$:/theme` holds the title of the active theme. Tiddly ships three themes: Tiddly (`$:/themes/tiddly-theme`), and TiddlyWiki's own Snow White and Vanilla.
 
 You choose a theme in **Settings › Appearance**. The same page lists the styles and layouts of the active theme.
 
@@ -17,6 +17,10 @@ The Tiddly theme supports light and dark mode. It offers five styles:
 - Solarized
 - Mono
 - Sepia
+
+## TiddlyWiki's themes
+
+Snow White and Vanilla change the look of your notes. The header, the sidebar and the command menu stay. Both take their colors from the Tiddly palette, so they support light and dark mode.
 
 ## Installing a theme
 
@@ -38,13 +42,15 @@ A theme plugin can contain stylesheets, styles, layouts and any other tiddlers a
 | `name` | The name in **Settings › Appearance** |
 | `description` | One line under the name |
 | `tiddly-color-schemes` | `light`, `dark`, or `light dark` |
-| `dependents` | `$:/themes/tiddly-theme`, to keep the Tiddly app layout |
+| `dependents` | Themes to load under yours, for example `$:/themes/tiddly-theme` to start from the Tiddly look |
 
-### Keep the Tiddly app layout
+### The app layout
 
-The Tiddly theme contains the page template with the header, the sidebar and the command menu. Add `$:/themes/tiddly-theme` to the `dependents` field of your theme. TiddlyWiki then loads the Tiddly theme under yours, and your stylesheets change its look.
+The header, the sidebar and the command menu come from the plugin `$:/plugins/tiddly-layout`, not from a theme. They show under every theme.
 
-A theme without this field replaces the whole page. The header, the sidebar and the command menu do not show.
+To start from an existing look, name that theme in the `dependents` field. TiddlyWiki then loads it under yours, and your stylesheets change its look.
+
+To replace the whole page, put your own `$:/core/ui/PageTemplate` in the theme.
 
 ### Color schemes
 
@@ -84,7 +90,7 @@ The text of the tiddler is the wikitext of the page. When the user selects a lay
 
 ## Example
 
-This theme is dark only, keeps the Tiddly app layout, and offers one style and one layout. Save it as a `.tid` file and drop it on the Tiddly window.
+This theme is dark only, builds on the Tiddly theme, and offers one style and one layout. Save it as a `.tid` file and drop it on the Tiddly window.
 
 ```text
 title: $:/themes/you/dusk

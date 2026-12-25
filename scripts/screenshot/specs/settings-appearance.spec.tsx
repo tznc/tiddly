@@ -65,7 +65,7 @@ it("captures a custom theme with its styles and layouts", async () => {
   await captureDocument(document, {
     name: "settings-appearance-05-custom-theme",
     expectations: [
-      "Under 'Theme', two cards: 'Tiddly' with a 'Light and dark' badge, and 'Dusk' (selected) with a 'Dark only' badge.",
+      "Under 'Theme', four cards: 'Tiddly', 'Snow White' and 'Vanilla' with a 'Light and dark' badge, and 'Dusk' (selected) with a 'Dark only' badge.",
       "Under 'Style', Dusk's two styles 'Ember' (selected) and 'Tide'; no colour swatches.",
       "Under 'Layout', 'Standard' (selected) and 'Focus'.",
     ],
@@ -106,7 +106,7 @@ it("captures the Settings tabs and picking a theme", async () => {
   await captureDocument(document, {
     name: "settings-appearance-02-appearance-tab",
     expectations: [
-      "Under 'Theme', one selected card 'Tiddly' with a 'Light and dark' badge.",
+      "Under 'Theme', three cards with a 'Light and dark' badge: 'Tiddly' (selected), 'Snow White' and 'Vanilla'.",
       "Under 'Style', five cards in two columns: Default, Nord, Solarized, Mono, Sepia.",
       "Each style card has a radio, a name, a one-line description and a colour swatch; 'Default' is selected.",
     ],
