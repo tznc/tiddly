@@ -106,22 +106,11 @@ test("home: the tour", async ({ page }, info) => {
   expect(scrolled, "the tour scrolls with the page").toBe(200);
 });
 
-test("home: workflows, agents, questions and the close", async ({ page }, info) => {
+test("home: agents, questions and the close", async ({ page }, info) => {
   const show = (id: string) => page.evaluate((i) => document.getElementById(i)!.scrollIntoView(), id);
   await page.goto("/");
 
-  await show("workflows");
-  const wf = page.locator("#workflows");
-  await expect(wf.getByRole("heading", { level: 2 })).toHaveText("Workflows saved as notes");
-  await expect(wf.getByRole("img", { name: /^A workflow/ })).toBeVisible();
-  await expect(wf.getByRole("button")).toHaveCount(0);
-  await capture(page, {
-    name: `home-04-workflows-${info.project.name}`,
-    expectations: [
-      "A trigger feeds the plum-ringed workflow tiddler, which fans out to three actions.",
-      "No button sits over the diagram.",
-    ],
-  });
+  await expect(page.locator("#workflows")).toHaveCount(0);
 
   await show("agents");
   const ag = page.locator("#agents");
@@ -174,28 +163,6 @@ test("home: workflows, agents, questions and the close", async ({ page }, info) 
     name: `home-08-footer-${info.project.name}`,
     expectations: ["The footer's Project column lists GitHub then Discord, both with the external-link mark."],
   });
-});
-
-test("home: the workflow pulses run on screen, then stop within five seconds", async ({ page }) => {
-  await page.goto("/");
-  const diagram = page.locator("#workflows svg:visible");
-  const pulses = () =>
-    diagram.evaluate((svg) => {
-      const box = svg.getBoundingClientRect();
-      return Array.from(svg.querySelectorAll("circle"), (circle) => {
-        const { x, y } = circle.getBoundingClientRect();
-        return [Math.round(x - box.x), Math.round(y - box.y)];
-      });
-    });
-  const before = await pulses();
-  await page.waitForTimeout(1000);
-  expect(await pulses(), "wait for the reader").toEqual(before);
-  await diagram.scrollIntoViewIfNeeded();
-  await expect.poll(pulses).not.toEqual(before);
-  await page.waitForTimeout(5000);
-  const after = await pulses();
-  await page.waitForTimeout(1000);
-  expect(await pulses(), "rest after five seconds").toEqual(after);
 });
 
 test("docs: the overview page", async ({ page }, info) => {

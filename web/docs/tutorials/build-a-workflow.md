@@ -4,7 +4,7 @@ description: Create an on-save Tiddly workflow that marks a review note when a m
 
 # Build a workflow that flags a review
 
-In this exercise saving **Meeting notes** will set a field on **Review queue**. You’ll also check that editing an unrelated note leaves the queue alone. Use a disposable desktop wiki with Workflows enabled.
+In this exercise saving **Meeting notes** will set a field on **Review queue**. You’ll also check that editing an unrelated note leaves the queue alone. Use a disposable desktop wiki. Workflows is a preview feature, off by default: turn it on in **Settings → Plugins** first.
 
 ## Create the target and trigger
 

@@ -6,7 +6,7 @@ import ThemedImage from "@theme/ThemedImage";
 import type { ReactNode } from "react";
 import AppWindow, { PhoneWindow } from "../components/AppWindow";
 import JsonLd from "../components/JsonLd";
-import { Agents, Close, Demo, Questions, Workflows } from "../components/HomeSections";
+import { Agents, Close, Demo, Questions } from "../components/HomeSections";
 import type { DemoVideo } from "../lib/demo-video";
 import { organization, website } from "../lib/structured-data";
 import Tour from "../components/Tour";
@@ -69,7 +69,6 @@ export default function Home(): ReactNode {
         </div>
         {video && <Demo video={video} />}
         <Tour />
-        <Workflows />
         <Agents />
         <Questions />
         <Close />

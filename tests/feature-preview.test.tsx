@@ -4,7 +4,16 @@ import App from "../src/App";
 import { emitEvent } from "./setup";
 import { TestWiki } from "./test-utils";
 
-const PREVIEW_ROWS = ["AI Agents", "Trees", "Org-mode", "Collaboration", "Citations", "Canvas", "Flashcards"];
+const PREVIEW_ROWS = [
+  "AI Agents",
+  "Trees",
+  "Org-mode",
+  "Collaboration",
+  "Citations",
+  "Canvas",
+  "Flashcards",
+  "Workflows",
+];
 
 const iframeDisabledPlugins = (): string[] => {
   const frames = screen.getAllByLabelText("TiddlyWiki") as HTMLIFrameElement[];
