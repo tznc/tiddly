@@ -111,6 +111,54 @@ test("home: local files and the hosted service", async ({ page }, info) => {
   });
 });
 
+test("home: the built-in plugins", async ({ page }, info) => {
+  await page.clock.install();
+  await page.goto("/");
+  const section = page.locator("#plugins");
+  await section.getByRole("tablist").evaluate((el) => el.scrollIntoView({ block: "center" }));
+  const selected = section.getByRole("tab", { selected: true });
+  const pane = section.getByRole("tabpanel");
+  await expect(section.getByRole("tab")).toHaveCount(27);
+  await expect(selected).toHaveText("Graph");
+  await page.evaluate(() => document.fonts.ready);
+  const height = (await pane.boundingBox())!.height;
+
+  await expect(section.getByRole("button", { name: "Pause" })).toBeVisible();
+  await pane.scrollIntoViewIfNeeded();
+  const scroll = await page.evaluate(() => scrollY);
+  await page.clock.runFor(5500);
+  await expect(selected).toHaveText("Editor");
+  await expect(pane.getByRole("heading", { level: 3 })).toHaveText("Editor");
+  expect((await pane.boundingBox())!.height).toBe(height);
+  expect(await page.evaluate(() => scrollY)).toBe(scroll);
+
+  await section.getByRole("tab", { name: "Boards Preview" }).click();
+  await expect(pane.getByRole("heading", { level: 3 })).toHaveText("Boards Preview");
+  await expect(section.getByRole("button", { name: "Play" })).toBeVisible();
+  await page.clock.runFor(30_000);
+  await expect(selected).toHaveText("Boards Preview");
+  await expect(pane.getByRole("link", { name: "Boards reference" })).toHaveAttribute(
+    "href",
+    "/docs/reference/plugins/tiddly-board/",
+  );
+  const shot = pane.getByRole("img", { name: "Boards in Tiddly" });
+  await expect.poll(() => shot.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1400);
+  await section.evaluate((el) => el.scrollIntoView());
+  await capture(page, {
+    name: `home-06-plugins-${info.project.name}`,
+    expectations: [
+      "One tab, Boards, is selected and stands in the strip, whose ends fade out.",
+      "The pane names Boards with a Preview tag, a lead, three features and a link, and shows its screenshot.",
+    ],
+  });
+
+  await selected.press("ArrowRight");
+  await expect(selected).toHaveText("Command palette");
+  await expect(selected).toBeFocused();
+  await selected.press("End");
+  await expect(selected).toHaveText("UI kit");
+});
+
 test("home: the tour", async ({ page }, info) => {
   await page.goto("/");
   const tour = page.locator("#tour");
