@@ -75,25 +75,60 @@ test("home: the demo video, when Deploy Web rendered it", async ({ page }, info)
   });
 });
 
+test("home: local files and the hosted service", async ({ page }, info) => {
+  await page.goto("/");
+  await expect(page.locator("#workflows")).toHaveCount(0);
+
+  const files = page.locator("#files");
+  await files.evaluate((el) => el.scrollIntoView());
+  await expect(files.getByRole("heading", { level: 2 })).toHaveText("Your notes are Markdown files on your computer");
+  await expect(files.getByRole("img", { name: /^An Obsidian vault/ })).toBeVisible();
+  await expect(files.getByRole("link", { name: "Open a Markdown folder" })).toHaveAttribute(
+    "href",
+    "/docs/guides/markdown-folders/",
+  );
+  await capture(page, {
+    name: `home-03-files-${info.project.name}`,
+    expectations: [
+      "The heading and three facts sit beside the vault's Markdown source, or above it on a phone, unclipped.",
+    ],
+  });
+
+  const hosted = page.locator("#hosted");
+  await hosted.evaluate((el) => el.scrollIntoView());
+  await expect(hosted.locator("dt")).toHaveText([
+    "Sync on every platform",
+    "End-to-end encrypted storage",
+    "Wiki hosting",
+  ]);
+  await expect(hosted).toContainText("Published pages are public, not encrypted.");
+  await expect(hosted.getByRole("img", { name: /^One note on its way/ })).toBeVisible();
+  await capture(page, {
+    name: `home-04-hosted-${info.project.name}`,
+    expectations: [
+      "Three joined cards show one note: readable on the computer and the phone, scrambled on the Tiddly service, which is tagged Encrypted.",
+    ],
+  });
+});
+
 test("home: the tour", async ({ page }, info) => {
   await page.goto("/");
   const tour = page.locator("#tour");
   await page.evaluate(() => document.getElementById("tour")!.scrollIntoView());
   await expect(tour.getByRole("heading", { level: 2 })).toHaveText("How Tiddly keeps your notes");
   await expect(tour.getByRole("heading", { level: 3 })).toHaveText([
-    "Works with Markdown and Obsidian",
     "Finds any note from one search box",
     "Compares and restores versions",
   ]);
-  for (const name of [/^An Obsidian vault/, /^The command palette/, /^A diff of the note/]) {
+  for (const name of [/^The command palette/, /^A diff of the note/]) {
     await expect(tour.getByRole("img", { name })).toBeVisible();
   }
   await capture(page, {
     name: `home-02-tour-${info.project.name}`,
     expectations: [
-      "All three chapters show at once, each with its figure; no line is clipped.",
+      "Both chapters show at once, each with its figure; no line is clipped.",
       info.project.name === "desktop"
-        ? "The chapters sit in three columns, text above figure."
+        ? "The chapters sit in two columns, text above figure."
         : "The chapters stack, each text above its figure.",
     ],
   });
@@ -109,8 +144,6 @@ test("home: the tour", async ({ page }, info) => {
 test("home: agents, questions and the close", async ({ page }, info) => {
   const show = (id: string) => page.evaluate((i) => document.getElementById(i)!.scrollIntoView(), id);
   await page.goto("/");
-
-  await expect(page.locator("#workflows")).toHaveCount(0);
 
   await show("agents");
   const ag = page.locator("#agents");
