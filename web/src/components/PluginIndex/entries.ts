@@ -53,6 +53,14 @@ export const entries: [name: string, slug: string, sections: Record<string, stri
     },
   ],
   [
+    "Web browser",
+    "tiddly-browser",
+    {
+      references: ["web-source"],
+      "tiddly-browser-pane": ["tiddly-browser-pane"],
+    },
+  ],
+  [
     "Canvas",
     "tiddly-canvas",
     {
