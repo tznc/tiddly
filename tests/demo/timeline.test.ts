@@ -27,9 +27,25 @@ describe("demo video timeline", () => {
     expect(SCENES[0]?.id).toBe("title");
   });
 
-  it("tells the knowledge base story: a note, an agent, the board, then search", () => {
-    expect(clipsUsed()).toEqual(["note", "agent", "board", "palette"]);
-    expect(SCENES.slice(-2).map((scene) => scene.id)).toEqual(["facts", "end"]);
+  it("has one scene for each highlighted section of the home page, in the page's order", () => {
+    const page = readFileSync(join(import.meta.dirname, "../../web/src/pages/index.tsx"), "utf8");
+    const sections: Record<string, string> = {
+      files: "<LocalFiles />",
+      hosted: "<Hosted />",
+      ai: "<AiNative />",
+      workshop: "<Workshop />",
+      plugins: "<Plugins />",
+    };
+    expect(SCENES.slice(1, -1).map((scene) => scene.id)).toEqual(Object.keys(sections));
+    const places = Object.values(sections).map((tag) => page.indexOf(tag));
+    expect(places).not.toContain(-1);
+    expect(places).toEqual([...places].sort((x, y) => x - y));
+    expect(clipsUsed()).toEqual(["files", "ai", "workshop", "plugins"]);
+  });
+
+  it("gives AI no more time than any other clip", () => {
+    const ai = SCENES.find((scene) => scene.id === "ai");
+    for (const scene of SCENES.filter((s) => s.clip)) expect(scene.frames).toBeGreaterThanOrEqual(ai?.frames ?? 0);
   });
 
   it("holds each clip for at least 8 seconds", () => {

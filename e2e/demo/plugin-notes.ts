@@ -1,5 +1,9 @@
 // The notes behind the home page's plugin screenshots (plugin-shots.ts): the
 // demo's "Field notes" wiki, plus what each plugin needs to have something to show.
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileName, NOTES } from "./seed.ts";
+
 export type Fields = Record<string, string>;
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -243,3 +247,16 @@ export const PLUGIN_NOTES: Fields[] = [
 export const BIB = `@book{lee2020, author = {Lee, Ann}, title = {Writing with Sources}, publisher = {Example Press}, date = {2020}}
 @article{smith2024, author = {Smith, Jane}, title = {Spaced Repetition at Scale}, journaltitle = {Memory}, date = {2024-03}, volume = {12}, pages = {101--120}}
 `;
+
+const tid = ({ text = "", ...fields }: Record<string, string>) =>
+  `${Object.entries(fields)
+    .map(([name, value]) => `${name}: ${value}`)
+    .join("\n")}\n\n${text}\n`;
+
+/** Writes the notes the plugins show into a seeded wiki. Only a note with an inbox label of its own stays in the Inbox. */
+export function writePluginNotes(dir: string): void {
+  for (const note of [...NOTES, ...PLUGIN_NOTES]) {
+    const fields: Record<string, string> = { type: "text/vnd.tiddlywiki", tag: "archive", ...note };
+    writeFileSync(join(dir, "tiddlers", fileName(note.title ?? "")), tid(fields));
+  }
+}

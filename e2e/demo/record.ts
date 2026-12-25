@@ -6,7 +6,7 @@
 // from. Writes web/demo/public/clips/ (or `DEMO_OUT`).
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,14 +16,15 @@ import { wikiReady } from "../flows.ts";
 import { type App, launch, type Running, stop } from "../harness.ts";
 import { openWikiFromMenu } from "../native.ts";
 import { clipArgs } from "./encode.ts";
-import { ASK, TASK } from "./fake-agent.ts";
+import { ASK } from "./fake-agent.ts";
+import { writePluginNotes } from "./plugin-notes.ts";
 import { seed } from "./seed.ts";
 import { type Log, type Point, path, type Rect, toTrack } from "./track.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const outDir = resolve(process.env.DEMO_OUT ?? join(here, "../../web/demo/public/clips"));
 const raw = mkdtempSync(join(tmpdir(), "tiddly-demo-"));
-/** `DEMO_ONLY=note,board` re-records just those; the others still run, unrecorded, for their state. */
+/** `DEMO_ONLY=files,ai` re-records just those; the others still run, unrecorded, for their state. */
 const only = process.env.DEMO_ONLY?.split(",");
 const expect = baseExpect.configure({ timeout: 20_000 });
 /** Screen pixels per window pixel: the app runs at GDK_SCALE=2. */
@@ -216,7 +217,7 @@ async function show(ui: Surface, title: string): Promise<void> {
   await sleep(800);
 }
 
-async function record(app: App): Promise<void> {
+async function record(app: App, dir: string): Promise<void> {
   const r = recorder;
   const ui = wiki(app.page);
   const btn = (name: string | RegExp, scope?: string): Target =>
@@ -260,8 +261,8 @@ async function record(app: App): Promise<void> {
       .toBe(true);
   await show(ui, "Reading list");
 
-  // A rough journal note, written in the rich editor.
-  await r.start("note");
+  // A rough journal note, written in the rich editor and saved as a Markdown file.
+  await r.start("files");
   await sleep(800);
   await r.click(btn("New…"));
   await r.click(on(ui, { role: "menuitem", name: "Note" }));
@@ -295,10 +296,11 @@ async function record(app: App): Promise<void> {
   await r.move([1000, 560], 900);
   await sleep(1500);
   await r.stop();
+  await expect.poll(() => existsSync(join(dir, "tiddlers", `${JOURNAL}.md`)), "the note is a .md file").toBe(true);
 
   // The agent, asked from the dock: the orchestrator's chat sits in the expanded panel.
   await show(ui, "Reading list");
-  await r.start("agent");
+  await r.start("ai");
   await sleep(1000);
   await r.click(on(ui, { css: "button[aria-expanded]", text: "AI Agents" }));
   const orchestrator = "[role=group][aria-label=Orchestrator]";
@@ -312,56 +314,58 @@ async function record(app: App): Promise<void> {
   await landed("Week 50");
   // The reply streams in after the last write.
   await expect.poll(() => ui.count({ css: `${orchestrator} [aria-label=Working]` }), { timeout: 120_000 }).toBe(0);
+  await sleep(1500);
+  await r.focus(null);
+  await show(ui, "Week 50");
+  await r.focus(on(ui, { css: frame("Week 50") }), 40);
   await sleep(3000);
   await r.stop();
 
-  // The board: a task card that Tiddly hands to its own agent.
+  // The workshop: a new plugin, and a line of JSX its preview shows at once.
   await ui.click({ css: "button[aria-expanded=true]", text: "AI Agents" });
-  await show(ui, "Reading list");
-  await r.start("board");
+  await show(ui, "$:/plugins/tiddly-workshop/ui/WorkshopView");
+  await r.start("workshop");
   await sleep(800);
-  await r.click(btn("Agent board"));
-  const taskTitle = "input[placeholder='Task title']";
-  const brief = "input[placeholder='What should the agent do?']";
-  await box(on(ui, { css: taskTitle }));
-  await sleep(800);
-  await r.click(on(ui, { css: taskTitle }), { ms: 800 });
-  await typeInto(taskTitle, "Book notes", 70);
-  await r.click(on(ui, { css: brief }), { ms: 600 });
-  await typeInto(brief, TASK, 30);
-  await r.click(btn("Add task"), { ms: 700 });
-  await expect.poll(() => ui.count({ css: "section[aria-label=Running]", text: /Book notes/ })).toBeGreaterThan(0);
-  await r.focus(on(ui, { css: "section[aria-label=Running]" }), 60);
-  await r.move([700, 620], 1200);
-  // The window paints a beat after the DOM changes, more when the machine is busy.
-  await sleep(4000);
+  await r.click(on(ui, { css: "#workshop-new" }));
+  await typeInto("#workshop-new", "Reading list", 60);
+  await r.click(btn("Create plugin"));
+  const code = ".cm-content";
+  await expect.poll(() => ui.count({ css: code })).toBe(1);
+  await expect.poll(() => ui.count({ text: "Starting the preview…" })).toBe(0);
+  await r.focus([225, 60, 1175, 755]);
+  await sleep(1800);
+  await r.click(on(ui, { css: ".cm-line", text: /^\s*<div>$/ }), { ms: 900 });
+  await r.key("End");
+  await r.key("Return");
+  // The editor closes the tag itself.
+  await r.type("<h2>{titles.length} books", 90);
+  await shows(code, "<h2>{titles.length} books</h2>");
+  await r.move([1180, 420], 900);
+  await sleep(3000);
+  // The page says so when the code on screen is not the code that runs.
+  await expect.poll(() => ui.count({ text: "Showing the last version that worked." })).toBe(0);
   await r.stop();
 
-  // Off camera the agent works; its card is done once it replies.
-  await expect
-    .poll(() => ui.count({ css: "section[aria-label=Done]", text: /Book notes/ }), { timeout: 180_000 })
-    .toBeGreaterThan(0);
-  await landed("The Left Hand of Darkness");
-  await sleep(1500);
-
-  // The card's result, then the first agent's note, found from the command palette.
-  await r.start("palette");
-  await r.focus(on(ui, { css: "section[aria-label=Done]" }), 60);
-  await sleep(3500);
-  await r.focus(null);
-  await r.move([700, 480], 900);
-  await r.key("ctrl+k");
-  const palette = on(ui, { role: "dialog", name: "Command Menu" });
-  await box(palette);
+  // Three of the built-in plugins: the calendar, a board found from the palette, and the graph.
+  await show(ui, "Reading list");
+  await r.start("plugins");
+  await sleep(800);
+  await r.click(on(ui, { css: '[data-tiddly-part="sidebar:calendar"] button' }));
+  await box(on(ui, { css: '[data-tiddly-part="calendar:tabs"]' }));
+  await sleep(2500);
+  await r.click(btn("Open command menu"));
+  await box(on(ui, { css: "[role=dialog] input" }));
   await sleep(800); // the window paints a beat after the DOM changes
-  await r.type("Week 50", 110);
-  await expect.poll(() => ui.count({ role: "option", name: /^Week 50/ })).toBe(1);
-  await sleep(700);
-  await r.click(on(ui, { role: "option", name: /^Week 50/ }), { ms: 900 });
-  await expect.poll(() => ui.count({ css: frame("Week 50") })).toBe(1);
-  await sleep(600);
-  await r.focus(on(ui, { css: frame("Week 50") }), 40);
-  await r.move([980, 640], 1200);
+  await r.type("Book club", 100);
+  await expect.poll(() => ui.count({ role: "option", name: /^Book club/ })).toBe(1);
+  await sleep(1200); // text matches arrive after title matches, and move the rows
+  await r.click(on(ui, { role: "option", name: /^Book club/ }), { ms: 900 });
+  await box(on(ui, { css: frame("Book club") }));
+  await r.focus(on(ui, { css: frame("Book club") }), 40);
+  await sleep(2500);
+  await r.focus(null);
+  await r.click(btn("Graph view"), { ms: 900 });
+  await box(on(ui, { css: ".tiddly-graph-page" }));
   await sleep(3500);
   await r.stop();
 }
@@ -379,6 +383,7 @@ try {
   const pid = running.proc.pid as number;
   const dir = join(running.root, "Field notes");
   seed(dir);
+  writePluginNotes(dir);
   await openWikiFromMenu(pid, dir);
   const app: App = { page: running.page, root: running.root, pid, folder: () => "", log: () => "" };
   await wikiReady(app, dir);
@@ -388,7 +393,7 @@ try {
   xdo("windowfocus", "--sync", win);
   await sleep(1500);
   top = HEIGHT - (await running.page.evaluate<number>("innerHeight"));
-  await record(app);
+  await record(app, dir);
   console.log(`wrote the demo clips to ${outDir}`);
 } catch (error) {
   failed = true;

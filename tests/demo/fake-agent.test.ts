@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { ASK, TASK, runFor, streamLines } from "../../e2e/demo/fake-agent.ts";
+import { ASK, runFor, streamLines } from "../../e2e/demo/fake-agent.ts";
 
 const bin = join(import.meta.dirname, "../../e2e/demo/bin/claude");
 const dirs: string[] = [];
@@ -18,13 +18,6 @@ describe("demo fake agent", () => {
     expect(week?.text).toContain("[[Journal 9 December]]");
     expect(week?.text).toContain("[[Journal 11 December]]");
     expect(week?.text).toMatch(/Follow-ups/);
-  });
-
-  it("writes a note for each book the Reading list has none for, for the board's task", () => {
-    const titles = runFor(`Task: Book notes\n\n${TASK}`).writes.map((w) => w.title);
-    expect(titles).toContain("The Left Hand of Darkness");
-    expect(titles).toContain("A Psalm for the Wild-Built");
-    expect(titles).not.toContain("Piranesi");
   });
 
   it("only replies to a prompt it has no script for", () => {
