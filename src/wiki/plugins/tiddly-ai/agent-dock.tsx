@@ -466,7 +466,7 @@ export function AgentDock({
   };
 
   return (
-    <div className="pointer-events-none fixed bottom-0 right-4 z-40 flex flex-row-reverse items-end gap-2">
+    <div className="tiddly-agent-dock pointer-events-none fixed bottom-0 right-4 z-40 flex flex-row-reverse items-end gap-2">
       <div className="pointer-events-auto flex max-h-[calc(100vh-4rem)] w-[300px] flex-col overflow-hidden rounded-t-lg border border-b-0 border-border bg-background shadow-lg">
         <div className="flex min-h-9 shrink-0 items-center gap-1 pr-1.5">
           <button

@@ -1,0 +1,78 @@
+/** Notes about web pages in the live wiki. */
+import { clipMarkup, findRefs } from "./note-markup";
+import { pageUrl } from "./page-ref";
+
+type Fields = Record<string, unknown>;
+declare const $tw: {
+  wiki: {
+    filterTiddlers(filter: string): string[];
+    getTiddler(title: string): { fields: Fields } | undefined;
+    getTiddlerList(title: string): string[];
+    addTiddler(tiddler: unknown): void;
+    findDraft(title: string): string | undefined;
+    generateNewTitle(title: string): string;
+    getCreationFields(): Fields;
+    getModificationFields(): Fields;
+  };
+  Tiddler: new (...parts: (Fields | undefined)[]) => unknown;
+};
+
+export type CitingNote = { title: string; refs: string[] };
+
+const NOTES = "[all[tiddlers]!is[system]!is[binary]search:text:literal[:~:]]";
+
+/** The notes that refer to a place on this page. A draft stands for its note. */
+export const notesCiting = (url: string): CitingNote[] => {
+  const page = pageUrl(url);
+  if (!page) return [];
+  const found = new Map<string, string[]>();
+  for (const title of $tw.wiki.filterTiddlers(NOTES)) {
+    const fields = $tw.wiki.getTiddler(title)?.fields ?? {};
+    const refs = findRefs(String(fields.text ?? "")).filter((ref) => pageUrl(ref) === page);
+    if (refs.length === 0) continue;
+    const note = String(fields["draft.of"] ?? title);
+    found.set(note, [...new Set([...(found.get(note) ?? []), ...refs])]);
+  }
+  return [...found].map(([title, refs]) => ({ title, refs }));
+};
+
+/** Notes to offer for the next quote: those about this page, then the open ones. */
+export const notesToOffer = (url: string): string[] => {
+  const open = $tw.wiki.getTiddlerList("$:/StoryList").filter((title) => {
+    const fields = $tw.wiki.getTiddler(title)?.fields;
+    return fields && !title.startsWith("$:/") && !fields["draft.of"] && /^(text\/|$)/.test(String(fields.type ?? ""));
+  });
+  return [...new Set([...notesCiting(url).map(({ title }) => title), ...open])];
+};
+
+const noteTitle = (pageTitle: string): string =>
+  pageTitle
+    .replace(/[[\]{}|<>]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^\$:\//, "")
+    .slice(0, 100) || "Web page";
+
+/** Adds what `markup` returns for the note's type at the end of the note. "" starts a note named after the page. */
+export const addToNote = (note: string, pageTitle: string, markup: (type: string) => string): string => {
+  const { wiki, Tiddler } = $tw;
+  const title = note || wiki.generateNewTitle(noteTitle(pageTitle));
+  // Text goes into the draft of a note that is being edited, or saving the draft would lose it.
+  const target = wiki.findDraft(title) ?? title;
+  const fields = wiki.getTiddler(target)?.fields ?? { ...wiki.getCreationFields(), title };
+  const body = String(fields.text ?? "").trimEnd();
+  const text = `${body ? `${body}\n\n` : ""}${markup(String(fields.type ?? ""))}\n`;
+  wiki.addTiddler(new Tiddler(fields, { text }, wiki.getModificationFields()));
+  return title;
+};
+
+/** Saves a picture of part of a page as its own image, and shows it in the note. */
+export const addClip = (note: string, pageTitle: string, png: string, ref: string): string => {
+  const { wiki, Tiddler } = $tw;
+  const image = wiki.generateNewTitle(`${noteTitle(pageTitle)} clip.png`);
+  const source = { title: image, type: "image/png", text: png, "web-source": ref };
+  wiki.addTiddler(new Tiddler(wiki.getCreationFields(), source, wiki.getModificationFields()));
+  return addToNote(note, pageTitle, (type) => clipMarkup(type, image, pageTitle, ref));
+};
+
+export const isInRiver = (title: string): boolean => $tw.wiki.getTiddlerList("$:/StoryList").includes(title);

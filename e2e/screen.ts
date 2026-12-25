@@ -57,14 +57,19 @@ const screenSize = (count: number) => ({
 });
 
 /** Saves `<name>.png` of the whole screen and `<name>.json` with up to three claims. */
-export async function captureScreen(name: string, expectations: string[], apps = 2): Promise<string> {
+export async function captureScreen(
+  name: string,
+  expectations: string[],
+  apps = 2,
+  screenHeight = WINDOW.height,
+): Promise<string> {
   if (expectations.length === 0 || expectations.length > 3) throw new Error("give one to three expectations");
   // The X root shows what each webview last painted; give both a frame to catch up.
   await new Promise((resolve) => setTimeout(resolve, 700));
   mkdirSync(shotsDir, { recursive: true });
   const png = join(shotsDir, `${name}.png`);
-  const { width, height } = screenSize(apps);
-  execFileSync("import", ["-window", "root", "-crop", `${width}x${height}+0+0`, "+repage", png]);
+  const { width } = screenSize(apps);
+  execFileSync("import", ["-window", "root", "-crop", `${width}x${screenHeight}+0+0`, "+repage", png]);
   writeFileSync(join(shotsDir, `${name}.json`), `${JSON.stringify({ name, expectations }, null, 2)}\n`);
   return png;
 }

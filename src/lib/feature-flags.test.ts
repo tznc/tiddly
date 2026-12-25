@@ -15,7 +15,7 @@ const dev = { dev: true };
 describe("feature flags", () => {
   afterEach(() => localStorage.clear());
 
-  it("lists ai, kanban, tree, org, collab, cite, canvas, srs and workshop as previews, each with a package.json flag", () => {
+  it("lists ai, kanban, tree, org, collab, cite, canvas, srs, workshop and browser as previews, each with a package.json flag", () => {
     expect(PREVIEW_FEATURES.map((feature) => feature.id)).toEqual([
       "ai",
       "kanban",
@@ -26,6 +26,7 @@ describe("feature flags", () => {
       "canvas",
       "srs",
       "workshop",
+      "browser",
     ]);
     for (const feature of PREVIEW_FEATURES) {
       expect(typeof (pkg.featureFlags as Record<string, unknown>)[feature.id]).toBe("boolean");

@@ -1,0 +1,9 @@
+title: $:/plugins/tiddly-browser/ui/Pane
+tags: $:/tags/tiddly/MainPane
+type: text/vnd.tiddlywiki
+
+<$list filter="[[$:/state/tiddly-browser/pane]is[tiddler]]" variable="ignore">
+<div class="tiddly-browser-slot">
+<$tiddly-browser-pane/>
+</div>
+</$list>

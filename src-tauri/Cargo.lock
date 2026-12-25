@@ -6660,6 +6660,8 @@ name = "tiddly"
 version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
+ "block2",
+ "cairo-rs",
  "chacha20poly1305",
  "chrono",
  "crypto_box",
@@ -6680,6 +6682,7 @@ dependencies = [
  "objc2-app-kit",
  "objc2-core-foundation",
  "objc2-foundation",
+ "objc2-ui-kit",
  "portable-pty",
  "rmcp",
  "rusqlite",
@@ -6707,6 +6710,8 @@ dependencies = [
  "weavon-pdf",
  "weavon-templates",
  "webkit2gtk",
+ "webview2-com",
+ "windows",
  "wry",
  "x25519-dalek",
  "zip",

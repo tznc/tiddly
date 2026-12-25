@@ -30,7 +30,8 @@
   },
   "plugins": {
     "deep-link": {
-      "desktop": { "schemes": ["tiddly"] }
+      "desktop": { "schemes": ["tiddly"] },
+      "mobile": [{ "scheme": ["tiddly"], "appLink": false }]
     }
   }
 }

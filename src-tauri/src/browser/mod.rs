@@ -6,13 +6,19 @@
 
 use serde::{Deserialize, Serialize};
 use tauri::{
-    async_runtime::channel, command, plugin::TauriPlugin, webview::PageLoadEvent, AppHandle,
-    Emitter, Manager, RunEvent, WebviewWindow, WindowEvent, Wry,
+    async_runtime::spawn, command, plugin::TauriPlugin, webview::PageLoadEvent, AppHandle, Emitter,
+    Manager, WebviewWindow, Wry,
 };
 
 use crate::app_core::AppResult;
 
+#[cfg(target_os = "android")]
+mod android;
+#[cfg(not(target_os = "android"))]
 mod embedded;
+#[cfg(target_os = "android")]
+use android as view;
+#[cfg(not(target_os = "android"))]
 use embedded as view;
 
 const BROWSER_EVENT: &str = "browser-event";
@@ -20,7 +26,7 @@ const BROWSER_EVENT: &str = "browser-event";
 const MAX_MESSAGE_BYTES: usize = 256 * 1024;
 
 /// The pane's place in the window, in the CSS pixels of the app's own page.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 pub struct Bounds {
     x: f64,
     y: f64,
@@ -41,7 +47,7 @@ impl Bounds {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Go {
     Back,
@@ -49,7 +55,7 @@ pub enum Go {
     Reload,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 enum Event {
     Loading {
@@ -61,8 +67,9 @@ enum Event {
     Title {
         title: String,
     },
-    /// Text that the page posted.
+    /// Text that the page at `url` posted. The address comes from the webview, not from the page.
     Message {
+        url: String,
         text: String,
     },
 }
@@ -74,31 +81,40 @@ fn is_web_url(url: &str) -> bool {
 }
 
 /// Frames inside a page also start out blank.
+#[cfg_attr(target_os = "android", allow(dead_code))]
 fn may_navigate(url: &str) -> bool {
     is_web_url(url) || matches!(url, "about:blank" | "about:srcdoc")
 }
 
 fn send(app: &AppHandle, label: &str, event: Event) {
-    if matches!(&event, Event::Message { text } if text.len() > MAX_MESSAGE_BYTES) {
+    if matches!(&event, Event::Message { text, .. } if text.len() > MAX_MESSAGE_BYTES) {
         return;
     }
     let _ = app.emit_to(label, BROWSER_EVENT, event);
 }
 
-/// Runs `work` where the views live, and waits for its answer.
-async fn on_main<T: Send + 'static>(
-    app: &AppHandle,
-    work: impl FnOnce() -> AppResult<T> + Send + 'static,
-) -> AppResult<T> {
-    let (sender, mut receiver) = channel(1);
-    app.run_on_main_thread(move || {
-        let _ = sender.try_send(work());
-    })
-    .map_err(|error| error.to_string())?;
-    receiver
-        .recv()
-        .await
-        .unwrap_or_else(|| Err("The app is closing".into()))
+/// What to do with a window's view. `run` hands it to the view of this platform.
+#[derive(Debug, Serialize)]
+#[serde(tag = "action", rename_all = "lowercase")]
+enum Act {
+    Open {
+        url: String,
+        bounds: Bounds,
+        script: String,
+    },
+    /// Hides the view when `bounds` is missing.
+    Place {
+        bounds: Option<Bounds>,
+    },
+    Go {
+        to: Go,
+    },
+    Run {
+        script: String,
+    },
+    /// Answers with a PNG in base64. The others answer "".
+    Snapshot,
+    Close,
 }
 
 fn placed(app: &AppHandle, bounds: Bounds) -> AppResult<Bounds> {
@@ -121,65 +137,57 @@ pub async fn browser_open(
     if !is_web_url(&url) {
         return Err("Only http and https pages can be opened".into());
     }
-    let app = window.app_handle().clone();
-    let bounds = placed(&app, bounds)?;
-    on_main(&app, move || view::open(&window, &url, bounds, script)).await
+    let bounds = placed(window.app_handle(), bounds)?;
+    let open = Act::Open {
+        url,
+        bounds,
+        script,
+    };
+    view::run(window, open).await.map(drop)
 }
 
 /// Moves the view, or hides it when `bounds` is missing.
 #[command]
 pub async fn browser_place(window: WebviewWindow, bounds: Option<Bounds>) -> AppResult<()> {
-    let app = window.app_handle().clone();
-    let bounds = bounds.map(|bounds| placed(&app, bounds)).transpose()?;
-    on_main(&app, move || view::place(window.label(), bounds)).await
+    let bounds = bounds
+        .map(|bounds| placed(window.app_handle(), bounds))
+        .transpose()?;
+    view::run(window, Act::Place { bounds }).await.map(drop)
 }
 
 #[command]
 pub async fn browser_go(window: WebviewWindow, to: Go) -> AppResult<()> {
-    let app = window.app_handle().clone();
-    on_main(&app, move || view::go(window.label(), to)).await
+    view::run(window, Act::Go { to }).await.map(drop)
 }
 
 /// Hands `message` to the script that `browser_open` put in the page.
 #[command]
 pub async fn browser_send(window: WebviewWindow, message: serde_json::Value) -> AppResult<()> {
-    let app = window.app_handle().clone();
-    let call = format!("window.__tiddlyPage?.({message})");
-    on_main(&app, move || view::run(window.label(), &call)).await
+    let script = format!("window.__tiddlyPage?.({message})");
+    view::run(window, Act::Run { script }).await.map(drop)
+}
+
+/// A picture of the visible part of the page, as a base64 PNG.
+#[command]
+pub async fn browser_snapshot(window: WebviewWindow) -> AppResult<String> {
+    view::run(window, Act::Snapshot).await
 }
 
 #[command]
 pub async fn browser_close(window: WebviewWindow) -> AppResult<()> {
-    let app = window.app_handle().clone();
-    on_main(&app, move || {
-        view::close(window.label());
-        Ok(())
-    })
-    .await
+    view::run(window, Act::Close).await.map(drop)
 }
 
 /// A view goes when its window closes, and when the app's page reloads and forgets its pane.
 pub fn init() -> TauriPlugin<Wry> {
-    tauri::plugin::Builder::new("browser")
-        .on_page_load(|webview, payload| {
-            if payload.event() == PageLoadEvent::Started {
-                let label = webview.label().to_string();
-                let _ = webview
-                    .app_handle()
-                    .run_on_main_thread(move || view::close(&label));
+    let builder = tauri::plugin::Builder::new("browser").on_page_load(|webview, payload| {
+        if payload.event() == PageLoadEvent::Started {
+            if let Some(window) = webview.get_webview_window(webview.label()) {
+                spawn(view::run(window, Act::Close));
             }
-        })
-        .on_event(|_, event| {
-            if let RunEvent::WindowEvent {
-                label,
-                event: WindowEvent::Destroyed,
-                ..
-            } = event
-            {
-                view::close(label);
-            }
-        })
-        .build()
+        }
+    });
+    view::init(builder).build()
 }
 
 #[cfg(test)]
@@ -237,5 +245,11 @@ mod tests {
     fn events_name_their_type() {
         let json = serde_json::to_value(Event::Loaded { url: "u".into() }).unwrap();
         assert_eq!(json, serde_json::json!({ "type": "loaded", "url": "u" }));
+        // The Android view reads this shape.
+        let place = serde_json::to_value(Act::Place { bounds: None }).unwrap();
+        assert_eq!(
+            place,
+            serde_json::json!({ "action": "place", "bounds": null })
+        );
     }
 }

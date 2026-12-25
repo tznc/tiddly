@@ -62,6 +62,7 @@ describe("plugin anchors", () => {
     const sidebar = [...iframeDoc.querySelectorAll('[data-tiddly-part^="sidebar:"]')];
     const names = sidebar.map((node) => node.getAttribute("data-tiddly-part"));
     expect(names).toContain("sidebar:workshop");
+    expect(names).toContain("sidebar:browser");
     expect(new Set(names).size).toBe(names.length);
   }, 30000);
 

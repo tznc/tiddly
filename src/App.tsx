@@ -6,6 +6,7 @@ import { cn } from "./lib/utils";
 import { Toaster } from "./components/sonner";
 import { Button } from "./wiki/plugins/components/ui/button";
 import { openNotes } from "./NoteLinks";
+import { ShareDialog } from "./ShareDialog";
 import Wiki from "./Wiki";
 import { useWikiDeepLinks } from "./deep-link";
 import {
@@ -248,6 +249,7 @@ function App() {
         <Wiki key={`${currentWiki.id}:${wikiRebuildVersion}`} wikiId={currentWiki.id} iframeRef={iframeRef} />
       </main>
       {recentPickerModal}
+      {window.__TIDDLY_NOTE__ === undefined && <ShareDialog />}
       <Toaster />
     </>
   );
