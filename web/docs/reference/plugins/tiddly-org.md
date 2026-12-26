@@ -12,6 +12,10 @@ Change Org task state and priority, render progress and inspect agenda fields.
 
 **Current build** · Without Org-mode, read the stored fields through core widgets. Hide actions that would need its state transitions.
 
+## Org files
+
+On the desktop, drop a `.org` file on the window and choose **Import**. Tiddly copies it unchanged into the `tiddlers/` folder of the wiki, where you can also put files yourself. The import never replaces a file or a note with the same name.
+
 ## action-settodo
 
 `<$action-settodo $tiddler=<<currentTiddler>> $state="NEXT"/>` requests a specific state. Omit `$state` to cycle. The sequence comes from `$:/config/tiddly-org/todo-keywords`. Defaults are TODO, NEXT and WAIT for active tasks and DONE and CANCELLED for terminal states.
