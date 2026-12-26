@@ -182,6 +182,17 @@ describe("the lines of a wikitext paragraph", () => {
 describe("a paragraph of several lines that goes into a code block", () => {
   const LINES = "a :: 1\nb :: 2";
 
+  it("keeps its lines when they are dragged into one", () => {
+    load(`\`\`\`\nx\n\`\`\`\n\n${LINES}`);
+    editor.commands.setTextSelection({ from: at("a ::"), to: at("2") + 1 });
+    editor.view.dragging = { slice: editor.state.selection.content(), move: true };
+    editor.view.posAtCoords = () => ({ pos: at("x") + 1, inside: -1 });
+    const drop = new window.Event("drop", { cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", { value: { getData: () => "", files: [] } });
+    editor.view.dom.dispatchEvent(drop);
+    expect(saved()).toBe(`\`\`\`\nx${LINES}\n\`\`\``);
+  });
+
   it("keeps its lines when it becomes one", () => {
     load(LINES);
     editor.commands.toggleCodeBlock();
