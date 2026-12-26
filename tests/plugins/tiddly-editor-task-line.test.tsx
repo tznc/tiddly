@@ -59,6 +59,13 @@ describe("Task line under a note's title", () => {
     await user.click(picker.getByRole("button", { name: "Clear" }));
     await waitFor(() => expect(note.queryByRole("button", { name: /^Due/ })).toBeNull());
     expect(fields().deadline).toBeUndefined();
+    const scheduled = note.getByRole("button", { name: /^Scheduled/ });
+    await waitFor(() => expect(scheduled.ownerDocument.activeElement === scheduled).toBe(true));
+    await user.click(scheduled);
+    const second = within(within(iframeBody.ownerDocument.body).getByRole("form", { name: "Scheduled" }));
+    await user.click(second.getByRole("button", { name: "Clear" }));
+    await waitFor(() => expect(note.queryByRole("button", { name: /^Scheduled/ })).toBeNull());
+    expect(scheduled.ownerDocument.activeElement?.classList.contains("tc-title")).toBe(true);
     expect(fields().text).toBe("Body");
   });
 });
