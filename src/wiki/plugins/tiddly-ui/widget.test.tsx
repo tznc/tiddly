@@ -157,7 +157,6 @@ describe("kit.widget", () => {
       },
       { getTiddler: () => undefined, getCreationFields: () => ({}), getModificationFields: () => ({}), addTiddler },
     );
-    // Each save comes back to the widget as a change.
     for (let i = 0; i < 5; i++) act(() => void widget.refresh({ Log: true }));
     expect(addTiddler.mock.calls.length).toBeLessThanOrEqual(2);
     log.mockRestore();
