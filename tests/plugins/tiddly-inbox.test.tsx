@@ -140,6 +140,38 @@ describe("inbox integration", () => {
   });
 
   it.each([
+    ["Done", /^Marked done$/],
+    ["Snooze", /^Snoozed until tomorrow, \d{1,2}:\d{2}\s[AP]M$/],
+    ["Trash", /^Moved “Seeds” to Trash$/],
+  ] as const)("%s says what happened, and Undo brings the card back", async (action, message) => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeDoc, iframeWin, iframeQueries, user } = await wiki.open();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    $tw.wiki.addTiddler({ title: "Seeds", text: "basil", tag: "inbox" });
+    await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
+    await iframeQueries.findByText("Seeds");
+    const open = openTitles(iframeDoc);
+
+    await clickInboxItemAction(iframeBody, "Seeds", action);
+    const notice = (await iframeQueries.findByText(message)).closest("[role=status]");
+    if (action === "Snooze") {
+      await user.click(iframeQueries.getByRole("tab", { name: "Snoozed" }));
+      expect(iframeQueries.getByText(/^Back tomorrow, \d{1,2}:\d{2}\s[AP]M$/)).toBeTruthy();
+      await user.click(iframeQueries.getByRole("tab", { name: "Inbox" }));
+    }
+    await user.click(within(notice as HTMLElement).getByRole("button", { name: "Undo" }));
+
+    await iframeQueries.findByText("1 item in inbox");
+    expect($tw.wiki.getTiddler("Seeds").getFieldStrings()).toEqual({
+      title: "Seeds",
+      text: "basil",
+      tag: "inbox",
+    });
+    expect(openTitles(iframeDoc)).toEqual(open);
+  });
+
+  it.each([
     [
       "adds the chosen tag to the note's own tags and takes it out of Inbox",
       { tags: "[[two words]] $:/tags/Keep" },
