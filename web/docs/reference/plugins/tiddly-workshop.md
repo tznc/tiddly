@@ -60,6 +60,8 @@ The preview is a sandboxed frame. It cannot read or change your notes.
 
 Select **Turn on**. It is available once the plugin runs in the preview. Tiddly saves the plugin and shows what it contains. After you approve it, the wiki reloads and the plugin runs with the same access as the app. Every update needs your approval again.
 
+An imported or synced plugin can contain tiddlers that the editor does not show. The workshop lists them. Select **Remove it** or **Keep it** before you turn the plugin on.
+
 If a plugin stops the wiki from starting, the next start is in safe mode, with installed plugins off.
 
 Widget module in this build — `$:/plugins/tiddly-workshop/workshop.js`. Preview module — `$:/plugins/tiddly-workshop/frame.js`.

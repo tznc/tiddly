@@ -172,6 +172,56 @@ describe("WorkshopPage with work from elsewhere", () => {
     expect(saved()).toMatchObject({ description: "Newer", installed: packMark(newer(draft)) });
   });
 
+  const withCode = (own: Draft, extra: Record<string, Record<string, string>>) => {
+    const pack = buildWorkshopPack(own);
+    const { tiddlers } = JSON.parse(pack.text) as { tiddlers: Record<string, unknown> };
+    return { ...pack, text: JSON.stringify({ tiddlers: { ...tiddlers, ...extra } }) };
+  };
+  const hidden = {
+    "$:/plugins/user/diary/helper.js": { type: "application/javascript", "module-type": "startup", text: "" },
+    "$:/plugins/user/diary/readme": { "module-type": "startup", text: "" },
+    "$:/core/ui/PageTemplate": { text: "" },
+  };
+  const titlesIn = (wiki: ReturnType<typeof wikiOf>["wiki"]) =>
+    Object.keys(JSON.parse(wiki.getTiddler("$:/plugins/user/diary")!.fields.text).tiddlers);
+  const turnOn = () => screen.getByRole("button", { name: "Turn on" });
+
+  it("lists code the editor does not show, and removes it before Turn on", async () => {
+    const { wiki, user, edit } = await open((own, made) => own.addTiddler(withCode(made, hidden)));
+    await edit();
+    const notice = screen.getByRole("alert").textContent;
+    expect(notice).toContain("code that the editor does not show: readme, helper.js, $:/core/ui/PageTemplate.");
+    await user.click(screen.getByRole("button", { name: "Remove it" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(titlesIn(wiki).filter((title) => title in hidden)).toEqual([]);
+    expect(turnOn()).toBeTruthy();
+  });
+
+  it("asks once about code the user keeps, and again when it changes", async () => {
+    localStorage.clear();
+    const { wiki, user, draft, edit, paint } = await open((own, made) => own.addTiddler(withCode(made, hidden)));
+    await edit();
+    await user.click(screen.getByRole("button", { name: "Keep it" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "All plugins" }));
+    await edit();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(titlesIn(wiki)).toContain("$:/plugins/user/diary/helper.js");
+    wiki.addTiddler(withCode(draft, { "$:/plugins/user/diary/other.js": { text: "" } }));
+    paint();
+    expect(screen.getByRole("alert").textContent).toContain("does not show: other.js.");
+  });
+
+  it("does not list what the workshop writes itself", async () => {
+    const assets = [{ name: "a.css", type: "text/css", text: "p {}" }];
+    const { edit } = await open((own, made) => {
+      own.addTiddler(draftFields({ ...made, assets }));
+      own.addTiddler(buildWorkshopPack({ ...made, assets }));
+    });
+    await edit();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("waits until the wiki has loaded, because a draft can come after its plugin", async () => {
     const { setLoading, paint } = await open();
     setLoading(true);

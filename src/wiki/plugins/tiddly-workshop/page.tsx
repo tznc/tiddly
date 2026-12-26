@@ -30,7 +30,7 @@ import {
   savedDraft,
 } from "./drafts";
 import { CodeEditor } from "./editor";
-import { buildWorkshopPack, slugify, widgetName, type WorkshopDraft } from "./pack";
+import { buildWorkshopPack, extraTitles, slugify, widgetName, withoutTiddlers, type WorkshopDraft } from "./pack";
 import { addFiles, Console, FilesPanel, NAME_LIMIT, nameOf, NotesPanel, SettingsPanel } from "./panels";
 import { useLivePreview } from "./preview";
 import { statusLabel, TurnOn } from "./turn-on";
@@ -47,6 +47,10 @@ export interface WorkshopStore {
   /** The installed plugin and its mark, when it did not come from this draft. */
   other: (draft: Draft) => { plugin: WorkshopDraft; mark: string } | null;
   save: (draft: Draft) => void;
+  /** Code in the installed plugin that the editor does not show, until the user chooses to keep it. */
+  extras: (draft: Draft) => string[];
+  keepExtras: (draft: Draft) => void;
+  removeExtras: (draft: Draft) => void;
   /** Writes the draft to the app at once. The wiki does that a moment after a save, which a reload would cut off. */
   write: (draft: Draft) => Promise<unknown>;
   remove: (draft: Draft) => void;
@@ -92,6 +96,9 @@ const markTurnedOn = (slug: string | null) => {
   }
 };
 
+/** The hidden code the user chose to keep. Not in the wiki, where an import could bring the choice along. */
+const KEPT_KEY = "tiddly.workshop.kept:";
+
 /** What the app shell gives the wiki: the bridge, and the plugins this wiki booted with. */
 interface Shell {
   __TW_TAURI_BRIDGE__?: {
@@ -114,8 +121,25 @@ export const wikiStore = (
     const fields = draftFields(draft);
     await shell.__TW_TAURI_BRIDGE__?.tw_put_tiddler(fields.title, fields);
   };
+  const extraTitlesOf = (slug: string) => {
+    const pack = packFields(wiki, slug);
+    if (!pack) return { pack, titles: [], mark: "" };
+    const titles = extraTitles(pack, slug);
+    const { tiddlers = {} } =
+      titles.length > 0 ? (JSON.parse(pack.text) as { tiddlers?: Record<string, unknown> }) : {};
+    return { pack, titles, mark: JSON.stringify(titles.map((title) => [title, tiddlers[title]])) };
+  };
   return {
     loading,
+    extras: ({ slug }) => {
+      const { titles, mark } = extraTitlesOf(slug);
+      return localStorage.getItem(KEPT_KEY + slug) === mark ? [] : titles;
+    },
+    keepExtras: ({ slug }) => localStorage.setItem(KEPT_KEY + slug, extraTitlesOf(slug).mark),
+    removeExtras: ({ slug }) => {
+      const { pack, titles } = extraTitlesOf(slug);
+      if (pack) wiki.addTiddler(withoutTiddlers(pack, slug, titles));
+    },
     drafts: () => listDrafts(wiki),
     saved: (slug) => savedDraft(wiki, slug),
     mark: ({ slug }) => {
@@ -314,6 +338,13 @@ const Workspace = ({
   const preview = useLivePreview(draft);
   const { problem, state } = preview;
   const reason = blockedReason(preview, store.hasKit());
+  // A plugin that is on was approved with what it holds.
+  const extras = store.status(draft) === "on" ? [] : store.extras(draft);
+  const [, setChoice] = useState(0);
+  const choose = (choice: (draft: Draft) => void) => {
+    choice(draft);
+    setChoice((n) => n + 1);
+  };
   const [isWelcome, setWelcome] = useState(isTurnedOn);
 
   const add = async (files: File[]) => {
@@ -385,7 +416,7 @@ const Workspace = ({
         <TurnOn
           draft={draft}
           status={store.status}
-          ready={!problem && !conflict && !other && !reason && preview.isShown}
+          ready={!problem && !conflict && !other && extras.length === 0 && !reason && preview.isShown}
           reason={reason}
           turnOn={async (current) => {
             flush();
@@ -445,6 +476,20 @@ const Workspace = ({
           ]}
         >
           Another version of this plugin was installed after this draft. Which one do you want to edit?
+        </Notice>
+      )}
+      {!conflict && extras.length > 0 && (
+        <Notice
+          actions={[
+            ["Remove it", () => choose(store.removeExtras)],
+            ["Keep it", () => choose(store.keepExtras)],
+          ]}
+        >
+          This plugin also contains code that the editor does not show:{" "}
+          <code className="break-all">
+            {extras.map((title) => title.replace(`${packTitleOf(draft.slug)}/`, "")).join(", ")}
+          </code>
+          .
         </Notice>
       )}
       <div className="grid min-h-0 flex-1 grid-rows-2 md:grid-cols-2 md:grid-rows-1">
