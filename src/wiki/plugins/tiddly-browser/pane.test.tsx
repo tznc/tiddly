@@ -7,6 +7,7 @@ import type { FakeTiddler } from "../tiddly-canvas/test-wiki";
 import { BROWSER_STATE_TITLE, openBrowser, readBrowser } from "./browser-state";
 import type { ToPage } from "./messages";
 import { BrowserPane } from "./pane";
+import { addClip, addToNote } from "./notes";
 import { buildRef } from "./page-ref";
 import { installWiki } from "./test-wiki";
 import type { BrowserBridge } from "./use-native-view";
@@ -161,6 +162,23 @@ describe("notes", () => {
     expect(onOpenNote).not.toHaveBeenCalled();
   });
 
+  it("leaves a drawing that holds a link to the page as it is, and still marks its link", async () => {
+    store = installWiki();
+    const { wiki } = (globalThis as unknown as { $tw: { wiki: { addTiddler(fields: object): void } } }).$tw;
+    const drawing = JSON.stringify({ elements: [{ link: REF }] });
+    wiki.addTiddler({ title: "Sketch", type: "application/vnd.excalidraw+json", text: drawing });
+    openPage();
+    expect(bridge.browser_send).toHaveBeenLastCalledWith({ type: "marks", refs: [REF] });
+    expect(screen.queryByRole("option", { name: "Sketch" })).toBeNull();
+    say({ type: "selection", place: PLACE });
+    await userEvent.click(button("Quote"));
+    expect(textOf("Sketch")).toBe(drawing);
+    expect(() => addToNote("Sketch", "A page", () => "more")).toThrow("Sketch is not a text note");
+    expect(() => addClip("Sketch", "A page", "png", REF)).toThrow("Sketch is not a text note");
+    expect(textOf("Sketch")).toBe(drawing);
+    expect(store.has("A page clip.png")).toBe(false);
+  });
+
   it("adds an image that was picked", async () => {
     openPage();
     await userEvent.click(button("Image or link"));
@@ -171,9 +189,55 @@ describe("notes", () => {
     expect(textOf("A page")).toContain("asset=https%3A%2F%2Fcdn.test%2Fcat.png");
   });
 
+  const rect = { x: 0, y: 0, width: 50, height: 40, viewWidth: 300 };
+  const asset = { src: "https://cdn.test/cat.png", name: "Cat", kind: "image" };
+
+  it("ignores a clip or an asset that nobody asked for", async () => {
+    openPage();
+    say({ type: "clip", rect, place: PLACE });
+    say({ type: "asset", asset });
+    await userEvent.click(button("Image or link"));
+    say({ type: "clip", rect, place: PLACE });
+    await userEvent.click(button("Clip"));
+    say({ type: "asset", asset });
+    await userEvent.click(button("Clip"));
+    say({ type: "clip", rect, place: PLACE });
+    expect(bridge.browser_snapshot).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Add image" })).toBeNull();
+    expect(store.has("A page")).toBe(false);
+  });
+
+  it("takes one result for each time a tool is chosen", async () => {
+    openPage();
+    await userEvent.click(button("Clip"));
+    say({ type: "clip", rect, place: PLACE });
+    say({ type: "clip", rect, place: PLACE });
+    await waitFor(() => expect(textOf("A page")).toContain("clip.png"));
+    expect(bridge.browser_snapshot).toHaveBeenCalledTimes(1);
+    await userEvent.click(button("Image or link"));
+    say({ type: "asset", asset });
+    say({ type: "asset", asset: { ...asset, name: "Dog" } });
+    expect(screen.queryByText("Dog")).toBeNull();
+    expect(button("Add image")).toBeTruthy();
+  });
+
+  it.each(["ready", "loading"])("turns the tool off in the pane and the page on %s", async (type) => {
+    openPage();
+    await userEvent.click(button("Clip"));
+    if (type === "ready") say({ type: "ready" });
+    else emit({ type: "loading", url: PAGE });
+    expect(button("Clip").getAttribute("aria-pressed")).toBe("false");
+    expect(bridge.browser_send.mock.calls.filter(([message]) => message.type === "mode").at(-1)).toEqual([
+      { type: "mode", mode: "read" },
+    ]);
+    say({ type: "clip", rect, place: PLACE });
+    expect(bridge.browser_snapshot).not.toHaveBeenCalled();
+  });
+
   it("saves a clip as an image that links back to its place", async () => {
     openPage();
-    const rect = { x: 0, y: 0, width: 50, height: 40, viewWidth: 300 };
+    await userEvent.click(button("Clip"));
+    bridge.browser_send.mockClear();
     say({ type: "clip", rect, place: PLACE });
     await waitFor(() => expect(textOf("A page")).toContain("[img[A page clip.png]]"));
     const { fields } = store.get("A page clip.png")!;
@@ -188,7 +252,8 @@ describe("notes", () => {
     openPage();
     say({ type: "selection", place: PLACE });
     await userEvent.click(button("Quote"));
-    say({ type: "asset", asset: { src: "https://cdn.test/cat.png", name: "Cat", kind: "image" } });
+    await userEvent.click(button("Image or link"));
+    say({ type: "asset", asset });
     await userEvent.click(button("Clip"));
     expect(screen.queryByRole("button", { name: "Add image" })).toBeNull();
     expect(screen.getByRole("status").textContent).toContain("Drag a box");
