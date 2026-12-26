@@ -50,7 +50,7 @@ Cards are ordinary links, so backlinks and the graph include them. When you chan
 
 In a preview or an export, an embedded board is plain text: a heading for each column and a list of its card titles.
 
-If there is no note with that title, it shows **There is no note called “<title>”.** If the note is not wikitext or Markdown, it shows **This note is not a board.**
+If there is no note with that title, it shows **There is no note called “…”.** with the title in place of the dots. If the note is not wikitext or Markdown, it shows **This note is not a board.**
 
 Each column has `data-tiddly-part="board:column:<name>"` for styling, with the name in lower case and hyphens for spaces.
 
