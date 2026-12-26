@@ -5,7 +5,8 @@
  * Zotero is not yet a source of this wiki, a way to turn it on.
  */
 import { type Editor as TiptapEditor, Extension, type Range } from "@tiptap/core";
-import { PluginKey } from "@tiptap/pm/state";
+import type { Node as PmNode } from "@tiptap/pm/model";
+import { PluginKey, type Transaction } from "@tiptap/pm/state";
 import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
 
 import type { TauriBridge } from "../../bridge";
@@ -83,10 +84,85 @@ export const keepCitations = (markdown: string): string =>
     (_match, inner: string) => `[${inner.replace(/\\_/g, "_")}]`,
   );
 
-/** Replaces the typed trigger and query with citation text, as plain text the savers keep as is. */
+/**
+ * What the text after `[@` searches for: whatever follows the last `@` of its last source. Null
+ * between two sources and inside a locator, where there is nothing to search.
+ */
+export const partQuery = (query: string): string | null => {
+  const part = `@${query}`.split(";").pop()!;
+  const at = part.lastIndexOf("@");
+  return at < 0 || part.includes(",", at) ? null : part.slice(at + 1);
+};
+
+/** How far after `pos` the next `]` is, or 0 when a `[` or the end of the block comes first. */
+const bracketAhead = (doc: PmNode, pos: number): number =>
+  /^[^[\]]*\]/.exec(doc.textBetween(pos, doc.resolve(pos).end(), undefined, "\ufffc"))?.[0].length ?? 0;
+
+/** The brackets in `text` whose partner is not in it. */
+const unmatched = (text: string): { open: number; close: number } => {
+  let open = 0;
+  let close = 0;
+  for (const char of text) {
+    if (char === "[") open++;
+    else if (char === "]" && open) open--;
+    else if (char === "]") close++;
+  }
+  return { open, close };
+};
+
+/**
+ * `bracketAhead` when that `]` closes the citation whose `[` is at `from`, else 0: brackets around
+ * the citation claim the closing ones first.
+ */
+const groupEnd = (doc: PmNode, from: number, pos: number): number => {
+  const $pos = doc.resolve(pos);
+  const outer = unmatched(doc.textBetween($pos.start(), from, undefined, "\ufffc")).open;
+  const closers = unmatched(doc.textBetween(pos, $pos.end(), undefined, "\ufffc")).close;
+  return closers > outer ? bracketAhead(doc, pos) : 0;
+};
+
+/**
+ * Replaces the typed trigger and query with citation text, as plain text the savers keep as is.
+ * In a group that already has a source or its `]`, only the part from the last `@` is replaced.
+ * If the typed `[@` is gone, the citation goes to the cursor.
+ */
 export const insertCitation = (editor: TiptapEditor, range: Range, text: string): void => {
-  const content = text ? { type: "text", text } : [];
-  editor.chain().focus().insertContentAt(range, content).run();
+  const { doc, selection } = editor.state;
+  const typed = doc.textBetween(range.from, range.to);
+  let target: Range = { from: selection.head, to: selection.head };
+  let insert = text;
+  let closed = false;
+  if (typed.startsWith("[@")) {
+    const at = typed.lastIndexOf("@");
+    closed = groupEnd(doc, range.from, range.to) > 0;
+    target = range;
+    if (at > 1 || closed) {
+      target = { from: range.from + at, to: range.to };
+      insert = text.replace(/^\[|\]$/g, "") + (closed ? "" : "]");
+    }
+  }
+  const follow = selection.head === target.to;
+  editor.chain().focus().insertContentAt(target, { type: "text", text: insert }, { updateSelection: false }).run();
+  // Leave the group, so the menu does not reopen on the source that was just added.
+  if (closed && follow) {
+    const end = editor.state.selection.head;
+    editor.commands.setTextSelection(end + bracketAhead(editor.state.doc, end));
+  }
+};
+
+/** Waits for `reply` and says where `range` is by then: the note can be edited meanwhile. */
+const followRange = async <T>(editor: TiptapEditor, range: Range, reply: Promise<T>): Promise<[T, Range]> => {
+  let { from, to } = range;
+  const track = ({ transaction }: { transaction: Transaction }) => {
+    from = transaction.mapping.map(from);
+    to = transaction.mapping.map(to, -1);
+  };
+  editor.on("transaction", track);
+  try {
+    return [await reply, { from, to: Math.max(from, to) }];
+  } finally {
+    editor.off("transaction", track);
+  }
 };
 
 const citeBridge = (): CiteBridge | undefined => {
@@ -134,7 +210,11 @@ const entryText = (entry: Entry): string => {
 const runEntry = async (api: CiteBridge, editor: TiptapEditor, range: Range, entry: Entry) => {
   if (entry.kind === "settings") openCitationSettings();
   if (entry.kind === "item") insertCitation(editor, range, citationText([entry.item.id]));
-  if (entry.kind === "zotero-pick") insertCitation(editor, range, (await api.zotero_cayw?.()) ?? "");
+  if (entry.kind === "zotero-pick" && api.zotero_cayw) {
+    const [picked, now] = await followRange(editor, range, api.zotero_cayw());
+    // An empty reply means the picker was cancelled: keep what was typed.
+    if (picked && !editor.isDestroyed) insertCitation(editor, now, picked);
+  }
   if (entry.kind === "enable-zotero") {
     // Leave the typed text alone: the next keystroke searches Zotero.
     await api.cite_add_source?.(ZOTERO_SOURCE);
@@ -149,17 +229,35 @@ export const createCitationExtension = () =>
       return { "Mod-Shift-c": () => this.editor.commands.insertContent("[@") };
     },
     addProseMirrorPlugins() {
+      const { editor } = this;
+      // Its own key: the slash menu already uses Suggestion's default one.
+      const pluginKey = new PluginKey("citationPicker");
       return [
         Suggestion<Entry, Entry>({
-          editor: this.editor,
-          // Its own key: the slash menu already uses Suggestion's default one.
-          pluginKey: new PluginKey("citationPicker"),
+          editor,
+          pluginKey,
           char: "[@",
           allowSpaces: true,
           // A finished citation such as `[@smith2024]` must not reopen the menu.
-          allow: ({ state, range }) =>
-            Boolean(citeBridge()?.cite_library) && !state.doc.textBetween(range.from, range.to).includes("]"),
-          items: ({ query }) => searchEntries(citeBridge() ?? {}, query),
+          allow: ({ state, range }) => {
+            const typed = state.doc.textBetween(range.from, range.to);
+            const query = partQuery(typed.slice(2));
+            if (!citeBridge()?.cite_library || typed.includes("]") || query === null) return false;
+            if (!groupEnd(state.doc, range.from, range.to)) return true;
+            // Inside a closed group, only at the end of a source. A space there starts a suffix.
+            const next = state.doc.textBetween(range.to, range.to + 1);
+            return (next === "]" || next === ";") && !/\s/.test(query);
+          },
+          // Before a `]` only typing opens the menu, not moving the cursor there.
+          shouldShow: ({ range, transaction }) => {
+            const before = pluginKey.getState(editor.state);
+            return (
+              transaction.docChanged ||
+              (before?.active && before.range.from === range.from) ||
+              !bracketAhead(transaction.doc, range.to)
+            );
+          },
+          items: ({ query }) => searchEntries(citeBridge() ?? {}, partQuery(query) ?? ""),
           command: ({ editor, range, props }) => {
             if (props.kind !== "note") void runEntry(citeBridge() ?? {}, editor, range, props);
           },
@@ -195,8 +293,12 @@ export const createCitationExtension = () =>
             };
             return {
               onStart: (props) => {
+                // The search can answer after the menu already closed.
+                if (!pluginKey.getState(editor.state)?.active) return;
                 current = props;
                 selected = 0;
+                // It can also have closed and opened again, between two sources.
+                root?.remove();
                 root = document.createElement("div");
                 root.className =
                   "tiddly-citation-picker fixed z-[9999] max-h-[320px] min-w-[260px] max-w-[420px] overflow-auto rounded-[10px] border border-border bg-popover py-1 shadow-lg";

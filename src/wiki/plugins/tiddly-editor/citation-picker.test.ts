@@ -1,7 +1,7 @@
 import { Editor as TiptapEditor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { Markdown } from "tiptap-markdown";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   citationText,
@@ -91,6 +91,156 @@ describe("createCitationExtension", () => {
     });
     expect(editor.isDestroyed).toBe(false);
     editor.destroy();
+  });
+});
+
+describe("citation picker menu", () => {
+  type Host = { __TW_TAURI_BRIDGE__?: unknown };
+  let editor: TiptapEditor;
+  let pick: (reply: string) => void;
+
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = () => {};
+    (window as unknown as Host).__TW_TAURI_BRIDGE__ = {
+      cite_library: async () => [lee, smith],
+      cite_sources: async () => [{ path: "zotero" }],
+      zotero_cayw: () => new Promise<string>((resolve) => (pick = resolve)),
+    };
+  });
+  afterEach(() => {
+    editor.destroy();
+    delete (window as unknown as Host).__TW_TAURI_BRIDGE__;
+  });
+
+  const open = (text: string) => {
+    editor = new TiptapEditor({
+      element: document.body.appendChild(document.createElement("div")),
+      extensions: [StarterKit, createCitationExtension()],
+      content: `<p>${text}</p>`,
+    });
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const caretAfter = async (text: string) => {
+    editor.commands.setTextSelection(1 + editor.getText().indexOf(text) + text.length);
+    await settle();
+  };
+  const type = async (text: string) => {
+    for (const char of text) editor.view.dispatch(editor.state.tr.insertText(char));
+    await settle();
+  };
+  const enter = async () => {
+    editor.view.dom.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await settle();
+  };
+  const menu = () => document.querySelector(".tiddly-citation-picker");
+  const click = (label: string) => {
+    const row = [...menu()!.querySelectorAll("button")].find((button) => button.textContent === label)!;
+    row.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+  };
+
+  it("stays closed while the cursor moves through a finished citation", async () => {
+    open("First [@lee2020, p. 12] and [@lee2020] end.");
+    for (const spot of ["[@", "[@lee", "[@lee2020", "p. 1", "and [@lee2020"]) {
+      await caretAfter(spot);
+      expect(menu(), spot).toBeNull();
+    }
+  });
+
+  it("stays closed while a locator or suffix is typed", async () => {
+    open("As [@lee2020] here.");
+    await caretAfter("[@lee2020");
+    await type(", p. 3");
+    expect(menu()).toBeNull();
+    editor.destroy();
+    open("As");
+    await caretAfter("As");
+    await type(" [@lee2020, p");
+    expect(menu()).toBeNull();
+  });
+
+  it("adds a second source inside a finished citation", async () => {
+    open("As [@lee2020] here.");
+    await caretAfter("[@lee2020");
+    await type("; @smi");
+    expect(menu()?.textContent).toContain("Spaced Repetition");
+    await enter();
+    expect(editor.getText()).toBe("As [@lee2020; @smith2024] here.");
+    expect(editor.state.selection.from).toBe(1 + "As [@lee2020; @smith2024]".length);
+    expect(menu()).toBeNull();
+  });
+
+  it("shows one menu when it closes and opens again before the search answers", async () => {
+    open("As");
+    await caretAfter("As");
+    await type(" [@lee2020; @smi");
+    expect(document.querySelectorAll(".tiddly-citation-picker")).toHaveLength(1);
+  });
+
+  it("adds a second source to a citation that is still open", async () => {
+    open("As");
+    await caretAfter("As");
+    await type(" [@lee2020; @smi");
+    await enter();
+    expect(editor.getText()).toBe("As [@lee2020; @smith2024]");
+  });
+
+  it.each([
+    ["As [aside", " shows] here.", "As [aside [@smith2024] shows] here."],
+    ["As [see also", "] here.", "As [see also [@smith2024]] here."],
+    ["As^[See", "] here.", "As^[See [@smith2024]] here."],
+  ])("keeps the brackets around a new citation: %s|%s", async (before, after, saved) => {
+    open(before + after);
+    await caretAfter(before);
+    await type(" [@smi");
+    await enter();
+    expect(editor.getText()).toBe(saved);
+  });
+
+  it("adds a second source inside a citation that sits in brackets", async () => {
+    open("As [see [@lee2020] too].");
+    await caretAfter("[@lee2020");
+    await type("; @smi");
+    await enter();
+    expect(editor.getText()).toBe("As [see [@lee2020; @smith2024] too].");
+  });
+
+  it("stays closed on cursor movement after an unmatched bracket", async () => {
+    open("On [0, 1) see [@lee2020].");
+    await caretAfter("[@lee2020");
+    expect(menu()).toBeNull();
+  });
+
+  const pickInZotero = async () => {
+    open("Intro");
+    await caretAfter("Intro");
+    await type(" [@wri");
+    click("Pick in Zotero…");
+  };
+
+  it("keeps the typed text when the Zotero picker is cancelled", async () => {
+    await pickInZotero();
+    pick("");
+    await settle();
+    expect(editor.getText()).toBe("Intro [@wri");
+  });
+
+  it("replaces the typed query even after the note was edited meanwhile", async () => {
+    await pickInZotero();
+    editor.view.dispatch(editor.state.tr.insertText("Meanwhile. ", 1));
+    editor.commands.setTextSelection(1);
+    pick("[@smith2024]");
+    await settle();
+    expect(editor.getText()).toBe("Meanwhile. Intro [@smith2024]");
+    expect(editor.state.selection.from).toBe(1);
+  });
+
+  it("inserts at the cursor when the typed query is gone", async () => {
+    await pickInZotero();
+    editor.commands.setContent("<p>Other</p>");
+    editor.commands.setTextSelection(6);
+    pick("[@smith2024]");
+    await settle();
+    expect(editor.getText()).toBe("Other[@smith2024]");
   });
 });
 

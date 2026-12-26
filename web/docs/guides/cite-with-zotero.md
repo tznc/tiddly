@@ -27,6 +27,7 @@ Tiddly keeps these settings for each wiki.
 1. Open a note in the editor and type `[@`.
 2. Type part of an author, title or key. Select a source from the list. To use the Zotero search dialog, select **Pick in Zotero…**.
 3. The editor shows the citation as formatted text, such as "(Smith, 2024)". Put the cursor on it to add a page: `[@smith2024, p. 12]`.
+4. To add a second source, put the cursor before the closing `]`, type `; @` and part of the next source, then select it.
 
 For the full syntax, see the [Citations reference](../reference/plugins/tiddly-cite.md#tiddly-cite).
 
