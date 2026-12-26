@@ -138,7 +138,7 @@ describe("title and body keys", () => {
     expect(tw.wiki.getTiddler("Plan")).toBeUndefined();
   });
 
-  it("keeps the note's buttons and the way out in reach of the keyboard", async () => {
+  it("keeps Tab in the text, and the note's buttons in reach of the keyboard", async () => {
     await open();
     const body = await openNote("Shopping", { text: "milk" });
     cursorAfter(body, "milk");
@@ -151,7 +151,8 @@ describe("title and body keys", () => {
 
     cursorAfter(body, "milk");
     await user.keyboard("{Tab}");
-    expect(cursorIn()).toBeUndefined();
+    expect(cursorIn()).toBe("ProseMirror");
+    expect(body.textContent).toBe("milk");
   });
 
   it("has no title to go to in a read-only note", async () => {

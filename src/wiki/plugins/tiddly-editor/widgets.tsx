@@ -14,12 +14,15 @@ declare const require: TwRequire;
 
 declare const $tw: {
   browser: boolean | Record<string, unknown>;
+  utils: { getAnimationDuration(): number };
   Tiddler: new (...parts: unknown[]) => unknown;
   wiki: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     getTiddlerText(title: string): string | undefined;
     addTiddler(tiddler: unknown): void;
     deleteTiddler(title: string): void;
+    getTiddlerList(title: string): string[];
+    getTiddlerDataCached(title: string, fallback: unknown[]): unknown[];
   };
 };
 
@@ -32,9 +35,9 @@ const SOURCE_NOTE = {
   attributes: { $tiddler: { type: "string", value: "$:/plugins/tiddly-editor/SourceNote" } },
 };
 
-// A rename draws the note again under its new title. The new body takes over from `editor`, the old one:
-// its cursor, and the keys it took before the page was drawn again.
-let renaming: { from: string; to: string; editor?: TiptapEditor } | undefined;
+// A rename draws the note again under its new title. If the cursor belongs in the body (`toBody`), the new body
+// takes over from `editor`, the old one: its cursor, and the keys it took before the page was drawn again.
+let renaming: { from: string; to: string; toBody: boolean; editor?: TiptapEditor } | undefined;
 
 /** Draws `node`, then runs `focus`, before the browser reads the next key. The widget is in the page once a refresh ends. */
 function drawThen(root: Root, node: ReactElement, focus: () => void): void {
@@ -59,6 +62,82 @@ const relinkBody = (body: JSONContent, from: string, to: string): JSONContent =>
     }),
   };
 };
+
+/** One card of the story, or of another list with a story view. */
+interface ListItem {
+  parseTreeNode: { itemTitle?: string };
+  parentWidget?: ListItem & Partial<List>;
+  findFirstDomNode(): HTMLElement;
+  removeChildDomNodes(): void;
+}
+
+interface StoryView {
+  currentTiddlerDomNode?: Element;
+  insert?(item: ListItem): void;
+  remove?(item: ListItem): void;
+  navigateTo?(history: { title: string }): void;
+  refreshStart?(...changes: unknown[]): void;
+  refreshEnd?(...changes: unknown[]): void;
+}
+
+interface List {
+  storyview: StoryView | null;
+  history: unknown[];
+  historyTitle?: string;
+  refresh(changedTiddlers: Record<string, boolean>): boolean;
+}
+
+/**
+ * A story view sees a rename as one note that closes and another that opens, and animates both. For the next
+ * refresh of the list around `widget`, the new card takes the old card's place without that.
+ */
+function swapAtOnce(widget: ListItem, from: string, to: string): void {
+  let item: ListItem = widget;
+  while (item.parentWidget && !(item.parentWidget.storyview && item.parseTreeNode.itemTitle === from)) {
+    item = item.parentWidget;
+  }
+  const list = item.parentWidget as (ListItem & List) | undefined;
+  const view = list?.storyview;
+  if (!list || !view) return;
+  const oldCard = item.findFirstDomNode();
+  // The browser would hold the old card or the one below it in place, and scroll as the new card goes in above.
+  const river = oldCard.parentElement!;
+  river.style.overflowAnchor = "none";
+  const still: StoryView = {
+    insert(added) {
+      if (added.parseTreeNode.itemTitle !== to) return view.insert?.(added);
+      // Zoomin and stacked place their cards with this class, and zoomin shows one of them.
+      if (!oldCard.classList.contains("tc-storyview-zoomin-tiddler")) return;
+      const card = added.findFirstDomNode();
+      card.classList.add("tc-storyview-zoomin-tiddler");
+      // Shown by name: zoomin animates the close of no other card.
+      card.style.display = oldCard.style.display || "block";
+      if (view.currentTiddlerDomNode === oldCard) view.currentTiddlerDomNode = card;
+    },
+    remove(removed) {
+      if (removed.parseTreeNode.itemTitle !== from && view.remove) view.remove(removed);
+      else removed.removeChildDomNodes();
+    },
+    navigateTo(history) {
+      if (history.title !== to) view.navigateTo?.(history);
+    },
+    refreshStart: (...changes) => view.refreshStart?.(...changes),
+    refreshEnd: (...changes) => view.refreshEnd?.(...changes),
+  };
+  // A list drawn after its history last changed would replay all of it, and end on an older note.
+  list.history = $tw.wiki.getTiddlerDataCached(list.historyTitle!, []);
+  list.storyview = still;
+  list.refresh = (changedTiddlers) => {
+    delete (list as Partial<List>).refresh;
+    try {
+      return list.refresh(changedTiddlers);
+    } finally {
+      list.storyview = view;
+      // Once the new card is drawn whole, and painted.
+      setTimeout(() => (river.style.overflowAnchor = ""), 100);
+    }
+  };
+}
 
 /** Where the browser's cursor is in the text. ProseMirror may not have read a new tap yet. */
 function caretIn({ view }: TiptapEditor): number | undefined {
@@ -123,7 +202,7 @@ class TiddlyEditorWidget extends BaseWidget {
     const body = renaming.editor && relinkBody(renaming.editor.getJSON(), renaming.from, renaming.to);
     const caret = renaming.editor && caretIn(renaming.editor);
     // False when the user went from the title to the app around the wiki, or to another window.
-    const inWiki = document.hasFocus();
+    const takeFocus = renaming.toBody && document.hasFocus();
     drawThen(this.root, <PreviewHost.Provider value={this}>{editor}</PreviewHost.Provider>, () => {
       const target = textEditorIn(container);
       if (!target) return;
@@ -133,7 +212,7 @@ class TiddlyEditorWidget extends BaseWidget {
         const at = state.doc.resolve(Math.min(caret, state.doc.content.size));
         view.dispatch(state.tr.setSelection(Selection.near(at)));
       }
-      if (inWiki) view.focus();
+      if (takeFocus) view.focus();
     });
   }
 
@@ -187,7 +266,9 @@ class TiddlyTitleEditorWidget extends BaseWidget {
     this.root = createRoot(container);
 
     this.title = String(this.getAttribute("tiddler") ?? this.getVariable?.("currentTiddler") ?? "").trim();
-    this.root.render(this.editor());
+    // After a rename the card is drawn whole at once, or it changes height on screen.
+    if (renaming?.to === this.title) drawThen(this.root, this.editor(), () => {});
+    else this.root.render(this.editor());
     this.nameNote();
   }
 
@@ -207,16 +288,32 @@ class TiddlyTitleEditorWidget extends BaseWidget {
   }
 
   // The story river's navigator is an ancestor of this widget, not of
-  // $tw.rootWidget: open the new title where the old one was, then close it.
+  // $tw.rootWidget: record the visit to the new title, and close the old one.
   renamed(oldTitle: string, newTitle: string, toBody: boolean): void {
-    if (toBody) {
-      const note = (this.domNodes[0] as Element).closest(".tc-tiddler-frame");
-      renaming = { from: oldTitle, to: newTitle, editor: textEditorIn(note) };
+    const note = (this.domNodes[0] as Element).closest(".tc-tiddler-frame");
+    renaming = { from: oldTitle, to: newTitle, toBody, editor: toBody ? textEditorIn(note) : undefined };
+    const storyTitle = String(this.getVariable?.("tv-story-list") ?? "");
+    const story = $tw.wiki.getTiddlerList(storyTitle);
+    // The new title can have a card already, from a link to a missing note. No card takes the old one's
+    // place then, and the story view closes the old card and goes to that one.
+    const open = story.includes(newTitle);
+    // Renames in place: navigating would move the note where the reader's settings open links.
+    if (story.includes(oldTitle) && !open) {
+      swapAtOnce(this as unknown as ListItem, oldTitle, newTitle);
+      const list = story.map((title) => (title === oldTitle ? newTitle : title));
+      $tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(storyTitle), { list }));
     }
     this.dispatchEvent({ type: "tm-navigate", navigateTo: newTitle, navigateFromTitle: oldTitle });
     this.dispatchEvent({ type: "tm-close-tiddler", tiddlerTitle: oldTitle });
     // Runs after the refresh, for a note whose body is not a text editor.
     setTimeout(() => (renaming = undefined));
+    // TiddlyWiki scrolls the window, and the river scrolls itself. Waits for the old card to close.
+    if (open) {
+      setTimeout(() => {
+        const cards = [...document.querySelectorAll<HTMLElement>(".tc-tiddler-frame")];
+        cards.find((card) => card.dataset.tiddlerTitle === newTitle)?.scrollIntoView?.({ block: "nearest" });
+      }, $tw.utils.getAnimationDuration());
+    }
   }
 
   refresh(changedTiddlers: Record<string, boolean>) {
