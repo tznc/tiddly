@@ -32,7 +32,12 @@ async function addToWorkshop(workshop: Window, paths: string[]) {
   const files = await Promise.all(
     paths.map(async (path) => {
       try {
-        return [{ name: basenameForDisplay(path), base64: await readPluginAssetFile(path) }];
+        return [
+          {
+            name: basenameForDisplay(path),
+            base64: await readPluginAssetFile(path),
+          },
+        ];
       } catch (error) {
         toast.error(String(error));
         return [];
@@ -73,19 +78,21 @@ async function runImport(
   try {
     const result = await importAll(dropped);
     const plugins = importedPluginTitles(result.imported);
-    const notes = result.imported.filter((title) => !plugins.includes(title) && !result.kept?.includes(title));
+    const notes = result.imported.filter((title) => !plugins.includes(title) && !result.counted?.includes(title));
     const cards = result.cards ?? 0;
-    if (notes.length > 0 && cards === 0) {
-      toast.success(notes.length === 1 ? `Imported "${notes[0]}"` : `Imported ${notes.length} tiddlers`);
-    }
+    const others = notes.length === 1 ? `"${notes[0]}"` : `${notes.length} tiddlers`;
+    if (notes.length > 0 && cards === 0) toast.success(`Imported ${others}`);
     for (const notice of result.notices ?? []) toast.warning(notice, { duration: 10000 });
     // After the warnings, so they do not cover its Review button.
     if (cards > 0) {
-      toast.success(cards === 1 ? "Imported 1 card" : `Imported ${cards} cards`, {
+      const counted = cards === 1 ? "1 card" : `${cards} cards`;
+      toast.success(`Imported ${counted}${notes.length > 0 ? ` and ${others}` : ""}`, {
         duration: 10000,
         ...(onReviewCards
           ? { action: { label: "Review", onClick: onReviewCards } }
-          : { description: "Turn on Flashcards in Settings > Plugins to review them." }),
+          : {
+              description: "Turn on Flashcards in Settings > Plugins to review them.",
+            }),
       });
     }
     // Last, so no other message covers its Review button.
@@ -137,7 +144,10 @@ function TiddlerImportDropzone({
     const pick = () =>
       void pickApkgFiles().then(
         (paths) => paths.length > 0 && setPending(paths),
-        (error) => toast.error("Could not open the file picker", { description: String(error) }),
+        (error) =>
+          toast.error("Could not open the file picker", {
+            description: String(error),
+          }),
       );
     window.addEventListener(IMPORT_ANKI_EVENT, pick);
     return () => window.removeEventListener(IMPORT_ANKI_EVENT, pick);
