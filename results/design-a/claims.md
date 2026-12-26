@@ -12,3 +12,6 @@ Branches: claude/design-*. Order: areas nobody else edits first.
 6. Calendar: calendar-2 5 6 9 10 12 13 15 16 17 27 28 30 32 45
 7. Reminders: calendar-48 52 54 57 58 59 (same as capture-12 16 19 28 30 31 34 58 of design-b)
 8. Trash, on top of the trash branches: keep-1 8 39
+
+Changed at 18:55 UTC: calendar-2 went to Collaboration (claude/collab-calendar-edit-merge); the first click lost after typing in a note tile is on claude/fix-home-tile-click. Not mine any more.
+Later, on top of others: editor-25 26 32 43 47 50 (after claude/cite-picker-*), editor-23 (after claude/fix-markdown-note-links), keep-4 and 16 (after claude/note-viewing-style), reminders, calendar and trash (after their claude/decide-* branches).
