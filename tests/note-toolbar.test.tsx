@@ -89,8 +89,9 @@ describe("note toolbar", () => {
       await user.type(input, "clear task");
       await user.click(await iframeQueries.findByRole("option", { name: "Clear task" }));
       const todo = () =>
-        (iframeWin as unknown as { $tw: { wiki: { getTiddler(t: string): { fields: { todo?: string } } } } }).$tw.wiki
-          .getTiddler("Plan").fields.todo;
+        (
+          iframeWin as unknown as { $tw: { wiki: { getTiddler(t: string): { fields: { todo?: string } } } } }
+        ).$tw.wiki.getTiddler("Plan").fields.todo;
       await waitFor(() => expect(todo()).toBeUndefined());
       await user.keyboard("{Meta>}k{/Meta}");
       await user.type(await iframeQueries.findByPlaceholderText("Search, jump, or run a command…"), "clear task");
