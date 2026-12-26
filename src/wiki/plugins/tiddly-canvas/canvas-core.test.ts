@@ -111,10 +111,16 @@ describe("canvas links in tiddler text", () => {
 describe("cardExcerpt", () => {
   it("strips wikitext markup and canvas link blocks", () => {
     const text = addCanvasLink("! Heading\nSee [[the paper|Walker 2017]] and ''bold'' //it//.", "Map", "B");
-    expect(cardExcerpt(text)).toBe("Heading See the paper and bold it.");
+    expect(cardExcerpt({ text })).toBe("Heading See the paper and bold it.");
   });
 
   it("cuts long text on a word boundary", () => {
-    expect(cardExcerpt("one two three four", 12)).toBe("one two…");
+    expect(cardExcerpt({ text: "one two three four" }, 12)).toBe("one two…");
+  });
+
+  it("names the kind of a note whose text is data", () => {
+    const text = addCanvasLink("JVBERi0xLjcKJeLjz9MK".repeat(100), "Map", "B");
+    expect(cardExcerpt({ type: "application/pdf", text })).toBe("PDF");
+    expect(cardExcerpt({ type: "image/png", text: "iVBORw0KGgoAAAANSUhEUg==" })).toBe("Image");
   });
 });
