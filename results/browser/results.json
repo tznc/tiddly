@@ -1,7 +1,7 @@
 {
  "id": "browser",
  "name": "Web browser",
- "status": "Hunt and confirm complete (4 rounds). Stopped at the owner's wrap-up: no fix finished, no pull request.",
+ "status": "All 5 high and 20 medium findings have a fix in 13 draft pull requests. Nothing merged. 50 low findings not started.",
  "summaries": [
   "Not ready for a release: quoting can corrupt a drawing, a web page can write clips into a note without any click, and a reference in a Markdown note does nothing when selected. Behind these are medium faults in references (brackets in addresses, #/ routes, multi-line quotes), a share link that puts wikitext into notes, and cuts that split emoji; the rest is small polish. All of this was tested in Chromium with a stubbed web view, so the real native view on each platform, Android sharing, the real Tauri IPC and the tiddly.app build are still untested.",
   "Web browser is not ready for a release: I confirmed that web links in notes without a text reference are blocked by the wiki frame (all references on tiddly.app, and the source link of a picture clip in the app), and that ordinary page text or titles (\"\"\", &, !!) can break the note a quote or clip goes into. The list you already have also holds serious open items, such as quoting into a drawing and a page writing into the open note, which I did not re-test. All runs were in Chromium with a stubbed native view, so the native WebKit and WebView2 views, real phones and the live tiddly.app site remain untested.",
@@ -654,7 +654,7 @@
    "problem": "At 1280x800 the two side panes leave the notes as an unreadable strip. This differs from the known squeeze just above 1100 px.",
    "proof": "Open Paper.pdf beside and then a page in the browser. Measured in .tiddly-main: browser 380 px, PDF 360 px, notes 84 px. The title and date are cut or wrap one word per line.",
    "where": "src/wiki/template/tiddlers/$__plugins_tiddly-browser_styles.tid (.tiddly-browser-slot and the min-width:1101px rule)",
-   "fix": "Keep one side pane at a time: opening the browser closes the PDF pane, and the reverse.",
+   "fix": "The page and the PDF go side by side above the notes when the row is narrow. Both panes stay open.",
    "alternative": "When both are open, stack them as the max-width:1100px rule does.",
    "group": "browser-side-panes",
    "effort": "S",
@@ -1188,41 +1188,174 @@
  ],
  "fixes": [
   {
-   "branch": "claude/browser-browser-note-links",
-   "status": "UNFINISHED: WIP commit, tests and checks not verified, not reviewed, based on 120b0369",
-   "titles": []
+   "branch": "claude/browser-note-links",
+   "pr": 1026,
+   "url": "https://github.com/tznc/tiddly/pull/1026",
+   "gallery": "results/browser/html (artifact to follow)",
+   "status": "draft",
+   "titles": [
+    "Web links in notes do nothing: every reference on tiddly.app, and the source link of a picture clip or shared page in the app"
+   ]
   },
   {
-   "branch": "claude/browser-browser-note-writes",
-   "status": "UNFINISHED: WIP commit, tests and checks not verified, not reviewed, based on 120b0369",
-   "titles": []
+   "branch": "claude/browser-ref-click",
+   "pr": 1027,
+   "url": "https://github.com/tznc/tiddly/pull/1027",
+   "gallery": "results/browser/html (artifact to follow)",
+   "status": "draft",
+   "titles": [
+    "Selecting a reference in a Markdown note (any note open in the rich editor) does nothing"
+   ]
+  },
+  {
+   "branch": "claude/browser-layout",
+   "pr": 1084,
+   "url": "https://github.com/tznc/tiddly/pull/1084",
+   "gallery": "results/browser/html (artifact to follow)",
+   "status": "draft",
+   "titles": [
+    "On a phone held sideways the web page is a blank box"
+   ]
+  },
+  {
+   "branch": "claude/browser-org-images",
+   "pr": 1085,
+   "url": "https://github.com/tznc/tiddly/pull/1085",
+   "gallery": "results/browser/html (artifact to follow)",
+   "status": "draft",
+   "titles": [
+    "In an Org note, 'Add image' and 'Clip' show raw code instead of the picture"
+   ]
+  },
+  {
+   "branch": "claude/browser-note-writes",
+   "pr": 1088,
+   "url": "https://github.com/tznc/tiddly/pull/1088",
+   "gallery": "results/browser/html (artifact to follow)",
+   "status": "draft",
+   "titles": [
+    "Quoting a page can destroy a drawing: the drawing is the preselected target and the quote is appended to its JSON",
+    "A web page can write pictures and links into the open note without any click"
+   ]
+  },
+  {
+   "branch": "claude/browser-pane-state",
+   "pr": 1089,
+   "url": "https://github.com/tznc/tiddly/pull/1089",
+   "gallery": "results/browser/html (artifact to follow)",
+   "status": "draft",
+   "titles": [
+    "On a phone, choosing a page or note in the menu while the browser shows the page changes nothing on screen",
+    "While a page loads slowly the old address comes back and nothing says it is loading",
+    "Back on a page that already has a note, the next quote goes into another page's note",
+    "When a page changes its own address, Clip and 'Image or link' show as off but stay on, and the Quote button disappears"
+   ]
+  },
+  {
+   "branch": "claude/browser-quote-markup",
+   "pr": 1090,
+   "url": "https://github.com/tznc/tiddly/pull/1090",
+   "gallery": "results/browser/html (artifact to follow)",
+   "status": "draft",
+   "titles": [
+    "A share link can put wikitext (buttons, transclusions, remote images) into the saved note",
+    "Quoting text that holds three double quotes (a Python docstring) swallows the rest of the note into the quote",
+    "Quoting text with & (or < or [[) turns a Markdown note into a read-only view, and its checkboxes show as '[ ]'",
+    "A clip from a page with '!!' in its title does not show in the note"
+   ]
+  },
+  {
+   "branch": "claude/browser-places",
+   "pr": 1091,
+   "url": "https://github.com/tznc/tiddly/pull/1091",
+   "gallery": "results/browser/html (artifact to follow)",
+   "status": "draft",
+   "titles": [
+    "On addresses with brackets, such as Mercury_(planet), quotes are not highlighted and the citing note is forgotten",
+    "A reference into a #/ single-page app never navigates and says 'The page changed'",
+    "A quote over several lines can say 'The page changed' right after it was made"
+   ]
+  },
+  {
+   "branch": "claude/browser-titles",
+   "pr": 1092,
+   "url": "https://github.com/tznc/tiddly/pull/1092",
+   "gallery": "results/browser/html (artifact to follow)",
+   "status": "draft",
+   "titles": [
+    "Length cuts split emoji and rare CJK: Quote or Link throws 'URI malformed', or the new note's title is broken",
+    "A quote from a page titled 'constructor', 'toString' or '__proto__' says it was added but is never saved"
+   ]
+  },
+  {
+   "branch": "claude/browser-address",
+   "pr": 1093,
+   "url": "https://github.com/tznc/tiddly/pull/1093",
+   "gallery": "results/browser/html (artifact to follow)",
+   "status": "draft",
+   "titles": [
+    "An address with a user part looks like another site, and passwords in it are written into notes",
+    "A long host name shows only its start, so a look-alike sign-in page reads as the real site"
+   ]
+  },
+  {
+   "branch": "claude/browser-clips",
+   "pr": 1094,
+   "url": "https://github.com/tznc/tiddly/pull/1094",
+   "gallery": "results/browser/html (artifact to follow)",
+   "status": "draft",
+   "titles": [
+    "A clip of a picture or chart has no place in its link and the note does not count as citing the page",
+    "After a pinch zoom, Clip saves a different area than the box drawn"
+   ]
+  },
+  {
+   "branch": "claude/browser-code-quotes",
+   "pr": 1095,
+   "url": "https://github.com/tznc/tiddly/pull/1095",
+   "gallery": "results/browser/html (artifact to follow)",
+   "status": "draft",
+   "titles": [
+    "Quoting code from a page loses the indentation and the code block"
+   ]
+  },
+  {
+   "branch": "claude/browser-pdf-beside",
+   "pr": 1105,
+   "url": "https://github.com/tznc/tiddly/pull/1105",
+   "gallery": "results/browser/html (artifact to follow)",
+   "status": "draft",
+   "titles": [
+    "With a PDF open beside and the web browser open, the notes column is 84 px wide"
+   ]
   }
  ],
  "left": [
-  "external-links",
-  "web-browser-layout",
-  "browser-untrusted-input",
-  "browser-places",
-  "browser-titles",
-  "quote-markup",
-  "pane-state",
   "address-bar",
-  "browser-target-note",
-  "browser-org-notes",
-  "web-browser-reserved-titles",
-  "web-browser-pane-state",
-  "web-browser-clip-zoom",
   "browser-escaping",
-  "browser-pane-states",
+  "browser-note-scan",
+  "browser-org-notes",
   "browser-pane-controls",
+  "browser-pane-state",
+  "browser-pane-states",
+  "browser-picture-markup",
+  "browser-places",
+  "browser-share",
+  "browser-target-note",
+  "browser-titles",
+  "browser-untrusted-input",
+  "browser-widget-host",
   "clip",
   "footer-feedback",
-  "page-script",
   "note-targets",
+  "page-script",
+  "pane-state",
   "share-dialog",
-  "browser-picture-markup",
-  "browser-pane-state",
-  "browser-widget-host",
-  "browser-note-scan"
+  "web-browser-docs",
+  "web-browser-http",
+  "web-browser-layout",
+  "web-browser-link-page",
+  "web-browser-page-marks",
+  "web-browser-pane-state"
  ]
 }
