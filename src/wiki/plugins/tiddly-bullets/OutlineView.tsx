@@ -34,6 +34,9 @@ import {
   moveNodeDown,
   moveNodeUp,
   nextUntitledPageTitle,
+  OUTLINE_COLLAPSED_FIELD,
+  OUTLINE_DONE_FIELD,
+  OUTLINE_PARENT_FIELD,
   outdentNode,
   removeSubtree,
   renameNode,
@@ -47,6 +50,7 @@ import { cookieKind, formatCookie, progressFor } from "../tiddly-org/cookies";
 import { readTodoSequence, TODO_KEYWORDS_CONFIG } from "../tiddly-org/todo-actions";
 import { followRename } from "../lib/follow-rename";
 import { stashNotes } from "../lib/stash-notes";
+import { cardsOf } from "../lib/tree-family";
 import { TRASH_STORE_TITLE, parseStore, serializeStore } from "../tiddly-trash/trash-core";
 
 declare const $tw: {
@@ -138,6 +142,31 @@ function persist(rootTitle: string, prevTree: BulletTree, nextTree: BulletTree):
   if (diff.rootChanged) {
     wiki.addTiddler(new $tw.Tiddler(wiki.getTiddler(rootTitle), { title: rootTitle, list: stringifyTwList(rootList) }));
   }
+}
+
+/** Fields an emptied line's note can carry and still hold nothing of its own. */
+const EMPTY_NOTE_FIELDS = new Set([
+  "title",
+  "list",
+  "type",
+  "created",
+  "modified",
+  "creator",
+  "modifier",
+  "bag",
+  "revision",
+  OUTLINE_PARENT_FIELD,
+  OUTLINE_DONE_FIELD,
+  OUTLINE_COLLAPSED_FIELD,
+]);
+
+/** True when a hard delete would lose something: a field with a value, or the note's tree cards. */
+function holdsContent(title: string): boolean {
+  const fields = Object.entries($tw.wiki.getTiddler(title)?.fields ?? {});
+  return (
+    fields.some(([name, value]) => !EMPTY_NOTE_FIELDS.has(name) && String(value) !== "") ||
+    cardsOf($tw.wiki, title).length > 0
+  );
 }
 
 /** Soft-deletes each removed page through the same trash store `tiddly-trash` uses, so it's recoverable from Trash. */
@@ -462,13 +491,12 @@ export function OutlineView({ rootTitle }: OutlineViewProps): ReactElement {
         setTree(treeRef.current);
         return undefined;
       }
+      // renameTiddler trims the old title, so a padded one would miss its note.
+      if (id !== id.trim()) return "This title starts or ends with a space. Rename the note on its own page.";
       // Before the rename: a card's own cards are found through the old note.
       followRename(id, name);
-      // Keeps the note's text and fields, and relinks. The outline's own lists are saved below.
-      wiki.renameTiddler(id, name, {
-        dontRenameInTags: true,
-        dontRenameInLists: true,
-      });
+      // Keeps the note's text and fields, and relinks every list, so other outlines keep the line.
+      wiki.renameTiddler(id, name, { dontRenameInTags: true });
       applyMutation((t) => renameNode(t, id, name));
       return undefined;
     },
@@ -504,7 +532,7 @@ export function OutlineView({ rootTitle }: OutlineViewProps): ReactElement {
 
       if ((event.metaKey || event.ctrlKey) && event.key === "Backspace") {
         const node = treeRef.current[id];
-        if (!node || node.children.length > 0) return;
+        if (event.repeat || !node || node.children.length > 0) return;
         event.preventDefault();
         const fallbackId = rows[index - 1]?.id ?? rows[index + 1]?.id;
         applyMutation((t) => {
@@ -543,11 +571,12 @@ export function OutlineView({ rootTitle }: OutlineViewProps): ReactElement {
 
       if (event.key === "Backspace" && input.selectionStart === 0 && input.selectionEnd === 0 && draft === "") {
         const node = treeRef.current[id];
-        if (!node || node.children.length > 0) return;
+        if (event.repeat || !node || node.children.length > 0) return;
+        // An unnamed line shows empty even when its note is not, so nothing here was cleared.
+        if (UNNAMED.test(id) && holdsContent(id)) return;
         const previousId = rows[index - 1]?.id;
         event.preventDefault();
-        const { text, tags } = $tw.wiki.getTiddler(id)?.fields ?? {};
-        if (text || (tags as string[] | undefined)?.length) trashRemovedPages([id]);
+        if (holdsContent(id)) trashRemovedPages([id]);
         applyMutation((t) => removeSubtree(t, id).tree);
         if (previousId) focusRequestRef.current = { id: previousId };
         return;
