@@ -12,6 +12,7 @@ import {
   addColumn,
   BOARD_TAG,
   deleteColumn,
+  MARKDOWN,
   moveCard,
   moveColumn,
   parseBoard,
@@ -141,8 +142,33 @@ function ColumnName({ value, onDone }: { value: string; onDone: (name: string | 
   );
 }
 
-/** Draws a board tiddler. Every edit changes only the board's text, never a card's note. */
-export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardViewProps): ReactElement {
+const TEXT_TYPES = ["", "text/vnd.tiddlywiki", MARKDOWN, "text/markdown"];
+
+/** Why `title` cannot be shown as a board, or null if it can. */
+export const boardProblem = (wiki: BoardWiki, title: string): string | null => {
+  const note = wiki.getTiddler(title);
+  if (!note) return `There is no note called “${title}”.`;
+  return TEXT_TYPES.includes(String(note.fields.type ?? "")) ? null : "This note is not a board.";
+};
+
+/** Draws a board tiddler, or says why there is none. */
+export function BoardView(props: BoardViewProps): ReactElement {
+  const { title, wiki } = props;
+  const [, setChanges] = useState(0);
+  useEffect(() => {
+    const onChange: Listener = (changes) => {
+      if (title in changes) setChanges((count) => count + 1);
+    };
+    wiki.addEventListener("change", onChange);
+    return () => wiki.removeEventListener("change", onChange);
+  }, [title, wiki]);
+  const problem = boardProblem(wiki, title);
+  if (!problem) return <BoardColumns {...props} />;
+  return <p className="tiddly-board text-xs text-muted-foreground">{problem}</p>;
+}
+
+/** Every edit changes only the board's text, never a card's note. */
+function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewProps): ReactElement {
   const [version, setVersion] = useState(0);
   /** The column whose name is being typed; "" for a new one. */
   const [naming, setNaming] = useState<string | null>(null);

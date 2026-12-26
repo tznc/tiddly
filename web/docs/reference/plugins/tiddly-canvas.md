@@ -18,6 +18,8 @@ Choose **New…**, then **Canvas** to make one. Search and All mark each canvas 
 
 Drawing an edge changes the source note's text. The links live in a `div` with class `tiddly-canvas-links` and a `data-canvas` attribute naming the canvas. Preserve these blocks when rewriting text so backlinks remain intact. Renaming a canvas by its title updates the attribute.
 
+Only a note of type `text/vnd.tiddlywiki`, `text/x-markdown` or no type can be the source of a drawn link, so a PDF or drawing card has no link button. A link cannot point to a title that holds `[[`, `]]`, `|`, `<` or a line break, or that ends with `]`. Importing a `.canvas` file skips such edges.
+
 ## tiddly-canvas-pane
 
 `<$tiddly-canvas-pane/>` uses `$:/state/tiddly-canvas/open` for the open canvas title. Empty text means closed. Opening a canvas note from anywhere sets it, and the note itself shows its title and toolbar in the river, not its JSON. The pane consumes a card title from `$:/state/tiddly-canvas/locate`, pans to it and clears the value.
