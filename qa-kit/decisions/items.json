@@ -1,0 +1,1604 @@
+{
+ "sticky-toolbar": {
+  "key": "sticky-toolbar",
+  "branch": "claude/decide-sticky-toolbar",
+  "base": "origin/main",
+  "ids": [
+   "editor-5"
+  ],
+  "note": "#852 (toolbar slides in and out) and #853 are on main: keep both transitions.",
+  "items": [
+   {
+    "id": "editor-5",
+    "title": "feat(editor): the toolbar stays in view in a long note",
+    "issue": "In a 60-line note with the caret on line 46, the formatting toolbar is at y = -629, above the window. To format with the mouse you must scroll to the top and lose your place.",
+    "change": "Wrap the toolbar in a zero-height sticky box (position: sticky; top: calc(var(--icon-button) + 18px); height: 0; z-index: 10), so that the toolbar, still placed with bottom-full, stops at the top of the story scroller. The text does not move when the editor takes focus. Check at 390 px and against the open toolbar branch.",
+    "alternative": "Show a small selection toolbar (BubbleMenu) with the text styles and Link when text is selected, and leave the main toolbar where it is.",
+    "files": "src/wiki/plugins/tiddly-editor/Toolbar.tsx"
+   }
+  ],
+  "owner": []
+ },
+ "table-bar-below": {
+  "key": "table-bar-below",
+  "branch": "claude/decide-table-bar-below",
+  "base": "claude/decide-sticky-toolbar",
+  "ids": [
+   "editor-3"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "editor-3",
+    "title": "fix(editor): table buttons no longer hide behind the formatting toolbar",
+    "issue": "With a table at the top of a note, the table bar sits under the z-10 formatting toolbar. At 1280 px, a click at the centre of 'Delete table' hits 'Quote'. At 390 px with touch it hits 'Italic'. Checked with elementFromPoint.",
+    "change": "Place the table bar below the table: BubbleMenu options { placement: 'bottom', offset: 10 }, with className z-20. It still flips above when there is no room below. Recheck against the open toolbar branch.",
+    "alternative": "Keep the bar above the table and give it z-20, so that it covers the formatting toolbar while the caret is in a table.",
+    "files": "src/wiki/plugins/tiddly-editor/TableToolbar.tsx"
+   }
+  ],
+  "owner": []
+ },
+ "phone-toolbar": {
+  "key": "phone-toolbar",
+  "branch": "claude/decide-phone-toolbar",
+  "base": "claude/decide-table-bar-below",
+  "ids": [
+   "ux-43"
+  ],
+  "note": "Main now has dropdowns for text style and lists: check first what still cannot be reached at 390 px.",
+  "items": [
+   {
+    "id": null,
+    "title": "fix(editor): reach every toolbar command on a phone",
+    "issue": "At 390 px the bar ends after Underline with a hidden scrollbar. The dropdown branches do not solve it.",
+    "change": "Recommend that below sm, link, image, table, embed, drawing and divider move into a 'More' DropdownMenu.",
+    "alternative": "Add a right-edge fade that signals scrolling (look only). Wrapping is unsuitable: the bar sits in a fixed margin.",
+    "files": "src/wiki/plugins/tiddly-editor/Toolbar.tsx:333-380"
+   }
+  ],
+  "owner": []
+ },
+ "link-dialog-finds-notes": {
+  "key": "link-dialog-finds-notes",
+  "branch": "claude/decide-link-dialog-finds-notes",
+  "base": "origin/main",
+  "ids": [
+   "ux-23"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": null,
+    "title": "feat(editor): the link dialog finds notes",
+    "issue": "The dialog asks for an 'Address' such as https://example.com. Nothing says a note title works.",
+    "change": "Recommend label 'Note or web address', placeholder 'Type a note title or paste a link', and matching notes listed below with the Command list and ranking that 'Embed a note' uses.",
+    "alternative": "Change only the label and placeholder (no decision needed).",
+    "files": "src/wiki/plugins/tiddly-editor/insert-dialog.tsx:85-170"
+   }
+  ],
+  "owner": []
+ },
+ "ctrl-k-link": {
+  "key": "ctrl-k-link",
+  "branch": "claude/decide-ctrl-k-link",
+  "base": "claude/decide-link-dialog-finds-notes",
+  "ids": [
+   "editor-6"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "editor-6",
+    "title": "feat(editor): Ctrl/Cmd+K on selected words adds a link",
+    "issue": "Select a word and press Ctrl+K, the usual link shortcut. The command palette opens. The editor has no link shortcut, so from the keyboard you must go through the toolbar to link a selection.",
+    "change": "In the editor, when the selection is not empty or the caret is in a link, handle Mod+K: open the link dialog (askFor('link')), call preventDefault and stopPropagation. With no selection, Mod+K still opens the command palette.",
+    "alternative": "Keep Mod+K for the palette and give the link dialog Mod+Shift+K, shown in the Link button's tip.",
+    "files": "src/wiki/plugins/tiddly-editor/insert-dialog.tsx or Editor.tsx (keyboard shortcut extension)"
+   }
+  ],
+  "owner": []
+ },
+ "follow-links": {
+  "key": "follow-links",
+  "branch": "claude/decide-follow-links",
+  "base": "origin/main",
+  "ids": [
+   "editor-1"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "editor-1",
+    "title": "fix(editor): follow a link from the note you are writing",
+    "issue": "In the rich editor, click, Ctrl+click and Meta+click on [[Plain note]] do nothing: $:/StoryList stays the same. A web link opens nothing with click or Ctrl+click. There is no Open action. Checked in the app.",
+    "change": "A click still places the caret. Mod+click follows the link: a note title is opened with tm-navigate, a web address is opened the way TiddlyWiki opens external links (noopener). When the caret is in a link, show a shadcn Popover at the link with the buttons 'Open', 'Edit' and 'Remove link' ('Remove link' in the destructive colour). This is the touch route. It works the same in wikitext notes ([[Title]], [[text|url]]) and Markdown notes ([text](#Title), [text](url)), and the saved text does not change.",
+    "alternative": "A plain click opens the link, and the caret is placed in it with the arrow keys or a long press.",
+    "files": "src/wiki/plugins/tiddly-editor/Editor.tsx (openOnClick: false, two places), new link-popover.tsx, widgets.tsx (tm-navigate)"
+   }
+  ],
+  "owner": []
+ },
+ "missing-note-links": {
+  "key": "missing-note-links",
+  "branch": "claude/decide-missing-note-links",
+  "base": "claude/decide-follow-links",
+  "ids": [
+   "editor-37"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "editor-37",
+    "title": "feat(editor): show which links go to a note that does not exist",
+    "issue": "A link to a missing note looks the same as a real one (plum, underlined, upright), in wikitext and in Markdown notes. The editor is also the read view, and TiddlyWiki normally shows a missing link in italics.",
+    "change": "Recommended: add a ProseMirror decoration. An internal href with no tiddler and no shadow tiddler gets class tiddly-missing-link, styled italic with decoration-dashed, updated on wiki change. It is a decoration only, so the saved text, Markdown and export do not change.",
+    "alternative": "Italic only, with no live update until the note is reopened or edited.",
+    "files": "src/wiki/plugins/tiddly-editor/Editor.tsx (new small extension in both sets of noteExtensions)"
+   }
+  ],
+  "owner": []
+ },
+ "picture-from-computer": {
+  "key": "picture-from-computer",
+  "branch": "claude/decide-picture-from-computer",
+  "base": "origin/main",
+  "ids": [
+   "ux-15"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": null,
+    "title": "feat(editor): add a picture from your computer",
+    "issue": "'Add image' accepts only a web address.",
+    "change": "Recommend a 'Choose file' button (accept image/*) above the field, relabelled 'Or paste a web address'. Store the file as an image note and insert [img[Title]]. Check that Markdown export writes it as an image. Paste and drop are left out: only synthetic events were tried.",
+    "alternative": "Also handle paste and drop, after a check in the desktop app.",
+    "files": "src/wiki/plugins/tiddly-editor/insert-dialog.tsx and test"
+   }
+  ],
+  "owner": []
+ },
+ "paste-markdown": {
+  "key": "paste-markdown",
+  "branch": "claude/decide-paste-markdown",
+  "base": "origin/main",
+  "ids": [
+   "editor-7"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "editor-7",
+    "title": "feat(editor): pasted Markdown becomes headings, lists and links",
+    "issue": "With a real clipboard and Ctrl+V, '## Shopping', '- **milk**' and '- [recipes](url)' stay as plain paragraphs with the marks showing. Only bold and the bare address convert. A Markdown note saves them escaped ('\\## Shopping'), so export shows the marks too.",
+    "change": "On a paste that has only plain text, with Markdown block marks (#, -, 1., >, ```) or [text](url), parse it with the Markdown parser already in the bundle and insert headings, lists and links. Do not convert inside a code block. Ctrl+Shift+V keeps the text as typed. Both note types then save and export the same structure.",
+    "alternative": "Convert only in Markdown notes (tiptap-markdown transformPastedText: true) and leave wikitext notes as they are.",
+    "files": "src/wiki/plugins/tiddly-editor/Editor.tsx (noteExtensions), new paste extension and test"
+   }
+  ],
+  "owner": []
+ },
+ "code-editing-done": {
+  "key": "code-editing-done",
+  "branch": "claude/decide-code-editing-done",
+  "base": "origin/main",
+  "ids": [
+   "editor-51"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "editor-51",
+    "title": "fix(editor): Done stays in view and Escape leaves code editing",
+    "issue": "While a long note is edited as code, 'Done' is about two screens above the end of the text, and Escape leaves the textarea open (reproduced).",
+    "change": "In SourceNote.tid, give the Done row in the edit branch 'sticky top-0 z-10 bg-card py-2' (checked in the app: it stays at the top of the note area). In widgets.tsx, on Escape keydown in the source textarea, run onSourceButton({ param: 'close' }), which already returns focus to the Edit button. The text is saved as it is with Done.",
+    "alternative": "Only make the Done row sticky and leave Escape unused.",
+    "files": "src/wiki/plugins/tiddly-editor/tiddlers/SourceNote.tid, widgets.tsx"
+   }
+  ],
+  "owner": []
+ },
+ "why-code": {
+  "key": "why-code",
+  "branch": "claude/decide-why-code",
+  "base": "origin/main",
+  "ids": [
+   "editor-8"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "editor-8",
+    "title": "fix(editor): say why a note opens as code",
+    "issue": "A note with an inline embed, a definition list or a macro opens as a read view with a lone 'Edit' button on its own row. A click in the text does nothing, and nothing says why this note differs. 'Edit' opens raw code. Checked in the app.",
+    "change": "In view mode, put one row above the text: muted line 'This note has formatting the editor cannot show. Edit it as code.' on the left, the existing button on the right, renamed 'Edit code'. Keep 'Done'. The row wraps on phones.",
+    "alternative": "Only rename the button to 'Edit code' and add no line.",
+    "files": "src/wiki/plugins/tiddly-editor/tiddlers/SourceNote.tid and tests that match 'Edit'"
+   }
+  ],
+  "owner": []
+ },
+ "embed-in-markdown": {
+  "key": "embed-in-markdown",
+  "branch": "claude/decide-embed-in-markdown",
+  "base": "origin/main",
+  "ids": [
+   "editor-45"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "editor-45",
+    "title": "fix(editor): show an embedded note in a Markdown note as an embed, not as your own text",
+    "issue": "In a Markdown note, {{Other note}} draws the other note's text with no frame or name, so it reads as your own lines. One Backspace at the start of the next line removes the embed (reproduced: the saved text loses {{Other}}). An embed of a note that does not exist is invisible. Wikitext notes show a named card with a missing state.",
+    "change": "Render EmbedBlockView with the TransclusionCard and cardSummary that wikitext notes use (drawings stay inline, as showsAsCard does). Open the card by default in Markdown notes, so the content stays visible. Make onEdit optional and pass none, because this block has no fields to edit. Set draggable: true on EmbedBlockSchema so the card's drag handle works. A missing note shows its name and the card's missing label. The saved {{..}} or ![[..]] does not change, so Markdown and export are unaffected.",
+    "alternative": "Keep the content inline without a card, and add only a left rule with the note's name above it, plus 'Note not found' for a missing note.",
+    "files": "src/wiki/plugins/tiddly-editor/markdown-embed.tsx, wikitext/nodes/transclusionCard.tsx, markdown-embed.test.ts"
+   }
+  ],
+  "owner": []
+ },
+ "embed-in-list": {
+  "key": "embed-in-list",
+  "branch": "claude/decide-embed-in-list",
+  "base": "claude/decide-embed-in-markdown",
+  "ids": [
+   "editor-46"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "editor-46",
+    "title": "fix(editor): an embed inside a list, quote or table shows the note's name, not braces",
+    "issue": "'Embed a note' at the end of a list item writes 'Plan the wall{{Plain note}}': raw braces stuck to the last word, with no preview. Quotes and table cells take the same path in insertEmbed. Storing it as text is intended (a block would be lost on save); the way it looks is the problem.",
+    "change": "In insertEmbed, when inserting as text, add a space first if the character before the cursor is not white space. Add a decoration, built like citation-chips.ts, that draws a plain {{Title}} inside a list, quote or table cell (not in code) as an inline chip with the note's name, class 'rounded-[4px] bg-foreground/5 px-1', and shows the source while the cursor touches it. Leave templated and drawing embeds as source. The saved text stays {{Title}}, so Markdown and export are unchanged.",
+    "alternative": "Add only the space before the braces and keep showing the source.",
+    "files": "src/wiki/plugins/tiddly-editor/insert-dialog.tsx, a new embed-chips.ts, Editor.tsx, tests"
+   }
+  ],
+  "owner": []
+ },
+ "open-embed-by-name": {
+  "key": "open-embed-by-name",
+  "branch": "claude/decide-open-embed-by-name",
+  "base": "origin/main",
+  "ids": [
+   "editor-36"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "editor-36",
+    "title": "feat(editor): open an embedded note from its name on the card",
+    "issue": "On the card for {{Project plan}}, a click on the name does not open the note. It turns the card into two fields, 'Tiddler' and 'Template'. The card has drag, expand and pencil, and no way to the note. The known link-follow item covers links in text only.",
+    "change": "Recommended: make the card title a <button> with hover underline and a focus ring that sends tm-navigate to the note through PreviewHost.dispatchEvent. Stop the click and mousedown from selecting the block. The pencil stays the way to the fields. The embed text does not change, so Markdown and export are unaffected.",
+    "alternative": "Keep the title click as edit and add a separate icon button 'Open note' beside the pencil.",
+    "files": "src/wiki/plugins/tiddly-editor/wikitext/nodes/transclusionCard.tsx:83 and the node view that renders it"
+   }
+  ],
+  "owner": []
+ },
+ "embed-recent-first": {
+  "key": "embed-recent-first",
+  "branch": "claude/decide-embed-recent-first",
+  "base": "origin/main",
+  "ids": [
+   "editor-31"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "editor-31",
+    "title": "feat(editor): 'Embed a note' lists recent notes first and says when there are more",
+    "issue": "The list stops at 50 with no sign of it: with 70 'Meeting' notes it ends at 'Meeting 50'. With nothing typed it shows the first 50 by alphabet, so date-named notes fill it.",
+    "change": "Recommended: sort by modified, newest first (!sort[modified]). When more than 50 match, show muted text under the list: '20 more notes. Type more of the title.' (with the real count, and '1 more note.' for one).",
+    "alternative": "Keep alphabetical order and add only the count line.",
+    "files": "src/wiki/plugins/tiddly-editor/insert-dialog.tsx"
+   }
+  ],
+  "owner": []
+ },
+ "run-keeps-place": {
+  "key": "run-keeps-place",
+  "branch": "claude/decide-run-keeps-place",
+  "base": "origin/main",
+  "ids": [
+   "editor-35"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "editor-35",
+    "title": "fix(editor): keep my place and Undo after I click Run",
+    "issue": "Type in a note, then click Run on a filter block. The result is written from outside the editor, so the widget builds a new editor. Checked: focus goes to BODY, the editor element is replaced, the toolbar disappears and can().undo() is false.",
+    "change": "Recommended: in refresh(), when only the text changed outside and the source view is closed, parse the new text (wikitext or Markdown) and call setContent on the live editor, then restore the caret and focus, instead of refreshSelf(). The same path then serves a change from disk, and Undo can then revert that outside change, so it needs a decision.",
+    "alternative": "Keep the rebuild and only restore the caret and focus after Run. Undo history is still lost, but no outside change can be undone by mistake.",
+    "files": "src/wiki/plugins/tiddly-editor/widgets.tsx (refresh, about line 161), Editor.tsx"
+   }
+  ],
+  "owner": []
+ },
+ "empty-macro-block": {
+  "key": "empty-macro-block",
+  "branch": "claude/decide-empty-macro-block",
+  "base": "origin/main",
+  "ids": [
+   "editor-40"
+  ],
+  "note": "The review says: do not remove a block while its own form is being used.",
+  "items": [
+   {
+    "id": "editor-40",
+    "title": "fix(editor): do not leave '<<>>' behind when a new macro block stays empty",
+    "issue": "In a wikitext note, choose Macro Call from the slash menu and click elsewhere without typing. The saved text is 'Some text.\\n\\n<<>>' and the note shows the characters <<>>.",
+    "change": "Recommended: when a macro call block loses focus with an empty name and empty args, delete the node in one transaction, so Undo brings it back. Nothing is left to export.",
+    "alternative": "Keep the block and show it as a muted placeholder 'Empty macro' that can be clicked. The saved text still holds <<>>.",
+    "files": "src/wiki/plugins/tiddly-editor/wikitext/nodes/macroCallBlock.tsx:23"
+   }
+  ],
+  "owner": []
+ },
+ "task-state-under-title": {
+  "key": "task-state-under-title",
+  "branch": "claude/decide-task-state-under-title",
+  "base": "origin/main",
+  "ids": [
+   "editor-28"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "editor-28",
+    "title": "feat(editor): show a note's task state, priority and dates under the title",
+    "issue": "/todo, /priority and /deadline remove the typed command and change nothing you can see in the note, its title area or the Properties list, although the fields are saved. Only org-format notes draw chips; other views such as the Today tile are elsewhere.",
+    "change": "Recommended: when the fields exist, show one quiet line of Badge chips under the title, for example 'TODO', 'Priority A', 'Due Dec 26, 2026', 'Scheduled Dec 26, 2026'. A click on TODO or Priority cycles it; a click on a date opens the date box. The values stay in fields, so the note body and its Markdown do not change; check that Markdown export keeps the fields in front matter.",
+    "alternative": "No new line: show a short confirmation after each command, such as 'Deadline set: Dec 26, 2026'.",
+    "files": "a ViewTemplate part in src/wiki/plugins/tiddly-org (or tiddly-editor); src/build/vite-plugin-tiddlywiki.ts"
+   }
+  ],
+  "owner": []
+ },
+ "search-rows": {
+  "key": "search-rows",
+  "branch": "claude/decide-search-rows",
+  "base": "origin/main",
+  "ids": [
+   "own:rows",
+   "ux-5"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": null,
+    "title": "fix(cmdk): show titles, not ranking labels",
+    "issue": "Pills read 'token_overlap', 'dense_chunk', 'body_phrase'. At 390 px they push the titles out of the row.",
+    "change": "Remove the match-kind pills. Hide the preview below md so the title always fits. Change the heading 'This tiddler: X' (read in code) to 'This note: X'.",
+    "alternative": null,
+    "files": "src/wiki/plugins/tiddly-cmdk/index.tsx:227,311-321"
+   }
+  ],
+  "owner": [
+   "feat(cmdk): show each note as title, content and tags\nThe owner decided this form for a note in the search results, on one line: \"[title] [content ...]  [tags, at most 2, then +N]\".\nDo: title in the normal text colour; after it the plain text preview, muted, filling the space that is left and cut with an ellipsis; at the right edge up to 2 tags as small chips (Badge), then \"+N\" for the rest. The same for rows of both searches. Remove the pills that say how a note matched (\"token_overlap\", \"dense_chunk\", \"body_phrase\"). Hide the preview below the md width so that the title always fits; a long title is cut before the tags are pushed out, and one long tag is cut too. No empty gap when a note has no text or no tags. No system tags ($:/...). Keep the mark for the kind of note. Change the heading \"This tiddler: X\" to \"This note: X\". Screen readers get the title first.\nScreenshots: 1200 px and 390 px, dark too, with notes of 0, 1, 2 and 5 tags, a long title and a note without text."
+  ]
+ },
+ "search-recent": {
+  "key": "search-recent",
+  "branch": "claude/decide-search-recent",
+  "base": "claude/decide-search-rows",
+  "ids": [
+   "find-12"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "find-12",
+    "title": "feat(cmdk): open the search menu on your recent notes",
+    "issue": "With nothing typed, the first highlighted row is 'Hide details panel', so Enter hides the panel. Notes follow the commands in A to Z order, so journal dates lead and a note written today can be last.",
+    "change": "For an empty query show a 'Recent' group first: the 5 most recently modified notes, newest first, with the first highlighted. Then 'Actions', then 'View', then 'Notes' without those five. Sort with the date key from the sort-order fix, not String(date). Typed queries behave as now.",
+    "alternative": "Build 'Recent' from the notes last opened ($:/HistoryList), after checking that the app's navigation fills it.",
+    "files": "src/wiki/plugins/tiddly-cmdk/search-entries.ts; src/wiki/plugins/tiddly-cmdk/index.tsx"
+   }
+  ],
+  "owner": []
+ },
+ "search-limit-line": {
+  "key": "search-limit-line",
+  "branch": "claude/decide-search-limit-line",
+  "base": "claude/decide-search-recent",
+  "ids": [
+   "find-26"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "find-26",
+    "title": "feat(cmdk): the search menu says when it shows only the first 25 notes",
+    "issue": "With 40 'Meeting NN' notes, the list ends at 'Meeting 25' with no hint that there are more.",
+    "change": "Recommended: when the query is not empty and more notes match than are listed, add a non-selectable last line in text-xs text-muted-foreground: 'Showing the first 25 notes. Type more to narrow the list.' Give no total, because related-note results and text matches are counted differently.",
+    "alternative": "Raise the limit to 100 for title matches and let the list scroll.",
+    "files": "src/wiki/plugins/tiddly-cmdk/index.tsx"
+   }
+  ],
+  "owner": []
+ },
+ "search-notes-before-new": {
+  "key": "search-notes-before-new",
+  "branch": "claude/decide-search-notes-before-new",
+  "base": "origin/main",
+  "ids": [
+   "ux-41"
+  ],
+  "note": "#841 and #842 are open and touch the same file: keep the change small.",
+  "items": [
+   {
+    "id": null,
+    "title": "feat(cmdk): an existing note comes before 'New'",
+    "issue": "Typing 'Zettel' and Enter creates a note although 'Zettel one' exists.",
+    "change": "Recommend the Notes group above Actions when the query matches a title.",
+    "alternative": "Keep the order but highlight the first matching note.",
+    "files": "src/wiki/plugins/tiddly-cmdk/index.tsx:275-345"
+   }
+  ],
+  "owner": []
+ },
+ "search-offer-new-note": {
+  "key": "search-offer-new-note",
+  "branch": "claude/decide-search-offer-new-note",
+  "base": "claude/decide-search-notes-before-new",
+  "ids": [
+   "find-13"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "find-13",
+    "title": "feat(cmdk): when nothing matches, offer a new note with that name",
+    "issue": "A query with no match shows an empty 'Notes' heading, 'No results found.' and a '↵ open' hint with nothing to open.",
+    "change": "Do not render the Notes group when it is empty. When no row matches and the search has finished, show one highlighted row 'New note “qqqzz”' with the footer hint '↵ create'. It passes the typed title with NEW_NOTE_EVENT, and the shell creates and opens that note as a plain note.",
+    "alternative": "Add nothing: hide the empty heading and the '↵ open' hint, and say 'No notes match “qqqzz”.'",
+    "files": "src/wiki/plugins/tiddly-cmdk/index.tsx; src/wiki/plugins/lib/note-types.ts; src/wiki/template-src/tiddly-shell.tsx"
+   }
+  ],
+  "owner": []
+ },
+ "search-tags": {
+  "key": "search-tags",
+  "branch": "claude/decide-search-tags",
+  "base": "origin/main",
+  "ids": [
+   "own:tagsearch"
+  ],
+  "note": "",
+  "items": [],
+  "owner": [
+   "feat(search): find notes by their tags too\nThe owner: \"search should also account for tags. For example, if named Hello and tagged spice, then the user should find the note if searching with the text 'hello spice' or 'spice he'.\"\nDo: split the query into words; a note matches when every word is found in its title or its tags, in any order, and the last word (which is still being typed) may be only the start of a word there; earlier words match from the start of a word too. Text matches keep working as now, and a note may also match with some words in the text. Rank: all words in title and tags first, title before tags, then today's order. Case and accents are ignored if the present search does that. Both searches need it: the quick one in the browser (tiddly-cmdk/index.tsx and search-entries.ts) and the Rust one (src-tauri/src/rag.rs, which has tags but reads a tag with spaces such as [[two words]] as two broken words: use the parser in app_core/obsidian.rs or its like; if the saved index changes, raise RAG_VERSION). Put the match rule in one small pure function on each side with the same table of test cases, \"hello spice\" and \"spice he\" among them. No system tags. The web app uses the same Rust core (src-tauri/web-core): check that it builds.\nAnother branch changes the rows of the results, so keep the change in tiddly-cmdk/index.tsx small.\nScreenshot: \"spice he\" typed, with the note Hello found first."
+  ]
+ },
+ "search-go-to-page": {
+  "key": "search-go-to-page",
+  "branch": "claude/decide-search-go-to-page",
+  "base": "origin/main",
+  "ids": [
+   "ux-42"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": null,
+    "title": "feat(cmdk): go to any page from the menu",
+    "issue": "It says 'run a command' but 'settings', 'trash' or 'dark' find nothing.",
+    "change": "Recommend a 'Go to' group (Home, All, Inbox, Journal, Calendar, Zettelkasten, Graph, Trash, Settings) and 'Switch to dark/light'.",
+    "alternative": "Change the placeholder to 'Search notes or create one…'.",
+    "files": "src/wiki/plugins/tiddly-cmdk/index.tsx:157; src/wiki/template-src/tiddly-shell.tsx"
+   }
+  ],
+  "owner": []
+ },
+ "search-phone-close": {
+  "key": "search-phone-close",
+  "branch": "claude/decide-search-phone-close",
+  "base": "origin/main",
+  "ids": [
+   "find-14"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "find-14",
+    "title": "fix(cmdk): a Close button instead of key hints on a phone",
+    "issue": "At 390 px the menu says '↵ open' and 'esc close' and has no button at all (0 buttons in the dialog). Only a tap outside closes it.",
+    "change": "Hide the footer on touch or narrow screens (max-md:hidden pointer-coarse:hidden). There, show a ghost Button 'Close' wrapped in DialogClose beside the input, at least 44 px tall.",
+    "alternative": "Keep the footer on touch screens and replace the two key hints with a full-width 'Close' button.",
+    "files": "src/wiki/plugins/tiddly-cmdk/index.tsx"
+   }
+  ],
+  "owner": []
+ },
+ "plugin-off-no-dead-button": {
+  "key": "plugin-off-no-dead-button",
+  "branch": "claude/decide-plugin-off-no-dead-button",
+  "base": "origin/main",
+  "ids": [
+   "find-44"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "find-44",
+    "title": "fix(cmdk,tag-editor): turning a plugin off leaves no 'Undefined widget' text or dead search button",
+    "issue": "Both plugins have an off switch in Settings. With $:/config/Plugins/Disabled/... = yes and a reload (set directly, not by clicking the switch), every page prints \"Undefined widget 'tiddly-cmdk'\", and each edit view prints \"Undefined widget 'tiddly-tag-editor'\" where the tags were. The header search button stays and opens nothing (0 dialogs).",
+    "change": "Render <$tiddly-cmdk/> only when [[$:/plugins/tiddly-cmdk/cmdk.js]is[shadow]], and show the header search button only then (same kind of check as hasView for Graph). In EditTemplate/tags apply the same test for $:/plugins/tiddly-tag-editor/tag-editor.js, with a fallback of <$edit-text tiddler=<<currentTiddler>> field=\"tags\" tag=\"input\" placeholder=\"Tags, separated by spaces\"/> and aria-label 'Tags'.",
+    "alternative": "Hide the tags row entirely when the tag editor is off, so no plain field is added. Tags then cannot be edited until it is on again.",
+    "files": "src/wiki/template-src/layout/tiddlers/PageTemplate.tid; src/wiki/template/tiddlers/$__core_ui_EditTemplate_tags.tid; src/wiki/template-src/tiddly-shell.tsx (header search button, ~line 660)"
+   }
+  ],
+  "owner": []
+ },
+ "all-remembers-filter": {
+  "key": "all-remembers-filter",
+  "branch": "claude/decide-all-remembers-filter",
+  "base": "origin/main",
+  "ids": [
+   "find-9"
+  ],
+  "note": "#838 (sort select on All) is open and touches the same file: the chosen sort order can stay out.",
+  "items": [
+   {
+    "id": "find-9",
+    "title": "fix(all): your filter is still there when you come back from a note",
+    "issue": "The title filter and chosen tags live in component state, so opening a note and returning to All clears both.",
+    "change": "Keep query and activeTags in module variables for the session: use them as the initial state and write them on each change. Drop a chosen tag that no longer exists on any note. A reload or wiki switch starts empty.",
+    "alternative": "Store them in a $:/temp/tiddly/all tiddler, so other widgets can read or reset them.",
+    "files": "src/wiki/plugins/tiddly-all/all-view.tsx"
+   }
+  ],
+  "owner": []
+ },
+ "all-keeps-place": {
+  "key": "all-keeps-place",
+  "branch": "claude/decide-all-keeps-place",
+  "base": "claude/decide-all-remembers-filter",
+  "ids": [
+   "find-25"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "find-25",
+    "title": "feat(all): coming back from a note keeps your place and open previews",
+    "issue": "Open a preview far down the list, press 'Open', then go back to All. The list starts at the top and every preview is closed. The planned filter memory keeps only the query and the tags.",
+    "change": "Recommended: in module state, keep the set of open titles and the scroll offset of the story scroller, and restore both on mount. Keep it for the session only, per wiki load. It can share the module state of the filter-memory change.",
+    "alternative": "Restore only the scroll position and leave previews closed.",
+    "files": "src/wiki/plugins/tiddly-all/all-view.tsx"
+   }
+  ],
+  "owner": []
+ },
+ "all-short-tag-filters": {
+  "key": "all-short-tag-filters",
+  "branch": "claude/decide-all-short-tag-filters",
+  "base": "origin/main",
+  "ids": [
+   "find-7"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "find-7",
+    "title": "feat(all): keep the tag filters short so notes stay on screen",
+    "issue": "With about 140 tags, 13 lines of tag buttons sit above the first note at 1280 px. At 390 px, typing in the title filter changes nothing visible.",
+    "change": "Show the 8 most used tags plus any chosen ones, then a Button 'All tags (139)' with aria-expanded that shows the full list. When the list is open the button reads 'Fewer tags'. With 8 tags or fewer, show no button.",
+    "alternative": "Show only the chosen tags and a 'Filter by tag' control that uses the existing MultiSelect search popover.",
+    "files": "src/wiki/plugins/tiddly-all/all-view.tsx; all-core.ts (count tags by use) and its test"
+   }
+  ],
+  "owner": []
+ },
+ "all-title-opens": {
+  "key": "all-title-opens",
+  "branch": "claude/decide-all-title-opens",
+  "base": "origin/main",
+  "ids": [
+   "find-8"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "find-8",
+    "title": "feat(all): click a note's title to open it",
+    "issue": "Clicking a title on All only unfolds a preview. Opening the note takes a second click on 'Open'.",
+    "change": "Make the title its own button that opens the note, with hover:underline and focus-visible:ring-2 ring-ring. The chevron becomes a separate button with aria-label 'Show preview' or 'Hide preview' and aria-expanded that unfolds the preview.",
+    "alternative": "Keep click-to-preview on the row and add a visible 'Open' button at the right of each collapsed row.",
+    "files": "src/wiki/plugins/tiddly-all/all-view.tsx and its tests"
+   }
+  ],
+  "owner": []
+ },
+ "all-export-list": {
+  "key": "all-export-list",
+  "branch": "claude/decide-all-export-list",
+  "base": "origin/main",
+  "ids": [
+   "files-20"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "files-20",
+    "title": "feat(docs): export the notes listed on the All page",
+    "issue": "Export exists only in one note's menu, so many notes cannot be exported at once. All has no selection or export.",
+    "change": "Add a bordered Button 'Export these notes' on All that acts on the filtered list. It opens the same dialog titled 'Export N notes' and writes one file per note, with progress. Keep it under 300 lines and leave the command menu entry for later.",
+    "alternative": "Leave export to one note at a time.",
+    "files": "src/wiki/plugins/tiddly-docs/export-dialog.tsx, index.tsx, src/wiki/template/tiddlers/$__plugins_tiddly-all_ui_AllView.tid"
+   }
+  ],
+  "owner": []
+ },
+ "undo-notice": {
+  "key": "undo-notice",
+  "branch": "claude/decide-undo-notice",
+  "base": "origin/main",
+  "ids": [
+   "ux-13"
+  ],
+  "note": "Build this first: other sessions stack on this branch. One small shared notice in src/wiki/plugins/lib that any plugin can call with a text and an optional action (Undo, Open). Push the branch as soon as the review passes.",
+  "items": [
+   {
+    "id": null,
+    "title": "feat: say what happened, with Undo, after Trash and Inbox actions",
+    "issue": "Move to trash can leave a blank page with no message. Done, Snooze and Trash in Inbox remove cards silently.",
+    "change": "Recommend one small notice (role=status, Button 'Undo', 8 s) in plugins/lib, no new library. Texts: 'Moved “Meeting notes” to Trash', 'Marked done', 'Snoozed until tomorrow, 10:52 AM'. Snoozed cards show 'Back tomorrow, 10:52 AM'. House rule: Undo when it can be undone, ask when it cannot.",
+    "alternative": "A message with no Undo that names where the note went.",
+    "files": "src/wiki/plugins/lib/notice.ts, components/notice.tsx (new); tiddly-trash/index.ts:217; tiddly-inbox/index.ts"
+   }
+  ],
+  "owner": []
+ },
+ "trash-restore-stays": {
+  "key": "trash-restore-stays",
+  "branch": "claude/decide-trash-restore-stays",
+  "base": "claude/decide-undo-notice",
+  "ids": [
+   "keep-9"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "keep-9",
+    "title": "fix(trash): restoring a note keeps you where you are in Trash",
+    "issue": "Restore opens the note above Trash and the details panel opens. The Trash card moves from y 95 to 353 and narrows from 1000 to 696 px, so the next row is somewhere else.",
+    "change": "In the Trash list, restore without opening: leave $:/StoryList as it is and remove only the row. Put 'Open' on the restore notice that the planned Trash notice PR adds.",
+    "alternative": "Still open the restored note, but add it after Trash in $:/StoryList so Trash stays on top.",
+    "files": "src/wiki/plugins/tiddly-trash/index.ts (restoreTitles, addTitleToStoryTop)"
+   }
+  ],
+  "owner": []
+ },
+ "trash-renamed-restore": {
+  "key": "trash-renamed-restore",
+  "branch": "claude/decide-trash-renamed-restore",
+  "base": "claude/decide-trash-restore-stays",
+  "ids": [
+   "keep-40"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "keep-40",
+    "title": "fix(trash): say when a restored note gets a new name",
+    "issue": "If another note has taken the title, Restore brings the old one back as 'Plain note (from trash)' and says nothing about why; [[Plain note]] links now go to the newer note. Today the restored note opens, so the new name can at least be seen. The settled 'restore keeps you in Trash' change takes that away.",
+    "change": "Recommended: restoreTitles returns the pairs it renamed. When a name changed, show a role=status line with an 'Open' Button: 'Restored as “Plain note (from trash)”. Another note is already named “Plain note”.' For several: '2 notes were restored under new names because their names were taken.' Put it in the planned Trash restore notice, or above the table if that has not landed.",
+    "alternative": "Keep the silent rename and open the restored note only when its name had to change.",
+    "files": "src/wiki/plugins/tiddly-trash/index.ts:163-190 and the two Restore handlers in renderList"
+   }
+  ],
+  "owner": []
+ },
+ "trash-newest-first": {
+  "key": "trash-newest-first",
+  "branch": "claude/decide-trash-newest-first",
+  "base": "origin/main",
+  "ids": [
+   "keep-5"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "keep-5",
+    "title": "fix(trash): the newest deletion is at the top",
+    "issue": "listTrashedTitles sorts by title, so the note just thrown away can be anywhere. With 200 notes, 'Meeting notes 2' sits between 199 and 20.",
+    "change": "Sort by trashedAt, newest first: Object.keys(store.items).sort((a, b) => store.items[b].trashedAt.localeCompare(store.items[a].trashedAt)). Update trash-core.test.ts and run npm run verify for stale generated files.",
+    "alternative": "Keep the title order and add a 'Sort' NativeSelect with 'Newest first' (default) and 'Name (A to Z)'.",
+    "files": "src/wiki/plugins/tiddly-trash/trash-core.ts, trash-core.test.ts"
+   }
+  ],
+  "owner": []
+ },
+ "trash-search": {
+  "key": "trash-search",
+  "branch": "claude/decide-trash-search",
+  "base": "claude/decide-trash-newest-first",
+  "ids": [
+   "keep-7"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "keep-7",
+    "title": "feat(trash): search the notes in Trash",
+    "issue": "200 trashed notes make one unpaged table with no filter. The column headings (position: static) and the bulk actions scroll away.",
+    "change": "From 10 notes, add a field 'Search trash' (styled as the shadcn Input, kept outside the part that is rebuilt so it holds focus) that filters by title and text. With no result show 'No notes match'. Ticked rows that are filtered out are not acted on.",
+    "alternative": "Only make the headings and bulk actions sticky.",
+    "files": "src/wiki/plugins/tiddly-trash/index.ts"
+   }
+  ],
+  "owner": []
+ },
+ "trash-preview-line": {
+  "key": "trash-preview-line",
+  "branch": "claude/decide-trash-preview-line",
+  "base": "origin/main",
+  "ids": [
+   "keep-6"
+  ],
+  "note": "The shared helper is src/wiki/plugins/lib/snippet.ts (notePreview).",
+  "items": [
+   {
+    "id": "keep-6",
+    "title": "feat(trash): see what a note says before you restore or delete it",
+    "issue": "A row has only a title and a time. The title is plain text. Two notes with similar names can be told apart only by restoring one.",
+    "change": "Under each title add one truncated muted line (12px) with the first words as plain text, then the tags. Use the plain-snippet helper that the planned previews PR moves to plugins/lib, so Markdown notes show words, and PDF, drawing and image notes show their kind.",
+    "alternative": "Make the title a button that opens a read-only preview below the row.",
+    "files": "src/wiki/plugins/tiddly-trash/index.ts (renderList)"
+   }
+  ],
+  "owner": []
+ },
+ "trash-menu-item-apart": {
+  "key": "trash-menu-item-apart",
+  "branch": "claude/decide-trash-menu-item-apart",
+  "base": "origin/main",
+  "ids": [
+   "keep-15"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "keep-15",
+    "title": "fix(ui): set Move to trash apart at the end of the note menu",
+    "issue": "The note menu is 18 rows (554 px) with no separator. 'Move to trash' is 17th, between 'Remind me about this' and 'Convert to Zettel', in the same ink as the rest.",
+    "change": "Draw 'Move to trash' last, after a 1px separator (var(--color-line), role=separator), with text and icon in var(--color-danger). Keep its pin star and the arrow-key order.",
+    "alternative": "Group the whole menu with separators: edit and copy; export, preview and history; reminders and stage; view actions; Move to trash.",
+    "files": "src/wiki/template/tiddlers/$__core_ui_Buttons_more-tiddler-actions.tid, src/wiki/template-src/layout/tiddlers/app.css, note-menu.test.ts"
+   }
+  ],
+  "owner": []
+ },
+ "trash-from-edit-mode": {
+  "key": "trash-from-edit-mode",
+  "branch": "claude/decide-trash-from-edit-mode",
+  "base": "claude/decide-undo-notice",
+  "ids": [
+   "keep-49"
+  ],
+  "note": "Never silent: use the Undo notice.",
+  "items": [
+   {
+    "id": "keep-49",
+    "title": "fix(trash): the trash can in edit mode moves the note to Trash",
+    "issue": "With Trash on, the note menu offers only 'Move to trash'. In edit mode the same trash can icon beside Done opens 'Delete \"Plain note\"? It does not go to Trash, so you cannot restore it from there.' and deletes the note for good.",
+    "change": "Recommended: while the Trash plugin is on, the edit toolbar's button for an existing note moves the original to Trash and discards the draft, with tooltip and aria-label 'Move to trash' and no question. A new note that was never saved, a system note, and a wiki with Trash off keep today's behaviour. Needs the user's decision.",
+    "alternative": "Keep permanent delete but hide this button in edit mode while Trash is on. Users then leave Edit and use 'Move to trash' in the menu.",
+    "files": "src/wiki/template/tiddlers/$__core_ui_EditTemplate_controls.tid (or an override of the EditToolbar delete button); src/wiki/plugins/tiddly-trash/index.ts; tests/core-confirm.test.tsx"
+   }
+  ],
+  "owner": []
+ },
+ "inbox-one-line": {
+  "key": "inbox-one-line",
+  "branch": "claude/decide-inbox-one-line",
+  "base": "origin/main",
+  "ids": [
+   "own:inboxlist"
+  ],
+  "note": "#808 (tags chosen in Inbox become real tags) and #807 (previews show words) are on main.",
+  "items": [],
+  "owner": [
+   "feat(inbox): show each item on one line and expand it on click\nThe owner decided (src/wiki/plugins/tiddly-inbox/index.ts, renderList): \"show the list of items in the inbox as list items. Show each item as a single line: [title] [content ...]     [action buttons]. Content is rendered as subtext. Remove the bolding of each item. Expand each item on click, where content then gets rendered on expansion of the collapsible list item. Reorder icons: trash, snooze, tag, check. Hide trash, snooze and tag, and only show them on hover of the item.\"\nDo: a real list (ul and li) with hairlines between items instead of cards. Title in normal weight, then the plain text preview, smaller and muted, cut with an ellipsis; the actions at the right edge in the order trash, snooze, tag, check. Check (\"Done\") is always visible. The other three appear on hover, on keyboard focus within the item, while its tag picker is open and while it is expanded, without moving the text (keep their room or lay them over the end of the preview). A phone has no hover: there they show when the item is expanded, and only Check on the closed line. Click on the line expands it, a click again closes it: a button with aria-expanded that also works with Enter and Space. The expanded part renders the note's content as the app renders a note for reading (not raw text; wikitext, Markdown and drawings; a binary note says what it is), with its tags as chips and an \"Open note\" button, since a click on the item no longer opens the note. The buttons do not toggle the item. The open state survives a refresh of the list, also when another item is triaged, and the focus goes to the next item after an action. The same list serves the Snoozed tab.\nThe icon buttons keep their names for screen readers and get a tooltip or title. Use the repo's Lucide icons and tokens. Another branch, claude/fix-inbox-tags, changes openTagPicker in the same file: do not touch that function.\nScreenshots: list at rest, one item hovered, one expanded, dark, and 390 px closed and expanded."
+  ]
+ },
+ "inbox-newest-first": {
+  "key": "inbox-newest-first",
+  "branch": "claude/decide-inbox-newest-first",
+  "base": "claude/decide-inbox-one-line",
+  "ids": [
+   "capture-4"
+  ],
+  "note": "The owner decided the form of a line: [title] [content ...] [action buttons]. Put the date where it fits that line.",
+  "items": [
+   {
+    "id": "capture-4",
+    "title": "feat(inbox): newest notes first, with their date",
+    "issue": "Both tabs use sort[title] and cards show no date. A note just captured landed 4th of 18, between date titles and 'Embeds note'.",
+    "change": "Recommended: use !sort[created] in listInboxTitles and listSnoozedTitles, and add a muted 12px date under each title: 'Today, 1:07 PM', else 'Dec 23, 2026' (the shared date helper already planned). The Home tile then lists the three newest.",
+    "alternative": "Keep the name order and add only the date.",
+    "files": "src/wiki/plugins/tiddly-inbox/inbox-core.ts, index.ts, inbox-core.test.ts"
+   }
+  ],
+  "owner": []
+ },
+ "inbox-snooze-back": {
+  "key": "inbox-snooze-back",
+  "branch": "claude/decide-inbox-snooze-back",
+  "base": "claude/decide-inbox-newest-first",
+  "ids": [
+   "capture-3"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "capture-3",
+    "title": "feat(inbox): bring a snoozed note back",
+    "issue": "The Snoozed tab has the same four actions as Inbox. None returns the note; Snooze only sets a new time 24 hours from now.",
+    "change": "Recommended: on the Snoozed tab, replace Snooze with 'Back to inbox' (lucide Inbox icon, same button style) that deletes inbox-snooze-until and saves.",
+    "alternative": "Keep Snooze and add 'Back to inbox' as a fifth action.",
+    "files": "src/wiki/plugins/tiddly-inbox/index.ts"
+   }
+  ],
+  "owner": []
+ },
+ "inbox-keeps-place": {
+  "key": "inbox-keeps-place",
+  "branch": "claude/decide-inbox-keeps-place",
+  "base": "claude/decide-inbox-one-line",
+  "ids": [
+   "capture-42"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "capture-42",
+    "title": "feat(inbox): come back to the Inbox where you left it",
+    "issue": "With 49 notes, open a card halfway down and click Inbox in the sidebar: the list starts at the top again (confirmed: the next card moved from mid-screen to y=5000). The chosen tab also resets, because inboxTab lives on the widget instance (read in code).",
+    "change": "Keep two module variables in the inbox plugin: lastTab and lastOpenedTitle, set by the card and title clicks. On the next render, restore the tab and, after the list is in the page (requestAnimationFrame), call scrollIntoView({block:'center'}) on the card with that data-tiddly-title. If it is gone, use the card at the same index. Then clear it.",
+    "alternative": "Restore only the chosen tab, and leave the list at the top.",
+    "files": "src/wiki/plugins/tiddly-inbox/index.ts and its test. About 50 lines."
+   }
+  ],
+  "owner": []
+ },
+ "tag-multi-select": {
+  "key": "tag-multi-select",
+  "branch": "claude/decide-tag-multi-select",
+  "base": "origin/main",
+  "ids": [
+   "own:multiselect",
+   "ux-10"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": null,
+    "title": "fix(tag-editor): show every chosen tag, new ones included",
+    "issue": "A newly created tag shows no chip because chips come from the old option list. Beyond three tags the rest hide behind '+2', with no remove control.",
+    "change": "Draw chips from the selected values and add missing ones to the options. Wrap all chips. Give each an x named 'Remove tag <name>', a sibling of the trigger rather than a button inside it.",
+    "alternative": null,
+    "files": "src/wiki/plugins/components/multi-select.tsx"
+   }
+  ],
+  "owner": [
+   "feat(tag-editor): type into the tag field and remove tags by their chip\nThe owner decided: \"use a multi-select like https://shadcn-multi-select-component.vercel.app/ that allows selecting multiple by typing into the input, adding each as chips into the select. Make this a generic component across the app. Each chip should have an x to remove it from the input.\"\nDo: rework src/wiki/plugins/components/multi-select.tsx into a generic component, written with the parts of the repo (cmdk, Popover, Badge); add no dependency, you may look at that page for its behaviour. The field itself holds the chips and a text input: typing filters the options below, Enter or a click adds the highlighted one as a chip and clears the text, an option that is already chosen shows a check and is removed by choosing it again, a new word can be created if the caller allows it (prop), Backspace in the empty input removes the last chip, Esc closes only the list, Tab leaves the field. Each chip has an x, a real button named \"Remove <label>\", not inside another button. All chips show and wrap; no \"+2\". A value that is missing from the options still gets a chip (that is the bug where a new tag seems lost). Nothing in it is about tags: texts such as \"Search tags...\" and \"Create tag\" come from props. Generic value, options with label, value and optionally an icon or a group, controlled or with a default, disabled state, works in a dialog and in a narrow panel.\nThen use it in the tag editor, and find the other places in src/ and src/wiki/plugins that choose several values from a list with their own controls (name them in your report with file and line). Convert only those where the change is small and clearly better, not the tag picker of Inbox, which another branch changes. Tags with spaces, brackets, slashes and other scripts must survive.\nScreenshots: empty, focused with the list open, three chips with typed text, twelve chips wrapping, 390 px, dark."
+  ]
+ },
+ "tag-enter-picks-match": {
+  "key": "tag-enter-picks-match",
+  "branch": "claude/decide-tag-enter-picks-match",
+  "base": "claude/decide-tag-multi-select",
+  "ids": [
+   "find-5"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "find-5",
+    "title": "fix(tag-editor): Enter picks the tag you were typing, not a new half-typed one",
+    "issue": "Typing 'proj' when 'project' exists highlights 'Create tag “proj”' first, so Enter adds a junk tag.",
+    "change": "Order the rows as: matching tags not yet on the note, then 'Create tag “proj”', then matching tags already on the note (so Enter never removes a tag by surprise). Set shouldFilter={false} on the Command; the component already filters, and cmdk's own scoring would otherwise sort the exact-text Create row back to the top. Create is first when no unchosen tag matches.",
+    "alternative": "Keep the Create row at the top but start the highlight on the first matching tag, using a controlled cmdk value.",
+    "files": "src/wiki/plugins/components/multi-select.tsx and its test"
+   }
+  ],
+  "owner": []
+ },
+ "inbox-find-or-create-tag": {
+  "key": "inbox-find-or-create-tag",
+  "branch": "claude/decide-inbox-find-or-create-tag",
+  "base": "claude/decide-tag-enter-picks-match",
+  "ids": [
+   "capture-7"
+  ],
+  "note": "Stacked on the new multi-select. The one-line Inbox is another branch: keep the change to the tag picker function.",
+  "items": [
+   {
+    "id": "capture-7",
+    "title": "feat(inbox): find or create a tag while sorting",
+    "issue": "The Inbox picker is a hand-built div with native checkboxes and two borderless text buttons. It lists only existing tags, with no search and no way to make a new one.",
+    "change": "Recommended: render components/multi-select.tsx (the tag editor's list, which already filters and shows 'Create tag “name”') for the card's tags, in place of the hand-built box. Writing to the real 'tags' field stays with the planned tags fix.",
+    "alternative": "Keep the box and add only a text field 'New tag' above the list.",
+    "files": "src/wiki/plugins/tiddly-inbox/index.ts (small React mount)"
+   }
+  ],
+  "owner": []
+ },
+ "tag-add-without-edit": {
+  "key": "tag-add-without-edit",
+  "branch": "claude/decide-tag-add-without-edit",
+  "base": "claude/decide-tag-multi-select",
+  "ids": [
+   "ux-46"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": null,
+    "title": "feat(tag-editor): add a tag without entering Edit",
+    "issue": "Notes are edited in place, but tagging needs '...', Edit, and a draft form with Type and field rows.",
+    "change": "Recommend the tag picker under the title in the normal view, labelled 'Add tag', writing to the note.",
+    "alternative": "An 'Add tag' button by 'No tags' in the right panel.",
+    "files": "src/wiki/plugins/tiddly-tag-editor/index.tsx; a view-template tiddler"
+   }
+  ],
+  "owner": []
+ },
+ "inbox-no-app-notes": {
+  "key": "inbox-no-app-notes",
+  "branch": "claude/decide-inbox-no-app-notes",
+  "base": "origin/main",
+  "ids": [
+   "ux-12"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": null,
+    "title": "fix(inbox): leave app-made notes out",
+    "issue": "Journal entries, events, PDF highlights, empty outline lines and the welcome note all count as unsorted, so the badge means nothing.",
+    "change": "Recommend excluding notes tagged Journal, CalendarEvent or pdf-annotation, outline lines (outline-parent) with no text, and GettingStarted. Empty text: 'Inbox is empty. New notes appear here until you sort them.'",
+    "alternative": "Also leave out every note that has a tag.",
+    "files": "src/wiki/plugins/tiddly-inbox/inbox-core.ts and tests"
+   }
+  ],
+  "owner": []
+ },
+ "inbox-not-left-empty": {
+  "key": "inbox-not-left-empty",
+  "branch": "claude/decide-inbox-not-left-empty",
+  "base": "origin/main",
+  "ids": [
+   "capture-41"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "capture-41",
+    "title": "fix(inbox): after 'Done' or 'Snooze' on an open note, you are not left on an empty page",
+    "issue": "A note opened from Inbox is the only open view. Mark done from its menu closes it and leaves only '0 open · 18 in workspace', with no message and no way to the next note. Snooze removes the note from the story the same way (read in code).",
+    "change": "In the invokeAction of MarkDoneWidget and SnoozeInboxWidget, if $:/StoryList is empty after the removals, dispatch tm-navigate to $:/plugins/tiddly-inbox/ui/InboxView. If other notes are open, do nothing. The planned 'Marked done' notice with Undo then shows over the Inbox.",
+    "alternative": "Stay on the empty page and add an 'Open Inbox' button to the planned notice.",
+    "files": "src/wiki/plugins/tiddly-inbox/index.ts, tests/plugins/tiddly-inbox.test.tsx. About 40 lines."
+   }
+  ],
+  "owner": []
+ },
+ "inbox-mark-all-done": {
+  "key": "inbox-mark-all-done",
+  "branch": "claude/decide-inbox-mark-all-done",
+  "base": "claude/decide-undo-notice",
+  "ids": [
+   "capture-55"
+  ],
+  "note": "Use the Undo notice: marking done can be undone.",
+  "items": [
+   {
+    "id": "capture-55",
+    "title": "feat(inbox): mark all notes done at once",
+    "issue": "The Inbox holds every note that is not sorted yet (49 in the capture, more after a folder import). The only ways out are Done, Snooze and Trash on one card at a time.",
+    "change": "Recommended: on the Inbox tab only, from 2 notes, a bordered default button 'Mark all done' beside the count. Ask first with confirmInWiki: title 'Mark 49 notes done?', text 'They all leave the Inbox. You cannot undo this here.', action 'Mark done'. That dialog's action button is red, so check the look. Use the planned Undo notice instead if it has landed. Run triageToArchive for each listed title and save once. Saving many notes is slow, a cost that is already known.",
+    "alternative": "Add a checkbox to each card and show 'Mark 3 notes done' only when something is ticked. It is safer but takes more code.",
+    "files": "src/wiki/plugins/tiddly-inbox/index.ts and its tests"
+   }
+  ],
+  "owner": []
+ },
+ "event-end-date": {
+  "key": "event-end-date",
+  "branch": "claude/decide-event-end-date",
+  "base": "origin/main",
+  "ids": [
+   "calendar-4"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "calendar-4",
+    "title": "feat(calendar): an event has an end date, so saving does not cut it short",
+    "issue": "Open the several-day all-day 'Conference in Lisbon' and press Save unchanged: it becomes one day. An overnight event (22:00 to 07:00) saved unchanged ends before it starts. The form has one 'Date' field.",
+    "change": "Recommended: relabel 'Date' to 'Starts' and add a date field 'Ends', filled from event.end (minus one day for all-day) and used in formToDraft. Changing Starts moves Ends by the same amount. Land with or after the known End-field layout and end-after-start fixes, which touch the same row.",
+    "alternative": "No new field: keep the stored length of the event and move the end with the start date.",
+    "files": "src/wiki/plugins/tiddly-calendar/calendar.tsx:105-152 and 205-245"
+   }
+  ],
+  "owner": []
+ },
+ "event-end-after-start": {
+  "key": "event-end-after-start",
+  "branch": "claude/decide-event-end-after-start",
+  "base": "claude/decide-event-end-date",
+  "ids": [
+   "ux-20"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": null,
+    "title": "fix(calendar): an event cannot end before it starts",
+    "issue": "3 PM to 2 PM is saved without a word.",
+    "change": "Recommend that changing Start moves End to keep the duration. If End is not after Start, show 'End must be after start' and keep the dialog open.",
+    "alternative": "Read an earlier End as the next day and label it '(next day)'.",
+    "files": "src/wiki/plugins/tiddly-calendar/calendar.tsx"
+   }
+  ],
+  "owner": []
+ },
+ "events-from-today": {
+  "key": "events-from-today",
+  "branch": "claude/decide-events-from-today",
+  "base": "origin/main",
+  "ids": [
+   "ux-21"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": null,
+    "title": "feat(calendar): the event list starts at today",
+    "issue": "Old imported events sit above Today.",
+    "change": "Recommend showing today onwards, with a button 'Show past events' above the list.",
+    "alternative": "Keep all events and scroll to Today on open.",
+    "files": "src/wiki/plugins/tiddly-calendar/calendar.tsx"
+   }
+  ],
+  "owner": []
+ },
+ "running-events-today": {
+  "key": "running-events-today",
+  "branch": "claude/decide-running-events-today",
+  "base": "claude/decide-events-from-today",
+  "ids": [
+   "calendar-14"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "calendar-14",
+    "title": "feat(calendar): a running multi-day event shows under Today with its end date",
+    "issue": "A conference that runs today is listed only under 'Yesterday' and reads 'All day', with no end date.",
+    "change": "Recommended: the card reads 'All day, until Dec 29' (last day, since the stored end is exclusive), and an event that started earlier and has not ended is listed under Today. Do this with the planned 'list starts at today' pull request, so a running event is not hidden.",
+    "alternative": "Only add the 'until' date and keep the event under its start day.",
+    "files": "src/wiki/plugins/tiddly-calendar/calendar-reminders.ts:100-111, calendar-core.ts:226-232"
+   }
+  ],
+  "owner": []
+ },
+ "ask-before-deleting": {
+  "key": "ask-before-deleting",
+  "branch": "claude/decide-ask-before-deleting",
+  "base": "origin/main",
+  "ids": [
+   "own:askdelete",
+   "ux-6"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": null,
+    "title": "fix: ask before deleting an event or a reminder",
+    "issue": "Both Delete buttons destroy at once, including a whole repeating series. Neither goes to Trash. Confirmed in code.",
+    "change": "Recommend confirmInWiki. Title: 'Delete \"Project review\"?'. Event text: 'You cannot get this event back.', button 'Delete event'. Reminder button 'Delete reminder'; for a repeating one the text is 'All future repeats are deleted too.' Close the event dialog first.",
+    "alternative": "Delete at once and offer 'Undo' with the notice from the Undo pull request.",
+    "files": "src/wiki/plugins/tiddly-calendar/calendar.tsx:615; src/wiki/plugins/tiddly-reminders/reminders-ui.tsx:473"
+   }
+  ],
+  "owner": [
+   "fix: ask before deleting an event or a reminder\nBoth Delete buttons destroy at once, also a whole repeating series, and nothing goes to the trash. The owner took the recommendation: confirmInWiki (src/wiki/plugins/lib/confirm.ts). Title 'Delete \"Project review\"?'. Event: text 'You cannot get this event back.', button 'Delete event'; for a repeating event say that all its repeats go. Reminder: button 'Delete reminder'; for a repeating one the text is 'All future repeats are deleted too.' Close the event dialog first, or make the two dialogs stack correctly, and come back to the event dialog with its unsaved changes on Cancel. Check first that the statement about not getting it back is true, also with the trash and history plugins on; if a deleted event can be restored, say that instead. Files: tiddly-calendar/calendar.tsx about 615, tiddly-reminders/reminders-ui.tsx about 473. Look for other ways to delete either one (keyboard, menus) and make them ask too.\nScreenshots: both dialogs, one of them for a repeating item."
+  ]
+ },
+ "event-one-send-menu": {
+  "key": "event-one-send-menu",
+  "branch": "claude/decide-event-one-send-menu",
+  "base": "origin/main",
+  "ids": [
+   "calendar-11"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "calendar-11",
+    "title": "feat(calendar): one menu on each event for sending it to another calendar",
+    "issue": "Every event card carries two text buttons, 'Google Calendar' and 'Export .ics', as strong as the event itself. On a phone they add a row to every card.",
+    "change": "Recommended: one icon Button (aria-label 'Actions for <event title>') opening a DropdownMenu with 'Add to Google Calendar' and 'Open in calendar app' (the desktop command writes the .ics file and opens it, so no 'Saved' message is needed). Errors still show on the card.",
+    "alternative": "Keep both on the card as bordered buttons, following the house button rule.",
+    "files": "src/wiki/plugins/tiddly-calendar/calendar.tsx:418-426"
+   }
+  ],
+  "owner": []
+ },
+ "event-note-says-when": {
+  "key": "event-note-says-when",
+  "branch": "claude/decide-event-note-says-when",
+  "base": "origin/main",
+  "ids": [
+   "calendar-29"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "calendar-29",
+    "title": "feat(calendar): an event opened as a note shows when and where it is",
+    "issue": "Opening an event from search, a tag or All shows the title, the tag CalendarEvent and the description only. Date, time, location and calendar are nowhere, the properties panel included, and there is no way to the event form.",
+    "change": "Recommended: a view template for notes tagged CalendarEvent, above the body, with one line such as 'Tue, Dec 29 · 10 AM – 11 AM · Harbour Clinic · Personal', using the card's formatters, and a default Button 'Edit event' that opens the calendar's dialog for that event. It is app chrome only, so the note text and Markdown export do not change.",
+    "alternative": "Show When, Where and Calendar rows in the shell's properties panel, read only, with no Edit button.",
+    "files": "src/wiki/plugins/tiddly-calendar/index.tsx, calendar.tsx, a view template, src/build/vite-plugin-tiddlywiki.ts if a new module is needed"
+   }
+  ],
+  "owner": []
+ },
+ "calendar-own-colours": {
+  "key": "calendar-own-colours",
+  "branch": "claude/decide-calendar-own-colours",
+  "base": "origin/main",
+  "ids": [
+   "calendar-42"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "calendar-42",
+    "title": "feat(calendar): the first six calendars each get their own colour",
+    "issue": "The colour is a hash into 7 values. With ordinary names, 'Family' and 'School' are both red (which also reads as overdue) and 'Bills' and 'work' are both blue.",
+    "change": "Assign colours by position in the sorted list of calendar names, from the six non-red palette entries, repeating after six. Pass the list to the chips and event cards. An event with no calendar uses var(--muted-foreground). Update the colorForSource tests. Trade-off: adding a calendar can change the colours of later ones.",
+    "alternative": "Keep the hash, so colours never change, and only remove red from the palette. Two calendars can still match.",
+    "files": "src/wiki/plugins/tiddly-calendar/calendar-core.ts, calendar.tsx, calendar-core.test.ts"
+   }
+  ],
+  "owner": []
+ },
+ "calendar-field-offers": {
+  "key": "calendar-field-offers",
+  "branch": "claude/decide-calendar-field-offers",
+  "base": "origin/main",
+  "ids": [
+   "calendar-43"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "calendar-43",
+    "title": "feat(calendar): the Calendar field offers the calendars you already have",
+    "issue": "Confirmed in code and screenshot. The field is a bare text box, so 'work' and 'Work' become two calendars. A new event made while one calendar is filtered starts empty, so it is saved with no calendar and does not show in the filtered list.",
+    "change": "Give the Input list=\"cal-sources\" with a datalist of the existing names. On save, if no name matches exactly but one matches ignoring case, use that spelling. On New event, prefill the field with the filtered calendar.",
+    "alternative": "A shadcn NativeSelect of existing calendars plus 'New calendar…' that shows a text box. It works the same on every webview, where datalist support varies, but adds a step.",
+    "files": "src/wiki/plugins/tiddly-calendar/calendar.tsx"
+   }
+  ],
+  "owner": []
+ },
+ "event-next-full-hour": {
+  "key": "event-next-full-hour",
+  "branch": "claude/decide-event-next-full-hour",
+  "base": "origin/main",
+  "ids": [
+   "calendar-49"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "calendar-49",
+    "title": "feat(calendar): a new event today starts at the next full hour",
+    "issue": "Confirmed in code (blankForm). New event is always 09:00 to 10:00 today, which is already past for most of the day.",
+    "change": "When the date is today, set Start to the next full hour and End one hour later, at latest 23:00 to 23:59. Keep 09:00 to 10:00 for other days. Work out 'today' from local time, not toISOString.",
+    "alternative": "Keep the fixed 09:00 to 10:00, which is predictable.",
+    "files": "src/wiki/plugins/tiddly-calendar/calendar.tsx"
+   }
+  ],
+  "owner": []
+ },
+ "dialog-keeps-typing": {
+  "key": "dialog-keeps-typing",
+  "branch": "claude/decide-dialog-keeps-typing",
+  "base": "origin/main",
+  "ids": [
+   "calendar-53"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "calendar-53",
+    "title": "fix(calendar, reminders): a click beside the dialog keeps what you typed",
+    "issue": "Type an event title and description, then click the dimmed background. The dialog closes and New event opens blank. The reminder editor closes the same way (checked in the app).",
+    "change": "Recommended: in the event dialog and in ScheduleEditorDialog, call event.preventDefault() in DialogContent's onInteractOutside when the form differs from what it opened with. An untouched dialog still closes on an outside click. Cancel and Escape stay as they are.",
+    "alternative": "Never close these two dialogs on an outside click, whether or not anything was typed.",
+    "files": "src/wiki/plugins/tiddly-calendar/calendar.tsx (EventDialog), src/wiki/plugins/tiddly-reminders/reminders-ui.tsx (ScheduleEditorDialog)"
+   }
+  ],
+  "owner": []
+ },
+ "event-shown-after-create": {
+  "key": "event-shown-after-create",
+  "branch": "claude/decide-event-shown-after-create",
+  "base": "origin/main",
+  "ids": [
+   "calendar-55"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "calendar-55",
+    "title": "fix(calendar): an event you create or import from the Reminders tab is shown",
+    "issue": "On the Reminders tab, New event then Create closes the dialog and the tab does not change. Only the count in the header moves. The import result line is also hidden on every tab but Events (calendar.tsx:732, '!shownView && importMessage').",
+    "change": "Recommended: call setActiveView(null) in handleSubmit, and in confirmImport once there is a result or an error, so the Events tab shows the event and the message.",
+    "alternative": "Stay on the Reminders tab and show the result line above the tabs, for example 'Event created.'.",
+    "files": "src/wiki/plugins/tiddly-calendar/calendar.tsx"
+   }
+  ],
+  "owner": []
+ },
+ "sidebar-count-agrees": {
+  "key": "sidebar-count-agrees",
+  "branch": "claude/decide-sidebar-count-agrees",
+  "base": "origin/main",
+  "ids": [
+   "calendar-56",
+   "capture-52"
+  ],
+  "note": "Both reviews found this: one change.",
+  "items": [
+   {
+    "id": "calendar-56",
+    "title": "fix(calendar): the number in the sidebar agrees with the Calendar page",
+    "issue": "The sidebar shows 4 with the tooltip '4 reminders due', while the page says '1 event · 2 reminders' and lists 5 cards. The badge counts due reminders plus every deadline in its warning window, upcoming ones included, and the header leaves deadlines out.",
+    "change": "Recommended: count in the badge only what is due today or late (deadlines with daysDelta <= 0). Change the tooltip to 'N due'. Add '· N deadlines' (or '· 1 deadline') to the page header when there are any.",
+    "alternative": "Keep the badge count as it is, including upcoming deadlines, and change its tooltip to 'N due or coming up'. Still add the deadline count to the header.",
+    "files": "src/wiki/template-src/tiddly-shell.tsx (2714, 1647), src/wiki/plugins/tiddly-calendar/calendar.tsx (header)"
+   },
+   {
+    "id": "capture-52",
+    "title": "fix(reminders): the number beside Calendar counts only what is due",
+    "issue": "The sidebar badge adds every deadline in its warning window (14 days by default) to the due reminders. The Reminders page's 'N due' counts no deadlines. In the app the badge read 2 with one upcoming reminder, one overdue deadline and one deadline in 3 days, and the page had no 'due' line.",
+    "change": "Recommended: count a deadline only when daysDelta <= 0, in the badge and in the page's '{n} due' line. n = overdue reminders + today's reminders + those deadlines. Upcoming deadlines stay listed under Deadlines.",
+    "alternative": "Keep the badge as the early warning and make the page line count the same set, worded '{n} due or coming up'.",
+    "files": "src/wiki/template-src/tiddly-shell.tsx, src/wiki/plugins/tiddly-reminders/reminders-ui.tsx"
+   }
+  ],
+  "owner": []
+ },
+ "reminder-early-tick": {
+  "key": "reminder-early-tick",
+  "branch": "claude/decide-reminder-early-tick",
+  "base": "origin/main",
+  "ids": [
+   "calendar-26",
+   "capture-51"
+  ],
+  "note": "Both reviews found this: one change.",
+  "items": [
+   {
+    "id": "calendar-26",
+    "title": "fix(reminders): ticking a repeating reminder early moves it to the next date",
+    "issue": "Tick a repeating reminder before its time today: the box does not stay ticked and the card does not move. lastCompletedAt is saved, but the next date computes to the same occurrence. Confirmed for both daily (interval) and weekly reminders.",
+    "change": "In markReminderDone, for a repeating reminder set lastCompletedAt to the later of now and computeDueDate(reminder, now). The card then moves to its next date (tomorrow or next week), on the Calendar and on the Reminders tab. Add tests for interval and weekly, ticked before and after the due time. No notice or Undo here: that waits for the planned shared notice.",
+    "alternative": "Disable the checkbox of a repeating reminder until it is due, with title 'You can tick this when it is due'.",
+    "files": "src/wiki/plugins/tiddly-reminders/reminders-core.ts (line 88), reminders-core.test.ts"
+   },
+   {
+    "id": "capture-51",
+    "title": "fix(reminders): ticking a repeating reminder early marks it done",
+    "issue": "Ticking a repeating reminder before it is due does nothing visible. The box stays empty and the date stays. lastCompletedAt is stored, but the next date computes to the same one. Confirmed in the app with a daily reminder due tomorrow. The Calendar Events tab calls the same function.",
+    "change": "Recommended: in markReminderDone, for a repeating reminder, set lastCompletedAt to the later of now and computeDueDate(reminder, now). The tick then completes the shown occurrence and the next one appears. Overdue reminders behave as now. Add tests for interval and weekly reminders with a future date. The planned Undo must restore the previous lastCompletedAt, not only clear it.",
+    "alternative": "Disable the checkbox of a repeating reminder until the day it is due, with the tooltip 'You can tick this on the day it is due'.",
+    "files": "src/wiki/plugins/tiddly-reminders/reminders-core.ts, reminders-core.test.ts"
+   }
+  ],
+  "owner": []
+ },
+ "reminder-needs-weekday": {
+  "key": "reminder-needs-weekday",
+  "branch": "claude/decide-reminder-needs-weekday",
+  "base": "origin/main",
+  "ids": [
+   "calendar-47",
+   "capture-13"
+  ],
+  "note": "Both reviews found this: one change. #836 (empty date) is open and touches the same dialog.",
+  "items": [
+   {
+    "id": "calendar-47",
+    "title": "fix(reminders): a weekly reminder cannot be saved with no day chosen",
+    "issue": "Confirmed in code. In 'Days of week' with every day off, Save stays enabled and stores today's weekday without saying so.",
+    "change": "In 'Days of week' with no day chosen, disable Save and show 'Pick at least one day.' under the day buttons.",
+    "alternative": "Keep Save enabled and show, under the buttons, which day will be used: 'No day chosen. Repeats on Saturdays.'",
+    "files": "src/wiki/plugins/tiddly-reminders/reminders-ui.tsx"
+   },
+   {
+    "id": "capture-13",
+    "title": "fix(reminders): ask for a weekday instead of choosing one",
+    "issue": "With every day unticked, Save stores today's weekday ('Every Sat at 9:00 AM') with no message.",
+    "change": "Recommended: in weekly mode disable Save while weeklyDays is empty and show 'Pick at least one day' under the toggles (text-xs text-destructive).",
+    "alternative": "Do not let the last ticked day be unticked.",
+    "files": "src/wiki/plugins/tiddly-reminders/reminders-ui.tsx"
+   }
+  ],
+  "owner": []
+ },
+ "reminder-type-keeps-time": {
+  "key": "reminder-type-keeps-time",
+  "branch": "claude/decide-reminder-type-keeps-time",
+  "base": "claude/decide-reminder-needs-weekday",
+  "ids": [
+   "capture-14"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "capture-14",
+    "title": "fix(reminders): changing the repeat type keeps the date and time",
+    "issue": "Once, the repeating tab and the weekday tab each hold their own default. A time chosen on 'Once' is replaced by another on the next tab, and Save stores that one.",
+    "change": "Recommended: one shared date and time in EditorState for 'Once' and the interval 'Starting' field; the weekly 'Time' reads and writes its time part.",
+    "alternative": "Copy the current date and time into the new tab only when the user has edited it.",
+    "files": "src/wiki/plugins/tiddly-reminders/reminders-ui.tsx"
+   }
+  ],
+  "owner": []
+ },
+ "reminder-presets-today": {
+  "key": "reminder-presets-today",
+  "branch": "claude/decide-reminder-presets-today",
+  "base": "origin/main",
+  "ids": [
+   "capture-39"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "capture-39",
+    "title": "fix(reminders): 'Later today' and 'This evening' never mean tomorrow",
+    "issue": "Late in the day both presets save a reminder for the next day. At 22:40, 'Later today' saved Dec 27, 1:40 AM and 'This evening' saved Dec 27, 6:00 PM. Enter and Save use 'Later today' too. Checked in the code: now + 3 h, and 18:00 on or after now.",
+    "change": "Add one function in reminders-core that returns the presets valid at `now`. Leave out 'This evening' from 18:00. Leave out 'Later today' when now + 3 h is on the next day (from 21:00). Use it for the page chips and the dialog chips. Enter and Save take the first valid preset, so 'Tomorrow morning' from 21:00. The planned wording follows the same rule: button 'Save for tomorrow morning', placeholder 'Remind me to… (Enter saves for tomorrow morning, or pick a time below)'.",
+    "alternative": "Keep all chips and rename by time: 'Later tonight' when now + 3 h is past midnight, and 'Tomorrow evening' from 18:00.",
+    "files": "src/wiki/plugins/tiddly-reminders/reminders-core.ts, reminders-ui.tsx, reminders-core.test.ts. About 50 lines."
+   }
+  ],
+  "owner": []
+ },
+ "reminder-box-hint": {
+  "key": "reminder-box-hint",
+  "branch": "claude/decide-reminder-box-hint",
+  "base": "claude/decide-reminder-presets-today",
+  "ids": [
+   "capture-18"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "capture-18",
+    "title": "fix(reminders): the hint in the reminder box is not cut off",
+    "issue": "At 320px the placeholder 'Remind me to… (Enter to save, Shift+Enter for a new line)' shows a sliced third line. The planned new wording for this box is longer still.",
+    "change": "Recommended: placeholder 'Remind me to…', and below the box a muted 12px line 'Enter saves for later today', shown only for (pointer:fine). Fold into the planned wording change.",
+    "alternative": "Keep the key hint in the placeholder and give the textarea two rows below sm.",
+    "files": "src/wiki/plugins/tiddly-reminders/reminders-ui.tsx"
+   }
+  ],
+  "owner": []
+ },
+ "reminder-short-text": {
+  "key": "reminder-short-text",
+  "branch": "claude/decide-reminder-short-text",
+  "base": "claude/decide-reminder-box-hint",
+  "ids": [
+   "capture-17"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "capture-17",
+    "title": "copy(reminders): one short line instead of the instructions, and say there are no notifications",
+    "issue": "A two-sentence intro with an em dash sits on the page edge while the list is inset; at 390px it is six lines. Nothing says that a due reminder sends no notification (no notification code in src or src-tauri).",
+    "change": "Recommended: delete the paragraph. Empty state: 'No reminders. Add one above. Tiddly does not send notifications yet.' Update tests/inspector-visibility.test.tsx, which waits for 'Schedule a one-off'.",
+    "alternative": "Delete the paragraph only. Real system notifications are a separate feature that needs a new dependency.",
+    "files": "$__plugins_tiddly-reminders_ui_RemindersView.tid, reminders-ui.tsx, tests/inspector-visibility.test.tsx"
+   }
+  ],
+  "owner": []
+ },
+ "reminder-missed-looks-missed": {
+  "key": "reminder-missed-looks-missed",
+  "branch": "claude/decide-reminder-missed-looks-missed",
+  "base": "origin/main",
+  "ids": [
+   "capture-10"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "capture-10",
+    "title": "fix(reminders): a missed reminder looks missed as soon as its time passes",
+    "issue": "A one-off due 90 minutes ago sits under 'Today' with the same neutral badge as later ones. The page takes `now` only when the store changes, so an open page never updates. A core test asserts that earlier today stays in 'Today'.",
+    "change": "Recommended: keep the grouping and give the badge bg-destructive/15 text-destructive when computeDueDate(reminder) < now. Refresh `now` every 30 s, as the journal clock does.",
+    "alternative": "Move past-due items to 'Overdue' (test due < now before isSameCalendarDay) and update the two core tests.",
+    "files": "src/wiki/plugins/tiddly-reminders/reminders-ui.tsx (reminders-core.ts and its test for the alternative)"
+   }
+  ],
+  "owner": []
+ },
+ "reminder-note-gone": {
+  "key": "reminder-note-gone",
+  "branch": "claude/decide-reminder-note-gone",
+  "base": "origin/main",
+  "ids": [
+   "capture-32"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "capture-32",
+    "title": "fix(reminders): say when a reminder's note is gone",
+    "issue": "After the linked note is deleted or renamed, the reminder still shows it as a link. Clicking leaves Reminders for a page reading 'Missing tiddler \"Plain note\" – click edit to create'.",
+    "change": "When the linked title is neither a tiddler nor a shadow, show plain muted text 'Plain note (not found)' instead of the button. 'Not found' also holds for a renamed note, where 'deleted' would be wrong.",
+    "alternative": "Keep the link, with '(not found)' after it, so the note can still be created from there.",
+    "files": "src/wiki/plugins/tiddly-reminders/reminders-ui.tsx (ReminderRow)"
+   }
+  ],
+  "owner": []
+ },
+ "reminder-done-when": {
+  "key": "reminder-done-when",
+  "branch": "claude/decide-reminder-done-when",
+  "base": "origin/main",
+  "ids": [
+   "capture-47"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "capture-47",
+    "title": "fix(reminders): completed reminders say when you did them",
+    "issue": "A completed row shows the time it was scheduled for, not the time it was ticked, although doneAt is stored and the list is sorted by it.",
+    "change": "On completed rows, when doneAt is set, the badge reads 'Done Today, 2:23 PM', or 'Done Dec 23, 2026' for an earlier day, using the planned shared date format. Without doneAt, keep the schedule text.",
+    "alternative": "Show both: the schedule badge, then muted text 'Done Dec 23, 2026'.",
+    "files": "src/wiki/plugins/tiddly-reminders/reminders-ui.tsx and a test. About 30 lines."
+   }
+  ],
+  "owner": []
+ },
+ "reminder-clear-completed": {
+  "key": "reminder-clear-completed",
+  "branch": "claude/decide-reminder-clear-completed",
+  "base": "claude/decide-reminder-done-when",
+  "ids": [
+   "capture-48"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "capture-48",
+    "title": "feat(reminders): delete all completed reminders at once",
+    "issue": "The completed list only grows, and the one way to clear it is Delete on each row. The planned confirm on each delete would make 40 reminders take 80 clicks.",
+    "change": "Below the open completed list, a default (bordered) Button with destructive text, 'Delete all completed'. It asks with confirmInWiki: title 'Delete 40 completed reminders?', text 'You cannot get them back.', button 'Delete reminders'. For one: 'Delete 1 completed reminder?'. It removes them in one writeStore.",
+    "alternative": "Keep only the newest 50 completed reminders and remove older ones without asking.",
+    "files": "src/wiki/plugins/tiddly-reminders/reminders-ui.tsx and a test. About 40 lines."
+   }
+  ],
+  "owner": []
+ },
+ "reminder-snooze": {
+  "key": "reminder-snooze",
+  "branch": "claude/decide-reminder-snooze",
+  "base": "origin/main",
+  "ids": [
+   "ux-47"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": null,
+    "title": "feat(reminders): snooze a due reminder",
+    "issue": "Overdue rows offer only tick, Edit and Delete.",
+    "change": "Recommend a 'Snooze' DropdownMenu on overdue and today rows: 'In 1 hour', 'This evening', 'Tomorrow morning', 'Next week'.",
+    "alternative": "No menu; 'Edit' opens with the presets first.",
+    "files": "src/wiki/plugins/tiddly-reminders/reminders-ui.tsx:364"
+   }
+  ],
+  "owner": []
+ },
+ "reminder-one-form": {
+  "key": "reminder-one-form",
+  "branch": "claude/decide-reminder-one-form",
+  "base": "origin/main",
+  "ids": [
+   "ux-48"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": null,
+    "title": "fix(reminders): one reminder form at a time",
+    "issue": "A quick form and a header dialog share chips that save in one and only fill in the other. Enter does nothing in the dialog.",
+    "change": "Recommend that on the Reminders tab the header 'New reminder' is hidden, 'More options…' opens the dialog with the typed text, and Enter saves the dialog.",
+    "alternative": "Keep both and only make Enter save.",
+    "files": "tiddly-calendar/calendar.tsx:672; tiddly-reminders/reminders-ui.tsx:210-300"
+   }
+  ],
+  "owner": []
+ },
+ "reminder-in-new-menu": {
+  "key": "reminder-in-new-menu",
+  "branch": "claude/decide-reminder-in-new-menu",
+  "base": "claude/decide-reminder-one-form",
+  "ids": [
+   "ux-49"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": null,
+    "title": "feat(reminders): 'Reminder' in the New menu",
+    "issue": "Reminders are reachable only through Calendar.",
+    "change": "Recommend a New item 'Reminder', 'Something to be reminded of', opening the New reminder dialog.",
+    "alternative": "Rename the sidebar entry 'Calendar & reminders'.",
+    "files": "a note-type tiddler and action widget in tiddly-reminders"
+   }
+  ],
+  "owner": []
+ },
+ "reminder-says-what-it-set": {
+  "key": "reminder-says-what-it-set",
+  "branch": "claude/decide-reminder-says-what-it-set",
+  "base": "claude/decide-undo-notice",
+  "ids": [
+   "capture-9"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "capture-9",
+    "title": "feat(reminders): 'Remind me about this' says what it set",
+    "issue": "The menu closes and nothing shows. A 'Follow up: <title>' reminder for tomorrow 9:00 is created silently, and every further click makes another (read in the action code). The menu icon is a pointing hand.",
+    "change": "Recommended: show the shared notice (role=status, 8 s, in plugins/lib, the one planned for Trash and Inbox; whichever lands first adds it): 'Reminder set for tomorrow, 9:00 AM' with 'Undo'. Replace the icon SVG with the lucide Bell paths.",
+    "alternative": "Open the schedule dialog filled with 'Follow up: <title>' and Tomorrow morning, and create only on Save.",
+    "files": "src/wiki/plugins/tiddly-reminders/index.tsx, $__plugins_tiddly-reminders_images_point.tid, src/wiki/plugins/lib"
+   }
+  ],
+  "owner": []
+ },
+ "reminder-undo-tick": {
+  "key": "reminder-undo-tick",
+  "branch": "claude/decide-reminder-undo-tick",
+  "base": "claude/decide-reminder-says-what-it-set",
+  "ids": [
+   "capture-11"
+  ],
+  "note": "",
+  "items": [
+   {
+    "id": "capture-11",
+    "title": "feat(reminders): undo ticking a repeating reminder",
+    "issue": "Ticking a repeating reminder moves it to Upcoming with the box empty again. There is no Completed row and no Undo, and the focus drops to the page body (confirmed).",
+    "change": "Recommended: show the shared notice 'Done. Next: tomorrow, 1:56 PM' with 'Undo', which writes back the previous reminder object. After any tick, focus the next row's checkbox.",
+    "alternative": "No notice: add 'Undo done' as a button on a repeating row just ticked.",
+    "files": "src/wiki/plugins/tiddly-reminders/reminders-ui.tsx, src/wiki/plugins/lib"
+   }
+  ],
+  "owner": []
+ }
+}
