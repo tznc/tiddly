@@ -5,10 +5,18 @@ import { Collapsible } from "radix-ui";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
 import { NoteKind } from "../components/note-type-icon";
 import { listNoteTypes, noteTypeOf, type NoteType } from "../lib/note-types";
 import { WikitextPreview } from "../tiddly-editor/wikitext/WikitextPreview";
-import { collectAllTags, filterNoteSummaries, listAllNoteSummaries, type AllNoteSummary } from "./all-core";
+import {
+  collectAllTags,
+  filterNoteSummaries,
+  listAllNoteSummaries,
+  sortNoteSummaries,
+  type AllNoteSummary,
+  type AllSort,
+} from "./all-core";
 
 declare const $tw: {
   Tiddler: new (...args: unknown[]) => unknown;
@@ -140,6 +148,7 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
   const [notes, setNotes] = useState<AllNoteSummary[]>([]);
   const [query, setQuery] = useState("");
   const [activeTags, setActiveTags] = useState<string[]>([]);
+  const [sort, setSort] = useState<AllSort>("changed");
 
   useEffect(() => {
     const syncerTitles = Object.keys($tw.syncer?.tiddlerInfo ?? {});
@@ -150,7 +159,10 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
 
   const allTags = useMemo(() => collectAllTags(notes), [notes]);
   const types = listNoteTypes($tw.wiki);
-  const filtered = useMemo(() => filterNoteSummaries(notes, { query, tags: activeTags }), [notes, query, activeTags]);
+  const filtered = useMemo(
+    () => sortNoteSummaries(filterNoteSummaries(notes, { query, tags: activeTags }), sort),
+    [notes, query, activeTags, sort],
+  );
 
   const filtering = query !== "" || activeTags.length > 0;
 
@@ -199,8 +211,20 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
         ) : null}
       </div>
 
-      <div className="mb-3 text-sm text-muted-foreground">
-        Showing {filtered.length} of {notes.length} notes
+      <div className="mb-3 flex items-center justify-between gap-2 text-sm text-muted-foreground">
+        <span>
+          Showing {filtered.length} of {notes.length} notes
+        </span>
+        <NativeSelect
+          size="sm"
+          aria-label="Sort notes"
+          value={sort}
+          onChange={(e) => setSort(e.target.value as AllSort)}
+        >
+          <NativeSelectOption value="changed">Recently changed</NativeSelectOption>
+          <NativeSelectOption value="newest">Newest</NativeSelectOption>
+          <NativeSelectOption value="title">Title A-Z</NativeSelectOption>
+        </NativeSelect>
       </div>
 
       <div className="flex flex-col gap-2">

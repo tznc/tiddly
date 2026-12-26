@@ -57,7 +57,7 @@ const BabelDialogs = () => {
               This runs code on your computer with your permissions. Only run code you have read and trust.
             </DialogDescription>
           </DialogHeader>
-          <DialogBody className="flex flex-col gap-3 pt-3 text-sm">
+          <DialogBody className="flex flex-col gap-3 text-sm">
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
               <dt className="text-muted-foreground">Tiddler</dt>
               <dd>{pending.prompt.title}</dd>

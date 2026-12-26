@@ -1,6 +1,6 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import type { ResolvedPos } from "@tiptap/pm/model";
-import { AllSelection, type EditorState, TextSelection } from "@tiptap/pm/state";
+import { AllSelection, type EditorState, NodeSelection, TextSelection } from "@tiptap/pm/state";
 import {
   Bold,
   Italic,
@@ -22,7 +22,7 @@ import {
   Redo2,
   ChevronDown,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   DropdownMenu,
@@ -325,60 +325,117 @@ function ListMenu(props: ToolbarMenuProps) {
   );
 }
 
+/**
+ * The stuck toolbar lies over the top of the story. While the caret is there, it must let the pointer through, or the
+ * second click of a double-click would press a button.
+ */
+function useCoversCaret(editor: TiptapEditor, bar: React.RefObject<HTMLDivElement | null>): boolean {
+  const [covers, setCovers] = useState(false);
+  useEffect(() => {
+    // The caret follows a press too late: a quick click would let go over the toolbar and be lost.
+    let pressed: number | undefined;
+    const caret = () => {
+      if (pressed !== undefined) return { top: pressed, bottom: pressed };
+      if (!editor.isFocused) return undefined;
+      const { selection } = editor.state;
+      return selection instanceof NodeSelection
+        ? (editor.view.nodeDOM(selection.from) as Element).getBoundingClientRect()
+        : editor.view.coordsAtPos(selection.head);
+    };
+    const check = () => {
+      const toolbar = bar.current;
+      if (!toolbar) return;
+      // The sticky box, not the toolbar: the toolbar moves while it slides in.
+      const bottom = toolbar.parentElement!.getBoundingClientRect().top;
+      const at = caret();
+      setCovers(!!at && at.top < bottom && at.bottom > bottom - toolbar.offsetHeight - 4);
+    };
+    const press = (event: MouseEvent) => {
+      pressed = event.clientY;
+      check();
+    };
+    const release = () => {
+      pressed = undefined;
+    };
+    const dom = editor.view.dom;
+    dom.addEventListener("mousedown", press, true);
+    window.addEventListener("mouseup", release, true);
+    window.addEventListener("scroll", check, true);
+    editor.on("focus", check).on("blur", check).on("selectionUpdate", check);
+    return () => {
+      dom.removeEventListener("mousedown", press, true);
+      window.removeEventListener("mouseup", release, true);
+      window.removeEventListener("scroll", check, true);
+      editor.off("focus", check).off("blur", check).off("selectionUpdate", check);
+    };
+  }, [editor, bar]);
+  return covers;
+}
+
 export function Toolbar({ editor }: ToolbarProps) {
   // A toolbar menu is portaled out of the editor, so focus within cannot keep the toolbar open for it.
   const [held, setHeld] = useState(false);
+  const bar = useRef<HTMLDivElement>(null);
+  const covers = useCoversCaret(editor, bar);
   // Floats in the editor's top margin, which is sized to hold it (Editor.tsx): in the flow, it would push the text down
   // between the two clicks of a double-click. Without the focus it stays laid out but invisible, so it can fade and slide
   // out too. `visibility` waits for the end of the way out and flips at once on the way in, or the button that Alt+F10
   // focuses could not take the focus yet.
   // No scrollbar: it would make a narrow toolbar taller than that margin.
+  // In a long note the box around it sticks one toolbar height below the top of the story, so the toolbar stays in
+  // view. The box has no height, so it moves no text.
   return (
-    <div
-      role="toolbar"
-      aria-label="Formatting"
-      onMouseDown={(event) => event.preventDefault()}
-      className={`absolute inset-x-0 bottom-full z-10 mb-1 flex items-center gap-2 rounded-[10px] border border-border bg-card px-2 py-1.5 overflow-x-auto [scrollbar-width:none] ease-[ease] ${
-        held
-          ? "translate-y-0 motion-safe:transition-[opacity,translate] motion-safe:duration-150"
-          : "pointer-events-none invisible translate-y-2 opacity-0 motion-safe:transition-[opacity,translate,visibility] motion-safe:duration-100 group-focus-within/editor:pointer-events-auto group-focus-within/editor:visible group-focus-within/editor:translate-y-0 group-focus-within/editor:opacity-100 motion-safe:group-focus-within/editor:transition-[opacity,translate] motion-safe:group-focus-within/editor:duration-150"
-      }`}
-    >
-      <div className="flex items-center border-r border-border pr-2">
-        <TextStyleMenu editor={editor} onHold={setHeld} />
-      </div>
-      {TOOLBAR_GROUPS.map((group, groupIndex) => (
-        <div
-          key={groupIndex}
-          className="flex items-center gap-0.5 border-r border-border pr-2 last:border-r-0 last:pr-0"
-        >
-          {group[0].id === "quote" && <ListMenu editor={editor} onHold={setHeld} />}
-          {hideDrawingWhenUnavailable(group, $tw)
-            // Underline/highlight only exist in the wikitext extension set, not the Markdown one.
-            .filter(({ id }) => (id === "underline" || id === "highlight" ? Boolean(editor.schema.marks[id]) : true))
-            .map(({ id, label, icon: Icon, isActive, run }) => {
-              const active = isActive?.(editor) ?? false;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  title={label}
-                  aria-label={label}
-                  aria-pressed={active}
-                  onClick={() => {
-                    selectTextOnly(editor);
-                    run(editor);
-                  }}
-                  className={`flex size-(--icon-button) items-center justify-center rounded-[6px] text-foreground transition-colors hover:bg-foreground/6 ${
-                    active ? "bg-foreground/8 text-foreground" : ""
-                  }`}
-                >
-                  <Icon className="h-4 w-4" />
-                </button>
-              );
-            })}
+    <div className="sticky top-[calc(var(--icon-button)+18px)] z-10 h-0">
+      <div
+        ref={bar}
+        role="toolbar"
+        aria-label="Formatting"
+        onMouseDown={(event) => event.preventDefault()}
+        className={`absolute inset-x-0 bottom-full mb-1 flex items-center gap-2 rounded-[10px] border border-border bg-card px-2 py-1.5 overflow-x-auto [scrollbar-width:none] ease-[ease] ${
+          held
+            ? "translate-y-0 motion-safe:transition-[opacity,translate] motion-safe:duration-150"
+            : covers
+              ? // Not `invisible`: Alt+F10 must still reach it.
+                "pointer-events-none opacity-0 motion-safe:transition-opacity motion-safe:duration-100"
+              : "pointer-events-none invisible translate-y-2 opacity-0 motion-safe:transition-[opacity,translate,visibility] motion-safe:duration-100 group-focus-within/editor:pointer-events-auto group-focus-within/editor:visible group-focus-within/editor:translate-y-0 group-focus-within/editor:opacity-100 motion-safe:group-focus-within/editor:transition-[opacity,translate] motion-safe:group-focus-within/editor:duration-150"
+        }`}
+      >
+        <div className="flex items-center border-r border-border pr-2">
+          <TextStyleMenu editor={editor} onHold={setHeld} />
         </div>
-      ))}
+        {TOOLBAR_GROUPS.map((group, groupIndex) => (
+          <div
+            key={groupIndex}
+            className="flex items-center gap-0.5 border-r border-border pr-2 last:border-r-0 last:pr-0"
+          >
+            {group[0].id === "quote" && <ListMenu editor={editor} onHold={setHeld} />}
+            {hideDrawingWhenUnavailable(group, $tw)
+              // Underline/highlight only exist in the wikitext extension set, not the Markdown one.
+              .filter(({ id }) => (id === "underline" || id === "highlight" ? Boolean(editor.schema.marks[id]) : true))
+              .map(({ id, label, icon: Icon, isActive, run }) => {
+                const active = isActive?.(editor) ?? false;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    title={label}
+                    aria-label={label}
+                    aria-pressed={active}
+                    onClick={() => {
+                      selectTextOnly(editor);
+                      run(editor);
+                    }}
+                    className={`flex size-(--icon-button) items-center justify-center rounded-[6px] text-foreground transition-colors hover:bg-foreground/6 ${
+                      active ? "bg-foreground/8 text-foreground" : ""
+                    }`}
+                  >
+                    <Icon className="h-4 w-4" />
+                  </button>
+                );
+              })}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

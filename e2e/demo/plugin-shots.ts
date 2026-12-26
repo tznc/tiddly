@@ -96,11 +96,7 @@ const SHOTS: Record<string, (ui: Surface) => Promise<void>> = {
   },
   "tiddly-tag-editor": async (ui) => {
     await open(ui, "Sort the reading list");
-    await ui.click({
-      css: `${frame("Sort the reading list")} [role=combobox], ${frame("Sort the reading list")} button`,
-      text: /books/,
-    });
-    await ui.fill({ css: "input[placeholder^='Search tags']" }, "bo");
+    await ui.fill({ css: `${frame("Sort the reading list")} [role=combobox]` }, "bo");
   },
   "tiddly-trash": async (ui) => {
     for (const title of ["Old packing list", "Draft invitation"]) await menu(ui, title, "Move to trash");
