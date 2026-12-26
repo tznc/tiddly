@@ -14,7 +14,7 @@ All open high and medium findings of `results.json`. The numbers are positions i
 | `claude/canvas-pointer` (#1022) | 9, 10, 37, 38, 65 | main |
 | `claude/canvas-cards` (#1064) | 16, 18, 36, 66 | pointer |
 | `claude/canvas-keyboard` (#1067) | 12, 13, 31 | cards |
-| `claude/canvas-undo` | 8 | keyboard (`claude/decide-undo-notice` is merged) |
+| `claude/canvas-undo` (#1190) | 8 | keyboard |
 | `claude/canvas-add-note` | 14 | undo |
 | `claude/canvas-layout` (#1023) | 41, 52 | main |
 
