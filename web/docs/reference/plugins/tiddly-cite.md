@@ -38,6 +38,8 @@ Tiddly looks up a citation key in this order:
 2. Zotero, when **Use Zotero on this computer** is on. Zotero must be running with the Better BibTeX add-on.
 3. Saved copies: the CSL JSON on each `@key` reference tiddler.
 
+Library files must be UTF-8 text. In a CSL JSON file, the `citation-key`, `citekey` or `citationKey` of an item is its citation key; otherwise its `id` is. Tiddly skips an entry that it cannot read or that has no key, and the settings show how many it skipped. Zotero's own JSON formats, such as BetterBibTeX JSON, are not CSL JSON.
+
 When Zotero is closed, Tiddly formats citations from saved copies. A citation formatted this way gets the `tiddly-cite-saved` class and a tooltip that says why. The source list belongs to each wiki.
 
 ## Reference tiddlers

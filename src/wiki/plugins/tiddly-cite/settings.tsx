@@ -29,6 +29,12 @@ export interface SettingsWiki {
 
 const ZOTERO_SOURCE = "zotero";
 
+const sourceCount = ({ entries, skipped }: CiteSourceStatus): string => {
+  const sources = `${entries} ${entries === 1 ? "source" : "sources"}`;
+  if (skipped === 0) return sources;
+  return `${sources}, ${skipped} ${skipped === 1 ? "entry" : "entries"} skipped (unreadable or without a key)`;
+};
+
 function SettingRow({
   label,
   description,
@@ -143,7 +149,7 @@ export function CitationSettingsDialog({
                   <div className="min-w-0">
                     <p className="truncate text-sm">{file.path}</p>
                     <p className={file.error ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
-                      {file.error ?? `${file.entries} sources`}
+                      {file.error ?? sourceCount(file)}
                     </p>
                   </div>
                   <Button onClick={() => run(api.cite_remove_source(file.path))} variant="ghost">

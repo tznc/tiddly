@@ -181,6 +181,8 @@ export type AnkiRating = "again" | "hard" | "good" | "easy";
 export interface CiteSourceStatus {
   path: string;
   entries: number;
+  /** Entries that could not be read or have no citation key. */
+  skipped: number;
   error: string | null;
 }
 

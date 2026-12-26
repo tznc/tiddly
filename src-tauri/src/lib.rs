@@ -2192,6 +2192,7 @@ fn cite_status(
                 return Some(cite_sources::CiteSourceStatus {
                     path: path.clone(),
                     entries: 0,
+                    skipped: 0,
                     error: zotero.error,
                 });
             }

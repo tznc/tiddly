@@ -11,7 +11,7 @@ const setup = (sources: CiteSourceStatus[], zoteroError: string | null = null) =
   const api: CiteSettingsApi = {
     cite_sources: vi.fn(async () => current),
     cite_add_source: vi.fn(async (path: string) => {
-      current = [...current, { path, entries: path === "zotero" ? 0 : 3, error: null }];
+      current = [...current, { path, entries: path === "zotero" ? 0 : 3, skipped: 0, error: null }];
       return current;
     }),
     cite_remove_source: vi.fn(async (path: string) => {
@@ -54,21 +54,26 @@ describe("CitationSettingsDialog", () => {
   });
 
   it("explains why Zotero cannot be used", async () => {
-    setup([{ path: "zotero", entries: 0, error: "Zotero is not running" }], "Zotero is not running");
+    setup([{ path: "zotero", entries: 0, skipped: 0, error: "Zotero is not running" }], "Zotero is not running");
     expect(await screen.findByText("Zotero is not running")).toBeTruthy();
   });
 
   it("lists library files with their entries and errors, and removes one", async () => {
     const { api, user } = setup([
-      { path: "/papers/library.bib", entries: 12, error: null },
+      { path: "/papers/library.bib", entries: 12, skipped: 0, error: null },
+      { path: "/papers/old.ris", entries: 3, skipped: 1, error: null },
+      { path: "/papers/big.ris", entries: 3, skipped: 2, error: null },
       {
         path: "/papers/broken.json",
         entries: 0,
+        skipped: 0,
         error: "Weavon wrote invalid CSL-JSON",
       },
     ]);
     const row = (await screen.findByText("/papers/library.bib")).closest("li")!;
     expect(within(row).getByText("12 sources")).toBeTruthy();
+    expect(screen.getByText("3 sources, 1 entry skipped (unreadable or without a key)")).toBeTruthy();
+    expect(screen.getByText("3 sources, 2 entries skipped (unreadable or without a key)")).toBeTruthy();
     expect(await screen.findByText("Weavon wrote invalid CSL-JSON")).toBeTruthy();
     await user.click(within(row).getByRole("button", { name: "Remove" }));
     expect(api.cite_remove_source).toHaveBeenCalledWith("/papers/library.bib");

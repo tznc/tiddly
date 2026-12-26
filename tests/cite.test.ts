@@ -48,7 +48,7 @@ describe("cite commands", () => {
     writeFileSync(bib, BIB);
 
     expect(await citeSources()).toEqual([]);
-    expect(await citeAddSource(bib)).toEqual([{ path: bib, entries: 1, error: null }]);
+    expect(await citeAddSource(bib)).toEqual([{ path: bib, entries: 1, skipped: 0, error: null }]);
 
     const library = await citeLibrary();
     expect(library.map((item) => item.id)).toEqual(["lee2020"]);
