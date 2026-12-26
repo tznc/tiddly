@@ -5,6 +5,7 @@
 declare const $tw: {
   browser?: boolean;
   wiki: TwWiki;
+  notifier: { display(title: string): void };
   Tiddler: new (...parts: unknown[]) => unknown;
 };
 declare const require: (title: string) => unknown;
@@ -20,8 +21,9 @@ import {
   EXCALIDRAW_TYPE,
   LIBRARY_TITLE,
   linkToTitle,
+  onlyAfterEdit,
   parseLibrary,
-  parseScene,
+  readScene,
   resolveSource,
   serializeLibrary,
 } from "./excalidraw-core";
@@ -38,6 +40,7 @@ interface TwWiki {
 
 const LIB_TITLE = "$:/plugins/tiddly-excalidraw/editor.js";
 const STORY_LIST_TITLE = "$:/StoryList";
+const EDITOR_ERROR_NOTIFICATION = "$:/plugins/tiddly-excalidraw/notifications/editor-error";
 const SAVE_DELAY_MS = 800;
 
 const loadLib = () => require(LIB_TITLE) as typeof EditorLib;
@@ -76,6 +79,8 @@ let openedFrom: HTMLElement | null = null;
 
 const openEditor = (doc: Document, title: string): void => {
   closeOpenEditor?.();
+  const scene = readScene($tw.wiki.getTiddlerText(title, ""));
+  if (!scene) return;
   const overlay = doc.createElement("div");
   overlay.className = "tiddly-excalidraw-overlay";
   doc.body.appendChild(overlay);
@@ -96,13 +101,14 @@ const openEditor = (doc: Document, title: string): void => {
     closeOpenEditor = null;
   };
   const unmount = loadLib().mountEditor(overlay, {
-    scene: parseScene($tw.wiki.getTiddlerText(title, "")),
+    scene,
     dark: isDark(doc),
     libraryItems: parseLibrary($tw.wiki.getTiddlerText(LIBRARY_TITLE, "")),
-    onChange: session.change,
+    onChange: onlyAfterEdit(session.change),
     onLibraryChange: (items) => {
-      const text = serializeLibrary(items);
-      if (text !== $tw.wiki.getTiddlerText(LIBRARY_TITLE, "")) {
+      const previous = $tw.wiki.getTiddlerText(LIBRARY_TITLE, "");
+      const text = serializeLibrary(items, previous);
+      if (text !== previous) {
         $tw.wiki.addTiddler(new $tw.Tiddler({ title: LIBRARY_TITLE, type: "application/json", text }));
       }
     },
@@ -125,6 +131,11 @@ const openEditor = (doc: Document, title: string): void => {
       navigateFromOverlay(target);
     },
     onClose: close,
+    onError: (error) => {
+      console.error("[tiddly-excalidraw] editor failed:", error);
+      close();
+      $tw.notifier.display(EDITOR_ERROR_NOTIFICATION);
+    },
   });
   closeOpenEditor = close;
 };
@@ -190,8 +201,8 @@ class ExcalidrawWidget extends BaseWidget {
     if (!container) return;
     const doc = container.ownerDocument;
     const token = ++this.renderToken;
-    const scene = parseScene(this.text);
-    const editable = this.editable();
+    const scene = readScene(this.text);
+    const editable = scene !== null && this.editable();
     container.replaceChildren();
     if (editable) {
       const edit = doc.createElement("button");
@@ -200,12 +211,17 @@ class ExcalidrawWidget extends BaseWidget {
       edit.textContent = "Edit drawing";
       container.appendChild(edit);
     }
-    const empty = !scene.elements.some((element) => !element.isDeleted);
+    const empty = !scene?.elements.some((element) => !element.isDeleted);
     // A button, so that the keyboard reaches it and the rich editor leaves its press alone.
     const preview = doc.createElement(empty && editable ? "button" : "div");
     if (preview instanceof HTMLButtonElement) preview.type = "button";
     preview.className = "tiddly-excalidraw-preview";
     container.appendChild(preview);
+    if (!scene) {
+      preview.classList.add("tiddly-excalidraw-unreadable");
+      preview.textContent = "This drawing cannot be read. Its file is unchanged.";
+      return;
+    }
     if (empty) {
       preview.classList.add("tiddly-excalidraw-empty");
       preview.textContent = editable ? "Empty drawing. Click to draw." : "Empty drawing";

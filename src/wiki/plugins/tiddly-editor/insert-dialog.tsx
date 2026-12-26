@@ -8,7 +8,7 @@ import { Dialog, DialogClose, DialogContent, DialogFooter, DialogTitle } from ".
 import { Field, FieldError, FieldLabel } from "../components/ui/field";
 import { Input } from "../components/ui/input";
 import { rankItems } from "./citation-picker";
-import { drawingEmbedContent } from "./drawing";
+import { embedContent } from "./drawing";
 import { chain } from "./Editor";
 
 declare const $tw: { wiki: { filterTiddlers(filter: string): string[]; tiddlerExists(title: string): boolean } };
@@ -62,11 +62,7 @@ function insertLink(editor: TiptapEditor, href: string, text: string): void {
 }
 
 function insertEmbed(editor: TiptapEditor, title: string): void {
-  const { schema, selection } = editor.state;
-  // Tables, and in wikitext also lists and quotes, are saved as lines of text and would lose an embed block.
-  const asText = editor.isActive("table") || (isWikitext(editor) && selection.$to.depth > 1);
-  const embed = asText ? { type: "text", text: `{{${title}}}` } : drawingEmbedContent(schema.nodes, title);
-  chain(editor).focus().insertContentAt(selection.to, embed).run();
+  chain(editor).focus().insertContentAt(editor.state.selection.to, embedContent(editor, title)).run();
 }
 
 /** The address as the note can save it: `example.com` is a website, unless a note has that name. */

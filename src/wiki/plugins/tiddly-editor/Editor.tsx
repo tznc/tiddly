@@ -46,9 +46,10 @@ import { Toolbar } from "./Toolbar";
 import { TableToolbar } from "./TableToolbar";
 import { blockControlEvents } from "./wikitext/useBlockFocus";
 import { wikitextExtensions } from "./wikitext/extensions";
+import { shiftIndent } from "./wikitext/nodes/indent";
 import { parseWikitextToDoc } from "./wikitext/parseWikitext";
 import { readsTheSame, showsSource, type ParseNode } from "./wikitext/roundTrip";
-import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
+import { serializeDocToWikitext, parseWiki } from "./wikitext/serializeWikitext";
 import type { WikiDocJSON, WikiNodeJSON } from "./wikitext/types";
 import { isMarkdownTiddlerType } from "../shared-utils";
 import { eraseUnwrittenNote, readUnwrittenNote, type UnwrittenNoteTw, writeUnwrittenNote } from "../unwritten-note";
@@ -56,7 +57,7 @@ import { createCitationChipsExtension } from "./citation-chips";
 import { createCitationExtension, keepCitations } from "./citation-picker";
 import { menuRowClass } from "./menu-row";
 import { createOrgShortcutExtension, ORG_SLASH_IDS, orgSlashItems } from "./org-commands";
-import { createDrawingTiddler, type DrawingTw, drawingEmbedContent, hideDrawingWhenUnavailable } from "./drawing";
+import { createDrawingTiddler, type DrawingTw, embedContent, hideDrawingWhenUnavailable } from "./drawing";
 import { askFor, InsertDialog } from "./insert-dialog";
 import { ListNesting } from "./list-nesting";
 import { EmbedBlock } from "./markdown-embed";
@@ -156,7 +157,7 @@ function insertPlainBlock(editor: TiptapEditor, range: { from: number; to: numbe
 
 function insertDrawingBlock(editor: TiptapEditor, range: { from: number; to: number }): void {
   const title = createDrawingTiddler($tw as unknown as DrawingTw);
-  chain(editor).focus().deleteRange(range).insertContent(drawingEmbedContent(editor.schema.nodes, title)).run();
+  chain(editor).focus().deleteRange(range).insertContent(embedContent(editor, title)).run();
 }
 
 function insertTableBlock(editor: TiptapEditor, range: { from: number; to: number }): void {
@@ -407,7 +408,8 @@ const TitleKey = Extension.create({
         const { $from } = this.editor.state.selection;
         const parents = Array.from({ length: $from.depth }, (_, depth) => $from.node(depth).type.name);
         const items = parents.filter((name) => name === "listItem" || name === "taskItem");
-        return items.length === 1 && selectTitle(this.editor.view.dom);
+        // A selection that goes on into an indented block outdents that block first.
+        return items.length === 1 && (shiftIndent(this.editor, -1) || selectTitle(this.editor.view.dom));
       },
     };
   },
@@ -433,6 +435,10 @@ const KeepTab = Extension.create({
             const { key, shiftKey, ctrlKey, altKey, metaKey, target } = event;
             if (key !== "Tab" || shiftKey || ctrlKey || altKey || metaKey || !view.editable) return;
             if (target instanceof HTMLTextAreaElement && !target.readOnly) event.preventDefault();
+            // From the last field of a block, such as a widget's attributes, the browser would leave the note.
+            const last = [...view.dom.querySelectorAll("input, textarea, select, button:enabled")].at(-1);
+            const field = "input:not([type=checkbox]), [data-block=babelCodeBlock] button";
+            if (target === last && last?.matches(field)) event.preventDefault();
           };
           view.dom.addEventListener("keydown", keep);
           return { destroy: () => view.dom.removeEventListener("keydown", keep) };
@@ -516,8 +522,9 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
                 if (props.event.key === "Escape") {
                   return false;
                 }
+                // An open menu keeps Tab from indenting the block it is in.
+                if (props.event.key === "Tab") return items.length > 0 || !props.event.shiftKey;
                 if (items.length === 0) return false;
-                if (props.event.key === "Tab" && props.event.shiftKey) return true;
                 if (props.event.key === "ArrowDown" || props.event.key === "ArrowUp") {
                   selectedIndex = nextSlashIndex(selectedIndex, props.event.key, items.length);
                   renderItems();
@@ -623,8 +630,6 @@ export const keepWikiLinks = (markdown: string): string =>
   markdown.replace(/\\`|(`+)[^]+?\1|\\\[\\\[([^[\]\n]+?)\\\]\\\]/g, (match, _ticks, link?: string) =>
     link === undefined ? match : `[[${link.replace(/\\([\\*_`~])/g, "$1")}]]`,
   );
-
-const parseWiki = (source: string) => $tw.wiki.parseText("text/vnd.tiddlywiki", source).tree;
 
 const noteText = (editor: TiptapEditor, markdown: boolean): string =>
   markdown
