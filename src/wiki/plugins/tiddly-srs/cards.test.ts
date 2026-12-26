@@ -46,6 +46,21 @@ describe("cards: parsing flashcards out of tiddlers", () => {
     });
   });
 
+  it.each(["application/json", "application/vnd.excalidraw+json", "application/javascript", "text/css"])(
+    "finds no cards in a %s tiddler",
+    (type) => {
+      expect(parseCards("Data", { type, text: '"label": "input :: output"' })).toEqual([]);
+      expect(parseCards("Data", { type, text: "Body", [FLASHCARD_FIELD]: "yes" })).toEqual([]);
+    },
+  );
+
+  it.each(["", "text/vnd.tiddlywiki", "text/x-markdown", "text/markdown", "text/plain", "text/x-org"])(
+    "reads cards in a note of type %j",
+    (type) => {
+      expect(parseCards("Note", { type, text: "a :: b" })).toHaveLength(1);
+    },
+  );
+
   it("finds no cards in an empty tiddler", () => {
     expect(parseCards("Empty", {})).toEqual([]);
   });
