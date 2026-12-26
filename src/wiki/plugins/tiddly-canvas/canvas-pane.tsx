@@ -3,7 +3,7 @@ import { useReducer, useRef, type ReactElement } from "react";
 
 import { Button } from "../components/ui/button";
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
-import { NOTICE_MS, showNotice } from "../lib/notice";
+import { type Notice, NOTICE_MS, showNotice } from "../lib/notice";
 import {
   addCanvasLink,
   CANVAS_LOCATE_STATE_TITLE,
@@ -51,22 +51,32 @@ export const CanvasPane = ({
   const paneRef = useRef<HTMLElement>(null);
   /** The arrow-key moves that one Undo takes back together. */
   const keyRun = useRef<{ canvas: string; title: string; from: Point; at: number } | null>(null);
+  /**
+   * Shows a notice above the zoom bar when that is at the window's bottom, as it is beside the river. The bar is
+   * measured in a microtask: it runs after the render that is queued before it, which may make the bar taller.
+   */
+  const say = (notice: Notice) =>
+    queueMicrotask(() => {
+      const bar = paneRef.current?.querySelector('[aria-label="Zoom out"]')?.parentElement?.getBoundingClientRect();
+      const low = bar && window.innerHeight - bar.bottom < 64;
+      showNotice({ ...notice, bottom: low ? window.innerHeight - bar.top + 8 : undefined });
+    });
   /** Says what changed. Its Undo takes back that change only, in the data of then. */
-  const notify = (text: string, undo: () => void) => {
+  const notify = (text: string, undo: () => void, ...linked: string[]) => {
     keyRun.current = null;
+    // The notice keeps the titles of then. A note that never existed does not count as gone.
+    const needed = [open, ...linked].filter((title) => $tw.wiki.tiddlerExists(title));
     const run = () => {
       keyRun.current = null;
-      if (!$tw.wiki.tiddlerExists(open)) return;
-      undo();
+      const gone = needed.find((title) => !$tw.wiki.tiddlerExists(title));
+      if (!gone) undo();
       rerender();
+      if (gone) say({ text: `“${gone}” was renamed or deleted, so the change was not undone.` });
       // The Undo button is gone with its notice, so the keys go back to the canvas.
       paneRef.current?.querySelector<HTMLElement>('[role="group"]')?.focus({ preventScroll: true });
     };
-    // Beside the river the zoom bar is at the window's bottom, so the notice goes above it.
-    const bar = paneRef.current?.querySelector('[aria-label="Zoom out"]')?.parentElement?.getBoundingClientRect();
-    const above = bar && window.innerHeight - bar.top + 8;
-    showNotice({ text, bottom: above && above < 200 ? above : undefined, action: { label: "Undo", run } });
     rerender();
+    say({ text, action: { label: "Undo", run } });
   };
   const place = (title: string, point: Point, byKey?: boolean) => {
     const before = positionOf(open, title);
@@ -92,13 +102,8 @@ export const CanvasPane = ({
   };
   const disconnect = (from: string, to: string) => {
     updateText(from, (text) => removeCanvasLink(text, open, to));
-    const had = $tw.wiki.tiddlerExists(to);
-    notify(`Removed the link from “${from}” to “${to}”.`, () => {
-      // The notice keeps the titles of then: after a rename, the link would name a note that is not there.
-      if (had && !$tw.wiki.tiddlerExists(to))
-        showNotice({ text: `“${to}” was renamed or deleted, so the link was not restored.` });
-      else updateText(from, (text) => addCanvasLink(text, open, to));
-    });
+    const restore = () => updateText(from, (text) => addCanvasLink(text, open, to));
+    notify(`Removed the link from “${from}” to “${to}”.`, restore, from, to);
   };
   const layout = parseLayout($tw.wiki.getTiddlerText(open, "{}"));
   const cardCount = layout && Object.keys(layout).length;

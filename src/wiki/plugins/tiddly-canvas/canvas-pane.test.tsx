@@ -208,11 +208,11 @@ describe("CanvasPane", () => {
     expect(positions(store)).toEqual({ A: { x: 10, y: 0 }, B: { x: 310, y: 0 } });
   });
 
-  it("undoes a drop that moved a card, and says nothing about a new card", () => {
+  it("undoes a drop that moved a card, and says nothing about a new card", async () => {
     const store = openAlpha('{"A":"40,50"}', []);
     act(() => dropOn(screen.getByTestId("canvas-background"), { "text/plain": "B" }, 110, 44));
     expect(notices).toEqual([]);
-    act(() => dropOn(screen.getByTestId("canvas-background"), { "text/plain": "A" }, 110, 44));
+    await act(async () => dropOn(screen.getByTestId("canvas-background"), { "text/plain": "A" }, 110, 44));
     undo();
     expect(positions(store)).toEqual({ A: { x: 40, y: 50 }, B: { x: 0, y: 0 } });
   });
@@ -231,27 +231,54 @@ describe("CanvasPane", () => {
     expect(store.get("A")?.fields.text).toBe(`Body, rewritten\n\n${link}`);
   });
 
-  it("says so, instead of linking to a title that is gone, when the linked note was renamed", async () => {
+  const zoomBarAt = (topAboveWindowBottom: () => number, bottomAboveWindowBottom = 12) =>
+    vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockImplementation(
+        () => ({ top: innerHeight - topAboveWindowBottom(), bottom: innerHeight - bottomAboveWindowBottom }) as DOMRect,
+      );
+
+  it.each([
+    ["linked note", "B"],
+    ["source note", "A"],
+    ["canvas", "Alpha"],
+  ])("says so, instead of undoing, when the %s was renamed", async (_name, title) => {
     const link = '<div class="tiddly-canvas-links" data-canvas="Alpha">[[B]]</div>';
     const store = openAlpha('{"A":"0,0","B":"300,0"}', [
       { title: "A", text: `Body\n\n${link}` },
       { title: "B", text: "" },
     ]);
+    zoomBarAt(() => 42);
     await userEvent.click(screen.getByRole("button", { name: /^A/ }));
     await userEvent.click(screen.getByRole("button", { name: "Remove link from A to B" }));
-    store.set("C", new FakeTiddler({ title: "C", text: "" }));
-    store.delete("B");
-    undo();
-    expect(store.get("A")?.fields.text).toBe("Body");
-    expect(notices.at(-1)).toEqual({ text: "“B” was renamed or deleted, so the link was not restored." });
+    store.delete(title);
+    await act(async () => notices.at(-1)!.action!.run());
+    expect([...store.values()].some((tiddler) => String(tiddler.fields.text).includes("[[B]]"))).toBe(false);
+    expect(store.has(title)).toBe(false);
+    expect(notices.at(-1)).toEqual({
+      text: `“${title}” was renamed or deleted, so the change was not undone.`,
+      bottom: 50,
+    });
+  });
+
+  it("puts the notice above the zoom bar as it is once the change is drawn", async () => {
+    openAlpha('{"A":"0,0","B":"300,0"}', [
+      { title: "A", text: '<div class="tiddly-canvas-links" data-canvas="Alpha">[[B]]</div>' },
+      { title: "B", text: "" },
+    ]);
+    const unlinkButtonIsUp = () => screen.queryByRole("button", { name: "Remove link from A to B" });
+    zoomBarAt(() => (unlinkButtonIsUp() ? 100 : 42));
+    await press(/^A/, "{ArrowRight}");
+    expect(notices.map((notice) => notice.bottom)).toEqual([108]);
   });
 
   it.each([
-    ["above a zoom bar at the window's bottom", 42, 50],
-    ["where it always is under a zoom bar higher up", 400, undefined],
-  ])("puts the notice %s", async (_name, fromBottom, bottom) => {
+    ["above a zoom bar at the window's bottom", 42, 12, 50],
+    ["above a zoom bar there that has grown tall", 370, 12, 378],
+    ["where it always is under a zoom bar higher up", 400, 370, undefined],
+  ])("puts the notice %s", async (_name, top, below, bottom) => {
     openAlpha('{"A":"0,0"}', []);
-    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ top: innerHeight - fromBottom } as DOMRect);
+    zoomBarAt(() => top, below);
     await press(/^A/, "{ArrowRight}");
     expect(notices.at(-1)?.bottom).toBe(bottom);
   });
