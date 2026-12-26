@@ -11,6 +11,18 @@ const MARKS = /^ {0,3}(?:(?:#{1,6}|[-*+]|\d{1,3}[.)]) |>|```|~~~)|\[[^\]\n]+\]\(
 export const WIKITEXT_MARKS =
   /^(?:!+[ \t]*[^![\s]|\*{2,}[ \t]|[*#]*(?:\*#|#\*)|# .*\r?\n# |;|:(?!-))|(?<![\s\S])(?![\s\S]*^[ \t]*\|?(?:[ \t]*:?-+:?[ \t]*\|)+[ \t:-]*$)[\s\S]*?^\|.*\|[cfhk]?[ \t]*$/m;
 
+const cells = (row: string) => row.replace(/^[>\s]*\|?|\|\s*$/g, "").split(/(?<!\\)\|/).length;
+
+// A Markdown table drops the cells of a row that is wider than its `|---|` line.
+const losesCells = (text: string) => {
+  let width = 0;
+  return text.split("\n").some((line) => {
+    if (/^[>\s]*(?=.*\|)(?=.*-)[|:\- \t\r]+$/.test(line)) width = cells(line);
+    else if (!/[^>\s]/.test(line)) width = 0;
+    return width > 0 && cells(line) > width;
+  });
+};
+
 // A table cell holds one line, and inline code holds text only. ProseMirror never asks in a code block.
 const keepsText = ($pos: ResolvedPos) =>
   $pos.marks().some((mark) => mark.type.spec.code) ||
@@ -76,7 +88,7 @@ export const PasteMarkdown = Extension.create<{ toHtml?: (markdown: string) => s
         props: {
           clipboardTextParser: (text, $context, plain, view) => {
             // Undefined leaves the text to ProseMirror.
-            if (plain || keepsText($context) || !MARKS.test(text) || keep?.test(text))
+            if (plain || keepsText($context) || !MARKS.test(text) || keep?.test(text) || losesCells(text))
               return undefined as unknown as Slice;
             const { body } = new window.DOMParser().parseFromString(toHtml(text), "text/html");
             return DOMParser.fromSchema(view.state.schema).parseSlice(body, {

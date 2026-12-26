@@ -117,6 +117,8 @@ describe.each([
     "# Log\n[run](javascript:go) [empty]() tail",
     "```sh title words\nrun\n```",
     "# Table\n\n| a |\n|---|\n| one |",
+    "# Table\n\n| a |\n|---|\n| 1 | dropped |",
+    "> a | b\n> --|--\n> 1 | 2 | dropped",
   ])("keeps every word of %j", (text) => {
     const editor = open(markdown);
     paste(editor, text);
