@@ -22,14 +22,18 @@ The accounts and links belong to this computer. On another computer, sign in and
 
 Enter the name of the linked calendar in the event's **Calendar** field. An event with another name, or none, stays in the wiki. Tiddly does not write to a **Read only** calendar.
 
+If the wiki already has notes with that name when you link the calendar, Tiddly asks before it sends them. It never sends the notes of another calendar that has the same name.
+
 ## When events sync
 
-Tiddly syncs every two minutes while it is open. **Sync now** syncs at once.
+Tiddly syncs a wiki every two minutes while the wiki is open in a window. **Sync now** syncs at once.
 
 - If both sides change different fields of an event, both changes stay. If both change the same field, the calendar's value stays. [History](../reference/plugins/tiddly-history.md) keeps the other one.
 - If one side deletes an event that the other side changed, the event stays.
 - If a sync would delete five or more events, and more than half of the calendar, it stops and asks you first.
 - If you copy an event note, the copy stays in the wiki. To send it too, remove its `calendar-uid` field.
+- If some days of a repeating event were changed or cancelled in an iCloud calendar, move the event there. Tiddly does not send a new time for it.
+- Microsoft calendars cannot repeat an event on a day that some months do not have, such as the 31st of each month. The note stays in the wiki, and Settings says why.
 
 Title, time, time zone, repetition, place, description and status sync. Attendees and alarms stay in the calendar. A change to one occurrence of a repeating event does not reach the wiki. Your calendar service can send its own notices to the attendees of an event that you change.
 
