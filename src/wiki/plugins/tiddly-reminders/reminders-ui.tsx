@@ -572,9 +572,13 @@ interface QuickAddProps {
   onMore: (text: string) => void;
 }
 
+/** Outlives the page, which a Calendar tab switch unmounts. */
+let quickDraft = "";
+
 /** Holds the typed text, so that a key draws the field again and not the whole list. */
 function QuickAdd({ presets, clearRef, onSubmit, onMore }: QuickAddProps): ReactElement {
-  const [quickText, setQuickText] = useState("");
+  const [quickText, setText] = useState(quickDraft);
+  const setQuickText = (text: string) => setText((quickDraft = text));
   const hintId = useId();
   clearRef.current = () => setQuickText("");
   // Grows with the number of lines (Shift+Enter adds one) instead of measuring scrollHeight,

@@ -561,3 +561,161 @@ describe("calendar event names", () => {
     expect(fields("Standup")).toBeUndefined();
   }, 30000);
 });
+
+describe("creating or importing from a calendar tab", () => {
+  let wiki: TestWiki | undefined;
+
+  afterEach(() => {
+    wiki?.disposeWikiShellIframe();
+    wiki = undefined;
+  });
+
+  const openRemindersTab = async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const opened = await wiki.open();
+    await opened.user.click(await opened.iframeQueries.findByLabelText("Calendar view"));
+    const openTab = async () => {
+      await opened.user.click(
+        await opened.iframeQueries.findByText("Reminders", {
+          selector: '[data-tiddly-part="calendar:tabs"] button',
+        }),
+      );
+      await waitFor(() => expect(opened.iframeDoc.querySelector('[data-tiddly-part="calendar:view"]')).toBeTruthy());
+    };
+    await openTab();
+    return { ...opened, openTab };
+  };
+
+  it("shows a new event on the Events tab", async () => {
+    const { iframeDoc, iframeQueries, user } = await openRemindersTab();
+
+    await user.click(await iframeQueries.findByText("New event", { selector: "button" }));
+    await user.type(await iframeQueries.findByPlaceholderText("Team sync"), "Standup");
+    await user.click(await iframeQueries.findByText("Create", { selector: "button" }));
+
+    await iframeQueries.findByText("Standup", {
+      selector: '[data-tiddly-part="calendar:event"] button',
+    });
+    expect(iframeDoc.querySelector('[data-tiddly-part="calendar:view"]')).toBeNull();
+  }, 30000);
+
+  it("shows the import result, or its error, on the Events tab", async () => {
+    const { iframeWin, iframeQueries, user, openTab } = await openRemindersTab();
+    const bridge = (iframeWin as unknown as { __TW_TAURI_BRIDGE__: Record<string, unknown> }).__TW_TAURI_BRIDGE__;
+    const importCalendar = async () => {
+      await user.click(await iframeQueries.findByText("Import .ics", { selector: "button" }));
+      await user.click(
+        await iframeQueries.findByText("Import", {
+          selector: "[role=dialog] button",
+        }),
+      );
+    };
+
+    bridge.pick_ics_files = async () => ["/tmp/team.ics"];
+    bridge.import_tiddler_files = async () => ({
+      imported: ["Offsite"],
+      errors: [],
+    });
+    await importCalendar();
+    await iframeQueries.findByText("Imported 1 event.");
+
+    await openTab();
+    bridge.import_tiddler_files = async () => {
+      throw new Error("unreadable");
+    };
+    await importCalendar();
+    await iframeQueries.findByText("Import failed: Error: unreadable");
+
+    await openTab();
+    bridge.pick_ics_files = async () => {
+      throw new Error("no dialog");
+    };
+    await user.click(await iframeQueries.findByText("Import .ics", { selector: "button" }));
+    await iframeQueries.findByText("Couldn't open the file picker: Error: no dialog");
+  }, 30000);
+});
+
+describe("creating or importing under a calendar filter", () => {
+  let wiki: TestWiki | undefined;
+
+  afterEach(() => {
+    wiki?.disposeWikiShellIframe();
+    wiki = undefined;
+  });
+
+  const openFiltered = async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const opened = await wiki.open();
+    for (const [title, source] of [
+      ["Review", "Work"],
+      ["Picnic", "Home"],
+    ]) {
+      await twPutTiddler(title, {
+        tags: "CalendarEvent",
+        "calendar-start": "2030-01-01T10:00:00",
+        "calendar-source": source,
+      });
+      await waitForTiddlerSynced(opened.iframeWin, title);
+    }
+    await opened.user.click(await opened.iframeQueries.findByLabelText("Calendar view"));
+    await opened.user.click(await opened.iframeQueries.findByRole("button", { name: "Work" }));
+    const card = (title: string) =>
+      opened.iframeQueries.queryByText(title, { selector: '[data-tiddly-part="calendar:event"] button' });
+    await waitFor(() => expect(card("Picnic")).toBeNull());
+    return { ...opened, card };
+  };
+
+  it("clears the filter for a new event it would hide, and keeps it otherwise", async () => {
+    const { iframeQueries, user, card } = await openFiltered();
+    const create = async (title: string, source: string) => {
+      await user.click(await iframeQueries.findByText("New event", { selector: "button" }));
+      await user.type(await iframeQueries.findByPlaceholderText("Team sync"), title);
+      if (source) await user.type(await iframeQueries.findByLabelText("Calendar", { selector: "input" }), source);
+      await user.click(await iframeQueries.findByText("Create", { selector: "button" }));
+      await waitFor(() => expect(card(title)).toBeTruthy());
+    };
+
+    await create("Standup", "Work");
+    expect(card("Picnic")).toBeNull();
+
+    await create("Dentist", "");
+    expect(card("Picnic")).toBeTruthy();
+  }, 30000);
+
+  it("clears the filter for an imported event it would hide, and keeps it otherwise", async () => {
+    const { iframeWin, iframeQueries, user, card } = await openFiltered();
+    const bridge = (iframeWin as unknown as { __TW_TAURI_BRIDGE__: Record<string, unknown> }).__TW_TAURI_BRIDGE__;
+    const importing = async (title: string) => {
+      bridge.pick_ics_files = async () => ["/tmp/team.ics"];
+      bridge.import_tiddler_files = async () => ({ imported: [title], errors: [] });
+      await user.click(await iframeQueries.findByText("Import .ics", { selector: "button" }));
+      await user.click(await iframeQueries.findByText("Import", { selector: "[role=dialog] button" }));
+      await iframeQueries.findByText("Imported 1 event.");
+    };
+
+    await importing("Review");
+    expect(card("Picnic")).toBeNull();
+
+    await importing("Picnic");
+    await waitFor(() => expect(card("Picnic")).toBeTruthy());
+  }, 30000);
+
+  it("keeps the text in the Reminders quick-add box across a tab switch", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, user } = await wiki.open();
+    await user.click(await iframeQueries.findByLabelText("Calendar view"));
+    const tab = async (name: string) =>
+      user.click(await iframeQueries.findByText(name, { selector: '[data-tiddly-part="calendar:tabs"] button' }));
+    const box = () => iframeQueries.findByPlaceholderText(/^Remind me to/);
+
+    await tab("Reminders");
+    await user.type(await box(), "Call the plumber");
+    await tab("Events");
+    await tab("Reminders");
+
+    expect(((await box()) as HTMLTextAreaElement).value).toBe("Call the plumber");
+  }, 30000);
+});

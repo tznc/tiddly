@@ -74,6 +74,7 @@ export interface CalendarWikiAdapter {
 
 type CalendarBridge = {
   pick_ics_files?: () => Promise<string[]>;
+  tw_get_tiddler?: (title: string) => Promise<Record<string, unknown>>;
   import_tiddler_files?: (
     paths: string[],
   ) => Promise<{ imported: string[]; errors: Array<{ path: string; message: string }> }>;
@@ -700,10 +701,15 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
 
   const closeDialog = () => setDialogOpen(false);
 
+  /** A calendar filter would hide an event from any other calendar. */
+  const clearFilterFor = (eventSources: unknown[]) =>
+    setActiveSource((active) => (eventSources.every((source) => source === active) ? active : "all"));
+
   const createEvent = () => {
     const draft = formToDraft(form);
     const title = uniqueEventTitle(draft.title, new Set(wiki.listTitles()));
     wiki.saveTiddler(title, toTiddlerFields({ ...draft, title }));
+    clearFilterFor([draft.source]);
   };
 
   /** Writes only what the user changed in the form; false when the event is gone. */
@@ -736,6 +742,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
       return;
     }
     setDialogOpen(false);
+    setActiveView(null);
     setRefreshToken((token) => token + 1);
   };
 
@@ -746,17 +753,23 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
     setRefreshToken((token) => token + 1);
   };
 
+  /** The import line is on the Events tab only, so go there to show it. */
+  const showImportMessage = (message: string) => {
+    setActiveView(null);
+    setImportMessage(message);
+  };
+
   const startImport = async () => {
     const bridge = getBridge();
     if (!bridge?.pick_ics_files) {
-      setImportMessage("Importing calendars isn't available here.");
+      showImportMessage("Importing calendars isn't available here.");
       return;
     }
     try {
       const paths = await bridge.pick_ics_files();
       if (paths.length > 0) setPendingImportPaths(paths);
     } catch (error) {
-      setImportMessage(`Couldn't open the file picker: ${String(error)}`);
+      showImportMessage(`Couldn't open the file picker: ${String(error)}`);
     }
   };
 
@@ -766,20 +779,25 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
     if (!paths) return;
     const bridge = getBridge();
     if (!bridge?.import_tiddler_files) {
-      setImportMessage("Importing calendars isn't available here.");
+      showImportMessage("Importing calendars isn't available here.");
       return;
     }
     try {
       const result = await bridge.import_tiddler_files(paths);
       if (result.imported.length > 0) {
-        setImportMessage(`Imported ${result.imported.length} event${result.imported.length === 1 ? "" : "s"}.`);
+        showImportMessage(`Imported ${result.imported.length} event${result.imported.length === 1 ? "" : "s"}.`);
         setRefreshToken((token) => token + 1);
+        // Read from the store: the wiki may not have synced the new events yet.
+        const imported = result.imported.map(
+          async (title) => (await bridge.tw_get_tiddler?.(title))?.["calendar-source"],
+        );
+        clearFilterFor(await Promise.all(imported).catch(() => [undefined]));
       }
       if (result.errors.length > 0) {
-        setImportMessage(`${result.errors.length} file(s) failed: ${result.errors.map((e) => e.message).join("; ")}`);
+        showImportMessage(`${result.errors.length} file(s) failed: ${result.errors.map((e) => e.message).join("; ")}`);
       }
     } catch (error) {
-      setImportMessage(`Import failed: ${String(error)}`);
+      showImportMessage(`Import failed: ${String(error)}`);
     }
   };
 
