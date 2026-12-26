@@ -54,6 +54,7 @@ import type { WikiDocJSON, WikiNodeJSON } from "./wikitext/types";
 import { isMarkdownTiddlerType } from "../shared-utils";
 import { eraseUnwrittenNote, readUnwrittenNote, type UnwrittenNoteTw, writeUnwrittenNote } from "../unwritten-note";
 import { createCitationChipsExtension } from "./citation-chips";
+import { EmbedChips } from "./embed-chips";
 import { createCitationExtension, keepCitations } from "./citation-picker";
 import { menuRowClass } from "./menu-row";
 import { createOrgShortcutExtension, ORG_SLASH_IDS, orgSlashItems } from "./org-commands";
@@ -594,6 +595,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         createOrgShortcutExtension(tiddlerTitle),
         createCitationExtension(),
         createCitationChipsExtension(),
+        EmbedChips,
         KeepTab,
       ]
     : [
@@ -615,6 +617,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         createOrgShortcutExtension(tiddlerTitle),
         createCitationExtension(),
         createCitationChipsExtension(),
+        EmbedChips,
         KeepTab,
       ];
 
