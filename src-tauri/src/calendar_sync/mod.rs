@@ -9,6 +9,7 @@ mod event;
 mod google;
 mod ics_edit;
 mod ics_read;
+mod local;
 mod microsoft;
 mod ms_event;
 mod ms_recurrence;
@@ -31,6 +32,8 @@ mod google_tests;
 mod ics_edit_tests;
 #[cfg(test)]
 mod ics_read_tests;
+#[cfg(test)]
+mod local_tests;
 #[cfg(test)]
 mod microsoft_tests;
 #[cfg(test)]

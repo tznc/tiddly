@@ -686,6 +686,27 @@ impl AppCore {
         ids
     }
 
+    /// The cached store of the wiki in the folder `root`.
+    pub(crate) fn wiki_store_at_mut(&mut self, root: &str) -> AppResult<&mut WikiStore> {
+        self.wiki_stores
+            .values_mut()
+            .find(|store| store.wiki_root().display().to_string() == root)
+            .ok_or_else(|| "This wiki is not open.".to_string())
+    }
+
+    /// The windows that show the wiki in the folder `root`.
+    pub(crate) fn windows_showing(&self, root: &str) -> Vec<String> {
+        self.window_wiki
+            .iter()
+            .filter(|(_, id)| {
+                self.wiki_stores
+                    .get(*id)
+                    .is_some_and(|store| store.wiki_root().display().to_string() == root)
+            })
+            .map(|(window, _)| window.clone())
+            .collect()
+    }
+
     pub(crate) fn wiki_store_by_id(&self, id: &str) -> AppResult<&WikiStore> {
         self.wiki_stores
             .get(id)
@@ -1886,6 +1907,21 @@ impl WikiStore {
                     .get("type")
                     .map(|type_| obsidian::is_binary_type(type_))
                     .unwrap_or(false)
+            })
+            .map(|(title, stored)| (title.clone(), stored.fields.clone()))
+            .collect()
+    }
+
+    /// Notes that carry `tag`, without drafts.
+    pub(crate) fn notes_tagged(&self, tag: &str) -> Vec<(String, TwFields)> {
+        self.tiddlers
+            .iter()
+            .filter(|(_, stored)| {
+                let tags = stored.fields.get("tags").map(String::as_str);
+                !stored.fields.contains_key("draft.of")
+                    && obsidian::parse_tw_tags_field(tags.unwrap_or_default())
+                        .iter()
+                        .any(|own| own == tag)
             })
             .map(|(title, stored)| (title.clone(), stored.fields.clone()))
             .collect()
