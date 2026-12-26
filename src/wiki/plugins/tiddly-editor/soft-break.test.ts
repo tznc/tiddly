@@ -37,30 +37,23 @@ beforeAll(async () => {
 });
 
 const CARDS = "a :: 1 <!--srs:aaa-->\nb :: 2 <!--srs:bbb-->\nc :: 3";
-const open = (text: string, markdown = false) =>
-  readRichNote("Note", {
-    text,
-    type: markdown ? "text/x-markdown" : "text/vnd.tiddlywiki",
-  });
+const open = (text: string) => readRichNote("Note", { text, type: "text/vnd.tiddlywiki" });
 
 let editor: Editor;
 afterEach(() => editor?.destroy());
 
-function load(text: string, markdown = false) {
-  const note = open(text, markdown);
+function load(text: string) {
+  const note = open(text);
   expect(note?.text).toBe(text);
   editor = new Editor({
     element: document.createElement("div"),
-    extensions: noteExtensions("Note", markdown),
+    extensions: noteExtensions("Note", false),
     content: note!.content,
   });
   return editor;
 }
 
-const saved = (markdown = false): string =>
-  markdown
-    ? (editor.storage as unknown as { markdown: { getMarkdown(): string } }).markdown.getMarkdown()
-    : serializeDocToWikitext(editor.getJSON() as WikiDocJSON);
+const saved = (): string => serializeDocToWikitext(editor.getJSON() as WikiDocJSON);
 
 const at = (word: string) => {
   let found = -1;
@@ -72,67 +65,65 @@ const at = (word: string) => {
   return found;
 };
 
-describe.each([["wikitext", false]])("the lines of a paragraph in %s", (_name, markdown) => {
-  const cards = markdown ? CARDS.replace(/ <!--srs:\w+-->/g, "") : CARDS;
-
-  it.each(["a :: 1\nb :: 2", cards, "one\ntwo\n\nthree"])("are saved as they are in %j", (text) => {
-    expect(open(text, markdown)?.text).toBe(text);
+describe("the lines of a paragraph", () => {
+  it.each(["a :: 1\nb :: 2", CARDS, "one\ntwo\n\nthree"])("are saved as they are in %j", (text) => {
+    expect(open(text)?.text).toBe(text);
   });
 
   it("stay when another paragraph is edited", () => {
-    load(`${cards}\n\nother`, markdown);
+    load(`${CARDS}\n\nother`);
     editor.commands.insertContentAt(at("other") + 5, "!");
-    expect(saved(markdown)).toBe(`${cards}\n\nother!`);
+    expect(saved()).toBe(`${CARDS}\n\nother!`);
   });
 
   it("stay when typed in, split with Enter, joined again and undone", () => {
-    load("a :: 1\nb :: 2", markdown);
+    load("a :: 1\nb :: 2");
     editor.commands.insertContentAt(at("1") + 1, "0");
-    expect(saved(markdown)).toBe("a :: 10\nb :: 2");
+    expect(saved()).toBe("a :: 10\nb :: 2");
     editor.view.dispatch(closeHistory(editor.state.tr));
     editor.commands.setTextSelection(at("b") + 1);
     editor.commands.keyboardShortcut("Enter");
-    expect(saved(markdown)).toBe("a :: 10\nb\n\n :: 2");
+    expect(saved()).toBe("a :: 10\nb\n\n :: 2");
     editor.commands.undo();
-    expect(saved(markdown)).toBe("a :: 10\nb :: 2");
+    expect(saved()).toBe("a :: 10\nb :: 2");
     const end = at("10") + 2;
     editor.commands.deleteRange({ from: end, to: end + 1 });
-    expect(saved(markdown)).toBe("a :: 10b :: 2");
+    expect(saved()).toBe("a :: 10b :: 2");
   });
 
   it("add no empty line for a break at an end of the paragraph", () => {
-    load("a\nb", markdown);
+    load("a\nb");
     editor.commands.setTextSelection(at("b"));
     editor.commands.keyboardShortcut("Enter");
-    expect(saved(markdown)).toBe("a\n\nb");
+    expect(saved()).toBe("a\n\nb");
   });
 
   it("copy and paste as lines", () => {
-    load("a :: 1\nb :: 2\n\nx", markdown);
+    load("a :: 1\nb :: 2\n\nx");
     editor.commands.setTextSelection({ from: 1, to: at("2") + 1 });
     const { dom, text } = editor.view.serializeForClipboard(editor.state.selection.content());
     expect(text).toBe("a :: 1\nb :: 2");
     editor.commands.setTextSelection(at("x") + 1);
     editor.view.pasteHTML(dom.innerHTML);
-    expect(saved(markdown)).toBe("a :: 1\nb :: 2\n\nxa :: 1\nb :: 2");
+    expect(saved()).toBe("a :: 1\nb :: 2\n\nxa :: 1\nb :: 2");
   });
 
   it("stay under a mark that spans them", () => {
-    load("ab\ncd", markdown);
+    load("ab\ncd");
     editor.commands.setTextSelection({ from: at("ab"), to: at("cd") + 2 });
     editor.commands.toggleBold();
-    const text = markdown ? "**ab\ncd**" : "''ab\ncd''";
-    expect(saved(markdown)).toBe(text);
-    expect(open(text, markdown)?.text).toBe(text);
+    const text = "''ab\ncd''";
+    expect(saved()).toBe(text);
+    expect(open(text)?.text).toBe(text);
   });
 
   it.each(["* x", "# x", "> x", "- x", "---", "```"])("do not become another block when one reads %j", (line) => {
-    load("a\nb", markdown);
+    load("a\nb");
     editor.commands.insertContentAt({ from: at("b"), to: at("b") + 1 }, { type: "text", text: line });
-    const { content } = open(saved(markdown), markdown)!;
+    const { content } = open(saved())!;
     expect(content.content?.map((node) => node.type)).toEqual(["paragraph"]);
     expect(
-      saved(markdown)
+      saved()
         .replaceAll("&gt;", ">")
         .replace(/[\\\s]/g, ""),
     ).toBe(`a${line}`.replace(/\s/g, ""));
