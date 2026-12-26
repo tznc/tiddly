@@ -1413,7 +1413,11 @@ impl WikiStore {
 
         // A note whose `.org`/`.md`/`.tid` format changed (its type, or the Markdown setting) moves
         // to a new file; the old one is removed only after the new one is written.
-        let (path, replaced_path) = self.path_for_write(title, &incoming_fields);
+        let claimed = self.claim_org_path(title, &mut incoming_fields)?;
+        let (path, replaced_path) = match &claimed {
+            Some((path, _)) => (path.clone(), None),
+            None => self.path_for_write(title, &incoming_fields),
+        };
         let saved_path = path
             .canonicalize()
             .map(|canonical| canonical.display().to_string())
@@ -1425,7 +1429,8 @@ impl WikiStore {
             let previous = existing
                 .as_ref()
                 .filter(|stored| stored.path == path)
-                .map(|stored| &stored.fields);
+                .map(|stored| &stored.fields)
+                .or(claimed.as_ref().map(|(_, before)| before));
             let disk = fs::read_to_string(&path).ok();
             let asked = incoming_fields.clone();
             let mut sent = asked.clone();
@@ -1548,7 +1553,9 @@ impl WikiStore {
         };
 
         let mut titles = Vec::with_capacity(tiddlers.len());
-        for (index, fields) in tiddlers.into_iter().enumerate() {
+        for (index, mut fields) in tiddlers.into_iter().enumerate() {
+            // An imported file must not move a note's file.
+            fields.remove(org::RENAMED_FROM);
             let title = fields
                 .get("title")
                 .cloned()

@@ -752,3 +752,182 @@ fn a_heading_update_dates_the_file_and_returns_the_moved_heading() {
     let now = field(&store, "Trip", "created").unwrap();
     assert_eq!(now[..12], created[..12]);
 }
+
+/// What the window does on a rename: it saves the note under its new title and names the old
+/// one, then deletes the old one.
+fn rename(store: &mut WikiStore, from: &str, to: &str) {
+    let fields = with(
+        store.get_tiddler(from).unwrap(),
+        &[
+            ("creator", "me"),
+            ("modifier", "me"),
+            ("org-renamed-from", from),
+        ],
+    );
+    store.save_tiddler(to, fields).unwrap();
+    store.delete_tiddler(from).unwrap();
+}
+
+#[test]
+fn a_rename_keeps_the_folder_and_changes_only_the_title() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path().join("wiki/tiddlers");
+    fs::create_dir_all(dir.join("sub")).unwrap();
+    let plan = "#+TITLE: Project plan\n\nBody.\n";
+    fs::write(
+        dir.join("sub/20220610T043241--project-plan__work.org"),
+        plan,
+    )
+    .unwrap();
+    fs::write(dir.join("sub/Trip.org"), "* TODO pack\n").unwrap();
+    let mut store = WikiStore::new(temp.path().join("wiki")).unwrap();
+
+    rename(&mut store, "Project plan", "Plan: 2027");
+    let denote = dir.join("sub/20220610T043241--plan-2027__work.org");
+    assert_eq!(read_dated(&denote), "#+TITLE: Plan: 2027\n\nBody.\n");
+    assert!(!dir
+        .join("sub/20220610T043241--project-plan__work.org")
+        .exists());
+
+    // Any other note keeps its file name, so that `file:` links to it still work.
+    rename(&mut store, "Trip", "Journey");
+    assert_eq!(
+        read_dated(&dir.join("sub/Trip.org")),
+        "#+TITLE: Journey\n* TODO pack\n"
+    );
+    store.reload_from_disk().unwrap();
+    assert!(store.get_tiddler("Trip").is_err());
+    assert_eq!(
+        field(&store, "Journey", "org-path").as_deref(),
+        Some("sub/Trip.org")
+    );
+    assert_eq!(field(&store, "Plan: 2027", "text"), Some(read(&denote)));
+}
+
+#[test]
+fn a_trashed_note_is_restored_to_its_file() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path().join("wiki/tiddlers");
+    fs::create_dir_all(dir.join("sub/deep")).unwrap();
+    fs::write(dir.join("sub/deep/Trip.org"), "* TODO pack\r\n").unwrap();
+    let mut store = WikiStore::new(temp.path().join("wiki")).unwrap();
+
+    let trashed = store.get_tiddler("Trip").unwrap();
+    store.delete_tiddler("Trip").unwrap();
+    assert!(!dir.join("sub").exists());
+    store.save_tiddler("Trip", trashed.clone()).unwrap();
+    assert_eq!(
+        read_dated(&dir.join("sub/deep/Trip.org")),
+        "* TODO pack\r\n"
+    );
+
+    // A path that leads out of the wiki's notes is not followed.
+    let hostile = with(trashed, &[("org-path", "../../escaped.org")]);
+    store.save_tiddler("Other", hostile).unwrap();
+    assert!(!temp.path().join("escaped.org").exists());
+    assert!(dir.join("Other.org").exists());
+}
+
+#[test]
+fn a_window_that_has_not_reloaded_still_renames_the_right_file() {
+    let temp = tempdir().unwrap();
+    let name = "20220610T043241--project-plan.org";
+    let (mut store, dir) = wiki(&temp, &[(name, "Body.\n"), ("Trip.org", "* TODO pack\n")]);
+
+    // The second rename still says where the file was before the first.
+    let stale = store.get_tiddler("project plan").unwrap();
+    rename(&mut store, "project plan", "Plan 2027");
+    let stale = with(stale, &[("org-renamed-from", "Plan 2027")]);
+    store.save_tiddler("Plan 2028", stale).unwrap();
+    store.delete_tiddler("Plan 2027").unwrap();
+    assert_eq!(
+        read_dated(&dir.join("20220610T043241--plan-2028.org")),
+        "#+TITLE: Plan 2028\nBody.\n"
+    );
+    assert!(!dir.join(name).exists());
+    assert!(!dir.join("20220610T043241--plan-2027.org").exists());
+
+    // A new note that took a trashed note's file name is not mistaken for a rename of it.
+    let trashed = store.get_tiddler("Trip").unwrap();
+    store.delete_tiddler("Trip").unwrap();
+    let new = btree_map([("type", "text/x-org"), ("text", "New.\n")]);
+    store.save_tiddler("Trip", new).unwrap();
+    let new_text = read(&dir.join("Trip.org"));
+    let restored = with(trashed, &[("created", "20200101000000000")]);
+    store.save_tiddler("Trip (from trash)", restored).unwrap();
+    assert_eq!(read(&dir.join("Trip.org")), new_text);
+    assert_eq!(
+        read_dated(&dir.join("Trip_1.org")),
+        "#+TITLE: Trip (from trash)\n* TODO pack\n"
+    );
+}
+
+#[test]
+fn a_rename_of_a_stale_draft_with_a_new_body_keeps_the_file() {
+    let temp = tempdir().unwrap();
+    let (mut store, dir) = wiki(&temp, &[("Trip.org", "* TODO pack\n")]);
+
+    // A sync reloaded the note while its draft was open, so the draft's dates are old.
+    let draft = with(
+        store.get_tiddler("Trip").unwrap(),
+        &[
+            ("created", "20200101000000000"),
+            ("text", "* TODO pack\n- one\n"),
+            ("org-renamed-from", "Trip"),
+        ],
+    );
+    store.save_tiddler("Journey", draft).unwrap();
+    store.delete_tiddler("Trip").unwrap();
+
+    assert_eq!(
+        read_dated(&dir.join("Trip.org")),
+        "#+TITLE: Journey\n* TODO pack\n- one\n"
+    );
+    assert!(!dir.join("Trip_1.org").exists());
+    assert!(field(&store, "Journey", "org-renamed-from").is_none());
+}
+
+#[test]
+fn an_import_of_an_older_export_leaves_the_renamed_note_alone() {
+    let temp = tempdir().unwrap();
+    let (mut store, dir) = wiki(&temp, &[("Trip.org", "#+DATE: 2026-01-01\n- one\n")]);
+    let export = temp.path().join("old.json");
+    let old = with(
+        store.get_tiddler("Trip").unwrap(),
+        &[("org-renamed-from", "Journey")],
+    );
+    fs::write(&export, serde_json::to_string(&[old]).unwrap()).unwrap();
+    rename(&mut store, "Trip", "Journey");
+    let newer = with(
+        store.get_tiddler("Journey").unwrap(),
+        &[("text", "#+TITLE: Journey\n#+DATE: 2026-01-01\n- newer\n")],
+    );
+    store.save_tiddler("Journey", newer).unwrap();
+    let live = read(&dir.join("Trip.org"));
+
+    store.import_file(&export).unwrap();
+
+    assert_eq!(read(&dir.join("Trip.org")), live);
+    assert!(read(&dir.join("Trip_1.org")).contains("- one"));
+}
+
+#[test]
+fn a_restore_leaves_a_twin_with_the_same_identifier_alone() {
+    let temp = tempdir().unwrap();
+    let alpha = "20220610T043241--alpha.org";
+    let beta = "20220610T043241--beta.org";
+    let (mut store, dir) = wiki(
+        &temp,
+        &[
+            (alpha, "#+DATE: 2022-06-10\nalpha body\n"),
+            (beta, "#+DATE: 2022-06-10\nbeta body\n"),
+        ],
+    );
+
+    let trashed = store.get_tiddler("alpha").unwrap();
+    store.delete_tiddler("alpha").unwrap();
+    store.save_tiddler("alpha", trashed).unwrap();
+
+    assert_eq!(read(&dir.join(alpha)), "#+DATE: 2022-06-10\nalpha body\n");
+    assert_eq!(read(&dir.join(beta)), "#+DATE: 2022-06-10\nbeta body\n");
+}

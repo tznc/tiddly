@@ -73,9 +73,16 @@ function makeBridge(overrides: Partial<MockBridge> = {}): MockBridge {
 
 type SaveTransform = (title: string, fields: Record<string, string>, wiki: unknown) => Record<string, string> | null;
 
+const stubHooks: Record<string, (tiddler: unknown, other: unknown) => unknown> = {};
+
 function makeStubTw(saveTransforms: SaveTransform[] = []) {
   return {
     browser: true,
+    hooks: {
+      addHook(name: string, hook: (tiddler: unknown, other: unknown) => unknown) {
+        stubHooks[name] = hook;
+      },
+    },
     modules: {
       forEachModuleOfType(moduleType: string, callback: (title: string, module: { transform: SaveTransform }) => void) {
         if (moduleType !== "tiddly-save-transform") return;
@@ -413,6 +420,51 @@ describe("syncadaptor saveTiddler", () => {
     });
 
     expect(bridge.tw_put_tiddler).not.toHaveBeenCalled();
+  });
+});
+
+describe("syncadaptor saveTiddler of an Org note", () => {
+  it("sends org-path only when no other note in the window has that file, so a clone gets its own", async () => {
+    vi.useFakeTimers();
+    const bridge = makeBridge();
+    const AdaptorClass = evalAdaptor(bridge);
+    const held = [{ fields: { "org-path": "sub/Trip.org" } }, "Trip"] as const;
+    const wiki = { ...stubWiki, each: (callback: (tiddler: unknown, title: string) => void) => callback(...held) };
+    const adaptor = new AdaptorClass({ wiki }) as AdaptorInstance;
+
+    for (const title of ["Trip", "Copy of Trip"]) {
+      adaptor.saveTiddler({ fields: { title, "org-path": "sub/Trip.org" } }, () => {});
+    }
+    await vi.advanceTimersByTimeAsync(1000);
+    vi.useRealTimers();
+
+    const sent = Object.fromEntries(bridge.tw_put_tiddler.mock.calls as [string, Record<string, string>][]);
+    expect(sent.Trip["org-path"]).toBe("sub/Trip.org");
+    expect(sent["Copy of Trip"]["org-path"]).toBeUndefined();
+  });
+});
+
+describe("syncadaptor saveTiddler of a renamed note", () => {
+  it("names the old title until the save succeeds, and never takes it from the note", async () => {
+    vi.useFakeTimers();
+    const bridge = makeBridge();
+    const AdaptorClass = evalAdaptor(bridge);
+    const adaptor = new AdaptorClass({ wiki: { ...stubWiki, each: () => {} } }) as AdaptorInstance;
+    const save = async (title: string) => {
+      adaptor.saveTiddler({ fields: { title, "org-renamed-from": "Smuggled" } }, () => {});
+      await vi.advanceTimersByTimeAsync(1000);
+      const call = bridge.tw_put_tiddler.mock.calls.at(-1) as unknown as [string, Record<string, string>];
+      return call[1]["org-renamed-from"];
+    };
+    const named = (title: string) => ({ fields: { title } });
+
+    stubHooks["th-saving-tiddler"](named("Journey"), { fields: { "draft.of": "Trip" } });
+    stubHooks["th-renaming-tiddler"](named("Voyage"), named("Journey"));
+
+    expect(await save("Voyage")).toBe("Trip");
+    expect(await save("Voyage")).toBeUndefined();
+    expect(await save("Other")).toBeUndefined();
+    vi.useRealTimers();
   });
 });
 

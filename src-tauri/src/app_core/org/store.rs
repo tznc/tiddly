@@ -12,6 +12,7 @@ use std::time::SystemTime;
 
 use chrono::{DateTime, NaiveDateTime, Utc};
 
+use super::moves::{PATH_FIELD, RENAMED_FROM};
 use super::{add_date, parse, set_file_property, set_keyword, Timestamp};
 use crate::app_core::{
     markdown::write_atomic, obsidian::parse_tw_tags_field, AppResult, StoredTiddler, WikiFormat,
@@ -37,6 +38,8 @@ const RESERVED: &[&str] = &[
     // The window stamps these on every edit; they are not part of the note.
     "creator",
     "modifier",
+    PATH_FIELD,
+    RENAMED_FROM,
 ];
 
 /// Org property names cannot hold spaces, so a field name's spaces are written this way.
@@ -147,7 +150,7 @@ fn denote_name(stem: &str) -> Option<(String, Vec<String>)> {
 }
 
 /// A denote identifier, `20220610T043241`.
-fn is_denote_id(id: &str) -> bool {
+pub(super) fn is_denote_id(id: &str) -> bool {
     let bytes = id.as_bytes();
     bytes.len() == 15
         && bytes[8] == b'T'
@@ -410,6 +413,9 @@ impl WikiStore {
                 .or_insert_with(|| tw_time_of(time));
             fields.insert("modified".into(), tw_time_of(time));
         }
+        if let Some(relative) = self.org_relative(path) {
+            fields.insert(PATH_FIELD.into(), relative);
+        }
         Ok(fields)
     }
 
@@ -473,6 +479,9 @@ impl WikiStore {
             stored
                 .entry("created".into())
                 .or_insert_with(|| created.clone());
+        }
+        if let Some(relative) = self.org_relative(path) {
+            stored.insert(PATH_FIELD.into(), relative);
         }
         Ok(keep_store_fields(stored, fields))
     }
