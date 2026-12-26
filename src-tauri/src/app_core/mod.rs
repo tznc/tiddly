@@ -40,13 +40,6 @@ pub(crate) use vfs::{Fs as VfsFs, MemFs};
 use vfs::{Fs, StdFs};
 
 pub(crate) use excalidraw::indexable_text;
-
-/// Whether a tiddler's text is the base64 of an image or a PDF.
-pub(crate) fn is_binary(fields: &TwFields) -> bool {
-    fields
-        .get("type")
-        .is_some_and(|type_| obsidian::is_binary_type(type_))
-}
 #[cfg(test)]
 pub(crate) use exports::export_static_site_dir;
 pub(crate) use exports::{ExportMode, ExportSubwikiResponse, ExportTheme};
@@ -1852,17 +1845,23 @@ impl WikiStore {
     pub(crate) fn note_snapshot(&self) -> Vec<(String, TwFields)> {
         self.tiddlers
             .iter()
-            .filter(|(_, stored)| !is_binary(&stored.fields))
+            .filter(|(_, stored)| {
+                !stored
+                    .fields
+                    .get("type")
+                    .map(|type_| obsidian::is_binary_type(type_))
+                    .unwrap_or(false)
+            })
             .map(|(title, stored)| (title.clone(), stored.fields.clone()))
             .collect()
     }
 
-    /// Every tiddler for the search index, an image or PDF without its base64 text.
+    /// Every tiddler for the search index, a file such as an image or PDF without its base64 text.
     pub(crate) fn search_snapshot(&self) -> Vec<(String, TwFields)> {
         self.tiddlers
             .iter()
             .map(|(title, stored)| {
-                let binary = is_binary(&stored.fields);
+                let binary = crate::sync::change::has_binary_text(&stored.fields);
                 let fields = stored
                     .fields
                     .iter()

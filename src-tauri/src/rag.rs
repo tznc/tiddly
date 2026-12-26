@@ -9,12 +9,13 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
+use crate::sync::change::has_binary_text;
 use crate::TwFields;
 
 const RAG_DIR: &str = ".tiddly";
 const RAG_INDEX_FILE: &str = "rag-index.json";
 /// Bumped when indexed text changes, so stored indexes rebuild (2: drawings index their labels,
-/// not JSON; 3: images and PDFs index no text).
+/// not JSON; 3: images, PDFs and other files index no text).
 const RAG_VERSION: u32 = 3;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -195,8 +196,8 @@ fn doc_from_fields(title: &str, fields: &TwFields) -> Option<RagDoc> {
     if !is_user_note(title, fields) {
         return None;
     }
-    // An image or PDF is found by its title and tags: its text is base64.
-    let text = if crate::app_core::is_binary(fields) {
+    // A file such as an image or PDF is found by its title and tags: its text is base64.
+    let text = if has_binary_text(fields) {
         String::new()
     } else {
         crate::app_core::indexable_text(fields)
@@ -716,7 +717,7 @@ mod tests {
 
     #[test]
     fn an_image_or_pdf_is_found_by_its_title_and_its_base64_is_not_indexed() {
-        for type_ in ["image/png", "application/pdf"] {
+        for type_ in ["image/png", "application/pdf", "audio/mpeg"] {
             let temp = tempdir().unwrap();
             let binary = fields(&[("type", type_), ("text", "iVBORw0KGgo")]);
             incremental_upsert(temp.path(), "Scan", &binary, NOW).unwrap();
@@ -726,6 +727,18 @@ mod tests {
             assert_eq!(hits.len(), 1);
             assert_eq!(hits[0].snippet, "");
         }
+    }
+
+    #[test]
+    fn an_svg_is_found_by_its_words_because_its_text_is_xml() {
+        let temp = tempdir().unwrap();
+        let svg = fields(&[
+            ("type", "image/svg+xml"),
+            ("text", "<svg><text>heron</text></svg>"),
+        ]);
+        incremental_upsert(temp.path(), "Drawing", &svg, NOW).unwrap();
+        let (hits, _) = search(temp.path(), &[], "heron", 5, NOW).unwrap();
+        assert_eq!(hits.len(), 1);
     }
 
     #[test]
