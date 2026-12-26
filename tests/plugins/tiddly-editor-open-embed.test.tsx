@@ -50,6 +50,9 @@ describe("Embedded note card", () => {
 
     expect(within(iframeBody).queryByText("Missing tiddler")).toBeNull();
     expect(within(iframeBody).queryByRole("button", { name: "!!title" })).toBeNull();
+    await waitFor(() =>
+      expect(iframeBody.querySelector('[data-tiddler-title="Host"] .ProseMirror')?.textContent).toContain("Host"),
+    );
     await user.click(field);
     await waitFor(() => expect(tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["Host", "Plan"]));
     tw.wiki.addTiddler({ title: "$:/StoryList", list: "Host" });

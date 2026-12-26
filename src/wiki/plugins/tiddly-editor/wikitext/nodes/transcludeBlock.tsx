@@ -43,7 +43,7 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
         onClick={() => focusBlock(editor, getPos)}
         className="cursor-text rounded-[8px] outline-none [&:hover]:bg-foreground/2"
       >
-        <WikitextPreview text={transclusionSource(title, template)} />
+        <WikitextPreview text={transclusionSource(title, template)} title={host?.getVariable("storyTiddler")} />
       </NodeViewWrapper>
     );
   }
