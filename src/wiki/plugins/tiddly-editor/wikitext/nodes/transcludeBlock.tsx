@@ -1,7 +1,8 @@
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore, type FocusEvent } from "react";
 import { Node } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 
+import { cn } from "../../../lib/utils";
 import { WikitextPreview } from "../WikitextPreview";
 import { focusBlock, useBlockFocus } from "../useBlockFocus";
 import { cardSummary, showsAsCard, TransclusionCard } from "./transclusionCard";
@@ -33,12 +34,17 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
   const template = String(node.attrs.template ?? "");
 
   const fields = useTiddlerFields(title);
-  if (!focused && !showsAsCard({ title, template, type: fields?.type })) {
+  // A selected drawing has no form to show. An open form stays while a title is typed into it.
+  const [inForm, setInForm] = useState(false);
+  if (!showsAsCard({ title, template, type: fields?.type }) && (!focused || (!template && !inForm))) {
     return (
       <NodeViewWrapper
         data-block="transcludeBlock"
         onClick={() => focusBlock(editor, getPos)}
-        className="cursor-text rounded-[8px] outline-none [&:hover]:bg-foreground/2"
+        className={cn(
+          "cursor-text rounded-[8px] outline-none [&:hover]:bg-foreground/2",
+          focused && "ring-3 ring-ring/50",
+        )}
       >
         <WikitextPreview text={transclusionSource(title, template)} />
       </NodeViewWrapper>
@@ -61,6 +67,10 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
   return (
     <NodeViewWrapper
       data-block="transcludeBlock"
+      onFocus={() => setInForm(true)}
+      onBlur={(event: FocusEvent) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setInForm(false);
+      }}
       className="flex flex-col gap-1.5 rounded-[8px] border border-border bg-foreground/2 p-2 text-sm"
     >
       <label className="flex items-center gap-2">
