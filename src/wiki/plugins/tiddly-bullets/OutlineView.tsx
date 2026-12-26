@@ -45,6 +45,7 @@ import {
 import { stringifyTwList } from "../shared-tags";
 import { cookieKind, formatCookie, progressFor } from "../tiddly-org/cookies";
 import { readTodoSequence, TODO_KEYWORDS_CONFIG } from "../tiddly-org/todo-actions";
+import { followRename } from "../lib/follow-rename";
 import { stashNotes } from "../lib/stash-notes";
 import { TRASH_STORE_TITLE, parseStore, serializeStore } from "../tiddly-trash/trash-core";
 
@@ -62,6 +63,9 @@ declare const $tw: {
   wiki: {
     addTiddler(tiddler: unknown): void;
     deleteTiddler(title: string): void;
+    renameTiddler(from: string, to: string, options: Record<string, boolean>): void;
+    tiddlerExists(title: string): boolean;
+    isShadowTiddler(title: string): boolean;
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     getTiddlerText(title: string, defaultText?: string): string;
     getTiddlerList(title: string, field?: string): string[];
@@ -205,7 +209,8 @@ interface BulletRowProps {
   hasChildren: boolean;
   cookie?: string;
   registerInput: (id: string, el: HTMLInputElement | null) => void;
-  onCommitRename: (id: string, nextTitle: string) => void;
+  /** False when the note keeps its old name. */
+  onCommitRename: (id: string, nextTitle: string) => boolean;
   onKeyDown: (id: string, draft: string, commit: () => string, event: KeyboardEvent<HTMLInputElement>) => void;
   onToggleCollapsed: (id: string) => void;
   onToggleDone: (id: string) => void;
@@ -237,11 +242,10 @@ function BulletRow(props: BulletRowProps): ReactElement {
   const commit = useCallback((): string => {
     editingRef.current = false;
     const trimmed = draft.trim();
-    if (!trimmed || trimmed === id) {
+    if (!trimmed || trimmed === id || !onCommitRename(id, trimmed)) {
       setDraft(id);
       return id;
     }
-    onCommitRename(id, trimmed);
     return trimmed;
   }, [draft, id, onCommitRename]);
 
@@ -360,8 +364,16 @@ export function OutlineView({ rootTitle }: OutlineViewProps): ReactElement {
   }, [applyMutation, freshTitle]);
 
   const handleCommitRename = useCallback(
-    (id: string, nextTitle: string) => {
+    (id: string, nextTitle: string): boolean => {
+      const wiki = $tw.wiki;
+      // A row that is already gone can still blur. A taken name would overwrite that note.
+      if (!treeRef.current[id] || wiki.tiddlerExists(nextTitle) || wiki.isShadowTiddler(nextTitle)) return false;
+      // Before the rename: a card's own cards are found through the old note.
+      followRename(id, nextTitle);
+      // Keeps the note's text and fields, and relinks. The outline's own lists are saved below.
+      wiki.renameTiddler(id, nextTitle, { dontRenameInTags: true, dontRenameInLists: true });
       applyMutation((t) => renameNode(t, id, nextTitle));
+      return true;
     },
     [applyMutation],
   );
@@ -433,6 +445,8 @@ export function OutlineView({ rootTitle }: OutlineViewProps): ReactElement {
         if (!node || node.children.length > 0) return;
         const previousId = rows[index - 1]?.id;
         event.preventDefault();
+        const { text, tags } = $tw.wiki.getTiddler(id)?.fields ?? {};
+        if (text || (tags as string[] | undefined)?.length) trashRemovedPages([id]);
         applyMutation((t) => removeSubtree(t, id).tree);
         if (previousId) focusRequestRef.current = { id: previousId };
         return;
