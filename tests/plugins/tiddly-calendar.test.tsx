@@ -596,6 +596,9 @@ describe("calendar past events", () => {
         (b) => b.textContent,
       );
     await waitFor(() => expect(names()).toEqual(["Conference"]));
+    const today = iframeDoc.querySelector(`[data-day="${day(0)}"]`)!;
+    expect(today.textContent).toContain("Conference");
+    expect(today.textContent).toContain("All day, until");
 
     await user.click(await iframeQueries.findByText("Show past events", { selector: "button" }));
     expect(names()).toEqual(["Old trip", "Conference"]);

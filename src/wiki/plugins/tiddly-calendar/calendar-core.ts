@@ -239,12 +239,27 @@ function formatClock(value: string): string {
   return minutes === 0 ? `${hours} ${suffix}` : `${hours}:${pad2(minutes)} ${suffix}`;
 }
 
+/** The last day an event runs on, never before its start day. */
+export function lastDayKey({ start, end, allDay }: CalendarEventDraft): string {
+  const startKey = dayKeyForEvent(start);
+  const time = new Date(end).getTime();
+  let key = dayKeyForEvent(end);
+  // An all-day end is the day after the last one.
+  if (allDay) key = addDaysToDayKey(key, -1);
+  // A timed end at 00:00 belongs to the day before.
+  else if (end.includes("T") && !Number.isNaN(time)) key = formatDayKeyLocal(new Date(time - 1));
+  return key > startKey ? key : startKey;
+}
+
 export function formatEventTimeRange(event: CalendarEvent): string {
-  if (event.allDay) return "All day";
+  const lastKey = lastDayKey(event);
+  const last = dateFromDayKey(lastKey);
+  const until =
+    lastKey > dayKeyForEvent(event.start) ? `, until ${MONTH_SHORT[last.getMonth()]} ${last.getDate()}` : "";
+  if (event.allDay) return `All day${until}`;
   const start = formatClock(event.start);
   const end = formatClock(event.end);
-  if (!end || end === start) return start;
-  return `${start} \u2013 ${end}`;
+  return `${!end || end === start ? start : `${start} \u2013 ${end}`}${until}`;
 }
 
 export interface SourceColor {

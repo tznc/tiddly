@@ -26,7 +26,7 @@ import {
   toTiddlerFields,
   uniqueEventTitle,
 } from "./calendar-core";
-import { type CalendarItem, groupAgendaByDay, reminderCalendarItems } from "./calendar-reminders";
+import { type CalendarItem, groupAgendaByDay, isPast, reminderCalendarItems } from "./calendar-reminders";
 import { type AgendaEntry, deadlineLabel } from "../tiddly-org/agenda-core";
 import {
   editReminder,
@@ -100,20 +100,6 @@ function loadEvents(wiki: CalendarWikiAdapter): CalendarEvent[] {
     .listEventTitles()
     .map((title) => parseCalendarEvent(title, wiki.getFields(title) ?? {}))
     .filter((event): event is CalendarEvent => event !== null);
-}
-
-/** Over before today. An event that started earlier and still runs is not past. */
-function isPast({ start, end, allDay, rrule }: CalendarEventDraft, todayKey: string): boolean {
-  // Recurrences are not expanded, so only an UNTIL before today ends one.
-  if (rrule) {
-    const until = /UNTIL=(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)(\d\d)(Z?))?/.exec(rrule);
-    if (!until) return false;
-    const [, y, m, d, h, min, s, z] = until;
-    return dayKeyForEvent(h ? `${y}-${m}-${d}T${h}:${min}:${s}${z}` : `${y}-${m}-${d}`) < todayKey;
-  }
-  // An all-day end is the day after the last one.
-  const over = allDay ? end.slice(0, 10) <= todayKey : dayKeyForEvent(end) < todayKey;
-  return over && dayKeyForEvent(start) < todayKey;
 }
 
 interface EventFormState {
@@ -669,7 +655,10 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
         : [],
     [wiki, remindersEnabled, reminderStore, activeSource],
   );
-  const groups = useMemo(() => groupAgendaByDay(listedEvents, reminderItems), [listedEvents, reminderItems]);
+  const groups = useMemo(
+    () => groupAgendaByDay(listedEvents, reminderItems, todayKey),
+    [listedEvents, reminderItems, todayKey],
+  );
   const reminderCount = reminderItems.filter((item) => item.kind === "reminder" && !item.done).length;
   const deadlineCount = reminderItems.filter((item) => item.kind === "deadline").length;
 
