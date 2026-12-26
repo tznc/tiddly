@@ -656,7 +656,12 @@ HomeGridWidget.prototype.renderLinks = function (this: HomeGridInstance, body: H
   const rows = parseLinks(value).map((link) => {
     if ("title" in link) {
       const open = () => this.dispatchEvent({ type: "tm-navigate", navigateTo: link.title });
-      return tileButton(link.label, open, "tiddly-tile-row");
+      const row = tileButton(link.label, open, "tiddly-tile-row");
+      if (!this.wiki.getTiddler(link.title)) {
+        row.classList.add("tiddly-tile-missing");
+        row.title = "No note with this name yet";
+      }
+      return row;
     }
     const anchor = document.createElement("a");
     anchor.className = "tiddly-tile-row";
@@ -664,6 +669,7 @@ HomeGridWidget.prototype.renderLinks = function (this: HomeGridInstance, body: H
     anchor.target = "_blank";
     anchor.rel = "noopener noreferrer";
     anchor.textContent = link.label;
+    anchor.title = link.label;
     return anchor;
   });
   body.appendChild(rows.length > 0 ? tileGroup("tiddly-tile-list", rows) : tileText("No links yet."));
