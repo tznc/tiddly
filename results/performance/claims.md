@@ -5,9 +5,9 @@ Finding ids are area plus position in `results.json`.
 
 | Job | Findings | Files | Order |
 |---|---|---|---|
-| graph | core1 | src-tauri/src/graph.rs | batch 1 |
+| graph | core1 | src-tauri/src/graph.rs | #910 |
 | search-binary, then search-write (stacked) | core2 core5 core7 type4 core6 | rag.rs, lib.rs (save and import commands), bench.rs, web.rs | batch 1 |
-| load-guard, then load-batch (stacked) | start1 start7 start3 start2 | template-src/tauri-syncadaptor.ts, Journal | batch 1; meets #817 |
+| load-guard, then load-batch (stacked) | start1 start7 start3 start2 | template-src/tauri-syncadaptor.ts, Journal | load-guard #909, load-batch in work; meets #817 |
 | flashcards | type3 start4 refresh3 | template-src/tiddly-shell.tsx (reviewCount), tiddly-srs/wiki-cards.ts | batch 1; meets claude/srs-* |
 | lazy-files (on load-batch) | core9 | tauri-syncadaptor.ts, PDF and picture readers | later |
 | launch (on search-write) | start6 | app_core/mod.rs open_record_for_window | later; meets #812, #814 |
