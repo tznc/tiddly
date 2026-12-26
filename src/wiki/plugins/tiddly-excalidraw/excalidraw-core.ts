@@ -17,7 +17,7 @@ const isObject = (value: unknown): value is Json =>
 
 const parseJson = (text: string): unknown => {
   try {
-    return JSON.parse(text);
+    return JSON.parse(text.replace(/^\uFEFF/, ""));
   } catch {
     return null;
   }
@@ -25,16 +25,44 @@ const parseJson = (text: string): unknown => {
 
 export const emptyScene = (): Scene => ({ elements: [], appState: {}, files: {} });
 
-/** Reads a `.excalidraw` file body. Text that is not a scene reads as an empty scene. */
-export const parseScene = (text: string): Scene => {
+const LINEAR = ["line", "arrow", "draw", "freedraw"];
+const isPoint = (point: unknown) => Array.isArray(point) && Number.isFinite(point[0]) && Number.isFinite(point[1]);
+
+/** The element as Excalidraw can load it, or null if it would make Excalidraw throw. */
+const cleanElement = (element: unknown): SceneElement | null => {
+  if (!isObject(element)) return null;
+  if (element.type === "text" && typeof element.text !== "string") return null;
+  if (LINEAR.includes(element.type as string) && !(Array.isArray(element.points) && element.points.every(isPoint)))
+    return null;
+  const bad = ["link", "name", "originalText"].filter(
+    (key) => element[key] != null && typeof element[key] !== "string",
+  );
+  const clean = bad.length ? { ...element, ...Object.fromEntries(bad.map((key) => [key, null])) } : element;
+  return clean as SceneElement;
+};
+
+const cleanElements = (elements: unknown[]) => elements.map(cleanElement).filter((element) => element !== null);
+
+/**
+ * Reads a `.excalidraw` file body, without the parts that are broken. Null if the text is not a
+ * scene (conflict markers, a cut-off file): such a drawing must never be written over.
+ */
+export const readScene = (text: string): Scene | null => {
+  if (!text.trim()) return emptyScene();
   const value = parseJson(text);
-  if (!isObject(value) || !Array.isArray(value.elements)) return emptyScene();
+  if (!isObject(value) || !Array.isArray(value.elements)) return null;
+  const files = Object.entries(isObject(value.files) ? value.files : {});
   return {
-    elements: value.elements as SceneElement[],
+    elements: cleanElements(value.elements),
     appState: isObject(value.appState) ? value.appState : {},
-    files: isObject(value.files) ? (value.files as Scene["files"]) : {},
+    files: Object.fromEntries(
+      files.filter(([, file]) => isObject(file) && typeof file.dataURL === "string"),
+    ) as Scene["files"],
   };
 };
+
+/** `readScene`, with an empty scene for text that cannot be read. */
+export const parseScene = (text: string): Scene => readScene(text) ?? emptyScene();
 
 /** Writes a scene in the `.excalidraw` file format, without deleted elements, session state or unused files. */
 export const serializeScene = (scene: Scene): string => {
@@ -46,9 +74,27 @@ export const serializeScene = (scene: Scene): string => {
   return JSON.stringify({ type: "excalidraw", version: 2, source: "tiddly", elements, appState, files }, null, 2);
 };
 
+/**
+ * Opening a drawing is not an edit: passes changes on only once the scene differs from the first
+ * one the editor reports, so parts that were skipped on load stay in the file until then.
+ */
+export const onlyAfterEdit = (change: (scene: Scene) => void) => {
+  let loaded: string | undefined;
+  let edited = false;
+  return (scene: Scene): void => {
+    if (!edited) {
+      const text = serializeScene(scene);
+      loaded ??= text;
+      if (text === loaded) return;
+      edited = true;
+    }
+    change(scene);
+  };
+};
+
 /** `#Title` element links point at tiddlers; anything else is an external link. */
 export const linkToTitle = (link: string | null | undefined): string | null => {
-  if (!link?.startsWith("#") || link.length < 2) return null;
+  if (typeof link !== "string" || !link.startsWith("#") || link.length < 2) return null;
   const raw = link.slice(1);
   try {
     return decodeURIComponent(raw);
@@ -65,14 +111,28 @@ export const newDrawingTitle = (exists: (title: string) => boolean): string => {
   return title;
 };
 
-/** Reads the wiki's Excalidraw library, stored in the `.excalidrawlib` file format. */
-export const parseLibrary = (text: string): LibraryItem[] => {
+const libraryEntries = (text: string): unknown[] => {
   const value = parseJson(text);
-  return isObject(value) && Array.isArray(value.libraryItems) ? (value.libraryItems as LibraryItem[]) : [];
+  return isObject(value) && Array.isArray(value.libraryItems) ? value.libraryItems : [];
 };
 
-export const serializeLibrary = (items: readonly LibraryItem[]): string =>
-  JSON.stringify({ type: "excalidrawlib", version: 2, source: "tiddly", libraryItems: items });
+const cleanItem = (item: unknown): LibraryItem | null => {
+  if (!isObject(item) || !Array.isArray(item.elements)) return null;
+  const elements = cleanElements(item.elements);
+  return elements.length ? ({ ...item, elements } as unknown as LibraryItem) : null;
+};
+
+/** Reads the wiki's Excalidraw library, stored in the `.excalidrawlib` file format. */
+export const parseLibrary = (text: string): LibraryItem[] =>
+  libraryEntries(text)
+    .map(cleanItem)
+    .filter((item) => item !== null);
+
+/** `previous` is the stored library: the items that could not be read from it stay in the file. */
+export const serializeLibrary = (items: readonly LibraryItem[], previous = ""): string => {
+  const unread = libraryEntries(previous).filter((item) => !cleanItem(item));
+  return JSON.stringify({ type: "excalidrawlib", version: 2, source: "tiddly", libraryItems: [...items, ...unread] });
+};
 
 /**
  * Which scene text a widget shows. `attrText` comes from the parser (a transclusion), `liveText`
