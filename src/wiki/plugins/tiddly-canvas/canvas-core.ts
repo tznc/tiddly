@@ -104,7 +104,7 @@ const MARKDOWN_LINK_RE =
 const BLOCK_OPEN = `<div class="${CANVAS_LINKS_CLASS}" data-canvas=`;
 const PARAGRAPH_OPEN = "Canvas links (";
 /** A renamed title can hold "<div": inside `[[ ]]` it does not end the block. */
-const TITLE_TAG = String.raw`(?<=\[\[[^[\]\n]{0,200})<(?=[^[\]\n]{0,200}\]\])`;
+const TITLE_TAG = String.raw`(?<=\[\[[^[\]\n]{0,200})<(?=/?div\b(?! class="${CANVAS_LINKS_CLASS}")[^[\]\n]{0,200}\]\])`;
 /**
  * The HTML block of a wikitext note, or the line of a Markdown note. The line is the block whatever
  * words it holds, so that a period or a line break typed after the links does not hide it.
