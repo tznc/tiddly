@@ -1067,7 +1067,8 @@ fn invite(owner: &mut Device, wiki: Uuid, user: &User, device: &mut Device, role
         owner
             .session
             .add_accepted_members(&owner.secrets, wiki)
-            .unwrap(),
+            .unwrap()
+            .added,
         1
     );
 }
@@ -1099,7 +1100,8 @@ fn an_invite_needs_acceptance_and_counts_toward_the_limit() {
         laptop
             .session
             .add_accepted_members(&laptop.secrets, wiki)
-            .unwrap(),
+            .unwrap()
+            .added,
         0,
         "nobody accepted yet"
     );

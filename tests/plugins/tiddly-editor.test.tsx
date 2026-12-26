@@ -29,7 +29,6 @@ const typeBodyAndWait = async (
   user: {
     click: (element: Element) => Promise<void>;
     keyboard: (text: string) => Promise<void>;
-    tab: () => Promise<void>;
   },
   title: string,
   text: string,
@@ -49,7 +48,6 @@ const typeBodyAndWait = async (
   const editor = frame.querySelector(".ProseMirror") as HTMLElement;
   await user.click(editor);
   await user.keyboard(text.replace(/\n/g, "{Enter}"));
-  await user.tab();
   await user.keyboard("{Meta>}{Enter}{/Meta}");
 
   await waitFor(() => {

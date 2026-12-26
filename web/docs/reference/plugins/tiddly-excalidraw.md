@@ -28,9 +28,11 @@ The parser handles `application/vnd.excalidraw+json`. Preserve the full JSON sce
 
 Use the name of a drawing in this wiki. The preview shows the scene and offers Edit. The editor saves as you draw. Close (Esc) saves what is pending and closes. Esc first ends what you are doing in the editor, such as typing text, an open menu or a selection.
 
+The editor writes only when you change the drawing, so to open and close a drawing leaves the stored text as it is. A save keeps top-level keys, app state keys and element types that the editor does not know. If the drawing changes elsewhere while it is open, the editor loads the new version, after you close an open text box or link field. If you have a change that is not saved yet, the editor saves your version as `Name (your copy)`, tells you, and continues in the copy. It follows a rename made in the wiki. A change to a deleted drawing writes it back with its type and fields.
+
 ## Check a scene round trip
 
-Save a drawing with an image and a custom background. Reopen it and verify both. Serialization drops deleted elements and unreferenced files. Preserve the original JSON before opening a damaged drawing because malformed scenes can appear empty.
+Save a drawing with an image and a custom background. Reopen it and verify both. Serialization drops deleted elements and unreferenced files. A drawing that cannot be read, for example one with Git conflict markers, shows a message and does not open in the editor. Broken elements, images and library items are skipped. A skipped element or image stays in the file until you edit the drawing, so keep a copy of the original first.
 
 Widget module in this build — `$:/plugins/tiddly-excalidraw/excalidraw.js`.
 

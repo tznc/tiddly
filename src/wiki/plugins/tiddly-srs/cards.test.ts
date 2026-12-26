@@ -46,6 +46,21 @@ describe("cards: parsing flashcards out of tiddlers", () => {
     });
   });
 
+  it.each(["application/json", "application/vnd.excalidraw+json", "application/javascript", "text/css"])(
+    "finds no cards in a %s tiddler",
+    (type) => {
+      expect(parseCards("Data", { type, text: '"label": "input :: output"' })).toEqual([]);
+      expect(parseCards("Data", { type, text: "Body", [FLASHCARD_FIELD]: "yes" })).toEqual([]);
+    },
+  );
+
+  it.each(["", "text/vnd.tiddlywiki", "text/x-markdown", "text/markdown", "text/plain", "text/x-org"])(
+    "reads cards in a note of type %j",
+    (type) => {
+      expect(parseCards("Note", { type, text: "a :: b" })).toHaveLength(1);
+    },
+  );
+
   it("finds no cards in an empty tiddler", () => {
     expect(parseCards("Empty", {})).toEqual([]);
   });
@@ -76,6 +91,32 @@ describe("cards: durable ids", () => {
   it(`reads a whole-tiddler card's id from the ${ID_FIELD} field`, () => {
     const [card] = parseCards("Cell", { text: "Body", [FLASHCARD_FIELD]: "yes", [ID_FIELD]: "cell9" });
     expect(card).toMatchObject({ id: "cell9", durable: true });
+  });
+
+  it("keeps the id when text is typed after the marker", () => {
+    const [inline] = parseCards("Geo", { text: "Capital of France :: Paris <!--srs:k3x9a2-->, on the Seine" });
+    expect(inline).toMatchObject({ id: "k3x9a2", durable: true, answer: "Paris, on the Seine" });
+    const [term] = parseCards("Bio", { text: "; What does <!--srs:atp1--> ATP do?\n: Stores energy" });
+    expect(term).toMatchObject({ id: "atp1", question: "What does ATP do?" });
+    const [cloze] = parseCards("Cell", { text: "{{c1::ATP}} <!--srs:cell7--> is made here" });
+    expect(cloze).toMatchObject({ id: "cell7-c1", answer: "@@.tiddly-cloze-answer ATP@@ is made here" });
+  });
+
+  it("reads the marker at the end of a definition's answer, where an Anki import puts it", () => {
+    const [card] = parseCards("Art", { text: "; Primary colours\n: red\n: blue <!--srs:aa-->" });
+    expect(card).toMatchObject({ id: "aa", durable: true, answer: "red\n\nblue" });
+  });
+
+  it("takes the first of two markers on a line and writes one back at the end", () => {
+    const fields = { text: "A :: B <!--srs:old1--> c <!--srs:new2-->" };
+    const [card] = parseCards("Geo", fields);
+    expect(card).toMatchObject({ id: "old1", answer: "B c" });
+    expect(withCardId(fields, card!, "old1").text).toBe("A :: B c <!--srs:old1-->");
+  });
+
+  it("leaves a marker quoted as code alone", () => {
+    const [card] = parseCards("Doc", { text: "What marks a card? :: `<!--srs:id-->`" });
+    expect(card).toMatchObject({ durable: false, answer: "`<!--srs:id-->`" });
   });
 
   it("writes a marker onto the card's own line and nowhere else", () => {

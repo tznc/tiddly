@@ -140,7 +140,12 @@ interface ActionRowProps {
 }
 
 function ActionRow({ action, onChange, onRemove, onMove, canMoveUp, canMoveDown }: ActionRowProps): ReactElement {
-  const setType = (type: WorkflowActionType) => onChange(defaultActionFor(type));
+  const setType = (type: WorkflowActionType) => {
+    const next = defaultActionFor(type);
+    next.title = action.title;
+    if ("text" in next && "text" in action) next.text = action.text ?? "";
+    onChange(next);
+  };
   const setTitle = (title: string) => onChange({ ...action, title });
 
   return (
@@ -254,11 +259,17 @@ interface EditorDialogProps {
 function WorkflowEditorDialog({ wiki, Tiddler, editing, onClose }: EditorDialogProps): ReactElement {
   const [draft, setDraft] = useState<WorkflowDefinition>(() => (editing ? editing.definition : emptyWorkflow()));
   const [titleError, setTitleError] = useState<string | null>(null);
+  // Text while editing, so the field can be empty. Save checks and converts it.
+  const [interval, setIntervalText] = useState(() => String(draft.intervalMinutes));
+  const [intervalError, setIntervalError] = useState<string | null>(null);
   const isNew = !editing;
 
   useEffect(() => {
-    setDraft(editing ? editing.definition : emptyWorkflow());
+    const next = editing ? editing.definition : emptyWorkflow();
+    setDraft(next);
     setTitleError(null);
+    setIntervalText(String(next.intervalMinutes));
+    setIntervalError(null);
   }, [editing]);
 
   const save = () => {
@@ -271,8 +282,15 @@ function WorkflowEditorDialog({ wiki, Tiddler, editing, onClose }: EditorDialogP
       setTitleError("A tiddler with this title already exists.");
       return;
     }
+    const minutes = Number(interval);
+    const validMinutes = Number.isInteger(minutes) && minutes >= 1;
+    if (draft.trigger === "interval" && !validMinutes) {
+      setIntervalError("Enter a whole number of minutes, 1 or more.");
+      return;
+    }
     const existingFields = editing?.fields ?? {};
-    const fields = workflowToFields({ ...draft, title: trimmedTitle }, existingFields);
+    const intervalMinutes = validMinutes ? minutes : draft.intervalMinutes;
+    const fields = workflowToFields({ ...draft, title: trimmedTitle, intervalMinutes }, existingFields);
     wiki.addTiddler(new Tiddler(fields));
     onClose();
   };
@@ -304,7 +322,10 @@ function WorkflowEditorDialog({ wiki, Tiddler, editing, onClose }: EditorDialogP
             <Input
               value={draft.title}
               disabled={!isNew}
-              onChange={(event) => setDraft((prev) => ({ ...prev, title: event.currentTarget.value }))}
+              onChange={(event) => {
+                const title = event.currentTarget.value;
+                setDraft((prev) => ({ ...prev, title }));
+              }}
               placeholder="Daily Standup Reminder"
             />
             {titleError && <p className="mt-1 text-xs text-destructive">{titleError}</p>}
@@ -314,7 +335,10 @@ function WorkflowEditorDialog({ wiki, Tiddler, editing, onClose }: EditorDialogP
             <input
               type="checkbox"
               checked={draft.enabled}
-              onChange={(event) => setDraft((prev) => ({ ...prev, enabled: event.currentTarget.checked }))}
+              onChange={(event) => {
+                const enabled = event.currentTarget.checked;
+                setDraft((prev) => ({ ...prev, enabled }));
+              }}
             />
             Enabled
           </label>
@@ -323,9 +347,10 @@ function WorkflowEditorDialog({ wiki, Tiddler, editing, onClose }: EditorDialogP
             <label className="mb-1 block text-xs font-semibold text-muted-foreground">Trigger</label>
             <NativeSelect
               value={draft.trigger}
-              onChange={(event) =>
-                setDraft((prev) => ({ ...prev, trigger: event.currentTarget.value as WorkflowDefinition["trigger"] }))
-              }
+              onChange={(event) => {
+                const trigger = event.currentTarget.value as WorkflowDefinition["trigger"];
+                setDraft((prev) => ({ ...prev, trigger }));
+              }}
             >
               {TRIGGER_TYPES.map((trigger) => (
                 <NativeSelectOption key={trigger} value={trigger}>
@@ -341,11 +366,13 @@ function WorkflowEditorDialog({ wiki, Tiddler, editing, onClose }: EditorDialogP
               <Input
                 type="number"
                 min={1}
-                value={draft.intervalMinutes}
-                onChange={(event) =>
-                  setDraft((prev) => ({ ...prev, intervalMinutes: Number(event.currentTarget.value) || 1 }))
-                }
+                value={interval}
+                onChange={(event) => {
+                  setIntervalText(event.currentTarget.value);
+                  setIntervalError(null);
+                }}
               />
+              {intervalError && <p className="mt-1 text-xs text-destructive">{intervalError}</p>}
             </div>
           )}
           {draft.trigger === "daily" && (
@@ -354,7 +381,10 @@ function WorkflowEditorDialog({ wiki, Tiddler, editing, onClose }: EditorDialogP
               <Input
                 type="time"
                 value={draft.dailyTime}
-                onChange={(event) => setDraft((prev) => ({ ...prev, dailyTime: event.currentTarget.value }))}
+                onChange={(event) => {
+                  const dailyTime = event.currentTarget.value;
+                  setDraft((prev) => ({ ...prev, dailyTime }));
+                }}
               />
             </div>
           )}
@@ -364,7 +394,10 @@ function WorkflowEditorDialog({ wiki, Tiddler, editing, onClose }: EditorDialogP
               <Input
                 value={draft.onSaveFilter}
                 placeholder="Exact tiddler title, or tag:SomeTag"
-                onChange={(event) => setDraft((prev) => ({ ...prev, onSaveFilter: event.currentTarget.value }))}
+                onChange={(event) => {
+                  const onSaveFilter = event.currentTarget.value;
+                  setDraft((prev) => ({ ...prev, onSaveFilter }));
+                }}
               />
             </div>
           )}
