@@ -269,6 +269,25 @@ describe("trash integration", () => {
     await waitFor(() => expect(openTitles(iframeDoc)).toEqual(expect.arrayContaining(["Draft", "Plan"])));
   });
 
+  it("keeps the search and the hidden selections when it restores", async () => {
+    const titles = Array.from({ length: 12 }, (_, i) => `Note ${i + 1}`);
+    const { iframeBody, iframeQueries, user, trashed } = await openTrashWith(titles);
+    const box = (title: string) =>
+      within(iframeQueries.getByText(title, { selector: "td" }).closest("tr")!).getByRole<HTMLInputElement>("checkbox");
+    await user.click(box("Note 3"));
+    const search = iframeQueries.getByRole("searchbox", { name: "Search trash" }) as HTMLInputElement;
+    await user.type(search, "Note 1");
+    await user.click(box("Note 1"));
+    await user.click(iframeQueries.getByRole("button", { name: "Restore selected" }));
+
+    expect(trashed()).toEqual(titles.slice(1));
+    expect(search.value).toBe("Note 1");
+    expect(iframeQueries.getAllByRole("searchbox")).toHaveLength(1);
+    expect(iframeBody.querySelectorAll("table.tiddly-trash-table")).toHaveLength(1);
+    await user.clear(search);
+    expect(box("Note 3").checked).toBe(true);
+  });
+
   it("says why a restored note got a new name", async () => {
     const { iframeDoc, iframeQueries, user, $tw } = await openTrashWith(["Draft"]);
     $tw.wiki.addTiddler({ title: "Draft", text: "a new note with the same title" });

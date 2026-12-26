@@ -9,6 +9,7 @@ declare const exports: Record<string, unknown>;
 declare const $tw: {
   browser?: boolean;
   Tiddler: new (...args: unknown[]) => unknown;
+  config: { contentTypeInfo: Record<string, { encoding?: string } | undefined> };
   utils: {
     each<T>(
       collection: Record<string, T> | T[] | null | undefined,
@@ -82,6 +83,8 @@ interface Restored {
 
 interface TrashManager extends WidgetInstance {
   selected: Record<string, boolean>;
+  search: HTMLInputElement;
+  list: HTMLElement;
   renderList(container: HTMLElement): void;
 }
 
@@ -349,9 +352,17 @@ TrashManagerWidget.prototype.render = function (this: TrashManager, parent, next
   this.execute();
   const container = document.createElement("div");
   container.className = "tiddly-trash-manager";
+  // The search field stays outside the list, which is rebuilt, so that it holds the focus.
+  this.search = document.createElement("input");
+  this.search.type = "search";
+  this.search.placeholder = "Search trash";
+  this.search.setAttribute("aria-label", "Search trash");
+  this.list = document.createElement("div");
+  this.search.oninput = () => this.renderList(this.list);
+  container.append(this.search, this.list);
   parent.insertBefore(container, nextSibling);
   this.domNodes.push(container);
-  this.renderList(container);
+  this.renderList(this.list);
 };
 
 TrashManagerWidget.prototype.execute = function () {
@@ -359,13 +370,7 @@ TrashManagerWidget.prototype.execute = function () {
 };
 
 TrashManagerWidget.prototype.refresh = function (this: TrashManager, changedTiddlers: Record<string, boolean>) {
-  if (changedTiddlers[TRASH_STORE_TITLE]) {
-    const container = this.domNodes[0] as HTMLElement | undefined;
-    if (container) {
-      container.replaceChildren();
-      this.renderList(container);
-    }
-  }
+  if (changedTiddlers[TRASH_STORE_TITLE] && this.list) this.renderList(this.list);
   return false;
 };
 
@@ -375,6 +380,17 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
   const titles = listTrashedTitles(store);
   const self = this;
   const storyListTitle = "$:/StoryList";
+
+  this.search.hidden = titles.length < 10;
+  if (this.search.hidden) this.search.value = "";
+  const query = this.search.value.trim().toLowerCase();
+  const matches = (title: string) => {
+    const { text, type } = store.items[title].fields;
+    const binary = $tw.config.contentTypeInfo[type ?? ""]?.encoding === "base64";
+    return [title, binary ? "" : (text ?? "")].some((value) => value.toLowerCase().includes(query));
+  };
+  const shown = query ? titles.filter(matches) : titles;
+  container.replaceChildren();
 
   const mkBtn = (label: string, onClick: () => void, danger?: boolean) => {
     const b = document.createElement("button");
@@ -390,15 +406,14 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
   toolbar.className = "tiddly-trash-manager-toolbar";
   toolbar.style.cssText = "display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;";
 
-  const selectedTitles = () => titles.filter((t) => self.selected[t]);
+  const selectedTitles = () => shown.filter((t) => self.selected[t]);
 
   toolbar.appendChild(
     mkBtn("Restore selected", () => {
       const sel = selectedTitles();
       if (!sel.length) return;
       restoreInPlace(wiki, storyListTitle, sel);
-      self.selected = {};
-      container.replaceChildren();
+      for (const title of sel) delete self.selected[title];
       self.renderList(container);
     }),
   );
@@ -411,7 +426,6 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
     writeStore(wiki, removeTitles(st, doomed));
     for (const title of doomed) delete self.selected[title];
     $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
-    container.replaceChildren();
     self.renderList(container);
   };
 
@@ -450,6 +464,14 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
 
   container.appendChild(toolbar);
 
+  if (!shown.length) {
+    const none = document.createElement("p");
+    none.className = "tiddly-trash-empty";
+    none.textContent = "No notes match";
+    container.appendChild(none);
+    return;
+  }
+
   const table = document.createElement("table");
   table.className = "tiddly-trash-table";
   table.style.cssText = "width:100%;border-collapse:collapse;";
@@ -459,7 +481,7 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
   table.appendChild(thead);
   const tbody = document.createElement("tbody");
 
-  for (const title of titles) {
+  for (const title of shown) {
     const row = document.createElement("tr");
     const td0 = document.createElement("td");
     const cb = document.createElement("input");
@@ -484,7 +506,6 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
       mkBtn("Restore", () => {
         restoreInPlace(wiki, storyListTitle, [title]);
         delete self.selected[title];
-        container.replaceChildren();
         self.renderList(container);
       }),
     );

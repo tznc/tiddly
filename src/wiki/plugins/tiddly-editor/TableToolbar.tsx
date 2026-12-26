@@ -87,9 +87,8 @@ export function isTableToolbarActive(editor: TiptapEditor): boolean {
   return editor.isEditable && editor.isFocused && editor.isActive("table");
 }
 
-// Anchors the toolbar to the whole table's bounding box rather than the caret position, so
-// it stays put above the table (Google Docs-style) instead of jumping around as the cursor
-// moves between cells.
+// Anchors the toolbar to the whole table's bounding box rather than the caret position, so it stays put below the table,
+// clear of the formatting toolbar, instead of jumping around as the cursor moves between cells.
 function resolveTableVirtualElement(editor: TiptapEditor): { getBoundingClientRect: () => DOMRect } | null {
   const { $from } = editor.state.selection;
   const domResult = editor.view.domAtPos($from.pos);
@@ -106,7 +105,8 @@ export function TableToolbar({ editor }: TableToolbarProps) {
       pluginKey="tableToolbar"
       shouldShow={({ editor: bubbleEditor }) => isTableToolbarActive(bubbleEditor)}
       getReferencedVirtualElement={() => resolveTableVirtualElement(editor)}
-      options={{ placement: "top", offset: 10 }}
+      // BubbleMenu flips before it applies the offset, so the flip needs the offset as padding.
+      options={{ placement: "bottom", offset: 10, flip: { padding: { bottom: 10 } } }}
       className="z-20 flex items-center gap-0.5 rounded-[10px] border border-border bg-popover px-1.5 py-1 shadow-lg"
     >
       {TABLE_TOOLBAR_GROUPS.map((group, groupIndex) => (
