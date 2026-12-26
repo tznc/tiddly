@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AgendaPage } from "./agenda-ui";
 
+const headingsRequested = () => new Promise((resolve) => setTimeout(resolve));
+
 declare const $tw: { wiki: object };
 
 const scrolled = vi.fn<(el: Element) => void>();
@@ -84,7 +86,7 @@ describe("AgendaPage and today", () => {
       vi.stubGlobal("__TW_TAURI_BRIDGE__", { org_items: () => new Promise((resolve) => (answer = resolve)) });
       publish = () =>
         act(async () => {
-          await new Promise((resolve) => setTimeout(resolve)); // The list is asked for a little later.
+          await headingsRequested();
           answer([]);
         });
       change = async () => {
