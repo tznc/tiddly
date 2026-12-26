@@ -2,3 +2,4 @@ d-look|878|https://claude.ai/artifact/9PmgD9UFWNt1MoScXGpy4X|calendar-18 23 31 3
 h-diff|900|PENDING|keep-23 46
 d-safe||PENDING|calendar-20 21 33 39
 e-blocks||PENDING|editor-22
+u-dialog||PENDING|keep-29 30 38 calendar-7 8 62
