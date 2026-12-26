@@ -68,14 +68,17 @@ export const orgTasksAsText = (source: string): string => {
     if (planning.length) out.push("", planning.join(" · "), "");
     planning = [];
   };
-  for (const line of source.split("\n")) {
+  const lines = source.split("\n");
+  // The last line that closes each kind of block: one opened after it is never closed, so it is no block.
+  const closedAt = new Map(lines.map((line, at) => [line.trim().toUpperCase(), at]));
+  for (const [at, line] of lines.entries()) {
     const mark = line.trim().toUpperCase();
     // A drawer cannot hold a heading, so one that was never closed ends here.
     if (/^\*+ /.test(line)) drawer = "";
     if (drawer === "logbook") {
       if (mark === ":END:") {
         drawer = "";
-        out.push("");
+        out.push("", ""); // Two blank lines end an Org list, so one that follows stays apart.
       } else out.push(logLine(line));
       continue;
     }
@@ -105,6 +108,7 @@ export const orgTasksAsText = (source: string): string => {
       continue;
     } else {
       block = /^#\+BEGIN_(\S+)/.exec(mark)?.[1] ?? "";
+      if ((closedAt.get(`#+END_${block}`) ?? -1) < at) block = "";
       belowHeading = /^\*+ /.test(line);
     }
     out.push(line);

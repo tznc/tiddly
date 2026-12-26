@@ -66,7 +66,7 @@ describe("Org dates and logbook in an export", () => {
         '* TODO Ship\n:LOGBOOK:\nCLOCK: [2026-12-19 Sat 10:00]--[2026-12-19 Sat 11:30] =>  1:30\nCLOCK: [2026-12-20 Sun 08:00]\n- State "WAIT"       from "TODO"       [2026-12-18 Fri 09:00] \\\\\n  waiting\n:END:\nBody',
       ),
     ).toBe(
-      '* TODO Ship\n\n- Clock 2026-12-19 10:00 to 2026-12-19 11:30, 1:30\n- Clock 2026-12-20 08:00\n- State "WAIT"       from "TODO"       2026-12-18 09:00 \\\\\n  waiting\n\nBody',
+      '* TODO Ship\n\n- Clock 2026-12-19 10:00 to 2026-12-19 11:30, 1:30\n- Clock 2026-12-20 08:00\n- State "WAIT"       from "TODO"       2026-12-18 09:00 \\\\\n  waiting\n\n\nBody',
     );
   });
 
@@ -74,5 +74,17 @@ describe("Org dates and logbook in an export", () => {
     const text =
       "Meet <2026-12-20 Sun>.\nSCHEDULED: <2026-12-22 Tue>\n#+begin_src org\n* H\nSCHEDULED: <2026-12-22 Tue>\n:LOGBOOK:\n:END:\n#+end_src";
     expect(org(text)).toBe(text);
+  });
+
+  it("ends the logbook list before a list that follows it", () => {
+    expect(org("* H\n:LOGBOOK:\nCLOCK: [2026-12-20 Sun 08:00]\n:END:\n- mine")).toBe(
+      "* H\n\n- Clock 2026-12-20 08:00\n\n\n- mine",
+    );
+  });
+
+  it("goes on after a block that is never closed", () => {
+    expect(org("#+begin_src js\n* H\nSCHEDULED: <2026-12-22 Tue>")).toBe(
+      "#+begin_src js\n* H\n\nScheduled 2026-12-22\n",
+    );
   });
 });
