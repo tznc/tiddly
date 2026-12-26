@@ -7,7 +7,8 @@ import { notePreview } from "../lib/snippet";
 import { parseTwList } from "../shared-tags";
 import { listPaletteCommands, type PaletteCommand } from "./commands";
 import { Badge } from "../components/ui/badge";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
+import { Button } from "../components/ui/button";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 import { NoteKind } from "../components/note-type-icon";
 import { listNoteTypes, NEW_NOTE_EVENT, noteTypeOf, type NoteType, type NoteTypeWiki } from "../lib/note-types";
 import { canPublish, openPublish, PUBLISH_LABEL } from "../lib/publish-entry";
@@ -314,14 +315,24 @@ function Palette({ navigate }: PaletteProps): ReactElement {
           onKeyDownCapture={() => (picking.current = true)}
           onPointerMoveCapture={() => (picking.current = true)}
         >
-          <div className="flex items-center gap-[9px] px-3.5 h-[46px] border-b border-border shrink-0">
+          <div className="flex items-center gap-[9px] px-3.5 h-[46px] border-b border-border shrink-0 max-md:pr-1 pointer-coarse:pr-1">
             <Search className="text-muted-foreground" />
             <Command.Input
-              className="flex-1 bg-transparent border-0 outline-none text-[13.5px] text-foreground placeholder:text-muted-foreground p-0 font-[inherit]"
+              className="min-w-0 flex-1 bg-transparent border-0 outline-none text-[13.5px] text-foreground placeholder:text-muted-foreground p-0 font-[inherit]"
               value={query}
               onValueChange={setQuery}
               placeholder={pending ? (pending.placeholder ?? pending.label) : "Search, jump, or run a command…"}
             />
+            <DialogClose asChild>
+              <Button
+                variant="ghost"
+                className="hidden min-h-[44px] shrink-0 focus-visible:ring-inset max-md:inline-flex pointer-coarse:inline-flex"
+                // Else cmdk takes Enter and runs the highlighted row.
+                onKeyDown={(event) => event.key === "Enter" && event.stopPropagation()}
+              >
+                Close
+              </Button>
+            </DialogClose>
           </div>
           <Command.List ref={listRef} className="flex-1 overflow-y-auto p-1.5 [scrollbar-width:thin]">
             {pending ? (
@@ -408,7 +419,7 @@ function Palette({ navigate }: PaletteProps): ReactElement {
               No results found.
             </Command.Empty>
           </Command.List>
-          <div className="flex items-center gap-3 px-3.5 h-9 border-t border-border shrink-0">
+          <div className="flex items-center gap-3 px-3.5 h-9 border-t border-border shrink-0 max-md:hidden pointer-coarse:hidden">
             <span className="inline-flex items-center gap-[5px] text-[11px] text-muted-foreground/80">
               <span className="inline-flex items-center h-[18px] px-[5px] rounded bg-secondary border border-border text-[10.5px] text-muted-foreground/90 font-medium">
                 ↵
