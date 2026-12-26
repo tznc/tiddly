@@ -573,7 +573,6 @@ describe("HistoryPanel", () => {
     ["application/pdf", "This is a PDF. Restore this version to see it."],
     ["application/vnd.excalidraw+json", "This is a drawing. Restore this version to see it."],
   ])("says what a %s version is instead of showing its data", async (type, sentence) => {
-    // Changes is open on a note version when the reader picks this one.
     const list = await showVersions([version(2, "20260817053000000"), version(1, "20260817052000000")], {
       2: { text: "a note" },
       1: { type, text: "JVBERi0xLjc" },
@@ -611,7 +610,6 @@ describe("HistoryPanel", () => {
     expect(alert.previousElementSibling?.textContent).toContain("Restore this version");
     expect(console.error).toHaveBeenCalledWith(locked);
     expect(screen.queryByText(/database is locked/)).toBeNull();
-    // It was about that version.
     fireEvent.click(within(screen.getByRole("list", { name: "Versions" })).getAllByRole("button")[1]);
     expect(screen.queryByRole("alert")).toBeNull();
   });
