@@ -14,6 +14,7 @@ import { canPublish, openPublish, PUBLISH_LABEL } from "../lib/publish-entry";
 import type { TwRequire } from "../lib/tw-widget";
 import { GRAPH_VIEW_TITLE } from "../tiddly-graph/shared";
 import { useDebouncedValue } from "../lib/use-debounced-value";
+import { isViewOnly } from "../lib/view-only";
 
 declare const $tw: {
   browser: boolean;
@@ -162,13 +163,18 @@ function Palette({ navigate }: PaletteProps): ReactElement {
   const visibleSemantic = semanticQuery === query.trim() ? titlesFirst(semanticResults).slice(0, 25) : [];
   const visibleLexical = titlesFirst(lexicalResults).slice(0, 25);
   const matches = (label: string) => label.toLowerCase().includes(lowered);
+  const viewOnly = isViewOnly($tw.wiki);
   const commands = listPaletteCommands($tw as unknown as Record<string, unknown>).filter(
-    (command) => !command.disabled && matches(command.label),
+    (command) => !command.disabled && !(viewOnly && command.id.startsWith("org-")) && matches(command.label),
   );
   const tiddlerCommands = target ? commands.filter((command) => command.scope !== "app") : [];
   const appCommands = commands.filter((command) => command.scope === "app");
   const actions = [
-    ...noteTypes.map((type) => ({ id: `new:${type.id}`, label: type.command, run: () => create(type) })),
+    ...(viewOnly ? [] : noteTypes).map((type) => ({
+      id: `new:${type.id}`,
+      label: type.command,
+      run: () => create(type),
+    })),
     ...(canPublish() ? [{ id: "publish", label: PUBLISH_LABEL, run: openPublish }] : []),
   ].filter((action) => matches(action.label));
   const notes = visibleSemantic.length > 0 ? visibleSemantic : visibleLexical;

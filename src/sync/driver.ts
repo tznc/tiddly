@@ -91,6 +91,11 @@ export class SyncDriver {
     this.set({ lastError: code });
   };
 
+  /** After a sign-out: what the last round said no longer holds. */
+  forgetReport = () => {
+    this.set({ lastReport: null });
+  };
+
   subscribe = (listener: (state: SyncDriverState) => void) => {
     this.listeners.add(listener);
     return () => {

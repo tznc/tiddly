@@ -692,5 +692,5 @@ fn a_role_that_cannot_be_read_does_not_stop_a_push() {
     let mut editor = Device::new();
     editor.save("Plan", "text", 10);
     let report = editor.sync(&remote, &wiki_key()).unwrap();
-    assert_eq!((report.pushed, report.view_only), (1, false));
+    assert_eq!((report.pushed, report.view_only), (1, None));
 }

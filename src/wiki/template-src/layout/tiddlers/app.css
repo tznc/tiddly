@@ -1018,3 +1018,14 @@ main:has(.tiddly-graph-page) {
     width: 44px;
   }
 }
+
+/* A wiki shared with you as viewer takes no new notes, runs no code, and its embeds do not open for editing. */
+html[data-view-only]
+  :is(
+    [data-tiddly-part="header:new"],
+    [data-tiddly-part="journal:write"],
+    [aria-label="Edit transclusion"],
+    .tiddly-babel-run
+  ) {
+  display: none;
+}

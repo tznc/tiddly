@@ -21,6 +21,9 @@ title: $:/core/ui/PageTemplate
 <$list filter="[all[shadows+tiddlers]tag[$:/tags/PageTemplate]!has[draft.of]!is[system]]" variable="listItem">
 <$transclude tiddler=<<listItem>>/>
 </$list>
+<%if [[$:/temp/tiddly/view-only]get[text]match[yes]] %>
+<p role="status" class="sticky top-0 z-10 bg-background py-2 text-xs text-muted-foreground">View only. Ask the owner for edit access.</p>
+<%endif%>
 <$list filter="[[$:/state/tiddly-shell/note-window]!is[tiddler]]" variable="wholePage"><$tiddly-river-header/></$list>
 <$transclude tiddler="$:/core/ui/PageTemplate/story"/>
 </main>

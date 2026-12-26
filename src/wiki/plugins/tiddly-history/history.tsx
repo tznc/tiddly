@@ -17,6 +17,7 @@ import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { PreviewHost, WikitextPreview } from "../tiddly-editor/wikitext/WikitextPreview";
 import { useIsPhone } from "../hooks/use-mobile";
 import { isMarkdownTiddlerType } from "../shared-utils";
+import { isViewOnly } from "../lib/view-only";
 import { buildChangeBlocks, type ChangeBlock, type CharDiffToken } from "./diff";
 
 export type HistoryChangeType = "save" | "delete" | "outside";
@@ -244,6 +245,7 @@ function RawChangeBlocks({ blocks }: { blocks: ChangeBlock[] }): ReactElement {
 }
 
 export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactElement {
+  const viewOnly = typeof $tw !== "undefined" && isViewOnly($tw.wiki);
   const [open, setOpen] = useState(false);
   const phone = useIsPhone();
   // After a link, the focus must not go back: that would scroll away from the note that opened.
@@ -364,7 +366,7 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
     }
   };
 
-  const restoreButton = selectedVersion && (
+  const restoreButton = selectedVersion && !viewOnly && (
     <Button
       type="button"
       variant="ghost"

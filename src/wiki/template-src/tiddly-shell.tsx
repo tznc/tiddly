@@ -109,6 +109,8 @@ import { Tabs, TabsTrigger } from "../plugins/components/ui/tabs";
 import { useIsCompact, useIsMobile } from "../plugins/hooks/use-mobile";
 import { confirmInWiki } from "../plugins/lib/confirm";
 import { onShellMessage } from "../plugins/lib/messages";
+import { isViewOnly } from "../plugins/lib/view-only";
+import { installViewOnly } from "./view-only";
 import { cn } from "../plugins/lib/utils";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../../components/sheet";
 import {
@@ -2419,6 +2421,7 @@ class HeaderWidget extends ReactWidget {
   /** Creates a note of this kind and opens it. Returns true when the note takes the focus. */
   private createFromType = (type: NoteType): boolean => {
     const { wiki } = $tw;
+    if (isViewOnly(wiki)) return false;
     this.leaveGraph();
     const topBefore = getStoryTitles(wiki)[0];
     const historyBefore = wiki.getTiddler(HISTORY_TITLE);
@@ -2855,6 +2858,7 @@ if ($tw.browser) {
   watchAgentBoard(installTiddlyAi($tw));
   installConfirmDialog();
   installNotice();
+  installViewOnly($tw as unknown as Parameters<typeof installViewOnly>[0]);
   installCoreConfirm($tw as unknown as Parameters<typeof installCoreConfirm>[0]);
   // The declared $tw type covers the shell only; the full wiki has allTitles/getPluginInfo.
   installPluginTools(window, $tw as unknown as Parameters<typeof installPluginTools>[1]);

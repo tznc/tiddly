@@ -51,6 +51,7 @@ import { readTodoSequence, TODO_KEYWORDS_CONFIG } from "../tiddly-org/todo-actio
 import { followRename } from "../lib/follow-rename";
 import { stashNotes } from "../lib/stash-notes";
 import { cardsOf } from "../lib/tree-family";
+import { isViewOnly } from "../lib/view-only";
 import { TRASH_STORE_TITLE, parseStore, serializeStore } from "../tiddly-trash/trash-core";
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 
@@ -362,6 +363,7 @@ function BulletRow(props: BulletRowProps): ReactElement {
           type="checkbox"
           checked={done}
           onChange={() => onToggleDone(id)}
+          disabled={isViewOnly($tw.wiki)}
           aria-label={done ? "Mark not done" : "Mark done"}
           className="mt-[6px] size-[13px] shrink-0 cursor-pointer accent-primary"
           tabIndex={-1}
@@ -370,6 +372,7 @@ function BulletRow(props: BulletRowProps): ReactElement {
           ref={(el) => registerInput(id, el)}
           type="text"
           value={draft}
+          readOnly={isViewOnly($tw.wiki)}
           data-bullet-id={id}
           onFocus={() => {
             editingRef.current = true;
@@ -447,7 +450,8 @@ export function OutlineView({ rootTitle, autoFocus }: OutlineViewProps): ReactEl
       if (next === prev) return;
       treeRef.current = next;
       setTree(next);
-      persist(rootTitle, prev, next);
+      // A viewer can still fold: that stays on screen.
+      if (!isViewOnly($tw.wiki)) persist(rootTitle, prev, next);
     },
     [rootTitle],
   );
@@ -544,6 +548,7 @@ export function OutlineView({ rootTitle, autoFocus }: OutlineViewProps): ReactEl
   const handleKeyDown = useCallback(
     (id: string, draft: string, commit: () => string | undefined, event: KeyboardEvent<HTMLInputElement>) => {
       const input = event.currentTarget;
+      if (input.readOnly && (event.altKey || !event.key.startsWith("Arrow"))) return;
       const index = rows.findIndex((row) => row.id === id);
 
       // Modifier-key combos are checked before their plain-key counterparts below --
@@ -667,7 +672,7 @@ export function OutlineView({ rootTitle, autoFocus }: OutlineViewProps): ReactEl
         })}
       </div>
 
-      {rows.length === 0 && (
+      {rows.length === 0 && !isViewOnly($tw.wiki) && (
         <button
           type="button"
           onClick={addFirstBullet}

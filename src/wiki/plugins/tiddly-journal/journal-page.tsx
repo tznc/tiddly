@@ -120,7 +120,7 @@ function Day({ day, today, journal, mountEntry, openNote, writeEntry }: DayProps
             </div>
           )}
           {!written && writeEntry ? (
-            <Button type="button" className="mt-2" onClick={() => writeEntry(day)}>
+            <Button type="button" className="mt-2" data-tiddly-part="journal:write" onClick={() => writeEntry(day)}>
               Write this entry
             </Button>
           ) : (

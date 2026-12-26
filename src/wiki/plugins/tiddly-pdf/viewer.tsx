@@ -22,7 +22,8 @@ export type PdfViewerProps = {
   loadDocument: () => Promise<{ pdfjs: PdfJsLib; doc: PDFDocumentProxy }>;
   annotations: Annotation[];
   /** `comment` opens the new annotation; `quote` also quotes it into the open note. */
-  onCreate: (selection: PageSelection, color: string, mode: AnnotateMode) => void;
+  /** Absent for a reader who cannot write: nothing is offered for annotating. */
+  onCreate?: (selection: PageSelection, color: string, mode: AnnotateMode) => void;
   /** Offer "Quote into note" (a note is open beside the PDF). */
   canQuote?: boolean;
   onOpenAnnotation: (title: string) => void;
@@ -287,15 +288,17 @@ export const PdfViewer = ({
         <Button variant="ghost" onClick={fitWidth}>
           Fit width
         </Button>
-        <Button
-          variant="ghost"
-          aria-pressed={regionMode}
-          className={regionMode ? "bg-accent" : undefined}
-          title="Drag a box on a page to annotate a figure or area (Esc to stop)"
-          onClick={() => setRegionMode((on) => !on)}
-        >
-          Region
-        </Button>
+        {onCreate && (
+          <Button
+            variant="ghost"
+            aria-pressed={regionMode}
+            className={regionMode ? "bg-accent" : undefined}
+            title="Drag a box on a page to annotate a figure or area (Esc to stop)"
+            onClick={() => setRegionMode((on) => !on)}
+          >
+            Region
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="icon"
@@ -370,7 +373,7 @@ export const PdfViewer = ({
           ))}
         </div>
       </div>
-      {pending && (
+      {pending && onCreate && (
         <div
           role="toolbar"
           aria-label={pending.kind === "region" ? "Annotate region" : "Annotate selection"}

@@ -3,7 +3,8 @@ import { listen } from "@tauri-apps/api/event";
 
 import { collabOpenPresence, collabSealPresence, syncNow, syncStatus } from "../lib/api";
 import { isFeatureEnabled } from "../lib/feature-flags";
-import { onWikiMessage } from "../wiki/plugins/lib/messages";
+import { onWikiMessage, wikiIframe } from "../wiki/plugins/lib/messages";
+import { VIEW_ONLY_MESSAGE, VIEW_ONLY_REQUEST_MESSAGE } from "../wiki/plugins/lib/view-only";
 import { connectAuth, supabase, supabaseConfig } from "./auth";
 import { SyncDriver, type SyncDriverState } from "./driver";
 import { watchWiki, type PresenceOptions, type PresencePeer } from "./realtime";
@@ -20,6 +21,8 @@ export const LOCAL_CHANGE_EVENT = "tiddly:local-change";
 interface SyncContextValue {
   driver: SyncDriver;
   state: SyncDriverState;
+  /** After the user signs out, the wiki is a local copy that takes edits again. */
+  forgetRole: () => void;
 }
 
 const SyncContext = createContext<SyncContextValue | null>(null);
@@ -61,6 +64,24 @@ export const SyncProvider = ({
       window.removeEventListener(LOCAL_CHANGE_EVENT, driver.requestSoon);
     };
   }, [driver]);
+
+  // A viewer's wiki is view-only. The role of the last round is kept for a start offline.
+  const roleKey = `tiddly:view-only:${wikiId}`;
+  // Null when the round could not read the role: the last known one holds.
+  const reported = state.lastReport?.viewOnly ?? undefined;
+  const unshared = state.status !== null && !state.status.linkedWikiId;
+  const viewOnly = !unshared && (reported ?? localStorage.getItem(roleKey) === "true");
+  useEffect(() => {
+    if (reported !== undefined) localStorage.setItem(roleKey, String(reported));
+  }, [roleKey, reported]);
+  useEffect(() => {
+    if (!supabase) return;
+    const post = () => wikiIframe()?.contentWindow?.postMessage({ type: VIEW_ONLY_MESSAGE, viewOnly }, "*");
+    post();
+    return onWikiMessage(({ type }) => {
+      if (type === VIEW_ONLY_REQUEST_MESSAGE) post();
+    });
+  }, [viewOnly]);
 
   // Pull as soon as another device pushes to this wiki, and share presence.
   const watchedWikiId = state.status?.signedIn ? state.status.linkedWikiId : null;
@@ -111,6 +132,12 @@ export const SyncProvider = ({
     };
   }, [driver, watchedWikiId, sharesPresence]);
 
-  const value = useMemo(() => ({ driver, state }), [driver, state]);
+  const value = useMemo(() => {
+    const forgetRole = () => {
+      localStorage.removeItem(roleKey);
+      driver.forgetReport();
+    };
+    return { driver, state, forgetRole };
+  }, [driver, state, roleKey]);
   return <SyncContext.Provider value={supabase ? value : null}>{children}</SyncContext.Provider>;
 };

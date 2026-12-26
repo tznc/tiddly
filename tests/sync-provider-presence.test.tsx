@@ -1,4 +1,5 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { PresenceOptions } from "../src/sync/realtime";
@@ -18,6 +19,7 @@ vi.mock("../src/sync/realtime", () => ({ watchWiki: (...args: unknown[]) => watc
 const api = {
   syncStatus: vi.fn(async () => ({ signedIn: true, keysReady: true, linkedWikiId: "w1", pending: 0 })),
   syncNow: vi.fn(async () => ({ pushed: 0, pulled: 0 })),
+  syncErrorCode: () => "network",
   collabSealPresence: vi.fn(async (presence: string) => `sealed:${presence}`),
   collabOpenPresence: vi.fn(async (sealed: string) => {
     if (sealed === "bad") throw new Error("corrupt: presence is out of date");
@@ -26,7 +28,7 @@ const api = {
 };
 vi.mock("../src/lib/api", () => api);
 
-const { SyncProvider } = await import("../src/sync/SyncProvider");
+const { SyncProvider, useSync } = await import("../src/sync/SyncProvider");
 
 const presenceOptions = async () => {
   await vi.waitFor(() => expect(watchWiki).toHaveBeenCalled());
@@ -129,5 +131,87 @@ describe("SyncProvider presence", () => {
     const data = { type: "tiddly:presence-request" };
     await act(async () => void window.dispatchEvent(new MessageEvent("message", { data, source })));
     expect(onPeers).toHaveBeenCalledExactlyOnceWith(peers);
+  });
+});
+
+describe("SyncProvider view-only", () => {
+  afterEach(() => {
+    cleanup();
+    localStorage.clear();
+    vi.clearAllMocks();
+  });
+
+  const shown = (children?: ReactNode) => {
+    const view = render(
+      <SyncProvider wikiId="local" onPulled={() => {}} onPeers={() => {}}>
+        <iframe aria-label="TiddlyWiki" />
+        {children}
+      </SyncProvider>,
+    );
+    const frame = screen.getByLabelText<HTMLIFrameElement>("TiddlyWiki").contentWindow!;
+    const posted = vi.spyOn(frame, "postMessage");
+    const ask = () =>
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: { type: "tiddly:view-only-request" },
+          source: frame,
+        }),
+      );
+    const answer = () => {
+      ask();
+      return posted.mock.calls.at(-1)?.[0];
+    };
+    return { view, answer };
+  };
+
+  it("tells the wiki a viewer's role, and remembers it while offline", async () => {
+    api.syncNow.mockResolvedValueOnce({
+      pushed: 0,
+      pulled: 0,
+      viewOnly: true,
+    } as never);
+    const first = shown();
+    await vi.waitFor(() =>
+      expect(first.answer()).toEqual({
+        type: "tiddly:view-only",
+        viewOnly: true,
+      }),
+    );
+    first.view.unmount();
+
+    api.syncNow.mockRejectedValueOnce(new Error("network: offline"));
+    const offline = shown();
+    expect(offline.answer()).toEqual({
+      type: "tiddly:view-only",
+      viewOnly: true,
+    });
+  });
+
+  it("keeps the last known role when a round cannot read it, and forgets it after a sign-out", async () => {
+    localStorage.setItem("tiddly:view-only:local", "true");
+    api.syncNow.mockResolvedValueOnce({ pushed: 0, pulled: 0, viewOnly: null } as never);
+    let sync: ReturnType<typeof useSync> = null;
+    const Probe = () => {
+      sync = useSync();
+      return null;
+    };
+    const { answer } = shown(<Probe />);
+    await vi.waitFor(() => expect(sync?.state.lastReport?.viewOnly).toBeNull());
+    expect(answer()).toEqual({ type: "tiddly:view-only", viewOnly: true });
+
+    act(() => sync!.forgetRole());
+    expect(answer()).toEqual({ type: "tiddly:view-only", viewOnly: false });
+  });
+
+  it("leaves a wiki that is not shared editable", async () => {
+    localStorage.setItem("tiddly:view-only:local", "true");
+    api.syncStatus.mockResolvedValue({
+      signedIn: true,
+      keysReady: true,
+      linkedWikiId: null,
+      pending: 0,
+    } as never);
+    const { answer } = shown();
+    await vi.waitFor(() => expect(answer()).toEqual({ type: "tiddly:view-only", viewOnly: false }));
   });
 });
