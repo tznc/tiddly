@@ -175,12 +175,21 @@ describe("formatEventTimeRange", () => {
 });
 
 describe("colorForSource", () => {
-  it("is deterministic for the same source", () => {
-    expect(colorForSource("Work")).toEqual(colorForSource("Work"));
+  const names = ["Bills", "Family", "Gym", "Health", "School", "Travel", "work"];
+  const dots = () => names.map((name) => colorForSource(name, names).dot);
+
+  it("gives the first six calendars a different colour each, none of them red", () => {
+    const six = dots().slice(0, 6);
+    expect(new Set(six).size).toBe(6);
+    expect(six).not.toContain("#ef4444");
   });
 
-  it("falls back to a default palette entry for an empty source", () => {
-    expect(colorForSource("")).toEqual(colorForSource("Tiddly"));
+  it("repeats the colours from the seventh calendar", () => {
+    expect(dots()[6]).toBe(dots()[0]);
+  });
+
+  it("uses the muted colour for an event with no calendar", () => {
+    expect(colorForSource("", names).dot).toBe("var(--muted-foreground)");
   });
 });
 

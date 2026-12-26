@@ -442,8 +442,16 @@ const CARD_TITLE =
   "block max-w-full min-w-0 cursor-pointer py-[calc((44px-1lh)/2)] text-left text-sm wrap-anywhere text-foreground hover:underline @lg:truncate @lg:py-0";
 const CARD_ACTION = "h-[44px] px-2 py-0 text-xs @lg:h-7";
 
-function EventCard({ event, onEdit }: { event: CalendarEvent; onEdit: (event: CalendarEvent) => void }): ReactElement {
-  const color = colorForSource(event.source);
+function EventCard({
+  event,
+  sources,
+  onEdit,
+}: {
+  event: CalendarEvent;
+  sources: string[];
+  onEdit: (event: CalendarEvent) => void;
+}): ReactElement {
+  const color = colorForSource(event.source, sources);
   const [status, setStatus] = useState<string | null>(null);
 
   const pushToGoogle = async () => {
@@ -796,7 +804,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
           <div className="@container space-y-2">
             {group.entries.map((entry) =>
               entry.type === "event" ? (
-                <DrawnEventCard key={entry.event.title} event={entry.event} onEdit={openEditDialog} />
+                <DrawnEventCard key={entry.event.title} event={entry.event} sources={sources} onEdit={openEditDialog} />
               ) : (
                 <DrawnReminderCard
                   key={`${entry.item.kind}:${entry.item.id}`}
@@ -810,7 +818,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
         </div>
       )),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `clock` covers `today`; for the handlers see `sameCard`.
-    [groups, clock],
+    [groups, sources, clock],
   );
 
   return (
@@ -867,7 +875,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
             All
           </button>
           {sources.map((source) => {
-            const color = colorForSource(source);
+            const color = colorForSource(source, sources);
             const active = activeSource === source;
             return (
               <button

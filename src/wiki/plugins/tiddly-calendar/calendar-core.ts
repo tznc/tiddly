@@ -260,20 +260,13 @@ const PALETTE: SourceColor[] = [
   { dot: "#ec4899", bg: "rgba(236,72,153,0.10)", fg: "#be185d" },
   { dot: "#8b5cf6", bg: "rgba(139,92,246,0.10)", fg: "#6d28d9" },
   { dot: "#06b6d4", bg: "rgba(6,182,212,0.10)", fg: "#0e7490" },
-  { dot: "#ef4444", bg: "rgba(239,68,68,0.10)", fg: "#b91c1c" },
 ];
 
-function hashString(value: string): number {
-  let hash = 5381;
-  for (let i = 0; i < value.length; i += 1) {
-    hash = (hash * 33) ^ value.charCodeAt(i);
-  }
-  return Math.abs(hash);
-}
+const NO_CALENDAR: SourceColor = { dot: "var(--muted-foreground)", bg: "transparent", fg: "var(--muted-foreground)" };
 
-export function colorForSource(source: string): SourceColor {
-  const key = source.trim() || "Tiddly";
-  return PALETTE[hashString(key) % PALETTE.length];
+/** `sources` is every calendar name, sorted: a calendar's place in it picks its colour. */
+export function colorForSource(source: string, sources: string[]): SourceColor {
+  return source.trim() ? PALETTE[sources.indexOf(source) % PALETTE.length] : NO_CALENDAR;
 }
 
 /** Strips separators and fractions. A trailing `Z` stays; a time without one stays floating. */
