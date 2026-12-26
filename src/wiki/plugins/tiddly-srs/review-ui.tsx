@@ -4,9 +4,10 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card, CardContent } from "../components/ui/card";
 import { ANKI_DECK_PREFIX, AnkiReviewSession, useAnkiDecks } from "./anki-review";
-import { formatInterval, type QueueItem } from "./deck";
+import { formatInterval, SELECTED_DECK_STATE, type QueueItem } from "./deck";
 import { gradeCard, type SrsGrade } from "./srs-core";
 import { DeckBar } from "./deck-bar";
+import { inOtherNote, isReviewKey } from "./review-keys";
 import { fieldsOf, listDecks, loadDueCards, saveReview, selectDeck, selectedDeckTitle } from "./wiki-cards";
 
 declare const window: Window &
@@ -14,6 +15,8 @@ declare const window: Window &
 
 declare const $tw: {
   wiki: {
+    addEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
+    removeEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
     renderText(outputType: string, textType: string, text: string, options: { variables: object }): string;
   };
   utils: { htmlEncode(text: string): string };
@@ -48,8 +51,25 @@ function openCardLink(event: MouseEvent) {
   }
 }
 
-const isTyping = (target: EventTarget | null) =>
-  target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+// A button clicked with the mouse would keep the focus, and Space would press it again instead of revealing.
+function blurClickedButton(event: globalThis.MouseEvent) {
+  const button = event.detail > 0 ? (event.target as Element).closest("button") : null;
+  if (button && !inOtherNote(button)) button.blur();
+}
+
+/** Focuses the note that O opened once it has rendered, so the review keys leave it alone. */
+function focusOpenedNote(title: string, tries = 20) {
+  const note = [...document.querySelectorAll<HTMLElement>(".tc-tiddler-frame")].find(
+    (frame) => frame.dataset.tiddlerTitle === title,
+  );
+  if (!note) {
+    if (tries > 0) setTimeout(() => focusOpenedNote(title, tries - 1), 50);
+    return;
+  }
+  note.tabIndex = -1;
+  note.style.outline = "none";
+  note.focus({ preventScroll: true });
+}
 
 export function ReviewPage({ navigate }: { navigate: (title: string) => void }): ReactElement {
   const [decks, setDecks] = useState(() => listDecks());
@@ -61,6 +81,22 @@ export function ReviewPage({ navigate }: { navigate: (title: string) => void }):
     selectDeck(title);
     setDeckTitle(title);
   };
+  // The button that opened this page keeps the focus, and Space would press it instead of revealing.
+  useEffect(() => {
+    const opener = document.activeElement;
+    if (opener instanceof HTMLButtonElement && !opener.closest(".tc-tiddler-frame")) opener.blur();
+    // On the document, because the sidebar's "Review" button is outside this page.
+    document.addEventListener("click", blurClickedButton);
+    return () => document.removeEventListener("click", blurClickedButton);
+  }, []);
+  // Home's "Start review" changes the deck while this page can already be open.
+  useEffect(() => {
+    const follow = (changes: Record<string, unknown>) => {
+      if (changes[SELECTED_DECK_STATE]) setDeckTitle(selectedDeckTitle());
+    };
+    $tw.wiki.addEventListener("change", follow);
+    return () => $tw.wiki.removeEventListener("change", follow);
+  }, []);
   return (
     <div className="flex flex-col gap-3">
       <DeckBar
@@ -109,14 +145,22 @@ function ReviewSession({ navigate, filter }: { navigate: (title: string) => void
     [current, revealed, filter],
   );
 
+  const openSource = useCallback(
+    (title: string) => {
+      navigate(title);
+      focusOpenedNote(title);
+    },
+    [navigate],
+  );
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (!current || isTyping(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (!current || !isReviewKey(event)) return;
       if (event.key === " " && !revealed) {
         event.preventDefault();
         setRevealed(true);
       } else if (event.key === "o") {
-        navigate(current.source);
+        openSource(current.source);
       } else {
         const match = GRADES.find((g) => g.key === event.key);
         if (match) grade(match.grade);
@@ -124,7 +168,7 @@ function ReviewSession({ navigate, filter }: { navigate: (title: string) => void
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [current, revealed, grade, navigate]);
+  }, [current, revealed, grade, openSource]);
 
   if (!current) {
     return (
@@ -165,7 +209,7 @@ function ReviewSession({ navigate, filter }: { navigate: (title: string) => void
           <button
             type="button"
             className="self-start text-xs text-muted-foreground underline-offset-2 hover:underline"
-            onClick={() => navigate(current.source)}
+            onClick={() => openSource(current.source)}
           >
             From {current.source} (O)
           </button>
