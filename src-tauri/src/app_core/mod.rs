@@ -173,6 +173,8 @@ pub(crate) struct WikiStore {
     format: WikiFormat,
     /// Native `.org` files as last read or written, to notice edits made in Emacs.
     org_stamps: BTreeMap<PathBuf, org::FileStamp>,
+    /// What the window last sent for each `.org` note that was saved differently.
+    org_sent: BTreeMap<PathBuf, TwFields>,
     /// Every file as last read or written, for `window_revision`.
     file_stamps: HashMap<OsString, DiskStamp>,
     /// Every file as of the last reload, so the next one reads only the changed ones.
@@ -285,6 +287,9 @@ pub(crate) struct TwPutTiddlerResult {
     bag: String,
     revision: String,
     saved_path: String,
+    /// The note as saved, when its file differs from what the window sent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fields: Option<TwFields>,
 }
 
 impl AppCore {
@@ -930,6 +935,7 @@ impl WikiStore {
             tiddlers: BTreeMap::new(),
             format,
             org_stamps: BTreeMap::new(),
+            org_sent: BTreeMap::new(),
             file_stamps: HashMap::new(),
             disk_stamps: HashMap::new(),
             unreadable: BTreeMap::new(),
@@ -1146,11 +1152,20 @@ impl WikiStore {
                 let Some(mut fields) = self.readable(&path, read) else {
                     continue;
                 };
-                let title = obsidian::title_from_path(&self.root_dir, &path, &titles);
-                // `read_md_file` never sets `title` (it isn't round-tripped
-                // from frontmatter); TW's wiki store indexes every tiddler
-                // by this field, so it must always be present, same as the
-                // header-parsed `title` in `read_tid_file`. Likewise, a note
+                // A front matter `title` is cosmetic in Obsidian. It names the tiddler only
+                // when the file name is the one the app gave that title.
+                let title = fields
+                    .get("title")
+                    .filter(|title| {
+                        !titles.contains(*title)
+                            && !obsidian::is_state_title(title)
+                            && obsidian::is_file_name_of(&path, title)
+                    })
+                    .cloned()
+                    .unwrap_or_else(|| obsidian::title_from_path(&self.root_dir, &path, &titles));
+                // TW's wiki store indexes every tiddler by this field, so it must
+                // always be present, same as the header-parsed `title` in
+                // `read_tid_file`. Likewise, a note
                 // authored purely in Obsidian has no `type:` frontmatter key,
                 // so default it here (mirrors `save_tiddler`'s default for
                 // notes that *do* go through the app first).
@@ -1413,6 +1428,7 @@ impl WikiStore {
 
         incoming_fields.insert("title".to_string(), title.to_string());
         incoming_fields.remove("bag");
+        let window_revision = incoming_fields.get("revision").cloned();
         incoming_fields.insert("revision".to_string(), next_revision.to_string());
         let default_type = match self.format {
             WikiFormat::ObsidianVault if !obsidian::is_state_title(title) => "text/x-markdown",
@@ -1442,13 +1458,29 @@ impl WikiStore {
             .unwrap_or_else(|_| path.display().to_string());
         // Whether the file holds what the window sent, and so what the window goes on showing.
         let kept_as_sent;
+        let mut saved_fields = None;
         if self.format == WikiFormat::Native && org::is_org_path(&path) {
             let previous = existing
                 .as_ref()
                 .filter(|stored| stored.path == path)
                 .map(|stored| &stored.fields);
+            let asked = incoming_fields.clone();
+            let mut sent = asked.clone();
+            match window_revision {
+                Some(revision) => sent.insert("revision".into(), revision),
+                None => sent.remove("revision"),
+            };
+            if let Some(previous) = previous {
+                self.drop_unedited(&path, &sent, &mut incoming_fields, previous);
+            }
             let stored = self.write_org_tiddler(&path, &incoming_fields, previous)?;
-            kept_as_sent = stored == incoming_fields;
+            kept_as_sent = stored == asked;
+            if kept_as_sent {
+                self.org_sent.remove(&path);
+            } else {
+                self.org_sent.insert(path.clone(), sent);
+                saved_fields = Some(stored.clone());
+            }
             incoming_fields = stored;
         } else {
             self.write_tiddler_file(title, &path, &incoming_fields)?;
@@ -1482,6 +1514,7 @@ impl WikiStore {
             bag: DEFAULT_BAG.to_string(),
             revision,
             saved_path,
+            fields: saved_fields,
         })
     }
 

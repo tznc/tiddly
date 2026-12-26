@@ -1,5 +1,6 @@
 use std::sync::{Arc, Mutex};
 
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use uuid::Uuid;
 
 use super::engine::{Remote, SyncError};
@@ -106,6 +107,28 @@ fn pull_queries_changes_and_decodes_rows() {
     assert_eq!(pulled[0].tiddler_key, vec![1]);
     assert_eq!(pulled[0].key_version, 2);
     assert_eq!(pulled[0].payload, vec![0xab, 0xcd]);
+}
+
+#[test]
+fn is_viewer_reads_the_signed_in_members_role() {
+    let http = Arc::new(FakeHttp {
+        requests: Mutex::default(),
+        responses: Mutex::new(vec![reply(200, r#"[{"role":"viewer"}]"#)]),
+    });
+    let user = Uuid::from_u128(5);
+    let claims = URL_SAFE_NO_PAD.encode(format!(r#"{{"sub":"{user}"}}"#));
+    let remote = SupabaseRemote::with_http(
+        "https://x.supabase.co",
+        "anon",
+        &format!("h.{claims}.s"),
+        http.clone(),
+    );
+    let wiki = Uuid::from_u128(1);
+    assert!(remote.is_viewer(wiki).unwrap());
+    assert_eq!(
+        only_request(&http).0.url,
+        format!("https://x.supabase.co/rest/v1/wiki_members?select=role&wiki_id=eq.{wiki}&user_id=eq.{user}")
+    );
 }
 
 #[test]
