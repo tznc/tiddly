@@ -24,26 +24,26 @@ const bootWiki = async (): Promise<Tw> => {
   tw.boot.argv = ["+plugins/tiddlywiki/markdown", "--version"];
   await new Promise<void>((resolve) => tw.boot.boot(resolve));
   vi.unstubAllGlobals();
-  const text = execFileSync(
-    "node_modules/.bin/esbuild",
-    [
-      "src/wiki/plugins/tiddly-tree/index.tsx",
-      "--bundle",
-      "--format=cjs",
-      "--jsx=automatic",
-      "--external:$:/core/modules/widgets/widget.js",
-      "--log-level=error",
-    ],
-    { maxBuffer: 1e8 },
-  ).toString();
-  const title = "$:/test/tree.js";
-  tw.wiki.addTiddler({ title });
-  tw.modules.define(title, "library", text);
   tw.browser = true;
-  Object.assign(
-    tw.modules.execute("$:/core/modules/widgets/widget.js").widget.prototype.widgetClasses!,
-    tw.modules.execute(title),
-  );
+  const { widgetClasses } = tw.modules.execute("$:/core/modules/widgets/widget.js").widget.prototype;
+  for (const plugin of ["tiddly-tree", "tiddly-board"]) {
+    const text = execFileSync(
+      "node_modules/.bin/esbuild",
+      [
+        `src/wiki/plugins/${plugin}/index.tsx`,
+        "--bundle",
+        "--format=cjs",
+        "--jsx=automatic",
+        "--external:$:/core/modules/widgets/widget.js",
+        "--log-level=error",
+      ],
+      { maxBuffer: 1e8 },
+    ).toString();
+    const title = `$:/test/${plugin}.js`;
+    tw.wiki.addTiddler({ title });
+    tw.modules.define(title, "library", text);
+    Object.assign(widgetClasses!, tw.modules.execute(title));
+  }
   return tw;
 };
 
@@ -165,6 +165,21 @@ describe("exporting a tree", () => {
     wiki.addTiddler({ title: "Plan", text: '<div><$tiddly-tree-board tiddler="Thesis"/></div>' });
     for (const title of ["Thesis", "Plan"])
       expect((await exportedBlocks(wiki, title)).join(" ").match(/Opening argument/g)).toHaveLength(1);
+  });
+
+  it("writes a kanban board that the tree's own text or one of its cards shows, both in Markdown", async () => {
+    const { wiki } = await seed();
+    const type = "text/x-markdown";
+    const text = 'Plan:\n\n<$tiddly-board tiddler="Sprint"/>';
+    wiki.addTiddler({ title: "Sprint", type, text: "# To do\n\n- [Order wood](<#Order wood>)\n\n# Done" });
+    wiki.addTiddler({ title: "Thesis", tags: [TREE_ROOT_TAG], type, text });
+    wiki.addTiddler({ title: "Later", type, text: "# Paint\n\n- [Buy brushes](<#Buy brushes>)" });
+    wiki.addTiddler(card("Thesis/Card 1", "Thesis", 1000, text.replace("Sprint", "Later"), type));
+    const plan = ["Plan:", "### To do", "- Order wood", "### Done", "Plan:", "### Paint", "- Buy brushes"];
+    const cards = LINEAR.slice(2);
+    expect(await exportedBlocks(wiki, "Thesis")).toEqual([...plan, ...cards]);
+    wiki.addTiddler({ title: "Plan", type, text: `${text}\n\n<$tiddly-tree-board tiddler="Thesis"/>\n\nAfter` });
+    expect(await exportedBlocks(wiki, "Plan")).toEqual([...plan, ...cards, "After"]);
   });
 
   it("names the loop when a card shows its own tree", async () => {

@@ -37,6 +37,8 @@ Each entry needs `type` and a target `title`. Use strings for the following addi
 | `addTag` | `tag` |
 | `deleteTiddler` | Deletes the target. Do not assume it passes through the Trash widget. |
 
+If the note's text is not valid JSON or holds an unknown `type`, the page says that the steps cannot be read and turns **Edit** off. Fix the text in the note. **Enable** and **Disable** change only `workflow-enabled`.
+
 Use `{{date}}`, `{{time}}` or `{{datetime}}` for date and time substitution. Inspect `workflow-last-run`, `workflow-last-status` and `workflow-last-message` for run results. A standalone HTML export has no Tiddly scheduler.
 
 ## Example
