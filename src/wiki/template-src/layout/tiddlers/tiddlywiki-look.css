@@ -33,12 +33,6 @@ html[data-tiddly-theme="tiddlywiki"] .tc-tag-label {
   color: var(--tw-tag-ink);
 }
 
-html[data-tiddly-theme="tiddlywiki"] .tiddly-note-body {
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-}
-
 html[data-tiddly-theme="tiddlywiki"] .tiddly-note-body .ProseMirror {
   padding-inline: 0;
   font-size: 15px;

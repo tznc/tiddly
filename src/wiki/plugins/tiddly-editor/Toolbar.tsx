@@ -181,13 +181,14 @@ function selectTextOnly({ state, view }: TiptapEditor): void {
 }
 
 export function Toolbar({ editor }: ToolbarProps) {
-  // Floats in the editor's top margin: in the flow, it would push the text down between the two clicks of a double-click.
+  // Floats in the editor's top margin, which is sized to hold it (Editor.tsx): in the flow, it would push the text down
+  // between the two clicks of a double-click. The keyframe animation runs each time `display` brings it back.
   return (
     <div
       role="toolbar"
       aria-label="Formatting"
       onMouseDown={(event) => event.preventDefault()}
-      className="absolute inset-x-0 bottom-full z-10 mb-1 hidden items-center gap-2 rounded-[10px] border border-border bg-card px-2 py-1.5 overflow-x-auto group-focus-within/editor:flex"
+      className="absolute inset-x-0 bottom-full z-10 mb-1 hidden items-center gap-2 rounded-[10px] border border-border bg-card px-2 py-1.5 overflow-x-auto group-focus-within/editor:flex animate-in fade-in-0 slide-in-from-bottom-2 motion-reduce:animate-none"
     >
       {TOOLBAR_GROUPS.map((group, groupIndex) => (
         <div
