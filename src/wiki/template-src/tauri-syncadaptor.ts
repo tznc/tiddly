@@ -22,8 +22,9 @@ declare const $tw: {
       callback: (title: string, module: { adaptorClass?: unknown; transform?: SaveTransform }) => void,
     ): void;
   };
+  Tiddler: new (fields: Record<string, unknown>) => Tiddler;
   syncer?: {
-    storeTiddler?(fields: TwFields): void;
+    storeTiddler(fields: Record<string, unknown>): void;
     syncadaptor?: {
       name?: string;
       isReady?(): boolean;
@@ -41,6 +42,7 @@ interface Wiki {
   getTiddler(title: string): Tiddler | undefined;
   /** Goes up each time the tiddler is changed or deleted in this window. */
   getChangeCount(title: string): number;
+  addTiddler(tiddler: Tiddler): void;
 }
 
 interface SyncAdaptorOptions {
@@ -61,6 +63,8 @@ interface TwPutTiddlerResult {
   bag: string;
   revision: string;
   savedPath: string;
+  /** The note as saved, when its file differs from what was sent. */
+  fields?: TwFields;
 }
 
 type TwFields = Record<string, string>;
@@ -182,6 +186,8 @@ type PrefetchedTiddler = {
 
 type PendingSaveEntry = {
   fields: TwFields;
+  /** The window's change count for `fields`. */
+  changeCount: number;
   callbacks: SaveTiddlerCallback[];
   bag: string;
 };
@@ -297,7 +303,23 @@ type PendingSaveEntry = {
     for (let n = 2; instance.wiki.getTiddler(copy) || (await read(copy)); n++) copy = `${title} (saved copy ${n})`;
     const { bag, revision: _revision, ...fields } = saved;
     const result = await bridge.tw_put_tiddler(copy, { ...fields, title: copy });
-    $tw.syncer?.storeTiddler?.({ ...fields, title: copy, bag: bag ?? DEFAULT_BAG, revision: result.revision });
+    $tw.syncer?.storeTiddler({ ...fields, title: copy, bag: bag ?? DEFAULT_BAG, revision: result.revision });
+  }
+
+  /** Gives the window what was saved, except where it changed the note since it sent it. */
+  function takeSaved(instance: LocalAdaptorInstance, title: string, entry: PendingSaveEntry, saved: TwFields): void {
+    const current = instance.wiki.getTiddler(title);
+    if (!current) return;
+    const now = normalizeFields(current.fields);
+    const fields = { ...current.fields };
+    for (const name of new Set([...Object.keys(entry.fields), ...Object.keys(saved)])) {
+      if (name === "title" || name === "bag" || now[name] !== entry.fields[name]) continue;
+      if (saved[name] === undefined) delete fields[name];
+      else fields[name] = saved[name];
+    }
+    // `storeTiddler` marks the note as saved. With a newer change in the window, it must be saved again.
+    if (instance.wiki.getChangeCount(title) === entry.changeCount) $tw.syncer?.storeTiddler(fields);
+    else instance.wiki.addTiddler(new $tw.Tiddler(fields));
   }
 
   function clearFlushTimer(instance: LocalAdaptorInstance): void {
@@ -312,16 +334,19 @@ type PendingSaveEntry = {
     title: string,
     fields: TwFields,
     bag: string,
+    changeCount: number,
     callback: SaveTiddlerCallback,
   ): void {
     const existing = instance.pendingSaveQueue[title];
     if (existing) {
       existing.fields = fields;
+      existing.changeCount = changeCount;
       existing.bag = bag;
       existing.callbacks.push(callback);
     } else {
       instance.pendingSaveQueue[title] = {
         fields,
+        changeCount,
         callbacks: [callback],
         bag,
       };
@@ -356,10 +381,13 @@ type PendingSaveEntry = {
             for (const cb of entry.callbacks) {
               cb(null, { bag: result.bag || entry.bag }, result.revision);
             }
+            // After the callbacks, which record the change count of what was sent.
+            if (result.fields) takeSaved(instance, title, entry, result.fields);
           })
           .catch((error) => {
             failed[title] = {
               fields: entry.fields,
+              changeCount: entry.changeCount,
               bag: entry.bag,
               callbacks: [],
             };
@@ -635,8 +663,10 @@ type PendingSaveEntry = {
     }
     const bag = String(fields.bag ?? options?.tiddlerInfo?.adaptorInfo?.bag ?? DEFAULT_BAG);
     const outgoing = applySaveTransforms(title, fields, this.wiki);
+    // Taken now: an edit made while the copy is saved is not part of `outgoing`.
+    const changeCount = this.wiki.getChangeCount(title);
     const queue = () => {
-      queuePendingSave(this, title, outgoing, bag, callback);
+      queuePendingSave(this, title, outgoing, bag, changeCount, callback);
       scheduleDebouncedFlush(this);
       this.logger.log("saveTiddler: queued", title, {
         pending: Object.keys(this.pendingSaveQueue).length,

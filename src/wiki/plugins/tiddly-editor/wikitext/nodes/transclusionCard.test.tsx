@@ -39,6 +39,7 @@ describe("TransclusionCard", () => {
       missing: false,
     },
     preview: <p>Full content</p>,
+    onOpen: vi.fn(),
   };
 
   it("is folded by default: title, format and snippet, no full content", () => {

@@ -1,9 +1,9 @@
-import { useSyncExternalStore } from "react";
+import { useContext, useSyncExternalStore } from "react";
 import { Node } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 
-import { WikitextPreview } from "../WikitextPreview";
-import { focusBlock, useBlockFocus } from "../useBlockFocus";
+import { PreviewHost, WikitextPreview } from "../WikitextPreview";
+import { fieldKeys, focusBlock, useBlockFocus } from "../useBlockFocus";
 import { cardSummary, showsAsCard, TransclusionCard } from "./transclusionCard";
 
 declare const $tw: {
@@ -33,6 +33,7 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
   const template = String(node.attrs.template ?? "");
 
   const fields = useTiddlerFields(title);
+  const host = useContext(PreviewHost);
   if (!focused && !showsAsCard({ title, template, type: fields?.type })) {
     return (
       <NodeViewWrapper
@@ -52,6 +53,13 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
           title={title}
           summary={cardSummary(fields)}
           preview={<WikitextPreview text={transclusionSource(title, template)} />}
+          onOpen={() =>
+            host?.dispatchEvent({
+              type: "tm-navigate",
+              navigateTo: title,
+              navigateFromTitle: host.getVariable("storyTiddler"),
+            })
+          }
           onEdit={() => focusBlock(editor, getPos)}
         />
       </NodeViewWrapper>
@@ -61,6 +69,8 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
   return (
     <NodeViewWrapper
       data-block="transcludeBlock"
+      data-form=""
+      onKeyDown={fieldKeys(editor, getPos)}
       className="flex flex-col gap-1.5 rounded-[8px] border border-border bg-foreground/2 p-2 text-sm"
     >
       <label className="flex items-center gap-2">
