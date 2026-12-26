@@ -50,7 +50,17 @@
    },
    "rework": "The reviewer's finding was real and is fixed. It is still one commit, `fc65e41 fix(excalidraw): write a drawing only when it changes, and keep other versions`, on `claude/fix-drawing-overwrites` in `/tmp/qa-kit/wt/drawsession` (8 files, +343/-67). Nothing was pushed or posted.\n\n**Cause.** A version changed elsewhere remounted the editor while Excalidraw's text box was open.\n\n**Fix** (`drawing-session.ts`). The new version now waits while a text box is open, then loads about 0.8 s after it closes. Text typed in the box still goes to \"(your copy)\", and the box stays open so typing continues.\n\nI applied the same wait to the link editor, which the reviewer did not report. In the app, a half-typed URL disappeared on remount, with no error.\n\n**Test first.** Both new tests failed before the text-box fix: one because `load` ran under the open box, one because the typed text got no copy. The link-field case also failed before its own change.\n\n**App check** (real shell and Rust core in Chromium, 1200x800, after the fix). There was no red alert and no page error from the editor in any case.\n- **Existing label, box open and untouched:** the box stayed. After closing it, a new ellipse saved on top of the outside diamond, with no copy.\n- **Typed in a label, then outside change:** the copy holds \"floor tiles more\" and the original keeps the outside diamond.\n- **New text \"hello \", pause, outside change, \"world\":** the copy holds \"hello world\".\n- **Link editor with a half-typed URL:** the field stayed open.\n- **Color picker open:** no errors. I did not check whether the picker survives the reload.\n\nThe only console error in the text cases was \"font subsetting is disabled\", which is the app's own message.\n\n| Command | Result |\n|---|---|\n| `vitest run src/wiki/plugins/tiddly-excalidraw --maxWorkers=2` | 57 passed |\n| `vitest run tests/bundler.test.ts --maxWorkers=2` | 64 passed |\n| `vitest run --shard=1/2 --maxWorkers=2` | 154 files, 1629 tests passed |\n| `vitest run --shard=2/2 --maxWorkers=2` | 153 files, 1570 tests passed |\n| `tsc --noEmit` | exit 0 |\n| `npm run build`, `npm run build:wiki` | exit 0 |\n| `biome format`, `eslint`, `oxlint`, `ast-grep scan` on the changed TS files | exit 0 |\n\nThe first run of the session test in this pass failed to load because the `src-tauri/target` link was missing. I added the link, then removed it at the end.\n\nI added a few words about the wait to `web/docs/reference/plugins/tiddly-excalidraw.md`. I did not build the docs site, run `npm run verify`, or check phone, dark theme, tiddly.app or macOS.\n\nI did not retake the screenshots because the look did not change. `/tmp/qa-kit/qa/drawsession-before.png` and `drawsession-after.png` still show the deleted-drawing case.\n\nThe limits from the earlier report still apply. My temporary folder `/tmp/qa-kit/dsfix` is deleted; the ignored `node_modules` link is still in the worktree.",
    "pullRequest": 849,
-   "gallery": "https://claude.ai/artifact/4XH5vaZKppGDcTSTsSdY1g"
+   "gallery": "https://claude.ai/artifact/4XH5vaZKppGDcTSTsSdY1g",
+   "finalReview": {
+    "head": "36416b0d",
+    "verdict": "pass",
+    "minor": [
+     "Text box open under 1s with nothing typed, then an outside change: a needless \"(your copy)\"",
+     "An outside change about 0.8-1.7s after an autosave is still overwritten on disk, unreadable text included (worse on main)",
+     "A file with invalid UTF-8 never syncs in, so the next stroke overwrites it (same on main)",
+     "A file truncated to 0 bytes while open loads as empty; main would write the old scene back"
+    ]
+   }
   }
  ],
  "notStarted": [
