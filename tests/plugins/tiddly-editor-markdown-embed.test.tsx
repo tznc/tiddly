@@ -8,6 +8,7 @@ type Tw = {
   wiki: {
     addTiddler(fields: Record<string, unknown>): void;
     getTiddler(title: string): { fields: { text: string } } | undefined;
+    getTiddlerList(title: string): string[];
   };
 };
 
@@ -22,7 +23,7 @@ describe("Embed in a Markdown note", () => {
   it("is an open card with the note's name, also for a note that does not exist", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeBody, iframeWin } = await wiki.open();
+    const { iframeBody, iframeWin, user } = await wiki.open();
     const tw = (iframeWin as unknown as { $tw: Tw }).$tw;
     const text = "Mine\n\n{{Other}}\n\n![[Nowhere]]";
     tw.wiki.addTiddler({ title: "Other", text: "Borrowed words" });
@@ -44,5 +45,8 @@ describe("Embed in a Markdown note", () => {
     expect(note.getByLabelText("Drag to move Other")).toBeTruthy();
     expect(note.queryByRole("button", { name: "Edit transclusion" })).toBeNull();
     expect(tw.wiki.getTiddler("Host")?.fields.text).toBe(text);
+
+    await user.click(note.getByRole("button", { name: "Other" }));
+    await waitFor(() => expect(tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["Host", "Other"]));
   });
 });

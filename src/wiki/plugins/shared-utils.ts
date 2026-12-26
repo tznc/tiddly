@@ -11,11 +11,15 @@ export function isProtectedTitle(title: string | undefined | null): boolean {
   return false;
 }
 
-/** Sort key for created/modified (TW compact string); use `localeCompare` for ordering. */
+/** `$tw` keeps dates as Date objects, whose String() starts with the weekday name, so turn them into digits. */
+function dateKey(value: unknown): string {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? "" : value.toISOString().replace(/\D/g, "");
+  return String(value ?? "").trim();
+}
+
+/** Sort key for the last change (TW compact string); use `localeCompare` for ordering. */
 export function createdOrModifiedKey(fields: { created?: unknown; modified?: unknown }): string {
-  const created = String(fields.created ?? "").trim();
-  const modified = String(fields.modified ?? "").trim();
-  return created || modified;
+  return dateKey(fields.modified) || dateKey(fields.created);
 }
 
 /**

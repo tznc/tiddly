@@ -1,8 +1,8 @@
-import { useSyncExternalStore } from "react";
+import { useContext, useSyncExternalStore } from "react";
 import { Node } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 
-import { WikitextPreview } from "../WikitextPreview";
+import { PreviewHost, WikitextPreview } from "../WikitextPreview";
 import { focusBlock, useBlockFocus } from "../useBlockFocus";
 import { cardSummary, showsAsCard, TransclusionCard } from "./transclusionCard";
 
@@ -23,6 +23,17 @@ const subscribeToWiki = (onChange: () => void) => {
 export const useTiddlerFields = (title: string) =>
   useSyncExternalStore(subscribeToWiki, () => $tw.wiki.getTiddler(title))?.fields;
 
+/** Sends the story to a note, from the widget that draws the editor. */
+export const useOpenNote = (title: string) => {
+  const host = useContext(PreviewHost);
+  return () =>
+    host?.dispatchEvent({
+      type: "tm-navigate",
+      navigateTo: title,
+      navigateFromTitle: host.getVariable("storyTiddler"),
+    });
+};
+
 function transclusionSource(title: string, template: string): string {
   return template ? `{{${title}||${template}}}` : `{{${title}}}`;
 }
@@ -33,6 +44,7 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
   const template = String(node.attrs.template ?? "");
 
   const fields = useTiddlerFields(title);
+  const openNote = useOpenNote(title);
   if (!focused && !showsAsCard({ title, template, type: fields?.type })) {
     return (
       <NodeViewWrapper
@@ -52,6 +64,7 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
           title={title}
           summary={cardSummary(fields)}
           preview={<WikitextPreview text={transclusionSource(title, template)} />}
+          onOpen={openNote}
           onEdit={() => focusBlock(editor, getPos)}
         />
       </NodeViewWrapper>

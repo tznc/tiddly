@@ -5,7 +5,7 @@
 import { Node } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import type MarkdownIt from "markdown-it";
-import { useTiddlerFields } from "./wikitext/nodes/transcludeBlock";
+import { useOpenNote, useTiddlerFields } from "./wikitext/nodes/transcludeBlock";
 import { cardSummary, showsAsCard, TransclusionCard } from "./wikitext/nodes/transclusionCard";
 import { WikitextPreview } from "./wikitext/WikitextPreview";
 
@@ -99,11 +99,18 @@ export const EmbedBlockSchema = Node.create({
 const EmbedBlockView = ({ node }: NodeViewProps) => {
   const title = embedTitle(String(node.attrs.title ?? ""));
   const fields = useTiddlerFields(title);
+  const openNote = useOpenNote(title);
   const preview = <WikitextPreview text={`{{${title}}}`} />;
   return (
     <NodeViewWrapper data-block="embedBlock" contentEditable={false}>
       {showsAsCard({ title, template: null, type: fields?.type }) ? (
-        <TransclusionCard title={title} summary={cardSummary(fields)} preview={preview} defaultExpanded />
+        <TransclusionCard
+          title={title}
+          summary={cardSummary(fields)}
+          preview={preview}
+          onOpen={openNote}
+          defaultExpanded
+        />
       ) : (
         preview
       )}
