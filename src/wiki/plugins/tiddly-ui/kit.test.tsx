@@ -83,7 +83,6 @@ describe("tiddly-ui kit", () => {
     expect(node.children).toHaveLength(1);
   });
 
-  // jsdom does not load Tailwind, so read the layer from the class name. On the same layer, the later element wins.
   const layer = (el: Element) => Number(el.className.match(/\bz-\[?(\d+)/)?.[1]);
   const expectAbove = (top: string, bottom: string) => {
     const [a, b] = [top, bottom].map((selector) => document.querySelector(selector) as Element);
