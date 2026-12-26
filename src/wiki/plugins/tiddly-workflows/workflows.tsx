@@ -14,6 +14,7 @@ import {
   ACTION_TYPE_LABELS,
   defaultActionFor,
   emptyWorkflow,
+  FIELD_ENABLED,
   parseWorkflowTiddler,
   PLACEHOLDER_HINT,
   TRIGGER_LABELS,
@@ -30,7 +31,7 @@ import {
 export const NEW_WORKFLOW_TITLE = "$:/temp/tiddly-workflows/new";
 
 export interface WikiTiddler {
-  fields: Record<string, unknown>;
+  getFieldStrings(): Record<string, string>;
 }
 
 export interface WorkflowWiki {
@@ -95,18 +96,10 @@ interface WorkflowRow {
   definition: WorkflowDefinition;
 }
 
-function stringField(fields: Record<string, unknown>, key: string): string {
-  const value = fields[key];
-  return typeof value === "string" ? value : "";
-}
-
 function listWorkflows(wiki: WorkflowWiki): WorkflowRow[] {
   const titles = wiki.filterTiddlers(`[tag[${WORKFLOW_TAG}]!has[draft.of]sort[title]]`);
   return titles.map((title) => {
-    const raw = wiki.getTiddler(title)?.fields ?? { title };
-    const fields: Record<string, string> = {};
-    for (const key of Object.keys(raw)) fields[key] = stringField(raw, key);
-    fields.title = title;
+    const fields = { ...wiki.getTiddler(title)?.getFieldStrings(), title };
     return { title, fields, definition: parseWorkflowTiddler(fields) };
   });
 }
@@ -555,8 +548,8 @@ export function WorkflowsPage({ wiki, Tiddler }: WorkflowsPageProps): ReactEleme
   };
 
   const toggleEnabled = (row: WorkflowRow) => {
-    const fields = workflowToFields({ ...row.definition, enabled: !row.definition.enabled }, row.fields);
-    wiki.addTiddler(new Tiddler(fields));
+    const enabled = row.definition.enabled ? "no" : "yes";
+    wiki.addTiddler(new Tiddler(wiki.getTiddler(row.title), { [FIELD_ENABLED]: enabled }));
   };
 
   const remove = (title: string) => {
@@ -619,9 +612,14 @@ export function WorkflowsPage({ wiki, Tiddler }: WorkflowsPageProps): ReactEleme
                       {row.definition.enabled ? "enabled" : "disabled"}
                     </Badge>
                     <span>{triggerSummary(row.definition)}</span>
-                    <span>· {row.definition.actions.length} action(s)</span>
+                    {!row.definition.unreadable && <span>· {row.definition.actions.length} action(s)</span>}
                     <StatusBadge definition={row.definition} />
                   </div>
+                  {row.definition.unreadable && (
+                    <div className="mt-1 text-xs text-destructive">
+                      The steps cannot be read, so Edit is off. Fix the JSON in the note.
+                    </div>
+                  )}
                   {row.definition.lastMessage && (
                     <div className="mt-1 text-[11px] text-muted-foreground">{row.definition.lastMessage}</div>
                   )}
@@ -639,7 +637,13 @@ export function WorkflowsPage({ wiki, Tiddler }: WorkflowsPageProps): ReactEleme
                   >
                     {runningTitle === row.title ? "Running…" : "Run now"}
                   </Button>
-                  <Button type="button" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setEditing(row)}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="h-7 px-2 text-xs"
+                    disabled={row.definition.unreadable}
+                    onClick={() => setEditing(row)}
+                  >
                     Edit
                   </Button>
                   <Button

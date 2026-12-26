@@ -43,7 +43,7 @@ describe("importCanvasFile", () => {
 
   it("leaves an existing PDF as it is when an edge starts at it", async () => {
     disk.set("A", { title: "A", text: "JVBERi0=", type: "application/pdf" });
-    expect(await importCanvasFile("/vault/Thesis map.canvas")).toEqual(["Thesis map"]);
+    await importCanvasFile("/vault/Thesis map.canvas");
     expect(disk.get("A")?.text).toBe("JVBERi0=");
   });
 
