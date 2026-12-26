@@ -37,6 +37,7 @@ import { confirmInWiki } from "../lib/confirm";
 import { showNotice } from "../lib/notice";
 import { reopen } from "../lib/reopen";
 import { isProtectedTitle } from "../shared-utils";
+import { ArchiveRestore, createElement as createIcon, type IconNode, Trash2 } from "lucide";
 
 type Wiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
@@ -369,6 +370,15 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
     return b;
   };
 
+  const mkIconBtn = (label: string, hint: string, icon: IconNode, onClick: () => void, danger?: boolean) => {
+    const b = mkBtn("", onClick, danger);
+    b.classList.replace("tc-btn", "tc-btn-invisible");
+    b.setAttribute("aria-label", label);
+    b.title = hint;
+    b.appendChild(createIcon(icon, { width: 16, height: 16, "aria-hidden": "true" }));
+    return b;
+  };
+
   const toolbar = document.createElement("div");
   toolbar.className = "tiddly-trash-manager-toolbar";
   toolbar.style.cssText = "display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;";
@@ -467,19 +477,18 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
     td2.textContent = store.items[title]?.trashedAt?.slice(0, 19).replace("T", " ") ?? "";
 
     const td3 = document.createElement("td");
-    td3.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";
+    td3.style.cssText = "white-space:nowrap;text-align:right;";
 
     td3.appendChild(
-      mkBtn("Restore", () => {
+      mkIconBtn(`Restore “${title}”`, "Restore", ArchiveRestore, () => {
         restoreTitles(wiki, storyListTitle, [title]);
         delete self.selected[title];
         self.renderList(container);
       }),
     );
 
-    td3.appendChild(
-      mkBtn("Delete forever", () => void confirmDelete(`Delete “${title}” forever?`, "Delete forever", [title]), true),
-    );
+    const remove = () => void confirmDelete(`Delete “${title}” forever?`, "Delete forever", [title]);
+    td3.appendChild(mkIconBtn(`Delete “${title}” forever`, "Delete forever", Trash2, remove, true));
 
     row.appendChild(td0);
     row.appendChild(td1);

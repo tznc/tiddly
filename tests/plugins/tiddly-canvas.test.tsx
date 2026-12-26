@@ -72,7 +72,7 @@ describe("canvases as notes", () => {
     await user.click(await (await frame("Atlas")).findByTitle("Move to trash"));
     await waitFor(() => expect(pane()).toBeUndefined());
     await user.click(await iframeQueries.findByText("Trash", { selector: "button *" }));
-    await user.click(await iframeQueries.findByRole("button", { name: "Restore" }));
+    await user.click(await iframeQueries.findByRole("button", { name: "Restore “Atlas”" }));
     await waitFor(() => expect(pane()).toBe("Atlas"));
     await iframeQueries.findByTestId("edge Plan→Draft");
   });

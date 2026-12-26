@@ -92,6 +92,39 @@ a {
   color: var(--destructive);
 }
 
+/* The icon buttons of a Trash row are those of an Inbox row, at the tap size of the device. */
+.tiddly-trash-manager td .tc-btn-invisible {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--icon-button);
+  min-height: var(--icon-button);
+  padding: 4px;
+}
+
+.tiddly-trash-manager td .tc-btn-invisible + .tc-btn-invisible {
+  margin-left: 6px;
+}
+
+.tiddly-trash-manager td .tc-btn-invisible[data-variant="destructive"] {
+  color: var(--destructive);
+}
+
+/* The title wraps. A wide window gives it the free space and keeps the date on one line. */
+.tiddly-trash-table td:nth-child(2) {
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 640px) {
+  .tiddly-trash-table td:nth-child(2) {
+    width: 100%;
+  }
+
+  .tiddly-trash-table td:nth-child(3) {
+    white-space: nowrap;
+  }
+}
+
 /* The Trash search field looks like the shadcn Input. */
 .tiddly-trash-manager input[type="search"] {
   width: 100%;

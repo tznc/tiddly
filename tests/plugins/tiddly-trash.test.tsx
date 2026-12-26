@@ -45,8 +45,8 @@ describe("trash integration", () => {
     await user.click(await note.findByTitle("More actions"));
     await user.click(await note.findByTitle("Move to trash"));
     await user.click(await iframeQueries.findByText("Trash", { selector: "button *" }));
-    const restoreButton = await iframeQueries.findByRole("button", { name: "Restore" });
-    for (const name of ["Delete forever", "Delete forever (selected)", "Empty trash"]) {
+    const restoreButton = await iframeQueries.findByRole("button", { name: "Restore “ToTrash”" });
+    for (const name of ["Delete “ToTrash” forever", "Delete forever (selected)", "Empty trash"]) {
       expect(iframeQueries.getByRole("button", { name }).dataset.variant).toBe("destructive");
     }
     expect(restoreButton.dataset.variant).toBeUndefined();
@@ -122,7 +122,7 @@ describe("trash integration", () => {
     for (const title of Object.keys(TREE)) expect(fields(title)).toBeUndefined();
 
     await user.click(await iframeQueries.findByText("Trash", { selector: "button *" }));
-    await user.click(await iframeQueries.findByRole("button", { name: "Restore" }));
+    await user.click(await iframeQueries.findByRole("button", { name: "Restore “Book”" }));
     for (const [title, original] of Object.entries(TREE)) {
       expect(fields(title)).toMatchObject({ ...original, ...("tags" in original ? { tags: [original.tags] } : {}) });
     }
@@ -237,10 +237,27 @@ describe("trash integration", () => {
       });
     setTrash(items);
     await session.user.click(await session.iframeQueries.findByText("Trash", { selector: "button *" }));
-    await session.iframeQueries.findAllByRole("button", { name: "Restore" });
+    await session.iframeQueries.findAllByRole("button", { name: /^Restore “/ });
     const trashed = () => Object.keys(JSON.parse($tw.wiki.getTiddlerText("$:/TiddlyTrash")).items);
     return { ...session, $tw, items, setTrash, trashed };
   };
+
+  it("shows icon buttons on each row, named after the note", async () => {
+    const { iframeQueries, user, $tw, trashed } = await openTrashWith(["Draft", "Plan"]);
+    const restore = iframeQueries.getByRole("button", { name: "Restore “Draft”" });
+    const remove = iframeQueries.getByRole("button", { name: "Delete “Draft” forever" });
+    expect([restore.textContent, restore.title]).toEqual(["", "Restore"]);
+    expect([remove.textContent, remove.title]).toEqual(["", "Delete forever"]);
+
+    await user.click(remove);
+    const dialog = await iframeQueries.findByRole("alertdialog", { name: "Delete “Draft” forever?" });
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(trashed()).toEqual(["Draft", "Plan"]);
+
+    await user.click(restore);
+    expect(trashed()).toEqual(["Plan"]);
+    expect($tw.wiki.getTiddlerText("Draft")).toBe("body of Draft");
+  });
 
   it("empties trash from the Trash view", async () => {
     const { iframeQueries, user } = await openTrashWith(["Plan", "Draft"]);
@@ -261,7 +278,7 @@ describe("trash integration", () => {
     const { iframeQueries, user, $tw, trashed } = await openTrashWith(["Draft", "Plan"]);
     $tw.wiki.addTiddler({ title: "Draft", text: "a new note with the same title" });
     const ask = async () => {
-      await user.click(iframeQueries.getAllByRole("button", { name: "Delete forever" })[0]);
+      await user.click(iframeQueries.getByRole("button", { name: "Delete “Draft” forever" }));
       return within(await iframeQueries.findByRole("alertdialog", { name: "Delete “Draft” forever?" }));
     };
 
@@ -341,16 +358,16 @@ describe("trash integration", () => {
         await new Promise((resolve) => setTimeout(resolve, 5));
       }
       await session.user.click(await session.iframeQueries.findByText("Trash", { selector: "button *" }));
-      await waitFor(() => expect(session.iframeQueries.getAllByRole("button", { name: "Restore" }).length).toBe(2));
+      await waitFor(() => expect(session.iframeQueries.getAllByRole("button", { name: /^Restore “/ }).length).toBe(2));
       return { ...session, text, add, act };
     };
 
     it("restores each one without touching the other or a live note", async () => {
       const { iframeQueries, user, text, add } = await openWithTwoTrashed();
-      await user.click(iframeQueries.getAllByRole("button", { name: "Restore" })[0]);
+      await user.click(iframeQueries.getAllByRole("button", { name: /^Restore “/ })[0]);
       expect(text("Untitled")).toBe("second");
       add("Untitled", "live");
-      await user.click(await iframeQueries.findByRole("button", { name: "Restore" }));
+      await user.click(await iframeQueries.findByRole("button", { name: /^Restore “/ }));
       expect(text("Untitled")).toBe("live");
       expect(text("Untitled (from trash)")).toBe("first");
       await iframeQueries.findByText("Trash is empty.");
@@ -368,7 +385,7 @@ describe("trash integration", () => {
       add("Untitled", "live");
       add("Untitled (from trash)", "also live");
       act('<$action-deleteforeverfromtrash $tiddler="Untitled (from trash)"/>');
-      await waitFor(() => expect(iframeQueries.getAllByRole("button", { name: "Restore" }).length).toBe(1));
+      await waitFor(() => expect(iframeQueries.getAllByRole("button", { name: /^Restore “/ }).length).toBe(1));
       await user.click(iframeQueries.getByRole("button", { name: "Empty trash" }));
       const dialog = await iframeQueries.findByRole("alertdialog");
       await user.click(within(dialog).getByRole("button", { name: "Empty trash" }));
