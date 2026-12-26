@@ -1233,29 +1233,53 @@
   {
    "branch": "claude/collab-collab-presence-state",
    "pr": "https://github.com/tznc/tiddly/pull/824",
-   "state": "reviewed: pass",
+   "state": "merged",
    "gallery": "https://claude.ai/artifact/3DmEY51S1ABDFHsyMQnTvp"
   },
   {
    "branch": "claude/collab-collab-safety",
    "pr": "https://github.com/tznc/tiddly/pull/825",
-   "state": "reviewed: pass",
+   "state": "merged",
    "gallery": "https://claude.ai/artifact/ABWDdqrjUMXeTz8suvCj4V"
   },
   {
    "branch": "claude/collab-collab-presence-rekey",
    "pr": "https://github.com/tznc/tiddly/pull/827",
-   "state": "reviewed: pass"
+   "state": "merged"
   },
   {
    "branch": "claude/collab-collab-editing-notice",
    "pr": null,
-   "state": "UNFINISHED: no review, checks not confirmed, no gallery, not merged with present main"
+   "state": "replaced by claude/collab-editing-notice"
   },
   {
    "branch": "claude/fix-share-dialog-opens",
    "pr": "https://github.com/tznc/tiddly/pull/850",
-   "state": "reviewed: pass; supabase e2e passed by manual dispatch (run 51984547753)"
+   "state": "merged"
+  },
+  {
+   "branch": "claude/collab-calendar-edit-merge",
+   "pr": "https://github.com/tznc/tiddly/pull/894",
+   "state": "reviewed: pass; draft",
+   "gallery": "https://claude.ai/artifact/6947LyMLoZNknFjeyS3a89"
+  },
+  {
+   "branch": "claude/collab-viewer-pull",
+   "pr": "https://github.com/tznc/tiddly/pull/895",
+   "state": "reviewed: pass; draft",
+   "gallery": "https://claude.ai/artifact/75gMeiEAKTwpLoCZvPYiq5"
+  },
+  {
+   "branch": "claude/collab-verify-shown-number",
+   "pr": "https://github.com/tznc/tiddly/pull/896",
+   "state": "reviewed: pass; draft",
+   "gallery": "https://claude.ai/artifact/8R22BdjidoGoyjMwRRJwBZ"
+  },
+  {
+   "branch": "claude/collab-share-dialog",
+   "pr": "https://github.com/tznc/tiddly/pull/897",
+   "state": "reviewed: pass; draft",
+   "gallery": "https://claude.ai/artifact/K6jqLFDDriTiY6ryLZFaE5"
   }
  ],
  "reports": {
