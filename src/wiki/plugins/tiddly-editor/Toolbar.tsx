@@ -346,9 +346,10 @@ function useCoversCaret(editor: TiptapEditor, bar: React.RefObject<HTMLDivElemen
       const toolbar = bar.current;
       if (!toolbar) return;
       // The sticky box, not the toolbar: the toolbar moves while it slides in.
-      const bottom = toolbar.parentElement!.getBoundingClientRect().top;
+      // offsetTop: above the box in a note, below it on the Journal page.
+      const top = toolbar.parentElement!.getBoundingClientRect().top + toolbar.offsetTop;
       const at = caret();
-      setCovers(!!at && at.top < bottom && at.bottom > bottom - toolbar.offsetHeight - 4);
+      setCovers(!!at && at.top < top + toolbar.offsetHeight + 4 && at.bottom > top);
     };
     const press = (event: MouseEvent) => {
       pressed = event.clientY;

@@ -292,6 +292,7 @@ describe("the toolbar stuck over a long note", () => {
     ({ editor } = container.querySelector(".ProseMirror") as unknown as { editor: TiptapEditor });
     toolbar = screen.getByRole("toolbar", { name: "Formatting" });
     Object.defineProperty(toolbar, "offsetHeight", { value: 36 });
+    Object.defineProperty(toolbar, "offsetTop", { value: -40, configurable: true });
     vi.spyOn(toolbar.parentElement!, "getBoundingClientRect").mockReturnValue({ top: 80 } as DOMRect);
     vi.spyOn(editor.view, "coordsAtPos").mockImplementation(() => ({
       top: caretTop,
@@ -307,6 +308,29 @@ describe("the toolbar stuck over a long note", () => {
   });
 
   const takesThePointer = () => toolbar.className.includes("group-focus-within/editor:pointer-events-auto");
+
+  it("looks under a toolbar below its box, and not above it", () => {
+    Object.defineProperty(toolbar, "offsetTop", { value: 4 });
+    caretTop = 50;
+    act(() => editor.view.dom.focus());
+    act(() => void editor.commands.setTextSelection(3));
+    expect(takesThePointer()).toBe(true);
+    caretTop = 90;
+    act(() => void editor.commands.setTextSelection(4));
+    expect(takesThePointer()).toBe(false);
+  });
+
+  it("scrolls the caret clear of a toolbar at the bottom of the screen", async () => {
+    expect(editor.view.props.scrollMargin).toMatchObject({ bottom: 5 });
+    cleanup();
+    const host = document.body.appendChild(document.createElement("div"));
+    host.dataset.toolbarBelow = "";
+    render(<Editor tiddler={{ fields: { title: "Note", text: TEXT } }} tiddlerTitle="Note" />, { container: host });
+    const below = (host.querySelector(".ProseMirror") as unknown as { editor: TiptapEditor }).editor;
+    await waitFor(() => expect(below.view.props.scrollMargin).toMatchObject({ top: 64, bottom: 72 }));
+    expect(below.view.props.scrollThreshold).toMatchObject({ top: 64, bottom: 72 });
+    host.remove();
+  });
 
   it("lets the pointer through while the caret is under it, until the story scrolls", () => {
     caretTop = 50;
