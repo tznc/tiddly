@@ -24,6 +24,8 @@ import { readStore, writeStore } from "../tiddly-reminders/reminders-ui";
 type Wiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
   addTiddler(tiddler: unknown): void;
+  getCreationFields(): Record<string, unknown>;
+  getModificationFields(): Record<string, unknown>;
   deleteTiddler(title: string): void;
   allTitles(): string[];
   tiddlerExists(title: string): boolean;
@@ -83,7 +85,8 @@ function buildAdapter(self: WidgetInstance): CalendarWikiAdapter {
     tiddlerExists: (title) => wiki.tiddlerExists(title),
     saveTiddler: (title, fields, from = title) => {
       const previous = wiki.getTiddler(from);
-      wiki.addTiddler(new $tw.Tiddler(previous, { title }, fields));
+      const base = previous ?? wiki.getCreationFields();
+      wiki.addTiddler(new $tw.Tiddler(base, { title }, fields, wiki.getModificationFields()));
     },
     deleteTiddler: (title) => {
       if (wiki.tiddlerExists(title)) wiki.deleteTiddler(title);
