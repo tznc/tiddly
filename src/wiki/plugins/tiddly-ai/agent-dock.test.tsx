@@ -254,6 +254,26 @@ describe("AgentDock", () => {
     expect(post).toHaveBeenCalledWith({ type: "tiddly:open-settings", tab: "ai" }, "*");
   });
 
+  it("offers Continue in a chat paused for too many messages between chats", async () => {
+    const { user, runs } = setup();
+    await expandDock(user);
+    act(() => {
+      void activeStore.sendFromUser("orchestrator", "go");
+      for (let n = 1; n <= 11; n++)
+        runs[0].options.onEvent?.({
+          kind: "toolUse",
+          id: `${n}`,
+          name: "open_chat",
+          input: { title: `C${n}`, prompt: "x" },
+        });
+    });
+    const held = within(screen.getByRole("region", { name: "C11" }));
+    expect(held.getByText("Paused after 10 messages between chats.")).toBeTruthy();
+    await user.click(held.getByRole("button", { name: "Continue" }));
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+    expect(runs).toHaveLength(12);
+  });
+
   it("shows an options card from the reply and sends the chosen answer as the next turn", async () => {
     const { runs, user } = setup();
     const chat = await newChat(user);

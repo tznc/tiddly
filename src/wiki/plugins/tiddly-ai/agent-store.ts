@@ -27,6 +27,8 @@ export interface AgentChat {
   open: boolean;
   /** Window collapsed to its header. */
   minimized: boolean;
+  /** Messages from other chats are held until the user presses Continue. */
+  paused?: boolean;
 }
 
 export interface NewChat {
@@ -38,6 +40,9 @@ export interface NewChat {
   messages?: ChatMessage[];
   providerSessionId?: string;
 }
+
+/** Messages chats may send each other after the user's last message, so they cannot answer each other forever. */
+export const RELAY_LIMIT = 10;
 
 interface AgentStoreOptions {
   /** System prompt for each turn of a chat (e.g. wiki layout plus the focused tiddler). */
@@ -103,6 +108,8 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
   const controllers = new Map<string, AbortController>();
   /** Messages waiting for a busy chat's turn to end. */
   const inboxes = new Map<string, string[]>();
+  /** Messages from chat to chat since the user's last message or Continue. */
+  let relays = 0;
 
   const update = (id: string, change: (chat: AgentChat) => AgentChat) => {
     chats = chats.map((chat) => (chat.id === id ? change(chat) : chat));
@@ -128,16 +135,22 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
   };
   const flushInbox = (id: string) => {
     const queued = inboxes.get(id);
-    if (!queued?.length || find(id)?.running) return;
+    const chat = find(id);
+    if (!queued?.length || chat?.running || chat?.paused) return;
     inboxes.delete(id);
     void store.send(id, queued.join("\n\n"));
+  };
+  /** Queues another chat's message. Past the limit the recipient pauses and shows its window, for Continue. */
+  const post = (id: string, message: string) => {
+    inboxes.set(id, [...(inboxes.get(id) ?? []), message]);
+    if (++relays > RELAY_LIMIT) update(id, (chat) => ({ ...chat, paused: true, open: true, minimized: false }));
+    flushInbox(id);
   };
   /** Delivers a message as a turn in the recipient, after any turn it is running. Returns the recipient's title. */
   const deliver = (from: AgentChat, to: string, message: string): string | null => {
     const target = recipient(from, to);
     if (!target || !message.trim()) return null;
-    inboxes.set(target.id, [...(inboxes.get(target.id) ?? []), `Message from "${from.title}": ${message}`]);
-    flushInbox(target.id);
+    post(target.id, `Message from "${from.title}": ${message}`);
     return target.title;
   };
 
@@ -170,6 +183,7 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
         running: false,
         open: previous?.open ?? kind === "chat",
         minimized: previous?.minimized ?? false,
+        paused: previous?.paused,
       };
       chats = kind === "orchestrator" ? [chat, ...chats.filter((entry) => entry.id !== id)] : [...chats, chat];
       listeners.forEach((listener) => listener());
@@ -223,6 +237,18 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
     stop: (id: string) => {
       inboxes.delete(id);
       controllers.get(id)?.abort();
+      if (find(id)?.paused) update(id, (chat) => ({ ...chat, paused: false }));
+    },
+    /** Continue: delivers what a paused chat holds and starts a new count. */
+    resume: (id: string) => {
+      relays = 0;
+      update(id, (chat) => ({ ...chat, paused: false }));
+      flushInbox(id);
+    },
+    /** A message the user wrote or chose, which starts a new count. Paused chats stay paused. */
+    sendFromUser: (id: string, prompt: string) => {
+      relays = 0;
+      return store.send(id, prompt);
     },
     send: async (id: string, prompt: string): Promise<void> => {
       const chat = find(id);
@@ -261,7 +287,7 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
               if (opening) {
                 label = `Opened chat ${opening.title}`;
                 const opened = store.addChat({ title: opening.title, provider: opening.provider ?? chat.provider });
-                if (opening.prompt.trim()) void store.send(opened, opening.prompt);
+                if (opening.prompt.trim()) post(opened, opening.prompt);
               }
             }
             if (tool === "send_message") {

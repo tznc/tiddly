@@ -25,7 +25,7 @@ import { Spinner } from "../components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
 import { cn } from "../lib/utils";
 import { useIsMobile } from "../hooks/use-mobile";
-import type { AgentChat, AgentStore } from "./agent-store";
+import { RELAY_LIMIT, type AgentChat, type AgentStore } from "./agent-store";
 import type { AiProvider, AiProviderStatus, ByokProvider, TiddlyAiApi } from "./client";
 import { OptionsCard } from "./options-card";
 import { parseOptionsBlock } from "./options";
@@ -227,7 +227,7 @@ function ChatBody({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; c
   const send = (event: FormEvent) => {
     event.preventDefault();
     if (!draft.trim() || blocked || chat.running) return;
-    void store.send(chat.id, draft.trim());
+    void store.sendFromUser(chat.id, draft.trim());
     setDraft("");
   };
 
@@ -307,7 +307,7 @@ function ChatBody({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; c
                   {questions.length > 0 && (
                     <OptionsCard
                       disabled={chat.running || !isLast}
-                      onSubmit={(answer) => void store.send(chat.id, answer)}
+                      onSubmit={(answer) => void store.sendFromUser(chat.id, answer)}
                       questions={questions}
                     />
                   )}
@@ -324,6 +324,14 @@ function ChatBody({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; c
           );
         })}
       </div>
+      {chat.paused && (
+        <div className="mx-2 flex shrink-0 items-center justify-between gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs">
+          <span>Paused after {RELAY_LIMIT} messages between chats.</span>
+          <Button className="h-6 px-2 text-xs" onClick={() => store.resume(chat.id)} type="button">
+            Continue
+          </Button>
+        </div>
+      )}
       <form
         className="m-2 flex shrink-0 flex-col rounded-lg bg-muted/60 transition-shadow focus-within:ring-2 focus-within:ring-ring/40"
         onSubmit={send}

@@ -371,4 +371,58 @@ describe("createAgentStore", () => {
       ["Codex chat", "codex"],
     ]);
   });
+
+  const tell = (run: PendingRun, to: string) =>
+    run.options.onEvent?.({ kind: "toolUse", id: "m", name: "send_message", input: { to, message: "more?" } });
+
+  it("pauses after 10 messages between chats until Continue or the user's next message", async () => {
+    const { api, runs } = fakeApi();
+    const store = createAgentStore(api);
+    store.addChat({ kind: "orchestrator", title: "Orchestrator" });
+    const a = store.addChat({ title: "A" });
+    let next = 0;
+    const pingPong = async () => {
+      for (; next < runs.length && next < 50; next++) {
+        const running = store.getSnapshot()[1].running;
+        tell(runs[next], running ? "Orchestrator" : "A");
+        runs[next].resolve(result("ok"));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+    };
+    void store.send("orchestrator", "go");
+    await pingPong();
+    expect(runs).toHaveLength(11);
+    const paused = () => store.getSnapshot().filter((chat) => chat.paused);
+    expect(paused()).toEqual([expect.objectContaining({ id: a, open: true })]);
+
+    store.resume(a);
+    expect(paused()).toEqual([]);
+    expect(runs[11].options.prompt).toBe('Message from "Orchestrator": more?');
+    await pingPong();
+    expect(runs).toHaveLength(22);
+
+    const held = paused()[0].id;
+    void store.sendFromUser("orchestrator", "and now?");
+    await pingPong();
+    expect(runs.length).toBeGreaterThan(23);
+    expect(paused().map((chat) => chat.id)).toContain(held);
+    store.stop(held);
+    expect(paused().map((chat) => chat.id)).not.toContain(held);
+  });
+
+  it("counts the first message of an opened chat", () => {
+    const { api, runs } = fakeApi();
+    const store = createAgentStore(api);
+    store.addChat({ kind: "orchestrator", title: "Orchestrator" });
+    void store.send("orchestrator", "go");
+    for (let n = 1; n <= 11; n++)
+      runs[0].options.onEvent?.({
+        kind: "toolUse",
+        id: `${n}`,
+        name: "open_chat",
+        input: { title: `C${n}`, prompt: "x" },
+      });
+    expect(runs).toHaveLength(11);
+    expect(store.getSnapshot()[11]).toMatchObject({ title: "C11", paused: true, running: false });
+  });
 });
