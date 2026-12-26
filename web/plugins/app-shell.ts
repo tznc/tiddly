@@ -41,8 +41,8 @@ const webPackage = (name: string) => path.dirname(require.resolve(`${name}/packa
 export default function appShell(_context: LoadContext): Plugin {
   return {
     name: "app-shell",
-    // The wiki iframe (/app/wiki/index.html) and the shell's stylesheet
-    // (/app/app.css). Both build from the repository root, with its dependencies.
+    // The wiki iframe (/web/wiki/index.html) and the shell's stylesheet
+    // (/web/app.css). Both build from the repository root, with its dependencies.
     async loadContent() {
       const out = path.join(APP_SHELL_STATIC_DIR, APP_SHELL_BASE);
       await Promise.all([

@@ -10,7 +10,7 @@ const scope = self as unknown as Pick<Worker, "postMessage" | "addEventListener"
   name: string;
 };
 
-// entry.tsx names the worker with the site's base (e.g. /app/), the wiki to
+// entry.tsx names the worker with the site's base (e.g. /web/), the wiki to
 // open and, for a wiki made with New wiki…, its name.
 const opened = JSON.parse(scope.name) as { base: string; wiki: string; name?: string };
 let wiki = opened.wiki;

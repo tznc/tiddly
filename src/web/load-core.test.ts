@@ -10,8 +10,8 @@ describe("loadWebCore", () => {
       }
     }
     const importModule = vi.fn(async () => ({ default: init, WebCore }));
-    const core = await loadWebCore("/app/", async () => undefined, importModule);
-    expect(importModule).toHaveBeenCalledWith("/app/core/tiddly_web_core.js");
+    const core = await loadWebCore("/web/", async () => undefined, importModule);
+    expect(importModule).toHaveBeenCalledWith("/web/core/tiddly_web_core.js");
     expect(init).toHaveBeenCalledOnce();
     expect(core).toBeInstanceOf(WebCore);
   });
@@ -27,7 +27,7 @@ describe("loadWebCore", () => {
     }
     const importModule = async () => ({ default: async () => {}, WebCore });
     await expect(
-      loadWebCore("/app/", async (key) => (key === "files" ? saved : undefined), importModule),
+      loadWebCore("/web/", async (key) => (key === "files" ? saved : undefined), importModule),
     ).resolves.toBe(reopened);
     expect(WebCore.fromFiles).toHaveBeenCalledWith(saved);
   });
@@ -46,7 +46,7 @@ describe("loadWebCore", () => {
       }
     }
     const importModule = async () => ({ default: async () => {}, WebCore });
-    const open = (loadSaved: Parameters<typeof loadWebCore>[1]) => loadWebCore("/app/", loadSaved, importModule);
+    const open = (loadSaved: Parameters<typeof loadWebCore>[1]) => loadWebCore("/web/", loadSaved, importModule);
     await expect(open(async (key) => (key === "files" ? "bad" : undefined))).rejects.toThrow("not JSON");
     await expect(open(async () => Promise.reject(new Error("no read")))).rejects.toThrow("no read");
     const db = new Uint8Array([1]);
@@ -66,7 +66,7 @@ describe("loadWebCore", () => {
     const db = new Uint8Array([1]);
     const saved = { files: "{}", secrets: '{"k":"AA"}', approval: '{"a":"BB"}', db };
     const importModule = async () => ({ default: async () => {}, WebCore });
-    await loadWebCore("/app/", async (key) => saved[key], importModule);
+    await loadWebCore("/web/", async (key) => saved[key], importModule);
     expect(importSecrets).toHaveBeenCalledWith('{"k":"AA"}');
     expect(importApprovalKey).toHaveBeenCalledWith('{"a":"BB"}');
     expect(importDb).toHaveBeenCalledWith(db);

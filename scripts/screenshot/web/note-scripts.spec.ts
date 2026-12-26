@@ -29,7 +29,7 @@ const NOTES: Record<string, string> = {
 type WikiWindow = Window & { $tw: { wiki: { addTiddler: (fields: Record<string, unknown>) => void } } };
 
 const wikiFrame = async (page: Page) => {
-  const element = page.locator('iframe[src*="/app/wiki/"]');
+  const element = page.locator('iframe[src*="/web/wiki/"]');
   await expect(element.contentFrame().getByText("Unsaved wiki").first()).toBeVisible({ timeout: 30_000 });
   return (await (await element.elementHandle())!.contentFrame())!;
 };
@@ -38,7 +38,7 @@ const wikiFrame = async (page: Page) => {
 test.describe("note-scripts", () => {
   for (const [name, text] of Object.entries(NOTES)) {
     test(`note-scripts: a note cannot run a script (${name})`, async ({ page }) => {
-      await page.goto("/try/");
+      await page.goto("/web/");
       const wiki = await wikiFrame(page);
       await page.evaluate(() => Object.assign(window, { __ran: [] }));
       await wiki.evaluate((source) => {
@@ -70,7 +70,7 @@ test.describe("note-scripts", () => {
     const opened = context.waitForEvent("page");
     await page.evaluate(
       ([url, name]) => void window.open(url, name),
-      [`${baseURL}/app/wiki/index.html?preview=1`, JSON.stringify(payload)],
+      [`${baseURL}/web/wiki/index.html?preview=1`, JSON.stringify(payload)],
     );
     const wiki = await opened;
     await wiki.waitForFunction(() => "$tw" in window && document.querySelector(".tc-page-container"), null, {

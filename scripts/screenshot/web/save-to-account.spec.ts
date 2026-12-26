@@ -3,7 +3,7 @@ import { APP_SHELL_BASE } from "../../../web/src/lib/app-shell";
 import { capture } from "./capture";
 import { admin, signIn, signInAs } from "./supabase";
 
-const wiki = (page: Page) => page.frameLocator('iframe[src*="/app/wiki/"]');
+const wiki = (page: Page) => page.frameLocator('iframe[src*="/web/wiki/"]');
 const savedKeys = (page: Page) =>
   page.evaluate(
     () =>
@@ -32,7 +32,7 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({
   });
   await signInAs(page, email, password);
 
-  await page.goto("/try/");
+  await page.goto("/web/");
   await expect(wiki(page).getByText("Unsaved wiki").first()).toBeVisible({ timeout: 30_000 });
   const saveButton = wiki(page).getByRole("button", { name: "Save to account" });
   await expect(saveButton).toBeInViewport({ ratio: 1 });
@@ -60,9 +60,9 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({
 
   await panel(page).getByRole("button", { name: "I saved my recovery key" }).click();
   await panel(page).getByRole("button", { name: "Save this wiki to your account" }).click();
-  await page.waitForURL(/\/app\/\?wiki=/, { timeout: 30_000 });
+  await page.waitForURL(/\/web\/\?wiki=/, { timeout: 30_000 });
   const [{ id }] = await admin(`/rest/v1/wikis?select=id&created_by=eq.${userId}`);
-  expect(page.url()).toContain(`/app/?wiki=${id}`);
+  expect(page.url()).toContain(`/web/?wiki=${id}`);
   await expect(wiki(page).getByText("My wiki").first()).toBeVisible({ timeout: 30_000 });
   await page.waitForTimeout(3_000);
   await expect(saveButton).toBeHidden();
@@ -93,17 +93,17 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({
   await page.waitForTimeout(3_000);
   await expect(saveButton).toBeHidden();
 
-  await page.goto("/try/");
+  await page.goto("/web/");
   await expect(wiki(page).getByText("Unsaved wiki").first()).toBeVisible({ timeout: 30_000 });
   await expect(saveButton).toBeVisible();
   await capture(page, {
     name: `save-to-account-04-try-starts-fresh-${info.project.name}`,
-    expectations: ['/try opens a new "Unsaved wiki" with the "Save to account" button again.'],
+    expectations: ['/web/ opens a new "Unsaved wiki" with the "Save to account" button again.'],
   });
 
   const other = await browser.newPage({ baseURL, colorScheme, viewport, deviceScaleFactor: 1 });
   await signInAs(other, email, password);
-  await other.goto(`/app/?wiki=${id}`);
+  await other.goto(`/web/?wiki=${id}`);
   const connect = wiki(other).getByRole("button", { name: "Connect to account" });
   await expect(connect).toBeVisible({ timeout: 30_000 });
   await capture(other, {
