@@ -1,4 +1,4 @@
-import { render, waitFor } from "@testing-library/react";
+import { fireEvent, render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import App from "../../src/App";
@@ -11,7 +11,7 @@ type Tw = {
   };
 };
 
-describe("Macro Call block", () => {
+describe("Empty Macro Call block", () => {
   let wiki: TestWiki | undefined;
 
   afterEach(() => {
@@ -19,12 +19,13 @@ describe("Macro Call block", () => {
     wiki = undefined;
   });
 
-  it("is removed when it is left empty, and kept when it has a name", async () => {
+  it("shows a placeholder that opens its fields, and keeps the saved <<>>", async () => {
     render(<App />);
     wiki = new TestWiki();
     const { iframeBody, iframeWin, user } = await wiki.open();
     const tw = (iframeWin as unknown as { $tw: Tw }).$tw;
-    tw.wiki.addTiddler({ title: "Macros", text: "Some text." });
+    const text = "Some text.\n\n<<>>\n\nMore.";
+    tw.wiki.addTiddler({ title: "Macros", text });
     tw.wiki.addTiddler({ title: "$:/StoryList", list: "Macros" });
     const editor = await waitFor(
       () => {
@@ -34,38 +35,27 @@ describe("Macro Call block", () => {
       },
       { timeout: 15000 },
     );
-    const saved = () => tw.wiki.getTiddler("Macros")?.fields.text;
-    const addBlock = async () => {
-      const last = Array.from(editor.querySelectorAll(":scope > p")).at(-1)!;
-      await user.pointer({ keys: "[MouseLeft]", target: last, offset: last.textContent!.length });
-      await user.keyboard("{Enter}/macro");
-      await user.keyboard("{Enter}");
-      const block = await waitFor(() => {
-        const element = editor.querySelector<HTMLElement>('[data-block="macroCallBlock"]');
-        expect(element).toBeTruthy();
-        return element!;
-      });
-      if (!block.querySelector("input")) await user.click(block);
-      return waitFor(() => {
-        const input = editor.querySelector<HTMLInputElement>('input[placeholder="macro name"]');
-        expect(input).toBeTruthy();
-        return input!;
-      });
-    };
-    const elsewhere = document.createElement.call(iframeWin.document, "button") as HTMLButtonElement;
-    iframeBody.append(elsewhere);
+    const note = within(editor);
+    const placeholder = await waitFor(() => note.getByRole("button", { name: "Empty macro" }));
+    expect(tw.wiki.getTiddler("Macros")?.fields.text).toBe(text);
 
-    const name = await addBlock();
-    await user.click(name);
-    await user.click(editor.querySelector('input[placeholder="args"]')!);
-    expect(editor.querySelector('[data-block="macroCallBlock"]')).toBeTruthy();
-    await user.click(elsewhere);
-    await waitFor(() => expect(saved()?.trim()).toBe("Some text."));
-    expect(editor.querySelector('[data-block="macroCallBlock"]')).toBeNull();
+    // The press alone opens it: a form closing above would move it before the click.
+    fireEvent.mouseDown(placeholder);
+    await waitFor(() => expect(editor.querySelector('input[placeholder="macro name"]')).not.toBeNull());
+    await user.click(note.getByText("More."));
+    const again = await waitFor(() => note.getByRole("button", { name: "Empty macro" }));
 
-    await user.type(await addBlock(), "now");
-    await user.click(elsewhere);
-    await waitFor(() => expect(saved()).toContain("<<now>>"));
-    expect(saved()).not.toContain("<<>>");
+    again.focus();
+    await user.keyboard("{Enter}");
+    const name = await waitFor(() => {
+      const input = editor.querySelector<HTMLInputElement>('input[placeholder="macro name"]');
+      expect(input).toBeTruthy();
+      return input!;
+    });
+    expect(tw.wiki.getTiddler("Macros")?.fields.text).toBe(text);
+    await user.type(name, "now");
+    await waitFor(() =>
+      expect(tw.wiki.getTiddler("Macros")?.fields.text.trim()).toBe("Some text.\n\n<<now>>\n\nMore."),
+    );
   });
 });
