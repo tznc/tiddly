@@ -27,7 +27,8 @@ const reactWidget = (element: (widget: WidgetApi) => ReactElement) =>
       this.computeAttributes();
       this.execute();
       const container = document.createElement("div");
-      container.style.display = "inline-flex";
+      // Hidden while empty, or it would add a blank line above every note.
+      container.className = "inline-flex empty:hidden";
       parent.insertBefore(container, nextSibling);
       this.domNodes.push(container);
       this.root = createRoot(container);
