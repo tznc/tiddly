@@ -55,7 +55,7 @@ import { isMarkdownTiddlerType } from "../shared-utils";
 import { eraseUnwrittenNote, readUnwrittenNote, type UnwrittenNoteTw, writeUnwrittenNote } from "../unwritten-note";
 import { createCitationChipsExtension } from "./citation-chips";
 import { createCitationExtension, keepCitations } from "./citation-picker";
-import { closeOnBlur, openMenuPopup } from "./menu-popup";
+import { openMenuPopup, watchFocus } from "./menu-popup";
 import { menuRowClass } from "./menu-row";
 import { createOrgShortcutExtension, ORG_SLASH_IDS, orgSlashItems } from "./org-commands";
 import { createDrawingTiddler, type DrawingTw, embedContent, hideDrawingWhenUnavailable } from "./drawing";
@@ -456,7 +456,7 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
       const pluginKey = new PluginKey("slashCommands");
       return [
         new Plugin({ props: { attributes: { "aria-label": "Note text" } } }),
-        closeOnBlur(pluginKey),
+        watchFocus(),
         Suggestion({
           pluginKey,
           editor: this.editor,

@@ -61,15 +61,20 @@ describe.each([
     vi.unstubAllGlobals();
   });
 
-  it("closes when the focus leaves the note, and gives up its keys", async () => {
+  it("hides while the focus is out of the note, and is there again when the user comes back", async () => {
     await open();
-    document.body.appendChild(document.createElement("input")).focus();
-    dom().blur();
-    await flush();
-    expect(menu()).toBeNull();
-    press("Enter");
-    expect(editor.getText()).toContain(trigger);
-    expect(editor.getJSON().content).toHaveLength(2);
+    editor.view.focus();
+    const other = document.body.appendChild(document.createElement("input"));
+    other.focus();
+    expect(menu()!.style.display).toBe("none");
+    scroll();
+    expect(menu()!.style.display).toBe("none");
+    at(100, 40);
+    editor.view.focus();
+    expect(menu()!.style.display).toBe("");
+    expect(menu()!.style.top).toBe("66px");
+    press("ArrowDown");
+    expect(options()[1].getAttribute("aria-selected")).toBe("true");
   });
 
   it("keeps the focus in the note when its scrollbar is pressed", async () => {
@@ -143,7 +148,7 @@ describe.each([
   });
 });
 
-it("does not open the sources when the search answers after the focus has left the note", async () => {
+it("keeps the sources hidden when the search answers after the focus has left the note", async () => {
   vi.stubGlobal("$tw", { Wiki: { parsers: {} } });
   let answer = (_sources: { id: string }[]) => {};
   const cite_library = vi.fn(() => new Promise<{ id: string }[]>((resolve) => (answer = resolve)));
@@ -157,9 +162,10 @@ it("does not open the sources when the search answers after the focus has left t
   await vi.waitFor(() => expect(cite_library).toHaveBeenCalled());
   document.body.appendChild(document.createElement("input")).focus();
   answer([{ id: "lee2020" }]);
-  await flush();
-  await flush();
-  expect(menu()).toBeNull();
+  await vi.waitFor(() => expect(options().length).toBeGreaterThan(0));
+  expect(menu()!.style.display).toBe("none");
+  editor.view.focus();
+  expect(menu()!.style.display).toBe("");
   editor.destroy();
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
