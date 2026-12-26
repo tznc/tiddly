@@ -27,10 +27,9 @@ describe("Embedded note card", () => {
     tw.wiki.addTiddler({ title: "Project plan", text: "Ship it." });
     tw.wiki.addTiddler({ title: "Host", text: "{{Project plan}}\n\nAfter" });
     tw.wiki.addTiddler({ title: "$:/StoryList", list: "Host" });
-    const name = await waitFor(
-      () => within(iframeBody).getByRole("button", { name: "Project plan" }),
-      { timeout: 15000 },
-    );
+    const name = await waitFor(() => within(iframeBody).getByRole("button", { name: "Project plan" }), {
+      timeout: 15000,
+    });
 
     await user.click(name);
     await waitFor(() => expect(tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["Host", "Project plan"]));
