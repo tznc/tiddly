@@ -154,7 +154,8 @@
         }
       ],
       "left": [
-        "With Flashcards on, each change still builds the due queue"
+        "With Flashcards on, each change still builds the due queue",
+    "Meets #997 to #1004: there parseCards also takes the reviewed ids, so cardsIn must too. A cache by fields alone would show old cards after a first review. Whoever merges second does it, with a test"
       ]
     }
   },
