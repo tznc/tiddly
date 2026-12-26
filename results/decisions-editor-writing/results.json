@@ -83,5 +83,27 @@
    "will conflict with #879/#929 in insert-dialog",
    "native file picker, phones, tiddly.app untested"
   ]
+ },
+ "paste-markdown": {
+  "pr": 1020,
+  "html": "html/1020-paste-markdown.html",
+  "verdict": "needs_changes, reworked",
+  "open": [
+   "a pasted # comment line becomes a heading",
+   "indented continuation lines lose indentation",
+   "a single wikitext # item becomes a heading",
+   "code block in a list item and list start number lost in wikitext notes",
+   "clipboards with HTML (e.g. VS Code) not converted",
+   "WebKit and phones untested"
+  ]
+ },
+ "code-editing-done": {
+  "pr": 1019,
+  "html": "html/1019-code-editing-done.html",
+  "verdict": "pass; keyCode 229 gap fixed before the PR",
+  "open": [
+   "Done row covers about two lines of code",
+   "WebKit, real IME and phones untested"
+  ]
  }
 }
