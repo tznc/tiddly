@@ -31,7 +31,7 @@ pub(crate) fn meta_path(path: &Path) -> PathBuf {
 /// Reads a `.excalidraw` file and its optional `.meta` sidecar. Without a
 /// sidecar (a file dropped in by another tool), the title is the file stem.
 pub(crate) fn read_file(path: &Path) -> AppResult<TwFields> {
-    let text = fs::read_to_string(path).map_err(|error| error.to_string())?;
+    let text = read_scene_text(path)?;
     let meta = meta_path(path);
     let mut fields = if meta.exists() {
         let contents = fs::read_to_string(&meta).map_err(|error| error.to_string())?;
@@ -49,6 +49,34 @@ pub(crate) fn read_file(path: &Path) -> AppResult<TwFields> {
     fields.insert("type".to_string(), EXCALIDRAW_TYPE.to_string());
     fields.insert("text".to_string(), text);
     Ok(fields)
+}
+
+/// A file that is not UTF-8 (cut inside a character, say) must not fail the whole sync. Its bytes
+/// are kept beside it first, because a later save of the tiddler replaces them.
+fn read_scene_text(path: &Path) -> AppResult<String> {
+    let bytes = fs::read(path).map_err(|error| error.to_string())?;
+    String::from_utf8(bytes).or_else(|error| {
+        keep_bytes(path, error.as_bytes())?;
+        Ok(String::from_utf8_lossy(error.as_bytes()).into_owned())
+    })
+}
+
+/// Writes `bytes` to `<path>.bak`, or `.bak2` and so on, unless one of them holds these already.
+fn keep_bytes(path: &Path, bytes: &[u8]) -> AppResult<()> {
+    for n in 1.. {
+        let mut name = path.as_os_str().to_owned();
+        name.push(if n == 1 {
+            ".bak".to_string()
+        } else {
+            format!(".bak{n}")
+        });
+        match fs::read(&name) {
+            Ok(kept) if kept == bytes => break,
+            Ok(_) => {}
+            Err(_) => return fs::write(&name, bytes).map_err(|error| error.to_string()),
+        }
+    }
+    Ok(())
 }
 
 /// Writes the scene JSON to `path` and every other field to the sidecar.
@@ -210,6 +238,29 @@ mod tests {
             fields.get("type").map(String::as_str),
             Some(EXCALIDRAW_TYPE)
         );
+    }
+
+    #[test]
+    fn a_file_that_is_not_utf8_loads_and_its_bytes_are_kept_beside_it() {
+        let temp = tempdir().unwrap();
+        let root = temp.path().join("wiki");
+        WikiStore::new(root.clone()).unwrap();
+        let dir = root.join("tiddlers");
+        // Cut inside the two bytes of "é".
+        let cut = b"{\"elements\":[{\"text\":\"h\xc3";
+        fs::write(dir.join("Cut.excalidraw"), cut).unwrap();
+
+        let mut store = WikiStore::new(root.clone()).unwrap();
+        let fields = store.get_tiddler("Cut").unwrap();
+        assert_eq!(fields["text"], "{\"elements\":[{\"text\":\"h\u{fffd}");
+        store.save_tiddler("Cut", drawing_fields()).unwrap();
+        assert_eq!(fs::read(dir.join("Cut.excalidraw.bak")).unwrap(), cut);
+
+        // Other damaged bytes get their own copy, and the first one stays.
+        fs::write(dir.join("Cut.excalidraw"), b"\xff").unwrap();
+        WikiStore::new(root).unwrap();
+        assert_eq!(fs::read(dir.join("Cut.excalidraw.bak")).unwrap(), cut);
+        assert_eq!(fs::read(dir.join("Cut.excalidraw.bak2")).unwrap(), b"\xff");
     }
 
     #[test]

@@ -1,4 +1,11 @@
-import { copyTitle, EXCALIDRAW_TYPE, readScene, type Scene, serializeScene } from "./excalidraw-core";
+import {
+  copyTitle,
+  EXCALIDRAW_TYPE,
+  readScene,
+  type Scene,
+  type SceneElement,
+  serializeScene,
+} from "./excalidraw-core";
 
 type Fields = Record<string, unknown>;
 
@@ -12,6 +19,21 @@ export interface DrawingSessionOptions {
   onCopy(title: string, copy: string): void;
   delayMs: number;
 }
+
+/**
+ * The scene as far as it holds work. Excalidraw changes more by itself: it bumps versions, turns a
+ * `boundElements` of null into [], and adds an empty text element for as long as a text box is open.
+ */
+const work = (scene: Scene): string => {
+  const empty = new Set(scene.elements.filter((el) => el.type === "text" && el.text === "").map((el) => el.id));
+  const elements = scene.elements
+    .filter((el) => !empty.has(el.id))
+    .map(({ version: _v, versionNonce: _n, updated: _u, boundElements, ...element }) => {
+      const bound = (boundElements as { id: string }[] | null | undefined)?.filter(({ id }) => !empty.has(id));
+      return { ...(element as SceneElement), boundElements: bound?.length ? bound : null };
+    });
+  return serializeScene({ ...scene, elements });
+};
 
 /**
  * Debounced autosave for one open editor. It writes only when the drawing differs from what the
@@ -29,11 +51,11 @@ export const createDrawingSession = ({ title, read, write, load, onCopy, delayMs
   let typing = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const unsaved = () => pending !== null && serializeScene(pending) !== baseline;
+  const unsaved = () => pending !== null && work(pending) !== baseline;
 
   const save = (scene: Scene): void => {
     known = serializeScene(scene, known);
-    baseline = serializeScene(scene);
+    baseline = work(scene);
     fields = { ...fields, title: current, type: EXCALIDRAW_TYPE, text: known };
     write(fields);
   };
@@ -52,7 +74,8 @@ export const createDrawingSession = ({ title, read, write, load, onCopy, delayMs
       stored = read(renamed) as Fields;
     }
     const isDrawing = stored.type === EXCALIDRAW_TYPE;
-    if (isDrawing && stored.text === known) {
+    // A file cut to nothing holds nothing to lose: the editor keeps its scene, and the next change writes it.
+    if (isDrawing && (stored.text === known || !String(stored.text ?? "").trim())) {
       fields = stored;
     } else if (pending && unsaved()) {
       const from = current;
@@ -83,7 +106,7 @@ export const createDrawingSession = ({ title, read, write, load, onCopy, delayMs
     const { editingTextElement, showHyperlinkPopup } = scene.appState;
     typing = Boolean(editingTextElement) || showHyperlinkPopup === "editor";
     if (baseline === null) {
-      baseline = serializeScene(scene);
+      baseline = work(scene);
       return;
     }
     pending = scene;

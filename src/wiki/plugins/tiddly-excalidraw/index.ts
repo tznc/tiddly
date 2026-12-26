@@ -6,6 +6,7 @@ declare const $tw: {
   browser?: boolean;
   wiki: TwWiki;
   notifier: { display(title: string): void };
+  syncer?: Parameters<typeof saveToFile>[0];
   Tiddler: new (...parts: unknown[]) => unknown;
 };
 declare const require: (title: string) => unknown;
@@ -27,9 +28,11 @@ import {
   resolveSource,
   serializeLibrary,
 } from "./excalidraw-core";
+import { saveToFile } from "./save-to-file";
 
 interface TwWiki {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
+  getChangeCount(title: string): number;
   getTiddlerText(title: string, fallback?: string): string;
   getTiddlerList(title: string): string[];
   addTiddler(tiddler: unknown): void;
@@ -48,8 +51,10 @@ const loadLib = () => require(LIB_TITLE) as typeof EditorLib;
 const isDark = (doc: Document) => doc.documentElement.classList.contains("dark");
 
 // A drawing that was deleted while open, or a copy of one, is made again from its fields.
-const writeDrawing = (fields: Record<string, unknown>) =>
+const writeDrawing = (fields: Record<string, unknown>) => {
   $tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getCreationFields(), fields, $tw.wiki.getModificationFields()));
+  void saveToFile($tw.syncer, $tw.wiki, String(fields.title));
+};
 
 // The overlay outlives the widget: each autosave re-renders the transclusion that owns it.
 const navigateFromOverlay = (title: string) => {
