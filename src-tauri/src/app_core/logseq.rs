@@ -12,7 +12,6 @@
 use std::{
     collections::HashSet,
     fs,
-    io::ErrorKind,
     path::{Path, PathBuf},
     time::SystemTime,
 };
@@ -21,6 +20,7 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 
 use super::{
+    obsidian::{read_existing, write_like},
     vfs::{created, write_atomic},
     AppResult,
 };
@@ -409,20 +409,12 @@ pub(crate) fn write_page_file(path: &Path, fields: &TwFields) -> AppResult<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
-    let disk = match fs::read_to_string(path) {
-        Ok(contents) => contents,
-        Err(error) if error.kind() == ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(error.to_string()),
-    };
-    let eol = if disk.contains("\r\n") { "\r\n" } else { "\n" };
-    let property = |line: &str| parse_property_line(line.trim_end_matches(['\r', '\n']));
-    let mut lines = disk.split_inclusive('\n').peekable();
-    let old: Vec<(&str, (String, String))> = std::iter::from_fn(|| {
-        let line = lines.next_if(|line| property(line).is_some())?;
-        Some((line, property(line)?))
-    })
-    .collect();
-    let separator = lines.next().filter(|line| line.trim_end().is_empty());
+    let disk = read_existing(path)?;
+    let normalized = disk.replace("\r\n", "\n");
+    // Split as a load does: the properties, at most one empty line, then the body.
+    let (properties, rest) = split_properties(&normalized);
+    let head = &normalized[..normalized.len() - rest.len()];
+    let old: Vec<_> = head.split_inclusive('\n').zip(properties).collect();
 
     // The last line of a repeated key is the one the app shows.
     let shown: TwFields = old.iter().map(|(_, property)| property.clone()).collect();
@@ -445,7 +437,7 @@ pub(crate) fn write_page_file(path: &Path, fields: &TwFields) -> AppResult<()> {
         } else if let Some(new) = incoming {
             if let Some(new) = property_line(key, new) {
                 block += &new;
-                block += &line[line.trim_end_matches(['\r', '\n']).len()..];
+                block += &line[line.trim_end_matches('\n').len()..];
             }
         }
     }
@@ -458,26 +450,29 @@ pub(crate) fn write_page_file(path: &Path, fields: &TwFields) -> AppResult<()> {
         }
         if let Some(line) = property_line(name, value) {
             if !block.is_empty() && !block.ends_with('\n') {
-                block += eol;
+                block.push('\n');
             }
             block += &line;
-            block += eol;
+            block.push('\n');
         }
     }
 
     let body = fields.get("text").map(String::as_str).unwrap_or_default();
     if !block.is_empty() {
-        if old.is_empty() {
-            block += eol;
-        } else if let Some(separator) = separator {
-            block += separator;
-        }
         if !block.ends_with('\n') && !body.is_empty() {
-            block += eol;
-            block += eol;
+            block.push('\n');
+        }
+        // An empty line keeps the body from reading as properties, and its own first line.
+        let first = body.lines().next().unwrap_or_default();
+        if old.is_empty()
+            || head.ends_with("\n\n")
+            || body.starts_with('\n')
+            || parse_property_line(first).is_some()
+        {
+            block.push('\n');
         }
     }
-    write_atomic(path, format!("{block}{body}").as_bytes()).map_err(|error| error.to_string())
+    write_like(path, &disk, format!("{block}{body}"))
 }
 
 fn property_line(name: &str, value: &str) -> Option<String> {

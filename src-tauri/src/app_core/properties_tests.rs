@@ -1,5 +1,4 @@
-//! A save keeps the text of a note's front matter (Obsidian) or page properties
-//! (Logseq), and rewrites only the properties that changed.
+//! A save rewrites only the changed front matter (Obsidian) or page properties (Logseq).
 
 use std::{fs, path::PathBuf};
 
@@ -20,11 +19,13 @@ fn open(marker: &str, file: &str, contents: &str) -> (tempfile::TempDir, WikiSto
     (dir, store, path)
 }
 
-/// Saves `Note` after `edit` changes its fields, and returns the file.
+/// Saves `Note` after `edit`, saves it again before a reload, and returns the file.
 fn save(marker: &str, file: &str, contents: &str, edit: impl Fn(&mut TwFields)) -> String {
     let (_dir, mut store, path) = open(marker, file, contents);
     let mut fields = store.get_tiddler("Note").unwrap();
     edit(&mut fields);
+    store.save_tiddler("Note", fields).unwrap();
+    let fields = store.get_tiddler("Note").unwrap();
     store.save_tiddler("Note", fields).unwrap();
     fs::read_to_string(path).unwrap()
 }
@@ -43,19 +44,20 @@ fn set(key: &'static str, value: &'static str) -> impl Fn(&mut TwFields) {
     }
 }
 
+fn remove(key: &'static str) -> impl Fn(&mut TwFields) {
+    move |fields| {
+        fields.remove(key);
+    }
+}
+
 #[test]
 fn a_save_without_property_changes_keeps_the_file_as_it_was() {
-    for contents in [
-        RICH.to_string(),
-        RICH.replace('\n', "\r\n"),
-        "---\n{a: 1, b: [x]}\n---\nBody.".to_string(),
-        "---\na: [unclosed\n# note\n---\nBody.".to_string(),
-        "---\na: 1\na: 2\n---\nBody.".to_string(),
-        "---\njust prose\n---\nBody.".to_string(),
-    ] {
-        assert_eq!(vault(&contents, |_| {}), contents);
+    let windows = RICH.replace('\n', "\r\n") + "\r\nmore\r\n";
+    for contents in [RICH, &windows, "---\n{a: 1, b: [x]}\n---\nBody."] {
+        assert_eq!(vault(contents, |_| {}), contents);
     }
-    for contents in [PAGE, "b:: 2\na:: 1\n\n- Body."] {
+    let pages = [PAGE, "b:: 2\na:: 1\n\n- Body.", "a:: 1\n  \n- Body."];
+    for contents in pages.into_iter().chain(["a:: 1\r\n\r\n- one\r\n- two\r\n"]) {
         assert_eq!(graph(contents, |_| {}), contents);
     }
 }
@@ -66,68 +68,91 @@ fn only_the_changed_property_is_rewritten() {
         ("zeta", "2", "zeta: 1", "zeta: 2"),
         ("done", "true", "done: false", "done: true"),
         ("empty", "x", "empty:", "empty: x"),
-        (
-            "aliases",
-            "- Arrakis\n- Rakis",
-            "- Arrakis",
-            "- Arrakis\n- Rakis",
-        ),
+        ("aliases", "- R", "- Arrakis", "- R"),
         ("tags", "book", "tags: [book, sci fi]", "tags:\n- book"),
+        (
+            "status",
+            "new",
+            "type: novel\n",
+            "type: novel\nstatus: new\n",
+        ),
     ] {
         assert_eq!(vault(RICH, set(key, value)), RICH.replace(old, new));
     }
-    assert_eq!(
-        vault(RICH, set("status", "read")),
-        RICH.replace("type: novel\n", "type: novel\nstatus: read\n")
-    );
-    assert_eq!(
-        vault(RICH, |fields| {
-            fields.remove("zeta");
-        }),
-        RICH.replace("zeta: 1\n", "")
-    );
-    assert_eq!(
-        graph(PAGE, set("zeta", "2")),
-        PAGE.replace("zeta:: 1", "zeta:: 2")
-    );
-    assert_eq!(
-        graph(PAGE, set("status", "read")),
-        PAGE.replace("Arrakis\n", "Arrakis\nstatus:: read\n")
-    );
+    assert_eq!(vault(RICH, remove("zeta")), RICH.replace("zeta: 1\n", ""));
+    let changed = PAGE.replace("zeta:: 1", "zeta:: 2");
+    assert_eq!(graph(PAGE, set("zeta", "2")), changed);
+    let added = PAGE.replace("Arrakis\n", "Arrakis\nstatus:: new\n");
+    assert_eq!(graph(PAGE, set("status", "new")), added);
 }
 
 #[test]
 fn what_cannot_be_edited_in_place_is_kept_beside_the_change() {
-    // A comment on a changed property, and a mapping on one line.
-    assert_eq!(
-        vault("---\na: 1 # why\n---\nBody.", set("a", "2")),
-        "---\n# a: 1 # why\na: 2\n---\nBody."
-    );
-    assert_eq!(
-        vault("---\n{a: 1, b: x}\n---\nBody.", set("a", "2")),
-        "---\n# {a: 1, b: x}\na: 2\nb: x\n---\nBody."
-    );
-    // Front matter that does not parse moves into the note, unchanged.
-    assert_eq!(
-        vault("---\na: [unclosed\n---\nBody.", set("tags", "new")),
-        "---\ntags:\n- new\n---\n---\na: [unclosed\n---\nBody."
-    );
+    for (yaml, key, value, expected) in [
+        ("a: 1 # why", "a", "2", "# why\na: 2"),
+        ("{a: 1, b: x}", "a", "2", "# {a: 1, b: x}\na: 2\nb: x"),
+        ("tags: true", "tags", "new", "# tags: true\ntags:\n- new"),
+        ("tags: 2024", "tags", "2024 x", "tags:\n- '2024'\n- x"),
+        ("up:\n- '[[A]]'", "up", "[[B]]", "up: '[[B]]'"),
+    ] {
+        let saved = vault(&format!("---\n{yaml}\n---\n"), set(key, value));
+        assert_eq!(saved, format!("---\n{expected}\n---\n"));
+    }
+    assert_eq!(vault("---\na: 1\n---\nBody.", remove("a")), "Body.");
 }
 
 #[test]
-fn an_unsupported_tags_value_and_a_removed_block_leave_no_loss() {
-    assert_eq!(
-        vault("---\ntags: true\n---\nBody.", set("tags", "new")),
-        "---\n# tags: true\ntags:\n- new\n---\nBody."
-    );
-    assert_eq!(
-        vault("---\ntags: 2024\n---\nBody.", set("tags", "2024 new")),
-        "---\ntags:\n- '2024'\n- new\n---\nBody."
-    );
-    assert_eq!(
-        vault("---\na: 1\n---\nBody.", |fields| {
-            fields.remove("a");
-        }),
-        "Body."
-    );
+fn a_block_that_is_not_properties_survives_every_save() {
+    for contents in [
+        "---\nJust prose.\n---\nBody.",
+        "---\na: 1\na: 2\n---\nBody.",
+        "---\na: [unclosed\n---\nBody.",
+        "---\na:\n\t- b\n---\nBody.",
+        "---\n\n## Heading\n\n---\nBody.",
+    ] {
+        assert_eq!(vault(contents, |_| {}), contents);
+        let tagged = format!("---\ntags:\n- new\n---\n{contents}");
+        assert_eq!(vault(contents, set("tags", "new")), tagged);
+    }
+}
+
+#[test]
+fn a_hash_in_a_value_is_not_a_comment() {
+    for (key, old) in [("u", "http://x/#a"), ("u", "'a #b'"), ("-u", "1")] {
+        let contents = format!("---\nk: 1\n{key}: {old}\n---\n");
+        let changed = contents.replace(&format!("{key}: {old}"), &format!("{key}: z"));
+        assert_eq!(vault(&contents, set(key, "z")), changed);
+        assert_eq!(vault(&contents, remove(key)), "---\nk: 1\n---\n");
+    }
+    // A real comment stays, without the old value.
+    let saved = vault("---\nk: 1\nu: 'a #b' # why\n---\n", remove("u"));
+    assert_eq!(saved, "---\nk: 1\n# why\n---\n");
+}
+
+#[test]
+fn rebuilt_front_matter_reads_back() {
+    for (contents, value) in [
+        ("---\n{a: 1, b: \"x\u{2028}y\"}\n---\n", "2"),
+        ("---\na: 1\n---\n", "x\u{2028}y\rz"),
+    ] {
+        let (_dir, mut store, path) = open(".obsidian", "Note.md", contents);
+        let mut fields = store.get_tiddler("Note").unwrap();
+        fields.insert("a".to_string(), value.to_string());
+        // A refusal is safe too, if the file stays as it was.
+        match store.save_tiddler("Note", fields.clone()) {
+            Ok(_) => {
+                let read = super::obsidian::read_md_file(&path).unwrap();
+                assert_eq!(read.get("a"), fields.get("a"));
+            }
+            _ => assert_eq!(fs::read_to_string(&path).unwrap(), contents),
+        }
+    }
+}
+
+#[test]
+fn a_page_body_stays_a_body() {
+    for text in ["Note:: x", "\nIndented."] {
+        let saved = graph("a:: 1\n- Body.", set("text", text));
+        assert_eq!(saved, format!("a:: 1\n\n{text}"));
+    }
 }
