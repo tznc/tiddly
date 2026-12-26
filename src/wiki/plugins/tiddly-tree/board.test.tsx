@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import { installConfirmDialog } from "../components/confirm-dialog";
 import { TRASH_STORE_TITLE, serializeStore } from "../tiddly-trash/trash-core";
+import { TitleEditor } from "../tiddly-editor/title-editor";
 import { TREE_ORDER_FIELD, TREE_PARENT_FIELD, TREE_ROOT_FIELD } from "./tree-core";
 import { Board } from "./board";
 
@@ -854,4 +855,80 @@ describe("Board: deleting cards", () => {
     expect(trashed).toEqual([]);
     expect([...store.keys()]).toEqual(["Root/Card 2"]);
   });
+});
+
+/** A tree note as the wiki draws it: the title and the board in roots of their own, drawn again after a rename. */
+describe("Board: the first card of a tree that is being named", () => {
+  const roots: Array<ReturnType<typeof render>> = [];
+  afterEach(() => {
+    cleanup();
+    roots.length = 0;
+    document.body.replaceChildren();
+  });
+
+  const openNewTree = () => {
+    const store = installFakeWiki();
+    const { wiki } = (globalThis as unknown as { $tw: { wiki: Record<string, unknown> } }).$tw;
+    Object.assign(wiki, {
+      tiddlerExists: (title: string) => store.has(title),
+      relinkTiddler: () => {},
+      getTiddlersWithTag: () => [],
+    });
+    const draw = (title: string) => {
+      store.set(title, store.get(title) ?? new FakeTiddler({ title }));
+      const frame = document.body.appendChild(document.createElement("div"));
+      frame.className = "tc-tiddler-frame";
+      const [titleRoot, boardRoot] = [0, 1].map(() => frame.appendChild(document.createElement("div")));
+      const redraw = (_: string, newTitle: string) =>
+        void setTimeout(() => {
+          roots.splice(0).forEach((root) => root.unmount());
+          frame.remove();
+          draw(newTitle);
+        });
+      roots.push(
+        render(<TitleEditor tiddlerTitle={title} onRenamed={redraw} />, {
+          container: titleRoot,
+        }),
+      );
+      roots.push(render(<Board rootTitle={title} />, { container: boardRoot }));
+    };
+    draw("Untitled");
+    return { store, user: userEvent.setup() };
+  };
+  const titleField = () => screen.getByRole("textbox", { name: "Title" });
+  const firstCard = () => screen.getByRole("button", { name: "+ Add first card" });
+  const cardsIn = (store: Map<string, FakeTiddler>, root: string) =>
+    [...store.values()].filter((t) => t.fields[TREE_ROOT_FIELD] === root);
+
+  it("adds one card with an open editor on one click while the title box still has the name", async () => {
+    const { store, user } = openNewTree();
+    await user.click(titleField());
+    await user.keyboard("Book");
+    await user.click(firstCard());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Card text" })));
+    expect(cardsIn(store, "Book")).toHaveLength(1);
+    expect(store.has("Untitled")).toBe(false);
+  });
+
+  it("adds one card on one click when the title box was not changed", async () => {
+    const { store, user } = openNewTree();
+    await user.click(titleField());
+    await user.click(firstCard());
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Card text" }));
+    expect(cardsIn(store, "Untitled")).toHaveLength(1);
+  });
+
+  for (const [name, typed] of [
+    ["a new name", "Book"],
+    ["no name", ""],
+  ]) {
+    it(`moves the focus to the first card button on Enter after ${name}`, async () => {
+      const { store, user } = openNewTree();
+      await user.click(titleField());
+      await user.keyboard(`${typed}{Enter}`);
+      await waitFor(() => expect(document.activeElement).toBe(firstCard()));
+      expect(store.has(typed || "Untitled")).toBe(true);
+      expect(cardsIn(store, typed || "Untitled")).toHaveLength(0);
+    });
+  }
 });
