@@ -183,7 +183,7 @@
    "title": "A changed safety number blocks every accepted invitee, names a UUID and cannot be resolved",
    "kind": "broken",
    "severity": "medium",
-   "problem": "add_accepted_members stops at the first invitee whose identity changed, so later ones are not added. The message shows an account id, the row keeps 'sharing the key\u2026', and there is no Safety number button because the person is not a member yet.",
+   "problem": "add_accepted_members stops at the first invitee whose identity changed, so later ones are not added. The message shows an account id, the row keeps 'sharing the key…', and there is no Safety number button because the person is not a member yet.",
    "proof": "Code: the loop in session.rs:1081 uses `?` on trusted_identity; command_error.rs formats the UUID; share.tsx offers Safety number only on member rows. Screenshot from a stubbed error.",
    "where": "src-tauri/src/sync/session.rs:1070-1108; src-tauri/src/sync/command_error.rs; src/wiki/plugins/tiddly-collab/share.tsx:267",
    "fix": "Skip the failing invitee and add the rest; report who by email on the invite row with a Safety number button and 'Not shared: check the safety number'.",
@@ -264,7 +264,7 @@
    "problem": "The only feedback is a new row 'Waiting for them to accept'. No mail is sent, so the owner waits for someone who was never told. While busy the buttons only disable.",
    "proof": "Code: invite_wiki_member only inserts a row and nothing sends mail; InviteForm has no busy label or success status. Screenshot after inviting.",
    "where": "src/wiki/plugins/tiddly-collab/share.tsx:267-340",
-   "fix": "'Inviting\u2026'/'Removing\u2026' while busy, then a status line 'Invited <email>. Tiddly sends no email: ask them to open File > Sync\u2026, sign in with this address and accept.'",
+   "fix": "'Inviting…'/'Removing…' while busy, then a status line 'Invited <email>. Tiddly sends no email: ask them to open File > Sync…, sign in with this address and accept.'",
    "group": "collab-dialog",
    "effort": "S",
    "needsDecision": false,
@@ -301,7 +301,7 @@
    "kind": "ux",
    "severity": "low",
    "problem": "Badge and two buttons take the row, so the owner cannot read whom they are removing.",
-   "proof": "Screenshots at 390 px show 'bob@examp\u2026' and 'vic@exa\u2026'.",
+   "proof": "Screenshots at 390 px show 'bob@examp…' and 'vic@exa…'.",
    "where": "src/wiki/plugins/tiddly-collab/share.tsx:193-200",
    "fix": "Let the row wrap below sm so actions drop to a second line.",
    "group": "collab-dialog",
@@ -339,8 +339,8 @@
    "title": "In Activity a long note title vanishes, deleted notes are links and your own rows repeat",
    "kind": "ux",
    "severity": "low",
-   "problem": "A long title is replaced by '\u2026'. A note edited and later deleted opens 'Missing tiddler'. Versions with author null and with your own id show as two identical 'You edited' rows.",
-   "proof": "Screenshots show 'Gina Park edited \u2026'. Code: an inline-block button inside a truncate span; fold() compares raw authors; every non-delete row is a button. Data was stubbed.",
+   "problem": "A long title is replaced by '…'. A note edited and later deleted opens 'Missing tiddler'. Versions with author null and with your own id show as two identical 'You edited' rows.",
+   "proof": "Screenshots show 'Gina Park edited …'. Code: an inline-block button inside a truncate span; fold() compares raw authors; every non-delete row is a button. Data was stubbed.",
    "where": "src/wiki/plugins/tiddly-collab/activity.tsx:17-75",
    "fix": "Truncate the title element itself, map your own id to null before folding, and render plain text when the tiddler does not exist.",
    "group": "collab-activity",
@@ -607,7 +607,7 @@
    "problem": "While the removal waits on the server, the confirm button is disabled but Keep is not. Keep looks like it cancels, closes the panel, and the member is removed anyway with no message.",
    "proof": "Re-ran chaos3/s2.mjs: confirm disabled=true, Keep disabled=false, panel gone after Keep, then collab_remove_member completed with Anna's id. Screenshot opened.",
    "where": "src/wiki/plugins/tiddly-collab/share.tsx, Keep button in the removing panel",
-   "fix": "Add disabled={busy} to Keep and label the confirm button 'Removing\u2026' while busy.",
+   "fix": "Add disabled={busy} to Keep and label the confirm button 'Removing…' while busy.",
    "group": "share-dialog-actions",
    "effort": "S",
    "needsDecision": false,
@@ -618,7 +618,7 @@
    "kind": "broken",
    "severity": "medium",
    "problem": "Any input inside a tiddler frame counts as editing, including system view pages. A teammate on the same page is warned about overwriting your wording.",
-   "proof": "Re-ran chaos3/s6.mjs: tracked editing was TrashView, AllView, RemindersView and GraphView after one click each. A peer sending the TrashView title produced 'Anna Berg is editing this\u2026' on the Trash page.",
+   "proof": "Re-ran chaos3/s6.mjs: tracked editing was TrashView, AllView, RemindersView and GraphView after one click each. A peer sending the TrashView title produced 'Anna Berg is editing this…' on the Trash page.",
    "where": "src/wiki/plugins/tiddly-collab/presence.ts, isEditable and titleOf",
    "fix": "Return null for titles starting with '$:/' and do not count checkbox, radio or search inputs.",
    "group": "presence-reports",
@@ -685,7 +685,7 @@
    "problem": "Until the number arrives there is no text or space for it, and the shared busy flag disables all row buttons.",
    "proof": "My run with a held stub: Close moved from y=437 to y=491 when the number arrived, and Remove was disabled while loading. Screenshot opened.",
    "where": "src/wiki/plugins/tiddly-collab/share.tsx, SafetyNumber and run()",
-   "fix": "Always render the number box with 'Getting the number\u2026' at its final height, and load it with local state instead of run().",
+   "fix": "Always render the number box with 'Getting the number…' at its final height, and load it with local state instead of run().",
    "group": "share-dialog-actions",
    "effort": "S",
    "needsDecision": false,
@@ -877,13 +877,13 @@
    "screenshot": "shots/design-4-sync-panel-cut-off.png"
   },
   {
-   "title": "An accepted invite still says 'Accepted, sharing the key\u2026' after sharing failed, with no retry",
+   "title": "An accepted invite still says 'Accepted, sharing the key…' after sharing failed, with no retry",
    "kind": "ux",
    "severity": "medium",
    "problem": "When collab_add_accepted fails, the row claims work is in progress although nothing is running. 'Try again' appears only when the member list fails, so the owner must guess to close and reopen Share.",
    "proof": "Settled in code: share.tsx:267 derives the text from invite.accepted alone and 'Try again' requires members === null. Both opened screenshots (stubbed failures) show the error above and the unchanged row.",
    "where": "src/wiki/plugins/tiddly-collab/share.tsx:126-137 and :267",
-   "fix": "Track a failed add. Show 'Accepted. Not added yet.' with a 'Try again' button that calls load(), and show 'sharing the key\u2026' only while the call runs.",
+   "fix": "Track a failed add. Show 'Accepted. Not added yet.' with a 'Try again' button that calls load(), and show 'sharing the key…' only while the call runs.",
    "group": "share-dialog-states",
    "effort": "S",
    "needsDecision": true,
@@ -1123,7 +1123,7 @@
    "why": "Ordering preference. The button and its text say plainly that it uploads this wiki, and the invite with its Accept button is visible below."
   },
   {
-   "title": "When sharing the key fails, the invite still says 'Accepted, sharing the key\u2026' (design)",
+   "title": "When sharing the key fails, the invite still says 'Accepted, sharing the key…' (design)",
    "why": "Duplicate of the ux finding; merged."
   },
   {
@@ -1295,6 +1295,41 @@
    "branch": "claude/collab-reinvite-client",
    "pr": "https://github.com/tznc/tiddly/pull/995",
    "state": "reviewed: pass; draft; stacked on #897"
+  },
+  {
+   "branch": "claude/collab-invite-names-server",
+   "pr": "https://github.com/tznc/tiddly/pull/1163",
+   "state": "reviewed: pass; draft; migration: merging changes production"
+  },
+  {
+   "branch": "claude/collab-reinvite-server",
+   "pr": "https://github.com/tznc/tiddly/pull/1164",
+   "state": "reviewed: pass; draft; migration: merging changes production; merge after #1163"
+  },
+  {
+   "branch": "claude/collab-activity-time",
+   "pr": "https://github.com/tznc/tiddly/pull/1166",
+   "state": "reviewed: pass; draft"
+  },
+  {
+   "branch": "claude/collab-viewer-readonly",
+   "pr": "https://github.com/tznc/tiddly/pull/1173",
+   "state": "reviewed: pass; draft"
+  },
+  {
+   "branch": "claude/collab-drawing-notice",
+   "pr": "https://github.com/tznc/tiddly/pull/1174",
+   "state": "reviewed: pass; draft; stacked on #993"
+  },
+  {
+   "branch": "claude/collab-invite-errors",
+   "pr": "https://github.com/tznc/tiddly/pull/1178",
+   "state": "reviewed: pass; draft"
+  },
+  {
+   "branch": "claude/collab-sync-panel",
+   "pr": "https://github.com/tznc/tiddly/pull/1179",
+   "state": "reviewed: pass; draft"
   }
  ],
  "reports": {
