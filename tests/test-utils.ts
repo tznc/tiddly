@@ -82,6 +82,17 @@ export const waitForTiddlerSynced = async (iframeWin: Window, title: string): Pr
   });
 };
 
+/**
+ * Waits until the syncer's first loads from disk are in the wiki, which can be after `open()`
+ * returns. When they arrive, pages draw again and replace what a test has already found.
+ * `$:/SiteTitle` is in every wiki folder, and `tiddlerExists` leaves out the shadow of it.
+ */
+export const waitForStartupSync = (iframeWin: Window) =>
+  waitFor(() => {
+    const { wiki } = (iframeWin as Window & { $tw: { wiki: { tiddlerExists(title: string): boolean } } }).$tw;
+    expect(wiki.tiddlerExists("$:/SiteTitle")).toBe(true);
+  });
+
 /** Creates a note from the header's New… menu, as a user does. */
 export const clickNewNote = async (
   iframeQueries: WikiOpenSession["iframeQueries"],
@@ -166,6 +177,7 @@ export class TestWiki {
    * `search` keeps a query string (e.g. `?disabledPlugins=...`) on the file-URL iframe load.
    * `bootPlugins` stands in for the shell's `__TIDDLY_BOOT_PLUGINS__`: jsdom does not expose
    * the test window as the file-URL iframe's parent.
+   * `note` stands in for the shell's `__TIDDLY_NOTE__` in a note window, which has no sidebar.
    * `phone` and `tablet` make the wiki's media queries match as on that screen.
    */
   async open(page?: Parameters<TestWiki["load"]>[0]): Promise<WikiOpenSession> {
@@ -186,11 +198,13 @@ export class TestWiki {
   private async load({
     search = "",
     bootPlugins,
+    note,
     phone = false,
     tablet = false,
   }: {
     search?: string;
     bootPlugins?: Record<string, string>[];
+    note?: string;
     phone?: boolean;
     tablet?: boolean;
   } = {}): Promise<WikiOpenSession> {
@@ -202,7 +216,7 @@ export class TestWiki {
     });
     const preload = `<script>${wikiIframeHeadPreload}${
       bootPlugins ? `\nwindow.__TIDDLY_BOOT_PLUGINS__ = ${JSON.stringify(bootPlugins).replace(/</g, "\\u003c")};` : ""
-    }${phone || tablet ? `\n${narrowMatchMedia(SCREEN_QUERIES[phone ? "phone" : "tablet"])}` : ""}</script>`;
+    }${note ? `\nwindow.parent.__TIDDLY_NOTE__ = ${JSON.stringify(note).replace(/</g, "\\u003c")};` : ""}${phone || tablet ? `\n${narrowMatchMedia(SCREEN_QUERIES[phone ? "phone" : "tablet"])}` : ""}</script>`;
     const wikiPage = inject("wikiPage");
     if (!wikiPage) throw new Error("public/wiki/index.html is missing: run `npm run build:wiki`");
     const wikiHtml = wikiPage.replace(PRELOAD_SLOT, () => preload);
@@ -232,12 +246,14 @@ export class TestWiki {
     }
     const iframeQueries = within(iframeBody);
     if (phone || tablet) await iframeQueries.findByRole("button", { name: "Open sidebar" });
-    else await iframeQueries.findByText("Settings");
+    else await iframeQueries.findAllByText(note ?? "Settings");
 
     if (!iframeWin) {
       throw new Error("iframe window missing");
     }
     ignoreSyncsAfterClose(iframeWin);
+    // The parent window outlives the frame: a later wiki must not boot as a note window.
+    if (note) delete (iframeWin.parent as Window).__TIDDLY_NOTE__;
 
     // The static sidebar (checked above) renders instantly from the bundled JS/HTML,
     // well before the syncer's initial getUpdatedTiddlers/loadTiddler sequence has
