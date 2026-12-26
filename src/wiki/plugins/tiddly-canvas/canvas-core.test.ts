@@ -99,8 +99,9 @@ describe("canvas links in tiddler text", () => {
     }
   });
 
-  it("reads back a target with a single bracket inside", () => {
-    expect(readCanvasLinks(addCanvasLink("", "Map", "[a] b"), "Map")).toEqual(["[a] b"]);
+  it("keeps a target with a ']' inside through a second link and a canvas rename", () => {
+    const text = addCanvasLink(addCanvasLink("", "Map", "[Draft] Budget"), "Map", "Venue");
+    expect(readCanvasLinks(renameCanvasLinks(text, "Map", "Plan"), "Plan")).toEqual(["[Draft] Budget", "Venue"]);
   });
 
   it("removes a link, and the block when it is empty", () => {

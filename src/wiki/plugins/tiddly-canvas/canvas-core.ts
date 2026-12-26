@@ -94,7 +94,7 @@ const LINK_RE = /\[\[(.+?)\]\]/g;
 /** What would end or split a `[[title]]` link, or stop the block from matching. */
 const UNLINKABLE_RE = /\[\[|\]\]|\]$|[|<\r\n]/;
 /** Note types whose text can take a link block; in any other (PDF, drawing) it corrupts the file. */
-const LINKABLE_TYPES: unknown[] = [undefined, "", "text/vnd.tiddlywiki", "text/x-markdown"];
+const LINKABLE_TYPES: unknown[] = [undefined, "", "text/vnd.tiddlywiki", "text/x-markdown", "text/markdown"];
 
 export const canHoldLinks = (type: unknown): boolean => LINKABLE_TYPES.includes(type);
 export const canLinkTo = (title: string): boolean => !UNLINKABLE_RE.test(title);
