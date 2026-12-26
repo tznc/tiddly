@@ -163,7 +163,7 @@ function ExportForm({ title }: { title: string }): ReactElement {
 
   return (
     <>
-      <DialogBody className="flex flex-col gap-4 py-2">
+      <DialogBody className="flex flex-col gap-4 pb-3">
         <FormatButtons legend="Document" ids={formats} {...choice} />
         <FormatButtons
           legend="TiddlyWiki data"
