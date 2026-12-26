@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { type Draft, draftFields, listDrafts, newDraft, packMark } from "./drafts";
 import { buildWorkshopPack } from "./pack";
 import { SAVE_DELAY_MS, WorkshopPage, wikiStore } from "./page";
+import { NotesPanel } from "./panels";
 
 const wikiOf = () => {
   const tiddlers = new Map<string, Record<string, string>>();
@@ -53,6 +54,14 @@ describe("WorkshopPage", () => {
     await user.click(screen.getByRole("button", { name: "Delete Clock" }));
     await user.click(await screen.findByRole("button", { name: "Delete plugin" }));
     expect([...tiddlers.keys()].filter((title) => title.endsWith("clock"))).toEqual([]);
+  });
+});
+
+describe("NotesPanel", () => {
+  it("says that what the plugin saves is not listed, and that a change removes it", () => {
+    render(<NotesPanel notes={[]} onChange={vi.fn()} />);
+    expect(screen.getByText(/Notes your plugin saves are not listed here/).textContent).toContain("removes them");
+    cleanup();
   });
 });
 

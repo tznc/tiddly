@@ -93,7 +93,8 @@ export const NotesPanel = ({ notes, onChange }: { notes: SampleNote[]; onChange:
     <div className="flex flex-col gap-3 p-3">
       <div className="flex items-center justify-between gap-3">
         <p className="m-0 text-sm text-muted-foreground">
-          The preview sees only these notes. Your own notes stay out of it.
+          The preview starts with these notes. Notes your plugin saves are not listed here, and a change here or Reset
+          notes removes them.
         </p>
         <Button className="shrink-0" onClick={() => onChange({ notes: [...notes, { title: "", tags: "", text: "" }] })}>
           Add note

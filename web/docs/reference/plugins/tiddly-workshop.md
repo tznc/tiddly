@@ -49,7 +49,8 @@ Drop files on the workshop, or select **Add files**. It takes PNG, JPG, GIF, Web
 
 ## Test and debug
 
-- **Sample notes** are the only notes the preview can read. **Reset notes** brings them back after a test.
+- The preview starts with the **Sample notes**. You give each a title, tags and text. It has no other fields, except `created` and `modified`, set to when the preview loads it.
+- The preview keeps the notes your plugin saves until you change a sample note or select **Reset notes**.
 - The console lists logs, errors with their line, and the notes your plugin saves.
 - After a mistake, the preview keeps the last version that worked.
 - Tiddly stops loops that do not end. Code that builds such a loop from text can still freeze the app. Your draft stays, and its preview is paused when you open it again.
