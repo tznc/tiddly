@@ -220,6 +220,10 @@ pub trait Remote {
     fn upload_asset(&self, wiki_id: Uuid, object: &str, ciphertext: &[u8])
         -> Result<(), SyncError>;
     fn download_asset(&self, wiki_id: Uuid, object: &str) -> Result<Vec<u8>, SyncError>;
+    /// Whether the signed-in member may only read the wiki.
+    fn is_viewer(&self, _wiki_id: Uuid) -> Result<bool, SyncError> {
+        Ok(false)
+    }
 }
 
 #[derive(Debug, Default, PartialEq, Eq, serde::Serialize)]
@@ -230,6 +234,9 @@ pub struct SyncReport {
     pub skipped: usize,
     /// Local changes over [`MAX_PAYLOAD_BYTES`], kept off the server.
     pub rejected: usize,
+    /// The member is a viewer: nothing was pushed, and the queue stays.
+    #[serde(rename = "viewOnly")]
+    pub view_only: bool,
     /// Key log heads the writers of pulled changes saw, to compare with ours.
     #[serde(skip)]
     pub peer_heads: Vec<Head>,
@@ -267,6 +274,8 @@ pub struct PushBatch {
 }
 
 /// One round: push the outbox in batches, then pull, decrypt and apply.
+/// A viewer's round only pulls, since the server refuses their push. A role
+/// that cannot be read pushes: the server still decides.
 /// A crash between push and ack re-sends the batch; re-applying a change is
 /// a no-op, so duplicates are harmless.
 ///
@@ -285,7 +294,12 @@ pub fn run_round(
 ) -> Result<SyncReport, SyncError> {
     let mut report = SyncReport::default();
     let device_id = local.device_id()?;
-    while let Some(batch) = local.next_push_batch(crypto, batch_size)? {
+    report.view_only = remote.is_viewer(crypto.wiki_id).unwrap_or(false);
+    while let Some(batch) = if report.view_only {
+        None
+    } else {
+        local.next_push_batch(crypto, batch_size)?
+    } {
         for (object, ciphertext) in &batch.assets {
             remote.upload_asset(crypto.wiki_id, object, ciphertext)?;
         }
@@ -654,9 +668,19 @@ pub(crate) mod memory {
         pub(crate) rows: RefCell<Vec<RemoteRow>>,
         pub(crate) reject: RefCell<Option<SyncError>>,
         pub(crate) assets: RefCell<std::collections::BTreeMap<String, Vec<u8>>>,
+        /// The signed-in member's role is viewer: the server refuses pushes.
+        pub(crate) viewer: std::cell::Cell<bool>,
+        pub(crate) role_unreadable: std::cell::Cell<bool>,
     }
 
     impl Remote for MemoryRemote {
+        fn is_viewer(&self, _wiki: Uuid) -> Result<bool, SyncError> {
+            if self.role_unreadable.get() {
+                return Err(SyncError::Network("no role".into()));
+            }
+            Ok(self.viewer.get())
+        }
+
         fn push(
             &self,
             _wiki: Uuid,
@@ -664,6 +688,9 @@ pub(crate) mod memory {
             key_version: i32,
             batch: &[(Vec<u8>, Vec<u8>)],
         ) -> Result<(), SyncError> {
+            if self.viewer.get() {
+                return Err(SyncError::Unauthorized);
+            }
             if let Some(error) = self.reject.borrow_mut().take() {
                 return Err(error);
             }
