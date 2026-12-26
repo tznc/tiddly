@@ -6,6 +6,10 @@ type: text/css
 .home-grid-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
 .home-grid-header h1 { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
 .home-grid-header h1:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; border-radius: 4px; }
+/* Undo, Add tile and Done stay in view while tiles are edited. The margins keep the tiles in place, and the sides hide their outlines. */
+.home-grid-page:has([data-editing]) .home-grid-header { position: sticky; top: 0; z-index: 10; margin: -8px -6px 8px; padding: 8px 6px; background: var(--card); }
+/* Keyboard focus scrolls a tile's control clear of that header. */
+[data-editing] .home-widget-card button { scroll-margin-top: 112px; }
 .home-grid-body { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 16px; align-items: start; }
 .home-widget-card[data-size="full"] { grid-column: 1 / -1; }
 @container (min-width: 576px) {
@@ -76,6 +80,7 @@ button.tiddly-tile-row { cursor: pointer; }
 .home-note-open { padding: 0 28px 0 0; border: 0; background: none; color: var(--foreground); font: inherit; font-size: 13px; font-weight: 500; line-height: 20px; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 .home-note-open::after { content: ""; position: absolute; inset: 0; }
 .home-note-pin-btn { position: absolute; top: 6px; right: 6px; z-index: 1; display: grid; place-items: center; width: var(--icon-button); height: var(--icon-button); padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted-foreground); cursor: pointer; }
+.home-note-pin-btn:hover { background: var(--accent); color: var(--accent-foreground); }
 
 @media (pointer: coarse) {
   .tiddly-tile-action, .tiddly-tile-list .tiddly-tile-row { min-height: 40px; }
