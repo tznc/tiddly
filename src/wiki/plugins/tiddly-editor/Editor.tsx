@@ -254,7 +254,10 @@ const OUTLINE_ITEM: SlashItem = {
   id: "outlineBlock",
   icon: ListTree,
   title: "Outline",
-  run: (editor, range) => chain(editor).focus().deleteRange(range).insertContent({ type: "outlineBlock" }).run(),
+  run: (editor, range) => {
+    (editor.storage as unknown as { outlineBlock: { focusNext: boolean } }).outlineBlock.focusNext = true;
+    chain(editor).focus().deleteRange(range).insertContent({ type: "outlineBlock" }).run();
+  },
 };
 
 // The wikitext pipeline has real structured node types for constructs the Markdown
@@ -689,7 +692,12 @@ export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, 
   const lastText = useRef(opened.text);
 
   const editor = useEditor({
-    editorProps: { handleDOMEvents: blockControlEvents },
+    editorProps: {
+      handleDOMEvents: blockControlEvents,
+      // The toolbar sticks over the top of the story, so a caret that moves up must stop below it.
+      scrollThreshold: { top: 64, right: 0, bottom: 0, left: 0 },
+      scrollMargin: { top: 64, right: 5, bottom: 5, left: 5 },
+    },
     editable: !readonly,
     // Not while someone types elsewhere: the Journal adds the new day at midnight.
     autofocus: unwritten && !document.activeElement?.matches("input, textarea, [contenteditable]") ? "end" : false,
