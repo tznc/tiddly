@@ -24,7 +24,11 @@ export function TaskLine({ title, fields }: { title: string; fields: Record<stri
   const chips: { field: string; label: string; press: (event: MouseEvent<HTMLButtonElement>) => void }[] = [];
   if (text("todo")) chips.push({ field: "todo", label: text("todo"), press: () => runOrgCommand(title, "cycle") });
   if (text("priority")) {
-    chips.push({ field: "priority", label: `Priority ${text("priority")}`, press: () => runOrgCommand(title, "priority") });
+    chips.push({
+      field: "priority",
+      label: `Priority ${text("priority")}`,
+      press: () => runOrgCommand(title, "priority"),
+    });
   }
   for (const [field, word] of DATES) {
     if (!text(field)) continue;
