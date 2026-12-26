@@ -41,7 +41,7 @@ export interface NewChat {
 
 interface AgentStoreOptions {
   /** System prompt for each turn of a chat (e.g. wiki layout plus the focused tiddler). */
-  systemPrompt?: (chat: AgentChat) => string;
+  systemPrompt?: (chat: AgentChat) => string | Promise<string>;
   /** Called after every turn settles, with the chat's final state (e.g. to persist it). */
   onTurnComplete?: (chat: AgentChat) => void;
   /**
@@ -243,12 +243,16 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
         }));
       };
       try {
+        // Awaited only when needed, so a plain prompt starts its run at once.
+        const built = options.systemPrompt?.(chat);
+        const system = typeof built === "object" ? await built : built;
+        if (controller.signal.aborted) throw new Error("AI run cancelled");
         const result = await api.run({
           prompt,
           provider: chat.provider,
           model: chat.model,
           resumeSessionId: chat.providerSessionId,
-          systemPrompt: options.systemPrompt?.(chat),
+          systemPrompt: system,
           chatTools: true,
           signal: controller.signal,
           onEvent: (event) => {

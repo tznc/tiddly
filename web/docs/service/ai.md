@@ -52,9 +52,13 @@ When you reach the limit, hosted calls stop until the next billing date. Your ow
 
 Under **Your API keys**, choose the provider. Enter the key, or the base URL and any required key for a custom endpoint. Choose **Save**, then **Test** to check the model list. Tiddly keeps keys in this device's keychain. **Remove** clears the saved configuration on this device. To invalidate a key, revoke it with the issuer.
 
+## What a chat can read
+
+Claude Code and Codex chats can read and edit the files of your wiki. Hosted and own-key chats cannot. They get the text of the note that you view, and they cannot read or change other notes. They can still use Tiddly's own tools, for example to add a card to the board.
+
 ## What leaves the device
 
-A hosted request sends the prompt and its context through Tiddly's service to the model provider. A provider you configure yourself receives requests under its own terms. Review any note text in a request before you send it. [Encrypted wiki sync](./privacy.md) does not cover content you send for model processing.
+A hosted request sends the prompt and its context, including the text of the note you view, through Tiddly's service to the model provider. A provider you configure yourself receives requests under its own terms. Review any note text in a request before you send it. [Encrypted wiki sync](./privacy.md) does not cover content you send for model processing.
 
 ## Claude Code and Codex
 

@@ -104,13 +104,13 @@ describe("orchestratorChat", () => {
 
 describe("orchestratorPrompt", () => {
   it("explains memory tiddlers and task cards", () => {
-    const prompt = orchestratorPrompt();
+    const prompt = orchestratorPrompt({ enabled: false, supported: true });
     expect(prompt).toContain(AGENT_MEMORY_TAG);
     expect(prompt).toContain(AGENT_TASK_TAG);
     expect(prompt).toContain("agent-status: todo");
   });
 
   it("tells the orchestrator to open chats with the open_chat tool", () => {
-    expect(orchestratorPrompt()).toContain("open_chat");
+    expect(orchestratorPrompt({ enabled: false, supported: true })).toContain("open_chat");
   });
 });

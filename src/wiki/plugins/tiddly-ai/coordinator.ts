@@ -87,6 +87,12 @@ export const titleTaken = (wiki: BoardWiki, title: string) => {
   return title.startsWith("$:/") || (Boolean(fields) && !parseTwList(fields?.tags).includes(AGENT_TASK_TAG));
 };
 
+/** A new card's brief is Markdown while Markdown storage is on, like any other note. */
+export const newCardType = (wiki: BoardWiki): { type?: string } =>
+  String(wiki.getTiddler("$:/config/tiddly/MarkdownStorage")?.fields.text ?? "").trim() === "yes"
+    ? { type: "text/x-markdown" }
+    : {};
+
 /** The cards `task` needs that are not done yet, including ones missing from the board. */
 export const blockedBy = (task: TaskCard, tasks: TaskCard[]): string[] =>
   task.needs.filter((need) => tasks.find((entry) => entry.title === need)?.status !== "done");
@@ -247,6 +253,7 @@ export const createCoordinator = ({ wiki, Tiddler, store, now = Date.now }: Coor
         ? input.needs.filter((need): need is string => typeof need === "string")
         : [];
       setTaskFields(wiki, Tiddler, title, {
+        ...newCardType(wiki),
         text: text(input, "brief"),
         "agent-owner": chat.title,
         "agent-status": "todo",

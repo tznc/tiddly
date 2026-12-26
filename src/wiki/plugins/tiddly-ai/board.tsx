@@ -14,6 +14,7 @@ import {
   ARCHIVED_FIELD,
   blockedBy,
   compareTasks,
+  newCardType,
   readReplies,
   readTasks,
   setTaskFields,
@@ -256,7 +257,8 @@ export function AgentBoard({ wiki, Tiddler, navigate }: AgentBoardProps): ReactE
     const name = title.trim();
     if (!name) return;
     if (titleTaken(wiki, name)) return setTaken(true);
-    write(name, { tags: AGENT_TASK_TAG, "agent-status": "todo", "agent-provider": provider, text: brief.trim() });
+    const fields = { tags: AGENT_TASK_TAG, "agent-status": "todo", "agent-provider": provider, text: brief.trim() };
+    write(name, { ...newCardType(wiki), ...fields });
     setTitle("");
     setBrief("");
   };

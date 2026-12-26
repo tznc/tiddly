@@ -65,6 +65,16 @@ describe("AgentBoard", () => {
     expect(within(screen.getByRole("region", { name: "Running" })).getByText("Plan")).toBeTruthy();
   });
 
+  it("adds a Markdown card while Markdown storage is on", async () => {
+    const user = userEvent.setup();
+    const { wiki, tiddlers } = fakeWiki();
+    wiki.addTiddler(new FakeTiddler({ title: "$:/config/tiddly/MarkdownStorage", text: "yes" }));
+    render(<AgentBoard Tiddler={FakeTiddler} navigate={vi.fn()} wiki={wiki} />);
+    await user.type(screen.getByPlaceholderText("Task title"), "Boats");
+    await user.click(screen.getByRole("button", { name: "Add task" }));
+    expect(tiddlers.get("Boats")?.fields.type).toBe("text/x-markdown");
+  });
+
   it("adds a todo card with a brief and provider", async () => {
     const user = userEvent.setup();
     const { wiki, tiddlers } = fakeWiki();

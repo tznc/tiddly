@@ -59,6 +59,7 @@ import {
   pickFolder as ipcPickFolder,
   pickBibliographyFiles as ipcPickBibliographyFiles,
   pickIcsFiles as ipcPickIcsFiles,
+  getMarkdownStorage as ipcGetMarkdownStorage,
   graphIndexStatus as ipcGraphIndexStatus,
   graphNetwork as ipcGraphNetwork,
   orgItems as ipcOrgItems,
@@ -145,7 +146,7 @@ import {
   type ZoteroStatus,
 } from "../lib/api";
 import { listenInWindow } from "../lib/listen-in-window";
-import type { OrgItem, OrgItemUpdate } from "../lib/types";
+import type { MarkdownStorageState, OrgItem, OrgItemUpdate } from "../lib/types";
 import { supabase } from "../sync/auth";
 import type { AnnotSpec } from "./plugins/tiddly-pdf/writeback-core";
 
@@ -339,6 +340,8 @@ export interface TauriBridge {
     onExit: (payload: TerminalExitPayload) => void,
   ) => () => void;
   /** Headless run of the user's coding-agent CLI (e.g. `claude -p`) in `request.cwd`. */
+  /** Where this wiki keeps notes, for the agents' prompt. */
+  get_markdown_storage: () => Promise<MarkdownStorageState>;
   ai_run: (request: AiRunRequest) => Promise<{ runId: string }>;
   ai_cancel: (runId: string) => Promise<void>;
   ai_provider_status: (provider: AiProvider) => Promise<AiProviderStatus>;
@@ -583,6 +586,7 @@ export const bridge: TauriBridge = {
       terminalExitHandlers.delete(onExit);
     };
   },
+  get_markdown_storage: () => ipcGetMarkdownStorage(),
   ai_run: (request) => ipcAiRun(request),
   ai_cancel: (runId) => ipcAiCancel(runId),
   ai_provider_status: (provider) => ipcAiProviderStatus(provider),

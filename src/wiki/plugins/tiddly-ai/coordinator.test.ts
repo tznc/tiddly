@@ -342,3 +342,16 @@ describe("board tools", () => {
     expect(prompt).not.toContain('"Other"');
   });
 });
+
+describe("add_task with Markdown storage", () => {
+  it.each([
+    ["yes", "text/x-markdown"],
+    ["no", undefined],
+  ])("setting %s gives the card type %s", (setting, type) => {
+    const board = fakeWiki();
+    board.wiki.addTiddler(new FakeTiddler({ title: "$:/config/tiddly/MarkdownStorage", text: setting }));
+    const { coordinator } = setup(undefined, board);
+    coordinator.applyTool({ title: "Orchestrator" }, "add_task", { title: "Boats", brief: "**Goal:** sail" });
+    expect(board.field("Boats", "type")).toBe(type);
+  });
+});

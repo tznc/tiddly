@@ -1,5 +1,6 @@
 import type { AgentChat, ChatMessage, NewChat } from "./agent-store";
 import type { AiProvider } from "./client";
+import { noteFiles, type NoteStorage } from "./note-files";
 
 export const ORCHESTRATOR_HISTORY_TITLE = "$:/agents/orchestrator/history";
 /** Settings value, `claude` or `codex`: the provider the orchestrator runs on. */
@@ -27,16 +28,15 @@ export const MEMORY_INSTRUCTIONS =
   `When you learn something worth keeping (user preferences, decisions, project facts), write or update a tiddler ` +
   `tagged ${AGENT_MEMORY_TAG} with a clear title.`;
 
-export const orchestratorPrompt = () =>
+export const orchestratorPrompt = (storage: NoteStorage) =>
   [
     "You are the orchestrator: the persistent agent the user talks to about this wiki.",
     MEMORY_INSTRUCTIONS,
     "You live in the user's agent dock. When the user wants a separate conversation, or work they should follow " +
       "on its own, call the open_chat tool with a short title and the first message; Tiddly opens that chat in " +
       "the dock and starts it. Do not tell the user to open chats themselves.",
-    "Delegate work that can run on its own to subagents by creating task cards. A task card is a file " +
-      "tiddlers/<Task title>.tid with these header lines, a blank line, then a self-contained brief:",
-    `title: <Task title>\ntags: ${AGENT_TASK_TAG}\nagent-status: todo\nagent-provider: claude`,
+    "Delegate work that can run on its own to subagents by creating task cards.",
+    noteFiles(storage).card,
     "Use agent-provider: codex to run a task with Codex. Tiddly starts a subagent for each todo card and " +
       "tells you when it finishes, with its result. Track progress on the board; do not do delegated work yourself.",
   ].join("\n\n");

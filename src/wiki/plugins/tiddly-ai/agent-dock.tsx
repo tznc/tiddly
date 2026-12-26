@@ -22,10 +22,6 @@ import type { AiProvider, AiProviderStatus, ByokProvider, TiddlyAiApi } from "./
 import { OptionsCard } from "./options-card";
 import { parseOptionsBlock } from "./options";
 
-export const WIKI_SYSTEM_PROMPT =
-  "You are working inside a TiddlyWiki folder. Each tiddler is a .tid file in tiddlers/ " +
-  "(a `$:/` title prefix is written as `$__` in the file name). Edit .tid files directly when asked to change tiddlers.";
-
 /** Points agents at the plugin tools for changes to Tiddly itself. */
 export const PLUGIN_INSTRUCTIONS =
   "To change how Tiddly looks or works, add a panel or view, or build an app inside the wiki, write a user plugin " +
