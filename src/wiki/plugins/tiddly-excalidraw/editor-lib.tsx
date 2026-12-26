@@ -10,6 +10,7 @@ import { createRoot } from "react-dom/client";
 import excalidrawCss from "tiddly-excalidraw-css";
 import { useCloseButton } from "./drawing-close";
 import { EditorBoundary } from "./editor-boundary";
+import { EditingSlot } from "./editing-slot";
 import { type LibraryItem, linkToTitle, type Scene } from "./excalidraw-core";
 
 export { showCopyNotice } from "./copy-notice";
@@ -108,7 +109,12 @@ const DrawingEditor = ({
           onOpenTiddler(title);
         }}
         UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false } }}
-        renderTopRightUI={() => closeButton}
+        renderTopRightUI={() => (
+          <div className="relative flex">
+            {closeButton}
+            <EditingSlot />
+          </div>
+        )}
       >
         {/* Excalidraw's own image export downloads via <a download>, which the app's webview ignores. */}
         <MainMenu>

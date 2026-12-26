@@ -7,7 +7,8 @@ import { openNote, TestWiki, waitForTiddlerSynced } from "./test-utils";
 type EditingWindow = Window & {
   $tw: {
     utils: { formatDateString(date: Date, template: string): string };
-    wiki: { addTiddler(fields: Record<string, unknown>): void };
+    modules: { titles: Record<string, { exports?: unknown }> };
+    wiki: { addTiddler(fields: Record<string, unknown>): void; deleteTiddler(title: string): void };
   };
 };
 
@@ -126,6 +127,69 @@ describe("collab editing notice", () => {
     openNote(iframeWin, "Chores");
     await user.click(await found('[data-tiddler-title="Chores"] .ProseMirror p'));
     await waitFor(() => expect(reported()).toEqual(["Chores"]));
+    post.mockRestore();
+  });
+
+  it("reports an open drawing and shows the notice in its top bar until it closes", async () => {
+    const { iframeDoc: doc, iframeWin, user, $tw, peerEdits } = await openWiki();
+    const win = iframeWin as unknown as typeof globalThis & EditingWindow;
+    const post = vi.spyOn(iframeWin.parent, "postMessage");
+    const reported = () =>
+      post.mock.calls
+        .map(([message]) => message as { type?: string; editing?: string | null })
+        .filter((message) => message.type === "tiddly:presence-state")
+        .at(-1)?.editing;
+    let remount = () => {};
+    let close = () => {};
+    win.$tw.modules.titles["$:/plugins/tiddly-excalidraw/editor.js"].exports = {
+      mountEditor: (overlay: HTMLElement, props: { onClose(): void }) => {
+        close = props.onClose;
+        remount = () => {
+          overlay.innerHTML = '<div tabindex="0"></div><div data-editing-slot></div>';
+          overlay.lastElementChild!.dispatchEvent(new win.Event("tiddly:editing-change", { bubbles: true }));
+        };
+        remount();
+        return () => (overlay.innerHTML = "");
+      },
+    };
+    const drawing = { type: "application/vnd.excalidraw+json", text: '{"type":"excalidraw","elements":[]}' };
+    act(() => $tw.wiki.addTiddler({ title: "Sketch", ...drawing }));
+    openNote(iframeWin, "Sketch");
+    await user.click(
+      await waitFor(() => {
+        const preview = doc.querySelector<HTMLElement>(".tiddly-excalidraw-empty");
+        expect(preview).toBeTruthy();
+        return preview!;
+      }),
+    );
+    const overlay = () => doc.querySelector<HTMLElement>(".tiddly-excalidraw-overlay");
+    const inBar = () => overlay()?.querySelector("[data-editing-slot]")?.textContent ?? "";
+    expect(reported()).toBe("Sketch");
+
+    await peerEdits("Sketch");
+    await waitFor(() => expect(inBar()).toMatch(NOTICE));
+    expect(inBar()).toContain("Changes here do not merge");
+
+    await user.click(overlay()!.querySelector<HTMLElement>("[tabindex]")!);
+    act(remount);
+    await waitFor(() => expect(inBar()).toMatch(NOTICE));
+    expect(reported()).toBe("Sketch");
+
+    await act(async () => {
+      $tw.wiki.addTiddler({ title: "Plan of the house", ...drawing });
+      $tw.wiki.deleteTiddler("Sketch");
+    });
+    await waitFor(() => expect(reported()).toBe("Plan of the house"));
+    await waitFor(() => expect(inBar()).toBe(""));
+    await peerEdits("Plan of the house");
+    await waitFor(() => expect(inBar()).toMatch(NOTICE));
+
+    act(() => close());
+    expect(overlay()).toBeNull();
+    await waitFor(() => expect(reported()).toBeNull());
+    openNote(iframeWin, "Plan of the house");
+    const above = () => doc.querySelector('.tc-tiddler-frame [role="status"]')?.textContent;
+    await waitFor(() => expect(above()).toContain("Changes here do not merge"));
     post.mockRestore();
   });
 });

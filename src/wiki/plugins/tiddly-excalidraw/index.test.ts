@@ -20,6 +20,7 @@ const damaged = JSON.stringify({ elements: [rect, null] });
 const renderWithStandInWiki = (text: string) => {
   const { window } = new JSDOM("<div id=root></div>");
   vi.stubGlobal("window", window);
+  vi.stubGlobal("Event", window.Event);
   vi.stubGlobal("MutationObserver", window.MutationObserver);
   vi.stubGlobal("HTMLButtonElement", window.HTMLButtonElement);
   const tiddlers = new Map([["D", { fields: { title: "D", type: EXCALIDRAW_TYPE, text } }]]);
