@@ -2,11 +2,15 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { CONFIRM_EVENT, type ConfirmEvent } from "../lib/confirm";
 import { AgentDock } from "./agent-dock";
 import { createAgentStore } from "./agent-store";
 import type { AiRunOptions, AiRunResult, TiddlyAiApi } from "./client";
 
-type PendingRun = { options: Omit<AiRunOptions, "cwd">; resolve: (result: AiRunResult) => void };
+type PendingRun = {
+  options: Omit<AiRunOptions, "cwd">;
+  resolve: (result: AiRunResult) => void;
+};
 
 const fakeApi = (codexAvailable = true) => {
   const runs: PendingRun[] = [];
@@ -100,7 +104,12 @@ describe("AgentDock", () => {
     expect(chat.getByRole("status", { name: "Working" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /^AI Agents/ }).querySelector('[role="status"]')).toBeTruthy();
     await act(async () =>
-      runs[0].resolve({ text: "Done.", providerSessionId: "s1", costUsd: null, editedFiles: false }),
+      runs[0].resolve({
+        text: "Done.",
+        providerSessionId: "s1",
+        costUsd: null,
+        editedFiles: false,
+      }),
     );
     expect(chat.getByText("Done.")).toBeTruthy();
     expect(screen.queryAllByRole("status")).toHaveLength(0);
@@ -124,12 +133,96 @@ describe("AgentDock", () => {
     expect(windows().map((window) => window.getAttribute("aria-label"))).toEqual(["Chat 1"]);
   });
 
-  it("deletes chats from the list", async () => {
+  it("asks before it deletes a chat from the list", async () => {
+    let answer: (confirmed: boolean) => void = () => {};
+    const ask = (event: Event) => {
+      event.preventDefault();
+      answer = (event as ConfirmEvent).detail.answer;
+    };
+    window.addEventListener(CONFIRM_EVENT, ask);
     const { user } = setup();
     await newChat(user);
     await user.click(list().getByRole("button", { name: "Delete Chat 1" }));
+    await act(async () => answer(false));
+    expect(windows()).toHaveLength(1);
+    await user.click(list().getByRole("button", { name: "Delete Chat 1" }));
+    await act(async () => answer(true));
     expect(windows()).toHaveLength(0);
     expect(list().queryAllByRole("listitem")).toHaveLength(0);
+    window.removeEventListener(CONFIRM_EVENT, ask);
+  });
+
+  it("follows the answer unless the user scrolled up, and always on the user's own send", async () => {
+    const { runs, user } = setup();
+    const chat = await newChat(user);
+    const box = chat.getByPlaceholderText(/ask the agent/i);
+    const log = chat.getByRole("log");
+    let height = 1000;
+    Object.defineProperties(log, {
+      scrollHeight: { get: () => height },
+      clientHeight: { get: () => 300 },
+    });
+    const stream = (text: string) => {
+      height += 100;
+      act(() => runs[0].options.onEvent?.({ kind: "textDelta", text }));
+    };
+    await user.type(box, "long{Enter}");
+    stream("one");
+    expect(log.scrollTop).toBe(height);
+    log.scrollTop = 0;
+    fireEvent.scroll(log);
+    stream("two");
+    expect(log.scrollTop).toBe(0);
+    await act(async () =>
+      runs[0].resolve({
+        text: "ok",
+        providerSessionId: "s",
+        costUsd: null,
+        editedFiles: false,
+      }),
+    );
+    await user.type(box, "again{Enter}");
+    expect(log.scrollTop).toBe(height);
+  });
+
+  describe("chat windows that do not fit", () => {
+    const resize = (width: number) =>
+      act(() => {
+        vi.stubGlobal("innerWidth", width);
+        window.dispatchEvent(new Event("resize"));
+      });
+    const names = () => windows().map((window) => window.getAttribute("aria-label"));
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("hides the windows opened longest ago and keeps their drafts", async () => {
+      const { user } = setup();
+      resize(1280);
+      for (let i = 0; i < 3; i++) await newChat(user);
+      await user.type(within(windows()[0]).getByPlaceholderText(/ask the agent/i), "keep me");
+      await newChat(user);
+      expect(names()).toEqual(["Chat 2", "Chat 3", "Chat 4"]);
+      await user.click(list().getByRole("button", { name: "Chat 1" }));
+      expect(names()).toEqual(["Chat 1", "Chat 3", "Chat 4"]);
+      expect(within(windows()[0]).getByDisplayValue("keep me")).toBeTruthy();
+      resize(1600);
+      expect(names()).toEqual(["Chat 1", "Chat 2", "Chat 3", "Chat 4"]);
+    });
+
+    it("shows one full-width chat on a phone", async () => {
+      vi.stubGlobal("matchMedia", () => ({
+        matches: true,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }));
+      const { user } = setup();
+      await newChat(user);
+      await newChat(user);
+      expect(names()).toEqual(["Chat 2"]);
+      expect(windows()[0].className).toContain("inset-x-0");
+      expect(within(windows()[0]).queryByRole("button", { name: "Minimise chat" })).toBeNull();
+      await user.click(within(windows()[0]).getByRole("button", { name: "Close chat" }));
+      expect(names()).toEqual(["Chat 1"]);
+    });
   });
 
   it("opens a chat window when the orchestrator calls open_chat", async () => {
@@ -169,7 +262,9 @@ describe("AgentDock", () => {
     expect(chat.queryByRole("button", { name: "Codex" })).toBeNull();
     await user.click(chat.getByRole("button", { name: "Configure" }));
     const config = within(await screen.findByRole("dialog", { name: "Configure Chat 1" }));
-    const providerSelect = config.getByRole("combobox", { name: "Provider" }) as HTMLSelectElement;
+    const providerSelect = config.getByRole("combobox", {
+      name: "Provider",
+    }) as HTMLSelectElement;
     expect(providerSelect.value).toBe("claude");
     await user.selectOptions(providerSelect, "Codex");
     await user.keyboard("{Escape}");
@@ -183,7 +278,9 @@ describe("AgentDock", () => {
     expect(orchestratorPanel().getByText(/set in Agent settings/)).toBeTruthy();
 
     await user.click(screen.getByRole("button", { name: "Agent settings" }));
-    const orchestratorSelect = screen.getByRole("combobox", { name: "Orchestrator provider" }) as HTMLSelectElement;
+    const orchestratorSelect = screen.getByRole("combobox", {
+      name: "Orchestrator provider",
+    }) as HTMLSelectElement;
     expect(orchestratorSelect.value).toBe("claude");
     await user.selectOptions(orchestratorSelect, "Codex");
     expect(onOrchestratorProvider).toHaveBeenCalledWith("codex");
@@ -193,20 +290,39 @@ describe("AgentDock", () => {
     const { api, runs, user } = setup();
     const prices = { input: 1, output: 5, cacheWrite: null, cacheRead: null };
     api.hostedModels = vi.fn(async () => [
-      { id: "luna", provider: "anthropic", tier: "sync" as const, locked: false, list: prices, tiddly: prices },
-      { id: "big", provider: "openai", tier: "pro" as const, locked: true, list: prices, tiddly: prices },
+      {
+        id: "luna",
+        provider: "anthropic",
+        tier: "sync" as const,
+        locked: false,
+        list: prices,
+        tiddly: prices,
+      },
+      {
+        id: "big",
+        provider: "openai",
+        tier: "pro" as const,
+        locked: true,
+        list: prices,
+        tiddly: prices,
+      },
     ]);
     const chat = await newChat(user);
     await user.click(chat.getByRole("button", { name: "Configure" }));
     const config = within(await screen.findByRole("dialog"));
     await user.selectOptions(config.getByRole("combobox", { name: "Provider" }), "Tiddly AI");
-    const model = (await config.findByRole("combobox", { name: "Model" })) as HTMLSelectElement;
+    const model = (await config.findByRole("combobox", {
+      name: "Model",
+    })) as HTMLSelectElement;
     expect((config.getByRole("option", { name: "big · Pro" }) as HTMLOptionElement).disabled).toBe(true);
     await user.selectOptions(model, "luna");
     await user.keyboard("{Escape}");
     await user.type(chat.getByPlaceholderText(/ask the agent/i), "hi");
     await user.click(chat.getByRole("button", { name: "Send" }));
-    expect(runs[0].options).toMatchObject({ provider: "hosted", model: "luna" });
+    expect(runs[0].options).toMatchObject({
+      provider: "hosted",
+      model: "luna",
+    });
   });
 
   it("own-key providers list models from the saved key and need one picked", async () => {
@@ -220,14 +336,19 @@ describe("AgentDock", () => {
     expect((chat.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
     await user.click(chat.getByRole("button", { name: "Configure" }));
     await user.selectOptions(
-      await within(await screen.findByRole("dialog")).findByRole("combobox", { name: "Model" }),
+      await within(await screen.findByRole("dialog")).findByRole("combobox", {
+        name: "Model",
+      }),
       "gpt-y",
     );
     await user.keyboard("{Escape}");
     await user.type(chat.getByPlaceholderText(/ask the agent/i), "hi");
     await user.click(chat.getByRole("button", { name: "Send" }));
     expect(api.listModels).toHaveBeenCalledWith("openai");
-    expect(runs[0].options).toMatchObject({ provider: "openai", model: "gpt-y" });
+    expect(runs[0].options).toMatchObject({
+      provider: "openai",
+      model: "gpt-y",
+    });
   });
 
   it("offers an upgrade when a hosted turn is refused for the plan", async () => {
@@ -239,7 +360,13 @@ describe("AgentDock", () => {
     await user.type(chat.getByPlaceholderText(/ask the agent/i), "hi");
     await user.click(chat.getByRole("button", { name: "Send" }));
     expect(chat.queryByRole("button", { name: "Upgrade" })).toBeNull();
-    act(() => runs[0].options.onEvent?.({ kind: "quota", remaining: 0, upgradeRequired: true }));
+    act(() =>
+      runs[0].options.onEvent?.({
+        kind: "quota",
+        remaining: 0,
+        upgradeRequired: true,
+      }),
+    );
     expect(chat.getByText("This needs the Sync or Pro plan.")).toBeTruthy();
     await user.click(chat.getByRole("button", { name: "Upgrade" }));
     expect(post).toHaveBeenCalledWith({ type: "tiddly:open-settings", tab: "ai" }, "*");
@@ -260,12 +387,22 @@ describe("AgentDock", () => {
     await user.type(chat.getByPlaceholderText(/ask the agent/i), "Plan the board");
     await user.click(chat.getByRole("button", { name: "Send" }));
     const reply = 'Which view?\n```options\n{"question":"View?","options":["Kanban","List"]}\n```';
-    await act(async () => runs[0].resolve({ text: reply, providerSessionId: "s1", costUsd: null, editedFiles: false }));
+    await act(async () =>
+      runs[0].resolve({
+        text: reply,
+        providerSessionId: "s1",
+        costUsd: null,
+        editedFiles: false,
+      }),
+    );
     expect(chat.getByText("Which view?")).toBeTruthy();
     expect(chat.queryByText(/```options/)).toBeNull();
     await user.click(chat.getByRole("radio", { name: "Kanban" }));
     await user.click(chat.getByRole("button", { name: "Submit" }));
-    expect(runs[1].options).toMatchObject({ prompt: "View?: Kanban", resumeSessionId: "s1" });
+    expect(runs[1].options).toMatchObject({
+      prompt: "View?: Kanban",
+      resumeSessionId: "s1",
+    });
     expect(chat.getAllByRole("radio").every((radio) => radio.matches(":disabled"))).toBe(true);
   });
 
@@ -274,7 +411,9 @@ describe("AgentDock", () => {
     const chat = await newChat(user);
     await user.click(chat.getByRole("button", { name: "Configure" }));
     await user.selectOptions(
-      within(await screen.findByRole("dialog")).getByRole("combobox", { name: "Provider" }),
+      within(await screen.findByRole("dialog")).getByRole("combobox", {
+        name: "Provider",
+      }),
       "Codex",
     );
     await user.keyboard("{Escape}");
@@ -371,7 +510,11 @@ describe("AgentDock", () => {
     });
 
     it("collapses on a phone when a note opens, because the dock would cover the note", async () => {
-      vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+      vi.stubGlobal("matchMedia", () => ({
+        matches: true,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }));
       const { onOpenNote, user } = waiting([{ title: "Old task", chatId: "gone" }]);
       await expandDock(user);
       await user.click(screen.getByRole("button", { name: "Old task" }));
@@ -408,7 +551,11 @@ describe("AgentDock", () => {
   });
 
   it("collapses on a phone when the board opens, because it would cover the board", async () => {
-    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
     const { api } = fakeApi();
     const store = createAgentStore(api);
     render(<AgentDock api={api} onOpenBoard={vi.fn()} onOrchestratorProvider={vi.fn()} store={store} />);

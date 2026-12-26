@@ -25,6 +25,8 @@ export interface AgentChat {
   running: boolean;
   /** Shown as a window in the dock. */
   open: boolean;
+  /** Higher means opened more recently; the dock hides the oldest windows when space runs out. */
+  openedAt: number;
   /** Window collapsed to its header. */
   minimized: boolean;
 }
@@ -87,7 +89,11 @@ export const openChatRequest = (
   const title = typeof input.title === "string" ? input.title.trim() : "";
   if (!title) return null;
   const provider = input.provider === "claude" || input.provider === "codex" ? input.provider : undefined;
-  return { title, prompt: typeof input.prompt === "string" ? input.prompt : "", provider };
+  return {
+    title,
+    prompt: typeof input.prompt === "string" ? input.prompt : "",
+    provider,
+  };
 };
 
 /**
@@ -97,6 +103,7 @@ export const openChatRequest = (
 export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = {}) => {
   let chats: AgentChat[] = [];
   let nextId = 0;
+  let opened = 0;
   const listeners = new Set<() => void>();
   const controllers = new Map<string, AbortController>();
   /** Messages waiting for a busy chat's turn to end. */
@@ -163,6 +170,7 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
         providerSessionId,
         running: false,
         open: previous?.open ?? kind === "chat",
+        openedAt: previous?.openedAt ?? ++opened,
         minimized: previous?.minimized ?? false,
       };
       chats = kind === "orchestrator" ? [chat, ...chats.filter((entry) => entry.id !== id)] : [...chats, chat];
@@ -192,7 +200,12 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
       listeners.forEach((listener) => listener());
     },
     setOpen: (id: string, open: boolean) =>
-      update(id, (chat) => ({ ...chat, open, minimized: open ? false : chat.minimized })),
+      update(id, (chat) => ({
+        ...chat,
+        open,
+        minimized: open ? false : chat.minimized,
+        openedAt: open ? ++opened : chat.openedAt,
+      })),
     setMinimized: (id: string, minimized: boolean) => update(id, (chat) => ({ ...chat, minimized })),
     /** Sessions belong to one provider, so switching starts a new conversation. */
     setProvider: (id: string, provider: AiProvider, model?: string) => {
@@ -210,7 +223,11 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
     setModel: (id: string, model: string) => update(id, (chat) => ({ ...chat, model, upgradeRequired: false })),
     clear: (id: string) => {
       store.stop(id);
-      update(id, (chat) => ({ ...chat, messages: [], providerSessionId: undefined }));
+      update(id, (chat) => ({
+        ...chat,
+        messages: [],
+        providerSessionId: undefined,
+      }));
     },
     stop: (id: string) => controllers.get(id)?.abort(),
     send: async (id: string, prompt: string): Promise<void> => {
@@ -237,7 +254,11 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
           chatTools: true,
           signal: controller.signal,
           onEvent: (event) => {
-            if (event.kind === "textDelta") updateReply(id, (reply) => ({ ...reply, text: reply.text + event.text }));
+            if (event.kind === "textDelta")
+              updateReply(id, (reply) => ({
+                ...reply,
+                text: reply.text + event.text,
+              }));
             if (event.kind === "quota" && event.upgradeRequired)
               update(id, (current) => ({ ...current, upgradeRequired: true }));
             if (event.kind !== "toolUse") return;
@@ -248,7 +269,10 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
               const opening = openChatRequest(event);
               if (opening) {
                 label = `Opened chat ${opening.title}`;
-                const opened = store.addChat({ title: opening.title, provider: opening.provider ?? chat.provider });
+                const opened = store.addChat({
+                  title: opening.title,
+                  provider: opening.provider ?? chat.provider,
+                });
                 if (opening.prompt.trim()) void store.send(opened, opening.prompt);
               }
             }
@@ -258,7 +282,10 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
               label = delivered ? `Message to ${delivered}` : `Message to ${to} (no such chat)`;
             }
             if (tool === "add_task" || tool === "update_task") label = boardToolLabel(tool, input);
-            updateReply(id, (reply) => ({ ...reply, tools: [...reply.tools, label] }));
+            updateReply(id, (reply) => ({
+              ...reply,
+              tools: [...reply.tools, label],
+            }));
             if (tool) options.onToolUse?.(find(id) ?? chat, tool, input);
           },
         });
@@ -269,7 +296,10 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
         }));
         updateReply(id, (reply) => ({ ...reply, text: result.text }));
       } catch (error) {
-        updateReply(id, (reply) => ({ ...reply, error: error instanceof Error ? error.message : String(error) }));
+        updateReply(id, (reply) => ({
+          ...reply,
+          error: error instanceof Error ? error.message : String(error),
+        }));
       } finally {
         controllers.delete(id);
         update(id, (current) => ({ ...current, running: false }));

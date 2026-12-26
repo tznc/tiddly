@@ -2,6 +2,8 @@ import { ChevronUp, Minus, SendHorizontal, Settings2, Square, SquareKanban, Tras
 import {
   Fragment,
   useEffect,
+  useLayoutEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type DragEvent,
@@ -17,6 +19,7 @@ import { Spinner } from "../components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
 import { cn } from "../lib/utils";
 import { useIsMobile } from "../hooks/use-mobile";
+import { confirmInWiki } from "../lib/confirm";
 import type { AgentChat, AgentStore } from "./agent-store";
 import type { AiProvider, AiProviderStatus, ByokProvider, TiddlyAiApi } from "./client";
 import { OptionsCard } from "./options-card";
@@ -76,6 +79,23 @@ const reorderProps = (store: AgentStore, chat: AgentChat) =>
         },
       };
 
+const DOCK_WIDTH = 300;
+const WINDOW_WIDTH = 280;
+/** The dock's `right-4` and the `gap-2` before each window. */
+const DOCK_MARGIN = 16;
+const WINDOW_GAP = 8;
+
+const subscribeResize = (onChange: () => void) => {
+  window.addEventListener("resize", onChange);
+  return () => window.removeEventListener("resize", onChange);
+};
+
+/** How many chat windows fit left of the dock. */
+const useWindowRoom = () =>
+  useSyncExternalStore(subscribeResize, () =>
+    Math.max(1, Math.floor((window.innerWidth - DOCK_MARGIN - DOCK_WIDTH) / (WINDOW_WIDTH + WINDOW_GAP))),
+  );
+
 /** Caches one `status()` call per provider for every pane. */
 const useProviderStatus = (api: TiddlyAiApi, provider: AiProvider) => {
   const [statuses, setStatuses] = useState<Partial<Record<AiProvider, AiProviderStatus>>>({});
@@ -86,7 +106,10 @@ const useProviderStatus = (api: TiddlyAiApi, provider: AiProvider) => {
       (status) => !cancelled && setStatuses((prev) => ({ ...prev, [provider]: status })),
       (error: unknown) =>
         !cancelled &&
-        setStatuses((prev) => ({ ...prev, [provider]: { available: false, version: null, error: String(error) } })),
+        setStatuses((prev) => ({
+          ...prev,
+          [provider]: { available: false, version: null, error: String(error) },
+        })),
     );
     return () => {
       cancelled = true;
@@ -203,7 +226,24 @@ function ChatConfigDialog({
 }
 
 /** A chat's status line, messages and composer; shown in a window, or inside the dock for the orchestrator. */
-function ChatBody({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; chat: AgentChat }): ReactElement {
+function ChatBody({
+  api,
+  store,
+  chat,
+  hidden = false,
+}: {
+  api: TiddlyAiApi;
+  store: AgentStore;
+  chat: AgentChat;
+  /** The window has no room. It stays mounted to keep the draft. */
+  hidden?: boolean;
+}): ReactElement {
+  const log = useRef<HTMLDivElement>(null);
+  /** New content scrolls into view while the user is at the end of the messages. */
+  const following = useRef(true);
+  useLayoutEffect(() => {
+    if (following.current && log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [chat.messages, chat.running, chat.upgradeRequired, hidden]);
   const [draft, setDraft] = useState("");
   const status = useProviderStatus(api, chat.provider);
   const provider = PROVIDERS.find((entry) => entry.id === chat.provider) ?? PROVIDERS[0];
@@ -214,6 +254,7 @@ function ChatBody({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; c
   const send = (event: FormEvent) => {
     event.preventDefault();
     if (!draft.trim() || blocked || chat.running) return;
+    following.current = true;
     void store.send(chat.id, draft.trim());
     setDraft("");
   };
@@ -231,7 +272,14 @@ function ChatBody({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; c
           Clear
         </button>
       </div>
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-2 text-[12.5px] leading-[1.5]">
+      <div
+        className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-2 text-[12.5px] leading-[1.5]"
+        onScroll={({ currentTarget: { scrollHeight, scrollTop, clientHeight } }) => {
+          following.current = scrollHeight - scrollTop - clientHeight < 40;
+        }}
+        ref={log}
+        role="log"
+      >
         {unavailable && (
           <div className="text-muted-foreground">
             {provider.cli ? (
@@ -294,7 +342,10 @@ function ChatBody({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; c
                   {questions.length > 0 && (
                     <OptionsCard
                       disabled={chat.running || !isLast}
-                      onSubmit={(answer) => void store.send(chat.id, answer)}
+                      onSubmit={(answer) => {
+                        following.current = true;
+                        void store.send(chat.id, answer);
+                      }}
                       questions={questions}
                     />
                   )}
@@ -364,16 +415,33 @@ function ChatBody({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; c
   );
 }
 
-function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; chat: AgentChat }): ReactElement {
+function ChatWindow({
+  api,
+  store,
+  chat,
+  phone,
+  hidden,
+}: {
+  api: TiddlyAiApi;
+  store: AgentStore;
+  chat: AgentChat;
+  /** Full width over the dock, with no minimised state. */
+  phone: boolean;
+  hidden: boolean;
+}): ReactElement {
   const [configuring, setConfiguring] = useState(false);
+  const toggleMinimized = () => !phone && store.setMinimized(chat.id, !chat.minimized);
 
   return (
     <section
       aria-label={chat.title}
       className={cn(
-        "pointer-events-auto flex w-[280px] flex-col overflow-hidden rounded-t-lg border border-b-0 border-border bg-background shadow-lg",
+        "pointer-events-auto flex-col overflow-hidden rounded-t-lg border border-b-0 border-border bg-background shadow-lg",
+        phone ? "fixed inset-x-0 bottom-0" : "w-[280px]",
         !chat.minimized && "h-[440px] max-h-[calc(100vh-4rem)]",
+        hidden ? "hidden" : "flex",
       )}
+      hidden={hidden}
     >
       <header
         className="flex min-h-9 shrink-0 cursor-grab items-center gap-1 border-b border-border bg-muted/40 px-1.5 text-xs"
@@ -381,7 +449,7 @@ function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore;
       >
         <button
           className="flex min-w-0 flex-1 items-center gap-1 self-stretch text-left"
-          onClick={() => store.setMinimized(chat.id, !chat.minimized)}
+          onClick={toggleMinimized}
           type="button"
         >
           <span className="truncate font-medium">{chat.title}</span>
@@ -398,15 +466,17 @@ function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore;
           <Settings2 />
         </Button>
         <ChatConfigDialog api={api} chat={chat} onOpenChange={setConfiguring} open={configuring} store={store} />
-        <Button
-          aria-label={chat.minimized ? "Expand chat" : "Minimise chat"}
-          size="icon"
-          onClick={() => store.setMinimized(chat.id, !chat.minimized)}
-          type="button"
-          variant="ghost"
-        >
-          {chat.minimized ? <ChevronUp /> : <Minus />}
-        </Button>
+        {!phone && (
+          <Button
+            aria-label={chat.minimized ? "Expand chat" : "Minimise chat"}
+            size="icon"
+            onClick={toggleMinimized}
+            type="button"
+            variant="ghost"
+          >
+            {chat.minimized ? <ChevronUp /> : <Minus />}
+          </Button>
+        )}
         <Button
           aria-label="Close chat"
           size="icon"
@@ -417,7 +487,7 @@ function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore;
           <X />
         </Button>
       </header>
-      {!chat.minimized && <ChatBody api={api} chat={chat} store={store} />}
+      {!chat.minimized && <ChatBody api={api} chat={chat} hidden={hidden} store={store} />}
     </section>
   );
 }
@@ -453,6 +523,19 @@ export function AgentDock({
   const orchestrator = chats.find((chat) => chat.kind === "orchestrator");
   const orchestratorProvider = orchestrator?.provider;
   const others = chats.filter((chat) => chat.kind !== "orchestrator");
+  const room = useWindowRoom();
+  // A phone has no minimised windows: they would cover the dock's bar.
+  const windows = others.filter((chat) => chat.open && !(isMobile && chat.minimized));
+  const shown = new Set([...windows].sort((a, b) => b.openedAt - a.openedAt).slice(0, isMobile ? 1 : room));
+
+  const deleteChat = async ({ id, title }: AgentChat) => {
+    const confirmed = await confirmInWiki({
+      title: `Delete “${title}”?`,
+      text: "You cannot get this chat and its messages back.",
+      action: "Delete chat",
+    });
+    if (confirmed) store.deleteChat(id);
+  };
 
   // Chats end with the page and ids start again, so the title has to match too.
   const openTask = ({ title, chatId }: { title: string; chatId: string }) => {
@@ -597,8 +680,8 @@ export function AgentDock({
                   <Button
                     aria-label={`Delete ${chat.title}`}
                     size="icon"
-                    className="opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
-                    onClick={() => store.deleteChat(chat.id)}
+                    className="opacity-0 focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
+                    onClick={() => void deleteChat(chat)}
                     type="button"
                     variant="ghost"
                   >
@@ -623,11 +706,9 @@ export function AgentDock({
           </>
         )}
       </div>
-      {others
-        .filter((chat) => chat.open)
-        .map((chat) => (
-          <ChatWindow api={api} chat={chat} key={chat.id} store={store} />
-        ))}
+      {windows.map((chat) => (
+        <ChatWindow api={api} chat={chat} hidden={!shown.has(chat)} key={chat.id} phone={isMobile} store={store} />
+      ))}
     </div>
   );
 }

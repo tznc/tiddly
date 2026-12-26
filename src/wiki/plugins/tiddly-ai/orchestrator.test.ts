@@ -38,6 +38,7 @@ const chat = (overrides: Partial<AgentChat> = {}): AgentChat => ({
   messages: [{ role: "user", text: "hi", tools: [] }],
   providerSessionId: "s1",
   running: false,
+  openedAt: 1,
   minimized: false,
   open: false,
   ...overrides,
