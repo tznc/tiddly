@@ -172,9 +172,10 @@ function Palette({ navigate }: PaletteProps): ReactElement {
     ...noteTypes.map((type) => ({ id: `new:${type.id}`, label: type.command, run: () => create(type) })),
     ...(canPublish() ? [{ id: "publish", label: PUBLISH_LABEL, run: openPublish }] : []),
   ].filter((action) => matches(action.label));
+  const notes = visibleSemantic.length > 0 ? visibleSemantic : visibleLexical;
   // A new query or new results start at the top, or further down if the highlighted row is there.
   const listRef = useRef<HTMLDivElement>(null);
-  const results = (visibleSemantic.length > 0 ? visibleSemantic : visibleLexical).map((note) => note.title).join("\n");
+  const results = notes.map((note) => note.title).join("\n");
   useLayoutEffect(() => {
     const list = listRef.current;
     if (!list) return;
@@ -185,14 +186,21 @@ function Palette({ navigate }: PaletteProps): ReactElement {
     return () => cancelAnimationFrame(frame);
   }, [query, results]);
   const pendingOptions = pending?.options?.(target, query) ?? [];
+  // A note whose title matches comes before "New…", so Enter opens it.
+  const notesFirst = lowered !== "" && notes.some(inTitle);
 
   // Every row's value, in the order shown.
+  const pageValues = pageCommands.map((command) => command.id);
+  const actionValues = actions.map((action) => action.id);
+  const noteValues = notes.map((note) => noteValue(note.title));
   const rowValues = (
     pending
       ? pendingOptions.map((option) => option.label)
       : [
-          ...[...tiddlerCommands, ...appCommands, ...pageCommands, ...actions].map((row) => row.id),
-          ...(visibleSemantic.length > 0 ? visibleSemantic : visibleLexical).map((note) => noteValue(note.title)),
+          ...[...tiddlerCommands, ...appCommands].map((command) => command.id),
+          ...(notesFirst
+            ? [...noteValues, ...pageValues, ...actionValues]
+            : [...pageValues, ...actionValues, ...noteValues]),
         ]
   ).map((value) => value.trim());
 
@@ -221,6 +229,42 @@ function Palette({ navigate }: PaletteProps): ReactElement {
   const itemCls =
     "cmdk-item flex items-center gap-2 h-8 max-md:h-[44px] px-2 rounded-md text-[13px] text-foreground/85 cursor-pointer" +
     " select-none outline-none data-[selected=true]:bg-foreground/[0.06] data-[selected=true]:text-foreground";
+
+  const pagesGroup = pageCommands.length > 0 && (
+    <Command.Group heading="Go to" className={groupCls}>
+      {pageCommands.map((command) => (
+        <Command.Item
+          key={command.id}
+          className={itemCls}
+          value={command.id}
+          onSelect={() => {
+            command.run(target);
+            closeAndReset();
+          }}
+        >
+          <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">{command.label}</span>
+        </Command.Item>
+      ))}
+    </Command.Group>
+  );
+
+  const actionsGroup = actions.length > 0 && (
+    <Command.Group heading="Actions" className={groupCls}>
+      {actions.map((action) => (
+        <Command.Item
+          key={action.id}
+          className={itemCls}
+          value={action.id}
+          onSelect={() => {
+            action.run();
+            closeAndReset();
+          }}
+        >
+          <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">{action.label}</span>
+        </Command.Item>
+      ))}
+    </Command.Group>
+  );
 
   /** One line: title, then the note's words (or the excerpt that matched), then its tags. */
   const noteRow = (title: string, excerpt?: string) => {
@@ -363,49 +407,15 @@ function Palette({ navigate }: PaletteProps): ReactElement {
                     ))}
                   </Command.Group>
                 )}
-                {pageCommands.length > 0 && (
-                  <Command.Group heading="Go to" className={groupCls}>
-                    {pageCommands.map((command) => (
-                      <Command.Item
-                        key={command.id}
-                        className={itemCls}
-                        value={command.id}
-                        onSelect={() => {
-                          command.run(target);
-                          closeAndReset();
-                        }}
-                      >
-                        <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
-                          {command.label}
-                        </span>
-                      </Command.Item>
-                    ))}
-                  </Command.Group>
-                )}
-                {actions.length > 0 && (
-                  <Command.Group heading="Actions" className={groupCls}>
-                    {actions.map((action) => (
-                      <Command.Item
-                        key={action.id}
-                        className={itemCls}
-                        value={action.id}
-                        onSelect={() => {
-                          action.run();
-                          closeAndReset();
-                        }}
-                      >
-                        <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
-                          {action.label}
-                        </span>
-                      </Command.Item>
-                    ))}
-                  </Command.Group>
-                )}
+                {!notesFirst && pagesGroup}
+                {!notesFirst && actionsGroup}
                 <Command.Group heading="Notes" className={groupCls}>
                   {visibleSemantic.length > 0
                     ? visibleSemantic.map((entry) => noteRow(entry.title, entry.snippet))
                     : visibleLexical.map((entry) => noteRow(entry.title))}
                 </Command.Group>
+                {notesFirst && pagesGroup}
+                {notesFirst && actionsGroup}
               </>
             )}
             {!pending && searching && (

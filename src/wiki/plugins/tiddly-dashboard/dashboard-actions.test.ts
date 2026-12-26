@@ -61,6 +61,14 @@ describe("dashboard actions", () => {
     expect(text("Shop")).toBe("S");
   });
 
+  it("refuses the name of a built-in page, in any case", () => {
+    add("Reading", { tags: "$:/tags/Dashboard", text: "T" });
+    for (const name of ["Home", "inbox", " CALENDAR ", "Reminders", "Archive"]) {
+      expect(renameDashboard(wiki, "Reading", name)).toBe(`“${name.trim()}” already exists. Choose another name.`);
+    }
+    expect(text("Reading")).toBe("T");
+  });
+
   it("copies a dashboard's text as it is, and Home as the tiles it shows now", () => {
     add("Reading", { tags: "$:/tags/Dashboard", text: "Words\n\n<$tiddly-dashboard/>" });
     expect(duplicateDashboard(wiki, "Reading", [])).toBe("Reading copy");
