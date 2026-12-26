@@ -10,7 +10,7 @@ import { org } from "@orgajs/cm-lang";
 const hideKeywords = (text: string): string =>
   text.replace(/^(\*+[ \t]+)(\p{L})/gmu, (_, stars: string, letter: string) => stars + ".".repeat(letter.length));
 
-export const orgLanguage = () => {
+const build = () => {
   const support = org();
   const { parser } = support.language;
   const createParse = parser.createParse.bind(parser);
@@ -26,3 +26,8 @@ export const orgLanguage = () => {
   };
   return support;
 };
+
+let language: ReturnType<typeof org> | undefined;
+
+/** Built once: every `org()` has the same parser, so each further change would add to the last. */
+export const orgLanguage = () => (language ??= build());
