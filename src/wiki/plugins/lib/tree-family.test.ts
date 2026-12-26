@@ -31,6 +31,20 @@ describe("cardsOf", () => {
     expect(cardsOf(trees, "One.a")).toEqual([]);
   });
 
+  it("goes down into a card that is a tree of its own", () => {
+    const nested = wiki({
+      Book: null,
+      Part: ["Book", "Book"],
+      Deep: ["Part", "Part"],
+      Deeper: ["Deep", "Deep"],
+      Loop: ["Deeper", "Deeper"],
+      Book2: ["Loop", "Loop"],
+    });
+    expect(cardsOf(nested, "Book").sort()).toEqual(["Book2", "Deep", "Deeper", "Loop", "Part"]);
+    const circle = wiki({ A: ["B", "B"], B: ["A", "A"] });
+    expect(cardsOf(circle, "A")).toEqual(["B"]);
+  });
+
   it("gives a plain or missing note nothing", () => {
     expect(cardsOf(trees, "Plain")).toEqual([]);
     expect(cardsOf(trees, "Nowhere")).toEqual([]);

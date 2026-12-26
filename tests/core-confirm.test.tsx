@@ -179,6 +179,46 @@ describe("questions that TiddlyWiki core asks", () => {
     expect(cardTitles(wikiOf)).toEqual([]);
   });
 
+  const cardDraft = (title: string, parent: string) => ({
+    title: `Draft of '${title}'`,
+    "draft.of": title,
+    "draft.title": title,
+    text: "typed",
+    "tree-root": "Book",
+    "tree-parent": parent,
+  });
+
+  it("keeps a card that was moved away while its draft was open", async () => {
+    const moved = { title: "Moved", text: "keep me", "tree-root": "Book", "tree-parent": "Book" };
+    const { answer, iframeQueries, send, wikiOf } = await openWith(
+      [...tree(), moved, cardDraft("Moved", "Book/Card 1"), cardDraft("Book/Card 2", "Book/Card 1")],
+      WITHOUT_TRASH,
+    );
+    send("tm-delete-tiddler", "Book/Card 1");
+    await iframeQueries.findByText(/^Its card goes with it\./);
+    await answer("Delete “Book/Card 1”?", "Delete note");
+    await waitFor(() => expect(cardTitles(wikiOf)).toEqual(["Draft of 'Moved'", "Moved"]));
+  });
+
+  it("deletes and copies the cards of a tree inside a tree", async () => {
+    const nested = [
+      { title: "Book", tags: "$:/tags/TreeRoot" },
+      { title: "Part", tags: "$:/tags/TreeRoot", "tree-root": "Book", "tree-parent": "Book" },
+      { title: "Deep", text: "deep", "tree-root": "Part", "tree-parent": "Part" },
+    ];
+    const { answer, iframeQueries, iframeWin, send, wikiOf } = await openWith(nested, WITHOUT_TRASH);
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    findNavigator($tw.rootWidget)?.dispatchEvent({ type: "tm-new-tiddler", param: "Book" });
+    send("tm-save-tiddler", wikiOf.findDraft("Book 1"));
+    expect(wikiOf.getTiddler("Part 1").fields["tree-root"]).toBe("Book 1");
+    expect(wikiOf.getTiddler("Deep 1").fields).toMatchObject({ "tree-root": "Part 1", "tree-parent": "Part 1" });
+
+    send("tm-delete-tiddler", "Book");
+    await iframeQueries.findByText(/^Its 2 cards go with it\./);
+    await answer("Delete “Book”?", "Delete note");
+    await waitFor(() => expect(cardTitles(wikiOf)).toEqual(["Deep 1", "Part 1"]));
+  });
+
   it("copies the cards of a clone when the clone is saved, not before", async () => {
     const { send, wikiOf, iframeWin } = await openWith(tree());
     const { $tw } = iframeWin as Window & { $tw?: any };
@@ -228,6 +268,21 @@ describe("questions that TiddlyWiki core asks", () => {
       "tree-parent": "Book/Card 1 1",
     });
     expect(cardTitles(wikiOf)).toHaveLength(6);
+  });
+
+  it("copies the cards when the original gets a new title before the clone is saved", async () => {
+    const { iframeQueries, iframeWin, send, user, wikiOf } = await openWith(tree());
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    send("tm-navigate", "Book");
+    const title = await iframeQueries.findByText("Book", { selector: ".tc-title" });
+    findNavigator($tw.rootWidget)?.dispatchEvent({ type: "tm-new-tiddler", param: "Book" });
+    await user.clear(title);
+    await user.type(title, "Novel{Enter}");
+    await waitFor(() => expect(wikiOf.getTiddler("Novel")).toBeTruthy());
+
+    send("tm-save-tiddler", wikiOf.findDraft("Book 1"));
+    const copies = wikiOf.filterTiddlers("[tree-root[Book 1]]");
+    expect(copies.map((card: string) => wikiOf.getTiddler(card).fields.text).sort()).toEqual(["**two**", "one"]);
   });
 
   it("runs the actions in $action-confirm only after the dialog", async () => {

@@ -1,7 +1,4 @@
-import { cardsOf, repointCard, type TreeWiki } from "../plugins/lib/tree-family";
-
-/** Marks the draft of a clone with the note whose cards it still has to copy. */
-const CLONE_OF = "tree-clone-of";
+import { cardsOf, CLONE_OF_FIELD, repointCard, type TreeWiki } from "../plugins/lib/tree-family";
 
 interface Note {
   fields: Record<string, unknown>;
@@ -35,13 +32,13 @@ export const installTreeClone = ($tw: Tw): void => {
   $tw.hooks.addHook<NewNoteEvent>("th-new-tiddler", (event) => {
     // Core's Clone names the note to copy in `param`.
     if (typeof event.param === "string" && cardsToCopy(event.param).length > 0) {
-      event.paramObject = { ...event.paramObject, [CLONE_OF]: event.param };
+      event.paramObject = { ...event.paramObject, [CLONE_OF_FIELD]: event.param };
     }
     return event;
   });
 
   $tw.hooks.addHook<Note>("th-saving-tiddler", (note) => {
-    const source = String(note.fields[CLONE_OF] ?? "");
+    const source = String(note.fields[CLONE_OF_FIELD] ?? "");
     if (!source) return note;
     const title = String(note.fields.title);
     // A clone saved over its source would give the source each card twice.
@@ -59,6 +56,6 @@ export const installTreeClone = ($tw: Tw): void => {
       const copy = wiki.getTiddler(copies.get(card) ?? "");
       wiki.addTiddler(new $tw.Tiddler(copy, repointCard(copy?.fields ?? {}, copies)));
     }
-    return new $tw.Tiddler(note, { [CLONE_OF]: undefined });
+    return new $tw.Tiddler(note, { [CLONE_OF_FIELD]: undefined });
   });
 };

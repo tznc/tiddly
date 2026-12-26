@@ -1,7 +1,7 @@
 import { followCanvasRename } from "../tiddly-canvas/canvas-wiki";
 import { parseStore, serializeStore, TRASH_STORE_TITLE } from "../tiddly-trash/trash-core";
 import { repointStash } from "./stash-notes";
-import { cardsOf, repointCard } from "./tree-family";
+import { cardsOf, CLONE_OF_FIELD, repointCard } from "./tree-family";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
@@ -20,6 +20,10 @@ export const followRename = (from: string, to: string): void => {
     const card = $tw.wiki.getTiddler(title);
     const pointers = repointCard(card?.fields ?? {}, renamed);
     if (Object.keys(pointers).length > 0) $tw.wiki.addTiddler(new $tw.Tiddler(card, pointers));
+  }
+  for (const draft of $tw.wiki.filterTiddlers(`[all[tiddlers]has[${CLONE_OF_FIELD}]]`)) {
+    const clone = $tw.wiki.getTiddler(draft);
+    if (clone?.fields[CLONE_OF_FIELD] === from) $tw.wiki.addTiddler(new $tw.Tiddler(clone, { [CLONE_OF_FIELD]: to }));
   }
   const trash = $tw.wiki.getTiddler(TRASH_STORE_TITLE);
   const stored = serializeStore(parseStore(String(trash?.fields.text ?? "")));
