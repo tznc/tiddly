@@ -6,7 +6,7 @@
 //! `collection.anki2`. A newer export also holds a stub `collection.anki2`, so the newest
 //! name wins.
 
-use std::{collections::HashMap, fs, io::Read, path::Path};
+use std::{collections::HashMap, fs, io::Read, path::Path, sync::LazyLock};
 
 use rusqlite::{Connection, OptionalExtension};
 
@@ -163,10 +163,9 @@ pub(crate) fn html_lines(html: &str, cloze: bool) -> Vec<String> {
         .collect()
 }
 
-/// Encodes what wikitext would run, as entities that show the same. Every `{` goes, not only `{{`,
-/// because a card drops the cloze wrappers and could join two halves. No `((` stays, which runs
-/// as a filter or a variable. In a cloze field every `(` goes, and `|`, so no deletion can name a
-/// template.
+/// Encodes what wikitext or Markdown would run or link, as entities that show the same. Every `{`
+/// goes, not only `{{`, because a card drops the cloze wrappers and could join two halves. For the
+/// same reason a cloze field loses every `(`, `[`, `$` and `|`.
 fn neutralise(line: &str, cloze: bool) -> String {
     let mut out = String::with_capacity(line.len());
     let mut index = 0;
@@ -174,20 +173,28 @@ fn neutralise(line: &str, cloze: bool) -> String {
         let rest = &line[index..];
         // Entities do not work inside a tag or a web address, so `&amp;` is decoded there.
         // The second `<` of `<<now>>` is no tag.
-        if let Some(part) = tag_or_url(rest).filter(|_| !line[..index].ends_with('<')) {
-            if !part.contains("{{") && !(cloze && part.contains('|')) {
+        if let Some(mut part) = tag_or_url(rest).filter(|_| !line[..index].ends_with('<')) {
+            // A card drops the `}}` of a cloze wrapper, so no tag or address may hold one.
+            if cloze && !part.starts_with('<') {
+                part = part.split("}}").next().unwrap_or(part);
+            }
+            if !part.contains("{{") && !(cloze && (part.contains('|') || part.contains("}}"))) {
                 // A lone `{` could join another once a card drops the cloze wrappers. An entity
                 // would show as typed here, so it is percent encoded.
-                let mut safe = part.replace("&amp;", "&").replace('{', "%7B");
+                // Markdown can split an address, which would leave `$:/` as a system link.
+                let mut safe = part
+                    .replace("&amp;", "&")
+                    .replace('{', "%7B")
+                    .replace("$:", "%24:");
+                if !part.starts_with('<') {
+                    // TiddlyWiki ends a link at a brace, and would read what follows.
+                    safe = safe.replace('}', "%7D");
+                }
                 // An attribute such as `title=((x))` reads a variable. A space keeps a style such
                 // as `calc((1px) * 2)` valid, and a web address needs the percent encoding.
                 let open = if part.starts_with('<') { "( (" } else { "(%28" };
                 while safe.contains("((") {
                     safe = safe.replace("((", open);
-                }
-                // A card drops the `}}` of a cloze wrapper, which could join two halves.
-                if cloze && safe.contains("}}") {
-                    safe = safe.replace('(', "%28");
                 }
                 out.push_str(&safe.replace('`', "&#96;"));
                 index += part.len();
@@ -199,37 +206,66 @@ fn neutralise(line: &str, cloze: bool) -> String {
             index += opener.len();
             continue;
         }
+        let previous = line[..index].chars().next_back();
         index += ch.len_utf8();
         let next = &line[index..];
-        match ch {
+        let encode = match ch {
             // `<b`, `</b` and `<!--` stay: they cannot start a widget or a macro.
-            '<' if !next.starts_with(|c: char| c.is_ascii_alphabetic() || c == '/' || c == '!')
-                || line[..index - 1].ends_with('<') =>
-            {
-                out.push_str("&lt;")
+            '<' => {
+                !next.starts_with(|c: char| c.is_ascii_alphabetic() || c == '/' || c == '!')
+                    || previous == Some('<')
             }
-            '{' => out.push_str("&#123;"),
-            '(' if cloze || line[..index - 1].ends_with('(') => out.push_str("&#40;"),
-            '|' if cloze => out.push_str("&#124;"),
-            '`' => out.push_str("&#96;"),
-            _ => out.push(ch),
+            // `\` starts a pragma or a Markdown escape, `@` a citation.
+            '{' | '`' | '\\' | '@' => true,
+            '|' => cloze,
+            // `((` runs as a filter or a variable, `](` starts a Markdown link or image.
+            '(' => cloze || matches!(previous, Some('(' | ']')),
+            // A link, an image, a progress cookie or a Markdown footnote.
+            '[' => {
+                cloze
+                    || previous == Some('^')
+                    || ["[", "img", "ext", "/]", "%]"]
+                        .iter()
+                        .any(|start| next.starts_with(start))
+            }
+            // `$:/` links to a system tiddler, `$$$` starts a typed block.
+            '$' => cloze || next.starts_with(':') || next.starts_with("$$"),
+            // A Markdown link definition. `::` may separate a cloze hint.
+            ':' => previous == Some(']') && !next.starts_with(':'),
+            // In a tag, `a={{c1::x}}` would read another tiddler.
+            '=' => cloze && next.trim_start().starts_with("{{c"),
+            _ => false,
+        };
+        if ch == '<' && encode {
+            out.push_str("&lt;")
+        } else if encode {
+            out.push_str(&format!("&#{};", u32::from(ch)));
+        } else {
+            out.push(ch);
         }
     }
     out
 }
 
-/// The HTML tag or web address at the start of `text`.
+/// An HTML tag that TiddlyWiki reads as one, or a web address, at the start of `text`.
 fn tag_or_url(text: &str) -> Option<&str> {
     if text.starts_with("http://") || text.starts_with("https://") {
-        return text.split([' ', '<']).next();
+        // Where TiddlyWiki ends a link too: what follows must not pass as part of the address.
+        return text
+            .split(|ch| is_space(ch) || "<[]\"\\|^".contains(ch))
+            .next();
     }
-    let name = text.strip_prefix('<')?;
-    let name = name.strip_prefix('/').unwrap_or(name);
-    if !name.starts_with(|c: char| c.is_ascii_alphabetic()) {
-        return None;
-    }
-    let end = 1 + text[1..].find(['<', '>'])?;
-    text[end..].starts_with('>').then(|| &text[..=end])
+    let end = 1 + text.strip_prefix('<')?.find(['<', '>'])?;
+    // Anything else, such as `<i/x="[[y]]">`, is text to TiddlyWiki, so what it holds would run.
+    static TAG: LazyLock<regex_lite::Regex> = LazyLock::new(|| {
+        regex_lite::Regex::new(concat!(
+            r#"^<(/[A-Za-z][A-Za-z0-9-]*\s*|[A-Za-z][A-Za-z0-9-]*"#,
+            r#"(\s+[^\s\x{FEFF}"'<>/=`]+(\s*=\s*("[^"]*"|'[^']*'|[^\s\x{FEFF}"'<>/=`]+))?)*\s*/?)>$"#
+        ))
+        .expect("valid regex")
+    });
+    let part = &text[..=end];
+    TAG.is_match(part).then_some(part)
 }
 
 /// The `{{c1::` at the start of `text`.
@@ -255,7 +291,11 @@ pub(crate) fn note_text(note: &AnkiNote) -> String {
     let marker = format!("<!--srs:{}-->", card_id(note.id));
     let first = note.fields.first().map(String::as_str).unwrap_or_default();
     if has_cloze(first) {
-        let mut text = format!("{} {marker}", html_lines(first, true).join(" "));
+        let mut question = html_lines(first, true).join(" ");
+        // An opener that nothing closes would run on into a `}}` of a later field.
+        let closed = question.rfind("}}").unwrap_or(0);
+        let open = question.split_off(closed).replace("{{", "&#123;&#123;");
+        let mut text = format!("{question}{open} {marker}");
         for extra in note
             .fields
             .iter()
@@ -318,17 +358,18 @@ pub(crate) fn note_title(note: &AnkiNote) -> String {
         }
     }
     // A title is not parsed, so it shows the characters themselves. `&amp;` goes last.
-    let plain = [
-        ("&#96;", "`"),
-        ("&#123;", "{"),
-        ("&#124;", "|"),
-        ("&#40;", "("),
-        ("&lt;", "<"),
-        ("&gt;", ">"),
-        ("&amp;", "&"),
-    ]
-    .iter()
-    .fold(plain, |text, (from, to)| text.replace(from, to));
+    let number = regex_lite::Regex::new(r"&#([0-9]+);").expect("valid regex");
+    let plain = number.replace_all(&plain, |found: &regex_lite::Captures| {
+        match found[1].parse().ok().and_then(char::from_u32) {
+            Some(ch) => ch.to_string(),
+            None => found[0].to_string(),
+        }
+    });
+    let plain = [("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&")]
+        .iter()
+        .fold(plain.into_owned(), |text, (from, to)| {
+            text.replace(from, to)
+        });
     let plain = strip_cloze(&plain);
     clean_title(&plain, note.id)
 }
@@ -666,7 +707,7 @@ pub(crate) mod tests {
     fn no_double_parenthesis_survives() {
         assert_eq!(
             html_lines("((( [[Secret]get[text]] ))) f(x) &#40;(( x )))", false),
-            ["(&#40;&#40; [[Secret]get[text]] ))) f(x) &#40;(&#40; x )))"]
+            ["(&#40;&#40; &#91;[Secret]get[text]] ))) f(x) &#40;(&#40; x )))"]
         );
         assert_eq!(
             html_lines("<b title=((x)) a='((( f )))'>http://x.test/((y))", false),
@@ -685,6 +726,56 @@ pub(crate) mod tests {
                 .replace("}}", "");
             assert!(!card.contains("(("), "{card}");
         }
+    }
+
+    fn line(field: &str) -> String {
+        html_lines(field, false).join(" ")
+    }
+
+    #[test]
+    fn links_images_cookies_and_citations_stay_text() {
+        assert_eq!(
+            line("[[a|Secret]] [img[x]] [ext[a|javascript:x]] [/] [%] [1/2]"),
+            "&#91;[a|Secret]] &#91;img[x]] &#91;ext[a|javascript:x]] &#91;/] &#91;%] [1/2]"
+        );
+        assert_eq!(
+            line("$:/core [@key] a$$$ $5"),
+            "&#36;:/core [&#64;key] a&#36;$$ $5"
+        );
+    }
+
+    #[test]
+    fn no_pragma_or_markdown_link_survives() {
+        assert_eq!(
+            line("\\import x \\( [a](#b) ![c](d) [e]: #f ^[g]"),
+            "&#92;import x &#92;( [a]&#40;#b) ![c]&#40;d) [e]&#58; #f ^&#91;g]"
+        );
+    }
+
+    #[test]
+    fn what_is_no_tag_or_ends_a_link_does_not_run() {
+        assert_eq!(
+            line("<i/t:\"[[x]]\"> <b class=\"a\" hidden>"),
+            "<i/t:\"&#91;[x]]\"> <b class=\"a\" hidden>"
+        );
+        // A byte order mark is white space to JavaScript, but not between attributes.
+        assert_eq!(line("<i a\u{feff}[[y]]>"), "<i a\u{feff}&#91;[y]]>");
+        assert_eq!(
+            line("http://x.test/[[y]] http://x.test/a}}@k http://x.test/$:/z"),
+            "http://x.test/&#91;[y]] http://x.test/a%7D%7D@k http://x.test/%24:/z"
+        );
+    }
+
+    #[test]
+    fn a_cloze_wrapper_cannot_reach_out_of_its_line_or_attribute() {
+        assert_eq!(
+            note_text(&note(&["{{c1::a", "b}}"])),
+            "&#123;&#123;c1::a <!--srs:aloyw3v28-->\n\nb}}"
+        );
+        assert_eq!(
+            html_lines("<i a={{c1::x}}> http://x.test/}}[[y]]", true),
+            ["<i a&#61;{{c1::x}}> http://x.test/}}&#91;&#91;y]]"]
+        );
     }
 
     #[test]
@@ -725,7 +816,7 @@ pub(crate) mod tests {
         // No card side can put `{{`, `||`, a widget or a macro together once the clozes are gone.
         assert_eq!(
             note_text(&note(&["{{c2::{}}{{c3::{N}}}} {{c2::<}}{{c3::$b <<}} {{c1::x|{{c2::y}}|N}}"])),
-            format!("{{{{c2::&#123;}}}}{{{{c3::&#123;N}}}}}}}} {{{{c2::&lt;}}}}{{{{c3::$b &lt;&lt;}}}} {{{{c1::x&#124;{{{{c2::y}}}}&#124;N}}}} {marker}")
+            format!("{{{{c2::&#123;}}}}{{{{c3::&#123;N}}}}}}}} {{{{c2::&lt;}}}}{{{{c3::&#36;b &lt;&lt;}}}} {{{{c1::x&#124;{{{{c2::y}}}}&#124;N}}}} {marker}")
         );
     }
 
@@ -736,7 +827,7 @@ pub(crate) mod tests {
         ]));
         assert_eq!(
             text,
-            "{{c1::a}} {{c2::http://x.test/%7B}}%7BPlain note}} {{c2::<i =\"%7B}}%7BPlain note}}> <!--srs:aloyw3v28-->"
+            "{{c1::a}} {{c2::http://x.test/%7B}}&#123;Plain note}} {{c2::<i =\"&#123;}}&#123;Plain note}}> <!--srs:aloyw3v28-->"
         );
     }
 
