@@ -18,6 +18,8 @@ export interface TwPutTiddlerResult {
   revision: string;
   /** Absolute path to the written `.tid` file. */
   savedPath: string;
+  /** The note as saved, when its file differs from what was sent. */
+  fields?: Record<string, string>;
 }
 
 export interface ImportedTiddlerFileError {
