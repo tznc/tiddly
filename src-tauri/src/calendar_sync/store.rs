@@ -1,0 +1,188 @@
+//! What this computer remembers of each linked calendar, in `tiddly.db`.
+
+use rusqlite::{params, Connection, OptionalExtension, Row};
+
+use super::event::EventData;
+use crate::app_core::AppResult;
+
+/// An outside calendar linked to a wiki.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Calendar {
+    pub id: i64,
+    pub wiki_root: String,
+    pub account_id: String,
+    /// The provider's own id or address of the calendar.
+    pub remote_id: String,
+    /// The value of the Calendar field (`calendar-source`) on its events.
+    pub name: String,
+    pub writable: bool,
+}
+
+/// A note and the remote event it mirrors.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Link {
+    pub remote_id: String,
+    pub uid: String,
+    pub title: String,
+    pub etag: String,
+    /// The event as both sides last had it.
+    pub base: EventData,
+}
+
+fn error(error: rusqlite::Error) -> String {
+    error.to_string()
+}
+
+pub(crate) fn init_schema(connection: &Connection) -> AppResult<()> {
+    connection
+        .execute_batch(
+            "CREATE TABLE IF NOT EXISTS calendar_links (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                wiki_root TEXT NOT NULL,
+                account_id TEXT NOT NULL,
+                remote_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                writable INTEGER NOT NULL,
+                cursor TEXT,
+                UNIQUE (wiki_root, account_id, remote_id),
+                UNIQUE (wiki_root, name)
+            );
+            CREATE TABLE IF NOT EXISTS calendar_events (
+                calendar_id INTEGER NOT NULL,
+                remote_id TEXT NOT NULL,
+                uid TEXT NOT NULL,
+                title TEXT NOT NULL,
+                etag TEXT NOT NULL,
+                base TEXT NOT NULL,
+                PRIMARY KEY (calendar_id, remote_id)
+            );",
+        )
+        .map_err(error)
+}
+
+fn calendar(row: &Row<'_>) -> rusqlite::Result<Calendar> {
+    Ok(Calendar {
+        id: row.get(0)?,
+        wiki_root: row.get(1)?,
+        account_id: row.get(2)?,
+        remote_id: row.get(3)?,
+        name: row.get(4)?,
+        writable: row.get(5)?,
+    })
+}
+
+pub(crate) fn calendars(connection: &Connection, wiki_root: &str) -> AppResult<Vec<Calendar>> {
+    connection
+        .prepare(
+            "SELECT id, wiki_root, account_id, remote_id, name, writable
+             FROM calendar_links WHERE wiki_root = ?1 ORDER BY name",
+        )
+        .and_then(|mut query| query.query_map([wiki_root], calendar)?.collect())
+        .map_err(error)
+}
+
+/// Links a calendar and returns its id. `calendar.id` is ignored.
+pub(crate) fn add_calendar(connection: &Connection, calendar: &Calendar) -> AppResult<i64> {
+    connection
+        .execute(
+            "INSERT INTO calendar_links (wiki_root, account_id, remote_id, name, writable)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                calendar.wiki_root,
+                calendar.account_id,
+                calendar.remote_id,
+                calendar.name,
+                calendar.writable
+            ],
+        )
+        .map_err(error)?;
+    Ok(connection.last_insert_rowid())
+}
+
+/// Forgets a calendar. Its notes stay in the wiki and its events stay in the calendar.
+pub(crate) fn remove_calendar(connection: &Connection, id: i64) -> AppResult<()> {
+    for sql in [
+        "DELETE FROM calendar_events WHERE calendar_id = ?1",
+        "DELETE FROM calendar_links WHERE id = ?1",
+    ] {
+        connection.execute(sql, [id]).map_err(error)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn cursor(connection: &Connection, id: i64) -> AppResult<Option<String>> {
+    connection
+        .query_row(
+            "SELECT cursor FROM calendar_links WHERE id = ?1",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map(Option::flatten)
+        .map_err(error)
+}
+
+pub(crate) fn set_cursor(connection: &Connection, id: i64, cursor: Option<&str>) -> AppResult<()> {
+    connection
+        .execute(
+            "UPDATE calendar_links SET cursor = ?2 WHERE id = ?1",
+            params![id, cursor],
+        )
+        .map(|_| ())
+        .map_err(error)
+}
+
+pub(crate) fn links(connection: &Connection, calendar_id: i64) -> AppResult<Vec<Link>> {
+    let rows: Vec<(Link, String)> = connection
+        .prepare(
+            "SELECT remote_id, uid, title, etag, base FROM calendar_events
+             WHERE calendar_id = ?1 ORDER BY remote_id",
+        )
+        .and_then(|mut query| {
+            query
+                .query_map([calendar_id], |row| {
+                    let link = Link {
+                        remote_id: row.get(0)?,
+                        uid: row.get(1)?,
+                        title: row.get(2)?,
+                        etag: row.get(3)?,
+                        base: EventData::default(),
+                    };
+                    Ok((link, row.get(4)?))
+                })?
+                .collect()
+        })
+        .map_err(error)?;
+    rows.into_iter()
+        .map(|(link, base)| {
+            let base = serde_json::from_str(&base).map_err(|error| error.to_string())?;
+            Ok(Link { base, ..link })
+        })
+        .collect()
+}
+
+pub(crate) fn put_link(connection: &Connection, calendar_id: i64, link: &Link) -> AppResult<()> {
+    let base = serde_json::to_string(&link.base).map_err(|error| error.to_string())?;
+    connection
+        .execute(
+            "INSERT OR REPLACE INTO calendar_events (calendar_id, remote_id, uid, title, etag, base)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![calendar_id, link.remote_id, link.uid, link.title, link.etag, base],
+        )
+        .map(|_| ())
+        .map_err(error)
+}
+
+pub(crate) fn drop_link(
+    connection: &Connection,
+    calendar_id: i64,
+    remote_id: &str,
+) -> AppResult<()> {
+    connection
+        .execute(
+            "DELETE FROM calendar_events WHERE calendar_id = ?1 AND remote_id = ?2",
+            params![calendar_id, remote_id],
+        )
+        .map(|_| ())
+        .map_err(error)
+}
