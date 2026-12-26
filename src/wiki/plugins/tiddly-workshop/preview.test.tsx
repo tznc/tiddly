@@ -85,6 +85,14 @@ describe("useLivePreview", () => {
     await answer({ type: "tiddly:workshop-failed", run: 1, reason: "loop" });
     await answer({ type: "tiddly:workshop-rendered", run: 1 });
     expect(seen()).toMatchObject({ failure: "loop", isShown: true });
+    await answer({ type: "tiddly:workshop-failed", run: 1, reason: "crash" });
+    expect(seen()).toMatchObject({ failure: "loop" });
+  });
+
+  it("says that a plugin which crashed must not run in the wiki", async () => {
+    await openWithoutAnswer();
+    await answer({ type: "tiddly:workshop-failed", run: 1, reason: "crash" });
+    expect(JSON.parse(screen.getByRole("status").textContent ?? "")).toMatchObject({ failure: "crash" });
   });
 
   it("ignores a log message that is not one, which a plugin can send itself", async () => {
