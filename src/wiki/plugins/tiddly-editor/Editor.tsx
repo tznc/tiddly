@@ -30,6 +30,7 @@ import { createDrawingTiddler, type DrawingTw, drawingEmbedContent, hideDrawingW
 import { askFor, InsertDialog } from "./insert-dialog";
 import { EmbedBlock } from "./markdown-embed";
 import { BabelCodeBlock } from "./babel-codeblock-view";
+import { CellLines, MarkdownHardBreak, MarkdownTable } from "./table-cells";
 import { selectTitle } from "./title-editor";
 
 declare const $tw: UnwrittenNoteTw & {
@@ -474,17 +475,25 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
   markdown
     ? [
         // Markdown has no underline: the note would lose it on save.
-        StarterKit.configure({ codeBlock: false, underline: false, link: { openOnClick: false, autolink: true } }),
+        StarterKit.configure({
+          codeBlock: false,
+          underline: false,
+          hardBreak: false,
+          link: { openOnClick: false, autolink: true },
+        }),
+        MarkdownHardBreak,
         BabelCodeBlock.configure({ title: tiddlerTitle }),
         TaskList,
         TaskItem.configure({ nested: true }),
         // As a block of its own, an image is saved on the same line as the block after it.
         Image.configure({ inline: true }),
-        TableKit.configure({ table: { resizable: false } }),
+        TableKit.configure({ table: false }),
+        MarkdownTable.configure({ resizable: false }),
         Placeholder.configure({ placeholder: "Type '/' for commands" }),
         Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
         SoftBreaksAsSpaces,
         EmbedBlock,
+        CellLines,
         TitleKey,
         createSlashExtension([...SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
         createOrgShortcutExtension(tiddlerTitle),
@@ -503,6 +512,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         TableKit.configure({ table: { resizable: false } }),
         Placeholder.configure({ placeholder: "Type '/' for commands" }),
         ...wikitextExtensions(tiddlerTitle),
+        CellLines,
         TitleKey,
         createSlashExtension([...WIKITEXT_SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
         createOrgShortcutExtension(tiddlerTitle),

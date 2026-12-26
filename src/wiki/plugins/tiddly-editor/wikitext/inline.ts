@@ -17,6 +17,8 @@ const WEB = String.raw`(?:file|https?|mailto|ftp|irc|news|data|skype):[^\s<>{}\[
 const SYSTEM = String.raw`\$:\/[\wÀ-ÖØ-öø-ÿŐőŰű\/.-]+`;
 const ADDRESS = String.raw`(?:${WEB}(?:\/|\b)|${SYSTEM})`;
 const ADDRESS_RE = new RegExp(ADDRESS);
+/** A web address that would run on into an entity written right after it. */
+export const ADDRESS_BEFORE_BAR_RE = new RegExp(`(${WEB})(?=\\|)`, "g");
 const LAST_ADDRESS_RE = new RegExp(`(?:^|[^~])(${WEB}|${SYSTEM})$`);
 
 // Everything TiddlyWiki reads whole, so that marks are never looked for inside. What has no group stays text.
@@ -40,6 +42,42 @@ const TOKEN_RE = new RegExp(
   ].join("|"),
   "g",
 );
+// What TiddlyWiki reads whole in a table cell, a `|` included. TOKEN_RE is looser: with it, `x<y|z>w` would be a tag
+// that keeps the row from splitting. These follow TiddlyWiki's own rules: a tag name ends at a space, `/` or `>`.
+const ATTRIBUTE_VALUE = [
+  String.raw`"""[^]*?"""|"[^"]*"|'[^']*'|\[\[(?:[^\]]|\](?!\]))*\]\]`,
+  String.raw`\{\{\{[^]+?\}\}\}|\{\{[^}]+\}\}|<<[^]*?>>|\x60[^\x60]*\x60`,
+  String.raw`[^\/\s<>"'\x60=]+(?![^\/\s<>"'\x60=])`,
+].join("|");
+const ATTRIBUTES = String.raw`(?:\s*[^\/\s>"'\x60=]+(?![^\/\s>"'\x60=])(?:\s*=\s*(?:${ATTRIBUTE_VALUE}))?)*\s*`;
+const CELL_TOKEN_RE = new RegExp(
+  [
+    String.raw`\[\[.*?\]\]`,
+    String.raw`\[ext\[[^]*?\]\]`,
+    String.raw`\[img${ATTRIBUTES}\[(?:[^|\]]*\|)?[^\]]+\]\]`,
+    String.raw`(\x60\x60?)[^]*?\1`,
+    String.raw`<!--[^]*?-->`,
+    String.raw`<<[^\s>"'=:][^]*?>>`,
+    String.raw`<%\s*if\s[^]*?%>`,
+    String.raw`<\/?[A-Za-z0-9$.][\w$.-]*(?=[\s\/>])${ATTRIBUTES}\/?>`,
+    String.raw`\{\{\{[^|]+?(?:\|[^|{}]+)?(?:\|\|[^|{}]+)?\}\}[^}]*\}`,
+    String.raw`\{\{[^{}|]*(?:\|\|[^|{}]+)?(?:\|[^{}]+)?\}\}`,
+    String.raw`\(\(\([^]+?\)\)\)|\(\([^()|]+?(?:\|\|[^)]*)?\)\)`,
+  ].join("|"),
+  "g",
+);
+
+/** `change` applied to the text between the links, code, macros and the like that TiddlyWiki reads whole in a cell. */
+export function outsideTokens(text: string, change: (part: string) => string): string {
+  let result = "";
+  let last = 0;
+  for (const match of text.matchAll(CELL_TOKEN_RE)) {
+    result += change(text.slice(last, match.index)) + match[0];
+    last = match.index + match[0].length;
+  }
+  return result + change(text.slice(last));
+}
+
 // `@@color:red; text@@` and `@@.class text@@`: the style is not text to look for marks in.
 const HIGHLIGHT_STYLE_RE = /(?:[^.\s:]+:[^\r\n;]+;)*(?:\.\S+\s+)?/y;
 

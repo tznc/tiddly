@@ -32,6 +32,7 @@ Before it opens a note, the editor writes the note back in memory and compares h
 | Shift+Tab | Title | Moves to the note's buttons |
 | Alt+F10 | Body | Moves to the formatting buttons |
 | Tab | Body | Leaves the note. In a list it indents, and in a table it moves to the next cell. |
+| Enter or Shift+Enter | Table cell | Starts a new line in the cell, saved as `<br>` |
 
 ## Storage
 

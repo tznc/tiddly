@@ -1,5 +1,5 @@
-import { serializeInline } from "./inline";
-import type { WikiDocJSON, WikiNodeJSON } from "./types";
+import { ADDRESS_BEFORE_BAR_RE, isAddress, outsideTokens, serializeInline } from "./inline";
+import { textNode, type WikiDocJSON, type WikiNodeJSON } from "./types";
 
 function trimTrailingBlank(lines: string[]): string[] {
   const out = [...lines];
@@ -71,13 +71,38 @@ function serializeContainerAtPrefix(node: WikiNodeJSON, parentPrefix: string): s
   }
 }
 
+/** A link label or an image tooltip with a `|` needs another syntax: `[[ ]]` and `[img[ ]]` end it there. */
+function withoutBars(node: WikiNodeJSON): WikiNodeJSON {
+  if (node.content) return { ...node, content: node.content.map(withoutBars) };
+  const alt = String(node.attrs?.alt ?? "");
+  if (node.type === "image" && alt.includes("|")) {
+    return textNode(`[img tooltip="""${alt}""" [${String(node.attrs?.src ?? "")}]]`, node.marks);
+  }
+  const link = node.marks?.find((mark) => mark.type === "link");
+  if (!link || !node.text?.includes("|")) return node;
+  const href = String(link.attrs?.href ?? "");
+  const [open, close] = isAddress(href) ? [`<a href="""${href}""">`, "</a>"] : [`<$link to="""${href}""">`, "</$link>"];
+  const marks = node.marks!.filter((mark) => mark !== link);
+  return textNode(open + node.text.replaceAll("|", "&#124;") + close, marks);
+}
+
+/** One cell of a row, with an entity for what TiddlyWiki would read as the table's own syntax. */
+function cellSource(cell: WikiNodeJSON, column: number): string {
+  const lines = inlineText((cell.content ?? []).map(withoutBars));
+  // The empty comment ends a web address before the entity.
+  const text = outsideTokens(lines, (part) =>
+    part.replace(ADDRESS_BEFORE_BAR_RE, "$1<!---->").replaceAll("|", "&#124;"),
+  );
+  if (cell.type === "tableHeader") return `!${text}`;
+  // Alone in a cell, `~`, `>` and `<` merge it with another.
+  if (text === "~" || text === ">" || (text === "<" && column > 0)) return `&#${text.charCodeAt(0)};`;
+  return text.replace(/^!/, "&#33;");
+}
+
 function serializeTable(node: WikiNodeJSON): string[] {
   return (node.content ?? []).map((row) => {
     const rowType = (row.attrs?.rowType as string | null) ?? "";
-    const cells = (row.content ?? []).map((cell) => {
-      const text = inlineText(cell.content ?? []);
-      return cell.type === "tableHeader" ? `!${text}` : text;
-    });
+    const cells = (row.content ?? []).map(cellSource);
     return `|${cells.join("|")}|${rowType}`;
   });
 }

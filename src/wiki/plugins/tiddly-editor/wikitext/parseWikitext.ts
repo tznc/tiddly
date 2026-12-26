@@ -1,4 +1,4 @@
-import { isAddress, parseInline } from "./inline";
+import { isAddress, outsideTokens, parseInline } from "./inline";
 import { serializeDocToWikitext } from "./serializeWikitext";
 import { paragraph, type WikiDocJSON, type WikiNodeJSON } from "./types";
 
@@ -146,6 +146,23 @@ function parseCodeBlock(lines: string[], startIdx: number): { node: WikiNodeJSON
   return { node, nextIdx: endIdx };
 }
 
+/** The text of a table cell, with the entities that the save writes for `|`, `!`, `~`, `>` and `<` read back. */
+function parseCell(source: string, isHeader: boolean, column: number): WikiNodeJSON[] {
+  // The save puts an empty comment between a web address and the entity for a `|`.
+  let text = source.replaceAll("<!---->&#124;", "&#124;");
+  if (!isHeader) {
+    text = text.replace(/^&#33;/, "!");
+    const alone = /^&#(126|62|60);$/.exec(text);
+    // A `<` in the first column merges with nothing, so it needs no entity.
+    if (alone && (column > 0 || alone[1] !== "60")) text = String.fromCharCode(Number(alone[1]));
+  }
+  return parseInline(text).map((node) =>
+    node.text === undefined || node.marks?.some((mark) => mark.type === "code" || mark.type === "link")
+      ? node
+      : { ...node, text: outsideTokens(node.text, (part) => part.replaceAll("&#124;", "|")) },
+  );
+}
+
 function parseTable(lines: string[], startIdx: number): { node: WikiNodeJSON; nextIdx: number } {
   let endIdx = startIdx;
   while (endIdx + 1 < lines.length && TABLE_ROW_RE.test(lines[endIdx + 1].trim())) endIdx++;
@@ -155,12 +172,13 @@ function parseTable(lines: string[], startIdx: number): { node: WikiNodeJSON; ne
     const rowMatch = trimmed.match(TABLE_ROW_RE)!;
     const rowType = rowMatch[1] || null;
     const inner = trimmed.slice(1, rowType ? -2 : -1);
-    const cells = inner.split("|").map((cell) => {
+    const bars = outsideTokens(inner, (part) => part.replaceAll("|", "\0"));
+    const cells = bars.split("\0").map((cell, column) => {
       const isHeader = cell.startsWith("!");
       const cellText = isHeader ? cell.slice(1) : cell;
       return {
         type: isHeader ? "tableHeader" : "tableCell",
-        content: [paragraph(parseInline(cellText))],
+        content: [paragraph(parseCell(cellText, isHeader, column))],
       };
     });
     rows.push({ type: "tableRow", attrs: { rowType }, content: cells });

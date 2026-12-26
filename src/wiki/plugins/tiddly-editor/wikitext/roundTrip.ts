@@ -42,8 +42,9 @@ function children(nodes?: ParseNode[], parent?: string): unknown[] {
   out.forEach((node, i) => {
     if (node.type !== "text") return;
     node.text = node.text!.replace(/[ \t\r\n]+/g, " ");
-    if (i === 0) node.text = node.text.trimStart();
-    if (i === out.length - 1 || LIST_TAGS.has(String(out[i + 1].tag))) node.text = node.text.trimEnd();
+    if (i === 0 || out[i - 1].tag === "br") node.text = node.text.trimStart();
+    if (i === out.length - 1 || out[i + 1].tag === "br" || LIST_TAGS.has(String(out[i + 1].tag)))
+      node.text = node.text.trimEnd();
   });
   return out.filter((node) => node.type !== "text" || node.text !== "");
 }
