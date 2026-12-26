@@ -367,9 +367,8 @@ export interface TreeDiff {
   changed: string[];
   /**
    * Ids present in `prev` but gone from `next` -- a rename (renameNode drops the old id) or a
-   * detach that didn't route through removeSubtree's own caller-owned deletion. The persistence
-   * layer hard-deletes these directly (never trashes: a rename's old title isn't "deleted", its
-   * content just moved to a new title).
+   * detach through removeSubtree. The persistence layer never deletes these: a rename already
+   * moved the note, and the caller of removeSubtree decides what happens to a removed one.
    */
   removed: string[];
   /** Whether the root's own child order changed and its host tiddler's `list` field needs saving. */

@@ -1,0 +1,94 @@
+import { render, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import App from "../src/App";
+import { CALENDAR_VIEW_TITLE } from "../src/wiki/plugins/tiddly-calendar/calendar-core";
+import { TestWiki } from "./test-utils";
+
+const EVENT = {
+  title: "Team sync",
+  tags: "CalendarEvent work",
+  type: "text/x-markdown",
+  text: "Weekly agenda.",
+  "calendar-uid": "sync-1",
+  "calendar-start": "2026-08-14T09:00:00Z",
+  "calendar-end": "2026-08-14T10:00:00Z",
+  "calendar-all-day": "no",
+  "calendar-location": "Room 1",
+  "calendar-source": "Work",
+  "calendar-rrule": "FREQ=WEEKLY",
+  "calendar-status": "confirmed",
+  "calendar-organizer": "ana@example.test",
+  "x-custom": "kept",
+};
+
+type Wiki = {
+  addTiddler(fields: Record<string, unknown>): void;
+  deleteTiddler(title: string): void;
+  getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
+};
+
+describe("calendar Edit event dialog", () => {
+  let testWiki: TestWiki | undefined;
+
+  afterEach(() => {
+    testWiki?.disposeWikiShellIframe();
+    testWiki = undefined;
+  });
+
+  const openEvent = async () => {
+    render(<App />);
+    testWiki = new TestWiki();
+    const session = await testWiki.open();
+    const wiki = (session.iframeWin as unknown as { $tw: { wiki: Wiki } }).$tw.wiki;
+    wiki.addTiddler(EVENT);
+    wiki.addTiddler({ title: "$:/StoryList", list: [CALENDAR_VIEW_TITLE] });
+    await session.user.click(await session.iframeQueries.findByRole("button", { name: "Team sync" }));
+    const field = async (label: string) =>
+      (await session.iframeQueries.findByLabelText(label, { selector: "input, textarea" })) as HTMLInputElement;
+    const save = async () => session.user.click(session.iframeQueries.getByRole("button", { name: "Save" }));
+    return { ...session, wiki, field, save };
+  };
+
+  it("writes only the changed fields over a teammate's changes, also on rename", async () => {
+    const { wiki, field, save, user } = await openEvent();
+    await user.clear(await field("Title"));
+    await user.type(await field("Title"), "Planning");
+    await user.clear(await field("Calendar"));
+    const theirs = {
+      tags: "CalendarEvent work urgent",
+      text: "Their agenda.",
+      "calendar-location": "Room 2",
+      "calendar-start": "2026-08-15T11:00:00Z",
+      "calendar-end": "2026-08-15T12:00:00Z",
+    };
+    wiki.addTiddler({ ...EVENT, ...theirs });
+    await save();
+
+    await waitFor(() => expect(wiki.getTiddler("Planning")).toBeDefined());
+    expect(wiki.getTiddler("Team sync")).toBeUndefined();
+    const { tags, ...fields } = wiki.getTiddler("Planning")!.fields;
+    const { tags: _, ...expected } = { ...EVENT, ...theirs, title: "Planning", "calendar-source": "" };
+    expect(tags).toEqual(["CalendarEvent", "work", "urgent"]);
+    expect(fields).toEqual(expected);
+  });
+
+  it("clears a location that the user empties", async () => {
+    const { wiki, field, save, user } = await openEvent();
+    await user.clear(await field("Location"));
+    await save();
+
+    await waitFor(() => expect(wiki.getTiddler("Team sync")!.fields["calendar-location"]).toBe(""));
+    expect(wiki.getTiddler("Team sync")!.fields).toMatchObject({ type: "text/x-markdown", "x-custom": "kept" });
+  });
+
+  it("does not bring back an event that was deleted while the dialog was open", async () => {
+    const { wiki, field, save, user, iframeQueries } = await openEvent();
+    await user.type(await field("Location"), " annex");
+    wiki.deleteTiddler("Team sync");
+    await save();
+
+    expect((await iframeQueries.findByRole("alert")).textContent).toContain("deleted");
+    expect((await field("Location")).value).toBe("Room 1 annex");
+    expect(wiki.getTiddler("Team sync")).toBeUndefined();
+  });
+});
