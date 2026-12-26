@@ -32,7 +32,6 @@ describe("template icons", () => {
   });
 
   it("draws first-party buttons with lucide images, not TiddlyWiki's stock ones", () => {
-    // A stock image that the template redraws is a lucide one.
     const redrawn = templates
       .filter(({ text }) => isImage(text))
       .map(({ text }) => text.match(/^title: (.*)$/m)?.[1] ?? "");
