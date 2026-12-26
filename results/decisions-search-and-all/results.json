@@ -38,5 +38,17 @@
   ],
   "merge_first": 867,
   "html": "results/decisions-search-and-all/html/926-recent-notes.html"
+ },
+ "search-tags": {
+  "pr": 970,
+  "html": "results/decisions-search-and-all/html/970-search-by-tags.html",
+  "verdict": "pass",
+  "open": [
+   "no test of the palette wiring itself",
+   "typing [[tag]] with brackets no longer matches",
+   "rank is recomputed in the sort on every render (~86 ms at 5000 notes)",
+   "pictures taken before #867 changed the rows"
+  ],
+  "merge_first": null
  }
 }
