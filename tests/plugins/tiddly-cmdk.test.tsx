@@ -153,6 +153,34 @@ describe("cmdk integration", () => {
     expect(row("Bare").textContent).toBe("BareAbout Bare");
   });
 
+  it("says when more notes match than the 25 it lists, after either search", async () => {
+    const titles = Array.from({ length: 27 }, (_, i) => `Meeting ${String(i + 1).padStart(2, "0")}`);
+    const { input, answer, rows, user, iframeQueries } = await openPaletteWithStubbedSearch(
+      Object.fromEntries(titles.map((title) => [title, "agenda"])),
+    );
+    const line = () => iframeQueries.queryByText("Showing the first 25 notes. Type more to narrow the list.");
+    const listed = () => rows().filter((title: string) => title.startsWith("Meeting"));
+    expect(line()).toBeNull();
+
+    await user.type(input, "meeting");
+    await waitFor(() => expect(listed()).toHaveLength(25));
+    expect(line()).toBeTruthy();
+    expect(line()?.closest('[role="option"]')).toBeNull();
+    await answer("meeting", titles.slice(0, 25));
+    expect(line()).toBeTruthy();
+
+    await user.type(input, " 0");
+    await answer("meeting 0", titles.slice(0, 9));
+    expect(listed()).toHaveLength(9);
+    expect(line()).toBeNull();
+
+    await user.clear(input);
+    await user.type(input, "weekly sync");
+    await answer("weekly sync", titles.slice(0, 26));
+    expect(listed()).toEqual(titles.slice(0, 25));
+    expect(line()).toBeTruthy();
+  });
+
   it("with nothing typed, lists the five last changed notes first, with the newest highlighted", async () => {
     const { input, rows, highlightedAndAnnounced, opened, user, iframeBody, iframeQueries } =
       await openPaletteWithStubbedSearch({

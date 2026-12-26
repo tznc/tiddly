@@ -40,6 +40,7 @@ interface PaletteProps {
 }
 
 const SEMANTIC_SEARCH_DELAY_MS = 150;
+const NOTE_LIMIT = 25;
 
 /** A note's row value: the same after either search, and never an action's id. cmdk trims values. */
 const noteValue = (title: string): string => `note:${title}`.trim();
@@ -132,7 +133,8 @@ function Palette({ navigate }: PaletteProps): ReactElement {
     let cancelled = false;
     setSearching(true);
     bridge
-      .semantic_search(trimmed, 25, false)
+      // One more than is listed tells whether related notes were left out.
+      .semantic_search(trimmed, NOTE_LIMIT + 1, false)
       .then((response: { results: SemanticSearchResult[] }) => {
         if (cancelled) return;
         setSemanticResults(response.results ?? []);
@@ -163,12 +165,21 @@ function Palette({ navigate }: PaletteProps): ReactElement {
   const inTitle = (note: { title: string }) => Number(note.title.toLowerCase().includes(lowered));
   const titlesFirst = <T extends { title: string }>(notes: T[]) => [...notes].sort((a, b) => inTitle(b) - inTitle(a));
   // Until the search for the typed text returns, list its title and text matches.
-  const visibleSemantic = semanticQuery === query.trim() ? titlesFirst(semanticResults).slice(0, 25) : [];
+  const visibleSemantic = semanticQuery === query.trim() ? titlesFirst(semanticResults.slice(0, NOTE_LIMIT)) : [];
   // With nothing typed, the recent notes come first and are not listed again.
   const visibleRecent = lowered ? [] : recent;
-  const visibleLexical = titlesFirst(lexicalResults.filter((note) => !visibleRecent.includes(note.title))).slice(0, 25);
+  const visibleLexical = titlesFirst(lexicalResults.filter((note) => !visibleRecent.includes(note.title))).slice(
+    0,
+    NOTE_LIMIT,
+  );
   const visibleNotes: { title: string; snippet?: string }[] =
     visibleSemantic.length > 0 ? visibleSemantic : visibleLexical;
+  const listed = new Set(visibleNotes.map((note) => note.title));
+  const truncated =
+    lowered !== "" &&
+    listed.size === NOTE_LIMIT &&
+    ((visibleSemantic.length > 0 && semanticResults.length > NOTE_LIMIT) ||
+      lexicalResults.some((note) => !listed.has(note.title)));
   const matches = (label: string) => label.toLowerCase().includes(lowered);
   const commands = listPaletteCommands($tw as unknown as Record<string, unknown>).filter(
     (command) => !command.disabled && matches(command.label),
@@ -390,7 +401,11 @@ function Palette({ navigate }: PaletteProps): ReactElement {
               placeholder={pending ? (pending.placeholder ?? pending.label) : "Search, jump, or run a command…"}
             />
           </div>
-          <Command.List ref={listRef} className="flex-1 overflow-y-auto p-1.5 [scrollbar-width:thin]">
+          <Command.List
+            ref={listRef}
+            // Room below a row reached with the arrows, so that the line after the last note shows.
+            className={`flex-1 overflow-y-auto p-1.5 [scrollbar-width:thin] ${truncated ? "scroll-pb-12" : ""}`}
+          >
             {pending ? (
               <Command.Group heading={`${pending.label.replace(/…$/, "")}: ${target}`} className={groupCls}>
                 {pendingOptions.map((option) => (
@@ -425,6 +440,11 @@ function Palette({ navigate }: PaletteProps): ReactElement {
             {!pending && !searching && semanticFailed && query.trim() && (
               <div className="py-2.5 px-2 text-[12.5px] text-muted-foreground text-center">
                 Semantic search unavailable, showing lexical matches.
+              </div>
+            )}
+            {!pending && truncated && (
+              <div className="py-2.5 px-2 text-xs text-muted-foreground text-center">
+                Showing the first {NOTE_LIMIT} notes. Type more to narrow the list.
               </div>
             )}
             <Command.Empty className="py-2.5 px-2 text-[12.5px] text-muted-foreground text-center">
