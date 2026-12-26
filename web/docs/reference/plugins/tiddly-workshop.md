@@ -61,6 +61,8 @@ The preview is a sandboxed frame. It cannot read or change your notes. A web lin
 
 Select **Turn on**. It is available once the plugin runs in the preview. Tiddly saves the plugin and shows what it contains. After you approve it, the wiki reloads and the plugin runs with the same access as the app. Every update needs your approval again. If you select **Not now** on an update, Tiddly keeps the version that you approved before.
 
+**Delete** removes the draft and its plugin, with anything you saved over the plugin's page. If the plugin is running, the wiki restarts, and notes that use its tag show "Undefined widget". A plugin that was not made in the workshop can have the same tag as a draft. The workshop does not replace it, and **Delete** then removes only the draft.
+
 If a plugin stops the wiki from starting, the next start is in safe mode, with installed plugins off.
 
 Widget module in this build — `$:/plugins/tiddly-workshop/workshop.js`. Preview module — `$:/plugins/tiddly-workshop/frame.js`.
