@@ -115,15 +115,28 @@ export function AgendaPage({ navigate }: { navigate: (title: string) => void }):
   const [jumps, setJumps] = useState(0);
   const todayRef = useRef<HTMLElement>(null);
 
-  // On open, move only if today does not fit in the window. "Today" always moves to it.
+  const { headings, error, cycle } = useOrgHeadings();
+  const atOpen = useRef(headings);
+  const settled = useRef(false);
+
+  // On open, move only if today does not fit in the window. The headings of `.org` files load later and
+  // can push it down, so look once more then, unless the user has done something meanwhile.
   useEffect(() => {
     const section = todayRef.current;
-    if (section && (jumps || section.getBoundingClientRect().bottom > window.innerHeight)) {
-      section.scrollIntoView({ block: "start" });
-    }
+    if (settled.current || !section) return;
+    settled.current = headings !== atOpen.current;
+    if (section.getBoundingClientRect().bottom > window.innerHeight) section.scrollIntoView({ block: "start" });
+  }, [headings]);
+  useEffect(() => {
+    const settle = () => void (settled.current = true);
+    const events = ["wheel", "touchmove", "pointerdown", "keydown"];
+    for (const event of events) window.addEventListener(event, settle, { passive: true });
+    return () => events.forEach((event) => window.removeEventListener(event, settle));
+  }, []);
+  // "Today" always moves to it.
+  useEffect(() => {
+    if (jumps) todayRef.current?.scrollIntoView({ block: "start" });
   }, [jumps]);
-
-  const { headings, error, cycle } = useOrgHeadings();
 
   const days = useMemo(() => {
     const seq = loadTodoSequence($tw.wiki);

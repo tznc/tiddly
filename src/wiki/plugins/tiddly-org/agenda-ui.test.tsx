@@ -1,7 +1,9 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AgendaPage } from "./agenda-ui";
+
+declare const $tw: { wiki: object };
 
 const scrolled = vi.fn<(el: Element) => void>();
 let todayBottom = 0;
@@ -18,6 +20,7 @@ beforeEach(() => {
   });
   Element.prototype.scrollIntoView = function (this: Element) {
     scrolled(this);
+    todayBottom = 40;
   };
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
     () => new DOMRect(0, todayBottom - 40, 0, 40),
@@ -63,5 +66,49 @@ describe("AgendaPage and today", () => {
     expect(screen.queryByRole("heading", { name: /^Today/ })).toBeNull();
     press("Today");
     expect(scrolled.mock.calls).toEqual([[today()]]);
+  });
+
+  describe("with headings of .org files, which load after it opens", () => {
+    let publish: () => Promise<void>;
+    let change: () => Promise<void>;
+    beforeEach(() => {
+      const listeners: ((changes: object) => void)[] = [];
+      vi.stubGlobal("$tw", {
+        wiki: {
+          ...$tw.wiki,
+          filterTiddlers: (filter: string) => (filter.includes("text/x-org") ? ["Work"] : []),
+          addEventListener: (_type: string, fn: (changes: object) => void) => void listeners.push(fn),
+        },
+      });
+      let answer = (_: never[]) => {};
+      vi.stubGlobal("__TW_TAURI_BRIDGE__", { org_items: () => new Promise((resolve) => (answer = resolve)) });
+      publish = () =>
+        act(async () => {
+          await new Promise((resolve) => setTimeout(resolve)); // The list is asked for a little later.
+          answer([]);
+        });
+      change = async () => {
+        await act(async () => listeners.forEach((fn) => fn({ Work: {} })));
+        await publish();
+      };
+    });
+
+    it("scrolls once when they push today below the window", async () => {
+      open(200);
+      todayBottom = window.innerHeight + 300;
+      await publish();
+      expect(scrolled.mock.calls).toEqual([[today()]]);
+      todayBottom = window.innerHeight + 300;
+      await change();
+      expect(scrolled).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(["wheel", "touchMove", "pointerDown", "keyDown"] as const)("stays after a %s", async (event) => {
+      open(200);
+      todayBottom = window.innerHeight + 300;
+      fireEvent[event](today()!);
+      await publish();
+      expect(scrolled).not.toHaveBeenCalled();
+    });
   });
 });
