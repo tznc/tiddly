@@ -36,7 +36,7 @@ Export one component as the default. It is the widget `<$user-books/>`. A second
 | --- | --- |
 | `wiki.filter(filter)` | Titles that match a TiddlyWiki filter |
 | `wiki.get(title)` | The fields of a tiddler, or `undefined` |
-| `wiki.save(fields)` | Creates a tiddler, or changes only the fields you give |
+| `wiki.save(fields)` | Creates a tiddler, or changes only the fields you give. Objects are saved as JSON, and a number or true or false in `text` as text. Other fields come back as text after a reload, so read them with `Number(value)` or `String(value) === "true"` |
 | `wiki.open(title)` | Opens a tiddler |
 | `attributes` | Attributes given to the widget where it is used. For the preview, set them in **Settings** |
 | `assets["cover.png"]` | A file you added: a `src` for images and audio, the text of others |
