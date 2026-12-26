@@ -122,7 +122,7 @@ fn collect(captured: &Captured, deadline: Instant) -> (String, bool) {
 /// in between is possible in theory but needs a full pid wrap within milliseconds).
 /// Processes that left the group (`setsid`) are not reached; `collect` stops waiting on
 /// their pipes at the deadline instead.
-fn kill_tree(child: &mut Child) {
+pub(crate) fn kill_tree(child: &mut Child) {
     #[cfg(unix)]
     let _ = Command::new("kill")
         .args(["-KILL", "--", &format!("-{}", child.id())])
