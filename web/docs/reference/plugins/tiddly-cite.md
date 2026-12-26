@@ -54,6 +54,8 @@ The first time a note cites a key, Tiddly creates a reference tiddler with the t
 | `zotero-key` | Present when the source came from Zotero |
 | `cite-pdf` | Optional. The title of the PDF tiddler for this source |
 
+If you already have a note with that title, Tiddly keeps its text and tags, and adds the `$:/tags/Reference` tag and these fields. While `@key` is in the trash, Tiddly does not create it again.
+
 Reference tiddlers do not appear in the inbox.
 
 ## Source panel

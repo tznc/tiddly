@@ -125,6 +125,35 @@ describe("syncReferences", () => {
     });
   });
 
+  const deps = {
+    library: async (keys: string[]) => [smith].filter((item) => keys.includes(item.id)),
+    render,
+    style: "",
+  };
+
+  it("keeps the tags of the user's own @key note", async () => {
+    const { wiki, tiddlers } = fakeWiki({
+      "@smith2024": { title: "@smith2024", tags: "people [[book club]]", text: "My colleague" },
+    });
+    await syncReferences(["smith2024"], { ...deps, wiki });
+    expect(tiddlers.get("@smith2024")).toMatchObject({
+      tags: `people [[book club]] ${REFERENCE_TAG}`,
+      text: "My colleague",
+    });
+  });
+
+  it.each([
+    ["a note", { "@smith2024": { fields: { title: "@smith2024" } } }],
+    ["a later copy", { "@smith2024 (from trash)": { fields: { title: "@smith2024" } } }],
+    ["a tree card", { Parent: { fields: { title: "Parent" }, cards: [{ title: "@smith2024" }] } }],
+  ])("does not recreate %s that is in the trash", async (_name, items) => {
+    const { wiki, tiddlers } = fakeWiki({
+      "$:/TiddlyTrash": { title: "$:/TiddlyTrash", text: JSON.stringify({ version: 1, items }) },
+    });
+    await syncReferences(["smith2024"], { ...deps, wiki });
+    expect(tiddlers.has("@smith2024")).toBe(false);
+  });
+
   it("does nothing without keys", async () => {
     const library = vi.fn(async (_keys: string[]) => [smith]);
     await syncReferences([], {
