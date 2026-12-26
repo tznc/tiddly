@@ -121,6 +121,11 @@ describe("canvas links in tiddler text", () => {
     expect(addCanvasLink(block, "Map", "Venue")).toBe(block);
   });
 
+  it("reads a widget whose title ends with a quote", () => {
+    const block = `<div class="tiddly-canvas-links" data-canvas="Map"><$link to="""a|say "hi""""/></div>`;
+    expect(readCanvasLinks(block, "Map")).toEqual(['a|say "hi"']);
+  });
+
   it("changes only the link it adds or removes, or the canvas name", () => {
     const block = (inner: string, canvas = "Map") =>
       `A\n\n<div class="tiddly-canvas-links" data-canvas="${canvas}">${inner}</div>\n\nZ`;

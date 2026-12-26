@@ -94,7 +94,7 @@ const BLOCK_RE = new RegExp(`${BLOCK_OPEN}("[^"]*"|'[^']*')>((?:[^<]|<(?!/?div\\
  * `[[ ]]` cannot hold as a widget. No part runs past the next opener, so one pass reads any text.
  */
 const LINK_RE =
-  /\[\[((?:[^[\]|\r\n]|\[(?!\[)|\](?!\]))*)(?:\|((?:[^[\]\r\n]|\[(?!\[)|\](?!\]))*))?\]\]|<\$link to=(?:"""((?:(?!"""|<\$link)[^\r\n])*)"""|"([^"\r\n]*)"|'([^'\r\n]*)')\s*(?:\/>|>((?:[^<]|<(?!\/?\$link\b))*)<\/\$link>)/g;
+  /\[\[((?:[^[\]|\r\n]|\[(?!\[)|\](?!\]))*)(?:\|((?:[^[\]\r\n]|\[(?!\[)|\](?!\]))*))?\]\]|<\$link to=(?:"""((?:(?!"""(?!")|<\$link)[^\r\n])*)"""|"([^"\r\n]*)"|'([^'\r\n]*)')\s*(?:\/>|>((?:[^<]|<(?!\/?\$link\b))*)<\/\$link>)/g;
 /** What would end or split a `[[title]]` link, or stop the block from matching. */
 const UNLINKABLE_RE = /\[\[|\]\]|\]$|[|<\r\n]/;
 /** Note types whose text can take a link block; in any other (PDF, drawing) it corrupts the file. */
