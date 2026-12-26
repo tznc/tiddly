@@ -461,8 +461,9 @@ fn index_stamp(path: &Path) -> Option<IndexStamp> {
 
 fn read_index(root: &Path) -> Result<Arc<Searchable>, String> {
     let path = index_path(root);
-    let stamp = index_stamp(&path);
     let mut cache = index_cache().lock().map_err(|error| error.to_string())?;
+    // Under the lock: the writer thread replaces the file and its stamp together.
+    let stamp = index_stamp(&path);
     if let Some((cached, index)) = cache.get(&path) {
         if cached.is_none() || *cached == stamp {
             return Ok(index.clone());
@@ -496,7 +497,11 @@ fn write_file(path: &Path, index: &RagIndex) -> Result<(), String> {
     fs::write(path, format!("{body}\n")).map_err(|error| error.to_string())
 }
 
+/// Held while an index file is replaced, so an older index never lands on a newer one.
+static WRITING: Mutex<()> = Mutex::new(());
+
 fn write_index(root: &Path, index: RagIndex) -> Result<Arc<Searchable>, String> {
+    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
     let path = index_path(root);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
@@ -546,7 +551,6 @@ fn wake_writer() {
 
 /// Writes the indexes that only memory holds. The app also calls this as it exits.
 pub fn flush() {
-    static WRITING: Mutex<()> = Mutex::new(());
     let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
     let Ok(cache) = index_cache().lock() else {
         return;
@@ -909,7 +913,10 @@ mod tests {
         let root = temp.path().join("wiki");
         reindex(&root, &[], NOW, "manual").unwrap();
         incremental_upsert(&root, "A", &fields(&[("text", "heron")]), NOW).unwrap();
-        fs::remove_dir_all(&root).unwrap();
+        // Again if it fails: a flush in another test can add a file to the folder meanwhile.
+        while root.exists() {
+            let _ = fs::remove_dir_all(&root);
+        }
         flush();
         assert!(!root.exists());
     }
