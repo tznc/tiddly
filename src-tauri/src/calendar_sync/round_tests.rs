@@ -69,6 +69,7 @@ impl Cloud {
             id: id.into(),
             etag: format!("e{}", self.log.borrow().len()),
             uid: format!("{id}@cloud"),
+            key: Some(id.into()),
             data,
         };
         self.log
@@ -133,9 +134,6 @@ impl Remote for Cloud {
         self.check(id, etag)?;
         self.remove(id);
         Ok(())
-    }
-    fn id_for_key(&self, key: &str) -> Option<String> {
-        Some(key.into())
     }
 }
 

@@ -13,6 +13,8 @@ pub(crate) struct RemoteEvent {
     pub id: String,
     pub etag: String,
     pub uid: String,
+    /// The key that `create` made this event with, where the provider can tell.
+    pub key: Option<String>,
     pub data: EventData,
 }
 
@@ -72,8 +74,6 @@ pub(crate) trait Remote {
         after: &EventData,
     ) -> Result<RemoteEvent, RemoteError>;
     fn delete(&self, id: &str, etag: &str) -> Result<(), RemoteError>;
-    /// The id `create` gives an event with this key, where the provider lets the caller choose.
-    fn id_for_key(&self, key: &str) -> Option<String>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
