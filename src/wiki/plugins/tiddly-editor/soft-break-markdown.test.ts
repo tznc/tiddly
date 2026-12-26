@@ -157,6 +157,33 @@ describe("a Markdown paragraph of several lines that goes into a code block", ()
 
 describe("a break at the edge of something", () => {
   it.each([
+    ["a\nb", "a\\\nb"],
+    ["> a\n> b", "> a\\\n> b"],
+    ["- a\n  b", "- a\\\n  b"],
+  ])("writes nothing after Shift+Enter at the end of a line of %j", (source, text) => {
+    load(source);
+    editor.commands.setTextSelection(at("a") + 1);
+    editor.commands.keyboardShortcut("Shift-Enter");
+    expect(saved()).toBe(text);
+  });
+
+  it("writes nothing before Shift+Enter at the start of a line", () => {
+    load("a\nb");
+    editor.commands.setTextSelection(at("b"));
+    editor.commands.keyboardShortcut("Shift-Enter");
+    expect(saved()).toBe("a\\\nb");
+  });
+
+  it("leaves no backslash when the paragraph ends with both", () => {
+    load("a\nb");
+    editor.commands.setTextSelection(at("b"));
+    editor.commands.deleteRange({ from: at("b"), to: at("b") + 1 });
+    editor.commands.setTextSelection(at("a") + 1);
+    editor.commands.keyboardShortcut("Shift-Enter");
+    expect(saved()).toBe("a");
+  });
+
+  it.each([
     ["bold", "**ab**\ncd"],
     ["italic", "*ab*\ncd"],
     ["strike", "~~ab~~\ncd"],
@@ -180,6 +207,13 @@ describe("a break at the edge of something", () => {
     editor.commands.setTextSelection({ from: at("ab"), to: at("ab") + 3 });
     editor.commands.setLink({ href: "https://a.test" });
     expect(saved()).toBe("[ab](https://a.test)\ncd");
+  });
+
+  it("does not split the paragraph at a line of only spaces", () => {
+    load("a\nb");
+    editor.commands.setTextSelection(at("b"));
+    editor.commands.insertContent([{ type: "text", text: "   " }, { type: "softBreak" }]);
+    expect(saved()).toBe("a\nb");
   });
 });
 

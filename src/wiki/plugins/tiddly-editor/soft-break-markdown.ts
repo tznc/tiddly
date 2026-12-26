@@ -10,16 +10,26 @@ type MarkdownState = { out: string; inTable?: boolean; write(text: string): void
 
 function write(state: MarkdownState, node: ProseMirrorNode, parent: ProseMirrorNode, index: number) {
   const siblings = parent.content.content;
-  const isText = (other: ProseMirrorNode) => other.type !== node.type;
+  // A line of only spaces would be read as the end of the paragraph.
+  const isText = (other: ProseMirrorNode) => other.type !== node.type && !(other.isText && !other.text!.trim());
+  const before = siblings.slice(0, index);
+  const previous = [...before].reverse().find(isText);
   const next = siblings.slice(index + 1).find(isText);
-  // One break between two lines, and none at an end of the paragraph.
-  if (!next || !siblings.slice(0, index).some(isText) || siblings[index - 1]?.type === node.type) return;
+  // Two spaces in front of a line break would make it a hard break.
+  if (before[index - 1]?.isText) state.out = state.out.replace(/[ \t]+$/, "");
+  // A hard break is a line break already. One that ends the paragraph would show its backslash.
+  if (!next && previous?.type.name === "hardBreak") state.out = state.out.replace(/\\\n$/, "");
+  if (!previous || !next || previous.type.name === "hardBreak" || next.type.name === "hardBreak") return;
+  // One break between two lines.
+  if (before.slice(before.indexOf(previous) + 1).some((other) => other.type === node.type)) return;
   const joins = state.inTable || parent.type.name !== "paragraph";
   const block = next.isText && next.marks.length === 0 && BLOCK_RE.test(next.text!);
-  // Two spaces in front of a line break would make it a hard break.
-  state.out = state.out.replace(/[ \t]+$/, "");
   state.write(joins || block ? " " : "\n");
 }
+
+type MarkdownIt = {
+  renderer: { rules: Record<string, (tokens: unknown, index: number, options: { breaks: boolean }) => string> };
+};
 
 /** Takes a mark off a break at its edge. Markdown cannot close `**` at the start of a line. */
 const marksOffEdges = (type: NodeType) =>
