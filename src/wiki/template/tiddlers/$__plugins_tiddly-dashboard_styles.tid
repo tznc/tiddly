@@ -14,7 +14,7 @@ type: text/css
 .home-empty { grid-column: 1 / -1; padding: 32px 16px; border: 1px dashed var(--border); border-radius: 10px; text-align: center; }
 .home-tile-tools { display: none; align-items: center; gap: 4px; }
 [data-editing] .home-tile-tools { display: flex; margin: -6px -8px 8px 0; }
-[data-editing] .home-widget-card { border-style: dashed; border-color: var(--muted-foreground); position: relative; transition: opacity 120ms; }
+[data-editing] .home-widget-card { border-style: dashed; border-color: var(--muted-foreground); position: relative; transition: opacity var(--dur-1) var(--ease-out); }
 [data-editing] .tiddly-tile-title { display: none; }
 [data-editing] .home-widget-body { max-height: 180px; overflow: hidden; opacity: 0.6; }
 .tiddly-tile-corner { position: absolute; right: -4px; bottom: -4px; width: 24px; min-width: 0; height: 24px; min-height: 0; padding: 0; border: 0; background: transparent; box-shadow: none; cursor: nwse-resize; touch-action: none; opacity: 0; }
@@ -37,7 +37,7 @@ type: text/css
 
 .tiddly-tile-title { margin: 0 0 6px; font-family: var(--font-display); font-size: 15px; font-weight: 600; line-height: 20px; color: var(--foreground); overflow-wrap: anywhere; }
 .tiddly-tile-title a { display: inline-flex; align-items: center; gap: 4px; margin: -4px -6px; padding: 4px 6px; border-radius: 6px; color: inherit; font-weight: inherit; text-decoration: none; }
-.tiddly-tile-title svg { flex-shrink: 0; color: var(--muted-foreground); transition: transform 120ms; }
+.tiddly-tile-title svg { flex-shrink: 0; color: var(--muted-foreground); transition: transform var(--dur-1) var(--ease-out); }
 .tiddly-tile-title a:hover { background: var(--accent); color: var(--accent-foreground); text-decoration: none; }
 .tiddly-tile-title a:is(:hover, :focus-visible) svg { transform: translateX(2px); }
 /* A tile that draws its own heading keeps it as its only title. */

@@ -215,7 +215,7 @@ function App() {
                   {sharedAppState.recentWikis.map((wiki) => (
                     <li key={wiki.id}>
                       <Button
-                        className="grid w-full gap-1 rounded-2xl border border-border bg-secondary px-4 py-4 text-left text-sm text-foreground shadow-none"
+                        className="grid w-full justify-between gap-1 rounded-2xl border border-border bg-secondary px-4 py-4 text-left text-sm text-foreground shadow-none"
                         disabled={isMutating}
                         onClick={() => {
                           void runTransition(() => openRecentWiki(wiki.id));
@@ -301,7 +301,7 @@ function RecentWikisPickerModal({ wikis, onClose, onPick, isMutating }: RecentWi
               <li key={wiki.id}>
                 <Button
                   className={cn(
-                    "grid w-full gap-1 rounded-2xl border border-border",
+                    "grid w-full justify-between gap-1 rounded-2xl border border-border",
                     "bg-secondary px-4 py-4 text-left text-sm text-foreground shadow-none",
                   )}
                   disabled={isMutating}
