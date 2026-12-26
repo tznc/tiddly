@@ -1,0 +1,147 @@
+{
+ "items": {
+  "reminder-early-tick": {
+   "pr": "https://github.com/tznc/tiddly/pull/1136",
+   "page": "1136-reminder-early-tick.html",
+   "artifact": null,
+   "verdict": "pass after rework",
+   "open": [
+    "No Undo here; each click skips one occurrence.",
+    "Editing the schedule after an early tick may skip an occurrence (untested).",
+    "Adds a 'Due <weekday>, <date>' line to recurring rows on the Reminders tab."
+   ]
+  },
+  "reminder-needs-weekday": {
+   "pr": "https://github.com/tznc/tiddly/pull/1137",
+   "page": "1137-reminder-needs-weekday.html",
+   "artifact": null,
+   "verdict": "pass",
+   "open": []
+  },
+  "reminder-type-keeps-time": {
+   "pr": "https://github.com/tznc/tiddly/pull/1138",
+   "page": "1138-reminder-type-keeps-time.html",
+   "artifact": null,
+   "verdict": "pass, minor",
+   "open": [
+    "Untouched 'Days of week' now takes the shared time, not 09:00.",
+    "Clearing the weekly Time also loses the date typed on Once.",
+    "Clearing Once, then Days of week, shows an empty Time and Save stores 09:00.",
+    "The shared value can put a past date on Once."
+   ]
+  },
+  "reminder-presets-today": {
+   "pr": "https://github.com/tznc/tiddly/pull/1139",
+   "page": "1139-reminder-presets-today.html",
+   "artifact": null,
+   "verdict": "pass, minor",
+   "open": [
+    "A long 'Save for <preset>' label wraps to two lines."
+   ]
+  },
+  "reminder-box-hint": {
+   "pr": "https://github.com/tznc/tiddly/pull/1140",
+   "page": "1140-reminder-box-hint.html",
+   "artifact": null,
+   "verdict": "pass",
+   "open": [
+    "Option B does not fix the cut-off hint at 320px; its picture shows that."
+   ]
+  },
+  "reminder-short-text": {
+   "pr": "https://github.com/tznc/tiddly/pull/1141",
+   "page": "1141-reminder-short-text.html",
+   "artifact": null,
+   "verdict": "pass",
+   "open": []
+  },
+  "reminder-missed-looks-missed": {
+   "pr": "https://github.com/tznc/tiddly/pull/1142",
+   "page": "1142-reminder-missed-looks-missed.html",
+   "artifact": null,
+   "verdict": "pass",
+   "open": []
+  },
+  "reminder-note-gone": {
+   "pr": "https://github.com/tznc/tiddly/pull/1143",
+   "page": "1143-reminder-note-gone.html",
+   "artifact": null,
+   "verdict": "pass",
+   "open": [
+    "Option B looks the same as A at rest."
+   ]
+  },
+  "reminder-done-when": {
+   "pr": "https://github.com/tznc/tiddly/pull/1144",
+   "page": "1144-reminder-done-when.html",
+   "artifact": null,
+   "verdict": "pass",
+   "open": []
+  },
+  "reminder-clear-completed": {
+   "pr": "https://github.com/tznc/tiddly/pull/1145",
+   "page": "1145-reminder-clear-completed.html",
+   "artifact": null,
+   "verdict": "pass after picture retake",
+   "open": []
+  },
+  "reminder-snooze": {
+   "pr": "https://github.com/tznc/tiddly/pull/1146",
+   "page": "1146-reminder-snooze.html",
+   "artifact": null,
+   "verdict": "pass, minor",
+   "open": [
+    "Snoozing a not-yet-due Today reminder can move it earlier.",
+    "'This evening' after 18:00 means tomorrow.",
+    "Focus drops to the page body after snoozing."
+   ]
+  },
+  "reminder-one-form": {
+   "pr": "https://github.com/tznc/tiddly/pull/1147",
+   "page": "1147-reminder-one-form.html",
+   "artifact": null,
+   "verdict": "pass, minor",
+   "open": [
+    "'More options…' is disabled for several lines, with no explanation."
+   ]
+  },
+  "reminder-in-new-menu": {
+   "pr": "https://github.com/tznc/tiddly/pull/1148",
+   "page": "1148-reminder-in-new-menu.html",
+   "artifact": null,
+   "verdict": "pass after rework",
+   "open": [
+    "Ctrl+K over the dialog leaves pointer events off (existed before).",
+    "Menu pictures draw the menu top left (jsdom)."
+   ]
+  },
+  "reminder-says-what-it-set": {
+   "pr": "https://github.com/tznc/tiddly/pull/1149",
+   "page": "1149-reminder-says-what-it-set.html",
+   "artifact": null,
+   "verdict": "pass",
+   "open": [
+    "Repeated clicks still create one reminder each; Undo covers the latest.",
+    "The More menu is clipped in the menu pictures, before and after; not checked in the real app."
+   ]
+  },
+  "reminder-undo-tick": {
+   "pr": "https://github.com/tznc/tiddly/pull/1150",
+   "page": "1150-reminder-undo-tick.html",
+   "artifact": null,
+   "verdict": "pass, minor",
+   "open": [
+    "The notice does not name its reminder and stays after a later one-off tick.",
+    "Without the early-tick PR, an early tick of a daily reminder shows today's time again.",
+    "Ticking the only one-off still drops focus.",
+    "Calendar page ticks have no notice or Undo."
+   ]
+  }
+ },
+ "notes": [
+  "Artifacts wait for the daily new-artifact cap to reset (2026-12-27 00:00 UTC).",
+  "Kit scripts were not run; pictures are jsdom pages rasterized in Chromium.",
+  "Not checked on macOS (WebKit) or phones.",
+  "Flaky, also on main: tiddly-dashboard 'Inbox tile title on Home opens that page'."
+ ]
+}
