@@ -11,6 +11,34 @@ import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
 import { Extension, Editor as TiptapEditor, type Extensions } from "@tiptap/core";
 import { Markdown } from "tiptap-markdown";
 import { Plugin } from "@tiptap/pm/state";
+import {
+  createElement as createIcon,
+  type IconNode,
+  Blocks,
+  Braces,
+  CodeXml,
+  Database,
+  FileInput,
+  FileSymlink,
+  Heading1,
+  Heading2,
+  Heading3,
+  Image as ImageIcon,
+  Link as LinkIcon,
+  List,
+  ListChecks,
+  ListFilter,
+  ListOrdered,
+  ListTree,
+  Minus,
+  PenTool,
+  Pilcrow,
+  Puzzle,
+  Quote,
+  SquareCode,
+  Table as TableIcon,
+  TextQuote,
+} from "lucide";
 
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { Toolbar } from "./Toolbar";
@@ -97,6 +125,7 @@ export type SlashCommandId =
 type SlashItem = {
   id: SlashCommandId;
   title: string;
+  icon: IconNode;
   run: (editor: TiptapEditor, range: { from: number; to: number }) => void;
 };
 
@@ -136,71 +165,84 @@ function insertTableBlock(editor: TiptapEditor, range: { from: number; to: numbe
 export const SLASH_ITEMS: SlashItem[] = [
   {
     id: "paragraph",
+    icon: Pilcrow,
     title: "Paragraph",
     run: (editor, range) => chain(editor).focus().deleteRange(range).setParagraph().run(),
   },
   {
     id: "heading1",
+    icon: Heading1,
     title: "Heading 1",
     run: (editor, range) => chain(editor).focus().deleteRange(range).toggleHeading({ level: 1 }).run(),
   },
   {
     id: "heading2",
+    icon: Heading2,
     title: "Heading 2",
     run: (editor, range) => chain(editor).focus().deleteRange(range).toggleHeading({ level: 2 }).run(),
   },
   {
     id: "heading3",
+    icon: Heading3,
     title: "Heading 3",
     run: (editor, range) => chain(editor).focus().deleteRange(range).toggleHeading({ level: 3 }).run(),
   },
   {
     id: "bullet",
+    icon: List,
     title: "Bullet List",
     run: (editor, range) => chain(editor).focus().deleteRange(range).toggleBulletList().run(),
   },
   {
     id: "numbered",
+    icon: ListOrdered,
     title: "Numbered List",
     run: (editor, range) => chain(editor).focus().deleteRange(range).toggleOrderedList().run(),
   },
   {
     id: "task",
+    icon: ListChecks,
     title: "Task List",
     run: (editor, range) => chain(editor).focus().deleteRange(range).toggleTaskList().run(),
   },
   {
     id: "quote",
+    icon: Quote,
     title: "Quote",
     run: (editor, range) => chain(editor).focus().deleteRange(range).toggleBlockquote().run(),
   },
   {
     id: "code",
+    icon: SquareCode,
     title: "Code Block",
     run: (editor, range) => chain(editor).focus().deleteRange(range).toggleCodeBlock().run(),
   },
   {
     id: "divider",
+    icon: Minus,
     title: "Divider",
     run: (editor, range) => chain(editor).focus().deleteRange(range).setHorizontalRule().run(),
   },
-  { id: "link", title: "Link", run: askFor("link") },
-  { id: "image", title: "Image", run: askFor("image") },
-  { id: "table", title: "Table", run: insertTableBlock },
-  { id: "asset", title: "Asset / Tiddler Embed", run: askFor("embed") },
-  { id: "drawing", title: "Drawing", run: insertDrawingBlock },
+  { id: "link", icon: LinkIcon, title: "Link", run: askFor("link") },
+  { id: "image", icon: ImageIcon, title: "Image", run: askFor("image") },
+  { id: "table", icon: TableIcon, title: "Table", run: insertTableBlock },
+  { id: "asset", icon: FileSymlink, title: "Asset / Tiddler Embed", run: askFor("embed") },
+  { id: "drawing", icon: PenTool, title: "Drawing", run: insertDrawingBlock },
   {
     id: "custom",
+    icon: Blocks,
     title: WIKI_BLOCK_SNIPPETS[0].title,
     run: (editor, range) => insertPlainBlock(editor, range, WIKI_BLOCK_SNIPPETS[0].text),
   },
   {
     id: "snippet:data",
+    icon: Database,
     title: WIKI_BLOCK_SNIPPETS[1].title,
     run: (editor, range) => insertPlainBlock(editor, range, WIKI_BLOCK_SNIPPETS[1].text),
   },
   {
     id: "snippet:list",
+    icon: ListFilter,
     title: WIKI_BLOCK_SNIPPETS[2].title,
     run: (editor, range) => insertPlainBlock(editor, range, WIKI_BLOCK_SNIPPETS[2].text),
   },
@@ -208,6 +250,7 @@ export const SLASH_ITEMS: SlashItem[] = [
 
 const OUTLINE_ITEM: SlashItem = {
   id: "outlineBlock",
+  icon: ListTree,
   title: "Outline",
   run: (editor, range) => chain(editor).focus().deleteRange(range).insertContent({ type: "outlineBlock" }).run(),
 };
@@ -221,6 +264,7 @@ export const WIKITEXT_SLASH_ITEMS: SlashItem[] = [
   ),
   {
     id: "quoteblock",
+    icon: TextQuote,
     title: "Quoteblock",
     run: (editor, range) =>
       chain(editor)
@@ -231,6 +275,7 @@ export const WIKITEXT_SLASH_ITEMS: SlashItem[] = [
   },
   {
     id: "htmlBlock",
+    icon: CodeXml,
     title: "HTML Block",
     run: (editor, range) =>
       chain(editor)
@@ -241,6 +286,7 @@ export const WIKITEXT_SLASH_ITEMS: SlashItem[] = [
   },
   {
     id: "widgetBlock",
+    icon: Puzzle,
     title: "Widget Block",
     run: (editor, range) =>
       chain(editor)
@@ -255,6 +301,7 @@ export const WIKITEXT_SLASH_ITEMS: SlashItem[] = [
   },
   {
     id: "macroCallBlock",
+    icon: Braces,
     title: "Macro Call",
     run: (editor, range) =>
       chain(editor)
@@ -265,6 +312,7 @@ export const WIKITEXT_SLASH_ITEMS: SlashItem[] = [
   },
   {
     id: "transcludeBlock",
+    icon: FileInput,
     title: "Transclusion",
     run: (editor, range) =>
       chain(editor)
@@ -434,8 +482,8 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
               items.forEach((item, index) => {
                 const button = document.createElement("button");
                 button.type = "button";
-                button.className = menuRowClass(index === selectedIndex);
-                button.textContent = item.title;
+                button.className = `${menuRowClass(index === selectedIndex)} flex items-center gap-2`;
+                button.append(createIcon(item.icon, { width: 16, height: 16, "aria-hidden": "true" }), item.title);
                 button.addEventListener("mousedown", (event) => {
                   event.preventDefault();
                   propsRef?.command(item);
@@ -451,7 +499,7 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
                 selectedIndex = 0;
                 root = document.createElement("div");
                 root.className =
-                  "fixed z-[9999] max-h-[300px] min-w-[220px] max-w-[320px] overflow-auto rounded-[10px] border border-border bg-popover p-1 shadow-lg";
+                  "fixed z-[9999] max-h-[300px] min-w-[220px] max-w-[320px] overflow-auto rounded-[10px] border border-border bg-popover py-1 shadow-lg";
                 document.body.appendChild(root);
                 renderItems();
                 setPosition();
