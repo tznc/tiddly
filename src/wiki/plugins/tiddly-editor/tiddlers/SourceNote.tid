@@ -1,8 +1,9 @@
 title: $:/plugins/tiddly-editor/SourceNote
 
 \whitespace trim
-\procedure source-button(label, param)
-<div class="mb-2 flex justify-end">
+\procedure source-button(label, param, note)
+<div class="mb-2 flex flex-wrap items-center justify-end gap-2">
+<span class="mr-auto text-sm text-muted-foreground empty:hidden"><<note>></span>
 <$button message="tm-tiddly-source" param=<<param>> class="tiddly-source-button inline-flex min-h-[44px] cursor-pointer items-center rounded-md border border-input bg-background px-4 text-sm text-foreground shadow-sm hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:min-h-[32px] md:px-3"><<label>></$button>
 </div>
 \end
@@ -15,7 +16,7 @@ title: $:/plugins/tiddly-editor/SourceNote
 </label>
 <%else%>
 <%if [<tiddly-source-mode>match[view]] %>
-<<source-button Edit open>>
+<<source-button "Edit code" open "This note has formatting the editor cannot show. Edit it as code.">>
 <%endif%>
 <div class=<<tiddly-text-styles>>>
 <div class="-mx-1 overflow-x-auto px-1 text-base leading-[1.65] text-foreground [&>:first-child]:mt-0 [&_p]:my-1.5 [&_dt]:font-semibold [&_dd]:pl-6 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-foreground/8 [&_pre]:p-3 [&_table]:my-2 [&_table]:border-collapse [&_:is(td,th)]:border [&_:is(td,th)]:border-border [&_:is(td,th)]:px-2 [&_:is(td,th)]:py-1 [&_th]:bg-foreground/3 [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-primary [&_a]:underline">
