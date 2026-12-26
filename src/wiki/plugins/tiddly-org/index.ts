@@ -7,6 +7,7 @@
  *   <$tiddly-org-agenda/>, <$tiddly-org-today/>                     Agenda page, Home tile
  *
  * Also registers Cmd+K palette commands for the current tiddler.
+ *   <$org-link link="id:…"/>                      opens the note an Org link names (org-link.ts)
  *   <$org-cookie [tiddler=…] [kind="/"|"%"] [empty="show"] [class=…]/>  progress cookie `[2/5]`
  */
 // @ts-nocheck — TW widget prototype inheritance does not satisfy strict TypeScript.
@@ -31,6 +32,7 @@ import { registerPaletteCommands } from "../tiddly-cmdk/commands";
 import { clearTaskPatch, dateOptions, keywordOptions } from "./org-commands";
 import { DEADLINE_FIELD, type FieldPatch, type Fields, SCHEDULED_FIELD } from "./org-core";
 import { cookieKind, formatCookie, progressFor } from "./cookies";
+import { defineOrgLink } from "./org-link";
 import { nextPriorityPatch, nextTodoPatch, readTodoSequence, toFloating, TODO_KEYWORDS_CONFIG } from "./todo-actions";
 
 type Wiki = {
@@ -214,3 +216,4 @@ OrgCookieWidget.prototype.refresh = function (changed: object) {
 };
 
 exports["org-cookie"] = OrgCookieWidget;
+exports["org-link"] = defineOrgLink(Widget);

@@ -155,6 +155,9 @@ const fileTarget = (path: string) =>
     .replace(/^.*\//, "")
     .replace(/\.org$/i, "");
 
+/** The identifier of a `file:` link to a denote-named `.org` file, whose note has another title. */
+const DENOTE_FILE = /(?:^|\/)(\d{8}T\d{6})--[^/]*\.org(?:::|$)/i;
+
 class Converter {
   constructor(
     private source: string,
@@ -230,6 +233,16 @@ class Converter {
     const address = `${protocol}:${value}`;
     const bare = web || ["mailto", "internal", "file"].includes(protocol);
     const children = label.length ? label : [text(bare ? value : address)];
+    const denoteId = protocol === "file" ? DENOTE_FILE.exec(value)?.[1] : undefined;
+    if ((protocol === "id" || protocol === "denote" || denoteId) && hasWidget("org-link"))
+      return {
+        type: "org-link",
+        attributes: attrs({
+          link: denoteId ? `denote:${denoteId}` : address.replace(/::.*$/, ""),
+          to: denoteId ? fileTarget(value) : undefined,
+        }),
+        children,
+      };
     if (protocol === "internal" || protocol === "file") {
       const to = protocol === "file" ? fileTarget(value) : value;
       return { type: "link", attributes: attrs({ to }), children };

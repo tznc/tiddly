@@ -289,6 +289,18 @@ describe("text/x-org parser", () => {
     expect(html).not.toContain("<p>:ID:");
   });
 
+  it("makes id:, denote: and denote file links open their note", async () => {
+    const linked = await bootWiki([stubWidget("org-link")]);
+    const html = render(
+      linked,
+      "[[id:r2::*Roses][garden]] [[denote:20220610T043241]] [[file:sub/20220610T043241--project-plan__work.org::*Now][plan]] [[file:dir/notes.org]]",
+    );
+    expect(html).toContain('<org-link-stub link="id:r2">');
+    expect(html).toContain('<org-link-stub link="denote:20220610T043241">');
+    expect(html).toContain('<org-link-stub link="denote:20220610T043241" to="20220610T043241--project-plan__work">');
+    expect(html).toMatch(/href="#notes">/);
+  });
+
   it("links mail and web addresses, and shows other schemes as text", () => {
     const html = render(
       tw,

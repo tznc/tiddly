@@ -31,6 +31,7 @@ import {
   aiUsage as ipcAiUsage,
   ankiAnswer as ipcAnkiAnswer,
   babelRun as ipcBabelRun,
+  orgResolveLink as ipcOrgResolveLink,
   babelSettingsGet as ipcBabelSettingsGet,
   babelTrustCheck as ipcBabelTrustCheck,
   babelTrustGrant as ipcBabelTrustGrant,
@@ -206,6 +207,8 @@ export interface TauriBridge {
   babel_trust_grant: (block: BabelBlockRef) => Promise<BabelTrust>;
   /** Runs a code block; only ever called from a user's Run click. */
   babel_run: (request: BabelRunRequest) => Promise<BabelRunResponse>;
+  /** The note an Org `id:` or `denote:` link names, as `Title` or `Title#Heading`. */
+  org_resolve_link: (link: string) => Promise<string | null>;
   tw_get_status: () => Promise<TwStatus>;
   tw_get_skinny_tiddlers: () => Promise<TwFields[]>;
   /** Rescan the wiki `tiddlers/` folder so sync sees external file changes. */
@@ -466,6 +469,7 @@ export const bridge: TauriBridge = {
       throw error;
     }
   },
+  org_resolve_link: (link) => ipcOrgResolveLink(link),
   semantic_search: (query, limit = 25, debug = false) => ipcSemanticSearch(query, limit, debug),
   can_publish: () => supabase !== null && import.meta.env.MODE !== "web",
   anki_status: () => ipcAnkiStatus(),

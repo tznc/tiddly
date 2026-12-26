@@ -37,6 +37,10 @@ On a disposable task with no priority, four clicks return the field to its origi
 
 `<$org-cookie kind="%" empty="show"/>` renders progress. `tiddler` defaults to the current title. Use `kind="/"` for a fraction. Omit `kind` to infer it. Without `empty="show"` a zero total hides the cookie. `class` appends CSS classes.
 
+## Links in Org notes
+
+A click on an `id:` or `denote:` link opens the note that holds that ID or identifier. A link to a heading's ID opens the note with that heading. A `file:` link to a denote-named `.org` file opens its note by the identifier in the file name. Other `file:` links open the note named like the file. These lookups need the desktop app.
+
 ## Other widgets
 
 `tiddly-org-agenda` and `tiddly-org-today` mount the agenda and Today card. The `text/x-org` parser and `org-source-editor` handle Org documents. See [Org macros](./tiddly-org-macros.md) for substitutions. Review executable source blocks before granting execution access.
