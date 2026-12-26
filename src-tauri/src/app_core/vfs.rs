@@ -722,6 +722,7 @@ mod tests {
                 save("b2xk");
                 let old: Vec<_> = StdFs
                     .walk_files(&root, &|_| true)
+                    .0
                     .into_iter()
                     .enumerate()
                     .map(|(index, path)| {
