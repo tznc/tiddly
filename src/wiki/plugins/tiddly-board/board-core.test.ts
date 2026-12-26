@@ -142,17 +142,110 @@ describe("card lines", () => {
       'He said "hi" [1]',
       "https://example.com",
       "C# <b> \\ (x)",
+      "a%20b",
+      "100% sure",
+      "a%23b",
+      "R&amp;D",
+      "&copy; & co",
     ];
     for (const type of ["", MARKDOWN]) {
       for (const title of titles) {
         const source = { text: type ? "# A" : "! A", type };
         const text = addCard(source, column(source, "A"), title);
         expect(shape({ text, type }), text).toEqual([["A", [title]]]);
-        if (type) continue;
-        tw.wiki.addTiddler({ title: "Board", text });
+        tw.wiki.addTiddler({ title: "Board", type, text });
         expect(tw.wiki.getTiddlerLinks("Board"), text).toEqual([title]);
       }
     }
+  });
+});
+
+describe("Markdown cards with more than one paragraph", () => {
+  const TEXT = "# To do\n\n- [[Alpha]]\n\n  Alpha needs the blue folder.\n\n  - ask Ana\n\nLoose.\n\n# Done\n";
+
+  it("moves and removes the indented paragraphs with their card", () => {
+    const source = markdown(TEXT);
+    expect(parseBoard(source).columns[0].cards[0].note).toBe("Alpha needs the blue folder.\nask Ana");
+    expect(moveCard(source, card(source, "Alpha"), column(source, "Done"), 0)).toBe(
+      "# To do\n\n\nLoose.\n\n# Done\n- [[Alpha]]\n\n  Alpha needs the blue folder.\n\n  - ask Ana\n",
+    );
+    expect(removeCard(source, card(source, "Alpha"))).not.toContain("folder");
+  });
+
+  it("keeps a code block inside a card with the card, also one that was never closed", () => {
+    const closed = markdown("# A\n\n- [[Alpha]]\n  ```\n  # x\n\n  y\n  ```\n- [[Beta]]\n\n# B\n");
+    expect(moveCard(closed, card(closed, "Alpha"), column(closed, "B"), 0)).toContain(
+      "# B\n- [[Alpha]]\n  ```\n  # x\n\n  y\n  ```\n",
+    );
+    const open = markdown("# A\n- [[Alpha]]\n  ```\n  x\n- [[Beta]]\n# B\n");
+    expect(shape(open)).toEqual([
+      ["A", ["Alpha", "Beta"]],
+      ["B", []],
+    ]);
+  });
+});
+
+describe("headings and links that are not columns and cards", () => {
+  it("skips them in every Markdown code block, and closes only on the same marker", () => {
+    for (const [open, close, inner] of [
+      ["~~~", "~~~", "```"],
+      ["  ```sh", "  ```", "~~~"],
+      ["````", "````", "```"],
+    ]) {
+      const text = `# A\n${open}\n${inner}\n# no\n- [[no]]\n${close}\n- [[yes]]\n`;
+      expect(shape(markdown(text)), open).toEqual([["A", ["yes"]]]);
+    }
+    expect(shape(markdown("# A\n```inline``` code\n- [[yes]]\n"))).toEqual([["A", ["yes"]]]);
+  });
+
+  it("skips them in an HTML comment", () => {
+    for (const [source, mark, item] of [
+      [wiki, "!", "*"],
+      [markdown, "#", "-"],
+    ] as const) {
+      const text = `${mark} A\n<!--\n${mark} Old\n${item} [[no]]\n-->\n${item} [[yes]] <!-- soon -->\n${mark} B\n`;
+      expect(shape(source(text))).toEqual([
+        ["A", ["yes"]],
+        ["B", []],
+      ]);
+    }
+  });
+
+  it("is not fooled by a comment mark in code or one that is never closed", () => {
+    expect(shape(markdown("# A\nType `<!--` first.\n# B\n-->\n"))).toHaveLength(2);
+    expect(shape(wiki("! A\n<!-- half\n! B\n"))).toHaveLength(2);
+  });
+
+  it("moves a comment that starts on a card's line with the card", () => {
+    const source = markdown("# A\n- [[Alpha]] <!--\n# no\n-->\n# B\n");
+    expect(moveCard(source, card(source, "Alpha"), column(source, "B"), 0)).toBe(
+      "# A\n# B\n- [[Alpha]] <!--\n# no\n-->\n",
+    );
+  });
+});
+
+describe("a code block that was never closed", () => {
+  it("is closed before a new card or column goes after it", () => {
+    for (const [source, mark, fence] of [
+      [wiki, "!", "```"],
+      [markdown, "#", "~~~~"],
+    ] as const) {
+      const text = `${mark} Notes\n${fence}\npasted log\n`;
+      expect(shape(source(addCard(source(text), column(source(text), "Notes"), "New")))).toEqual([["Notes", ["New"]]]);
+      const added = addColumn(source(text), "Done");
+      expect(added).toBe(`${mark} Notes\n${fence}\npasted log\n${fence}\n\n${mark} Done\n`);
+    }
+  });
+
+  it("is closed before a card moves behind it, and a card alone above it stays put", () => {
+    const source = wiki("! A\n* [[x]]\n! B\n```\nlog\n");
+    const moved = wiki(moveCard(source, card(source, "x"), column(source, "B"), 0));
+    expect(shape(moved)).toEqual([
+      ["A", []],
+      ["B", ["x"]],
+    ]);
+    const alone = wiki("! A\n* [[x]]\n```\nlog\n");
+    expect(moveCard(alone, card(alone, "x"), column(alone, "A"), 0)).toBe(alone.text);
   });
 });
 
@@ -182,6 +275,18 @@ describe("editing a board", () => {
     expect(addColumn(markdown("# A\n"), "B")).toBe("# A\n\n# B\n");
     const source = wiki("!.wide A\n");
     expect(renameColumn(source, column(source, "A"), "B")).toBe("!.wide B\n");
+  });
+
+  it("keeps every column when a higher heading moves before a deeper one", () => {
+    for (const [source, mark] of [
+      [wiki, "!"],
+      [markdown, "#"],
+    ] as const) {
+      const text = `${mark}${mark}.wide Backlog\n\n${mark} Sprint\n`.replace(source === markdown ? ".wide" : "", "");
+      const moved = moveColumn(source(text), column(source(text), "Sprint"), 0);
+      expect(shape(source(moved)).map(([name]) => name)).toEqual(["Sprint", "Backlog"]);
+      expect(moved).toBe(`${mark} Sprint\n\n${mark}${source === wiki ? ".wide" : ""} Backlog\n`);
+    }
   });
 
   it("points every card of a renamed note at its new title", () => {

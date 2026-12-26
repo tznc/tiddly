@@ -21,11 +21,13 @@ Create review cards from inline pairs, definition lists, cloze deletions or whol
 | `{{c1::hidden}}` | One card per distinct cloze number on a line |
 | `flashcard` field set to `yes` | Title as question and body as answer |
 
+Cards come only from wikitext, Markdown, Org and plain text notes. Other note types, such as drawings, JSON and code, have no cards.
+
 ## Identity and review
 
 `<$tiddly-srs-review/>` opens the review interface. `<$tiddly-srs-home/>` supplies the Home tile. Decks use `$:/tags/tiddly-srs/Deck`.
 
-The first review replaces provisional identity with a durable ID. Preserve the trailing `<!--srs:id-->` marker or the whole-note `srs-id` field when editing. Copying the marker into a new card can conflate schedules.
+The first review replaces provisional identity with a durable ID. Keep the `<!--srs:id-->` marker on the card's line, or the whole-note `srs-id` field, when editing; you can type after the marker. If a new card's question changes or goes away while it waits in the queue, its grade is not saved and the queue reloads. Copying the marker into a new card can conflate schedules.
 
 ## Example
 
@@ -37,7 +39,7 @@ This produces two prompts. Reusing c1 for both blanks would hide them together.
 
 ## Preserve review identity
 
-After reviewing an inline card once, edit its answer while keeping the trailing marker. Confirm the card retains its schedule. To make an independent copy, copy only the question and answer. For a whole-note copy omit `srs-id` and let the first review assign a new identity.
+After reviewing an inline card once, edit its answer while keeping the marker. Confirm the card retains its schedule. To make an independent copy, copy only the question and answer. For a whole-note copy omit `srs-id` and let the first review assign a new identity.
 
 Widget module in this build — `$:/plugins/tiddly-srs/review.js`.
 

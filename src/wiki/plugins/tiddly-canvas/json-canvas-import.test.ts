@@ -40,7 +40,7 @@ describe("importJsonCanvas", () => {
       { title: "Do naps count?", type: "text/x-markdown", text: "# Do naps count?\nCheck Mednick 2003." },
       { title: "Do naps count? (2)", type: "text/x-markdown", text: "Do naps count?" },
     ]);
-    expect(Object.keys(parseLayout(result.canvas.text))).toEqual(["Do naps count?", "Do naps count? (2)"]);
+    expect(Object.keys(parseLayout(result.canvas.text) ?? {})).toEqual(["Do naps count?", "Do naps count? (2)"]);
   });
 
   it("does not reuse the title of an existing tiddler for a text node", async () => {
