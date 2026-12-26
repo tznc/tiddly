@@ -115,6 +115,9 @@ export const twGetStatus = () => tauriInvoke<TwStatus>("tw_get_status", withWind
 
 export const twGetSkinnyTiddlers = () => tauriInvoke<TwFields[]>("tw_get_skinny_tiddlers", withWindowLabel());
 
+/** What loading the wiki did about files that share a title. */
+export const wikiFileWarnings = () => tauriInvoke<string[]>("wiki_file_warnings", withWindowLabel());
+
 export const twReloadWikiStore = () => tauriInvoke<void>("tw_reload_wiki_store", withWindowLabel());
 
 export const twGetTiddler = (title: string) => tauriInvoke<TwFields>("tw_get_tiddler", withWindowLabel({ title }));
@@ -656,6 +659,8 @@ export interface SyncReport {
   skipped: number;
   /** Local changes too large to upload, kept on this device. */
   rejected: number;
+  /** The member is a viewer: nothing was pushed. */
+  viewOnly?: boolean;
 }
 
 export type SyncErrorCode =

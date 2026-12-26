@@ -51,11 +51,13 @@ export function TransclusionCard({
   title,
   summary,
   preview,
+  onOpen,
   onEdit,
 }: {
   title: string;
   summary: CardSummary;
   preview: ReactNode;
+  onOpen: () => void;
   onEdit: () => void;
 }): ReactElement {
   const [expanded, setExpanded] = useState(false);
@@ -80,7 +82,13 @@ export function TransclusionCard({
         >
           <Chevron className="size-4" aria-hidden="true" />
         </button>
-        <span className="min-w-0 truncate font-medium">{title}</span>
+        <button
+          type="button"
+          className="min-w-0 cursor-pointer truncate rounded-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={onOpen}
+        >
+          {title}
+        </button>
         {summary.missing ? (
           <span className="shrink-0 text-xs text-destructive">Missing tiddler</span>
         ) : (
