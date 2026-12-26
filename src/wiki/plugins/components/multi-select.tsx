@@ -57,7 +57,10 @@ export function MultiSelect({
   const candidate = query.trim();
   const needle = candidate.toLowerCase();
   const isExact = (text: string) => text.toLowerCase() === needle;
-  const closeness = (text: string) => Number(isExact(text)) + Number(text === candidate);
+  const wordStart = new RegExp(`(^|[^\\p{L}\\p{M}\\p{N}])${needle.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&")}`, "u");
+  const startsWord = (text: string) => wordStart.test(text.toLowerCase());
+  const closeness = (text: string) =>
+    [text === candidate, isExact(text), text.toLowerCase().startsWith(needle)].filter(Boolean).length;
   const unlisted = selected.filter((item) => !options.some((option) => option.value === item));
   const all: MultiSelectOption[] = [...options, ...unlisted.map((item) => ({ value: item, label: item }))];
   const matches = all
@@ -78,15 +81,24 @@ export function MultiSelect({
     setQuery("");
   };
 
-  const unaimed = candidate === "" && !moved;
+  const named = all.filter((option) => isExact(option.label));
+  const same = named.filter((option) => option.label === candidate);
+  const alreadyChosen =
+    named.length > 0 && (same.length > 0 ? same : named).every((option) => selected.includes(option.value));
+  const unaimed = (candidate === "" || alreadyChosen) && !moved;
   // cmdk highlights its first item by itself, so take that back until the user types or moves.
   useEffect(() => {
     if (unaimed) setHighlight(noRow);
   }, [unaimed, highlight]);
 
-  // While typing, chosen matches go below the Create row, so Enter does not remove one by surprise.
-  const renderMatches = (below: boolean) => {
-    const rows = matches.filter((option) => (candidate !== "" && selected.includes(option.value)) === below);
+  // While typing, matches inside a word and then chosen ones go below Create, so Enter does not pick them by surprise.
+  const place = (option: MultiSelectOption) => {
+    if (candidate === "") return "top";
+    if (selected.includes(option.value)) return "chosen";
+    return startsWord(option.label) ? "top" : "inside";
+  };
+  const renderMatches = (where: ReturnType<typeof place>) => {
+    const rows = matches.filter((option) => place(option) === where);
     return [...new Set(rows.map((option) => option.group))].map((group) => (
       <Command.Group
         key={group ?? ""}
@@ -214,7 +226,7 @@ export function MultiSelect({
             onMouseDown={(event) => event.preventDefault()}
           >
             <Command.List className="max-h-60 overflow-y-auto p-1">
-              {renderMatches(false)}
+              {renderMatches("top")}
               {canCreate ? (
                 <Command.Item className={itemClass} value={`create:${candidate}`} onSelect={() => choose(candidate)}>
                   <PlusIcon />
@@ -223,7 +235,8 @@ export function MultiSelect({
                   </span>
                 </Command.Item>
               ) : null}
-              {renderMatches(true)}
+              {renderMatches("inside")}
+              {renderMatches("chosen")}
               {matches.length === 0 && !canCreate ? (
                 <div className="px-2 py-3 text-sm text-muted-foreground">{emptyText}</div>
               ) : null}

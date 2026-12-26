@@ -98,10 +98,28 @@ describe("MultiSelect", () => {
     expect(rows()).toEqual(["Create “proj”", "proj-old", "project"]);
     await user.keyboard("{Enter}");
     expect(onValueChange).toHaveBeenLastCalledWith(["proj-old", "project", "proj"]);
-    await user.type(input, "proj-old{Enter}");
-    expect(onValueChange).toHaveBeenLastCalledWith(["project", "proj"]);
-    await user.type(input, "proj");
-    expect(rows()).toEqual(["proj-old", "proj", "project"]);
+  });
+
+  it("lists tags that start with the typed text, then tags with a word that does, and the rest below Create", async () => {
+    const tags = ["apartment", "fine-art", "modern art", "Arthur", "a/art"].map((value) => ({ value, label: value }));
+    const { user, input, onValueChange } = setup({ options: tags, creatable: true });
+    const rows = () => screen.getAllByRole("option").map((row) => row.textContent);
+    await user.type(input, "art");
+    expect(rows()).toEqual(["Arthur", "fine-art", "modern art", "a/art", "Create “art”", "apartment"]);
+    await user.clear(input);
+    await user.type(input, "part{Enter}");
+    expect(onValueChange).toHaveBeenLastCalledWith(["part"]);
+  });
+
+  it("adds and removes nothing on Enter when the typed text is a chosen tag", async () => {
+    const tags = ["work", "workshop"].map((value) => ({ value, label: value }));
+    const { user, input, onValueChange } = setup({ options: tags, creatable: true, defaultValue: ["work"] });
+    const highlighted = () => screen.queryAllByRole("option", { selected: true }).map((row) => row.textContent);
+    await user.type(input, "Work{Enter}");
+    expect(highlighted()).toEqual([]);
+    expect(onValueChange).not.toHaveBeenCalled();
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(onValueChange).toHaveBeenLastCalledWith(["work", "workshop"]);
   });
 
   it("creates a typed word that is only part of a chosen tag, and minds the typed case", async () => {
