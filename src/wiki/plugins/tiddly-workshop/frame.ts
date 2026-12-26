@@ -43,6 +43,8 @@ type FrameWindow = Window & {
   __TIDDLY_COMPILE__?: Compile;
   __TIDDLY_OPEN_LINK__?: (url: string) => void;
   __workshopTick?: () => void;
+  /** Called by the UI kit's error boundary, which keeps a render error from reaching the listeners here. */
+  __workshopCrashed?: () => void;
   console: Console;
 };
 
@@ -171,6 +173,7 @@ export const startFrame = (win: FrameWindow, tw: FrameTw) => {
   win.__workshopTick = createTick(undefined, undefined, () => {
     send({ type: "tiddly:workshop-failed", run, reason: "loop" });
   });
+  win.__workshopCrashed = () => send({ type: "tiddly:workshop-failed", run, reason: "crash" });
   const releaseFocus = guardFocus(win);
 
   const put = (fields: Fields) => tw.wiki.addTiddler(new tw.Tiddler(fields));
