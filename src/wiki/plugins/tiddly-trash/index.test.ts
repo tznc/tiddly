@@ -13,7 +13,10 @@ const code = buildSync({
   external: ["$:/core/modules/widgets/widget.js"],
 }).outputFiles[0].text;
 
-const openTrash = (notes: Record<string, { text: string; type?: string }>) => {
+const openTrash = (
+  notes: Record<string, { text: string; type?: string }>,
+  trashedAt: Record<string, string | undefined> = {},
+) => {
   const { window } = new JSDOM("<div id=root></div>");
   vi.stubGlobal("window", window);
   vi.stubGlobal("CustomEvent", window.CustomEvent);
@@ -21,7 +24,10 @@ const openTrash = (notes: Record<string, { text: string; type?: string }>) => {
   const items = Object.fromEntries(
     Object.entries(notes).map(([title, fields]) => [
       title,
-      { fields: { title, ...fields }, trashedAt: "2026-01-01T00:00:00.000Z" },
+      {
+        fields: { title, ...fields },
+        trashedAt: title in trashedAt ? trashedAt[title] : "2026-01-01T00:00:00.000Z",
+      },
     ]),
   );
   const tiddlers = new Map([["$:/TiddlyTrash", JSON.stringify({ version: 1, items })]]);
@@ -56,6 +62,7 @@ const openTrash = (notes: Record<string, { text: string; type?: string }>) => {
   new exports["tiddly-trash-manager"]().render(root, null);
   const search = () => root.querySelector("input[type=search]");
   return {
+    dates: () => [...root.querySelectorAll("tbody tr td:nth-child(3)")] as HTMLElement[],
     document: window.document,
     search,
     type: (value: string) => {
@@ -125,5 +132,35 @@ describe("search in Trash", () => {
     click("Restore selected");
     expect(search().hidden).toBe(true);
     expect(rows()).toHaveLength(9);
+  });
+});
+
+describe("Trashed column", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("shows words in local time, and the full date on hover", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 26, 18, 0));
+    const at = {
+      today: new Date(2026, 11, 26, 16, 15).toISOString(),
+      yesterday: new Date(2026, 11, 25, 15, 15).toISOString(),
+      older: new Date(2025, 11, 24, 14, 15).toISOString(),
+      broken: "tbd",
+      missing: undefined,
+    };
+    const trash = openTrash(Object.fromEntries(Object.keys(at).map((title) => [title, { text: "" }])), at);
+    const byTitle = Object.fromEntries(trash.rows().map((title, i) => [title, trash.dates()[i]]));
+    const words = (title: string) => byTitle[title].textContent?.replace(/\s/g, " ");
+    expect(words("today")).toBe("Today, 4:15 PM");
+    expect(words("yesterday")).toBe("Yesterday, 3:15 PM");
+    expect(words("older")).toBe("Dec 24, 2025, 2:15 PM");
+    expect(words("broken")).toBe("tbd");
+    expect(words("missing")).toBe("");
+    const time = byTitle.today.querySelector("time");
+    expect(time?.getAttribute("datetime")).toBe(at.today);
+    expect(time?.title.replace(/\s/g, " ")).toBe("Saturday, December 26, 2026 at 4:15 PM");
   });
 });

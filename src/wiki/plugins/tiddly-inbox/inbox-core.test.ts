@@ -94,6 +94,13 @@ describe("whenLabel", () => {
     expect(whenLabel(date.toISOString(), now)).toMatch(label);
   });
 
+  it.each([
+    [new Date(2027, 0, 1, 9, 0), new Date(2026, 11, 31, 15, 15), /^yesterday, 3:15\sPM$/],
+    [new Date(2026, 11, 1, 0, 30), new Date(2026, 10, 30, 23, 50), /^yesterday, 11:50\sPM$/],
+  ])("names the day before %s", (from, date, label) => {
+    expect(whenLabel(date.toISOString(), from)).toMatch(label);
+  });
+
   it("shows a value that is no date as it is", () => {
     expect(whenLabel("later", now)).toBe("later");
   });
