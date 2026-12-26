@@ -50,7 +50,15 @@ import { AlarmClock, Check, createElement as createIcon, type IconNode, Tag, Tra
 import { stashNotes } from "../lib/stash-notes";
 import { tileButton, tileGroup, tileText } from "../lib/tile-dom";
 import { isProtectedTitle } from "../shared-utils";
-import { effectiveInboxTags, listInboxTitles, listSnoozedTitles, stringifyTags, tagsFromFields } from "./inbox-core";
+import {
+  effectiveInboxTags,
+  listInboxTitles,
+  listSnoozedTitles,
+  pickedTags,
+  savePickedTags,
+  stringifyTags,
+  tagsToList,
+} from "./inbox-core";
 
 type Wiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
@@ -157,7 +165,7 @@ function listSelectableTags(wiki: Wiki, currentTitle: string): string[] {
     .map((tag) => String(tag).trim())
     .filter((tag) => tag && !tag.startsWith("$:/"));
   const currentFields = wiki.getTiddler(currentTitle)?.fields ?? {};
-  const current = tagsFromFields(currentFields).filter((tag) => !tag.startsWith("$:/"));
+  const current = pickedTags(currentFields);
   return [...new Set([...tags, ...current, INBOX_LABEL])].sort((a, b) => a.localeCompare(b));
 }
 
@@ -166,7 +174,7 @@ function openTagPicker(wiki: Wiki, title: string, anchor: HTMLElement, onSaved: 
   existing?.remove();
   const tiddler = wiki.getTiddler(title);
   if (!tiddler) return;
-  const selected = new Set(tagsFromFields(tiddler.fields ?? {}).filter((tag) => !tag.startsWith("$:/")));
+  const selected = new Set(pickedTags(tiddler.fields ?? {}));
   const allTags = listSelectableTags(wiki, title);
   const pop = document.createElement("div");
   pop.className = "tiddly-inbox-tag-popover";
@@ -211,9 +219,7 @@ function openTagPicker(wiki: Wiki, title: string, anchor: HTMLElement, onSaved: 
   save.onclick = () => {
     const latest = wiki.getTiddler(title);
     if (!latest) return;
-    const fields = { ...(latest.fields ?? {}) };
-    fields.tag = stringifyTags([...selected]);
-    wiki.addTiddler(new $tw.Tiddler(fields));
+    wiki.addTiddler(new $tw.Tiddler(latest, savePickedTags(latest.fields ?? {}, selected)));
     $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
     pop.remove();
     onSaved();
@@ -537,7 +543,7 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     body.style.cssText = "margin-top:8px;color:var(--foreground);";
     item.appendChild(body);
 
-    const currentTags = tagsFromFields(fields).filter((tag) => !tag.startsWith("$:/"));
+    const currentTags = tagsToList(fields.tags).filter((tag) => !tag.startsWith("$:/"));
     if (currentTags.length > 0) {
       const chips = document.createElement("div");
       chips.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;";
