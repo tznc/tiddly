@@ -132,6 +132,7 @@ import { createNote, listNoteTypes, NEW_NOTE_EVENT, type NoteType, type NoteType
 import { DetailsPanelToggle, EdgeTab } from "./details-panel-toggle";
 import { formatInspectorTimestamp } from "./inspector-timestamp";
 import type { TwRequire } from "../plugins/lib/tw-widget";
+import { searchableText } from "../plugins/tiddly-excalidraw/excalidraw-core";
 import { collectDrawingSvgs, loadSceneRenderer } from "../plugins/tiddly-excalidraw/export-svgs";
 
 const NAVIGATE_OPEN_SOLO_MESSAGE = "tiddly:navigate-open-solo";
@@ -198,9 +199,10 @@ const VIEW_CRUMB_LABELS: Record<string, string> = {
   [ARCHIVE_LABEL]: "Archive",
 };
 
-/** First-party views (`$:/plugins/tiddly-*`) show their `caption`, never the raw system title. */
+/** First-party views and user plugin pages show their `caption`, never the raw system title. */
 function crumbLabel(title: string): string {
-  const caption = title.startsWith("$:/plugins/tiddly-") ? $tw.wiki.getTiddler(title)?.fields?.caption : undefined;
+  const captioned = /^\$:\/plugins\/(tiddly-|user\/[^/]+\/page$)/.test(title);
+  const caption = captioned ? $tw.wiki.getTiddler(title)?.fields?.caption : undefined;
   return VIEW_CRUMB_LABELS[title] ?? (typeof caption === "string" && caption ? caption : title);
 }
 
@@ -2062,7 +2064,8 @@ function InspectorPanel({ focusedTitle, navigate, className }: InspectorPanelPro
                 <div className="text-[11.5px] leading-[1.5] text-muted-foreground">No backlinks yet.</div>
               ) : (
                 backlinkTitles.map((title) => {
-                  const sourceText = String(wiki.getTiddler(title)?.fields?.text ?? "");
+                  // A drawing is quoted by its words, not by its scene JSON.
+                  const sourceText = searchableText(wiki.getTiddler(title)?.fields ?? {});
                   return (
                     <div key={title} className="bl-item" onClick={() => navigate(title)}>
                       <div className="bl-item-title">
