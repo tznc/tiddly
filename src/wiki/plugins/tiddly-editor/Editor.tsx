@@ -46,7 +46,8 @@ import {
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { Toolbar } from "./Toolbar";
 import { TableToolbar } from "./TableToolbar";
-import { blockControlEvents, openInsertedBlock } from "./wikitext/useBlockFocus";
+import { openInsertedBlock } from "./wikitext/useBlockFocus";
+import { LinkPopover, noteClickEvents } from "./link-popover";
 import { wikitextExtensions } from "./wikitext/extensions";
 import { shiftIndent } from "./wikitext/nodes/indent";
 import { parseWikitextToDoc } from "./wikitext/parseWikitext";
@@ -83,6 +84,8 @@ interface EditorProps {
   readonly?: boolean;
   /** Called with the text just before the editor saves it. */
   onSave?: (text: string) => void;
+  /** Opens the note a link points to. */
+  onOpenNote?: (title: string) => void;
 }
 
 const WIKI_BLOCK_SNIPPETS = [
@@ -717,7 +720,8 @@ function applyOutside(editor: TiptapEditor, content: JSONContent, unsaved: Prose
   return keeps ? next : null;
 }
 
-export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, onSave }: EditorProps) {
+export default function Editor(props: EditorProps) {
+  const { tiddlerTitle, tiddler, note, readonly = false, onSave, onOpenNote } = props;
   const [unwritten] = useState(() => (tiddler ? undefined : readUnwrittenNote($tw.wiki, tiddlerTitle)));
   const markdown = isMarkdownTiddler(tiddler?.fields);
   // The document before the typing that is not saved yet.
@@ -737,7 +741,7 @@ export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, 
 
   const editor = useEditor({
     editorProps: {
-      handleDOMEvents: blockControlEvents,
+      handleDOMEvents: noteClickEvents(markdown, onOpenNote),
       // The toolbar sticks over the top of the story, so a caret that moves up must stop below it.
       scrollThreshold: { top: 64, right: 0, bottom: 0, left: 0 },
       scrollMargin: { top: 64, right: 5, bottom: 5, left: 5 },
@@ -792,6 +796,7 @@ export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, 
     <div className={`group/editor relative w-full ${readonly ? "" : "mt-[calc(var(--icon-button)+--spacing(5)+2px)]"}`}>
       {!readonly ? <Toolbar editor={editor} /> : null}
       {!readonly ? <InsertDialog editor={editor} tiddlerTitle={tiddlerTitle} /> : null}
+      {!readonly ? <LinkPopover editor={editor} markdown={markdown} onOpenNote={onOpenNote} /> : null}
       <div className="tiddly-note-body">
         {!readonly ? <TableToolbar editor={editor} /> : null}
         <EditorContent

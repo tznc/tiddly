@@ -23,6 +23,10 @@ Embed a title or body editor and control how wikitext reaches disk.
 
 Before it opens a note, the editor writes the note back in memory and compares how TiddlyWiki reads both versions. If they differ, or if the editor would show the source of a macro, widget, transclusion or plugin rule inside a sentence, TiddlyWiki draws the note instead, with an **Edit** button. **Edit** opens the plain source, which saves exactly what you type. **Done** shows the note again. A note with tasks and such syntax stays in the editor, where you can tick them.
 
+## Links
+
+A click on a link in the body places the cursor. Ctrl+click or Cmd+click opens the note or the web page. While the cursor is inside a link, a bar below it offers **Open**, **Edit** and **Remove link**; Escape closes the bar until the cursor moves.
+
 ## Keys
 
 | Keys | Cursor in | Result |
