@@ -191,7 +191,7 @@ const inTrash = (title: string) =>
     title,
   );
 
-const clear = (index: number, modifier: { ctrlKey?: boolean } = {}) =>
+const clear = (index: number, modifier: { ctrlKey?: boolean; shiftKey?: boolean } = {}) =>
   fireEvent.keyDown(type("", index), { key: "Backspace", ...modifier });
 
 describe("removing a line", () => {
@@ -227,7 +227,7 @@ describe("removing a line", () => {
   it.each(elsewhere)("keeps a blank note that is %s on the delete shortcut", (_, other) => {
     tw.wiki.addTiddler(other);
     open();
-    fireEvent.keyDown(lines()[0], { key: "Backspace", ctrlKey: true });
+    fireEvent.keyDown(lines()[0], { key: "Backspace", ctrlKey: true, shiftKey: true });
     expect(list()).toEqual(["Untitled"]);
     expect(tw.wiki.getTiddler("Book hotel")).toBeDefined();
     expect(inTrash("Book hotel")).toBe(false);
