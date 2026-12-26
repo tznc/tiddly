@@ -6,6 +6,7 @@ use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
 use super::event::{merge, note_title, EventData, SOURCE, UID};
+use super::push;
 use super::sides::*;
 use super::store::{self, Calendar, Link};
 use crate::app_core::AppResult;
@@ -243,5 +244,8 @@ pub(crate) fn run_round(
     local.step(&mut |_, connection| {
         store::set_cursor(connection, calendar.id, found.cursor.as_deref())
     })?;
+    if calendar.writable {
+        push::push(local, remote, calendar, &mut report)?;
+    }
     Ok(report)
 }
