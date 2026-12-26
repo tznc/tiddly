@@ -16,6 +16,8 @@ Query a tree by root, identify immediate children and preserve sibling order.
 
 A tree is a note tagged `$:/tags/TreeRoot`. Choose **New…**, then **Tree** to make one. Wherever you open it, it shows its board in the river at full width, below any text of its own. `<$tiddly-tree-board tiddler="Thesis"/>` shows the same board inside another note. `<$tiddly-tree-page/>` lists every tree. Search and All mark each tree with its icon.
 
+A card with child cards shows how many it has. On a board narrower than 560 px, the next column shows beside the selected one, and a line above each group of child cards names the parent. Select the line to go to the parent.
+
 | Card field | Meaning |
 | --- | --- |
 | `tree-root` | Root title shared by all cards in this tree |

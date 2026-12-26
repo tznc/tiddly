@@ -138,7 +138,10 @@ describe("Board: every column shows every card", () => {
     });
     vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(1000);
     const scrollTo = vi.fn();
-    Object.defineProperty(Element.prototype, "scrollTo", { value: scrollTo, configurable: true });
+    Object.defineProperty(Element.prototype, "scrollTo", {
+      value: scrollTo,
+      configurable: true,
+    });
     const { user } = setup();
     await user.click(screen.getByText("Gamma"));
     const vertical = () => scrollTo.mock.calls.map(([options]) => options).filter((options) => "top" in options);
@@ -147,7 +150,9 @@ describe("Board: every column shows every card", () => {
       { top: 450, behavior: "smooth" },
     ]);
     scrollTo.mockClear();
-    vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList);
+    vi.spyOn(window, "matchMedia").mockReturnValue({
+      matches: true,
+    } as MediaQueryList);
     await user.click(screen.getByText("Alpha one"));
     expect(vertical()).toEqual([
       { top: -300, behavior: "auto" },
@@ -353,7 +358,10 @@ describe("Board: card toolbar", () => {
     const { user } = setup();
     await user.click(screen.getByText("Alpha"));
     const still = new MouseEvent("pointermove", { bubbles: true });
-    Object.defineProperties(still, { movementX: { value: 0 }, movementY: { value: 0 } });
+    Object.defineProperties(still, {
+      movementX: { value: 0 },
+      movementY: { value: 0 },
+    });
     fireEvent(screen.getByText("Beta"), still);
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(action("Indent").getAttribute("aria-disabled")).toBe("true");
@@ -434,7 +442,10 @@ describe("Board: card toolbar", () => {
     const { store, user } = setup();
     const pointTo = async (text: string) => {
       const move = new MouseEvent("pointermove", { bubbles: true });
-      Object.defineProperties(move, { movementX: { value: 1 }, movementY: { value: 0 } });
+      Object.defineProperties(move, {
+        movementX: { value: 1 },
+        movementY: { value: 0 },
+      });
       fireEvent(screen.getByText(text), move);
       await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
     };
@@ -483,7 +494,11 @@ describe("Board: typing", () => {
     const user = userEvent.setup();
     await user.dblClick(screen.getByText("Alpha"));
     const editor = screen.getByRole<HTMLTextAreaElement>("textbox");
-    const { wiki } = (globalThis as unknown as { $tw: { wiki: { filterTiddlers: () => string[] } } }).$tw;
+    const { wiki } = (
+      globalThis as unknown as {
+        $tw: { wiki: { filterTiddlers: () => string[] } };
+      }
+    ).$tw;
     const reads = vi.spyOn(wiki, "filterTiddlers");
     await user.keyboard(" one");
     expect(reads).not.toHaveBeenCalled();
@@ -569,7 +584,7 @@ describe("Board: Cmd+Enter while typing", () => {
   it("adds a card from its button while another card is being edited", async () => {
     const { store, user } = setup();
     const add = (group: string) =>
-      document.querySelector<HTMLElement>(`[data-group="${group}"] > button`) as HTMLElement;
+      document.querySelector<HTMLElement>(`[data-group="${group}"] > button:last-child`) as HTMLElement;
     await user.dblClick(screen.getByText("Alpha one"));
     await user.keyboard("!");
     expect(fireEvent.mouseDown(add("Root/Card 1"))).toBe(false);
@@ -746,7 +761,9 @@ describe("Board: deleting cards", () => {
     seedCard(store, "Root/Card 1a", "Alpha one", "Root/Card 1", 1000);
     seedCard(store, "Root/Card 2", "Beta", "Root", 2000);
     const trashed: string[] = [];
-    const { $tw } = globalThis as unknown as { $tw: { wiki: object; rootWidget?: object } };
+    const { $tw } = globalThis as unknown as {
+      $tw: { wiki: object; rootWidget?: object };
+    };
     Object.assign($tw.wiki, { isShadowTiddler: () => hasTrash });
     $tw.rootWidget = {
       invokeActionString: (_actions: string, _widget: unknown, _event: unknown, { card }: { card: string }) => {
@@ -755,7 +772,10 @@ describe("Board: deleting cards", () => {
         const items = Object.fromEntries(trashed.map((title) => [title, { fields: { title }, trashedAt: "" }]));
         store.set(
           TRASH_STORE_TITLE,
-          new FakeTiddler({ title: TRASH_STORE_TITLE, text: serializeStore({ version: 1, items }) }),
+          new FakeTiddler({
+            title: TRASH_STORE_TITLE,
+            text: serializeStore({ version: 1, items }),
+          }),
         );
       },
     };
@@ -792,7 +812,9 @@ describe("Board: deleting cards", () => {
   it("uses the cards as they are after the answer, not as they were before the question", async () => {
     const { store, trashed, user } = setup(true);
     await remove(user, "Alpha");
-    const confirm = await screen.findByRole("button", { name: "Move to Trash" });
+    const confirm = await screen.findByRole("button", {
+      name: "Move to Trash",
+    });
     seedCard(store, "Root/Card 1a", "Alpha one", "Root/Card 2", 1000);
     await user.click(confirm);
     await waitFor(() => expect(trashed).toEqual(["Root/Card 1"]));
@@ -802,7 +824,9 @@ describe("Board: deleting cards", () => {
   it("deletes nothing when the card is gone by the time of the answer", async () => {
     const { store, trashed, user } = setup(true);
     await remove(user, "Alpha");
-    const confirm = await screen.findByRole("button", { name: "Move to Trash" });
+    const confirm = await screen.findByRole("button", {
+      name: "Move to Trash",
+    });
     store.delete("Root/Card 1");
     await user.click(confirm);
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
@@ -827,7 +851,7 @@ describe("Board: deleting cards", () => {
     const groups = () =>
       [...document.querySelectorAll<HTMLElement>("[data-group]")].map((group) => [
         group.dataset.group,
-        ...[...group.querySelectorAll<HTMLElement>("[data-card]")].map((card) => card.textContent),
+        ...[...group.querySelectorAll<HTMLElement>("[data-card]")].map((card) => card.firstElementChild?.textContent),
       ]);
     const { rerender } = render(<Board rootTitle="Root" />);
     expect(groups()).toEqual([
@@ -853,5 +877,58 @@ describe("Board: deleting cards", () => {
     await waitFor(() => expect(store.has("Root/Card 1")).toBe(false));
     expect(trashed).toEqual([]);
     expect([...store.keys()]).toEqual(["Root/Card 2"]);
+  });
+});
+
+describe("Board: which cards belong to which", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(Element.prototype, "scrollTo");
+  });
+
+  const setup = () => {
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1", "Saturday", "Root", 1000);
+    seedCard(store, "Root/Card 2", "\nSunday\nby the sea", "Root", 2000);
+    seedCard(store, "Root/Card 2a", "Ferry", "Root/Card 2", 1000);
+    seedCard(store, "Root/Card 2b", "Walk", "Root/Card 2", 2000);
+    render(<Board rootTitle="Root" />);
+    return userEvent.setup();
+  };
+  const selected = () => document.querySelector<HTMLElement>('[data-card][aria-current="true"]')?.dataset.card;
+
+  it("shows the number of child cards on a card that has them", () => {
+    setup();
+    const card = (title: string) => document.querySelector<HTMLElement>(`[data-card="${title}"]`) as HTMLElement;
+    expect(within(card("Root/Card 2")).getByText("2 child cards")).toBeTruthy();
+    expect(within(card("Root/Card 1")).queryByText(/child card/)).toBeNull();
+    expect(within(card("Root/Card 2a")).queryByText(/child card/)).toBeNull();
+  });
+
+  it("names the parent above a child group, and selects it from there", async () => {
+    const user = setup();
+    const lines = screen.getAllByRole("button", { name: /^Parent card:/ });
+    expect(lines.map((line) => line.textContent)).toEqual(["‹ Sunday"]);
+    await user.click(lines[0]);
+    expect(selected()).toBe("Root/Card 2");
+    expect(document.activeElement).toBe(document.querySelector("[data-column]")?.parentElement);
+  });
+
+  it("puts the selected column at the left of a small board, so the next one shows", async () => {
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(330);
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return this.hasAttribute("data-column") ? new DOMRect(336, 0, 220, 500) : new DOMRect(0, 0, 330, 500);
+    });
+    const scrollTo = vi.fn();
+    Object.defineProperty(Element.prototype, "scrollTo", {
+      value: scrollTo,
+      configurable: true,
+    });
+    const user = setup();
+    await user.click(screen.getByText("Ferry"));
+    expect(scrollTo.mock.calls.map(([options]) => options).filter((options) => "left" in options)).toEqual([
+      { left: 316, behavior: "smooth" },
+    ]);
   });
 });

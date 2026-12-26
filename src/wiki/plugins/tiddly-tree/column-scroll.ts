@@ -4,6 +4,10 @@ import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 const TOOLBAR_ROOM = 56;
 /** A 260px card plus the toolbar. A narrower board has no room on either side of a card. */
 export const MIN_BOARD_WIDTH = 320;
+/** Below this, the selected column goes to the left, so the next one shows beside it. */
+const SMALL_BOARD_WIDTH = 560;
+/** The board's left padding, in px. */
+const BOARD_PADDING = 20;
 const EDGE = 8;
 /** The selected card stays above this part of the column, so there is room for its children below. */
 const LOWEST_LINE = 0.6;
@@ -35,25 +39,35 @@ export function alignColumns(board: HTMLElement, lineUp: readonly (string | unde
   }
 
   const top = topOf(own, selected);
-  const line = Math.min(Math.max(top, EDGE), own.clientHeight * LOWEST_LINE);
+  // The line that names the parent stays in view above a child group. It takes no room on a wide board.
+  const parentLine = board.querySelector<HTMLElement>("[data-parent-line]")?.offsetHeight ?? 0;
+  const line = Math.min(Math.max(top, EDGE + parentLine), own.clientHeight * LOWEST_LINE);
   columns.forEach((column, depth) => {
     const target =
       find(column, "card", lineUp[depth]) ??
       (depth === selectedDepth + 1 ? find(column, "group", lineUp[selectedDepth]) : undefined);
     if (!target) return;
-    column.scrollTo?.({ top: column.scrollTop + topOf(column, target) - line, behavior });
+    column.scrollTo?.({
+      top: column.scrollTop + topOf(column, target) - line,
+      behavior,
+    });
   });
 
   const view = board.getBoundingClientRect();
   const { left, right } = own.getBoundingClientRect();
   const narrow = board.clientWidth < MIN_BOARD_WIDTH;
-  const past = narrow ? 0 : Math.max(0, right + TOOLBAR_ROOM - view.right);
-  const before = narrow ? left - EDGE - view.left : Math.min(0, left - TOOLBAR_ROOM - view.left);
-  board.scrollTo?.({ left: board.scrollLeft + (past || before), behavior });
+  const past = Math.max(0, right + TOOLBAR_ROOM - view.right);
+  const before = Math.min(0, left - TOOLBAR_ROOM - view.left);
+  const move =
+    board.clientWidth < SMALL_BOARD_WIDTH ? left - view.left - (narrow ? EDGE : BOARD_PADDING) : past || before;
+  board.scrollTo?.({ left: board.scrollLeft + move, behavior });
 }
 
 /** Height for the board: the scrolling pane it is in, so the columns scroll and not the page. */
-export function usePaneHeight(): { rootRef: RefObject<HTMLDivElement>; height: number | undefined } {
+export function usePaneHeight(): {
+  rootRef: RefObject<HTMLDivElement>;
+  height: number | undefined;
+} {
   const rootRef = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState<number>();
   useLayoutEffect(() => {
