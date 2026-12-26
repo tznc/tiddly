@@ -108,12 +108,19 @@ export const importJsonCanvas = async (
     const to = titleById.get(String(edge.toNode));
     const fromText = from === undefined ? undefined : (out.get(from)?.text ?? (await wiki.getText(from)));
     const type = from === undefined || out.has(from) ? out.get(from ?? "")?.type : await wiki.getType(from);
-    if (from === undefined || to === undefined || fromText === undefined || !canLinkTo(to) || !canHoldLinks(type)) {
+    if (
+      from === undefined ||
+      to === undefined ||
+      fromText === undefined ||
+      !canLinkTo(to, type) ||
+      !canHoldLinks(type)
+    ) {
       skippedEdges++;
       continue;
     }
-    const existing = out.get(from) ?? { title: from, text: fromText };
-    out.set(from, { ...existing, text: addCanvasLink(fromText, canvasTitle, to) });
+    // The type stays with the note, for the next edge that starts there.
+    const existing = out.get(from) ?? { title: from, text: fromText, ...(type ? { type } : {}) };
+    out.set(from, { ...existing, text: addCanvasLink(fromText, canvasTitle, to, type) });
   }
 
   return {

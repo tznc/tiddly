@@ -100,7 +100,7 @@ describe("canvases as notes", () => {
     expect(JSON.parse(text("Other") ?? "")).toEqual({ Essay: "1,2" });
     expect(text("Empty")).toBe("{}");
     expect(text("Plan")).toBe(block("Essay"));
-    expect(text("Notes")).toBe(block("Essay"));
+    expect(text("Notes")).toBe("Canvas links (Map): [Essay](<#Essay>)");
   });
 
   it.each([

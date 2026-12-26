@@ -76,19 +76,19 @@ export const updateLayout = (canvas: string, change: (layout: Layout) => Layout)
  * Rewrites a tiddler's text, keeping its other fields and stamping it as modified, and gives its open
  * drafts the same change. Never creates a tiddler.
  */
-export const updateText = (title: string, change: (text: string) => string): void => {
+export const updateText = (title: string, change: (text: string, type: unknown) => string): void => {
   if (!$tw.wiki.tiddlerExists(title)) return;
   for (const each of withDrafts(title)) {
     const prev = $tw.wiki.getTiddler(each);
-    const text = change($tw.wiki.getTiddlerText(each, ""));
+    const text = change($tw.wiki.getTiddlerText(each, ""), prev?.fields.type);
     $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title: each, text }, $tw.wiki.getModificationFields?.()));
   }
 };
 
-const rewriteNotes = (change: (text: string) => string): void => {
+const rewriteNotes = (change: (text: string, type: unknown) => string): void => {
   for (const title of notes()) {
     const text = $tw.wiki.getTiddlerText(title, "");
-    if (change(text) !== text) updateText(title, change);
+    if (change(text, $tw.wiki.getTiddler(title)?.fields.type) !== text) updateText(title, change);
   }
 };
 
@@ -97,9 +97,9 @@ export const followCanvasRename = (from: string, to: string): void => {
   const canvases = listCanvases();
   for (const canvas of canvases) updateLayout(canvas, (layout) => renameNode(layout, from, to));
   const isCanvas = canvases.includes(from);
-  rewriteNotes((text) => {
-    const next = renameLinkTargets(text, from, to);
-    return isCanvas ? renameCanvasLinks(next, from, to) : next;
+  rewriteNotes((text, type) => {
+    const next = renameLinkTargets(text, from, to, type);
+    return isCanvas ? renameCanvasLinks(next, from, to, type) : next;
   });
   if (isCanvas && readOpenCanvas() === from) openCanvas(to);
 };
@@ -107,5 +107,5 @@ export const followCanvasRename = (from: string, to: string): void => {
 /** A canvas restored under a new title takes its drawn links along, unless another canvas has the old one. */
 export const followCanvasRestore = (tags: string | undefined, from: string, to: string): void => {
   if (from === to || !tags?.includes(CANVAS_TAG) || listCanvases().includes(from)) return;
-  rewriteNotes((text) => renameCanvasLinks(text, from, to));
+  rewriteNotes((text, type) => renameCanvasLinks(text, from, to, type));
 };

@@ -255,7 +255,8 @@ export const CanvasSurface = ({
                 setSelected(title);
                 setRefused("");
                 if (connectFrom) {
-                  if (connectFrom !== title && !canLinkTo(title)) setRefused(title);
+                  const type = $tw.wiki.getTiddler(connectFrom)?.fields.type;
+                  if (connectFrom !== title && !canLinkTo(title, type)) setRefused(title);
                   else if (connectFrom !== title) onConnect?.(connectFrom, title);
                   setConnectFrom("");
                   return;

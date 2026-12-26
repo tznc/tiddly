@@ -199,6 +199,17 @@ describe("CanvasPane", () => {
     expect(screen.getByRole("button", { name: "Link A to another card" })).toBeTruthy();
   });
 
+  it("draws a link from a Markdown note to a title that wikitext could not hold", async () => {
+    const store = openAlpha('{"A":"0,0","Pros | Cons":"300,0"}', [
+      { title: "A", text: "Body", type: "text/x-markdown" },
+      { title: "Pros | Cons", text: "" },
+    ]);
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link A to another card" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Pros/ }));
+    expect(store.get("A")?.fields.text).toBe("Body\n\nCanvas links (Alpha): [Pros \\| Cons](<#Pros | Cons>)");
+  });
+
   it("names the closing ] when it refuses a title that ends in one", async () => {
     openAlpha('{"A":"0,0","Note [1]":"300,0"}', [{ title: "A" }, { title: "Note [1]" }]);
     await userEvent.click(screen.getByRole("button", { name: /^A/ }));
