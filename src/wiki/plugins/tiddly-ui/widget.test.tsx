@@ -105,7 +105,7 @@ describe("kit.widget", () => {
     expect(view?.get("Milk")).toMatchObject({ done: false, count: 2 });
   });
 
-  it("saves a number, true or false and objects as text that the wiki can show", async () => {
+  it("saves numbers, true or false, objects, arrays and dates as text that the wiki can show", async () => {
     vi.stubGlobal("window", undefined);
     const tw = createRequire(import.meta.url)("tiddlywiki").TiddlyWiki();
     tw.boot.argv = ["--version"];
@@ -120,6 +120,10 @@ describe("kit.widget", () => {
             wiki.save({ title: "Tally", text: 1 });
             wiki.save({ title: "Flag", text: false });
             wiki.save({ title: "Book", text: { pages: 3 }, read: false, tags: ["Sci fi"], created: due });
+            wiki.save({ title: "Names", text: ["a"] });
+            wiki.save({ title: "Pages", text: [{ n: 1 }] });
+            wiki.save({ title: "Day", text: due });
+            wiki.save({ title: "Years", tags: [2024, "Sci fi"], list: [true, { n: 1 }, due], due: [due] });
           }}
         >
           Save
@@ -135,6 +139,14 @@ describe("kit.widget", () => {
       read: false,
       tags: ["Sci fi"],
       created: due,
+    });
+    expect(tw.wiki.renderTiddler("text/plain", "Names")).toBe('["a"]');
+    expect(tw.wiki.renderTiddler("text/plain", "Pages")).toBe('[{"n":1}]');
+    expect(tw.wiki.renderTiddler("text/plain", "Day")).toBe("2026-01-02T00:00:00.000Z");
+    expect(tw.wiki.getTiddler("Years").fields).toMatchObject({
+      tags: ["2024", "Sci fi"],
+      list: ["true", '{"n":1}', "2026-01-02T00:00:00.000Z"],
+      due: ["2026-01-02T00:00:00.000Z"],
     });
   }, 60_000);
 
