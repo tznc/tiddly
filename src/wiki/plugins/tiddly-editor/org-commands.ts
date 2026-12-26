@@ -13,13 +13,15 @@ import {
   toFloating,
   TODO_KEYWORDS_CONFIG,
 } from "../tiddly-org/todo-actions";
+import { readUnwrittenNote, writeUnwrittenNote } from "../unwritten-note";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
   wiki: {
     getTiddler(title: string): { fields: Fields } | undefined;
-    getTiddlerText(title: string): string | undefined;
+    getTiddlerText(title: string, defaultText?: string): string;
     addTiddler(tiddler: unknown): void;
+    deleteTiddler(title: string): void;
   };
 };
 
@@ -46,10 +48,14 @@ export const orgCommandPatch = (
 
 export const runOrgCommand = (title: string, command: OrgCommand, date?: string): void => {
   const tiddler = $tw.wiki.getTiddler(title);
-  if (!tiddler) return;
+  const fields = tiddler?.fields ?? readUnwrittenNote($tw.wiki, title);
+  if (!fields) return;
   const seq = readTodoSequence($tw.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG));
-  const patch = orgCommandPatch(command, tiddler.fields, seq, toFloating(new Date()), date);
-  $tw.wiki.addTiddler(new $tw.Tiddler(tiddler.fields, patch));
+  const patch = orgCommandPatch(command, fields, seq, toFloating(new Date()), date);
+  if (tiddler) $tw.wiki.addTiddler(new $tw.Tiddler(tiddler.fields, patch));
+  // A blank journal day has no note yet. Clearing a date there must not make one.
+  else if (Object.values(patch).some((value) => value !== undefined))
+    writeUnwrittenNote($tw, title, String(fields.text ?? ""), patch);
 };
 
 /** A small date popover at the cursor; Set writes the field, Clear removes it. */

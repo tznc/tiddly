@@ -1,9 +1,10 @@
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { type Draft, draftFields, listDrafts, newDraft, packMark } from "./drafts";
 import { buildWorkshopPack } from "./pack";
-import { SAVE_DELAY_MS, WorkshopPage, wikiStore } from "./page";
+import { SAVE_DELAY_MS, takeDeleted, WorkshopPage, wikiStore } from "./page";
 
 const wikiOf = () => {
   const tiddlers = new Map<string, Record<string, string>>();
@@ -40,13 +41,30 @@ describe("WorkshopPage", () => {
     expect(row("Quotes").getByText("Draft")).toBeTruthy();
   });
 
+  it("lets forms in the preview submit, but never gives the frame the app's origin", async () => {
+    const { user } = setup();
+    await user.click(screen.getByRole("button", { name: "Edit Quotes" }));
+    expect(screen.getByLabelText("Plugin preview").getAttribute("sandbox")).toBe("allow-scripts allow-forms");
+  });
+
+  it("lets a file drag pass over the preview, which would keep the drop", async () => {
+    const { user } = setup();
+    await user.click(screen.getByRole("button", { name: "Edit Quotes" }));
+    const preview = screen.getByLabelText("Plugin preview");
+    expect(preview.classList).not.toContain("pointer-events-none");
+    fireEvent.dragOver(document.body, { dataTransfer: { types: ["Files"] } });
+    expect(preview.classList).toContain("pointer-events-none");
+    await waitFor(() => expect(preview.classList).not.toContain("pointer-events-none"));
+  });
+
   it("warns that a plugin is on before it deletes it, and only then", async () => {
     const { tiddlers, user } = setup();
     const warned: string[] = [];
     for (const name of ["Clock", "Diary 2", "Maps", "Quotes"]) {
       await user.click(screen.getByRole("button", { name: `Delete ${name}` }));
       const dialog = within(await screen.findByRole("dialog", { name: `Delete ${name}?` }));
-      if (dialog.queryByText(/It is on\. Notes that use it will stop showing it\./)) warned.push(name);
+      if (dialog.queryByText(/It is on\. Notes that use it will show “Undefined widget”, and the wiki restarts\./))
+        warned.push(name);
       await user.click(dialog.getByRole("button", { name: "Cancel" }));
     }
     expect(warned).toEqual(["Clock", "Diary 2"]);
@@ -113,6 +131,18 @@ describe("saving to the app", () => {
     window.dispatchEvent(new Event("pagehide"));
     expect(saved.map(({ text }) => JSON.parse(text).description)).toEqual(["Mine"]);
   });
+
+  it("saves at once when the app is about to leave, and writes nothing after that", async () => {
+    const { saved, store, user } = await open();
+    render(<WorkshopPage store={store} />);
+    await user.click(screen.getByRole("button", { name: "Edit Diary" }));
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    await user.type(screen.getByLabelText("Description"), "Mine");
+    window.dispatchEvent(new Event(SAVE_NOW_EVENT));
+    expect(store.drafts()[0].description).toBe("Mine");
+    window.dispatchEvent(new Event("pagehide"));
+    expect(saved).toEqual([]);
+  });
 });
 
 describe("WorkshopPage with work from elsewhere", () => {
@@ -171,6 +201,36 @@ describe("WorkshopPage with work from elsewhere", () => {
       expect(description().value).toBe(kept);
       await user.click(screen.getByRole("button", { name: "All plugins" }));
       expect(saved().description).toBe(kept);
+    }
+  });
+
+  const copy = "Diary (your version)";
+  const versions = (store: ReturnType<typeof wikiStore>) =>
+    Object.fromEntries(store.drafts().map(({ name, description }) => [name, description]));
+
+  it.each(["changed", "deleted"])("keeps unsaved typing as a second draft when leaving a %s plugin", async (how) => {
+    const { wiki, user, draft, store, edit } = await open();
+    await edit();
+    await user.type(description(), "Mine");
+    if (how === "changed") wiki.addTiddler(draftFields({ ...draft, description: "Theirs" }));
+    else wiki.deleteTiddler(draftFields(draft).title);
+    await user.click(screen.getByRole("button", { name: "All plugins" }));
+    expect(versions(store)).toEqual({ ...(how === "changed" && { Diary: "Theirs" }), [copy]: "Mine" });
+  });
+
+  it("writes that second draft once when the app leaves or the page closes during a conflict", async () => {
+    for (const event of [SAVE_NOW_EVENT, "pagehide"]) {
+      const { wiki, user, draft, store, edit } = await open();
+      const written: string[] = [];
+      store.write = async ({ name }) => void written.push(name);
+      await edit();
+      await user.type(description(), "Mine");
+      wiki.addTiddler(draftFields({ ...draft, description: "Theirs" }));
+      window.dispatchEvent(new Event(event));
+      window.dispatchEvent(new Event("pagehide"));
+      cleanup();
+      expect(versions(store)).toEqual({ Diary: "Theirs", [copy]: "Mine" });
+      expect(written).toEqual(event === "pagehide" ? [copy] : []);
     }
   });
 
@@ -284,6 +344,55 @@ describe("WorkshopPage with work from elsewhere", () => {
     store.remove(draft);
     expect(calls).toEqual([["unregister", [title]], ["unpack"], ["changed", `${title}/nav`]]);
     expect(wiki.allTitles()).toEqual([`${approval}other`]);
+  });
+
+  it("leaves a plugin that the workshop did not make, under the same tag", async () => {
+    let title = "";
+    const { wiki, user, draft } = await open((own, made) => {
+      title = buildWorkshopPack(made).title;
+      own.addTiddler({ title, name: "Books I lent", text: JSON.stringify({ tiddlers: {} }) });
+    });
+    await user.click(screen.getByRole("button", { name: "Edit Diary" }));
+    expect(screen.getByText(/“Books I lent” is another plugin with the tag <\$user-diary\/>/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Update" }).hasAttribute("disabled")).toBe(true);
+    await user.click(screen.getByRole("button", { name: "All plugins" }));
+    await user.click(screen.getByRole("button", { name: "Delete Diary" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Delete Diary?" }));
+    expect(dialog.getByText(/“Books I lent” is another plugin with the same tag, and it stays/)).toBeTruthy();
+    await user.click(dialog.getByRole("button", { name: "Delete draft" }));
+    expect(wiki.allTitles()).toEqual([title]);
+    expect(wiki.getTiddler(draftFields(draft).title)).toBeUndefined();
+  });
+
+  it("deletes notes saved over the plugin's own tiddlers, and no other note", async () => {
+    const { wiki, draft, store } = await open((own, made) => own.addTiddler(buildWorkshopPack(made)));
+    const pack = "$:/plugins/user/diary";
+    const kept = [`${pack}/data`, "$:/plugins/user/diary-2/page", "My diary"];
+    for (const title of [`${pack}/page`, ...kept]) wiki.addTiddler({ title, text: "mine" });
+    await store.remove(draft);
+    expect(wiki.allTitles()).toEqual(kept);
+  });
+
+  it("restarts the wiki after a running plugin's deletion is saved, and only then", async () => {
+    const { wiki } = wikiOf();
+    const [running, idle] = ["Clock", "Maps"].map((name) => newDraft(wiki, name));
+    const packs = [running, idle].map((plugin) => buildWorkshopPack(plugin));
+    for (const fields of [...packs, draftFields(running), draftFields(idle)]) wiki.addTiddler(fields);
+    const log: string[] = [];
+    const waitForSaves = async (change: () => Promise<unknown>) => {
+      log.push(`saved without ${wiki.getTiddler(packs[0].title) ? "nothing" : "Clock"}`);
+      return change();
+    };
+    vi.stubGlobal("__TIDDLY_LEAVE_WIKI__", waitForSaves);
+    const post = vi.spyOn(window, "postMessage").mockImplementation((message) => void log.push(message.type));
+    const store = wikiStore(wiki, { __TIDDLY_BOOT_PLUGINS__: [packs[0]] }, () => {});
+    await store.remove(idle);
+    expect(log).toEqual([]);
+    await store.remove(running);
+    expect(log).toEqual(["saved without Clock", "tiddly:restart-wiki"]);
+    expect([takeDeleted(), takeDeleted()]).toEqual([true, false]);
+    post.mockRestore();
+    vi.unstubAllGlobals();
   });
 
   it("lists a plugin whose name was emptied, and asks for a tag when a name gives none", async () => {

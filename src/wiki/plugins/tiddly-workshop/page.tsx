@@ -1,6 +1,7 @@
 import { type FormEvent, type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
 import { Badge } from "../components/ui/badge";
 import { onShellMessage } from "../lib/messages";
+import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { Button } from "../components/ui/button";
 import {
   Dialog,
@@ -20,6 +21,7 @@ import {
   type DraftStatus,
   draftStatus,
   type DraftWiki,
+  foreignName,
   listDrafts,
   newDraft,
   otherVersion,
@@ -30,7 +32,8 @@ import {
   savedDraft,
 } from "./drafts";
 import { CodeEditor } from "./editor";
-import { buildWorkshopPack, slugify, widgetName, type WorkshopDraft } from "./pack";
+import type { LeaveWiki } from "../../template-src/leave-wiki";
+import { buildWorkshopPack, innerTiddlers, slugify, widgetName, type WorkshopDraft } from "./pack";
 import { addFiles, Console, FilesPanel, NAME_LIMIT, nameOf, NotesPanel, SettingsPanel } from "./panels";
 import { useLivePreview } from "./preview";
 import { statusLabel, TurnOn } from "./turn-on";
@@ -51,7 +54,10 @@ export interface WorkshopStore {
   save: (draft: Draft) => void;
   /** Writes the draft to the app at once. The wiki does that a moment after a save, which a reload would cut off. */
   write: (draft: Draft) => Promise<unknown>;
-  remove: (draft: Draft) => void;
+  /** The name of an installed plugin under this draft's tag that the workshop did not make. */
+  foreign: (draft: Draft) => string | null;
+  /** Deletes the draft and its plugin. A running plugin stops with a restart of the wiki. */
+  remove: (draft: Draft) => Promise<void>;
   status: (draft: Draft) => DraftStatus;
   /** Whether the wiki runs this plugin now, also in an older version. */
   isOn: (draft: Draft) => boolean;
@@ -76,6 +82,18 @@ export type WorkshopWiki = DraftWiki & {
 /** Where the app keeps what the user approved: `<key id>/<title of the plugin>`. */
 const APPROVAL_PREFIX = "$:/config/Tiddly/PluginApprovals/";
 const TURNED_ON_KEY = "tiddly.workshop.turned-on";
+const DELETED_KEY = "tiddly.workshop.deleted";
+
+/** Whether the wiki restarts because a running plugin was deleted here. It is told once. */
+export const takeDeleted = () => {
+  try {
+    const isDeleted = sessionStorage.getItem(DELETED_KEY) !== null;
+    sessionStorage.removeItem(DELETED_KEY);
+    return isDeleted;
+  } catch {
+    return false;
+  }
+};
 
 /**
  * The slug of the plugin whose review the user was sent to last, in this window, if the wiki now runs
@@ -126,6 +144,20 @@ export const wikiStore = (
     const fields = draftFields(draft);
     await shell.__TW_TAURI_BRIDGE__?.tw_put_tiddler(fields.title, fields);
   };
+  const foreign = ({ slug }: Draft) => foreignName(packFields(wiki, slug));
+  /** The widget stays registered until a restart, which must not come before the deletion is saved. */
+  const restart = async () => {
+    const post = async () => {
+      try {
+        sessionStorage.setItem(DELETED_KEY, "yes");
+      } catch {
+        // Without storage the wiki restarts on its start page.
+      }
+      window.parent.postMessage({ type: "tiddly:restart-wiki" }, "*");
+    };
+    const { __TIDDLY_LEAVE_WIKI__: leave } = window as { __TIDDLY_LEAVE_WIKI__?: LeaveWiki };
+    await (leave ? leave(post) : post());
+  };
   return {
     loading,
     drafts: () => listDrafts(wiki),
@@ -147,10 +179,16 @@ export const wikiStore = (
     },
     save,
     write,
-    remove: ({ slug }) => {
-      const title = packTitleOf(slug);
-      const inside = Object.keys(wiki.getPluginInfo?.(title)?.tiddlers ?? {});
+    foreign,
+    remove: async (draft) => {
+      const { slug } = draft;
       wiki.deleteTiddler(DRAFT_PREFIX + slug);
+      if (foreign(draft) !== null) return;
+      const title = packTitleOf(slug);
+      const isRunning = running(draft) !== undefined;
+      const registered = wiki.getPluginInfo?.(title)?.tiddlers ?? {};
+      // A plugin that is off is not registered, so the titles in its own text count too.
+      const owned = Object.keys({ ...innerTiddlers(packFields(wiki, slug)), ...registered });
       wiki.deleteTiddler(title);
       for (const approval of wiki.allTitles()) {
         if (approval.startsWith(APPROVAL_PREFIX) && approval.endsWith(`/${title}`)) wiki.deleteTiddler(approval);
@@ -158,7 +196,10 @@ export const wikiStore = (
       // TiddlyWiki keeps what a plugin added, such as its sidebar link, until the next start.
       wiki.unregisterPluginTiddlers?.(null, [title]);
       wiki.unpackPluginTiddlers?.();
-      for (const shadow of inside) wiki.enqueueTiddlerEvent?.(shadow);
+      // A note saved over one of the plugin's own tiddlers, such as its page, goes with it.
+      for (const inner of owned) if (inner.startsWith(`${title}/`)) wiki.deleteTiddler(inner);
+      for (const shadow of Object.keys(registered)) wiki.enqueueTiddlerEvent?.(shadow);
+      if (isRunning) await restart();
     },
     status: (draft) => {
       const disabled = wiki.getTiddler(`$:/config/Plugins/Disabled/${packTitleOf(draft.slug)}`)?.fields.text === "yes";
@@ -198,8 +239,9 @@ const TABS = [
 ] as const;
 
 /**
- * Keeps the draft in state and saves it once typing pauses, and when the workspace closes. Another
- * window can save or delete the same draft, so nothing is saved over a change this editor has not seen.
+ * Keeps the draft in state and saves it once typing pauses, when the app is about to leave and when the
+ * workspace closes. Another window can save or delete the same draft, so nothing is saved over a change
+ * this editor has not seen. Leaving before the user has chosen keeps what they typed as a second draft.
  */
 const useAutosave = (initial: Draft, store: WorkshopStore) => {
   const [draft, setDraft] = useState(initial);
@@ -248,15 +290,36 @@ const useAutosave = (initial: Draft, store: WorkshopStore) => {
     const timer = window.setTimeout(() => flush.current(), SAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [draft]);
+  /** The unsaved draft that is already kept as a second one, so that leaving twice keeps it once. */
+  const copied = useRef<Draft | null>(null);
+  /** Saves what is unsaved. Returns the second draft when a conflict made one. */
+  const leave = () => {
+    flush.current();
+    const mine = unsaved.current;
+    if (!mine || mine === copied.current) return null;
+    copied.current = mine;
+    const name = `${nameOf(mine)} (your version)`;
+    const copy = { ...mine, slug: store.create(name).slug, name };
+    store.save(copy);
+    return copy;
+  };
   useEffect(() => {
-    const onHide = () => {
-      flush.current();
-      if (isTouched.current && !unsaved.current) store.write(latest.current).catch(() => {});
+    // The app writes the saved drafts and then opens another wiki or closes. Nothing may be written after that.
+    const onSaveNow = () => {
+      leave();
+      if (!unsaved.current) isTouched.current = false;
     };
+    const onHide = () => {
+      const copy = leave();
+      const last = copy ?? (isTouched.current && !unsaved.current ? latest.current : null);
+      if (last) store.write(last).catch(() => {});
+    };
+    window.addEventListener(SAVE_NOW_EVENT, onSaveNow);
     window.addEventListener("pagehide", onHide);
     return () => {
+      window.removeEventListener(SAVE_NOW_EVENT, onSaveNow);
       window.removeEventListener("pagehide", onHide);
-      flush.current();
+      leave();
     };
   }, []);
   return {
@@ -273,6 +336,10 @@ const useAutosave = (initial: Draft, store: WorkshopStore) => {
     },
     /** Puts another version in the editor. */
     replace,
+    /** Drops the unsaved work, because the user chose to. */
+    discard: () => {
+      unsaved.current = null;
+    },
   };
 };
 
@@ -300,8 +367,33 @@ const blockedReason = ({ failure, state }: ReturnType<typeof useLivePreview>, ha
   if (!hasKit) return "The UI kit is off, and plugins need it. Turn on “UI kit” in Settings.";
   if (failure === "loop") return "It has a loop that does not end.";
   if (failure === "load") return "It did not start. The console says why.";
+  if (failure === "crash") return "It stops with an error. The console says why.";
   if (state === "stuck" || state === "paused") return "It has to run in the preview first.";
   return null;
+};
+
+/**
+ * Whether files are being dragged anywhere over this page: a drag can reach the preview without
+ * touching the rest of the workshop, and a frame under it takes the drop.
+ */
+const useFileDrag = () => {
+  const [dragging, setDragging] = useState(false);
+  useEffect(() => {
+    let timer: number | undefined;
+    const onDragOver = (event: DragEvent) => {
+      if (!event.dataTransfer?.types.includes("Files")) return;
+      window.clearTimeout(timer);
+      // While the user drags, `dragover` keeps firing, at least every 350 ms.
+      timer = window.setTimeout(() => setDragging(false), 500);
+      setDragging(true);
+    };
+    document.addEventListener("dragover", onDragOver, true);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("dragover", onDragOver, true);
+    };
+  }, []);
+  return dragging;
 };
 
 const Workspace = ({
@@ -316,17 +408,22 @@ const Workspace = ({
   store: WorkshopStore;
   onClose: () => void;
 }): ReactElement => {
-  const { draft, change, latest, revision, conflict, flush, keep, replace } = useAutosave(initial, store);
+  const { draft, change, latest, revision, conflict, flush, keep, replace, discard } = useAutosave(initial, store);
   /** The pack that an update from here replaces. The wiki reads the new one a moment later. */
   const replaced = useRef<string | null>(null);
   const found = store.other(draft);
   const other = found?.mark === replaced.current ? null : found;
   const [tab, setTab] = useState<(typeof TABS)[number][0]>("code");
   const [dropping, setDropping] = useState(false);
+  const fileDrag = useFileDrag();
   const [fileErrors, setFileErrors] = useState<string[]>([]);
   const preview = useLivePreview(draft);
   const { problem, state } = preview;
-  const reason = blockedReason(preview, store.hasKit());
+  const foreign = store.foreign(draft);
+  const reason =
+    foreign === null
+      ? blockedReason(preview, store.hasKit())
+      : `“${foreign}” is another plugin with the tag <$${widgetName(draft.slug)}/>. It stays as it is.`;
   const [isWelcome, setWelcome] = useState(isTurnedOn);
 
   const add = async (files: File[]) => {
@@ -358,7 +455,7 @@ const Workspace = ({
   return (
     <section
       aria-label="Plugin workshop"
-      className="tiddly-workshop relative flex h-[calc(100dvh-11rem)] min-h-[480px] flex-col overflow-hidden rounded-lg border border-border bg-background text-foreground"
+      className="tiddly-workshop relative flex flex-col md:h-[calc(100dvh-11rem)] md:min-h-[480px] overflow-hidden rounded-lg border border-border bg-background text-foreground"
       onDragOver={(event) => {
         if (!event.dataTransfer.types.includes("Files")) return;
         event.preventDefault();
@@ -436,7 +533,13 @@ const Workspace = ({
       {conflict === "deleted" && (
         <Notice
           actions={[
-            ["Close", onClose],
+            [
+              "Close",
+              () => {
+                discard();
+                onClose();
+              },
+            ],
             ["Keep my version", keep],
           ]}
         >
@@ -460,8 +563,9 @@ const Workspace = ({
           Another version of this plugin was installed after this draft. Which one do you want to edit?
         </Notice>
       )}
-      <div className="grid min-h-0 flex-1 grid-rows-2 md:grid-cols-2 md:grid-rows-1">
-        <div className="flex min-h-0 min-w-0 flex-col border-b border-border md:border-r md:border-b-0">
+      {/* Below md the panes keep their height and the page scrolls, so the preview does not shrink to a strip. */}
+      <div className="grid min-h-0 flex-1 md:grid-cols-2 md:grid-rows-1">
+        <div className="flex h-80 min-h-0 min-w-0 flex-col border-b border-border md:h-auto md:border-r md:border-b-0">
           <Tabs className="border-b border-border px-2 max-md:[&_button]:min-h-[44px]">
             {TABS.map(([id, label]) => (
               <TabsTrigger key={id} active={tab === id} aria-pressed={tab === id} onClick={() => setTab(id)}>
@@ -502,15 +606,16 @@ const Workspace = ({
           )}
         </div>
         <div className="flex min-h-0 min-w-0 flex-col max-md:[&_button]:min-h-[44px]">
-          <div className="relative min-h-0 flex-1">
+          <div className="relative h-80 md:h-auto md:min-h-0 md:flex-1">
             <iframe
               key={preview.session}
               ref={preview.frame}
               src={state === "paused" ? undefined : preview.frameUrl}
               onLoad={state === "paused" ? undefined : preview.onLoad}
-              sandbox="allow-scripts"
+              // Never add allow-same-origin. allow-forms runs onSubmit; the wiki's policy lets no form send.
+              sandbox="allow-scripts allow-forms"
               aria-label="Plugin preview"
-              className="block size-full border-0"
+              className={fileDrag ? "pointer-events-none block size-full border-0" : "block size-full border-0"}
             />
             {state !== "ready" && (
               <div className="absolute inset-0 grid place-items-center bg-background p-4 text-center text-sm text-muted-foreground">
@@ -554,6 +659,7 @@ export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement 
   const [name, setName] = useState("");
   const [tag, setTag] = useState("");
   const [deleting, setDeleting] = useState<Draft | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
   const loading = store.loading();
   const [turnedOn, setTurnedOn] = useState<string | null>(null);
   useEffect(() => {
@@ -591,6 +697,7 @@ export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement 
   const needsTag = name.trim() !== "" && slugify(name) === slugify("");
 
   const drafts = store.drafts();
+  const foreign = deleting && store.foreign(deleting);
   return (
     <section aria-label="Plugin workshop" className="mx-auto flex w-full max-w-[800px] flex-col gap-6 text-foreground">
       <p className="m-0 text-sm text-muted-foreground">
@@ -634,6 +741,11 @@ export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement 
           Create plugin
         </Button>
       </form>
+      {failure && (
+        <p role="alert" className="m-0 text-sm text-destructive">
+          {failure}
+        </p>
+      )}
       {drafts.length > 0 && (
         <ul className="m-0 flex list-none flex-col gap-2 p-0 max-md:[&_button]:min-h-[44px]">
           {drafts.map((draft) => (
@@ -660,8 +772,17 @@ export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement 
           <DialogHeader>
             <DialogTitle>Delete {deleting && nameOf(deleting)}?</DialogTitle>
             <DialogDescription>
-              {deleting && store.isOn(deleting) && "It is on. Notes that use it will stop showing it. "}
-              This deletes its code, files and sample notes. You cannot undo it.
+              {foreign ? (
+                `“${foreign}” is another plugin with the same tag, and it stays. This deletes only the draft. `
+              ) : (
+                <>
+                  {deleting &&
+                    store.isOn(deleting) &&
+                    "It is on. Notes that use it will show “Undefined widget”, and the wiki restarts. "}
+                  This deletes its code, files and sample notes.{" "}
+                </>
+              )}
+              You cannot undo it.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="max-md:[&_button]:min-h-[44px]">
@@ -671,11 +792,12 @@ export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement 
             <Button
               className="border-destructive text-destructive"
               onClick={() => {
-                if (deleting) store.remove(deleting);
+                setFailure(null);
+                if (deleting) store.remove(deleting).catch((reason: Error) => setFailure(reason.message));
                 setDeleting(null);
               }}
             >
-              Delete plugin
+              {foreign ? "Delete draft" : "Delete plugin"}
             </Button>
           </DialogFooter>
         </DialogContent>
