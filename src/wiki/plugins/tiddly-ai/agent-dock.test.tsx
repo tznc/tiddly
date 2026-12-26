@@ -381,6 +381,68 @@ describe("AgentDock", () => {
     expect(post).toHaveBeenCalledWith({ type: "tiddly:open-settings", tab: "ai" }, "*");
   });
 
+  const shellSays = (type: string) =>
+    act(() => {
+      window.dispatchEvent(new MessageEvent("message", { source: window, data: { type } }));
+    });
+
+  it("starts a chat with any provider from New chat", async () => {
+    const { store, user } = setup();
+    await expandDock(user);
+    await user.click(screen.getByRole("button", { name: "New chat" }));
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Claude",
+      "Codex",
+      "Tiddly AI",
+      "Anthropic (own key)",
+      "OpenAI (own key)",
+      "OpenRouter (own key)",
+      "Custom endpoint (own key)",
+    ]);
+    await user.click(screen.getByRole("menuitem", { name: "Anthropic (own key)" }));
+    expect(windows().map((window) => window.getAttribute("aria-label"))).toEqual(["Chat 1"]);
+    expect(store.getSnapshot()[1].provider).toBe("anthropic");
+    expect(within(windows()[0]).getByText("Anthropic (own key) · no model chosen")).toBeTruthy();
+  });
+
+  it("points to New chat when a CLI is missing", async () => {
+    const { api, user } = setup();
+    api.status = vi.fn(async () => ({ available: false, version: null, error: null }));
+    await expandDock(user);
+    expect(await orchestratorPanel().findByText(/own API key or Tiddly AI instead, choose New chat/)).toBeTruthy();
+  });
+
+  it.each(["tiddly:settings-closed", "tiddly:window-focused"])(
+    "asks for the API key in Settings and checks again on %s",
+    async (type) => {
+      const { api, store, user } = setup();
+      const post = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
+      let saved = false;
+      api.status = vi.fn(async () => ({ available: saved, version: null, error: saved ? null : "No API key saved" }));
+      const chat = await newChat(user);
+      act(() => store.setProvider(store.getSnapshot()[1].id, "anthropic", "luna"));
+      expect(await chat.findByText(/Add your Anthropic API key in Settings, AI tab/)).toBeTruthy();
+      await user.click(chat.getByRole("button", { name: "Add key" }));
+      expect(post).toHaveBeenCalledWith({ type: "tiddly:open-settings", tab: "ai" }, "*");
+      saved = true;
+      shellSays(type);
+      await vi.waitFor(() => expect(chat.queryByText(/API key in Settings/)).toBeNull());
+      expect((chat.getByPlaceholderText(/ask the agent/i) as HTMLTextAreaElement).disabled).toBe(false);
+      post.mockRestore();
+    },
+  );
+
+  it("does not check an available provider again on focus or a Settings close", async () => {
+    const { api, user } = setup();
+    api.status = vi.fn(async () => ({ available: true, version: "stub 1.0", error: null }));
+    const chat = await newChat(user);
+    await chat.findByText("stub 1.0");
+    const calls = vi.mocked(api.status).mock.calls.length;
+    shellSays("tiddly:window-focused");
+    shellSays("tiddly:settings-closed");
+    expect(api.status).toHaveBeenCalledTimes(calls);
+  });
+
   it("shows an options card from the reply and sends the chosen answer as the next turn", async () => {
     const { runs, user } = setup();
     const chat = await newChat(user);
@@ -541,7 +603,7 @@ describe("AgentDock", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
 
     await user.click(screen.getByRole("button", { name: "Expand agents" }));
-    expect(names()).toEqual([null, "Agent settings", "Agent board", "Minimise agents"]);
+    expect(names()).toEqual([null, "Agent settings", "Agent board", "Minimise agents", null]);
     await user.click(screen.getByRole("button", { name: "Agent board" }));
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(onOpenBoard).toHaveBeenCalledTimes(2);

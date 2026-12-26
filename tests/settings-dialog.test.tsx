@@ -80,6 +80,20 @@ describe("settings dialog plugin management", () => {
     expect(await screen.findByRole("dialog", { name: "Settings" })).toBeTruthy();
   }, 30000);
 
+  it("tells the wiki when it closes, so agent chats check for a saved key", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeWin } = await wiki.open();
+    const received: unknown[] = [];
+    iframeWin.addEventListener("message", ({ data }) => received.push(data));
+
+    const dialog = await openSettings();
+    await userEvent.setup().click(within(dialog).getByRole("button", { name: "Close" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(received).toContainEqual({ type: "tiddly:settings-closed" }));
+  }, 30000);
+
   it("lists an installed plugin as needing review until it is approved", async () => {
     const user = userEvent.setup();
     render(<App />);

@@ -126,6 +126,11 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
     setSettingsOpen(true);
   };
 
+  // Agent chats check for a new API key.
+  useEffect(() => {
+    if (!settingsOpen) iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:settings-closed" }, "*");
+  }, [settingsOpen]);
+
   useEffect(() => {
     // The shell shares the wiki's UI theme, read from the wiki's own config tiddler.
     let cancelled = false;

@@ -1,4 +1,4 @@
-import { ChevronUp, Minus, SendHorizontal, Settings2, Square, SquareKanban, Trash2, X } from "lucide-react";
+import { ChevronUp, Minus, Plus, SendHorizontal, Settings2, Square, SquareKanban, Trash2, X } from "lucide-react";
 import {
   Fragment,
   useEffect,
@@ -14,12 +14,19 @@ import {
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu";
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
 import { Spinner } from "../components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
 import { cn } from "../lib/utils";
 import { useIsMobile } from "../hooks/use-mobile";
 import { confirmInWiki } from "../lib/confirm";
+import { onShellMessage } from "../lib/messages";
 import type { AgentChat, AgentStore } from "./agent-store";
 import type { AiProvider, AiProviderStatus, ByokProvider, TiddlyAiApi } from "./client";
 import { OptionsCard } from "./options-card";
@@ -96,26 +103,33 @@ const useWindowRoom = () =>
     Math.max(1, Math.floor((window.innerWidth - DOCK_MARGIN - DOCK_WIDTH) / (WINDOW_WIDTH + WINDOW_GAP))),
   );
 
-/** Caches one `status()` call per provider for every pane. */
+/**
+ * The provider's status. An unavailable one is asked again when Settings closes (a saved key) or the window gets focus
+ * (an installed CLI). A ready one is not: a CLI check starts a process on the desktop's main thread.
+ */
 const useProviderStatus = (api: TiddlyAiApi, provider: AiProvider) => {
-  const [statuses, setStatuses] = useState<Partial<Record<AiProvider, AiProviderStatus>>>({});
+  const [result, setResult] = useState<{ provider: AiProvider; status: AiProviderStatus } | null>(null);
+  const [checks, setChecks] = useState(0);
+  const status = result?.provider === provider ? result.status : null;
+  const unavailable = status?.available === false;
   useEffect(() => {
-    if (statuses[provider]) return;
+    if (!unavailable) return;
+    return onShellMessage(({ type }) => {
+      if (type === "tiddly:settings-closed" || type === "tiddly:window-focused") setChecks((count) => count + 1);
+    });
+  }, [unavailable]);
+  useEffect(() => {
     let cancelled = false;
     api.status(provider).then(
-      (status) => !cancelled && setStatuses((prev) => ({ ...prev, [provider]: status })),
+      (status) => !cancelled && setResult({ provider, status }),
       (error: unknown) =>
-        !cancelled &&
-        setStatuses((prev) => ({
-          ...prev,
-          [provider]: { available: false, version: null, error: String(error) },
-        })),
+        !cancelled && setResult({ provider, status: { available: false, version: null, error: String(error) } }),
     );
     return () => {
       cancelled = true;
     };
-  }, [api, provider, statuses]);
-  return statuses[provider] ?? null;
+  }, [api, provider, checks]);
+  return status;
 };
 
 function ProviderSelect({
@@ -261,10 +275,10 @@ function ChatBody({
 
   return (
     <>
-      <div className="flex shrink-0 items-center justify-between px-3 pt-1.5 text-[11px] text-muted-foreground">
+      <div className="flex shrink-0 items-center justify-between gap-2 px-3 pt-1.5 text-[11px] text-muted-foreground">
         <span className="truncate">
           {needsModel(chat.provider)
-            ? `${provider.label} · ${chat.model ?? "choose a model in Configure"}`
+            ? `${provider.label} · ${chat.model ?? "no model chosen"}`
             : (status?.version ?? (status ? provider.label : `Checking ${provider.label}…`))}
           {pinned && " · set in Agent settings"}
         </span>
@@ -285,10 +299,15 @@ function ChatBody({
             {provider.cli ? (
               <>
                 Install {provider.label} and run <code>{provider.cli}</code> once to log in. Tiddly uses your existing
-                subscription.
+                subscription. To use your own API key or Tiddly AI instead, choose New chat.
               </>
             ) : (
-              <>Add your {provider.label.replace(" (own key)", "")} API key in Agent settings.</>
+              <>
+                Add your {provider.label.replace(" (own key)", "")} API key in Settings, AI tab.
+                <Button className="mt-1 flex h-6 px-2 text-xs" onClick={openAiSettings} type="button">
+                  Add key
+                </Button>
+              </>
             )}
             {status?.error && <div className="mt-1 text-destructive">{status.error}</div>}
           </div>
@@ -659,10 +678,24 @@ export function AgentDock({
                 </ul>
               </div>
             )}
-            <ul
-              aria-label="Agent chats"
-              className="max-h-40 shrink-0 overflow-y-auto border-t border-border py-1 text-xs empty:hidden"
-            >
+            <div className="shrink-0 border-t border-border px-1.5 pt-1">
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button className="h-7 w-full justify-start px-1.5 text-xs" type="button" variant="ghost">
+                    <Plus aria-hidden />
+                    New chat
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent>
+                  {PROVIDERS.map(({ id, label }) => (
+                    <DropdownMenuItem className="text-xs" key={id} onSelect={() => store.addChat({ provider: id })}>
+                      {label}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+            <ul aria-label="Agent chats" className="max-h-40 shrink-0 overflow-y-auto py-1 text-xs empty:hidden">
               {others.map((chat) => (
                 <li
                   className="group flex items-center gap-1 px-1.5 hover:bg-muted/60"

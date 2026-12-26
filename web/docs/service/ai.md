@@ -6,6 +6,12 @@ description: Use hosted Tiddly AI on the Sync or Pro plan, check model prices an
 
 Open **File → Settings...** and choose the **AI** tab. In the agent dock, **Agent settings → AI providers…** opens the same tab. The tab has three parts: your hosted AI spend, the model prices, and your own API keys.
 
+## Start a chat
+
+In the agent dock, choose **New chat**, then a provider. You can choose Claude, Codex, Tiddly AI, or a provider that uses your own API key. For Tiddly AI or your own key, choose **Configure** in the chat window and pick a model.
+
+The orchestrator and the agent board use only Claude or Codex.
+
 ## Hosted Tiddly AI
 
 Hosted AI needs the Sync or Pro plan. On the Free plan, the **AI** tab shows **See plans**, which opens [tiddly.app/pricing](https://tiddly.app/pricing/). Your own API keys work on every plan.
