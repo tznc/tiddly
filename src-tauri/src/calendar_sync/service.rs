@@ -9,7 +9,7 @@ use rusqlite::Connection;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use super::api::{delete_secret, load_secret, save_secret, Access};
+use super::api::{delete_secret, save_secret, Access};
 use super::local::WikiSide;
 use super::round::run_round;
 use super::sides::{Remote, RemoteError, RoundError};
@@ -71,7 +71,7 @@ pub(crate) fn link(
     remote_id: &str,
     name: &str,
     writable: bool,
-) -> AppResult<()> {
+) -> AppResult<i64> {
     let accounts = store::accounts(connection)?;
     let account = accounts.iter().find(|account| account.id == account_id);
     let account = account.ok_or("This account is not signed in.")?;
@@ -101,7 +101,7 @@ pub(crate) fn link(
         name,
         writable,
     };
-    store::add_calendar(connection, &calendar).map(drop)
+    store::add_calendar(connection, &calendar)
 }
 
 impl CalendarSync {
@@ -121,10 +121,6 @@ impl CalendarSync {
             .get(&calendar)
             .cloned()
             .unwrap_or_default()
-    }
-
-    pub(crate) fn has_secret(&self, account: &str) -> AppResult<bool> {
-        Ok(load_secret(self.secrets.as_ref(), account)?.is_some())
     }
 
     /// Keeps an account that has just signed in.

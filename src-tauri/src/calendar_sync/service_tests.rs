@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use super::api::load_secret;
 use super::api_tests::Script;
 use super::local_tests::{app, App};
 use super::round_tests::{event, Cloud};
@@ -101,7 +102,12 @@ fn a_calendar_gets_a_name_that_no_other_link_of_the_wiki_has() {
 
 #[test]
 fn signing_out_forgets_the_secret_and_the_links_but_keeps_the_notes() {
-    let (service, app, cloud) = (service(), app(None), Cloud::default());
+    let (app, cloud, secrets) = (
+        app(None),
+        Cloud::default(),
+        Arc::new(MemoryStore::default()),
+    );
+    let service = CalendarSync::new(Script::new(&[]), secrets.clone());
     cloud.put("1", event("Tea"));
     sync(&service, &app, &cloud, false);
     let connection = app.core.lock().unwrap().connection().unwrap();
@@ -118,7 +124,7 @@ fn signing_out_forgets_the_secret_and_the_links_but_keeps_the_notes() {
     let links = store::calendars(&connection, &app.calendar.wiki_root).unwrap();
     assert!(links.is_empty());
     assert!(app.note("Tea").is_some());
-    assert!(!service.has_secret(&account.id).unwrap());
+    assert_eq!(load_secret(secrets.as_ref(), &account.id).unwrap(), None);
 }
 
 #[test]
