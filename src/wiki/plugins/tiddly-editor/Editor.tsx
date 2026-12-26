@@ -64,6 +64,7 @@ import { createDrawingTiddler, type DrawingTw, embedContent, hideDrawingWhenUnav
 import { askFor, InsertDialog } from "./insert-dialog";
 import { ListNesting } from "./list-nesting";
 import { EmbedBlock } from "./markdown-embed";
+import { PluginWidget } from "./markdown-widget";
 import { BabelCodeBlock } from "./babel-codeblock-view";
 import { selectTitle } from "./title-editor";
 
@@ -590,6 +591,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
         SoftBreaksAsSpaces,
         EmbedBlock,
+        PluginWidget,
         SelectedDividers,
         ListNesting,
         TitleKey,
