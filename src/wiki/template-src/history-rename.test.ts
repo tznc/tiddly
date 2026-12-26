@@ -84,6 +84,7 @@ describe("history follows a rename", () => {
     const { syncer, history_rename, rename } = setup(["Recipe"]);
     const change = vi.fn(async () => expect(history_rename).toHaveBeenCalled());
     const leave = installLeaveWiki(new EventTarget() as Window, () => ({
+      wiki: { filterTiddlers: () => [], getTiddler: () => undefined },
       syncadaptor: { hasStatus: true, flush: async () => {} },
       throttleInterval: 1,
       isDirty: () => false,
