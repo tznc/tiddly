@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import Editor from "./Editor";
 
+declare const $tw: { wiki: { filterTiddlers(filter: string): string[] } };
+
 const URL = "https://example.com/a";
 const EMBED = "Asset / Tiddler Embed";
 const user = userEvent.setup();
@@ -17,11 +19,16 @@ let editor: TiptapEditor;
 const open = (text: string, type?: string) => {
   note.fields = { title: "Note", text, type };
   const { container } = render(<Editor tiddler={note} tiddlerTitle="Note" />);
-  editor = (container.querySelector(".ProseMirror") as unknown as { editor: TiptapEditor }).editor;
+  editor = (
+    container.querySelector(".ProseMirror") as unknown as {
+      editor: TiptapEditor;
+    }
+  ).editor;
 };
 
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
-const field = (name: string) => screen.findByRole<HTMLInputElement>("textbox", { name });
+const field = (name: string) =>
+  screen.findByRole<HTMLInputElement>(name === "Note or web address" ? "combobox" : "textbox", { name });
 const fill = async (name: string, value: string) => fireEvent.change(await field(name), { target: { value } });
 
 const answerWith = async (keys: string) => {
@@ -54,7 +61,7 @@ beforeEach(() => {
       getTiddler: () => note,
       addTiddler: (changed: typeof note) => Object.assign(note, changed),
       filterTiddlers: () => ["Note", "Shopping and packing list", "Shopping list", "Odd {name}"],
-      tiddlerExists: (title: string) => title === "Plan.md",
+      tiddlerExists: (title: string) => ["Plan.md", "Shopping list"].includes(title),
       parseText: () => ({}),
       makeWidget: () => ({ render: () => {}, destroy: () => {} }),
       addEventListener: () => {},
@@ -120,7 +127,7 @@ describe.each([
     open([`[[Site|Node.js]] end`, `[Site](Node.js) end`][column], type);
     editor.commands.setTextSelection(3);
     press("Link");
-    expect([(await field("Address")).value, (await field("Text")).value]).toEqual(["Node.js", "Site"]);
+    expect([(await field("Note or web address")).value, (await field("Text")).value]).toEqual(["Node.js", "Site"]);
     await answerWith("{Tab}Home{Enter}");
     await waitFor(() => expect(saved()).toBe([`[[Home|Node.js]] end`, `[Home](Node.js) end`][column]));
     press("Link");
@@ -140,22 +147,23 @@ describe.each([
     open(text, type);
     const before = editor.getHTML();
     press(button);
-    await fill("Address", address);
+    const label = button === "Link" ? "Note or web address" : "Address";
+    await fill(label, address);
     await user.click(screen.getByRole("button", { name: `Add ${button.toLowerCase()}` }));
     expect((await screen.findByRole("alert")).textContent).toBe(message);
-    expect(document.activeElement).toBe(await field("Address"));
+    expect(document.activeElement).toBe(await field(label));
     expect(editor.getHTML()).toBe(before);
   });
 
   it.each([
     ["example.com/a", "https://example.com/a"],
-    ["Plan.md", "Plan.md"],
+    ["Plan.md", ["Plan.md", "#Plan.md"][column]],
     ["https://example.com/?a[]=1|2", "https://example.com/?a"],
     ["https://example.com/a b", "https://example.com/a"],
   ])("a link to %s is still a link when the note is opened again", async (address, start) => {
     open("", type);
     press("Link");
-    await fill("Address", address);
+    await fill("Note or web address", address);
     await answerWith("{Tab}Site{Enter}");
     await waitFor(() => expect(saved()).toContain("Site"));
     cleanup();
@@ -171,6 +179,58 @@ describe.each([
     expect(rows.map((row) => row.textContent)).toEqual(["Shopping and packing list", "Shopping list"]);
     await answerWith("zzz{Enter}");
     expect(screen.getByRole("dialog").textContent).toContain("No note has this title.");
+  });
+
+  const NOTE_LINK = ["[[Shopping list]]", "[Shopping list](#Shopping%20list)"][column];
+  const options = () => screen.queryAllByRole("option").map((row) => row.textContent);
+
+  it("lists the matching notes and links to the one that is chosen", async () => {
+    open("", type);
+    press("Link");
+    expect((await field("Note or web address")).placeholder).toBe("Type a note title or paste a link");
+    expect(options()).toEqual([]);
+    await user.keyboard("shop list");
+    expect(options()).toEqual(["Shopping and packing list", "Shopping list"]);
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect((await field("Note or web address")).value).toBe("Shopping list");
+    expect(options()).toEqual([]);
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(saved().trim()).toBe(NOTE_LINK));
+    press("Link");
+    expect((await field("Note or web address")).value).toBe("Shopping list");
+  });
+
+  it("links to a note that is clicked and keeps the selected text", async () => {
+    open("Before", type);
+    editor.commands.selectAll();
+    press("Link");
+    await user.type(await field("Note or web address"), "shopping");
+    await user.click(screen.getByRole("option", { name: "Shopping list" }));
+    await user.click(screen.getByRole("button", { name: "Add link" }));
+    const link = ["[[Before|Shopping list]]", "[Before](#Shopping%20list)"][column];
+    await waitFor(() => expect(saved().trim()).toBe(link));
+  });
+
+  it("links to a note whose whole title is typed", async () => {
+    open("", type);
+    press("Link");
+    await fill("Note or web address", "Shopping list");
+    await user.click(screen.getByRole("button", { name: "Add link" }));
+    await waitFor(() => expect(saved().trim()).toBe(NOTE_LINK));
+  });
+
+  it("offers no notes for a web address or for an image", async () => {
+    vi.spyOn($tw.wiki, "filterTiddlers").mockReturnValue(["About example.com and https://example.com"]);
+    open("", type);
+    press("Link");
+    await user.type(await field("Note or web address"), "example.com");
+    expect(options()).toEqual([]);
+    await user.clear(await field("Note or web address"));
+    await user.type(await field("Note or web address"), "https://example.com{Enter}");
+    await waitFor(() => expect(saved()).toContain("https://example.com"));
+    press("Image");
+    await user.type(await field("Address"), "example");
+    expect(options()).toEqual([]);
   });
 
   it.each([

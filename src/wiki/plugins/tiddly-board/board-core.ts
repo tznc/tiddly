@@ -93,7 +93,7 @@ export const WIKITEXT_SYNTAX: Syntax = {
 
 const escapeMarkdown = (text: string) => text.replace(/[\\`*_[\]<>~|]/g, "\\$&");
 const unescapeMarkdown = (text: string) => text.replace(/\\([!-/:-@[-`{-~])/g, "$1");
-const decodeTitle = (text: string) => {
+export const decodeTitle = (text: string) => {
   try {
     return decodeURIComponent(text);
   } catch {
