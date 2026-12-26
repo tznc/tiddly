@@ -733,7 +733,12 @@ const scrollToNewTopItem = (wiki: Wiki) => {
   wiki.addEventListener("change", (changes: Record<string, unknown>) => {
     if (!changes["$:/StoryList"]) return;
     const story = wiki.getTiddlerList("$:/StoryList");
-    if (story[0] && !before.includes(story[0])) {
+    // A rename puts a new title in the old one's place and deletes the old one. It opens nothing.
+    const renamed =
+      story.length === before.length &&
+      !wiki.getTiddler(before[0]) &&
+      story.slice(1).every((title, i) => title === before[i + 1]);
+    if (story[0] && !before.includes(story[0]) && !renamed) {
       const river = document.querySelector("main");
       if (river) river.scrollTop = 0;
     }

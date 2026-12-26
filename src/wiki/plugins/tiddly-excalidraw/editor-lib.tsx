@@ -8,7 +8,7 @@ import { useRef } from "react";
 import type { LibraryItems } from "@excalidraw/excalidraw/types";
 import { createRoot } from "react-dom/client";
 import excalidrawCss from "tiddly-excalidraw-css";
-import { Button } from "../components/ui/button";
+import { useCloseButton } from "./drawing-close";
 import { type LibraryItem, linkToTitle, type Scene } from "./excalidraw-core";
 
 const STYLE_ID = "tiddly-excalidraw-css";
@@ -69,6 +69,7 @@ const DrawingEditor = ({
   onClose,
 }: EditorProps) => {
   const api = useRef<ExcalidrawImperativeAPI | null>(null);
+  const closeButton = useCloseButton({ api, onClose });
   const exportCurrent = (format: "png" | "svg") => {
     if (!api.current) return;
     const current = {
@@ -81,6 +82,7 @@ const DrawingEditor = ({
   return (
     <div className="tiddly-excalidraw-editor">
       <Excalidraw
+        autoFocus
         excalidrawAPI={(instance) => {
           api.current = instance;
         }}
@@ -99,11 +101,7 @@ const DrawingEditor = ({
           onOpenTiddler(title);
         }}
         UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false } }}
-        renderTopRightUI={() => (
-          <Button className="tiddly-excalidraw-done" onClick={onClose}>
-            Done
-          </Button>
-        )}
+        renderTopRightUI={() => closeButton}
       >
         {/* Excalidraw's own image export downloads via <a download>, which the app's webview ignores. */}
         <MainMenu>
