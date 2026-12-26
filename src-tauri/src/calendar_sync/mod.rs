@@ -6,6 +6,7 @@
 mod api;
 mod event;
 mod google;
+mod ms_event;
 mod ms_recurrence;
 mod oauth;
 mod push;
@@ -20,6 +21,8 @@ mod api_tests;
 mod event_tests;
 #[cfg(test)]
 mod google_tests;
+#[cfg(test)]
+mod ms_event_tests;
 #[cfg(test)]
 mod oauth_tests;
 #[cfg(test)]
