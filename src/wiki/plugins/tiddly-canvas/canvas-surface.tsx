@@ -2,7 +2,15 @@ import { LinkIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent, type PointerEvent, type ReactElement } from "react";
 
 import { Button } from "../components/ui/button";
-import { cardExcerpt, type Layout, parseLayout, type Point, readCanvasLinks } from "./canvas-core";
+import {
+  canHoldLinks,
+  canLinkTo,
+  cardExcerpt,
+  type Layout,
+  parseLayout,
+  type Point,
+  readCanvasLinks,
+} from "./canvas-core";
 import { CARD_HEIGHT, CARD_WIDTH, centreOn, edgeEnds, fitView, screenToWorld, type View, zoomAt } from "./viewport";
 
 declare const $tw: {
@@ -82,6 +90,7 @@ export const CanvasSurface = ({
   const fingers = useRef(new Map<number, Point>());
   const [selected, setSelected] = useState("");
   const [connectFrom, setConnectFrom] = useState("");
+  const [refused, setRefused] = useState("");
   const cardDrag = useRef<CardDrag | null>(null);
   const [dragPos, setDragPos] = useState<{ title: string; point: Point } | null>(null);
 
@@ -282,8 +291,10 @@ export const CanvasSurface = ({
               onClick={() => {
                 if (cardDrag.current?.moved) return;
                 setSelected(title);
+                setRefused("");
                 if (connectFrom) {
-                  if (connectFrom !== title) onConnect?.(connectFrom, title);
+                  if (!canLinkTo(title)) setRefused(title);
+                  else if (connectFrom !== title) onConnect?.(connectFrom, title);
                   setConnectFrom("");
                   return;
                 }
@@ -320,7 +331,7 @@ export const CanvasSurface = ({
                 <XIcon aria-hidden />
               </Button>
             ),
-            selected === title && onConnect && (
+            selected === title && onConnect && exists && canHoldLinks($tw.wiki.getTiddler(title)?.fields.type) && (
               <Button
                 key={`${title}-connect`}
                 variant="ghost"
@@ -341,6 +352,19 @@ export const CanvasSurface = ({
           <span>Click a card to link {connectFrom} to it</span>
           <Button variant="ghost" className="h-6 px-2" onClick={() => setConnectFrom("")}>
             Cancel
+          </Button>
+        </div>
+      )}
+      {refused && (
+        <div
+          role="alert"
+          className="absolute top-3 left-1/2 flex w-max max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-2 rounded-xl border border-border bg-card px-3 py-1 text-xs shadow-sm"
+        >
+          <span className="min-w-0 break-words">
+            Cannot link to {refused}. Rename it without [[, ]], | or &lt; first.
+          </span>
+          <Button variant="ghost" className="h-6 px-2" onClick={() => setRefused("")}>
+            Dismiss
           </Button>
         </div>
       )}
