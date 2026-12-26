@@ -165,10 +165,10 @@ fn an_unreadable_file_is_no_outside_edit_and_no_delete() {
     let tiddlers = temp.path().join("wiki/tiddlers");
     let mut core = AppCore::new(temp.path().join("data"), PlatformMode::Desktop).unwrap();
     core.open_desktop_path(temp.path().join("wiki")).unwrap();
-    let edits = |core: &mut AppCore| {
-        let store = core.wiki_store_for_invocation_mut("main").unwrap();
-        store.reload_with_external_edits().unwrap().len()
-    };
+    core.link_wiki_for_window("main", uuid::Uuid::from_u128(5))
+        .unwrap();
+    // How many changes the rescan queued for sync, with its history and Trash steps.
+    let edits = |core: &mut AppCore| core.reload_and_record_external_edits("main").unwrap();
     // Unreadable where it is, then renamed into an unreadable `A.md`.
     fs::write(tiddlers.join("A.tid"), LATIN_1).unwrap();
     assert_eq!(edits(&mut core), 0);
@@ -178,7 +178,6 @@ fn an_unreadable_file_is_no_outside_edit_and_no_delete() {
     fs::write(tiddlers.join("B.tid"), "title: B\n\nb").unwrap();
     fs::write(tiddlers.join("A.md"), "back").unwrap();
     assert_eq!(edits(&mut core), 0);
-    core.reload_and_record_external_edits("main").unwrap();
     let conn = core.connection().unwrap();
     let store = core.wiki_store_for_invocation("main").unwrap();
     let root = store.wiki_root().display().to_string();
