@@ -52,6 +52,7 @@ import { followRename } from "../lib/follow-rename";
 import { stashNotes } from "../lib/stash-notes";
 import { cardsOf } from "../lib/tree-family";
 import { TRASH_STORE_TITLE, parseStore, serializeStore } from "../tiddly-trash/trash-core";
+import { SAVE_NOW_EVENT } from "../lib/save-now";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
@@ -413,9 +414,11 @@ function BulletRow(props: BulletRowProps): ReactElement {
 
 export interface OutlineViewProps {
   rootTitle: string;
+  /** Focus the first line when drawn, after adding one to an empty outline. */
+  autoFocus?: boolean;
 }
 
-export function OutlineView({ rootTitle }: OutlineViewProps): ReactElement {
+export function OutlineView({ rootTitle, autoFocus }: OutlineViewProps): ReactElement {
   const [tree, setTree] = useState<BulletTree>(() => loadTree(rootTitle));
   const treeRef = useRef(tree);
   treeRef.current = tree;
@@ -476,6 +479,19 @@ export function OutlineView({ rootTitle }: OutlineViewProps): ReactElement {
     applyMutation((t) => insertChild(t, ROOT_ID, id));
     focusRequestRef.current = { id, selectAll: true };
   }, [applyMutation, freshTitle]);
+
+  useEffect(() => {
+    if (!autoFocus) return;
+    // Later: ProseMirror takes the focus back once it has drawn the block it inserted.
+    const timer = setTimeout(() => {
+      // A note not yet saved must be written first, or the first line creates it without its template.
+      window.dispatchEvent(new Event(SAVE_NOW_EVENT));
+      const first = treeRef.current[ROOT_ID]?.children[0];
+      if (first) inputsRef.current.get(first)?.focus();
+      else addFirstBullet();
+    });
+    return () => clearTimeout(timer);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleCommitRename = useCallback(
     (id: string, words: string): string | undefined => {
@@ -538,7 +554,9 @@ export function OutlineView({ rootTitle }: OutlineViewProps): ReactElement {
         return;
       }
 
+      // Without Shift, the system uses these keys to delete a word or to the start of the line.
       if ((event.metaKey || event.ctrlKey) && event.key === "Backspace") {
+        if (!event.shiftKey) return;
         const node = treeRef.current[id];
         if (event.repeat || !node || node.children.length > 0) return;
         event.preventDefault();

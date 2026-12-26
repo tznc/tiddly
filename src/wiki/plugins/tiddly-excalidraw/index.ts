@@ -5,6 +5,7 @@
 declare const $tw: {
   browser?: boolean;
   wiki: TwWiki;
+  notifier: { display(title: string): void };
   Tiddler: new (...parts: unknown[]) => unknown;
 };
 declare const require: (title: string) => unknown;
@@ -14,6 +15,7 @@ import type { TwWidget, TwWidgetClass } from "../lib/tw-widget";
 import { browserDownload, type ExportDrawingOptions, exportDrawing } from "./drawing-export";
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { createDrawingSession } from "./drawing-session";
+import { takeKeyboard } from "./editor-keys";
 import type * as EditorLib from "./editor-lib";
 import {
   EXCALIDRAW_TYPE,
@@ -21,6 +23,7 @@ import {
   linkToTitle,
   parseLibrary,
   parseScene,
+  readScene,
   resolveSource,
   serializeLibrary,
 } from "./excalidraw-core";
@@ -32,18 +35,21 @@ interface TwWiki {
   addTiddler(tiddler: unknown): void;
   addEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
   removeEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
+  getCreationFields(): Record<string, unknown>;
   getModificationFields(): Record<string, unknown>;
 }
 
 const LIB_TITLE = "$:/plugins/tiddly-excalidraw/editor.js";
 const STORY_LIST_TITLE = "$:/StoryList";
+const EDITOR_ERROR_NOTIFICATION = "$:/plugins/tiddly-excalidraw/notifications/editor-error";
 const SAVE_DELAY_MS = 800;
 
 const loadLib = () => require(LIB_TITLE) as typeof EditorLib;
 const isDark = (doc: Document) => doc.documentElement.classList.contains("dark");
 
-const writeText = (title: string, text: string) =>
-  $tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(title), { title, text }, $tw.wiki.getModificationFields()));
+// A drawing that was deleted while open, or a copy of one, is made again from its fields.
+const writeDrawing = (fields: Record<string, unknown>) =>
+  $tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getCreationFields(), fields, $tw.wiki.getModificationFields()));
 
 // The overlay outlives the widget: each autosave re-renders the transclusion that owns it.
 const navigateFromOverlay = (title: string) => {
@@ -70,56 +76,79 @@ const nativeSave = (doc: Document): SaveDrawingExport | undefined => {
 };
 
 let closeOpenEditor: (() => void) | null = null;
+/** The note whose drawing was last pressed: the focus goes back to it. */
+let openedFrom: HTMLElement | null = null;
 
 const openEditor = (doc: Document, title: string): void => {
   closeOpenEditor?.();
+  const scene = readScene($tw.wiki.getTiddlerText(title, ""));
+  if (!scene) return;
   const overlay = doc.createElement("div");
   overlay.className = "tiddly-excalidraw-overlay";
   doc.body.appendChild(overlay);
+  // Before the editor's code loads, which takes a moment.
+  const giveBackKeyboard = takeKeyboard(overlay, openedFrom);
   const session = createDrawingSession({
-    read: () => $tw.wiki.getTiddlerText(title, ""),
-    write: (text) => writeText(title, text),
+    title,
+    read: (name) => $tw.wiki.getTiddler(name)?.fields,
+    write: writeDrawing,
+    load: (text) => {
+      unmount();
+      unmount = mount(text);
+    },
+    onCopy: (from, copy) => loadLib().showCopyNotice(doc, from, copy),
     delayMs: SAVE_DELAY_MS,
   });
   window.addEventListener(SAVE_NOW_EVENT, session.flush);
+  $tw.wiki.addEventListener("change", session.sync);
   const close = () => {
     window.removeEventListener(SAVE_NOW_EVENT, session.flush);
     session.flush();
+    $tw.wiki.removeEventListener("change", session.sync);
     unmount();
     overlay.remove();
+    giveBackKeyboard();
     closeOpenEditor = null;
   };
-  const unmount = loadLib().mountEditor(overlay, {
-    scene: parseScene($tw.wiki.getTiddlerText(title, "")),
-    dark: isDark(doc),
-    libraryItems: parseLibrary($tw.wiki.getTiddlerText(LIBRARY_TITLE, "")),
-    onChange: session.change,
-    onLibraryChange: (items) => {
-      const text = serializeLibrary(items);
-      if (text !== $tw.wiki.getTiddlerText(LIBRARY_TITLE, "")) {
-        $tw.wiki.addTiddler(new $tw.Tiddler({ title: LIBRARY_TITLE, type: "application/json", text }));
-      }
-    },
-    onExport: (format, scene) => {
-      const lib = loadLib();
-      void exportDrawing({
-        title,
-        format,
-        scene,
-        renderers: {
-          png: (current) => lib.renderPng(current, false),
-          svg: async (current) => (await lib.renderSvg(current, false)).outerHTML,
-        },
-        save: nativeSave(doc),
-        download: browserDownload(doc),
-      }).catch((error: Error) => console.error("[tiddly-excalidraw] export failed:", error));
-    },
-    onOpenTiddler: (target) => {
-      close();
-      navigateFromOverlay(target);
-    },
-    onClose: close,
-  });
+  const mount = (text: string) =>
+    loadLib().mountEditor(overlay, {
+      scene: parseScene(text),
+      dark: isDark(doc),
+      libraryItems: parseLibrary($tw.wiki.getTiddlerText(LIBRARY_TITLE, "")),
+      onChange: session.change,
+      onLibraryChange: (items) => {
+        const previous = $tw.wiki.getTiddlerText(LIBRARY_TITLE, "");
+        const text = serializeLibrary(items, previous);
+        if (text !== previous) {
+          $tw.wiki.addTiddler(new $tw.Tiddler({ title: LIBRARY_TITLE, type: "application/json", text }));
+        }
+      },
+      onExport: (format, scene) => {
+        const lib = loadLib();
+        void exportDrawing({
+          title: session.title(),
+          format,
+          scene,
+          renderers: {
+            png: (current) => lib.renderPng(current, false),
+            svg: async (current) => (await lib.renderSvg(current, false)).outerHTML,
+          },
+          save: nativeSave(doc),
+          download: browserDownload(doc),
+        }).catch((error: Error) => console.error("[tiddly-excalidraw] export failed:", error));
+      },
+      onOpenTiddler: (target) => {
+        close();
+        navigateFromOverlay(target);
+      },
+      onClose: close,
+      onError: (error) => {
+        console.error("[tiddly-excalidraw] editor failed:", error);
+        close();
+        $tw.notifier.display(EDITOR_ERROR_NOTIFICATION);
+      },
+    });
+  let unmount = mount($tw.wiki.getTiddlerText(title, ""));
   closeOpenEditor = close;
 };
 
@@ -156,7 +185,7 @@ class ExcalidrawWidget extends BaseWidget {
 
   /** Only a drawing tiddler's own text is editable; other transclusions are preview-only. */
   private editable(): boolean {
-    return this.follows === true;
+    return this.follows === true && $tw.wiki.getTiddler(this.title)?.fields.type === EXCALIDRAW_TYPE;
   }
 
   render(parent: Element, nextSibling: Element | null): void {
@@ -166,7 +195,10 @@ class ExcalidrawWidget extends BaseWidget {
     const doc = parent.ownerDocument;
     const container = doc.createElement("div");
     container.className = "tiddly-excalidraw";
-    container.addEventListener("click", (event) => this.onClick(event));
+    container.addEventListener("click", (event) => {
+      openedFrom = container.closest<HTMLElement>(".tc-tiddler-frame");
+      this.onClick(event);
+    });
     parent.insertBefore(container, nextSibling);
     this.domNodes.push(container);
     this.container = container;
@@ -181,8 +213,8 @@ class ExcalidrawWidget extends BaseWidget {
     if (!container) return;
     const doc = container.ownerDocument;
     const token = ++this.renderToken;
-    const scene = parseScene(this.text);
-    const editable = this.editable();
+    const scene = readScene(this.text);
+    const editable = scene !== null && this.editable();
     container.replaceChildren();
     if (editable) {
       const edit = doc.createElement("button");
@@ -191,12 +223,17 @@ class ExcalidrawWidget extends BaseWidget {
       edit.textContent = "Edit drawing";
       container.appendChild(edit);
     }
-    const empty = !scene.elements.some((element) => !element.isDeleted);
+    const empty = !scene?.elements.some((element) => !element.isDeleted);
     // A button, so that the keyboard reaches it and the rich editor leaves its press alone.
     const preview = doc.createElement(empty && editable ? "button" : "div");
     if (preview instanceof HTMLButtonElement) preview.type = "button";
     preview.className = "tiddly-excalidraw-preview";
     container.appendChild(preview);
+    if (!scene) {
+      preview.classList.add("tiddly-excalidraw-unreadable");
+      preview.textContent = "This drawing cannot be read. Its file is unchanged.";
+      return;
+    }
     if (empty) {
       preview.classList.add("tiddly-excalidraw-empty");
       preview.textContent = editable ? "Empty drawing. Click to draw." : "Empty drawing";

@@ -8,7 +8,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::app_core::{parse_tid_content, AppResult};
+use crate::app_core::{markdown::write_atomic, parse_tid_content, AppResult};
 use crate::TwFields;
 
 pub(crate) const EXCALIDRAW_TYPE: &str = "application/vnd.excalidraw+json";
@@ -65,12 +65,11 @@ pub(crate) fn write_file(path: &Path, fields: &TwFields) -> AppResult<()> {
             lines.push(format!("{name}: {value}"));
         }
     }
-    fs::write(meta_path(path), lines.join("\n")).map_err(|error| error.to_string())?;
-    fs::write(
+    write_atomic(&meta_path(path), &lines.join("\n"))?;
+    write_atomic(
         path,
         fields.get("text").map(String::as_str).unwrap_or_default(),
     )
-    .map_err(|error| error.to_string())
 }
 
 /// The text search and the link graph see for a tiddler. A drawing's `text` is scene JSON,
@@ -81,6 +80,7 @@ pub(crate) fn indexable_text(fields: &TwFields) -> String {
     if !is_excalidraw_type(fields) {
         return text.to_string();
     }
+    let text = text.trim_start_matches('\u{feff}');
     let Ok(scene) = serde_json::from_str::<serde_json::Value>(text) else {
         return String::new();
     };
@@ -296,6 +296,10 @@ mod tests {
         broken.insert("type".into(), EXCALIDRAW_TYPE.into());
         broken.insert("text".into(), "not json".into());
         assert_eq!(indexable_text(&broken), "");
+        let mut bom = TwFields::new();
+        bom.insert("type".into(), EXCALIDRAW_TYPE.into());
+        bom.insert("text".into(), format!("\u{feff}{INDEX_SCENE}"));
+        assert!(indexable_text(&bom).starts_with("[[Sleep notes]]"));
     }
 
     #[test]

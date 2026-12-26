@@ -11,6 +11,7 @@ import { fieldsOf, listDecks, loadDueCards, saveReview, selectDeck, selectedDeck
 
 declare const $tw: {
   wiki: { renderText(outputType: string, textType: string, text: string): string };
+  utils: { htmlEncode(text: string): string };
 };
 
 const GRADES: { grade: SrsGrade; label: string; key: string }[] = [
@@ -22,7 +23,13 @@ const GRADES: { grade: SrsGrade; label: string; key: string }[] = [
 
 function renderCardText(source: string, text: string): string {
   const type = String(fieldsOf(source).type || "text/vnd.tiddlywiki");
-  return $tw.wiki.renderText("text/html", type, text);
+  try {
+    return $tw.wiki.renderText("text/html", type, text);
+  } catch (error) {
+    // A widget that throws here would empty the whole Review page.
+    console.error(error);
+    return $tw.utils.htmlEncode(text);
+  }
 }
 
 const isTyping = (target: EventTarget | null) =>
@@ -79,8 +86,7 @@ function ReviewSession({ navigate, filter }: { navigate: (title: string) => void
   const grade = useCallback(
     (value: SrsGrade) => {
       if (!current || !revealed) return;
-      saveReview(current, value, new Date());
-      setReviewed((n) => n + 1);
+      if (saveReview(current, value, new Date())) setReviewed((n) => n + 1);
       setRevealed(false);
       setQueue(loadDueCards(new Date(), filter));
     },

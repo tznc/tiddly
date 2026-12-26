@@ -16,6 +16,22 @@ html[data-tiddly-theme="tiddlywiki"].dark {
   --tw-tag-ink: var(--foreground);
 }
 
+/* The padding of TiddlyWiki's card, named so that the toolbar can reach the corner (app.css). */
+html[data-tiddly-theme="tiddlywiki"] .tiddly-app .tc-tiddler-frame {
+  --card-pad-top: 14px;
+  --card-pad-right: 14px;
+  padding: var(--card-pad-top) var(--card-pad-right) 14px;
+}
+
+/* TiddlyWiki's default sidebar breakpoint. */
+@media (min-width: 960px) {
+  html[data-tiddly-theme="tiddlywiki"] .tiddly-app .tc-tiddler-frame {
+    --card-pad-top: 28px;
+    --card-pad-right: 42px;
+    padding: var(--card-pad-top) var(--card-pad-right) 42px;
+  }
+}
+
 html[data-tiddly-theme="tiddlywiki"] .tc-tiddler-frame .tc-title {
   font-size: 2.35em;
   font-weight: 300;
@@ -34,7 +50,6 @@ html[data-tiddly-theme="tiddlywiki"] .tc-tag-label {
 }
 
 html[data-tiddly-theme="tiddlywiki"] .tiddly-note-body .ProseMirror {
-  padding-inline: 0;
   font-size: 15px;
   line-height: 22px;
 }

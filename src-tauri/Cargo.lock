@@ -5003,6 +5003,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "regex-lite"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cab834c73d247e67f4fae452806d17d3c7501756d98c8808d7c9c7aa7d18f973"
+
+[[package]]
 name = "regex-syntax"
 version = "0.8.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6684,8 +6690,10 @@ dependencies = [
  "objc2-foundation",
  "objc2-ui-kit",
  "portable-pty",
+ "regex-lite",
  "rmcp",
  "rusqlite",
+ "rustix",
  "serde",
  "serde_json",
  "serde_yaml",
@@ -6735,7 +6743,9 @@ dependencies = [
  "log",
  "loro",
  "ml-kem",
+ "regex-lite",
  "rusqlite",
+ "rustix",
  "ruzstd",
  "serde",
  "serde_json",
