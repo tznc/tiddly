@@ -346,7 +346,7 @@ function ImportConfirmDialog({ paths, onCancel, onConfirm }: ImportConfirmProps)
  * the details and buttons under the title, with finger-sized targets; a wide one puts them on the right.
  * Those targets are in px because the app's rem is smaller than 16px.
  */
-const CARD_ROW = "flex items-start gap-4 border-l-4 px-3 pb-2 @lg:gap-2.5 @lg:py-2.5";
+const CARD_ROW = "flex items-start gap-4 px-3 pb-2 @lg:gap-2.5 @lg:py-2.5";
 const CARD_MARKER = "flex h-[44px] w-4 shrink-0 items-center justify-center @lg:h-5";
 const CARD_BODY = "min-w-0 flex-1 @lg:flex @lg:items-start @lg:gap-3";
 const CARD_TITLE =
@@ -385,7 +385,7 @@ function EventCard({ event, onEdit }: { event: CalendarEvent; onEdit: (event: Ca
   };
 
   return (
-    <Card data-tiddly-part="calendar:event" className={CARD_ROW} style={{ borderLeftColor: color.bar }}>
+    <Card data-tiddly-part="calendar:event" className={CARD_ROW}>
       <span className={CARD_MARKER}>
         <CalendarDaysIcon aria-hidden style={{ color: color.dot }} />
       </span>
@@ -449,11 +449,7 @@ function ReminderCard({
 }): ReactElement {
   const done = item.kind === "reminder" && item.done;
   return (
-    <Card
-      data-tiddly-part="calendar:reminder"
-      className={cn(CARD_ROW, "border-dashed bg-muted/40 shadow-none")}
-      style={{ borderLeftStyle: "solid" }}
-    >
+    <Card data-tiddly-part="calendar:reminder" className={cn(CARD_ROW, "border-dashed bg-muted/40 shadow-none")}>
       {item.kind === "reminder" ? (
         <label className={cn(CARD_MARKER, "-mx-[calc((44px-1rem)/2)] w-[44px] cursor-pointer")}>
           <input
