@@ -38,6 +38,7 @@ import { runPreview } from "./plugin-preview";
 import { Anchor, HostWidget, Wikitext } from "../plugins/components/anchor";
 import { NewMenu } from "../plugins/components/new-menu";
 import { installConfirmDialog } from "../plugins/components/confirm-dialog";
+import { installNotice } from "../plugins/components/notice";
 import { installLeaveWiki, type LeaveWiki } from "./leave-wiki";
 import { installMarkdownConvert } from "./markdown-convert";
 import { installPluginTools } from "./plugin-tools";
@@ -2839,6 +2840,7 @@ if ($tw.browser) {
   exports["tiddly-agent-dock"] = AgentDockWidget;
   watchAgentBoard(installTiddlyAi($tw));
   installConfirmDialog();
+  installNotice();
   installCoreConfirm($tw as unknown as Parameters<typeof installCoreConfirm>[0]);
   // The declared $tw type covers the shell only; the full wiki has allTitles/getPluginInfo.
   installPluginTools(window, $tw as unknown as Parameters<typeof installPluginTools>[1]);
