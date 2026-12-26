@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -17,6 +17,14 @@ const seed = (layout: Record<string, string>, notes: Record<string, string>) => 
 };
 
 afterEach(cleanup);
+
+type Press = "pointerdown" | "pointermove" | "pointerup" | "pointercancel";
+const press = (type: Press, target: Element, pointerId: number, clientX = 0, clientY = 0, button = 0) => {
+  const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY, button });
+  Object.defineProperties(event, { pointerId: { value: pointerId }, isPrimary: { value: pointerId === 1 } });
+  return fireEvent(target, event);
+};
+const world = () => screen.getByTestId("canvas-world").style.transform;
 
 describe("CanvasSurface", () => {
   it("renders a card per placed tiddler with its title and excerpt", () => {
@@ -61,6 +69,60 @@ describe("CanvasSurface", () => {
       { keys: "[/MouseLeft]", target: background },
     ]);
     expect(screen.getByTestId("canvas-world").style.transform).toBe("translate(50px, 20px) scale(1)");
+  });
+
+  it("keeps panning outside the surface, without selecting text", () => {
+    seed({}, {});
+    render(<CanvasSurface canvas="Map" />);
+    const background = screen.getByTestId("canvas-background");
+    expect(press("pointerdown", background, 1)).toBe(false);
+    fireEvent.pointerLeave(background, { pointerId: 1 });
+    press("pointermove", background, 1, 50, 20);
+    expect(world()).toBe("translate(50px, 20px) scale(1)");
+    press("pointercancel", background, 1);
+    press("pointermove", background, 1, 90, 90);
+    expect(world()).toBe("translate(50px, 20px) scale(1)");
+  });
+
+  it("does not pan or move a card with the right button", () => {
+    seed({ A: "0,0" }, { A: "" });
+    const onMove = vi.fn();
+    render(<CanvasSurface canvas="Map" onMove={onMove} />);
+    for (const target of [screen.getByTestId("canvas-background"), screen.getByRole("button", { name: /^A/ })]) {
+      press("pointerdown", target, 1, 0, 0, 2);
+      press("pointermove", target, 1, 50, 20);
+      press("pointerup", target, 1, 50, 20);
+    }
+    expect(world()).toBe("translate(0px, 0px) scale(1)");
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it("zooms about the midpoint of two fingers, then pans with the one left", () => {
+    seed({}, {});
+    render(<CanvasSurface canvas="Map" />);
+    const background = screen.getByTestId("canvas-background");
+    press("pointerdown", background, 1, 100, 100);
+    press("pointerdown", background, 2, 200, 100);
+    press("pointermove", background, 2, 300, 100);
+    expect(world()).toBe("translate(-100px, -100px) scale(2)");
+    press("pointerup", background, 2, 300, 100);
+    press("pointermove", background, 1, 110, 100);
+    expect(world()).toBe("translate(-90px, -100px) scale(2)");
+  });
+
+  it("zooms in proportion to a trackpad pinch and keeps it from the browser", () => {
+    seed({}, {});
+    render(<CanvasSurface canvas="Map" />);
+    const background = screen.getByTestId("canvas-background");
+    const wheel = (deltaY: number) => {
+      const event = createEvent.wheel(background, { deltaY, ctrlKey: true });
+      fireEvent(background, event);
+      return event.defaultPrevented;
+    };
+    for (let i = 0; i < 10; i++) expect(wheel(-1.5)).toBe(true);
+    expect(screen.getByText("116%")).toBeTruthy();
+    wheel(-100);
+    expect(screen.getByText("139%")).toBeTruthy();
   });
 
   it("selects a clicked card and opens its tiddler", async () => {
@@ -116,6 +178,52 @@ describe("CanvasSurface", () => {
     ]);
     expect(onMove).toHaveBeenCalledWith("A", { x: 60, y: 30 });
     expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("drags a card with one finger only", () => {
+    seed({ A: "0,0", B: "0,300" }, { A: "", B: "" });
+    const onMove = vi.fn();
+    render(<CanvasSurface canvas="Map" onMove={onMove} />);
+    const [a, b] = [/^A/, /^B/].map((name) => screen.getByRole("button", { name }));
+    press("pointerdown", a, 1);
+    press("pointermove", a, 1, 10, 0);
+    press("pointerdown", b, 2, 0, 300);
+    press("pointermove", b, 2, 0, 380);
+    press("pointermove", a, 1, 20, 0);
+    press("pointerup", b, 2, 0, 380);
+    press("pointerup", a, 1, 20, 0);
+    expect(onMove.mock.calls).toEqual([["A", { x: 20, y: 0 }]]);
+    expect(world()).toBe("translate(0px, 0px) scale(1)");
+  });
+
+  it("pinches when a second finger lands before the card under the first has moved", () => {
+    seed({ A: "0,0" }, { A: "" });
+    const onMove = vi.fn();
+    render(<CanvasSurface canvas="Map" onMove={onMove} />);
+    const card = screen.getByRole("button", { name: /^A/ });
+    const background = screen.getByTestId("canvas-background");
+    press("pointerdown", card, 1, 100, 100);
+    press("pointerdown", background, 2, 200, 100);
+    press("pointermove", background, 2, 300, 100);
+    press("pointerup", background, 1, 100, 100);
+    press("pointerup", background, 2, 300, 100);
+    expect(world()).toBe("translate(-100px, -100px) scale(2)");
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it("saves nothing when the pointer is cancelled", () => {
+    seed({ A: "0,0" }, { A: "" });
+    const onMove = vi.fn();
+    render(<CanvasSurface canvas="Map" onMove={onMove} />);
+    const card = screen.getByRole("button", { name: /^A/ });
+    press("pointerdown", card, 1);
+    press("pointermove", card, 1, 50, 20);
+    press("pointercancel", card, 1);
+    press("pointermove", card, 1, 60, 20);
+    expect(card.style.left).toBe("0px");
+    press("pointerdown", card, 1);
+    press("pointerup", card, 1);
+    expect(onMove).not.toHaveBeenCalled();
   });
 
   it("removes the selected card", async () => {

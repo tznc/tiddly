@@ -1,13 +1,5 @@
 import { LinkIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
-import {
-  useEffect,
-  useRef,
-  useState,
-  type DragEvent,
-  type PointerEvent,
-  type ReactElement,
-  type WheelEvent,
-} from "react";
+import { useEffect, useRef, useState, type DragEvent, type PointerEvent, type ReactElement } from "react";
 
 import { Button } from "../components/ui/button";
 import { cardExcerpt, type Layout, parseLayout, type Point, readCanvasLinks } from "./canvas-core";
@@ -53,7 +45,7 @@ const edgesOf = (canvas: string, layout: Layout): Edge[] =>
     ];
   });
 
-type CardDrag = { title: string; start: Point; origin: Point; moved: boolean };
+type CardDrag = { pointerId: number; title: string; start: Point; origin: Point; moved: boolean };
 
 type CanvasSurfaceProps = {
   canvas: string;
@@ -86,7 +78,8 @@ export const CanvasSurface = ({
   const layout = parseLayout($tw.wiki.getTiddlerText(canvas, "{}")) ?? {};
   const [view, setView] = useState<View>({ x: 0, y: 0, zoom: 1 });
   const surfaceRef = useRef<HTMLDivElement>(null);
-  const panFrom = useRef<{ x: number; y: number } | null>(null);
+  /** The pointers that pan and pinch the world, by id. */
+  const fingers = useRef(new Map<number, Point>());
   const [selected, setSelected] = useState("");
   const [connectFrom, setConnectFrom] = useState("");
   const cardDrag = useRef<CardDrag | null>(null);
@@ -111,24 +104,59 @@ export const CanvasSurface = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- run once per locate request.
   }, [locate]);
 
+  // React's onWheel is passive, so it cannot keep a pinch from zooming the whole page.
+  useEffect(() => {
+    const surface = surfaceRef.current!;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      if (event.ctrlKey || event.metaKey) {
+        const rect = surface.getBoundingClientRect();
+        const cursor = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+        // In proportion to a trackpad's small deltas; a mouse wheel notch is capped at one step.
+        const delta = event.deltaY * (event.deltaMode ? 16 : 1);
+        const factor = Math.min(ZOOM_STEP, Math.max(1 / ZOOM_STEP, Math.exp(-delta / 100)));
+        setView((v) => zoomAt(v, cursor, factor));
+      } else {
+        setView((v) => ({ ...v, x: v.x - event.deltaX, y: v.y - event.deltaY }));
+      }
+    };
+    surface.addEventListener("wheel", onWheel, { passive: false });
+    return () => surface.removeEventListener("wheel", onWheel);
+  }, []);
+
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.target !== event.currentTarget) return;
-    panFrom.current = { x: event.clientX, y: event.clientY };
+    const background = event.target === event.currentTarget;
+    const drag = cardDrag.current;
+    // A card that has moved keeps the gesture. Before that, a second finger turns it into a pinch.
+    if (event.button > 1 || drag?.moved || drag?.pointerId === event.pointerId || fingers.current.size > 1) return;
+    if (!background && !(event.target as Element).closest("[aria-pressed]")) return;
+    if (drag) {
+      event.currentTarget.setPointerCapture?.(drag.pointerId);
+      fingers.current.set(drag.pointerId, drag.start);
+      cardDrag.current = null;
+    } else if (!background && fingers.current.size === 0) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    const from = panFrom.current;
+    const from = fingers.current.get(event.pointerId);
     if (!from) return;
-    panFrom.current = { x: event.clientX, y: event.clientY };
-    setView((v) => ({ ...v, x: v.x + event.clientX - from.x, y: v.y + event.clientY - from.y }));
+    const to = { x: event.clientX, y: event.clientY };
+    fingers.current.set(event.pointerId, to);
+    const other = [...fingers.current].find(([id]) => id !== event.pointerId)?.[1];
+    if (!other) return setView((v) => ({ ...v, x: v.x + to.x - from.x, y: v.y + to.y - from.y }));
+    // Two fingers: the world follows their midpoint and scales with the distance between them.
+    const rect = event.currentTarget.getBoundingClientRect();
+    const middle = { x: (to.x + other.x) / 2 - rect.left, y: (to.y + other.y) / 2 - rect.top };
+    const before = Math.hypot(from.x - other.x, from.y - other.y);
+    const factor = before ? Math.hypot(to.x - other.x, to.y - other.y) / before : 1;
+    setView((v) => zoomAt({ ...v, x: v.x + (to.x - from.x) / 2, y: v.y + (to.y - from.y) / 2 }, middle, factor));
   };
-  const onWheel = (event: WheelEvent<HTMLDivElement>) => {
-    if (event.ctrlKey || event.metaKey) {
-      const rect = event.currentTarget.getBoundingClientRect();
-      const cursor = { x: event.clientX - rect.left, y: event.clientY - rect.top };
-      setView((v) => zoomAt(v, cursor, event.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP));
-    } else {
-      setView((v) => ({ ...v, x: v.x - event.deltaX, y: v.y - event.deltaY }));
-    }
+  const onPointerEnd = (event: PointerEvent<HTMLDivElement>) => {
+    // A card's lost capture bubbles here when the surface takes its finger over for a pinch.
+    if (event.type === "lostpointercapture" && event.target !== event.currentTarget) return;
+    fingers.current.delete(event.pointerId);
   };
 
   const onDrop = (event: DragEvent<HTMLDivElement>) => {
@@ -141,26 +169,35 @@ export const CanvasSurface = ({
   };
 
   const onCardPointerDown = (title: string, origin: Point) => (event: PointerEvent<HTMLButtonElement>) => {
+    // A primary pointer means that no other is down, so a drag still held then lost its release.
+    if (event.button !== 0 || (!event.isPrimary && (cardDrag.current || fingers.current.size))) return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    cardDrag.current = { title, origin, start: { x: event.clientX, y: event.clientY }, moved: false };
+    const start = { x: event.clientX, y: event.clientY };
+    cardDrag.current = { pointerId: event.pointerId, title, origin, start, moved: false };
   };
   const onCardPointerMove = (event: PointerEvent<HTMLButtonElement>) => {
     const drag = cardDrag.current;
-    if (!drag) return;
+    if (drag?.pointerId !== event.pointerId) return;
     const dx = event.clientX - drag.start.x;
     const dy = event.clientY - drag.start.y;
     if (!drag.moved && Math.hypot(dx, dy) < MOVE_THRESHOLD) return;
     drag.moved = true;
     setDragPos({ title: drag.title, point: { x: drag.origin.x + dx / view.zoom, y: drag.origin.y + dy / view.zoom } });
   };
-  const onCardPointerUp = () => {
+  const onCardPointerUp = (event: PointerEvent<HTMLButtonElement>) => {
     const drag = cardDrag.current;
-    if (drag?.moved && dragPos) onMove?.(drag.title, dragPos.point);
+    if (drag?.pointerId !== event.pointerId) return;
+    if (drag.moved && dragPos) onMove?.(drag.title, dragPos.point);
     setDragPos(null);
     // Keep the drag until the click that follows this pointerup has been seen.
     setTimeout(() => {
-      cardDrag.current = null;
+      if (cardDrag.current === drag) cardDrag.current = null;
     });
+  };
+  const onCardPointerCancel = (event: PointerEvent<HTMLButtonElement>) => {
+    if (cardDrag.current?.pointerId !== event.pointerId) return;
+    cardDrag.current = null;
+    setDragPos(null);
   };
 
   const titleOnly = view.zoom < TITLE_ONLY_BELOW;
@@ -171,16 +208,12 @@ export const CanvasSurface = ({
     <div
       ref={surfaceRef}
       data-testid="canvas-background"
-      className="relative h-full w-full cursor-grab touch-none overflow-hidden bg-background bg-[radial-gradient(var(--border)_1px,transparent_1px)] bg-[length:24px_24px]"
+      className="relative h-full w-full cursor-grab touch-none select-none overflow-hidden bg-background bg-[radial-gradient(var(--border)_1px,transparent_1px)] bg-[length:24px_24px] active:cursor-grabbing"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
-      onPointerUp={() => {
-        panFrom.current = null;
-      }}
-      onPointerLeave={() => {
-        panFrom.current = null;
-      }}
-      onWheel={onWheel}
+      onPointerUp={onPointerEnd}
+      onPointerCancel={onPointerEnd}
+      onLostPointerCapture={onPointerEnd}
       onDragOver={(event) => event.preventDefault()}
       onDrop={onDrop}
     >
@@ -241,6 +274,7 @@ export const CanvasSurface = ({
               onPointerDown={onCardPointerDown(title, placed)}
               onPointerMove={onCardPointerMove}
               onPointerUp={onCardPointerUp}
+              onPointerCancel={onCardPointerCancel}
               onClick={() => {
                 if (cardDrag.current?.moved) return;
                 setSelected(title);
