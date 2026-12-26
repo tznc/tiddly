@@ -34,7 +34,6 @@ html[data-tiddly-theme="tiddlywiki"] .tc-tag-label {
 }
 
 html[data-tiddly-theme="tiddlywiki"] .tiddly-note-body .ProseMirror {
-  padding-inline: 0;
   font-size: 15px;
   line-height: 22px;
 }
