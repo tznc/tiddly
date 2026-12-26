@@ -5,6 +5,7 @@ import type { JSONContent, Editor as TiptapEditor, TiptapEditorHTMLElement } fro
 import { Selection } from "@tiptap/pm/state";
 
 import Editor, { readRichNote, TEXT_STYLES } from "./Editor";
+import { TaskLine } from "./task-line";
 import { TitleEditor } from "./title-editor";
 import { PreviewHost } from "./wikitext/WikitextPreview";
 import type { TwRequire } from "../lib/tw-widget";
@@ -333,5 +334,39 @@ class TiddlyTitleEditorWidget extends BaseWidget {
 
 declare const exports: Record<string, unknown>;
 
+class TiddlyTaskLineWidget extends BaseWidget {
+  root: Root | undefined;
+  title = "";
+
+  render(parent: Element, nextSibling: Element | null): void {
+    this.computeAttributes();
+    const container = document.createElement("div");
+    parent.insertBefore(container, nextSibling);
+    this.domNodes.push(container);
+    this.title = String(this.getAttribute("tiddler") ?? "");
+    this.root = createRoot(container);
+    this.draw();
+  }
+
+  draw(): void {
+    this.root?.render(<TaskLine title={this.title} fields={$tw.wiki.getTiddler(this.title)?.fields ?? {}} />);
+  }
+
+  refresh(changedTiddlers: Record<string, boolean>) {
+    if (Object.keys(this.computeAttributes()).length > 0) {
+      this.refreshSelf();
+      return true;
+    }
+    if (changedTiddlers[this.title]) this.draw();
+    return false;
+  }
+
+  onDestroy(): void {
+    this.root?.unmount();
+    this.root = undefined;
+  }
+}
+
+exports["tiddly-task-line"] = TiddlyTaskLineWidget;
 exports["tiddly-editor"] = TiddlyEditorWidget;
 exports["tiddly-title-editor"] = TiddlyTitleEditorWidget;
