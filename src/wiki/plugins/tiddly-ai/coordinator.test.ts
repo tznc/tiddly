@@ -47,7 +47,7 @@ type PendingRun = {
   reject: (error: Error) => void;
 };
 
-const setup = (clock = { now: 1_000_000 }) => {
+const setup = (clock = { now: 1_000_000 }, board = fakeWiki()) => {
   const runs: PendingRun[] = [];
   const api: TiddlyAiApi = {
     run: vi.fn(
@@ -57,7 +57,6 @@ const setup = (clock = { now: 1_000_000 }) => {
     complete: vi.fn(),
     status: vi.fn(),
   };
-  const board = fakeWiki();
   let coordinator: ReturnType<typeof createCoordinator> | null = null;
   const store = createAgentStore(api, { onTurnComplete: (chat) => coordinator?.handleTurnComplete(chat) });
   store.addChat({ kind: "orchestrator", title: "Orchestrator" });
@@ -203,6 +202,23 @@ describe("createCoordinator", () => {
     coordinator.tick();
     expect(runs.map((run) => run.options.prompt)).toEqual(["Brief for Stale"]);
     expect(field("Fresh", "agent-status")).toBe("running");
+  });
+
+  it("keeps a new run's result off a card from before a reload", async () => {
+    const before = setup();
+    before.addTask("Old");
+    before.coordinator.tick();
+    before.runs[0].resolve(ok("old result"));
+    await settle();
+
+    const { addTask, runs, coordinator, field } = setup(before.clock, before);
+    addTask("New");
+    coordinator.tick();
+    runs[0].resolve(ok("new result"));
+    await settle();
+    expect(field("Old", "agent-result")).toBe("old result");
+    expect(field("New", "agent-status")).toBe("done");
+    expect(field("New", "agent-result")).toBe("new result");
   });
 
   it("records each finished run in the card's thread", async () => {
