@@ -75,13 +75,29 @@ describe("CanvasSurface", () => {
     seed({}, {});
     render(<CanvasSurface canvas="Map" />);
     const background = screen.getByTestId("canvas-background");
-    expect(press("pointerdown", background, 1)).toBe(false);
+    expect(background.className).toContain("select-none");
+    press("pointerdown", background, 1);
     fireEvent.pointerLeave(background, { pointerId: 1 });
     press("pointermove", background, 1, 50, 20);
     expect(world()).toBe("translate(50px, 20px) scale(1)");
     press("pointercancel", background, 1);
     press("pointermove", background, 1, 90, 90);
     expect(world()).toBe("translate(50px, 20px) scale(1)");
+  });
+
+  it("takes focus from a focused field, so that it commits", async () => {
+    seed({}, {});
+    const onBlur = vi.fn();
+    render(
+      <>
+        <input aria-label="Title" onBlur={onBlur} />
+        <CanvasSurface canvas="Map" />
+      </>,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("textbox", { name: "Title" }));
+    await user.click(screen.getByTestId("canvas-background"));
+    expect(onBlur).toHaveBeenCalled();
   });
 
   it("does not pan or move a card with the right button", () => {
@@ -223,6 +239,22 @@ describe("CanvasSurface", () => {
     expect(card.style.left).toBe("0px");
     press("pointerdown", card, 1);
     press("pointerup", card, 1);
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it("pans again when a card leaves the layout during its drag", () => {
+    const store = seed({ A: "0,0" }, { A: "" });
+    const onMove = vi.fn();
+    const { rerender } = render(<CanvasSurface canvas="Map" onMove={onMove} />);
+    const card = screen.getByRole("button", { name: /^A/ });
+    press("pointerdown", card, 1);
+    press("pointermove", card, 1, 50, 20);
+    store.set("Map", new FakeTiddler({ title: "Map", tags: CANVAS_TAG, type: "application/json", text: "{}" }));
+    rerender(<CanvasSurface canvas="Map" onMove={onMove} />);
+    const background = screen.getByTestId("canvas-background");
+    press("pointerdown", background, 1);
+    press("pointermove", background, 1, 40, 20);
+    expect(world()).toBe("translate(40px, 20px) scale(1)");
     expect(onMove).not.toHaveBeenCalled();
   });
 

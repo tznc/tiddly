@@ -126,7 +126,12 @@ export const CanvasSurface = ({
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     const background = event.target === event.currentTarget;
-    const drag = cardDrag.current;
+    let drag = cardDrag.current;
+    // A card that left the layout mid-drag gets no release, and its drag must not block this press.
+    if (drag && !(drag.title in layout)) {
+      drag = cardDrag.current = null;
+      setDragPos(null);
+    }
     // A card that has moved keeps the gesture. Before that, a second finger turns it into a pinch.
     if (event.button > 1 || drag?.moved || drag?.pointerId === event.pointerId || fingers.current.size > 1) return;
     if (!background && !(event.target as Element).closest("[aria-pressed]")) return;
@@ -135,7 +140,6 @@ export const CanvasSurface = ({
       fingers.current.set(drag.pointerId, drag.start);
       cardDrag.current = null;
     } else if (!background && fingers.current.size === 0) return;
-    event.preventDefault();
     event.currentTarget.setPointerCapture?.(event.pointerId);
     fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
   };
