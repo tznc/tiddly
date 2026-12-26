@@ -3,14 +3,15 @@
  * - inline: a `question :: answer` line;
  * - definition: a `; question` line followed by `: answer` lines (a TiddlyWiki definition list);
  * - cloze: a line with `{{c1::hidden}}` deletions, one card per cloze number;
- * - note: the whole tiddler (title asks, text answers) when its `flashcard` field is `yes`.
+ * - note: the whole tiddler (title asks, text answers) when its `flashcard` field is `yes`;
+ * - outline: an outline line, which is a title with no text, that reads `question :: answer`.
  * Only prose notes hold cards, see `PROSE_TYPES`. Code blocks, comments and headings hold none,
  * see `readableLines`, unless the line has a reviewed card's marker. Inline
  * code and link text can hold a cloze, but their `::` splits no line.
  *
  * A card's id is durable: at the first review of a card in a note, every card line there gets a
  * random id, kept in a hidden `<!--srs:id-->` marker at the end of the line (or the `srs-id` field
- * for a whole-tiddler card). One write, so a quick review session changes the note only once.
+ * for a whole-tiddler or outline card). One write, so a quick review session changes the note only once.
  * The other lines get a pending id: its card counts as reviewed only once it has a state.
  * In a table row that is inside the last cell, and before a Markdown hard line break.
  * The marker is read anywhere on the line, because text can be typed after it. Edits to the
@@ -18,6 +19,7 @@
  * provisional id (`p…`), derived from its text, that nothing is stored under.
  */
 
+import { OUTLINE_PARENT_FIELD } from "../tiddly-bullets/bullets-core";
 import { clozeNumbers, maskCloze, revealCloze, stripCloze } from "./cloze";
 
 export const FLASHCARD_FIELD = "flashcard" as const;
@@ -28,12 +30,12 @@ export interface ParsedCard {
   /** True once the id is stored in the tiddler; false for a provisional id. */
   durable: boolean;
   source: string;
-  kind: "inline" | "definition" | "cloze" | "note";
+  kind: "inline" | "definition" | "cloze" | "note" | "outline";
   /** The cloze number this card asks, for cloze cards. */
   clozeNumber?: number;
   question: string;
   answer: string;
-  /** Line that holds (or will hold) the id marker; -1 for a whole-tiddler card. */
+  /** Line that holds (or will hold) the id marker; -1 for a card kept in the id field. */
   line: number;
 }
 
@@ -201,13 +203,20 @@ export function parseCards(
 ): ParsedCard[] {
   if (!PROSE_TYPES.has(String(fields.type ?? ""))) return [];
   const text = typeof fields.text === "string" ? fields.text : "";
+  const fieldId = typeof fields[ID_FIELD] === "string" && fields[ID_FIELD] ? (fields[ID_FIELD] as string) : undefined;
   if (
     String(fields[FLASHCARD_FIELD] ?? "")
       .trim()
       .toLowerCase() === "yes"
   ) {
-    const id = typeof fields[ID_FIELD] === "string" && fields[ID_FIELD] ? (fields[ID_FIELD] as string) : undefined;
-    return text.trim() ? [card(title, "note", title, text.trim(), -1, id)] : [];
+    return text.trim() ? [card(title, "note", title, text.trim(), -1, fieldId)] : [];
+  }
+  // An outline line has only a title, so its card is read from that.
+  if (fields[OUTLINE_PARENT_FIELD] !== undefined && !text.trim()) {
+    const inline = INLINE.exec(blank(title));
+    if (!inline) return [];
+    const question = title.slice(0, inline[1]!.length).trim();
+    return [card(title, "outline", question, title.slice(-inline[2]!.length).trim(), -1, fieldId)];
   }
 
   const cards: ParsedCard[] = [];
@@ -280,7 +289,7 @@ export function parseCards(
 
 /** The tiddler's fields with `id` stored for `target`: a marker on its line, or the id field. */
 export function withCardId(fields: Record<string, unknown>, target: ParsedCard, id: string): Record<string, unknown> {
-  if (target.kind === "note") return { ...fields, [ID_FIELD]: id };
+  if (target.line < 0) return { ...fields, [ID_FIELD]: id };
   const lines = String(fields.text ?? "").split(/\r?\n/);
   const { content: whole } = splitMarker(lines[target.line] ?? "");
   // A comment that goes on to later lines stays after the marker, which would otherwise close it.

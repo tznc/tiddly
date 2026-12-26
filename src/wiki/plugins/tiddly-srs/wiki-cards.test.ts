@@ -147,3 +147,12 @@ describe("wiki-cards: the first grade from a note", () => {
     expect(ids("Draft of 'Trip'")).toEqual(ids("Trip"));
   });
 });
+
+describe("wiki-cards: an outline line", () => {
+  it("is reviewed once, with its id stored on the line", () => {
+    notes.set("alpha :: one", { title: "alpha :: one", "outline-parent": "", text: "" });
+    expect(saveReview(loadDueCards(NOW)[0]!, "easy", NOW)).toBe(true);
+    expect(notes.get("alpha :: one")?.["srs-id"]).toMatch(/^\w{10}$/);
+    expect(loadDueCards(NOW)).toEqual([]);
+  });
+});

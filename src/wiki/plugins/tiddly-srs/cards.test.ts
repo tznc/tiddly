@@ -310,3 +310,24 @@ describe("cards: text that only looks like a card", () => {
     expect(card).toMatchObject({ id: "aa", answer: "red\n\nblue", line: 0 });
   });
 });
+
+describe("cards: outline lines", () => {
+  const line = { "outline-parent": "", text: "" };
+
+  it("reads a `question :: answer` title of an outline line, and keeps its id in the id field", () => {
+    const title = "Capital of Chile :: Santiago";
+    const [card] = parseCards(title, line);
+    expect(card).toMatchObject({ kind: "outline", question: "Capital of Chile", answer: "Santiago", durable: false });
+    const marked = withCardId({ title, ...line }, card!, "abc");
+    expect(marked).toEqual({ title, ...line, [ID_FIELD]: "abc" });
+    expect(parseCards(title, marked)[0]).toMatchObject({ id: "abc", durable: true });
+  });
+
+  it.each([
+    ["a note without outline-parent", "a :: b", { text: "" }],
+    ["a line whose page has text", "a :: b", { ...line, text: "Body" }],
+    ["a title with :: in code", "`a :: b`", line],
+  ])("finds no card in the title of %s", (_name, title, fields) => {
+    expect(parseCards(title, fields)).toEqual([]);
+  });
+});

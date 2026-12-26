@@ -361,7 +361,15 @@ export function OutlineView({ rootTitle }: OutlineViewProps): ReactElement {
 
   const handleCommitRename = useCallback(
     (id: string, nextTitle: string) => {
-      applyMutation((t) => renameNode(t, id, nextTitle));
+      applyMutation((t) => {
+        const next = renameNode(t, id, nextTitle);
+        // The line's page moves to its new title with its text and fields, such as a card's id.
+        const page = $tw.wiki.getTiddler(id);
+        if (next !== t && page && !$tw.wiki.getTiddler(nextTitle)) {
+          $tw.wiki.addTiddler(new $tw.Tiddler(page, { title: nextTitle }));
+        }
+        return next;
+      });
     },
     [applyMutation],
   );

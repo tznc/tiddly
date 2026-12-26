@@ -151,7 +151,8 @@ function ReviewSession({ navigate, filter }: { navigate: (title: string) => void
             className="self-start text-xs text-muted-foreground underline-offset-2 hover:underline"
             onClick={() => navigate(current.source)}
           >
-            From {current.source} (O)
+            {/* An outline line's title holds the answer. */}
+            {current.card.kind === "outline" ? "From an outline line" : `From ${current.source}`} (O)
           </button>
         </CardContent>
       </Card>
