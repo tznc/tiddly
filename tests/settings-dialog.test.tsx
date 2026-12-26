@@ -320,6 +320,42 @@ describe("settings dialog behaviour tab", () => {
   }, 30000);
 });
 
+/* Running code is part of Org-mode, so its setting goes with the plugin. */
+describe("settings dialog code blocks without Org-mode", () => {
+  let wiki: TestWiki | undefined;
+
+  afterEach(() => {
+    wiki?.disposeWikiShellIframe();
+    wiki = undefined;
+    localStorage.clear();
+  });
+
+  it.each([
+    ["the plugin is off", () => setPluginDisabled("$:/plugins/tiddly-org", true)],
+    ["its preview is off", async () => localStorage.setItem("tiddly.featurePreview.org", "false")],
+  ])(
+    "hides Code blocks while %s",
+    async (_, turnOff) => {
+      const user = userEvent.setup();
+      render(<App />);
+      wiki = new TestWiki();
+      await wiki.open();
+      await turnOff();
+      await act(async () => {
+        emitEvent("open-settings", null);
+      });
+      const dialog = await screen.findByRole("dialog", { name: "Settings" });
+      await waitFor(() =>
+        expect(within(dialog).getByRole("switch", { name: "Org-mode" }).getAttribute("aria-checked")).toBe("false"),
+      );
+      await user.click(within(dialog).getByRole("tab", { name: "Behaviour" }));
+      await within(dialog).findByRole("switch", { name: "Store notes as Markdown" });
+      expect(within(dialog).queryByRole("switch", { name: "Allow code blocks to run on this device" })).toBeNull();
+    },
+    30000,
+  );
+});
+
 /* Each built-in plugin card links to its page in the web docs. */
 describe("settings dialog plugin docs links", () => {
   let wiki: TestWiki | undefined;

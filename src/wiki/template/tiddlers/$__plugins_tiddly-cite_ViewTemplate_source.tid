@@ -14,7 +14,7 @@ list-after: $:/core/ui/ViewTemplate/body
 >
 <div class="tiddly-cite-source-panel">
 <h3>Source</h3>
-<div class="tiddly-cite-source-entry"><$transclude field="cite-entry" mode="block"/></div>
+<div class="tiddly-cite-source-entry"><$tiddly-bibliography entry=<<reference>>/></div>
 <h3>PDF</h3>
 <$list filter="[<pdf>is[tiddler]]" variable="ignore" emptyMessage="""<$select default="" field="cite-pdf" tiddler=<<reference>>><option value="">Link a PDF…</option><$list filter="[all[tiddlers]type[application/pdf]!has[draft.of]sort[title]]"><option value=<<currentTiddler>>><$text text=<<currentTiddler>>/></option></$list></$select>""">
 <div class="tiddly-cite-source-pdf">
