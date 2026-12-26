@@ -1,5 +1,5 @@
 /** Joins the cards found in tiddlers with their saved state into a review queue. Pure. */
-import { parseCards, type ParsedCard } from "./cards";
+import { parseCards, reviewedLineIds, type ParsedCard } from "./cards";
 import { dueQueue, fromStateFields, newCardState, type CardState } from "./srs-core";
 
 export interface QueueItem {
@@ -26,8 +26,9 @@ export function buildQueue(
     if (stored) saved.set(stored.cardId, stored.state);
   }
   const items: QueueItem[] = [];
+  const reviewed = reviewedLineIds(saved.keys());
   for (const { title, fields } of tiddlers) {
-    for (const card of parseCards(title, fields)) {
+    for (const card of parseCards(title, fields, reviewed)) {
       items.push({ cardId: card.id, source: title, card, state: saved.get(card.id) ?? newCardState(now) });
     }
   }

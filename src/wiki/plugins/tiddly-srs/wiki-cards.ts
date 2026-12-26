@@ -1,5 +1,5 @@
 /** Reads cards and saves reviews through `$tw.wiki`. Shared by the review page and the sidebar badge. */
-import { durableIdFor, newCardId, parseCards, withCardId } from "./cards";
+import { durableIdFor, keyedCards, newCardId, parseCards, pendingCardId, reviewedLineIds, withCardId } from "./cards";
 import {
   buildQueue,
   DECK_TAG,
@@ -27,6 +27,18 @@ declare const $tw: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     getTiddlerText(title: string, defaultText?: string): string;
     addTiddler(tiddler: unknown): void;
+    getChangeCount(title: string): number;
+  };
+  syncer?: {
+    tiddlerInfo: Record<string, unknown>;
+    syncadaptor?: {
+      saveTiddler(
+        tiddler: unknown,
+        callback: (error: unknown, adaptorInfo?: unknown, revision?: string) => void,
+        options: { tiddlerInfo: unknown },
+      ): void;
+      flush(): Promise<void>;
+    };
   };
   rootWidget: { dispatchEvent: (event: Record<string, unknown>) => void };
 };
@@ -49,6 +61,11 @@ function sourceTitles(filter?: string): string[] {
   }
 }
 
+function reviewedIds(): Set<string> {
+  const titles = $tw.wiki.filterTiddlers(`[prefix[${SRS_STATE_PREFIX}]]`);
+  return reviewedLineIds(titles.map((title) => title.slice(SRS_STATE_PREFIX.length)));
+}
+
 /** The cards due now, from every note or from a deck's filter. Also used for the sidebar badge. */
 export function loadDueCards(now = new Date(), filter?: string): QueueItem[] {
   const sources = sourceTitles(filter).map((title) => ({ title, fields: fieldsOf(title) }));
@@ -59,7 +76,8 @@ export function loadDueCards(now = new Date(), filter?: string): QueueItem[] {
 /** How many cards and notes a filter would put in a deck (for the new-deck form). */
 export function countDeckCards(filter: string): { cards: number; notes: number } {
   const titles = sourceTitles(filter);
-  const withCards = titles.map((title) => parseCards(title, fieldsOf(title)).length).filter(Boolean);
+  const reviewed = reviewedIds();
+  const withCards = titles.map((title) => parseCards(title, fieldsOf(title), reviewed).length).filter(Boolean);
   return { cards: withCards.reduce((a, b) => a + b, 0), notes: withCards.length };
 }
 
@@ -88,23 +106,84 @@ export function selectDeck(title: string): void {
 }
 
 /**
- * Stores a new durable id in the card's source tiddler and returns it. The note can have changed since
- * the queue was loaded, so the card is looked up again: undefined, with nothing written, if it is gone.
+ * Sends a tiddler to disk ahead of the syncer, which saves one tiddler at a time and takes "$:/..."
+ * titles first: in a fast session the states and logs would keep a marked note waiting until a reload
+ * loses it. Records the save as the syncer's own save task does, so that it is not written twice.
  */
-function assignDurableId(item: QueueItem): string | undefined {
-  const source = $tw.wiki.getTiddler(item.source);
-  if (!source) return undefined;
-  const matches = parseCards(item.source, source.fields).filter((card) => card.id === item.card.id);
+function saveNow(title: string): void {
+  const syncer = $tw.syncer;
+  if (!syncer?.syncadaptor) return;
+  const changeCount = $tw.wiki.getChangeCount(title);
+  syncer.syncadaptor.saveTiddler(
+    $tw.wiki.getTiddler(title),
+    (error, adaptorInfo, revision) => {
+      // After an error the syncer still has the note to save.
+      if (!error) syncer.tiddlerInfo[title] = { changeCount, adaptorInfo, revision, timestampLastSaved: new Date() };
+    },
+    { tiddlerInfo: syncer.tiddlerInfo[title] },
+  );
+  // Write now: each save restarts the adaptor's 800 ms wait, so quick grades would hold back every
+  // write. A flush that is already running does not take this note, so flush again after it.
+  const adaptor = syncer.syncadaptor;
+  void adaptor
+    .flush()
+    .finally(() => adaptor.flush())
+    .catch(() => {});
+}
+
+/**
+ * Stores an id for every card line of the graded card's note that has none, and the same ids in the
+ * note's open drafts, which would otherwise remove them on confirm. Returns the graded card's id.
+ * The note can have changed since the queue was loaded, so the card is looked up again: undefined,
+ * with nothing written, if it is gone.
+ */
+function assignDurableIds(item: QueueItem): string | undefined {
+  const reviewed = reviewedIds();
+  const parse = (title: string) => parseCards(item.source, fieldsOf(title), reviewed);
+  const cards = keyedCards(parse(item.source));
+  const matches = cards.map(([, card]) => card).filter((card) => card.id === item.card.id);
   const card = matches.find((match) => match.line === item.card.line) ?? matches[0];
   if (!card) return undefined;
-  const id = newCardId();
-  $tw.wiki.addTiddler(new $tw.Tiddler(source, withCardId(source.fields, card, id)));
-  return durableIdFor(card, id);
+
+  const lineIds = new Map([[card.line, newCardId()]]);
+  const ids = new Map<string, string>();
+  for (const [key, other] of cards) {
+    if (other.durable) continue;
+    if (!lineIds.has(other.line)) lineIds.set(other.line, pendingCardId());
+    ids.set(key, lineIds.get(other.line)!);
+  }
+  const drafts = $tw.wiki
+    .filterTiddlers("[has[draft.of]]")
+    .filter((title) => fieldsOf(title)["draft.of"] === item.source);
+  for (const title of [item.source, ...drafts]) {
+    const tiddler = $tw.wiki.getTiddler(title)!;
+    let fields = tiddler.fields;
+    const marked = new Set<number>();
+    // A marker does not move a line, so the cards parsed before the first one stay right.
+    for (const [key, each] of keyedCards(parse(title))) {
+      const id = ids.get(key);
+      if (!id || each.durable || marked.has(each.line)) continue;
+      fields = withCardId(fields, each, id);
+      marked.add(each.line);
+    }
+    if (marked.size) $tw.wiki.addTiddler(new $tw.Tiddler(tiddler, fields));
+    if (title === item.source) saveNow(title);
+  }
+  return durableIdFor(card, lineIds.get(card.line)!);
+}
+
+/** True while the note still holds this card with the question that was shown. */
+function stillInNote({ source, card }: QueueItem): boolean {
+  return parseCards(source, fieldsOf(source), reviewedIds()).some(
+    (each) => each.id === card.id && each.question === card.question,
+  );
 }
 
 /** False when the card is no longer in its note, so nothing was saved. */
 export function saveReview(item: QueueItem, grade: SrsGrade, now: Date): boolean {
-  const cardId = item.card.durable ? item.cardId : assignDurableId(item);
+  // A new card can have an id already, and still be edited away while it waits.
+  if (item.card.durable && item.state.phase === "new" && !stillInNote(item)) return false;
+  const cardId = item.card.durable ? item.cardId : assignDurableIds(item);
   if (!cardId) return false;
   const { state, entry } = gradeCard(item.state, grade, now);
   $tw.wiki.addTiddler(new $tw.Tiddler(toStateFields(cardId, item.source, state)));
