@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fireEvent, render, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../src/App";
 import { openNote, TestWiki, waitForStartupSync, waitForTiddlerSynced } from "./test-utils";
 
@@ -27,8 +27,13 @@ const untilAnySecondSaveWouldBeOnDisk = () => new Promise((resolve) => setTimeou
 
 describe("restoring a version from history", () => {
   let wiki: TestWiki;
+  let listening: AbortController;
 
-  afterEach(() => wiki.disposeWikiShellIframe());
+  beforeEach(() => void (listening = new AbortController()));
+  afterEach(() => {
+    listening.abort();
+    wiki.disposeWikiShellIframe();
+  });
 
   const pickOldestOfTenVersions = async () => {
     wiki = new TestWiki();
@@ -76,8 +81,11 @@ describe("restoring a version from history", () => {
   it("saves one new version with exactly the restored fields, and later edits still save", async () => {
     const { before, restoreAtOnce, versions, file, edit, note } = await pickOldestOfTenVersions();
 
+    const tellsSync = vi.fn();
+    window.addEventListener("tiddly:local-change", tellsSync, { signal: listening.signal });
     await restoreAtOnce();
 
+    expect(tellsSync).toHaveBeenCalledOnce();
     expect((await versions()).slice(1)).toEqual(before.slice(0, 9));
     expect(note()?.text).toBe("version 1");
     expect(note()?.later).toBeUndefined();

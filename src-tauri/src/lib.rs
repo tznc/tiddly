@@ -2757,6 +2757,9 @@ fn history_restore_version(
                 &saved_fields,
             );
         }
+        if state.workflows_enabled.load(Ordering::Relaxed) {
+            run_due_onsave_workflows(&mut core, label.as_str(), &title, &saved_fields, &wiki_root);
+        }
     }
     Ok(result)
 }

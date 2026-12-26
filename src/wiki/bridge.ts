@@ -520,6 +520,7 @@ export const bridge: TauriBridge = {
     try {
       const result = await ipcHistoryRestoreVersion(title, versionId);
       console.info("[tiddly] history_restore_version ok", { title, versionId, revision: result.revision });
+      notifyLocalChange();
       return result;
     } catch (error) {
       console.error("[tiddly] history_restore_version err", { title, versionId, error });
