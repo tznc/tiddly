@@ -6,6 +6,7 @@
 mod api;
 mod event;
 mod google;
+mod ics_read;
 mod microsoft;
 mod ms_event;
 mod ms_recurrence;
@@ -22,6 +23,8 @@ mod api_tests;
 mod event_tests;
 #[cfg(test)]
 mod google_tests;
+#[cfg(test)]
+mod ics_read_tests;
 #[cfg(test)]
 mod microsoft_tests;
 #[cfg(test)]
