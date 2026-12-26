@@ -53,7 +53,7 @@ const isEditable = (el: Element | null): el is HTMLElement =>
 /**
  * Posts `{ type: PRESENCE_STATE_MESSAGE, editing }` whenever the tiddler this
  * window edits changes. Editing means focus in an editable element inside a
- * tiddler frame; `draftOf` maps a draft's title to the tiddler it edits.
+ * tiddler frame or an embedded editor; `draftOf` maps a draft's title to the tiddler it edits.
  */
 export const reportEditing = (
   doc: Document,
@@ -63,7 +63,9 @@ export const reportEditing = (
   let current: string | null = null;
   const titleOf = (el: Element | null) => {
     if (!isEditable(el)) return null;
-    const title = el.closest(".tc-tiddler-frame[data-tiddler-title]")?.getAttribute("data-tiddler-title");
+    // A page that embeds editors, like the Journal, marks each one with `data-editing-title`.
+    const frame = el.closest("[data-editing-title], .tc-tiddler-frame[data-tiddler-title]");
+    const title = frame?.getAttribute("data-editing-title") ?? frame?.getAttribute("data-tiddler-title");
     return title ? (draftOf(title) ?? title) : null;
   };
   const update = (title: string | null) => {

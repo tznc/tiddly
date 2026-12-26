@@ -38,7 +38,7 @@ Use in a view template. Check with a second connected editor on the same title. 
 
 ## Check drafts and presence
 
-Open a saved note on one device and edit it on another. The editing widget uses the draft’s `draft.of` field to match the title seen by the first device. Keep access decisions in the sharing service even if you display your own presence badge.
+Open a saved note on one device and edit it on another. The editing widget uses the draft’s `draft.of` field to match the title seen by the first device. The notice shows in the view and Edit views, and above each day on the Journal page. A page that embeds its own editors marks each one with `data-editing-title`, set to the note that it edits. Keep access decisions in the sharing service even if you display your own presence badge.
 
 Widget module in this build — `$:/plugins/tiddly-collab/collab.js`.
 

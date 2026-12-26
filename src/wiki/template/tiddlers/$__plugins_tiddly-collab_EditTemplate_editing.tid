@@ -1,0 +1,6 @@
+title: $:/plugins/tiddly-collab/EditTemplate/editing
+tags: $:/tags/EditTemplate
+list-before: $:/core/ui/EditTemplate/body
+
+\whitespace trim
+<$tiddly-collab-editing tiddler=<<currentTiddler>>/>

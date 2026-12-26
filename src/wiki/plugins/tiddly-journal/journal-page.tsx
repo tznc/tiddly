@@ -164,7 +164,7 @@ interface EntryProps {
 function Entry({ title, isToday, mount }: EntryProps): ReactElement {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => (ref.current ? mount(ref.current, title) : undefined), [mount, title]);
-  return <div ref={ref} className={cn(ENTRY, isToday ? "" : EARLIER_ENTRY)} />;
+  return <div ref={ref} data-editing-title={title} className={cn(ENTRY, isToday ? "" : EARLIER_ENTRY)} />;
 }
 
 /** Loads by itself just before it scrolls into view. It is a button for the keyboard. */
