@@ -300,6 +300,8 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   /** A click while the title box has the cursor: the name is saved first, and the card goes under that name. */
   const clickFirstCard = (): void => {
     const box = titleBoxOf(container);
+    // The second click of a double-click can reach this board after the rename, before the new one is drawn.
+    if (box && !$tw.wiki.getTiddler(rootTitle)) return;
     if (box && box === document.activeElement) {
       const title = box.textContent?.trim() ?? "";
       box.blur();

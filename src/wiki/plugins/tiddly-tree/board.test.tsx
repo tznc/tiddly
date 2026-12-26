@@ -943,6 +943,17 @@ describe("Board: the first card of a tree that is being named", () => {
     expect(store.has("Untitled")).toBe(false);
   });
 
+  it("leaves no card under the old name on a double-click while the title box has a new name", async () => {
+    const { store } = openNewTree();
+    const user = userEvent.setup({ delay: null });
+    await user.click(titleField());
+    await user.keyboard("Book");
+    await user.dblClick(firstCard());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Card text" })));
+    expect(cardsIn(store, "Book")).toHaveLength(1);
+    expect(cardsIn(store, "Untitled")).toHaveLength(0);
+  });
+
   it("adds one card on one click when the title box was not changed", async () => {
     const { store, user } = openNewTree();
     await user.click(titleField());
