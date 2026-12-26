@@ -20,7 +20,7 @@ A tree is a note tagged `$:/tags/TreeRoot`. Choose **New…**, then **Tree** to 
 | --- | --- |
 | `tree-root` | Root title shared by all cards in this tree |
 | `tree-parent` | Immediate parent title, or root title for a top-level card |
-| `tree-order` | Fractional sibling key. Preserve as a string. |
+| `tree-order` | Fractional sibling key. Preserve as a string. Trees numbers a group again when no number is left between two cards. |
 
 A card shows its text formatted, with links that you can follow and embeds. A task list shows on a card as `[ ]` and `[x]`, not as checkboxes. Click elsewhere on a card to select it, and double-click to edit its text.
 
