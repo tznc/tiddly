@@ -32,6 +32,14 @@ describe("page references", () => {
     expect(new URL(href).hostname).toBe("e.com");
   });
 
+  it("keeps a user name and password out of the box and out of notes", () => {
+    const url = "http://sam:test-password@127.0.0.1:3000/a";
+    expect(pageUrl(url)).toBe("http://127.0.0.1:3000/a");
+    expect(buildRef({ url, asset: "https://sam@cdn.test/i.png" })).toBe(
+      "http://127.0.0.1:3000/a#:~:asset=https%3A%2F%2Fcdn.test%2Fi.png",
+    );
+  });
+
   it("reads text fragments made by other browsers", () => {
     expect(parseRef(`${URL_}#:~:text=one&text=two`)).toEqual({ url: URL_, quote: { start: "one" } });
   });

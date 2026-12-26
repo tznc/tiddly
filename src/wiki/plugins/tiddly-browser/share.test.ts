@@ -34,3 +34,10 @@ it("keeps wikitext in a shared address out of the note, which the page still fin
   expect(store.get("Quote")?.fields.text).toContain(`[ext[Quote|${safe}]]`);
   expect(notesCiting(url).map(({ title }) => title)).toEqual(["Link", "Quote"]);
 });
+
+it("keeps a password in a shared address out of the note", () => {
+  installShare();
+  shareAsTheShell({ action: "save", url: "https://sam:test-password@a.test/x", title: "Secret" });
+  expect(store.get("Secret")?.fields.text).toContain("https://a.test/x");
+  expect(store.get("Secret")?.fields.text).not.toContain("test-password");
+});

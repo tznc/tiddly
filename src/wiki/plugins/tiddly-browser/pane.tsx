@@ -31,7 +31,7 @@ import { cropPng } from "./crop";
 import { type Asset, type FromPage, type PageMode, parsePageMessage, type ToPage } from "./messages";
 import { imageMarkup, linkMarkup, quoteMarkup } from "./note-markup";
 import { addClip, addToNote, isInRiver, lastNavigation, notesCiting, notesToOffer } from "./notes";
-import { buildRef, pageKey, pageUrl, parseRef, routeUrl, typedAddress } from "./page-ref";
+import { buildRef, pageKey, pageUrl, parseRef, routeUrl, typedAddress, withoutUser } from "./page-ref";
 import type { Place } from "./page-text";
 import { type BrowserBridge, useNativeView } from "./use-native-view";
 
@@ -121,6 +121,8 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
   const navigated = useRef(lastNavigation());
   const isBusy = isLoading || wanted !== "";
 
+  /** The page whose site is named over the address box, while nobody is in the box. */
+  const site = typed === null && pageUrl(wanted || url) ? new URL(wanted || url) : null;
   const offers = notesToOffer(url);
   const note = choice !== null && (choice === NEW_NOTE || offers.includes(choice)) ? choice : (offers[0] ?? NEW_NOTE);
   const pageName = title || (pageUrl(url) && new URL(url).hostname);
@@ -276,16 +278,18 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
     const ref = buildRef({ url, asset: asset.src });
     const label = `${asset.name || new URL(asset.src).pathname.split("/").pop() || "Asset"} on ${pageName}`;
     const markup = (type: string) =>
-      isImage ? imageMarkup(type, asset.src, asset.name, pageName, ref) : linkMarkup(type, label, ref);
+      isImage ? imageMarkup(type, withoutUser(asset.src), asset.name, pageName, ref) : linkMarkup(type, label, ref);
     added(isImage ? "Image" : "Link", addToNote(note, pageName, markup));
     setAsset(null);
   };
 
-  const go = (event: FormEvent) => {
+  const go = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const address = typedAddress(typed ?? url);
     if (!address) return setStatus("Enter a web address, such as example.com.");
     setTyped(null);
+    // As browsers do: the box is left, so the site of the page is named over it.
+    event.currentTarget.querySelector("input")?.blur();
     openBrowser(address);
   };
 
@@ -320,10 +324,10 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
         <IconButton label="Reload" disabled={!isOpen} onClick={() => void bridge?.browser_go("reload")}>
           <RotateCwIcon aria-hidden className={isLoading ? "animate-spin motion-reduce:animate-none" : ""} />
         </IconButton>
-        <form className="min-w-0 flex-1" onSubmit={go}>
+        <form className="relative min-w-0 flex-1" onSubmit={go}>
           <Input
             aria-label="Web address"
-            className={TOUCH}
+            className={`peer ${TOUCH} ${site ? "not-focus:text-transparent" : ""}`}
             inputMode="url"
             autoCapitalize="none"
             autoCorrect="off"
@@ -335,6 +339,18 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
             onFocus={(event) => event.target.select()}
             onBlur={() => state.href && setTyped(null)}
           />
+          {site && (
+            // Right to left, so a long host loses its start and keeps the end, which says whose site it is.
+            <span
+              aria-hidden
+              className="pointer-events-none absolute inset-x-2.75 inset-y-0 flex items-center text-base peer-focus:hidden md:text-sm forced-colors:hidden"
+            >
+              {site.protocol === "http:" && <span>http://</span>}
+              <span dir="rtl" className="min-w-0 truncate">
+                <bdi dir="ltr">{site.host}</bdi>
+              </span>
+            </span>
+          )}
         </form>
         <span className="max-sm:hidden">
           <IconButton
@@ -373,7 +389,7 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
         {(selection || asset) && (
           <div className="flex min-w-0 items-center gap-2">
             <span className="min-w-0 flex-1 truncate text-sm">
-              {asset ? asset.name || asset.src : `“${selection?.text}”`}
+              {asset ? asset.name || withoutUser(asset.src) : `“${selection?.text}”`}
             </span>
             {asset?.kind === "image" && (
               <Button className={TOUCH} onClick={() => addAsset(true)}>
