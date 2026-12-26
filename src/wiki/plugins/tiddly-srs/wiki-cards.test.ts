@@ -88,7 +88,11 @@ describe("wiki-cards: the first grade from a note", () => {
     ["text/x-markdown", "    beta :: two <!--srs:ID-->"],
     ["wikitext", "! beta :: two <!--srs:ID-->"],
   ])("drops a card that was not reviewed once its line is hidden (%s %#)", (type, hidden) => {
-    notes.set("Trip", { title: "Trip", text: "alpha :: one\n\nbeta :: two", type: type === "wikitext" ? "" : type });
+    notes.set("Trip", {
+      title: "Trip",
+      text: "alpha :: one\n\nbeta :: two",
+      type: type === "wikitext" ? "" : type,
+    });
     saveReview(loadDueCards(NOW)[0]!, "easy", NOW);
     const [, id] = /beta :: two <!--srs:(\w+)-->/.exec(notes.get("Trip")?.text as string)!;
     notes.get("Trip")!.text = hidden.replace("ID", id!);
@@ -127,7 +131,9 @@ describe("wiki-cards: the first grade from a note", () => {
         queued.splice(0).forEach((put) => put());
       }));
     const tiddlerInfo: Record<string, unknown> = {};
-    Object.assign($tw, { syncer: { tiddlerInfo, syncadaptor: { saveTiddler, flush } } });
+    Object.assign($tw, {
+      syncer: { tiddlerInfo, syncadaptor: { saveTiddler, flush } },
+    });
     Object.assign(($tw as { wiki: object }).wiki, { getChangeCount: () => 3 });
     loadDueCards(NOW).forEach((item) => saveReview(item, "easy", NOW));
     await vi.waitFor(() => expect(disk).toEqual([notes.get("One")?.text, notes.get("Two")?.text]), { timeout: 100 });
@@ -154,5 +160,46 @@ describe("wiki-cards: an outline line", () => {
     expect(saveReview(loadDueCards(NOW)[0]!, "easy", NOW)).toBe(true);
     expect(notes.get("alpha :: one")?.["srs-id"]).toMatch(/^\w{10}$/);
     expect(loadDueCards(NOW)).toEqual([]);
+  });
+});
+
+describe("wiki-cards: a line that ends up with several markers", () => {
+  const LATER = new Date("2027-06-01T10:00:00.000Z");
+  const text = () => String(notes.get("Trip")?.text);
+  const lines = () => text().split("\n");
+
+  function gradeSecond(first: string, second: string) {
+    write("Trip", `${first}\n${second}`);
+    const item = loadDueCards(NOW).find((each) => each.card.line === 1)!;
+    expect(saveReview(item, "good", NOW)).toBe(true);
+    return [...notes.keys()].find((title) => title.startsWith("$:/srs/state/"))!.slice("$:/srs/state/".length);
+  }
+
+  const scheduled = () => loadDueCards(LATER).filter(({ state }) => state.phase !== "new");
+
+  it.each([
+    ["inline cards are joined", "France :: Paris", "Peru :: Lima", (all: string[]) => all.join(" ")],
+    ["cloze lines are joined", "{{c1::Paris}}", "{{c1::Lima}} {{c2::Peru}}", (all: string[]) => all.join(" ")],
+    ["a pending term gets a reviewed answer", "A :: b", "C :: d", ([a, b]: string[]) => `; ${a}\n: ${b}`],
+    ["a pending answer precedes a reviewed one", "A :: b", "C :: d", ([a, b]: string[]) => `; T\n: ${a}\n: ${b}`],
+    [
+      "a joined answer line after a blank line stays its own card",
+      "A :: b",
+      "C :: d",
+      (all: string[]) => `; T\n: x\n\n: ${all.join(" ")}`,
+    ],
+    ["a joined line becomes a heading", "A :: b", "C :: d", (all: string[]) => `! ${all.join(" ")}`],
+  ])("keeps the reviewed card's history when %s", (_name, first, second, edit) => {
+    const cardId = gradeSecond(first, second);
+    write("Trip", edit(lines()));
+    expect(scheduled().map((each) => each.cardId)).toEqual([cardId]);
+  });
+
+  it("keeps the first of two cards that were both graded, one under its pending id", () => {
+    gradeSecond("France :: Paris", "Peru :: Lima");
+    const france = loadDueCards(NOW).find((each) => each.card.line === 0)!;
+    expect(saveReview(france, "good", NOW)).toBe(true);
+    write("Trip", lines().join(" "));
+    expect(scheduled().map((each) => each.cardId)).toEqual([france.cardId]);
   });
 });

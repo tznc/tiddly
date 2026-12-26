@@ -15,8 +15,9 @@
  * for a whole-tiddler or outline card). One write, so a quick review session changes the note only once.
  * The other lines get a pending id: its card counts as reviewed only once it has a state.
  * In a table row that is inside the last cell, and before a Markdown hard line break.
- * The marker is read anywhere on the line, because text can be typed after it. Edits to the
- * question or answer keep the id, so they keep the schedule. Before that, a card has a
+ * The marker is read anywhere on the line, because text can be typed after it. Of several, say after
+ * lines are joined, the first reviewed one counts. Edits to the question or answer keep the id, so
+ * they keep the schedule. Before that, a card has a
  * provisional id (`p…`), derived from its text, that nothing is stored under.
  */
 
@@ -106,9 +107,14 @@ function isReviewed(id: string | undefined, reviewed: ReadonlySet<string>): bool
   return Boolean(id) && (!PENDING.test(id!) || reviewed.has(id!));
 }
 
-function splitMarker(line: string): { content: string; id?: string } {
-  const [first] = line.matchAll(MARKER);
-  return { content: line.replace(MARKER, ""), id: first?.[1] };
+/** The first id of a reviewed card, else the first id. */
+function pickId(ids: (string | undefined)[], reviewed: ReadonlySet<string>): string | undefined {
+  return ids.find((id) => isReviewed(id, reviewed)) ?? ids.find(Boolean);
+}
+
+function splitMarker(line: string, reviewed: ReadonlySet<string> = new Set()): { content: string; id?: string } {
+  const ids = Array.from(line.matchAll(MARKER), (match) => match[1]);
+  return { content: line.replace(MARKER, ""), id: pickId(ids, reviewed) };
 }
 
 /**
@@ -176,7 +182,7 @@ function readableLines(lines: string[], type: string, reviewed: ReadonlySet<stri
   return lines.map((line, i) => {
     const toggles = /^\s*(```|~~~)/.test(line);
     if (toggles) plainFence = !plainFence;
-    const { content, id } = splitMarker(line);
+    const { content, id } = splitMarker(line, reviewed);
     const shown = read(content, i);
     const lost =
       !shown ||
@@ -227,14 +233,14 @@ export function parseCards(
     const raw = lines[i] ?? "";
     const shown = readable[i];
     if (shown == null || !raw.trim()) continue;
-    const marked = splitMarker(raw);
+    const marked = splitMarker(raw, reviewed);
     const { id } = marked;
     const content = marked.content.slice(0, shown.length);
 
     if (content.startsWith(";")) {
       const [term = "", ...sameLine] = content.split(ANSWER_BREAK);
       const answer = sameLine.map((part) => part.slice(1).trim());
-      let answerId: string | undefined;
+      const ids = [id];
       const line = i;
       let gap = false;
       // The editor saves a blank line between the term and each answer.
@@ -246,13 +252,13 @@ export function parseCards(
         }
         if (!following.startsWith(":")) break;
         // After a blank line, a reviewed cloze or `::` card on a ":" line stays its own card.
-        const part = splitMarker(following.slice(1));
+        const part = splitMarker(following.slice(1), reviewed);
         const ownCard = INLINE.test(part.content) || clozeNumbers(part.content).length;
         if (gap && ownCard && isReviewed(part.id, reviewed)) break;
         i = next;
         // An Anki import puts the marker after the last answer line.
         answer.push(part.content.trim());
-        answerId ??= part.id;
+        ids.push(part.id);
       }
       // The editor saves Shift+Enter as <br>, or as a backslash in Markdown.
       const question = term
@@ -260,7 +266,7 @@ export function parseCards(
         .replace(/(?:<br\s*\/?>|(?<![\\\s])\\)\s*$/i, "")
         .trim();
       if (question && answer.length)
-        cards.push(card(title, "definition", question, answer.join("\n\n"), line, id ?? answerId));
+        cards.push(card(title, "definition", question, answer.join("\n\n"), line, pickId(ids, reviewed)));
       continue;
     }
 
