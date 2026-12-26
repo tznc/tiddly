@@ -10,6 +10,7 @@ import {
   readCanvasLinks,
 } from "./canvas-core";
 import { CanvasPane } from "./canvas-pane";
+import { followCanvasRename } from "./canvas-wiki";
 import { dropOn, FakeTiddler, installFakeWiki } from "./test-wiki";
 
 const seedCanvas = (store: Map<string, FakeTiddler>, title: string, text = "{}") =>
@@ -284,5 +285,16 @@ describe("CanvasPane", () => {
     await userEvent.click(screen.getByRole("button", { name: "Remove link from A to B" }));
     for (const [title, text] of Object.entries(drafts)) expect(store.get(title)?.fields.text).toBe(text);
     expect(store.get("A")?.fields.text).toBe("Saved.");
+  });
+
+  it("renames a drawn link's target in a note and its draft, keeping what was typed", () => {
+    const store = installFakeWiki();
+    const block = (inner: string) => `<div class="tiddly-canvas-links" data-canvas="Alpha">${inner}</div>`;
+    store.set("A", new FakeTiddler({ title: "A", text: block("[[B]] saved") }));
+    const typed = block(`[[B]] typed, <$link to="B">labelled</$link>`);
+    store.set("Draft of 'A'", new FakeTiddler({ title: "Draft of 'A'", text: typed, "draft.of": "A" }));
+    followCanvasRename("B", "C");
+    expect(store.get("A")?.fields.text).toBe(block("[[C]] saved"));
+    expect(store.get("Draft of 'A'")?.fields.text).toBe(block(`typed, <$link to="C">labelled</$link>`));
   });
 });

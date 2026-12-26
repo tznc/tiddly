@@ -9,6 +9,7 @@ import {
   removeCanvasLink,
   removeNode,
   renameCanvasLinks,
+  renameLinkTargets,
   renameNode,
   rewriteLayout,
   serializeLayout,
@@ -151,6 +152,24 @@ describe("canvas links in tiddler text", () => {
       readCanvasLinks(piece.repeat(Math.ceil(1_000_000 / piece.length)), "Map");
       expect(performance.now() - start, piece).toBeLessThan(500);
     }
+  });
+
+  it("changes only the renamed target of a block, and keeps the words around it", () => {
+    const block = (inner: string) => `<div class="tiddly-canvas-links" data-canvas="Map">${inner}</div>`;
+    const inner = (title: string) => `See [[the money|${title}]],  then <$link to="Venue">the hall</$link> [[Plan]]\n`;
+    expect(renameLinkTargets(block(inner("Budget")), "Budget", "Costs")).toBe(block(inner("Costs")));
+    expect(renameLinkTargets(block(inner("Budget")), "Venue", "Hall")).toBe(
+      block(inner("Budget").replace('to="Venue"', 'to="Hall"')),
+    );
+    expect(renameLinkTargets(block(inner("Budget")), "Budget", "A [1]")).toBe(
+      block(inner("Budget").replace("[[the money|Budget]]", '<$link to="A [1]">the money</$link>')),
+    );
+    expect(renameLinkTargets(block("x [[A]] y [[B]]"), "A", 'Q "[[" z')).toBe(
+      block(`x <$link to="""Q "[[" z"""/> y [[B]]`),
+    );
+    expect(renameLinkTargets(block("[[A]] and [[B]]"), "A", "B")).toBe(block("and [[B]]"));
+    expect(renameLinkTargets(block("[[my words|A]], [[B]] end"), "A", "B")).toBe(block("[[my words|B]], end"));
+    expect(renameLinkTargets(block("[[x|A]] [[y|B]]"), "A", "B")).toBe(block("[[x|B]] y"));
   });
 
   it("removes a link, and the block when it is empty", () => {

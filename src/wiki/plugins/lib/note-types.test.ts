@@ -192,6 +192,15 @@ describe("built-in note types", () => {
     }
   });
 
+  it("gives a new canvas no title that Trash or drawn links still use", () => {
+    const text = '<div class="tiddly-canvas-links" data-canvas="Untitled">[[A]]</div>';
+    tw.wiki.addTiddler({ title: "Plan", text });
+    const items = { "Untitled 2": { fields: { title: "Untitled 2" }, trashedAt: "2026-01-01" } };
+    tw.wiki.addTiddler({ title: "$:/TiddlyTrash", text: JSON.stringify({ version: 1, items }) });
+    expect(create("Canvas")).toBe("Untitled 3");
+    expect(create("Tree")).not.toBe("Untitled 3");
+  });
+
   it("offers each kind with a description and an icon", () => {
     const types = listNoteTypes(tw.wiki);
     expect(types.map((type) => type.name)).toEqual([

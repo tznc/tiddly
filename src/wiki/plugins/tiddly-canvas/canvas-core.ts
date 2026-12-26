@@ -133,12 +133,12 @@ const readLinks = (inner: string, at: number): Link[] =>
     end: at + match.index + match[0].length,
   }));
 
-const findBlock = (text: string, canvas: string): Block | undefined => {
-  for (const match of text.matchAll(BLOCK_RE)) {
-    if (match[1].slice(1, -1) !== attributeValue(canvas)) continue;
+const blocksOf = (text: string): Array<Block & { canvas: string }> =>
+  Array.from(text.matchAll(BLOCK_RE), (match) => {
     const nameStart = match.index + BLOCK_OPEN.length;
     const innerStart = nameStart + match[1].length + 1;
     return {
+      canvas: match[1].slice(1, -1),
       start: match.index,
       end: match.index + match[0].length,
       name: [nameStart, nameStart + match[1].length],
@@ -146,9 +146,10 @@ const findBlock = (text: string, canvas: string): Block | undefined => {
       innerEnd: innerStart + match[2].length,
       links: readLinks(match[2], innerStart),
     };
-  }
-  return undefined;
-};
+  });
+
+const findBlock = (text: string, canvas: string): Block | undefined =>
+  blocksOf(text).find((block) => block.canvas === attributeValue(canvas));
 
 /** `text` with `to` from `start` to `end`. Every change to a block goes through this, so the rest stays as it was. */
 const splice = (text: string, start: number, end: number, to = ""): string =>
@@ -205,14 +206,37 @@ export const renameCanvasLinks = (text: string, from: string, to: string): strin
   return block ? splice(text, ...block.name, quotedName(to)) : text;
 };
 
-/** Points the links that every canvas drew to a renamed note at its new title. */
-export const renameLinkTargets = (text: string, from: string, to: string): string =>
-  text.replace(BLOCK_RE, (block: string, quoted?: string, single?: string) => {
-    const canvas = quoted ?? single ?? "";
-    const links = readCanvasLinks(block, canvas);
-    if (!links.includes(from)) return block;
-    return renderBlock(canvas, [...new Set(links.map((link) => (link === from ? to : link)))]);
-  });
+/** The written link pointed at `to`, in the same form where that form can hold it. */
+const relink = (written: string, { label }: Link, to: string): string => {
+  const quote = to.includes('"') ? '"""' : '"';
+  const value = `to=${quote}${to}${quote}`;
+  if (written.startsWith("<$link"))
+    return written.replace(/to=(?:"""(?:(?!"""(?!")).)*"""|"[^"]*"|'[^']*')/, () => value);
+  // LINK_RE reads no `[[` inside a link.
+  const plain = to.includes("[[") ? `<$link ${value}/>` : WIKITEXT_SYNTAX.writeLink(to, label);
+  return label === undefined || plain.startsWith("[[") ? plain : `${plain.slice(0, -2)}>${label}</$link>`;
+};
+
+/**
+ * Points the links that every canvas drew to a renamed note at its new title. Two links to one note
+ * become one: the one with words of its own stays, else the one that already names the new title.
+ */
+export const renameLinkTargets = (text: string, from: string, to: string): string => {
+  let next = text;
+  // From the last link to the first, so that the places of the others stay.
+  for (const block of blocksOf(text).reverse()) {
+    if (!block.links.some((link) => link.title === from)) continue;
+    const same = block.links.filter((link) => link.title === from || link.title === to);
+    const kept = same.find(wordsOf) ?? same.find((link) => link.title === to) ?? same[0];
+    for (const link of same.reverse()) {
+      if (link !== kept) next = cutLink(next, link, block.innerStart);
+      else if (link.title === from) {
+        next = splice(next, link.start, link.end, relink(next.slice(link.start, link.end), link, to));
+      }
+    }
+  }
+  return next;
+};
 
 /** Preview of a tiddler for a card: its words or its kind, without canvas link blocks. */
 export const cardExcerpt = (fields: { type?: unknown; text?: unknown }, max = 120): string => {
