@@ -43,6 +43,7 @@ const retype = (from: string, to: string) => {
   return line;
 };
 
+const unlinkOutside = () => tw.wiki.addTiddler({ title: "Outside" });
 const trash = () => JSON.parse(tw.wiki.getTiddlerText("$:/TiddlyTrash") || '{"items":{}}').items;
 
 it("renames the line's note and keeps what is in it", () => {
@@ -65,6 +66,7 @@ it("changes nothing when the name is taken", () => {
 });
 
 it("puts an emptied line's note in Trash", () => {
+  unlinkOutside();
   fireEvent.keyDown(retype("Book hotel", ""), { key: "Backspace" });
   expect(tw.wiki.getTiddler("Book hotel")).toBeUndefined();
   expect(trash()["Book hotel"].fields.text).toBe("near the station");
@@ -74,6 +76,7 @@ it.each<[string, Record<string, string>]>([
   ["a custom field", { price: "90" }],
   ["a card in its tree", {}],
 ])("puts an emptied line's note with %s in Trash", (what, fields) => {
+  unlinkOutside();
   tw.wiki.addTiddler({ title: "Book hotel", ...fields });
   if (what === "a card in its tree") tw.wiki.addTiddler({ title: "Card", "tree-root": "Book hotel" });
   fireEvent.keyDown(retype("Book hotel", ""), { key: "Backspace" });
@@ -82,6 +85,7 @@ it.each<[string, Record<string, string>]>([
 });
 
 it("hard-deletes an emptied line that has nothing in it", () => {
+  unlinkOutside();
   const synced = { bag: "default", revision: "3" };
   const empty = { list: "", type: "text/vnd.tiddlywiki", created: "20260101000000000", modified: "20260101000000000" };
   tw.wiki.addTiddler({
