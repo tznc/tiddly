@@ -185,3 +185,76 @@ describe("a line typed as [[name]]", () => {
     expect(list()).toEqual(["Some note", "Untitled"]);
   });
 });
+
+const inTrash = (title: string) =>
+  Object.keys(JSON.parse(String(tw.wiki.getTiddler("$:/TiddlyTrash")?.fields.text ?? '{"items":{}}')).items).includes(
+    title,
+  );
+
+const clear = (index: number, modifier: { ctrlKey?: boolean } = {}) =>
+  fireEvent.keyDown(type("", index), { key: "Backspace", ...modifier });
+
+describe("removing a line", () => {
+  it.each<[string, Record<string, string>]>([
+    ["a custom field", { price: "90" }],
+    ["a card in its tree", {}],
+  ])("puts a linked note with only %s in Trash", (what, fields) => {
+    tw.wiki.addTiddler({ title: "Anna", ...fields });
+    if (what === "a card in its tree") tw.wiki.addTiddler({ title: "Card", "tree-root": "Anna" });
+    open();
+    fireEvent.blur(type("[[Anna]]"));
+    clear(1);
+    expect(list()).toEqual(["Book hotel"]);
+    expect(inTrash("Anna")).toBe(true);
+  });
+
+  const elsewhere: [string, Record<string, string>][] = [
+    ["listed in another outline", { title: "Other", list: "[[Book hotel]]" }],
+    ["linked from a note", { title: "Other", text: "see [[Book hotel]]" }],
+    ["used as a tag", { title: "Other", tags: "[[Book hotel]]" }],
+  ];
+
+  it.each(elsewhere)("keeps a note that is %s", (_, other) => {
+    tw.wiki.addTiddler({ title: "Book hotel", text: "near the station" });
+    tw.wiki.addTiddler(other);
+    open();
+    clear(0);
+    expect(list()).toEqual(["Untitled"]);
+    expect(tw.wiki.getTiddler("Book hotel")).toBeDefined();
+    expect(inTrash("Book hotel")).toBe(false);
+  });
+
+  it.each(elsewhere)("keeps a blank note that is %s on the delete shortcut", (_, other) => {
+    tw.wiki.addTiddler(other);
+    open();
+    fireEvent.keyDown(lines()[0], { key: "Backspace", ctrlKey: true });
+    expect(list()).toEqual(["Untitled"]);
+    expect(tw.wiki.getTiddler("Book hotel")).toBeDefined();
+    expect(inTrash("Book hotel")).toBe(false);
+  });
+
+  it("removes a blank note that only the story list names", () => {
+    tw.wiki.addTiddler({ title: "$:/StoryList", list: "[[Book hotel]]" });
+    open();
+    clear(0);
+    expect(tw.wiki.getTiddler("Book hotel")).toBeUndefined();
+  });
+
+  it("keeps an unnamed note used elsewhere when its line becomes a link", () => {
+    tw.wiki.addTiddler({ title: "Other", list: "Untitled" });
+    open();
+    fireEvent.blur(type("[[Some note]]"));
+    expect(tw.wiki.getTiddler("Untitled")).toBeDefined();
+  });
+});
+
+it("leaves a named note its sub-lines when the line becomes a link", () => {
+  tw.wiki.addTiddler({ title: "Book hotel", list: "Pay" });
+  tw.wiki.addTiddler({ title: "Pay" });
+  open();
+  fireEvent.blur(type("[[Some note]]", 0));
+  expect(list()).toEqual(["Some note", "Untitled"]);
+  expect(list("Book hotel")).toEqual(["Pay"]);
+  expect(list("Some note")).toEqual(["Sub one"]);
+  expect(values()).toEqual(["Some note", "Sub one", ""]);
+});

@@ -73,6 +73,9 @@ declare const $tw: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     getTiddlerText(title: string, defaultText?: string): string;
     getTiddlerList(title: string, field?: string): string[];
+    getTiddlerBacklinks(title: string): string[];
+    getTiddlerBacktranscludes(title: string): string[];
+    getTiddlersWithTag(tag: string): string[];
     filterTiddlers(filter: string): string[];
     addEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
     removeEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
@@ -132,13 +135,6 @@ function persist(rootTitle: string, prevTree: BulletTree, nextTree: BulletTree):
     if (!changedSet.has(patch.title)) continue;
     wiki.addTiddler(new $tw.Tiddler(wiki.getTiddler(patch.title), { title: patch.title, ...patch.fields }));
   }
-  // A vanished id is a rename's old title (its content moved to the new title, so this is a
-  // plain hard delete, never a trash entry) or a leftover from a caller that detached a node
-  // without deleting it itself. Explicit subtree removal (trashRemovedPages) already deleted
-  // its ids before persist() runs, so deleting them again here is a harmless no-op.
-  for (const id of diff.removed) {
-    if (wiki.getTiddler(id)) wiki.deleteTiddler(id);
-  }
   if (diff.rootChanged) {
     wiki.addTiddler(new $tw.Tiddler(wiki.getTiddler(rootTitle), { title: rootTitle, list: stringifyTwList(rootList) }));
   }
@@ -167,6 +163,20 @@ function holdsContent(title: string): boolean {
     fields.some(([name, value]) => !EMPTY_NOTE_FIELDS.has(name) && String(value) !== "") ||
     cardsOf($tw.wiki, title).length > 0
   );
+}
+
+/** True when the note exists on its own: something besides its line in `parent` lists, links, shows or tags it. */
+function usedElsewhere(title: string, parent: string): boolean {
+  const wiki = $tw.wiki;
+  const listed = wiki
+    .filterTiddlers("[all[tiddlers]]")
+    .filter((other) => other !== parent && wiki.getTiddlerList(other, "list").includes(title));
+  return [
+    ...listed,
+    ...wiki.getTiddlerBacklinks(title),
+    ...wiki.getTiddlerBacktranscludes(title),
+    ...wiki.getTiddlersWithTag(title),
+  ].some((other) => other !== title && !other.startsWith("$:/"));
 }
 
 /** Soft-deletes each removed page through the same trash store `tiddly-trash` uses, so it's recoverable from Trash. */
@@ -213,32 +223,29 @@ const titleOf = (words: string): string => /^\[\[(.*)\]\]$/.exec(words.trim())?.
 
 const takenName = (name: string): string => `“${name}” already exists. Choose another name.`;
 
-/** Fields that do not count as content: an "Untitled" note with only these is blank. */
-const BLANK_FIELDS = /^(title|type|list|created|modified|creator|modifier|outline-.*)$/;
-
 /**
  * Makes the existing note `name` the line in place of `id`, without writing over it. The old line's
- * sub-lines go under it. The old note goes only when it is an unnamed one with nothing in it.
+ * sub-lines go under it only when the old note is an unnamed one. That note also goes when nothing is
+ * in it and nothing else uses it.
  */
 function linkNote(rootTitle: string, tree: BulletTree, id: string, name: string): void {
   const wiki = $tw.wiki;
   const update = (title: string, fields: Record<string, unknown>) =>
     wiki.addTiddler(new $tw.Tiddler(wiki.getTiddler(title), { title, ...fields }));
   const { parent, children } = tree[id];
-  update(parent === ROOT_ID ? rootTitle : parent, {
+  const host = parent === ROOT_ID ? rootTitle : parent;
+  update(host, {
     list: stringifyTwList(tree[parent].children.map((child) => (child === id ? name : child))),
   });
-  if (children.length > 0) {
+  // A named note keeps its sub-lines: they are its own list, not this line's.
+  if (UNNAMED.test(id) && children.length > 0) {
     update(name, {
       list: stringifyTwList([...wiki.getTiddlerList(name, "list"), ...children]),
     });
     for (const child of children) update(child, { "outline-parent": name });
     update(id, { list: "" });
   }
-  const blank = Object.entries(wiki.getTiddler(id)?.fields ?? {}).every(
-    ([field, value]) => BLANK_FIELDS.test(field) || !value?.toString(),
-  );
-  if (UNNAMED.test(id) && blank) wiki.deleteTiddler(id);
+  if (UNNAMED.test(id) && !holdsContent(id) && !usedElsewhere(id, host)) wiki.deleteTiddler(id);
 }
 
 function CollapseToggle({
@@ -536,11 +543,8 @@ export function OutlineView({ rootTitle }: OutlineViewProps): ReactElement {
         if (event.repeat || !node || node.children.length > 0) return;
         event.preventDefault();
         const fallbackId = rows[index - 1]?.id ?? rows[index + 1]?.id;
-        applyMutation((t) => {
-          const { tree: next, removedIds } = removeSubtree(t, id);
-          trashRemovedPages(removedIds);
-          return next;
-        });
+        if (!usedElsewhere(id, node.parent || rootTitle)) trashRemovedPages([id]);
+        applyMutation((t) => removeSubtree(t, id).tree);
         if (fallbackId) focusRequestRef.current = { id: fallbackId };
         return;
       }
@@ -577,7 +581,10 @@ export function OutlineView({ rootTitle }: OutlineViewProps): ReactElement {
         if (UNNAMED.test(id) && holdsContent(id)) return;
         const previousId = rows[index - 1]?.id;
         event.preventDefault();
-        if (holdsContent(id)) trashRemovedPages([id]);
+        if (!usedElsewhere(id, node.parent || rootTitle)) {
+          if (holdsContent(id)) trashRemovedPages([id]);
+          else $tw.wiki.deleteTiddler(id);
+        }
         applyMutation((t) => removeSubtree(t, id).tree);
         if (previousId) focusRequestRef.current = { id: previousId };
         return;
@@ -613,7 +620,7 @@ export function OutlineView({ rootTitle }: OutlineViewProps): ReactElement {
         return;
       }
     },
-    [rows, applyMutation, freshTitle],
+    [rows, applyMutation, freshTitle, rootTitle],
   );
 
   return (
