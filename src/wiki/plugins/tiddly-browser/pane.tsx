@@ -31,7 +31,7 @@ import { cropPng } from "./crop";
 import { type Asset, type FromPage, type PageMode, parsePageMessage, type ToPage } from "./messages";
 import { imageMarkup, linkMarkup, quoteMarkup } from "./note-markup";
 import { addClip, addToNote, isInRiver, lastNavigation, notesCiting, notesToOffer } from "./notes";
-import { buildRef, pageKey, pageUrl, parseRef, typedAddress } from "./page-ref";
+import { buildRef, pageKey, pageUrl, parseRef, routeUrl, typedAddress } from "./page-ref";
 import type { Place } from "./page-text";
 import { type BrowserBridge, useNativeView } from "./use-native-view";
 
@@ -143,7 +143,7 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
   const error = useNativeView(bridge, place, state, script, (href) => {
     target.current = parseRef(href) ? href : "";
     // A place on the page that is open needs no load, which would lose what was typed there.
-    if (!target.current || pageKey(href) !== pageKey(shownUrl.current)) {
+    if (!target.current || routeUrl(href) !== routeUrl(shownUrl.current)) {
       // The open page at an anchor only scrolls, which reports no load to wait for.
       const isScroll = href.includes("#") && pageKey(href) === pageKey(shownUrl.current);
       setWanted(isScroll ? "" : href);

@@ -107,6 +107,16 @@ describe("the native view", () => {
     expect(bridge.browser_send).toHaveBeenCalledWith({ type: "goto", ref });
   });
 
+  it("loads another route of a single-page app, then goes to the place", () => {
+    const { rerender } = openPage();
+    const ref = buildRef({ url: `${PAGE}#/two`, quote: PLACE.quote });
+    openBrowser(ref);
+    rerender(pane());
+    expect(bridge.browser_open).toHaveBeenLastCalledWith(ref, expect.anything(), "S");
+    say({ type: "ready", url: `${PAGE}#/two` });
+    expect(bridge.browser_send).toHaveBeenLastCalledWith({ type: "goto", ref });
+  });
+
   it("goes to the place once a new page is there", () => {
     openPage(REF);
     expect(bridge.browser_send).toHaveBeenCalledWith({ type: "goto", ref: REF });

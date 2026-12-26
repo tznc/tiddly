@@ -100,17 +100,27 @@ const flat = (text: string): string => text.replace(/\n/g, " ");
 
 const findQuote = (index: PageIndex, { start, end, prefix, suffix }: Quote): [number, number] | null => {
   const text = flat(index.text);
+  const isFollowed = (to: number) => !suffix || text.slice(to).trimStart().startsWith(suffix);
+  // The end words may also occur inside the passage. Only a start whose first end does not fit looks further, and
+  // the shortest such passage wins, so that it does not run on from an earlier block of the page.
+  let longer: [number, number] | null = null;
   for (let from = text.indexOf(start); from >= 0; from = text.indexOf(start, from + 1)) {
     if (prefix && !text.slice(0, from).trimEnd().endsWith(prefix)) continue;
     let to = from + start.length;
     if (end) {
-      const last = text.indexOf(end, to);
-      if (last < 0) return null;
+      let last = text.indexOf(end, to);
+      if (last < 0) break;
+      if (!isFollowed(last + end.length)) {
+        while (last >= 0 && !isFollowed(last + end.length)) last = text.indexOf(end, last + 1);
+        to = last + end.length;
+        if (last >= 0 && (!longer || to - from < longer[1] - longer[0])) longer = [from, to];
+        continue;
+      }
       to = last + end.length;
     }
-    if (!suffix || text.slice(to).trimStart().startsWith(suffix)) return [from, to];
+    if (isFollowed(to)) return [from, to];
   }
-  return null;
+  return longer;
 };
 
 /** Where a reference points on this page. */

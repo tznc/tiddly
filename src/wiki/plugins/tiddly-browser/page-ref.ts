@@ -55,6 +55,12 @@ const oneSpelling = (text: string): string =>
 /** `pageUrl` in one spelling, whether or not a link's markup has encoded it. Only for comparing. */
 export const pageKey = (href: string): string => oneSpelling(pageUrl(href));
 
+/** `pageKey` with the route (`#/…`, `#!…`) of a single-page app, which shows another page for each. */
+export const routeUrl = (href: string): string => {
+  const hash = webUrl(withoutDirective(href))?.hash ?? "";
+  return pageKey(href) + (/^#(\/.|!)/.test(hash) ? oneSpelling(hash) : "");
+};
+
 export const buildRef = ({ url, quote, asset }: PageRef): string => {
   const directives: string[] = [];
   if (quote) {
