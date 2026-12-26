@@ -18,6 +18,7 @@ export type AllNoteSummary = {
   tags: string[];
   created: string;
   modified: string;
+  sortKey: string;
 };
 
 export type AllFilterState = {
@@ -42,9 +43,10 @@ export function listAllNoteSummaries(wiki: AllWikiLike, syncerTitles: string[] =
         tags: parseTwList(fields.tags),
         created: String(fields.created ?? "").trim(),
         modified: String(fields.modified ?? "").trim(),
+        sortKey: createdOrModifiedKey(fields),
       };
     })
-    .sort((a, b) => createdOrModifiedKey(b).localeCompare(createdOrModifiedKey(a)) || a.title.localeCompare(b.title));
+    .sort((a, b) => b.sortKey.localeCompare(a.sortKey) || a.title.localeCompare(b.title));
 }
 
 /** Distinct tags across the given notes, sorted for a stable filter bar. */
