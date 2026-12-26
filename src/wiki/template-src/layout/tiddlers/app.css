@@ -46,13 +46,25 @@ main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"], .tc-tiddler-frame
 
 .tc-titlebar {
   display: flex;
-  flex-wrap: wrap;
+  /* A toolbar that does not fit beside the title moves above it, so it stays in the corner. */
+  flex-wrap: wrap-reverse;
   align-items: center;
   gap: 0.5rem;
 }
 
-/* A long title breaks into lines first. The toolbar moves below it only when the card is too
-   narrow for both. */
+/* The toolbar sits in the card's top right corner, the same distance from both edges. The card's
+   padding is the theme's: these fallbacks are tiddly-theme's, tiddlywiki-look.css sets the others. */
+.tc-titlebar > .tc-tiddler-controls {
+  --corner: 10px;
+  flex-wrap: wrap-reverse;
+  align-self: start;
+  margin-top: calc(var(--corner) - var(--card-pad-top, 1rem));
+  margin-right: calc(var(--corner) - var(--card-pad-right, 1.25rem));
+  /* TiddlyWiki's theme pads it, which would push the buttons out of the corner. */
+  padding: 0;
+}
+
+/* A long title breaks into lines first. */
 .tc-titlebar:not(.tc-tiddler-controls) > :where(:not(.tc-tiddler-controls)) {
   flex: 1 1 8rem;
 }

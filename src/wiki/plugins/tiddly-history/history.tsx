@@ -1,11 +1,21 @@
-import { useCallback, useContext, useEffect, useMemo, useState, type ReactElement } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { History as HistoryIcon, RotateCcw } from "lucide-react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "../components/ui/dialog";
+import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { PreviewHost, WikitextPreview } from "../tiddly-editor/wikitext/WikitextPreview";
+import { useIsPhone } from "../hooks/use-mobile";
 import { isMarkdownTiddlerType } from "../shared-utils";
 import { buildChangeBlocks, type ChangeBlock, type CharDiffToken } from "./diff";
 
@@ -110,6 +120,12 @@ interface HistoryPanelProps {
 }
 
 type DetailTab = "preview" | "diff";
+
+const changeLabel = (version: HistoryVersionLite): string => (version.changeType === "delete" ? "Deleted" : "Saved");
+
+/** On a phone the dialog is a sheet from the bottom, clear of the home indicator. */
+const SHEET_CLASSES =
+  "top-auto bottom-0 h-[92dvh] max-h-[92dvh] max-w-full rounded-t-xl rounded-b-none border-x-0 border-b-0 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom-10";
 
 /** Renders `text` rich (rendered markdown) only when the version is genuinely markdown-typed;
  * code/HTML/wikitext/untyped content always shows as raw text, per `isMarkdownTiddlerType`. */
@@ -228,6 +244,10 @@ function RawChangeBlocks({ blocks }: { blocks: ChangeBlock[] }): ReactElement {
 
 export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactElement {
   const [open, setOpen] = useState(false);
+  const phone = useIsPhone();
+  // After a link, the focus must not go back: that would scroll away from the note that opened.
+  const leftByLink = useRef(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const host = useContext(PreviewHost);
   const closingHost = useMemo(
     () =>
@@ -235,7 +255,10 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
         getVariable: (name: string) => host.getVariable(name),
         dispatchEvent: (event: Record<string, unknown>) => {
           // The note that a link opens would be behind this dialog. A Ctrl-click opens it without going there.
-          if (event.type === "tm-navigate" && !event.navigateSuppressNavigation) setOpen(false);
+          if (event.type === "tm-navigate" && !event.navigateSuppressNavigation) {
+            leftByLink.current = true;
+            setOpen(false);
+          }
           return host.dispatchEvent(event);
         },
       },
@@ -340,30 +363,129 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
     }
   };
 
+  const restoreButton = selectedVersion && (
+    <Button
+      type="button"
+      variant="ghost"
+      className={phone ? "flex-1 justify-center" : undefined}
+      disabled={restoringId === selectedVersion.id}
+      onClick={() => handleRestore(selectedVersion.id)}
+    >
+      <RotateCcw aria-hidden="true" />
+      {restoredId === selectedVersion.id
+        ? "Restored"
+        : restoringId === selectedVersion.id
+          ? "Restoring…"
+          : "Restore this version"}
+    </Button>
+  );
+
+  const detail = selectedVersion && (
+    <>
+      <div className="flex shrink-0 items-center justify-between gap-2">
+        <Tabs>
+          <TabsTrigger type="button" active={tab === "preview"} onClick={() => setTab("preview")}>
+            Preview
+          </TabsTrigger>
+          <TabsTrigger type="button" active={tab === "diff"} onClick={() => setTab("diff")}>
+            Changes
+          </TabsTrigger>
+        </Tabs>
+        {!phone && restoreButton}
+      </div>
+      {selectedFields && (
+        <dl className="flex shrink-0 gap-x-4 text-xs text-muted-foreground">
+          <div className="flex gap-1">
+            <dt>Type</dt>
+            <dd>{selectedFields.type || "—"}</dd>
+          </div>
+          <div className="flex gap-1">
+            <dt>Tags</dt>
+            <dd>{selectedFields.tags || "—"}</dd>
+          </div>
+        </dl>
+      )}
+      <PreviewHost.Provider value={closingHost}>
+        <div className="min-h-0 flex-1 overflow-y-auto rounded-md border border-border bg-muted/20 p-3">
+          {detailError && <p className="text-sm text-destructive">{detailError}</p>}
+          {!detailError && !selectedFields && <p className="text-sm text-muted-foreground">Loading version…</p>}
+          {selectedFields && tab === "preview" && <VersionContent fields={selectedFields} />}
+          {selectedFields && tab === "diff" && changeBlocks && (
+            <>
+              {!previousVersion && (
+                <p className="mb-2 text-xs text-muted-foreground">
+                  Earliest saved version — showing full content as added.
+                </p>
+              )}
+              {isMarkdownTiddlerType(selectedFields) ? (
+                <MarkdownChangeBlocks blocks={changeBlocks} />
+              ) : (
+                <RawChangeBlocks blocks={changeBlocks} />
+              )}
+            </>
+          )}
+        </div>
+      </PreviewHost.Provider>
+    </>
+  );
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <Button
-        type="button"
-        variant="ghost"
-        aria-label="Version history"
-        title="Version history"
-        className="tc-btn-invisible !border-0 !bg-transparent !shadow-none"
-        onClick={() => setOpen(true)}
+      <DialogTrigger asChild>
+        <Button
+          ref={trigger}
+          type="button"
+          variant="ghost"
+          aria-label="Version history"
+          title="Version history"
+          className="tc-btn-invisible !border-0 !bg-transparent !shadow-none"
+        >
+          <HistoryIcon aria-hidden="true" />
+        </Button>
+      </DialogTrigger>
+      <DialogContent
+        className={phone ? SHEET_CLASSES : "sm:max-w-4xl"}
+        onCloseAutoFocus={(event) => {
+          // In a note's More menu the button is hidden with the menu by now, so "more" takes the focus.
+          const more = trigger.current
+            ?.closest(".tiddly-note-menu")
+            ?.closest(".tc-tiddler-frame")
+            ?.querySelector<HTMLElement>('[aria-haspopup="menu"]');
+          if (leftByLink.current || more) event.preventDefault();
+          if (!leftByLink.current) more?.focus({ preventScroll: true });
+          leftByLink.current = false;
+        }}
       >
-        <HistoryIcon aria-hidden="true" />
-      </Button>
-      <DialogContent className="sm:max-w-4xl">
-        <DialogHeader>
+        <DialogHeader className="mb-4">
           <DialogTitle>Version history · {title}</DialogTitle>
         </DialogHeader>
-        <DialogBody>
+        <DialogBody className={phone ? "-m-1 flex flex-col gap-2 p-1" : undefined}>
           {loadError && <p className="text-sm text-destructive">{loadError}</p>}
           {restoreError && <p className="text-sm text-destructive">{restoreError}</p>}
           {!loadError && versions === null && <p className="text-sm text-muted-foreground">Loading versions…</p>}
           {versions !== null && versions.length === 0 && (
             <p className="text-sm text-muted-foreground">No saved versions yet.</p>
           )}
-          {versions !== null && versions.length > 0 && (
+          {phone && versions !== null && versions.length > 0 && (
+            <>
+              <div className="shrink-0 *:w-full">
+                <NativeSelect
+                  aria-label="Version"
+                  value={selectedId ?? ""}
+                  onChange={(event) => setSelectedId(Number(event.target.value))}
+                >
+                  {versions.map((version) => (
+                    <NativeSelectOption key={version.id} value={version.id}>
+                      {formatSnapshotTimestamp(version.snapshotAt)} · {changeLabel(version)}
+                      {restoredId === version.id && " · Restored"}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </div>
+              {detail}
+            </>
+          )}
+          {!phone && versions !== null && versions.length > 0 && (
             <div className="flex h-[55vh] min-h-0 gap-4">
               <ul className="flex w-56 shrink-0 flex-col gap-1.5 overflow-y-auto pr-1" aria-label="Versions">
                 {versions.map((version) => (
@@ -381,7 +503,7 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
                         <Badge
                           className={version.changeType === "delete" ? "bg-destructive/10 text-destructive" : undefined}
                         >
-                          {version.changeType === "delete" ? "Deleted" : "Saved"}
+                          {changeLabel(version)}
                         </Badge>
                       </div>
                       {version.revision !== null && (
@@ -398,76 +520,16 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
               </ul>
               <div className="flex min-w-0 flex-1 flex-col gap-2 border-l border-border pl-4">
                 {!selectedVersion && <p className="text-sm text-muted-foreground">Select a version to preview it.</p>}
-                {selectedVersion && (
-                  <>
-                    <div className="flex shrink-0 items-center justify-between gap-2">
-                      <Tabs>
-                        <TabsTrigger type="button" active={tab === "preview"} onClick={() => setTab("preview")}>
-                          Preview
-                        </TabsTrigger>
-                        <TabsTrigger type="button" active={tab === "diff"} onClick={() => setTab("diff")}>
-                          Changes
-                        </TabsTrigger>
-                      </Tabs>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        disabled={restoringId === selectedVersion.id}
-                        onClick={() => handleRestore(selectedVersion.id)}
-                      >
-                        <RotateCcw aria-hidden="true" />
-                        {restoredId === selectedVersion.id
-                          ? "Restored"
-                          : restoringId === selectedVersion.id
-                            ? "Restoring…"
-                            : "Restore this version"}
-                      </Button>
-                    </div>
-                    {selectedFields && (
-                      <dl className="flex shrink-0 gap-x-4 text-xs text-muted-foreground">
-                        <div className="flex gap-1">
-                          <dt>Type</dt>
-                          <dd>{selectedFields.type || "—"}</dd>
-                        </div>
-                        <div className="flex gap-1">
-                          <dt>Tags</dt>
-                          <dd>{selectedFields.tags || "—"}</dd>
-                        </div>
-                      </dl>
-                    )}
-                    <PreviewHost.Provider value={closingHost}>
-                      <div className="min-h-0 flex-1 overflow-y-auto rounded-md border border-border bg-muted/20 p-3">
-                        {detailError && <p className="text-sm text-destructive">{detailError}</p>}
-                        {!detailError && !selectedFields && (
-                          <p className="text-sm text-muted-foreground">Loading version…</p>
-                        )}
-                        {selectedFields && tab === "preview" && <VersionContent fields={selectedFields} />}
-                        {selectedFields && tab === "diff" && changeBlocks && (
-                          <>
-                            {!previousVersion && (
-                              <p className="mb-2 text-xs text-muted-foreground">
-                                Earliest saved version — showing full content as added.
-                              </p>
-                            )}
-                            {isMarkdownTiddlerType(selectedFields) ? (
-                              <MarkdownChangeBlocks blocks={changeBlocks} />
-                            ) : (
-                              <RawChangeBlocks blocks={changeBlocks} />
-                            )}
-                          </>
-                        )}
-                      </div>
-                    </PreviewHost.Provider>
-                  </>
-                )}
+                {detail}
               </div>
             </div>
           )}
         </DialogBody>
-        <DialogFooter>
+        <DialogFooter className={phone ? "flex-row" : undefined}>
           <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
             Close
           </Button>
+          {phone && restoreButton}
         </DialogFooter>
       </DialogContent>
     </Dialog>

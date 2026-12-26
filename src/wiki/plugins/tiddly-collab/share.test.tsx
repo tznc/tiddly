@@ -29,7 +29,7 @@ const bridge = (overrides: Record<string, unknown> = {}) => {
     collab_wiki_invites: vi.fn(async () => [{ id: "i-1", email: "sam@example.com", role: "viewer", accepted: false }]),
     collab_invite: vi.fn(async () => "i-2"),
     collab_cancel_invite: vi.fn(async () => {}),
-    collab_add_accepted: vi.fn(async () => 0),
+    collab_add_accepted: vi.fn(async () => ({ added: 0, changed: [] })),
     collab_remove_member: vi.fn(async () => {}),
     sync_safety_number: vi.fn(async () => "12345 67890 12345 67890 12345 67890 12345 67890 12345 67890 12345 67890"),
     sync_confirm_identity: vi.fn(async () => {}),
@@ -80,7 +80,7 @@ describe("tiddly-collab share dialog", () => {
   it("shares the key with invitees who accepted as soon as the owner opens it", async () => {
     const b = bridge({
       collab_wiki_invites: vi.fn(async () => [{ id: "i-1", email: "sam@example.com", role: "viewer", accepted: true }]),
-      collab_add_accepted: vi.fn(async () => 1),
+      collab_add_accepted: vi.fn(async () => ({ added: 1, changed: [] })),
     });
     await open();
     await waitFor(() => expect(b.collab_add_accepted).toHaveBeenCalled());
@@ -118,6 +118,56 @@ describe("tiddly-collab share dialog", () => {
     await open();
     expect(screen.queryByLabelText("Email")).toBeNull();
     expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+  });
+
+  it("never shows one person's safety number under another's name", async () => {
+    const b = bridge({
+      collab_members: vi.fn(async () => [owner, editor, { ...editor, userId: "u-bob", displayName: "Bob Stone" }]),
+      sync_safety_number: vi.fn(async (userId: string) => {
+        if (userId === "u-bob") throw "network: Could not reach the sync server.";
+        return "11111 22222 33333";
+      }),
+    });
+    const user = await open();
+    const row = (name: string) => within(screen.getByText(name).closest("li")!);
+    await user.click(row("Gina Google").getByRole("button", { name: "Safety number" }));
+    await screen.findByText("11111 22222 33333");
+    await user.click(row("Bob Stone").getByRole("button", { name: "Safety number" }));
+    await screen.findByRole("alert");
+    expect(screen.queryByText("11111 22222 33333")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Mark as verified" }));
+    expect(b.sync_confirm_identity).not.toHaveBeenCalled();
+  });
+
+  it("shows which invitee was held back by a changed safety number, and shares after it is verified", async () => {
+    let verified = false;
+    const b = bridge({
+      collab_wiki_invites: vi.fn(async () => [
+        {
+          id: "i-1",
+          email: "sam@example.com",
+          role: "viewer",
+          accepted: true,
+          acceptedBy: "u-sam",
+        },
+      ]),
+      collab_add_accepted: vi.fn(async () => ({
+        added: 0,
+        changed: verified ? [] : ["u-sam"],
+      })),
+      sync_confirm_identity: vi.fn(async () => {
+        verified = true;
+      }),
+    });
+    const user = await open();
+    const invite = within((await screen.findByText(/Not shared: check the safety number/)).closest("li")!);
+    await user.click(invite.getByRole("button", { name: "Safety number" }));
+    expect(await screen.findByText(/Compare this number with sam@example.com/)).toBeTruthy();
+    await screen.findByText(/12345 67890 12345/);
+    await user.click(screen.getByRole("button", { name: "Mark as verified" }));
+    expect(b.sync_confirm_identity).toHaveBeenCalledWith("u-sam");
+    await waitFor(() => expect(b.collab_add_accepted).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(/Not shared/)).toBeNull();
   });
 
   it("warns when a member's safety number changed", async () => {

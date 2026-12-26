@@ -31,6 +31,7 @@ class CanvasPaneWidget extends BaseWidget {
   private pane() {
     return React.createElement(CanvasPane, {
       onOpen: (title: string) => this.dispatchEvent({ type: "tm-navigate", navigateTo: title }),
+      onEdit: (title: string) => this.dispatchEvent({ type: "tm-edit-tiddler", tiddlerTitle: title }),
     });
   }
 

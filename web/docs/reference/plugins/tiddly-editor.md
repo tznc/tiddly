@@ -28,10 +28,12 @@ Before it opens a note, the editor writes the note back in memory and compares h
 | Keys | Cursor in | Result |
 | --- | --- | --- |
 | Tab or Enter | Title | Saves the title and moves to the body |
-| Shift+Tab | Body | Selects the title. In a nested list item it outdents, and in a table it moves to the previous cell. |
+| Shift+Tab | Body | Outdents an indented block. In a nested list item it outdents the item, and in a table it moves to the previous cell. Otherwise it selects the title. |
 | Shift+Tab | Title | Moves to the note's buttons |
 | Alt+F10 | Body | Moves to the formatting buttons |
-| Tab | Body | Keeps the focus in the note. In a list it indents, and in a table it moves to the next cell. |
+| Tab | Body | Indents the selected blocks of a wikitext note, up to 6 levels; a block that the saved text cannot indent shows none. In a list it indents the item, and in a table it moves to the next cell. Otherwise it only keeps the focus in the note. |
+| Enter | Empty indented paragraph | Outdents it |
+| Backspace | Start of an indented block | Outdents it |
 
 ## Storage
 

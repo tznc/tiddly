@@ -12,15 +12,44 @@ import { Extension, Editor as TiptapEditor, type Extensions } from "@tiptap/core
 import { Plugin } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { Markdown } from "tiptap-markdown";
+import {
+  createElement as createIcon,
+  type IconNode,
+  Blocks,
+  Braces,
+  CodeXml,
+  Database,
+  FileInput,
+  FileSymlink,
+  Heading1,
+  Heading2,
+  Heading3,
+  Image as ImageIcon,
+  Link as LinkIcon,
+  List,
+  ListChecks,
+  ListFilter,
+  ListOrdered,
+  ListTree,
+  Minus,
+  PenTool,
+  Pilcrow,
+  Puzzle,
+  Quote,
+  SquareCode,
+  Table as TableIcon,
+  TextQuote,
+} from "lucide";
 
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { Toolbar } from "./Toolbar";
 import { TableToolbar } from "./TableToolbar";
 import { blockControlEvents } from "./wikitext/useBlockFocus";
 import { wikitextExtensions } from "./wikitext/extensions";
+import { shiftIndent } from "./wikitext/nodes/indent";
 import { parseWikitextToDoc } from "./wikitext/parseWikitext";
 import { readsTheSame, showsSource, type ParseNode } from "./wikitext/roundTrip";
-import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
+import { serializeDocToWikitext, parseWiki } from "./wikitext/serializeWikitext";
 import type { WikiDocJSON, WikiNodeJSON } from "./wikitext/types";
 import { isMarkdownTiddlerType } from "../shared-utils";
 import { eraseUnwrittenNote, readUnwrittenNote, type UnwrittenNoteTw, writeUnwrittenNote } from "../unwritten-note";
@@ -28,7 +57,7 @@ import { createCitationChipsExtension } from "./citation-chips";
 import { createCitationExtension, keepCitations } from "./citation-picker";
 import { menuRowClass } from "./menu-row";
 import { createOrgShortcutExtension, ORG_SLASH_IDS, orgSlashItems } from "./org-commands";
-import { createDrawingTiddler, type DrawingTw, drawingEmbedContent, hideDrawingWhenUnavailable } from "./drawing";
+import { createDrawingTiddler, type DrawingTw, embedContent, hideDrawingWhenUnavailable } from "./drawing";
 import { askFor, InsertDialog } from "./insert-dialog";
 import { ListNesting } from "./list-nesting";
 import { EmbedBlock } from "./markdown-embed";
@@ -98,6 +127,7 @@ export type SlashCommandId =
 type SlashItem = {
   id: SlashCommandId;
   title: string;
+  icon: IconNode;
   run: (editor: TiptapEditor, range: { from: number; to: number }) => void;
 };
 
@@ -127,7 +157,7 @@ function insertPlainBlock(editor: TiptapEditor, range: { from: number; to: numbe
 
 function insertDrawingBlock(editor: TiptapEditor, range: { from: number; to: number }): void {
   const title = createDrawingTiddler($tw as unknown as DrawingTw);
-  chain(editor).focus().deleteRange(range).insertContent(drawingEmbedContent(editor.schema.nodes, title)).run();
+  chain(editor).focus().deleteRange(range).insertContent(embedContent(editor, title)).run();
 }
 
 function insertTableBlock(editor: TiptapEditor, range: { from: number; to: number }): void {
@@ -137,83 +167,109 @@ function insertTableBlock(editor: TiptapEditor, range: { from: number; to: numbe
 export const SLASH_ITEMS: SlashItem[] = [
   {
     id: "paragraph",
+    icon: Pilcrow,
     title: "Paragraph",
     run: (editor, range) => chain(editor).focus().deleteRange(range).setParagraph().run(),
   },
   {
     id: "heading1",
+    icon: Heading1,
     title: "Heading 1",
     run: (editor, range) => chain(editor).focus().deleteRange(range).toggleHeading({ level: 1 }).run(),
   },
   {
     id: "heading2",
+    icon: Heading2,
     title: "Heading 2",
     run: (editor, range) => chain(editor).focus().deleteRange(range).toggleHeading({ level: 2 }).run(),
   },
   {
     id: "heading3",
+    icon: Heading3,
     title: "Heading 3",
     run: (editor, range) => chain(editor).focus().deleteRange(range).toggleHeading({ level: 3 }).run(),
   },
   {
     id: "bullet",
+    icon: List,
     title: "Bullet List",
     run: (editor, range) => chain(editor).focus().deleteRange(range).toggleBulletList().run(),
   },
   {
     id: "numbered",
+    icon: ListOrdered,
     title: "Numbered List",
     run: (editor, range) => chain(editor).focus().deleteRange(range).toggleOrderedList().run(),
   },
   {
     id: "task",
+    icon: ListChecks,
     title: "Task List",
     run: (editor, range) => chain(editor).focus().deleteRange(range).toggleTaskList().run(),
   },
   {
     id: "quote",
+    icon: Quote,
     title: "Quote",
     run: (editor, range) => chain(editor).focus().deleteRange(range).toggleBlockquote().run(),
   },
   {
     id: "code",
+    icon: SquareCode,
     title: "Code Block",
     run: (editor, range) => chain(editor).focus().deleteRange(range).toggleCodeBlock().run(),
   },
   {
     id: "divider",
+    icon: Minus,
     title: "Divider",
     run: (editor, range) => chain(editor).focus().deleteRange(range).setHorizontalRule().run(),
   },
-  { id: "link", title: "Link", run: askFor("link") },
-  { id: "image", title: "Image", run: askFor("image") },
-  { id: "table", title: "Table", run: insertTableBlock },
-  { id: "asset", title: "Asset / Tiddler Embed", run: askFor("embed") },
-  { id: "drawing", title: "Drawing", run: insertDrawingBlock },
+  { id: "link", icon: LinkIcon, title: "Link", run: askFor("link") },
+  { id: "image", icon: ImageIcon, title: "Image", run: askFor("image") },
+  { id: "table", icon: TableIcon, title: "Table", run: insertTableBlock },
+  { id: "asset", icon: FileSymlink, title: "Asset / Tiddler Embed", run: askFor("embed") },
+  { id: "drawing", icon: PenTool, title: "Drawing", run: insertDrawingBlock },
   {
     id: "custom",
+    icon: Blocks,
     title: WIKI_BLOCK_SNIPPETS[0].title,
     run: (editor, range) => insertPlainBlock(editor, range, WIKI_BLOCK_SNIPPETS[0].text),
   },
   {
     id: "snippet:data",
+    icon: Database,
     title: WIKI_BLOCK_SNIPPETS[1].title,
     run: (editor, range) => insertPlainBlock(editor, range, WIKI_BLOCK_SNIPPETS[1].text),
   },
   {
     id: "snippet:list",
+    icon: ListFilter,
     title: WIKI_BLOCK_SNIPPETS[2].title,
     run: (editor, range) => insertPlainBlock(editor, range, WIKI_BLOCK_SNIPPETS[2].text),
   },
 ];
 
+const OUTLINE_ITEM: SlashItem = {
+  id: "outlineBlock",
+  icon: ListTree,
+  title: "Outline",
+  run: (editor, range) => {
+    (editor.storage as unknown as { outlineBlock: { focusNext: boolean } }).outlineBlock.focusNext = true;
+    chain(editor).focus().deleteRange(range).insertContent({ type: "outlineBlock" }).run();
+  },
+};
+
 // The wikitext pipeline has real structured node types for constructs the Markdown
 // pipeline only ever inserted as literal text snippets, so it gets its own slash menu
 // built on top of the shared paragraph/heading/list/table/link/image commands.
 export const WIKITEXT_SLASH_ITEMS: SlashItem[] = [
-  ...SLASH_ITEMS.filter((item) => !["custom", "snippet:data", "snippet:list"].includes(item.id)),
+  ...SLASH_ITEMS.filter((item) => !["custom", "snippet:data", "snippet:list"].includes(item.id)).flatMap((item) =>
+    item.id === "task" ? [item, OUTLINE_ITEM] : [item],
+  ),
   {
     id: "quoteblock",
+    icon: TextQuote,
     title: "Quoteblock",
     run: (editor, range) =>
       chain(editor)
@@ -224,6 +280,7 @@ export const WIKITEXT_SLASH_ITEMS: SlashItem[] = [
   },
   {
     id: "htmlBlock",
+    icon: CodeXml,
     title: "HTML Block",
     run: (editor, range) =>
       chain(editor)
@@ -234,6 +291,7 @@ export const WIKITEXT_SLASH_ITEMS: SlashItem[] = [
   },
   {
     id: "widgetBlock",
+    icon: Puzzle,
     title: "Widget Block",
     run: (editor, range) =>
       chain(editor)
@@ -248,6 +306,7 @@ export const WIKITEXT_SLASH_ITEMS: SlashItem[] = [
   },
   {
     id: "macroCallBlock",
+    icon: Braces,
     title: "Macro Call",
     run: (editor, range) =>
       chain(editor)
@@ -258,6 +317,7 @@ export const WIKITEXT_SLASH_ITEMS: SlashItem[] = [
   },
   {
     id: "transcludeBlock",
+    icon: FileInput,
     title: "Transclusion",
     run: (editor, range) =>
       chain(editor)
@@ -265,11 +325,6 @@ export const WIKITEXT_SLASH_ITEMS: SlashItem[] = [
         .deleteRange(range)
         .insertContent({ type: "transcludeBlock", attrs: { title: "", template: null } })
         .run(),
-  },
-  {
-    id: "outlineBlock",
-    title: "Outline",
-    run: (editor, range) => chain(editor).focus().deleteRange(range).insertContent({ type: "outlineBlock" }).run(),
   },
 ];
 
@@ -356,7 +411,8 @@ const TitleKey = Extension.create({
         const { $from } = this.editor.state.selection;
         const parents = Array.from({ length: $from.depth }, (_, depth) => $from.node(depth).type.name);
         const items = parents.filter((name) => name === "listItem" || name === "taskItem");
-        return items.length === 1 && selectTitle(this.editor.view.dom);
+        // A selection that goes on into an indented block outdents that block first.
+        return items.length === 1 && (shiftIndent(this.editor, -1) || selectTitle(this.editor.view.dom));
       },
     };
   },
@@ -382,6 +438,10 @@ const KeepTab = Extension.create({
             const { key, shiftKey, ctrlKey, altKey, metaKey, target } = event;
             if (key !== "Tab" || shiftKey || ctrlKey || altKey || metaKey || !view.editable) return;
             if (target instanceof HTMLTextAreaElement && !target.readOnly) event.preventDefault();
+            // From the last field of a block, such as a widget's attributes, the browser would leave the note.
+            const last = [...view.dom.querySelectorAll("input, textarea, select, button:enabled")].at(-1);
+            const field = "input:not([type=checkbox]), [data-block=babelCodeBlock] button";
+            if (target === last && last?.matches(field)) event.preventDefault();
           };
           view.dom.addEventListener("keydown", keep);
           return { destroy: () => view.dom.removeEventListener("keydown", keep) };
@@ -400,8 +460,7 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
           editor: this.editor,
           char: "/",
           allow: ({ state, range }) => canOpenSlashCommand(state, range),
-          items: ({ query }) =>
-            filterSlashItems(query, hideDrawingWhenUnavailable(items, $tw as unknown as DrawingTw)).slice(0, 12),
+          items: ({ query }) => filterSlashItems(query, hideDrawingWhenUnavailable(items, $tw as unknown as DrawingTw)),
           command: ({ editor, range, props }) => props.run(editor, range),
           render: () => {
             let root: HTMLDivElement | null = null;
@@ -433,8 +492,8 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
               items.forEach((item, index) => {
                 const button = document.createElement("button");
                 button.type = "button";
-                button.className = menuRowClass(index === selectedIndex);
-                button.textContent = item.title;
+                button.className = `${menuRowClass(index === selectedIndex)} flex items-center gap-2`;
+                button.append(createIcon(item.icon, { width: 16, height: 16, "aria-hidden": "true" }), item.title);
                 button.addEventListener("mousedown", (event) => {
                   event.preventDefault();
                   propsRef?.command(item);
@@ -450,7 +509,7 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
                 selectedIndex = 0;
                 root = document.createElement("div");
                 root.className =
-                  "fixed z-[9999] max-h-[300px] min-w-[220px] max-w-[320px] overflow-auto rounded-[10px] border border-border bg-popover p-1 shadow-lg";
+                  "fixed z-[9999] max-h-[300px] min-w-[220px] max-w-[320px] overflow-auto rounded-[10px] border border-border bg-popover py-1 shadow-lg";
                 document.body.appendChild(root);
                 renderItems();
                 setPosition();
@@ -466,8 +525,9 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
                 if (props.event.key === "Escape") {
                   return false;
                 }
+                // An open menu keeps Tab from indenting the block it is in.
+                if (props.event.key === "Tab") return items.length > 0 || !props.event.shiftKey;
                 if (items.length === 0) return false;
-                if (props.event.key === "Tab" && props.event.shiftKey) return true;
                 if (props.event.key === "ArrowDown" || props.event.key === "ArrowUp") {
                   selectedIndex = nextSlashIndex(selectedIndex, props.event.key, items.length);
                   renderItems();
@@ -574,8 +634,6 @@ export const keepWikiLinks = (markdown: string): string =>
     link === undefined ? match : `[[${link.replace(/\\([\\*_`~])/g, "$1")}]]`,
   );
 
-const parseWiki = (source: string) => $tw.wiki.parseText("text/vnd.tiddlywiki", source).tree;
-
 const noteText = (editor: TiptapEditor, markdown: boolean): string =>
   markdown
     ? keepCitations(keepWikiLinks(serializeEditorContent(editor)))
@@ -672,7 +730,7 @@ export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, 
         {!readonly ? <TableToolbar editor={editor} /> : null}
         <EditorContent
           editor={editor}
-          className={`[&>.ProseMirror]:min-h-39 [&>.ProseMirror]:px-4 [&>.ProseMirror]:py-3.5 [&_.ProseMirror]:outline-none [&_.ProseMirror]:text-base [&_.ProseMirror]:leading-[1.65] [&_.ProseMirror]:text-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-muted-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-foreground/3 [&_th]:px-2 [&_th]:py-1 [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-primary [&_a]:underline [&_.ProseMirror-focused_hr.tiddly-selected]:border-primary [&_.ProseMirror-focused_hr.tiddly-selected]:outline-2 [&_.ProseMirror-focused_hr.tiddly-selected]:outline-primary [&_.ProseMirror-focused_hr.tiddly-selected]:rounded-full [&_.ProseMirror-focused_hr.tiddly-selected]:outline-offset-[-0.5px] ${TEXT_STYLES}`}
+          className={`[&>.ProseMirror]:min-h-39 [&>.ProseMirror]:py-3.5 [&_.ProseMirror]:outline-none [&_.ProseMirror]:text-base [&_.ProseMirror]:leading-[1.65] [&_.ProseMirror]:text-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-muted-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-foreground/3 [&_th]:px-2 [&_th]:py-1 [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-primary [&_a]:underline [&_.ProseMirror-focused_hr.tiddly-selected]:border-primary [&_.ProseMirror-focused_hr.tiddly-selected]:outline-2 [&_.ProseMirror-focused_hr.tiddly-selected]:outline-primary [&_.ProseMirror-focused_hr.tiddly-selected]:rounded-full [&_.ProseMirror-focused_hr.tiddly-selected]:outline-offset-[-0.5px] ${TEXT_STYLES}`}
         />
       </div>
     </div>

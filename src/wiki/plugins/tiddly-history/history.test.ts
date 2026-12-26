@@ -141,6 +141,7 @@ describe("HistoryPanel", () => {
     setBridge(undefined);
     setTw(undefined);
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it("auto-selects and previews the newest version on open, dual-pane", async () => {
@@ -369,6 +370,63 @@ describe("HistoryPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: /Restore this version/i }));
     await waitFor(() => expect(historyRestoreVersion).toHaveBeenCalledWith("Note", 2));
     await waitFor(() => expect(screen.getAllByText("Restored").length).toBeGreaterThanOrEqual(2));
+  });
+
+  it("on a phone, chooses a version from a select and restores it", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+    const historyRestoreVersion = vi.fn().mockResolvedValue({ revision: "4" });
+    setBridge({
+      history_list_versions: vi.fn().mockResolvedValue(exampleVersions),
+      history_get_version: vi.fn((_title: string, id: number) =>
+        Promise.resolve({ title: "Note", text: `body ${id}` }),
+      ),
+      history_restore_version: historyRestoreVersion,
+      tw_get_tiddler: vi.fn().mockResolvedValue({ title: "Note", text: "body 1" }),
+    });
+    setTw(makeTw());
+
+    render(React.createElement(HistoryPanel, { title: "Note" }));
+    fireEvent.click(screen.getByRole("button", { name: "Version history" }));
+    await screen.findByText("body 3");
+    const select = screen.getByRole<HTMLSelectElement>("combobox", { name: "Version" });
+    const labels = () => Array.from(select.options, (option) => option.textContent);
+    const [saved, , deleted] = exampleVersions.map((version) => formatSnapshotTimestamp(version.snapshotAt));
+    expect(labels()[0]).toBe(`${saved} · Saved`);
+    expect(labels()[2]).toBe(`${deleted} · Deleted`);
+    expect(screen.queryByRole("list", { name: "Versions" })).toBeNull();
+
+    fireEvent.change(select, { target: { value: "1" } });
+    await screen.findByText("body 1");
+    fireEvent.click(screen.getByRole("button", { name: "Restore this version" }));
+    await waitFor(() => expect(historyRestoreVersion).toHaveBeenCalledWith("Note", 1));
+    await waitFor(() => expect(labels()[2]).toBe(`${deleted} · Deleted · Restored`));
+    expect(screen.getAllByRole("button", { name: /Restore/ })).toHaveLength(1);
+  });
+
+  it("returns the focus to its button when Esc closes it", async () => {
+    setBridge(undefined);
+    render(React.createElement(HistoryPanel, { title: "Note" }));
+    const trigger = screen.getByRole("button", { name: "Version history" });
+    trigger.focus();
+    fireEvent.click(trigger);
+    await screen.findByRole("dialog");
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
+  it("returns the focus to the note's More button when it was opened from that menu", async () => {
+    setBridge(undefined);
+    const note = document.body.appendChild(document.createElement("div"));
+    note.className = "tc-tiddler-frame";
+    note.innerHTML = '<button aria-haspopup="menu">more</button><div class="tiddly-note-menu"></div>';
+    render(React.createElement(HistoryPanel, { title: "Note" }), { container: note.lastElementChild as HTMLElement });
+    fireEvent.click(screen.getByRole("button", { name: "Version history" }));
+    await screen.findByRole("dialog");
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "more" })));
+    cleanup();
+    note.remove();
   });
 
   it("shows an explicit error instead of silently failing when the bridge is missing", async () => {
