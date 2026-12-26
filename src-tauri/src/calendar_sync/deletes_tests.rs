@@ -50,10 +50,7 @@ fn notes_that_vanish_during_a_round_wait_for_the_user() {
     // The folder goes away between two requests of one round.
     let slow = Meanwhile(&cloud, &|_| device.wiki.borrow_mut().0.clear());
     let round = run_round(&device, &slow, &device.calendar, None);
-    assert!(
-        matches!(round, Err(RoundError::ManyDeletes(_))),
-        "{round:?}"
-    );
+    assert!(matches!(round, Err(RoundError::Question(_))), "{round:?}");
     assert_eq!(cloud.events().len(), 6);
 }
 
@@ -73,8 +70,8 @@ fn an_answer_allows_only_the_deletions_it_was_about() {
     (0..6).for_each(|id| drop(cloud.put(&id.to_string(), event(&format!("Event {id}")))));
     device.sync(&cloud);
     device.wiki.borrow_mut().0.clear();
-    for (count, in_wiki) in [(6, true), (5, false)] {
-        let agreed = Some(ManyDeletes { count, in_wiki });
+    for (count, ask) in [(6, Ask::DeleteNotes), (5, Ask::DeleteEvents)] {
+        let agreed = Some(Question { count, ask });
         assert!(run_round(&device, &cloud, &device.calendar, agreed).is_err());
         assert_eq!(cloud.events().len(), 6);
     }

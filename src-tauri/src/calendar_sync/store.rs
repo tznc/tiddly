@@ -49,7 +49,7 @@ pub(crate) struct Calendar {
 }
 
 /// A note and the remote event it mirrors.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Link {
     pub remote_id: String,
     pub uid: String,
@@ -57,6 +57,19 @@ pub(crate) struct Link {
     pub etag: String,
     /// The event as both sides last had it.
     pub base: EventData,
+    pub trail: Trail,
+}
+
+/// What earlier copies of a linked note look like.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Trail {
+    /// The note's uid before it had an event.
+    pub first_uid: String,
+    /// The stamp that sync last gave the note.
+    pub stamp: String,
+    /// The event under each earlier stamp, oldest first.
+    pub earlier: Vec<(String, EventData)>,
 }
 
 fn error(error: rusqlite::Error) -> String {
@@ -74,6 +87,7 @@ pub(crate) fn init_schema(connection: &Connection) -> AppResult<()> {
                 name TEXT NOT NULL,
                 writable INTEGER NOT NULL,
                 cursor TEXT,
+                sends INTEGER NOT NULL DEFAULT 0,
                 UNIQUE (wiki_root, account_id, remote_id),
                 UNIQUE (wiki_root, name)
             );
@@ -89,6 +103,7 @@ pub(crate) fn init_schema(connection: &Connection) -> AppResult<()> {
                 title TEXT NOT NULL,
                 etag TEXT NOT NULL,
                 base TEXT NOT NULL,
+                trail TEXT NOT NULL,
                 PRIMARY KEY (calendar_id, remote_id)
             );",
         )
@@ -210,10 +225,22 @@ pub(crate) fn set_cursor(connection: &Connection, id: i64, cursor: Option<&str>)
         .map_err(error)
 }
 
+/// Whether new notes go to the calendar without a question.
+pub(crate) fn sends(connection: &Connection, id: i64) -> AppResult<bool> {
+    let sql = "SELECT sends FROM calendar_links WHERE id = ?1";
+    let row = connection.query_row(sql, [id], |row| row.get(0));
+    row.map_err(error)
+}
+
+pub(crate) fn allow_sends(connection: &Connection, id: i64) -> AppResult<()> {
+    let sql = "UPDATE calendar_links SET sends = 1 WHERE id = ?1";
+    connection.execute(sql, [id]).map(|_| ()).map_err(error)
+}
+
 pub(crate) fn links(connection: &Connection, calendar_id: i64) -> AppResult<Vec<Link>> {
-    let rows: Vec<(Link, String)> = connection
+    let rows: Vec<(Link, String, String)> = connection
         .prepare(
-            "SELECT remote_id, uid, title, etag, base FROM calendar_events
+            "SELECT remote_id, uid, title, etag, base, trail FROM calendar_events
              WHERE calendar_id = ?1 ORDER BY remote_id",
         )
         .and_then(|mut query| {
@@ -224,28 +251,34 @@ pub(crate) fn links(connection: &Connection, calendar_id: i64) -> AppResult<Vec<
                         uid: row.get(1)?,
                         title: row.get(2)?,
                         etag: row.get(3)?,
-                        base: EventData::default(),
+                        ..Link::default()
                     };
-                    Ok((link, row.get(4)?))
+                    Ok((link, row.get(4)?, row.get(5)?))
                 })?
                 .collect()
         })
         .map_err(error)?;
     rows.into_iter()
-        .map(|(link, base)| {
+        .map(|(link, base, trail)| {
             let base = serde_json::from_str(&base).map_err(|error| error.to_string())?;
-            Ok(Link { base, ..link })
+            let trail = serde_json::from_str(&trail).map_err(|error| error.to_string())?;
+            Ok(Link {
+                base,
+                trail,
+                ..link
+            })
         })
         .collect()
 }
 
 pub(crate) fn put_link(connection: &Connection, calendar_id: i64, link: &Link) -> AppResult<()> {
     let base = serde_json::to_string(&link.base).map_err(|error| error.to_string())?;
+    let trail = serde_json::to_string(&link.trail).map_err(|error| error.to_string())?;
     connection
         .execute(
-            "INSERT OR REPLACE INTO calendar_events (calendar_id, remote_id, uid, title, etag, base)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![calendar_id, link.remote_id, link.uid, link.title, link.etag, base],
+            "INSERT OR REPLACE INTO calendar_events (calendar_id, remote_id, uid, title, etag, base, trail)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![calendar_id, link.remote_id, link.uid, link.title, link.etag, base, trail],
         )
         .map(|_| ())
         .map_err(error)

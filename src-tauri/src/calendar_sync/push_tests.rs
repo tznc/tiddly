@@ -69,16 +69,16 @@ fn many_deletions_wait_for_the_user() {
     let round = |allow| run_round(&device, &cloud, &device.calendar, allow);
     assert_eq!(
         round(None),
-        Err(RoundError::ManyDeletes(ManyDeletes {
+        Err(RoundError::Question(Question {
             count: 6,
-            in_wiki: false
+            ask: Ask::DeleteEvents
         }))
     );
     assert_eq!(cloud.events().len(), 6);
     assert_eq!(
-        round(Some(ManyDeletes {
+        round(Some(Question {
             count: 6,
-            in_wiki: false
+            ask: Ask::DeleteEvents
         }))
         .unwrap()
         .pushed,

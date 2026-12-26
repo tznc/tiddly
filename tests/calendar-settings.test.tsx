@@ -34,7 +34,7 @@ const WORK: LinkedCalendar = {
   lastSynced: "2027-01-04T09:00:00Z",
   error: null,
   signedOut: false,
-  manyDeletes: null,
+  question: null,
   problems: [],
 };
 const STATUS: CalendarSyncStatus = {
@@ -117,14 +117,15 @@ it("offers only the services that this build can sign in to", async () => {
   expect(await screen.findByText("Calendar sync needs the desktop app.")).toBeTruthy();
 });
 
-it("says what would be deleted, and where, before it deletes many events", async () => {
-  const user = await show({ calendars: [{ ...WORK, manyDeletes: { count: 12, inWiki: false } }] });
-  expect(calendar().getByText(/12 event notes are gone from this wiki/i)).toBeTruthy();
-  await user.click(calendar().getByRole("button", { name: "Delete 12 events from the calendar" }));
-  expect(api.calendarSyncNow).toHaveBeenCalledExactlyOnceWith(1, { count: 12, inWiki: false });
-  cleanup();
-  await show({ calendars: [{ ...WORK, manyDeletes: { count: 12, inWiki: true } }] });
-  expect(calendar().getByRole("button", { name: "Delete 12 event notes" })).toBeTruthy();
+it.each([
+  ["deleteEvents", "Event notes gone from this wiki: 12. Delete their events in the calendar too?", "Delete events"],
+  ["deleteNotes", "Events gone from the calendar: 12. Delete their notes in this wiki too?", "Delete event notes"],
+  ["sendNotes", "Event notes from before you linked the calendar: 12. Send them to the calendar?", "Send events"],
+] as const)("asks before a sync goes on to %s", async (ask, text, button) => {
+  const user = await show({ calendars: [{ ...WORK, question: { ask, count: 12 } }] });
+  expect(calendar().getByText(text)).toBeTruthy();
+  await user.click(calendar().getByRole("button", { name: button }));
+  expect(api.calendarSyncNow).toHaveBeenCalledExactlyOnceWith(1, { ask, count: 12 });
 });
 
 it("shows what went wrong and refreshes when a round ends", async () => {
