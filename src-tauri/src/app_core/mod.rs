@@ -1573,6 +1573,8 @@ impl WikiStore {
             .iter()
             // An earlier import could make a system tiddler: never write to one again.
             .filter(|(title, _)| !title.starts_with("$:/"))
+            // A draft holds its note's id too.
+            .filter(|(_, stored)| !stored.fields.contains_key("draft.of"))
             .filter_map(|(title, stored)| {
                 Some((
                     stored.fields.get(apkg::NOTE_ID_FIELD)?.clone(),
@@ -2453,6 +2455,23 @@ mod import_file_tests {
             let text = store.get_tiddler("colours").expect("note")["text"].clone();
             assert!(text.contains(": green"), "{marker}: {text}");
         }
+    }
+
+    #[test]
+    fn anki_reimport_leaves_a_draft_of_the_note_alone() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let pkg = temp.path().join("deck.apkg");
+        apkg::tests::write_apkg(&pkg, false, &[(10, 1, &["Alpha", "one"], "")]);
+        store.import_file(&pkg).unwrap();
+        let mut draft = store.get_tiddler("Alpha").unwrap();
+        draft.insert("draft.of".into(), "Alpha".into());
+        store.save_tiddler("Draft of 'Alpha'", draft).unwrap();
+        let draft = store.get_tiddler("Draft of 'Alpha'").unwrap();
+
+        apkg::tests::write_apkg(&pkg, false, &[(10, 1, &["Alpha", "two"], "")]);
+        assert_eq!(store.import_file(&pkg).unwrap(), ["Alpha"]);
+        assert_eq!(store.get_tiddler("Draft of 'Alpha'").unwrap(), draft);
     }
 
     #[test]
