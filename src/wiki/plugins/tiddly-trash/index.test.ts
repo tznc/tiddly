@@ -68,7 +68,11 @@ const openTrash = (notes: Record<string, { text: string; type?: string }>) => {
         .find((tr: Element) => tr.children[1].firstChild?.textContent === title)
         .querySelector("input")
         .click(),
-    click: (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label).click(),
+    click: (name: string) => root.querySelector(`button[aria-label="${name}"]`).click(),
+    ticked: () =>
+      [...root.querySelectorAll("tbody tr")]
+        .filter((tr: Element) => tr.querySelector("input")?.checked)
+        .map((tr: Element) => tr.children[1].firstChild?.textContent),
     text: () => root.textContent as string,
   };
 };
@@ -106,23 +110,25 @@ describe("search in Trash", () => {
     expect(document.activeElement).toBe(field);
   });
 
-  it("acts only on the ticked rows that the search shows", () => {
-    const { type, rows, tick, click } = openTrash(notes(12));
-    tick("Note 1");
+  it("acts only on the ticked rows that the search shows, and keeps the other ticks", () => {
+    const { type, rows, tick, click, ticked } = openTrash(notes(12));
     tick("Note 2");
-    type("Note 2");
-    click("Restore selected");
+    tick("Note 10");
+    tick("Note 11");
+    type("Note 1");
+    click("Restore 2 selected notes");
     type("");
-    expect(rows()).toHaveLength(11);
-    expect(rows()).toContain("Note 1");
-    expect(rows()).not.toContain("Note 2");
+    expect(rows()).toHaveLength(10);
+    expect(rows()).toContain("Note 2");
+    expect(rows()).not.toContain("Note 10");
+    expect(rows()).not.toContain("Note 11");
+    expect(ticked()).toEqual(["Note 2"]);
   });
 
   it("drops the search when fewer than 10 notes remain", () => {
-    const { search, type, rows, tick, click } = openTrash(notes(10));
+    const { search, type, rows, click } = openTrash(notes(10));
     type("Note 3");
-    tick("Note 3");
-    click("Restore selected");
+    click("Restore “Note 3”");
     expect(search().hidden).toBe(true);
     expect(rows()).toHaveLength(9);
   });

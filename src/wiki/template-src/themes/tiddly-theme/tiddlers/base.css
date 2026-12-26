@@ -125,6 +125,23 @@ a {
   }
 }
 
+/* A Trash checkbox shows on its row under the pointer or the focus, when ticked, and on touch.
+   It stays in place, so nothing moves and Tab reaches it. */
+.tiddly-trash-table input[type="checkbox"] {
+  opacity: 0;
+}
+
+.tiddly-trash-table tr:is(:hover, :focus-within) input[type="checkbox"],
+.tiddly-trash-table input[type="checkbox"]:checked {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .tiddly-trash-table input[type="checkbox"] {
+    opacity: 1;
+  }
+}
+
 /* The Trash search field looks like the shadcn Input. */
 .tiddly-trash-manager input[type="search"] {
   width: 100%;

@@ -370,11 +370,9 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
     return b;
   };
 
-  const mkIconBtn = (label: string, hint: string, icon: IconNode, onClick: () => void, danger?: boolean) => {
+  const mkIconBtn = (icon: IconNode, onClick: () => void, danger?: boolean) => {
     const b = mkBtn("", onClick, danger);
     b.classList.replace("tc-btn", "tc-btn-invisible");
-    b.setAttribute("aria-label", label);
-    b.title = hint;
     b.appendChild(createIcon(icon, { width: 16, height: 16, "aria-hidden": "true" }));
     return b;
   };
@@ -384,16 +382,6 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
   toolbar.style.cssText = "display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;";
 
   const selectedTitles = () => shown.filter((t) => self.selected[t]);
-
-  toolbar.appendChild(
-    mkBtn("Restore selected", () => {
-      const sel = selectedTitles();
-      if (!sel.length) return;
-      restoreTitles(wiki, storyListTitle, sel);
-      for (const title of sel) delete self.selected[title];
-      self.renderList(container);
-    }),
-  );
 
   /** Skips notes that left the trash since the user picked them. */
   const deleteForever = (picked: string[]) => {
@@ -412,24 +400,21 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
   };
 
   const countOf = (picked: string[]) => `${picked.length} ${picked.length === 1 ? "note" : "notes"}`;
-  toolbar.appendChild(
-    mkBtn(
-      "Delete forever (selected)",
-      () => {
-        const sel = selectedTitles();
-        if (sel.length) void confirmDelete(`Delete ${countOf(sel)} forever?`, "Delete forever", sel);
-      },
-      true,
-    ),
+  const emptyTrash = mkBtn(
+    "Empty trash",
+    () => void confirmDelete(`Delete ${countOf(titles)} in the trash?`, "Empty trash", titles),
+    true,
   );
+  toolbar.appendChild(emptyTrash);
 
-  toolbar.appendChild(
-    mkBtn(
-      "Empty trash",
-      () => void confirmDelete(`Delete ${countOf(titles)} in the trash?`, "Empty trash", titles),
-      true,
-    ),
-  );
+  /** Updates what depends on the ticks, without a rebuild that would lose the focus and the scroll. */
+  const relabels: ((count: number) => void)[] = [];
+  const showTicks = () => {
+    const count = selectedTitles().length;
+    // Hidden, not removed, so that the list stays under the pointer.
+    emptyTrash.style.visibility = count > 1 ? "" : "hidden";
+    for (const relabel of relabels) relabel(count);
+  };
 
   if (!titles.length) {
     const empty = document.createElement("p");
@@ -442,6 +427,7 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
   container.appendChild(toolbar);
 
   if (!shown.length) {
+    showTicks();
     const none = document.createElement("p");
     none.className = "tiddly-trash-empty";
     none.textContent = "No notes match";
@@ -464,9 +450,11 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
     const cb = document.createElement("input");
     cb.type = "checkbox";
     cb.checked = !!self.selected[title];
+    cb.setAttribute("aria-label", `Select “${title}”`);
     cb.onchange = () => {
       if (cb.checked) self.selected[title] = true;
       else delete self.selected[title];
+      showTicks();
     };
     td0.appendChild(cb);
 
@@ -479,16 +467,35 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
     const td3 = document.createElement("td");
     td3.style.cssText = "white-space:nowrap;text-align:right;";
 
-    td3.appendChild(
-      mkIconBtn(`Restore “${title}”`, "Restore", ArchiveRestore, () => {
-        restoreTitles(wiki, storyListTitle, [title]);
-        delete self.selected[title];
-        self.renderList(container);
-      }),
-    );
+    /** A ticked row acts for every ticked row in the list. */
+    const picked = () => (cb.checked && selectedTitles().length > 1 ? selectedTitles() : [title]);
 
-    const remove = () => void confirmDelete(`Delete “${title}” forever?`, "Delete forever", [title]);
-    td3.appendChild(mkIconBtn(`Delete “${title}” forever`, "Delete forever", Trash2, remove, true));
+    const restore = mkIconBtn(ArchiveRestore, () => {
+      const notes = picked();
+      restoreTitles(wiki, storyListTitle, notes);
+      for (const note of notes) delete self.selected[note];
+      self.renderList(container);
+    });
+    td3.appendChild(restore);
+
+    const remove = mkIconBtn(
+      Trash2,
+      () => {
+        const notes = picked();
+        const what = notes.length > 1 ? countOf(notes) : `“${title}”`;
+        void confirmDelete(`Delete ${what} forever?`, "Delete forever", notes);
+      },
+      true,
+    );
+    td3.appendChild(remove);
+
+    relabels.push((count) => {
+      const many = cb.checked && count > 1 ? `${count} selected notes` : "";
+      restore.setAttribute("aria-label", many ? `Restore ${many}` : `Restore “${title}”`);
+      restore.title = many ? `Restore ${many}` : "Restore";
+      remove.setAttribute("aria-label", many ? `Delete ${many} forever` : `Delete “${title}” forever`);
+      remove.title = many ? `Delete ${many} forever` : "Delete forever";
+    });
 
     row.appendChild(td0);
     row.appendChild(td1);
@@ -499,6 +506,7 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
 
   table.appendChild(tbody);
   container.appendChild(table);
+  showTicks();
 };
 
 if (typeof $tw !== "undefined" && $tw.browser) {
