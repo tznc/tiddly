@@ -41,6 +41,13 @@ describe("openNote", () => {
     expect(scrolled).toEqual(['Say "hi"']);
   });
 
+  it("scrolls to the note that a hook opens instead", () => {
+    const { invokeHook, scrolled } = setup([]);
+    invokeHook.mockReturnValue({ navigateTo: "Home" });
+    openNote("Plan");
+    expect(scrolled).toEqual(["Home"]);
+  });
+
   it("asks the shell to leave the graph", () => {
     const { navigateTiddler } = setup([GRAPH]);
     const solo = vi.fn();

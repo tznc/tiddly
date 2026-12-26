@@ -9,18 +9,19 @@ declare const $tw: {
 
 /** Opens a note from outside the story, as a link would, and scrolls to it. */
 export const openNote = (title: string): void => {
+  let opened: string | undefined = title;
   if ($tw.wiki.getTiddlerList("$:/StoryList").includes(GRAPH_VIEW_TITLE)) {
     // The shell sends other navigation back to the graph while it is open.
     window.dispatchEvent(new CustomEvent("tiddly-shell:navigate-open-solo", { detail: { title } }));
   } else {
     // The hooks close the full-page views.
-    const { navigateTo } = $tw.hooks.invokeHook("th-navigating", { navigateTo: title });
-    if (!navigateTo) return;
-    new $tw.Story().navigateTiddler(navigateTo);
+    opened = $tw.hooks.invokeHook("th-navigating", { navigateTo: title }).navigateTo;
+    if (!opened) return;
+    new $tw.Story().navigateTiddler(opened);
   }
   // Queued behind the story's redraw. The river scrolls in its own box, which TiddlyWiki's scroller leaves alone.
   $tw.utils.nextTick(() => {
     const frames = document.querySelectorAll<HTMLElement>(".tc-tiddler-frame");
-    [...frames].find((frame) => frame.dataset.tiddlerTitle === title)?.scrollIntoView({ block: "start" });
+    [...frames].find((frame) => frame.dataset.tiddlerTitle === opened)?.scrollIntoView({ block: "start" });
   });
 };
