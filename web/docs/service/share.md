@@ -27,7 +27,7 @@ Open **Share → Safety number** for the other person. Compare the numbers in pe
 
 If an accepted invitee’s safety number changed since you last trusted it, their invite reads **Not shared: check the safety number**. Other accepted invitees still get access. Select **Safety number** on that invite, confirm the number with the person, then choose **Mark as verified** to share the wiki.
 
-Presence indicators show connected peers. An editing notice means another member is working on the same note. Coordinate large changes even when text edits merge. The **Activity** tab helps identify recent edits.
+Presence indicators show connected peers. An editing notice means another member is working on the same note. Coordinate large changes even when text edits merge. The **Activity** tab helps identify recent edits. It dates each change from when it was made, not from when it reached your device.
 
 ## Withdraw access
 

@@ -8,7 +8,7 @@ use std::{
 };
 
 use super::{org, tw_timestamp_now, AppCore, AppResult, StoredTiddler, WikiFormat, WikiStore};
-use crate::sync::change::Change;
+use crate::sync::change::{Change, Op};
 use crate::sync::engine::{encrypt_outbox, LocalSide, PushBatch, SyncError, WikiCrypto};
 #[cfg(test)]
 use crate::sync::engine::{run_round, Remote, SyncReport};
@@ -351,7 +351,7 @@ impl LocalSide for WikiLocal<'_> {
                 self.conn,
                 self.store,
                 &self.wiki_root,
-                &change.title,
+                change,
                 &merge,
                 before.as_ref(),
                 &author.to_string(),
@@ -372,16 +372,33 @@ impl LocalSide for WikiLocal<'_> {
     }
 }
 
+/// When the author changed the note: the `modified` field they sent, else the note's own, or
+/// `now` when that is missing, unreadable or in the future.
+fn changed_at<'a>(op: &'a Op, merged: &'a TwFields, now: &'a str) -> &'a str {
+    let readable = |stamp: &&str| {
+        stamp.len() == 17
+            && *stamp <= now
+            && chrono::NaiveDateTime::parse_from_str(stamp, "%Y%m%d%H%M%S%3f").is_ok()
+    };
+    let sent = match op {
+        Op::Put { fields, .. } => fields.get("modified").and_then(Option::as_ref),
+        Op::Delete => None,
+    };
+    let modified = sent.or_else(|| merged.get("modified"));
+    modified.map(String::as_str).filter(readable).unwrap_or(now)
+}
+
 /// Best-effort, as for local saves: an index failure never fails the sync.
 fn reindex(
     conn: &Connection,
     store: &WikiStore,
     wiki_root: &str,
-    title: &str,
+    change: &Change,
     merge: &Merge,
     before: Option<&TwFields>,
     author: &str,
 ) {
+    let title = change.title.as_str();
     let now = tw_timestamp_now();
     match merge {
         Merge::Unchanged => {}
@@ -394,7 +411,7 @@ fn reindex(
                 title,
                 fields,
                 history::CHANGE_TYPE_SAVE,
-                &now,
+                changed_at(&change.op, fields, &now),
                 author,
             );
         }
@@ -524,7 +541,7 @@ impl WikiStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sync::change::{Hlc, Op};
+    use crate::sync::change::Hlc;
     use tempfile::tempdir;
     use uuid::Uuid;
 
@@ -585,6 +602,48 @@ mod tests {
             )
             .unwrap();
         assert_eq!(store.get_tiddler("Remote Note").unwrap()["revision"], "2");
+    }
+
+    #[test]
+    fn activity_dates_a_pulled_note_by_when_it_was_changed() {
+        let temp = tempdir().unwrap();
+        let store = WikiStore::new(temp.path().join("wiki")).unwrap();
+        let conn = conn();
+        history::init_schema(&conn).unwrap();
+        let start = tw_timestamp_now();
+        for (title, modified) in [
+            ("Unreadable", "20250230000000000"),
+            ("Ahead", "99990101000000000"),
+            ("Newer", "20260101000000000"),
+            ("Older", "20250101000000000"),
+        ] {
+            let fields = crate::app_core::btree_map([("title", title), ("modified", modified)]);
+            let pulled = change(title, 50, put(&[("modified", modified)]));
+            let merge = Merge::Write(fields);
+            reindex(&conn, &store, "/wiki", &pulled, &merge, None, "u-gina");
+        }
+
+        let rows = history::recent_activity(&conn, "/wiki", 10).unwrap();
+        let titles: Vec<_> = rows.iter().map(|row| row.title.as_str()).collect();
+        assert_eq!(titles, ["Ahead", "Unreadable", "Newer", "Older"]);
+        assert!(rows[..2].iter().all(|row| row.snapshot_at >= start));
+        assert!(rows[0].snapshot_at <= tw_timestamp_now());
+        assert_eq!(rows[2].snapshot_at, "20260101000000000");
+    }
+
+    #[test]
+    fn activity_dates_a_merged_change_by_its_author_not_by_your_later_edit() {
+        let temp = tempdir().unwrap();
+        let store = WikiStore::new(temp.path().join("wiki")).unwrap();
+        let conn = conn();
+        history::init_schema(&conn).unwrap();
+        let theirs = change("Note", 50, put(&[("modified", "20260101000000000")]));
+        let merged = [("title", "Note"), ("modified", "20260102000000000")];
+        let merge = Merge::Write(crate::app_core::btree_map(merged));
+        reindex(&conn, &store, "/wiki", &theirs, &merge, None, "u-gina");
+
+        let rows = history::recent_activity(&conn, "/wiki", 10).unwrap();
+        assert_eq!(rows[0].snapshot_at, "20260101000000000");
     }
 
     #[test]
