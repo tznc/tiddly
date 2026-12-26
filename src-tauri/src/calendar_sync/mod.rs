@@ -3,13 +3,17 @@
 //! A round pulls, then pushes. Pulling merges each changed remote event into its note, field by
 //! field, against the copy both sides last agreed on. Pushing sends what still differs from it.
 
+mod api;
 mod event;
 mod oauth;
 mod push;
 mod round;
 mod sides;
 mod store;
+mod zone;
 
+#[cfg(test)]
+mod api_tests;
 #[cfg(test)]
 mod event_tests;
 #[cfg(test)]
