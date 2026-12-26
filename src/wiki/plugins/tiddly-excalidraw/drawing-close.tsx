@@ -4,7 +4,8 @@ import { Button } from "../components/ui/button";
 
 /** Where Excalidraw draws what it closes on Escape, outside its app state. */
 const OPEN_LAYERS = ".excalidraw-modal-container, .excalidraw-eye-dropper-backdrop, .context-menu";
-const TYPING = "textarea, [contenteditable=true], input:not([type=radio], [type=checkbox])";
+const TYPING =
+  "textarea, [contenteditable=true], [contenteditable=plaintext-only], input:not([type=radio], [type=checkbox])";
 
 /**
  * `excalidraw` leaves the key to Excalidraw; `close` means nothing in the editor wants it.
