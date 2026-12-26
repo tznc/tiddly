@@ -17,7 +17,11 @@ it("tag editor keeps awkward tags and adds a new one to the draft", async () => 
   $tw.wiki.addTiddler({ title: "Draft of 'Shelf'", "draft.of": "Shelf", tags });
   openNote(iframeWin, "Draft of 'Shelf'");
 
-  await user.type(await iframeQueries.findByRole("combobox", { name: "Tags" }), "два слова{Enter}");
+  const field = await iframeQueries.findByRole("combobox", { name: "Tags" });
+  await user.click(field);
+  const rows = iframeQueries.getAllByRole("option").map((row: Element) => row.textContent);
+  expect(rows).toEqual(["[z]", "a [b] c", "x", "x/y"]);
+  await user.type(field, "два слова{Enter}");
 
   const draft = () => $tw.wiki.getTiddler("Draft of 'Shelf'").fields.tags;
   await waitFor(() => expect(draft()).toEqual(["a [b] c", "x/y", "[z]", "два слова"]));

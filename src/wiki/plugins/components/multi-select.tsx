@@ -25,6 +25,7 @@ type MultiSelectProps = {
   placeholder?: string;
   createLabel?: string;
   emptyText?: string;
+  icon?: ReactNode;
   className?: string;
 };
 
@@ -43,6 +44,7 @@ export function MultiSelect({
   placeholder = label,
   createLabel = "Create",
   emptyText = "No results found.",
+  icon,
   className,
 }: MultiSelectProps) {
   const [open, setOpen] = useState(false);
@@ -117,8 +119,9 @@ export function MultiSelect({
         <PopoverAnchor asChild>
           <div
             className={cn(
-              "flex min-h-(--control-h) w-full cursor-text flex-wrap items-center gap-1 rounded-md border border-input bg-background px-2 py-1 shadow-sm focus-within:ring-2 focus-within:ring-ring",
+              "relative flex min-h-(--control-h) w-full cursor-text flex-wrap items-center gap-1 rounded-md border border-input bg-background px-2 py-1 shadow-sm focus-within:ring-2 focus-within:ring-ring",
               disabled && "cursor-default opacity-50",
+              icon && "pr-8",
             )}
             onMouseDown={(event) => {
               if (disabled || event.target === inputRef.current) return;
@@ -169,12 +172,13 @@ export function MultiSelect({
               onFocus={() => setOpen(true)}
               onKeyDown={onKeyDown}
             />
+            {icon ? <span className="absolute right-2 flex text-muted-foreground">{icon}</span> : null}
           </div>
         </PopoverAnchor>
         {open && !disabled ? (
           <PopoverContentInPlace
             align="start"
-            sideOffset={6}
+            sideOffset={2}
             className="z-50 w-(--radix-popover-trigger-width) min-w-48 rounded-md border bg-popover shadow-md"
             onOpenAutoFocus={(event) => {
               event.preventDefault();
