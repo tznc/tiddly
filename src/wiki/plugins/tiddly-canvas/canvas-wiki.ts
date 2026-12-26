@@ -1,13 +1,6 @@
 /** Canvas reads and writes against the live `$tw.wiki`. */
 
-import {
-  CANVAS_OPEN_STATE_TITLE,
-  CANVAS_TAG,
-  type Layout,
-  parseLayout,
-  renameCanvasLinks,
-  serializeLayout,
-} from "./canvas-core";
+import { CANVAS_OPEN_STATE_TITLE, CANVAS_TAG, type Layout, renameCanvasLinks, rewriteLayout } from "./canvas-core";
 
 declare const $tw: {
   wiki: {
@@ -44,11 +37,12 @@ export const createCanvas = (): string => {
   return title;
 };
 
-/** Rewrites a canvas's layout, keeping its other fields. */
+/** Rewrites a canvas's layout, keeping its other fields. Leaves a canvas it cannot read as it is. */
 export const updateLayout = (canvas: string, change: (layout: Layout) => Layout): void => {
   const prev = $tw.wiki.getTiddler(canvas);
-  const layout = change(parseLayout($tw.wiki.getTiddlerText(canvas, "{}")));
-  $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title: canvas, text: serializeLayout(layout) }));
+  const text = rewriteLayout($tw.wiki.getTiddlerText(canvas, "{}"), change);
+  if (text === null) return;
+  $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title: canvas, text }));
 };
 
 /** Rewrites a tiddler's text, keeping its other fields and stamping it as modified. */

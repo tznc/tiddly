@@ -10,6 +10,7 @@ import {
   removeNode,
   renameCanvasLinks,
   renameNode,
+  rewriteLayout,
   serializeLayout,
 } from "./canvas-core";
 
@@ -18,11 +19,20 @@ describe("canvas layout", () => {
     expect(parseLayout('{"A":"10,20","Note: B":"-5,0"}')).toEqual({ A: { x: 10, y: 20 }, "Note: B": { x: -5, y: 0 } });
   });
 
-  it("skips malformed entries and bad JSON", () => {
+  it("skips malformed entries, and reports text it cannot read", () => {
     expect(parseLayout('{"A":"10","B":"x,1","C":3,"D":"4,5"}')).toEqual({ D: { x: 4, y: 5 } });
-    expect(parseLayout("not json")).toEqual({});
-    expect(parseLayout('["A"]')).toEqual({});
+    expect(parseLayout("not json")).toBeNull();
+    expect(parseLayout('{"A":"1,2",}')).toBeNull();
+    expect(parseLayout('["A"]')).toBeNull();
     expect(parseLayout("")).toEqual({});
+  });
+
+  it("keeps entries it cannot parse when it rewrites a layout", () => {
+    const text = rewriteLayout('{"A":"10","B":3,"C":"4,5","D":"6,7"}', (layout) =>
+      placeNode(removeNode(layout, "C"), "E", { x: 1, y: 2 }),
+    );
+    expect(JSON.parse(text ?? "")).toEqual({ A: "10", B: 3, D: "6,7", E: "1,2" });
+    expect(rewriteLayout('{"A":"1,2",}', (layout) => layout)).toBeNull();
   });
 
   it("serializes one entry per line and round-trips", () => {

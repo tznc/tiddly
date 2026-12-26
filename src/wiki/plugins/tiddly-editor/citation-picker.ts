@@ -199,7 +199,7 @@ export const createCitationExtension = () =>
                 selected = 0;
                 root = document.createElement("div");
                 root.className =
-                  "tiddly-citation-picker fixed z-[9999] max-h-[320px] min-w-[260px] max-w-[420px] overflow-auto rounded-[10px] border border-border bg-popover p-1 shadow-lg";
+                  "tiddly-citation-picker fixed z-[9999] max-h-[320px] min-w-[260px] max-w-[420px] overflow-auto rounded-[10px] border border-border bg-popover py-1 shadow-lg";
                 document.body.appendChild(root);
                 draw();
               },
@@ -209,7 +209,7 @@ export const createCitationExtension = () =>
                 draw();
               },
               onKeyDown: ({ event }) => {
-                if (event.key === "Tab" && event.shiftKey) return true;
+                if (event.key === "Tab") return true;
                 const entries = choosable();
                 if (event.key === "Escape" || entries.length === 0) return false;
                 if (event.key === "ArrowDown" || event.key === "ArrowUp") {

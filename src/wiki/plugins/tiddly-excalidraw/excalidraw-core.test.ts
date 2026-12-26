@@ -4,6 +4,8 @@ import {
   emptyScene,
   linkToTitle,
   newDrawingTitle,
+  onlyAfterEdit,
+  readScene,
   parseLibrary,
   resolveSource,
   searchableText,
@@ -163,5 +165,66 @@ describe("searchableText", () => {
   it("leaves other tiddlers' text as it is", () => {
     expect(searchableText({ type: "text/x-markdown", text: "rectangle notes" })).toBe("rectangle notes");
     expect(searchableText({})).toBe("");
+  });
+});
+
+describe("broken files and files made elsewhere", () => {
+  const good = rect("a");
+  const full = JSON.stringify({ elements: [good] });
+  const bad = [
+    null,
+    "rectangle",
+    { id: "t", type: "text" },
+    { id: "l", type: "line" },
+    { id: "a", type: "arrow", points: [null, null] },
+  ];
+
+  it("tells an empty drawing from one that cannot be read", () => {
+    expect(readScene(" \n")).toEqual(emptyScene());
+    expect(readScene(`<<<<<<< HEAD\n${full}\n=======\n${full}\n>>>>>>> theirs\n`)).toBeNull();
+    expect(readScene(full.slice(0, -3))).toBeNull();
+    expect(readScene('{"elements":"nope"}')).toBeNull();
+  });
+
+  it("reads a file that starts with a byte order mark", () => {
+    expect(readScene(`\uFEFF${full}`)?.elements).toEqual([good]);
+  });
+
+  it("skips bad elements and files and keeps the rest", () => {
+    const file = { id: "f", dataURL: "data:image/png;base64,AA" };
+    const scene = parseScene(JSON.stringify({ elements: [good, ...bad], files: { f: file, x: null, y: {} } }));
+    expect(scene.elements).toEqual([good]);
+    expect(scene.files).toEqual({ f: file });
+  });
+
+  it("drops a link or name that is not text, and keeps the element", () => {
+    const scene = parseScene(JSON.stringify({ elements: [rect("a", { link: 42 }), rect("f", { name: 5 })] }));
+    expect(scene.elements).toEqual([rect("a", { link: null }), rect("f", { name: null })]);
+  });
+
+  it("searches without throwing", () => {
+    const text = JSON.stringify({ elements: [...bad, rect("n", { link: 42, name: "Memory" })] });
+    expect(searchableText({ type: EXCALIDRAW_TYPE, text })).toBe("Memory");
+    expect(linkToTitle(42 as unknown as string)).toBeNull();
+  });
+
+  it("skips bad library items and keeps them in the file", () => {
+    const item = { id: "l1", elements: [good] };
+    const broken = [null, { id: "l2" }, { id: "l3", elements: [null] }];
+    const stored = JSON.stringify({ libraryItems: [item, ...broken] });
+    expect(parseLibrary(stored)).toEqual([item]);
+    expect(JSON.parse(serializeLibrary([item], stored)).libraryItems).toEqual([item, ...broken]);
+  });
+
+  it("passes on no change until the first edit, then every change, an undo too", () => {
+    const seen: string[] = [];
+    const change = onlyAfterEdit((scene) => seen.push(scene.elements.map((el) => el.id).join()));
+    const loaded = { elements: [good], appState: {}, files: {} };
+    change(loaded);
+    change({ ...loaded, appState: { scrollX: 4 } });
+    expect(seen).toEqual([]);
+    change({ ...loaded, elements: [good, rect("b")] });
+    change(loaded);
+    expect(seen).toEqual(["a,b", "a"]);
   });
 });

@@ -261,9 +261,9 @@ export function colorForSource(source: string): SourceColor {
   return PALETTE[hashString(key) % PALETTE.length];
 }
 
-/** Strips separators, keeping literal wall-clock digits -- we don't resolve real timezones. */
+/** Strips separators and fractions. A trailing `Z` stays; a time without one stays floating. */
 function toCompactDateTime(value: string): string {
-  return value.replace(/[-:]/g, "").replace(/Z$/, "");
+  return value.replace(/[-:]/g, "").replace(/\.\d+/, "");
 }
 
 function toCompactDate(value: string): string {
@@ -271,9 +271,8 @@ function toCompactDate(value: string): string {
 }
 
 /**
- * Builds a Google Calendar "quick add" URL. Times are passed as literal
- * wall-clock digits (no `Z`) since imported events may not carry a resolved
- * timezone; Google interprets bare `dates` as the viewer's local time.
+ * Builds a Google Calendar "quick add" URL. UTC times keep their `Z`; Google
+ * reads bare `dates` as the viewer's local time.
  */
 export function buildGoogleCalendarUrl(event: CalendarEvent): string {
   const dates = event.allDay

@@ -71,7 +71,7 @@ export function JournalPage({ journal, today, prepareDay, ...entry }: JournalPag
           <JournalCalendar journal={journal} today={today} onSelectDay={pickDay} />
         </div>
         <div className="min-w-0 flex-1">
-          <div className="space-y-14">
+          <div className="space-y-7">
             {/* One list, so that an entry keeps its editor and the cursor when today becomes yesterday. */}
             {[today, ...shown].flatMap((day, index) => [
               index === 1 && later > 0 ? (
@@ -115,7 +115,7 @@ function Day({ day, today, journal, mountEntry, openNote, writeEntry }: DayProps
       {titles.map((title) => (
         <div key={title}>
           {title === journal.entryOf(day) ? null : (
-            <div className="mt-4 flex items-center justify-between gap-2 text-sm font-medium text-foreground">
+            <div className="mt-7 flex items-center justify-between gap-2 text-sm font-medium text-foreground">
               {title} <OpenNote title={title} openNote={openNote} />
             </div>
           )}
@@ -124,7 +124,7 @@ function Day({ day, today, journal, mountEntry, openNote, writeEntry }: DayProps
               Write this entry
             </Button>
           ) : (
-            <Entry title={title} isToday={day === today} mount={mountEntry} />
+            <Entry title={title} mount={mountEntry} />
           )}
         </div>
       ))}
@@ -148,23 +148,29 @@ function OpenNote({ title, openNote }: { title: string; openNote: (title: string
   );
 }
 
-/** The editor's toolbar floats above the text. Here it goes below, in the gap before the next day, to keep the date in view. */
-const ENTRY =
-  "[&_[class*='group/editor']]:mt-2 [&_.bottom-full]:top-full [&_.bottom-full]:bottom-auto [&_.bottom-full]:mt-1 [&_.bottom-full]:mb-0";
-/** Earlier days read as plain text, with no minimum height. */
-const EARLIER_ENTRY =
-  "[&_[class*='group/editor']]:mt-0 [&_.min-h-32]:min-h-0 [&_.tiddly-note-body_.ProseMirror]:min-h-0";
+/**
+ * Entries read as plain text in line with their dates, with no more height than their text. The editor's empty last line,
+ * after a list or a heading, takes no room. It shows in the gap before the next day.
+ */
+const ENTRY = cn(
+  "[&_[class*='group/editor']]:mt-0 [&_.tiddly-note-body_.ProseMirror]:min-h-0 [&_.tiddly-note-body_.ProseMirror]:px-0 [&_.tiddly-note-body_.ProseMirror]:pb-0",
+  // flow-root keeps that line out of the editor's height, and so out of the toolbar's position.
+  "[&_.tiddly-note-body_.ProseMirror]:flow-root",
+  "[&_.ProseMirror>p:last-child:not(:only-child):has(>br:only-child)]:-mb-[1lh]",
+  "[&_.ProseMirror>:has(+p:last-child>br:only-child)]:mb-0",
+  // The toolbar floats over the next day's date: above, it would hide this day's, and room for it would be a gap.
+  "[&_.bottom-full]:top-full [&_.bottom-full]:bottom-auto [&_.bottom-full]:mt-7 [&_.bottom-full]:mb-0 [&_.bottom-full]:shadow-lg",
+);
 
 interface EntryProps {
   title: string;
-  isToday: boolean;
   mount: JournalPageProps["mountEntry"];
 }
 
-function Entry({ title, isToday, mount }: EntryProps): ReactElement {
+function Entry({ title, mount }: EntryProps): ReactElement {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => (ref.current ? mount(ref.current, title) : undefined), [mount, title]);
-  return <div ref={ref} className={cn(ENTRY, isToday ? "" : EARLIER_ENTRY)} />;
+  return <div ref={ref} className={ENTRY} />;
 }
 
 /** Loads by itself just before it scrolls into view. It is a button for the keyboard. */
