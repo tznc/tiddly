@@ -26,11 +26,16 @@ export interface CitationRange {
 export const citationRanges = (doc: PmNode): CitationRange[] => {
   const ranges: CitationRange[] = [];
   doc.descendants((node, pos) => {
-    if (!node.isText || !node.text) return;
-    for (const citation of findCitations(node.text)) {
+    if (!node.isTextblock) return;
+    // A citation can go over the lines of a paragraph. Anything else that is not text, such as an image, ends one.
+    const text = node.textBetween(0, node.content.size, undefined, (leaf) =>
+      leaf.type.name === "softBreak" ? "\n" : "\uFFFC",
+    );
+    for (const citation of findCitations(text)) {
+      if (citation.source.includes("\uFFFC")) continue;
       ranges.push({
-        from: pos + citation.start,
-        to: pos + citation.end,
+        from: pos + 1 + citation.start,
+        to: pos + 1 + citation.end,
         source: citation.source,
         items: citation.items,
       });

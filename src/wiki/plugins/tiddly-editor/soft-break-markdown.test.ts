@@ -4,6 +4,7 @@ import { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
+import { citationRanges } from "./citation-chips";
 import { keepCitations } from "./citation-picker";
 import { noteExtensions, readRichNote } from "./Editor";
 
@@ -155,6 +156,13 @@ describe("a Markdown paragraph of several lines that goes into a code block", ()
 });
 
 describe("citations over two lines", () => {
+  it("are found as one", () => {
+    load("[@doe;\n@roe]");
+    expect(citationRanges(editor.state.doc).map((range) => range.items.map((item) => item.key))).toEqual([
+      ["doe", "roe"],
+    ]);
+  });
+
   it.each(["```\n\\[\nme@host\n\\]\n```", "```\n\\[@key\\]\n```", "`\\[@key\\]`", "a `\\[`\nme@host\n`\\]` b"])(
     "leave the backslashes of the code %j",
     (markdown) => {
