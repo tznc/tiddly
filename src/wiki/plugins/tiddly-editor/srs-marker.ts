@@ -34,35 +34,62 @@ const setupMarkdownIt = (md: MarkdownIt) => {
 };
 
 /**
+ * The card's line around `pos`. A paragraph holds several lines: `softBreak` ends one, and so does `hardBreak` in
+ * Markdown. In wikitext `<br>` stays on the same line of the note.
+ */
+function lineAt(editor: Editor, pos: number) {
+  const $pos = editor.state.doc.resolve(pos);
+  let start = $pos.start();
+  let end = $pos.end();
+  $pos.parent.forEach((node, offset) => {
+    const at = $pos.start() + offset;
+    const { name } = node.type;
+    if (name !== "softBreak" && (name !== "hardBreak" || !("markdown" in editor.storage))) return;
+    if (at < pos) start = at + node.nodeSize;
+    else end = Math.min(end, at);
+  });
+  return { start, end, content: $pos.parent.content.cut(start - $pos.start(), end - $pos.start()) };
+}
+
+/** True when the line shows something that is not between `from` and `to`. */
+function showsOutside(line: ReturnType<typeof lineAt>, from: number, to: number): boolean {
+  let shows = false;
+  line.content.forEach((node, offset) => {
+    const at = line.start + offset;
+    shows ||= node.type.name !== NAME && (at < from || at + node.nodeSize > to);
+  });
+  return shows;
+}
+
+/**
  * Before a key acts at the caret, moves the caret to the other side of the markers beside it, so that the key acts on
  * what the reader sees there. Backspace and Delete then remove that character themselves.
  */
 function pressBeside(editor: Editor, dir: -1 | 1, remove: boolean): boolean {
   const { state, view } = editor;
-  const { $from, $to, empty } = state.selection;
-  if (!$from.sameParent($to) || !$from.parent.inlineContent) return false;
-  const block = $from.parent;
-  const markers: ProseMirrorNode[] = [];
-  let shown = false;
-  block.forEach((node, offset) => {
-    const pos = $from.start() + offset;
-    if (node.type.name !== NAME) shown ||= empty || pos < $from.pos || pos + node.nodeSize > $to.pos;
-    else if (empty || (pos >= $from.pos && pos < $to.pos)) markers.push(node);
-  });
+  const { selection } = state;
+  const { $from, from, to, empty } = selection;
   if (!empty) {
-    // A range that leaves some of the line keeps the markers in it.
-    if (!remove || !shown || markers.length === 0) return false;
-    const tr = state.tr.replaceWith($from.pos, $to.pos, markers);
-    view.dispatch(tr.setSelection(TextSelection.create(tr.doc, $from.pos)));
+    if (!remove || !(selection instanceof TextSelection)) return false;
+    // A line that the range leaves some of keeps its marker.
+    const markers: ProseMirrorNode[] = [];
+    state.doc.nodesBetween(from, to, (node, pos) => {
+      if (node.type.name === NAME && showsOutside(lineAt(editor, pos), from, to)) markers.push(node);
+    });
+    if (markers.length === 0) return false;
+    const tr = state.tr.delete(from, to).insert(from, markers);
+    view.dispatch(tr.setSelection(TextSelection.create(tr.doc, from)));
     return true;
   }
+  if (!$from.parent.inlineContent) return false;
+  const line = lineAt(editor, from);
   const beside = (pos: number) => (dir < 0 ? state.doc.resolve(pos).nodeBefore : state.doc.resolve(pos).nodeAfter);
   let pos = $from.pos;
   while (beside(pos)?.type.name === NAME) pos += dir;
   if (pos === $from.pos) return false;
   // Nothing else is left on the line, so the key takes the line and its markers.
-  if (remove && !shown) {
-    view.dispatch(state.tr.delete($from.start(), $from.end()));
+  if (remove && !showsOutside(line, from, from)) {
+    view.dispatch(state.tr.delete(line.start, line.end));
     return false;
   }
   const next = beside(pos);
@@ -76,11 +103,12 @@ function pressBeside(editor: Editor, dir: -1 | 1, remove: boolean): boolean {
 }
 
 /** Enter or a paste of lines beside a marker leaves it on the card's line: the first one, unless the card itself moves down. */
-function breakLine(view: EditorView): boolean {
-  const { state } = view;
+function breakLine(editor: Editor): boolean {
+  const { state, view } = editor;
   const { $from, empty } = state.selection;
-  if (!empty || $from.parentOffset === 0) return false;
-  const after = $from.parent.content.cut($from.parentOffset);
+  const line = lineAt(editor, $from.pos);
+  if (!empty || $from.pos === line.start) return false;
+  const after = line.content.cut($from.pos - line.start);
   if (/::|\{\{c\d/.test(after.textBetween(0, after.size))) return false;
   const markers: ProseMirrorNode[] = [];
   const tr = state.tr;
@@ -141,7 +169,7 @@ export const SrsMarker = Node.create({
     // crosses the marker, which looks like a press that does nothing.
     const left = () => pressBeside(this.editor, -1, false);
     const right = () => pressBeside(this.editor, 1, false);
-    const enter = () => breakLine(this.editor.view);
+    const enter = () => breakLine(this.editor);
     return {
       Backspace: back,
       "Shift-Backspace": back,
@@ -159,29 +187,31 @@ export const SrsMarker = Node.create({
       "Mod-Enter": enter,
     };
   },
-  addProseMirrorPlugins: () => [
-    new Plugin({
-      props: {
-        handleTextInput: (view, _from, _to, text) => {
-          if (!stepBefore(view)) return false;
-          view.dispatch(view.state.tr.insertText(text).scrollIntoView());
-          return true;
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        props: {
+          handleTextInput: (view, _from, _to, text) => {
+            if (!stepBefore(view)) return false;
+            view.dispatch(view.state.tr.insertText(text).scrollIntoView());
+            return true;
+          },
+          handlePaste: (view, _event, slice) => {
+            if (slice.content.childCount === 1 && slice.openStart > 0) stepBefore(view);
+            else breakLine(this.editor);
+            return false;
+          },
+          transformPasted: (slice, view) => {
+            const taken = new Set<string>();
+            view.state.doc.descendants((node) => {
+              if (node.type.name === NAME) taken.add(node.attrs.id);
+            });
+            return new Slice(withoutIds(slice.content, taken), slice.openStart, slice.openEnd);
+          },
         },
-        handlePaste: (view, _event, slice) => {
-          if (slice.content.childCount === 1 && slice.openStart > 0) stepBefore(view);
-          else breakLine(view);
-          return false;
-        },
-        transformPasted: (slice, view) => {
-          const taken = new Set<string>();
-          view.state.doc.descendants((node) => {
-            if (node.type.name === NAME) taken.add(node.attrs.id);
-          });
-          return new Slice(withoutIds(slice.content, taken), slice.openStart, slice.openEnd);
-        },
-      },
-    }),
-  ],
+      }),
+    ];
+  },
   addStorage: () => ({
     markdown: {
       serialize(state: { write(text: string): void }, node: ProseMirrorNode) {

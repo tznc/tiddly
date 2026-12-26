@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { Editor } from "@tiptap/core";
+import { Editor, Node } from "@tiptap/core";
 
 import { noteExtensions, readRichNote, serializeEditorContent } from "./Editor";
 import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
@@ -214,5 +214,113 @@ describe("srs marker", () => {
       editor!.view.pasteHTML(html, new Event("paste") as ClipboardEvent);
       expect(markerAt()).toBeGreaterThan(0);
     });
+  });
+});
+
+const SoftBreak = Node.create({
+  name: "softBreak",
+  group: "inline",
+  inline: true,
+  parseHTML: () => [{ tag: "span[data-soft]" }],
+  renderHTML: () => ["span", { "data-soft": "" }],
+});
+const cardLine = (question: string, id: string) => [
+  { type: "text", text: question },
+  { type: "srsMarker", attrs: { id, space: " " } },
+];
+
+describe("srs marker in a paragraph of several lines", () => {
+  const openLines = (md: boolean, lineEnd: string) => {
+    editor = new Editor({
+      element: document.body.appendChild(document.createElement("div")),
+      extensions: [...noteExtensions("Note", md), ...(lineEnd === "softBreak" ? [SoftBreak] : [])],
+    });
+    const content = ["a :: 1", "b :: 2", "c :: 3"].flatMap((question, i) => [
+      ...(i ? [{ type: lineEnd }] : []),
+      ...cardLine(question, `id${i}`),
+    ]);
+    editor.commands.setContent({ type: "doc", content: [{ type: "paragraph", content }] });
+  };
+  const lines = () => {
+    const blocks: string[] = [];
+    editor!.state.doc.forEach((block) => {
+      let text = "";
+      block.forEach((node) => {
+        if (node.type.name === "srsMarker") text += `<${node.attrs.id}>`;
+        else text += node.text ?? "\n";
+      });
+      blocks.push(text);
+    });
+    return blocks.join("\n\n");
+  };
+  const at = (needle: string) => {
+    let found = -1;
+    editor!.state.doc.descendants((node, pos) => {
+      const index = node.text?.indexOf(needle) ?? -1;
+      if (index >= 0) found = pos + index;
+    });
+    return found;
+  };
+  const select = (from: number, to = from) => editor!.commands.setTextSelection({ from, to });
+
+  describe.each([
+    [false, "softBreak"],
+    [true, "softBreak"],
+    [true, "hardBreak"],
+  ])("markdown %s, %s", (md, lineEnd) => {
+    it.each(["Enter", "Shift-Enter", "paste"])("keeps each card's marker on its line on %s", (key) => {
+      openLines(md, lineEnd);
+      select(at("a :: 1") + 6);
+      if (key === "paste") editor!.view.pasteHTML("<p>x</p><p>y</p>", new Event("paste") as ClipboardEvent);
+      else press("Enter", { shiftKey: key === "Shift-Enter" });
+      expect(lines()).toMatch(/^a :: 1(x)?<id0>/);
+      expect(lines()).toContain("b :: 2<id1>\nc :: 3<id2>");
+    });
+
+    it("takes the marker of a line that is deleted whole", () => {
+      openLines(md, lineEnd);
+      select(at("b :: 2"), at("b :: 2") + 7);
+      press("Backspace");
+      editor!.commands.deleteSelection();
+      expect(lines()).toBe("a :: 1<id0>\n\nc :: 3<id2>");
+    });
+
+    it("takes the markers of several lines that are deleted whole", () => {
+      openLines(md, lineEnd);
+      select(at("a :: 1"), at("b :: 2") + 7);
+      press("Backspace");
+      editor!.commands.deleteSelection();
+      expect(lines()).toBe("\nc :: 3<id2>");
+    });
+
+    it("keeps the first line's marker when a range joins two lines", () => {
+      openLines(md, lineEnd);
+      select(at("a :: 1") + 4, at("b :: 2") + 2);
+      press("Backspace");
+      expect(lines()).toBe("a ::<id0>:: 2<id1>\nc :: 3<id2>");
+    });
+
+    it("removes a line that holds only its marker, and no other marker", () => {
+      openLines(md, lineEnd);
+      select(at("b :: 2"), at("b :: 2") + 6);
+      editor!.commands.deleteSelection();
+      select(editor!.state.selection.from + 1);
+      press("Backspace");
+      expect(lines()).toBe("a :: 1<id0>\n\nc :: 3<id2>");
+    });
+  });
+
+  it("keeps the marker of a first paragraph when a range joins it to the next", () => {
+    open(`q :: ab ${M}\n\nmore`, false);
+    select(at("ab") + 1, at("more") + 2);
+    press("Backspace");
+    expect(saved(false)).toBe(`q :: a ${M}re`);
+  });
+
+  it("reads a wikitext <br> as part of the card's line", () => {
+    open(`q :: ab<br>c ${M}`, false);
+    select(at("ab") + 2);
+    press("Enter");
+    expect(saved(false)).toBe(`q :: ab ${M}\n\n<br>c`);
   });
 });
