@@ -45,9 +45,9 @@ import {
 import { stringifyTwList } from "../shared-tags";
 import { cookieKind, formatCookie, progressFor } from "../tiddly-org/cookies";
 import { readTodoSequence, TODO_KEYWORDS_CONFIG } from "../tiddly-org/todo-actions";
-import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { stashNotes } from "../lib/stash-notes";
 import { TRASH_STORE_TITLE, parseStore, serializeStore } from "../tiddly-trash/trash-core";
+import { SAVE_NOW_EVENT } from "../lib/save-now";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
