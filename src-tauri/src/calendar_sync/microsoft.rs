@@ -7,7 +7,7 @@ use tauri::Url;
 
 use super::api::Api;
 use super::event::{to_utc, EventData};
-use super::ms_event::{as_sent, changed, event_from, new_event};
+use super::ms_event::{changed, event_from, new_event};
 use super::sides::*;
 
 const GRAPH: &str = "https://graph.microsoft.com/v1.0";
@@ -165,8 +165,7 @@ impl Remote for MicrosoftCalendar {
             }
             Err(error) => return Err(error),
         };
-        let saved = event_from(&value).ok_or_else(unreadable)?;
-        Ok(as_sent(saved, event))
+        event_from(&value).ok_or_else(unreadable)
     }
 
     fn update(
@@ -179,8 +178,7 @@ impl Remote for MicrosoftCalendar {
         let patch = changed(before, after)?;
         let url = self.event_url(id);
         if patch == json!({}) {
-            let saved = self.get(id)?.ok_or(RemoteError::Gone)?;
-            return Ok(as_sent(saved, after));
+            return self.get(id)?.ok_or(RemoteError::Gone);
         }
         let online = self.unchanged(id, etag)?["isOnlineMeeting"] == true;
         if online && patch.get("body").is_some() {
@@ -190,8 +188,7 @@ impl Remote for MicrosoftCalendar {
         }
         let headers = [PREFER, ("If-Match", etag)];
         let value = self.api.call("PATCH", &url, &headers, Some(&patch))?;
-        let saved = event_from(&value).ok_or_else(unreadable)?;
-        Ok(as_sent(saved, after))
+        event_from(&value).ok_or_else(unreadable)
     }
 
     fn delete(&self, id: &str, etag: &str) -> Result<(), RemoteError> {

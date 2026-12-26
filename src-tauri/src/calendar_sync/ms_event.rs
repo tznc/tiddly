@@ -152,14 +152,6 @@ pub(super) fn changed(before: &EventData, after: &EventData) -> Result<Value, Re
     Ok(patch)
 }
 
-/// Graph cannot store every status. One that it leaves out stays in the note.
-pub(super) fn as_sent(mut saved: RemoteEvent, sent: &EventData) -> RemoteEvent {
-    if saved.data.status.is_empty() && !tentative(&sent.status) {
-        saved.data.status = sent.status.clone();
-    }
-    saved
-}
-
 /// The body that creates `event`.
 pub(super) fn new_event(key: &str, event: &EventData) -> Result<Value, RemoteError> {
     let mut body = times(&event.when)?;

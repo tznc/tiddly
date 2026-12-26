@@ -141,8 +141,11 @@ fn a_change_from_the_calendar_is_kept_in_the_version_history() {
     assert_eq!(versions.len(), 2);
 
     app.edit("Tea", "calendar-location", "Roof");
-    let (report, changed) = app.round(&cloud);
-    assert_eq!((report.pushed, changed), (1, false));
+    let count = || history::list_versions(&connection, &app.calendar.wiki_root, "Tea");
+    let before = count().unwrap().len();
+    assert_eq!(app.round(&cloud).0.pushed, 1);
+    // Sending an edit makes no version of its own.
+    assert_eq!(count().unwrap().len(), before);
     assert_eq!(cloud.events()["1"].data.location, "Roof");
 }
 
