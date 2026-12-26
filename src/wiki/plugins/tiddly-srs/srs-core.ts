@@ -218,9 +218,9 @@ export function dueQueue<T extends StoredCard>(cards: T[], now: Date, options: {
   return newCardsLast(due, options.newLimit ?? due.length);
 }
 
-/** One review-log tiddler per UTC day. */
+/** One review-log tiddler per local day, so the daily limit on new cards resets at local midnight. */
 export function logTitle(now: Date): string {
-  return `${SRS_LOG_PREFIX}${now.toISOString().slice(0, 10)}`;
+  return `${SRS_LOG_PREFIX}${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
 export function appendLogEntry(text: string, entry: ReviewLogEntry): string {

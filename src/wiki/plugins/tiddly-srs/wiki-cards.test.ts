@@ -32,7 +32,10 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 const write = (title: string, text: string) => notes.set(title, { title, text });
 const marked = (title: string) => String(notes.get(title)?.text).replace(/srs:[0-9a-z]+/g, "srs:ID");
@@ -57,5 +60,19 @@ describe("wiki-cards: grading a card whose note changed after the queue was load
     const before = structuredClone([...notes]);
     expect(saveReview(item!, "good", NOW)).toBe(false);
     expect([...notes]).toEqual(before);
+  });
+});
+
+describe("wiki-cards: the daily limit on new cards", () => {
+  it.each([
+    ["America/Los_Angeles", "2026-12-01T15:00", "2026-12-01T17:00"],
+    ["Asia/Tokyo", "2026-12-01T08:00", "2026-12-01T10:00"],
+  ])("holds for the whole local day in %s", (zone, first, later) => {
+    vi.stubEnv("TZ", zone);
+    write("Words", Array.from({ length: 21 }, (_, i) => `word ${i} :: meaning`).join("\n"));
+    const newCards = (at: string) => loadDueCards(new Date(at)).filter((item) => item.state.phase === "new");
+    for (const item of newCards(first)) saveReview(item, "easy", new Date(first));
+    expect(newCards(later)).toEqual([]);
+    expect(newCards("2026-12-02T00:30")).toHaveLength(1);
   });
 });

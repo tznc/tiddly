@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { render, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../../src/App";
 import { twGetTiddler, twPutTiddler } from "../../src/lib/api";
 import { startFakeAnki } from "../fake-anki";
@@ -57,6 +57,27 @@ describe("flashcard review", () => {
     await iframeQueries.findByText("All caught up");
     expect(iframeQueries.queryByText("What is the capital of France?")).toBeNull();
   });
+
+  it("does not look for cards while Flashcards is off", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const off = encodeURIComponent(JSON.stringify(["$:/plugins/tiddly-srs"]));
+    const { iframeQueries, iframeWin } = await wiki.open({ search: `?disabledPlugins=${off}` });
+    const tw = (iframeWin as unknown as { $tw: { wiki: { filterTiddlers(filter: string): string[] } } }).$tw;
+    await iframeQueries.findByRole("button", { name: "Trash view" });
+    const filterTiddlers = vi.spyOn(tw.wiki, "filterTiddlers");
+    const filterStringsRun = () => filterTiddlers.mock.calls.map(([filter]) => filter);
+
+    await twPutTiddler("Geography", { text: "Capital of France :: Paris" });
+    iframeWin.postMessage({ type: "tiddly:window-focused" }, "*");
+    await waitFor(() => expect(filterStringsRun()).toContain("[list[$:/StoryList]]"), { timeout: 10000 });
+    await waitFor(() => expect(tw.wiki.filterTiddlers("[[Geography]is[tiddler]]")).toHaveLength(1), {
+      timeout: 10000,
+    });
+
+    expect(iframeQueries.queryByRole("button", { name: "Review view" })).toBeNull();
+    expect(filterStringsRun()).not.toContain("[prefix[$:/srs/state/]]");
+  }, 30000);
 
   it("leaves data notes alone and shows a card's source text when it cannot be rendered", async () => {
     render(<App />);
