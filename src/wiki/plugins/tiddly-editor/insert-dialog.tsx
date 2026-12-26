@@ -198,7 +198,8 @@ function AddressForm({ editor, isLink, onClose, tiddlerTitle }: FormProps & { is
   );
 
   return (
-    <form className="flex min-h-0 flex-col gap-4" onSubmit={submit}>
+    // A short window leaves no room for the wider gap: the fields would scroll, and move when one gets the focus.
+    <form className="flex min-h-0 flex-col gap-4 [@media(max-height:500px)]:gap-3" onSubmit={submit}>
       <DialogTitle>{title}</DialogTitle>
       {/* The fields scroll in a short window, so they never go under the buttons. The margin keeps focus rings whole. */}
       <DialogBody className="-m-1 space-y-4 p-1">
