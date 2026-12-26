@@ -36,7 +36,8 @@ describe("typing after /outline", () => {
       },
       wiki: {
         getTiddler: (title: string) => store.get(title),
-        getTiddlerList: (title: string) => (store.get(title)?.fields.list ? String(store.get(title)!.fields.list).split(" ") : []),
+        getTiddlerList: (title: string) =>
+          store.get(title)?.fields.list ? String(store.get(title)!.fields.list).split(" ") : [],
         getTiddlerText: () => "",
         filterTiddlers: () => [...store.keys()],
         addTiddler: (tiddler: { fields: Fields }) => store.set(tiddler.fields.title, tiddler),
