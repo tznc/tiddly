@@ -4,6 +4,7 @@ caption: Board
 description: Columns of cards to organize your notes
 icon: square-kanban
 order: 40
+new-tags: $:/tags/Board
 
 \procedure columns()
 ! To do

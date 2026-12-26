@@ -1,0 +1,6 @@
+title: $:/plugins/tiddly-board/styles
+tags: $:/tags/Stylesheet
+type: text/css
+
+/* The tag makes a note a board. Its board and icon already say so. */
+.tc-tag-list-item[data-tag-title="$:/tags/Board"] { display: none; }

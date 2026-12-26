@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { parseTid } from "../../../build/first-party-packs";
-import { createNote, listNoteTypes, type NoteTypeTw, type NoteTypeWidget } from "../lib/note-types";
+import { createNote, listNoteTypes, noteTypeOf, type NoteTypeTw, type NoteTypeWidget } from "../lib/note-types";
 import { BOARD_TAG, parseBoard } from "./board-core";
 import { relink } from "./relinker";
 
@@ -65,6 +65,10 @@ describe("tiddly-board plugin", () => {
       "Doing",
       "Done",
     ]);
+  });
+
+  it("names a board by its kind, so that lists need not show its tag", () => {
+    expect(noteTypeOf(listNoteTypes(tw.wiki), { tags: [BOARD_TAG, "home"] })?.name).toBe("Board");
   });
 
   it("keeps a renamed note's card on every board, and changes no other note", () => {
