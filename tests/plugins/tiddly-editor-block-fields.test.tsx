@@ -1,4 +1,4 @@
-import { fireEvent, render, waitFor } from "@testing-library/react";
+import { fireEvent, render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import App from "../../src/App";
@@ -42,18 +42,17 @@ describe("fields of macro, widget, HTML and embed blocks", () => {
         return element!;
       });
     const saved = () => tw.wiki.getTiddler(title)?.fields.text;
-    return { editor, user, field, saved, win: iframeWin };
-  };
-
-  it("takes the typing after a slash insert, and Enter or Escape goes back to the text", async () => {
-    const { editor, user, field, saved, win } = await openNote("Slash", "Some text.");
     const newLine = async (command: string) => {
       (editor as unknown as { editor: { commands: { focus(at: string): void } } }).editor.commands.focus("end");
-      await waitFor(() => expect(win.document.activeElement).toBe(editor));
+      await waitFor(() => expect(iframeWin.document.activeElement).toBe(editor));
       await user.keyboard(`{Enter}/${command}`);
       await user.keyboard("{Enter}");
     };
+    return { editor, user, field, saved, newLine, win: iframeWin };
+  };
 
+  it("takes the typing after a slash insert, and Enter or Escape goes back to the text", async () => {
+    const { editor, user, field, saved, newLine, win } = await openNote("Slash", "Some text.");
     await newLine("macro");
     const name = await field('input[placeholder="macro name"]');
     await user.keyboard("now");
@@ -105,5 +104,36 @@ describe("fields of macro, widget, HTML and embed blocks", () => {
     expect(fireEvent.keyDown(name, { key: "Tab", shiftKey: true })).toBe(false);
     await user.keyboard("More");
     await waitFor(() => expect(saved()).toBe("Top.More\n\n<<now>>\n\nEnd."));
+  });
+
+  it("leaves a click on a field in an opened embed to that field", async () => {
+    const { editor, user, saved, win } = await openNote("Host", "{{Tasks}}\n\nEnd.");
+    (win as unknown as { $tw: Tw }).$tw.wiki.addTiddler({
+      title: "Tasks",
+      text: "<$edit-text tiddler='Tasks' field='todo'/> <label>Milk <input type='checkbox'/></label>",
+    });
+    await user.click(await waitFor(() => within(editor).getByRole("button", { name: /expand/i })));
+    const field = await waitFor(() => {
+      const input = editor.querySelector<HTMLInputElement>('[data-block] input:not([type="checkbox"])');
+      expect(input).toBeTruthy();
+      return input!;
+    });
+    const isFormOpen = () => editor.querySelector("[data-form]") !== null;
+    await user.click(field);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(isFormOpen()).toBe(false);
+    await user.click(within(editor).getByText("Milk"));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(isFormOpen()).toBe(false);
+    expect(saved()).toBe("{{Tasks}}\n\nEnd.");
+  });
+
+  it("takes back a block that was just inserted with undo", async () => {
+    const { editor, field, newLine } = await openNote("Undo", "Some text.");
+    await newLine("macro");
+    const name = await field('input[placeholder="macro name"]');
+    fireEvent.keyDown(name, { key: "z", ctrlKey: true });
+    await waitFor(() => expect(editor.querySelector("[data-block]") === null).toBe(true));
+    expect(editor.textContent).toContain("Some text.");
   });
 });

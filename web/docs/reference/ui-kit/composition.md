@@ -133,3 +133,46 @@ function ShelfSettings() {
 }
 kit.mount(node, h(ShelfSettings, null))
 ```
+
+## Dialog: a long form
+
+A short window can cut off a long form. Put the fields in `DialogBody`: they scroll, while the title above them and the buttons below them stay in place.
+
+<KitPlayground number={5} code={"function EditShelf() {\n  return (\n    <Dialog>\n      <DialogTrigger asChild>\n        <Button>Edit shelf</Button>\n      </DialogTrigger>\n      <DialogContent aria-describedby={undefined}>\n        <DialogHeader>\n          <DialogTitle>Edit shelf</DialogTitle>\n        </DialogHeader>\n        <DialogBody>\n          <FieldGroup>\n            <Field>\n              <FieldLabel htmlFor=\"dialog-shelf\">Name</FieldLabel>\n              <Input id=\"dialog-shelf\" defaultValue=\"Fiction\" />\n            </Field>\n            <Field>\n              <FieldLabel htmlFor=\"dialog-note\">Note</FieldLabel>\n              <Textarea id=\"dialog-note\" />\n            </Field>\n          </FieldGroup>\n        </DialogBody>\n        <DialogFooter>\n          <DialogClose asChild>\n            <Button>Done</Button>\n          </DialogClose>\n        </DialogFooter>\n      </DialogContent>\n    </Dialog>\n  );\n}\n\nrender(<EditShelf />);"} />
+
+```js title="Plugin JavaScript"
+function EditShelf() {
+  return h(
+    kit.Dialog,
+    null,
+    h(kit.DialogTrigger, { asChild: true }, h(kit.Button, null, "Edit shelf")),
+    h(
+      kit.DialogContent,
+      { "aria-describedby": void 0 },
+      h(kit.DialogHeader, null, h(kit.DialogTitle, null, "Edit shelf")),
+      h(
+        kit.DialogBody,
+        null,
+        h(
+          kit.FieldGroup,
+          null,
+          h(
+            kit.Field,
+            null,
+            h(kit.FieldLabel, { htmlFor: "dialog-shelf" }, "Name"),
+            h(kit.Input, { id: "dialog-shelf", defaultValue: "Fiction" }),
+          ),
+          h(
+            kit.Field,
+            null,
+            h(kit.FieldLabel, { htmlFor: "dialog-note" }, "Note"),
+            h(kit.Textarea, { id: "dialog-note" }),
+          ),
+        ),
+      ),
+      h(kit.DialogFooter, null, h(kit.DialogClose, { asChild: true }, h(kit.Button, null, "Done"))),
+    ),
+  );
+}
+kit.mount(node, h(EditShelf, null))
+```
