@@ -306,24 +306,37 @@ describe("a large installed plugin with hidden code", () => {
     const draft = newDraft(wiki, "Diary");
     wiki.addTiddler(draftFields(draft));
     wiki.addTiddler(withHidden(draft, "a".repeat(size)));
-    const store = { ...wikiStore(wiki, {}, () => {}), ...override };
+    const newStore = () => ({ ...wikiStore(wiki, {}, () => {}), ...override });
+    const store = newStore();
     const view = render(<WorkshopPage store={store} />);
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Edit Diary" }));
     await user.click(screen.getByRole("button", { name: "Settings" }));
-    return { wiki, draft, store, user, paint: () => act(() => view.rerender(<WorkshopPage store={store} />)) };
+    return { wiki, draft, user, paint: () => act(() => view.rerender(<WorkshopPage store={newStore()} />)) };
   };
 
+  const withoutTheReadsOfDraftsTs = { status: () => "edited" as const, other: () => null };
+  const isLarge = (text: unknown) => String(text).length > 100_000;
+
   it("does not read or write the hidden code again for a keystroke", async () => {
-    const withoutTheReadsOfDraftsTs = { status: () => "edited" as const, other: () => null };
     const { user } = await open(200_000, withoutTheReadsOfDraftsTs);
     expect(screen.getByRole("alert").textContent).toContain("does not show: helper.js.");
-    const isLarge = (text: unknown) => String(text).length > 100_000;
     const parse = vi.spyOn(JSON, "parse");
     const stringify = vi.spyOn(JSON, "stringify");
     await user.type(screen.getByLabelText("Description"), "Mine");
     expect(parse.mock.calls.filter(([text]) => isLarge(text)).length).toBe(0);
     expect(stringify.mock.results.filter(({ value }) => isLarge(value)).length).toBe(0);
+  });
+
+  it("does not read the hidden code again when the wiki repaints the page", async () => {
+    const { paint } = await open(300_000, withoutTheReadsOfDraftsTs);
+    const parse = vi.spyOn(JSON, "parse");
+    const digest = vi.spyOn((globalThis as unknown as { $tw: { utils: { sha256: () => string } } }).$tw.utils, "sha256");
+    paint();
+    paint();
+    expect(screen.getByRole("alert").textContent).toContain("does not show: helper.js.");
+    expect(digest).not.toHaveBeenCalled();
+    expect(parse.mock.calls.filter(([text]) => isLarge(text)).length).toBe(0);
   });
 
   it("keeps several megabytes of hidden code by a short mark, and asks again when it changes", async () => {
@@ -337,11 +350,12 @@ describe("a large installed plugin with hidden code", () => {
   });
 
   it("goes on when the browser cannot store the choice", async () => {
-    const { user } = await open(10);
+    const { user, paint } = await open(10);
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new DOMException("full", "QuotaExceededError");
     });
     await user.click(screen.getByRole("button", { name: "Keep it" }));
+    paint();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });

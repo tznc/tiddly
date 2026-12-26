@@ -110,6 +110,12 @@ interface Shell {
   __TIDDLY_BOOT_PLUGINS__?: { title?: string; text?: string }[];
 }
 
+// Both outlast a store: the widget makes a new one each time the wiki changes.
+/** By the fields of the pack, which the wiki replaces and never changes: a large pack is read once. */
+const readExtras = new WeakMap<object, { titles: string[]; mark: string }>();
+/** Choices made here, for when the browser cannot store one. */
+const kept = new Map<string, string>();
+
 /** Drafts kept as tiddlers in the user's wiki. `sync` reads back what the app saved. */
 export const wikiStore = (
   wiki: WorkshopWiki,
@@ -124,8 +130,6 @@ export const wikiStore = (
     const fields = draftFields(draft);
     await shell.__TW_TAURI_BRIDGE__?.tw_put_tiddler(fields.title, fields);
   };
-  /** By the fields of the pack, which the wiki replaces and never changes: a large pack is read once. */
-  const readExtras = new WeakMap<object, { titles: string[]; mark: string }>();
   const extraTitlesOf = (slug: string) => {
     const fields = wiki.getTiddler(packTitleOf(slug))?.fields;
     const pack = packFields(wiki, slug);
@@ -145,8 +149,6 @@ export const wikiStore = (
     }
     return read;
   };
-  /** Choices made here, for when the browser cannot store one. */
-  const kept = new Map<string, string>();
   return {
     loading,
     extras: ({ slug }) => {
