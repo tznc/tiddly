@@ -54,3 +54,19 @@ it("keeps the line's own undo once something is typed", () => {
   fireEvent.change(input, { target: { value: "Call Bob" } });
   expect(fireEvent.keyDown(input, { key: "z", ctrlKey: true })).toBe(true);
 });
+
+it("keeps redo after everything typed is undone", () => {
+  const input = line();
+  fireEvent.change(input, { target: { value: "Call Bob" } });
+  fireEvent.change(input, { target: { value: "Call Anna" } });
+  expect(fireEvent.keyDown(input, { key: "z", ctrlKey: true, shiftKey: true })).toBe(true);
+});
+
+it("stops undo again after the line is focused anew", () => {
+  const input = line();
+  fireEvent.change(input, { target: { value: "Call Bob" } });
+  fireEvent.change(input, { target: { value: "Call Anna" } });
+  fireEvent.blur(input);
+  fireEvent.focus(input);
+  expect(fireEvent.keyDown(input, { key: "z", ctrlKey: true })).toBe(false);
+});

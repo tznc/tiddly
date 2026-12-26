@@ -307,7 +307,7 @@ function BulletRow(props: BulletRowProps): ReactElement {
   const [draft, setDraft] = useState(shown);
   const [error, setError] = useState<string>();
   const editingRef = useRef(false);
-  const focusedDraftRef = useRef("");
+  const typedRef = useRef(false);
 
   useEffect(() => {
     if (!editingRef.current) setDraft(shown);
@@ -363,12 +363,13 @@ function BulletRow(props: BulletRowProps): ReactElement {
           type="text"
           value={draft}
           data-bullet-id={id}
-          onFocus={(event) => {
+          onFocus={() => {
             editingRef.current = true;
-            focusedDraftRef.current = event.target.value;
+            typedRef.current = false;
           }}
           aria-invalid={error ? true : undefined}
           onChange={(event) => {
+            typedRef.current = true;
             setDraft(event.target.value);
             setError(undefined);
           }}
@@ -378,9 +379,9 @@ function BulletRow(props: BulletRowProps): ReactElement {
             restore();
           }}
           onKeyDown={(event) => {
-            // With nothing typed here, undo and redo would change text elsewhere in the note.
+            // With no input since focus, undo and redo would change text elsewhere in the note.
             const undo = (event.metaKey || event.ctrlKey) && /^[zy]$/i.test(event.key);
-            if (undo && draft === focusedDraftRef.current) return event.preventDefault();
+            if (undo && !typedRef.current) return event.preventDefault();
             if (event.key !== "Escape") return onKeyDown(id, draft, commit, event);
             event.preventDefault();
             restore();
