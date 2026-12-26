@@ -151,9 +151,19 @@ const blocksOf = (text: string): Array<Block & { canvas: string }> =>
 const findBlock = (text: string, canvas: string): Block | undefined =>
   blocksOf(text).find((block) => block.canvas === attributeValue(canvas));
 
-/** `text` with `to` from `start` to `end`. Every change to a block goes through this, so the rest stays as it was. */
-const splice = (text: string, start: number, end: number, to = ""): string =>
-  text.slice(0, start) + to + text.slice(end);
+/** Puts `to` in place of the characters from `start` to `end`. */
+type Edit = [start: number, end: number, to: string];
+
+/** `text` with the edits, given in order. Every change to a block goes through this, so the rest stays as it was. */
+const edit = (text: string, edits: Edit[]): string => {
+  let next = "";
+  let at = 0;
+  for (const [start, end, to] of edits) {
+    next += text.slice(at, Math.max(at, start)) + to;
+    at = Math.max(at, end);
+  }
+  return next + text.slice(at);
+};
 
 /** What a link's label says besides the title. */
 const wordsOf = ({ title, label = "" }: Link): string => {
@@ -163,13 +173,13 @@ const wordsOf = ({ title, label = "" }: Link): string => {
 };
 
 /** Takes one link out of a block. The words of its label stay in its place, else one space goes with it. */
-const cutLink = (text: string, link: Link, innerStart: number): string => {
+const cutLink = (text: string, link: Link, innerStart: number): Edit => {
   const { start, end } = link;
   const words = wordsOf(link);
   const space = (at: number) => text[at] === " " || text[at] === "\t";
-  if (words) return splice(text, start, end, words);
-  if (space(start - 1)) return splice(text, start - 1, end);
-  return splice(text, start, (start === innerStart || text[start - 1] === "\n") && space(end) ? end + 1 : end);
+  if (words) return [start, end, words];
+  if (space(start - 1)) return [start - 1, end, ""];
+  return [start, (start === innerStart || text[start - 1] === "\n") && space(end) ? end + 1 : end, ""];
 };
 
 export const readCanvasLinks = (text: string, canvas: string): string[] => [
@@ -186,15 +196,17 @@ export const addCanvasLink = (text: string, canvas: string, target: string): str
   }
   if (block.links.some((other) => other.title === target)) return text;
   const at = block.innerStart + text.slice(block.innerStart, block.innerEnd).trimEnd().length;
-  return splice(text, at, at, at > block.innerStart ? ` ${link}` : link);
+  return edit(text, [[at, at, at > block.innerStart ? ` ${link}` : link]]);
 };
 
 export const removeCanvasLink = (text: string, canvas: string, target: string): string => {
   const block = findBlock(text, canvas);
   const doomed = block?.links.filter((link) => link.title === target) ?? [];
   if (!block || doomed.length === 0) return text;
-  // From the last link to the first, so that the places of the others stay.
-  const next = doomed.reduceRight((done, link) => cutLink(done, link, block.innerStart), text);
+  const next = edit(
+    text,
+    doomed.map((link) => cutLink(text, link, block.innerStart)),
+  );
   const innerEnd = block.innerEnd - (text.length - next.length);
   if (next.slice(block.innerStart, innerEnd).trim()) return next;
   return (text.slice(0, block.start).trimEnd() + text.slice(block.end)).trimEnd();
@@ -203,7 +215,7 @@ export const removeCanvasLink = (text: string, canvas: string, target: string): 
 /** Names the canvas by its new title in the links drawn on it. */
 export const renameCanvasLinks = (text: string, from: string, to: string): string => {
   const block = findBlock(text, from);
-  return block ? splice(text, ...block.name, quotedName(to)) : text;
+  return block ? edit(text, [[...block.name, quotedName(to)]]) : text;
 };
 
 /** The written link pointed at `to`, in the same form where that form can hold it. */
