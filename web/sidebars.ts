@@ -83,6 +83,7 @@ const sidebars: SidebarsConfig = {
             "guides/open-tiddlywiki-folder",
             "guides/single-file-tiddlywiki",
             "guides/import-tiddlers",
+            "guides/sync-calendars",
             "guides/markdown-folders",
           ],
         },
