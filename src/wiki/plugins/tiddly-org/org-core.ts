@@ -82,7 +82,8 @@ const pad = (n: number) => String(n).padStart(2, "0");
 
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const TIME_RE = /^(\d{1,2}):(\d{2})$/;
-const REPEATER_RE = /^(\.\+|\+\+|\+)(\d+)([hdwmy])$/;
+// 1 to 9999: a step of zero never reaches the future, and a huge one is not a date.
+const REPEATER_RE = /^(\.\+|\+\+|\+)0*([1-9]\d{0,3})([hdwmy])$/;
 const WARNING_RE = /^(--?)(\d+)([hdwmy])$/;
 const WEEKDAY_RE = /^\p{L}{2,}\.?$/u;
 
