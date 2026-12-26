@@ -2,7 +2,7 @@ import { Node } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 
 import { WikitextPreview } from "../WikitextPreview";
-import { focusBlock, useBlockFocus } from "../useBlockFocus";
+import { fieldKeys, focusBlock, useBlockFocus } from "../useBlockFocus";
 
 function HtmlBlockView({ node, updateAttributes, editor, getPos }: NodeViewProps) {
   const focused = useBlockFocus(editor, getPos, node);
@@ -21,7 +21,12 @@ function HtmlBlockView({ node, updateAttributes, editor, getPos }: NodeViewProps
   }
 
   return (
-    <NodeViewWrapper data-block="htmlBlock" className="rounded-[8px] border border-border bg-foreground/2 p-2">
+    <NodeViewWrapper
+      data-block="htmlBlock"
+      data-form=""
+      onKeyDown={fieldKeys(editor, getPos)}
+      className="rounded-[8px] border border-border bg-foreground/2 p-2"
+    >
       <textarea
         value={source}
         onChange={(event) => updateAttributes({ source: event.target.value })}

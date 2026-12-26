@@ -3,9 +3,10 @@ import { type Editor as TiptapEditor, Extension, getMarkRange, type Range } from
 import { keydownHandler } from "@tiptap/pm/keymap";
 import { Plugin } from "@tiptap/pm/state";
 import { Command } from "cmdk";
-import { type FormEvent, type ReactNode, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 
 import { Button } from "../components/ui/button";
+import { Combobox } from "../components/ui/combobox";
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogFooter, DialogTitle } from "../components/ui/dialog";
 import { Field, FieldError, FieldLabel } from "../components/ui/field";
 import { Input } from "../components/ui/input";
@@ -87,7 +88,13 @@ function insertLink(editor: TiptapEditor, href: string, text: string, label: str
 }
 
 function insertEmbed(editor: TiptapEditor, title: string): void {
-  chain(editor).focus().insertContentAt(editor.state.selection.to, embedContent(editor, title)).run();
+  const { doc, selection } = editor.state;
+  const content = embedContent(editor, title);
+  // As text, the braces must not stick to the word before them.
+  if (content.type === "text" && /\S$/.test(doc.textBetween(selection.$to.start(), selection.to))) {
+    content.text = ` ${content.text}`;
+  }
+  chain(editor).focus().insertContentAt(selection.to, content).run();
 }
 
 const WEB_ADDRESS = /^((https?|mailto):|([\w-]+\.)+[a-z]{2,}([/?#]|$))/i;
@@ -119,84 +126,54 @@ const noteTitles = (tiddlerTitle: string, unfit?: RegExp) =>
     .filter((title) => title !== tiddlerTitle && !unfit?.test(title))
     .map((id) => ({ id }));
 
-type NoteListProps = {
-  notes: { id: string }[];
-  onSelect: (title: string) => void;
-  className?: string;
-  children?: ReactNode;
-};
-
-const NoteList = ({ notes, onSelect, className = "max-h-60", children }: NoteListProps) => (
-  <Command.List className={`min-h-0 overflow-y-auto ${className}`}>
-    {children}
-    {notes.slice(0, 50).map(({ id }) => (
-      <Command.Item
-        className={`flex cursor-pointer items-center rounded-sm px-2 text-sm text-foreground data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground ${TOUCH_HEIGHT}`}
-        key={id}
-        onSelect={() => onSelect(id)}
-        value={id}
-      >
-        <span className="min-w-0 break-words">{id}</span>
-      </Command.Item>
-    ))}
-  </Command.List>
-);
-
 type NoteFieldProps = {
   editor: TiptapEditor;
   tiddlerTitle: string;
   value: string;
   error: string;
+  onPick: () => void;
 };
 
+/** The notes that have the typed words, the exact title first. A web address searches nothing. */
+const matchingNotes = (titles: string[], text: string) =>
+  WEB_ADDRESS.test(text)
+    ? []
+    : rankItems(
+        titles.map((id) => ({ id })),
+        text,
+      )
+        .map(({ id }) => id)
+        .sort((a, b) => Number(b === text) - Number(a === text));
+
 /** The address of a link: what is typed also searches the notes, and a chosen note fills it in. */
-function NoteField({ editor, tiddlerTitle, value, error }: NoteFieldProps) {
-  const [{ address, query }, setState] = useState({
-    address: value,
-    query: "",
-  });
-  const [notes] = useState(() =>
+function NoteField({ editor, tiddlerTitle, value, error, onPick }: NoteFieldProps) {
+  const [address, setAddress] = useState(value);
+  const [titles] = useState(() =>
     // A wikitext link cannot hold these characters, or a title that looks like a script.
-    isWikitext(editor)
+    (isWikitext(editor)
       ? noteTitles(tiddlerTitle, /[[\]|]/).filter(({ id }) => isAllowed(editor, id))
-      : noteTitles(tiddlerTitle),
+      : noteTitles(tiddlerTitle)
+    ).map(({ id }) => id),
   );
-  const matches = query && !WEB_ADDRESS.test(query) ? rankItems(notes, query) : [];
-  const label = "Note or web address";
   return (
-    <Command className="flex flex-col gap-1" label={label} shouldFilter={false}>
-      <Field data-invalid={Boolean(error)}>
-        <FieldLabel className="w-full flex-col items-start gap-3">
-          {label}
-          <Command.Input
-            asChild
-            onValueChange={(next) => setState({ address: next, query: next.trim() })}
-            value={address}
-          >
-            <Input
-              aria-expanded={matches.length > 0}
-              aria-invalid={Boolean(error)}
-              className={TOUCH_HEIGHT}
-              name="address"
-              // cmdk would take these keys: without a list they are the field's, and Home and End always are.
-              onKeyDown={(event) => {
-                if (!matches.length || event.key === "Home" || event.key === "End") event.stopPropagation();
-              }}
-              placeholder="Type a note title or paste a link"
-            />
-          </Command.Input>
-        </FieldLabel>
-        <FieldError>{error || null}</FieldError>
-      </Field>
-      {matches.length ? (
-        <NoteList
-          // In a short window the list gets smaller, so the field above it stays in view.
-          className="max-h-[min(15rem,max(5.5rem,100dvh-28rem))]"
-          notes={matches}
-          onSelect={(id) => setState({ address: id, query: "" })}
-        />
-      ) : null}
-    </Command>
+    <Field data-invalid={Boolean(error)}>
+      <Combobox
+        aria-invalid={Boolean(error)}
+        className={TOUCH_HEIGHT}
+        filter={matchingNotes}
+        items={titles}
+        label="Note or web address"
+        name="address"
+        onSelect={(title) => {
+          setAddress(title);
+          onPick();
+        }}
+        onValueChange={setAddress}
+        placeholder="Type a note title or paste a link"
+        value={address}
+      />
+      <FieldError>{error || null}</FieldError>
+    </Field>
   );
 }
 
@@ -225,6 +202,8 @@ function AddressForm({ editor, isLink, onClose, tiddlerTitle }: FormProps & { is
     if (!address) return fail("address", "Enter an address.");
     const unchanged = address === shown && Boolean(target.href);
     const href = unchanged ? target.href : toHref(editor, isLink, address);
+    if (isLink && !unchanged && isWikitext(editor) && /[[\]|]/.test(address) && $tw.wiki.tiddlerExists(address))
+      return fail("address", "A wikitext link cannot hold a title with [ ] or |.");
     // A Markdown note link may hold any title.
     if (!isAllowed(editor, href.startsWith("#") ? href : address))
       return fail("address", "Use an address that starts with https://.");
@@ -251,7 +230,8 @@ function AddressForm({ editor, isLink, onClose, tiddlerTitle }: FormProps & { is
   );
 
   return (
-    <form className="flex min-h-0 flex-col gap-4" onSubmit={submit}>
+    // A short window leaves no room for the wider gap: the fields would scroll, and move when one gets the focus.
+    <form className="flex min-h-0 flex-col gap-4 [@media(max-height:500px)]:gap-3" onSubmit={submit}>
       <DialogTitle>{title}</DialogTitle>
       {/* The fields scroll in a short window, so they never go under the buttons. The margin keeps focus rings whole. */}
       <DialogBody className="-m-1 space-y-4 p-1">
@@ -259,6 +239,7 @@ function AddressForm({ editor, isLink, onClose, tiddlerTitle }: FormProps & { is
           <NoteField
             editor={editor}
             error={error.name === "address" ? error.message : ""}
+            onPick={() => setError({ name: "", message: "" })}
             tiddlerTitle={tiddlerTitle}
             value={shown}
           />
@@ -307,15 +288,22 @@ function EmbedForm({ editor, onClose, tiddlerTitle }: FormProps) {
           <Input className={TOUCH_HEIGHT} />
         </Command.Input>
       </FieldLabel>
-      <NoteList
-        notes={matches}
-        onSelect={(id) => {
-          onClose();
-          insertEmbed(editor, id);
-        }}
-      >
+      <Command.List className="max-h-60 min-h-0 overflow-y-auto">
         <Command.Empty className="p-2 text-sm text-muted-foreground">No note has this title.</Command.Empty>
-      </NoteList>
+        {matches.slice(0, 50).map(({ id }) => (
+          <Command.Item
+            className={`flex cursor-pointer items-center rounded-sm px-2 text-sm text-foreground data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground ${TOUCH_HEIGHT}`}
+            key={id}
+            onSelect={() => {
+              onClose();
+              insertEmbed(editor, id);
+            }}
+            value={id}
+          >
+            <span className="min-w-0 break-words">{id}</span>
+          </Command.Item>
+        ))}
+      </Command.List>
       {more > 0 && (
         <p className="text-sm text-muted-foreground">
           {more} more {more === 1 ? "note" : "notes"}. Type more of the title.

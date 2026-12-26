@@ -98,6 +98,16 @@ describe("workshop frame", () => {
     expect(page().querySelector("output")?.textContent).toBe("Dune");
   });
 
+  it("says where a web link goes instead of following it", async () => {
+    await show('export default () => <a href="https://books.invalid/dune">the publisher</a>;');
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    act(() => void page().querySelector("a")?.dispatchEvent(click));
+    expect(click.defaultPrevented).toBe(true);
+    expect(logs().map(({ text }) => text)).toEqual([
+      "Opens https://books.invalid/dune in your browser. The preview stays on this plugin.",
+    ]);
+  });
+
   it("forwards console output and errors from the plugin", async () => {
     await show(`console.log("count", 2, { a: 1 });
 export default () => { throw new Error("no such list"); };`);

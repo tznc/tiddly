@@ -430,7 +430,11 @@ export function parseBlocks(lines: string[], topLevel = false): WikiNodeJSON[] {
       continue;
     }
 
-    const macroCall = macroCallCandidate(trimmed);
+    // An empty Macro Call block, on a line of its own. It is not a block start: in a paragraph it stays text.
+    const emptyMacro = lines[i] === "<<>>" && !lines[i + 1]?.trim();
+    const macroCall = emptyMacro
+      ? { type: "macroCallBlock", attrs: { name: "", argsSource: "" } }
+      : macroCallCandidate(trimmed);
     if (macroCall) {
       nodes.push(macroCall);
       i++;

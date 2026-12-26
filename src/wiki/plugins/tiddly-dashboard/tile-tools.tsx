@@ -134,7 +134,7 @@ export function TileTools({
           data-tool="move"
           aria-label={`Move ${name}. Use the arrow keys or drag.`}
           title="Drag to move, or use the arrow keys"
-          className="absolute -left-[8px] w-[24px] touch-none cursor-grab justify-end border-0 px-0 opacity-0 hover:bg-transparent focus-visible:opacity-100 active:cursor-grabbing pointer-coarse:min-h-10 pointer-coarse:opacity-100 [.home-widget-card:hover_&]:opacity-100"
+          className="absolute -left-[8px] w-[16px] touch-none cursor-grab justify-center border-0 px-0 opacity-0 after:absolute after:inset-y-0 after:right-0 after:-left-2 hover:bg-transparent focus-visible:opacity-100 active:cursor-grabbing pointer-coarse:min-h-10 pointer-coarse:opacity-100 [.home-widget-card:hover_&]:opacity-100"
           onPointerDown={(event) => {
             if (event.button === 0) drag(event.currentTarget, event.nativeEvent);
           }}
@@ -163,13 +163,14 @@ export function TileTools({
           data-tool="rename"
           aria-label={`Rename ${name}`}
           title="Rename"
-          className="group/name -ml-[6px] min-w-0 flex-1 justify-start gap-1.5 px-1.5 font-medium pointer-coarse:min-h-10"
+          // The padding puts the first line where the tile's heading is, also when the name wraps.
+          className="group/name -ml-[6px] min-w-0 flex-1 justify-start gap-1.5 px-1.5 py-[calc((var(--control-h)-20px)/2-1px)] text-left font-[family-name:var(--font-display)] text-[15px] leading-[20px] font-semibold"
           onClick={() => {
             startRename();
             setRenaming(true);
           }}
         >
-          <span className="truncate">{name}</span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>
           <Pencil
             aria-hidden
             className="shrink-0 text-muted-foreground opacity-0 group-hover/name:opacity-100 group-focus-visible/name:opacity-100 pointer-coarse:opacity-100"
