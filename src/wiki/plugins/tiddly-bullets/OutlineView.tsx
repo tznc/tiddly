@@ -45,6 +45,7 @@ import {
 import { stringifyTwList } from "../shared-tags";
 import { cookieKind, formatCookie, progressFor } from "../tiddly-org/cookies";
 import { readTodoSequence, TODO_KEYWORDS_CONFIG } from "../tiddly-org/todo-actions";
+import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { stashNotes } from "../lib/stash-notes";
 import { TRASH_STORE_TITLE, parseStore, serializeStore } from "../tiddly-trash/trash-core";
 
@@ -365,6 +366,8 @@ export function OutlineView({ rootTitle, autoFocus }: OutlineViewProps): ReactEl
     if (!autoFocus) return;
     // Later: ProseMirror takes the focus back once it has drawn the block it inserted.
     const timer = setTimeout(() => {
+      // A note not yet saved must be written first, or the first line creates it without its template.
+      window.dispatchEvent(new Event(SAVE_NOW_EVENT));
       const first = treeRef.current[ROOT_ID]?.children[0];
       if (first) inputsRef.current.get(first)?.focus();
       else addFirstBullet();
