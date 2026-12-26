@@ -127,6 +127,26 @@ describe("cards: durable ids", () => {
     expect(parseCards("Geo", updated).map((card) => card.durable)).toEqual([false, true]);
   });
 
+  it.each([
+    ["| Capital of France :: Paris |", "| Capital of France :: Paris <!--srs:fr1--> |"],
+    ["|{{c1::Paris}}|France|", "|{{c1::Paris}}|France <!--srs:fr1-->|"],
+    ["|Term :: Meaning|h", "|Term :: Meaning <!--srs:fr1-->|h"],
+    ["|a :: b|<|~|", "|a :: b <!--srs:fr1-->|<|~|"],
+    ["Capital of Peru :: Lima  ", "Capital of Peru :: Lima <!--srs:fr1-->  "],
+    ["slash :: one\\", "slash :: one <!--srs:fr1-->\\"],
+    ["a literal :: back\\\\", "a literal :: back\\\\ <!--srs:fr1-->"],
+    ["Escape char :: \\", "Escape char :: <!--srs:fr1--> \\"],
+    ["Logical OR in JS :: ||", "Logical OR in JS :: || <!--srs:fr1-->"],
+    ["Absolute value :: |x|", "Absolute value :: |x| <!--srs:fr1-->"],
+    ["> |a :: b|", "> |a :: b <!--srs:fr1-->|"],
+  ])("keeps the end of the line %j when it writes a marker", (text, marked) => {
+    const [card] = parseCards("Note", { text });
+    const updated = withCardId({ text }, card!, "fr1");
+    expect(updated.text).toBe(marked);
+    const [again] = parseCards("Note", updated);
+    expect(again).toMatchObject({ durable: true, question: card!.question, answer: card!.answer });
+  });
+
   it("writes a whole-tiddler card's id into its field", () => {
     const fields = { text: "Body", [FLASHCARD_FIELD]: "yes" };
     const [card] = parseCards("Cell", fields);
