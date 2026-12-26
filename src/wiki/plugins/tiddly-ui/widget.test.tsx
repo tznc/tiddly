@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as kit from "./kit";
+import type { PluginWiki } from "./widget";
 
 class Base {
   parentDomNode: Element | null = null;
@@ -70,6 +71,72 @@ describe("kit.widget", () => {
       modified: "now",
     });
   });
+
+  it("keeps numbers and true or false in fields, so a toggle and a counter go on working", () => {
+    const tiddlers: Record<string, { fields: Record<string, unknown> }> = {};
+    vi.stubGlobal("$tw", {
+      Tiddler: class {
+        fields: Record<string, unknown>;
+        constructor(...parts: ({ fields?: object } | undefined)[]) {
+          this.fields = Object.assign({}, ...parts.map((part) => part?.fields ?? part));
+        }
+      },
+    });
+    let view: PluginWiki | undefined;
+    mountWidget(
+      ({ wiki }) => {
+        view = wiki;
+        return null;
+      },
+      {
+        getTiddler: (title: string) => tiddlers[title],
+        addTiddler: (tiddler: { fields: { title: string } }) => (tiddlers[tiddler.fields.title] = tiddler),
+        getCreationFields: () => ({}),
+        getModificationFields: () => ({}),
+      },
+    );
+    const click = () => {
+      const milk = view?.get("Milk");
+      view?.save({ title: "Milk", done: !milk?.done, count: Number(milk?.count ?? 0) + 1 });
+    };
+    click();
+    expect(view?.get("Milk")).toMatchObject({ done: true, count: 1 });
+    click();
+    expect(view?.get("Milk")).toMatchObject({ done: false, count: 2 });
+  });
+
+  it("saves a number, true or false and objects as text that the wiki can show", async () => {
+    vi.stubGlobal("window", undefined);
+    const tw = createRequire(import.meta.url)("tiddlywiki").TiddlyWiki();
+    tw.boot.argv = ["--version"];
+    await new Promise<void>((resolve) => tw.boot.boot(resolve));
+    vi.unstubAllGlobals();
+    vi.stubGlobal("$tw", tw);
+    const due = new Date(Date.UTC(2026, 0, 2));
+    mountWidget(
+      ({ wiki }) => (
+        <button
+          onClick={() => {
+            wiki.save({ title: "Tally", text: 1 });
+            wiki.save({ title: "Flag", text: false });
+            wiki.save({ title: "Book", text: { pages: 3 }, read: false, tags: ["Sci fi"], created: due });
+          }}
+        >
+          Save
+        </button>
+      ),
+      tw.wiki,
+    );
+    act(() => document.querySelector("button")?.click());
+    expect(tw.wiki.renderTiddler("text/plain", "Tally")).toBe("1");
+    expect(tw.wiki.renderTiddler("text/plain", "Flag")).toBe("false");
+    expect(tw.wiki.getTiddler("Book").fields).toMatchObject({
+      text: '{"pages":3}',
+      read: false,
+      tags: ["Sci fi"],
+      created: due,
+    });
+  }, 60_000);
 
   it("passes the plugin's files as URLs or text", () => {
     const files: Record<string, object> = {

@@ -40,6 +40,15 @@ interface Host extends TwWidget {
   };
 }
 
+// TiddlyWiki parses `text` and `title` as strings, and saves an object as "[object Object]". Other numbers
+// and booleans keep their type: as strings, `!false` and `count + 1` go wrong.
+const fieldValue = (name: string, value: unknown) =>
+  (name === "text" || name === "title") && (typeof value === "number" || typeof value === "boolean")
+    ? String(value)
+    : Object.prototype.toString.call(value) === "[object Object]"
+      ? JSON.stringify(value)
+      : value;
+
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
   static getDerivedStateFromError = (error: Error) => ({ error });
@@ -79,8 +88,11 @@ export const widget = (Base: TwWidgetClass, View: ComponentType<PluginProps>, as
       get: (title) => this.host.wiki.getTiddler(title)?.fields,
       save: (fields) => {
         const { wiki } = this.host;
-        const existing = wiki.getTiddler(fields.title);
-        wiki.addTiddler(new $tw.Tiddler(wiki.getCreationFields(), existing, fields, wiki.getModificationFields()));
+        const given = Object.fromEntries(
+          Object.entries(fields).map(([name, value]) => [name, fieldValue(name, value)]),
+        );
+        const existing = wiki.getTiddler(String(given.title));
+        wiki.addTiddler(new $tw.Tiddler(wiki.getCreationFields(), existing, given, wiki.getModificationFields()));
       },
       open: (title) => void this.dispatchEvent({ type: "tm-navigate", navigateTo: title }),
     };
