@@ -193,7 +193,14 @@ class TiddlyEditorWidget extends BaseWidget {
 
     this.root = createRoot(container);
     const editor = (
-      <Editor tiddlerTitle={title} tiddler={tiddler} note={note} readonly={readonly} onSave={this.onSave} />
+      <Editor
+        tiddlerTitle={title}
+        tiddler={tiddler}
+        note={note}
+        readonly={readonly}
+        onSave={this.onSave}
+        onOpenNote={this.openNote}
+      />
     );
     if (renaming?.to !== title) {
       this.root.render(<PreviewHost.Provider value={this}>{editor}</PreviewHost.Provider>);
@@ -218,6 +225,10 @@ class TiddlyEditorWidget extends BaseWidget {
 
   onSave = (text: string) => {
     this.editorText = text;
+  };
+
+  openNote = (title: string) => {
+    this.dispatchEvent({ type: "tm-navigate", navigateTo: title, navigateFromTitle: this.title });
   };
 
   onSourceButton = ({ param }: { param?: string }): boolean => {

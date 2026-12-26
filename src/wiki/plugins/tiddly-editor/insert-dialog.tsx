@@ -22,7 +22,7 @@ declare module "@tiptap/core" {
 type InsertKind = "link" | "image" | "embed";
 type FormProps = { editor: TiptapEditor; onClose: () => void };
 
-const TOUCH_HEIGHT = "min-h-[44px] sm:min-h-9";
+export const TOUCH_HEIGHT = "min-h-[44px] sm:min-h-9";
 
 /** The command that opens the dialog. The slash menu passes the `range` it was typed in, which goes away first. */
 export function askFor(kind: InsertKind) {
@@ -61,6 +61,10 @@ function insertLink(editor: TiptapEditor, href: string, text: string): void {
   steps.unsetMark("link").run();
 }
 
+export function removeLink(editor: TiptapEditor): void {
+  chain(editor).focus().extendMarkRange("link").unsetLink().setTextSelection(editor.state.selection).run();
+}
+
 function insertEmbed(editor: TiptapEditor, title: string): void {
   chain(editor).focus().insertContentAt(editor.state.selection.to, embedContent(editor, title)).run();
 }
@@ -75,8 +79,6 @@ function toHref(editor: TiptapEditor, isLink: boolean, address: string): string 
 function AddressForm({ editor, isLink, onClose }: FormProps & { isLink: boolean }) {
   const [target] = useState(() => (isLink ? linkTarget(editor) : { href: "", text: "" }));
   const [error, setError] = useState({ name: "", message: "" });
-  const unlink = () =>
-    chain(editor).focus().extendMarkRange("link").unsetLink().setTextSelection(editor.state.selection).run();
   const [textLabel, textHint] = isLink ? ["Text", "Same as the address"] : ["Description", "What the image shows"];
   const title = target.href ? "Edit link" : isLink ? "Add link" : "Add image";
 
@@ -124,7 +126,7 @@ function AddressForm({ editor, isLink, onClose }: FormProps & { isLink: boolean 
       {field("text", textLabel, target.text, textHint)}
       <DialogFooter className="mt-0">
         {target.href ? (
-          <DialogClose asChild onClick={unlink}>
+          <DialogClose asChild onClick={() => removeLink(editor)}>
             <Button className={`justify-center sm:mr-auto ${TOUCH_HEIGHT}`} type="button" variant="ghost">
               Remove link
             </Button>

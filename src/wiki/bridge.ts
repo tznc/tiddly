@@ -1,4 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
 
 import type { AiEventPayload, AiExitPayload } from "./plugins/tiddly-ai/client";
 import {
@@ -297,6 +298,8 @@ export interface TauriBridge {
   calendar_open_url: (url: string) => Promise<void>;
   /** False on tiddly.app, where a page cannot show another website. */
   has_browser: boolean;
+  /** Opens a web or mail address in the system browser or a new tab. The wiki frame's sandbox cannot. */
+  open_url: (url: string) => void;
   browser_open: typeof browserOpen;
   browser_place: typeof browserPlace;
   browser_go: typeof browserGo;
@@ -538,6 +541,12 @@ export const bridge: TauriBridge = {
   pick_bibliography_files: () => ipcPickBibliographyFiles(),
   calendar_open_url: (url) => ipcCalendarOpenUrl(url),
   has_browser: import.meta.env.MODE !== "web",
+  // Runs in the shell, inside the click, so tiddly.app's pop-up blocker lets the tab open.
+  open_url: (url) => {
+    if (!/^(https?|mailto):/i.test(url)) return;
+    if (import.meta.env.MODE === "web") window.open(url, "_blank", "noopener,noreferrer");
+    else void openUrl(url);
+  },
   browser_open: browserOpen,
   browser_place: browserPlace,
   browser_go: browserGo,
