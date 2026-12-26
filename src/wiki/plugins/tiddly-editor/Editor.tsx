@@ -9,7 +9,7 @@ import Image from "@tiptap/extension-image";
 import { TableKit } from "@tiptap/extension-table";
 import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
 import { Extension, Editor as TiptapEditor, type Extensions } from "@tiptap/core";
-import { Plugin } from "@tiptap/pm/state";
+import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { Markdown } from "tiptap-markdown";
 import {
@@ -55,6 +55,7 @@ import { isMarkdownTiddlerType } from "../shared-utils";
 import { eraseUnwrittenNote, readUnwrittenNote, type UnwrittenNoteTw, writeUnwrittenNote } from "../unwritten-note";
 import { createCitationChipsExtension } from "./citation-chips";
 import { createCitationExtension, keepCitations } from "./citation-picker";
+import { openMenuPopup } from "./menu-popup";
 import { menuRowClass } from "./menu-row";
 import { createOrgShortcutExtension, ORG_SLASH_IDS, orgSlashItems } from "./org-commands";
 import { createDrawingTiddler, type DrawingTw, embedContent, hideDrawingWhenUnavailable } from "./drawing";
@@ -452,27 +453,24 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
   return Extension.create({
     name: "slashCommands",
     addProseMirrorPlugins() {
+      const pluginKey = new PluginKey("slashCommands");
       return [
+        new Plugin({ props: { attributes: { "aria-label": "Note text" } } }),
         Suggestion({
+          pluginKey,
           editor: this.editor,
           char: "/",
           allow: ({ state, range }) => canOpenSlashCommand(state, range),
           items: ({ query }) => filterSlashItems(query, hideDrawingWhenUnavailable(items, $tw as unknown as DrawingTw)),
           command: ({ editor, range, props }) => props.run(editor, range),
           render: () => {
+            let menu: ReturnType<typeof openMenuPopup> | null = null;
             let root: HTMLDivElement | null = null;
             let selectedIndex = 0;
             let propsRef: SuggestionProps<SlashItem, SlashItem> | null = null;
 
             const setPosition = () => {
-              if (!root || !propsRef?.clientRect) return;
-              const rect = propsRef.clientRect();
-              if (!rect) return;
-              // Near the bottom of the window the menu opens upwards, or its rows would be off the screen.
-              const below = rect.bottom + 6;
-              const fits = below + root.offsetHeight <= window.innerHeight;
-              root.style.top = `${fits ? below : Math.max(8, rect.top - 6 - root.offsetHeight)}px`;
-              root.style.left = `${rect.left + window.scrollX}px`;
+              menu?.place();
             };
 
             const renderItems = () => {
@@ -498,16 +496,16 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
                 container.appendChild(button);
                 if (index === selectedIndex) button.scrollIntoView({ block: "nearest" });
               });
+              menu?.select(selectedIndex);
             };
 
             return {
               onStart: (props) => {
                 propsRef = props;
                 selectedIndex = 0;
-                root = document.createElement("div");
-                root.className =
-                  "fixed z-[9999] max-h-[300px] min-w-[220px] max-w-[320px] overflow-auto rounded-[10px] border border-border bg-popover py-1 shadow-lg";
-                document.body.appendChild(root);
+                const size = "max-h-[300px] min-w-[220px] max-w-[min(320px,calc(100vw-16px))]";
+                menu = openMenuPopup(this.editor, pluginKey, "Commands", size, () => propsRef?.clientRect?.());
+                root = menu.root;
                 renderItems();
                 setPosition();
               },
@@ -537,7 +535,8 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
                 return false;
               },
               onExit: () => {
-                root?.remove();
+                menu?.close();
+                menu = null;
                 root = null;
                 propsRef = null;
                 selectedIndex = 0;

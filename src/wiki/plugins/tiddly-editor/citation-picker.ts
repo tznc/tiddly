@@ -11,6 +11,7 @@ import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
 
 import type { TauriBridge } from "../../bridge";
 import { OPEN_SETTINGS_EVENT } from "../tiddly-cite/config";
+import { openMenuPopup } from "./menu-popup";
 import { menuRowClass } from "./menu-row";
 
 export type PickerItem = { id: string; [field: string]: unknown };
@@ -305,6 +306,7 @@ export const createCitationExtension = () =>
             if (props.kind !== "note") void runEntry(citeBridge() ?? {}, editor, range, props);
           },
           render: () => {
+            let menu: ReturnType<typeof openMenuPopup> | null = null;
             let root: HTMLDivElement | null = null;
             let selected = 0;
             let current: SuggestionProps<Entry, Entry> | null = null;
@@ -314,11 +316,6 @@ export const createCitationExtension = () =>
             const draw = () => {
               if (!root || !current) return;
               root.innerHTML = "";
-              const rect = current.clientRect?.();
-              if (rect) {
-                root.style.top = `${rect.bottom + window.scrollY + 6}px`;
-                root.style.left = `${rect.left + window.scrollX}px`;
-              }
               // Only the sources scroll, so the actions below them stay in view.
               let list: HTMLDivElement | null = null;
               let selectedRow: HTMLElement | null = null;
@@ -346,6 +343,8 @@ export const createCitationExtension = () =>
                 }
                 if (isSelected) selectedRow = row;
               }
+              menu?.select(selected);
+              menu?.place();
               // Last: the actions below shrink the list, which would push a row scrolled to earlier out of view.
               selectedRow?.scrollIntoView({ block: "nearest" });
             };
@@ -362,11 +361,17 @@ export const createCitationExtension = () =>
                 // The search can answer after the menu already closed.
                 if (!pluginKey.getState(editor.state)?.active) return;
                 // It can also have closed and opened again, between two sources.
-                root?.remove();
-                root = document.createElement("div");
-                root.className =
-                  "tiddly-citation-picker fixed z-[9999] flex max-h-[320px] flex-col min-w-[260px] max-w-[420px] overflow-auto rounded-[10px] border border-border bg-popover py-1 shadow-lg";
-                document.body.appendChild(root);
+                menu?.close();
+                const size = "max-h-[320px] min-w-[260px] max-w-[min(420px,calc(100vw-16px))]";
+                const rect = () => current?.clientRect?.();
+                menu = openMenuPopup(
+                  editor,
+                  pluginKey,
+                  "Sources",
+                  `tiddly-citation-picker flex flex-col ${size}`,
+                  rect,
+                );
+                root = menu.root;
                 show(props);
               },
               onBeforeUpdate: show,
@@ -390,7 +395,8 @@ export const createCitationExtension = () =>
                 return false;
               },
               onExit: () => {
-                root?.remove();
+                menu?.close();
+                menu = null;
                 root = null;
                 current = null;
               },

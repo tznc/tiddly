@@ -135,7 +135,7 @@ describe("title and body keys", () => {
       await open();
       await user.click(await openNote("Menu", { text: "" }));
       await user.keyboard(keys);
-      await within(doc.body).findByRole("button", { name: row });
+      await within(doc.body).findByRole("option", { name: row });
       await user.keyboard("{Shift>}{Tab}{/Shift}");
       expect(cursorIn()).toBe("ProseMirror");
       await user.keyboard("{Escape}{Shift>}{Tab}{/Shift}");
