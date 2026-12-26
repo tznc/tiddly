@@ -43,6 +43,14 @@ pub(crate) enum RemoteError {
     Failed(String),
 }
 
+/// A calendar that a signed-in account can use.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RemoteCalendar {
+    pub id: String,
+    pub name: String,
+    pub writable: bool,
+}
+
 /// One calendar at a provider. Every call is a network request.
 pub(crate) trait Remote {
     /// What changed since `cursor`; everything without one. `known` holds the etag of each linked
