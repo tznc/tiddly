@@ -35,6 +35,7 @@ type Wiki = {
 type ViewWidget = {
   render(parent: Element, nextSibling: Element | null): void;
   refresh(changes: Record<string, boolean>): boolean;
+  destroy?(): void;
 };
 
 const VIEWS_FILTER = `[all[shadows+tiddlers]tag[${anchorTag("calendar-views")}]!has[draft.of]]`;
@@ -109,6 +110,7 @@ function buildAdapter(self: WidgetInstance): CalendarWikiAdapter {
       self.__views.add(view);
       return () => {
         self.__views.delete(view);
+        view.destroy?.();
         container.replaceChildren();
       };
     },
