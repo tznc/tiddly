@@ -11,7 +11,8 @@
  * cheap `[field:tree-root[...]]` lookups), TREE_PARENT_FIELD (the parent
  * card's title, or the root's title for top-level cards), and
  * TREE_ORDER_FIELD (a fractional sibling index, Gingko/Figma style, so
- * reordering a card never requires rewriting its siblings).
+ * reordering a card rewrites its siblings only when no number is left between
+ * two of them).
  */
 
 export const TREE_ROOT_TAG = "$:/tags/TreeRoot" as const;
@@ -29,7 +30,8 @@ export type TreeNodeFields = {
 
 export type TreeNodeMap = Record<string, TreeNodeFields>;
 
-export type Placement = { parent: string; order: number };
+/** `renumber` holds the new orders of the siblings, when there was no number left for the card between them. */
+export type Placement = { parent: string; order: number; renumber?: { title: string; order: number }[] };
 
 const ORDER_STEP = 1000;
 
@@ -80,6 +82,17 @@ export function orderBetween(before: number | null, after: number | null): numbe
   return (before + after) / 2;
 }
 
+/** The place before `siblings[index]`. `siblings` leaves out the card that is placed. */
+function placeAt(nodes: TreeNodeMap, parent: string, siblings: string[], index: number): Placement {
+  const before = index > 0 ? nodes[siblings[index - 1]].order : null;
+  const after = index < siblings.length ? nodes[siblings[index]].order : null;
+  const order = orderBetween(before, after);
+  if ((before === null || order > before) && (after === null || order < after)) return { parent, order };
+  // Two equal orders (a card back from Trash, a clone) or a gap halved too often: number the group again.
+  const renumber = siblings.map((title, i) => ({ title, order: (i < index ? i + 1 : i + 2) * ORDER_STEP }));
+  return { parent, order: (index + 1) * ORDER_STEP, renumber };
+}
+
 export function nextOrderAtEnd(nodes: TreeNodeMap, parentTitle: string): number {
   const kids = childrenOf(nodes, parentTitle);
   if (kids.length === 0) return ORDER_STEP;
@@ -91,10 +104,7 @@ export function computeAddSiblingAfter(nodes: TreeNodeMap, title: string): Place
   const node = nodes[title];
   if (!node) return null;
   const sibs = siblingsOf(nodes, title);
-  const index = sibs.indexOf(title);
-  const nextTitle = sibs[index + 1];
-  const after = nextTitle ? nodes[nextTitle].order : null;
-  return { parent: node.parent, order: orderBetween(node.order, after) };
+  return placeAt(nodes, node.parent, sibs, sibs.indexOf(title) + 1);
 }
 
 /** Where a new last child of `parentTitle` should land. */
@@ -131,10 +141,8 @@ export function computeMoveUp(nodes: TreeNodeMap, title: string): Placement | nu
   const sibs = siblingsOf(nodes, title);
   const index = sibs.indexOf(title);
   if (index <= 0) return null;
-  const prevTitle = sibs[index - 1];
-  const beforePrevTitle = sibs[index - 2];
-  const before = beforePrevTitle ? nodes[beforePrevTitle].order : null;
-  return { parent: node.parent, order: orderBetween(before, nodes[prevTitle].order) };
+  const others = sibs.filter((sibling) => sibling !== title);
+  return placeAt(nodes, node.parent, others, index - 1);
 }
 
 /** Swap `title` with its next sibling; null if it's already last. */
@@ -144,10 +152,8 @@ export function computeMoveDown(nodes: TreeNodeMap, title: string): Placement | 
   const sibs = siblingsOf(nodes, title);
   const index = sibs.indexOf(title);
   if (index === -1 || index >= sibs.length - 1) return null;
-  const nextTitle = sibs[index + 1];
-  const afterNextTitle = sibs[index + 2];
-  const after = afterNextTitle ? nodes[afterNextTitle].order : null;
-  return { parent: node.parent, order: orderBetween(nodes[nextTitle].order, after) };
+  const others = sibs.filter((sibling) => sibling !== title);
+  return placeAt(nodes, node.parent, others, index + 1);
 }
 
 /** All descendants of `title`, breadth-first. Each card is listed once, even under a `tree-parent` cycle. */

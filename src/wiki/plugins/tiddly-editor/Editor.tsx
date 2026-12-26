@@ -59,12 +59,12 @@ import { createCitationChipsExtension } from "./citation-chips";
 import { EmbedChips } from "./embed-chips";
 import { createCitationExtension, keepCitations } from "./citation-picker";
 import { menuRowClass } from "./menu-row";
-import { createOrgShortcutExtension, ORG_SLASH_IDS, orgSlashItems } from "./org-commands";
+import { ORG_SLASH_IDS } from "./org-commands";
+import { orgParts } from "./org-gate";
 import { createDrawingTiddler, type DrawingTw, embedContent, hideDrawingWhenUnavailable } from "./drawing";
 import { askFor, InsertDialog } from "./insert-dialog";
 import { ListNesting } from "./list-nesting";
 import { EmbedBlock } from "./markdown-embed";
-import { BabelCodeBlock } from "./babel-codeblock-view";
 import { selectTitle } from "./title-editor";
 
 declare const $tw: UnwrittenNoteTw & {
@@ -575,12 +575,13 @@ const SelectedDividers = Extension.create({
   ],
 });
 
-export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensions =>
-  markdown
+export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensions => {
+  const org = orgParts(tiddlerTitle);
+  return markdown
     ? [
         // Markdown has no underline: the note would lose it on save.
         StarterKit.configure({ codeBlock: false, underline: false, link: { openOnClick: false, autolink: true } }),
-        BabelCodeBlock.configure({ title: tiddlerTitle }),
+        org.codeBlock,
         TaskList,
         TaskItem.configure({ nested: true }),
         // As a block of its own, an image is saved on the same line as the block after it.
@@ -593,8 +594,8 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         SelectedDividers,
         ListNesting,
         TitleKey,
-        createSlashExtension([...SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
-        createOrgShortcutExtension(tiddlerTitle),
+        createSlashExtension([...SLASH_ITEMS, ...org.slashItems]),
+        ...org.shortcuts,
         createCitationExtension(),
         createCitationChipsExtension(),
         EmbedChips,
@@ -604,7 +605,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         StarterKit.configure({ codeBlock: false, code: false, link: { openOnClick: false, autolink: true } }),
         // Tiptap takes every other mark off code. TiddlyWiki has bold code, but no code in a link.
         Code.extend({ excludes: "link" }),
-        BabelCodeBlock.configure({ title: tiddlerTitle }),
+        org.codeBlock,
         TaskList,
         TaskItem.configure({ nested: true }),
         // TiddlyWiki images sit inside a line of text; as a block of its own, an image was not saved.
@@ -615,13 +616,14 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         SelectedDividers,
         ListNesting,
         TitleKey,
-        createSlashExtension([...WIKITEXT_SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
-        createOrgShortcutExtension(tiddlerTitle),
+        createSlashExtension([...WIKITEXT_SLASH_ITEMS, ...org.slashItems]),
+        ...org.shortcuts,
         createCitationExtension(),
         createCitationChipsExtension(),
         EmbedChips,
         KeepTab,
       ];
+};
 
 /** The Markdown serializer escapes `[[Note]]`, which stops it being a link. Code is not escaped, so it stays as it is. */
 export const keepWikiLinks = (markdown: string): string =>
