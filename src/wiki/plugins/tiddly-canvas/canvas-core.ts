@@ -90,7 +90,7 @@ export const renameNode = (layout: Layout, from: string, to: string): Layout => 
 
 const BLOCK_OPEN = `<div class="${CANVAS_LINKS_CLASS}" data-canvas=`;
 /** A renamed title can hold "<div": inside `[[ ]]` it does not end the block. */
-const TITLE_TAG = String.raw`(?<=\[\[[^[\]\n]{0,200})<(?=[^[\]\n]{0,200}\]\])`;
+const TITLE_TAG = String.raw`(?<=\[\[[^[\]\n]{0,200})<(?=/?div\b(?! class="${CANVAS_LINKS_CLASS}")[^[\]\n]{0,200}\]\])`;
 const BLOCK_RE = new RegExp(`${BLOCK_OPEN}("[^"]*"|'[^']*')>((?:[^<]|<(?!/?div\\b)|${TITLE_TAG})*)</div>`, "g");
 /**
  * `[[title]]`, `[[label|title]]`, or a `<$link>` with or without a label; a rename writes a title that
