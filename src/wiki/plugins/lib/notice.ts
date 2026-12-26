@@ -1,0 +1,15 @@
+export interface Notice {
+  /** What happened, such as `Marked done`. */
+  text: string;
+  action?: { label: string; run: () => void };
+}
+
+export const NOTICE_EVENT = "tiddly:notice";
+
+/**
+ * Says for 8 seconds what just happened, with one button such as Undo or Open. A new notice
+ * replaces the one that shows. The shell draws it (`installNotice`), so a plugin needs no React.
+ */
+export const showNotice = (notice: Notice) => {
+  window.dispatchEvent(new CustomEvent<Notice>(NOTICE_EVENT, { detail: notice }));
+};

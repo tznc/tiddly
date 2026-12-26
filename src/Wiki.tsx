@@ -1,9 +1,10 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { type RefObject, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import { listen } from "@tauri-apps/api/event";
 
-import { pluginBootState, setPluginDisabled, setWorkflowsEnabled, twGetTiddler } from "./lib/api";
+import { pluginBootState, setPluginDisabled, setWorkflowsEnabled, twGetTiddler, wikiFileWarnings } from "./lib/api";
 import { listenInWindow } from "./lib/listen-in-window";
 import {
   didStartFreeze,
@@ -33,6 +34,7 @@ import type { PresencePeer } from "./sync/realtime";
 import { SyncProvider } from "./sync/SyncProvider";
 import { applyThemeModeClass, THEME_MODE_STORAGE_KEY, THEME_TIDDLER_TITLE } from "./wiki/theme-mode";
 import { bridge, installTauriBridge, removeTauriBridge } from "./wiki/bridge";
+import { workshopAt } from "./workshop-at";
 import { onWikiMessage } from "./wiki/plugins/lib/messages";
 
 const goTo = (url: string, replace = false) => (replace ? window.location.replace(url) : window.location.assign(url));
@@ -181,13 +183,17 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
   }, [wikiId, bootRequest, safeMode]);
 
   useEffect(() => {
-    return onWikiMessage(({ type, tab, message, stack }) => {
+    const openExternal = (url: string) => {
+      if (import.meta.env.MODE === "web") window.open(url, "_blank", "noopener");
+      else void openUrl(url);
+    };
+    return onWikiMessage(({ type, tab, url, message, stack }) => {
       if (type === "tiddly:open-settings") openSettings(typeof tab === "string" ? tab : undefined);
       if (type === "tiddly:open-workshop-guide") {
-        const guide = "https://tiddly.app/docs/reference/plugins/tiddly-workshop/";
-        if (import.meta.env.MODE === "web") window.open(guide, "_blank", "noopener");
-        else void openUrl(guide);
+        openExternal("https://tiddly.app/docs/reference/plugins/tiddly-workshop/");
       }
+      // A plugin's web link. Only http(s) may reach the system browser.
+      if (type === "tiddly:open-link" && typeof url === "string" && /^https?:\/\//i.test(url)) openExternal(url);
       if (type === "tiddly:boot-error" && window.__TIDDLY_BOOT_PLUGINS__?.length) {
         markStarted(wikiId);
         console.error("[tiddly] a plugin broke boot", message);
@@ -262,6 +268,21 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
       unlisten.then((fn) => fn());
     };
   }, []);
+
+  useEffect(() => {
+    // Files that share a title can arrive at any time, from a cloud folder for example.
+    const shown = new Set<string>();
+    const check = async () => {
+      for (const warning of await wikiFileWarnings()) {
+        if (shown.has(warning)) continue;
+        shown.add(warning);
+        toast.warning(warning, { id: warning, duration: Number.POSITIVE_INFINITY, closeButton: true });
+      }
+    };
+    void check().catch(console.warn);
+    const timer = window.setInterval(() => void check().catch(console.warn), 15_000);
+    return () => window.clearInterval(timer);
+  }, [wikiId]);
 
   useEffect(() => {
     // The Rust watcher saw files of this wiki change on disk.
@@ -368,10 +389,7 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
         <TiddlerImportDropzone
           onImported={reloadFromDisk}
           onReviewPlugins={() => openSettings()}
-          getWorkshop={() => {
-            const frame = iframeRef.current;
-            return frame?.contentDocument?.querySelector(".tiddly-workshop") ? frame.contentWindow : null;
-          }}
+          getWorkshop={(point) => workshopAt(iframeRef.current, point)}
           wikiDocument={wikiDocument}
         />
         {pluginReview}
