@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor, type JSONContent } from "@tiptap/react";
+import { closeHistory } from "@tiptap/pm/history";
 import StarterKit from "@tiptap/starter-kit";
 import Code from "@tiptap/extension-code";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -673,6 +674,29 @@ export const readRichNote = (title: string, fields: Record<string, unknown> | un
   }
 };
 
+declare module "@tiptap/core" {
+  interface EditorEvents {
+    outsideChange: RichNote;
+  }
+}
+
+/** Puts a note that changed outside into the live editor. Only the changed part is replaced, so the
+ * cursor, the blocks around it and the older Undo steps stay. Undo reverts the change too. */
+function applyOutside(editor: TiptapEditor, content: JSONContent): void {
+  const { doc, tr } = editor.state;
+  const next = editor.schema.nodeFromJSON(content);
+  const start = doc.content.findDiffStart(next.content);
+  if (start === null) return;
+  let { a, b } = doc.content.findDiffEnd(next.content)!;
+  const overlap = start - Math.min(a, b);
+  if (overlap > 0) {
+    a += overlap;
+    b += overlap;
+  }
+  // Its own Undo step, apart from what was typed just before.
+  editor.view.dispatch(closeHistory(tr.replace(start, a, next.slice(start, b)).setMeta("preventUpdate", true)));
+}
+
 export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, onSave }: EditorProps) {
   const [unwritten] = useState(() => (tiddler ? undefined : readUnwrittenNote($tw.wiki, tiddlerTitle)));
   const markdown = isMarkdownTiddler(tiddler?.fields);
@@ -716,6 +740,16 @@ export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, 
       saver.clear();
     };
   }, [saver]);
+
+  useEffect(() => {
+    const show = (changed: RichNote) => {
+      saver.clear();
+      lastText.current = changed.text;
+      applyOutside(editor!, changed.content);
+    };
+    editor?.on("outsideChange", show);
+    return () => void editor?.off("outsideChange", show);
+  }, [editor, saver]);
 
   if (!editor) return null;
 

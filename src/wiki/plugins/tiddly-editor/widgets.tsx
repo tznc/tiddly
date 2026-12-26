@@ -158,6 +158,8 @@ class TiddlyEditorWidget extends BaseWidget {
   title = "";
   // The text the editor holds: set at render and on each of its own saves.
   editorText = "";
+  // The type the editor was built for: Markdown and wikitext notes need different editors.
+  type: unknown;
   /** True while the user types in the note's plain source. */
   sourceOpen = false;
 
@@ -179,6 +181,7 @@ class TiddlyEditorWidget extends BaseWidget {
     const tiddler = title ? $tw.wiki.getTiddler(title) : undefined;
     this.title = title;
     this.editorText = String(tiddler?.fields.text ?? "");
+    this.type = tiddler?.fields.type;
 
     const note = this.sourceOpen ? undefined : readRichNote(title, tiddler?.fields);
     if (!note) {
@@ -239,11 +242,22 @@ class TiddlyEditorWidget extends BaseWidget {
     // disk, or the shadow tiddler that the file on disk replaces.
     const changedOutside =
       changedTiddlers[this.title] && String($tw.wiki.getTiddler(this.title)?.fields.text ?? "") !== this.editorText;
-    if (Object.keys(changedAttributes).length > 0 || changedOutside) {
+    if (Object.keys(changedAttributes).length > 0 || (changedOutside && !this.showOutside())) {
       this.refreshSelf();
       return true;
     }
     return this.refreshChildren(changedTiddlers);
+  }
+
+  /** False when the note needs a new editor, or none. */
+  showOutside(): boolean {
+    const fields = $tw.wiki.getTiddler(this.title)?.fields;
+    const editor = this.root && textEditorIn(this.findFirstDomNode());
+    const note = editor && fields?.type === this.type ? readRichNote(this.title, fields) : undefined;
+    if (!editor || !note) return false;
+    this.editorText = String(fields?.text ?? "");
+    editor.emit("outsideChange", note);
+    return true;
   }
 
   // The base destroy() calls this, then removes the container.
