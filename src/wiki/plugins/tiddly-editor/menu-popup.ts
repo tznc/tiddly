@@ -1,16 +1,28 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
-import type { PluginKey } from "@tiptap/pm/state";
-import { exitSuggestion } from "@tiptap/suggestion";
+import { Plugin } from "@tiptap/pm/state";
 
 let opened = 0;
 
+/** The notes that the user left for another field or window. */
+const left = new WeakSet<Node>();
+
+/** Lets a menu whose rows are found late know that the user has left the note meanwhile. */
+export const watchFocus = () =>
+  new Plugin({
+    props: {
+      handleDOMEvents: {
+        blur: (view) => void left.add(view.dom),
+        focus: (view) => void left.delete(view.dom),
+      },
+    },
+  });
+
 /**
- * The box of the slash menu or the citation menu. It stays by the cursor, closes when the note loses the focus,
- * and is a listbox to a screen reader, though the focus stays in the note.
+ * The box of the slash menu or the citation menu. It stays by the cursor, and hides while the focus is out of the
+ * note, so that it does not cover another field. It is a listbox to a screen reader, though the focus stays in the note.
  */
 export const openMenuPopup = (
   editor: TiptapEditor,
-  pluginKey: PluginKey,
   label: string,
   className: string,
   cursor: () => DOMRect | null | undefined,
@@ -47,12 +59,16 @@ export const openMenuPopup = (
   const follow = (event: Event) => {
     if (!(event.target instanceof Node && root.contains(event.target))) place();
   };
-  const leave = () => {
-    if (!editor.isDestroyed) exitSuggestion(editor.view, pluginKey);
+  // Hidden, not closed: a user who looked something up in another window goes on where they were.
+  const showOrHide = () => {
+    root.style.display = left.has(note) ? "none" : "";
+    place();
   };
+  showOrHide();
+  note.addEventListener("blur", showOrHide);
+  note.addEventListener("focus", showOrHide);
   window.addEventListener("scroll", follow, true);
   window.addEventListener("resize", follow);
-  editor.on("blur", leave);
 
   return {
     root,
@@ -68,9 +84,10 @@ export const openMenuPopup = (
       });
     },
     close: () => {
+      note.removeEventListener("blur", showOrHide);
+      note.removeEventListener("focus", showOrHide);
       window.removeEventListener("scroll", follow, true);
       window.removeEventListener("resize", follow);
-      editor.off("blur", leave);
       note.removeAttribute("aria-controls");
       note.removeAttribute("aria-activedescendant");
       root.remove();

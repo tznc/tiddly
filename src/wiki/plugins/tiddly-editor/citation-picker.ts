@@ -11,7 +11,7 @@ import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
 
 import type { TauriBridge } from "../../bridge";
 import { OPEN_SETTINGS_EVENT } from "../tiddly-cite/config";
-import { openMenuPopup } from "./menu-popup";
+import { openMenuPopup, watchFocus } from "./menu-popup";
 import { menuRowClass } from "./menu-row";
 
 export type PickerItem = { id: string; [field: string]: unknown };
@@ -145,18 +145,33 @@ const groupEnd = (doc: PmNode, from: number, pos: number): number => {
   return closers > outer ? bracketAhead(doc, pos) : 0;
 };
 
+/** `pos`, or the spot after the citation that `pos` is in. */
+const outsideCitation = (doc: PmNode, pos: number): number => {
+  const open = /\[[^[\]]*@[^[\]]*$/.exec(doc.textBetween(doc.resolve(pos).start(), pos, undefined, "\ufffc"));
+  return open ? pos + groupEnd(doc, pos - open[0].length, pos) : pos;
+};
+
+/** `range` as text, with line breaks, so that one typed into a query counts as a change. */
+const queryText = (doc: PmNode, range: Range): string => doc.textBetween(range.from, range.to, "\n", "\ufffc");
+
 /**
  * Replaces the typed trigger and query with citation text, as plain text the savers keep as is.
  * In a group that already has a source or its `]`, only the part from the last `@` is replaced.
  * If the typed `[@` is gone, the citation goes to the cursor.
+ * `query` is what `range` held when Zotero's picker opened: if that changed, nothing is replaced.
  */
-export const insertCitation = (editor: TiptapEditor, range: Range, text: string): void => {
+export const insertCitation = (editor: TiptapEditor, range: Range, text: string, query?: string): void => {
   const { doc, selection } = editor.state;
   const typed = doc.textBetween(range.from, range.to);
   let target: Range = { from: selection.head, to: selection.head };
   let insert = text;
   let closed = false;
-  if (typed.startsWith("[@")) {
+  if (query !== undefined && queryText(doc, range) !== query) {
+    const kept = typed.startsWith("[@");
+    const pos = outsideCitation(doc, kept ? range.to : selection.head);
+    target = { from: pos, to: pos };
+    if ((kept || pos !== selection.head) && /\S$/.test(doc.textBetween(pos - 1, pos))) insert = ` ${text}`;
+  } else if (typed.startsWith("[@")) {
     const at = typed.lastIndexOf("@");
     closed = groupEnd(doc, range.from, range.to) > 0;
     target = range;
@@ -174,12 +189,15 @@ export const insertCitation = (editor: TiptapEditor, range: Range, text: string)
   }
 };
 
-/** Waits for `reply` and says where `range` is by then: the note can be edited meanwhile. */
+/**
+ * Waits for `reply` and says where `range` is by then: the note can be edited meanwhile. It grows
+ * with text typed at its end.
+ */
 const followRange = async <T>(editor: TiptapEditor, range: Range, reply: Promise<T>): Promise<[T, Range]> => {
   let { from, to } = range;
   const track = ({ transaction }: { transaction: Transaction }) => {
     from = transaction.mapping.map(from);
-    to = transaction.mapping.map(to, -1);
+    to = transaction.mapping.map(to);
   };
   editor.on("transaction", track);
   try {
@@ -202,7 +220,7 @@ const citeBridge = (): CiteBridge | undefined => {
 
 /**
  * Library and Zotero hits in one list. A key in both is the library's, as when it is formatted,
- * and neither side can push the other out of the menu.
+ * neither side can push the other out of the menu, and the key that was typed in full comes first.
  */
 const mergeItems = (library: PickerItem[], zotero: PickerItem[], query: string): PickerItem[] => {
   const own = new Map(library.map((item) => [item.id, item]));
@@ -210,7 +228,11 @@ const mergeItems = (library: PickerItem[], zotero: PickerItem[], query: string):
   const seen = new Set(files.map((item) => item.id));
   const rest = zotero.map((item) => own.get(item.id) ?? item).filter((item) => !seen.has(item.id) && seen.add(item.id));
   const fileRoom = Math.max(MAX_ITEMS / 2, MAX_ITEMS - rest.length);
-  return [...files.slice(0, fileRoom), ...rest].slice(0, MAX_ITEMS);
+  const typed = query.trim().toLowerCase();
+  const exactFirst = (items: PickerItem[]) =>
+    [...items].sort((a, b) => Number(b.id.toLowerCase() === typed) - Number(a.id.toLowerCase() === typed));
+  // Sorted before the cut too, or a long list of Zotero hits could drop the typed key.
+  return exactFirst([...files.slice(0, fileRoom), ...exactFirst(rest)].slice(0, MAX_ITEMS));
 };
 
 /** Menu entries for a query: the matching sources, then the actions. */
@@ -259,12 +281,13 @@ const runEntry = async (api: CiteBridge, editor: TiptapEditor, range: Range, ent
   if (entry.kind === "settings") openCitationSettings();
   if (entry.kind === "item") insertCitation(editor, range, citationText([entry.item.id]));
   if (entry.kind === "zotero-pick" && api.zotero_cayw && !menu.waiting()) {
+    const query = queryText(editor.state.doc, range);
     menu.say(WAITING);
     try {
       const [picked, now] = await followRange(editor, range, api.zotero_cayw());
       menu.say("");
       // An empty reply means the picker was cancelled: keep what was typed.
-      if (picked && !editor.isDestroyed) insertCitation(editor, now, picked);
+      if (picked && !editor.isDestroyed) insertCitation(editor, now, picked, query);
     } catch (error) {
       menu.say(failureText(error));
     }
@@ -295,6 +318,7 @@ export const createCitationExtension = () =>
       // Set by the menu's renderer, which Suggestion creates right away.
       let controls: Menu;
       return [
+        watchFocus(),
         Suggestion<Entry, Entry>({
           editor,
           pluginKey,
@@ -415,13 +439,7 @@ export const createCitationExtension = () =>
                 menu?.close();
                 const size = "max-h-[320px] min-w-[260px] max-w-[min(420px,calc(100vw-16px))]";
                 const rect = () => current?.clientRect?.();
-                menu = openMenuPopup(
-                  editor,
-                  pluginKey,
-                  "Sources",
-                  `tiddly-citation-picker flex flex-col ${size}`,
-                  rect,
-                );
+                menu = openMenuPopup(editor, "Sources", `tiddly-citation-picker flex flex-col ${size}`, rect);
                 root = menu.root;
                 show(props);
               },

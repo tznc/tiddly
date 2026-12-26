@@ -55,7 +55,7 @@ import { isMarkdownTiddlerType } from "../shared-utils";
 import { eraseUnwrittenNote, readUnwrittenNote, type UnwrittenNoteTw, writeUnwrittenNote } from "../unwritten-note";
 import { createCitationChipsExtension } from "./citation-chips";
 import { createCitationExtension, keepCitations } from "./citation-picker";
-import { openMenuPopup } from "./menu-popup";
+import { openMenuPopup, watchFocus } from "./menu-popup";
 import { menuRowClass } from "./menu-row";
 import { createOrgShortcutExtension, ORG_SLASH_IDS, orgSlashItems } from "./org-commands";
 import { createDrawingTiddler, type DrawingTw, embedContent, hideDrawingWhenUnavailable } from "./drawing";
@@ -456,6 +456,7 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
       const pluginKey = new PluginKey("slashCommands");
       return [
         new Plugin({ props: { attributes: { "aria-label": "Note text" } } }),
+        watchFocus(),
         Suggestion({
           pluginKey,
           editor: this.editor,
@@ -504,7 +505,7 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
                 propsRef = props;
                 selectedIndex = 0;
                 const size = "max-h-[300px] min-w-[220px] max-w-[min(320px,calc(100vw-16px))]";
-                menu = openMenuPopup(this.editor, pluginKey, "Commands", size, () => propsRef?.clientRect?.());
+                menu = openMenuPopup(this.editor, "Commands", size, () => propsRef?.clientRect?.());
                 root = menu.root;
                 renderItems();
                 setPosition();

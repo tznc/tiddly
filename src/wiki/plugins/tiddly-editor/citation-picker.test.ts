@@ -226,6 +226,26 @@ describe("citation picker menu", () => {
     expect(editor.getText()).toBe("As [@smith2024]");
   });
 
+  it("lists an exact key from Zotero before longer keys of the library", async () => {
+    bridge({
+      cite_library: async () => [{ id: "lee2020a" }],
+      zotero_search: async () => [{ id: "lee2020b" }, { id: "lee2020" }],
+    });
+    await search("Lee2020");
+    expect(rows().slice(0, -2)).toEqual(["lee2020@lee2020", "lee2020a@lee2020a", "lee2020b@lee2020b"]);
+    await press("Enter");
+    expect(editor.getText()).toBe("As [@lee2020]");
+  });
+
+  it("does not leave an exact Zotero key out of a full menu", async () => {
+    const many = (prefix: string) => Array.from({ length: 20 }, (_, i) => ({ id: `${prefix}${i}` }));
+    bridge({ cite_library: async () => many("lee-a"), zotero_search: async () => [...many("lee-b"), { id: "lee" }] });
+    await search("lee");
+    expect(rows()[0]).toBe("lee@lee");
+    expect(rows().filter((row) => row!.includes("@lee-a"))).toHaveLength(6);
+    expect(rows().filter((row) => row!.includes("@lee-b"))).toHaveLength(5);
+  });
+
   it("keeps room for Zotero hits when the library alone fills the menu", async () => {
     const many = (prefix: string) => Array.from({ length: 20 }, (_, i) => ({ id: `${prefix}${i}` }));
     bridge({ cite_library: async () => many("file"), zotero_search: async () => many("zot") });
@@ -514,6 +534,37 @@ describe("citation picker menu", () => {
     await settle();
     expect(editor.getText()).toBe("Meanwhile. Intro [@smith2024]");
     expect(editor.state.selection.from).toBe(1);
+  });
+
+  it("keeps a source chosen while the Zotero picker was open", async () => {
+    await pickInZotero();
+    click(itemLabel(lee));
+    pick("[@smith2024]");
+    await settle();
+    expect(editor.getText()).toBe("Intro [@lee2020] [@smith2024]");
+  });
+
+  it.each([
+    ["Intro", " [@wri", "Intro [@writing [@smith2024]"],
+    ["As [@lee2020] here.", "; @wri", "As [@lee2020; @writing] [@smith2024] here."],
+  ])("never adds typed letters to the picked key: %s", async (before, query, saved) => {
+    open(before);
+    await caretAfter(before === "Intro" ? before : "[@lee2020");
+    await type(query);
+    click("Pick in Zotero…");
+    await type("ting");
+    pick("[@smith2024]");
+    await settle();
+    expect(editor.getText()).toBe(saved);
+  });
+
+  it("does not split a citation when the query is gone and the cursor is in one", async () => {
+    await pickInZotero();
+    editor.commands.setContent("<p>As [@lee2020] here.</p>");
+    editor.commands.setTextSelection(1 + "As [@lee".length);
+    pick("[@smith2024]");
+    await settle();
+    expect(editor.getText()).toBe("As [@lee2020] [@smith2024] here.");
   });
 
   it("inserts at the cursor when the typed query is gone", async () => {
