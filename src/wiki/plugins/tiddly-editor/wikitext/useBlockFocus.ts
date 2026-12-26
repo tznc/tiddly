@@ -93,7 +93,10 @@ function openBlock(editor: TiptapEditor, pos: number): void {
   editor.view.focus();
   editor.commands.setNodeSelection(pos);
   // A form that is not there yet takes the focus when it appears.
-  if (!focusField(editor, pos)) wantsField.set(editor, pos);
+  if (focusField(editor, pos)) return;
+  wantsField.set(editor, pos);
+  // A selected drawing never gets a form: the wait must not pass to the block that takes its place.
+  editor.once("update", () => wantsField.delete(editor));
 }
 
 /** Opens the block of this type that the slash menu just put at or after `from`. */

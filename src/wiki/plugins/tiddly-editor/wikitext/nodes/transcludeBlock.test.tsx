@@ -71,10 +71,16 @@ describe("a transclusion card", () => {
 describe("a drawing in a wikitext note", () => {
   let editor: Editor;
 
-  const NoteWithDrawing = ({ template }: { template: string | null }) => {
+  const NoteWithDrawing = ({ template, next }: { template: string | null; next?: boolean }) => {
     const created = useEditor({
       extensions: [StarterKit, TranscludeBlock],
-      content: { type: "doc", content: [{ type: "transcludeBlock", attrs: { title: "Drawing", template } }] },
+      content: {
+        type: "doc",
+        content: [
+          { type: "transcludeBlock", attrs: { title: "Drawing", template } },
+          ...(next ? [{ type: "transcludeBlock", attrs: { title: "Drawing", template: "Frame" } }] : []),
+        ],
+      },
       onCreate: (event) => {
         editor = event.editor;
       },
@@ -114,6 +120,17 @@ describe("a drawing in a wikitext note", () => {
     act(() => void editor.commands.keyboardShortcut("Backspace"));
     expect(screen.queryByTestId("wikitext-preview")).toBeNull();
     expect(editor.getJSON().content?.some((node) => node.type === "transcludeBlock")).toBe(false);
+  });
+
+  it("keeps the keys in the note after a click on an already selected drawing and Backspace", async () => {
+    render(<NoteWithDrawing template={null} next />);
+    const [preview] = await screen.findAllByTestId("wikitext-preview");
+    await select();
+    await act(async () => void fireEvent.click(preview));
+
+    await act(async () => void editor.commands.keyboardShortcut("Backspace"));
+    screen.getByPlaceholderText("Tiddler title");
+    expect(document.activeElement).toBe(editor.view.dom);
   });
 
   it("leaves the form open while a title typed into it names a drawing", async () => {
