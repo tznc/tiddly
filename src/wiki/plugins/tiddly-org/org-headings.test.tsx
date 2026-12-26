@@ -191,7 +191,7 @@ describe("headings of .org notes on the Board", () => {
 });
 
 describe("two quick changes of one heading", () => {
-  it("writes once, also from two views, until the list is loaded again", async () => {
+  it("writes once, also from two views, until the newest load of the list ends", async () => {
     let loaded!: (headings: OrgItem[]) => void;
     render(
       <>
@@ -205,7 +205,6 @@ describe("two quick changes of one heading", () => {
     fireEvent.click(agenda);
     fireEvent.click(tile);
     await waitFor(() => expect(orgItems).toHaveBeenCalledTimes(2));
-    // A change while the list loads starts a newer load; the first one must not end the wait.
     let reloaded!: (headings: OrgItem[]) => void;
     orgItems.mockImplementationOnce(() => new Promise<OrgItem[]>((resolve) => (reloaded = resolve)));
     change("Home");
