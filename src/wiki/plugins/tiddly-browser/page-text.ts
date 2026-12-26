@@ -1,5 +1,5 @@
 /** The text of a page, one line per block, and the way from a selection to a reference and back. */
-import type { PageRef, Quote } from "./page-ref";
+import { trimHalves, type PageRef, type Quote } from "./page-ref";
 
 /** Marks our own elements on a page. */
 export const OWN_ATTRIBUTE = "data-tiddly-browser";
@@ -148,12 +148,12 @@ const wordAround = (text: string, offset: number): [number, number] => {
 const head = (text: string, max: number): string => {
   if (text.length <= max) return text;
   const cut = text.lastIndexOf(" ", max);
-  return text.slice(0, cut > 0 ? cut : max);
+  return trimHalves(text.slice(0, cut > 0 ? cut : max));
 };
 const tail = (text: string, max: number): string => {
   if (text.length <= max) return text;
   const cut = text.indexOf(" ", text.length - max);
-  return cut >= 0 ? text.slice(cut + 1) : text.slice(-max);
+  return trimHalves(cut >= 0 ? text.slice(cut + 1) : text.slice(-max));
 };
 
 export type Place = { text: string; quote: Quote };

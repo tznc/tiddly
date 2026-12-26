@@ -1,5 +1,5 @@
 /** What a quote, link or picture from a page looks like in a note. Page text is not trusted: it stays text. */
-import { parseRef } from "./page-ref";
+import { parseRef, trimHalves } from "./page-ref";
 
 type Format = "wikitext" | "markdown" | "org";
 
@@ -30,11 +30,13 @@ const escapeLine = (format: Format, line: string): string => {
 };
 
 const cleanLabel = (text: string): string =>
-  text
-    .replace(/\s+\|\s+/g, " - ")
-    .replace(/[[\]{}<>|`*_~\\\s]+/g, " ")
-    .trim()
-    .slice(0, 120) || "Web page";
+  trimHalves(
+    text
+      .replace(/\s+\|\s+/g, " - ")
+      .replace(/[[\]{}<>|`*_~\\\s]+/g, " ")
+      .trim()
+      .slice(0, 120),
+  ) || "Web page";
 
 const link = (format: Format, title: string, ref: string): string => {
   const label = cleanLabel(title);

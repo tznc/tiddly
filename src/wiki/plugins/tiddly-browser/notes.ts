@@ -1,6 +1,6 @@
 /** Notes about web pages in the live wiki. */
 import { clipMarkup, findRefs } from "./note-markup";
-import { pageKey } from "./page-ref";
+import { pageKey, trimHalves } from "./page-ref";
 
 type Fields = Record<string, unknown>;
 declare const $tw: {
@@ -51,8 +51,8 @@ export const notesToOffer = (url: string): string[] => {
   return [...new Set([...notesCiting(url).map(({ title }) => title), ...open])].filter(takesText);
 };
 
-const noteTitle = (pageTitle: string): string =>
-  pageTitle
+const noteTitle = (pageTitle: string): string => {
+  const cleaned = pageTitle
     .replace(/\s+\|\s+/g, " - ")
     .replace(/[[\]{}|<>]/g, " ")
     // `{{title}}` reads "!!" and "##" as the start of a field or an index.
@@ -60,7 +60,11 @@ const noteTitle = (pageTitle: string): string =>
     .replace(/\s+/g, " ")
     .trim()
     .replace(/^\$:\//, "")
-    .slice(0, 100) || "Web page";
+    .slice(0, 100);
+  const title = trimHalves(cleaned).trimEnd() || "Web page";
+  // TiddlyWiki's syncer keeps a plain object by title, and never saves a note named `constructor` or `__proto__`.
+  return title in {} ? `${title} (web page)` : title;
+};
 
 /** Adds what `markup` returns for the note's type at the end of the note. "" starts a note named after the page. */
 export const addToNote = (note: string, pageTitle: string, markup: (type: string) => string): string => {
