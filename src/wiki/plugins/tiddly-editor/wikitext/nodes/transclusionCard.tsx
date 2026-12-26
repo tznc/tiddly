@@ -86,7 +86,7 @@ export function TransclusionCard({
         </button>
         <button
           type="button"
-          className="min-w-0 cursor-pointer truncate rounded-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+          className="min-h-[44px] min-w-0 cursor-pointer truncate rounded-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring md:min-h-0"
           onClick={onOpen}
         >
           {title}

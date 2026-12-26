@@ -7,6 +7,7 @@ import { cn } from "../../lib/utils";
 const Popover = PopoverPrimitive.Root;
 const PopoverTrigger = PopoverPrimitive.Trigger;
 const PopoverAnchor = PopoverPrimitive.Anchor;
+const PopoverContentInPlace = PopoverPrimitive.Content;
 
 const PopoverContent = forwardRef<
   ElementRef<typeof PopoverPrimitive.Content>,
@@ -27,4 +28,4 @@ const PopoverContent = forwardRef<
 ));
 PopoverContent.displayName = PopoverPrimitive.Content.displayName;
 
-export { Popover, PopoverTrigger, PopoverAnchor, PopoverContent };
+export { Popover, PopoverTrigger, PopoverAnchor, PopoverContent, PopoverContentInPlace };
