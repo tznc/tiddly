@@ -316,6 +316,21 @@ describe("notes", () => {
     expect(list().value).toBe("Research");
   });
 
+  it("keeps the picked note on a page that only a drawing cites", async () => {
+    const { wiki } = (globalThis as unknown as { $tw: { wiki: { addTiddler(fields: object): void } } }).$tw;
+    const link = buildRef({ url: "https://example.com/b", quote: PLACE.quote });
+    wiki.addTiddler({ title: "Sketch", type: "application/vnd.excalidraw+json", text: `{"link":"${link}"}` });
+    wiki.addTiddler({ title: "First", type: "text/x-markdown", text: "" });
+    wiki.addTiddler({ title: "Research", type: "text/x-markdown", text: "" });
+    wiki.addTiddler({ title: "$:/StoryList", list: ["First", "Research"] });
+    openPage();
+    const list = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Add to note" });
+    await userEvent.selectOptions(list(), "Research");
+    say({ type: "ready", url: "https://example.com/b" });
+    expect(list().value).toBe("Research");
+    expect(bridge.browser_send).toHaveBeenCalledWith({ type: "marks", refs: [link] });
+  });
+
   it("does not carry what it said over to the next page", async () => {
     openPage();
     say({ type: "selection", place: PLACE });

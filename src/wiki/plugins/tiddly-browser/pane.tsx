@@ -30,7 +30,7 @@ import { type BrowserState, closeBrowser, openBrowser } from "./browser-state";
 import { cropPng } from "./crop";
 import { type Asset, type FromPage, type PageMode, parsePageMessage, type ToPage } from "./messages";
 import { imageMarkup, linkMarkup, quoteMarkup } from "./note-markup";
-import { addClip, addToNote, isInRiver, lastNavigation, notesCiting, notesToOffer } from "./notes";
+import { addClip, addToNote, isInRiver, lastNavigation, notesCiting, notesToOffer, takesText } from "./notes";
 import { buildRef, pageKey, pageUrl, parseRef, typedAddress } from "./page-ref";
 import type { Place } from "./page-text";
 import { type BrowserBridge, useNativeView } from "./use-native-view";
@@ -191,8 +191,9 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
       // A page that has its own note starts with it, unless the picked note is about this page too.
       const isOtherPage = pageKey(message.url) !== pageKey(shownUrl.current);
       const citing = notesCiting(message.url);
-      if (isOtherPage && citing.length > 0) {
-        setChoice((now) => (citing.some(({ title }) => title === now) ? now : null));
+      const own = citing.filter(({ title }) => takesText(title));
+      if (isOtherPage && own.length > 0) {
+        setChoice((now) => (own.some(({ title }) => title === now) ? now : null));
       }
       setWanted((asked) => (pageKey(asked) === pageKey(message.url) ? "" : asked));
       // The page can be used now. Its load may end much later, or never be reported.
