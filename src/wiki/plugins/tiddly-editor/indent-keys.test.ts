@@ -169,6 +169,21 @@ describe("indent keys", () => {
     expect(saved()).toBe("<<<\nquoted\n<<<");
   });
 
+  it.each([
+    ["below", 2, [1, 0]],
+    ["''below", 1, []],
+  ])("Backspace before %j under an outline outdents it, then selects the outline", (text, level, steps) => {
+    open(`<$tiddly-bullets-outline/>\n\n${inMargin(level, text)}`);
+    const selection = () => (editor.state.selection as NodeSelection).node?.type.name;
+    editor.commands.setTextSelection(at("below") - text.indexOf("below"));
+    for (const step of steps) {
+      press("Backspace");
+      expect([levels()[1], selection()]).toEqual([step, undefined]);
+    }
+    press("Backspace");
+    expect([editor.state.doc.childCount, selection()]).toEqual([2, "outlineBlock"]);
+  });
+
   it.each(["''", "<String>", "//", "^^"])("shows no indent that the save drops after %j is typed", (sign) => {
     const unshown = () => editor.view.dom.querySelectorAll("p.ml-0\\!").length;
     open(`${inMargin(1, "---")}\n\n${inMargin(2, "alpha\n\nbeta\n\ngamma")}`);

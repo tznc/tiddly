@@ -416,9 +416,11 @@ export interface OutlineViewProps {
   rootTitle: string;
   /** Focus the first line when drawn, after adding one to an empty outline. */
   autoFocus?: boolean;
+  /** Puts the cursor in the text after (1) or before (-1) the outline. False when there is none. */
+  onExit?: (dir: 1 | -1) => boolean;
 }
 
-export function OutlineView({ rootTitle, autoFocus }: OutlineViewProps): ReactElement {
+export function OutlineView({ rootTitle, autoFocus, onExit }: OutlineViewProps): ReactElement {
   const [tree, setTree] = useState<BulletTree>(() => loadTree(rootTitle));
   const treeRef = useRef(tree);
   treeRef.current = tree;
@@ -608,6 +610,19 @@ export function OutlineView({ rootTitle, autoFocus }: OutlineViewProps): ReactEl
         return;
       }
 
+      const plain = !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey;
+      if (onExit && plain && !event.nativeEvent.isComposing) {
+        const { key } = event;
+        const atStart = input.selectionEnd === 0;
+        const atEnd = input.selectionStart === input.value.length;
+        const up = index === 0 && (key === "ArrowUp" || (key === "ArrowLeft" && atStart));
+        const down = index === rows.length - 1 && (key === "ArrowDown" || (key === "ArrowRight" && atEnd));
+        if ((up && onExit(-1)) || (down && onExit(1))) {
+          event.preventDefault();
+          return;
+        }
+      }
+
       if (event.key === "ArrowUp" && !event.altKey) {
         const previousId = rows[index - 1]?.id;
         if (!previousId) return;
@@ -638,7 +653,7 @@ export function OutlineView({ rootTitle, autoFocus }: OutlineViewProps): ReactEl
         return;
       }
     },
-    [rows, applyMutation, freshTitle, rootTitle],
+    [rows, applyMutation, freshTitle, rootTitle, onExit],
   );
 
   return (
