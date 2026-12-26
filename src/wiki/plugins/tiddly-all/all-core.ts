@@ -3,7 +3,7 @@
  * No `$tw` globals — pass the wiki accessor in from the host.
  */
 
-import { createdOrModifiedKey, isProtectedTitle } from "../shared-utils";
+import { createdOrModifiedKey, dateKey, isProtectedTitle } from "../shared-utils";
 import { parseTwList, uniqueTags } from "../shared-tags";
 
 export const ALL_VIEW_TITLE = "$:/plugins/tiddly-all/ui/AllView" as const;
@@ -19,7 +19,10 @@ export type AllNoteSummary = {
   created: string;
   modified: string;
   sortKey: string;
+  createdKey: string;
 };
+
+export type AllSort = "changed" | "newest" | "title";
 
 export type AllFilterState = {
   query: string;
@@ -34,7 +37,7 @@ function dedupeTitles(titles: string[]): string[] {
 export function listAllNoteSummaries(wiki: AllWikiLike, syncerTitles: string[] = []): AllNoteSummary[] {
   const liveTitles = wiki.filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]");
   const allTitles = dedupeTitles([...liveTitles, ...syncerTitles]);
-  return allTitles
+  const summaries = allTitles
     .filter((title) => !isProtectedTitle(title) && !!wiki.getTiddler(title))
     .map((title) => {
       const fields = wiki.getTiddler(title)?.fields ?? {};
@@ -44,9 +47,19 @@ export function listAllNoteSummaries(wiki: AllWikiLike, syncerTitles: string[] =
         created: String(fields.created ?? "").trim(),
         modified: String(fields.modified ?? "").trim(),
         sortKey: createdOrModifiedKey(fields),
+        createdKey: dateKey(fields.created),
       };
-    })
-    .sort((a, b) => b.sortKey.localeCompare(a.sortKey) || a.title.localeCompare(b.title));
+    });
+  return sortNoteSummaries(summaries, "changed");
+}
+
+export function sortNoteSummaries(notes: AllNoteSummary[], sort: AllSort): AllNoteSummary[] {
+  return [...notes].sort((a, b) => {
+    const byTitle = a.title.localeCompare(b.title);
+    if (sort === "title") return byTitle;
+    const key = sort === "newest" ? "createdKey" : "sortKey";
+    return b[key].localeCompare(a[key]) || byTitle;
+  });
 }
 
 /** Distinct tags across the given notes, sorted for a stable filter bar. */
