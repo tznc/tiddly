@@ -19,3 +19,5 @@ Later, on top of others: editor-25 26 32 43 47 50 (after claude/cite-picker-*), 
 21:10 UTC: the Trash list (keep-1 8 39, Trash part of keep-10) went to the main session (claude/trash-*).
 
 22:14 UTC: working on Trash names (keep-8, on #1018) and the slash and citation menus (editor-25 26 32 47 43, on #1046). editor-50 waits for claude/cite-off-and-refresh and claude/cite-problem-messages.
+
+22:42 UTC: took the double history version on restore (claude/fix-history-one-version-per-restore).
