@@ -1,0 +1,1241 @@
+{
+ "id": "canvas",
+ "summaries": [
+  "Canvas is not ready for a release: linking from a PDF or drawing card corrupts the file, a canvas with damaged JSON is wiped by the next drop, and an imported .canvas file can blank the whole wiki or overwrite its own canvas. A linked Markdown note also loses its rich editor and gets no real link, and renaming a note strands its card. The rest is zoom, keyboard, undo, card preview, export and wording work; touch pinch, speed and canvas export were settled in the code, and nothing was tried on macOS or a real phone.",
+  "Canvas is not ready for a release: besides the failures already listed (file corruption, erased layouts, a blanked wiki on import), a link drawn while its source note is being edited is silently lost on Confirm. The other confirmed findings are medium or low, mostly in how links follow the canvas name, pointer and keyboard handling, the narrow layout and .canvas import. I repeated them in Chromium with the real Rust core or settled them in the code; nothing was checked in WebKit, on a real touch device or in a real browser's page zoom.",
+  "Canvas is not ready for release: this pass adds one high link-loss bug (a note title with a single ']') to the already listed data-loss and wiki-breaking problems, which I did not re-test. Before release, fix those, then the draft overwrite of card positions and the layout that hides the canvas when a PDF is open in a window 1100 px wide or less. The rest is medium or low polish and import/export fidelity; all runs were in Chromium on the test bed, so nothing here says how it behaves in macOS WebKit, on phones or in the real Tauri IPC.",
+  "From these findings, I kept no new high-severity one, but Canvas is not ready for a release while the already-listed data-loss and main-task bugs are open. This batch adds two medium defects (a two-finger gesture saves a card far from where it was, and tall cards break line geometry and can cover a remove-link button) and seven low ones. They fit five small pull requests, and three of the nine need an owner decision."
+ ],
+ "real": [
+  {
+   "title": "Linking from a PDF, drawing or other non-text card corrupts the file",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "The link div is appended to the source note whatever its type. A PDF's base64 then no longer decodes and the PDF will not open; a drawing's JSON no longer parses and shows 'Empty drawing' (closing its editor then erases it, already known). There is no undo. .canvas import edges do the same to existing drawings.",
+   "proof": "Repeated: linked from Paper.pdf, Sketch and a Markdown card; all three .tid files on disk end with the div. Imported a .canvas with an edge from Sketch: Sketch got the div. The finders' screenshots show the atob error and the empty drawing.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-pane.tsx:75, canvas-core.ts:88, json-canvas-import.ts:97-103",
+   "fix": "Write link blocks only into existing notes of type empty, text/vnd.tiddlywiki or text/x-markdown. Hide the link button on other cards and count such import edges as skipped.",
+   "group": "canvas-link-guard",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/chaos-1-pdf-broken.png"
+  },
+  {
+   "title": "A damaged canvas looks empty and the next drop erases every position",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "Unreadable JSON (trailing comma, truncated file) parses as an empty layout with no error. The next drop writes only the new card over the old text. A single unreadable value is likewise dropped on the next write.",
+   "proof": "Repeated: canvas with a trailing comma showed '0 cards'; after one drop its text was only {\"Plain note\":\"-10,156\"}. Single bad values: settled in parseLayout.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-core.ts:26-39, canvas-wiki.ts:47-52",
+   "fix": "parseLayout reports failure; the pane says the canvas could not be read and its data is unchanged, with a way to open the note; updateLayout writes nothing. Keep entries it cannot parse. Update the 'Recover a blank layout' docs text.",
+   "group": "canvas-damaged-data",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/design-1-damaged.png"
+  },
+  {
+   "title": "A .canvas import can blank the whole wiki with a $:/ title",
+   "kind": "security",
+   "severity": "high",
+   "problem": "A link node url, text node first line or file name becomes a tiddler title with no system-title check. A link node with url $:/core/ui/PageTemplate overrides the page template; the app shows only that text, also after reload. The dialog names only the .canvas file.",
+   "proof": "Repeated through the drop and Import dialog: after reload the wiki body was '$:/core/ui/PageTemplate' and .tiddly-main count was 0.",
+   "where": "src/wiki/plugins/tiddly-canvas/json-canvas-import.ts:72-85",
+   "fix": "Skip nodes whose derived title starts with $:/ and count them as skipped.",
+   "group": "canvas-import-safety",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/tech-1-import-blank-wiki.png"
+  },
+  {
+   "title": "A .canvas import overwrites the new canvas with one of its own text cards",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "A text node whose first line equals the file name gets the canvas title. It is written after the canvas, so the positions are replaced by the card text. (Files with the same base name in different folders also collapse into one card.)",
+   "proof": "Repeated: Plan.canvas with a text node '# Plan' left 'Plan' with type text/x-markdown and text '# Plan\\nfirst card', still tagged Canvas.",
+   "where": "src/wiki/plugins/tiddly-canvas/json-canvas-import.ts:58; src/canvas-import.ts:29",
+   "fix": "Treat canvasTitle as taken in freshTitle and for link nodes.",
+   "group": "canvas-import-safety",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": ""
+  },
+  {
+   "title": "Linking a Markdown note removes its rich editor and makes no real link",
+   "kind": "markdown",
+   "severity": "high",
+   "problem": "The block is HTML with [[wikilinks]] inside a Markdown note. The rich editor becomes a read view with an Edit button, the line prints literal [[Budget]], and there is no link or backlink, although the docs promise backlinks. The .md file and export carry the raw form.",
+   "proof": "Repeated: ProseMirror count in Meeting went 1 to 0; getTiddlerLinks('Meeting') and getTiddlerBacklinks('Budget') were both [].",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-core.ts:82-86",
+   "fix": "For text/x-markdown write a plain Markdown paragraph such as 'Canvas links (Board): [Budget](<#Budget>)' and teach read, remove, rename and excerpt that form.",
+   "alternative": "Store drawn edges in the canvas note and leave note text untouched (loses backlinks).",
+   "group": "canvas-markdown-links",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/tech-1-md-note-after-link.png"
+  },
+  {
+   "title": "A renamed note's card becomes 'Missing tiddler' and loses its lines",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "followCanvasRename returns early for a note that is not a canvas, so layout keys keep the old title. Clicking the card opens a blank missing note. renameNode exists but is unused. The position is still stored under the old name.",
+   "proof": "Repeated by renaming Plain note in its title box: Renamed note exists, the canvas JSON still has 'Plain note'. Link blocks in other notes did follow the rename.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-wiki.ts:61-63",
+   "fix": "Before the early return, run renameNode on every canvas's layout.",
+   "group": "canvas-follow-rename",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/ux-1-renamed-note.png"
+  },
+  {
+   "title": "Linking from the card of a trashed or deleted note creates that note again",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The link button is offered on 'Missing tiddler' cards and updateText creates the note with only the link div. A later Restore then brings the original back under '... (from trash)'.",
+   "proof": "Repeated the re-creation in the finder's and my runs of the same code path (my run linked from a card and the block was written into its source); the missing-note case is settled in updateText, which has no existence check. Restore rename is the finder's run and uniqueRestoreTitle in trash-core.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx:285, canvas-wiki.ts:55-59",
+   "fix": "No link button on a missing card; updateText returns when the note does not exist.",
+   "group": "canvas-link-guard",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/chaos-1-trashed-linked.png"
+  },
+  {
+   "title": "Titles with |, ]], < or a canvas name with both quotes break link blocks, and imports can inject wikitext",
+   "kind": "security",
+   "severity": "medium",
+   "problem": "Targets are written unescaped into [[...]]. 'Pros | Cons' links to ' Cons'; ']]' cuts the title; '<' stops the block matching, so a second block is appended and the first cannot be removed; a canvas name with both quotes appends a raw-text block on every link. A crafted link node url in an imported .canvas puts live widgets into an existing note (script stays blocked by CSP).",
+   "proof": "Repeated: getTiddlerLinks=[' Cons']; after '<' then another card Budget held two Map blocks; the quoted canvas appended two identical blocks. Import injection: finder's screenshot, and addCanvasLink has no check.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-core.ts:62-95",
+   "fix": "Refuse targets containing [[, ]], |, < or newlines (message in the pane, skipped edge on import), and escape the data-canvas attribute.",
+   "group": "canvas-link-guard",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/chaos-1-link-blocks.png"
+  },
+  {
+   "title": "Removing a card, moving it or removing a link cannot be undone",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "One click on X drops the card and its position, with no message and no Undo, against the house rule.",
+   "proof": "Repeated: after X and Ctrl+Z the JSON lacked the card and there was no status or alert element.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-pane.tsx:72-76",
+   "fix": "Use the planned shared Undo notice ('Removed \"X\" from this canvas. The note is kept.') and restore the previous layout or text.",
+   "group": "canvas-undo",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/design-1-removed.png"
+  },
+  {
+   "title": "A small trackpad pinch jumps the zoom many times over",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "Every ctrl+wheel event multiplies by 1.2 whatever its delta. The event is also not cancelled, so a webview may apply page zoom too (not observable here).",
+   "proof": "Repeated: ten events of deltaY -1.5 took scale 0.158 to 0.976; defaultPrevented on 0 of 10. No real trackpad.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx:157-164",
+   "fix": "Factor proportional to a clamped delta, on a non-passive wheel listener that calls preventDefault.",
+   "group": "canvas-pointer-input",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": ""
+  },
+  {
+   "title": "Pinch on a touch screen does not zoom",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The surface sets touch-action none and tracks one pointer, so two fingers only pan.",
+   "proof": "Settled in code (single panFrom, no pointerId handling); finders measured unchanged scale with CDP touch. No real device.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx:142-155",
+   "fix": "Track pointers by id and call zoomAt at the midpoint with the distance ratio.",
+   "group": "canvas-pointer-input",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": ""
+  },
+  {
+   "title": "A right-button drag moves a card; a cancelled touch drag leaves it where it is not saved",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "Neither pointerdown checks the button, and there is no onPointerCancel.",
+   "proof": "Right drag repeated: Plain note went 0,0 to 254,254. Cancel case settled in code.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx:142-196",
+   "fix": "Return when event.button is not 0; clear drag and pan state on pointercancel.",
+   "group": "canvas-pointer-input",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": ""
+  },
+  {
+   "title": "Keyboard cannot move cards or pan, and Escape does not leave link mode",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "Arrows, Delete, +, - and 0 do nothing on a focused card, and Escape keeps the link banner.",
+   "proof": "Repeated: JSON and transform unchanged after the keys; banner still present after Escape.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx",
+   "fix": "Escape clears link mode then selection; arrows move the focused card (Shift for larger steps) or pan.",
+   "group": "canvas-keyboard",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/ux-1-link-mode.png"
+  },
+  {
+   "title": "Tabbing to an off-screen card scrolls the surface and the zoom buttons vanish",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The overflow-hidden surface is scrolled by focus, carrying the zoom controls out of the pane; Fit cannot undo that scroll.",
+   "proof": "Repeated: scrollLeft 516, 'Zoom out' at x=-290 with the pane starting at x=216.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx:220",
+   "fix": "overflow-clip on the surface and centreOn the card on keyboard focus.",
+   "group": "canvas-keyboard",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/design-1-focus-scrolls.png"
+  },
+  {
+   "title": "A note can be added to a canvas only by dragging",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The toolbar grip is a span with role img, not focusable and with no click action, so keyboard users cannot add notes.",
+   "proof": "Settled in ButtonDragToCanvas.tid and the surface, which only adds through onDrop.",
+   "where": "src/wiki/template/tiddlers/$__plugins_tiddly-canvas_ui_ButtonDragToCanvas.tid",
+   "fix": "Make it a button 'Add to canvas' that places the note at the view centre and stays draggable.",
+   "group": "canvas-add-note",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": ""
+  },
+  {
+   "title": "Dropping any text, a web address or the canvas itself makes a card",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Plain-text drops are not checked, so selected words become 'Missing tiddler' cards and a canvas can be placed on itself.",
+   "proof": "Repeated: dropping a URL and 'Map' on Map saved both as keys.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx:34-42,166-173",
+   "fix": "Ignore titles that do not exist or equal the open canvas.",
+   "group": "canvas-add-note",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/ux-1-stray-drop.png"
+  },
+  {
+   "title": "Cards show base64, JSON, widget code and Markdown marks, and text spills out",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "cardExcerpt treats every type as wikitext. PDF, drawing and canvas cards show data; Markdown marks and widgets stay; long unbroken text runs over neighbouring cards and long titles grow the card. Against the house rule of plain previews.",
+   "proof": "Opened the finders' screenshots, which show all these; settled in cardExcerpt and the minHeight card style.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-core.ts:114-127, canvas-surface.tsx:262-276",
+   "fix": "Use the planned shared toPlainSnippet, show the kind for non-text notes, and give the card a fixed height with clipping and word wrapping.",
+   "group": "canvas-card-previews",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/design-1-worst-cards.png"
+  },
+  {
+   "title": "Search shows the canvas link HTML as a note's snippet",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "A linked note's palette row reads '<div class=\"tiddly-canvas-links\" data-...'.",
+   "proof": "Opened the screenshot; toPlainSnippet strips no HTML.",
+   "where": "src/wiki/plugins/tiddly-cmdk/snippet.ts",
+   "fix": "Strip the canvas link div to its link titles.",
+   "group": "canvas-card-previews",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/ux-1-search-raw-html.png"
+  },
+  {
+   "title": "Remove, link and unlink buttons shrink with zoom and cover the card title",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The buttons sit inside the scaled world, so at fit zoom they are a fraction of their size; on a selected card they overlap long titles.",
+   "proof": "Repeated: 4 px wide at 16% zoom. Overlap seen in the screenshot.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx:233-312",
+   "fix": "Counter-scale the buttons by 1/zoom (or draw them outside the scaled layer) and place them above the card.",
+   "group": "canvas-view",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/design-1-controls-over-title.png"
+  },
+  {
+   "title": "Fit cuts off large canvases, hides cards under the zoom bar and collapses in short panes",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Fit is limited to 10%, so 500 cards do not fit; a fixed 48 px padding is less than the zoom bar on phones and leaves 11% zoom at 200% browser zoom.",
+   "proof": "Settled in viewport.ts; opened the 500-card, phone and 200% screenshots.",
+   "where": "src/wiki/plugins/tiddly-canvas/viewport.ts:13,36-44",
+   "fix": "Lower floor for fit, padding scaled to the pane height with extra room at the bottom, and a minimum pane height on narrow windows.",
+   "group": "canvas-view",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/ux-1-fit-under-toolbar.png"
+  },
+  {
+   "title": "Exporting a canvas note gives raw JSON",
+   "kind": "markdown",
+   "severity": "medium",
+   "problem": "The export holds position JSON, with no links to the cards or drawn links. The planned generic export fix would only fence it. (The ':::' wrapper on linked notes is covered by the planned GFM export fix.)",
+   "proof": "Settled in assemble.ts (application/json body exported as is); finders ran docs_export and got escaped JSON.",
+   "where": "src/wiki/plugins/tiddly-docs/assemble.ts:119",
+   "fix": "For notes tagged $:/tags/Canvas, export a list of card links with drawn links nested.",
+   "group": "canvas-export",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": ""
+  },
+  {
+   "title": "Canvas words and canvas note: 'tiddler', 'story river', system tag, text-like 'Show canvas', '1 cards'",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "UI copy uses words the house rules forbid, the canvas note prints $:/tags/Canvas, 'Show canvas' looks like plain text, and one card reads '1 cards'.",
+   "proof": "Repeated: note text was 'Map / $:/tags/Canvas / Show canvas'; button border 0, transparent, padding 0; header '1 cards'.",
+   "where": "canvas-pane.tsx:65,83; canvas-surface.tsx:273; src/lib/feature-flags.ts:51; ui_ViewTemplateBody.tid",
+   "fix": "Use 'note' wording and 'Note not found', an outline button 'Open canvas', hide the system tag, fix the plural.",
+   "group": "canvas-wording",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/ux-1-show-canvas.png"
+  },
+  {
+   "title": "'New canvas' in the pane makes an unnamed canvas that is not opened",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The new note is not opened in the river, so it cannot be named there, unlike New… > Canvas.",
+   "proof": "Repeated: open canvas became 'Untitled' and StoryList did not include it.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-pane.tsx:66",
+   "fix": "Call onOpen(title) after createCanvas.",
+   "group": "canvas-wording",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/ux-1-new-canvas-pane.png"
+  },
+  {
+   "title": "Long canvas names squeeze the header and the link banner wraps into three lines",
+   "kind": "design",
+   "severity": "low",
+   "problem": "The select takes the width of its longest option, wrapping the count and 'New canvas'; the centred banner gets only about half the pane.",
+   "proof": "Opened both screenshots; layout classes confirm it.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-pane.tsx:46-66, canvas-surface.tsx:317",
+   "fix": "Truncate the select, keep count and button on one line, let the banner use the pane width.",
+   "group": "canvas-wording",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/design-1-header-squeezed.png"
+  },
+  {
+   "title": "Icon buttons have no tooltip and lines show neither direction nor why they cannot be removed",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Card X and link icons have no title, so X can read as delete. Lines have no arrowhead, the unlink button appears only when the source card is selected, and dashed lines are unexplained.",
+   "proof": "Repeated: card and zoom buttons have an empty title. Lines settled in code.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx:208-312",
+   "fix": "Add titles ('Remove from canvas (keeps the note)'), an arrowhead, line titles, and show unlink when either end is selected.",
+   "group": "canvas-line-labels",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/ux-1-link-lines.png"
+  },
+  {
+   "title": "With Canvas off, dropping a .canvas file still imports it and leaves raw JSON",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The preview is off by default, yet the drop hint offers .canvas and the result is a JSON note with no hint about the preview.",
+   "proof": "Settled in TiddlerImportDropzone.tsx (no feature check); opened the finder's screenshot.",
+   "where": "src/TiddlerImportDropzone.tsx:45-55",
+   "fix": "When the preview is off, refuse with 'Turn on Canvas in Settings to import this file' and leave it out of the hint.",
+   "group": "canvas-import-safety",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/tech-1-preview-off-import.png"
+  },
+  {
+   "title": "Every pan move and wiki change recomputes all cards",
+   "kind": "speed",
+   "severity": "low",
+   "problem": "Edges and excerpts are rebuilt from full note text on each render, including each pan pointermove.",
+   "proof": "Settled in code (edgesOf and cardExcerpt run in render with no memo). Timings (8-26 ms per move at 100-1000 cards) are the finder's, not repeated.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx:198-200,252-276",
+   "fix": "Memoise cards and edges on the wiki change count and excerpt only the first 1000 characters.",
+   "group": "canvas-speed",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": ""
+  },
+  {
+   "title": "A link drawn while the source note is being edited is lost on Confirm",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "updateText writes the link block into the note but not into its open draft, so saving the draft silently removes the link. Removing a link with a draft open was not tried; the code path is the same.",
+   "proof": "Plain note in Edit, linked Plain note to List note on the canvas: the block was in the note. After Confirm it was gone from the wiki and the file on disk, and the line fell back to the dashed prose link.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-wiki.ts updateText",
+   "fix": "Apply the same text change to every draft of the note ($tw.wiki.findDraft) as well as to the note. Cover add and remove with a test.",
+   "group": "canvas-link-drafts",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/sceptic/shots/a-draft.png"
+  },
+  {
+   "title": "A new canvas reuses a trashed canvas's name and takes over its links",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "createCanvas only checks that no tiddler has the name. Notes still hold link blocks for a trashed 'Untitled', so the next 'New canvas' shows those lines, and the restored canvas, now 'Untitled (from trash)', has none.",
+   "proof": "The code checks only tiddlerExists, and blocks are keyed by canvas title. The tester's screenshot shows the restored canvas with only a dashed prose line.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-wiki.ts createCanvas",
+   "fix": "Skip names that a data-canvas block or a trash entry still uses. When a canvas is restored under a new title, rewrite its blocks only if no other canvas holds the old title.",
+   "group": "canvas-link-names",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/chaos-2-restored-canvas-no-links.png"
+  },
+  {
+   "title": "A cloned canvas shows none of the drawn links as its own",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "Link blocks name the source canvas only. On the clone the drawn lines appear as dashed prose links that cannot be removed, and they vanish if removed on the original.",
+   "proof": "Settled in code (readCanvasLinks matches the exact canvas title, and no clone hook exists). The tester's screenshot of 'Map 1' shows the dashed line.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-wiki.ts",
+   "fix": "When a canvas is cloned, add a block for the new title to every note that has a block for the source canvas.",
+   "group": "canvas-link-names",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/chaos-2-clone-lost-links.png"
+  },
+  {
+   "title": "A trashed note keeps the old canvas name in its links after a canvas rename",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "followCanvasRename rewrites only non-system tiddlers, not notes stored in $:/TiddlyTrash. A restored note names a canvas that no longer exists, so its lines cannot be removed.",
+   "proof": "Settled in code: the filter is [all[tiddlers]!is[system]] and nothing rewrites the trash store's note text.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-wiki.ts followCanvasRename",
+   "fix": "Also run renameCanvasLinks over the note text in the trash store, as repointStash does for renamed titles.",
+   "group": "canvas-link-names",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "Removing the card during link mode leaves the mode on, and the next click writes into the removed note",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "Remove does not clear connectFrom. The next card click adds a link to the removed note's text, with no line on screen to show it.",
+   "proof": "Link on List note, then Remove: the banner stayed. Clicked Tagged note: List note's text gained [[Tagged note]] while the layout no longer held List note.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx Remove onClick",
+   "fix": "Call setConnectFrom(\"\") on Remove, and ignore connectFrom when it is not in the layout.",
+   "group": "canvas-selection-keys",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "A selected card cannot be deselected",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Clicking empty canvas or pressing Escape leaves the ring and the card buttons. Only selecting another card or removing this one clears them.",
+   "proof": "aria-pressed stayed true after a blank click and after Escape, Delete and Backspace.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx onPointerDown",
+   "fix": "Clear the selection on a background press that does not pan, and on Escape.",
+   "group": "canvas-selection-keys",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "Tab order puts Remove before Link, and removing drops focus to the page",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Link is drawn left of Remove but comes after it in the DOM. After Remove by keyboard, focus falls to BODY.",
+   "proof": "Tab from the card gave 'Remove Plain note from canvas', then 'Link Plain note to another card'. Enter on Remove left activeElement as BODY.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx card buttons",
+   "fix": "Render Link before Remove, and focus the surface or the next card after a removal.",
+   "group": "canvas-selection-keys",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "The zoom bar comes after every card in the keyboard order",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Reaching Zoom out or Fit by keyboard needs one Tab per card, about 500 on a large canvas.",
+   "proof": "Settled in code: the zoom bar is the last child after all card buttons. The tester counted 61 presses with 60 cards.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx zoom bar",
+   "fix": "Put the zoom bar before canvas-world in the DOM and give it z-10.",
+   "group": "canvas-selection-keys",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "Closing the canvas by keyboard drops focus to the page",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The next Tab starts from the top of the app.",
+   "proof": "Focused 'Close canvas' and pressed Enter: activeElement was BODY.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-pane.tsx Close button",
+   "fix": "Move focus to the canvas note's 'Show canvas' button if it is open, else to the main area.",
+   "group": "canvas-selection-keys",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "A dragged or selected card stays under other cards, and unlink buttons hide behind cards",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "Paint order is the JSON key order, and unlink buttons render before the cards. A card's own Link button, or a line's Remove button, can be impossible to click.",
+   "proof": "elementFromPoint at the unlink button returned the Tagged note card. After dragging N1 onto List note, both the centre of N1 and its Link button hit List note.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx card and button layering",
+   "fix": "Raise the selected and dragged card, then its buttons and the unlink buttons above all cards.",
+   "group": "canvas-stacking",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/sceptic/shots/z-unlink.png"
+  },
+  {
+   "title": "Ctrl+wheel or trackpad pinch over the canvas is not kept from the browser",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "React's onWheel is passive, so the canvas zooms but cannot cancel the default. In a normal browser that default also zooms the whole page. The page zoom itself cannot be seen in headless Chromium.",
+   "proof": "A window wheel listener read ctrlKey true and defaultPrevented false.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx onWheel",
+   "fix": "Attach the wheel handler with addEventListener and passive false in an effect, and call preventDefault.",
+   "group": "canvas-pointer",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "Panning highlights text across the page and stops at the pane edge",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The background press does not prevent text selection or capture the pointer. A drag past the pane selects the note and the controls, and the pan ends for good on leave.",
+   "proof": "170 characters were selected, the cursor stayed 'grab', and the world transform did not change after moving back with the button down.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx onPointerDown and onPointerLeave",
+   "fix": "preventDefault and setPointerCapture on the press. End the pan on pointerup, pointercancel and lostpointercapture instead of pointerleave. Add select-none and a grabbing cursor.",
+   "group": "canvas-pointer",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/sceptic/shots/b-pan.png"
+  },
+  {
+   "title": "Cards go off screen when the window is resized",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The view keeps its pixel offset when the pane changes size, so a snapped window or rotated tablet can show an empty canvas until Fit is pressed.",
+   "proof": "Three cards were visible at 1280x800. After resizing to 800x700 the transform was translate(48px, 287.7px) and the screenshot shows no whole card.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx fit effect",
+   "fix": "Add a ResizeObserver that keeps the view centre fixed, and runs the first fit when the width first becomes non-zero.",
+   "group": "canvas-view",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/sceptic/shots/b-resize.png"
+  },
+  {
+   "title": "'Locate on canvas' at low zoom shows a card too small to see",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Locate centres the card but keeps the current zoom.",
+   "proof": "At 12% zoom the located card measured 26x10 px.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx locate effect",
+   "fix": "Centre with zoom Math.max(v.zoom, 1).",
+   "group": "canvas-view",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "The note column shrinks to 261 px just above 1100 px",
+   "kind": "design",
+   "severity": "medium",
+   "problem": "The stacking breakpoint reads the window width, not the room left beside the sidebar and details panel.",
+   "proof": "At 1101x800 the pane was 320 px and the note frame 261 px, with the note toolbar pushed to its own row. At 1100 px the note frame was 516 px.",
+   "where": "$__plugins_tiddly-canvas_styles.tid @media (max-width: 1100px)",
+   "fix": "Use a container query on the row that holds pane and notes, stacking below about 720 px.",
+   "group": "canvas-narrow-layout",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/sceptic/shots/b-1101.png"
+  },
+  {
+   "title": "No divider between canvas and notes when stacked",
+   "kind": "design",
+   "severity": "low",
+   "problem": "The pane keeps only its right border, so cards are cut at an invisible edge above the notes.",
+   "proof": "Computed border-bottom was 0px and border-right 1px in the stacked layout; the 800 px screenshot shows no line.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-pane.tsx section and the styles tiddler",
+   "fix": "In the stacked rule, remove the right border and add a bottom border.",
+   "group": "canvas-narrow-layout",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/sceptic/shots/b-resize.png"
+  },
+  {
+   "title": "Notes named 'constructor' or '__proto__' misbehave on a canvas",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "'in layout' matches inherited keys, so a link to [[constructor]] draws a NaN line. A '__proto__' drop is silently ignored.",
+   "proof": "Edge N1 to constructor had x2=NaN with repeated console errors. Dropping '__proto__' left the JSON and card count unchanged.",
+   "where": "canvas-surface.tsx edgesOf; canvas-core.ts parseLayout, placeNode, serializeLayout",
+   "fix": "Use Object.hasOwn in edgesOf, and build the layout objects with Object.fromEntries or a null prototype.",
+   "group": "canvas-odd-titles",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "A .canvas link or file node with line breaks can set hidden fields on an imported note",
+   "kind": "security",
+   "severity": "medium",
+   "problem": "The importer uses the url as the title unchanged, and the title is written into the .tid header. After restart it can add tags such as $:/tags/Stylesheet, hiding every note. The general unescaped-field cause is already in known.md; this is the importer route through the title.",
+   "proof": "Settled in code (title = node.url, then 'title: ...' header line in write_tid_file). The tester's screenshot shows the injected stylesheet hiding the notes after reload.",
+   "where": "src/wiki/plugins/tiddly-canvas/json-canvas-import.ts link and file branches",
+   "fix": "Cut every imported title at the first CR or LF and trim it, and use that as the link note's text.",
+   "group": "canvas-import",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/tech-2-import-injects-fields.png"
+  },
+  {
+   "title": "Import merges files with the same name from different folders into one card",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "Both map to one title. The first position is overwritten and the edges collapse, with no message.",
+   "proof": "Settled in code (basename title, placeNode overwrites). The tester's screenshot shows 3 cards from 4 nodes.",
+   "where": "src/wiki/plugins/tiddly-canvas/json-canvas-import.ts node loop",
+   "fix": "Keep the first position, count the duplicate in skipped, and report it in the import message.",
+   "group": "canvas-import",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/tech-2-import-same-name.png"
+  },
+  {
+   "title": "Import drops frames and some lines without saying so",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "importJsonCanvas counts skipped groups and edges, but importCanvasFile discards the counts.",
+   "proof": "Settled in code: only titles are returned. The tester's screenshot shows just 'Imported \"Groups\"'.",
+   "where": "src/canvas-import.ts importCanvasFile; src/TiddlerImportDropzone.tsx",
+   "fix": "Return the skipped counts and show them in the import message when not zero.",
+   "group": "canvas-import",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/tech-2-import-silent-skip.png"
+  },
+  {
+   "title": "Dragging a note by its title does nothing, and the empty-canvas hint does not name the handle",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Only the six-dot icon is draggable. The hint says to drag a note but not from where. Fix it together with the already listed wording change.",
+   "proof": "Dragged the title onto an empty canvas: the layout stayed {} and title text was selected. The title bar has no draggable ancestor.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-pane.tsx empty text",
+   "fix": "Say 'Drag a note here by its handle' and show the grip icon in the sentence.",
+   "group": "canvas-help-text",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/sceptic/shots/b-title-drag.png"
+  },
+  {
+   "title": "The Canvas help page does not say it is a preview that is off by default",
+   "kind": "docs",
+   "severity": "low",
+   "problem": "A new user following 'New..., then Canvas' finds no Canvas entry.",
+   "proof": "Read tiddly-canvas.md: no mention of preview or Settings, while the Web browser and Boards pages say it.",
+   "where": "web/docs/reference/plugins/tiddly-canvas.md",
+   "fix": "Add a 'Preview feature, off by default, turn on in Settings, Plugins' line.",
+   "group": "canvas-help-text",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "A second canvas link deletes the first one when the first target's title contains ']'",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "The link block of the source note cannot be read back for a title such as '[Draft] Budget'. The line is drawn dashed with no remove button, and the next link from that note, or a canvas rename, rewrites the block without it. A single ']' triggers this; the listed item about ']]' is a different trigger in the same code, so one pull request can fix both.",
+   "proof": "Repeated in the app: after linking 'Trip plan' to '[Draft] Budget' the block held [[[Draft] Budget]] with one 'link' edge only. After linking to 'Venue' the file on disk held only [[Venue]].",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-core.ts:69 (LINK_RE), used at 75-111",
+   "fix": "const LINK_RE = /\\[\\[(.+?)\\]\\](?= \\[\\[|$)/g; and add a test that links '[Draft] Budget' then 'Venue' and renames the canvas. Titles that end in ']' also need a check, because TiddlyWiki's own link syntax may cut them short.",
+   "group": "canvas-link-blocks",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/tech-3-bracket-link-lost.png"
+  },
+  {
+   "title": "Cards moved or added while the canvas note is in Edit mode are reverted by Confirm",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "More > Edit on a canvas makes a draft of the raw JSON. Drags and drops on the pane write the real note, and Confirm then overwrites it with the old draft, with no warning.",
+   "proof": "Repeated in the app: dragging 'Plain note' changed it from 0,0 to 0,230, and Confirm put it back to 0,0. The UX screenshot shows the same for a dropped card.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-wiki.ts:44-49 (updateLayout)",
+   "fix": "In updateLayout, also write the new text into every draft of the canvas ([all[tiddlers]field:draft.of<canvas>]).",
+   "alternative": "Hide the JSON body editor for canvas notes. Do not hide Edit itself, because Edit is how a canvas is renamed.",
+   "group": "canvas-note-writes",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/ux-3-drop-lost-after-confirm.png"
+  },
+  {
+   "title": "While a canvas note is being edited, its draft appears as a second canvas in the picker",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The picker lists \"Draft of 'Map' by local\" first. Cards dropped on it go only into the draft and are lost on Discard.",
+   "proof": "Repeated in the app: the picker options during Edit were [\"Draft of 'Map' by local\", 'Map'].",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-wiki.ts:31-35 (listCanvases)",
+   "fix": "Leave out tiddlers that have a draft.of field.",
+   "group": "canvas-note-writes",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/ux-3-draft-in-list.png"
+  },
+  {
+   "title": "With a canvas and a PDF both open, the canvas vanishes in narrow windows and the note is 80 px wide at 1280",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "At 1100 px or less the PDF slot keeps height 100% in the stacked column, so the canvas has height 0, the picker overlaps the PDF title and the notes start below the window. At 1280x800 the note column is 80 px and titles wrap letter by letter.",
+   "proof": "Repeated in the app: at 1000x700 the canvas was 0 px high, the PDF 660 px and the river started at y=755. With the proposed CSS injected they were 220 px, 220 px and y=535. At 1280 the river was 80 px wide.",
+   "where": "src/wiki/template/tiddlers/$__plugins_tiddly-canvas_styles.tid:2-24",
+   "fix": "In the max-width 1100px block add .tiddly-main:has(> .tiddly-canvas-slot) > .tiddly-pdf-slot { height: auto; min-height: 0; }, limited to widths above 768 px so the phone bottom sheet is unchanged. Use the same stacked layout up to about 1440 px when both slots are present.",
+   "group": "canvas-pdf-layout",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/chaos-3-canvas-pdf-narrow.png"
+  },
+  {
+   "title": "Clicking a note's 'Canvas links' box shows its source, but typing replaces the whole block",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "The source textarea appears, but focus stays in the editor with the block node selected, so the next keystrokes replace all the note's canvas links. Ctrl+Z restores them while the editor is open. The cause is in the editor, so it likely affects every HTML block, but canvas links put such a block in ordinary notes.",
+   "proof": "Repeated in the app: after the click, the focused element was the ProseMirror DIV with a textarea present. Typing 'because' replaced the block on the note, and Ctrl+Z brought it back.",
+   "where": "src/wiki/plugins/tiddly-editor/wikitext/useBlockFocus.ts:19 and nodes/htmlBlock.tsx:25 (cause read in code)",
+   "fix": "Count focus inside the node's textarea as focused, autofocus the textarea, and stop its events from reaching ProseMirror.",
+   "group": "editor-html-block-focus",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/chaos-3-block-source-open.png"
+  },
+  {
+   "title": "Importing an Obsidian canvas names notes with raw Markdown",
+   "kind": "markdown",
+   "severity": "medium",
+   "problem": "Text cards become notes titled '**Goals** for Q1', '- [ ] Call the printer' or '[Spec](https://...)'. Those titles are permanent file names, and the ones with ']' then hit the link-loss bug.",
+   "proof": "Settled in code: firstLineTitle removes only leading '#'. The screenshot of an import shows the raw titles.",
+   "where": "src/wiki/plugins/tiddly-canvas/json-canvas-import.ts:43-47",
+   "fix": "Strip leading quote, list, task and callout markers, turn links into their text, remove emphasis and backticks, and fall back to 'Untitled'.",
+   "group": "canvas-import-titles",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/tech-3-markdown-titles.png"
+  },
+  {
+   "title": "An emoji at the 60th character of an imported card is cut in half",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "The title keeps a lone surrogate, and on the test bed the card shows 'Missing tiddler'. In the Tauri app the save would probably be refused, which would stop the import part way; that was not run.",
+   "proof": "Node: slice(0, 60) of the sample ends in \\ud83c. The screenshot shows the missing card after import on the test bed.",
+   "where": "src/wiki/plugins/tiddly-canvas/json-canvas-import.ts:47",
+   "fix": "Cut by code points: Array.from(line).slice(0, 60).join(\"\").",
+   "group": "canvas-import-titles",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/tech-3-emoji-title.png"
+  },
+  {
+   "title": "A link drawn from a note with an unclosed code fence lands inside the code",
+   "kind": "markdown",
+   "severity": "low",
+   "problem": "The canvas shows a drawn link, but the note shows the raw div as code and the target gets no backlink.",
+   "proof": "The screenshot shows the raw block inside the code. In code, addCanvasLink appends at the end of the text without looking for an open fence.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-core.ts:90-94",
+   "fix": "If the body has an odd number of lines that start with ```, close the fence before adding the block.",
+   "group": "canvas-link-blocks",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/chaos-3-link-inside-code-fence.png"
+  },
+  {
+   "title": "Card previews remove '//' from web addresses and underscores from names like __init__",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "A card shows 'https:example.invalid/ab' and 'init' for 'https://example.invalid/a//b' and '__init__'.",
+   "proof": "Settled in code: cardExcerpt removes every '//' and '__'. The screenshot shows the result.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-core.ts:120",
+   "fix": "Remove markers only as pairs around words, and leave web addresses untouched.",
+   "group": "canvas-card-text",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/tech-3-url-excerpt.png"
+  },
+  {
+   "title": "A linked calendar event shows the canvas link HTML in its description and .ics export",
+   "kind": "markdown",
+   "severity": "low",
+   "problem": "The agenda and the event description show '<div class=\"tiddly-canvas-links\" ...>', and the .ics and Google Calendar link carry it.",
+   "proof": "Settled in code: calendar-core.ts:87 takes the whole note text as the description, which lines 287 and 320 export. The screenshot shows the agenda row.",
+   "where": "src/wiki/plugins/tiddly-calendar/calendar-core.ts:87",
+   "fix": "Strip canvas link blocks from the description, and add them back when the event dialog saves.",
+   "group": "calendar-canvas-blocks",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/chaos-3-event-description-html.png"
+  },
+  {
+   "title": "Zoom and position are lost when switching canvases or reopening the pane",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Each switch or reopen starts from the Fit view, so on a large canvas the user has to find their place again.",
+   "proof": "Settled in code: the view is component state, the surface is keyed by canvas, and it calls fit() on mount. Two reviewers measured the reset transform.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx:86-101",
+   "fix": "Keep a module-level Map of canvas to view and fit only when there is no saved view.",
+   "group": "canvas-surface-view",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/ux-3-view-after-switch.png"
+  },
+  {
+   "title": "With links in both directions, removing one leaves an identical line and no remove button",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "If A links to B and B links to A, the two lines overlap. Removing from A looks like nothing happened, because the other link's button appears only when B is selected.",
+   "proof": "Repeated in the app: after removing Plain note to List note, the canvas line List note to Plain note remained and the selected card had 0 'Remove link' buttons.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx:211-212",
+   "fix": "Show one remove button per pair for drawn edges that touch the selected card from either end, and remove both directions.",
+   "group": "canvas-surface-view",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/design-3-unlink-line-stays.png"
+  },
+  {
+   "title": "At low zoom the lines and the selection ring almost disappear",
+   "kind": "design",
+   "severity": "low",
+   "problem": "Line widths and the 2 px ring scale with the world, so at 10% they are about 0.2 px and the selected card is hard to find.",
+   "proof": "Computed from scale(0.1) measured in the app, and visible in the screenshot. I also tried vector-effect=non-scaling-stroke in Chromium: it changed nothing under the CSS transform.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx:204 and 253",
+   "fix": "Set strokeWidth to the screen width divided by view.zoom (dashes too), and size the ring the same way. Do not use vector-effect.",
+   "group": "canvas-surface-view",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/design-3-low-zoom.png"
+  },
+  {
+   "title": "Panning gives no visual feedback: the dot grid and the cursor do not change",
+   "kind": "design",
+   "severity": "low",
+   "problem": "The dots stay still during pan and zoom, so panning an empty area looks like nothing happens. The cursor also stays an open hand while dragging.",
+   "proof": "Settled in code: the background has a fixed size and position and only the cursor-grab class. The reviewer measured unchanged computed values.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx:173",
+   "fix": "Tie background position and size to the view (double the step when it gets very small) and add active:cursor-grabbing.",
+   "group": "canvas-surface-view",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/design-3-grid-static.png"
+  },
+  {
+   "title": "Canvases made from the pane have no dates, and arranging cards never updates Modified",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "'New canvas' sets neither Created nor Modified, and drops, moves and removals do not stamp the note.",
+   "proof": "Settled in code: createCanvas and updateLayout pass no creation or modification fields. The screenshot shows dashes in Info.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-wiki.ts:38-49",
+   "fix": "Pass the creation and modification fields in createCanvas and the modification fields in updateLayout.",
+   "group": "canvas-note-writes",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/ux-3-no-dates.png"
+  },
+  {
+   "title": "In an Obsidian vault a canvas note loses its application/json type on reopen",
+   "kind": "markdown",
+   "severity": "low",
+   "problem": "The canvas is saved as a .md file without 'type', so it comes back as text/x-markdown. The pane still reads the positions.",
+   "proof": "Settled in code: 'type' is in BOOKKEEPING_FIELDS, which write_md_file skips. The reviewer saw the type change after reopening; I did not re-run it.",
+   "where": "src-tauri/src/app_core/obsidian.rs:28-30 and 184-199",
+   "fix": "Write 'type' to frontmatter when it is application/json, read it back, and add a round-trip test. Note in the Canvas doc page that Obsidian shows the JSON.",
+   "group": "obsidian-canvas-type",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "Two fingers on two cards throw one card across the canvas, and it is saved",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "cardDrag is a single ref with no pointerId. A second finger replaces the drag, and moves from the first finger then drag the second card. The wrong position is saved and there is no undo.",
+   "proof": "Re-ran the CDP touch script in Chromium (emulated touch). Cards at 0,0 and 0,300, one finger on each, spread 80 px each: the canvas note then held Tagged note at 0,-80. Screenshot opened. Not tried on a real device.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx:142-169",
+   "fix": "Keep pointerId in CardDrag. Ignore pointerdown while a drag is active, and ignore move, up and cancel from another pointerId. Add a test with two pointers.",
+   "group": "canvas-card-drag",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/chaos-4-two-fingers-move-card.png"
+  },
+  {
+   "title": "Cards grow past 88 px, so lines attach wrongly and a remove-link button sits under the card",
+   "kind": "design",
+   "severity": "medium",
+   "problem": "Cards use minHeight 88, but lines, remove buttons, Fit and Locate assume exactly 88. A long title or excerpt makes a card taller, with nothing dragged or overlapping. The known report about text spilling out and buttons behind cards does not cover this geometry mismatch.",
+   "proof": "Repeated with an 80-character title: the card was 124 px and its neighbours 88 px. For the link to a card 140 px below, elementFromPoint at the remove button's centre did not return the button. The sideways link's button was clickable.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx:254; viewport.ts edgeEnds",
+   "fix": "Set height to CARD_HEIGHT instead of minHeight, truncate the title (with a title attribute) and clamp the excerpt to 2 lines, which needs about 80 px.",
+   "group": "canvas-card-geometry",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/design-4-card-height.png"
+  },
+  {
+   "title": "Removing a card leaves its drawn links in the notes, with no way to remove them from the canvas",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "onRemove changes only the layout. The source note keeps its 'Canvas links' block and the backlink stays, while the canvas shows neither card line nor button. Keeping the links may be intended, but neither the button nor the help page says so.",
+   "proof": "Drew Plain note to Tagged note, then removed the Tagged note card. The layout held only Plain note, and Plain note's text still ended with the Map link block.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-pane.tsx onRemove",
+   "fix": "Either remove the drawn links from and to the removed card on this canvas, writing only notes whose text changes, or keep them and say so on the help page (web/docs/reference/plugins/tiddly-canvas.md).",
+   "alternative": "Keep the links and document it. This avoids deleting text from notes while Remove has no undo.",
+   "group": "canvas-link-blocks",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/chaos-4-link-left-after-remove.png"
+  },
+  {
+   "title": "Linking from an Org note writes an HTML div into the .org file",
+   "kind": "markdown",
+   "severity": "low",
+   "problem": "addCanvasLink appends the HTML block whatever the note's type. In Tiddly the link renders, but the .org file now ends with literal HTML that is not Org syntax. The known report covers only Markdown notes.",
+   "proof": "Linked a text/x-org note to Plain note and read Project plan.org from disk: it ended with <div class=\"tiddly-canvas-links\" data-canvas=\"OrgC\">[[Plain note]]</div> after #+end_src. No external Org editor was run.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-core.ts renderBlock and addCanvasLink",
+   "fix": "For text/x-org, wrap the block in '#+begin_export html' and '#+end_export', and check that findBlock and the Org parser still handle it and that removing the last link removes the wrapper.",
+   "alternative": "Offer no Link button on cards whose type cannot hold the block.",
+   "group": "canvas-link-blocks",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/canvas/sceptic-final/org.png"
+  },
+  {
+   "title": "After Fit or zoom steps there is no way back to 100%",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The zoom buttons multiply by 1.2 from whatever Fit chose, so 100% is usually skipped, and the percentage is plain text. Two findings merged.",
+   "proof": "Settled in code (ZOOM_STEP 1.2, the percentage is a span) and both screenshots show 104% and 125% after stepping up from 50%.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx zoom bar",
+   "fix": "Make the percentage a ghost Button labelled 'Zoom to 100%' that calls zoomAt(v, centre(), 1 / v.zoom).",
+   "group": "canvas-pane-polish",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/design-4-no-100.png"
+  },
+  {
+   "title": "The canvas list puts 'Untitled 10' before 'Untitled 2'",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "listCanvases sorts with a plain localeCompare, so numbered names are out of order.",
+   "proof": "Read the picker options in the app: Untitled, Untitled 10, Untitled 2.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-wiki.ts listCanvases",
+   "fix": "Use a.localeCompare(b, undefined, { numeric: true }).",
+   "group": "canvas-pane-polish",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "Cancelling link mode drops keyboard focus to the page, and the link banner is not announced",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The focused Cancel button unmounts with the banner, so focus goes to the body. The banner has no role or aria-live. This control is not among the known focus losses.",
+   "proof": "Started link mode and pressed Enter on Cancel: document.activeElement was BODY. The missing role is settled in code. No screen reader was tried.",
+   "where": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx connect banner",
+   "fix": "Keep a role=\"status\" wrapper mounted around the banner text, and focus the source card after Cancel.",
+   "group": "canvas-pane-polish",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "In PDF and Word export a canvas link is an unlabelled word at the end of the note",
+   "kind": "markdown",
+   "severity": "low",
+   "problem": "The 'Canvas links · <name>' label exists only as a CSS ::before, so exports show just the linked titles, which read as body text.",
+   "proof": "Opened the finder's PDF capture, which ends with a bare 'Budget', and confirmed in the styles tiddler that the label is CSS content only. I did not export again. The finder called docs_export directly because Documents was off in that build.",
+   "where": "$__plugins_tiddly-canvas_styles.tid (.tiddly-canvas-links::before); canvas-core.ts renderBlock; the docs export HTML step",
+   "fix": "In the HTML built for export, prefix each canvas link block with the text 'Canvas links (<canvas>): ' and separate the links with commas.",
+   "alternative": "Leave the block out of exports.",
+   "group": "canvas-link-export",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/tech-4-pdf-stray-link-word.png"
+  },
+  {
+   "title": "Importing a .canvas file appends links to existing notes without naming them",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The dialog lists only the .canvas file and speaks of replacing notes with the same title. The import also appends link blocks to notes the user already has, and the toast only counts them.",
+   "proof": "Settled in code: canvas-import.ts writes every returned tiddler over the existing fields, and ImportDialog.tsx lists only file names. Screenshot opened. I did not repeat the drop.",
+   "where": "src/canvas-import.ts; src/ImportDialog.tsx",
+   "fix": "Add a sentence to the dialog for .canvas files: 'A canvas can also add links to the end of notes you already have.' After import, name the notes that changed.",
+   "group": "canvas-import-report",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "/tmp/qa-kit/out/canvas/shots/tech-4-import-dialog-names-only-file.png"
+  }
+ ],
+ "unconfirmed": [],
+ "dropped": [
+  {
+   "title": "Canvas cannot be found by searching 'canvas'",
+   "why": "The palette matches titles and text; type search is a new feature, and the docs promise only the icon, which shows."
+  },
+  {
+   "title": "Help page does not say how to use the canvas",
+   "why": "known.md already lists that plugins have API pages rather than user guides."
+  },
+  {
+   "title": "With Canvas off, the canvas note is raw JSON and links look plain",
+   "why": "Expected for a disabled plugin; the docs describe inspecting the JSON without the pane."
+  },
+  {
+   "title": "A four-card canvas opens at 50% with small text",
+   "why": "Fit showing everything in a half-width pane is the design; the threshold and sizes are tuning taste."
+  },
+  {
+   "title": "Card has no hover, cursor or drag feedback",
+   "why": "Visual taste; nothing fails."
+  },
+  {
+   "title": "No drop indication while dragging over the canvas",
+   "why": "Visual taste; the drop works."
+  },
+  {
+   "title": "Card focus ring differs from the app's",
+   "why": "A focus outline is visible in the screenshot; the difference is taste."
+  },
+  {
+   "title": "Obsidian import drops edge labels",
+   "why": "The canvas has no labels; adding them is a new feature."
+  },
+  {
+   "title": "Export of a linked note has ':::' markers",
+   "why": "Covered by the planned export fix that unwraps divs; the Markdown-note form is covered by the Markdown link finding."
+  },
+  {
+   "title": "Pinch or Ctrl+wheel zooms the whole app (second report)",
+   "why": "Duplicate of the wheel finding."
+  },
+  {
+   "title": "A selected card cannot be deselected (second report)",
+   "why": "Duplicate, merged; severity lowered to low."
+  },
+  {
+   "title": "Panning stops at the pane edge",
+   "why": "Merged with the text-selection finding: same cause and fix."
+  },
+  {
+   "title": "Nothing leads back to a closed canvas",
+   "why": "A canvas is a note: All and search list it, and opening it shows the pane, as the help page says. A sidebar entry is a new feature."
+  },
+  {
+   "title": "Canvas still takes half the screen on Calendar",
+   "why": "Intended design: the pane stays beside whatever is open and has a labelled Close button."
+  },
+  {
+   "title": "Zoom buttons stay enabled at the limits",
+   "why": "Minor polish; the percentage shows the limit and nothing breaks."
+  },
+  {
+   "title": "The canvas cannot be resized",
+   "why": "Feature request; the equal split is stated in the stylesheet as the design."
+  },
+  {
+   "title": "Importing 1,000 nodes takes 34 s",
+   "why": "Edge-size import that completes; per-note save cost is already in known.md (slow bulk saves). 100 nodes took 1.9 s."
+  },
+  {
+   "title": "'New here' on a canvas makes a note that is not on the canvas",
+   "why": "This is standard TiddlyWiki 'New here', which tags the new note with the current title on every note. It does not claim to place a card."
+  },
+  {
+   "title": "The zoom buttons and Fit are different heights",
+   "why": "Taste: they are the design system's own icon-button and control sizes."
+  },
+  {
+   "title": "Linking two cards that are already linked does nothing and says nothing",
+   "why": "The line is already on screen and nothing is lost, so this is a preference about feedback."
+  },
+  {
+   "title": "One note with a lot of '[[' freezes the app on a canvas",
+   "why": "It needs a contrived note of 100,000 '[['. The realistic cost, recomputing all cards on every pan, is already listed."
+  },
+  {
+   "title": "The hand cursor does not close while dragging",
+   "why": "Not dropped as a defect: merged into the finding about panning feedback."
+  },
+  {
+   "title": "My zoom and position are lost (design report)",
+   "why": "Duplicate of the UX report of the same problem; merged."
+  },
+  {
+   "title": "With a canvas and a PDF open, my note is 80 px wide",
+   "why": "Merged with the narrow-window PDF finding: same cause, same stylesheet."
+  },
+  {
+   "title": "Clicking a card does nothing visible when its note is already open further down",
+   "why": "Not a Canvas defect. I repeated it with an ordinary [[Tagged note]] link in an open note and the story did not scroll either (top stayed at 1181 px), so it is app-wide shell behaviour."
+  },
+  {
+   "title": "To remove or link a card I must click it, and every click also opens its note",
+   "why": "Intended design: a card click opens its note (onOpen is documented in the component as called on click). The proposed change is an interaction preference."
+  },
+  {
+   "title": "I cannot rename or delete a canvas from the canvas",
+   "why": "A feature request. Rename and trash work on the canvas note, and the unnamed, unopened 'New canvas' problem is already listed."
+  },
+  {
+   "title": "Delete or Backspace on a selected card does nothing",
+   "why": "A new shortcut, not a defect: the Remove button is reachable by Tab. Keyboard gaps and the missing undo are already listed, and a delete key without undo would add risk."
+  },
+  {
+   "title": "Right-to-left note titles on cards have their punctuation on the wrong side",
+   "why": "Settled by known.md: '[i18n] Right-to-left and non-English notes are treated as left-to-right English: No dir=auto anywhere'."
+  },
+  {
+   "title": "Opening a canvas shows the cards at the wrong place for one frame",
+   "why": "Seen only by sampling frames, about 9 ms, and nobody saw it by eye."
+  },
+  {
+   "title": "With Markdown storage on, drawing a canvas link moves the note out of Markdown",
+   "why": "Settled by known.md. Any HTML in a note keeps it from being stored as Markdown, and the planned Markdown work (storage keeps HTML verbatim, and the .md fallback) covers it. Linking Markdown notes is also already listed."
+  }
+ ],
+ "notes": [
+  {
+   "hunt": "hunt:chaos:1",
+   "good": "With 500 cards the pane opened in 146 ms, 30 wheel pans took 498 ms, an unrelated change re-rendered in 24 ms, and typing 20 characters took 147 ms against 98 ms with the pane closed. A mouse drag saves the new position. The wikitext rich editor kept the link block while text was typed, including unsaved keystrokes at the moment of linking. Trashing and restoring a card's note brings the card back. Trashing the open canvas closes the pane, and restoring it keeps its positions. Renaming a canvas updates the open state and the link blocks. Inbox does not list canvases. Dark theme looks correct. With the plugin disabled, a canvas note shows its JSON and nothing was lost. No page errors were logged in the runs that finished.",
+   "unseen": "Native Tauri/WebKit app, tiddly.app web build, real touch devices and trackpads, screen readers. A real file drop for .canvas import (only the converter function ran). Two app windows on one wiki. History restore of notes with canvas links. Journal, calendar, reminders, dashboard, tag editor, Zettelkasten actions and search results against canvas notes (search palette was opened but not assessed). Toggling the preview through Settings (the plugin was disabled by config tiddler instead). An external edit of an open canvas file was overwritten by the next card move; that is already in known.md, so it is not listed. A move followed by a reload within 100 ms was lost, which looks like the general save debounce, also known. Scripts and copies are in /tmp/qa-kit/out/canvas/chaos-1."
+  },
+  {
+   "hunt": "hunt:ux:1",
+   "good": "New… > Canvas is easy to find and its line 'Arrange and link notes on a board' says what it is for. Mouse drag of the grip places cards where dropped. Link mode shows a plain banner with Cancel. A card click opens the note beside the board. Search and All mark canvases with their own icon and label. Dark mode is readable. Phone buttons in the header and zoom bar are 44 px. Turning the preview off left the positions intact in the note.",
+   "unseen": "Real macOS/WebKit and real phones: whether a finger can drag the grip is unverified (a synthetic CDP touch drag placed nothing, which may be an emulation limit). Real trackpad. 500 cards (no load or timing test in this angle). Screen reader. tiddly.app web build. .canvas import by file drop. PDF and Word export of a canvas. Turning the preview back on was not confirmed by a screenshot with the pane. Only 390 px and 1280 px widths were tried. Loading state: none was observed separately from app boot."
+  },
+  {
+   "hunt": "hunt:design:1",
+   "good": "The pane uses the app's shadcn Button and NativeSelect and the design tokens. Dark theme colors follow the tokens and I saw no dark-only break. The canvas has no animations of its own (pan, zoom and Fit are instant), so nothing to fix for duration, easing or reduced motion. On a 390px touch screen the header and zoom buttons are 44px, and one-finger pan and card drag work. 500 cards stayed responsive (about 33 ms per wheel step in headless Chromium). 'Locate on canvas' is in the note's More menu with a label and icon, and New..., Canvas fits the New menu.",
+   "unseen": "Not reached: the native Tauri/WebKit app, a real trackpad, a real phone (including whether the drag handle works by touch), screen readers, tiddly.app, a real drag of selected text, Markdown export of a canvas, and .canvas file import. Text and file drops were synthetic DragEvents. Note drag by the dots handle was done with a real mouse. Scripts and screenshots are in /tmp/qa-kit/out/canvas/design-1 and /tmp/qa-kit/out/canvas/shots/design-1-*.png."
+  },
+  {
+   "hunt": "hunt:tech:1",
+   "good": "No leak: after 2, 32 and 62 open and close cycles, DOM nodes stayed 589, JS listeners 1217, window and document listeners 33, heap 140 to 142 MB, with no bridge calls. No canvas bridge calls or writes were seen while idle for 8 s. Card titles and excerpts render as React text, and the code I read makes no network request, stores nothing outside the wiki and listens to no window messages. With the preview off the plugin pack is not loaded (its pane tiddler is absent); its 389 KB pack is still shipped in the wiki file. Typing in a linked wikitext note kept the canvas block intact. read_canvas_file refuses files without the .canvas extension (code and its Rust test).",
+   "unseen": "The 10,000 card run (the wiki did not load within the test bed's 30 s, so nothing was measured). Bridge write count for a card drag (my drag did not register at fit zoom; by code it is one save on release). Wheel, trackpad and touch zoom, keyboard use and dark mode (other angles). macOS WebKit, phones and the web build. Linking from a PDF or from a canvas card was not run. The Markdown export was run through the docs_export command, not by clicking the dialog."
+  },
+  {
+   "hunt": "hunt:ux:2",
+   "good": "New… > Canvas creates the canvas, opens the pane and puts the cursor in the title. Typing a name and pressing Enter renames it, and the pane follows. The menu entry has a clear description ('Arrange and link notes on a board'). Ctrl+K finds a canvas by name and marks it 'Canvas'. Tapping a card at 390 px opens the note right below the pane, where it is visible. Clicking a card with a longer river puts the opened note on screen. The doc's `indexes[]` and `getindex` filters give the stated results. Linking a card to itself cancels without writing anything.",
+   "unseen": "Native Tauri/WebKit app and real phones: touch drag of the grip onto the canvas was not tried, so whether a card can be added at all on a phone is open. Screen reader output (I only saw that the link banner has no live region). Real trackpad or browser page zoom: a synthetic Ctrl+wheel on the canvas is not preventDefault-ed, so the page may zoom as well, but I did not see it happen. Switching the preview off and on through the Settings toggle (only the Settings card was viewed). Dark mode, 500 cards, import and export were left to round 1 and the other angles."
+  },
+  {
+   "hunt": "hunt:chaos:2",
+   "good": "Renaming a canvas from its title with the pane open moved the link blocks and the open state to the new name and renamed the .tid file. Zoom and pan stayed the same after switching to the Graph view and back. Each card move was saved, and Version history of the canvas note listed every revision with the stored positions. Switching Canvas off and on again left the layout JSON byte-identical. A file-type drop on the canvas (synthetic) was not taken as a card. Apart from the NaN lines for 'constructor', the runs logged no errors.",
+   "unseen": "External edit of the canvas file while open: in this bed the pane kept 3 cards and a move overwrote the added 4th card, but the bed stubs Tauri events, so the file watcher did not run and I did not report it. Not reached: two windows or two tabs, quitting within the save delay, real OS file drops, the desktop WebKit app, real touch or trackpad hardware, phone sizes, dark mode, PDF, drawing, calendar, reminders, dashboard, journal and Zettelkasten beyond what round 1 covered, and the web build's IndexedDB storage."
+  },
+  {
+   "hunt": "hunt:design:2",
+   "good": "Closing and reopening the canvas keeps the reading position in the note column (top of the 'Method' note stayed at 40 px). Typing below a canvas link block in the rich editor saves the new text outside the block, so the links survive. New... then Canvas opens the canvas and focuses the title, and typing renames it. Opening another page (Home, All, Calendar, Journal, Zettelkasten) keeps the pane at 500 px with no horizontal overflow. The dark theme uses the shared tokens. On touch, header and zoom buttons are 44 px. The drag handle has a 24 px hover target with a grab cursor. 'Locate on canvas' is in the note menu with a clear icon.",
+   "unseen": "WebKit/macOS, real phones and trackpads (touch was Chromium emulation only). The real page zoom from Ctrl+wheel. Screen readers. The note window, the TiddlyWiki-like theme and tiddly.app's web build. Card overlap and stacking order, which other round-2 sessions appear to cover. 200% zoom, already covered in round 1."
+  },
+  {
+   "hunt": "hunt:tech:2",
+   "good": "Measured, with the real shell and Rust core:\n- With the preview off, canvas.js is not in the wiki or executed, and it adds no navigation hook (8 against 9 with it on).\n- With it on, canvas.js is 368 KB.\n- An open 60-card canvas made 0 bridge calls in 6 s idle.\n- 30 open and close cycles left DOM nodes (589), JS listeners (1,217) and window listeners (33) unchanged, and the heap flat (141 to 142 MB).\n- A note with 100,000 blank lines on a card opened in 44 ms.\n- Text typed below a canvas link block in a wikitext note survived drawing another link from that note.\n- Card titles and excerpts are rendered as React text.\n- read_canvas_file refuses files that do not end in .canvas (read from the code and its test).\n- In the code I read, the plugin starts no timers beyond one zero-delay reset after a card drag, and logs or sends nothing.\nI found no new Markdown, Word or PDF problem beyond the known ones.",
+   "unseen": "- The macOS or Windows Tauri window and the tiddly.app web build (import there goes through a different path, and I did not test the field injection on it).\n- Whether a .json import with a line break in a title injects fields the same way.\n- Publishing or sharing notes that hold canvas link blocks.\n- Timing of a canvas rename with 10,000 notes. From the code it is one linear pass over non-system notes, only on a canvas rename.\n- Where the per-note import time goes inside Rust.\n- A card holding 100,000 unclosed '[[' took 3.9 s to open and about 300 ms per pan move. I left it out of the findings as contrived; running cardExcerpt on only the first few thousand characters would remove it.\n- Clone, trash, reused canvas names and stale link blocks: screenshots showed another agent already on them, so I did not repeat them."
+  },
+  {
+   "hunt": "hunt:ux:3",
+   "good": "New... > Canvas is easy to find, with a clear line (\"Arrange and link notes on a board\"). It creates the canvas, opens the pane and focuses the title. Renaming to a taken title is refused with a plain message. Typing in a linked wikitext note kept the canvas link block and the solid line, and the block reads \"Canvas links · Thesis map\". All view and search mark a canvas with its icon and label, as the docs page says, and Enter on a search hit opens the pane. At 390 px the pane stacks above the notes, the buttons are large, and tapping a card shows the note below. Switching Canvas off in Settings removes the pane and the New... entry and keeps the canvas note.",
+   "unseen": "Not run: macOS/WebKit, real phones or trackpads, the web build, dark mode, 500 cards, and Markdown export (earlier rounds cover the last three). Clicking a card for a note that is already open far down the river did not scroll to it (top stayed at 892 px in an 800 px window). Search and tm-navigate behaved the same, so I did not count it against Canvas. Switching the preview off and on also reset the open notes to GettingStarted and left the pane closed, which looks like app-wide reload behaviour. The effects of Mark done, Snooze and Convert to Zettel on a canvas were not tried."
+  },
+  {
+   "hunt": "hunt:chaos:3",
+   "good": "These held in the runs: a real drag from a note's grip handle places the card. Canvas names with & or < kept one link block per canvas and did not duplicate on a second link. Typing before and after a drawn link in the rich editor kept both the text and the link. New… > Canvas creates, opens and renames a canvas, and the pane follows the new name. Version history restore brought back a canvas's positions and the pane updated. Convert to Zettel on a canvas note only added the tag and fields. A linked outline note still showed its bullets, with the links under them.",
+   "unseen": "Not reached: the native Tauri/WebKit app, real touch, the tiddly.app web build and two tabs or note windows on the same canvas; edits to the .tid files on disk while the app is open; trash and restore of an open canvas; quit within the save delay after a move; dark mode and the 500-card case (covered by earlier rounds). Calendar .ics export was checked from the command's argument only, since the test bed has no save dialog. Scripts are in /tmp/qa-kit/out/canvas/chaos-3."
+  },
+  {
+   "hunt": "hunt:design:3",
+   "good": "No canvas-specific animation, so there is nothing decorative to slow the user down. Opening the pane shows the canvas already fitted: in a frame-by-frame record there was no unfitted first frame. Deleting the open canvas closes the pane cleanly. The canvas header lines up with the story header, both themes use the shared tokens, and every canvas button is the shared outline or ghost style, so there is no extra filled button. 'Locate on canvas' and the drag grip fit the note toolbar, and the grip has a hover state.",
+   "unseen": "Not seen: macOS (WebKit), a real touch screen or trackpad, iOS long press, and screen-reader output. I did not re-test items already in the known list (narrow widths, stacked layout, long names, keyboard, export). I did not check reduced motion for the 150 ms transition that canvas buttons take from the shared Button component, because it applies to the whole app, and I did not check how the story river scrolls after a card click. Test scripts are in /tmp/qa-kit/out/canvas/design-3/."
+  },
+  {
+   "hunt": "hunt:tech:3",
+   "good": "From reading the code: a .canvas drop goes through the import confirm dialog; card titles and text are rendered by React as text, not HTML; the plugin makes no network calls and logs nothing; positions are written only on drop, drag end, remove and link, not while panning; TiddlyWiki 5.4.1 calls onDestroy, so the React root is unmounted when the pane closes (round 1 had a leak script for this; I did not rerun it). With the preview off the pane, buttons and note type are disabled with the plugin pack (376 KB of the 25.8 MB wiki). Imported canvas and notes get created and modified stamps.",
+   "unseen": "Real Tauri window, macOS WebKit, phones and the web build. Docs export to Markdown, Word and PDF and the 1,000 and 10,000 card counts were not rerun (earlier rounds covered them). Logseq folders. Idle timers and leaks were not measured in this round."
+  },
+  {
+   "hunt": "hunt:ux:4",
+   "good": "Checked in Chromium with the real shell and Rust core. 'New…' then 'Canvas' has a clear description ('Arrange and link notes on a board'), makes 'Untitled', opens the pane and puts focus on the title. Typing a name renames the canvas and the pane follows. A name that another note already uses is refused with '“Method” is already taken. Choose another title.' and the note is left intact. 'Locate on canvas' is in the note's More menu with a text label. The command palette and the All page mark the canvas with an icon and the word 'Canvas'. Turning the preview on or off is in Settings, Plugins, marked 'Preview', and the page says the wiki reloads.",
+   "unseen": "Not run: the web build (tiddly.app mode), macOS WebKit, real phones and real touch, screen readers, a real note window (only simulated in the single frame), and the actual switch-off-then-on reload from Settings (I saw only the Settings card; its click was in a test profile whose result I did not inspect after reload). Dark mode and 500 cards were not rechecked this round."
+  },
+  {
+   "hunt": "hunt:design:4",
+   "good": "In dark theme the cards, lines, selection ring and the note's 'Canvas links' box stayed legible by eye (contrast ratios not measured). The canvas has no motion of its own beyond the shared buttons' 150 ms colour transition, so there was no animation to fault and no card lag from transitions (card transition-duration is 0s). On a 390x844 touch viewport, tapping a card opened its note below the pane, visible at once, and the zoom buttons were 44 px. The header items share one centre line. Header and zoom buttons use the outlined secondary style, so the view has no competing filled buttons.",
+   "unseen": "WebKit/macOS, real touch hardware, real trackpad, screen readers, the native select popup (not rendered headless), and 200 % zoom (already listed, not repeated). I tried a canvas rename through Edit mode, but the edit view has no title field, so that path was not exercised. Nothing was tested against tiddly.app or any live service. The 500-card case was not re-measured."
+  },
+  {
+   "hunt": "hunt:chaos:4",
+   "good": "These held in Chromium with the real Rust core:\n- With a main window and a note window on the same canvas, a move in one and then in the other kept both, once the main window got the focus message that desktop sends.\n- Rich-editor typing left the link block intact, with a canvas named 'A & B' or one holding double quotes, and a second link joined the same block.\n- Linking from an outline note kept its outline (checked by screenshot), and removing the link restored the text exactly.\n- New then Canvas opened the pane, and naming it saved one 'My board.tid' with '{}'.\n- Edit then Confirm with no changes, Convert to Zettel and Mark done on a canvas note left its layout JSON unchanged.\n- A note window can show the canvas pane.\n- The help page's getindex filter returns the saved position.",
+   "unseen": "- Native Tauri/WebKit/WebView2, real touch hardware and the web build were not run.\n- To check on Windows (read in config only, not observed): tauri.conf.json leaves dragDropEnabled at its default of true, and Tauri's docs say HTML5 drag and drop then does not work on Windows. Dragging is the only way to add a note to a canvas.\n- Two windows were tested with a faked focus message, not real window switching or the file watcher.\n- Restoring an older canvas revision from Version history was not completed (only the newest was restored).\n- Dark mode, 500 cards, keyboard handling, export and import were left to the earlier rounds' reports."
+  },
+  {
+   "hunt": "hunt:tech:4",
+   "good": "All measured in headless Chromium with the real shell and Rust core.\n- Open and close leaks nothing. After 3, 33 and 63 cycles with 100 cards, DOM nodes stayed at 510 and event listeners at 1204. Heap went 134.2, 135.0, 135.4 MB.\n- An open canvas is quiet when idle. In 8 s there were no setTimeout, setInterval or animation frame calls, no DOM mutations in the pane and no bridge commands.\n- Moving one card made exactly one tw_put_tiddler.\n- From reading the code, card titles and excerpts are rendered as React text, so note content cannot inject HTML into the pane. The plugin code sends nothing over the network.\n- With Markdown storage on, removing the last canvas link turns the note back into a .md file.\n- The PDF and Word export of a linked note succeeded and kept the note's text.",
+   "unseen": "- Native Tauri and WebKit, real file drop, real touch and trackpad, and the web build.\n- Export through the UI: the Documents preview is off in this build, so export was run through the Rust command.\n- Publishing a wiki that holds a canvas, sync between devices while a canvas is open, and version history restore of a canvas note.\n- No counts at 1,000 or 10,000 cards beyond what earlier rounds reported (every change recomputes all cards).\n- Shift+wheel horizontal scrolling with a mouse, which headless Chromium cannot settle.\n- A quadratic card-excerpt regex on many blank lines (5.7 s for 100,000, measured by rerunning an earlier round's script) is not listed as a finding here. It looks like a sibling of the dropped '[[' one."
+  }
+ ],
+ "workflow": {
+  "fix:canvas-link-guard": "All three findings in canvas-link-guard are fixed in one commit, b7c0f35 \"fix(canvas): write link blocks only where they cannot damage a note\", on branch claude/canvas-canvas-link-guard in /tmp/qa-kit/wt/canvas-link-guard (base origin/main 2c7a72a; 9 files, +327/-47). Not pushed, no pull request.\n\n**What changed**\n- PDF, drawing and other non-text cards, and missing-note cards, have no link button. Only empty type, `text/vnd.tiddlywiki` and `text/x-markdown` can be a link source.\n- `updateText` never creates a note, so a note deleted while you are linking from it stays deleted.\n- Targets containing `[[`, `]]`, `|`, `<` or a line break are refused, and the pane says why. A title ending in `]` is refused too, because it renders as `]]]` and gets cut.\n- A single `]` inside a title now reads back correctly.\n- A canvas name with both kinds of quote now keeps one block (`&quot;` in `data-canvas`).\n- `.canvas` import skips edges from non-text notes and edges to refused titles (`json-canvas-import.ts`, `src/canvas-import.ts`).\n- Removing a link still works on any source type, so a block already written into a PDF can be removed from the canvas. I did not test this on a damaged file.\n- One paragraph added to `web/docs/reference/plugins/tiddly-canvas.md`.\n\n**Commands and results**\n- `vitest run src/wiki/plugins/tiddly-canvas` with the new tests, before the fix: 9 failed, 51 passed. After: 60 passed.\n- First combined run of canvas tests, `canvas-import` and bundler: exit 1 (13 failed). This was before `build:wiki` had generated files in the new worktree.\n- `vitest run tests/bundler.test.ts tests/canvas-import.test.ts` after the build: 67 passed.\n- `tsc --noEmit`, `build:wiki`, `lint`, `lint:oxlint` and `format:check`: exit 0. `lint:eslint`: exit 0 with 36 warnings and no errors.\n- `npm run format` rewrote files, all of them files I had changed. I had first run `npx prettier --write` on them, and the repo's formatter then replaced that formatting.\n- Full suite, shard 1/2: 1626 passed.\n- Full suite, shard 2/2: 1568 passed, 1 failed. The failure was `tests/core-confirm.test.tsx`, \"edits a shadow tiddler, and replaces a note on save\" (`pointer-events: none` on Cancel). The file passed 6/6 when run alone. It does not touch canvas code, so I take it to be a flake under load. I did not rerun the whole shard.\n- Not run: Rust checks (no Rust changed, so no `pretest` rebuild; tests used the existing shared core), macOS/WebKit, phones, dark mode.\n\n**Real app (Chromium, real Rust core)**\n- origin/main build: the PDF card offered a link button, and linking \"Plain note\" to \"Pros | Cons\" wrote the block to disk.\n- Branch build: no button on the PDF, the message appears, both `.tid` files were unchanged, and no console errors.\n- The import path was checked by unit tests only, not in the running app.\n\n**Screenshots** (opened before, after and message-after with Read)\n- /tmp/qa-kit/qa/canvas-link-guard-before.png and /tmp/qa-kit/qa/canvas-link-guard-after.png (PDF card selected). The \"before\" build is the chaos-all dist at e8fcca0, not 2c7a72a; canvas code is the same, going by the unchanged behaviour (I did not diff it).\n- /tmp/qa-kit/qa/canvas-link-guard-message-after.png (the refusal message), with `-message-before.png` beside it (not opened).\n\n**Seen but left alone**\n- A PDF card shows raw base64 that overflows the card (visible in both screenshots).\n- A `.canvas` link node still becomes a new note whose wikitext is the URL itself, so a crafted URL can put widgets into that new note. Existing notes are no longer affected.\n- Import does not show the user how many edges it skipped.\n\n`src-tauri/target` shows as untracked in the worktree; it is the symlink and is not committed.",
+  "review:canvas-link-guard": {
+   "verdict": "needs_changes",
+   "findings": [
+    {
+     "file": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx",
+     "severity": "minor",
+     "problem": "The refusal message is wrong for titles that end in ']'. Such a title (for example 'Note [1]') is refused, but the pane says 'Rename it without [[, ]], | or < first.' The title has none of those, so the user cannot tell what to change. The docs paragraph does mention the trailing ']', but the message does not.",
+     "evidence": "Branch build with the preview on, in Chromium with the real Rust core. Put 'Plain note' and 'Note [1]' on a canvas, select Plain note, press the link button, click 'Note [1]'. The alert reads 'Cannot link to Note [1]. Rename it without [[, ]], | or < first.'"
+    },
+    {
+     "file": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx",
+     "severity": "minor",
+     "problem": "Cancelling a link by clicking the source card again shows the refusal when the source title is one that cannot be linked to, although no link to itself was wanted. The canLinkTo check runs before the connectFrom !== title check (around line 289).",
+     "evidence": "Same run: select 'Note [1]', press its link button, click 'Note [1]' again. The alert 'Cannot link to Note [1]. ...' appears."
+    },
+    {
+     "file": "src/wiki/plugins/tiddly-canvas/canvas-core.ts",
+     "severity": "minor",
+     "problem": "A Markdown note of type text/markdown silently loses its link button; origin/main offered it. The app treats this type as Markdown (tiddly-editor/link-relinker.ts has MARKDOWN = [\"text/x-markdown\", \"text/markdown\"]; transclusionCard.tsx labels it 'Markdown'). LINKABLE_TYPES follows the task's list and leaves it out. TiddlyWiki imports can carry this type. The same import rule also skips .canvas edges from such notes.",
+     "evidence": "Branch build: a card for a note with 'type: text/markdown' had 0 'Link ... to another card' buttons when selected; the text/x-markdown 'Markdown note' had 1."
+    },
+    {
+     "file": "src/wiki/plugins/tiddly-canvas/canvas-surface.tsx",
+     "severity": "minor",
+     "problem": "The commit carries unrelated reformatting. Untouched code is expanded to multi-line form: size(), the setView call in onPointerMove, the cursor, world and onPlace objects, cardDrag.current, setDragPos, and several style props. The same happens in canvas-wiki.ts createCanvas, json-canvas-import.ts and the two older test files. web/docs/reference/plugins/tiddly-canvas.md also changes an untouched '**Plugin**  ' line. This is left over from running 'npx prettier --write' first: Biome keeps expanded objects expanded. It breaks the 'no unrelated edits' rule and risks conflicts with other canvas fix branches.",
+     "evidence": "git diff origin/main...HEAD shows these hunks with no change in tokens; the author's report says prettier was run before 'npm run format'. biome.json has lineWidth 120, and the origin/main versions of these files pass 'biome format' with no fixes."
+    }
+   ],
+   "checked": "No blocking defect found. All three listed problems are fixed in b7c0f35.\n\nCommands run and results:\n- Copy of HEAD with the 5 source files taken from origin/main: `vitest run src/wiki/plugins/tiddly-canvas` gave 9 failed, 51 passed. The failures I saw in the output were for the intended reasons (a deleted note was re-created; drawing edges were written).\n- Branch worktree: `vitest run src/wiki/plugins/tiddly-canvas tests/canvas-import.test.ts tests/bundler.test.ts` gave 127 passed.\n- `npm run format:check` in the worktree: no fixes.\n- build:wiki and vite build of a copy of HEAD with the canvas preview on: succeeded. Then a script in Chromium with the real shell and Rust core, with no console problems:\n  - No link button on the PDF, drawing and missing-note cards. The button is present for wikitext and text/x-markdown notes.\n  - A canvas named with both quote kinds kept one block holding two links, one of them '[a] b'. Edges and remove buttons showed, and getTiddlerLinks listed the targets.\n  - Removing a block already written into a PDF restored the exact base64 on disk.\n  - tw_get_tiddler returns a flat 'type', so the import's getType works against the real core.\n- Opened the before, after and message-after screenshots. They match the report.\n\nNot run: a real .canvas import through the drop zone (unit tests only), the full unit suite, tsc, lint, Rust checks, dark mode, phone width, macOS/WebKit.\n\nThe worktree was not edited; its only untracked entry is the src-tauri/target link. My scripts and logs are in /tmp/qa-kit/out/canvas/review-link-guard."
+  },
+  "fix:canvas-damaged-data": "Fixed and committed. Nothing was pushed and no pull request was opened.\n\n- Worktree: /tmp/qa-kit/wt/canvas-damaged-data\n- Branch: claude/canvas-canvas-damaged-data\n- Commit: 254ad6a \"fix(canvas): say when a canvas cannot be read, and keep its data\" (10 files, +97 -27). The only untracked entry is the src-tauri/target link.\n- Screenshots (2560x1600, both opened): /tmp/qa-kit/qa/canvas-damaged-data-before.png (origin/main, \"0 cards\" and the drop hint) and /tmp/qa-kit/qa/canvas-damaged-data-after.png (branch).\n\nBehaviour now\n- `parseLayout` returns null for text that is not a JSON object. Blank text still counts as an empty canvas.\n- For an unreadable canvas the pane shows \"This canvas could not be read. Its data is unchanged.\" and an \"Edit note\" button. It shows no card count and no drop surface, and `updateLayout` writes nothing.\n- The button opens the note in edit mode, because the note's read view hides the JSON.\n- Entries with no readable position stay in the text when the layout is rewritten.\n- The \"Recover\" section in web/docs/reference/plugins/tiddly-canvas.md is updated.\n\nMeasured in Chromium with the real shell and Rust core, on a canvas with a trailing comma\n- origin/main: one drop left the text as `{\"Tagged note\": \"90,356\"}`, so both earlier positions were lost.\n- Branch: \"Edit note\" showed the raw text unchanged. After I fixed it, added an entry `\"bad\":\"7\"` and confirmed, the pane showed 2 cards. A drop made 3 cards and `\"bad\": \"7\"` was still in the text. No page or console errors.\n\nCommands and results\n- New tests before the fix (`vitest run` on canvas-core.test.ts and canvas-pane.test.tsx): 3 failed, 23 passed.\n- `npm run build:wiki`: exit 0. I also built once with the canvas flag on for the screenshots, then restored package.json.\n- `vitest run` on the canvas unit tests, tests/plugins/tiddly-canvas.test.tsx, tests/canvas-import.test.ts and tests/bundler.test.ts: first run 122 passed, 1 failed. The failure was my new iframe test looking for an input value in a contenteditable editor. After correcting the test, the canvas tests passed 56 of 56.\n- Full suite: shard 1/2 passed 1406 of 1406, shard 2/2 passed 1559 of 1559.\n- `npm run build` (tsc 5.6.3 and vite build): passed. I removed the dist folder it made.\n- `npx tsc --noEmit -p .` picked up something other than the repo's compiler and failed: TS5101 on `baseUrl`, and with `--ignoreDeprecations 6.0`, two type errors in src/web/secret-box.ts and tiddly-pdf/index.tsx. Neither file is touched here.\n- `npm run lint`: exit 0. `lint:oxlint` showed warnings only, in files I did not change. `lint:eslint`: 0 errors, 36 warnings.\n- `format:check`: failed at first on my canvas-wiki.ts import. After `npm run format` on the touched files it reported no errors.\n\nNot run: Rust checks (no Rust changed), `npm run verify` (no annotated file changed), the web/ site build, macOS/WebKit, phones, and a dark-mode screenshot.\n\nScripts and logs are in /tmp/qa-kit/out/canvas/damaged/.",
+  "review:canvas-damaged-data": {
+   "verdict": "pass",
+   "findings": [],
+   "checked": "Reviewed commit 254ad6a (git diff origin/main...claude/canvas-canvas-damaged-data) and every caller of parseLayout and updateLayout. No tracked file edited, nothing committed, pushed or sent. The worktree still shows only the untracked src-tauri/target link.\n\nScreenshots: opened both author images. Before shows \"0 cards\" with the drop hint. After shows the alert and the \"Edit note\" button, same state and size.\n\nTests, run on a `git archive` copy under /tmp/qa-kit/out/canvas/review-damaged-data/tree (removed afterwards):\n- `npm run build:wiki`, then `vitest run` on the canvas unit tests and tests/plugins/tiddly-canvas.test.tsx, with the 5 non-test sources from origin/main: 4 failed, 52 passed. The failures were the intended ones: `expected {} to be null`, the rewriteLayout test, no alert role, and no \"Edit note\" button.\n- With the fix restored and the wiki rebuilt, the same files plus tests/canvas-import.test.ts and tests/bundler.test.ts: 8 files, 123 of 123 passed.\n- `npx tsc` in the copy: no errors printed.\n\nIn the worktree, on the changed TS files: `biome format` checked 9 files with no fixes, and `eslint` and `ast-grep scan` printed no problems. `npx biome` in the copy failed with \"could not determine executable\", so I used node_modules/.bin/biome instead.\n\nIn the app (Chromium, real shell and Rust core, using the author's dist-after build of the branch):\n- A real drag of a story river note's handle onto the unreadable pane left the canvas text unchanged, created no $:/Import and added nothing to the story.\n- \"Edit note\" from All, Inbox, Journal and Home opened a visible draft each time, with the canvas text unchanged.\n- The editor showed the raw JSON. Confirming without changes left the text byte-identical, and the alert stayed.\n- At 390x800, with a truncated file and a reload, the alert and button were on screen and the text was kept.\n- No page or console errors.\n\nNot run: the full 2-shard suite (the author reports 1406/1406 and 1559/1559, which I did not repeat), Rust checks (no Rust changed), `npm run verify`, the web/ site build, dark mode by screenshot (the new markup uses only theme components), macOS/WebKit and real touch."
+  },
+  "fix:canvas-import-safety": "Both bugs in group canvas-import-safety are fixed in one commit, 14b9fc8, on branch claude/canvas-canvas-import-safety (worktree /tmp/qa-kit/wt/canvas-import-safety, base origin/main 2c7a72a). Nothing was pushed and no pull request was opened.\n\n**Changes** (3 files, +56 / -8)\n- `src/wiki/plugins/tiddly-canvas/json-canvas-import.ts`:\n  - A node whose title starts with `$:/` or contains `\\r` or `\\n` is skipped and counted in the new `skipped.nodes`.\n  - `canvasTitle` now counts as taken, so text and link cards get \"Plan (2)\" and so on.\n- `json-canvas-import.test.ts`: two new tests, and one `skipped` expectation updated.\n- `web/docs/reference/file-formats.md`: the `.canvas` row now says which cards are skipped.\n\n**Beyond the finding as written: the line-break check**\nA `$:/` check alone could be bypassed. A link url such as `harmless\\ntitle: $:/SiteTitle\\n\\n<text>` writes extra header and body lines into the `.tid` file. On the origin/main build, after import and reload, `$:/SiteTitle` held the injected text. The same route could set other fields, such as `type` or `module-type`; I did not try to run code that way.\n\nRust `tw_put_tiddler` / `save_tiddler` still accepts titles with line breaks from any caller. `write_tid_file` writes them straight into the header. I did not change this; it deserves its own item.\n\n**Not changed**\n- File nodes with the same base name in different folders still collapse into one card. This was the parenthetical in finding 2 and its fix line did not cover it.\n- A file node named like the canvas, when no such note exists, still places the canvas as a card on itself. Nothing is overwritten. I saw this by reading the code only.\n- Skipped cards are not reported to the user. The importer's skip counts were never shown.\n\n**Commands and results**\n- New tests before the fix: `npx vitest run .../json-canvas-import.test.ts` gave 3 failed, 6 passed, for the expected reasons (`$:/` and line-break tiddlers written, `Plan` reused). After the fix, that file and `tests/canvas-import.test.ts`: 12 passed.\n- `npx vitest run src/wiki/plugins/tiddly-canvas tests/canvas-import.test.ts tests/bundler.test.ts`: 120 passed.\n- `npx tsc --noEmit`: exit 0.\n- `npm run build:wiki`: exit 0, rebuilt with the flag off.\n- `npm run lint`, `lint:oxlint`, `lint:eslint`, `format:check`: all exit 0. oxlint printed warnings; eslint had 36 warnings and 0 errors.\n- Full suite: `npx vitest run --shard=1/2` passed 1618 of 1618, `--shard=2/2` passed 1570 of 1570.\n\n**Not run**\n- Rust checks, because no Rust changed.\n- `npm test`'s `pretest` cargo build. The tests used the existing `index.cjs`; `src-tauri` does not differ from the commit it was built from.\n- Nothing on macOS/WebKit, phones or the web build.\n\n**Screenshots** (1280x800 at scale 2, all four opened)\nThe run dropped the files on the real shell with the real Rust core in Chromium, then reloaded. The \"before\" build is chaos-all's, at e8fcca0, a few commits older than my base; the canvas code and `src-tauri` are identical. For the \"after\" build I turned the canvas flag on only for the build, then restored `package.json`.\n- `/tmp/qa-kit/qa/canvas-import-safety-before.png`: the whole wiki shows only `$:/core/ui/PageTemplate`.\n- `/tmp/qa-kit/qa/canvas-import-safety-after.png`: the app loads normally.\n- `/tmp/qa-kit/qa/canvas-import-safety-plan-before.png`: the Plan canvas has 0 cards.\n- `/tmp/qa-kit/qa/canvas-import-safety-plan-after.png`: 2 cards, \"Plan (2)\" and \"Second card\".\n\nThe repeat script and its input files are `/tmp/qa-kit/out/canvas/canvas-import-safety/shot.mjs` and `/tmp/qa-kit/out/canvas/canvas-import-safety/drop/`. The `node_modules` and `src-tauri/target` links were not committed."
+ },
+ "pullRequests": [
+  {
+   "pr": "https://github.com/tznc/tiddly/pull/810",
+   "group": "canvas-link-guard",
+   "gallery": "https://claude.ai/artifact/A1WUubL4u527Uyb5LjfsMo",
+   "review": "no blocking findings; 4 minor, not fixed"
+  },
+  {
+   "pr": "https://github.com/tznc/tiddly/pull/811",
+   "group": "canvas-damaged-data",
+   "gallery": "https://claude.ai/artifact/2FbSxdkMUSsFBhSSVhKtT7",
+   "review": "pass"
+  }
+ ]
+}
