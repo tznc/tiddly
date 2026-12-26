@@ -36,7 +36,8 @@ export const installShare = (): void => {
     if (action === "open") return openBrowser(url);
     const name = String(title || new URL(url).hostname);
     // The address comes from outside: encoded, it cannot end the link and go on as markup.
-    const ref = buildRef({ url, ...parseRef(url) });
+    // A shared address with no place in it stays as it was, without the empty directive.
+    const ref = buildRef({ url, ...parseRef(url) }).replace(/#?:~:$/, "");
     const markup = (format: string) =>
       text ? quoteMarkup(format, String(text), name, ref) : linkMarkup(format, name, ref);
     show(addToNote("", name, markup));

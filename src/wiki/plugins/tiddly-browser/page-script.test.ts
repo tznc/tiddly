@@ -44,6 +44,7 @@ beforeEach(async () => {
   highlights.clear();
   stubWhatJsdomLacks();
   collectObservers();
+  watchLayer();
   document.body.innerHTML = `<p>one</p><p>two words</p><a href="/file.pdf"><img src="/cat.png" alt="Cat"></a>`;
   const { startPageScript } = await import("./page-script");
   send = startPageScript((text) => posts.push(JSON.parse(text)));
@@ -52,6 +53,7 @@ afterEach(() => {
   observers.splice(0).forEach((observer) => observer.disconnect());
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const url = () => location.href;
@@ -153,4 +155,99 @@ it("leaves the tool that was on, and says what is selected, when the page change
   expect((document.adoptedStyleSheets.at(-1) as CSSStyleSheet).disabled).toBe(false);
   expect(posts.map((post) => post.type)).toEqual(["ready", "selection"]);
   expect(last("selection")).toMatchObject({ place: { text: "two words" } });
+});
+
+let layer: ShadowRoot | undefined;
+const watchLayer = () => {
+  const attach = Element.prototype.attachShadow;
+  vi.spyOn(Element.prototype, "attachShadow").mockImplementation(function (this: Element, init) {
+    return (layer = attach.call(this, init));
+  });
+};
+const clip = async (from: [number, number], to: [number, number]) => {
+  Range.prototype.getBoundingClientRect = () => ({ top: 500, left: 0, height: 10 }) as DOMRect;
+  send({ type: "mode", mode: "clip" });
+  const at = (type: string, [clientX, clientY]: [number, number]) =>
+    layer!.querySelector(".clip")!.dispatchEvent(new MouseEvent(type, { clientX, clientY }));
+  at("pointerdown", from);
+  at("pointerup", to);
+  await vi.advanceTimersByTimeAsync(100);
+  return last("clip");
+};
+
+const zoomed = { scale: 2, width: 512, height: 384, offsetLeft: 100, offsetTop: 50 };
+const drawn = { x: 150, y: 80, width: 100, height: 100, viewWidth: 1024 };
+it.each([
+  ["as drawn", undefined, [250, 180], drawn],
+  ["from what a pinch zoom shows", zoomed, [250, 180], { ...drawn, x: 50, y: 30, viewWidth: 512 }],
+  ["up to the top and left of a zoom", zoomed, [40, -30], { x: 0, y: 0, width: 50, height: 30, viewWidth: 512 }],
+  ["up to the bottom and right of a zoom", zoomed, [700, 500], { x: 50, y: 30, width: 462, height: 354 }],
+  [
+    "with the scrollbar, which is in the picture",
+    { scale: 1, width: 1009, height: 753, offsetLeft: 0, offsetTop: 0 },
+    [1024, 768],
+    { ...drawn, width: 874, height: 688 },
+  ],
+] as const)("measures a clip %s", async (_, view, [x, y], rect) => {
+  document.elementsFromPoint = () => [];
+  vi.stubGlobal("visualViewport", view);
+  expect(await clip([150, 80], [x, y])).toMatchObject({ rect });
+});
+
+it("names the picture under a box that holds no text", async () => {
+  const image = document.querySelector("img")!;
+  document.elementsFromPoint = () => [image];
+  expect(await clip([0, 0], [100, 100])).toMatchObject({ place: null, asset: new URL("/cat.png", url()).href });
+  expect(await clip([0, 450], [100, 550])).not.toHaveProperty("asset");
+});
+
+const shows = (image: Element, address: string) =>
+  Object.defineProperty(image, "currentSrc", { configurable: true, value: address });
+
+it("gives a clip of a lazy, responsive picture a place that the unloaded page still has", async () => {
+  const image = document.querySelector("img")!;
+  document.elementsFromPoint = () => [image];
+  shows(image, new URL("/cat-big.png", url()).href);
+  const { asset } = (await clip([0, 0], [100, 100]))!;
+  shows(image, "");
+  send({ type: "goto", ref: buildRef({ url: url(), asset: asset as string }) });
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(image.scrollIntoView).toHaveBeenCalled();
+  expect(last("missing")).toBeUndefined();
+});
+
+it("names what a picture with a placeholder address shows", async () => {
+  const image = document.querySelector("img")!;
+  document.elementsFromPoint = () => [image];
+  image.setAttribute("src", "data:image/gif;base64,R0lGOD");
+  shows(image, new URL("/cat-big.png", url()).href);
+  expect(await clip([0, 0], [100, 100])).toMatchObject({ asset: new URL("/cat-big.png", url()).href });
+});
+
+it.each([
+  ["a video with sources", `<video><source src="/a.webm"><source src="/a.mp4"></video>`, "video", "/a.webm"],
+  ["an image with a srcset only", `<img srcset="/s.png 1x, /l.png 2x">`, "img", "/s.png"],
+  ["an image in a picture", `<picture><source srcset="/p.webp"><img></picture>`, "img", "/p.webp"],
+])("names %s that has not loaded, and finds and marks it again", async (_, html, tag, path) => {
+  document.body.innerHTML = html;
+  const media = document.querySelector(tag)!;
+  document.elementsFromPoint = () => [media];
+  const { asset } = (await clip([0, 0], [100, 100]))!;
+  expect(asset).toBe(new URL(path, url()).href);
+  const ref = buildRef({ url: url(), asset: asset as string });
+  send({ type: "goto", ref });
+  expect(media.scrollIntoView).toHaveBeenCalled();
+  send({ type: "marks", refs: [ref] });
+  const { css } = document.adoptedStyleSheets.at(-1) as unknown as { css: string };
+  const selector = css
+    .split("\n")
+    .at(-1)!
+    .match(/([^}]+)\{outline:/)![1];
+  expect([...document.querySelectorAll(selector)]).toEqual([media]);
+});
+
+it("names no asset for a video that could not be found again", async () => {
+  document.body.innerHTML = `<video data-src="/later.mp4" src="blob:https://example.com/1"></video>`;
+  document.elementsFromPoint = () => [document.querySelector("video")!];
+  expect(await clip([0, 0], [100, 100])).not.toHaveProperty("asset");
 });

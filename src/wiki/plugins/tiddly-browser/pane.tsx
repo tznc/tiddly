@@ -223,7 +223,7 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
       try {
         const picture = await bridge.browser_snapshot().finally(() => choose("read"));
         const png = await cropPng(picture, message.rect);
-        const ref = buildRef({ url: message.url, quote: message.place?.quote });
+        const ref = buildRef({ url: message.url, quote: message.place?.quote, asset: message.asset });
         added("Clip", addClip(note, pageName, png, ref));
       } catch (reason) {
         setStatus(`Could not clip the page: ${String(reason)}`);

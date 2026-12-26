@@ -6,7 +6,7 @@ import type { Place } from "./page-text";
 export type PageMode = "read" | "pick" | "clip";
 
 export type Asset = { src: string; name: string; kind: "image" | "media" | "link" };
-/** In the page's CSS pixels, from the top left of what is on screen. */
+/** In the page's CSS pixels, from the top left of what is on screen, which a pinch zoom makes smaller. */
 export type ClipRect = { x: number; y: number; width: number; height: number; viewWidth: number };
 
 export type ToPage =
@@ -18,7 +18,8 @@ export type FromPage = { url: string } & (
   | { type: "missing" }
   | { type: "selection"; place: Place | null }
   | { type: "asset"; asset: Asset }
-  | { type: "clip"; rect: ClipRect; place: Place | null }
+  /** `asset` is the picture in a box that holds no text. */
+  | { type: "clip"; rect: ClipRect; place: Place | null; asset?: string }
 );
 
 type Loose = Record<string, unknown>;
@@ -64,6 +65,7 @@ export const parsePageMessage = (text: string, at: string): FromPage | null => {
   if (type === "asset" && isAsset(asset)) return { type, url, asset };
   if (place !== null && !isPlace(place)) return null;
   if (type === "selection") return { type, url, place };
-  if (type === "clip" && isRect(rect)) return { type, url, rect, place };
-  return null;
+  if (type !== "clip" || !isRect(rect)) return null;
+  if (asset === undefined) return { type, url, rect, place };
+  return isText(asset) && pageUrl(asset) ? { type, url, rect, place, asset } : null;
 };
