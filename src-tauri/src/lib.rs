@@ -65,7 +65,7 @@ mod zoom;
 mod zotero;
 // Named unqualified by the `tauri_test::setup` expansion of the sync commands.
 #[cfg(feature = "vitest")]
-use calendar_sync::Provider;
+use calendar_sync::{ManyDeletes, Provider};
 #[cfg(feature = "vitest")]
 use sync_commands::SyncAuthArgs;
 #[cfg(feature = "vitest")]

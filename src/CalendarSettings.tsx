@@ -87,7 +87,7 @@ const CalendarRow = ({ calendar, account, run }: { calendar: LinkedCalendar; acc
               ? `${manyDeletes.count} events are gone from the calendar. Delete their notes in this wiki too?`
               : `${manyDeletes.count} event notes are gone from this wiki. Delete their events in the calendar too?`}
           </p>
-          <Button size="sm" variant="destructive" onClick={() => void run(() => calendarSyncNow(id, true))}>
+          <Button size="sm" variant="destructive" onClick={() => void run(() => calendarSyncNow(id, manyDeletes))}>
             {manyDeletes.inWiki
               ? `Delete ${manyDeletes.count} event notes`
               : `Delete ${manyDeletes.count} events from the calendar`}
@@ -254,7 +254,7 @@ export const CalendarSettings = () => {
         <section className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-medium">Linked to this wiki</h3>
-            <Button size="sm" variant="outline" onClick={() => void run(() => calendarSyncNow(null, false))}>
+            <Button size="sm" variant="outline" onClick={() => void run(() => calendarSyncNow(null, null))}>
               Sync now
             </Button>
           </div>

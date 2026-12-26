@@ -2,7 +2,7 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::oauth::*;
 use super::sides::RemoteError;
@@ -177,4 +177,26 @@ fn refreshing_tells_a_lost_sign_in_from_a_failure() {
         refresh(&down, &app(), "r1").err().unwrap(),
         RemoteError::Failed(_)
     ));
+}
+
+#[test]
+fn a_program_that_sends_one_byte_at_a_time_does_not_hold_up_the_sign_in() {
+    let sign_in = SignIn::start(app()).unwrap();
+    let redirect = param(sign_in.url(), "redirect_uri");
+    let mut stream = TcpStream::connect(redirect.strip_prefix("http://").unwrap()).unwrap();
+    let slow = std::thread::spawn(move || {
+        // Gives up in the end, so that the test cannot hang.
+        for _ in 0..100 {
+            if stream.write_all(b"G").is_err() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    });
+    let started = Instant::now();
+    let server = TokenServer::new(200, GRANTED);
+    let result = sign_in.finish(&server, SOON, &AtomicBool::default());
+    assert!(result.is_err());
+    assert!(started.elapsed() < Duration::from_secs(3));
+    slow.join().unwrap();
 }
