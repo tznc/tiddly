@@ -329,15 +329,19 @@ export function Toolbar({ editor }: ToolbarProps) {
   // A toolbar menu is portaled out of the editor, so focus within cannot keep the toolbar open for it.
   const [held, setHeld] = useState(false);
   // Floats in the editor's top margin, which is sized to hold it (Editor.tsx): in the flow, it would push the text down
-  // between the two clicks of a double-click. The keyframe animation runs each time `display` brings it back.
+  // between the two clicks of a double-click. Without the focus it stays laid out but invisible, so it can fade and slide
+  // out too. `visibility` waits for the end of the way out and flips at once on the way in, or the button that Alt+F10
+  // focuses could not take the focus yet.
   // No scrollbar: it would make a narrow toolbar taller than that margin.
   return (
     <div
       role="toolbar"
       aria-label="Formatting"
       onMouseDown={(event) => event.preventDefault()}
-      className={`absolute inset-x-0 bottom-full z-10 mb-1 items-center gap-2 rounded-[10px] border border-border bg-card px-2 py-1.5 overflow-x-auto [scrollbar-width:none] animate-in fade-in-0 slide-in-from-bottom-2 motion-reduce:animate-none ${
-        held ? "flex" : "hidden group-focus-within/editor:flex"
+      className={`absolute inset-x-0 bottom-full z-10 mb-1 flex items-center gap-2 rounded-[10px] border border-border bg-card px-2 py-1.5 overflow-x-auto [scrollbar-width:none] ease-[ease] ${
+        held
+          ? "translate-y-0 motion-safe:transition-[opacity,translate] motion-safe:duration-150"
+          : "pointer-events-none invisible translate-y-2 opacity-0 motion-safe:transition-[opacity,translate,visibility] motion-safe:duration-100 group-focus-within/editor:pointer-events-auto group-focus-within/editor:visible group-focus-within/editor:translate-y-0 group-focus-within/editor:opacity-100 motion-safe:group-focus-within/editor:transition-[opacity,translate] motion-safe:group-focus-within/editor:duration-150"
       }`}
     >
       <div className="flex items-center border-r border-border pr-2">
