@@ -7,7 +7,8 @@ import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { cn } from "../lib/utils";
 import { AgendaPage, useWikiVersion } from "./agenda-ui";
 import type { Fields } from "./org-core";
-import { buildTodoBoard, TODO_ITEMS_FILTER } from "./todo-board";
+import { useOrgHeadings } from "./org-headings";
+import { buildTodoBoard, cardName, TODO_ITEMS_FILTER } from "./todo-board";
 import { nextTodoPatch, readTodoSequence, TODO_KEYWORDS_CONFIG, toFloating } from "./todo-actions";
 
 declare const $tw: {
@@ -23,7 +24,7 @@ declare const $tw: {
 
 const CARD_MIME = "text/x-tiddly-org-task";
 
-/** Kanban of tiddlers with a `todo` field; dropping a card sets its state like the chip does. */
+/** Kanban of tiddlers with a `todo` field and of `.org` headings; dropping a card sets its state like the chip does. */
 export function TodoBoard({ navigate }: { navigate: (title: string) => void }): ReactElement {
   useWikiVersion();
   const seq = readTodoSequence($tw.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG));
@@ -31,45 +32,63 @@ export function TodoBoard({ navigate }: { navigate: (title: string) => void }): 
     const tiddler = $tw.wiki.getTiddler(title);
     return tiddler ? [{ title, fields: tiddler.fields }] : [];
   });
+  const { headings, error, cycle } = useOrgHeadings();
+  // A note title has no line break, so a heading's drag key cannot be taken for one.
+  const headingKey = (file: string, start: number) => `${start}\n${file}`;
   const setState = (keyword: string, title: string) => {
+    const heading = headings.find((h) => headingKey(h.file, h.start) === title);
+    if (heading) {
+      if (heading.todo !== keyword) void cycle(heading, keyword);
+      return;
+    }
     const tiddler = $tw.wiki.getTiddler(title);
     if (!tiddler) return;
     $tw.wiki.addTiddler(new $tw.Tiddler(tiddler, nextTodoPatch(tiddler.fields, seq, toFloating(new Date()), keyword)));
     $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
   };
   return (
-    <div data-tiddly-part="org-board">
+    <div data-tiddly-part="org-board" className="flex flex-col gap-2">
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
       <ColumnBoard
         mime={CARD_MIME}
         onDrop={setState}
-        columns={buildTodoBoard(items, seq).map((column) => ({
+        columns={buildTodoBoard(items, seq, headings).map((column) => ({
           id: column.keyword,
           name: column.keyword,
           droppable: true,
           count: column.cards.length,
-          cards: column.cards.map((card) => (
-            <Card
-              key={card.title}
-              className={cn("cursor-grab text-[12px]", column.done && "opacity-70")}
-              data-todo-card={card.title}
-              {...dragCardProps(CARD_MIME, card.title)}
-            >
-              <CardContent className="flex items-center gap-1.5 p-2.5">
-                {card.priority && <Badge>#{card.priority}</Badge>}
-                <button
-                  type="button"
-                  className={cn(
-                    "min-w-0 flex-1 truncate text-left font-medium hover:underline",
-                    column.done && "line-through",
-                  )}
-                  onClick={() => navigate(card.title)}
-                  title={card.title}
-                >
-                  {card.title}
-                </button>
-              </CardContent>
-            </Card>
-          )),
+          cards: column.cards.map((card) => {
+            const { heading } = card;
+            const key = heading ? headingKey(card.title, heading.start) : card.title;
+            const done = heading ? heading.done : column.done;
+            return (
+              <Card
+                key={key}
+                className={cn("cursor-grab text-[12px]", done && "opacity-70")}
+                data-todo-card={card.title}
+                {...dragCardProps(CARD_MIME, key)}
+              >
+                <CardContent className="flex items-center gap-1.5 p-2.5">
+                  {card.priority && <Badge>#{card.priority}</Badge>}
+                  <button
+                    type="button"
+                    className="group min-w-0 flex-1 text-left"
+                    onClick={() => navigate(card.title)}
+                    title={heading ? `${card.title}: ${heading.path.join(" / ")}` : card.title}
+                  >
+                    <span className={cn("block truncate font-medium group-hover:underline", done && "line-through")}>
+                      {cardName(card)}
+                    </span>
+                    {heading && <span className="block truncate text-muted-foreground">{card.title}</span>}
+                  </button>
+                </CardContent>
+              </Card>
+            );
+          }),
         }))}
       />
     </div>

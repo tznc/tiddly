@@ -117,9 +117,9 @@ export const useOrgHeadings = () => {
   const { headings, loadError } = useSyncExternalStore(store.subscribe, store.get);
   const [writeError, setWriteError] = useState("");
 
-  /** Moves a heading to its file's next state and writes it to the file. */
+  /** Moves a heading to `target`, or to its file's next state, and writes it to the file. */
   const cycle = useCallback(
-    async (item: OrgItem) => {
+    async (item: OrgItem, target?: string) => {
       setWriteError("");
       if ($tw.wiki.getTiddlerText("$:/status/IsReadOnly") === "yes") return;
       // Saving an open draft would put the old state back.
@@ -128,11 +128,14 @@ export const useOrgHeadings = () => {
         await saved();
         const bridge = window.__TW_TAURI_BRIDGE__!;
         const { text = "" } = await bridge.tw_get_tiddler(item.file);
+        const seq = fileTodoSequence(text);
+        if (target && ![...seq.active, ...seq.done].includes(target))
+          return setWriteError(`“${item.file}” has no ${target} state.`);
         await bridge.org_item_update({
           file: item.file,
           start: item.start,
           heading: item.path[item.path.length - 1],
-          todo: cycleTodo(item.todo ?? "", fileTodoSequence(text)),
+          todo: target ?? cycleTodo(item.todo ?? "", seq),
           now: toFloating(new Date()),
         });
         $tw.syncer?.syncFromServer();
