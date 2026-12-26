@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   addCanvasLink,
+  CANVAS_TAG,
   cardExcerpt,
   parseLayout,
   placeNode,
@@ -122,5 +123,6 @@ describe("cardExcerpt", () => {
     const text = addCanvasLink("JVBERi0xLjcKJeLjz9MK".repeat(100), "Map", "B");
     expect(cardExcerpt({ type: "application/pdf", text })).toBe("PDF");
     expect(cardExcerpt({ type: "image/png", text: "iVBORw0KGgoAAAANSUhEUg==" })).toBe("Image");
+    expect(cardExcerpt({ type: "application/json", tags: [CANVAS_TAG], text: '{"A":"0,0"}' })).toBe("Canvas");
   });
 });

@@ -18,6 +18,8 @@ const ZOOM_STEP = 1.2;
 const TITLE_ONLY_BELOW = 0.4;
 /** Pointer travel, in screen px, before a press on a card becomes a move instead of a click. */
 const MOVE_THRESHOLD = 3;
+/** A card nearer the top of the pane than this, in screen px, has its buttons below it: no room above. */
+const BUTTON_ROOM = 48;
 
 /** The title in TiddlyWiki's drag data (`text/vnd.tiddler`), else the plain text. */
 const droppedTitle = (data: DataTransfer): string => {
@@ -204,6 +206,25 @@ export const CanvasSurface = ({
     setDragPos(null);
   };
 
+  /**
+   * Style for a button in the world that keeps its screen size at every zoom, above all cards.
+   * `left` and `top` are CSS lengths on the pane. While `shown`, what it belongs to is in the pane,
+   * and the button stays inside it too, between `min` and `max` from the left.
+   */
+  const pinned = (shown: boolean, left: string, top: string, min = "0px", max = "var(--icon-button)") => {
+    const x = shown ? `clamp(${min}, ${left}, 100cqw - ${max})` : left;
+    const y = shown ? `clamp(0px, ${top}, 100cqh - var(--icon-button))` : top;
+    return {
+      left: `calc((${x} - ${view.x}px) / ${view.zoom})`,
+      top: `calc((${y} - ${view.y}px) / ${view.zoom})`,
+      transform: `scale(${1 / view.zoom})`,
+      zIndex: 3,
+    };
+  };
+  /** Whether a box in screen px shows in the pane. */
+  const inPane = (left: number, top: number, width = 0, height = 0) =>
+    left < size().width && left + width > 0 && top < size().height && top + height > 0;
+
   const titleOnly = view.zoom < TITLE_ONLY_BELOW;
   const positions: Layout = dragPos ? { ...layout, [dragPos.title]: dragPos.point } : layout;
   const edges = edgesOf(canvas, layout);
@@ -212,7 +233,7 @@ export const CanvasSurface = ({
     <div
       ref={surfaceRef}
       data-testid="canvas-background"
-      className="relative h-full w-full cursor-grab touch-none select-none overflow-hidden bg-background bg-[radial-gradient(var(--border)_1px,transparent_1px)] bg-[length:24px_24px] active:cursor-grabbing"
+      className="relative h-full w-full cursor-grab touch-none select-none overflow-hidden bg-background bg-[radial-gradient(var(--border)_1px,transparent_1px)] bg-[length:24px_24px] [container-type:size] active:cursor-grabbing"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerEnd}
@@ -250,17 +271,17 @@ export const CanvasSurface = ({
           .filter((edge) => edge.kind === "canvas" && edge.from === selected && onDisconnect)
           .map(({ from, to }) => {
             const ends = edgeEnds(positions[from], positions[to]);
+            const x = view.x + ((ends.from.x + ends.to.x) / 2) * view.zoom;
+            const y = view.y + ((ends.from.y + ends.to.y) / 2) * view.zoom;
+            const half = "var(--icon-button) / 2";
             return (
               <Button
                 key={`${from}→${to}-remove`}
                 variant="ghost"
                 aria-label={`Remove link from ${from} to ${to}`}
                 size="icon"
-                className="pointer-events-auto absolute rounded-full bg-card"
-                style={{
-                  left: `calc(${(ends.from.x + ends.to.x) / 2}px - var(--icon-button) / 2)`,
-                  top: `calc(${(ends.from.y + ends.to.y) / 2}px - var(--icon-button) / 2)`,
-                }}
+                className="pointer-events-auto absolute origin-top-left rounded-full bg-card transition-colors"
+                style={pinned(inPane(x, y), `${x}px - ${half}`, `${y}px - ${half}`)}
                 onClick={() => onDisconnect?.(from, to)}
               >
                 <XIcon aria-hidden />
@@ -270,6 +291,11 @@ export const CanvasSurface = ({
         {Object.entries(layout).map(([title, placed]) => {
           const exists = $tw.wiki.tiddlerExists(title);
           const { x, y } = positions[title];
+          const left = view.x + x * view.zoom;
+          const top = view.y + y * view.zoom;
+          const [width, height] = [CARD_WIDTH * view.zoom, CARD_HEIGHT * view.zoom];
+          const shown = inPane(left, top, width, height);
+          const buttonTop = top < BUTTON_ROOM ? `${top + height + 4}px` : `${top - 4}px - var(--icon-button)`;
           return [
             <button
               key={title}
@@ -290,14 +316,23 @@ export const CanvasSurface = ({
                 onOpen?.(title);
               }}
               className="pointer-events-auto absolute flex flex-col gap-1 rounded-xl border border-border bg-card p-3 text-left wrap-anywhere shadow-sm aria-pressed:ring-2 aria-pressed:ring-ring"
-              style={{ left: `${x}px`, top: `${y}px`, width: `${CARD_WIDTH}px`, minHeight: `${CARD_HEIGHT}px` }}
+              style={{
+                left: `${x}px`,
+                top: `${y}px`,
+                width: `${CARD_WIDTH}px`,
+                height: `${CARD_HEIGHT}px`,
+                zIndex: dragPos?.title === title ? 2 : selected === title ? 1 : undefined,
+              }}
             >
-              <span className="font-display text-[15px] leading-tight font-medium">{title}</span>
+              <span className="truncate font-display text-[15px] leading-tight font-medium" title={title}>
+                {title}
+              </span>
               {!titleOnly && (
-                <span className="text-xs leading-snug text-muted-foreground">
+                <span className="line-clamp-2 text-xs leading-snug text-muted-foreground">
                   {exists
                     ? cardExcerpt({
                         type: $tw.wiki.getTiddler(title)?.fields.type,
+                        tags: $tw.wiki.getTiddler(title)?.fields.tags,
                         text: $tw.wiki.getTiddlerText(title, ""),
                       })
                     : "Missing tiddler"}
@@ -307,11 +342,10 @@ export const CanvasSurface = ({
             selected === title && onRemove && (
               <Button
                 key={`${title}-remove`}
-                variant="ghost"
                 aria-label={`Remove ${title} from canvas`}
                 size="icon"
-                className="pointer-events-auto absolute"
-                style={{ left: `calc(${x + CARD_WIDTH - 4}px - var(--icon-button))`, top: `${y + 4}px` }}
+                className="pointer-events-auto absolute origin-top-left transition-colors"
+                style={pinned(shown, `${left + width}px - var(--icon-button)`, buttonTop, "var(--icon-button) + 4px")}
                 onClick={() => {
                   setSelected("");
                   onRemove(title);
@@ -323,11 +357,16 @@ export const CanvasSurface = ({
             selected === title && onConnect && (
               <Button
                 key={`${title}-connect`}
-                variant="ghost"
                 aria-label={`Link ${title} to another card`}
                 size="icon"
-                className="pointer-events-auto absolute"
-                style={{ left: `calc(${x + CARD_WIDTH - 8}px - 2 * var(--icon-button))`, top: `${y + 4}px` }}
+                className="pointer-events-auto absolute origin-top-left transition-colors"
+                style={pinned(
+                  shown,
+                  `${left + width - 4}px - 2 * var(--icon-button)`,
+                  buttonTop,
+                  "0px",
+                  "2 * var(--icon-button) - 4px",
+                )}
                 onClick={() => setConnectFrom(title)}
               >
                 <LinkIcon aria-hidden />

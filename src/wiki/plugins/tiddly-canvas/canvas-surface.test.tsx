@@ -40,6 +40,15 @@ describe("CanvasSurface", () => {
     expect(screen.getByRole("button", { name: /Missing/ }).textContent).toContain("Missing tiddler");
   });
 
+  it("keeps a card at its fixed height, with the full title on hover", () => {
+    const title = "A title much too long for one line of a card";
+    seed({ [title]: "0,0" }, { [title]: "Body" });
+    render(<CanvasSurface canvas="Map" />);
+    expect(screen.getByRole("button", { name: /^A title/ }).style.height).toBe("88px");
+    expect(screen.getByTitle(title).className).toContain("truncate");
+    expect(screen.getByText("Body").className).toContain("line-clamp-2");
+  });
+
   it("zooms in and out with the zoom buttons", async () => {
     seed({ A: "0,0" }, { A: "" });
     render(<CanvasSurface canvas="Map" />);
@@ -212,6 +221,17 @@ describe("CanvasSurface", () => {
     expect(world()).toBe("translate(0px, 0px) scale(1)");
   });
 
+  it("paints the selected and the dragged card on top, without moving them in the DOM", async () => {
+    seed({ A: "0,0", B: "300,0", C: "600,0" }, { A: "", B: "", C: "" });
+    render(<CanvasSurface canvas="Map" />);
+    const cards = [/^A/, /^B/, /^C/].map((name) => screen.getByRole("button", { name }));
+    await userEvent.click(cards[0]);
+    press("pointerdown", cards[1], 1);
+    press("pointermove", cards[1], 1, 50, 20);
+    expect(cards.map((card) => card.style.zIndex)).toEqual(["1", "2", ""]);
+    expect([...screen.getByTestId("canvas-world").querySelectorAll("button")]).toEqual(cards);
+  });
+
   it("pinches when a second finger lands before the card under the first has moved", () => {
     seed({ A: "0,0" }, { A: "" });
     const onMove = vi.fn();
@@ -266,6 +286,28 @@ describe("CanvasSurface", () => {
     await userEvent.click(screen.getByRole("button", { name: /^A/ }));
     await userEvent.click(screen.getByRole("button", { name: "Remove A from canvas" }));
     expect(onRemove).toHaveBeenCalledWith("A");
+  });
+
+  it("keeps the card and link buttons their size on screen, above the cards", async () => {
+    seed({ A: "0,200", B: "300,200" }, { A: addCanvasLink("", "Map", "B"), B: "" });
+    render(<CanvasSurface canvas="Map" onRemove={vi.fn()} onConnect={vi.fn()} onDisconnect={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    for (const name of ["Remove A from canvas", "Link A to another card", "Remove link from A to B"]) {
+      const { transform, zIndex } = screen.getByRole("button", { name }).style;
+      expect([transform, zIndex]).toEqual(["scale(1.2)", "3"]);
+    }
+  });
+
+  it("puts the card buttons above the card, or below it at the top edge of the pane", async () => {
+    seed({ A: "0,200", B: "300,0" }, { A: "", B: "" });
+    render(<CanvasSurface canvas="Map" onRemove={vi.fn()} />);
+    const top = async (name: string) => {
+      await userEvent.click(screen.getByRole("button", { name: new RegExp(`^${name}`) }));
+      return screen.getByRole("button", { name: `Remove ${name} from canvas` }).style.top;
+    };
+    expect(await top("A")).toContain("196px - var(--icon-button)");
+    expect(await top("B")).toContain("92px");
   });
 
   it("draws canvas links solid and other links between cards dashed", () => {
