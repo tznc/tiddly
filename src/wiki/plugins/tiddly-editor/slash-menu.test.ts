@@ -16,7 +16,6 @@ describe("slash menu", () => {
     const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
     return editor.view.someProp("handleKeyDown", (handle) => handle(editor.view, event)) ?? false;
   };
-  // As typed: `insertContent` would read the text as HTML and drop spaces.
   const type = (text: string) =>
     editor.commands.command(({ tr }) => {
       tr.insertText(text);
