@@ -51,7 +51,7 @@ import {
   parseStore,
   serializeStore,
 } from "../tiddly-trash/trash-core";
-import { AlarmClock, Check, createElement as createIcon, type IconNode, Tag, Trash2 } from "lucide";
+import { AlarmClock, Check, createElement as createIcon, type IconNode, Inbox, Tag, Trash2 } from "lucide";
 import { showNotice } from "../lib/notice";
 import { reopen } from "../lib/reopen";
 import { notePreview } from "../lib/snippet";
@@ -262,7 +262,8 @@ function triageToArchive(wiki: Wiki, title: string): void {
   wiki.addTiddler(new $tw.Tiddler(fields));
 }
 
-function triageSnooze(wiki: Wiki, title: string, untilIso: string): void {
+/** Keeps the note in Inbox, hidden until `untilIso`. With no time, it shows there now. */
+function triageSnooze(wiki: Wiki, title: string, untilIso?: string): void {
   const tiddler = wiki.getTiddler(title);
   if (!tiddler) return;
   const fields = { ...(tiddler.fields ?? {}) };
@@ -312,6 +313,10 @@ function markDone(wiki: Wiki, storyTitle: string, titles: string[]): void {
 function snooze(wiki: Wiki, storyTitle: string, titles: string[], until: string): void {
   const message = `Snoozed until ${whenLabel(until)}`;
   triage(wiki, storyTitle, titles, message, (title) => triageSnooze(wiki, title, until));
+}
+
+function backToInbox(wiki: Wiki, storyTitle: string, titles: string[]): void {
+  triage(wiki, storyTitle, titles, "Moved back to Inbox", (title) => triageSnooze(wiki, title));
 }
 
 interface FilterAttrs {
@@ -678,14 +683,21 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     actions.appendChild(
       mkBtn("Trash", Trash2, () => advance(index, () => moveTitlesToTrash(wiki, storyTitle, [title])), true),
     );
-    actions.appendChild(
-      mkBtn("Snooze", AlarmClock, () => advance(index, () => snooze(wiki, storyTitle, [title], defaultSnoozeUntil()))),
-    );
     const tagBtn = mkBtn("Tags", Tag, () => {
       openTagPicker(wiki, title, tagBtn, rerender);
       keepActionsWhilePicking(this, container, item);
     });
-    actions.appendChild(tagBtn);
+    if (tab === "inbox") {
+      const snoozeNote = () => snooze(wiki, storyTitle, [title], defaultSnoozeUntil());
+      actions.appendChild(mkBtn("Snooze", AlarmClock, () => advance(index, snoozeNote)));
+      actions.appendChild(tagBtn);
+    } else {
+      // Not one of the labels the stylesheet hides: bringing a note back is what this tab is for.
+      actions.appendChild(tagBtn);
+      actions.appendChild(
+        mkBtn("Back to inbox", Inbox, () => advance(index, () => backToInbox(wiki, storyTitle, [title]))),
+      );
+    }
     actions.appendChild(mkBtn("Done", Check, () => advance(index, () => markDone(wiki, storyTitle, [title]))));
 
     row.append(toggle, actions);

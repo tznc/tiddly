@@ -345,4 +345,61 @@ describe("inbox integration", () => {
       ]),
     );
   });
+
+  it("brings a snoozed note back to Inbox, and Undo restores its snooze time", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeWin, iframeQueries, user } = await wiki.open();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    const until = "2099-03-04T05:06:07.008Z";
+    for (const [title, created] of [
+      ["Seeds", "20210105120000000"],
+      ["Bulbs", "20200105120000000"],
+    ]) {
+      $tw.wiki.addTiddler({ title, text: "body", tag: "inbox", created, "inbox-snooze-until": until });
+    }
+    const line = (title: string) => iframeDoc.querySelector<HTMLElement>(`li[data-tiddly-title="${title}"]`)!;
+    const back = (title: string) => within(line(title)).getByRole("button", { name: "Back to inbox" });
+
+    await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
+    await user.click(await iframeQueries.findByRole("tab", { name: "Snoozed" }));
+    await iframeQueries.findByText("2 snoozed items");
+    const actions = within(line("Seeds")).getAllByRole("button").slice(1);
+    expect(actions.map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Trash",
+      "Tags",
+      "Back to inbox",
+      "Done",
+    ]);
+
+    await user.click(back("Seeds"));
+    const notice = (await iframeQueries.findByText("Moved back to Inbox")).closest("[role=status]") as HTMLElement;
+    await iframeQueries.findByText("1 snoozed item");
+    expect($tw.wiki.getTiddler("Seeds").fields["inbox-snooze-until"]).toBeUndefined();
+    await waitFor(() => expect(iframeDoc.activeElement).toBe(line("Bulbs").querySelector("[aria-expanded]")));
+
+    await user.click(within(notice).getByRole("button", { name: "Undo" }));
+    await iframeQueries.findByText("2 snoozed items");
+    expect($tw.wiki.getTiddler("Seeds").getFieldStrings()).toMatchObject({ tag: "inbox", "inbox-snooze-until": until });
+
+    await user.click(back("Seeds"));
+    await user.click(back("Bulbs"));
+    await iframeQueries.findByText("0 snoozed items");
+    await waitFor(() => expect(iframeDoc.activeElement).toBe(iframeQueries.getByRole("tab", { name: "Snoozed" })));
+  });
+
+  it("puts a snoozed note that lost its inbox tag back in Inbox", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeWin, iframeQueries, user } = await wiki.open();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    $tw.wiki.addTiddler({ title: "Seeds", text: "basil", tag: "archive", "inbox-snooze-until": "2099-01-01" });
+
+    await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
+    await user.click(await iframeQueries.findByRole("tab", { name: "Snoozed" }));
+    await user.click(await iframeQueries.findByRole("button", { name: "Back to inbox" }));
+    await user.click(iframeQueries.getByRole("tab", { name: "Inbox" }));
+
+    await iframeQueries.findByRole("button", { name: /^Seeds/ });
+  });
 });
