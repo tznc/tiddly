@@ -226,6 +226,26 @@ describe("citation picker menu", () => {
     expect(editor.getText()).toBe("As [@smith2024]");
   });
 
+  it("lists an exact key from Zotero before longer keys of the library", async () => {
+    bridge({
+      cite_library: async () => [{ id: "lee2020a" }],
+      zotero_search: async () => [{ id: "lee2020b" }, { id: "lee2020" }],
+    });
+    await search("Lee2020");
+    expect(rows().slice(0, -2)).toEqual(["lee2020@lee2020", "lee2020a@lee2020a", "lee2020b@lee2020b"]);
+    await press("Enter");
+    expect(editor.getText()).toBe("As [@lee2020]");
+  });
+
+  it("does not leave an exact Zotero key out of a full menu", async () => {
+    const many = (prefix: string) => Array.from({ length: 20 }, (_, i) => ({ id: `${prefix}${i}` }));
+    bridge({ cite_library: async () => many("lee-a"), zotero_search: async () => [...many("lee-b"), { id: "lee" }] });
+    await search("lee");
+    expect(rows()[0]).toBe("lee@lee");
+    expect(rows().filter((row) => row!.includes("@lee-a"))).toHaveLength(6);
+    expect(rows().filter((row) => row!.includes("@lee-b"))).toHaveLength(5);
+  });
+
   it("keeps room for Zotero hits when the library alone fills the menu", async () => {
     const many = (prefix: string) => Array.from({ length: 20 }, (_, i) => ({ id: `${prefix}${i}` }));
     bridge({ cite_library: async () => many("file"), zotero_search: async () => many("zot") });

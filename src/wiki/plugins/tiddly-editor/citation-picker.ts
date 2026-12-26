@@ -187,7 +187,7 @@ const citeBridge = (): CiteBridge | undefined => {
 
 /**
  * Library and Zotero hits in one list. A key in both is the library's, as when it is formatted,
- * and neither side can push the other out of the menu.
+ * neither side can push the other out of the menu, and the key that was typed in full comes first.
  */
 const mergeItems = (library: PickerItem[], zotero: PickerItem[], query: string): PickerItem[] => {
   const own = new Map(library.map((item) => [item.id, item]));
@@ -195,7 +195,11 @@ const mergeItems = (library: PickerItem[], zotero: PickerItem[], query: string):
   const seen = new Set(files.map((item) => item.id));
   const rest = zotero.map((item) => own.get(item.id) ?? item).filter((item) => !seen.has(item.id) && seen.add(item.id));
   const fileRoom = Math.max(MAX_ITEMS / 2, MAX_ITEMS - rest.length);
-  return [...files.slice(0, fileRoom), ...rest].slice(0, MAX_ITEMS);
+  const typed = query.trim().toLowerCase();
+  const exactFirst = (items: PickerItem[]) =>
+    [...items].sort((a, b) => Number(b.id.toLowerCase() === typed) - Number(a.id.toLowerCase() === typed));
+  // Sorted before the cut too, or a long list of Zotero hits could drop the typed key.
+  return exactFirst([...files.slice(0, fileRoom), ...exactFirst(rest)].slice(0, MAX_ITEMS));
 };
 
 /** Menu entries for a query: the matching sources, then the actions. */
