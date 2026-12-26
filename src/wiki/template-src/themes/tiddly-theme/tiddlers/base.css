@@ -92,6 +92,29 @@ a {
   color: var(--destructive);
 }
 
+/* The Trash search field looks like the shadcn Input. */
+.tiddly-trash-manager input[type="search"] {
+  width: 100%;
+  height: var(--control-h);
+  margin-bottom: 12px;
+  padding: 4px 10px;
+  font-size: 0.875rem;
+  color: var(--foreground);
+  background: transparent;
+  border: 1px solid var(--input);
+  border-radius: 8px;
+  outline: none;
+}
+
+.tiddly-trash-manager input[type="search"]::placeholder {
+  color: var(--muted-foreground);
+}
+
+.tiddly-trash-manager input[type="search"]:focus-visible {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
+}
+
 /* TiddlyWiki's tabs, in its sidebar and the control panel. */
 .tc-tab-buttons {
   display: flex;

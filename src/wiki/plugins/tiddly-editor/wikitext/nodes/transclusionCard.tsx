@@ -51,16 +51,18 @@ export function TransclusionCard({
   title,
   summary,
   preview,
+  defaultExpanded = false,
   onOpen,
   onEdit,
 }: {
   title: string;
   summary: CardSummary;
   preview: ReactNode;
+  defaultExpanded?: boolean;
   onOpen: () => void;
-  onEdit: () => void;
+  onEdit?: () => void;
 }): ReactElement {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const Chevron = expanded ? ChevronDown : ChevronRight;
   return (
     <div className="my-1 flex flex-col gap-1 rounded-[8px] border border-border bg-foreground/2 px-1.5 py-1 text-sm">
@@ -84,7 +86,7 @@ export function TransclusionCard({
         </button>
         <button
           type="button"
-          className="min-w-0 cursor-pointer truncate rounded-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+          className="min-h-[44px] min-w-0 cursor-pointer truncate rounded-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring md:min-h-0"
           onClick={onOpen}
         >
           {title}
@@ -97,9 +99,11 @@ export function TransclusionCard({
         {!expanded && summary.snippet && (
           <span className="min-w-0 flex-1 truncate text-muted-foreground">{summary.snippet}</span>
         )}
-        <button type="button" className={`${iconButton} ml-auto`} aria-label="Edit transclusion" onClick={onEdit}>
-          <Pencil aria-hidden="true" />
-        </button>
+        {onEdit && (
+          <button type="button" className={`${iconButton} ml-auto`} aria-label="Edit transclusion" onClick={onEdit}>
+            <Pencil aria-hidden="true" />
+          </button>
+        )}
       </div>
       {expanded && <div className="px-2 pb-1">{preview}</div>}
     </div>
