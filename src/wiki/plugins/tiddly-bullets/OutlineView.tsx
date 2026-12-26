@@ -268,6 +268,7 @@ function BulletRow(props: BulletRowProps): ReactElement {
   const shown = UNNAMED.test(id) ? "" : id;
   const [draft, setDraft] = useState(shown);
   const editingRef = useRef(false);
+  const typedRef = useRef(false);
 
   useEffect(() => {
     if (!editingRef.current) setDraft(shown);
@@ -315,10 +316,19 @@ function BulletRow(props: BulletRowProps): ReactElement {
         data-bullet-id={id}
         onFocus={() => {
           editingRef.current = true;
+          typedRef.current = false;
         }}
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => {
+          typedRef.current = true;
+          setDraft(event.target.value);
+        }}
         onBlur={commit}
-        onKeyDown={(event) => onKeyDown(id, draft, commit, event)}
+        onKeyDown={(event) => {
+          // With no input since focus, undo and redo would change text elsewhere in the note.
+          const undo = (event.metaKey || event.ctrlKey) && /^[zy]$/i.test(event.key);
+          if (undo && !typedRef.current) event.preventDefault();
+          else onKeyDown(id, draft, commit, event);
+        }}
         className={
           "min-w-0 flex-1 border-0 bg-transparent py-[2px] text-[13.5px] leading-[1.4] outline-none placeholder:text-muted-foreground/60" +
           (done ? " text-muted-foreground/70 line-through" : " text-foreground")
