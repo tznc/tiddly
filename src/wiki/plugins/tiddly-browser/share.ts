@@ -3,7 +3,7 @@ import { onShellMessage } from "../lib/messages";
 import { openBrowser } from "./browser-state";
 import { linkMarkup, quoteMarkup } from "./note-markup";
 import { addToNote } from "./notes";
-import { pageUrl } from "./page-ref";
+import { buildRef, pageUrl, parseRef } from "./page-ref";
 
 declare const $tw: {
   syncer?: { tiddlerInfo?: Record<string, unknown> };
@@ -35,8 +35,10 @@ export const installShare = (): void => {
     if (typeof url !== "string" || !pageUrl(url)) return;
     if (action === "open") return openBrowser(url);
     const name = String(title || new URL(url).hostname);
+    // The address comes from outside: encoded, it cannot end the link and go on as markup.
+    const ref = buildRef({ url, ...parseRef(url) });
     const markup = (format: string) =>
-      text ? quoteMarkup(format, String(text), name, url) : linkMarkup(format, name, url);
+      text ? quoteMarkup(format, String(text), name, ref) : linkMarkup(format, name, ref);
     show(addToNote("", name, markup));
   });
   const onChange = () => {

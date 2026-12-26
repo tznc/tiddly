@@ -92,6 +92,21 @@ describe("the native view", () => {
     expect(bridge.browser_send).toHaveBeenCalledWith({ type: "goto", ref: REF });
   });
 
+  it.each([
+    ["https://example.com/a?q={x}", buildRef({ url: "https://example.com/a?q={x}", quote: PLACE.quote })],
+    ["https://example.com/a?q=[1]|(2)", buildRef({ url: "https://example.com/a?q=[1]|(2)", quote: PLACE.quote })],
+    ["http://[::1]:3000/a", "http://[::1]:3000/a#:~:text=two%20words"],
+  ])("does not reload %s, however a link to it spells its brackets", (url, ref) => {
+    openBrowser(url);
+    const { rerender } = render(pane());
+    emit({ type: "loading", url });
+    emit({ type: "message", url, text: JSON.stringify({ type: "ready", url }) });
+    openBrowser(ref);
+    rerender(pane());
+    expect(bridge.browser_open).toHaveBeenCalledTimes(1);
+    expect(bridge.browser_send).toHaveBeenCalledWith({ type: "goto", ref });
+  });
+
   it("goes to the place once a new page is there", () => {
     openPage(REF);
     expect(bridge.browser_send).toHaveBeenCalledWith({ type: "goto", ref: REF });
@@ -415,6 +430,14 @@ describe("waiting for a page", () => {
     ask(rerender, "https://slow.test/");
     expect(button(name).getAttribute("aria-pressed")).toBe("false");
     expect(bridge.browser_send).toHaveBeenCalledWith({ type: "mode", mode: "read" });
+  });
+
+  it("knows the asked page is there, however it spells its brackets", () => {
+    const { rerender } = openPage();
+    ask(rerender, "https://slow.test/?q=%5B1%5D");
+    const url = "https://slow.test/?q=[1]";
+    say({ type: "ready", url }, url);
+    expect(status()).toContain("Select text");
   });
 
   it("does not wait for a load when the open page is asked for at an anchor", () => {

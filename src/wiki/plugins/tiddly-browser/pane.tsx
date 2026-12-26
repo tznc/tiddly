@@ -31,7 +31,7 @@ import { cropPng } from "./crop";
 import { type Asset, type FromPage, type PageMode, parsePageMessage, type ToPage } from "./messages";
 import { imageMarkup, linkMarkup, quoteMarkup } from "./note-markup";
 import { addClip, addToNote, isInRiver, lastNavigation, notesCiting, notesToOffer } from "./notes";
-import { buildRef, pageUrl, parseRef, typedAddress } from "./page-ref";
+import { buildRef, pageKey, pageUrl, parseRef, typedAddress } from "./page-ref";
 import type { Place } from "./page-text";
 import { type BrowserBridge, useNativeView } from "./use-native-view";
 
@@ -143,9 +143,9 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
   const error = useNativeView(bridge, place, state, script, (href) => {
     target.current = parseRef(href) ? href : "";
     // A place on the page that is open needs no load, which would lose what was typed there.
-    if (!target.current || pageUrl(href) !== pageUrl(shownUrl.current)) {
+    if (!target.current || pageKey(href) !== pageKey(shownUrl.current)) {
       // The open page at an anchor only scrolls, which reports no load to wait for.
-      const isScroll = href.includes("#") && pageUrl(href) === pageUrl(shownUrl.current);
+      const isScroll = href.includes("#") && pageKey(href) === pageKey(shownUrl.current);
       setWanted(isScroll ? "" : href);
       stopTool();
       setStatus("");
@@ -189,12 +189,12 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
   const onPage = async (message: FromPage) => {
     if (message.type === "ready") {
       // A page that has its own note starts with it, unless the picked note is about this page too.
-      const isOtherPage = pageUrl(message.url) !== pageUrl(shownUrl.current);
+      const isOtherPage = pageKey(message.url) !== pageKey(shownUrl.current);
       const citing = notesCiting(message.url);
       if (isOtherPage && citing.length > 0) {
         setChoice((now) => (citing.some(({ title }) => title === now) ? now : null));
       }
-      setWanted((asked) => (pageUrl(asked) === pageUrl(message.url) ? "" : asked));
+      setWanted((asked) => (pageKey(asked) === pageKey(message.url) ? "" : asked));
       // The page can be used now. Its load may end much later, or never be reported.
       setIsLoading(false);
       setUrl(message.url);
@@ -242,7 +242,7 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
         if (event.type !== "loading" && event.type !== "loaded") return;
         setIsLoading(event.type === "loading");
         // The page before can finish late. A new load ends the wait at once, for it may be a redirect.
-        setWanted((asked) => (event.type === "loaded" && pageUrl(asked) !== pageUrl(event.url) ? asked : ""));
+        setWanted((asked) => (event.type === "loaded" && pageKey(asked) !== pageKey(event.url) ? asked : ""));
         if (!pageUrl(event.url)) return;
         setUrl(event.url);
         if (event.type === "loading") {

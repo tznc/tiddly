@@ -2,8 +2,13 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { beforeAll, describe, expect, it } from "vitest";
 import { clipMarkup, findRefs, imageMarkup, linkMarkup, quoteMarkup } from "./note-markup";
+import { addClip } from "./notes";
+import { buildRef } from "./page-ref";
+import { FakeTiddler } from "../tiddly-canvas/test-wiki";
+import { installWiki } from "./test-wiki";
 
 type Tw = {
+  preloadTiddlers: Record<string, string>[];
   boot: { argv: string[]; boot(done: () => void): void };
   wiki: {
     addTiddler(fields: Record<string, string>): void;
@@ -16,6 +21,7 @@ let tw: Tw;
 
 beforeAll(async () => {
   tw = nodeRequire("tiddlywiki").TiddlyWiki() as Tw;
+  tw.preloadTiddlers = [{ title: "$:/config/markdown/renderWikiText", text: "true" }];
   tw.boot.argv = ["+plugins/tiddlywiki/markdown", "--version"];
   await new Promise<void>((resolve) => tw.boot.boot(resolve));
   const title = "$:/config/markdown/renderWikiTextPragma";
@@ -27,6 +33,12 @@ const REF = "https://example.com/a#:~:text=a%20b";
 const render = (text: string, type: string) =>
   new JSDOM(tw.wiki.renderText("text/html", type, text)).window.document.body;
 
+const withoutLinkBreakers = (text: string | null) =>
+  text
+    ?.replace(/\u200b/g, "")
+    .trim()
+    .replace(/\s+/g, " ");
+
 const HOSTILE = [
   "<$button actions='x'>go</$button> <script>alert(1)</script> &amp; <<macro>> <!-- hidden -->",
   "{{Secret}} {{{ [all[]] }}} [[Note]] [img[x]] [ext[a|b]] $$$text",
@@ -37,6 +49,7 @@ const HOSTILE = [
   "__a__ //b// ''c'' ^^d^^ ~~e~~ ,,f,, @@g@@ `h` ```i``` *j* _k_ **l**",
   "JavaScript and \\define x() y",
   "$:/config/x <https://a.test> &lt;b&gt;",
+  "a \\<b> \\&amp; \\& \\\\> R&D c",
 ];
 
 describe.each(["text/vnd.tiddlywiki", "text/x-markdown"])("in a %s note", (type) => {
@@ -47,7 +60,7 @@ describe.each(["text/vnd.tiddlywiki", "text/x-markdown"])("in a %s note", (type)
     expect(link.getAttribute("href")).toBe(REF);
     expect(link.textContent).toBe("Page");
     link.remove();
-    expect(quote.textContent?.trim().replace(/\s+/g, " ")).toBe(text);
+    expect(withoutLinkBreakers(quote.textContent)).toBe(text);
     expect(quote.querySelector("button,script,img,ul,ol,h1,table,code,strong,em,a")).toBeNull();
   });
 
@@ -57,6 +70,29 @@ describe.each(["text/vnd.tiddlywiki", "text/x-markdown"])("in a %s note", (type)
       "one",
       "two",
     ]);
+  });
+
+  it("links to a page on an IPv6 host, and finds the reference again", () => {
+    const ref = buildRef({ url: "http://[::1]:3000/a", quote: { start: "a b" } });
+    const note = linkMarkup(type, "Page", ref);
+    const rendererEncodesHostBrackets = type === "text/x-markdown";
+    if (!rendererEncodesHostBrackets) expect(render(note, type).querySelector("a")?.getAttribute("href")).toBe(ref);
+    expect(findRefs(note)).toEqual([ref]);
+  });
+
+  it("ends a quote of text with three double quotes", () => {
+    const python = 'def f():\n    """Says hello."""';
+    const box = render(`${quoteMarkup(type, python, "Page", REF)}\n\n${quoteMarkup(type, "next", "Page", REF)}`, type);
+    expect(box.querySelectorAll("blockquote")).toHaveLength(2);
+    expect(box.querySelector("blockquote")?.textContent).toContain('"""Says hello."""');
+  });
+
+  it("shows a clip from a page with '!!' and '##' in its title", () => {
+    const store = installWiki();
+    store.set("Note", new FakeTiddler({ title: "Note", type }));
+    const note = addClip("Note", "Great!! Offer ## 1", "iVBORw0KGgo=", REF);
+    for (const { fields } of store.values()) tw.wiki.addTiddler(fields as Record<string, string>);
+    expect(render(String(store.get(note)?.fields.text), type).querySelectorAll("img")).toHaveLength(1);
   });
 
   it("links with a page title that holds markup", () => {

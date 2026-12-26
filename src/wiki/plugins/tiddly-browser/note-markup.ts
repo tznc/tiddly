@@ -12,14 +12,18 @@ const entity = (text: string): string => [...text].map((char) => `&#${char.codeP
 const escapeLine = (format: Format, line: string): string => {
   if (format === "org") return line.replace(/^(?=[*#|:+-])/, "\u200b").replace(/\[(?=\[)/g, "[\u200b");
   if (format === "markdown") {
+    // The rich editor saves `&`, `<`, `>` and `[[` in its own way. An entity for these, or a bare `[[`,
+    // reads differently from what it saves, and the note then opens read-only.
     return line
-      .replace(/[&<>{}[\]`*_~\\|$!^=]/g, entity)
+      .replace(/\[(?=\[[^[\]]+\]\])/g, "[\u200b")
+      .replace(/&(?=#?\w+;)|[{}[\]`*_~\\|$!^=]/g, entity)
+      .replace(/&(?!#?\w+;)|[<>]/g, "\\$&")
       .replace(/^\s*[-+#=]|^\s*\d+(?=[.)])/, entity)
       .replace(/-(?=-)/g, entity);
   }
   return line
     .replace(/[&<>{}[\]`\\|]/g, entity)
-    .replace(/([_/'^~,@$-])(?=\1)/g, entity)
+    .replace(/([_/'^~,@$"-])(?=\1)/g, entity)
     .replace(/^[!*#;:."=-]/, entity)
     .replace(/\$(?=:\/)|:(?=\S)/g, entity)
     .replace(/(^|[^A-Za-z0-9])([A-Z])(?=[a-z]+[A-Z])/g, (_, before: string, first: string) => before + entity(first));
@@ -70,4 +74,4 @@ export const clipMarkup = (type: string, image: string, title: string, ref: stri
 
 /** Every reference to a place on a web page in a note's text. */
 export const findRefs = (text: string): string[] =>
-  (text.match(/https?:\/\/[^\s[\]()|<>"]+/g) ?? []).filter((href) => parseRef(href) !== null);
+  (text.match(/https?:\/\/(?:\[[\da-f:.]+\])?[^\s[\]()|<>"]+/g) ?? []).filter((href) => parseRef(href) !== null);
