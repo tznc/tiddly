@@ -15,6 +15,7 @@ import {
   type CalendarEventDraft,
   colorForSource,
   dayKeyForEvent,
+  formatDayKeyLocal,
   formatEventTimeRange,
   icsFileNameForEvent,
   parseCalendarEvent,
@@ -39,6 +40,8 @@ import { defaultEditorState, ScheduleEditorDialog } from "../tiddly-reminders/re
 /** Read/write access to `CalendarEvent` tiddlers, supplied by the TW widget wrapper. */
 export interface CalendarWikiAdapter {
   listEventTitles(): string[];
+  /** Every tiddler title, so a new event name never lands on an existing note. */
+  listTitles(): string[];
   getFields(title: string): Record<string, unknown> | undefined;
   tiddlerExists(title: string): boolean;
   saveTiddler(title: string, fields: Record<string, string>): void;
@@ -102,10 +105,10 @@ interface EventFormState {
   source: string;
 }
 
-function blankForm(dayKey?: string): EventFormState {
+export function blankForm(dayKey?: string): EventFormState {
   return {
     title: "",
-    date: dayKey ?? new Date().toISOString().slice(0, 10),
+    date: dayKey ?? formatDayKeyLocal(new Date()),
     startTime: "09:00",
     endTime: "10:00",
     allDay: false,
@@ -115,12 +118,19 @@ function blankForm(dayKey?: string): EventFormState {
   };
 }
 
-function formFromEvent(event: CalendarEvent): EventFormState {
+/** Local "HH:mm" of a timed value (which may be UTC), or "" without a time. */
+function localTime(value: string): string {
+  const date = new Date(value);
+  if (!value.includes("T") || Number.isNaN(date.getTime())) return "";
+  return date.toTimeString().slice(0, 5);
+}
+
+export function formFromEvent(event: CalendarEvent): EventFormState {
   return {
     title: event.title,
-    date: event.start.slice(0, 10),
-    startTime: event.allDay ? "09:00" : event.start.slice(11, 16) || "09:00",
-    endTime: event.allDay ? "10:00" : event.end.slice(11, 16) || "10:00",
+    date: event.allDay ? event.start.slice(0, 10) : dayKeyForEvent(event.start),
+    startTime: event.allDay ? "09:00" : localTime(event.start) || "09:00",
+    endTime: event.allDay ? "10:00" : localTime(event.end) || "10:00",
     allDay: event.allDay,
     location: event.location,
     description: event.description,
@@ -128,8 +138,21 @@ function formFromEvent(event: CalendarEvent): EventFormState {
   };
 }
 
-function formToDraft(form: EventFormState): CalendarEventDraft {
+export function formToDraft(form: EventFormState, previous?: CalendarEvent | null): CalendarEventDraft {
   const title = form.title.trim() || "Untitled event";
+  const before = previous ? formFromEvent(previous) : null;
+  // An untouched time keeps its stored form: UTC marker, seconds, end date.
+  if (previous && before && (["date", "startTime", "endTime", "allDay"] as const).every((k) => form[k] === before[k])) {
+    return {
+      title,
+      start: previous.start,
+      end: previous.end,
+      allDay: previous.allDay,
+      location: form.location.trim(),
+      description: form.description,
+      source: form.source.trim(),
+    };
+  }
   if (form.allDay) {
     const start = form.date;
     const end = new Date(`${form.date}T00:00:00`);
@@ -137,7 +160,7 @@ function formToDraft(form: EventFormState): CalendarEventDraft {
     return {
       title,
       start,
-      end: end.toISOString().slice(0, 10),
+      end: formatDayKeyLocal(end),
       allDay: true,
       location: form.location.trim(),
       description: form.description,
@@ -346,7 +369,7 @@ function ImportConfirmDialog({ paths, onCancel, onConfirm }: ImportConfirmProps)
  * the details and buttons under the title, with finger-sized targets; a wide one puts them on the right.
  * Those targets are in px because the app's rem is smaller than 16px.
  */
-const CARD_ROW = "flex items-start gap-4 border-l-4 px-3 pb-2 @lg:gap-2.5 @lg:py-2.5";
+const CARD_ROW = "flex items-start gap-4 px-3 pb-2 @lg:gap-2.5 @lg:py-2.5";
 const CARD_MARKER = "flex h-[44px] w-4 shrink-0 items-center justify-center @lg:h-5";
 const CARD_BODY = "min-w-0 flex-1 @lg:flex @lg:items-start @lg:gap-3";
 const CARD_TITLE =
@@ -385,7 +408,7 @@ function EventCard({ event, onEdit }: { event: CalendarEvent; onEdit: (event: Ca
   };
 
   return (
-    <Card data-tiddly-part="calendar:event" className={CARD_ROW} style={{ borderLeftColor: color.bar }}>
+    <Card data-tiddly-part="calendar:event" className={CARD_ROW}>
       <span className={CARD_MARKER}>
         <CalendarDaysIcon aria-hidden style={{ color: color.dot }} />
       </span>
@@ -449,11 +472,7 @@ function ReminderCard({
 }): ReactElement {
   const done = item.kind === "reminder" && item.done;
   return (
-    <Card
-      data-tiddly-part="calendar:reminder"
-      className={cn(CARD_ROW, "border-dashed bg-muted/40 shadow-none")}
-      style={{ borderLeftStyle: "solid" }}
-    >
+    <Card data-tiddly-part="calendar:reminder" className={cn(CARD_ROW, "border-dashed bg-muted/40 shadow-none")}>
       {item.kind === "reminder" ? (
         <label className={cn(CARD_MARKER, "-mx-[calc((44px-1rem)/2)] w-[44px] cursor-pointer")}>
           <input
@@ -597,12 +616,10 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
 
   const handleSubmit = (formEvent: FormEvent) => {
     formEvent.preventDefault();
-    const draft = formToDraft(form);
-    const existingTitles = new Set(wiki.listEventTitles());
-    const previousUid =
-      editingTitle && editingTitle !== draft.title
-        ? parseCalendarEvent(editingTitle, wiki.getFields(editingTitle) ?? {})?.uid
-        : undefined;
+    const previous = editingTitle ? parseCalendarEvent(editingTitle, wiki.getFields(editingTitle) ?? {}) : null;
+    const draft = formToDraft(form, previous);
+    const existingTitles = new Set(wiki.listTitles());
+    const previousUid = editingTitle && editingTitle !== draft.title ? previous?.uid : undefined;
     const previousFields = editingTitle ? wiki.getFields(editingTitle) : undefined;
     const uid = typeof previousFields?.["calendar-uid"] === "string" ? previousFields["calendar-uid"] : previousUid;
     const title = uniqueEventTitle(draft.title, existingTitles, editingTitle);
