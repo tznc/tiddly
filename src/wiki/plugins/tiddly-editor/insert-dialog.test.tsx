@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import Editor from "./Editor";
 
-declare const $tw: { wiki: { filterTiddlers(filter: string): string[] } };
+declare const $tw: { wiki: { filterTiddlers(filter: string): string[]; tiddlerExists(title: string): boolean } };
 
 const URL = "https://example.com/a";
 const EMBED = "Asset / Tiddler Embed";
@@ -306,4 +306,33 @@ it("asks for link text that wikitext can save", async () => {
   await fill("Text", "a or b");
   await answerWith("{Enter}");
   await waitFor(() => expect(saved()).toBe(`[[a or b|${URL}]]`));
+});
+
+it.each(["Pipe|note", "Brackets [x]"])("says that wikitext cannot link to the note %s", async (title) => {
+  vi.spyOn($tw.wiki, "tiddlerExists").mockReturnValue(true);
+  open("Before");
+  press("Link");
+  await fill("Note or web address", title);
+  await user.click(screen.getByRole("button", { name: "Add link" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("A wikitext link cannot hold a title with [ ] or |.");
+  expect(editor.getText()).toBe("Before");
+});
+
+it("highlights the note whose title has the case that was typed", async () => {
+  vi.spyOn($tw.wiki, "filterTiddlers").mockReturnValue(["Plan", "plan"]);
+  open("");
+  press("Link");
+  await field("Note or web address");
+  await user.keyboard("plan{Enter}");
+  expect((await field("Note or web address")).value).toBe("plan");
+});
+
+it("removes the address error when a note is picked", async () => {
+  open("");
+  press("Link");
+  await field("Note or web address");
+  await user.keyboard("{Enter}");
+  expect(screen.queryByRole("alert")).not.toBeNull();
+  await user.keyboard("shop{Enter}");
+  expect(screen.queryByRole("alert")).toBeNull();
 });

@@ -107,19 +107,22 @@ type NoteFieldProps = {
   tiddlerTitle: string;
   value: string;
   error: string;
+  onPick: () => void;
 };
 
-/** The notes that have the typed words. A web address searches nothing. */
+/** The notes that have the typed words, the exact title first. A web address searches nothing. */
 const matchingNotes = (titles: string[], text: string) =>
   WEB_ADDRESS.test(text)
     ? []
     : rankItems(
         titles.map((id) => ({ id })),
         text,
-      ).map(({ id }) => id);
+      )
+        .map(({ id }) => id)
+        .sort((a, b) => Number(b === text) - Number(a === text));
 
 /** The address of a link: what is typed also searches the notes, and a chosen note fills it in. */
-function NoteField({ editor, tiddlerTitle, value, error }: NoteFieldProps) {
+function NoteField({ editor, tiddlerTitle, value, error, onPick }: NoteFieldProps) {
   const [address, setAddress] = useState(value);
   const [titles] = useState(() =>
     // A wikitext link cannot hold these characters, or a title that looks like a script.
@@ -137,7 +140,10 @@ function NoteField({ editor, tiddlerTitle, value, error }: NoteFieldProps) {
         items={titles}
         label="Note or web address"
         name="address"
-        onSelect={setAddress}
+        onSelect={(title) => {
+          setAddress(title);
+          onPick();
+        }}
         onValueChange={setAddress}
         placeholder="Type a note title or paste a link"
         value={address}
@@ -172,6 +178,8 @@ function AddressForm({ editor, isLink, onClose, tiddlerTitle }: FormProps & { is
     if (!address) return fail("address", "Enter an address.");
     const unchanged = address === shown && Boolean(target.href);
     const href = unchanged ? target.href : toHref(editor, isLink, address);
+    if (isLink && !unchanged && isWikitext(editor) && /[[\]|]/.test(address) && $tw.wiki.tiddlerExists(address))
+      return fail("address", "A wikitext link cannot hold a title with [ ] or |.");
     // A Markdown note link may hold any title.
     if (!isAllowed(editor, href.startsWith("#") ? href : address))
       return fail("address", "Use an address that starts with https://.");
@@ -207,6 +215,7 @@ function AddressForm({ editor, isLink, onClose, tiddlerTitle }: FormProps & { is
           <NoteField
             editor={editor}
             error={error.name === "address" ? error.message : ""}
+            onPick={() => setError({ name: "", message: "" })}
             tiddlerTitle={tiddlerTitle}
             value={shown}
           />
