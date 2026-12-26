@@ -1,65 +1,9 @@
 import Link from "@docusaurus/Link";
-import { useEffect, useRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { DemoVideo } from "../../lib/demo-video";
 import Section from "../Section";
 import styles from "./styles.module.css";
 import { DISCORD_INVITE_URL } from "@site/src/discord";
-
-const FLOW_LABEL =
-  "A workflow: on save of notes tagged meeting, the workflow Meeting follow-up adds a tag, appends to the Inbox and sets a field";
-
-type Node = { x: number; y: number; w: number; h: number; k: string; t: string; m?: string; main?: boolean };
-
-// Each pulse starts part way along its line, so they do not move in step.
-const DELAYS = [0.4, 1, 1.5, 2];
-
-// One diagram per shape: wide lanes on desktop, a tall tree on a phone.
-const FLOWS: { id: string; className?: string; box: string; lines: string[]; nodes: Node[] }[] = [
-  {
-    id: "wl",
-    className: styles.wide,
-    box: "0 0 1200 400",
-    lines: ["M300 200 H470", "M730 200 C810 200 820 80 900 80", "M730 200 H900", "M730 200 C810 200 820 320 900 320"],
-    nodes: [
-      { x: 40, y: 150, w: 260, h: 100, k: "Trigger", t: "On save", m: "[tag[meeting]]" },
-      {
-        x: 470,
-        y: 136,
-        w: 260,
-        h: 128,
-        k: "Workflow tiddler",
-        t: "Meeting follow-up",
-        m: "Last run 11 Dec, 09:41",
-        main: true,
-      },
-      { x: 900, y: 40, w: 260, h: 80, k: "Action", t: "Add tag: follow-up" },
-      { x: 900, y: 160, w: 260, h: 80, k: "Action", t: "Append to Inbox" },
-      { x: 900, y: 280, w: 260, h: 80, k: "Action", t: "Set field: status" },
-    ],
-  },
-  {
-    id: "wt",
-    className: styles.tall,
-    box: "0 0 340 520",
-    lines: ["M170 92 V150", "M170 254 C170 300 60 300 60 350", "M170 254 V350", "M170 254 C170 300 280 300 280 350"],
-    nodes: [
-      { x: 40, y: 8, w: 260, h: 84, k: "Trigger · on save", t: "[tag[meeting]]" },
-      {
-        x: 40,
-        y: 150,
-        w: 260,
-        h: 104,
-        k: "Workflow tiddler",
-        t: "Meeting follow-up",
-        m: "Last run 11 Dec, 09:41",
-        main: true,
-      },
-      { x: 4, y: 350, w: 104, h: 160, k: "Action", t: "Add tag", m: "follow-up" },
-      { x: 118, y: 350, w: 104, h: 160, k: "Action", t: "Append", m: "to Inbox" },
-      { x: 232, y: 350, w: 104, h: 160, k: "Action", t: "Set field", m: "status" },
-    ],
-  },
-];
 
 // The recorded demo (web/demo), shown only when Deploy Web rendered it.
 export function Demo({ video }: { video: DemoVideo }): ReactNode {
@@ -76,82 +20,6 @@ export function Demo({ video }: { video: DemoVideo }): ReactNode {
         playsInline
         preload="metadata"
       />
-    </Section>
-  );
-}
-
-export function Workflows(): ReactNode {
-  const box = useRef<HTMLDivElement>(null);
-  // The pulses hold still, part way along their lines, until the diagram is on screen. Then they
-  // run twice, for under five seconds, and rest at the ends. Under reduced motion they never run.
-  useEffect(() => {
-    if (!box.current) return;
-    const svgs = box.current.querySelectorAll("svg");
-    svgs.forEach((svg) => {
-      svg.setCurrentTime(0);
-      svg.pauseAnimations();
-    });
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const seen = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry?.isIntersecting) return;
-        svgs.forEach((svg) => svg.unpauseAnimations());
-        seen.disconnect();
-      },
-      { threshold: 0.5 },
-    );
-    seen.observe(box.current);
-    return () => seen.disconnect();
-  }, []);
-
-  return (
-    <Section id="workflows" surface>
-      <div className={styles.headRow}>
-        <h2>Workflows saved as notes</h2>
-        <p>
-          A workflow is a tiddler with a trigger and a list of actions. Tiddly runs it on save, on a timer, at a set
-          time each day, or when you press Run.
-        </p>
-      </div>
-      <div ref={box} className={styles.diagram}>
-        {FLOWS.map(({ id, className, box: viewBox, lines, nodes }) => (
-          <svg key={id} className={className} viewBox={viewBox} role="img" aria-label={FLOW_LABEL}>
-            <g className={styles.lines}>
-              {lines.map((d, i) => (
-                <path key={d} id={`${id}${i}`} d={d} />
-              ))}
-            </g>
-            {nodes.map(({ x, y, w, h, k, t, m, main }) => {
-              const tx = x + (w < 200 ? 14 : 22);
-              return (
-                <g key={t} className={main ? `${styles.node} ${styles.main}` : styles.node}>
-                  <rect x={x} y={y} width={w} height={h} rx={14} />
-                  <text x={tx} y={y + 34} className={styles.k}>
-                    {k}
-                  </text>
-                  <text x={tx} y={y + 64} className={styles.t}>
-                    {t}
-                  </text>
-                  {m ? (
-                    <text x={tx} y={y + 88} className={styles.m}>
-                      {m}
-                    </text>
-                  ) : null}
-                </g>
-              );
-            })}
-            <g className={styles.pulses}>
-              {lines.map((d, i) => (
-                <circle key={d} r={5}>
-                  <animateMotion dur="2.4s" repeatCount="2" fill="freeze" begin={`${-(DELAYS[i] ?? 0)}s`}>
-                    <mpath href={`#${id}${i}`} />
-                  </animateMotion>
-                </circle>
-              ))}
-            </g>
-          </svg>
-        ))}
-      </div>
     </Section>
   );
 }

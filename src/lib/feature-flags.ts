@@ -63,6 +63,12 @@ export const PREVIEW_FEATURES = [
     description: "Write, preview and debug your own plugins in JSX.",
     plugins: ["tiddly-workshop"],
   },
+  {
+    id: "workflows",
+    name: "Workflows",
+    description: "Scheduled and on-save workflows.",
+    plugins: ["tiddly-workflows"],
+  },
 ] as const satisfies readonly {
   id: string;
   name: string;

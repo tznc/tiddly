@@ -10,6 +10,8 @@ Define a workflow with trigger fields and a JSON list of actions that Tiddly run
 
 **Plugin**  `$:/plugins/tiddly-workflows`
 
+**Preview feature** · Off by default. Turn on **Workflows** in **Settings → Plugins**, then open **Workflows** in the sidebar.
+
 **Host service** · A workflow definition in a wiki is data. Without the scheduler, use a manual checklist for time-sensitive work.
 
 ## Definition

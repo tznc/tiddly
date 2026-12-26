@@ -13,7 +13,8 @@
     "cite": false,
     "canvas": false,
     "srs": false,
-    "workshop": false
+    "workshop": false,
+    "workflows": false
   },
   "scripts": {
     "dev": "vite",
