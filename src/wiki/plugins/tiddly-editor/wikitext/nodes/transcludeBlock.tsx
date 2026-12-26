@@ -20,8 +20,19 @@ const subscribeToWiki = (onChange: () => void) => {
 };
 
 /** A tiddler's fields, kept current. The wiki replaces the tiddler object on each change. */
-const useTiddlerFields = (title: string) =>
+export const useTiddlerFields = (title: string) =>
   useSyncExternalStore(subscribeToWiki, () => $tw.wiki.getTiddler(title))?.fields;
+
+/** Sends the story to a note, from the widget that draws the editor. */
+export const useOpenNote = (title: string) => {
+  const host = useContext(PreviewHost);
+  return () =>
+    host?.dispatchEvent({
+      type: "tm-navigate",
+      navigateTo: title,
+      navigateFromTitle: host.getVariable("storyTiddler"),
+    });
+};
 
 function transclusionSource(title: string, template: string): string {
   return template ? `{{${title}||${template}}}` : `{{${title}}}`;
@@ -33,7 +44,7 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
   const template = String(node.attrs.template ?? "");
 
   const fields = useTiddlerFields(title);
-  const host = useContext(PreviewHost);
+  const openNote = useOpenNote(title);
   if (!focused && !showsAsCard({ title, template, type: fields?.type })) {
     return (
       <NodeViewWrapper
@@ -53,13 +64,7 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
           title={title}
           summary={cardSummary(fields)}
           preview={<WikitextPreview text={transclusionSource(title, template)} />}
-          onOpen={() =>
-            host?.dispatchEvent({
-              type: "tm-navigate",
-              navigateTo: title,
-              navigateFromTitle: host.getVariable("storyTiddler"),
-            })
-          }
+          onOpen={openNote}
           onEdit={() => focusBlock(editor, getPos)}
         />
       </NodeViewWrapper>
