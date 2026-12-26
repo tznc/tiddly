@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildDocRequest, type DocWiki } from "./assemble";
 
 const wikiOf = (notes: Record<string, Record<string, unknown>>): DocWiki => ({
+  filterTiddlers: () => [],
   getTiddler: (title) => (notes[title] ? { fields: notes[title] } : undefined),
   getTiddlerText: (title) => notes[title]?.text as string | undefined,
   renderText: (_out, _type, text) => text,
