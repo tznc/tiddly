@@ -3,8 +3,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { Command } from "cmdk";
 import { Search } from "lucide-react";
 import { buildSearchEntries } from "./search-entries";
-import { toPlainSnippet } from "../lib/snippet";
+import { notePreview } from "../lib/snippet";
+import { parseTwList } from "../shared-tags";
 import { listPaletteCommands, type PaletteCommand } from "./commands";
+import { Badge } from "../components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 import { NoteKind } from "../components/note-type-icon";
 import { listNoteTypes, NEW_NOTE_EVENT, noteTypeOf, type NoteType, type NoteTypeWiki } from "../lib/note-types";
@@ -26,7 +28,6 @@ type SemanticSearchResult = {
   title: string;
   score: number;
   snippet: string;
-  matchKinds: string[];
 };
 
 /** The shell creates and opens the note, as its New… menu does. */
@@ -170,11 +171,6 @@ function Palette({ navigate }: PaletteProps): ReactElement {
     ...noteTypes.map((type) => ({ id: `new:${type.id}`, label: type.command, run: () => create(type) })),
     ...(canPublish() ? [{ id: "publish", label: PUBLISH_LABEL, run: openPublish }] : []),
   ].filter((action) => matches(action.label));
-  const kindOf = (title: string) => noteTypeOf(noteTypes, $tw.wiki.getTiddler(title)?.fields ?? {});
-  const kindMark = (title: string) => {
-    const kind = kindOf(title);
-    return kind && <NoteKind type={kind} />;
-  };
   // A new query or new results start at the top, or further down if the highlighted row is there.
   const listRef = useRef<HTMLDivElement>(null);
   const results = (visibleSemantic.length > 0 ? visibleSemantic : visibleLexical).map((note) => note.title).join("\n");
@@ -224,6 +220,46 @@ function Palette({ navigate }: PaletteProps): ReactElement {
   const itemCls =
     "cmdk-item flex items-center gap-2 h-8 max-md:h-[44px] px-2 rounded-md text-[13px] text-foreground/85 cursor-pointer" +
     " select-none outline-none data-[selected=true]:bg-foreground/[0.06] data-[selected=true]:text-foreground";
+
+  /** One line: title, then the note's words (or the excerpt that matched), then its tags. */
+  const noteRow = (title: string, excerpt?: string) => {
+    const fields = $tw.wiki.getTiddler(title)?.fields ?? {};
+    const kind = noteTypeOf(noteTypes, fields);
+    // The text of such a note is data, not words.
+    const preview = /^(application|image|audio|video)\//.test(String(fields.type ?? ""))
+      ? ""
+      : notePreview({ type: fields.type, text: excerpt || fields.text });
+    const tags = parseTwList(fields.tags).filter((tag) => !tag.startsWith("$:/"));
+    return (
+      <Command.Item
+        key={title}
+        className={itemCls}
+        value={noteValue(title)}
+        onSelect={() => {
+          navigate(title);
+          closeAndReset();
+        }}
+      >
+        <span className="lbl min-w-0 truncate">{title}</span>
+        {kind && <NoteKind type={kind} />}
+        {preview && (
+          <span className="min-w-0 flex-1 basis-0 truncate text-[11.5px] text-muted-foreground max-md:hidden">
+            {preview}
+          </span>
+        )}
+        {tags.length > 0 && (
+          <span className="ml-auto flex shrink-0 items-center gap-1">
+            {tags.slice(0, 2).map((tag) => (
+              <Badge key={tag} className="block max-w-[72px] truncate px-1.5 py-0 text-[11px] md:max-w-[120px]">
+                {tag}
+              </Badge>
+            ))}
+            {tags.length > 2 && <span className="text-[11px] text-muted-foreground">+{tags.length - 2}</span>}
+          </span>
+        )}
+      </Command.Item>
+    );
+  };
 
   return (
     <Dialog
@@ -284,7 +320,7 @@ function Palette({ navigate }: PaletteProps): ReactElement {
             ) : (
               <>
                 {tiddlerCommands.length > 0 && (
-                  <Command.Group heading={`This tiddler: ${target}`} className={groupCls}>
+                  <Command.Group heading={`This note: ${target}`} className={groupCls}>
                     {tiddlerCommands.map((command) => (
                       <Command.Item
                         key={command.id}
@@ -347,57 +383,8 @@ function Palette({ navigate }: PaletteProps): ReactElement {
                 )}
                 <Command.Group heading="Notes" className={groupCls}>
                   {visibleSemantic.length > 0
-                    ? visibleSemantic.map((entry) => (
-                        <Command.Item
-                          key={entry.title}
-                          className={itemCls}
-                          value={noteValue(entry.title)}
-                          onSelect={() => {
-                            navigate(entry.title);
-                            closeAndReset();
-                          }}
-                        >
-                          <span className="flex items-center gap-2 flex-1 min-w-0">
-                            <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
-                              {entry.title}
-                            </span>
-                            {entry.matchKinds?.length ? (
-                              <span className="flex gap-1 shrink-0" aria-label="Match kinds">
-                                {entry.matchKinds.slice(0, 3).map((kind) => (
-                                  <span
-                                    key={`${entry.title}-${kind}`}
-                                    className="inline-flex items-center h-4 px-[5px] rounded-[3px] text-[10px] font-medium bg-primary/[0.14] text-primary"
-                                  >
-                                    {kind}
-                                  </span>
-                                ))}
-                              </span>
-                            ) : null}
-                          </span>
-                          {kindMark(entry.title)}
-                          {entry.snippet && !kindOf(entry.title)?.fields.type?.startsWith("application/") ? (
-                            <span className="text-[11.5px] text-muted-foreground overflow-hidden text-ellipsis whitespace-nowrap max-w-[200px]">
-                              {toPlainSnippet(entry.snippet)}
-                            </span>
-                          ) : null}
-                        </Command.Item>
-                      ))
-                    : visibleLexical.map((entry) => (
-                        <Command.Item
-                          key={entry.title}
-                          className={itemCls}
-                          value={noteValue(entry.title)}
-                          onSelect={() => {
-                            navigate(entry.title);
-                            closeAndReset();
-                          }}
-                        >
-                          <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
-                            {entry.title}
-                          </span>
-                          {kindMark(entry.title)}
-                        </Command.Item>
-                      ))}
+                    ? visibleSemantic.map((entry) => noteRow(entry.title, entry.snippet))
+                    : visibleLexical.map((entry) => noteRow(entry.title))}
                 </Command.Group>
               </>
             )}
