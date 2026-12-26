@@ -65,6 +65,8 @@ interface TwPutTiddlerResult {
   savedPath: string;
   /** The note as saved, when its file differs from what was sent. */
   fields?: TwFields;
+  /** The copy that kept what was sent, when the note's file had changed on disk. */
+  conflict?: { file: string; text: string };
 }
 
 type TwFields = Record<string, string>;
@@ -362,6 +364,11 @@ type PendingSaveEntry = {
             }
             // After the callbacks, which record the change count of what was sent.
             if (result.fields) takeSaved(instance, title, entry, result.fields);
+            // ORG_CONFLICT_EVENT; the shell draws the notice.
+            if (result.conflict) {
+              const detail = { title, ...result.conflict };
+              window.dispatchEvent(new CustomEvent("tiddly:org-conflict", { detail }));
+            }
           })
           .catch((error) => {
             failed[title] = {

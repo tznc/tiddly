@@ -518,7 +518,7 @@ impl WikiStore {
                 .get(title)
                 .filter(|stored| stored.path == path)
                 .map(|stored| stored.fields.clone());
-            fields = self.write_org_tiddler(&path, &fields, previous.as_ref(), false)?;
+            (fields, _) = self.write_org_tiddler(&path, &fields, previous.as_ref(), false)?;
         } else {
             self.write_tiddler_file(title, &path, &fields)?;
         }
