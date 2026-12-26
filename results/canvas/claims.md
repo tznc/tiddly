@@ -8,12 +8,12 @@ All open high and medium findings of `results.json`. The numbers are positions i
 | `claude/canvas-link-drafts` (#1058) | 27, 50, 51 | link-guard |
 | `claude/canvas-names` (#1059) | 5, 28 | link-drafts |
 | `claude/canvas-markdown-links` (#1060) | 4 | names |
-| `claude/canvas-export` | 20 | markdown-links |
+| `claude/canvas-export` (#1068) | 20 | markdown-links |
 | `claude/canvas-import-safety` (#1061) | 2, 3, 44 | main |
 | `claude/canvas-import-titles` (#1062) | 54 | import-safety |
 | `claude/canvas-pointer` (#1022) | 9, 10, 37, 38, 65 | main |
 | `claude/canvas-cards` (#1064) | 16, 18, 36, 66 | pointer |
-| `claude/canvas-keyboard` | 12, 13, 31 | cards |
+| `claude/canvas-keyboard` (#1067) | 12, 13, 31 | cards |
 | `claude/canvas-undo` | 8 | keyboard (`claude/decide-undo-notice` is merged) |
 | `claude/canvas-add-note` | 14 | undo |
 | `claude/canvas-layout` (#1023) | 41, 52 | main |
