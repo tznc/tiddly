@@ -232,6 +232,9 @@ function changeMode(state: EditorState, mode: ScheduleMode): EditorState {
   return { ...state, mode, at: toDatetimeLocalValue(next.toISOString()) };
 }
 
+const snapshot = (state: EditorState) =>
+  JSON.stringify({ ...state, weeklyDays: [...state.weeklyDays].sort((a, b) => a - b) });
+
 const WEEKDAY_TOGGLES = [
   { day: 0, label: "S" },
   { day: 1, label: "M" },
@@ -269,7 +272,9 @@ export function ScheduleEditorDialog({
   onCancel,
   onSave,
 }: ScheduleEditorDialogProps): ReactElement {
-  const [state, setState] = useState<EditorState>(initial);
+  // Callers build `initial` anew on each render, and its default times move with the clock.
+  const [opened] = useState(initial);
+  const [state, setState] = useState<EditorState>(opened);
   const dateInvalid = state.mode !== "weekly" && isInvalid(state.at);
   const noWeekday = state.mode === "weekly" && state.weeklyDays.size === 0;
   const canSave = state.text.trim() !== "" && !dateInvalid && !noWeekday;
@@ -285,7 +290,12 @@ export function ScheduleEditorDialog({
         if (!next) onCancel();
       }}
     >
-      <DialogContent data-tiddly-part="reminders:form">
+      <DialogContent
+        data-tiddly-part="reminders:form"
+        onInteractOutside={(event) => {
+          if (snapshot(state) !== snapshot(opened)) event.preventDefault();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>Schedule a one-off reminder, or make it repeat.</DialogDescription>
