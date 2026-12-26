@@ -40,6 +40,8 @@ import { defaultEditorState, ScheduleEditorDialog } from "../tiddly-reminders/re
 /** Read/write access to `CalendarEvent` tiddlers, supplied by the TW widget wrapper. */
 export interface CalendarWikiAdapter {
   listEventTitles(): string[];
+  /** Every tiddler title, so a new event name never lands on an existing note. */
+  listTitles(): string[];
   getFields(title: string): Record<string, unknown> | undefined;
   tiddlerExists(title: string): boolean;
   saveTiddler(title: string, fields: Record<string, string>): void;
@@ -620,7 +622,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
     formEvent.preventDefault();
     const previous = editingTitle ? parseCalendarEvent(editingTitle, wiki.getFields(editingTitle) ?? {}) : null;
     const draft = formToDraft(form, previous);
-    const existingTitles = new Set(wiki.listEventTitles());
+    const existingTitles = new Set(wiki.listTitles());
     const previousUid = editingTitle && editingTitle !== draft.title ? previous?.uid : undefined;
     const previousFields = editingTitle ? wiki.getFields(editingTitle) : undefined;
     const uid = typeof previousFields?.["calendar-uid"] === "string" ? previousFields["calendar-uid"] : previousUid;

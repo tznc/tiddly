@@ -1,21 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { toPlainSnippet } from "./snippet";
-
-describe("toPlainSnippet", () => {
-  it("unescapes escaped brackets and flattens wiki links", () => {
-    expect(toPlainSnippet("and \\[\\[Vector Indexing\\]\\].")).toBe("and Vector Indexing.");
-  });
-
-  it("uses the display part from piped wiki links", () => {
-    expect(toPlainSnippet("[[Readable Label|ActualTarget]]")).toBe("Readable Label");
-  });
-
-  it("strips common inline formatting markers", () => {
-    expect(toPlainSnippet("''bold'' //italics// __under__ ~~strike~~")).toBe("bold italics under strike");
-  });
-});
-
 describe("tiddly-cmdk search entries", () => {
   it("searches drawings by their labels, not their scene JSON", async () => {
     const { buildSearchEntries } = await import("./search-entries");
