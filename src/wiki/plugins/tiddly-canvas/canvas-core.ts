@@ -234,20 +234,18 @@ const relink = (written: string, { label }: Link, to: string): string => {
  * become one: the one with words of its own stays, else the one that already names the new title.
  */
 export const renameLinkTargets = (text: string, from: string, to: string): string => {
-  let next = text;
-  // From the last link to the first, so that the places of the others stay.
-  for (const block of blocksOf(text).reverse()) {
-    if (!block.links.some((link) => link.title === from)) continue;
-    const same = block.links.filter((link) => link.title === from || link.title === to);
-    const kept = same.find(wordsOf) ?? same.find((link) => link.title === to) ?? same[0];
-    for (const link of same.reverse()) {
-      if (link !== kept) next = cutLink(next, link, block.innerStart);
-      else if (link.title === from) {
-        next = splice(next, link.start, link.end, relink(next.slice(link.start, link.end), link, to));
-      }
-    }
-  }
-  return next;
+  const edits = blocksOf(text)
+    .filter((block) => block.links.some((link) => link.title === from))
+    .flatMap((block) => {
+      const same = block.links.filter((link) => link.title === from || link.title === to);
+      const kept = same.find(wordsOf) ?? same.find((link) => link.title === to) ?? same[0];
+      return same.flatMap((link): Edit[] => {
+        if (link !== kept) return [cutLink(text, link, block.innerStart)];
+        if (link.title !== from) return [];
+        return [[link.start, link.end, relink(text.slice(link.start, link.end), link, to)]];
+      });
+    });
+  return edit(text, edits);
 };
 
 /** Preview of a tiddler for a card: its words or its kind, without canvas link blocks. */
