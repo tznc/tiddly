@@ -174,6 +174,12 @@ pub(crate) fn tool_server(request: &AiRunRequest) -> Option<&str> {
 /// long prompts and prompts starting with `-` are passed through unchanged.
 /// `acceptEdits` lets the agent edit files in the wiki folder; other tools that need
 /// approval (e.g. Bash) are refused because a `-p` run cannot ask.
+///
+/// The wiki folder is untrusted (it may be a download), and `-p` shows no trust prompt:
+/// `--setting-sources user` keeps out its project and local settings (`.claude/`: hooks,
+/// plugins, skills, agents; `CLAUDE.md`; `.mcp.json`). `--strict-mcp-config` allows only
+/// the servers passed here, so the user's own MCP servers are left out too.
+/// A CLI too old to know either flag refuses to start.
 fn claude_args(request: &AiRunRequest) -> Vec<String> {
     let mut args: Vec<String> = [
         "-p",
@@ -183,6 +189,9 @@ fn claude_args(request: &AiRunRequest) -> Vec<String> {
         "--include-partial-messages",
         "--permission-mode",
         "acceptEdits",
+        "--setting-sources",
+        "user",
+        "--strict-mcp-config",
     ]
     .iter()
     .map(|arg| arg.to_string())
@@ -808,7 +817,7 @@ mod tests {
             ..request()
         });
         assert_eq!(
-            args[7..],
+            args[10..],
             [
                 r#"--mcp-config={"mcpServers":{"tiddly":{"args":["--mcp-server"],"command":"/app/tiddly","env":{}}}}"#,
                 "--allowedTools=mcp__tiddly",
@@ -825,9 +834,9 @@ mod tests {
             ..request()
         });
         assert!(
-            args[7].contains(r#""env":{"TIDDLY_TOOL_TOKEN":"t0k"}"#),
+            args[10].contains(r#""env":{"TIDDLY_TOOL_TOKEN":"t0k"}"#),
             "{}",
-            args[7]
+            args[10]
         );
     }
 
@@ -852,10 +861,33 @@ mod tests {
     }
 
     #[test]
+    fn claude_args_take_no_settings_or_servers_from_the_wiki_folder() {
+        // A downloaded wiki can bring hooks in .claude/ and servers in .mcp.json.
+        let resumed_with_tools = AiRunRequest {
+            resume_session_id: Some("s1".into()),
+            chat_tools: true,
+            tool_server: Some("/app/tiddly".into()),
+            ..request()
+        };
+        for request in [request(), resumed_with_tools] {
+            let args = claude_args(&request).join(" ");
+            assert!(
+                args.contains(" --setting-sources user --strict-mcp-config"),
+                "{args}"
+            );
+            let resumed = request.resume_session_id.is_some();
+            assert_eq!(
+                args.contains(r#"--mcp-config={"mcpServers":{"tiddly":"#),
+                resumed
+            );
+        }
+    }
+
+    #[test]
     fn claude_args_run_headless_with_stream_json_and_accept_edits() {
         assert_eq!(
             claude_args(&request()).join(" "),
-            "-p --output-format stream-json --verbose --include-partial-messages --permission-mode acceptEdits"
+            "-p --output-format stream-json --verbose --include-partial-messages --permission-mode acceptEdits --setting-sources user --strict-mcp-config"
         );
     }
 
@@ -868,7 +900,7 @@ mod tests {
             ..request()
         });
         assert_eq!(
-            args[7..],
+            args[10..],
             [
                 "--resume",
                 "s1",
