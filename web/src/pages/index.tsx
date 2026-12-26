@@ -6,9 +6,11 @@ import ThemedImage from "@theme/ThemedImage";
 import type { ReactNode } from "react";
 import AppWindow, { PhoneWindow } from "../components/AppWindow";
 import JsonLd from "../components/JsonLd";
-import { Agents, Close, Demo, Questions, Workflows } from "../components/HomeSections";
+import { Hosted, LocalFiles, Workshop } from "../components/Highlights";
+import { AiNative, Close, Demo, Questions } from "../components/HomeSections";
 import type { DemoVideo } from "../lib/demo-video";
 import { organization, website } from "../lib/structured-data";
+import Plugins from "../components/Plugins";
 import Tour from "../components/Tour";
 import styles from "./index.module.css";
 
@@ -68,9 +70,12 @@ export default function Home(): ReactNode {
           </div>
         </div>
         {video && <Demo video={video} />}
+        <LocalFiles />
+        <Hosted />
+        <AiNative />
+        <Workshop />
+        <Plugins />
         <Tour />
-        <Workflows />
-        <Agents />
         <Questions />
         <Close />
       </main>

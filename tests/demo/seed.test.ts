@@ -19,9 +19,8 @@ describe("demo wiki seed", () => {
     expect(files).not.toContain("Week 50.tid");
   });
 
-  it("lists books on the Reading list that have no note yet, for the board's task", () => {
-    expect(read("Reading list.tid")).toContain("The Left Hand of Darkness");
-    expect(files).not.toContain("The Left Hand of Darkness.tid");
+  it("stores notes as Markdown, so the note written on camera is a .md file", () => {
+    expect(read("$__config_tiddly_MarkdownStorage.tid")).toMatch(/\nyes\n$/);
   });
 
   it("does not leave the journal note the demo writes on camera", () => {

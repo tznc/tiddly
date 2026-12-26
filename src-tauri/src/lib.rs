@@ -2,7 +2,10 @@ use std::{
     collections::{BTreeMap, HashMap},
     fs,
     path::{Path, PathBuf},
-    sync::{Arc, LockResult, Mutex, MutexGuard, PoisonError},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, LockResult, Mutex, MutexGuard, PoisonError,
+    },
     thread,
     time::Duration as StdDuration,
 };
@@ -152,6 +155,9 @@ impl CoreLock {
 pub struct AppHost {
     core: CoreLock,
     theme_enabled: Mutex<bool>,
+    /// Whether the Workflows preview is on. The shell keeps that setting and reports it
+    /// (`set_workflows_enabled`); until it does, no workflow runs by itself.
+    workflows_enabled: AtomicBool,
     sync: Mutex<sync::session::SyncSession>,
     secrets: sync::session::FileSecretStore,
 }
@@ -193,6 +199,7 @@ fn init_test_state() -> AppHost {
     AppHost {
         core: CoreLock(Mutex::new(core)),
         theme_enabled: Mutex::new(true),
+        workflows_enabled: AtomicBool::new(false),
         sync: Mutex::default(),
         secrets: sync::session::FileSecretStore::new(data_root_secrets),
     }
@@ -1034,7 +1041,9 @@ fn tw_put_tiddler(
                 saved_fields,
             );
         }
-        run_due_onsave_workflows(&mut core, label.as_str(), &title, saved_fields, &wiki_root);
+        if state.workflows_enabled.load(Ordering::Relaxed) {
+            run_due_onsave_workflows(&mut core, label.as_str(), &title, saved_fields, &wiki_root);
+        }
     }
     Ok(result)
 }
@@ -1091,6 +1100,13 @@ fn run_due_onsave_workflows(
             );
         }
     }
+}
+
+/// Lets interval, daily and on-save workflows run, or stops them.
+#[tauri::command]
+fn set_workflows_enabled(enabled: bool, state: State<'_, AppHost>) -> AppResult<()> {
+    state.workflows_enabled.store(enabled, Ordering::Relaxed);
+    Ok(())
 }
 
 #[tauri::command]
@@ -1212,6 +1228,9 @@ fn spawn_workflow_scheduler(app: AppHandle) {
 
 fn run_workflow_tick(app: &AppHandle) {
     let host = app.state::<AppHost>();
+    if !host.workflows_enabled.load(Ordering::Relaxed) {
+        return;
+    }
     let Ok(mut core) = host.core.lock() else {
         return;
     };
@@ -2781,6 +2800,7 @@ pub fn run() {
                     AppCore::new(data_root, platform).map_err(std::io::Error::other)?,
                 )),
                 theme_enabled: Mutex::new(true),
+                workflows_enabled: AtomicBool::new(false),
                 sync: Mutex::default(),
                 secrets,
             });
@@ -3136,6 +3156,7 @@ pub fn run() {
         history_recent_activity,
         history_get_version,
         history_restore_version,
+        set_workflows_enabled,
         workflow_run_now,
         workflow_history,
         terminal::terminal_spawn,

@@ -3,20 +3,20 @@ import { APP_SHELL_BASE } from "../../../web/src/lib/app-shell";
 import { capture } from "./capture";
 
 const wikiBooted = async (page: import("@playwright/test").Page) => {
-  const wiki = page.frameLocator('iframe[src*="/app/wiki/"]');
+  const wiki = page.frameLocator('iframe[src*="/web/wiki/"]');
   await expect(wiki.getByText("Zettelkasten", { exact: true }).first()).toBeVisible({
     timeout: 30_000,
   });
 };
-for (const path of ["/try/", "/settings/", "/app/"]) {
+for (const path of ["/web/", "/settings/"]) {
   const slug = path.replaceAll("/", "") || "root";
   test(`app-shell: ${path}`, async ({ page }, info) => {
     await page.goto(path);
     await wikiBooted(page);
-    await expect(page.locator(`link[rel=stylesheet][href="/app/app.css"]`)).toHaveCount(1);
+    await expect(page.locator(`link[rel=stylesheet][href="/web/app.css"]`)).toHaveCount(1);
     await expect(page.locator(".navbar")).toHaveCount(0);
     await capture(page, {
-      name: `app-shell-0${["/try/", "/settings/", "/app/"].indexOf(path) + 1}-${slug}-${info.project.name}`,
+      name: `app-shell-0${["/web/", "/settings/"].indexOf(path) + 1}-${slug}-${info.project.name}`,
       expectations: [
         "The in-memory wiki with its sidebar and the GettingStarted tiddler open, with no site navbar or footer.",
         "The wiki uses the app's fonts and colours for this theme, with no clipped text.",
@@ -26,9 +26,9 @@ for (const path of ["/try/", "/settings/", "/app/"]) {
 }
 
 test("app-shell: a form in the wiki saves an event", async ({ page }) => {
-  await page.goto("/try/");
+  await page.goto("/web/");
   await wikiBooted(page);
-  const wiki = page.frameLocator('iframe[src*="/app/wiki/"]');
+  const wiki = page.frameLocator('iframe[src*="/web/wiki/"]');
   await wiki.getByRole("button", { name: "Calendar view" }).click();
   await wiki.getByRole("button", { name: "New event" }).click();
   const dialog = wiki.getByRole("dialog");
@@ -48,9 +48,9 @@ for (const [name, text] of [
       sent.push(route.request().url());
       return route.abort();
     });
-    await page.goto("/try/");
+    await page.goto("/web/");
     await wikiBooted(page);
-    const wiki = page.frameLocator('iframe[src*="/app/wiki/"]');
+    const wiki = page.frameLocator('iframe[src*="/web/wiki/"]');
     await wiki.locator("body").evaluate((_, formText) => {
       const { $tw } = window as unknown as { $tw: { wiki: { addTiddler(fields: Record<string, string>): void } } };
       $tw.wiki.addTiddler({ title: "Form", text: formText, "tiddly-editor-skip": "yes" });
@@ -66,16 +66,22 @@ for (const [name, text] of [
 }
 
 test("app-shell: docs keep the site styles after visiting the app", async ({ page }, info) => {
-  await page.goto("/try/");
+  await page.goto("/web/");
   await wikiBooted(page);
   await page.goto("/docs/");
-  await expect(page.locator(`link[href="/app/app.css"]`)).toHaveCount(0);
+  await expect(page.locator(`link[href="/web/app.css"]`)).toHaveCount(0);
   await expect(page.locator(".navbar")).toBeVisible();
   await capture(page, {
     name: `app-shell-04-docs-unaffected-${info.project.name}`,
     expectations: ["The docs page with the site navbar, sidebar and Infima styles, no Tailwind reset."],
   });
 });
+
+for (const path of ["/try/", "/app/"]) {
+  test(`app-shell: ${path} is not found`, async ({ page }) => {
+    expect((await page.goto(path))?.status()).toBe(404);
+  });
+}
 
 test("app-shell: a link to an account wiki asks a signed-out visitor to sign in", async ({ page }, info) => {
   await page.goto(`${APP_SHELL_BASE}?wiki=alice/thesis`);

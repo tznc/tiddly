@@ -1,7 +1,7 @@
 // The wiki the demo records: a small "Field notes" wiki with the notes the
 // landing page shows (Reading list, Le Guin, the Anarres glossary) and two
-// rough journal notes. On camera the demo writes a third, an agent summarises
-// them into Week 50, and a task card has an agent write the missing book notes.
+// rough journal notes. On camera the demo writes a third, and an agent
+// summarises them into Week 50.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -37,6 +37,7 @@ export const NOTES: Note[] = [
 const SYSTEM: Record<string, string> = {
   "$:/SiteTitle": "text: Field notes",
   "$:/DefaultTiddlers": "text: [[Reading list]]",
+  "$:/config/tiddly/MarkdownStorage": "text: yes",
   "$:/StoryList": "list: [[Reading list]]",
 };
 

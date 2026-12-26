@@ -28,7 +28,7 @@ test("loadWikis reads my_wikis with app and web links", async () => {
     owner: "alice",
     lastChangeAt: new Date("2026-12-02T10:00:00Z"),
     appUrl: "tiddly://wiki/11111111-1111-1111-1111-111111111111",
-    webUrl: "/app/?wiki=alice/thesis",
+    webUrl: "/web/?wiki=alice/thesis",
   });
 });
 
@@ -39,7 +39,7 @@ test("a wiki with no name falls back to its slug", async () => {
 
 test("a wiki whose owner has no username opens on the web by its id", async () => {
   const [wiki] = await loadWikis(client([row({ owner_username: null })]));
-  assert.equal(wiki?.webUrl, "/app/?wiki=11111111-1111-1111-1111-111111111111");
+  assert.equal(wiki?.webUrl, "/web/?wiki=11111111-1111-1111-1111-111111111111");
   assert.equal(wiki?.owner, null);
 });
 

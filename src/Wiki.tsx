@@ -3,7 +3,7 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 
 import { listen } from "@tauri-apps/api/event";
 
-import { pluginBootState, setPluginDisabled, twGetTiddler } from "./lib/api";
+import { pluginBootState, setPluginDisabled, setWorkflowsEnabled, twGetTiddler } from "./lib/api";
 import { listenInWindow } from "./lib/listen-in-window";
 import {
   didStartFreeze,
@@ -15,7 +15,7 @@ import {
   markStarting,
   SETTLE_MS,
 } from "./lib/plugin-start";
-import { previewDisabledPlugins } from "./lib/feature-flags";
+import { isFeatureEnabled, previewDisabledPlugins } from "./lib/feature-flags";
 import { Button } from "./components/button";
 import { NoteLinksHost } from "./NoteLinks";
 import SettingsDialog, { type ConvertedNotes } from "./SettingsDialog";
@@ -146,6 +146,8 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
   useEffect(() => {
     let cancelled = false;
     setDisabledPlugins(null);
+    // The web app has no workflow scheduler and rejects this.
+    setWorkflowsEnabled(isFeatureEnabled("workflows")).catch(() => {});
     if (!safeMode && didStartFreeze(wikiId)) {
       console.error("[tiddly] a plugin froze the last start");
       recover(true);

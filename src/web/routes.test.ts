@@ -3,6 +3,6 @@ import { APP_ROUTES } from "./routes";
 
 describe("app route table", () => {
   it("lists the app routes", () => {
-    expect(APP_ROUTES).toEqual(["/try", "/sign-out", "/auth/callback", "/settings/*", "/invite/*"]);
+    expect(APP_ROUTES).toEqual(["/sign-out", "/auth/callback", "/settings/*", "/invite/*"]);
   });
 });

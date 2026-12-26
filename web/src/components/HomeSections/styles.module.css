@@ -15,68 +15,7 @@
   background: var(--color-surface);
 }
 
-/* Workflows: a head row over the diagram card. */
-.headRow {
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  align-items: end;
-  column-gap: 24px;
-  margin-bottom: 48px;
-}
-.headRow h2 {
-  grid-column: 1 / span 6;
-}
-.headRow p {
-  grid-column: 7 / -1;
-  max-width: 34em;
-  margin: 0;
-  color: var(--color-muted);
-}
-.diagram {
-  position: relative;
-  padding: 40px 48px 32px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--r-xl);
-  background: var(--color-bg);
-}
-.diagram svg {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-.tall {
-  display: none !important;
-}
-.lines path {
-  fill: none;
-  stroke: color-mix(in srgb, var(--color-ink) 22%, transparent);
-  stroke-width: 1.5;
-}
-.node rect {
-  fill: var(--color-surface);
-  stroke: var(--color-line);
-}
-.main rect {
-  stroke: var(--color-action);
-  stroke-width: 1.5;
-}
-.k {
-  fill: var(--color-muted);
-  font: 500 13px var(--font-text);
-}
-.t {
-  fill: var(--color-ink);
-  font: 500 19px var(--font-text);
-}
-.m {
-  fill: var(--color-muted);
-  font: 400 14px var(--font-mono);
-}
-.pulses circle {
-  fill: var(--color-action);
-}
-
-/* Agents and questions: text on the left, the figure or the list on the right. */
+/* AI and questions: text on the left, the figure or the list on the right. */
 .split {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -91,34 +30,29 @@
   margin: 20px 0 0;
   color: var(--color-muted);
 }
-.clis {
-  display: grid;
-  max-width: 30em;
-  margin: 32px 0 0;
-  padding: 0;
-  list-style: none;
-}
-.clis li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 48px;
-  margin: 0;
-  border-bottom: 1px solid var(--color-line);
-}
-.clis code {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--color-ink);
-  font-size: 15px;
-}
-.clis span {
-  color: var(--color-muted);
-  font-size: 15px;
-}
 .splitText .note {
   font-size: var(--t-small);
+}
+
+.ai {
+  height: auto;
+}
+.integrations {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 24px 40px;
+  margin: 56px 0 0;
+}
+.integrations div {
+  padding-top: 16px;
+  border-top: 1px solid var(--color-line);
+}
+.integrations dt {
+  font-weight: 500;
+}
+.integrations dd {
+  margin: 4px 0 0;
+  color: var(--color-muted);
 }
 
 /* The agent dock: a chat window beside the dock, both resting on the bottom edge like in the app. */
@@ -372,13 +306,10 @@
 }
 
 @media (max-width: 1023px) {
-  .headRow,
   .split {
     grid-template-columns: 1fr;
     row-gap: 16px;
   }
-  .headRow h2,
-  .headRow p,
   .splitText,
   .dockScene,
   .faqList {
@@ -387,11 +318,11 @@
   .split {
     row-gap: 32px;
   }
-  .diagram {
-    padding: 32px 24px 24px;
-  }
   .dockScene {
     height: 480px;
+  }
+  .integrations {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .closeHead {
     flex-direction: column;
@@ -400,22 +331,6 @@
 }
 
 @media (max-width: 639px) {
-  .headRow {
-    margin-bottom: 32px;
-  }
-  .diagram {
-    padding: 12px;
-    border-radius: var(--r-lg);
-  }
-  .wide {
-    display: none !important;
-  }
-  .tall {
-    display: block !important;
-    max-width: 340px;
-    margin-inline: auto;
-  }
-  .agents,
   .faq {
     --hm: 2;
   }
@@ -426,6 +341,9 @@
   .dockScene {
     height: 460px;
     padding: 16px 12px 0;
+  }
+  .integrations {
+    grid-template-columns: minmax(0, 1fr);
   }
   .window {
     display: none;
