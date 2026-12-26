@@ -34,7 +34,7 @@ impl WikiStore {
         for file in files {
             let copy = self.copy_to_conflicts(&file).map_err(|error| {
                 let file = file.display();
-                format!("Cannot save over {file}: it cannot be read or copied ({error}).")
+                format!("Cannot change {file}: it cannot be read or copied ({error}).")
             })?;
             let (file, copy) = (file.display(), copy.display());
             self.moved_files.push(format!(

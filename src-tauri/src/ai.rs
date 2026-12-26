@@ -125,6 +125,15 @@ pub struct AiRunRequest {
     pub tool_env: Vec<(String, String)>,
 }
 
+impl AiRunRequest {
+    /// The CLIs name a session by a UUID. The id comes from a note in the wiki, and
+    /// text such as `--settings=...` would reach the CLI as an option of its own.
+    fn drop_bad_resume_id(&mut self) {
+        let id = self.resume_session_id.take();
+        self.resume_session_id = id.filter(|id| Uuid::parse_str(id).is_ok());
+    }
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(
     tag = "kind",
@@ -174,6 +183,12 @@ pub(crate) fn tool_server(request: &AiRunRequest) -> Option<&str> {
 /// long prompts and prompts starting with `-` are passed through unchanged.
 /// `acceptEdits` lets the agent edit files in the wiki folder; other tools that need
 /// approval (e.g. Bash) are refused because a `-p` run cannot ask.
+///
+/// The wiki folder is untrusted (it may be a download), and `-p` shows no trust prompt:
+/// `--setting-sources user` keeps out its project and local settings (`.claude/`: hooks,
+/// plugins, skills, agents; `CLAUDE.md`; `.mcp.json`). `--strict-mcp-config` allows only
+/// the servers passed here, so the user's own MCP servers are left out too.
+/// A CLI too old to know either flag refuses to start.
 fn claude_args(request: &AiRunRequest) -> Vec<String> {
     let mut args: Vec<String> = [
         "-p",
@@ -183,6 +198,9 @@ fn claude_args(request: &AiRunRequest) -> Vec<String> {
         "--include-partial-messages",
         "--permission-mode",
         "acceptEdits",
+        "--setting-sources",
+        "user",
+        "--strict-mcp-config",
     ]
     .iter()
     .map(|arg| arg.to_string())
@@ -199,8 +217,11 @@ fn claude_args(request: &AiRunRequest) -> Vec<String> {
         args.push(format!("--mcp-config={config}"));
         args.push(format!("--allowedTools=mcp__{SERVER_NAME}"));
     }
+    // One item: a separate value that starts with `-` would be read as an option.
+    if let Some(id) = &request.resume_session_id {
+        args.push(format!("--resume={id}"));
+    }
     let optional = [
-        ("--resume", &request.resume_session_id),
         ("--model", &request.model),
         ("--append-system-prompt", &request.system_prompt),
     ];
@@ -296,6 +317,70 @@ fn pump(
             emit(event);
         }
     }
+}
+
+/// On Unix the CLI leads its own process group, so Stop reaches what it starts.
+fn spawn_cli(command: &mut Command) -> std::io::Result<Child> {
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(command, 0);
+    command.spawn()
+}
+
+/// Kills the CLI's descendants, which may lead their own groups or sessions (Claude
+/// Code's shell tool does). All are frozen first, so none can start another program or
+/// lose its parent before the list is complete. A program whose parent and group leader
+/// had already ended is not found.
+#[cfg(unix)]
+fn kill_descendants(cli: u32) {
+    let signal = |name: &str, pids: &[u32]| {
+        let _ = Command::new("kill")
+            .arg(name)
+            .args(pids.iter().map(u32::to_string))
+            .status();
+    };
+    let mut tree = vec![cli];
+    signal("-STOP", &tree);
+    loop {
+        let Ok(ps) = Command::new("ps")
+            .args(["-A", "-o", "pid=,ppid=,pgid="])
+            .output()
+        else {
+            break;
+        };
+        let found: Vec<u32> = String::from_utf8_lossy(&ps.stdout)
+            .lines()
+            .filter_map(|line| {
+                let mut ids = line.split_whitespace().map(|id| id.parse::<u32>().ok());
+                let (pid, parent, group) = (ids.next()??, ids.next()??, ids.next()??);
+                let ours = tree.contains(&parent) || tree.contains(&group);
+                (ours && !tree.contains(&pid)).then_some(pid)
+            })
+            .collect();
+        if found.is_empty() {
+            break;
+        }
+        signal("-STOP", &found);
+        tree.extend(found);
+    }
+    signal("-KILL", &tree);
+}
+
+/// Stops a CLI run together with the programs it started.
+fn stop_cli(mut child: Child) {
+    #[cfg(unix)]
+    kill_descendants(child.id());
+    // Windows has no process group to signal: `taskkill /T` walks the child's tree.
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let mut taskkill = Command::new("taskkill");
+        std::os::windows::process::CommandExt::creation_flags(&mut taskkill, CREATE_NO_WINDOW);
+        let _ = taskkill
+            .args(["/T", "/F", "/PID", &child.id().to_string()])
+            .output();
+    }
+    crate::babel::kill_tree(&mut child);
+    let _ = child.wait();
 }
 
 #[derive(Default)]
@@ -524,6 +609,7 @@ pub fn ai_run(
     if !request.provider.is_cli() {
         return run_http(app, &ai_state, request, hosted_auth(&host)?, window_label);
     }
+    request.drop_bad_resume_id();
     let mut tool_token = None;
     if request.chat_tools {
         request.tool_server = std::env::current_exe()
@@ -545,14 +631,15 @@ pub fn ai_run(
     }
     let provider = request.provider;
     let program = provider.program();
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    command
         .args(provider.args(&request))
         .current_dir(&request.cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| format!("Failed to start '{program}': {error}"))?;
+        .stderr(Stdio::piped());
+    let mut child =
+        spawn_cli(&mut command).map_err(|error| format!("Failed to start '{program}': {error}"))?;
 
     let mut stdin = child.stdin.take().ok_or("Missing stdin pipe")?;
     stdin
@@ -631,9 +718,8 @@ pub fn ai_cancel(ai_state: State<'_, AiState>, run_id: String) -> AppResult<()> 
         .lock()
         .map_err(|error| error.to_string())?
         .remove(&run_id);
-    if let Some(mut child) = child {
-        let _ = child.kill();
-        let _ = child.wait();
+    if let Some(child) = child {
+        stop_cli(child);
     }
     Ok(())
 }
@@ -768,6 +854,33 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn stop_ends_the_programs_the_cli_started() {
+        let mut command = Command::new("sh");
+        // One program stays in the CLI's group. The other starts its own session, as
+        // Claude Code's shell tool does, and leaves an orphan behind in that session.
+        // Perl, because macOS has no `setsid` program.
+        let script = r#"sleep 20 &
+            perl -MPOSIX -e 'setsid; system("(sleep 20 &); echo started; sleep 20")' &
+            wait"#;
+        command.args(["-c", script]).stdout(Stdio::piped());
+        let mut child = spawn_cli(&mut command).unwrap();
+        let mut stdout = BufReader::new(child.stdout.take().unwrap());
+        let mut line = String::new();
+        stdout.read_line(&mut line).unwrap();
+        assert_eq!(line, "started\n");
+
+        let stopped = std::time::Instant::now();
+        stop_cli(child);
+        // The pipe closes only when every program that holds it has ended.
+        stdout.read_to_string(&mut line).unwrap();
+        assert!(
+            stopped.elapsed().as_secs() < 5,
+            "a program the CLI started kept running"
+        );
+    }
+
     #[test]
     fn direct_api_providers_map_to_byok_and_cli_ones_do_not() {
         assert_eq!(AiProvider::Claude.byok(), None);
@@ -801,6 +914,33 @@ mod tests {
     }
 
     #[test]
+    fn only_a_uuid_resumes_a_cli_session() {
+        let id = "0199aabb-ccdd-7eef-8011-223344556677";
+        for (resume, kept) in [
+            ("--settings={}", false),
+            ("-c", false),
+            ("", false),
+            (id, true),
+        ] {
+            for provider in [AiProvider::Claude, AiProvider::Codex] {
+                let mut request = AiRunRequest {
+                    provider,
+                    resume_session_id: Some(resume.into()),
+                    ..request()
+                };
+                request.drop_bad_resume_id();
+                assert_eq!(request.resume_session_id.is_some(), kept, "{resume}");
+                let args = provider.args(&request);
+                assert_eq!(
+                    args.iter().any(|arg| arg.contains("resume")),
+                    kept,
+                    "{args:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn claude_args_offer_the_chat_tools_from_the_tool_server() {
         let args = claude_args(&AiRunRequest {
             chat_tools: true,
@@ -808,7 +948,7 @@ mod tests {
             ..request()
         });
         assert_eq!(
-            args[7..],
+            args[10..],
             [
                 r#"--mcp-config={"mcpServers":{"tiddly":{"args":["--mcp-server"],"command":"/app/tiddly","env":{}}}}"#,
                 "--allowedTools=mcp__tiddly",
@@ -825,9 +965,9 @@ mod tests {
             ..request()
         });
         assert!(
-            args[7].contains(r#""env":{"TIDDLY_TOOL_TOKEN":"t0k"}"#),
+            args[10].contains(r#""env":{"TIDDLY_TOOL_TOKEN":"t0k"}"#),
             "{}",
-            args[7]
+            args[10]
         );
     }
 
@@ -852,10 +992,33 @@ mod tests {
     }
 
     #[test]
+    fn claude_args_take_no_settings_or_servers_from_the_wiki_folder() {
+        // A downloaded wiki can bring hooks in .claude/ and servers in .mcp.json.
+        let resumed_with_tools = AiRunRequest {
+            resume_session_id: Some("s1".into()),
+            chat_tools: true,
+            tool_server: Some("/app/tiddly".into()),
+            ..request()
+        };
+        for request in [request(), resumed_with_tools] {
+            let args = claude_args(&request).join(" ");
+            assert!(
+                args.contains(" --setting-sources user --strict-mcp-config"),
+                "{args}"
+            );
+            let resumed = request.resume_session_id.is_some();
+            assert_eq!(
+                args.contains(r#"--mcp-config={"mcpServers":{"tiddly":"#),
+                resumed
+            );
+        }
+    }
+
+    #[test]
     fn claude_args_run_headless_with_stream_json_and_accept_edits() {
         assert_eq!(
             claude_args(&request()).join(" "),
-            "-p --output-format stream-json --verbose --include-partial-messages --permission-mode acceptEdits"
+            "-p --output-format stream-json --verbose --include-partial-messages --permission-mode acceptEdits --setting-sources user --strict-mcp-config"
         );
     }
 
@@ -868,10 +1031,9 @@ mod tests {
             ..request()
         });
         assert_eq!(
-            args[7..],
+            args[10..],
             [
-                "--resume",
-                "s1",
+                "--resume=s1",
                 "--model",
                 "sonnet",
                 "--append-system-prompt",
