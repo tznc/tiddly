@@ -7,7 +7,25 @@ declare const exports: Record<string, unknown>;
 import { createRoot, type Root } from "react-dom/client";
 import type { ReactElement } from "react";
 import { Board } from "./board";
+import { TREES_VARIABLE, treeCards, type CardWiki } from "./cards";
 import type { TwRequire } from "../lib/tw-widget";
+
+/** The parts of the core widget that an export needs. */
+type Host = {
+  document: Document & { isTiddlyWikiFakeDom?: boolean };
+  wiki: CardWiki;
+  getVariable(name: string): string | undefined;
+  setVariable(name: string, value: string): void;
+  makeChildWidgets(parseTreeNodes: unknown[]): void;
+  renderChildren(parent: Element, nextSibling: Element | null): void;
+};
+
+/** The parse tree node that shows a card's text as blocks, in its own format. */
+const cardNode = (card: string): object => ({
+  type: "tiddler",
+  attributes: { tiddler: { type: "string", value: card } },
+  children: [{ type: "transclude", isBlock: true }],
+});
 
 const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 
@@ -17,11 +35,23 @@ abstract class ReactTreeWidget extends BaseWidget {
   protected abstract readonly containerClass: string;
   protected abstract view(): ReactElement;
 
+  /** The cards that an export holds in place of the widget. */
+  protected cards(): string[] {
+    return [];
+  }
+
   render(parent: Element, nextSibling: Element | null): void {
     this.parentDomNode = parent;
     this.computeAttributes();
     this.execute();
-    const container = document.createElement("div");
+    // An export or a preview renders into a fake DOM, where React cannot run.
+    const host = this as unknown as Host;
+    if (host.document.isTiddlyWikiFakeDom) {
+      host.makeChildWidgets(this.cards().map(cardNode));
+      host.renderChildren(parent, nextSibling);
+      return;
+    }
+    const container = host.document.createElement("div");
     container.className = this.containerClass;
     parent.insertBefore(container, nextSibling);
     this.domNodes.push(container);
@@ -53,6 +83,15 @@ class TreeBoardWidget extends ReactTreeWidget {
 
   view(): ReactElement {
     return <Board rootTitle={this.getAttribute("tiddler", "")} />;
+  }
+
+  protected cards(): string[] {
+    const host = this as unknown as Host;
+    const root = this.getAttribute("tiddler", "");
+    const trees: string[] = JSON.parse(host.getVariable(TREES_VARIABLE) || "[]");
+    if (trees.includes(root)) return [];
+    host.setVariable(TREES_VARIABLE, JSON.stringify([...trees, root]));
+    return treeCards(host.wiki, root);
   }
 }
 
