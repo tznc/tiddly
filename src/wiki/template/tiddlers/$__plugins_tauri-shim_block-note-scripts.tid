@@ -14,6 +14,20 @@ exports.before = ["startup"];
 exports.synchronous = true;
 
 exports.startup = function() {
+	/* A refresh or a link in a note must not take the wiki's place, with another site or with an
+	 * empty page. The shell's frame-src stops another site, but Chromium then shows an error page,
+	 * so cancel the navigation here. An engine without this API has only the shell's policy. */
+	if(window.navigation) {
+		var page = function(url) { return url.split(/[?#]/)[0]; };
+		window.navigation.addEventListener("navigate", function(event) {
+			var url = event.destination.url;
+			// Downloads and links for other programs leave the wiki in place. Keep the schemes as in
+			// the shell's index.html, which would show an error page for one that only this list has.
+			if(event.downloadRequest === null && !/^(mailto|tel|sms|tiddly|zotero|obsidian):/.test(url) && page(url) !== page(window.location.href)) {
+				event.preventDefault();
+			}
+		});
+	}
 	var meta = document.createElement("meta");
 	meta.httpEquiv = "Content-Security-Policy";
 	meta.content = "script-src 'unsafe-eval'; worker-src blob: data:";

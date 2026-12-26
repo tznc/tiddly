@@ -3,10 +3,13 @@ type Message = { type?: unknown } & Record<string, unknown>;
 /**
  * Runs `handler` for messages to `win` from the window that `sender()` returns, or from `win`
  * itself. Any other window can post here too, also a sandboxed plugin preview or an embedded
- * page, so its messages are dropped. Returns a stop function.
+ * page, so its messages are dropped, as are those of a sender that has left `win`'s origin.
+ * Returns a stop function.
  */
 const listen = (win: Window, sender: () => Window | null | undefined, handler: (message: Message) => void) => {
-  const onMessage = ({ source, data }: MessageEvent) => {
+  const onMessage = ({ source, origin, data }: MessageEvent) => {
+    // Only a message that a test builds by hand has no origin. A browser says "null" at least.
+    if (origin && origin !== win.location.origin) return;
     if (source && data && (source === win || source === sender())) handler(data as Message);
   };
   win.addEventListener("message", onMessage);

@@ -2,6 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!-- The app's frames, such as the wiki, load only its own pages, so HTML in a note cannot put a
+         remote page in the wiki's place. Frames inside notes follow the wiki page's policy. The schemes
+         open another program, so links with them must pass. Keep them as in block-note-scripts. -->
+    <meta http-equiv="Content-Security-Policy" content="frame-src 'self' mailto: tel: sms: tiddly: zotero: obsidian:" />
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Tauri + React + Typescript</title>
