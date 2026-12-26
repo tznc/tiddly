@@ -173,11 +173,16 @@ if ($tw.browser) {
       id: "org-clear-task",
       label: "Clear task",
       run: (title) => writePatch($tw.wiki, title, clearTaskPatch),
+      // On an .org note, it stays while there is a task to remove, such as one set before.
+      hidden: (title) => {
+        const fields = $tw.wiki.getTiddler(title)?.fields ?? {};
+        return isOrgNote(title) && !Object.keys(clearTaskPatch(fields)).some((field) => field in fields);
+      },
     },
   ];
   registerPaletteCommands(
     $tw as unknown as Record<string, unknown>,
-    taskCommands.map((command) => ({ ...command, hidden: isOrgNote })),
+    taskCommands.map((command) => ({ hidden: isOrgNote, ...command })),
   );
 }
 
