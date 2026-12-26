@@ -398,7 +398,8 @@
    "group": "collab-editing-notice",
    "effort": "M",
    "needsDecision": true,
-   "screenshot": "shots/drawing.png"
+   "screenshot": "shots/drawing.png",
+   "buildNotes": "From the session that owns the drawing editor. Start from main code as it is now; leave drawing-session.ts and excalidraw-core.ts alone; few lines in index.ts (openEditor) and editor-lib.tsx (top bar). 1. The open drawing's title can change while the editor is open (rename, or unsaved work that moves to 'Name (your copy)'): use session.title(), not the title that openEditor got, and update the title attribute and the reported title when it changes. 2. load() unmounts and mounts the editor again inside the same overlay after an outside change: the overlay element stays, but what is mounted in the top bar is rebuilt, so the notice must come back. 3. The overlay always closes through close(), also after an editor error: stop reporting there. Test all three."
   },
   {
    "title": "Outline rows neither show nor report who is editing them",
