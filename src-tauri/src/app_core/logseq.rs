@@ -19,7 +19,10 @@ use std::{
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 
-use super::AppResult;
+use super::{
+    vfs::{created, write_atomic},
+    AppResult,
+};
 use crate::TwFields;
 
 const LOGSEQ_MARKER_DIR: &str = "logseq";
@@ -385,7 +388,7 @@ pub(crate) fn read_page_file(path: &Path) -> AppResult<TwFields> {
     }
 
     let metadata = fs::metadata(path).ok();
-    if let Some(created) = metadata.as_ref().and_then(|meta| meta.created().ok()) {
+    if let Some(created) = created(path) {
         fields
             .entry("created".to_string())
             .or_insert_with(|| format_tw_timestamp(created));
@@ -429,7 +432,7 @@ pub(crate) fn write_page_file(path: &Path, fields: &TwFields) -> AppResult<()> {
         format!("{}\n\n{}", property_lines.join("\n"), body)
     };
 
-    fs::write(path, output).map_err(|error| error.to_string())
+    write_atomic(path, output.as_bytes()).map_err(|error| error.to_string())
 }
 
 /// Splits a page's leading contiguous run of `key:: value` lines (page
@@ -552,7 +555,7 @@ pub(crate) fn read_attachment_file(path: &Path, mime: &str) -> AppResult<TwField
     fields.insert("text".to_string(), STANDARD.encode(bytes));
 
     let metadata = fs::metadata(path).ok();
-    if let Some(created) = metadata.as_ref().and_then(|meta| meta.created().ok()) {
+    if let Some(created) = created(path) {
         fields.insert("created".to_string(), format_tw_timestamp(created));
     }
     if let Some(modified) = metadata.as_ref().and_then(|meta| meta.modified().ok()) {
@@ -569,7 +572,7 @@ pub(crate) fn write_attachment_file(path: &Path, fields: &TwFields) -> AppResult
     let bytes = STANDARD
         .decode(encoded.as_bytes())
         .map_err(|error| error.to_string())?;
-    fs::write(path, bytes).map_err(|error| error.to_string())
+    write_atomic(path, &bytes).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
