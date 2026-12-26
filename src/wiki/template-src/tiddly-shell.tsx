@@ -128,6 +128,7 @@ import { DetailsPanelFrame } from "./details-panel-frame";
 import { useResizableWidth } from "../plugins/hooks/use-resizable-width";
 import { focusNoteText } from "../plugins/lib/focus-note";
 import { createNote, listNoteTypes, NEW_NOTE_EVENT, type NoteType, type NoteTypeTw } from "../plugins/lib/note-types";
+import { registerPaletteCommands } from "../plugins/tiddly-cmdk/commands";
 import { DetailsPanelToggle, EdgeTab } from "./details-panel-toggle";
 import { formatInspectorTimestamp } from "./inspector-timestamp";
 import type { TwRequire } from "../plugins/lib/tw-widget";
@@ -488,6 +489,50 @@ function Header({
     applyThemeMode(effectiveDarkMode);
   }, [effectiveDarkMode]);
 
+  const themeLabel = nextIsDarkMode ? "Switch to dark" : "Switch to light";
+  const toggleColorScheme = () => {
+    localStorage.setItem(THEME_MODE_STORAGE_KEY, String(!nextIsDarkMode));
+    applyThemeModeClass(nextIsDarkMode);
+    setIsDarkMode(nextIsDarkMode);
+  };
+
+  // The pages and the theme switch in the command palette.
+  useEffect(() => {
+    const page = (label: string, view: string) => ({
+      id: `tiddly-go:${label}`,
+      label,
+      scope: "goto" as const,
+      searchOnly: true,
+      disabled: !hasView(view),
+      run: () => navigateOpenSolo(view),
+    });
+    registerPaletteCommands($tw as unknown as Record<string, unknown>, [
+      {
+        id: "tiddly-color-scheme",
+        label: themeLabel,
+        scope: "app",
+        searchOnly: true,
+        disabled: !canToggleColorScheme,
+        run: toggleColorScheme,
+      },
+      page("Home", HOME_VIEW_TITLE),
+      page("All", ALL_VIEW_TITLE),
+      page("Inbox", INBOX_VIEW_TITLE),
+      page("Journal", JOURNAL_VIEW_TITLE),
+      page("Calendar", CALENDAR_VIEW_TITLE),
+      page("Zettelkasten", ZETTELKASTEN_VIEW_TITLE),
+      page("Graph", GRAPH_VIEW_TITLE),
+      page("Trash", TRASH_VIEW_TITLE),
+      {
+        id: "tiddly-go:Settings",
+        label: "Settings",
+        scope: "goto",
+        searchOnly: true,
+        run: () => window.parent.postMessage({ type: "tiddly:open-settings" }, "*"),
+      },
+    ]);
+  });
+
   useEffect(() => {
     if (!$tw.browser) return;
     let raw: string | null = null;
@@ -708,13 +753,9 @@ function Header({
               variant="ghost"
               className="tb-icon tb-icon-only"
               type="button"
-              aria-label={nextIsDarkMode ? "Switch to dark" : "Switch to light"}
-              title={nextIsDarkMode ? "Switch to dark" : "Switch to light"}
-              onClick={() => {
-                localStorage.setItem(THEME_MODE_STORAGE_KEY, String(!nextIsDarkMode));
-                applyThemeModeClass(nextIsDarkMode);
-                setIsDarkMode(nextIsDarkMode);
-              }}
+              aria-label={themeLabel}
+              title={themeLabel}
+              onClick={toggleColorScheme}
             >
               {nextIsDarkMode ? <Moon aria-hidden /> : <Sun aria-hidden />}
             </Button>

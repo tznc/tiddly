@@ -163,10 +163,11 @@ function Palette({ navigate }: PaletteProps): ReactElement {
   const visibleLexical = titlesFirst(lexicalResults).slice(0, 25);
   const matches = (label: string) => label.toLowerCase().includes(lowered);
   const commands = listPaletteCommands($tw as unknown as Record<string, unknown>).filter(
-    (command) => !command.disabled && matches(command.label),
+    (command) => !command.disabled && (lowered || !command.searchOnly) && matches(command.label),
   );
-  const tiddlerCommands = target ? commands.filter((command) => command.scope !== "app") : [];
+  const tiddlerCommands = target ? commands.filter((command) => !command.scope) : [];
   const appCommands = commands.filter((command) => command.scope === "app");
+  const pageCommands = commands.filter((command) => command.scope === "goto");
   const actions = [
     ...noteTypes.map((type) => ({ id: `new:${type.id}`, label: type.command, run: () => create(type) })),
     ...(canPublish() ? [{ id: "publish", label: PUBLISH_LABEL, run: openPublish }] : []),
@@ -190,7 +191,7 @@ function Palette({ navigate }: PaletteProps): ReactElement {
     pending
       ? pendingOptions.map((option) => option.label)
       : [
-          ...[...tiddlerCommands, ...appCommands, ...actions].map((row) => row.id),
+          ...[...tiddlerCommands, ...appCommands, ...pageCommands, ...actions].map((row) => row.id),
           ...(visibleSemantic.length > 0 ? visibleSemantic : visibleLexical).map((note) => noteValue(note.title)),
         ]
   ).map((value) => value.trim());
@@ -346,6 +347,25 @@ function Palette({ navigate }: PaletteProps): ReactElement {
                 {appCommands.length > 0 && (
                   <Command.Group heading="View" className={groupCls}>
                     {appCommands.map((command) => (
+                      <Command.Item
+                        key={command.id}
+                        className={itemCls}
+                        value={command.id}
+                        onSelect={() => {
+                          command.run(target);
+                          closeAndReset();
+                        }}
+                      >
+                        <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
+                          {command.label}
+                        </span>
+                      </Command.Item>
+                    ))}
+                  </Command.Group>
+                )}
+                {pageCommands.length > 0 && (
+                  <Command.Group heading="Go to" className={groupCls}>
+                    {pageCommands.map((command) => (
                       <Command.Item
                         key={command.id}
                         className={itemCls}
