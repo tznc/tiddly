@@ -1,4 +1,4 @@
-import { render, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
 import { twPutTiddler } from "../src/lib/api";
@@ -62,6 +62,14 @@ describe("links and buttons in rendered blocks", () => {
     return link;
   };
 
+  const clickAfterTheViewRedraws = async (element: HTMLElement) => {
+    fireEvent.mouseDown(element);
+    fireEvent.mouseUp(element);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(element.isConnected, "the element is still there for the click").toBe(true);
+    fireEvent.click(element);
+  };
+
   it("opens the linked note below this one from each kind of block, and does not edit the block", async () => {
     const session = await openNote({
       text: [
@@ -86,6 +94,24 @@ describe("links and buttons in rendered blocks", () => {
     const session = await openNote({ text: "{{Linking}}", type: "text/x-markdown" });
     await press(session, "Target");
     await waitFor(() => expect(openTitles(session.iframeDoc)).toEqual([NOTE, "Target", "GettingStarted"]));
+  });
+
+  it("opens the editor from the placeholder of an empty drawing, and does not edit the block", async () => {
+    const session = await openNote({ text: "{{Sketch}}" });
+    const { $tw, editor, iframeDoc } = session;
+    const text = '{"type":"excalidraw","elements":[]}';
+    $tw.wiki.addTiddler(new $tw.Tiddler({ title: "Sketch", type: "application/vnd.excalidraw+json", text }));
+    const placeholder = await waitFor(() => {
+      const element = editor.querySelector<HTMLElement>(".tiddly-excalidraw-empty");
+      expect(element).toBeTruthy();
+      return element as HTMLElement;
+    });
+    iframeDoc.elementFromPoint = () => placeholder;
+
+    await clickAfterTheViewRedraws(placeholder);
+
+    await waitFor(() => expect(iframeDoc.querySelector(".tiddly-excalidraw-overlay")).toBeTruthy());
+    expect(editor.querySelector("input")).toBeNull();
   });
 
   it("opens a missing note, and Ctrl-click opens a note without going to it", async () => {

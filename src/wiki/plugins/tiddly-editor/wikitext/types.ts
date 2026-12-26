@@ -18,6 +18,11 @@ export interface WikiDocJSON {
   content: WikiNodeJSON[];
 }
 
+/** The blocks that can be indented. TiddlyWiki shows no margin on a code block, and lists indent by nesting. */
+export const INDENT_TYPES = ["paragraph", "heading", "blockquote", "quoteblock", "table", "horizontalRule"];
+
+export const indentOf = (node?: WikiNodeJSON): number => Number(node?.attrs?.indent ?? 0);
+
 export function paragraph(content: WikiNodeJSON[] = []): WikiNodeJSON {
   return { type: "paragraph", content };
 }
