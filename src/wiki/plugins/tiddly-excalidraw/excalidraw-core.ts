@@ -10,7 +10,7 @@ export type Scene = { elements: SceneElement[]; appState: Json; files: Record<st
 export type LibraryItem = Json & { id: string };
 
 /** App-state keys that belong to the drawing; the rest (zoom, selection, theme…) are per-session. */
-const PERSISTED_APP_STATE = ["viewBackgroundColor", "gridSize"] as const;
+const PERSISTED_APP_STATE = ["viewBackgroundColor", "gridSize", "gridStep", "gridModeEnabled"] as const;
 
 const isObject = (value: unknown): value is Json =>
   typeof value === "object" && value !== null && !Array.isArray(value);

@@ -66,6 +66,13 @@ describe("createDrawingSession", () => {
     expect(JSON.parse(String(wiki.get("Plan")?.text))).toMatchObject({ other: "kept", appState: { gridStep: 10 } });
   });
 
+  it("writes when turning the grid on is the only change", () => {
+    const session = openLoaded();
+    session.change({ ...scene("a"), appState: { gridModeEnabled: true } });
+    session.flush();
+    expect(parseScene(String(wiki.get("Plan")?.text)).appState).toEqual({ gridModeEnabled: true });
+  });
+
   it("flush writes a pending change at once and cancels the timer", () => {
     const session = openLoaded();
     session.change(scene("a", "b"));
