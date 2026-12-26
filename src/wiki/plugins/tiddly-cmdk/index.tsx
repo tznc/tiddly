@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { Command } from "cmdk";
 import { Search } from "lucide-react";
 import { buildSearchEntries } from "./search-entries";
-import { toPlainSnippet } from "./snippet";
+import { toPlainSnippet } from "../lib/snippet";
 import { listPaletteCommands, type PaletteCommand } from "./commands";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 import { NoteKind } from "../components/note-type-icon";
