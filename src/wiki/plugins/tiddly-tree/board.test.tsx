@@ -954,3 +954,94 @@ describe("Board: typed text is safe", () => {
     expect(copy?.fields.type).toBe("text/x-markdown");
   });
 });
+
+describe("Board: parents, orders and titles that are not on the board", () => {
+  beforeEach(() => {
+    window.HTMLElement.prototype.scrollIntoView = vi.fn();
+    stubLayout();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  const texts = () => [...document.querySelectorAll<HTMLElement>("[data-card]")].map((card) => card.textContent);
+
+  it("keeps the parent in Trash of a card that is moved up or down", async () => {
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1a", "Orphan", "Root/Card 1", 1000);
+    seedCard(store, "Root/Card 2", "Beta", "Root", 2000);
+    const { rerender } = render(<Board rootTitle="Root" />);
+    const redraw = () => rerender(<Board rootTitle="Root" />);
+    const user = userEvent.setup();
+    await user.click(screen.getByText("Orphan"));
+    await user.click(action("Move down"));
+    redraw();
+    expect(texts()).toEqual(["Beta", "Orphan"]);
+    await user.click(action("Move up"));
+    redraw();
+    expect(texts()).toEqual(["Orphan", "Beta"]);
+    expect(store.get("Root/Card 1a")?.fields[TREE_PARENT_FIELD]).toBe("Root/Card 1");
+  });
+
+  it("numbers the group again when two cards share an order, and changes nothing else in them", async () => {
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
+    seedCard(store, "Root/Card 2", "Beta", "Root/Gone", 2000);
+    seedCard(store, "Root/Card 3", "Gamma", "Root", 2000);
+    const { rerender } = render(<Board rootTitle="Root" />);
+    const user = userEvent.setup();
+    await user.click(screen.getByText("Beta"));
+    await user.click(action("Move down"));
+    rerender(<Board rootTitle="Root" />);
+    expect(texts()).toEqual(["Alpha", "Gamma", "Beta"]);
+    await user.click(screen.getByText("Gamma"));
+    await user.click(action("Add card after"));
+    await user.keyboard("New");
+    await user.keyboard("{Escape}");
+    expect(texts()).toEqual(["Alpha", "Gamma", "New", "Beta"]);
+    expect(store.get("Root/Card 2")?.fields[TREE_PARENT_FIELD]).toBe("Root/Gone");
+  });
+
+  it("leaves drafts of cards off the board", () => {
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
+    seedCard(store, "Draft of 'Root/Card 1'", "Alpha", "Root", 1000);
+    Object.assign(store.get("Draft of 'Root/Card 1'")!.fields, { "draft.of": "Root/Card 1" });
+    render(<Board rootTitle="Root" />);
+    expect(texts()).toEqual(["Alpha"]);
+  });
+
+  it("never gives a new card the title of a nested card, or of a second entry, in Trash", async () => {
+    const store = installFakeWiki();
+    const items = {
+      "Root/Card 1": { fields: { title: "Root/Card 1" }, trashedAt: "", cards: [{ title: "Root/Card 2" }] },
+      "Root/Card 1 (from trash)": { fields: { title: "Root/Card 3" }, trashedAt: "" },
+    };
+    store.set(TRASH_STORE_TITLE, new FakeTiddler({ text: serializeStore({ version: 1, items }) }));
+    render(<Board rootTitle="Root" />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "+ Add first card" }));
+    expect(document.querySelector<HTMLElement>("[data-card]")?.dataset.card).toBe("Root/Card 4");
+  });
+
+  it("writes the new orders between two cards that share one, and keeps the text, type and parent", async () => {
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
+    seedCard(store, "Root/Card 2", "- eggs", "Root/Gone", 1000);
+    Object.assign(store.get("Root/Card 2")!.fields, { type: "text/x-markdown" });
+    render(<Board rootTitle="Root" />);
+    const user = userEvent.setup();
+    await user.dblClick(screen.getByText("Alpha"));
+    await user.keyboard(" typed");
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    await user.keyboard("New{Escape}");
+    expect(texts()).toEqual(["Alpha typed", "New", "- eggs"]);
+    expect(store.get("Root/Card 2")?.fields).toMatchObject({
+      [TREE_ORDER_FIELD]: "3000",
+      [TREE_PARENT_FIELD]: "Root/Gone",
+      type: "text/x-markdown",
+      text: "- eggs",
+    });
+  });
+});
