@@ -45,8 +45,9 @@ export const updateLayout = (canvas: string, change: (layout: Layout) => Layout)
   $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title: canvas, text }));
 };
 
-/** Rewrites a tiddler's text, keeping its other fields and stamping it as modified. */
+/** Rewrites a tiddler's text, keeping its other fields and stamping it as modified. Never creates one. */
 export const updateText = (title: string, change: (text: string) => string): void => {
+  if (!$tw.wiki.tiddlerExists(title)) return;
   const prev = $tw.wiki.getTiddler(title);
   const text = change($tw.wiki.getTiddlerText(title, ""));
   $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title, text }, $tw.wiki.getModificationFields?.()));
