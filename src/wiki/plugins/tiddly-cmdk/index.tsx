@@ -12,6 +12,7 @@ import { NoteKind } from "../components/note-type-icon";
 import { listNoteTypes, NEW_NOTE_EVENT, noteTypeOf, type NoteType, type NoteTypeWiki } from "../lib/note-types";
 import { canPublish, openPublish, PUBLISH_LABEL } from "../lib/publish-entry";
 import type { TwRequire } from "../lib/tw-widget";
+import { GRAPH_VIEW_TITLE } from "../tiddly-graph/shared";
 import { useDebouncedValue } from "../lib/use-debounced-value";
 
 declare const $tw: {
@@ -175,6 +176,18 @@ function Palette({ navigate }: PaletteProps): ReactElement {
     ...noteTypes.map((type) => ({ id: `new:${type.id}`, label: type.command, run: () => create(type) })),
     ...(canPublish() ? [{ id: "publish", label: PUBLISH_LABEL, run: openPublish }] : []),
   ].filter((action) => matches(action.label));
+  // A new query or new results start at the top, or further down if the highlighted row is there.
+  const listRef = useRef<HTMLDivElement>(null);
+  const results = [...visibleRecent, ...visibleNotes.map((note) => note.title)].join("\n");
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    list.scrollTop = 0;
+    const frame = requestAnimationFrame(() =>
+      list.querySelector('[cmdk-item][aria-selected="true"]')?.scrollIntoView({ block: "nearest" }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [query, results]);
   const pendingOptions = pending?.options?.(target, query) ?? [];
 
   // Every row's value, in the order shown.
@@ -353,7 +366,7 @@ function Palette({ navigate }: PaletteProps): ReactElement {
               placeholder={pending ? (pending.placeholder ?? pending.label) : "Search, jump, or run a command…"}
             />
           </div>
-          <Command.List className="flex-1 overflow-y-auto p-1.5 [scrollbar-width:thin]">
+          <Command.List ref={listRef} className="flex-1 overflow-y-auto p-1.5 [scrollbar-width:thin]">
             {pending ? (
               <Command.Group heading={`${pending.label.replace(/…$/, "")}: ${target}`} className={groupCls}>
                 {pendingOptions.map((option) => (
@@ -443,6 +456,11 @@ class CmdkWidget extends BaseWidget {
   }
 
   private navigate = (title: string): void => {
+    // The shell sends other navigation back to the graph while it is open.
+    if ($tw.wiki.filterTiddlers("[list[$:/StoryList]]").includes(GRAPH_VIEW_TITLE)) {
+      window.dispatchEvent(new CustomEvent("tiddly-shell:navigate-open-solo", { detail: { title } }));
+      return;
+    }
     this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
   };
 }
