@@ -1066,20 +1066,28 @@ impl SyncSession {
     /// Owner: adds every member who accepted an invite to `wiki_id`, with
     /// the wiki key wrapped to each device their identity certified. Their
     /// identity is remembered on first use (see [`Self::trusted_identity`]).
-    /// Returns how many were added.
+    /// An invitee whose identity changed is left out until the owner confirms
+    /// it; the others are still added.
     pub fn add_accepted_members(
         &mut self,
         secrets: &dyn SecretStore,
         wiki_id: Uuid,
-    ) -> Result<usize, SyncError> {
+    ) -> Result<SharedKey, SyncError> {
         let remote = self.remote()?;
         let accepted = remote.fetch_accepted_invites(wiki_id)?;
+        let mut shared = SharedKey::default();
         if accepted.is_empty() {
-            return Ok(0);
+            return Ok(shared);
         }
         let crypto = self.wiki_crypto(secrets, wiki_id)?;
         for (user_id, role) in &accepted {
-            let identity = self.trusted_identity(secrets, *user_id)?;
+            let identity = match self.trusted_identity(secrets, *user_id) {
+                Err(SyncError::IdentityChanged(user)) => {
+                    shared.changed.push(user);
+                    continue;
+                }
+                identity => identity?,
+            };
             let devices = remote.fetch_devices(*user_id)?;
             let mut wraps = Vec::with_capacity(devices.len());
             for cert in &devices {
@@ -1101,11 +1109,20 @@ impl SyncSession {
             }
             let ids: Vec<Uuid> = devices.iter().map(|c| c.device_id).collect();
             remote.add_member(wiki_id, *user_id, role, crypto.key_version, &ids, &wraps)?;
+            shared.added += 1;
         }
         // The new members' devices sign changes too.
         self.forget_wiki_key(wiki_id);
-        Ok(accepted.len())
+        Ok(shared)
     }
+}
+
+/// What [`SyncSession::add_accepted_members`] did.
+#[derive(Debug, Default, serde::Serialize)]
+pub struct SharedKey {
+    pub added: usize,
+    /// Invitees left out because their safety number changed.
+    pub changed: Vec<Uuid>,
 }
 
 /// Slugs for a wiki named `name`: its slug form, then `-2`, `-3`, … Each is
