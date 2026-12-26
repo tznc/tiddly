@@ -34,6 +34,9 @@ import {
   moveNodeDown,
   moveNodeUp,
   nextUntitledPageTitle,
+  OUTLINE_COLLAPSED_FIELD,
+  OUTLINE_DONE_FIELD,
+  OUTLINE_PARENT_FIELD,
   outdentNode,
   removeSubtree,
   renameNode,
@@ -45,7 +48,9 @@ import {
 import { stringifyTwList } from "../shared-tags";
 import { cookieKind, formatCookie, progressFor } from "../tiddly-org/cookies";
 import { readTodoSequence, TODO_KEYWORDS_CONFIG } from "../tiddly-org/todo-actions";
+import { followRename } from "../lib/follow-rename";
 import { stashNotes } from "../lib/stash-notes";
+import { cardsOf } from "../lib/tree-family";
 import { TRASH_STORE_TITLE, parseStore, serializeStore } from "../tiddly-trash/trash-core";
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 
@@ -63,6 +68,9 @@ declare const $tw: {
   wiki: {
     addTiddler(tiddler: unknown): void;
     deleteTiddler(title: string): void;
+    renameTiddler(from: string, to: string, options: Record<string, boolean>): void;
+    tiddlerExists(title: string): boolean;
+    isShadowTiddler(title: string): boolean;
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     getTiddlerText(title: string, defaultText?: string): string;
     getTiddlerList(title: string, field?: string): string[];
@@ -137,6 +145,31 @@ function persist(rootTitle: string, prevTree: BulletTree, nextTree: BulletTree):
   }
 }
 
+/** Fields an emptied line's note can carry and still hold nothing of its own. */
+const EMPTY_NOTE_FIELDS = new Set([
+  "title",
+  "list",
+  "type",
+  "created",
+  "modified",
+  "creator",
+  "modifier",
+  "bag",
+  "revision",
+  OUTLINE_PARENT_FIELD,
+  OUTLINE_DONE_FIELD,
+  OUTLINE_COLLAPSED_FIELD,
+]);
+
+/** True when a hard delete would lose something: a field with a value, or the note's tree cards. */
+function holdsContent(title: string): boolean {
+  const fields = Object.entries($tw.wiki.getTiddler(title)?.fields ?? {});
+  return (
+    fields.some(([name, value]) => !EMPTY_NOTE_FIELDS.has(name) && String(value) !== "") ||
+    cardsOf($tw.wiki, title).length > 0
+  );
+}
+
 /** Soft-deletes each removed page through the same trash store `tiddly-trash` uses, so it's recoverable from Trash. */
 function trashRemovedPages(removedIds: string[]): void {
   if (removedIds.length === 0) return;
@@ -206,7 +239,8 @@ interface BulletRowProps {
   hasChildren: boolean;
   cookie?: string;
   registerInput: (id: string, el: HTMLInputElement | null) => void;
-  onCommitRename: (id: string, nextTitle: string) => void;
+  /** False when the note keeps its old name. */
+  onCommitRename: (id: string, nextTitle: string) => boolean;
   onKeyDown: (id: string, draft: string, commit: () => string, event: KeyboardEvent<HTMLInputElement>) => void;
   onToggleCollapsed: (id: string) => void;
   onToggleDone: (id: string) => void;
@@ -238,11 +272,10 @@ function BulletRow(props: BulletRowProps): ReactElement {
   const commit = useCallback((): string => {
     editingRef.current = false;
     const trimmed = draft.trim();
-    if (!trimmed || trimmed === id) {
+    if (!trimmed || trimmed === id || !onCommitRename(id, trimmed)) {
       setDraft(id);
       return id;
     }
-    onCommitRename(id, trimmed);
     return trimmed;
   }, [draft, id, onCommitRename]);
 
@@ -376,8 +409,18 @@ export function OutlineView({ rootTitle, autoFocus }: OutlineViewProps): ReactEl
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleCommitRename = useCallback(
-    (id: string, nextTitle: string) => {
+    (id: string, nextTitle: string): boolean => {
+      const wiki = $tw.wiki;
+      // A row that is already gone can still blur. A taken name would overwrite that note.
+      // renameTiddler trims the old title, so a padded one would miss its note.
+      if (!treeRef.current[id] || id !== id.trim()) return false;
+      if (wiki.tiddlerExists(nextTitle) || wiki.isShadowTiddler(nextTitle)) return false;
+      // Before the rename: a card's own cards are found through the old note.
+      followRename(id, nextTitle);
+      // Keeps the note's text and fields, and relinks every list, so other outlines keep the line.
+      wiki.renameTiddler(id, nextTitle, { dontRenameInTags: true });
       applyMutation((t) => renameNode(t, id, nextTitle));
+      return true;
     },
     [applyMutation],
   );
@@ -449,6 +492,7 @@ export function OutlineView({ rootTitle, autoFocus }: OutlineViewProps): ReactEl
         if (!node || node.children.length > 0) return;
         const previousId = rows[index - 1]?.id;
         event.preventDefault();
+        if (holdsContent(id)) trashRemovedPages([id]);
         applyMutation((t) => removeSubtree(t, id).tree);
         if (previousId) focusRequestRef.current = { id: previousId };
         return;
