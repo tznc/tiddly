@@ -55,3 +55,33 @@ it("keeps a typed name that is the next free 'Untitled' name", () => {
   fireEvent.keyDown(first, { key: "Enter" });
   expect(tw.wiki.getTiddler("Root")?.fields.list).toEqual(["Untitled 2", "Untitled 3"]);
 });
+
+it.each<[string, Record<string, string>]>([
+  ["text", { text: "keep me" }],
+  ["a custom field", { price: "90" }],
+  ["a card in its tree", {}],
+])("keeps an unnamed line whose note has %s on Backspace", (what, fields) => {
+  tw.wiki.addTiddler({ title: "Untitled", ...fields });
+  if (what === "a card in its tree") tw.wiki.addTiddler({ title: "Card", "tree-root": "Untitled" });
+  render(<OutlineView rootTitle="Root" />);
+  const line = screen.getByRole("textbox");
+  fireEvent.focus(line);
+  fireEvent.keyDown(line, { key: "Backspace" });
+  expect(values()).toEqual([""]);
+  expect(tw.wiki.getTiddler("Untitled")).toBeDefined();
+  expect(tw.wiki.getTiddler("Root")?.fields.list).toEqual(["Untitled"]);
+});
+
+it("removes a blank unnamed line on Backspace", () => {
+  render(<OutlineView rootTitle="Root" />);
+  fireEvent.keyDown(screen.getByRole("textbox"), { key: "Backspace" });
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(tw.wiki.getTiddler("Untitled")).toBeUndefined();
+});
+
+it.each([{}, { ctrlKey: true }, { metaKey: true }])("never removes a line on key repeat (%o)", (modifier) => {
+  render(<OutlineView rootTitle="Root" />);
+  fireEvent.keyDown(screen.getByRole("textbox"), { key: "Backspace", repeat: true, ...modifier });
+  expect(values()).toEqual([""]);
+  expect(tw.wiki.getTiddler("Untitled")).toBeDefined();
+});

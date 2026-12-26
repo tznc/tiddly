@@ -442,7 +442,7 @@ export function OutlineView({ rootTitle }: OutlineViewProps): ReactElement {
 
       if ((event.metaKey || event.ctrlKey) && event.key === "Backspace") {
         const node = treeRef.current[id];
-        if (!node || node.children.length > 0) return;
+        if (event.repeat || !node || node.children.length > 0) return;
         event.preventDefault();
         const fallbackId = rows[index - 1]?.id ?? rows[index + 1]?.id;
         applyMutation((t) => {
@@ -479,7 +479,9 @@ export function OutlineView({ rootTitle }: OutlineViewProps): ReactElement {
 
       if (event.key === "Backspace" && input.selectionStart === 0 && input.selectionEnd === 0 && draft === "") {
         const node = treeRef.current[id];
-        if (!node || node.children.length > 0) return;
+        if (event.repeat || !node || node.children.length > 0) return;
+        // An unnamed line shows empty even when its note is not, so nothing here was cleared.
+        if (UNNAMED.test(id) && holdsContent(id)) return;
         const previousId = rows[index - 1]?.id;
         event.preventDefault();
         if (holdsContent(id)) trashRemovedPages([id]);
