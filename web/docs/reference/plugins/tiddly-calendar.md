@@ -31,7 +31,7 @@ Tag a tiddler `$:/tags/tiddly/anchor/calendar-views`. Each contribution adds a t
 | `calendar-rrule`, `calendar-status` | Recurrence rule and event status |
 | `calendar-location`, `calendar-organizer` | Place and organizer |
 
-Keep the original UID when editing an imported event. See [file imports](../../guides/import-tiddlers.md) for iCalendar.
+Keep the original UID when editing an imported event. See [file imports](../../guides/import-tiddlers.md) for iCalendar. To keep events in step with a Google, Microsoft or iCloud calendar, [link the calendar](../../guides/sync-calendars.md).
 
 ## Example
 
