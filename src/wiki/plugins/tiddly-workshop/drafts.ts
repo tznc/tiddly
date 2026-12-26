@@ -58,6 +58,18 @@ export default function MyPlugin({ wiki }) {
 }
 `;
 
+/**
+ * Reads each object once. A draft or a pack with large files is slow to parse, and the page asks on
+ * every keystroke. The wiki replaces the fields of a tiddler and never changes them, so they are the key.
+ */
+const once = <K extends object, V>(read: (key: K) => V) => {
+  const known = new WeakMap<K, V>();
+  return (key: K): V => {
+    if (!known.has(key)) known.set(key, read(key));
+    return known.get(key) as V;
+  };
+};
+
 const isText = (value: unknown): value is string => typeof value === "string";
 const list = <T>(value: unknown, keys: (keyof T)[]): T[] =>
   (Array.isArray(value) ? value : []).filter((item) => item && keys.every((key) => isText(item[key]))) as T[];
@@ -89,26 +101,37 @@ export const draftFields = ({ slug, ...draft }: Draft): Fields => ({
   text: JSON.stringify(draft),
 });
 
+const asStrings = once(
+  (fields: Record<string, unknown>): Fields =>
+    Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, String(value)])),
+);
+
 export const packFields = (wiki: DraftWiki, slug: string): Fields | undefined => {
   const fields = wiki.getTiddler(packTitleOf(slug))?.fields;
-  return fields && Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, String(value)]));
+  return fields && asStrings(fields);
 };
 
+const readPack = once(readWorkshopPack);
+
 /** A short mark of the plugin in a pack: the same for the same code, files and settings. */
-export const packMark = (pack: Fields) => {
-  const packed = readWorkshopPack(pack);
+export const packMark = once((pack: Fields) => {
+  const packed = readPack(pack);
   const text = packed ? pluginKey(packed) : "";
   let hash = 0;
   for (let at = 0; at < text.length; at++) hash = (Math.imul(hash, 31) + text.charCodeAt(at)) | 0;
   return `${text.length}-${hash >>> 0}`;
-};
+});
+
+const readDraft = once((fields: Record<string, unknown>) =>
+  parseDraft(String(fields.title).slice(DRAFT_PREFIX.length), fields.text),
+);
 
 /**
  * The name of an installed plugin that has no workshop source, such as an agent's or an import
  * that came under the same tag. A draft must not replace it or delete it.
  */
 export const foreignName = (pack: Fields | undefined) =>
-  pack && !readWorkshopPack(pack) ? pack.name || pack.title : null;
+  pack && !readPack(pack) ? pack.name || pack.title : null;
 
 /** The text of the saved draft, or undefined when there is none. */
 export const savedDraft = (wiki: DraftWiki, slug: string) =>
@@ -120,17 +143,18 @@ export const listDrafts = (wiki: DraftWiki): Draft[] => {
   for (const title of wiki.allTitles()) {
     if (title.startsWith(DRAFT_PREFIX)) {
       const slug = title.slice(DRAFT_PREFIX.length);
-      const draft = slugify(slug) === slug && parseDraft(slug, wiki.getTiddler(title)?.fields.text);
+      const fields = wiki.getTiddler(title)?.fields;
+      const draft = slugify(slug) === slug && fields && readDraft(fields);
       if (draft) drafts.set(slug, draft);
     }
   }
   for (const title of wiki.allTitles()) {
     const name = title.slice(PACK_PREFIX.length);
-    if (!title.startsWith(PACK_PREFIX) || name.includes("/")) continue;
+    // A pack with a draft is not read: its files would be parsed for nothing.
+    if (!title.startsWith(PACK_PREFIX) || name.includes("/") || drafts.has(slugify(name))) continue;
     const pack = packFields(wiki, name);
-    const draft = pack && readWorkshopPack(pack);
-    if (draft && !drafts.has(draft.slug))
-      drafts.set(draft.slug, { ...draft, notes: DEFAULT_NOTES, installed: packMark(pack) });
+    const draft = pack && readPack(pack);
+    if (draft) drafts.set(draft.slug, { ...draft, notes: DEFAULT_NOTES, installed: packMark(pack) });
   }
   return [...drafts.values()].sort((a, b) => a.name.localeCompare(b.name));
 };
@@ -162,8 +186,8 @@ export const draftStatus = (
   disabled: boolean,
 ): DraftStatus => {
   if (!pack) return "draft";
-  const packed = readWorkshopPack(pack);
-  if (!packed || pluginKey(packed) !== pluginKey(draft)) return "edited";
+  const packed = readPack(pack);
+  if (!packed || !samePlugin(packed, draft)) return "edited";
   if (disabled) return "off";
   return running === pack.text ? "on" : "review";
 };
@@ -174,12 +198,27 @@ export const draftStatus = (
  */
 export const otherVersion = (draft: Draft, pack: Fields | undefined): WorkshopDraft | null => {
   if (!pack || draft.installed === packMark(pack) || draft.previous === packMark(pack)) return null;
-  const packed = readWorkshopPack(pack);
-  return packed && pluginKey(packed) !== pluginKey(draft) ? packed : null;
+  const packed = readPack(pack);
+  return packed && !samePlugin(packed, draft) ? packed : null;
+};
+
+const shownName = ({ name, slug }: WorkshopDraft) => name.trim() || slug;
+
+/** The same plugin as by `pluginKey`, without writing all its files into a string. */
+const samePlugin = (a: WorkshopDraft, b: WorkshopDraft) => {
+  const files = new Map(b.assets.map((asset) => [asset.name, asset]));
+  return (
+    shownName(a) === shownName(b) &&
+    a.description === b.description &&
+    a.source === b.source &&
+    a.sidebar === b.sidebar &&
+    a.assets.length === b.assets.length &&
+    a.assets.every(({ name, type, text }) => files.get(name)?.type === type && files.get(name)?.text === text)
+  );
 };
 
 const pluginKey = (value: WorkshopDraft) =>
-  JSON.stringify([value.name.trim() || value.slug, value.description, value.source, value.sidebar, assetKey(value)]);
+  JSON.stringify([shownName(value), value.description, value.source, value.sidebar, assetKey(value)]);
 
 const assetKey = ({ assets }: WorkshopDraft) =>
   assets.map(({ name, type, text }) => [name, type, text]).sort(([a], [b]) => (a < b ? -1 : 1));

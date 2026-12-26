@@ -1,14 +1,14 @@
 import { createHash } from "node:crypto";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { type Draft, draftFields, listDrafts, newDraft, packMark } from "./drafts";
 import { buildWorkshopPack } from "./pack";
 import { SAVE_DELAY_MS, takeDeleted, WorkshopPage, wikiStore } from "./page";
 
 const sha256LikeTheWikis = (text: string) => createHash("sha256").update(text).digest("hex");
-vi.stubGlobal("$tw", { utils: { sha256: sha256LikeTheWikis } });
+beforeEach(() => void vi.stubGlobal("$tw", { utils: { sha256: sha256LikeTheWikis } }));
 
 const wikiOf = () => {
   const tiddlers = new Map<string, Record<string, string>>();
@@ -528,5 +528,45 @@ describe("a large installed plugin with hidden code", () => {
     await user.click(screen.getByRole("button", { name: "Keep it" }));
     paint();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("typing with large files", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  const countLargeJson = () => {
+    const isLarge = (text: unknown) => String(text).length > 100_000;
+    const parse = vi.spyOn(JSON, "parse");
+    const stringify = vi.spyOn(JSON, "stringify");
+    return () => ({
+      parses: parse.mock.calls.filter(([text]) => isLarge(text)).length,
+      stringifies: stringify.mock.results.filter(({ value }) => isLarge(value)).length,
+    });
+  };
+
+  it("does not read or write the files again for a keystroke", async () => {
+    const { wiki } = wikiOf();
+    const assets = [{ name: "a.txt", type: "text/plain", text: "a".repeat(200_000) }];
+    const draft = { ...newDraft(wiki, "Diary"), assets };
+    const pack = buildWorkshopPack(draft);
+    wiki.addTiddler(pack);
+    wiki.addTiddler(draftFields({ ...draft, installed: packMark(pack) }));
+    render(<WorkshopPage store={wikiStore(wiki, {}, () => {})} />);
+    const user = userEvent.setup();
+
+    let counted = countLargeJson();
+    await user.type(screen.getByLabelText("New plugin"), "Maps");
+    expect(counted()).toEqual({ parses: 0, stringifies: 0 });
+    vi.restoreAllMocks();
+
+    await user.click(screen.getByRole("button", { name: "Edit Diary" }));
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    counted = countLargeJson();
+    await user.type(screen.getByLabelText("Description"), "Mine");
+    expect(counted()).toEqual({ parses: 0, stringifies: 0 });
+    expect(screen.getByRole("button", { name: "Update" })).toBeTruthy();
   });
 });
