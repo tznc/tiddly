@@ -212,21 +212,18 @@ fn pre_line(block: &str, cloze: bool) -> String {
         let previous = block[..index].chars().next_back();
         index += ch.len_utf8();
         let next = &block[index..];
-        let encode = match ch {
+        let own = match ch {
             // `"""` is wikitext's hard line breaks. Every `"` goes, because cloze halves can join.
             // The Citations preview reads `@key`, and takes a following `&#10;` or `</pre` with it.
-            '\n' | '{' | '`' | '~' | '"' | '@' => true,
-            '|' => cloze,
+            '\n' | '~' | '"' => true,
             // A web address or a system title would become a link.
             ':' => next.starts_with('/'),
-            // Also `[/]` and `[%]`, which tiddly-org fills in with progress.
-            '[' => ["[", "img", "ext", "/]", "%]"]
-                .iter()
-                .any(|start| next.starts_with(start)),
             // Bold, italic, underline, superscript, subscript, style and dashes come in pairs.
             '\'' | '/' | '_' | '^' | ',' | '-' => previous == Some(ch) || next.starts_with(ch),
             _ => false,
         };
+        // In a `<pre>` block every `<` that starts no tag goes.
+        let encode = own || (ch != '<' && runs(ch, previous, next, cloze));
         if ch == '<' {
             out.push_str("&lt;");
         } else if encode {
@@ -284,33 +281,7 @@ fn neutralise(line: &str, cloze: bool) -> String {
         let previous = line[..index].chars().next_back();
         index += ch.len_utf8();
         let next = &line[index..];
-        let encode = match ch {
-            // `<b`, `</b` and `<!--` stay: they cannot start a widget or a macro.
-            '<' => {
-                !next.starts_with(|c: char| c.is_ascii_alphabetic() || c == '/' || c == '!')
-                    || previous == Some('<')
-            }
-            // `\` starts a pragma or a Markdown escape, `@` a citation.
-            '{' | '`' | '\\' | '@' => true,
-            '|' => cloze,
-            // `((` runs as a filter or a variable, `](` starts a Markdown link or image.
-            '(' => cloze || matches!(previous, Some('(' | ']')),
-            // A link, an image, a progress cookie or a Markdown footnote.
-            '[' => {
-                cloze
-                    || previous == Some('^')
-                    || ["[", "img", "ext", "/]", "%]"]
-                        .iter()
-                        .any(|start| next.starts_with(start))
-            }
-            // `$:/` links to a system tiddler, `$$$` starts a typed block.
-            '$' => cloze || next.starts_with(':') || next.starts_with("$$"),
-            // A Markdown link definition. `::` may separate a cloze hint.
-            ':' => previous == Some(']') && !next.starts_with(':'),
-            // In a tag, `a={{c1::x}}` would read another tiddler.
-            '=' => cloze && next.trim_start().starts_with("{{c"),
-            _ => false,
-        };
+        let encode = runs(ch, previous, next, cloze);
         if ch == '<' && encode {
             out.push_str("&lt;")
         } else if encode {
@@ -320,6 +291,37 @@ fn neutralise(line: &str, cloze: bool) -> String {
         }
     }
     out
+}
+
+/// Whether `ch` would start something that runs or links, between `previous` and `next`.
+fn runs(ch: char, previous: Option<char>, next: &str, cloze: bool) -> bool {
+    match ch {
+        // `<b`, `</b` and `<!--` stay: they cannot start a widget or a macro.
+        '<' => {
+            !next.starts_with(|c: char| c.is_ascii_alphabetic() || c == '/' || c == '!')
+                || previous == Some('<')
+        }
+        // `\` starts a pragma or a Markdown escape, `@` a citation.
+        '{' | '`' | '\\' | '@' => true,
+        '|' => cloze,
+        // `((` runs as a filter or a variable, `](` starts a Markdown link or image.
+        '(' => cloze || matches!(previous, Some('(' | ']')),
+        // A link, an image, a progress cookie or a Markdown footnote.
+        '[' => {
+            cloze
+                || previous == Some('^')
+                || ["[", "img", "ext", "/]", "%]"]
+                    .iter()
+                    .any(|start| next.starts_with(start))
+        }
+        // `$:/` links to a system tiddler, `$$$` starts a typed block.
+        '$' => cloze || next.starts_with(':') || next.starts_with("$$"),
+        // A Markdown link definition. `::` may separate a cloze hint.
+        ':' => previous == Some(']') && !next.starts_with(':'),
+        // In a tag, `a={{c1::x}}` would read another tiddler.
+        '=' => cloze && next.trim_start().starts_with("{{c"),
+        _ => false,
+    }
 }
 
 /// An HTML tag that TiddlyWiki reads as one, or a web address, at the start of `text`.
@@ -747,7 +749,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             note_text(&note(&["<PRE class=\"x\">\n  {{c1::a__b}} &lt;i <$b> ''q'' [[t]] http://x/{id}</PRE>"])),
-            "<PRE class=\"x\">  {{c1::a&#95;&#95;b}} &lt;i &lt;$b> &#39;&#39;q&#39;&#39; &#91;[t]] http&#58;&#47;&#47;x/&#123;id}</PRE> <!--srs:aloyw3v28-->"
+            "<PRE class=\"x\">  {{c1::a&#95;&#95;b}} &lt;i &lt;&#36;b> &#39;&#39;q&#39;&#39; &#91;&#91;t]] http&#58;&#47;&#47;x/&#123;id}</PRE> <!--srs:aloyw3v28-->"
         );
         // `"""` is wikitext's hard line breaks, so a docstring's quotes would not show.
         let docstring =
@@ -942,6 +944,21 @@ pub(crate) mod tests {
         assert_eq!(
             html_lines("<i a={{c1::x}}> http://x.test/}}[[y]]", true),
             ["<i a&#61;{{c1::x}}> http://x.test/}}&#91;&#91;y]]"]
+        );
+    }
+
+    #[test]
+    fn a_pre_block_runs_nothing_either() {
+        assert_eq!(
+            html_lines(
+                "<pre>((( x ))) \\import [a](#b) ^[c] $$$ [d]: e</pre>",
+                false
+            ),
+            ["<pre>(&#40;&#40; x ))) &#92;import [a]&#40;#b) ^&#91;c] &#36;$$ [d]&#58; e</pre>"]
+        );
+        assert_eq!(
+            html_lines("<pre>(x) $x a={{c1::y}}</pre>", true),
+            ["<pre>&#40;x) &#36;x a&#61;{{c1::y}}</pre>"]
         );
     }
 
