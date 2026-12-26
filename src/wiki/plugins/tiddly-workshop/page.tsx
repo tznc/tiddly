@@ -44,6 +44,8 @@ export interface WorkshopStore {
   saved: (slug: string) => string | undefined;
   /** The mark of the installed plugin. */
   mark: (draft: Draft) => string | null;
+  /** The mark of the plugin the wiki runs, while that is still the installed one. */
+  keptMark: (draft: Draft) => string | undefined;
   /** The installed plugin and its mark, when it did not come from this draft. */
   other: (draft: Draft) => { plugin: WorkshopDraft; mark: string } | null;
   save: (draft: Draft) => void;
@@ -75,17 +77,22 @@ export type WorkshopWiki = DraftWiki & {
 const APPROVAL_PREFIX = "$:/config/Tiddly/PluginApprovals/";
 const TURNED_ON_KEY = "tiddly.workshop.turned-on";
 
-/** The slug of the plugin whose review the user was sent to last, in this window. */
-export const turnedOnSlug = () => {
+/**
+ * The slug of the plugin whose review the user was sent to last, in this window, if the wiki now runs
+ * the version that was sent. A declined update leaves the old one running.
+ */
+export const turnedOnSlug = (booted: Shell["__TIDDLY_BOOT_PLUGINS__"]) => {
   try {
-    return sessionStorage.getItem(TURNED_ON_KEY);
+    const [slug, mark] = sessionStorage.getItem(TURNED_ON_KEY)?.split(" ") ?? [];
+    const pack = booted?.find(({ title }) => title === packTitleOf(slug));
+    return pack && packMark(pack) === mark ? slug : null;
   } catch {
     return null;
   }
 };
-const markTurnedOn = (slug: string | null) => {
+const markTurnedOn = (value: string | null) => {
   try {
-    if (slug) sessionStorage.setItem(TURNED_ON_KEY, slug);
+    if (value) sessionStorage.setItem(TURNED_ON_KEY, value);
     else sessionStorage.removeItem(TURNED_ON_KEY);
   } catch {
     // Without storage the wiki reloads without the message.
@@ -97,7 +104,7 @@ interface Shell {
   __TW_TAURI_BRIDGE__?: {
     tw_put_tiddler: (title: string, fields: Record<string, string>) => Promise<unknown>;
   };
-  __TIDDLY_BOOT_PLUGINS__?: { title?: string; text?: string }[];
+  __TIDDLY_BOOT_PLUGINS__?: Record<string, string>[];
 }
 
 /** Drafts kept as tiddlers in the user's wiki. `sync` reads back what the app saved. */
@@ -108,8 +115,13 @@ export const wikiStore = (
   loading: () => boolean = () => false,
 ): WorkshopStore => {
   const save = (draft: Draft) => wiki.addTiddler(draftFields(draft));
-  const running = ({ slug }: Draft) =>
-    shell.__TIDDLY_BOOT_PLUGINS__?.find(({ title }) => title === packTitleOf(slug))?.text;
+  const booted = ({ slug }: Draft) => shell.__TIDDLY_BOOT_PLUGINS__?.find(({ title }) => title === packTitleOf(slug));
+  const running = (draft: Draft) => booted(draft)?.text;
+  // The boot list keeps a plugin that was deleted since, so the wiki's own pack must match too.
+  const keptMark = (draft: Draft) => {
+    const [old, pack] = [booted(draft), packFields(wiki, draft.slug)];
+    return old && pack && packMark(old) === packMark(pack) ? packMark(old) : undefined;
+  };
   const write = async (draft: Draft) => {
     const fields = draftFields(draft);
     await shell.__TW_TAURI_BRIDGE__?.tw_put_tiddler(fields.title, fields);
@@ -122,6 +134,7 @@ export const wikiStore = (
       const pack = packFields(wiki, slug);
       return pack ? packMark(pack) : null;
     },
+    keptMark,
     other: (draft) => {
       const pack = packFields(wiki, draft.slug);
       const plugin = otherVersion(draft, pack);
@@ -154,22 +167,22 @@ export const wikiStore = (
     isOn: (draft) => running(draft) !== undefined,
     hasKit: () => wiki.getTiddler("$:/config/Plugins/Disabled/$:/plugins/tiddly-ui")?.fields.text !== "yes",
     takeTurnedOn: () => {
-      const slug = turnedOnSlug();
+      const slug = turnedOnSlug(shell.__TIDDLY_BOOT_PLUGINS__);
       markTurnedOn(null);
       const draft = listDrafts(wiki).find((candidate) => candidate.slug === slug);
-      if (!draft || running(draft) === undefined) return null;
-      return running(draft) === packFields(wiki, draft.slug)?.text ? draft : null;
+      return draft && running(draft) === packFields(wiki, draft.slug)?.text ? draft : null;
     },
     pack: (draft) => buildWorkshopPack(draft, packFields(wiki, draft.slug)),
     turnOn: async (draft, pack) => {
       const title = packTitleOf(draft.slug);
       const bridge = shell.__TW_TAURI_BRIDGE__;
       if (!bridge) throw new Error("Open this wiki in the Tiddly app to turn plugins on.");
+      const keep = keptMark(draft) !== undefined;
       await write(draft);
       await bridge.tw_put_tiddler(title, pack);
       sync();
-      markTurnedOn(draft.slug);
-      window.parent.postMessage({ type: "tiddly:review-plugin", title }, "*");
+      markTurnedOn(`${draft.slug} ${packMark(pack)}`);
+      window.parent.postMessage({ type: "tiddly:review-plugin", title, keep }, "*");
     },
   };
 };
@@ -392,12 +405,12 @@ const Workspace = ({
             replaced.current = store.mark(current);
             const pack = store.pack(current);
             // First here: the approval reloads the wiki, and the app may send the saved draft back.
-            change({ installed: packMark(pack) });
+            change({ installed: packMark(pack), previous: store.keptMark(current) });
             flush();
             try {
               await store.turnOn(latest.current, pack);
             } catch (error) {
-              change({ installed: current.installed });
+              change({ installed: current.installed, previous: current.previous });
               flush();
               throw error;
             }

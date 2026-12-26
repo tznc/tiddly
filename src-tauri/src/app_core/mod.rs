@@ -18,6 +18,7 @@ use crate::TwFields;
 use crate::{graph, history, ics, rag, workflows};
 
 mod apkg;
+mod duplicates;
 mod excalidraw;
 mod exports;
 #[cfg(test)]
@@ -169,10 +170,15 @@ pub(crate) struct WikiStore {
     format: WikiFormat,
     /// Native `.org` files as last read or written, to notice edits made in Emacs.
     org_stamps: BTreeMap<PathBuf, org::FileStamp>,
+    /// What the window last sent for each `.org` note that was saved differently.
+    org_sent: BTreeMap<PathBuf, TwFields>,
     /// Every file as last read or written, for `window_revision`.
     file_stamps: HashMap<OsString, DiskStamp>,
     /// Every file as of the last reload, so the next one reads only the changed ones.
     disk_stamps: HashMap<OsString, DiskStamp>,
+    /// What loads did about files that share a title, for `file_warnings`.
+    moved_files: Vec<String>,
+    hidden_files: Vec<String>,
 }
 
 /// Size and modification time of a file and of its `.meta` sidecar.
@@ -276,6 +282,9 @@ pub(crate) struct TwPutTiddlerResult {
     bag: String,
     revision: String,
     saved_path: String,
+    /// The note as saved, when its file differs from what the window sent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fields: Option<TwFields>,
 }
 
 impl AppCore {
@@ -914,8 +923,11 @@ impl WikiStore {
             tiddlers: BTreeMap::new(),
             format,
             org_stamps: BTreeMap::new(),
+            org_sent: BTreeMap::new(),
             file_stamps: HashMap::new(),
             disk_stamps: HashMap::new(),
+            moved_files: Vec::new(),
+            hidden_files: Vec::new(),
         };
         store.reload()?;
         if store.tiddlers.is_empty() {
@@ -1000,11 +1012,13 @@ impl WikiStore {
         loaded: &mut BTreeMap<String, StoredTiddler>,
         plan: &mut ReloadPlan,
     ) -> AppResult<()> {
+        let mut others = Vec::new();
         let paths = self.fs.walk_files(&self.tiddlers_dir, &|_| true);
         for (path, cached) in plan.pair(paths) {
             if org::is_side_file(&path) {
                 continue;
             }
+            let carried = cached.is_some();
             let fields = if let Some(fields) = cached {
                 fields
             } else if is_pdf_path(&path) {
@@ -1026,17 +1040,15 @@ impl WikiStore {
             let Some(title) = fields.get("title").cloned() else {
                 continue;
             };
-            if let Some(previous) = loaded.get(&title) {
-                if let Some(keep_new) =
-                    resolve_format_switch_leftover(self.fs.as_ref(), &previous.path, &path)?
-                {
-                    if !keep_new {
-                        continue;
-                    }
-                }
+            let stored = StoredTiddler { fields, path };
+            match loaded.get_mut(&title) {
+                // A file carried over from memory stays in `loaded`, for a load that fails below.
+                Some(first) if carried => others.push(std::mem::replace(first, stored)),
+                Some(_) => others.push(stored),
+                None => drop(loaded.insert(title, stored)),
             }
-            loaded.insert(title, StoredTiddler { fields, path });
         }
+        self.keep_one_per_title(others, loaded);
         Ok(())
     }
 
@@ -1366,6 +1378,7 @@ impl WikiStore {
 
         incoming_fields.insert("title".to_string(), title.to_string());
         incoming_fields.remove("bag");
+        let window_revision = incoming_fields.get("revision").cloned();
         incoming_fields.insert("revision".to_string(), next_revision.to_string());
         let default_type = match self.format {
             WikiFormat::ObsidianVault if !obsidian::is_state_title(title) => "text/x-markdown",
@@ -1395,13 +1408,29 @@ impl WikiStore {
             .unwrap_or_else(|_| path.display().to_string());
         // Whether the file holds what the window sent, and so what the window goes on showing.
         let kept_as_sent;
+        let mut saved_fields = None;
         if self.format == WikiFormat::Native && org::is_org_path(&path) {
             let previous = existing
                 .as_ref()
                 .filter(|stored| stored.path == path)
                 .map(|stored| &stored.fields);
+            let asked = incoming_fields.clone();
+            let mut sent = asked.clone();
+            match window_revision {
+                Some(revision) => sent.insert("revision".into(), revision),
+                None => sent.remove("revision"),
+            };
+            if let Some(previous) = previous {
+                self.drop_unedited(&path, &sent, &mut incoming_fields, previous);
+            }
             let stored = self.write_org_tiddler(&path, &incoming_fields, previous)?;
-            kept_as_sent = stored == incoming_fields;
+            kept_as_sent = stored == asked;
+            if kept_as_sent {
+                self.org_sent.remove(&path);
+            } else {
+                self.org_sent.insert(path.clone(), sent);
+                saved_fields = Some(stored.clone());
+            }
             incoming_fields = stored;
         } else {
             self.write_tiddler_file(title, &path, &incoming_fields)?;
@@ -1435,6 +1464,7 @@ impl WikiStore {
             bag: DEFAULT_BAG.to_string(),
             revision,
             saved_path,
+            fields: saved_fields,
         })
     }
 
@@ -2067,26 +2097,6 @@ pub(in crate::app_core) fn remove_note_files(fs: &dyn Fs, path: &Path) -> AppRes
     } else {
         Ok(())
     }
-}
-
-/// Two note files (one `.tid`, one `.md`) holding the same title are what an interrupted format
-/// switch leaves behind: keeps the newer file and removes the older. Returns `Some(true)` to keep
-/// `next`, `Some(false)` to keep `previous`, and `None` for any other pair.
-fn resolve_format_switch_leftover(
-    fs: &dyn Fs,
-    previous: &Path,
-    next: &Path,
-) -> AppResult<Option<bool>> {
-    if !is_note_file(previous)
-        || !is_note_file(next)
-        || markdown::is_markdown_path(previous) == markdown::is_markdown_path(next)
-    {
-        return Ok(None);
-    }
-    let modified = |path: &Path| fs.metadata(path).ok().map(|meta| meta.modified);
-    let keep_next = modified(next) >= modified(previous);
-    remove_note_files(fs, if keep_next { previous } else { next })?;
-    Ok(Some(keep_next))
 }
 
 fn write_tid_file(fs: &dyn Fs, path: &Path, fields: &TwFields) -> AppResult<()> {
