@@ -60,6 +60,7 @@ import { tileButton, tileGroup, tileText } from "../lib/tile-dom";
 import { isProtectedTitle } from "../shared-utils";
 import {
   effectiveInboxTags,
+  isInboxCandidate,
   listInboxTitles,
   listSnoozedTitles,
   pickedTags,
@@ -272,6 +273,9 @@ function triageSnooze(wiki: Wiki, title: string, untilIso: string): void {
   wiki.addTiddler(new $tw.Tiddler(fields));
 }
 
+const inboxState = (fields: Record<string, unknown>): string =>
+  JSON.stringify([fields.tag, fields[SNOOZE_UNTIL_FIELD]]);
+
 /** Runs `apply` on each note, closes it, and says `message` with an Undo of both. */
 function triage(
   wiki: Wiki,
@@ -289,12 +293,14 @@ function triage(
     apply(title);
     removeTitleFromStoryList(wiki, storyTitle, title);
   }
+  const written = new Map(before.map(({ title }) => [title, inboxState(wiki.getTiddler(title)!.fields)]));
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
   if (!before.length) return;
   const undo = () => {
     for (const { title, fields } of before) {
       const latest = wiki.getTiddler(title);
-      if (!latest) continue;
+      // A state that changed since then is a later edit, which Undo keeps.
+      if (!latest || inboxState(latest.fields) !== written.get(title)) continue;
       const state = { tag: fields.tag, [SNOOZE_UNTIL_FIELD]: fields[SNOOZE_UNTIL_FIELD] };
       wiki.addTiddler(new $tw.Tiddler(latest, state));
     }
@@ -305,7 +311,9 @@ function triage(
 }
 
 function markDone(wiki: Wiki, storyTitle: string, titles: string[]): void {
-  triage(wiki, storyTitle, titles, "Marked done", (title) => triageToArchive(wiki, title));
+  const count = titles.filter((title) => wiki.getTiddler(title)).length;
+  const message = count > 1 ? `Marked ${count} notes done` : "Marked done";
+  triage(wiki, storyTitle, titles, message, (title) => triageToArchive(wiki, title));
 }
 
 function snooze(wiki: Wiki, storyTitle: string, titles: string[], until: string): void {
@@ -584,9 +592,28 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     tab === "inbox"
       ? `${inboxTitles.length} item${inboxTitles.length === 1 ? "" : "s"} in inbox`
       : `${snoozedTitles.length} snoozed item${snoozedTitles.length === 1 ? "" : "s"}`;
-  titleEl.style.cssText = "margin:0 0 12px;color:var(--foreground);";
+  titleEl.style.cssText = "margin:0;color:var(--foreground);";
   titleEl.dataset.tiddlyPart = "inbox:count";
-  container.insertBefore(titleEl, oldList);
+  const head = document.createElement("div");
+  head.className = "tiddly-inbox-head";
+  head.appendChild(titleEl);
+  if (tab === "inbox" && titles.length > 1) {
+    const all = document.createElement("button");
+    all.type = "button";
+    all.className = "tc-btn";
+    all.textContent = "Mark all done";
+    all.dataset.inboxKey = "Mark all done";
+    all.onclick = () => {
+      // A listed note can have been snoozed or deleted since the list was drawn.
+      const now = new Date().toISOString();
+      const listed = titles.filter((title) => isInboxCandidate(wiki, title, now));
+      markDone(wiki, storyTitle, listed);
+      rerender();
+      focusInItem(container, undefined, `tab-${tab}`);
+    };
+    head.appendChild(all);
+  }
+  container.insertBefore(head, oldList);
   if (!titles.length) return void oldList?.remove();
 
   const list = oldList ?? document.createElement("ul");
