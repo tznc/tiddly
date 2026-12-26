@@ -2,7 +2,7 @@
  * Runs inside each web page, built on its own to one script. It changes nothing in the page's own
  * elements, since a page that renders itself again would lose or trip over such changes.
  */
-import type { FromPage, PageMode, ToPage } from "./messages";
+import { type FromPage, MAX_MESSAGE_BYTES, type PageMode, type ToPage } from "./messages";
 import { parseRef, trimHalves, withoutUser } from "./page-ref";
 import { describeRange, indexPage, locate, OWN_ATTRIBUTE, type PageIndex, type Place } from "./page-text";
 
@@ -40,7 +40,15 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
   let layer: ShadowRoot | null = null;
 
   const { highlights } = CSS as unknown as { highlights?: Highlights };
-  const send = (message: Sent<FromPage>) => post(JSON.stringify({ ...message, url: location.href }));
+  const encoded = (message: object) => JSON.stringify({ ...message, url: location.href });
+  const send = (message: Sent<FromPage>) => post(encoded(message));
+  /** The words go once: the pane makes `text` from `blocks`. */
+  const sendSelection = (place: Place | null) => {
+    const text = encoded({ type: "selection", place: place?.blocks ? { ...place, text: undefined } : place });
+    // A message over the limit is dropped, and the pane would go on offering the selection before this one.
+    const isDropped = new TextEncoder().encode(text).length > MAX_MESSAGE_BYTES;
+    post(isDropped ? encoded({ type: "selection", place: null }) : text);
+  };
   const page = () => (index ??= indexPage(document.body));
 
   const sheet = new CSSStyleSheet();
@@ -240,7 +248,9 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
       box.remove();
       if (rect.width < MIN_CLIP || rect.height < MIN_CLIP) return;
       setMode("read");
-      const place = placeIn(rect);
+      const found = placeIn(rect);
+      // The pane takes the reference from a clip, not the words, which could make the message too long.
+      const place = found && { text: "", quote: found.quote };
       const asset = place ? undefined : assetIn(rect);
       // The picture is taken of the screen, so the box has to be gone from it first.
       requestAnimationFrame(() =>
@@ -283,7 +293,7 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
       setMode("read");
     }
     send({ type: "ready" });
-    send({ type: "selection", place: selected() });
+    sendSelection(selected());
   };
 
   const begin = () => {
@@ -297,7 +307,7 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
     }).observe(document.documentElement, { childList: true, characterData: true, subtree: true });
     document.addEventListener(
       "selectionchange",
-      debounce(() => send({ type: "selection", place: selected() }), WAIT_MS),
+      debounce(() => sendSelection(selected()), WAIT_MS),
     );
     document.addEventListener("click", pick, true);
     // A page that swaps its content itself changes its address without loading.

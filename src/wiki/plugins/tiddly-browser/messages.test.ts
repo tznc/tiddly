@@ -22,15 +22,17 @@ describe("messages from a page", () => {
     expect(parse({ type: "ready", url: "https://bank.test/" })).toBeNull();
   });
 
-  it("refuses a place that would save other words than the pane shows", () => {
-    const shown = { ...place, text: "ls -l\nmore" };
-    const spaced = [
+  it("makes the words of a place with code from its blocks, so the pane shows what it will save", () => {
+    const blocks = [
       { text: "  ls  -l", isCode: true },
       { text: "more", isCode: false },
     ];
-    expect(parse({ type: "selection", url: page, place: { ...shown, blocks: spaced } })).not.toBeNull();
-    for (const blocks of [[{ text: "rm -rf ~", isCode: true }], [], spaced.slice(0, 1)])
-      expect(parse({ type: "selection", url: page, place: { ...shown, blocks } })).toBeNull();
+    const read = (sent: object) => parse({ type: "selection", url: page, place: { quote: place.quote, ...sent } });
+    const made = { type: "selection", url: page, place: { text: "  ls  -l\nmore", quote: place.quote, blocks } };
+    expect(read({ blocks })).toEqual(made);
+    expect(read({ blocks, text: "rm -rf ~" })).toEqual(made);
+    expect(read({ blocks: [] })).toBeNull();
+    expect(read({})).toBeNull();
   });
 
   it("drops anything else, since the page itself can post here too", () => {
