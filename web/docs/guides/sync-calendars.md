@@ -29,6 +29,7 @@ Tiddly syncs every two minutes while it is open. **Sync now** syncs at once.
 - If both sides change different fields of an event, both changes stay. If both change the same field, the calendar's value stays. [History](../reference/plugins/tiddly-history.md) keeps the other one.
 - If one side deletes an event that the other side changed, the event stays.
 - If a sync would delete five or more events, and more than half of the calendar, it stops and asks you first.
+- If you copy an event note, the copy stays in the wiki. To send it too, remove its `calendar-uid` field.
 
 Title, time, time zone, repetition, place, description and status sync. Attendees and alarms stay in the calendar. A change to one occurrence of a repeating event does not reach the wiki. Your calendar service can send its own notices to the attendees of an event that you change.
 
