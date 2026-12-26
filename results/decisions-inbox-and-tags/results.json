@@ -4,7 +4,7 @@
   "inbox-no-app-notes": {
    "pr": 862,
    "state": "merged by owner",
-   "verdict": "second agent tried to break it; findings fixed",
+   "verdict": "review record not kept",
    "merge_after": [],
    "open": []
   },
@@ -20,7 +20,9 @@
    "state": "draft",
    "verdict": "second agent tried to break it; findings fixed",
    "merge_after": [],
-   "open": []
+   "open": [
+    "One small scroll jump is left when the expanded note itself is changed by another program."
+   ]
   },
   "inbox-not-left-empty": {
    "pr": 931,
@@ -37,7 +39,8 @@
     922
    ],
    "open": [
-    "Vault notes with an ISO created date sort wrong until the loader converts it; the bugfix session has this."
+    "Vault notes with an ISO created date sort wrong until the loader converts it; the bugfix session has this.",
+    "On a phone, a title of about 35 characters or more is shortened to make room for the date."
    ]
   },
   "inbox-keeps-place": {
@@ -48,7 +51,8 @@
     922
    ],
    "open": [
-    "Switching to a sub wiki reloads the page, so the place is not kept."
+    "Switching to a sub wiki reloads the page, so the place is not kept.",
+    "An expanded note taller than the screen comes back centred on its middle."
    ]
   },
   "tag-enter-picks-match": {
