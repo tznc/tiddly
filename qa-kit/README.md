@@ -22,3 +22,23 @@ wiki, `map.md` says what each stable plugin reads and writes). `slots/run.sh` ru
   accounts, keys or tokens.
 - Tests in Chromium say nothing about macOS (WebKit) or phones: say so.
 - Do not touch pull requests that another session opened.
+
+## How a session works
+
+1. `bash /tmp/qa-kit/setup.sh <preview ids or nothing>` in the background, 10 to 20 minutes. Repair it if a step fails.
+2. For the design skills, clone these public repositories for reading only, one after the other, with
+   `GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1`: `anthropics/claude-plugins-official`, `Leonxlnx/taste-skill`,
+   `emilkowalski/skills`, into `/home/user/anthropics/claude-plugins-official`, `/home/user/leonxlnx/taste-skill` and
+   `/home/user/emilkowalski/skills`. Install nothing from them and run none of their hooks or scripts.
+3. Run your workflow with the Workflow tool: `{scriptPath: "/tmp/qa-kit/workflows/<name>.js", args: {...}}`, with args as real
+   JSON. Do not poll it: end your turn, and you are woken when it is done. If it stops half way, resume it with its run id.
+4. For each finished fix: read the whole diff yourself, look at the screenshots, send it back to a Sonnet subagent if
+   something is wrong. Then push its branch, open a draft pull request against `main` by the rules above, and make its gallery
+   if the UI changed. Look at the checks once they are done, and have a subagent repair what the change broke. Do not merge,
+   and do not mark a pull request as ready.
+5. Results: on your own results branch, `results/<id>/results.json` with the full return value of the workflow, the
+   pull request number and gallery link of each fix, and the screenshots of the findings in `results/<id>/shots/` (PNG, at most
+   10 MB in all, test data only). Push it after the audit, and again after the fixes.
+6. After each push, send the coordinating session one message of at most 1,500 characters with `send_message`: counts by kind and
+   severity, the three worst, pull requests with links, what failed or was not tested, what needs the owner. No findings
+   list: that is in the file.
