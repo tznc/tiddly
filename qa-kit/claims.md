@@ -13,7 +13,11 @@ Put your own list in `results/<name>/claims.md` on your results branch and tell 
 | Drawings: every remaining finding, also `claude/ux-a-selected-drawing-stays-a-picture` | Drawing fixes | `qa-kit/workflows/drawing-fixes.js` here |
 | Flashcards: 36 findings, branches `claude/srs-*` | Preview: Flashcards | its results branch |
 | Web browser: 25 findings, branches `claude/browser-*` | Preview: Web browser | `results/browser/claims.md` on `claude/qa-results-browser` |
-| Plugin workshop: 25 findings, branches `claude/workshop-*` | Preview: Plugin workshop | its results branch |
+| Plugin workshop: 25 findings, branches `claude/workshop-*` | Preview: Plugin workshop | `results/workshop/claims.md` on `claude/qa-results-workshop` |
+| Performance: 44 findings, branches `claude/perf-*`, also `claude/fix-web-pdf-saves` | Local performance | `results/performance/claims.md` on `claude/qa-results-performance` |
+| Collaboration: 27 findings, branches `claude/collab-*` | Preview: Collaboration | `results/collab/claims.md` on `claude/qa-results-collab` |
+| Trees: 37 findings, branches `claude/tree-*` | Preview: Trees | `results/tree/claims.md` on `claude/qa-results-tree` |
+| Citations: 16 branches `claude/cite-*` | Preview: Citations | `results/cite/claims.md` on `claude/qa-results-cite` |
 | Table cells, Markdown text that is saved damaged, Markdown links and pictures that name a note | main session | `claude/editor-table-line-breaks`, `claude/fix-markdown-editor-lost-text`, `claude/fix-markdown-note-links` |
 | How notes open (focused, bottom, top); the lost first click on a Home tile | main session | `claude/note-viewing-style`, `claude/fix-home-tile-click` |
 
@@ -25,6 +29,39 @@ Put your own list in `results/<name>/claims.md` on your results branch and tell 
 - Link clicks: where a web address opens is `src/wiki/plugins/lib/link-clicks.ts` (Preview: Web browser). Mod+click and the Open popover in the editor are `claude/decide-follow-links`. Links that name a note in Markdown are `claude/fix-markdown-note-links`. Links on shapes are the drawing session's.
 - `tiddly-shell.tsx`: `claude/note-viewing-style` first.
 - One Undo notice for the whole app: `claude/decide-undo-notice`. Do not make another.
+
+## Order for files that several sessions change
+
+The first in the list starts from main. Each later one waits for the earlier branches and stacks on the last of them that is still open.
+A change of a few lines in another part of the file need not wait: rebase when the other one merges.
+
+| File | Order |
+|---|---|
+| `tiddly-trash/index.ts`, `lib/stash-notes.ts` | `decide-undo-notice`, `decide-trash-*`, design-a keep-1 8 39, `tree-trash`, performance |
+| `template-src/core-confirm.ts` | `decide-undo-notice`, `decide-trash-from-edit-mode`, `tree-delete-clone` |
+| `tiddly-inbox/index.ts` | `decide-inbox-*`, `tree-card-context`, performance |
+| `tiddly-all/all-view.tsx` | #837, #838, `decide-all-*`, `tree-card-context`, performance |
+| `tiddly-cmdk` rows | #841, #842, `decide-search-rows` and what stacks on it, `tree-card-context` |
+| Tag editor and tag rows | `decide-tag-multi-select`, `tree-tag-chips` |
+| `tiddly-calendar/calendar.tsx` | `collab-calendar-edit-merge` (small, first), `decide-event-*` and the rest of the calendar decisions, design-a, performance |
+| `tiddly-reminders` | #835, #836, `decide-reminder-*`, design-a, then `collab-reminders-per-note` (storage, same function names) |
+| `tiddly-history`, `history.rs` | design-a (keep-10 to 48, diff first), performance (`diff.ts`, `history.rs`), `collab-activity-rename` |
+| `template-src/tauri-syncadaptor.ts` | #817, performance `load-guard` and `load-batch`, `collab-held-change` |
+| `app_core/sync.rs` | #812, #813, #814, performance `watcher`, `collab-activity-time` |
+| `citation-picker.ts`, `citation-chips.ts` | `cite-picker-*`, design-a editor-25 26 32 43 47 50, performance |
+| `tiddly-docs/assemble.ts` | drawings in exports, `cite-export`, `tree-export` |
+| `tiddly-ui/widget.tsx` | design-a keep-33, `workshop-*` |
+| `tiddly-editor/title-editor.tsx` | design-a editor-29, `tree-rename`, `tree-first-card` |
+| `tiddly-editor/tiddlers/SourceNote.tid` | #857, design-a, performance `source-editor` |
+| `tiddly-shell.tsx` | `note-viewing-style`, `decide-sidebar-count-agrees`, design-a, performance `shell-scans`, `browser-layout` |
+| `tiddly-srs/wiki-cards.ts` | performance `flashcards`, then `srs-*` |
+
+One owner for findings that two reviews share:
+
+- Saving an event keeps what you did not change (design-a calendar-2, Collaboration 57): `claude/collab-calendar-edit-merge`.
+- A renamed note keeps its earlier versions (design-a keep-47): design-a. Collaboration only adds its rename record on top.
+
+A migration under `supabase/` is live in production once it is merged. Give it a pull request of its own, and say so in the body.
 
 ## For every fix
 
