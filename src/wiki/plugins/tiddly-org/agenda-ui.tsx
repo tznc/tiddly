@@ -7,6 +7,8 @@ import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { cn } from "../lib/utils";
 import { type AgendaEntry, buildAgenda, entryLabel, startOfWeek } from "./agenda-core";
 import { loadAgendaItems, loadTodoSequence } from "./agenda-wiki";
+import type { OrgItem } from "../../../lib/types";
+import { headingItems, useOrgHeadings } from "./org-headings";
 import { shiftDate } from "./org-core";
 import { nextTodoPatch, readTodoSequence, TODO_KEYWORDS_CONFIG, toFloating } from "./todo-actions";
 
@@ -58,12 +60,18 @@ const urgent = (entry: AgendaEntry) => entry.kind === "deadline-overdue" || entr
 export function EntryRow({
   entry,
   navigate,
+  cycle,
+  showNote = true,
   titleClassName = "min-w-0 cursor-pointer truncate text-left hover:underline",
 }: {
   entry: AgendaEntry;
   navigate: (title: string) => void;
+  cycle: (heading: OrgItem) => void;
+  /** Names a heading's note beside it; the narrow Home tile leaves it to the tooltip. */
+  showNote?: boolean;
   titleClassName?: string;
 }): ReactElement {
+  const { heading } = entry;
   return (
     <li className="flex items-center gap-3 py-1.5" data-agenda-entry={entry.title}>
       <span
@@ -77,7 +85,7 @@ export function EntryRow({
       <button
         type="button"
         title="Cycle task state"
-        onClick={() => cycleState(entry.title)}
+        onClick={() => (heading ? cycle(heading) : cycleState(entry.title))}
         className={cn(
           "min-w-12 cursor-pointer rounded border border-current px-1.5 py-0.5 text-[11px] font-semibold",
           !entry.todo && "border-dashed opacity-50",
@@ -86,8 +94,14 @@ export function EntryRow({
         {entry.todo || "—"}
       </button>
       {entry.priority && <Badge>#{entry.priority}</Badge>}
-      <button type="button" title={entry.title} className={titleClassName} onClick={() => navigate(entry.title)}>
-        {entry.title}
+      <button
+        type="button"
+        title={heading ? `${entry.title}: ${heading.path.join(" / ")}` : entry.title}
+        className={titleClassName}
+        onClick={() => navigate(entry.title)}
+      >
+        {heading ? heading.path[heading.path.length - 1] : entry.title}
+        {heading && showNote && <span className="ml-2 text-muted-foreground">{entry.title}</span>}
       </button>
     </li>
   );
@@ -109,9 +123,11 @@ export function AgendaPage({ navigate }: { navigate: (title: string) => void }):
     }
   }, [jumps]);
 
+  const { headings, error, cycle } = useOrgHeadings();
+
   const days = useMemo(() => {
     const seq = loadTodoSequence($tw.wiki);
-    const items = loadAgendaItems($tw.wiki);
+    const items = [...loadAgendaItems($tw.wiki), ...headingItems(headings)];
     const start = span === "week" ? startOfWeek(anchor) : anchor;
     return buildAgenda(items, {
       start,
@@ -120,7 +136,7 @@ export function AgendaPage({ navigate }: { navigate: (title: string) => void }):
       seq,
     });
     // `version` re-runs the query after any wiki change.
-  }, [anchor, span, today, version]);
+  }, [anchor, span, today, version, headings]);
 
   const step = span === "week" ? 7 : 1;
   const empty = days.every((d) => d.entries.length === 0);
@@ -159,9 +175,15 @@ export function AgendaPage({ navigate }: { navigate: (title: string) => void }):
           </Button>
         </div>
       </div>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
       {empty && (
         <p className="text-sm text-muted-foreground">
-          Nothing scheduled. Give a note a <code>scheduled</code> or <code>deadline</code> date to see it here.
+          Nothing scheduled. Give a note or an <code>.org</code> heading a <code>scheduled</code> or{" "}
+          <code>deadline</code> date to see it here.
         </p>
       )}
       {days.map((day) => (
@@ -175,7 +197,12 @@ export function AgendaPage({ navigate }: { navigate: (title: string) => void }):
           </h3>
           <ul className="divide-y divide-border text-sm">
             {day.entries.map((entry) => (
-              <EntryRow key={`${entry.kind}:${entry.title}`} entry={entry} navigate={navigate} />
+              <EntryRow
+                key={`${entry.kind}:${entry.title}:${entry.heading?.start}`}
+                entry={entry}
+                navigate={navigate}
+                cycle={cycle}
+              />
             ))}
           </ul>
         </section>
