@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
-import { beforeEach, describe, expect, it } from "vitest";
+import { buildSync } from "esbuild";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { relink, relinkText, type RelinkWiki } from "./link-relinker";
 
@@ -60,5 +61,63 @@ describe("links to a renamed note", () => {
     expect(tw.wiki.getTiddler("Links")?.fields.tags).toEqual(["x"]);
     expect(tw.wiki.getTiddlerText("Data")).toBe('{"a":"[[Old]]"}');
     expect((tw.wiki.getTiddler("Plain")?.fields.modified as Date).getUTCFullYear()).toBe(2020);
+  });
+});
+
+/** @vitest-environment node (boots real TiddlyWiki) */
+describe("links in a drawing", () => {
+  const DRAWING = "application/vnd.excalidraw+json";
+  const titles = ["Target note", 'He said "x"', "A [b] {c} | d", "Заметка 日本語", "100% done"];
+  const scene = (...elements: object[]) => JSON.stringify({ type: "excalidraw", version: 2, elements });
+  const box = (id: string, link: string, more: object = {}) => ({ id, type: "rectangle", link, ...more });
+  const draw = (text: string) => tw.wiki.addTiddler({ title: "L", type: DRAWING, text });
+
+  beforeEach(() => {
+    const entry = new URL("../tiddly-excalidraw/parser.ts", import.meta.url).pathname;
+    const built = buildSync({ entryPoints: [entry], bundle: true, format: "cjs", write: false });
+    new Function("exports", built.outputFiles[0].text)((tw as unknown as { Wiki: { parsers: object } }).Wiki.parsers);
+  });
+
+  it("are backlinks of the notes its elements point at, and of no other", () => {
+    for (const title of [...titles, 'Say "hi"', "Gone"]) tw.wiki.addTiddler({ title, text: "" });
+    draw(
+      scene(
+        box("a", "#Target note"),
+        ...titles.slice(1).map((title, i) => box(`b${i}`, `#${encodeURIComponent(title)}`)),
+        box("typedInEditor", "#Say &quot;hi&quot;"),
+        box("c", "#Gone", { isDeleted: true }),
+        box("d", "https://example.com/#Gone"),
+      ),
+    );
+    for (const title of [...titles, 'Say "hi"']) expect(tw.wiki.getTiddlerBacklinks(title)).toEqual(["L"]);
+    expect(tw.wiki.getTiddlerBacklinks("Gone")).toEqual([]);
+
+    draw(scene(box("a", "#Gone")));
+    expect(tw.wiki.getTiddlerBacklinks("Gone")).toEqual(["L"]);
+    expect(tw.wiki.getTiddlerBacklinks("Target note")).toEqual([]);
+    draw("<<<<<<< not a scene");
+    expect(tw.wiki.getTiddlerBacklinks("Gone")).toEqual([]);
+  });
+
+  it("leave the drawing as it is when a linked note is renamed", () => {
+    const text = scene(box("a", "#Old"));
+    draw(text);
+    relink(tw.wiki, "Old", "New");
+    expect(tw.wiki.getTiddlerText("L")).toBe(text);
+  });
+
+  it("are read once for a text, and not at all to show it", () => {
+    const text = scene(box("a", "#Once"));
+    const parse = vi.spyOn(JSON, "parse");
+    const reads = () => parse.mock.calls.filter(([value]) => value === text).length;
+    const [widget] = tw.wiki.parseText(DRAWING, text).tree;
+    expect(widget.type).toBe("excalidraw");
+    expect(reads()).toBe(0);
+    draw(text);
+    tw.wiki.getTiddlerBacklinks("Once");
+    tw.wiki.addTiddler({ title: "L", type: DRAWING, text, tags: "x" });
+    expect(tw.wiki.getTiddlerBacklinks("Once")).toEqual(["L"]);
+    expect(reads()).toBe(1);
+    parse.mockRestore();
   });
 });
