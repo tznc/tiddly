@@ -44,8 +44,11 @@ interface AgentStoreOptions {
   systemPrompt?: (chat: AgentChat) => string;
   /** Called after every turn settles, with the chat's final state (e.g. to persist it). */
   onTurnComplete?: (chat: AgentChat) => void;
-  /** Called for each call to one of Tiddly's chat tools, by its bare name, e.g. to write the board. */
-  onToolUse?: (chat: AgentChat, name: TiddlyTool, input: Record<string, unknown>) => void;
+  /**
+   * Called for each call to one of Tiddly's chat tools, by its bare name, e.g. to write the board.
+   * A returned string says why the call was refused: it labels the call and is sent to the chat.
+   */
+  onToolUse?: (chat: AgentChat, name: TiddlyTool, input: Record<string, unknown>) => string | void;
 }
 
 export const TIDDLY_TOOLS = ["open_chat", "send_message", "add_task", "update_task"] as const;
@@ -258,8 +261,10 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
               label = delivered ? `Message to ${delivered}` : `Message to ${to} (no such chat)`;
             }
             if (tool === "add_task" || tool === "update_task") label = boardToolLabel(tool, input);
-            updateReply(id, (reply) => ({ ...reply, tools: [...reply.tools, label] }));
-            if (tool) options.onToolUse?.(find(id) ?? chat, tool, input);
+            const refused = tool && options.onToolUse?.(find(id) ?? chat, tool, input);
+            // The tool server has already answered the agent with success, so correct it in its next turn.
+            if (refused) inboxes.set(id, [...(inboxes.get(id) ?? []), refused]);
+            updateReply(id, (reply) => ({ ...reply, tools: [...reply.tools, refused || label] }));
           },
         });
         update(id, (current) => ({

@@ -252,6 +252,19 @@ describe("createAgentStore", () => {
     expect(onToolUse).toHaveBeenCalledWith(expect.objectContaining({ id: reader }), "send_message", input);
   });
 
+  it("shows a refused tool call on its line and tells the agent after the turn", async () => {
+    const { api, runs } = fakeApi();
+    const store = createAgentStore(api, { onToolUse: () => "Card not added: a note named Plan exists" });
+    const chat = store.addChat({ title: "A" });
+    void store.send(chat, "go");
+    const input = { title: "Plan", brief: "x" };
+    runs[0].options.onEvent?.({ kind: "toolUse", id: "t", name: "mcp__tiddly__add_task", input });
+    expect(store.getSnapshot()[0].messages[1].tools).toEqual(["Card not added: a note named Plan exists"]);
+    runs[0].resolve({ text: "ok", providerSessionId: "s", costUsd: null, editedFiles: false });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(runs[1].options.prompt).toBe("Card not added: a note named Plan exists");
+  });
+
   it("queues messages for a busy chat and sends them together when its turn ends", async () => {
     const { api, runs } = fakeApi();
     const store = createAgentStore(api);
