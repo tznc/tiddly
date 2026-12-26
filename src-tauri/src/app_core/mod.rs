@@ -184,6 +184,8 @@ pub(crate) struct WikiStore {
     /// What loads did about files that share a title, for `file_warnings`.
     moved_files: Vec<String>,
     hidden_files: Vec<String>,
+    /// Pairs of an unreadable file and a file the app saved while it was. Kept on disk too.
+    beside: BTreeSet<(PathBuf, PathBuf)>,
 }
 
 /// Size and modification time of a file and of its `.meta` sidecar.
@@ -941,7 +943,9 @@ impl WikiStore {
             unreadable: BTreeMap::new(),
             moved_files: Vec::new(),
             hidden_files: Vec::new(),
+            beside: BTreeSet::new(),
         };
+        store.beside = store.read_beside();
         store.reload()?;
         // A file that cannot be read may hold one of the defaults.
         if store.unreadable.is_empty() {
@@ -1497,6 +1501,7 @@ impl WikiStore {
         eprintln!("[tiddly] saved tiddler {:?} -> {}", title, saved_path);
         info!("saved tiddler {:?} -> {}", title, saved_path);
 
+        self.note_saved_beside_unreadable(&path);
         self.stamp(&path);
         let stored = StoredTiddler {
             fields: incoming_fields,

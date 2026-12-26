@@ -93,18 +93,53 @@ fn a_repaired_file_and_the_note_made_beside_it_are_both_kept() {
         let file = fs::File::options().write(true).open(&md).unwrap();
         file.set_modified(time).unwrap();
         store.reload_from_disk().unwrap();
-        // The older of the two moves to `conflicts`.
-        let conflicts = temp.path().join("wiki/conflicts");
-        let (md, tid) = match keeps_time {
-            true => (conflicts.join("Recipes.md"), tid),
-            false => (md, conflicts.join("Recipes.tid")),
-        };
-        assert_eq!(fs::read_to_string(md).unwrap(), "ten years of café");
-        assert!(fs::read_to_string(tid)
+        // The repaired file moves to `conflicts`, whichever of the two is newer.
+        let moved = temp.path().join("wiki/conflicts/Recipes.md");
+        assert_eq!(fs::read_to_string(moved).unwrap(), "ten years of café");
+        assert!(fs::read_to_string(&tid)
             .unwrap()
             .ends_with("typed in the app"));
         let warnings = store.file_warnings();
         assert!(warnings[0].contains("conflicts"), "{warnings:?}");
+    }
+}
+
+/// The text saved in the app stays the note, and the repaired file moves to `conflicts`.
+#[test]
+fn a_repaired_file_gives_way_to_the_text_saved_while_it_was_unreadable() {
+    let old = "title: A\n\nOLD";
+    // Unreadable before the app starts or after; restarted before the repair or not.
+    for (from_start, restarts) in [(false, false), (true, false), (false, true), (true, true)] {
+        let case = format!("from_start: {from_start}, restarts: {restarts}");
+        let (temp, dir) = wiki(&[("A.tid", old.as_bytes()), ("B.tid", b"title: B\n\nb")]);
+        let (file, root) = (dir.join("A.tid"), temp.path().join("wiki"));
+        let open = || WikiStore::new(root.clone()).unwrap();
+        if from_start {
+            fs::write(&file, LATIN_1).unwrap();
+        }
+        let mut store = open();
+        if !from_start {
+            fs::write(&file, LATIN_1).unwrap();
+            store.reload_from_disk().unwrap();
+        }
+        let typed = [("text".to_string(), "NEW".to_string())];
+        store.save_tiddler("A", typed.into()).unwrap();
+
+        fs::write(&file, old).unwrap();
+        if restarts {
+            store = open();
+        } else {
+            let edits = store.reload_with_external_edits().unwrap();
+            assert!(edits.is_empty(), "{case}");
+        }
+        assert_eq!(store.get_tiddler("A").unwrap()["text"], "NEW", "{case}");
+        let moved = fs::read_to_string(root.join("conflicts/A.tid")).unwrap();
+        assert_eq!(moved, old, "{case}");
+        let warnings = store.file_warnings().join("\n");
+        assert!(warnings.contains("conflicts/A.tid"), "{case}: {warnings}");
+
+        store.reload_from_disk().unwrap();
+        assert_eq!(store.get_tiddler("A").unwrap()["text"], "NEW", "{case}");
     }
 }
 

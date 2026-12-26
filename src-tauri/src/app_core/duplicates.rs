@@ -2,14 +2,18 @@
 //! everything in it; a different one left by a format switch moves to `<wiki>/conflicts`.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     ffi::OsStr,
     path::{Path, PathBuf},
 };
 
 use super::{
-    is_note_file, markdown, meta_path, remove_note_files, AppResult, StoredTiddler, WikiStore,
+    is_note_file, markdown, meta_path, remove_note_files, AppResult, StoredTiddler, WikiFormat,
+    WikiStore,
 };
+
+/// Where `beside` is kept, so that it holds after a restart. One `unreadable<TAB>saved` a line.
+const BESIDE_FILE: &str = "conflicts/.saved-beside";
 
 impl WikiStore {
     /// What the last loads left out, and did about files that share a title, to show the user.
@@ -35,14 +39,106 @@ impl WikiStore {
             let title = file.fields["title"].clone();
             groups.entry(title).or_default().push(file);
         }
+        let mut not_moved = BTreeSet::new();
         for (title, mut files) in groups {
             files.extend(loaded.remove(&title));
             files.sort_by(|a, b| a.path.cmp(&b.path));
-            let shown = files.remove(self.shown_index(&files));
+            let gives_way = |old: &StoredTiddler, new: &StoredTiddler| {
+                self.beside.contains(&(old.path.clone(), new.path.clone()))
+            };
+            // What was saved in the app stays the note.
+            let saved = files
+                .iter()
+                .position(|new| files.iter().any(|old| gives_way(old, new)));
+            let shown = files.remove(saved.unwrap_or_else(|| self.shown_index(&files)));
             for other in files {
-                self.settle(&title, &shown, &other);
+                let pair = (other.path.clone(), shown.path.clone());
+                if !self.beside.contains(&pair) {
+                    self.settle(&title, &shown, &other);
+                } else if !self.give_way(&title, &shown.path, &other.path) {
+                    not_moved.insert(pair);
+                }
             }
             loaded.insert(title, shown);
+        }
+        // A file that reads again and is still in place has no title in common with the save.
+        let before = self.beside.len();
+        self.beside
+            .retain(|pair| self.unreadable.contains_key(&pair.0) || not_moved.contains(pair));
+        if self.beside.len() != before {
+            self.write_beside();
+        }
+    }
+
+    /// Moves `old`, which was unreadable while the app saved `shown`, to the conflicts folder.
+    fn give_way(&mut self, title: &str, shown: &Path, old: &Path) -> bool {
+        let relative = |path: &Path| {
+            let path = path.strip_prefix(&self.root_dir).unwrap_or(path);
+            path.display().to_string()
+        };
+        let (kept, path) = (relative(shown), relative(old));
+        match self.move_to_conflicts(old) {
+            Ok(moved) => {
+                let moved = relative(&moved);
+                self.moved_files.push(format!(
+                    "\"{title}\" was saved while {path} could not be read. Tiddly shows {kept} and moved {path} to {moved}."
+                ));
+                true
+            }
+            Err(error) => {
+                self.hidden_files.push(format!(
+                    "Two files are titled \"{title}\". Tiddly shows {kept}. It could not move {path}: {error}."
+                ));
+                false
+            }
+        }
+    }
+
+    /// Remembers that `saved` was written while some files could not be read, one of which
+    /// may turn out to hold the same note.
+    pub(super) fn note_saved_beside_unreadable(&mut self, saved: &Path) {
+        if self.format != WikiFormat::Native {
+            return;
+        }
+        let before = self.beside.len();
+        let unreadable = self.unreadable.keys().filter(|old| *old != saved);
+        self.beside
+            .extend(unreadable.map(|old| (old.clone(), saved.to_path_buf())));
+        if self.beside.len() != before {
+            self.write_beside();
+        }
+    }
+
+    pub(super) fn read_beside(&self) -> BTreeSet<(PathBuf, PathBuf)> {
+        let contents = self.fs.read_to_string(&self.root_dir.join(BESIDE_FILE));
+        contents
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| line.split_once('\t'))
+            .map(|(old, new)| (self.root_dir.join(old), self.root_dir.join(new)))
+            .collect()
+    }
+
+    fn write_beside(&self) {
+        let file = self.root_dir.join(BESIDE_FILE);
+        let relative = |path: &Path| {
+            let path = path.strip_prefix(&self.root_dir).unwrap_or(path);
+            path.display().to_string()
+        };
+        let lines: String = self
+            .beside
+            .iter()
+            .map(|(old, new)| format!("{}\t{}\n", relative(old), relative(new)))
+            .collect();
+        let written = if lines.is_empty() {
+            self.fs.remove_file(&file)
+        } else {
+            self.fs
+                .create_dir_all(&self.root_dir.join("conflicts"))
+                .and_then(|()| self.fs.write(&file, lines.as_bytes()))
+        };
+        if let Err(error) = written {
+            eprintln!("[tiddly] could not write {BESIDE_FILE}: {error}");
         }
     }
 
@@ -114,7 +210,7 @@ impl WikiStore {
             .rename(path, &target)
             .map_err(|error| error.to_string())?;
         let meta = meta_path(path);
-        if markdown::is_markdown_path(path) && self.fs.exists(&meta) {
+        if self.fs.exists(&meta) {
             self.fs
                 .rename(&meta, &meta_path(&target))
                 .map_err(|error| error.to_string())?;
