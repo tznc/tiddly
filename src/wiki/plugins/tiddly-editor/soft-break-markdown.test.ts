@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { createRequire } from "node:module";
 import { Editor } from "@tiptap/core";
-import { closeHistory } from "@tiptap/pm/history";
+import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
+import { Plugin } from "@tiptap/pm/state";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { citationRanges } from "./citation-chips";
@@ -245,5 +246,91 @@ describe("citations over two lines", () => {
 
   it("are still unescaped after code and an escaped backtick", () => {
     expect(keepCitations("`x` \\` \\[@a;\n@b\\]")).toBe("`x` \\` [@a;\n@b]");
+  });
+});
+
+describe("Undo and Redo of Markdown lines that went into a code block", () => {
+  const LINES = "a :: 1\nb :: 2";
+  const FENCED = `\`\`\`\nx\n\`\`\`\n\n${LINES}`;
+
+  const enter = {
+    "the command": [LINES, () => editor.commands.toggleCodeBlock()],
+    "three backticks": [
+      LINES,
+      () => {
+        editor.view.dispatch(editor.state.tr.insertText("```"));
+        const { from } = editor.state.selection;
+        const typed = () => editor.state.tr.insertText(" ");
+        editor.view.someProp("handleTextInput", (handle) => handle(editor.view, from, from, " ", typed));
+      },
+    ],
+    Backspace: [
+      FENCED,
+      () => {
+        editor.commands.setTextSelection(at("a ::"));
+        editor.commands.keyboardShortcut("Backspace");
+      },
+    ],
+    Delete: [
+      FENCED,
+      () => {
+        editor.commands.setTextSelection(2);
+        editor.commands.keyboardShortcut("Delete");
+      },
+    ],
+    drag: [
+      FENCED,
+      () => {
+        editor.commands.setTextSelection({ from: at("a ::"), to: at("2") + 1 });
+        editor.view.dragging = { slice: editor.state.selection.content(), move: true };
+        editor.view.posAtCoords = () => ({ pos: at("x") + 1, inside: -1 });
+        const drop = new window.Event("drop", { cancelable: true });
+        Object.defineProperty(drop, "dataTransfer", { value: { getData: () => "", files: [] } });
+        editor.view.dom.dispatchEvent(drop);
+      },
+    ],
+  } satisfies Record<string, [string, () => void]>;
+
+  it.each(Object.entries(enter))("give the same text each time after %s", (_name, [text, act]) => {
+    load(text);
+    editor.view.dispatch(closeHistory(editor.state.tr));
+    act();
+    const done = saved();
+    expect(done).toContain(LINES);
+    for (let i = 0; i < 2; i++) {
+      editor.commands.undo();
+      expect(saved().replace(/```$\n\n$/, "")).toBe(text);
+      editor.commands.redo();
+      expect(saved()).toBe(done);
+    }
+  });
+
+  it("keeps the lines of a block that changes right after Undo", () => {
+    load(LINES);
+    editor.commands.insertContent("z");
+    const afterUndo = new Plugin({
+      appendTransaction: (transactions, _before, { doc, tr, schema }) =>
+        transactions.some(isHistoryTransaction)
+          ? tr.setBlockType(1, doc.content.size - 1, schema.nodes.codeBlock)
+          : null,
+    });
+    editor.registerPlugin(afterUndo, (plugin, plugins) => [plugin, ...plugins]);
+    editor.commands.undo();
+    expect(saved()).toBe(`\`\`\`\n${LINES}\n\`\`\``);
+  });
+});
+
+describe("Undo and Redo of a mark taken off a break", () => {
+  it("give the same text each time", () => {
+    load("ab\ncd");
+    editor.view.dispatch(closeHistory(editor.state.tr));
+    editor.commands.setTextSelection({ from: at("ab"), to: at("ab") + 3 });
+    editor.commands.toggleBold();
+    for (let i = 0; i < 2; i++) {
+      editor.commands.undo();
+      expect(saved()).toBe("ab\ncd");
+      editor.commands.redo();
+      expect(saved()).toBe("**ab**\ncd");
+    }
   });
 });
