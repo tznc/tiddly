@@ -33,7 +33,8 @@ const DialogContent = forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed inset-x-0 top-[12vh] z-[1000] mx-auto flex w-full max-w-[calc(100%-2rem)] max-h-[76vh] flex-col overflow-y-auto rounded-lg border bg-background p-6 shadow-lg duration-200 sm:max-w-3xl data-[state=closed]:-mt-[6px] data-[state=closed]:opacity-0 data-[state=open]:mt-0 data-[state=open]:opacity-100",
+        // The scroll padding keeps a field reached with Tab above the sticky footer.
+        "scroll-pb-[140px] fixed inset-x-0 top-[12vh] z-[1000] mx-auto flex w-full max-w-[calc(100%-2rem)] max-h-[76vh] flex-col overflow-y-auto rounded-lg border bg-background p-6 shadow-lg duration-200 sm:max-w-3xl data-[state=closed]:-mt-[6px] data-[state=closed]:opacity-0 data-[state=open]:mt-0 data-[state=open]:opacity-100",
         className,
       )}
       {...props}
