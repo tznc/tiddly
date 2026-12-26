@@ -300,6 +300,7 @@ describe("CanvasSurface", () => {
     await userEvent.click(screen.getByRole("button", { name: /^A/ }));
     await userEvent.click(screen.getByRole("button", { name: "Remove A from canvas" }));
     expect(onRemove).toHaveBeenCalledWith("A");
+    expect(document.activeElement).toBe(screen.getByTestId("canvas-background"));
   });
 
   it("keeps the card and link buttons their size on screen, above the cards", async () => {
@@ -374,6 +375,86 @@ describe("CanvasSurface", () => {
     await userEvent.click(screen.getByRole("button", { name: /^A/ }));
     await userEvent.click(screen.getByRole("button", { name: "Link A to another card" }));
     expect(screen.queryByRole("button", { name: /^Remove|^Link A/ })).toBeNull();
+  });
+
+  it("leaves link mode on Escape, then clears the selection, and keeps those keys from the page", async () => {
+    seed({ A: "0,0", B: "300,0" }, { A: "", B: "" });
+    render(<CanvasSurface canvas="Map" onConnect={vi.fn()} />);
+    const onPageKey = vi.fn();
+    document.addEventListener("keydown", onPageKey);
+    const card = screen.getByRole("button", { name: /^A/ });
+    await userEvent.click(card);
+    await userEvent.click(screen.getByRole("button", { name: "Link A to another card" }));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByText("Click a card to link A to it")).toBeNull();
+    expect(card.getAttribute("aria-pressed")).toBe("true");
+    await userEvent.keyboard("{Escape}");
+    expect(card.getAttribute("aria-pressed")).toBe("false");
+    expect(onPageKey).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Escape}");
+    expect(onPageKey).toHaveBeenCalledTimes(1);
+    document.removeEventListener("keydown", onPageKey);
+  });
+
+  it("moves the focused card with the arrow keys, further with Shift", async () => {
+    seed({ A: "0,0" }, { A: "" });
+    const onMove = vi.fn();
+    render(<CanvasSurface canvas="Map" onMove={onMove} />);
+    screen.getByRole("button", { name: /^A/ }).focus();
+    await userEvent.keyboard("{ArrowRight}{Shift>}{ArrowUp}{/Shift}{Control>}{ArrowDown}{/Control}");
+    expect(onMove.mock.calls).toEqual([
+      ["A", { x: 10, y: 0 }],
+      ["A", { x: 0, y: -50 }],
+    ]);
+    expect(world()).toBe("translate(0px, 0px) scale(1)");
+  });
+
+  it("pans with the arrow keys when the surface has the focus, not from its buttons", async () => {
+    seed({ A: "0,0" }, { A: "" });
+    const onMove = vi.fn();
+    render(<CanvasSurface canvas="Map" onMove={onMove} />);
+    screen.getByRole("button", { name: "Zoom in" }).focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(world()).toBe("translate(0px, 0px) scale(1)");
+    await userEvent.click(screen.getByTestId("canvas-background"));
+    await userEvent.keyboard("{ArrowRight}{Shift>}{ArrowDown}{/Shift}");
+    expect(world()).toBe("translate(-40px, -200px) scale(1)");
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it("brings a card focused from the keyboard into view, without scrolling the surface", () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    seed({ A: "0,0", B: "2000,0" }, { A: "", B: "" });
+    render(<CanvasSurface canvas="Map" onMove={vi.fn()} />);
+    expect(screen.getByTestId("canvas-background").className).toContain("overflow-clip");
+    const [a, b] = [/^A/, /^B/].map((name) => screen.getByRole("button", { name }));
+    fireEvent.wheel(screen.getByTestId("canvas-background"), { deltaX: 3000 });
+    const pannedAway = world();
+    const byPointer = vi.spyOn(a, "matches").mockReturnValue(false);
+    act(() => a.focus());
+    expect(world()).toBe(pannedAway);
+    byPointer.mockRestore();
+    act(() => b.focus());
+    const zoom = Number(/scale\((.*)\)/.exec(world())?.[1]);
+    expect(world()).toContain(`translate(${400 - 2110 * zoom}px, `);
+    fireEvent.wheel(screen.getByTestId("canvas-background"), { deltaX: 3000 });
+    fireEvent.keyDown(b, { key: "ArrowRight" });
+    expect(world()).toContain(`translate(${400 - 2120 * zoom}px, `);
+  });
+
+  it("ends link mode when the card it started from leaves the canvas", async () => {
+    const store = seed({ A: "0,0", B: "300,0" }, { A: "", B: "" });
+    const onConnect = vi.fn();
+    const { rerender } = render(<CanvasSurface canvas="Map" onConnect={onConnect} />);
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link A to another card" }));
+    const text = JSON.stringify({ B: "300,0" });
+    store.set("Map", new FakeTiddler({ title: "Map", tags: CANVAS_TAG, type: "application/json", text }));
+    rerender(<CanvasSurface canvas="Map" onConnect={onConnect} />);
+    expect(screen.queryByText("Click a card to link A to it")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /^B/ }));
+    expect(onConnect).not.toHaveBeenCalled();
   });
 
   it("keeps the buttons of a cut-off card inside the pane, also after the pane is resized", async () => {
