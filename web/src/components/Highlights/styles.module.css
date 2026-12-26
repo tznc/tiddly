@@ -1,0 +1,88 @@
+/* A highlight is as tall as its content: text on the left, one figure on the right. */
+.section {
+  height: auto;
+}
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  align-items: center;
+  gap: 40px 80px;
+}
+.split figure {
+  margin: 0;
+}
+.lead {
+  max-width: 34em;
+  margin: 20px 0 0;
+  color: var(--color-muted);
+}
+.points {
+  max-width: 34em;
+  margin: 28px 0 0;
+}
+.points div {
+  padding: 16px 0;
+  border-top: 1px solid var(--color-line);
+}
+.points dt {
+  font-weight: 500;
+}
+.points dd {
+  margin: 4px 0 0;
+  color: var(--color-muted);
+}
+
+/* The note's stops, joined by a line. */
+.stops {
+  display: grid;
+  gap: 32px;
+}
+.stop,
+.encrypted {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  padding: 20px 24px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--r-lg);
+  background: var(--color-surface);
+}
+.stops > div + div::before {
+  content: "";
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  height: 32px;
+  border-left: 1.5px dashed color-mix(in srgb, var(--color-ink) 30%, transparent);
+}
+.place {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--color-muted);
+  font-size: var(--t-small);
+}
+.note {
+  font-weight: 500;
+}
+.encrypted {
+  border-color: var(--color-action);
+}
+.encrypted .note,
+.encrypted .body {
+  color: var(--color-muted);
+  font-family: var(--font-mono);
+}
+.lock {
+  padding: 1px 8px;
+  border-radius: var(--r-pill);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-soft-ink);
+  font-size: var(--t-label);
+}
+
+@media (max-width: 1023px) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
