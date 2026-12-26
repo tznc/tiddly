@@ -1424,6 +1424,12 @@ impl WikiStore {
             if let Some(previous) = previous {
                 self.drop_unedited(&path, &sent, &mut incoming_fields, previous);
             }
+            if let Some(outside) = disk.as_ref().filter(|text| {
+                previous.and_then(|fields| fields.get("text")) == Some(*text)
+                    && self.replaces_unseen(&path, &sent)
+            }) {
+                org::keep_copy(&path, outside)?;
+            }
             let stored = self.write_org_tiddler(&path, &incoming_fields, previous)?;
             kept_as_sent = stored == asked;
             if kept_as_sent {

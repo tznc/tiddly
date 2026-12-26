@@ -300,6 +300,16 @@ impl WikiStore {
         }
     }
 
+    /// The file won over what the window last sent, and the window typed on without taking it. So
+    /// its text replaces an outside edit that the user has not seen.
+    pub(crate) fn replaces_unseen(&self, path: &Path, sent: &TwFields) -> bool {
+        self.org_sent.get(path).is_some_and(|(last, took_text)| {
+            !took_text
+                && last.get("revision") == sent.get("revision")
+                && last.get("text") != sent.get("text")
+        })
+    }
+
     /// Reads an Org file and remembers its stamp. Files without a date take their
     /// timestamps from the file system.
     pub(crate) fn read_org_file(&mut self, path: &Path) -> AppResult<TwFields> {
@@ -342,8 +352,7 @@ impl WikiStore {
                         .iter()
                         .any(|name| on_disk.get(name) != old.get(name))
                 {
-                    let conflict = conflict_path(path);
-                    write_atomic(&conflict, &mine)?;
+                    let conflict = keep_copy(path, &mine)?;
                     eprintln!(
                         "[tiddly] org conflict: kept {} and wrote {}",
                         path.display(),
@@ -386,13 +395,24 @@ fn keep_store_fields(mut stored: TwFields, incoming: &TwFields) -> TwFields {
     stored
 }
 
-fn conflict_path(path: &Path) -> PathBuf {
+/// Writes `text` beside the note as `<name>.conflict-<time>.org`, never over an earlier copy.
+pub(crate) fn keep_copy(path: &Path, text: &str) -> AppResult<PathBuf> {
     let stem = path
         .file_stem()
         .and_then(|stem| stem.to_str())
         .unwrap_or("note");
     let time = Utc::now().format("%Y%m%dT%H%M%S");
-    path.with_file_name(format!("{stem}{CONFLICT_MARK}{time}.{EXTENSION}"))
+    let name =
+        |end: &str| path.with_file_name(format!("{stem}{CONFLICT_MARK}{time}{end}.{EXTENSION}"));
+    let mut copy = name("");
+    for count in 2.. {
+        if !copy.exists() {
+            break;
+        }
+        copy = name(&format!("-{count}"));
+    }
+    write_atomic(&copy, text)?;
+    Ok(copy)
 }
 
 #[cfg(test)]
