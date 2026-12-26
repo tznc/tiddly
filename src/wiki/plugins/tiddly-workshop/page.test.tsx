@@ -1,9 +1,13 @@
+import { createHash } from "node:crypto";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type Draft, draftFields, listDrafts, newDraft, packMark } from "./drafts";
 import { buildWorkshopPack } from "./pack";
 import { SAVE_DELAY_MS, WorkshopPage, wikiStore } from "./page";
+
+const sha256LikeTheWikis = (text: string) => createHash("sha256").update(text).digest("hex");
+vi.stubGlobal("$tw", { utils: { sha256: sha256LikeTheWikis } });
 
 const wikiOf = () => {
   const tiddlers = new Map<string, Record<string, string>>();
@@ -280,5 +284,64 @@ describe("WorkshopPage with work from elsewhere", () => {
     await user.click(screen.getByRole("button", { name: "Create plugin" }));
     await user.click(screen.getByRole("button", { name: "Settings" }));
     expect(screen.getByText("<$user-reading/>")).toBeTruthy();
+  });
+});
+
+describe("a large installed plugin with hidden code", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  const title = "$:/plugins/user/diary/helper.js";
+  const withHidden = (own: Draft, text: string) => {
+    const pack = buildWorkshopPack(own);
+    const { tiddlers } = JSON.parse(pack.text) as { tiddlers: Record<string, unknown> };
+    const helper = { type: "application/javascript", "module-type": "startup", text };
+    return { ...pack, text: JSON.stringify({ tiddlers: { ...tiddlers, [title]: helper } }) };
+  };
+  const open = async (size: number, override: Partial<ReturnType<typeof wikiStore>> = {}) => {
+    const { wiki } = wikiOf();
+    const draft = newDraft(wiki, "Diary");
+    wiki.addTiddler(draftFields(draft));
+    wiki.addTiddler(withHidden(draft, "a".repeat(size)));
+    const store = { ...wikiStore(wiki, {}, () => {}), ...override };
+    const view = render(<WorkshopPage store={store} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Edit Diary" }));
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    return { wiki, draft, store, user, paint: () => act(() => view.rerender(<WorkshopPage store={store} />)) };
+  };
+
+  it("does not read or write the hidden code again for a keystroke", async () => {
+    const withoutTheReadsOfDraftsTs = { status: () => "edited" as const, other: () => null };
+    const { user } = await open(200_000, withoutTheReadsOfDraftsTs);
+    expect(screen.getByRole("alert").textContent).toContain("does not show: helper.js.");
+    const isLarge = (text: unknown) => String(text).length > 100_000;
+    const parse = vi.spyOn(JSON, "parse");
+    const stringify = vi.spyOn(JSON, "stringify");
+    await user.type(screen.getByLabelText("Description"), "Mine");
+    expect(parse.mock.calls.filter(([text]) => isLarge(text)).length).toBe(0);
+    expect(stringify.mock.results.filter(({ value }) => isLarge(value)).length).toBe(0);
+  });
+
+  it("keeps several megabytes of hidden code by a short mark, and asks again when it changes", async () => {
+    const { wiki, draft, user, paint } = await open(6_000_000);
+    await user.click(screen.getByRole("button", { name: "Keep it" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(localStorage.getItem("tiddly.workshop.kept:diary")!.length).toBeLessThan(100);
+    wiki.addTiddler(withHidden(draft, "b".repeat(6_000_000)));
+    paint();
+    expect(screen.getByRole("alert").textContent).toContain("does not show: helper.js.");
+  });
+
+  it("goes on when the browser cannot store the choice", async () => {
+    const { user } = await open(10);
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    await user.click(screen.getByRole("button", { name: "Keep it" }));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

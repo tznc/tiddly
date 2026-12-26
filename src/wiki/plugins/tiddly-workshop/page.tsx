@@ -99,6 +99,9 @@ const markTurnedOn = (slug: string | null) => {
 /** The hidden code the user chose to keep. Not in the wiki, where an import could bring the choice along. */
 const KEPT_KEY = "tiddly.workshop.kept:";
 
+/** Of the wiki's own tools: SHA-256, because a crafted pack must not match a choice the user made. */
+declare const $tw: { utils: { sha256: (text: string) => string } };
+
 /** What the app shell gives the wiki: the bridge, and the plugins this wiki booted with. */
 interface Shell {
   __TW_TAURI_BRIDGE__?: {
@@ -121,24 +124,47 @@ export const wikiStore = (
     const fields = draftFields(draft);
     await shell.__TW_TAURI_BRIDGE__?.tw_put_tiddler(fields.title, fields);
   };
+  /** By the fields of the pack, which the wiki replaces and never changes: a large pack is read once. */
+  const readExtras = new WeakMap<object, { titles: string[]; mark: string }>();
   const extraTitlesOf = (slug: string) => {
+    const fields = wiki.getTiddler(packTitleOf(slug))?.fields;
     const pack = packFields(wiki, slug);
-    if (!pack) return { pack, titles: [], mark: "" };
-    const titles = extraTitles(pack, slug);
-    const { tiddlers = {} } =
-      titles.length > 0 ? (JSON.parse(pack.text) as { tiddlers?: Record<string, unknown> }) : {};
-    return { pack, titles, mark: JSON.stringify(titles.map((title) => [title, tiddlers[title]])) };
+    if (!fields || !pack) return { titles: [], mark: "" };
+    let read = readExtras.get(fields);
+    if (!read) {
+      const titles = extraTitles(pack, slug);
+      let mark = "";
+      if (titles.length > 0) {
+        const { tiddlers = {} } = JSON.parse(pack.text) as { tiddlers?: Record<string, unknown> };
+        const code = JSON.stringify(titles.map((title) => [title, tiddlers[title]]));
+        // A digest: the code itself can be larger than the browser stores.
+        mark = `${code.length}-${$tw.utils.sha256(code)}`;
+      }
+      read = { titles, mark };
+      readExtras.set(fields, read);
+    }
+    return read;
   };
+  /** Choices made here, for when the browser cannot store one. */
+  const kept = new Map<string, string>();
   return {
     loading,
     extras: ({ slug }) => {
       const { titles, mark } = extraTitlesOf(slug);
-      return localStorage.getItem(KEPT_KEY + slug) === mark ? [] : titles;
+      return kept.get(slug) === mark || localStorage.getItem(KEPT_KEY + slug) === mark ? [] : titles;
     },
-    keepExtras: ({ slug }) => localStorage.setItem(KEPT_KEY + slug, extraTitlesOf(slug).mark),
+    keepExtras: ({ slug }) => {
+      const { mark } = extraTitlesOf(slug);
+      kept.set(slug, mark);
+      try {
+        localStorage.setItem(KEPT_KEY + slug, mark);
+      } catch {
+        // The choice then lasts until the wiki reloads.
+      }
+    },
     removeExtras: ({ slug }) => {
-      const { pack, titles } = extraTitlesOf(slug);
-      if (pack) wiki.addTiddler(withoutTiddlers(pack, slug, titles));
+      const pack = packFields(wiki, slug);
+      if (pack) wiki.addTiddler(withoutTiddlers(pack, slug, extraTitlesOf(slug).titles));
     },
     drafts: () => listDrafts(wiki),
     saved: (slug) => savedDraft(wiki, slug),
