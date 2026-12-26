@@ -30,6 +30,20 @@ type Entry =
 const MAX_ITEMS = 12;
 const ZOTERO_SOURCE = "zotero";
 const SEARCHING: Entry = { kind: "note", text: "Searching…" };
+const WAITING = "Waiting for Zotero…";
+
+/** A failed Zotero call in words for the menu. The app's address for Zotero is of no use to the reader. */
+const failureText = (error: unknown): string =>
+  String(error).includes("Zotero is not running") ? "Zotero is not open. Start Zotero, then try again." : String(error);
+
+/** What a running action can change in the open menu. */
+type Menu = {
+  waiting: () => boolean;
+  /** Shows a status line; "" removes it. */
+  say: (text: string) => void;
+  /** Searches again for what is typed. */
+  search: () => Promise<void>;
+};
 
 /** Asks tiddly-cite to open its settings dialog. */
 export const openCitationSettings = (): void => {
@@ -207,7 +221,7 @@ const searchEntries = async (api: CiteBridge, query: string): Promise<Entry[]> =
   const search = async (): Promise<PickerItem[]> =>
     zoteroOn && api.zotero_search
       ? api.zotero_search(query).catch((error: unknown) => {
-          zoteroError = String(error);
+          zoteroError = failureText(error);
           return [];
         })
       : [];
@@ -216,7 +230,8 @@ const searchEntries = async (api: CiteBridge, query: string): Promise<Entry[]> =
   const entries: Entry[] = items.map((item) => ({ kind: "item", item }));
   if (zoteroError) entries.push({ kind: "note", text: zoteroError });
   if (items.length === 0 && !zoteroError) entries.push({ kind: "note", text: "No matching sources" });
-  entries.push(zoteroOn ? { kind: "zotero-pick" } : { kind: "enable-zotero" });
+  if (!zoteroOn) entries.push({ kind: "enable-zotero" });
+  else if (!zoteroError) entries.push({ kind: "zotero-pick" });
   entries.push({ kind: "settings" });
   return entries;
 };
@@ -240,18 +255,30 @@ const itemLines = (item: PickerItem): HTMLSpanElement[] => {
   return [title, key];
 };
 
-const runEntry = async (api: CiteBridge, editor: TiptapEditor, range: Range, entry: Entry) => {
+const runEntry = async (api: CiteBridge, editor: TiptapEditor, range: Range, entry: Entry, menu: Menu) => {
   if (entry.kind === "settings") openCitationSettings();
   if (entry.kind === "item") insertCitation(editor, range, citationText([entry.item.id]));
-  if (entry.kind === "zotero-pick" && api.zotero_cayw) {
-    const [picked, now] = await followRange(editor, range, api.zotero_cayw());
-    // An empty reply means the picker was cancelled: keep what was typed.
-    if (picked && !editor.isDestroyed) insertCitation(editor, now, picked);
+  if (entry.kind === "zotero-pick" && api.zotero_cayw && !menu.waiting()) {
+    menu.say(WAITING);
+    try {
+      const [picked, now] = await followRange(editor, range, api.zotero_cayw());
+      menu.say("");
+      // An empty reply means the picker was cancelled: keep what was typed.
+      if (picked && !editor.isDestroyed) insertCitation(editor, now, picked);
+    } catch (error) {
+      menu.say(failureText(error));
+    }
   }
   if (entry.kind === "enable-zotero") {
-    // Leave the typed text alone: the next keystroke searches Zotero.
-    await api.cite_add_source?.(ZOTERO_SOURCE);
+    try {
+      await api.cite_add_source?.(ZOTERO_SOURCE);
+    } catch (error) {
+      menu.say(failureText(error));
+      return;
+    }
+    // Leave the typed text alone.
     editor.commands.focus();
+    await menu.search();
   }
 };
 
@@ -265,6 +292,8 @@ export const createCitationExtension = () =>
       const { editor } = this;
       // Its own key: the slash menu already uses Suggestion's default one.
       const pluginKey = new PluginKey("citationPicker");
+      // Set by the menu's renderer, which Suggestion creates right away.
+      let controls: Menu;
       return [
         Suggestion<Entry, Entry>({
           editor,
@@ -303,13 +332,14 @@ export const createCitationExtension = () =>
           },
           items: ({ query }) => searchEntries(citeBridge() ?? {}, partQuery(query) ?? ""),
           command: ({ editor, range, props }) => {
-            if (props.kind !== "note") void runEntry(citeBridge() ?? {}, editor, range, props);
+            if (props.kind !== "note") void runEntry(citeBridge() ?? {}, editor, range, props, controls);
           },
           render: () => {
             let menu: ReturnType<typeof openMenuPopup> | null = null;
             let root: HTMLDivElement | null = null;
             let selected = 0;
             let current: SuggestionProps<Entry, Entry> | null = null;
+            let status = "";
             const choosable = () => (current?.items ?? []).filter((entry) => entry.kind !== "note");
             // A search is running: the sources listed belong to what was typed before.
             const stale = () => current?.items[0] === SEARCHING;
@@ -319,7 +349,11 @@ export const createCitationExtension = () =>
               // Only the sources scroll, so the actions below them stay in view.
               let list: HTMLDivElement | null = null;
               let selectedRow: HTMLElement | null = null;
-              for (const entry of current.items) {
+              const entries = [...current.items];
+              // Above the actions.
+              const actions = entries.findIndex((entry) => entry.kind !== "item" && entry.kind !== "note");
+              if (status) entries.splice(actions < 0 ? entries.length : actions, 0, { kind: "note", text: status });
+              for (const entry of entries) {
                 const row = document.createElement(entry.kind === "note" ? "div" : "button");
                 const isSelected = choosable()[selected] === entry;
                 row.className =
@@ -351,10 +385,27 @@ export const createCitationExtension = () =>
             // No items yet, or an older search answered first: list the old rows below "Searching…".
             const show = (props: SuggestionProps<Entry, Entry>) => {
               const old = current?.items.filter((entry) => entry !== SEARCHING) ?? [];
+              // A failure belongs to the list it was said under. The picker may still be open.
+              if (status !== WAITING) status = "";
               current = props.items.length ? props : { ...props, items: [SEARCHING, ...old] };
               // With no source to insert, nothing is preselected, so Enter makes a new line.
               selected = !stale() && current.items.some((entry) => entry.kind === "item") ? 0 : -1;
               draw();
+            };
+            controls = {
+              waiting: () => status === WAITING,
+              say: (text) => {
+                status = text;
+                draw();
+              },
+              search: async () => {
+                if (!current) return;
+                show({ ...current, items: [] });
+                const asked = current;
+                const items = await searchEntries(citeBridge() ?? {}, partQuery(asked.query) ?? "");
+                // A letter typed meanwhile started a search of its own.
+                if (current === asked) show({ ...asked, items });
+              },
             };
             return {
               onStart: (props) => {

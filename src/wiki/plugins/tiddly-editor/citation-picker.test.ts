@@ -370,6 +370,64 @@ describe("citation picker menu", () => {
     });
   });
 
+  describe("when Zotero cannot help", () => {
+    const down = "Zotero is not running (nothing at http://127.0.0.1:23119)";
+    const friendly = "Zotero is not open. Start Zotero, then try again.";
+
+    it("offers Zotero as soon as it is turned on", async () => {
+      let sources: { path: string }[] = [];
+      bridge({
+        cite_sources: async () => sources,
+        cite_add_source: async () => (sources = [{ path: "zotero" }]),
+        zotero_search: async () => [{ id: "zed2021" }],
+      });
+      await search("zed");
+      click("Use Zotero on this computer");
+      await settle();
+      expect(rows()).toEqual([expect.stringContaining("@zed2021"), "Pick in Zotero…", "Citation settings…"]);
+      expect(editor.getText()).toBe("As [@zed");
+    });
+
+    it.each([
+      [down, friendly],
+      ["Better BibTeX is not available in Zotero (HTTP 404)", "Better BibTeX is not available in Zotero (HTTP 404)"],
+    ])("says why a search failed and leaves out the picker: %s", async (error, shown) => {
+      bridge({ zotero_search: () => Promise.reject(error) });
+      await search("smi");
+      expect(menu()!.textContent).toContain(shown);
+      expect(menu()!.textContent).not.toContain("127.0.0.1");
+      expect(rows()).toEqual([expect.stringContaining("@smith2024"), "Citation settings…"]);
+    });
+
+    it("shows that it waits for the picker, asks it once, then says why it failed", async () => {
+      let fail: (error: string) => void = () => {};
+      const cayw = vi.fn(() => new Promise<string>((_, reject) => (fail = reject)));
+      bridge({ zotero_cayw: cayw });
+      await search("wri");
+      click("Pick in Zotero…");
+      await settle();
+      expect(menu()!.textContent).toContain("Waiting for Zotero…");
+      click("Pick in Zotero…");
+      expect(cayw).toHaveBeenCalledTimes(1);
+      fail(down);
+      await settle();
+      expect(menu()!.textContent).not.toContain("Waiting");
+      expect(menu()!.textContent).toContain(friendly);
+      expect(editor.getText()).toBe("As [@wri");
+      await type("t");
+      expect(menu()!.textContent).not.toContain(friendly);
+    });
+
+    it("says why Zotero could not be turned on", async () => {
+      bridge({ cite_sources: async () => [], cite_add_source: () => Promise.reject("database is locked") });
+      await search("todo");
+      click("Use Zotero on this computer");
+      await settle();
+      expect(menu()!.textContent).toContain("database is locked");
+      expect(editor.getText()).toBe("As [@todo");
+    });
+  });
+
   it("stays closed while a locator or suffix is typed", async () => {
     open("As [@lee2020] here.");
     await caretAfter("[@lee2020");
