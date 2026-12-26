@@ -233,19 +233,18 @@ export function formatEventTimeRange(event: CalendarEvent): string {
 
 export interface SourceColor {
   dot: string;
-  bar: string;
   bg: string;
   fg: string;
 }
 
 const PALETTE: SourceColor[] = [
-  { dot: "#3b82f6", bar: "#3b82f6", bg: "rgba(59,130,246,0.10)", fg: "#1d4ed8" },
-  { dot: "#f59e0b", bar: "#f59e0b", bg: "rgba(245,158,11,0.10)", fg: "#b45309" },
-  { dot: "#10b981", bar: "#10b981", bg: "rgba(16,185,129,0.10)", fg: "#047857" },
-  { dot: "#ec4899", bar: "#ec4899", bg: "rgba(236,72,153,0.10)", fg: "#be185d" },
-  { dot: "#8b5cf6", bar: "#8b5cf6", bg: "rgba(139,92,246,0.10)", fg: "#6d28d9" },
-  { dot: "#06b6d4", bar: "#06b6d4", bg: "rgba(6,182,212,0.10)", fg: "#0e7490" },
-  { dot: "#ef4444", bar: "#ef4444", bg: "rgba(239,68,68,0.10)", fg: "#b91c1c" },
+  { dot: "#3b82f6", bg: "rgba(59,130,246,0.10)", fg: "#1d4ed8" },
+  { dot: "#f59e0b", bg: "rgba(245,158,11,0.10)", fg: "#b45309" },
+  { dot: "#10b981", bg: "rgba(16,185,129,0.10)", fg: "#047857" },
+  { dot: "#ec4899", bg: "rgba(236,72,153,0.10)", fg: "#be185d" },
+  { dot: "#8b5cf6", bg: "rgba(139,92,246,0.10)", fg: "#6d28d9" },
+  { dot: "#06b6d4", bg: "rgba(6,182,212,0.10)", fg: "#0e7490" },
+  { dot: "#ef4444", bg: "rgba(239,68,68,0.10)", fg: "#b91c1c" },
 ];
 
 function hashString(value: string): number {
@@ -261,9 +260,9 @@ export function colorForSource(source: string): SourceColor {
   return PALETTE[hashString(key) % PALETTE.length];
 }
 
-/** Strips separators, keeping literal wall-clock digits -- we don't resolve real timezones. */
+/** Strips separators and fractions. A trailing `Z` stays; a time without one stays floating. */
 function toCompactDateTime(value: string): string {
-  return value.replace(/[-:]/g, "").replace(/Z$/, "");
+  return value.replace(/[-:]/g, "").replace(/\.\d+/, "");
 }
 
 function toCompactDate(value: string): string {
@@ -271,9 +270,8 @@ function toCompactDate(value: string): string {
 }
 
 /**
- * Builds a Google Calendar "quick add" URL. Times are passed as literal
- * wall-clock digits (no `Z`) since imported events may not carry a resolved
- * timezone; Google interprets bare `dates` as the viewer's local time.
+ * Builds a Google Calendar "quick add" URL. UTC times keep their `Z`; Google
+ * reads bare `dates` as the viewer's local time.
  */
 export function buildGoogleCalendarUrl(event: CalendarEvent): string {
   const dates = event.allDay

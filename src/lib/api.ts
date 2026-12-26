@@ -117,6 +117,9 @@ export const twGetStatus = () => tauriInvoke<TwStatus>("tw_get_status", withWind
 
 export const twGetSkinnyTiddlers = () => tauriInvoke<TwFields[]>("tw_get_skinny_tiddlers", withWindowLabel());
 
+/** What loading the wiki did about files that share a title. */
+export const wikiFileWarnings = () => tauriInvoke<string[]>("wiki_file_warnings", withWindowLabel());
+
 export const twReloadWikiStore = () => tauriInvoke<void>("tw_reload_wiki_store", withWindowLabel());
 
 export const twGetTiddler = (title: string) => tauriInvoke<TwFields>("tw_get_tiddler", withWindowLabel({ title }));
@@ -766,6 +769,8 @@ export interface CollabWikiInvite {
   role: CollabRole;
   /** Accepted, waiting for the owner's app to share the key. */
   accepted: boolean;
+  /** The account that accepted. */
+  acceptedBy: string | null;
 }
 
 /** An invite addressed to the signed-in account. */
@@ -796,8 +801,14 @@ export const collabWikiInvites = () => tauriInvoke<CollabWikiInvite[]>("collab_w
 export const collabInvite = (email: string, role: "editor" | "viewer") =>
   tauriInvoke<string>("collab_invite", withWindowLabel({ email, role }));
 export const collabCancelInvite = (id: string) => tauriInvoke<void>("collab_cancel_invite", { id });
-/** Owner: shares the key with everyone who accepted. Resolves to how many were added. */
-export const collabAddAccepted = () => tauriInvoke<number>("collab_add_accepted", withWindowLabel());
+export interface CollabSharedKey {
+  added: number;
+  /** Accounts left out because their safety number changed. */
+  changed: string[];
+}
+
+/** Owner: shares the key with everyone who accepted. */
+export const collabAddAccepted = () => tauriInvoke<CollabSharedKey>("collab_add_accepted", withWindowLabel());
 /** Owner: removes a member and rotates the wiki key. */
 export const collabRemoveMember = (userId: string) =>
   tauriInvoke<void>("collab_remove_member", withWindowLabel({ userId }));

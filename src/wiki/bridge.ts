@@ -19,6 +19,7 @@ import {
   syncConfirmIdentity as ipcSyncConfirmIdentity,
   syncSafetyNumber as ipcSyncSafetyNumber,
   type CollabMember,
+  type CollabSharedKey,
   type CollabWikiInvite,
   aiCancel as ipcAiCancel,
   aiClearKey as ipcAiClearKey,
@@ -248,7 +249,7 @@ export interface TauriBridge {
   collab_wiki_invites: () => Promise<CollabWikiInvite[]>;
   collab_invite: (email: string, role: "editor" | "viewer") => Promise<string>;
   collab_cancel_invite: (id: string) => Promise<void>;
-  collab_add_accepted: () => Promise<number>;
+  collab_add_accepted: () => Promise<CollabSharedKey>;
   collab_remove_member: (userId: string) => Promise<void>;
   /** The safety number with a member, and trusting their current identity. */
   sync_safety_number: (userId: string) => Promise<string>;

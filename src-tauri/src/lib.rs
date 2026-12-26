@@ -947,6 +947,19 @@ fn tw_reload_wiki_store(state: State<'_, AppHost>, window_label: Option<String>)
     core.reload_wiki_from_disk_for_window(label.as_str())
 }
 
+/// What loading the wiki did about files that share a title.
+#[tauri::command]
+fn wiki_file_warnings(
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<Vec<String>> {
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    Ok(core
+        .wiki_store_for_invocation(label.as_str())?
+        .file_warnings())
+}
+
 #[tauri::command]
 fn tw_get_tiddler(
     title: String,
@@ -3108,6 +3121,7 @@ pub fn run() {
         tw_get_status,
         tw_get_skinny_tiddlers,
         tw_reload_wiki_store,
+        wiki_file_warnings,
         tw_get_tiddler,
         tw_put_tiddler,
         tw_delete_tiddler,
