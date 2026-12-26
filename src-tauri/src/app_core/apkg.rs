@@ -231,7 +231,7 @@ fn neutralise(line: &str, cloze: bool) -> String {
             // `$:/` links to a system tiddler, `$$$` starts a typed block.
             '$' => cloze || next.starts_with(':') || next.starts_with("$$"),
             // A Markdown link definition. `::` may separate a cloze hint.
-            ':' => previous == Some(']') && !next.starts_with(':'),
+            ':' => previous == Some(']') && !(cloze && next.starts_with(':')),
             // In a tag, `a={{c1::x}}` would read another tiddler.
             '=' => cloze && next.trim_start().starts_with("{{c"),
             _ => false,
@@ -750,6 +750,11 @@ pub(crate) mod tests {
             line("\\import x \\( [a](#b) ![c](d) [e]: #f ^[g]"),
             "&#92;import x &#92;( [a]&#40;#b) ![c]&#40;d) [e]&#58; #f ^&#91;g]"
         );
+    }
+
+    #[test]
+    fn a_footnote_definition_before_a_second_colon_stays_text() {
+        assert_eq!(line("[^1]::a"), "[^1]&#58;:a");
     }
 
     #[test]
