@@ -88,10 +88,10 @@ export function TransclusionCard({
         </button>
         <button
           type="button"
-          className="line-clamp-2 min-w-0 cursor-pointer rounded-sm text-left font-medium wrap-break-word outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring max-sm:flex-1"
+          className="min-h-[44px] min-w-0 cursor-pointer rounded-sm text-left font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring max-sm:flex-1 md:min-h-0"
           onClick={onOpen}
         >
-          {title}
+          <span className="line-clamp-2 wrap-break-word">{title}</span>
         </button>
         {summary.missing ? (
           <span className="shrink-0 text-xs text-destructive">Note not found</span>
