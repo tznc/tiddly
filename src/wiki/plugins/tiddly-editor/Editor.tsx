@@ -269,7 +269,10 @@ export const WIKITEXT_SLASH_ITEMS: SlashItem[] = [
   {
     id: "outlineBlock",
     title: "Outline",
-    run: (editor, range) => chain(editor).focus().deleteRange(range).insertContent({ type: "outlineBlock" }).run(),
+    run: (editor, range) => {
+      (editor.storage as unknown as { outlineBlock: { focusNext: boolean } }).outlineBlock.focusNext = true;
+      chain(editor).focus().deleteRange(range).insertContent({ type: "outlineBlock" }).run();
+    },
   },
 ];
 

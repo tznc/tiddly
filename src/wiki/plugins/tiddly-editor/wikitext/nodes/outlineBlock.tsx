@@ -1,4 +1,5 @@
 import { Node } from "@tiptap/core";
+import { useState } from "react";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 
 import { OutlineView } from "../../../tiddly-bullets/OutlineView";
@@ -8,7 +9,14 @@ import { OutlineView } from "../../../tiddly-bullets/OutlineView";
 // the outline itself, so it doesn't toggle on useBlockFocus the way those do. It's an atom
 // node with no ProseMirror content of its own: its "children" are the bullets, which are
 // separate tiddlers reached through the host tiddler's own `list` field (see bullets-core.ts).
-function OutlineBlockNodeView({ extension }: NodeViewProps) {
+function OutlineBlockNodeView({ extension, editor }: NodeViewProps) {
+  // Set by /outline, and taken by the block it inserts: a note that only opens keeps its focus.
+  const [autoFocus] = useState(() => {
+    const storage = editor.storage as unknown as { outlineBlock: { focusNext: boolean } };
+    const focus = storage.outlineBlock.focusNext;
+    storage.outlineBlock.focusNext = false;
+    return focus;
+  });
   const tiddlerTitle = String((extension.options as { tiddlerTitle?: string } | undefined)?.tiddlerTitle ?? "");
   if (!tiddlerTitle) return null;
   return (
@@ -16,7 +24,7 @@ function OutlineBlockNodeView({ extension }: NodeViewProps) {
       data-block="outlineBlock"
       className="rounded-[8px] border border-border bg-foreground/[0.015] px-1.5 py-1"
     >
-      <OutlineView rootTitle={tiddlerTitle} />
+      <OutlineView rootTitle={tiddlerTitle} autoFocus={autoFocus} />
     </NodeViewWrapper>
   );
 }
@@ -27,6 +35,9 @@ export const OutlineBlock = Node.create({
   atom: true,
   addOptions() {
     return { tiddlerTitle: "" };
+  },
+  addStorage() {
+    return { focusNext: false };
   },
   parseHTML() {
     return [{ tag: 'div[data-type="outlineBlock"]' }];

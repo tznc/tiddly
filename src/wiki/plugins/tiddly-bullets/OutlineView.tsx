@@ -295,9 +295,11 @@ function BulletRow(props: BulletRowProps): ReactElement {
 
 export interface OutlineViewProps {
   rootTitle: string;
+  /** Focus the first line when drawn, after adding one to an empty outline. */
+  autoFocus?: boolean;
 }
 
-export function OutlineView({ rootTitle }: OutlineViewProps): ReactElement {
+export function OutlineView({ rootTitle, autoFocus }: OutlineViewProps): ReactElement {
   const [tree, setTree] = useState<BulletTree>(() => loadTree(rootTitle));
   const treeRef = useRef(tree);
   treeRef.current = tree;
@@ -358,6 +360,17 @@ export function OutlineView({ rootTitle }: OutlineViewProps): ReactElement {
     applyMutation((t) => insertChild(t, ROOT_ID, id));
     focusRequestRef.current = { id, selectAll: true };
   }, [applyMutation, freshTitle]);
+
+  useEffect(() => {
+    if (!autoFocus) return;
+    // Later: ProseMirror takes the focus back once it has drawn the block it inserted.
+    const timer = setTimeout(() => {
+      const first = treeRef.current[ROOT_ID]?.children[0];
+      if (first) inputsRef.current.get(first)?.focus();
+      else addFirstBullet();
+    });
+    return () => clearTimeout(timer);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleCommitRename = useCallback(
     (id: string, nextTitle: string) => {
