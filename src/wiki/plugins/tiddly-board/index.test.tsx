@@ -94,6 +94,15 @@ describe("tiddly-board widget", () => {
     expect(page.querySelector("button")).toBeNull();
   });
 
+  it("writes no wrapper around the board, so Markdown exports get no stray block markers", async () => {
+    const { tw } = await bootWithBoards({ Sprint: "! Todo\n* [[A]]\n\n! Done\n", Blank: "" });
+    const render = (text: string) => tw.wiki.renderText("text/html", "text/vnd.tiddlywiki", `${text}\n`);
+    expect(render("<$tiddly-board tiddler='Sprint'/>")).toBe("<h3>Todo</h3><ul><li>A</li></ul><h3>Done</h3>");
+    expect(render("<$tiddly-board tiddler='Blank'/>")).toBe("");
+    expect(render("<$tiddly-board tiddler='Gone'/>")).toBe("<p>There is no note called “Gone”.</p>");
+    expect(render("* <$tiddly-board tiddler='Sprint'/> after")).not.toContain("<div");
+  });
+
   it("says in an export why an embedded target is not a board", async () => {
     const { tw } = await bootWithBoards({ Sprint: "" });
     const html = tw.wiki.renderText("text/html", "text/vnd.tiddlywiki", "<$tiddly-board tiddler='Gone'/>");

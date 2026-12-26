@@ -29,11 +29,11 @@ class BoardWidget extends BaseWidget {
     this.computeAttributes();
     this.execute();
     this.title = this.getAttribute("tiddler") || this.getVariable("currentTiddler");
+    // Previews and exports render into TiddlyWiki's fake document, where React cannot draw.
+    if (this.document !== document) return this.writeText(parent, nextSibling);
     const container = this.document.createElement("div");
     parent.insertBefore(container, nextSibling);
     this.domNodes.push(container);
-    // Previews and exports render into TiddlyWiki's fake document, where React cannot draw.
-    if (this.document !== document) return this.writeText(container);
     // A board whose text shows it again, directly or through another board, would draw itself without end.
     for (let above = this.parentWidget; above; above = (above as BoardWidget).parentWidget) {
       if (!(above instanceof BoardWidget) || above.title !== this.title) continue;
@@ -53,24 +53,29 @@ class BoardWidget extends BaseWidget {
     );
   }
 
-  /** The board as headings and lists, or why there is none. */
-  private writeText(container: Element): void {
-    const append = (parent: Element, tag: string, text = "") => {
+  /** The board as headings and lists, or why there is none. No wrapper: Markdown export shows a <div> as ":::". */
+  private writeText(parent: Element, nextSibling: Element | null): void {
+    const append = (into: Element | null, tag: string, text = "") => {
       const element = this.document.createElement(tag);
-      parent.appendChild(element); // TiddlyWiki's fake appendChild returns nothing.
+      if (into)
+        into.appendChild(element); // TiddlyWiki's fake appendChild returns nothing.
+      else {
+        parent.insertBefore(element, nextSibling);
+        this.domNodes.push(element);
+      }
       if (text) element.appendChild(this.document.createTextNode(text));
       return element;
     };
     const problem = boardProblem($tw.wiki, this.title);
     if (problem) {
-      append(container, "p", problem);
+      append(null, "p", problem);
       return;
     }
     const { text, type } = $tw.wiki.getTiddler(this.title)!.fields;
     for (const column of parseBoard({ text: String(text ?? ""), type: String(type ?? "") }).columns) {
-      append(container, "h3", column.name);
+      append(null, "h3", column.name);
       if (!column.cards.length) continue;
-      const list = append(container, "ul");
+      const list = append(null, "ul");
       for (const card of column.cards) append(list, "li", card.title);
     }
   }
