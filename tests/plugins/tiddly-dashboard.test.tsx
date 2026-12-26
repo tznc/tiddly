@@ -334,6 +334,35 @@ describe("home integration", () => {
     frame(iframeDoc, "Reading").getByText("Not a board");
   });
 
+  it("keeps a board tile mounted through changes that leave the tiles as they are", async () => {
+    const { iframeDoc, iframeQueries, iframeWin, user } = await openHome({
+      Reading: { ...DASHBOARD_FIELDS, text: dashboardText('<$tile note="Kitchen"/>', '<$tile list="[tag[Book]]"/>') },
+      Kitchen: { tags: "$:/tags/Board", text: "! To do" },
+    });
+    addTiddler(iframeWin, {
+      title: "$:/plugins/tiddly-board/ViewTemplateBodyFilter",
+      tags: "$:/tags/ViewTemplateBodyFilter",
+      text: "[all[current]tag[$:/tags/Board]then[$:/plugins/tiddly-board/ViewTemplateBody]]",
+    });
+    addTiddler(iframeWin, {
+      title: "$:/plugins/tiddly-board/ViewTemplateBody",
+      text: "<div data-testid='board'>{{!!text}}</div>",
+    });
+    await user.click(await iframeQueries.findByRole("button", { name: "Reading" }));
+    const reading = () => frame(iframeDoc, "Reading");
+    const board = await waitFor(() => reading().getByTestId("board"));
+
+    addTiddler(iframeWin, { title: "Kitchen", tags: "$:/tags/Board", text: "! Done" });
+    await waitFor(() => expect(board.textContent).toContain("Done"));
+    addTiddler(iframeWin, { title: "From another device", tags: "Book" });
+    await waitFor(() => reading().getByRole("button", { name: "From another device" }));
+    expect(reading().getByTestId("board")).toBe(board);
+
+    addTiddler(iframeWin, { title: "Kitchen", text: "No longer a board" });
+    await waitFor(() => expect(reading().queryByTestId("board")).toBeNull());
+    reading().getByText("No longer a board");
+  });
+
   it("orders Home by its saved list and still shows a tile it does not list", async () => {
     const { iframeDoc } = await openHome({
       "$:/plugins/tiddly-home/ui/HomeView": {

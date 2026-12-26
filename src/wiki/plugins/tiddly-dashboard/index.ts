@@ -252,6 +252,8 @@ interface HomeGridInstance extends WidgetInstance {
   lists: Array<{ body: HTMLElement; filter: string }>;
   transclusions: ChildWidget[];
   refreshAroundTyping(changedTiddlers: Record<string, boolean>): boolean;
+  /** Set while a tile shows a board: what the tiles are made of, as a string, now and when they were drawn. */
+  boardLayout?: { read: () => string; drawn: string };
   onDestroy?(): void;
 }
 
@@ -302,22 +304,26 @@ HomeGridWidget.prototype.refresh = function (this: HomeGridInstance, changedTidd
 };
 
 /**
- * A redraw would mount a note tile's content again and lose what the user types next. While focus is
- * in one, each tile updates itself instead. The next change after focus leaves draws the whole grid.
+ * A redraw would mount a note tile's content again, and lose what the user types next or how far a board
+ * is scrolled. While focus is in a note tile, each tile updates itself instead, and the next change after
+ * focus leaves draws the whole grid. A grid with a board does the same while its tiles stay as they are.
  */
 HomeGridWidget.prototype.refreshAroundTyping = function (
   this: HomeGridInstance,
   changedTiddlers: Record<string, boolean>,
 ) {
-  if (!document.activeElement?.closest("[data-note-tile]")) return false;
-  if (!this.domNodes[0]?.contains(document.activeElement)) return false;
+  const active = document.activeElement;
+  const typing = active?.closest("[data-note-tile]") && this.domNodes[0]?.contains(active);
+  if (!typing && (!this.boardLayout || this.boardLayout.read() !== this.boardLayout.drawn)) return false;
   // A change to the page itself can add, move or remove tiles.
   if (changedTiddlers[this.getVariable("currentTiddler") ?? ""]) return false;
   // Title links are left out: nothing changes in them, and they cannot draw themselves again here.
   for (const child of this.transclusions) child.refresh(changedTiddlers);
   for (const { body, filter } of this.lists) {
-    body.replaceChildren();
-    this.renderNoteRows(body, filter);
+    keepFocus(body, () => {
+      body.replaceChildren();
+      this.renderNoteRows(body, filter);
+    });
   }
   return true;
 };
@@ -605,14 +611,16 @@ const openForNaming = (title: string) => {
   openAlone(title);
 };
 
+/** The template that draws the note as a board when it is opened. None for other notes, or with Boards off. */
+const boardTemplate = (widget: HomeGridInstance, title: string): string | undefined =>
+  widget.wiki.filterTiddlers(
+    widget.wiki.getTiddlerText(BOARD_FILTER_TITLE, ""),
+    widget.makeFakeWidgetWithVariables({ currentTiddler: title }),
+  )[0];
+
 HomeGridWidget.prototype.renderTransclusion = function (this: HomeGridInstance, body: HTMLElement, title: string) {
-  // The template that draws the note as a board when it is opened. None for other notes, or with Boards off.
-  const [board] = this.wiki.filterTiddlers(
-    this.wiki.getTiddlerText(BOARD_FILTER_TITLE, ""),
-    this.makeFakeWidgetWithVariables({ currentTiddler: title }),
-  );
   // Without these, the note reads and writes the dashboard's fields, as its outline does.
-  const child = this.wiki.makeTranscludeWidget(board ?? title, {
+  const child = this.wiki.makeTranscludeWidget(boardTemplate(this, title) ?? title, {
     parentWidget: this,
     document,
     importPageMacros: true,
@@ -722,6 +730,7 @@ HomeGridWidget.prototype.renderTile = function (this: HomeGridInstance, grid: HT
 
 HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, container: HTMLElement) {
   const wiki = this.wiki;
+  this.boardLayout = undefined;
   for (let ancestor = this.parentWidget; ancestor; ancestor = ancestor.parentWidget) {
     if (!ancestor.isDashboard) continue;
     container.appendChild(tileText("A dashboard cannot show another dashboard."));
@@ -754,6 +763,18 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
   if (isPage || isHome) {
     this.renderHeader(page, isHome, tiles, widgets, cards, tiles.length === 0 && isPage ? emptySlot : undefined);
   }
+  const sources = tiles.flatMap((tile) => (tile.list || tile.links ? [] : [tile.show ?? tile.note]));
+  if (!sources.some((source) => boardTemplate(this, source))) return;
+  const read = () =>
+    JSON.stringify([
+      isStartPage(wiki, page),
+      listHomeWidgets(wiki),
+      sources.map((source) => {
+        const fields = wiki.getTiddler(source)?.fields;
+        return fields && [fields.caption, tilePage(wiki, source, fields), boardTemplate(this, source)];
+      }),
+    ]);
+  this.boardLayout = { read, drawn: read() };
 };
 
 /** Opens the page chosen with "Open at start" when the wiki folder has loaded, unless a note was opened first. */
