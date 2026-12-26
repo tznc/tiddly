@@ -78,6 +78,32 @@ describe("cards: durable ids", () => {
     expect(card).toMatchObject({ id: "cell9", durable: true });
   });
 
+  it("keeps the id when text is typed after the marker", () => {
+    const [inline] = parseCards("Geo", { text: "Capital of France :: Paris <!--srs:k3x9a2-->, on the Seine" });
+    expect(inline).toMatchObject({ id: "k3x9a2", durable: true, answer: "Paris, on the Seine" });
+    const [term] = parseCards("Bio", { text: "; What does <!--srs:atp1--> ATP do?\n: Stores energy" });
+    expect(term).toMatchObject({ id: "atp1", question: "What does ATP do?" });
+    const [cloze] = parseCards("Cell", { text: "{{c1::ATP}} <!--srs:cell7--> is made here" });
+    expect(cloze).toMatchObject({ id: "cell7-c1", answer: "@@.tiddly-cloze-answer ATP@@ is made here" });
+  });
+
+  it("reads the marker at the end of a definition's answer, where an Anki import puts it", () => {
+    const [card] = parseCards("Art", { text: "; Primary colours\n: red\n: blue <!--srs:aa-->" });
+    expect(card).toMatchObject({ id: "aa", durable: true, answer: "red\n\nblue" });
+  });
+
+  it("takes the first of two markers on a line and writes one back at the end", () => {
+    const fields = { text: "A :: B <!--srs:old1--> c <!--srs:new2-->" };
+    const [card] = parseCards("Geo", fields);
+    expect(card).toMatchObject({ id: "old1", answer: "B c" });
+    expect(withCardId(fields, card!, "old1").text).toBe("A :: B c <!--srs:old1-->");
+  });
+
+  it("leaves a marker quoted as code alone", () => {
+    const [card] = parseCards("Doc", { text: "What marks a card? :: `<!--srs:id-->`" });
+    expect(card).toMatchObject({ durable: false, answer: "`<!--srs:id-->`" });
+  });
+
   it("writes a marker onto the card's own line and nowhere else", () => {
     const fields = { text: "Intro\nCapital of France :: Paris\nCapital of Japan :: Tokyo" };
     const [, japan] = parseCards("Geo", fields);

@@ -79,8 +79,7 @@ function ReviewSession({ navigate, filter }: { navigate: (title: string) => void
   const grade = useCallback(
     (value: SrsGrade) => {
       if (!current || !revealed) return;
-      saveReview(current, value, new Date());
-      setReviewed((n) => n + 1);
+      if (saveReview(current, value, new Date())) setReviewed((n) => n + 1);
       setRevealed(false);
       setQueue(loadDueCards(new Date(), filter));
     },
