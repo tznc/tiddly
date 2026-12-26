@@ -14,12 +14,7 @@ import { rankItems } from "./citation-picker";
 import { embedContent } from "./drawing";
 import { chain } from "./Editor";
 
-declare const $tw: {
-  wiki: {
-    filterTiddlers(filter: string): string[];
-    tiddlerExists(title: string): boolean;
-  };
-};
+declare const $tw: { wiki: { filterTiddlers(filter: string): string[]; tiddlerExists(title: string): boolean } };
 
 declare module "@tiptap/core" {
   interface EditorEvents {
@@ -28,11 +23,7 @@ declare module "@tiptap/core" {
 }
 
 type InsertKind = "link" | "image" | "embed";
-type FormProps = {
-  editor: TiptapEditor;
-  onClose: () => void;
-  tiddlerTitle: string;
-};
+type FormProps = { editor: TiptapEditor; onClose: () => void; tiddlerTitle: string };
 
 const TOUCH_HEIGHT = "min-h-[44px] sm:min-h-9";
 
@@ -78,12 +69,7 @@ function linkTarget({ state: { doc, schema, selection } }: TiptapEditor) {
   }
   const text = doc.textBetween(selection.from, selection.to, " ");
   // A selected image or embed stays: the link goes after it.
-  return {
-    from: text.trim() ? selection.from : selection.to,
-    to: selection.to,
-    href: "",
-    text,
-  };
+  return { from: text.trim() ? selection.from : selection.to, to: selection.to, href: "", text };
 }
 
 function insertLink(editor: TiptapEditor, href: string, text: string, label: string): void {
@@ -93,11 +79,7 @@ function insertLink(editor: TiptapEditor, href: string, text: string, label: str
     // Without old text, the link holds an image, which stays. The editor cannot link code, so code becomes text.
     steps.setTextSelection({ from, to }).unsetCode().setLink({ href }).setTextSelection(to);
   } else {
-    const link = {
-      type: "text",
-      text: text.trim() ? text : label,
-      marks: [{ type: "link", attrs: { href } }],
-    };
+    const link = { type: "text", text: text.trim() ? text : label, marks: [{ type: "link", attrs: { href } }] };
     steps.insertContentAt({ from, to }, link);
   }
   // What is typed next is not part of the link.
@@ -133,7 +115,7 @@ function isAllowed(editor: TiptapEditor, address: string): boolean {
 /** The notes a dialog offers: not this one, and none whose title has characters that `unfit` matches. */
 const noteTitles = (tiddlerTitle: string, unfit?: RegExp) =>
   $tw.wiki
-    .filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]")
+    .filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]!sort[modified]]")
     .filter((title) => title !== tiddlerTitle && !unfit?.test(title))
     .map((id) => ({ id }));
 
@@ -314,6 +296,8 @@ function EmbedForm({ editor, onClose, tiddlerTitle }: FormProps) {
   const [query, setQuery] = useState("");
   // `{{…}}` cannot hold the title of a note with these characters, and a note cannot show itself.
   const [notes] = useState(() => noteTitles(tiddlerTitle, /[{}|]|!!|##/));
+  const matches = rankItems(notes, query);
+  const more = matches.length - 50;
   return (
     <Command className="flex min-h-0 flex-col gap-4" label="Note title" shouldFilter={false}>
       <DialogTitle>Embed a note</DialogTitle>
@@ -324,7 +308,7 @@ function EmbedForm({ editor, onClose, tiddlerTitle }: FormProps) {
         </Command.Input>
       </FieldLabel>
       <NoteList
-        notes={rankItems(notes, query)}
+        notes={matches}
         onSelect={(id) => {
           onClose();
           insertEmbed(editor, id);
@@ -332,6 +316,11 @@ function EmbedForm({ editor, onClose, tiddlerTitle }: FormProps) {
       >
         <Command.Empty className="p-2 text-sm text-muted-foreground">No note has this title.</Command.Empty>
       </NoteList>
+      {more > 0 && (
+        <p className="text-sm text-muted-foreground">
+          {more} more {more === 1 ? "note" : "notes"}. Type more of the title.
+        </p>
+      )}
       <DialogFooter className="mt-0">
         <CancelButton />
       </DialogFooter>
