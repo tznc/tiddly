@@ -6,6 +6,7 @@ type Fields = Record<string, unknown>;
 
 function fakeWiki(tiddlers: Record<string, Fields>): DocWiki {
   return {
+    filterTiddlers: () => [],
     getTiddler: (title) => (tiddlers[title] ? { fields: { title, ...tiddlers[title] } } : undefined),
     renderText: (_out, _type, text, options) =>
       `<html of="${String(options?.variables?.currentTiddler)}">${text}</html>`,
