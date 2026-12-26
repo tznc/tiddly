@@ -99,5 +99,16 @@
    "found on main: expanding a row in All rewrites the note on disk (loadNoteBody)"
   ],
   "merge_first": null
+ },
+ "all-expand-rewrites-note": {
+  "pr": 1131,
+  "html": null,
+  "verdict": "tests pass, not independently reviewed",
+  "open": [
+   "no visible change, so no pictures",
+   "no WebKit/phone check",
+   "full unit suite not run"
+  ],
+  "merge_first": null
  }
 }
