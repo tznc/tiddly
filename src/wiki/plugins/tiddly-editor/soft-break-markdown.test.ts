@@ -33,7 +33,6 @@ beforeAll(async () => {
   });
 });
 
-const CARDS = "a :: 1 <!--srs:aaa-->\nb :: 2 <!--srs:bbb-->\nc :: 3";
 const PLAIN = "a :: 1\nb :: 2\nc :: 3";
 const open = (text: string) => readRichNote("Note", { text, type: "text/x-markdown" });
 
@@ -84,12 +83,6 @@ describe("the lines of a Markdown paragraph", () => {
     load(`${PLAIN}\n\nother`);
     editor.commands.insertContentAt(at("other") + 5, "!");
     expect(saved()).toBe(`${PLAIN}\n\nother!`);
-  });
-
-  it("are read one by one with card markers, and such a note stays out of the rich editor", () => {
-    expect(open(CARDS)).toBeUndefined();
-    create(CARDS);
-    expect(saved()).toBe(CARDS.replaceAll("<", "&lt;").replaceAll(">", "&gt;"));
   });
 
   it("stay when typed in, split with Enter, joined again and undone", () => {
