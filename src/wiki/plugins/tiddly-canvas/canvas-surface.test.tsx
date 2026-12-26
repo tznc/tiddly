@@ -416,6 +416,22 @@ describe("CanvasSurface", () => {
     document.removeEventListener("keydown", onPageKey);
   });
 
+  it("keeps the focus on the canvas when Cancel or Escape removes the focused button", async () => {
+    seed({ A: "0,0", B: "300,0" }, { A: addCanvasLink("", "Map", "B"), B: "" });
+    render(<CanvasSurface canvas="Map" onRemove={vi.fn()} onConnect={vi.fn()} onDisconnect={vi.fn()} />);
+    const card = screen.getByRole("button", { name: /^A/ });
+    await userEvent.click(card);
+    await userEvent.click(screen.getByRole("button", { name: "Link A to another card" }));
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(document.activeElement).toBe(card);
+    for (const name of ["Link A to another card", "Remove A from canvas", "Remove link from A to B"]) {
+      await userEvent.click(card);
+      screen.getByRole("button", { name }).focus();
+      await userEvent.keyboard("{Escape}");
+      expect(document.activeElement).toBe(card);
+    }
+  });
+
   it("moves the focused card with the arrow keys, further with Shift", async () => {
     seed({ A: "0,0" }, { A: "" });
     const onMove = vi.fn();

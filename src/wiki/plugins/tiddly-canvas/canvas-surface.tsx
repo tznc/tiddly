@@ -132,6 +132,9 @@ export const CanvasSurface = ({
   const centre = () => ({ x: size().width / 2, y: size().height / 2 });
   const fit = () => setView(fitView(layout, size()));
   const focusOn = (element?: HTMLElement | null) => element?.focus({ preventScroll: true });
+  /** For a focused button that is about to leave: the selected card takes the focus, else the surface. */
+  const keepFocus = () =>
+    focusOn(surfaceRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? surfaceRef.current);
   // Its card can leave the canvas during link mode, and a link must not be written into it then.
   if (connectFrom && !(connectFrom in layout)) setConnectFrom("");
 
@@ -287,6 +290,8 @@ export const CanvasSurface = ({
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape" && (connectFrom || selected)) {
       takeKey(event);
+      // Cancel and the selected card's buttons leave on this key.
+      if ((event.target as Element).closest("[data-leaves]")) keepFocus();
       if (connectFrom) setConnectFrom("");
       else setSelected("");
       return;
@@ -362,6 +367,7 @@ export const CanvasSurface = ({
       <Button
         key={`${selected}-connect`}
         aria-label={`Link ${selected} to another card`}
+        data-leaves
         size="icon"
         className={at && "pointer-events-auto absolute origin-top-left transition-colors"}
         style={at && pinned(at.x, at.y)}
@@ -369,7 +375,7 @@ export const CanvasSurface = ({
           setRefused("");
           setConnectFrom(selected);
           // This button leaves with link mode, and the keys must stay on the canvas.
-          focusOn(surfaceRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]'));
+          keepFocus();
         }}
       >
         <LinkIcon aria-hidden />
@@ -379,6 +385,7 @@ export const CanvasSurface = ({
       <Button
         key={`${selected}-remove`}
         aria-label={`Remove ${selected} from canvas`}
+        data-leaves
         size="icon"
         className={at && "pointer-events-auto absolute origin-top-left transition-colors"}
         style={at && pinned(at.x + icon + 4, at.y)}
@@ -409,6 +416,7 @@ export const CanvasSurface = ({
       key={`${from}→${to}-remove`}
       variant={at && "ghost"}
       aria-label={`Remove link from ${from} to ${to}`}
+      data-leaves
       title={to}
       size={at ? "icon" : "default"}
       className={at && "pointer-events-auto absolute origin-top-left rounded-full bg-card transition-colors"}
@@ -520,7 +528,15 @@ export const CanvasSurface = ({
       {connectFrom && (
         <div className="absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-xs shadow-sm">
           <span>Click a card to link {connectFrom} to it</span>
-          <Button variant="ghost" className="h-6 px-2" onClick={() => setConnectFrom("")}>
+          <Button
+            variant="ghost"
+            className="h-6 px-2"
+            data-leaves
+            onClick={() => {
+              keepFocus();
+              setConnectFrom("");
+            }}
+          >
             Cancel
           </Button>
         </div>
