@@ -1,5 +1,13 @@
-import { LinkIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
-import { useEffect, useRef, useState, type DragEvent, type PointerEvent, type ReactElement } from "react";
+import { LinkIcon, MinusIcon, PlusIcon, UnlinkIcon, XIcon } from "lucide-react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type PointerEvent,
+  type ReactElement,
+} from "react";
 
 import { Button } from "../components/ui/button";
 import { cardExcerpt, type Layout, parseLayout, type Point, readCanvasLinks } from "./canvas-core";
@@ -85,6 +93,8 @@ export const CanvasSurface = ({
   const cardDrag = useRef<CardDrag | null>(null);
   const [dragPos, setDragPos] = useState<{ title: string; point: Point } | null>(null);
   const [, setResizes] = useState(0);
+  const barRef = useRef<HTMLDivElement>(null);
+  const [bar, setBar] = useState({ key: "", height: 0 });
 
   const size = () => ({ width: surfaceRef.current?.clientWidth ?? 0, height: surfaceRef.current?.clientHeight ?? 0 });
   const centre = () => ({ x: size().width / 2, y: size().height / 2 });
@@ -224,6 +234,13 @@ export const CanvasSurface = ({
   const style = surfaceRef.current && getComputedStyle(surfaceRef.current);
   const icon = parseFloat(style?.getPropertyValue("--icon-button") ?? "") || 24; // 44 on touch.
   const pane = size();
+  // The bottom bar wraps, so its height is measured. It only grows for one state, so that this settles.
+  const barKey = JSON.stringify([selected, view, pane, positions]);
+  const barHeight = Math.max(icon, bar.key === barKey ? bar.height : 0);
+  useLayoutEffect(() => {
+    const height = barRef.current!.offsetHeight;
+    if (height > barHeight) setBar({ key: barKey, height });
+  });
   /** Whether a box shows in the pane. */
   const inPane = (left: number, top: number, width = 0, height = 0) =>
     left < pane.width && left + width > 0 && top < pane.height && top + height > 0;
@@ -234,8 +251,9 @@ export const CanvasSurface = ({
       : { x, y };
   /** The button boxes placed so far. */
   const taken: (Point & { width: number })[] = [];
-  /** Whether a box covers no other button, and no card's title or middle, so takes no click meant for them. */
+  /** Whether a box covers no other button, no bar, and no card's title or middle, so takes no click meant for them. */
   const clear = ({ x, y }: Point, width: number) =>
+    !(inPane(x, y, width, icon) && y + icon > pane.height - barHeight - 16) &&
     taken.every((box) => x + width <= box.x || x >= box.x + box.width || y + icon <= box.y || y >= box.y + icon) &&
     Object.values(positions).every((card) => {
       const left = view.x + (card.x + 12) * view.zoom;
@@ -312,14 +330,13 @@ export const CanvasSurface = ({
       key={`${from}→${to}-remove`}
       variant={at && "ghost"}
       aria-label={`Remove link from ${from} to ${to}`}
+      title={to}
       size={at ? "icon" : "default"}
-      className={
-        at ? "pointer-events-auto absolute origin-top-left rounded-full bg-card transition-colors" : "min-w-0 shrink"
-      }
+      className={at && "pointer-events-auto absolute origin-top-left rounded-full bg-card transition-colors"}
       style={at && pinned(at.x, at.y)}
       onClick={() => onDisconnect?.(from, to)}
     >
-      <XIcon aria-hidden />
+      {at ? <XIcon aria-hidden /> : <UnlinkIcon aria-hidden />}
       {!at && <span className="max-w-32 truncate">{to}</span>}
     </Button>
   );
@@ -421,7 +438,10 @@ export const CanvasSurface = ({
           </Button>
         </div>
       )}
-      <div className="absolute bottom-3 left-3 flex max-w-[calc(100%-1.5rem)] items-center gap-1">
+      <div
+        ref={barRef}
+        className="absolute bottom-3 left-3 flex max-w-[calc(100%-1.5rem)] flex-wrap-reverse items-center gap-1"
+      >
         <Button size="icon" aria-label="Zoom out" onClick={() => setView((v) => zoomAt(v, centre(), 1 / ZOOM_STEP))}>
           <MinusIcon aria-hidden />
         </Button>
@@ -432,7 +452,9 @@ export const CanvasSurface = ({
         <Button onClick={fit}>Fit</Button>
         {card && !buttons && (onConnect || onRemove) && (
           <>
-            <span className="ml-3 max-w-32 truncate text-xs">{selected}</span>
+            <span className="ml-3 max-w-32 truncate text-xs" title={selected}>
+              {selected}
+            </span>
             {actions()}
           </>
         )}

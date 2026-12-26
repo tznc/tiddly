@@ -340,6 +340,23 @@ describe("CanvasSurface", () => {
     expect(inWorld("Remove B from canvas")).toBe(false);
     expect(inWorld("Remove link from B to C")).toBe(false);
     expect(screen.getByRole("button", { name: "Remove link from B to C" }).textContent).toBe("C");
+    expect(screen.getByRole("button", { name: "Remove link from B to C" }).title).toBe("C");
+  });
+
+  it("keeps the card buttons above a bottom bar that has wrapped", () => {
+    let barHeight = 24;
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(() => barHeight);
+    seed({ A: "0,0" }, { A: "" });
+    render(<CanvasSurface canvas="Map" onRemove={vi.fn()} />);
+    const fromFittedTop256ToTop540 = -284;
+    fireEvent.wheel(screen.getByTestId("canvas-background"), { deltaY: fromFittedTop256ToTop540 });
+    fireEvent.click(screen.getByRole("button", { name: /^A/ }));
+    expect(inWorld("Remove A from canvas")).toBe(true);
+    barHeight = 100;
+    fireEvent.wheel(screen.getByTestId("canvas-background"), { deltaX: 1 });
+    expect(inWorld("Remove A from canvas")).toBe(false);
   });
 
   it("does not stack a link's button and the card buttons on each other", async () => {
