@@ -53,7 +53,6 @@ import { findDashboard, homeTiles, moveItem, parseLinks, readTiles, changeTile, 
 import { dragCorner, dragTile, showShape, type TileShape } from "./drag-tile";
 import { DashboardHeader } from "./header";
 import { tileChoices } from "./tile-choices";
-import { NEW_DASHBOARD_EVENT } from "./new-dashboard";
 import {
   computeHomeSections,
   HOME_PINNED_FIELD,
@@ -768,7 +767,6 @@ if (typeof $tw !== "undefined" && $tw.browser) {
   // The name before the rename. Saved copies of the Home page and user pages still embed it.
   exports["tiddly-home-grid"] = HomeGridWidget;
   if ($tw.wiki) scrollToNewTopItem($tw.wiki);
-  window.addEventListener(NEW_DASHBOARD_EVENT, () => openForNaming(createDashboard($tw.wiki)));
   if ($tw.wiki) openStartPage($tw.wiki);
   if ($tw.hooks) {
     $tw.hooks.addHook("th-navigating", function (event) {
