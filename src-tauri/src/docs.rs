@@ -178,8 +178,8 @@ fn context() -> Context {
 }
 
 /// Reads each section and joins them into one document with the
-/// document's title and authors as metadata.
-pub fn assemble(request: &DocRequest) -> Result<Pandoc, String> {
+/// document's title and authors as metadata, for one of [`TARGETS`].
+pub fn assemble(request: &DocRequest, target: &str) -> Result<Pandoc, String> {
     let mut context = context();
     let mut doc = Pandoc {
         meta: Default::default(),
@@ -205,7 +205,9 @@ pub fn assemble(request: &DocRequest) -> Result<Pandoc, String> {
             .map_err(|error| format!("{name}: {error}"))?;
         let mut blocks = part.blocks;
         if !section.images.is_empty() {
-            walk_inlines_mut(&mut blocks, |inline| show_image(inline, &section.images));
+            let mut images = section.images.clone();
+            images.retain(|_, data| holds_picture(target, data));
+            walk_inlines_mut(&mut blocks, |inline| show_image(inline, &images));
         }
         if let Some(title) = &section.title {
             shift_headings(&mut blocks);
@@ -227,6 +229,19 @@ pub fn assemble(request: &DocRequest) -> Result<Pandoc, String> {
         doc.meta.insert("author", MetaValue::MetaList(authors));
     }
     Ok(doc)
+}
+
+/// Whether the exported file works with this data URI in it.
+fn holds_picture(target: &str, data: &str) -> bool {
+    match target {
+        // LaTeX reads the URI as a file name.
+        "latex" => false,
+        // Typst does not compile with a picture format that it does not know.
+        "typst" => ["png", "jpeg", "jpg", "gif", "webp", "svg+xml"]
+            .iter()
+            .any(|kind| data.starts_with(&format!("data:image/{kind}"))),
+        _ => true,
+    }
 }
 
 /// Makes a link to an image tiddler a picture. The Org reader reads `[[Title]]` as a link that
@@ -270,7 +285,7 @@ pub fn render(request: &DocRequest, target: &str) -> Result<Vec<u8>, String> {
     if !TARGETS.iter().any(|(name, _)| *name == target) {
         return Err(format!("unknown export target '{target}'"));
     }
-    let doc = assemble(request)?;
+    let doc = assemble(request, target)?;
     let mut context = context();
     let mut options = WriterOptions::default();
     if target == "pdf" {
@@ -445,6 +460,23 @@ mod tests {
     }
 
     #[test]
+    fn keeps_the_title_of_an_org_picture_where_a_file_cannot_hold_it() {
+        let export = |kind: &str, target: &str| {
+            let mut note = section("org", "[[A clip]]");
+            let data = format!("data:image/{kind};base64,QUJD");
+            note.images = [("A clip".to_string(), data)].into();
+            render_text(&request(vec![note]), target)
+        };
+        let latex = export("png", "latex");
+        assert!(!latex.contains("\\includegraphics{data:"), "{latex}");
+        assert!(latex.contains("\\emph{A clip}"), "{latex}");
+        let typst = export("bmp", "typst");
+        assert!(typst.contains("#emph[A clip]"), "{typst}");
+        let typst = export("png", "typst");
+        assert!(typst.contains("image(bytes("), "{typst}");
+    }
+
+    #[test]
     fn joins_sections_of_mixed_formats_in_order() {
         let doc = request(vec![
             section("markdown", "First **part**."),
@@ -529,7 +561,7 @@ mod tests {
 
     #[test]
     fn unknown_formats_are_errors() {
-        let err = assemble(&request(vec![section("nope", "x")])).unwrap_err();
+        let err = assemble(&request(vec![section("nope", "x")]), "html").unwrap_err();
         assert!(err.contains("nope"), "{err}");
         let err = render(&request(vec![section("markdown", "x")]), "nope").unwrap_err();
         assert!(err.contains("nope"), "{err}");
@@ -539,7 +571,7 @@ mod tests {
     fn bad_section_source_names_the_section() {
         let mut s = section("json", "{not json");
         s.title = Some("Broken".into());
-        let err = assemble(&request(vec![s])).unwrap_err();
+        let err = assemble(&request(vec![s]), "html").unwrap_err();
         assert!(err.contains("Broken"), "{err}");
     }
 
