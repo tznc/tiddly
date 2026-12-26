@@ -136,6 +136,10 @@ export const CanvasSurface = ({
   useEffect(() => {
     const surface = surfaceRef.current!;
     const onWheel = (event: WheelEvent) => {
+      // A bottom bar with more rows than it shows scrolls them itself.
+      const rows = barRef.current!;
+      const overBar = rows.contains(event.target as Node) && rows.scrollHeight > rows.clientHeight;
+      if (overBar && !event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
       if (event.ctrlKey || event.metaKey) {
         const rect = surface.getBoundingClientRect();
@@ -469,7 +473,7 @@ export const CanvasSurface = ({
       )}
       <div
         ref={barRef}
-        className="absolute bottom-3 left-3 flex max-w-[calc(100%-1.5rem)] flex-wrap-reverse items-center gap-1"
+        className="pointer-events-none absolute bottom-3 left-3 flex max-h-1/2 max-w-[calc(100%-1.5rem)] flex-wrap-reverse items-center gap-1 overflow-y-auto overscroll-contain *:pointer-events-auto"
       >
         <Button size="icon" aria-label="Zoom out" onClick={() => setView((v) => zoomAt(v, centre(), 1 / ZOOM_STEP))}>
           <MinusIcon aria-hidden />
@@ -481,7 +485,10 @@ export const CanvasSurface = ({
         <Button onClick={fit}>Fit</Button>
         {card && !buttons && (linkable || onRemove) && (
           <>
-            <span className="ml-3 max-w-32 truncate text-xs" title={selected}>
+            <span
+              className="ml-3 max-w-32 truncate rounded-md border border-input bg-background px-2 py-1 text-xs shadow-sm"
+              title={selected}
+            >
               {selected}
             </span>
             {actions()}
