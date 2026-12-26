@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { act } from "react";
+import { act, useEffect, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as kit from "./kit";
 
@@ -42,6 +42,67 @@ describe("kit.widget", () => {
       throw new Error("no such list");
     }, {});
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("no such list");
+    log.mockRestore();
+  });
+
+  it("tries a stopped component again when a note changes, without remounting a healthy one", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    let text = "not json";
+    const mounted = vi.fn();
+    const widget = mountWidget(
+      ({ wiki }) => {
+        useEffect(mounted, []);
+        return <p>{JSON.parse(String(wiki.get("Books")?.text))[0]}</p>;
+      },
+      { getTiddler: () => ({ fields: { text } }) },
+    );
+    act(() => void widget.refresh({ Other: true }));
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      "This plugin stopped. Fix the note it reads, then try again.",
+    );
+    for (const next of ['["Dune"]', '["Emma"]']) {
+      text = next;
+      act(() => void widget.refresh({ Books: true }));
+    }
+    expect(document.body.textContent).toBe("Emma");
+    expect(mounted).toHaveBeenCalledTimes(1);
+    log.mockRestore();
+  });
+
+  it("tries again from the button, with no note changed", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    let isBroken = true;
+    mountWidget(() => {
+      if (isBroken) throw new Error("offline");
+      return <p>Back</p>;
+    }, {});
+    isBroken = false;
+    const button = document.querySelector("button");
+    expect(button?.textContent).toBe("Try again");
+    act(() => button?.click());
+    expect(document.body.textContent).toBe("Back");
+    log.mockRestore();
+  });
+
+  it("does not retry by itself a component that saves and then stops, which would never end", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal("$tw", { Tiddler: class {} });
+    const addTiddler = vi.fn();
+    const widget = mountWidget(
+      ({ wiki }) => {
+        const [isSaved, setSaved] = useState(false);
+        useEffect(() => {
+          wiki.save({ title: "Log" });
+          setSaved(true);
+        }, [wiki]);
+        if (isSaved) throw new Error("after saving");
+        return null;
+      },
+      { getTiddler: () => undefined, getCreationFields: () => ({}), getModificationFields: () => ({}), addTiddler },
+    );
+    // Each save comes back to the widget as a change.
+    for (let i = 0; i < 5; i++) act(() => void widget.refresh({ Log: true }));
+    expect(addTiddler.mock.calls.length).toBeLessThanOrEqual(2);
     log.mockRestore();
   });
 

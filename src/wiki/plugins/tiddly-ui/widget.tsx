@@ -1,5 +1,6 @@
 import { Component, type ComponentType, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { Button } from "../components/ui/button";
 import { WebLinks } from "./links";
 import { explainError } from "./react-errors";
 import type { TwWidget, TwWidgetClass } from "../lib/tw-widget";
@@ -41,15 +42,41 @@ interface Host extends TwWidget {
   };
 }
 
-class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+interface BoundaryProps {
+  children: ReactNode;
+  /** A new value tries the children again, so that a corrected note brings the plugin back. */
+  resetKey: number;
+  /** How often the component has changed the wiki. */
+  writes: () => number;
+}
+
+class ErrorBoundary extends Component<BoundaryProps, { error: Error | null }> {
   state = { error: null as Error | null };
   static getDerivedStateFromError = (error: Error) => ({ error });
+  /** `writes()` when the children last started or were last well. */
+  start = 0;
+  retry = () => {
+    this.start = this.props.writes();
+    this.setState({ error: null });
+  };
+  componentDidUpdate({ resetKey }: BoundaryProps) {
+    if (resetKey === this.props.resetKey) return;
+    if (!this.state.error) this.start = this.props.writes();
+    // One that wrote and then stopped would write again, and that change would try it again for ever.
+    else if (this.props.writes() === this.start) this.retry();
+  }
   render() {
     if (!this.state.error) return this.props.children;
     return (
-      <p role="alert" className="text-sm text-destructive">
-        This plugin stopped: {explainError(String(this.state.error.message ?? this.state.error))}
-      </p>
+      <div role="alert" className="flex flex-col items-start gap-2 text-sm">
+        <span className="text-destructive">This plugin stopped. Fix the note it reads, then try again.</span>
+        <Button type="button" onClick={this.retry}>
+          Try again
+        </Button>
+        <span className="text-muted-foreground">
+          {explainError(String(this.state.error.message ?? this.state.error))}
+        </span>
+      </div>
     );
   }
 }
@@ -81,11 +108,15 @@ export const widget = (Base: TwWidgetClass, View: ComponentType<PluginProps>, as
       filter: (filter) => this.host.wiki.filterTiddlers(filter, this),
       get: (title) => this.host.wiki.getTiddler(title)?.fields,
       save: (fields) => {
+        this.writes += 1;
         const { wiki } = this.host;
         const existing = wiki.getTiddler(fields.title);
         wiki.addTiddler(new $tw.Tiddler(wiki.getCreationFields(), existing, fields, wiki.getModificationFields()));
       },
-      open: (title) => void this.dispatchEvent({ type: "tm-navigate", navigateTo: title }),
+      open: (title) => {
+        this.writes += 1;
+        this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+      },
     };
 
     assets: Record<string, string> = {};
@@ -98,11 +129,15 @@ export const widget = (Base: TwWidgetClass, View: ComponentType<PluginProps>, as
       );
     }
 
+    paints = 0;
+    writes = 0;
+
     paint() {
       if (!this.node) return;
+      this.paints += 1;
       this.root?.render(
         <WebLinks into={this.node}>
-          <ErrorBoundary>
+          <ErrorBoundary resetKey={this.paints} writes={() => this.writes}>
             <View wiki={this.api} attributes={{ ...this.host.attributes }} assets={this.assets} />
           </ErrorBoundary>
         </WebLinks>,
