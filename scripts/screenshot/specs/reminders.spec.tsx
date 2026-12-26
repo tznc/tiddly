@@ -11,7 +11,7 @@ import {
   upsertReminder,
 } from "../../../src/wiki/plugins/tiddly-reminders/reminders-core";
 
-const QUICK_ADD_PLACEHOLDER = /^Remind me to… \(Enter saves for /;
+const QUICK_ADD_PLACEHOLDER = "Remind me to…";
 
 it("captures the Calendar's Reminders tab (Google Inbox style) through the real UI", async () => {
   render(<App />);

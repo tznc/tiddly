@@ -1,4 +1,4 @@
-import { render, waitFor } from "@testing-library/react";
+import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
 import { twPutTiddler } from "../../src/lib/api";
@@ -245,7 +245,8 @@ describe("reminders inside the calendar", () => {
     );
 
     await user.click(await iframeQueries.findByText("New reminder", { selector: "button" }));
-    await user.type(await iframeQueries.findByPlaceholderText("Remind me to…"), "Book dentist");
+    const dialog = within(await iframeQueries.findByRole("dialog"));
+    await user.type(dialog.getByPlaceholderText("Remind me to…"), "Book dentist");
     await user.click(await iframeQueries.findByText("Save", { selector: "[role=dialog] button" }));
     await waitFor(() =>
       expect(iframeDoc.querySelector('[data-tiddly-part="calendar:view"]')?.textContent).toContain("Book dentist"),

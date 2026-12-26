@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useEffect, useId, useMemo, useState, type ReactElement } from "react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -428,6 +428,7 @@ type PendingMulti = { lines: string[]; scheduleBuilder: (now: Date) => ReminderS
 export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
   const [version, setVersion] = useState(0);
   const [quickText, setQuickText] = useState("");
+  const hintId = useId();
   const [editingReminder, setEditingReminder] = useState<ReminderV1 | null>(null);
   const [pendingMulti, setPendingMulti] = useState<PendingMulti | null>(null);
   const [showCompleted, setShowCompleted] = useState(false);
@@ -502,25 +503,31 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
     <div className="mx-auto flex max-w-2xl flex-col gap-4">
       {activeCount > 0 && <div className="text-sm text-muted-foreground">{activeCount} due</div>}
 
-      <div className="flex gap-2">
-        <textarea
-          rows={quickAddRows}
-          placeholder={`Remind me to… (Enter saves for ${defaultLabel}, or pick a time below)`}
-          value={quickText}
-          onChange={(e) => setQuickText(e.target.value)}
-          onKeyDown={(e) => {
-            // The Enter that picks an input-method candidate. WebKit reports it as keyCode 229 only.
-            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              submitDefault();
-            }
-          }}
-          className="flex w-full resize-none overflow-hidden rounded-md border border-input bg-background px-3 py-1.5 text-sm shadow-sm transition placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-        />
-        <Button type="button" disabled={!quickText.trim()} onClick={submitDefault}>
-          Save for {defaultLabel}
-        </Button>
+      <div className="flex flex-col gap-1">
+        <div className="flex gap-2">
+          <textarea
+            rows={quickAddRows}
+            placeholder="Remind me to…"
+            aria-describedby={hintId}
+            value={quickText}
+            onChange={(e) => setQuickText(e.target.value)}
+            onKeyDown={(e) => {
+              // The Enter that picks an input-method candidate. WebKit reports it as keyCode 229 only.
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                submitDefault();
+              }
+            }}
+            className="flex w-full resize-none overflow-hidden rounded-md border border-input bg-background px-3 py-1.5 text-sm shadow-sm transition placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          />
+          <Button type="button" disabled={!quickText.trim()} onClick={submitDefault}>
+            Save for {defaultLabel}
+          </Button>
+        </div>
+        <div id={hintId} className="hidden text-xs text-muted-foreground pointer-fine:block">
+          Enter saves for {defaultLabel}
+        </div>
       </div>
       <div className="flex flex-wrap gap-1.5">
         {presets.map((preset) => (
