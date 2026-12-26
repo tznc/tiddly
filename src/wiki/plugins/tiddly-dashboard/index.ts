@@ -250,9 +250,33 @@ interface HomeGridInstance extends WidgetInstance {
   hold?: { changed: boolean };
   lists: Array<{ body: HTMLElement; filter: string }>;
   transclusions: ChildWidget[];
+  destroyed?: boolean;
+  /** A redraw that waits for the pointer. */
+  waiting?: Promise<void>;
   refreshAroundTyping(changedTiddlers: Record<string, boolean>): boolean;
   onDestroy?(): void;
 }
+
+/** Resolves when the mouse button or finger that is down is released. */
+let release: Promise<void> | undefined;
+
+const watchPointer = () => {
+  let end: (() => void) | undefined;
+  // A timer, so that the click which follows the release reaches the element that was pressed.
+  const released = () => setTimeout(() => end?.());
+  const down = (event: PointerEvent) => {
+    if (event.button !== 0) return;
+    release ??= new Promise((resolve) => {
+      end = () => {
+        release = undefined;
+        resolve();
+      };
+    });
+  };
+  document.addEventListener("pointerdown", down, true);
+  for (const type of ["pointerup", "pointercancel", "contextmenu"]) document.addEventListener(type, released, true);
+  window.addEventListener("blur", released);
+};
 
 function HomeGridWidget(this: HomeGridInstance, parseTreeNode: unknown, options: unknown) {
   this.childWidgets = [];
@@ -265,6 +289,7 @@ HomeGridWidget.prototype = new Widget(undefined, undefined);
 HomeGridWidget.prototype.isDashboard = true;
 
 HomeGridWidget.prototype.onDestroy = function (this: HomeGridInstance) {
+  this.destroyed = true;
   this.headerRoot?.unmount();
   openPages -= 1;
   // A save destroys the widget and draws it again at once. Leaving the page only destroys it.
@@ -321,7 +346,15 @@ HomeGridWidget.prototype.refreshAroundTyping = function (
   return true;
 };
 
+/** Replaces the tiles. Not while the pointer is down, because the click would be lost. */
 HomeGridWidget.prototype.redraw = function (this: HomeGridInstance) {
+  if (release) {
+    this.waiting ??= release.then(() => {
+      this.waiting = undefined;
+      if (!this.destroyed) this.redraw();
+    });
+    return;
+  }
   const body = this.domNodes[0]?.lastElementChild as HTMLElement | undefined;
   if (!body) return;
   keepFocus(body, () => {
@@ -805,6 +838,7 @@ if (typeof $tw !== "undefined" && $tw.browser) {
   exports["tiddly-home-grid"] = HomeGridWidget;
   if ($tw.wiki) scrollToNewTopItem($tw.wiki);
   if ($tw.wiki) openStartPage($tw.wiki);
+  watchPointer();
   if ($tw.hooks) {
     $tw.hooks.addHook("th-navigating", function (event) {
       if (!event || !event.navigateTo) {
