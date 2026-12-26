@@ -48,15 +48,22 @@ export const writeState = (stateTitle: string, text: string): void => {
 
 export const openCanvas = (title: string): void => writeState(CANVAS_OPEN_STATE_TITLE, title);
 
-const notes = (): string[] => $tw.wiki.filterTiddlers("[all[tiddlers]!is[system]]");
+const notes = (wiki: Pick<typeof $tw.wiki, "filterTiddlers"> = $tw.wiki): string[] =>
+  wiki.filterTiddlers("[all[tiddlers]!is[system]]");
 
-/** A new canvas must not take over the links, or the name, of one that was deleted. */
-export const createCanvas = (): string => {
-  const { items } = parseStore($tw.wiki.getTiddlerText(TRASH_STORE_TITLE, ""));
+/** Says whether a new canvas would take over the name, or the links, of one that was deleted. */
+export const canvasNameTaken = (
+  wiki: Pick<typeof $tw.wiki, "filterTiddlers" | "getTiddlerText" | "tiddlerExists"> = $tw.wiki,
+): ((name: string) => boolean) => {
+  const { items } = parseStore(wiki.getTiddlerText(TRASH_STORE_TITLE, ""));
   const trashed = new Set(Object.values(items).map((item) => item.fields.title));
-  const texts = notes().map((note) => $tw.wiki.getTiddlerText(note, ""));
-  const taken = (name: string): boolean =>
-    $tw.wiki.tiddlerExists(name) || trashed.has(name) || texts.some((text) => readCanvasLinks(text, name).length > 0);
+  const texts = notes(wiki).map((note) => wiki.getTiddlerText(note, ""));
+  return (name) =>
+    wiki.tiddlerExists(name) || trashed.has(name) || texts.some((text) => readCanvasLinks(text, name).length > 0);
+};
+
+export const createCanvas = (): string => {
+  const taken = canvasNameTaken();
   let title = "Untitled";
   for (let n = 2; taken(title); n++) title = `Untitled ${n}`;
   $tw.wiki.addTiddler(new $tw.Tiddler({ title, tags: CANVAS_TAG, type: "application/json", text: "{}" }));
