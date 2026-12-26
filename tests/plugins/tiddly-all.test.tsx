@@ -2,7 +2,7 @@ import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
 import { twPutTiddler } from "../../src/lib/api";
-import { TestWiki, waitForTiddlerSynced } from "../test-utils";
+import { TestWiki, togglePreview, waitForTiddlerSynced } from "../test-utils";
 
 type LiveWiki = {
   $tw: {
@@ -39,7 +39,7 @@ describe("all integration", () => {
 
     expect(iframeQueries.queryByText("alpha")).toBeNull();
 
-    await user.click(await iframeQueries.findByText("All View Note A"));
+    await togglePreview(iframeQueries, user, "All View Note A");
     await iframeQueries.findByText("alpha", {}, { timeout: 5000 });
 
     const filterInput = await iframeQueries.findByPlaceholderText("Filter by title…");
@@ -60,16 +60,18 @@ describe("all integration", () => {
 
     const row = (name: RegExp) => iframeQueries.findByRole("button", { name });
     await row(/^Plain$/);
-    await row(/^Plan ?Work ?Tree$/);
-    const canvas = await row(/^Atlas ?Canvas$/);
-    await user.click(canvas);
-    const body = canvas.parentElement as HTMLElement;
+    const tree = await row(/^Plan$/);
+    expect(tree.parentElement?.textContent).toMatch(/^Plan ?Work ?Tree$/);
+    const canvas = await row(/^Atlas$/);
+    expect(canvas.parentElement?.textContent).toMatch(/^Atlas ?Canvas$/);
+    await togglePreview(iframeQueries, user, "Atlas");
+    const body = canvas.parentElement?.parentElement as HTMLElement;
     await waitFor(() => expect(within(body).getByRole("button", { name: "Open" })).toBeTruthy());
     expect(within(body).queryByText(/1,2/)).toBeNull();
 
     await user.click(iframeQueries.getByRole("button", { name: "Tree" }));
     await waitFor(() => expect(iframeQueries.queryByText("Atlas")).toBeNull());
-    await row(/^Plan ?Work ?Tree$/);
+    await row(/^Plan$/);
   });
 
   it("shows the chosen tag chips as pressed, and clears all filters at once", async () => {

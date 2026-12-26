@@ -2,7 +2,7 @@ import { fireEvent, render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
 import { twPutTiddler } from "../src/lib/api";
-import { openTitles, TestWiki } from "./test-utils";
+import { openTitles, TestWiki, togglePreview } from "./test-utils";
 
 type Fields = Record<string, string | string[]>;
 type PreviewWidget = { children: unknown[]; parentWidget: unknown };
@@ -161,7 +161,7 @@ describe("links and buttons in rendered blocks", () => {
     await twPutTiddler("Linking", { text: "Read [[Target]] next" });
 
     await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
-    await user.click(await iframeQueries.findByText("Linking", { selector: ".tiddly-all-manager *" }));
+    await togglePreview(iframeQueries, user, "Linking");
     await user.click(await iframeQueries.findByRole("link", { name: "Target" }));
 
     await waitFor(() => expect(openTitles(iframeDoc)[0]).toBe("Target"));
