@@ -235,7 +235,10 @@ pub(crate) fn run_round(
         Ok(())
     })?;
     if !allow_many_deletes && too_many(missing, known.len()) {
-        return Err(RoundError::ManyDeletes(missing));
+        return Err(RoundError::ManyDeletes {
+            count: missing,
+            in_wiki: false,
+        });
     }
 
     let found = remote.changes(cursor.as_deref(), &known)?;
@@ -252,7 +255,10 @@ pub(crate) fn run_round(
     let gone = |change: &&Change| matches!(change, Change::Gone(id) if known.contains_key(id));
     let gone = changes.iter().filter(gone).count();
     if !allow_many_deletes && too_many(gone, known.len()) {
-        return Err(RoundError::ManyDeletes(gone));
+        return Err(RoundError::ManyDeletes {
+            count: gone,
+            in_wiki: true,
+        });
     }
 
     let mut report = Report::default();

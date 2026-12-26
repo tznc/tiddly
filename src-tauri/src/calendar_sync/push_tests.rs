@@ -67,7 +67,13 @@ fn many_deletions_wait_for_the_user() {
     device.sync(&cloud);
     device.wiki.borrow_mut().0.clear();
     let round = |allow| run_round(&device, &cloud, &device.calendar, allow);
-    assert_eq!(round(false), Err(RoundError::ManyDeletes(6)));
+    assert_eq!(
+        round(false),
+        Err(RoundError::ManyDeletes {
+            count: 6,
+            in_wiki: false
+        })
+    );
     assert_eq!(cloud.events().len(), 6);
     assert_eq!(round(true).unwrap().pushed, 6);
     assert!(cloud.events().is_empty());

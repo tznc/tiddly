@@ -101,8 +101,12 @@ pub(crate) type Step<'a> = dyn FnMut(&mut dyn Notes, &Connection) -> AppResult<(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RoundError {
     SignedOut,
-    /// The round would delete this many events. It runs once the user agrees.
-    ManyDeletes(usize),
+    /// The round would delete this many. It runs once the user agrees.
+    ManyDeletes {
+        count: usize,
+        /// Whether it would delete notes rather than events of the calendar.
+        in_wiki: bool,
+    },
     Failed(String),
 }
 

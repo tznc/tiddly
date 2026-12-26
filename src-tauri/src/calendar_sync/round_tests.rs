@@ -241,7 +241,13 @@ pub(super) fn events_that_all_vanish_wait_for_the_user() {
     device.sync(&cloud);
     (0..6).for_each(|id: i32| cloud.remove(&id.to_string()));
     let round = |allow| run_round(&device, &cloud, &device.calendar, allow);
-    assert_eq!(round(false), Err(RoundError::ManyDeletes(6)));
+    assert_eq!(
+        round(false),
+        Err(RoundError::ManyDeletes {
+            count: 6,
+            in_wiki: true
+        })
+    );
     assert_eq!(device.titles().len(), 6);
     assert_eq!(round(true).unwrap().pulled, 6);
     assert!(device.titles().is_empty());

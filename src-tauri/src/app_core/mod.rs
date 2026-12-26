@@ -694,19 +694,6 @@ impl AppCore {
             .ok_or_else(|| "This wiki is not open.".to_string())
     }
 
-    /// The windows that show the wiki in the folder `root`.
-    pub(crate) fn windows_showing(&self, root: &str) -> Vec<String> {
-        self.window_wiki
-            .iter()
-            .filter(|(_, id)| {
-                self.wiki_stores
-                    .get(*id)
-                    .is_some_and(|store| store.wiki_root().display().to_string() == root)
-            })
-            .map(|(window, _)| window.clone())
-            .collect()
-    }
-
     pub(crate) fn wiki_store_by_id(&self, id: &str) -> AppResult<&WikiStore> {
         self.wiki_stores
             .get(id)
