@@ -597,7 +597,9 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
       })}
 
       {activeCount === 0 && groups.upcoming.length === 0 && deadlines.length === 0 && (
-        <p className="text-sm text-muted-foreground">No reminders. Add one above.</p>
+        <p className="text-sm text-muted-foreground">
+          No reminders. Add one above. Tiddly does not send notifications yet.
+        </p>
       )}
 
       {groups.completed.length > 0 && (
