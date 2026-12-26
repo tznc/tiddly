@@ -65,6 +65,7 @@ import { askFor, InsertDialog } from "./insert-dialog";
 import { ListNesting } from "./list-nesting";
 import { EmbedBlock } from "./markdown-embed";
 import { BabelCodeBlock } from "./babel-codeblock-view";
+import { PasteMarkdown, readPasted, WIKITEXT_MARKS } from "./paste-markdown";
 import { selectTitle } from "./title-editor";
 
 declare const $tw: UnwrittenNoteTw & {
@@ -547,8 +548,10 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
 }
 
 // tiptap-markdown drops a line break after formatting, which joins the words on both sides.
-const softBreakAsSpace = (md: { renderer: { rules: Record<string, () => string> } }) => {
-  md.renderer.rules.softbreak = () => " ";
+// A paste turns `breaks` on: pasted lines stay lines.
+type SoftBreakRule = (tokens: unknown, index: number, options: { breaks: boolean }) => string;
+const softBreakAsSpace = (md: { renderer: { rules: Record<string, SoftBreakRule> } }) => {
+  md.renderer.rules.softbreak = (_tokens, _index, { breaks }) => (breaks ? "<br>" : " ");
 };
 const SoftBreaksAsSpaces = Extension.create({
   name: "softBreaksAsSpaces",
@@ -575,20 +578,34 @@ const SelectedDividers = Extension.create({
   ],
 });
 
+/** What a Markdown note is made of. */
+const markdownContent = (tiddlerTitle: string): Extensions => [
+  // Markdown has no underline: the note would lose it on save.
+  StarterKit.configure({ codeBlock: false, underline: false, link: { openOnClick: false, autolink: true } }),
+  BabelCodeBlock.configure({ title: tiddlerTitle }),
+  TaskList,
+  TaskItem.configure({ nested: true }),
+  // As a block of its own, an image is saved on the same line as the block after it.
+  Image.configure({ inline: true }),
+  TableKit.configure({ table: { resizable: false } }),
+  Placeholder.configure({ placeholder: "Type '/' for commands" }),
+  Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
+  SoftBreaksAsSpaces,
+];
+
+/** Reads Markdown pasted into a wikitext note. No embeds: `{{Title}}` stays as wikitext has it. */
+const markdownToHtml = (tiddlerTitle: string) => (text: string) => {
+  const reader = new TiptapEditor({ element: null, extensions: markdownContent(tiddlerTitle) });
+  const html = readPasted(reader.storage, text);
+  reader.destroy();
+  return html;
+};
+
 export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensions =>
   markdown
     ? [
-        // Markdown has no underline: the note would lose it on save.
-        StarterKit.configure({ codeBlock: false, underline: false, link: { openOnClick: false, autolink: true } }),
-        BabelCodeBlock.configure({ title: tiddlerTitle }),
-        TaskList,
-        TaskItem.configure({ nested: true }),
-        // As a block of its own, an image is saved on the same line as the block after it.
-        Image.configure({ inline: true }),
-        TableKit.configure({ table: { resizable: false } }),
-        Placeholder.configure({ placeholder: "Type '/' for commands" }),
-        Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
-        SoftBreaksAsSpaces,
+        ...markdownContent(tiddlerTitle),
+        PasteMarkdown,
         EmbedBlock,
         SelectedDividers,
         ListNesting,
@@ -612,6 +629,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         TableKit.configure({ table: { resizable: false } }),
         Placeholder.configure({ placeholder: "Type '/' for commands" }),
         ...wikitextExtensions(tiddlerTitle),
+        PasteMarkdown.configure({ toHtml: markdownToHtml(tiddlerTitle), keep: WIKITEXT_MARKS }),
         SelectedDividers,
         ListNesting,
         TitleKey,
