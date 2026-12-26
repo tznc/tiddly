@@ -131,7 +131,7 @@ const readDraft = once((fields: Record<string, unknown>) =>
  * that came under the same tag. A draft must not replace it or delete it.
  */
 export const foreignName = (pack: Fields | undefined) =>
-  pack && !readWorkshopPack(pack) ? pack.name || pack.title : null;
+  pack && !readPack(pack) ? pack.name || pack.title : null;
 
 /** The text of the saved draft, or undefined when there is none. */
 export const savedDraft = (wiki: DraftWiki, slug: string) =>
