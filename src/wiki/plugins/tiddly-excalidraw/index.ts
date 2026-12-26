@@ -81,10 +81,12 @@ const openEditor = (doc: Document, title: string): void => {
     write: (text) => writeText(title, text),
   });
   window.addEventListener(SAVE_NOW_EVENT, session.save);
+  window.addEventListener("beforeunload", session.unload);
   // Every way out but Cancel keeps the changes.
   const close = () => {
     if (closeOpenEditor !== close) return;
     window.removeEventListener(SAVE_NOW_EVENT, session.save);
+    window.removeEventListener("beforeunload", session.unload);
     session.save();
     unmount();
     overlay.remove();

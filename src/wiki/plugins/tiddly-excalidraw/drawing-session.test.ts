@@ -80,19 +80,22 @@ describe("createDrawingSession", () => {
     expect(session.changed()).toBe(false);
   });
 
-  it("discard writes nothing afterwards", () => {
+  it("discard writes nothing more, and puts the text back after a save", () => {
     const session = makeAfterFirstInput();
     session.change(scene("a", "b"));
+    session.save();
     session.discard();
     session.save();
-    expect(write).not.toHaveBeenCalled();
+    expect(stored).toBe(oldDrawing);
+    expect(write).toHaveBeenCalledTimes(2);
   });
 
-  it("discard puts the text back when a save happened while the editor was open", () => {
+  it("on unload, saves a change and asks to stay", () => {
     const session = makeAfterFirstInput();
     session.change(scene("a", "b"));
-    session.save();
-    session.discard();
-    expect(stored).toBe(oldDrawing);
+    const event = new Event("beforeunload", { cancelable: true });
+    session.unload(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(ids(stored)).toEqual(["a", "b"]);
   });
 });

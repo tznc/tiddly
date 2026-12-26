@@ -64,6 +64,13 @@ type: text/css
   background: var(--background);
 }
 
+/* A narrow window has Cancel and Save under the toolbar, so the hint goes below them. */
+@media (width < 560px) {
+  .tiddly-excalidraw-editor .excalidraw--mobile .HintViewer {
+    margin-top: 3.5rem;
+  }
+}
+
 .tiddly-excalidraw-editor {
   width: 100%;
   height: 100%;

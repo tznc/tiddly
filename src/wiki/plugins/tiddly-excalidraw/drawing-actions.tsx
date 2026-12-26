@@ -1,4 +1,4 @@
-import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { Save } from "lucide-react";
 import { type RefObject, useEffect, useRef } from "react";
 import { Button } from "../components/ui/button";
@@ -7,25 +7,9 @@ import { Button } from "../components/ui/button";
 const OPEN_LAYERS = ".excalidraw-modal-container, .excalidraw-eye-dropper-backdrop, .dropdown-menu, .context-menu";
 const TYPING = "textarea, [contenteditable=true], input:not([type=radio], [type=checkbox])";
 
-/** The part of Excalidraw's app state that says whether Escape has work to do. */
-interface EscapeState {
-  openMenu: unknown;
-  openPopup: unknown;
-  openDialog: unknown;
-  contextMenu: unknown;
-  editingTextElement: unknown;
-  editingLinearElement: unknown;
-  croppingElementId: unknown;
-  newElement: unknown;
-  multiElement: unknown;
-  activeTool: { type: string };
-  selectedElementIds: object;
-  openSidebar: unknown;
-}
-
 /** `excalidraw` leaves the key to Excalidraw; `cancel` means nothing in the editor wants it. */
 const escapeAction = (
-  state: EscapeState,
+  state: AppState,
   target: Element,
   doc: Document,
 ): "excalidraw" | "deselect" | "close-sidebar" | "cancel" => {
@@ -91,8 +75,11 @@ export const useDrawingActions = ({
         api.current.updateScene({
           appState: { selectedElementIds: {}, selectedGroupIds: {}, editingGroupId: null, selectedLinearElement: null },
         });
-      } else if (action === "close-sidebar") api.current.updateScene({ appState: { openSidebar: null } });
-      else if (!event.repeat) cancel();
+      } else if (action === "close-sidebar") {
+        api.current.updateScene({ appState: { openSidebar: null } });
+        // Focus in the panel goes to the body, where Excalidraw's shortcuts do nothing.
+        document.querySelector<HTMLElement>(".excalidraw-container")?.focus();
+      } else if (!event.repeat) cancel();
     };
     const inputs = ["keydown", "pointerdown", "click", "paste", "drop"];
     for (const type of inputs) document.addEventListener(type, onInteract, true);
@@ -105,8 +92,8 @@ export const useDrawingActions = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
-    // A phone has no room beside the toolbar, so the buttons go under it.
-    <div className="flex gap-2 max-[500px]:fixed max-[500px]:top-17 max-[500px]:left-2">
+    // A narrow window has no room beside the toolbar, so the buttons go under it.
+    <div className="flex gap-2 max-[560px]:fixed max-[560px]:top-17 max-[560px]:left-2">
       <Button title="Cancel (Esc)" aria-keyshortcuts="Escape" onClick={cancel}>
         Cancel
       </Button>

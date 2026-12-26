@@ -83,13 +83,6 @@ describe("useDrawingActions", () => {
     expect(props.onSave).toHaveBeenCalledTimes(1);
   });
 
-  it("cancels on the button and on Escape", async () => {
-    await act(async () => button("Cancel").click());
-    await escape();
-    expect(props.onCancel).toHaveBeenCalledTimes(2);
-    expect(props.onSave).not.toHaveBeenCalled();
-  });
-
   it.each([
     "openMenu",
     "openPopup",
@@ -114,6 +107,9 @@ describe("useDrawingActions", () => {
   });
 
   it("first drops a selection or a tool, then closes the library, then cancels", async () => {
+    const canvas = document.body.appendChild(document.createElement("div"));
+    canvas.className = "excalidraw-container";
+    canvas.tabIndex = 0;
     state = { ...idle, selectedElementIds: { a: true }, openSidebar: { name: "default" } };
     await escape();
     expect(api.setActiveTool).toHaveBeenCalledWith({ type: "selection" });
@@ -123,16 +119,17 @@ describe("useDrawingActions", () => {
     state = { ...idle, openSidebar: { name: "default" } };
     await escape();
     expect(api.updateScene).toHaveBeenLastCalledWith({ appState: { openSidebar: null } });
+    expect(document.activeElement).toBe(canvas);
     expect(props.onCancel).not.toHaveBeenCalled();
     state = { ...idle };
     await escape();
     expect(props.onCancel).toHaveBeenCalledTimes(1);
   });
 
-  it("ignores its keys while Cancel is still asking", async () => {
+  it("cancels on the button and Escape, and ignores its keys while Cancel is still asking", async () => {
     let answer = () => {};
     props.onCancel.mockImplementationOnce(() => new Promise<void>((resolve) => (answer = resolve)));
-    await escape();
+    await act(async () => button("Cancel").click());
     await escape();
     await press({ key: "Enter", ctrlKey: true });
     expect(props.onCancel).toHaveBeenCalledTimes(1);

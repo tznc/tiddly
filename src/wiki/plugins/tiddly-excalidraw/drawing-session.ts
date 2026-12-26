@@ -44,5 +44,11 @@ export const createDrawingSession = ({ read, write }: DrawingSessionOptions) => 
     if (written !== null && read() === written) write(original);
   };
 
-  return { change, touch, changed, save, discard };
+  /** A closing tab runs no other save. Asking to stay gives the syncer time to store this one. */
+  const unload = (event: Event): void => {
+    if (changed()) event.preventDefault();
+    save();
+  };
+
+  return { change, touch, changed, save, discard, unload };
 };
