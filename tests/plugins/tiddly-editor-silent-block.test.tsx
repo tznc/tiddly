@@ -11,8 +11,7 @@ type Tw = {
   };
 };
 
-/** jsdom has no layout: an element is as high as it has text. */
-const fakeLayout = (win: Window) => {
+const giveElementsWithTextAHeight = (win: Window) => {
   const view = win as unknown as typeof globalThis;
   Object.defineProperty(view.HTMLElement.prototype, "offsetHeight", {
     configurable: true,
@@ -43,7 +42,7 @@ describe("a block that shows nothing", () => {
     wiki = new TestWiki();
     const { iframeBody, iframeWin, user } = await wiki.open();
     const tw = (iframeWin as unknown as { $tw: Tw }).$tw;
-    fakeLayout(iframeWin);
+    giveElementsWithTextAHeight(iframeWin);
     const text = [
       "Top.",
       "<div>\n\n</div>",
