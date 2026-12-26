@@ -29,6 +29,7 @@ If the wiki already has notes with that name when you link the calendar, Tiddly 
 Tiddly syncs a wiki every two minutes while the wiki is open in a window. **Sync now** syncs at once.
 
 - If both sides change different fields of an event, both changes stay. If both change the same field, the calendar's value stays. [History](../reference/plugins/tiddly-history.md) keeps the other one.
+- Text that you write stays as you wrote it. Text that changes in the calendar arrives as plain text.
 - If one side deletes an event that the other side changed, the event stays.
 - If a sync would delete five or more events, and more than half of the calendar, it stops and asks you first.
 - If you copy an event note, the copy stays in the wiki. To send it too, remove its `calendar-uid` field.
