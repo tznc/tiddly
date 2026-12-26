@@ -155,6 +155,34 @@ describe("a Markdown paragraph of several lines that goes into a code block", ()
   });
 });
 
+describe("a break at the edge of something", () => {
+  it.each([
+    ["bold", "**ab**\ncd"],
+    ["italic", "*ab*\ncd"],
+    ["strike", "~~ab~~\ncd"],
+  ])("ends %s before the break", (mark, text) => {
+    load("ab\ncd");
+    editor.commands.setTextSelection({ from: at("ab"), to: at("ab") + 3 });
+    editor.commands.toggleMark(mark);
+    expect(saved()).toBe(text);
+    expect(open(text)?.text).toBe(text);
+  });
+
+  it("starts bold after the break", () => {
+    load("ab\ncd");
+    editor.commands.setTextSelection({ from: at("cd") - 1, to: at("cd") + 2 });
+    editor.commands.toggleBold();
+    expect(saved()).toBe("ab\n**cd**");
+  });
+
+  it("ends a link before the break", () => {
+    load("ab\ncd");
+    editor.commands.setTextSelection({ from: at("ab"), to: at("ab") + 3 });
+    editor.commands.setLink({ href: "https://a.test" });
+    expect(saved()).toBe("[ab](https://a.test)\ncd");
+  });
+});
+
 describe("citations over two lines", () => {
   it("are found as one", () => {
     load("[@doe;\n@roe]");
