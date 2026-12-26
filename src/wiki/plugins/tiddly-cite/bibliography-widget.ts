@@ -34,7 +34,7 @@ class BibliographyWidget extends BaseWidget {
     this.computeAttributes();
     this.execute();
     const wiki = this.wiki as TwWiki;
-    const container = document.createElement("div");
+    const container = this.document.createElement("div");
     container.className = "tiddly-bibliography";
     parent.insertBefore(container, nextSibling);
     this.domNodes.push(container);
@@ -52,7 +52,7 @@ class BibliographyWidget extends BaseWidget {
       this.renderChildren(container, null);
     };
     const api = citeBridge();
-    if (!api?.cite_render) {
+    if (!api?.cite_render || this.document.isTiddlyWikiFakeDom) {
       showCached();
       return;
     }

@@ -28,7 +28,6 @@ export interface PluginProps {
 declare const $tw: { Tiddler: new (...fields: unknown[]) => unknown };
 
 interface Host extends TwWidget {
-  document?: Document & { isTiddlyWikiFakeDom?: boolean };
   parseTreeNode?: { tag?: string };
   attributes: Record<string, string>;
   wiki: {

@@ -9,7 +9,11 @@ import { TestWiki } from "./test-utils";
 
 type IframeTw = {
   $tw: {
-    wiki: { addTiddler(fields: Record<string, string>): void; getTiddlerText(title: string): string | undefined };
+    wiki: {
+      addTiddler(fields: Record<string, string>): void;
+      getTiddlerText(title: string): string | undefined;
+      renderText(outputType: string, textType: string, text: string): string;
+    };
   };
 };
 
@@ -96,4 +100,45 @@ describe("markdown storage setting", () => {
     expect(existsSync(join(dir, "Rich.tid"))).toBe(true);
     await waitFor(() => expect(existsSync(join(dir, "GettingStarted.md"))).toBe(true));
   }, 30000);
+
+  it("keeps saving after a note whose rendering needs a widget", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeWin } = await wiki.open();
+    const tw = (iframeWin as unknown as IframeTw).$tw;
+    const dir = wiki.tiddlersDir;
+    const saved = (title: string) => existsSync(join(dir, `${title}.md`)) || existsSync(join(dir, `${title}.tid`));
+
+    act(() => tw.wiki.addTiddler({ title: "$:/config/tiddly/MarkdownStorage", text: "yes" }));
+    for (const [title, text] of [
+      ["Plain", "just ''text''"],
+      ["Mention", "ping @alice today"],
+      ["Later", "saved after"],
+    ]) {
+      act(() => tw.wiki.addTiddler({ title, text }));
+      await waitFor(() => expect(saved(title)).toBe(true), { timeout: 10000 });
+    }
+  }, 40000);
+
+  it.each([
+    ["ping @alice today", "ping @alice today"],
+    ["<$tiddly-bullets-outline/>", "Bullet outline"],
+    ['<$excalidraw tiddler="Sketch"/>', "Drawing: Sketch"],
+    ['<$tiddly-bibliography filter="Essay"/>', "Lee, A. (2020)"],
+  ])(
+    "renders %s in the fake DOM",
+    async (source, words) => {
+      render(<App />);
+      wiki = new TestWiki();
+      const { iframeWin } = await wiki.open();
+      const tw = (iframeWin as unknown as IframeTw).$tw;
+      tw.wiki.addTiddler({ title: "Essay", text: "See [@lee2020]." });
+      tw.wiki.addTiddler({ title: "@lee2020", "cite-entry": "Lee, A. (2020)" });
+
+      const html = tw.wiki.renderText("text/html", "text/vnd.tiddlywiki", source);
+
+      expect(html.replace(/<[^>]+>/g, "")).toContain(words);
+    },
+    30000,
+  );
 });

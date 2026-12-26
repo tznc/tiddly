@@ -265,8 +265,13 @@ type PendingSaveEntry = {
   /** Applies each `tiddly-save-transform` module (e.g. Markdown storage) to the fields sent to disk. */
   function applySaveTransforms(title: string, fields: TwFields, wiki: Wiki): TwFields {
     let result = fields;
-    $tw.modules?.forEachModuleOfType("tiddly-save-transform", (_moduleTitle, mod) => {
-      result = mod.transform?.(title, result, wiki) ?? result;
+    $tw.modules?.forEachModuleOfType("tiddly-save-transform", (moduleTitle, mod) => {
+      // A transform that throws must not leave the note unsaved, which also stops every later save.
+      try {
+        result = mod.transform?.(title, result, wiki) ?? result;
+      } catch (error) {
+        console.warn(`[tiddly:adaptor] ${moduleTitle} failed, so "${title}" is saved as it is`, error);
+      }
     });
     return result;
   }

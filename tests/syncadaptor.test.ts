@@ -299,6 +299,28 @@ describe("syncadaptor saveTiddler", () => {
     vi.useRealTimers();
   });
 
+  it("saves a note as it is when a tiddly-save-transform module throws, and goes on saving", async () => {
+    vi.useFakeTimers();
+    const bridge = makeBridge();
+    const failing: SaveTransform = (title) => {
+      if (title === "Broken") throw new Error("widget failed");
+      return null;
+    };
+    const AdaptorClass = evalAdaptor(bridge, undefined, [failing]);
+    const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
+    const done = vi.fn();
+
+    adaptor.saveTiddler({ fields: { title: "Broken", text: "''b''" } }, done);
+    adaptor.saveTiddler({ fields: { title: "Later", text: "x" } }, done);
+    await vi.advanceTimersByTimeAsync(800);
+
+    const saved = Object.fromEntries(bridge.tw_put_tiddler.mock.calls as [string, Record<string, string>][]);
+    expect(saved.Broken).toMatchObject({ text: "''b''" });
+    expect(saved.Later).toMatchObject({ text: "x" });
+    expect(done).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+  });
+
   it("coalesces rapid saves per title and only flushes latest fields", async () => {
     vi.useFakeTimers();
     const bridge = makeBridge();

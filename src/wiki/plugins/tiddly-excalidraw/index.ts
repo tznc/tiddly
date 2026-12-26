@@ -163,6 +163,14 @@ class ExcalidrawWidget extends BaseWidget {
     this.parentDomNode = parent;
     this.computeAttributes();
     this.execute();
+    // TiddlyWiki's fake DOM cannot hold the live preview.
+    if (this.document.isTiddlyWikiFakeDom) {
+      const summary = this.document.createElement("div");
+      summary.textContent = this.title ? `Drawing: ${this.title}` : "Drawing";
+      parent.insertBefore(summary, nextSibling);
+      this.domNodes.push(summary);
+      return;
+    }
     const doc = parent.ownerDocument;
     const container = doc.createElement("div");
     container.className = "tiddly-excalidraw";

@@ -2,6 +2,8 @@ export interface TwWidget {
   parentDomNode: Element | null;
   domNodes: Node[];
   wiki: unknown;
+  /** The document this widget renders into. `renderText` gives TiddlyWiki's fake DOM, which lacks most DOM APIs. */
+  document: Document & { isTiddlyWikiFakeDom?: boolean };
   initialise(parseTreeNode: unknown, options: unknown): void;
   computeAttributes(): Record<string, boolean>;
   execute(): void;

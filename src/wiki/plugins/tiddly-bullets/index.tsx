@@ -27,6 +27,7 @@ interface WidgetInstance {
   execute(): void;
   domNodes: Element[];
   parentDomNode?: Element | null;
+  document: Document & { isTiddlyWikiFakeDom?: boolean };
 }
 
 function BulletsOutlineWidget(this: WidgetInstance & { __root?: Root }, parseTreeNode: unknown, options: unknown) {
@@ -43,9 +44,14 @@ BulletsOutlineWidget.prototype.render = function (
   this.computeAttributes();
   this.execute();
   const rootTitle = String(this.getVariable?.("currentTiddler") ?? "");
-  const container = document.createElement("div");
+  const container = this.document.createElement("div");
   parent.insertBefore(container, nextSibling);
   this.domNodes.push(container);
+  // React cannot mount into TiddlyWiki's fake DOM.
+  if (this.document.isTiddlyWikiFakeDom) {
+    container.textContent = "Bullet outline";
+    return;
+  }
   if (!rootTitle) return;
   this.__root = createRoot(container);
   this.__root.render(<OutlineView rootTitle={rootTitle} />);
