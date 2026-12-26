@@ -37,7 +37,7 @@ export const notesCiting = (url: string): CitingNote[] => {
 };
 
 /** False for a drawing, JSON and the like, which text added at the end would break. */
-const takesText = (title: string): boolean => {
+export const takesText = (title: string): boolean => {
   const fields = $tw.wiki.getTiddler($tw.wiki.findDraft(title) ?? title)?.fields;
   return /^(text\/|$)/.test(String(fields?.type ?? ""));
 };
