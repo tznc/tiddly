@@ -89,5 +89,15 @@
    "no WebKit/phone check"
   ],
   "merge_first": null
+ },
+ "all-remembers-filter": {
+  "pr": 1109,
+  "html": "results/decisions-search-and-all/html/1109-all-keeps-filter.html",
+  "verdict": "pass",
+  "open": [
+   "no WebKit/phone or real wiki switch check",
+   "found on main: expanding a row in All rewrites the note on disk (loadNoteBody)"
+  ],
+  "merge_first": null
  }
 }
