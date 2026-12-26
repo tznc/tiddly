@@ -217,6 +217,81 @@ describe("text/x-org parser", () => {
     expect(render(tw, source)).toContain(`<pre class="tiddly-org-raw">${source}</pre>`);
   });
 
+  it("draws nothing for blank lines, comments and comment blocks", () => {
+    const html = render(
+      tw,
+      "#+TITLE: T\n\n# note to self\n\n* H\n:LOGBOOK:\nx\n:END:\n\n#+BEGIN_COMMENT\nhidden\n#+END_COMMENT\n\n- one\n\n- two\n\ntext\n",
+    );
+    expect(html).not.toContain("tiddly-org-raw");
+    expect(html).not.toContain("hidden");
+    expect(html.match(/<li>/g)).toHaveLength(2);
+    expect(html).not.toContain("<p></p>");
+  });
+
+  it("shows links on their own line as links, and image links as images", () => {
+    tw.wiki.addTiddler({ title: "here.png", type: "image/png", text: "iVBORw0KGgo=" });
+    const html = render(
+      tw,
+      "[[file:here.png]]\n\n[[file:gone.png]] after\n\n[[https://example.invalid/a.png]]\n\n[[https://example.invalid/b.png][words]]\n",
+    );
+    expect(html).not.toContain("tiddly-org-raw");
+    expect(html).toContain('src="data:image/png;base64,iVBORw0KGgo="');
+    expect(html).toMatch(/<a class="tc-tiddlylink[^"]*" href="#gone.png">gone.png<\/a> after/);
+    expect(html).toContain('src="https://example.invalid/a.png"');
+    expect(html).toMatch(/<a class="tc-tiddlylink-external" href="https:\/\/example.invalid\/b.png"[^>]*>words<\/a>/);
+  });
+
+  it("renders centred and verse blocks", () => {
+    const html = render(
+      tw,
+      "#+BEGIN_CENTER\nin the *middle*\n#+END_CENTER\n#+BEGIN_VERSE\n  *Roses* are red,\n\n    - violets /blue/\n#+END_VERSE\n",
+    );
+    expect(html).not.toContain("tiddly-org-raw");
+    expect(html).toMatch(/<div class="tiddly-org-center"><p>in the <strong>middle<\/strong><\/p><\/div>/);
+    expect(html).toContain(
+      '<p class="tiddly-org-verse"><strong>Roses</strong> are red,\n\n  - violets <em>blue</em></p>',
+    );
+  });
+
+  it.each(["", "# -*- mode: org -*-\n\n"])("folds the property drawer of the file, after %j", (before) => {
+    const html = render(tw, `${before}:PROPERTIES:\n:ID: r1\n:END:\n#+TITLE: Roses\nBody.\n`);
+    expect(html).toContain(
+      '<details class="tiddly-org-drawer"><summary>PROPERTIES</summary><pre>:ID: r1</pre></details><p>Body.',
+    );
+    expect(html).not.toContain("<p>:ID:");
+  });
+
+  it("links mail and web addresses, and shows other schemes as text", () => {
+    const html = render(
+      tw,
+      "[[mailto:a@example.invalid][mail]] [[mailto:b@example.invalid]] [[javascript:alert(1)][run]] [[ftp://example.invalid/f]]",
+    );
+    expect(html).toContain('href="mailto:a@example.invalid"');
+    expect(html).toContain('href="mailto:b@example.invalid"');
+    expect(html).not.toContain('href="javascript');
+    expect(html).not.toContain('href="//');
+    expect(html).toContain('<span title="javascript:alert(1)">run</span>');
+    expect(html).toContain(">ftp://example.invalid/f</span>");
+  });
+
+  it("links bare and angle-bracket web addresses, but not in code or link labels", () => {
+    const html = render(
+      tw,
+      "See https://example.invalid/a_(b)_c?q=1&r=2. Or <http://example.invalid/x y> (at https://example.invalid/p)\n" +
+        "*bold https://example.invalid/bold* =https://example.invalid/code= [[https://example.invalid/l][https://example.invalid/label]]\n",
+    );
+    const hrefs = [...html.matchAll(/href="([^"]*)"/g)].map((match) => match[1]);
+    expect(hrefs).toEqual([
+      "https://example.invalid/a_(b)_c?q=1&amp;r=2",
+      "http://example.invalid/x y",
+      "https://example.invalid/p",
+      "https://example.invalid/bold",
+      "https://example.invalid/l",
+    ]);
+    expect(html).toContain("<code>https://example.invalid/code</code>");
+    expect(html).not.toContain("&lt;http");
+  });
+
   it("keeps unknown elements as raw source", () => {
     const html = render(tw, "#+BEGIN_FOO\nsome *raw* text\n#+END_FOO\n");
     expect(html).toContain('<pre class="tiddly-org-raw">#+BEGIN_FOO\nsome *raw* text\n#+END_FOO</pre>');

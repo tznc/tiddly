@@ -113,6 +113,12 @@ type: text/css
 .tiddly-org-body .tiddly-org-drawer pre {
   margin: 0.25rem 0;
 }
+.tiddly-org-body .tiddly-org-center {
+  text-align: center;
+}
+.tiddly-org-body .tiddly-org-verse {
+  white-space: pre-wrap;
+}
 .tiddly-org-body blockquote {
   padding-left: 0.75rem;
   border-left: 3px solid color-mix(in srgb, currentColor 25%, transparent);
