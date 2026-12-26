@@ -7,7 +7,7 @@ use tempfile::TempDir;
 use super::event::{EventData, When};
 use super::local::WikiSide;
 use super::round::run_round;
-use super::round_tests::Cloud;
+use super::round_tests::{event, Cloud};
 use super::sides::{LocalSide, Report};
 use super::store::{add_calendar, init_schema, remove_calendar, Calendar};
 use crate::app_core::{AppCore, PlatformMode};
@@ -25,15 +25,15 @@ fn tea() -> EventData {
     }
 }
 
-struct App {
-    core: CoreLock,
-    calendar: Calendar,
+pub(super) struct App {
+    pub core: CoreLock,
+    pub calendar: Calendar,
     _dir: TempDir,
 }
 
 /// The app with one wiki open and one calendar linked to it. `marker` makes the folder a vault or
 /// a graph.
-fn app(marker: Option<&str>) -> App {
+pub(super) fn app(marker: Option<&str>) -> App {
     let dir = tempfile::tempdir().unwrap();
     let wiki = dir.path().join("wiki");
     fs::create_dir_all(marker.map_or(wiki.clone(), |marker| wiki.join(marker))).unwrap();
@@ -76,10 +76,16 @@ impl App {
         let mut core = self.core.lock().unwrap();
         core.reload_and_record_external_edits("main").unwrap();
     }
-    fn note(&self, title: &str) -> Option<TwFields> {
+    pub fn note(&self, title: &str) -> Option<TwFields> {
         let core = self.core.lock().unwrap();
         let store = core.wiki_store_for_invocation("main").unwrap();
         store.get_tiddler(title).ok()
+    }
+    pub fn add(&self, title: &str) {
+        let note = event(title).new_note("lunch@tiddly.local", "Work");
+        let mut core = self.core.lock().unwrap();
+        let store = core.wiki_store_for_invocation_mut("main").unwrap();
+        store.save_tiddler(title, note).unwrap();
     }
     fn edit(&self, title: &str, name: &str, value: &str) {
         let mut fields = self.note(title).unwrap();
