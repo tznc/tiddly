@@ -78,20 +78,26 @@ export const loadHistoryVersionFields = async (title: string, versionId: number)
  * Restores `title` to `versionId` through the bridge (which re-saves through the normal
  * save path server-side, so the restore itself becomes a new history entry) and then pulls
  * the resulting fields back into the in-memory `$tw.wiki` so the wiki reflects it immediately
- * instead of waiting on the syncer's next poll.
+ * instead of waiting on the syncer's next poll. False means that the restore was saved but the
+ * note on screen could not be updated.
  */
-export const restoreHistoryVersion = async (title: string, versionId: number): Promise<void> => {
+export const restoreHistoryVersion = async (title: string, versionId: number): Promise<boolean> => {
   const bridge = requireHistoryBridge();
   await bridge.history_restore_version(title, versionId);
-  const fetched = await bridge.tw_get_tiddler(title);
-  const existing = $tw.wiki.getTiddler(title);
-  $tw.wiki.addTiddler(new $tw.Tiddler({ title }, existing, fetched));
+  try {
+    const fetched = await bridge.tw_get_tiddler(title);
+    const existing = $tw.wiki.getTiddler(title);
+    $tw.wiki.addTiddler(new $tw.Tiddler({ title }, existing, fetched));
+    return true;
+  } catch (error) {
+    console.error(error);
+    return false;
+  }
 };
 
-const historyErrorMessage = (prefix: string, error: unknown): string => {
-  if (error instanceof Error && error.message) return `${prefix}: ${error.message}`;
-  return `${prefix}: ${String(error)}`;
-};
+const VERSION_ERROR = "Could not load this version. Pick it again or choose another.";
+const RESTORE_ERROR = "Could not restore this version. Try again.";
+const STALE_NOTE_ERROR = "Restored, but the note on screen is out of date. Reload Tiddly to see it.";
 
 /** TW timestamps are UTC `YYYYMMDDHHmmssmmm`; parse to a real `Date` for display. */
 export function parseTwTimestamp(value: string): Date | null {
@@ -132,9 +138,24 @@ const SHEET_CLASSES =
 /** A rendered Markdown version looks like the note: Tailwind's reset would leave it all plain text. */
 const MARKDOWN_CLASSES = `tiddly-history-markdown max-w-none text-sm ${TEXT_STYLES} [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-foreground/3 [&_th]:px-2 [&_th]:py-1 [&_pre]:border [&_pre]:border-border [&_pre]:rounded-md [&_pre]:p-2 [&_pre]:whitespace-pre-wrap [&_pre]:break-words [&_p]:my-2`;
 
+/** A version whose text is data has no words to compare, only something to look at. */
+const isViewOnly = (type = ""): boolean =>
+  type.startsWith("image/") || type === "application/pdf" || type === "application/vnd.excalidraw+json";
+
 /** Renders `text` rich (rendered markdown) only when the version is genuinely markdown-typed;
  * code/HTML/wikitext/untyped content always shows as raw text, per `isMarkdownTiddlerType`. */
 function VersionContent({ fields }: { fields: HistoryTiddlerFields }): ReactElement {
+  const { type = "", text = "" } = fields;
+  if (type.startsWith("image/")) {
+    // SVG is stored as its source, other pictures as base64. A linked picture has only its address.
+    const data = type === "image/svg+xml" ? `,${encodeURIComponent(text)}` : `;base64,${text}`;
+    const src = fields._canonical_uri || `data:${type}${data}`;
+    return <img src={src} alt="Picture in this version" className="mx-auto max-w-full" />;
+  }
+  if (isViewOnly(type)) {
+    const kind = type === "application/pdf" ? "PDF" : "drawing";
+    return <p className="text-sm text-muted-foreground">This is a {kind}. Restore this version to see it.</p>;
+  }
   if (isMarkdownTiddlerType(fields)) {
     return <WikitextPreview type="text/x-markdown" text={fields.text ?? ""} className={MARKDOWN_CLASSES} />;
   }
@@ -291,7 +312,7 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
     [host],
   );
   const [versions, setVersions] = useState<HistoryVersionLite[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [restoringId, setRestoringId] = useState<number | null>(null);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [restoredId, setRestoredId] = useState<number | null>(null);
@@ -302,18 +323,27 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
   const [loaded, setLoaded] = useState<Record<number, HistoryTiddlerFields | Error>>({});
   const previewBox = useRef<HTMLDivElement>(null);
   const versionList = useRef<HTMLUListElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const refocus = useRef(false);
 
   const refresh = useCallback(async () => {
-    setLoadError(null);
+    setLoadFailed(false);
     try {
       const loaded = await loadHistoryVersions(title);
       setVersions(loaded);
       return loaded;
     } catch (error) {
-      setLoadError(historyErrorMessage("Failed to load history", error));
+      console.error(error);
+      setLoadFailed(true);
       return null;
     }
   }, [title]);
+
+  const showNewest = useCallback(() => {
+    void refresh().then((loaded) => {
+      if (loaded && loaded.length > 0) setSelectedId(loaded[0].id);
+    });
+  }, [refresh]);
 
   useEffect(() => {
     if (!open) return;
@@ -323,25 +353,38 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
     setSelectedId(null);
     setLoaded({});
     setTab("preview");
-    void refresh().then((loaded) => {
-      if (loaded && loaded.length > 0) setSelectedId(loaded[0].id);
-    });
-  }, [open, refresh]);
+    showNewest();
+  }, [open, showNewest]);
 
   const selectedIndex = versions?.findIndex((version) => version.id === selectedId) ?? -1;
   const selectedVersion = selectedIndex >= 0 ? (versions as HistoryVersionLite[])[selectedIndex] : null;
   const previousVersion = versions && selectedIndex >= 0 ? (versions[selectedIndex + 1] ?? null) : null;
 
-  useEffect(() => {
-    if (!open) return;
-    for (const { id } of versions ?? []) {
+  const load = useCallback(
+    (id: number) => {
       const keep = (value: HistoryTiddlerFields | Error) => setLoaded((all) => ({ ...all, [id]: value }));
       // By id, so an answer that comes late cannot land on another version.
-      void loadHistoryVersionFields(title, id).then(keep, (error: unknown) =>
-        keep(new Error(historyErrorMessage("Failed to load version", error))),
-      );
+      void loadHistoryVersionFields(title, id).then(keep, (error: unknown) => {
+        console.error(error);
+        keep(new Error(VERSION_ERROR));
+      });
+    },
+    [title],
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    for (const { id } of versions ?? []) load(id);
+  }, [open, load, versions]);
+
+  const pick = (id: number) => {
+    setSelectedId(id);
+    setRestoreError(null);
+    if (loaded[id] instanceof Error) {
+      setLoaded(({ [id]: _failed, ...rest }) => rest);
+      load(id);
     }
-  }, [open, title, versions]);
+  };
 
   const fieldsOf = (version: HistoryVersionLite | null | undefined): HistoryTiddlerFields | null => {
     const value = version ? loaded[version.id] : undefined;
@@ -350,6 +393,8 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
   const selected = selectedVersion ? loaded[selectedVersion.id] : undefined;
   const detailError = selected instanceof Error ? selected.message : null;
   const selectedFields = fieldsOf(selectedVersion);
+  const viewOnly = isViewOnly(selectedFields?.type);
+  const shownTab = viewOnly ? "preview" : tab;
   // If the earlier version cannot load, Changes shows everything as added.
   const previousFields = fieldsOf(previousVersion);
   const compared = !previousVersion || loaded[previousVersion.id] !== undefined;
@@ -387,18 +432,30 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
   // A change far down a long note would be out of view. Only the preview box scrolls.
   useEffect(() => {
     const box = previewBox.current;
-    const change = tab === "diff" ? box?.querySelector("[data-changed]") : null;
+    const change = shownTab === "diff" ? box?.querySelector("[data-changed]") : null;
     if (!box || !change) return;
     const frame = box.getBoundingClientRect();
     const mark = change.getBoundingClientRect();
     if (mark.top < frame.top || mark.bottom > frame.bottom) box.scrollTop += mark.top - frame.top - 32;
-  }, [tab, changeBlocks]);
+  }, [shownTab, changeBlocks]);
+
+  // A button that is busy drops the focus. Give it back: to Restore if it can be pressed, else to the version.
+  useEffect(() => {
+    if (restoringId !== null || !refocus.current) return;
+    refocus.current = false;
+    const box = content.current;
+    (
+      box?.querySelector<HTMLElement>("[data-restore]:enabled") ??
+      box?.querySelector<HTMLElement>('[aria-current="true"], select')
+    )?.focus();
+  }, [restoringId]);
 
   const handleRestore = async (versionId: number) => {
     setRestoringId(versionId);
     setRestoreError(null);
     try {
-      await restoreHistoryVersion(title, versionId);
+      const shown = await restoreHistoryVersion(title, versionId);
+      if (!shown) setRestoreError(STALE_NOTE_ERROR);
       setRestoredId(versionId);
       onRestored?.();
       const latest = await refresh();
@@ -411,14 +468,23 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
         if (versionList.current) versionList.current.scrollTop = 0;
       }
     } catch (error) {
-      setRestoreError(historyErrorMessage("Failed to restore version", error));
+      console.error(error);
+      setRestoreError(RESTORE_ERROR);
     } finally {
+      refocus.current = true;
       setRestoringId(null);
     }
   };
 
+  const restoreAlert = restoreError && (
+    <p role="alert" className="shrink-0 text-sm text-destructive">
+      {restoreError}
+    </p>
+  );
+
   const restoreButton = selectedVersion && (
     <Button
+      data-restore
       type="button"
       variant="ghost"
       className={phone ? "flex-1 justify-center" : undefined}
@@ -436,17 +502,22 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
 
   const detail = selectedVersion && (
     <>
-      <div className="flex shrink-0 items-center justify-between gap-2">
-        <Tabs>
-          <TabsTrigger type="button" active={tab === "preview"} onClick={() => setTab("preview")}>
-            Preview
-          </TabsTrigger>
-          <TabsTrigger type="button" active={tab === "diff"} onClick={() => setTab("diff")}>
-            Changes
-          </TabsTrigger>
-        </Tabs>
-        {!phone && restoreButton}
-      </div>
+      {!(phone && viewOnly) && (
+        <div className={`flex shrink-0 items-center gap-2 ${viewOnly ? "justify-end" : "justify-between"}`}>
+          {!viewOnly && (
+            <Tabs>
+              <TabsTrigger type="button" active={tab === "preview"} onClick={() => setTab("preview")}>
+                Preview
+              </TabsTrigger>
+              <TabsTrigger type="button" active={tab === "diff"} onClick={() => setTab("diff")}>
+                Changes
+              </TabsTrigger>
+            </Tabs>
+          )}
+          {!phone && restoreButton}
+        </div>
+      )}
+      {!phone && restoreAlert}
       {selectedFields && (
         <dl className="flex shrink-0 gap-x-4 text-xs text-muted-foreground">
           <div className="flex gap-1">
@@ -465,13 +536,17 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
           ref={previewBox}
           className="min-h-0 flex-1 overflow-y-auto rounded-md border border-border bg-muted/20 p-3"
         >
-          {detailError && <p className="text-sm text-destructive">{detailError}</p>}
+          {detailError && (
+            <p role="alert" className="text-sm text-destructive">
+              {detailError}
+            </p>
+          )}
           {!detailError && !selectedFields && <p className="text-sm text-muted-foreground">Loading version…</p>}
-          {selectedFields && tab === "preview" && <VersionContent fields={selectedFields} />}
-          {selectedFields && tab === "diff" && !changeBlocks && (
+          {selectedFields && shownTab === "preview" && <VersionContent fields={selectedFields} />}
+          {selectedFields && shownTab === "diff" && !changeBlocks && (
             <p className="text-sm text-muted-foreground">Loading version…</p>
           )}
-          {selectedFields && tab === "diff" && changeBlocks && (
+          {selectedFields && shownTab === "diff" && changeBlocks && (
             <>
               {!previousVersion && (
                 <p className="mb-2 text-xs text-muted-foreground">
@@ -494,6 +569,7 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
           )}
         </div>
       </PreviewHost.Provider>
+      {phone && restoreAlert}
     </>
   );
 
@@ -512,6 +588,7 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
         </Button>
       </DialogTrigger>
       <DialogContent
+        ref={content}
         className={phone ? SHEET_CLASSES : "sm:max-w-4xl"}
         onCloseAutoFocus={(event) => {
           // In a note's More menu the button is hidden with the menu by now, so "more" takes the focus.
@@ -528,9 +605,17 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
           <DialogTitle>Version history · {title}</DialogTitle>
         </DialogHeader>
         <DialogBody className={phone ? "-m-1 flex flex-col gap-2 p-1" : undefined}>
-          {loadError && <p className="text-sm text-destructive">{loadError}</p>}
-          {restoreError && <p className="text-sm text-destructive">{restoreError}</p>}
-          {!loadError && versions === null && <p className="text-sm text-muted-foreground">Loading versions…</p>}
+          {loadFailed && (
+            <div className="mb-2 flex flex-col items-start gap-2">
+              <p role="alert" className="text-sm text-destructive">
+                Could not load history.
+              </p>
+              <Button type="button" onClick={showNewest}>
+                Try again
+              </Button>
+            </div>
+          )}
+          {!loadFailed && versions === null && <p className="text-sm text-muted-foreground">Loading versions…</p>}
           {versions !== null && versions.length === 0 && (
             <p className="text-sm text-muted-foreground">No saved versions yet.</p>
           )}
@@ -540,7 +625,7 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
                 <NativeSelect
                   aria-label="Version"
                   value={selectedId ?? ""}
-                  onChange={(event) => setSelectedId(Number(event.target.value))}
+                  onChange={(event) => pick(Number(event.target.value))}
                 >
                   {versions.map((version, index) => (
                     <NativeSelectOption key={version.id} value={version.id}>
@@ -565,7 +650,7 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
                     <button
                       type="button"
                       aria-current={version.id === selectedId}
-                      onClick={() => setSelectedId(version.id)}
+                      onClick={() => pick(version.id)}
                       className={`w-full rounded-md border px-3 py-2 text-left ${
                         version.id === selectedId ? "border-primary bg-accent" : "border-border hover:bg-accent/50"
                       }`}

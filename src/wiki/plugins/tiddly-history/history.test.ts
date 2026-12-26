@@ -559,10 +559,119 @@ describe("HistoryPanel", () => {
     note.remove();
   });
 
+  it.each([
+    ["image/png", "iVBORw0KGgo=", "data:image/png;base64,iVBORw0KGgo="],
+    ["image/svg+xml", "<svg/>", "data:image/svg+xml,%3Csvg%2F%3E"],
+  ])("shows an %s version as a picture, with no Changes tab", async (type, text, src) => {
+    await showVersions([version(1, "20260817052000000")], { 1: { type, text } });
+    const picture = await screen.findByRole("img", { name: "Picture in this version" });
+    expect(picture.getAttribute("src")).toBe(src);
+    expect(screen.queryByRole("button", { name: "Changes" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Preview" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Restore this version" })).not.toBeNull();
+  });
+
+  it.each([
+    ["application/pdf", "This is a PDF. Restore this version to see it."],
+    ["application/vnd.excalidraw+json", "This is a drawing. Restore this version to see it."],
+  ])("says what a %s version is instead of showing its data", async (type, sentence) => {
+    // Changes is open on a note version when the reader picks this one.
+    const list = await showVersions([version(2, "20260817053000000"), version(1, "20260817052000000")], {
+      2: { text: "a note" },
+      1: { type, text: "JVBERi0xLjc" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Changes" }));
+    fireEvent.click(within(list).getAllByRole("button")[1]);
+    await screen.findByText(sentence);
+    expect(screen.queryByText("JVBERi0xLjc")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Changes" })).toBeNull();
+  });
+
+  const openNote = async (bridge: Record<string, unknown>) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    setBridge({
+      history_list_versions: vi.fn().mockResolvedValue(exampleVersions),
+      history_get_version: vi.fn((_title: string, id: number) => Promise.resolve({ text: `body ${id}` })),
+      history_restore_version: vi.fn().mockResolvedValue({ revision: "4" }),
+      tw_get_tiddler: vi.fn().mockResolvedValue({ title: "Note", text: "body 3" }),
+      ...bridge,
+    });
+    setTw(makeTw());
+    render(React.createElement(HistoryPanel, { title: "Note" }));
+    fireEvent.click(screen.getByRole("button", { name: "Version history" }));
+    await screen.findByRole("dialog");
+  };
+  const locked = new Error("database is locked");
+  const restore = async () => fireEvent.click(await screen.findByRole("button", { name: "Restore this version" }));
+
+  it("says under the Restore button that a restore failed, without the raw error", async () => {
+    await openNote({ history_restore_version: vi.fn().mockRejectedValue(locked) });
+    await screen.findByText("body 3");
+    await restore();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("Could not restore this version. Try again.");
+    expect(alert.previousElementSibling?.textContent).toContain("Restore this version");
+    expect(console.error).toHaveBeenCalledWith(locked);
+    expect(screen.queryByText(/database is locked/)).toBeNull();
+    // It was about that version.
+    fireEvent.click(within(screen.getByRole("list", { name: "Versions" })).getAllByRole("button")[1]);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says the note on screen is out of date when only reading it back failed", async () => {
+    await openNote({ tw_get_tiddler: vi.fn().mockRejectedValue(locked) });
+    await restore();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("Restored, but the note on screen is out of date. Reload Tiddly to see it.");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Restored" }).disabled).toBe(true);
+  });
+
+  it("offers Try again when the history does not load, and then shows the newest version", async () => {
+    await openNote({
+      history_list_versions: vi.fn().mockRejectedValueOnce(locked).mockResolvedValue(exampleVersions),
+    });
+    await screen.findByText("Could not load history.");
+    expect(screen.queryByText(/database is locked/)).toBeNull();
+    expect(console.error).toHaveBeenCalledWith(locked);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText("body 3");
+    expect(screen.queryByText("Could not load history.")).toBeNull();
+  });
+
+  it("loads a version again when the reader picks it again", async () => {
+    await openNote({
+      history_list_versions: vi.fn().mockResolvedValue(exampleVersions.slice(0, 1)),
+      history_get_version: vi.fn().mockRejectedValueOnce(locked).mockResolvedValue({ text: "body 3" }),
+    });
+    await screen.findByText("Could not load this version. Pick it again or choose another.");
+    expect(console.error).toHaveBeenCalledWith(locked);
+    fireEvent.click(within(screen.getByRole("list", { name: "Versions" })).getByRole("button"));
+    await screen.findByText("body 3");
+  });
+
+  it("focuses the selected version row after a restore", async () => {
+    await openNote({});
+    await screen.findByText("body 3");
+    const rows = () => within(screen.getByRole("list", { name: "Versions" })).getAllByRole("button");
+    fireEvent.click(rows()[1]);
+    await restore();
+    await waitFor(() => expect(document.activeElement).toBe(rows()[1]));
+  });
+
+  it("keeps the focus on the Restore button after a failed restore", async () => {
+    await openNote({ history_restore_version: vi.fn().mockRejectedValue(locked) });
+    await restore();
+    await screen.findByRole("alert");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Restore this version" })),
+    );
+  });
+
   it("shows an explicit error instead of silently failing when the bridge is missing", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
     setBridge(undefined);
     render(React.createElement(HistoryPanel, { title: "Note" }));
     fireEvent.click(screen.getByRole("button", { name: "Version history" }));
-    await screen.findByText(/Failed to load history/i);
+    await screen.findByText("Could not load history.");
   });
 });
