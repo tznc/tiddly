@@ -84,6 +84,47 @@ describe("calendar event dates", () => {
       expect(fields()).toMatchObject({ "calendar-start": "2026-09-17", "calendar-end": "2026-09-20" }),
     );
   }, 30000);
+
+  it("moves the end with the start time, and does not save an end before the start", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, iframeWin, user } = await wiki.open();
+    await twPutTiddler("Sync", {
+      tags: "CalendarEvent",
+      "calendar-start": "2026-09-10T15:00:00",
+      "calendar-end": "2026-09-10T16:30:00",
+    });
+    await waitForTiddlerSynced(iframeWin, "Sync");
+
+    await user.click(await iframeQueries.findByLabelText("Calendar view"));
+    await user.click(await iframeQueries.findByText("Sync", { selector: "button" }));
+    const start = await iframeQueries.findByLabelText("Start time");
+    const end = (await iframeQueries.findByLabelText("End time")) as HTMLInputElement;
+
+    await user.clear(start);
+    await user.type(start, "23:00");
+    expect(end.value).toBe("00:30");
+    expect(iframeQueries.getByRole("button", { name: /^Ends/ }).textContent).toBe("Fri, Sep 11, 2026");
+
+    await user.clear(start);
+    await user.type(start, "15:00");
+    await user.clear(end);
+    await user.type(end, "14:00");
+    await user.click(await iframeQueries.findByText("Save", { selector: "button" }));
+    expect((await iframeQueries.findByRole("alert")).textContent).toBe("End must be after start");
+    expect(iframeQueries.getByText("Edit event")).toBeTruthy();
+    const fields = () =>
+      (
+        iframeWin as unknown as { $tw: { wiki: { getTiddler(t: string): { fields: Record<string, unknown> } } } }
+      ).$tw.wiki.getTiddler("Sync").fields;
+    expect(fields()["calendar-end"]).toBe("2026-09-10T16:30:00");
+
+    await user.clear(end);
+    await user.type(end, "17:00");
+    expect(iframeQueries.queryByRole("alert")).toBeNull();
+    await user.click(await iframeQueries.findByText("Save", { selector: "button" }));
+    await waitFor(() => expect(fields()["calendar-end"]).toBe("2026-09-10T17:00:00"));
+  }, 30000);
 });
 
 describe("calendar reminders", () => {
