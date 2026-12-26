@@ -62,6 +62,8 @@ Select **Turn on**. It is available once the plugin runs in the preview. Tiddly 
 
 An imported or synced plugin can contain tiddlers that the editor does not show. The workshop lists them. Select **Remove it** or **Keep it** before you turn the plugin on.
 
+**Delete** removes the draft and its plugin, with anything you saved over the plugin's page. If the plugin is running, the wiki restarts, and notes that use its tag show "Undefined widget". A plugin that was not made in the workshop can have the same tag as a draft. The workshop does not replace it, and **Delete** then removes only the draft.
+
 If a plugin stops the wiki from starting, the next start is in safe mode, with installed plugins off.
 
 Widget module in this build — `$:/plugins/tiddly-workshop/workshop.js`. Preview module — `$:/plugins/tiddly-workshop/frame.js`.

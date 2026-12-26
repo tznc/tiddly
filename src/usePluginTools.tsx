@@ -204,6 +204,11 @@ export const usePluginTools = ({
         setReview({ id: null, title, decline });
         return;
       }
+      // The workshop deleted a plugin that was running, and has saved that.
+      if (event.data?.type === "tiddly:restart-wiki") {
+        changed.current();
+        return;
+      }
       if (event.data?.type !== "tiddly:plugin-tool-result") return;
       const { id, result, error } = event.data as { id: number; result?: unknown; error?: string };
       const written = result as { title: string; validation?: object } | undefined;

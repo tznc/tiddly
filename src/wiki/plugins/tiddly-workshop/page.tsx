@@ -21,6 +21,7 @@ import {
   type DraftStatus,
   draftStatus,
   type DraftWiki,
+  foreignName,
   listDrafts,
   newDraft,
   otherVersion,
@@ -31,7 +32,16 @@ import {
   savedDraft,
 } from "./drafts";
 import { CodeEditor } from "./editor";
-import { buildWorkshopPack, extraTitles, slugify, widgetName, withoutTiddlers, type WorkshopDraft } from "./pack";
+import type { LeaveWiki } from "../../template-src/leave-wiki";
+import {
+  buildWorkshopPack,
+  extraTitles,
+  innerTiddlers,
+  slugify,
+  widgetName,
+  withoutTiddlers,
+  type WorkshopDraft,
+} from "./pack";
 import { addFiles, Console, FilesPanel, NAME_LIMIT, nameOf, NotesPanel, SettingsPanel } from "./panels";
 import { useLivePreview } from "./preview";
 import { statusLabel, TurnOn } from "./turn-on";
@@ -56,7 +66,10 @@ export interface WorkshopStore {
   removeExtras: (draft: Draft) => void;
   /** Writes the draft to the app at once. The wiki does that a moment after a save, which a reload would cut off. */
   write: (draft: Draft) => Promise<unknown>;
-  remove: (draft: Draft) => void;
+  /** The name of an installed plugin under this draft's tag that the workshop did not make. */
+  foreign: (draft: Draft) => string | null;
+  /** Deletes the draft and its plugin. A running plugin stops with a restart of the wiki. */
+  remove: (draft: Draft) => Promise<void>;
   status: (draft: Draft) => DraftStatus;
   /** Whether the wiki runs this plugin now, also in an older version. */
   isOn: (draft: Draft) => boolean;
@@ -81,6 +94,18 @@ export type WorkshopWiki = DraftWiki & {
 /** Where the app keeps what the user approved: `<key id>/<title of the plugin>`. */
 const APPROVAL_PREFIX = "$:/config/Tiddly/PluginApprovals/";
 const TURNED_ON_KEY = "tiddly.workshop.turned-on";
+const DELETED_KEY = "tiddly.workshop.deleted";
+
+/** Whether the wiki restarts because a running plugin was deleted here. It is told once. */
+export const takeDeleted = () => {
+  try {
+    const isDeleted = sessionStorage.getItem(DELETED_KEY) !== null;
+    sessionStorage.removeItem(DELETED_KEY);
+    return isDeleted;
+  } catch {
+    return false;
+  }
+};
 
 /**
  * The slug of the plugin whose review the user was sent to last, in this window, if the wiki now runs
@@ -162,6 +187,20 @@ export const wikiStore = (
     }
     return read;
   };
+  const foreign = ({ slug }: Draft) => foreignName(packFields(wiki, slug));
+  /** The widget stays registered until a restart, which must not come before the deletion is saved. */
+  const restart = async () => {
+    const post = async () => {
+      try {
+        sessionStorage.setItem(DELETED_KEY, "yes");
+      } catch {
+        // Without storage the wiki restarts on its start page.
+      }
+      window.parent.postMessage({ type: "tiddly:restart-wiki" }, "*");
+    };
+    const { __TIDDLY_LEAVE_WIKI__: leave } = window as { __TIDDLY_LEAVE_WIKI__?: LeaveWiki };
+    await (leave ? leave(post) : post());
+  };
   return {
     loading,
     extras: ({ slug }) => {
@@ -200,10 +239,16 @@ export const wikiStore = (
     },
     save,
     write,
-    remove: ({ slug }) => {
-      const title = packTitleOf(slug);
-      const inside = Object.keys(wiki.getPluginInfo?.(title)?.tiddlers ?? {});
+    foreign,
+    remove: async (draft) => {
+      const { slug } = draft;
       wiki.deleteTiddler(DRAFT_PREFIX + slug);
+      if (foreign(draft) !== null) return;
+      const title = packTitleOf(slug);
+      const isRunning = running(draft) !== undefined;
+      const registered = wiki.getPluginInfo?.(title)?.tiddlers ?? {};
+      // A plugin that is off is not registered, so the titles in its own text count too.
+      const owned = Object.keys({ ...innerTiddlers(packFields(wiki, slug)), ...registered });
       wiki.deleteTiddler(title);
       for (const approval of wiki.allTitles()) {
         if (approval.startsWith(APPROVAL_PREFIX) && approval.endsWith(`/${title}`)) wiki.deleteTiddler(approval);
@@ -211,7 +256,10 @@ export const wikiStore = (
       // TiddlyWiki keeps what a plugin added, such as its sidebar link, until the next start.
       wiki.unregisterPluginTiddlers?.(null, [title]);
       wiki.unpackPluginTiddlers?.();
-      for (const shadow of inside) wiki.enqueueTiddlerEvent?.(shadow);
+      // A note saved over one of the plugin's own tiddlers, such as its page, goes with it.
+      for (const inner of owned) if (inner.startsWith(`${title}/`)) wiki.deleteTiddler(inner);
+      for (const shadow of Object.keys(registered)) wiki.enqueueTiddlerEvent?.(shadow);
+      if (isRunning) await restart();
     },
     status: (draft) => {
       const disabled = wiki.getTiddler(`$:/config/Plugins/Disabled/${packTitleOf(draft.slug)}`)?.fields.text === "yes";
@@ -430,9 +478,13 @@ const Workspace = ({
   const [fileErrors, setFileErrors] = useState<string[]>([]);
   const preview = useLivePreview(draft);
   const { problem, state } = preview;
-  const reason = blockedReason(preview, store.hasKit());
-  // A plugin that is on was approved with what it holds.
-  const extras = store.status(draft) === "on" ? [] : store.extras(draft);
+  const foreign = store.foreign(draft);
+  const reason =
+    foreign === null
+      ? blockedReason(preview, store.hasKit())
+      : `“${foreign}” is another plugin with the tag <$${widgetName(draft.slug)}/>. It stays as it is.`;
+  // A plugin that is on was approved with what it holds, and one made elsewhere stays as it is.
+  const extras = foreign !== null || store.status(draft) === "on" ? [] : store.extras(draft);
   const [, setChoice] = useState(0);
   const choose = (choice: (draft: Draft) => void) => {
     choice(draft);
@@ -686,6 +738,7 @@ export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement 
   const [name, setName] = useState("");
   const [tag, setTag] = useState("");
   const [deleting, setDeleting] = useState<Draft | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
   const loading = store.loading();
   const [turnedOn, setTurnedOn] = useState<string | null>(null);
   useEffect(() => {
@@ -723,6 +776,7 @@ export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement 
   const needsTag = name.trim() !== "" && slugify(name) === slugify("");
 
   const drafts = store.drafts();
+  const foreign = deleting && store.foreign(deleting);
   return (
     <section aria-label="Plugin workshop" className="mx-auto flex w-full max-w-[800px] flex-col gap-6 text-foreground">
       <p className="m-0 text-sm text-muted-foreground">
@@ -766,6 +820,11 @@ export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement 
           Create plugin
         </Button>
       </form>
+      {failure && (
+        <p role="alert" className="m-0 text-sm text-destructive">
+          {failure}
+        </p>
+      )}
       {drafts.length > 0 && (
         <ul className="m-0 flex list-none flex-col gap-2 p-0 max-md:[&_button]:min-h-[44px]">
           {drafts.map((draft) => (
@@ -792,8 +851,17 @@ export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement 
           <DialogHeader>
             <DialogTitle>Delete {deleting && nameOf(deleting)}?</DialogTitle>
             <DialogDescription>
-              {deleting && store.isOn(deleting) && "It is on. Notes that use it will stop showing it. "}
-              This deletes its code, files and sample notes. You cannot undo it.
+              {foreign ? (
+                `“${foreign}” is another plugin with the same tag, and it stays. This deletes only the draft. `
+              ) : (
+                <>
+                  {deleting &&
+                    store.isOn(deleting) &&
+                    "It is on. Notes that use it will show “Undefined widget”, and the wiki restarts. "}
+                  This deletes its code, files and sample notes.{" "}
+                </>
+              )}
+              You cannot undo it.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="max-md:[&_button]:min-h-[44px]">
@@ -803,11 +871,12 @@ export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement 
             <Button
               className="border-destructive text-destructive"
               onClick={() => {
-                if (deleting) store.remove(deleting);
+                setFailure(null);
+                if (deleting) store.remove(deleting).catch((reason: Error) => setFailure(reason.message));
                 setDeleting(null);
               }}
             >
-              Delete plugin
+              {foreign ? "Delete draft" : "Delete plugin"}
             </Button>
           </DialogFooter>
         </DialogContent>
