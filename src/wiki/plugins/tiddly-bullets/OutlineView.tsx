@@ -131,15 +131,35 @@ function persist(rootTitle: string, prevTree: BulletTree, nextTree: BulletTree):
   if (diff.changed.length === 0 && diff.removed.length === 0 && !diff.rootChanged) return;
 
   const { rootList, nodes } = treeToTiddlerPatches(nextTree);
+  // The tree holds only notes that exist. A list may also name notes not written yet: keep those.
+  const listFor = (title: string, children: string[]): string | undefined => {
+    const stored = wiki.getTiddlerList(title, "list");
+    const unwritten = stored.filter((name) => !Object.hasOwn(prevTree, name) && !wiki.tiddlerExists(name));
+    const held = stored.filter((name) => !unwritten.includes(name));
+    if (held.join("\n") === children.join("\n")) return undefined;
+    return stringifyTwList([...children, ...unwritten]);
+  };
   const changedSet = new Set(diff.changed);
   for (const patch of nodes) {
     if (!changedSet.has(patch.title)) continue;
-    wiki.addTiddler(new $tw.Tiddler(wiki.getTiddler(patch.title), { title: patch.title, ...patch.fields }));
+    const { list: _, ...fields } = patch.fields;
+    const list = listFor(patch.title, nextTree[patch.title].children);
+    const made = wiki.tiddlerExists(patch.title) ? {} : { [MADE_FIELD]: "yes" };
+    wiki.addTiddler(
+      new $tw.Tiddler(wiki.getTiddler(patch.title), {
+        title: patch.title,
+        ...fields,
+        ...made,
+        ...(list === undefined ? {} : { list }),
+      }),
+    );
   }
-  if (diff.rootChanged) {
-    wiki.addTiddler(new $tw.Tiddler(wiki.getTiddler(rootTitle), { title: rootTitle, list: stringifyTwList(rootList) }));
-  }
+  const list = diff.rootChanged ? listFor(rootTitle, rootList) : undefined;
+  if (list !== undefined) wiki.addTiddler(new $tw.Tiddler(wiki.getTiddler(rootTitle), { title: rootTitle, list }));
 }
+
+/** Set on a note the outline creates for a line, and removed once a line links that note by name. */
+const MADE_FIELD = "outline-made";
 
 /** Fields an emptied line's note can carry and still hold nothing of its own. */
 const EMPTY_NOTE_FIELDS = new Set([
@@ -155,6 +175,7 @@ const EMPTY_NOTE_FIELDS = new Set([
   OUTLINE_PARENT_FIELD,
   OUTLINE_DONE_FIELD,
   OUTLINE_COLLAPSED_FIELD,
+  MADE_FIELD,
 ]);
 
 /** True when a hard delete would lose something: a field with a value, or the note's tree cards. */
@@ -178,6 +199,15 @@ function usedElsewhere(title: string, parent: string): boolean {
     ...wiki.getTiddlerBacktranscludes(title),
     ...wiki.getTiddlersWithTag(title),
   ].some((other) => other !== title && !other.startsWith("$:/"));
+}
+
+/**
+ * True when removing its line may remove the note too: the outline made it and nothing else uses it.
+ * An empty unnamed note from before the mark also counts. Any other note is only taken off the list.
+ */
+function goesWithLine(title: string, parent: string): boolean {
+  const made = !!$tw.wiki.getTiddler(title)?.fields[MADE_FIELD] || (UNNAMED.test(title) && !holdsContent(title));
+  return made && !usedElsewhere(title, parent);
 }
 
 /** Soft-deletes each removed page through the same trash store `tiddly-trash` uses, so it's recoverable from Trash. */
@@ -233,10 +263,12 @@ function linkNote(rootTitle: string, tree: BulletTree, id: string, name: string)
   const wiki = $tw.wiki;
   const update = (title: string, fields: Record<string, unknown>) =>
     wiki.addTiddler(new $tw.Tiddler(wiki.getTiddler(title), { title, ...fields }));
+  // Asked for by name, so it exists on its own: removing a line must not take it.
+  if (wiki.getTiddler(name)?.fields[MADE_FIELD]) update(name, { [MADE_FIELD]: undefined });
   const { parent, children } = tree[id];
   const host = parent === ROOT_ID ? rootTitle : parent;
   update(host, {
-    list: stringifyTwList(tree[parent].children.map((child) => (child === id ? name : child))),
+    list: stringifyTwList(wiki.getTiddlerList(host, "list").map((child) => (child === id ? name : child))),
   });
   // A named note keeps its sub-lines: they are its own list, not this line's.
   if (UNNAMED.test(id) && children.length > 0) {
@@ -381,11 +413,8 @@ function BulletRow(props: BulletRowProps): ReactElement {
             setDraft(event.target.value);
             setError(undefined);
           }}
-          onBlur={() => {
-            if (commit() !== undefined) return;
-            editingRef.current = false;
-            restore();
-          }}
+          // A refused name stays with its message, so leaving the line does not throw the words away.
+          onBlur={() => void commit()}
           onKeyDown={(event) => {
             // With no input since focus, undo and redo would change text elsewhere in the note.
             const undo = (event.metaKey || event.ctrlKey) && /^[zy]$/i.test(event.key);
@@ -561,7 +590,7 @@ export function OutlineView({ rootTitle, autoFocus }: OutlineViewProps): ReactEl
         if (event.repeat || !node || node.children.length > 0) return;
         event.preventDefault();
         const fallbackId = rows[index - 1]?.id ?? rows[index + 1]?.id;
-        if (!usedElsewhere(id, node.parent || rootTitle)) trashRemovedPages([id]);
+        if (goesWithLine(id, node.parent || rootTitle)) trashRemovedPages([id]);
         applyMutation((t) => removeSubtree(t, id).tree);
         if (fallbackId) focusRequestRef.current = { id: fallbackId };
         return;
@@ -599,7 +628,7 @@ export function OutlineView({ rootTitle, autoFocus }: OutlineViewProps): ReactEl
         if (UNNAMED.test(id) && holdsContent(id)) return;
         const previousId = rows[index - 1]?.id;
         event.preventDefault();
-        if (!usedElsewhere(id, node.parent || rootTitle)) {
+        if (goesWithLine(id, node.parent || rootTitle)) {
           if (holdsContent(id)) trashRemovedPages([id]);
           else $tw.wiki.deleteTiddler(id);
         }
