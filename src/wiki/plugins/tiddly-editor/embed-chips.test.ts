@@ -1,4 +1,4 @@
-import { Editor } from "@tiptap/core";
+import { Editor, Node } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -10,7 +10,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const chips = (content: string) => {
+const chips = (content: string, nodes: Node[] = []) => {
   vi.stubGlobal("$tw", {
     wiki: {
       getTiddler: (title: string) =>
@@ -19,7 +19,7 @@ const chips = (content: string) => {
   });
   editor = new Editor({
     element: document.body.appendChild(document.createElement("div")),
-    extensions: [StarterKit, EmbedChips],
+    extensions: [StarterKit, EmbedChips, ...nodes],
     content,
   });
   editor.commands.setTextSelection(1);
@@ -32,6 +32,17 @@ describe("embed chips", () => {
       chips("<p>Top</p><ul><li><p>Plan {{Plain note}}</p></li></ul><blockquote><p>{{Other}}</p></blockquote>"),
     ).toEqual(["Plain note", "Other"]);
     expect(editor.getText()).toContain("{{Plain note}}");
+  });
+
+  it.each(["quoteblock", "definitionTerm", "definitionItem"])("shows the name in a %s", (name) => {
+    const Block = Node.create({
+      name,
+      group: "block",
+      content: "inline*",
+      parseHTML: () => [{ tag: "aside" }],
+      renderHTML: () => ["aside", 0],
+    });
+    expect(chips("<p>Top</p><aside>{{Plain note}}</aside>", [Block])).toEqual(["Plain note"]);
   });
 
   it("leaves source text outside them, in code, and for drawings, templates, fields, filters and clozes", () => {

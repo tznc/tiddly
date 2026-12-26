@@ -13,7 +13,16 @@ declare const $tw: { wiki: { getTiddler(title: string): { fields: Record<string,
 
 // Not `{{{filter}}}`, `{{Title||Template}}`, `{{Title!!field}}`, `{{Title##index}}` or a `{{c1::cloze}}`.
 const EMBED = /(?<!\{)\{\{(?!\{)((?:(?!!!|##|::)[^{}|])+)\}\}(?!\})/g;
-const CONTAINERS = new Set(["listItem", "taskItem", "blockquote", "tableCell", "tableHeader"]);
+const CONTAINERS = new Set([
+  "listItem",
+  "taskItem",
+  "blockquote",
+  "quoteblock",
+  "definitionTerm",
+  "definitionItem",
+  "tableCell",
+  "tableHeader",
+]);
 
 const chip = (title: string, view: EditorView, from: number) => {
   const element = document.createElement("span");
