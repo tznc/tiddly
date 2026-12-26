@@ -1,0 +1,129 @@
+// @vitest-environment node
+import { createRequire } from "node:module";
+import path from "node:path";
+import { buildSync } from "esbuild";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const { JSDOM } = createRequire(import.meta.url)("jsdom");
+const code = buildSync({
+  entryPoints: [path.join(__dirname, "index.ts")],
+  bundle: true,
+  format: "cjs",
+  write: false,
+  external: ["$:/core/modules/widgets/widget.js"],
+}).outputFiles[0].text;
+
+const openTrash = (notes: Record<string, { text: string; type?: string }>) => {
+  const { window } = new JSDOM("<div id=root></div>");
+  vi.stubGlobal("window", window);
+  vi.stubGlobal("CustomEvent", window.CustomEvent);
+  vi.stubGlobal("document", window.document);
+  const items = Object.fromEntries(
+    Object.entries(notes).map(([title, fields]) => [
+      title,
+      { fields: { title, ...fields }, trashedAt: "2026-01-01T00:00:00.000Z" },
+    ]),
+  );
+  const tiddlers = new Map([["$:/TiddlyTrash", JSON.stringify({ version: 1, items })]]);
+  const wiki = {
+    getTiddler: () => undefined,
+    getTiddlerText: (title: string, fallback: string) => tiddlers.get(title) ?? fallback,
+    getTiddlerList: () => [],
+    filterTiddlers: () => [],
+    addTiddler: (t: { title: string; text?: string }) => {
+      if (t.text !== undefined) tiddlers.set(t.title, t.text);
+    },
+  };
+  class Widget {
+    domNodes: Node[] = [];
+    wiki = wiki;
+    initialise = () => {};
+    computeAttributes = () => ({});
+  }
+  const exports: Record<string, new () => { render(parent: Element, next: null): void }> = {};
+  new Function("exports", "require", "$tw", code)(exports, () => ({ widget: Widget }), {
+    browser: true,
+    utils: { each: () => {} },
+    config: { contentTypeInfo: { "image/png": { encoding: "base64" } } },
+    Tiddler: class {
+      constructor(...parts: object[]) {
+        Object.assign(this, ...parts);
+      }
+    },
+    rootWidget: { dispatchEvent: () => {} },
+  });
+  const root = window.document.getElementById("root");
+  new exports["tiddly-trash-manager"]().render(root, null);
+  const search = () => root.querySelector("input[type=search]");
+  return {
+    document: window.document,
+    search,
+    type: (value: string) => {
+      search().value = value;
+      search().dispatchEvent(new window.Event("input"));
+    },
+    rows: () => [...root.querySelectorAll("tbody tr td:nth-child(2)")].map((td: Element) => td.firstChild?.textContent),
+    tick: (title: string) =>
+      [...root.querySelectorAll("tbody tr")]
+        .find((tr: Element) => tr.children[1].firstChild?.textContent === title)
+        .querySelector("input")
+        .click(),
+    click: (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label).click(),
+    text: () => root.textContent as string,
+  };
+};
+
+const notes = (count: number) =>
+  Object.fromEntries(Array.from({ length: count }, (_, i) => [`Note ${i}`, { text: "plain" }]));
+
+describe("search in Trash", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("has no search field below 10 notes", () => {
+    const { search, rows } = openTrash(notes(9));
+    expect(rows()).toHaveLength(9);
+    expect(search()?.hidden ?? true).toBe(true);
+  });
+
+  it("filters by title and text, and keeps the focus in the field", () => {
+    const { document, search, type, rows, text } = openTrash({
+      ...notes(8),
+      "Apple pie": { text: "flour" },
+      Shopping: { text: "Buy APPLES" },
+      Photo: { text: "YXBwbGU=apple", type: "image/png" },
+    });
+    const field = search();
+    expect(field.getAttribute("aria-label")).toBe("Search trash");
+    field.focus();
+    type("apple");
+    expect(rows().sort()).toEqual(["Apple pie", "Shopping"]);
+    type("no such note");
+    expect(rows()).toEqual([]);
+    expect(text()).toContain("No notes match");
+    type("");
+    expect(rows()).toHaveLength(11);
+    expect(search()).toBe(field);
+    expect(document.activeElement).toBe(field);
+  });
+
+  it("acts only on the ticked rows that the search shows", () => {
+    const { type, rows, tick, click } = openTrash(notes(12));
+    tick("Note 1");
+    tick("Note 2");
+    type("Note 2");
+    click("Restore selected");
+    type("");
+    expect(rows()).toHaveLength(11);
+    expect(rows()).toContain("Note 1");
+    expect(rows()).not.toContain("Note 2");
+  });
+
+  it("drops the search when fewer than 10 notes remain", () => {
+    const { search, type, rows, tick, click } = openTrash(notes(10));
+    type("Note 3");
+    tick("Note 3");
+    click("Restore selected");
+    expect(search().hidden).toBe(true);
+    expect(rows()).toHaveLength(9);
+  });
+});
