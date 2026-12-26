@@ -110,7 +110,7 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
       <Collapsible.Content className="border-t border-border px-3 py-2">
         <div className="mb-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
           <span>{note.modified || note.created}</span>
-          <Button type="button" variant="ghost" onClick={() => navigate(note.title)}>
+          <Button type="button" onClick={() => navigate(note.title)}>
             Open
           </Button>
         </div>
@@ -152,6 +152,8 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
   const types = listNoteTypes($tw.wiki);
   const filtered = useMemo(() => filterNoteSummaries(notes, { query, tags: activeTags }), [notes, query, activeTags]);
 
+  const filtering = query !== "" || activeTags.length > 0;
+
   const toggleTag = (tag: string): void => {
     setActiveTags((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
   };
@@ -167,19 +169,32 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
           placeholder="Filter by title…"
           aria-label="Filter notes by title"
         />
-        {allTags.length > 0 ? (
-          <div className="flex flex-wrap gap-1">
+        {allTags.length > 0 || filtering ? (
+          <div className="flex flex-wrap items-center gap-1">
+            {allTags.length > 0 ? <span className="text-xs text-muted-foreground">Tags:</span> : null}
             {allTags.map((tag) => (
               <Button
                 key={tag}
                 type="button"
-                variant={activeTags.includes(tag) ? "default" : "ghost"}
-                className="h-7 px-2 py-0 text-xs"
+                aria-pressed={activeTags.includes(tag)}
+                className="h-7 px-2 py-0 text-xs aria-pressed:border-transparent aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/90 aria-pressed:hover:text-primary-foreground"
                 onClick={() => toggleTag(tag)}
               >
                 {noteTypeOf(types, { tags: [tag] })?.name ?? tag}
               </Button>
             ))}
+            {filtering ? (
+              <Button
+                type="button"
+                className="ml-auto h-7 px-2 py-0 text-xs"
+                onClick={() => {
+                  setQuery("");
+                  setActiveTags([]);
+                }}
+              >
+                Clear filters
+              </Button>
+            ) : null}
           </div>
         ) : null}
       </div>

@@ -104,6 +104,18 @@ describe("title and body keys", () => {
     expect(cursorIn()).toBe("tc-title");
   });
 
+  it("outdents a paragraph that a selection from a list item reaches", async () => {
+    await open();
+    const note = await openNote("Mixed", { text: "* item\n\n@@margin-left:2rem;\npara\n@@" });
+    cursorAfter(note, "item");
+    const from = note.editor.state.selection.from - 2;
+    cursorAfter(note, "para");
+    note.editor.commands.setTextSelection({ from, to: note.editor.state.selection.from - 2 });
+    await user.keyboard("{Shift>}{Tab}{/Shift}");
+    await waitFor(() => expect(textOf("Mixed")).toBe("* item\n\npara"));
+    expect(cursorIn()).toBe("ProseMirror");
+  });
+
   it("goes back through the cells of a table before it goes to the title", async () => {
     await open();
     const table = await openNote("Table", { text: "|Oats|Milk|" });
@@ -153,7 +165,7 @@ describe("title and body keys", () => {
     const body = await openNote("Shopping", { text: "milk" });
     cursorAfter(body, "milk");
     await user.keyboard("{Alt>}{F10}{/Alt}");
-    expect(doc.activeElement?.getAttribute("aria-label")).toBe("Undo");
+    expect(doc.activeElement?.getAttribute("aria-label")).toBe("Text style: Normal text");
 
     cursorAfter(body, "milk");
     await user.keyboard("{Shift>}{Tab}{/Shift}{Shift>}{Tab}{/Shift}");

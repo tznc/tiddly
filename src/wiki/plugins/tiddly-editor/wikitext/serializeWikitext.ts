@@ -188,7 +188,9 @@ function topBlock(node: WikiNodeJSON) {
   // The editor must open the block again.
   const back = parseBlocks(inner.join("\n").split("\n"));
   if (back.length !== 1 || !INDENT_TYPES.includes(back[0].type)) return plain;
-  if (blocksToLines(back).slice(0, -1).join("\n") !== inner.join("\n")) return plain;
+  // The parser drops the space at the end of a line, such as the one typed before the next word.
+  const trimmed = (all: string[]) => all.join("\n").replace(/[ \t]+$/gm, "");
+  if (trimmed(blocksToLines(back).slice(0, -1)) !== trimmed(inner)) return plain;
   // TiddlyWiki ends the wrapper at a line that starts with `@@`. A comment in front of a highlight stops that.
   if (node.type === "paragraph" && inner[0].startsWith("@@")) inner = [`<!---->${inner[0]}`];
   return /^@@/m.test(inner.join("\n")) ? plain : { level, empty, lines, inner };

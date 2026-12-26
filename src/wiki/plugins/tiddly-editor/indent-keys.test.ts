@@ -126,10 +126,29 @@ describe("indent keys", () => {
     tab();
     expect(levels()).toEqual([1, 0, 1]);
     expect(saved()).toBe(`${inMargin(1, "one")}\n\n@@.red\ntwo\n@@\n\n${inMargin(1, "three")}`);
+  });
+
+  it("indents an empty line, for the words to come", () => {
     open("");
-    editor.view.dom.focus();
     expect(tab()).toBe(true);
-    expect(levels()).toEqual([0]);
+    editor.commands.insertContent("one");
+    expect(saved()).toBe(inMargin(1, "one"));
+    press("Enter");
+    expect(tab()).toBe(true);
+    editor.commands.insertContent("two");
+    expect(saved()).toBe(`${inMargin(1, "one")}\n\n${inMargin(2, "two")}`);
+  });
+
+  it.each(["! one", "<<<\none\n<<<"])("keeps the indent of %j while a trailing space is typed", (text) => {
+    open(text);
+    editor.commands.setTextSelection(at("one") + 3);
+    editor.commands.insertContent(" ");
+    expect(tab()).toBe(true);
+    const spaced = text.replace("one", "one ");
+    expect(saved()).toBe(inMargin(1, spaced));
+    expect(editor.view.dom.querySelector(".ml-0\\!")).toBeNull();
+    editor.commands.insertContent("two");
+    expect(saved()).toBe(inMargin(1, text.replace("one", "one two")));
   });
 
   it("keeps the level on Enter, and outdents on Enter in an empty block and Backspace at a block start", () => {

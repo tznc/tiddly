@@ -34,7 +34,7 @@ function hideDropped(doc: Node): DecorationSet {
  * Moves the indent of the top-level blocks that the selection touches by `by` levels, but only where the saved text
  * keeps the new level. False when there is nothing to move, so that the key does what it does otherwise.
  */
-function shiftIndent({ state, view }: Editor, by: 1 | -1): boolean {
+export function shiftIndent({ state, view }: Editor, by: 1 | -1): boolean {
   const { $from, from, to } = state.selection;
   for (let depth = $from.sharedDepth(to); depth > 0; depth--) {
     if (OWN_TAB.has($from.node(depth).type.name)) return false;
@@ -54,8 +54,8 @@ function shiftIndent({ state, view }: Editor, by: 1 | -1): boolean {
     let dropped = false;
     tr.doc.forEach((node, pos, index) => {
       const level = Number(node.attrs.indent ?? 0);
-      // An empty block is not saved at all, so a smaller margin on it loses nothing.
-      if (kept[index] === level || (by < 0 && node.isTextblock && !node.content.size)) return;
+      // An empty block is not saved at all, so its margin loses nothing.
+      if (kept[index] === level || (node.isTextblock && !node.content.size)) return;
       const old = Number(state.doc.child(index).attrs.indent ?? 0);
       if (level === old && kept[index] >= (before ??= keptIn(state.doc))[index]) return;
       dropped = true;
