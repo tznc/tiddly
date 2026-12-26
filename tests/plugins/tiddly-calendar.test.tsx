@@ -320,3 +320,83 @@ describe("calendar event names", () => {
     expect(fields("Standup")).toBeUndefined();
   }, 30000);
 });
+
+describe("calendar field", () => {
+  let wiki: TestWiki | undefined;
+
+  afterEach(() => {
+    wiki?.disposeWikiShellIframe();
+    wiki = undefined;
+  });
+
+  const openCalendarWithEvents = async (sources: Record<string, string>) => {
+    render(<App />);
+    wiki = new TestWiki();
+    const opened = await wiki.open();
+    for (const [title, source] of Object.entries(sources)) {
+      await twPutTiddler(title, {
+        tags: "CalendarEvent",
+        "calendar-start": "2030-01-01T09:00:00",
+        "calendar-source": source,
+      });
+      await waitForTiddlerSynced(opened.iframeWin, title);
+    }
+    await opened.user.click(await opened.iframeQueries.findByLabelText("Calendar view"));
+    const press = async (name: string) => opened.user.click(await opened.iframeQueries.findByRole("button", { name }));
+    const calendarField = () => opened.iframeQueries.findByLabelText("Calendar") as Promise<HTMLInputElement>;
+    const sourceOf = (title: string) =>
+      (
+        opened.iframeWin as unknown as {
+          $tw: {
+            wiki: {
+              getTiddler(t: string): { fields: Record<string, unknown> } | undefined;
+            };
+          };
+        }
+      ).$tw.wiki.getTiddler(title)?.fields["calendar-source"];
+    return { ...opened, press, calendarField, sourceOf };
+  };
+
+  it("offers the calendars in use and keeps their spelling", async () => {
+    const { user, press, calendarField, sourceOf } = await openCalendarWithEvents({
+      Standup: "Work",
+      Dentist: "Personal",
+    });
+
+    await press("New event");
+    const field = await calendarField();
+    expect([...(field.list?.querySelectorAll("option") ?? [])].map((o) => o.value)).toEqual(["Personal", "Work"]);
+    await user.type(field, "work");
+    await user.type(field.ownerDocument.getElementById("cal-title")!, "Review");
+    await press("Create");
+
+    await waitFor(() => expect(sourceOf("Review")).toBe("Work"));
+  }, 30000);
+
+  it("lets the only event of a calendar change its capitals", async () => {
+    const { user, press, calendarField, sourceOf } = await openCalendarWithEvents({ Standup: "work" });
+
+    await press("Standup");
+    const field = await calendarField();
+    await user.clear(field);
+    await user.type(field, "Work");
+    await press("Save");
+
+    await waitFor(() => expect(sourceOf("Standup")).toBe("Work"));
+  }, 30000);
+
+  it("starts a new event in the filtered calendar", async () => {
+    const { press, calendarField } = await openCalendarWithEvents({
+      Standup: "Work",
+      Dentist: "Personal",
+    });
+
+    await press("New event");
+    expect((await calendarField()).value).toBe("");
+    await press("Cancel");
+
+    await press("Work");
+    await press("New event");
+    expect((await calendarField()).value).toBe("Work");
+  }, 30000);
+});
