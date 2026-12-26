@@ -301,9 +301,20 @@ describe("home integration", () => {
 
   const focusedText = (iframeWin: Window) => iframeWin.document.activeElement?.textContent;
 
-  it("creates a dashboard from the sidebar with its name ready to edit, then moves it to the Trash", async () => {
-    const { iframeQueries, iframeWin, user } = await openHome();
-    await user.click(await iframeQueries.findByRole("button", { name: "New dashboard" }));
+  const newDashboardFromMenu = async ({ iframeQueries, user }: Awaited<ReturnType<typeof openHome>>) => {
+    await user.click(await iframeQueries.findByRole("button", { name: "New…" }));
+    await user.click(await iframeQueries.findByRole("menuitem", { name: "Dashboard" }));
+  };
+
+  it("creates a dashboard from the New… menu with its name ready to edit, then moves it to the Trash", async () => {
+    const session = await openHome();
+    const { iframeQueries, iframeWin, user } = session;
+    await user.click(await iframeQueries.findByRole("button", { name: "New…" }));
+    await iframeQueries.findByRole("menuitem", { name: "Dashboard" });
+    const drawing = (name: string) => iframeQueries.getByRole("menuitem", { name }).querySelector("svg")?.innerHTML;
+    expect(drawing("Dashboard")).not.toBe(drawing("Canvas"));
+    expect(drawing("Dashboard")).not.toBe(drawing("Note"));
+    await user.click(iframeQueries.getByRole("menuitem", { name: "Dashboard" }));
     const name = (await iframeQueries.findByRole("textbox", { name: "Dashboard name" })) as HTMLInputElement;
     await waitFor(() => expect(name.ownerDocument.activeElement).toBe(name));
     expect([name.value, name.placeholder]).toEqual(["", "New dashboard"]);
@@ -314,6 +325,8 @@ describe("home integration", () => {
     await waitFor(() => expect(storyList(iframeWin)).toEqual(["Reading"]));
     expect(titleExists(iframeWin, "New dashboard")).toBe(false);
     await waitFor(() => expect(focusedText(iframeWin)).toBe("Reading"));
+    await iframeQueries.findByRole("button", { name: "Reading" });
+    expect(iframeQueries.queryByRole("button", { name: "New dashboard" })?.textContent).toBeUndefined();
 
     await user.click(await iframeQueries.findByRole("button", { name: "Dashboard menu" }));
     await user.click(await iframeQueries.findByRole("menuitem", { name: "Rename" }));
@@ -327,21 +340,6 @@ describe("home integration", () => {
     expect(titleExists(iframeWin, "Reading")).toBe(false);
   });
 
-  it("creates a dashboard from the New… menu, with its own icon and its name ready to edit", async () => {
-    const { iframeQueries, iframeWin, user } = await openHome();
-    await user.click(await iframeQueries.findByRole("button", { name: "New…" }));
-    const item = await iframeQueries.findByRole("menuitem", { name: "Dashboard" });
-    const drawing = (name: string) => iframeQueries.getByRole("menuitem", { name }).querySelector("svg")?.innerHTML;
-    expect(drawing("Dashboard")).not.toBe(drawing("Canvas"));
-    expect(drawing("Dashboard")).not.toBe(drawing("Note"));
-    await user.click(item);
-    const name = (await iframeQueries.findByRole("textbox", { name: "Dashboard name" })) as HTMLInputElement;
-    await waitFor(() => expect(name.ownerDocument.activeElement).toBe(name));
-    expect([name.value, name.placeholder]).toEqual(["", "New dashboard"]);
-    await user.keyboard("Reading{Enter}");
-    await waitFor(() => expect(storyList(iframeWin)).toEqual(["Reading"]));
-  });
-
   it("creates a dashboard from the command palette", async () => {
     const { iframeQueries, iframeWin, user } = await openHome();
     iframeWin.dispatchEvent(new CustomEvent("tiddly-ui-cmdk-open"));
@@ -350,8 +348,9 @@ describe("home integration", () => {
   });
 
   it("keeps the name of a new dashboard that is left blank", async () => {
-    const { iframeQueries, iframeWin, user } = await openHome();
-    await user.click(await iframeQueries.findByRole("button", { name: "New dashboard" }));
+    const session = await openHome();
+    const { iframeQueries, iframeWin, user } = session;
+    await newDashboardFromMenu(session);
     const name = await iframeQueries.findByRole("textbox", { name: "Dashboard name" });
     await waitFor(() => expect(name.ownerDocument.activeElement).toBe(name));
     await user.keyboard("{Enter}");
