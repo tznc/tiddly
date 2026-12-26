@@ -430,7 +430,6 @@ describe("inbox integration", () => {
 
   it("offers Mark all done only on the Inbox tab and from 2 notes", async () => {
     const { iframeQueries, user, $tw, show } = await openInbox();
-    $tw.wiki.deleteTiddler("GettingStarted");
     $tw.wiki.addTiddler({ title: "One", tag: "inbox" });
     await show();
     await iframeQueries.findByText("1 item in inbox");
