@@ -4,6 +4,7 @@
 //! field, against the copy both sides last agreed on. Pushing sends what still differs from it.
 
 mod api;
+mod caldav;
 mod event;
 mod google;
 mod ics_edit;
@@ -20,6 +21,8 @@ mod zone;
 
 #[cfg(test)]
 mod api_tests;
+#[cfg(test)]
+mod caldav_tests;
 #[cfg(test)]
 mod event_tests;
 #[cfg(test)]

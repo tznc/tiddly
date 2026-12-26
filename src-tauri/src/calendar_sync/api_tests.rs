@@ -24,6 +24,13 @@ impl Script {
             sent: Mutex::default(),
         })
     }
+    pub(crate) fn text(replies: &[(u16, &str)]) -> Arc<Self> {
+        let replies = replies.iter().map(|(s, v)| (*s, v.to_string())).collect();
+        Arc::new(Self {
+            replies: Mutex::new(replies),
+            sent: Mutex::default(),
+        })
+    }
     pub(crate) fn header(&self, index: usize, name: &str) -> Option<String> {
         let sent = self.sent.lock().unwrap();
         let (_, value) = sent[index].headers.iter().find(|(n, _)| n == name)?;
