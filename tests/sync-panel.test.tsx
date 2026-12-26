@@ -211,7 +211,7 @@ describe("SyncPanel", () => {
     const dialog = await screen.findByRole("alertdialog");
     expect(
       within(dialog).getByText(
-        "Notes you change here are added to the shared wiki. Use an empty folder to keep them apart.",
+        "Notes you change here are added to the shared wiki. A shared note replaces one here with the same title; its Version history keeps the text it replaced. Use an empty folder to keep them apart.",
       ),
     ).toBeTruthy();
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));

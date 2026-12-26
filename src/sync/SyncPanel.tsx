@@ -271,7 +271,8 @@ const Link = ({ busy, run, actions }: StepProps) => {
           <AlertDialogHeader>
             <AlertDialogTitle>Link this folder?</AlertDialogTitle>
             <AlertDialogDescription>
-              Notes you change here are added to the shared wiki. Use an empty folder to keep them apart.
+              Notes you change here are added to the shared wiki. A shared note replaces one here with the same title;
+              its Version history keeps the text it replaced. Use an empty folder to keep them apart.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

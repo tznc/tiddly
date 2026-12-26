@@ -397,6 +397,9 @@ fn reindex(
     match merge {
         Merge::Unchanged => {}
         Merge::Write(fields) => {
+            if let Some(before) = before {
+                outside_copies::keep_replaced(conn, wiki_root, title, before);
+            }
             let _ = rag::incremental_upsert(store.wiki_root(), title, fields, &now);
             let _ = graph::incremental_upsert(conn, wiki_root, title, fields, &now);
             let _ = history::record_remote_snapshot(
@@ -1095,6 +1098,31 @@ mod round_tests {
         let reopened =
             crate::app_core::WikiStore::new(dir.parent().unwrap().to_path_buf()).unwrap();
         assert_eq!(reopened.get_tiddler("Note").unwrap()["text"], "''back''");
+    }
+
+    #[test]
+    fn joining_keeps_a_replaced_local_note_in_history() {
+        let (temp, mut core, root, crypto) = setup();
+        let remote = MemoryRemote::default();
+        let phone = other_device(crypto.wiki_id);
+        other_device_saves(&phone, &remote, &crypto, "Ideas", "from the phone");
+        let file = temp.path().join("wiki/tiddlers/Ideas.tid");
+        std::fs::write(file, "title: Ideas\n\nmine, never saved by the app").unwrap();
+        core.reload_wiki_from_disk_for_window(LABEL).unwrap();
+
+        core.join_wiki_for_window(LABEL, crypto.wiki_id).unwrap();
+        core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+
+        let conn = core.connection().unwrap();
+        let versions = history::list_versions(&conn, &root, "Ideas").unwrap();
+        let texts: Vec<_> = versions
+            .iter()
+            .map(|version| {
+                let fields = history::get_version(&conn, &root, "Ideas", version.id).unwrap();
+                fields["text"].clone()
+            })
+            .collect();
+        assert_eq!(texts, ["from the phone", "mine, never saved by the app"]);
     }
 
     #[test]

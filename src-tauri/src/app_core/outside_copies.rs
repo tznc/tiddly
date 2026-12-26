@@ -88,6 +88,19 @@ pub(super) fn keep(conn: &Connection, store: &mut WikiStore, edits: &mut Vec<Ext
     }
 }
 
+/// Keeps in history what a pulled change is about to replace, unless history has it. A
+/// folder linked to a synced wiki can hold notes that the app never saved.
+pub(super) fn keep_replaced(conn: &Connection, wiki_root: &str, title: &str, old: &TwFields) {
+    if title.starts_with("$:/") || is_kept(conn, wiki_root, title, old, true) {
+        return;
+    }
+    let now = tw_timestamp_now();
+    let change_type = history::CHANGE_TYPE_SAVE;
+    if let Err(error) = history::record_snapshot(conn, wiki_root, title, old, change_type, &now) {
+        eprintln!("[tiddly] history: could not keep {title:?}: {error}");
+    }
+}
+
 /// The fields without what a save stamps.
 fn content(fields: &TwFields) -> TwFields {
     let mut fields = fields.clone();
