@@ -17,6 +17,9 @@ Put your own list in `results/<name>/claims.md` on your results branch and tell 
 | Performance: 44 findings, branches `claude/perf-*`, also `claude/fix-web-pdf-saves` | Local performance | `results/performance/claims.md` on `claude/qa-results-performance` |
 | Collaboration: 27 findings, branches `claude/collab-*` | Preview: Collaboration | `results/collab/claims.md` on `claude/qa-results-collab` |
 | Trees: 37 findings, branches `claude/tree-*` | Preview: Trees | `results/tree/claims.md` on `claude/qa-results-tree` |
+| Org-mode: 35 branches `claude/org-*` | Preview: Org-mode | `results/org/claims.md` on `claude/qa-results-org` |
+| Boards: branches `claude/kanban-*` | Preview: Boards | `results/kanban/claims.md` on `claude/qa-results-kanban` |
+| Canvas: 13 branches `claude/canvas-*` | Preview: Canvas | `results/canvas/claims.md` on `claude/qa-results-canvas` |
 | Citations: 16 branches `claude/cite-*` | Preview: Citations | `results/cite/claims.md` on `claude/qa-results-cite` |
 | Table cells, Markdown text that is saved damaged, Markdown links and pictures that name a note | main session | `claude/editor-table-line-breaks`, `claude/fix-markdown-editor-lost-text`, `claude/fix-markdown-note-links` |
 | How notes open (focused, bottom, top); the lost first click on a Home tile | main session | `claude/note-viewing-style`, `claude/fix-home-tile-click` |
@@ -28,7 +31,7 @@ Put your own list in `results/<name>/claims.md` on your results branch and tell 
 - `components/ui/dialog.tsx`, `button.tsx`, `popover.tsx`: held by Design review: editor, calendar, shell.
 - Link clicks: where a web address opens is `src/wiki/plugins/lib/link-clicks.ts` (Preview: Web browser). Mod+click and the Open popover in the editor are `claude/decide-follow-links`. Links that name a note in Markdown are `claude/fix-markdown-note-links`. Links on shapes are the drawing session's.
 - `tiddly-shell.tsx`: `claude/note-viewing-style` first.
-- One Undo notice for the whole app: `claude/decide-undo-notice`. Do not make another.
+- One Undo notice for the whole app: `claude/decide-undo-notice` (session "Tiddly decisions: Trash and the Undo notice"). It is not pushed yet; the main session tells everyone when it is. Do not make another.
 
 ## Order for files that several sessions change
 
@@ -39,17 +42,22 @@ A change of a few lines in another part of the file need not wait: rebase when t
 |---|---|
 | `tiddly-trash/index.ts`, `lib/stash-notes.ts` | `decide-undo-notice`, `decide-trash-*`, design-a keep-1 8 39, `tree-trash`, performance |
 | `template-src/core-confirm.ts` | `decide-undo-notice`, `decide-trash-from-edit-mode`, `tree-delete-clone` |
-| `tiddly-inbox/index.ts` | `decide-inbox-*`, `tree-card-context`, performance |
+| `tiddly-inbox/index.ts` | `decide-inbox-*`, `tree-card-context`, `org-*`, performance |
 | `tiddly-all/all-view.tsx` | #837, #838, `decide-all-*`, `tree-card-context`, performance |
 | `tiddly-cmdk` rows | #841, #842, `decide-search-rows` and what stacks on it, `tree-card-context` |
 | Tag editor and tag rows | `decide-tag-multi-select`, `tree-tag-chips` |
 | `tiddly-calendar/calendar.tsx` | `collab-calendar-edit-merge` (small, first), `decide-event-*` and the rest of the calendar decisions, design-a, performance |
 | `tiddly-reminders` | #835, #836, `decide-reminder-*`, design-a, then `collab-reminders-per-note` (storage, same function names) |
 | `tiddly-history`, `history.rs` | design-a (keep-10 to 48, diff first), performance (`diff.ts`, `history.rs`), `collab-activity-rename` |
-| `template-src/tauri-syncadaptor.ts` | #817, performance `load-guard` and `load-batch`, `collab-held-change` |
+| `template-src/tauri-syncadaptor.ts` | #817, performance `load-guard` and `load-batch`, `org-*` (save callback), `collab-held-change` |
 | `app_core/sync.rs` | #812, #813, #814, performance `watcher`, `collab-activity-time` |
 | `citation-picker.ts`, `citation-chips.ts` | `cite-picker-*`, design-a editor-25 26 32 43 47 50, performance |
-| `tiddly-docs/assemble.ts` | drawings in exports, `cite-export`, `tree-export` |
+| `tiddly-docs/assemble.ts` | drawings in exports first; `cite-export`, `tree-export`, `org-export-tasks`, `canvas-export`, `kanban-board-embed`: each in its own function, any order |
+| `src-tauri/src/graph.rs` | performance `graph`, `kanban-graph-card-links` |
+| `link-relinker.ts` | `fix-markdown-note-links`, `org-relink`, drawing links after a rename |
+| `components/column-board.tsx` | `org-board-narrow`, then Boards if it needs it |
+| `tiddly-dashboard/index.ts` | design-a, `kanban-dashboard-board-tile`, performance |
+| A PDF beside another page | `canvas-layout` (canvas), `browser-layout` (browser): one shared rule, whoever is second reuses it |
 | `tiddly-ui/widget.tsx` | design-a keep-33, `workshop-*` |
 | `tiddly-editor/title-editor.tsx` | design-a editor-29, `tree-rename`, `tree-first-card` |
 | `tiddly-editor/tiddlers/SourceNote.tid` | #857, design-a, performance `source-editor` |
