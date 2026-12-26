@@ -51,6 +51,39 @@ describe("inbox integration", () => {
     });
   });
 
+  it.each(["Inbox", "Home"])("says on %s that the inbox of a new wiki is empty", async (page) => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, user } = await wiki.open();
+
+    await user.click(await iframeQueries.findByText(page, { selector: "button *" }));
+
+    await iframeQueries.findByText("Inbox is empty. New notes appear here until you sort them.");
+  });
+
+  it("lists the lines typed in an outline and not its empty lines", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeWin, iframeQueries, user } = await wiki.open();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    $tw.wiki.addTiddler({ title: "Plan", text: "<$tiddly-bullets-outline/>" });
+    $tw.wiki.addTiddler({ title: "$:/StoryList", list: ["Plan"] });
+
+    await user.click(await iframeQueries.findByText("+ Add your first bullet"));
+    await user.keyboard("call the bank{Enter}");
+    await waitFor(() => expect(wiki!.listTidBasenames()).toContain("Untitled 2.tid"));
+    await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
+
+    await waitFor(() =>
+      expect(
+        Array.from(iframeBody.querySelectorAll<HTMLElement>('[data-tiddly-part="inbox:item"]'), (card) => {
+          return card.dataset.tiddlyTitle;
+        }),
+      ).toEqual(["call the bank", "Plan"]),
+    );
+    expect((await twGetTiddler("Untitled 2"))?.["outline-parent"]).toBe("");
+  });
+
   it("shows archived items in All after triage", async () => {
     render(<App />);
     wiki = new TestWiki();
@@ -137,6 +170,38 @@ describe("inbox integration", () => {
 
     await waitFor(() => expect($tw.wiki.getTiddler("Soup").fields.tag).toBe("cooking archive"));
     expect($tw.wiki.getTiddler("Call the bank").fields.tag).toBe("inbox");
+  });
+
+  it.each([
+    ["Done", /^Marked done$/],
+    ["Snooze", /^Snoozed until tomorrow, \d{1,2}:\d{2}\s[AP]M$/],
+    ["Trash", /^Moved “Seeds” to Trash$/],
+  ] as const)("%s says what happened, and Undo brings the card back", async (action, message) => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeDoc, iframeWin, iframeQueries, user } = await wiki.open();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    $tw.wiki.addTiddler({ title: "Seeds", text: "basil", tag: "inbox" });
+    await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
+    await iframeQueries.findByText("Seeds");
+    const open = openTitles(iframeDoc);
+
+    await clickInboxItemAction(iframeBody, "Seeds", action);
+    const notice = (await iframeQueries.findByText(message)).closest("[role=status]");
+    if (action === "Snooze") {
+      await user.click(iframeQueries.getByRole("tab", { name: "Snoozed" }));
+      expect(iframeQueries.getByText(/^Back tomorrow, \d{1,2}:\d{2}\s[AP]M$/)).toBeTruthy();
+      await user.click(iframeQueries.getByRole("tab", { name: "Inbox" }));
+    }
+    await user.click(within(notice as HTMLElement).getByRole("button", { name: "Undo" }));
+
+    await iframeQueries.findByText("1 item in inbox");
+    expect($tw.wiki.getTiddler("Seeds").getFieldStrings()).toEqual({
+      title: "Seeds",
+      text: "basil",
+      tag: "inbox",
+    });
+    expect(openTitles(iframeDoc)).toEqual(open);
   });
 
   it.each([
