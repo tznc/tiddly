@@ -32,9 +32,11 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
   const title = String(node.attrs.title ?? "");
   const template = String(node.attrs.template ?? "");
 
-  const fields = useTiddlerFields(title);
+  // `{{Title!!field}}` and `{{Title##index}}` show a part of the note they name. `{{!!field}}` names none.
+  const [noteTitle, part] = title.split(/!!|##/).map((half) => half.trim());
+  const fields = useTiddlerFields(noteTitle);
   const host = useContext(PreviewHost);
-  if (!focused && !showsAsCard({ title, template, type: fields?.type })) {
+  if (!focused && (!noteTitle || !showsAsCard({ title, template, type: fields?.type }))) {
     return (
       <NodeViewWrapper
         data-block="transcludeBlock"
@@ -50,13 +52,13 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
     return (
       <NodeViewWrapper data-block="transcludeBlock" className="outline-none">
         <TransclusionCard
-          title={title}
-          summary={cardSummary(fields)}
+          title={title.trim()}
+          summary={{ ...cardSummary(fields), ...(part !== undefined && { snippet: "" }) }}
           preview={<WikitextPreview text={transclusionSource(title, template)} />}
           onOpen={() =>
             host?.dispatchEvent({
               type: "tm-navigate",
-              navigateTo: title,
+              navigateTo: noteTitle,
               navigateFromTitle: host.getVariable("storyTiddler"),
             })
           }

@@ -35,4 +35,25 @@ describe("Embedded note card", () => {
     await waitFor(() => expect(tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["Host", "Project plan"]));
     expect(iframeBody.querySelector('input[placeholder="Tiddler title"]')).toBeNull();
   });
+
+  it("opens the note that a field or spaced embed names, and offers none for the note's own field", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeWin, user } = await wiki.open();
+    const tw = (iframeWin as unknown as { $tw: Tw }).$tw;
+    tw.wiki.addTiddler({ title: "Plan", text: "Ship it.", caption: "Field value" });
+    tw.wiki.addTiddler({ title: "Host", text: "{{Plan!!caption}}\n\n{{ Plan }}\n\n{{!!title}}" });
+    tw.wiki.addTiddler({ title: "$:/StoryList", list: "Host" });
+    const field = await waitFor(() => within(iframeBody).getByRole("button", { name: "Plan!!caption" }), {
+      timeout: 15000,
+    });
+
+    expect(within(iframeBody).queryByText("Missing tiddler")).toBeNull();
+    expect(within(iframeBody).queryByRole("button", { name: "!!title" })).toBeNull();
+    await user.click(field);
+    await waitFor(() => expect(tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["Host", "Plan"]));
+    tw.wiki.addTiddler({ title: "$:/StoryList", list: "Host" });
+    await user.click(within(iframeBody).getByRole("button", { name: "Plan" }));
+    await waitFor(() => expect(tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["Host", "Plan"]));
+  });
 });
