@@ -6,6 +6,8 @@ import { Selection, type Transaction } from "@tiptap/pm/state";
 // The block that was just opened by a click or the slash menu, whose first field takes the keys.
 // Left in the editor, the next typing would replace the block.
 const wantsField = new WeakMap<TiptapEditor, number>();
+// The block that the slash menu just made. Undo in its field takes it back until something changes it.
+const justInserted = new WeakMap<TiptapEditor, ProseMirrorNode>();
 
 function focusField(editor: TiptapEditor, pos: number): boolean {
   const dom = editor.view.nodeDOM(pos) as Element | null;
@@ -57,7 +59,7 @@ export function useBlockFocus(editor: TiptapEditor, getPos: () => number | undef
       const target = event.target as Element;
       const dom = pos === undefined ? null : editor.view.nodeDOM(pos);
       if (event.button !== 0 || !editor.isEditable || !node.isAtom || !(dom instanceof Element)) return;
-      if (!dom.contains(target) || dom.querySelector("[data-form]") || target.closest("button, .tc-tiddlylink")) return;
+      if (!dom.contains(target) || dom.querySelector("[data-form]") || pressedControl(event)) return;
       const release = (up: MouseEvent) => {
         if (Math.hypot(up.clientX - event.clientX, up.clientY - event.clientY) > 4) return;
         // After ProseMirror's own handling of the release.
@@ -105,7 +107,9 @@ export function openInsertedBlock(editor: TiptapEditor, type: string, from: numb
   editor.state.doc.descendants((node, pos) => {
     if (pos >= from && node.type.name === type) found ??= pos;
   });
-  if (found !== undefined) openBlock(editor, found);
+  if (found === undefined) return;
+  justInserted.set(editor, editor.state.doc.nodeAt(found)!);
+  openBlock(editor, found);
 }
 
 export function focusBlock(editor: TiptapEditor, getPos: () => number | undefined): void {
@@ -132,10 +136,18 @@ export const fieldKeys = (editor: TiptapEditor, getPos: () => number | undefined
   const field = oneLine || (target as Element).tagName === "TEXTAREA";
   // Enter and Escape that end an input method's composition belong to it.
   if (!field || nativeEvent.isComposing || nativeEvent.keyCode === 229) return;
-  const back = key === "Tab" && event.shiftKey && event.currentTarget.querySelector("input, textarea") === target;
-  if (key !== "Escape" && !(key === "Enter" && oneLine) && !back) return;
   const pos = getPos();
   const node = pos === undefined ? null : editor.state.doc.nodeAt(pos);
+  if (key.toLowerCase() === "z" && (event.ctrlKey || event.metaKey) && !event.shiftKey) {
+    if (!node || justInserted.get(editor) !== node) return;
+    event.preventDefault();
+    event.stopPropagation();
+    editor.view.focus();
+    editor.commands.undo();
+    return;
+  }
+  const back = key === "Tab" && event.shiftKey && event.currentTarget.querySelector("input, textarea") === target;
+  if (key !== "Escape" && !(key === "Enter" && oneLine) && !back) return;
   if (pos === undefined || !node) return;
   event.preventDefault();
   event.stopPropagation();
@@ -148,15 +160,21 @@ export const fieldKeys = (editor: TiptapEditor, getPos: () => number | undefined
   if (next) editor.view.dispatch(editor.state.tr.setSelection(next).scrollIntoView());
 };
 
-const pressedControl = (event: Event) => (event.target as Element).closest<HTMLElement>("button, .tc-tiddlylink");
+const pressedButton = (event: Event) => (event.target as Element).closest<HTMLElement>("button, .tc-tiddlylink");
+// Fields count only in a block that shows a note or its own output, not in a widget's content.
+const pressedControl = (event: Event) =>
+  pressedButton(event) ??
+  (event.target as Element)
+    .closest("input, textarea, select, label, summary")
+    ?.closest('[data-block]:not([data-block="widgetBlock"])');
 
-// A press on a link or button in a rendered block is for that control. ProseMirror would take
+// A press on a link, button or field in a rendered block is for that control. ProseMirror would take
 // it as a press on the block, which opens the block for editing before the click arrives.
 export const blockControlEvents = {
-  mousedown: (_view: unknown, event: Event) => pressedControl(event) !== null,
+  mousedown: (_view: unknown, event: Event) => Boolean(pressedControl(event)),
   // Safari focuses a pressed link or button only if it has a tabindex, else the editor around it.
   pointerdown: (_view: unknown, event: Event) => {
-    const control = pressedControl(event);
+    const control = pressedButton(event);
     if (control) control.tabIndex ||= 0;
     return false;
   },
