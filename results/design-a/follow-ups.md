@@ -1,0 +1,1 @@
+- One restore saves two versions (history_restore_version, then the syncer), so two old versions drop out and the bottom row on screen can already be gone. On main too; not in any PR. Found in the review of #1073.
