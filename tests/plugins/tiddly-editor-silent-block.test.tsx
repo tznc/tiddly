@@ -86,7 +86,6 @@ describe("a block that shows nothing", () => {
     await user.click(note.getByText("End."));
     const [list] = await waitFor(() => note.getAllByRole("button", { name: "This block shows nothing" }));
     fireEvent.mouseDown(list);
-    // The cursor goes into the list's content, so typing lands there.
     await waitFor(() =>
       expect(iframeWin.getSelection()?.anchorNode?.parentElement?.closest("[data-block]")).toBeTruthy(),
     );
