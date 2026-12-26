@@ -11,7 +11,7 @@ use std::{collections::HashMap, fs, io::Read, path::Path};
 use rusqlite::{Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
 
-use super::{obsidian::parse_tw_tags_field, AppResult};
+use super::AppResult;
 use crate::TwFields;
 
 const COLLECTION_NAMES: [&str; 3] = [
@@ -245,7 +245,10 @@ fn pre_line(block: &str, cloze: bool) -> String {
             '|' => cloze,
             // A web address or a system title would become a link.
             ':' => next.starts_with('/'),
-            '[' => next.starts_with('[') || next.starts_with("img") || next.starts_with("ext"),
+            // Also `[/]` and `[%]`, which tiddly-org fills in with progress.
+            '[' => ["[", "img", "ext", "/]", "%]"]
+                .iter()
+                .any(|start| next.starts_with(start)),
             // Bold, italic, underline, superscript, subscript, style and dashes come in pairs.
             '\'' | '/' | '_' | '^' | ',' | '-' => previous == Some(ch) || next.starts_with(ch),
             _ => false,
@@ -331,8 +334,15 @@ fn no_card(line: &str) -> String {
     line.replace(" :: ", " &#58;&#58; ")
 }
 
+/// Where the first `{{c1::` of `text` is.
+fn find_cloze(text: &str) -> Option<usize> {
+    text.match_indices("{{c")
+        .map(|(at, _)| at)
+        .find(|&at| cloze_opener(&text[at..]).is_some())
+}
+
 fn has_cloze(text: &str) -> bool {
-    text.contains("{{c") && text.contains("::")
+    find_cloze(text).is_some()
 }
 
 /// The tiddler text for a note, with each card's srs id already in its marker, so a card keeps
@@ -387,12 +397,8 @@ fn card_text(question: &str, answer: &[String], marker: &str) -> String {
 /// The question and answer of the second card of an Anki "Basic (and reversed card)" note, or
 /// its "optional reversed" kind: the second field asks, the first answers.
 fn reverse_card(note: &AnkiNote) -> Option<(String, Vec<String>)> {
-    let cloze = |field: &String| {
-        field
-            .match_indices("{{c")
-            .any(|(at, _)| cloze_opener(&field[at..]).is_some())
-    };
-    if !note.ords.contains(&0) || !note.ords.contains(&1) || note.fields.iter().any(cloze) {
+    let cloze = note.fields.iter().any(|field| has_cloze(field));
+    if !note.ords.contains(&0) || !note.ords.contains(&1) || cloze {
         return None;
     }
     let question = html_lines(note.fields.get(1)?, false).join(" ");
@@ -459,7 +465,7 @@ pub(crate) fn note_title(note: &AnkiNote) -> String {
         });
     let plain = strip_cloze(&plain).replace(SOUND_NOTE, "");
     let plain = plain.replace(['[', ']', '{', '}', '|'], "");
-    let plain = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    let plain = squash_spaces(&plain);
     // `$:/` titles are system tiddlers: they can replace the app's own UI.
     let mut plain = plain.as_str();
     while let Some(rest) = plain.strip_prefix("$:/") {
@@ -480,7 +486,7 @@ pub(crate) fn note_title(note: &AnkiNote) -> String {
 fn strip_cloze(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
-    while let Some(start) = rest.find("{{c") {
+    while let Some(start) = find_cloze(rest) {
         out.push_str(&rest[..start]);
         let body = &rest[start + 3..];
         let Some(end) = body.find("}}") else {
@@ -499,10 +505,20 @@ fn strip_cloze(text: &str) -> String {
     out
 }
 
+/// Rust's white space plus U+FEFF, so all that Rust or JavaScript's `\s` splits on.
+fn is_space(ch: char) -> bool {
+    ch.is_whitespace() || ch == '\u{feff}'
+}
+
+fn squash_spaces(text: &str) -> String {
+    let words = text.split(is_space).filter(|word| !word.is_empty());
+    words.collect::<Vec<_>>().join(" ")
+}
+
 fn tags_field(tags: &[String]) -> String {
     tags.iter()
         .map(|tag| {
-            if tag.contains(' ') {
+            if tag.contains(is_space) {
                 format!("[[{tag}]]")
             } else {
                 tag.clone()
@@ -510,6 +526,31 @@ fn tags_field(tags: &[String]) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// A tags field split as TiddlyWiki does (`$tw.utils.parseStringArray`): on JavaScript's `\s`
+/// without U+00A0, with `[[ ]]` around a tag that holds a space.
+fn tw_tags(field: &str) -> Vec<String> {
+    let space = |ch: char| is_space(ch) && ch != '\u{a0}' && ch != '\u{85}';
+    let mut tags = Vec::new();
+    let mut rest = field.trim_start_matches(space);
+    while !rest.is_empty() {
+        let bracketed = rest.strip_prefix("[[").and_then(|inner| {
+            let (end, _) = inner.char_indices().find(|&(at, _)| {
+                let after = inner[at..].strip_prefix("]]");
+                after.is_some_and(|after| after.is_empty() || after.starts_with(space))
+            })?;
+            let tag = &inner[..end];
+            (!tag.contains(['\n', '\r', '\u{2028}', '\u{2029}'])).then(|| (tag, &inner[end + 2..]))
+        });
+        let (tag, after) =
+            bracketed.unwrap_or_else(|| rest.split_at(rest.find(space).unwrap_or(rest.len())));
+        if !tag.is_empty() {
+            tags.push(tag.to_string());
+        }
+        rest = after.trim_start_matches(space);
+    }
+    tags
 }
 
 /// A hash of the text without its srs markers, line endings and trailing spaces: a review may
@@ -541,8 +582,8 @@ pub(crate) fn merge_stored(fields: &mut TwFields, note_id: i64, stored: &TwField
         let kept = format!("<!--srs:{id}-->");
         fields.insert("text".to_string(), new.replacen(&imported, &kept, 1));
     }
-    let mut tags = parse_tw_tags_field(stored.get("tags").map(String::as_str).unwrap_or_default());
-    for tag in parse_tw_tags_field(fields.get("tags").map(String::as_str).unwrap_or_default()) {
+    let mut tags = tw_tags(stored.get("tags").map(String::as_str).unwrap_or_default());
+    for tag in tw_tags(fields.get("tags").map(String::as_str).unwrap_or_default()) {
         if !tags.contains(&tag) {
             tags.push(tag);
         }
@@ -564,14 +605,17 @@ pub(crate) fn note_fields(note: &AnkiNote) -> TwFields {
         .iter()
         // No newline can add a field to the .tid file, and no `[[` or `]]` can start a new tag.
         .map(|tag| {
-            let mut tag = tag.split_whitespace().collect::<Vec<_>>().join(" ");
+            let mut tag = squash_spaces(tag);
             while tag.contains("[[") || tag.contains("]]") {
                 tag = tag.replace("[[", "").replace("]]", "");
             }
             tag
         })
-        .filter(|tag| !tag.is_empty() && !tag.starts_with("$:/"))
+        .filter(|tag| !tag.is_empty())
         .collect::<Vec<_>>();
+    // Checked on what TiddlyWiki will read: an import makes no system tag.
+    let mut tags = tw_tags(&tags_field(&tags));
+    tags.retain(|tag| !tag.starts_with("$:/"));
     let tags = tags_field(&tags);
     let mut fields = TwFields::new();
     let text = note_text(note);
@@ -807,6 +851,62 @@ pub(crate) mod tests {
             note_fields(&n).get("tags").unwrap(),
             "Anki [[Anki/x $:/tags/Stylesheet title: $:/core]] a[1]"
         );
+    }
+
+    #[test]
+    fn a_byte_order_mark_does_not_split_off_a_system_tag() {
+        let mut n = note(&["\u{feff}$:/core/ui/PageTemplate", "b"]);
+        n.deck = "x\u{feff}$:/tags/Stylesheet".into();
+        n.tags = vec![
+            "y\u{feff}$:/tags/ViewTemplate".into(),
+            "\u{feff}$:/tags/Macro".into(),
+        ];
+        assert_eq!(note_title(&n), "core/ui/PageTemplate");
+        assert_eq!(
+            note_fields(&n).get("tags").unwrap(),
+            "Anki [[Anki/x $:/tags/Stylesheet]] [[y $:/tags/ViewTemplate]]"
+        );
+    }
+
+    #[test]
+    fn tags_are_read_as_tiddlywiki_reads_them() {
+        assert_eq!(
+            tw_tags("a\u{feff}b [[c d]] e\u{a0}f [[g]]h]] [[]]"),
+            ["a", "b", "c d", "e\u{a0}f", "g]]h"]
+        );
+    }
+
+    #[test]
+    fn a_second_import_keeps_the_users_tags_as_tiddlywiki_reads_them() {
+        let mut stored = note_fields(&note(&["a", "b"]));
+        stored.insert(
+            "tags".into(),
+            "x\u{a0}$:/tags/Stylesheet $:/tags/Macro".into(),
+        );
+        let mut fields = note_fields(&note(&["a", "b"]));
+        merge_stored(&mut fields, 1234567890123, &stored);
+        assert_eq!(
+            tw_tags(fields.get("tags").unwrap())[..2],
+            ["x\u{a0}$:/tags/Stylesheet", "$:/tags/Macro"]
+        );
+    }
+
+    #[test]
+    fn org_cookies_in_a_pre_block_stay_as_written() {
+        assert_eq!(
+            html_lines("<pre>a[/] b[%] [1/2] [50%]</pre>", false),
+            ["<pre>a&#91;/] b&#91;%] [1/2] [50%]</pre>"]
+        );
+    }
+
+    #[test]
+    fn braces_next_to_a_double_colon_are_not_a_cloze() {
+        let n = note(&["What does CSS ::before do with {{content}}?", "Adds it"]);
+        assert_eq!(
+            note_text(&n),
+            "; What does CSS ::before do with &#123;&#123;content}}? <!--srs:aloyw3v28-->\n: Adds it"
+        );
+        assert_eq!(note_title(&n), "What does CSS ::before do with content?");
     }
 
     #[test]
