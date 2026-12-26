@@ -661,17 +661,19 @@ function Header({
         )}
       </nav>
       <div className="tb-spacer" />
-      <button
-        className="tb-search [-webkit-app-region:no-drag]"
-        onClick={openCmdk}
-        type="button"
-        aria-label="Open command menu"
-        data-tiddly-part="header:search"
-      >
-        <Search aria-hidden className="tb-search-ico" />
-        <span>Search, jump, or run a command…</span>
-        <span className="kbd">⌘K</span>
-      </button>
+      {$tw.wiki.isShadowTiddler("$:/plugins/tiddly-cmdk/cmdk.js") && (
+        <button
+          className="tb-search [-webkit-app-region:no-drag]"
+          onClick={openCmdk}
+          type="button"
+          aria-label="Open command menu"
+          data-tiddly-part="header:search"
+        >
+          <Search aria-hidden className="tb-search-ico" />
+          <span>Search, jump, or run a command…</span>
+          <span className="kbd">⌘K</span>
+        </button>
+      )}
       <div className="tb-end" ref={endRef}>
         {saveState && (
           <div className="tb-save [-webkit-app-region:no-drag]">
