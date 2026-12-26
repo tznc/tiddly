@@ -18,6 +18,6 @@ Ids: `C<n>` is entry n of `real`, `U<n>` entry n of `unconfirmed` (reproduced fi
 | claude/workshop-markdown-plugin-tag | C49 | tiddly-editor: a new file and a line or two. If a held file must change: stacked on claude/fix-markdown-editor-lost-text |
 | claude/workshop-user-plugin-page (#949) | C8 | tiddly-shell.tsx and the note heading, a few lines |
 | claude/workshop-layout (#950) | C11 | none |
-| claude/workshop-editor-keys | C36 U13 | none |
+| claude/workshop-editor-keys (#978) | C36 U13 | none |
 | claude/workshop-sample-notes | U11 U1 | none |
 | claude/workshop-plugin-dialog-styles | U10 | tiddly-ui only, not components/ui |

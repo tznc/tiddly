@@ -1,7 +1,7 @@
 {
  "id": "workshop",
  "name": "Plugin workshop",
- "status": "hunt stopped early on the coordinator's wrap-up; the last round is incomplete. Fixes for all high and medium findings: 12 draft PRs open, 4 in progress",
+ "status": "hunt stopped early on the coordinator's wrap-up; the last round is incomplete. Fixes for all high and medium findings: 13 draft PRs open, 3 in progress",
  "summaries": [
   "Not ready for a release: switching wikis can overwrite a plugin draft in the other wiki, and text typed just before closing is not on disk when the window is allowed to close. After that fix, the main gaps are that a plugin which crashes on every render can be turned on, \"Not now\" on an update stops the old version at the next start, and a turned-on plugin's page is headed with its system path. The rest is medium and low work on large files, small screens, keyboard use and wording; I measured in Chromium with the real Rust core, not in the native desktop window or on tiddly.app.",
   "The workshop is not ready for a release: a counter plugin that works in the preview raises TiddlyWiki's red error once it is on, and the preview cannot scroll, so anything below the pane cannot be seen or used (I found this second one while checking another finding). After those, fix the three ways work or code goes wrong (deleted plugins keep running and writing, another plugin with the same slug is overwritten or deleted, edits are dropped after a sync conflict), together with the already listed draft-loss and Turn on problems. The rest are small preview, console, sample-note and wording fixes; I checked in Chromium only, so this says nothing about macOS WebKit or phones.",
@@ -1282,7 +1282,7 @@
     "C27"
    ],
    "state": "draft",
-   "note": "a Date or array saved as text still raises the error"
+   "note": ""
   },
   {
    "pr": 944,
@@ -1346,6 +1346,16 @@
    "branch": "claude/workshop-layout",
    "findings": [
     "C11"
+   ],
+   "state": "draft",
+   "note": ""
+  },
+  {
+   "pr": 978,
+   "branch": "claude/workshop-editor-keys",
+   "findings": [
+    "C36",
+    "U13"
    ],
    "state": "draft",
    "note": ""
