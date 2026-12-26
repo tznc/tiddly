@@ -40,7 +40,7 @@ tags: $:/tags/Board
 * [[Measure walls]]
 ```
 
-Text after the link shows on the card. Other text stays where it is, above the columns or at the top of its column. Headings at a deeper level than the first one do not start a column. Markdown notes work the same way, with `#` headings and `-` lists.
+Text after the link shows on the card. Other text stays where it is, above the columns or at the top of its column. Headings at a deeper level than the first one do not start a column, and neither do headings or links in a code block or an HTML comment. Markdown notes work the same way, with `#` headings and `-` lists. There, indented paragraphs under a card belong to the card and move with it.
 
 Cards are ordinary links, so backlinks and the graph include them. When you change a note's title in Tiddly, its cards follow. If the title changes outside Tiddly, the card says **No note yet**.
 
