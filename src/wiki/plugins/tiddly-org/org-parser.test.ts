@@ -154,6 +154,34 @@ describe("text/x-org parser", () => {
     expect(own).not.toContain('data-keyword="NEXT"');
   });
 
+  it("draws a half-done box unticked, with its own look", () => {
+    const html = render(tw, "- [-] half\n- [X] all\n");
+    expect(html).toMatch(/<li><input aria-checked="mixed" class="tiddly-org-partial" disabled="true"[^>]*>half<\/li>/);
+    expect(html).toContain('<input checked="true" disabled="true" type="checkbox">all');
+  });
+
+  it("shows the words of an inline footnote, and only the mark of a reference", () => {
+    const html = render(tw, "A[fn:: Deposit is *500*] B[fn:n1:Call Ana] C[fn:n1]\n");
+    const note = '<span class="tiddly-org-fnnote">';
+    expect(html).toContain(`A${note}Deposit is <strong>500</strong></span> B`);
+    expect(html).toContain(
+      `B<sup class="tiddly-org-fnref">n1</sup>${note}Call Ana</span> C<sup class="tiddly-org-fnref">n1</sup>`,
+    );
+    expect(html).not.toContain("tiddly-org-raw");
+  });
+
+  it("keeps the lines and spaces of code results and other ': ' lines", () => {
+    const pre = (value: string) => `<pre class="tiddly-org-example">${value}</pre>`;
+    expect(render(tw, "#+RESULTS:\n: name    qty\n: apple     2\n:\n:   end\n")).toContain(
+      pre("name    qty\napple     2\n\n  end"),
+    );
+    const mixed = render(tw, "* H\nSee *this*:\n  : a  *b\n  : c* d\nThen [[x]].\n:not one\n");
+    expect(mixed).toMatch(
+      /<p>See <strong>this<\/strong>:\s*<\/p><pre class="tiddly-org-example">a  \*b\nc\* d<\/pre><p>Then <a/,
+    );
+    expect(mixed).toContain(":not one");
+  });
+
   it("renders a heading that holds only a keyword", () => {
     const html = render(tw, "* TODO\n* DONE\n** TODO");
     expect(html).not.toContain("tiddly-org-raw");

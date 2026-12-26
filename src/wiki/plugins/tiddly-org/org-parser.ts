@@ -115,6 +115,8 @@ const FILE_DRAWER =
 
 // Nodes that orga leaves outside a paragraph, such as a link on its own line.
 const LOOSE_INLINES = new Set(["link", "text", "newline", "footnote.reference"]);
+// Fixed-width lines, the way Emacs writes code results. orga reads them as paragraph text.
+const FIXED_WIDTH = /((?:^[ \t]*:(?: .*)?$\n?)+)/m;
 const IMAGE_FILE = /\.(?:png|jpe?g|gif|svg|webp|avif|bmp)$/i;
 
 type Wiki = {
@@ -185,11 +187,7 @@ class Converter {
       case "link":
         return [this.link(node)];
       case "footnote.reference":
-        return [
-          el("sup", [text(node.label as string)], {
-            class: "tiddly-org-fnref",
-          }),
-        ];
+        return this.footnoteReference(node);
       case "opening":
       case "closing":
       case "link.path":
@@ -199,6 +197,18 @@ class Converter {
       default:
         return [el("span", [text(this.raw(node))], { class: "tiddly-org-raw" })];
     }
+  }
+
+  /** The mark, then the words of an inline `[fn:: …]` footnote. */
+  footnoteReference(node: OrgNode): TwNode[] {
+    const label = node.label as string | undefined;
+    const mark = label ? [el("sup", [text(label)], { class: "tiddly-org-fnref" })] : [];
+    const words = this.inlines(
+      (node.children ?? []).filter((child) => !["opening", "closing", "footnote.label"].includes(child.type)),
+    );
+    if (!words.length) return mark;
+    if (words[0].type === "text") words[0].text = (words[0].text as string).trimStart();
+    return [...mark, el("span", words, { class: "tiddly-org-fnnote" })];
   }
 
   link(node: OrgNode): TwNode {
@@ -281,7 +291,7 @@ class Converter {
       case "headline":
         return [this.headline(node)];
       case "paragraph":
-        return [el("p", this.inlines(node.children))];
+        return this.paragraph(node);
       case "hr":
         return [el("hr")];
       case "list":
@@ -303,6 +313,17 @@ class Converter {
       default:
         return [this.rawBlock(node)];
     }
+  }
+
+  paragraph(node: OrgNode): TwNode[] {
+    // Every second part is a run of fixed-width lines.
+    const parts = this.raw(node).split(FIXED_WIDTH);
+    if (parts.length === 1) return [el("p", this.inlines(node.children))];
+    return parts.flatMap((part, index) => {
+      if (index % 2 === 0) return this.nested(part);
+      const value = part.replace(/^[ \t]*: ?/gm, "").replace(/\n$/, "");
+      return [el("pre", [text(value)], { class: "tiddly-org-example" })];
+    });
   }
 
   headline(node: OrgNode): TwNode {
@@ -360,15 +381,20 @@ class Converter {
   listItem(node: OrgNode): TwNode {
     const children: TwNode[] = [];
     for (const child of node.children ?? []) {
-      if (child.type === "list.item.checkbox")
+      if (child.type === "list.item.checkbox") {
+        // orga calls "[-]", half done, checked.
+        const partial = this.raw(child).includes("-");
         children.push(
           el("input", [], {
             type: "checkbox",
             disabled: "true",
-            checked: child.checked ? "true" : undefined,
+            checked: child.checked && !partial ? "true" : undefined,
+            class: partial ? "tiddly-org-partial" : undefined,
+            "aria-checked": partial ? "mixed" : undefined,
           }),
         );
-      else if (child.type === "list.item.tag") children.push(el("strong", [text(child.value as string)]), text(" — "));
+      } else if (child.type === "list.item.tag")
+        children.push(el("strong", [text(child.value as string)]), text(" — "));
       else if (child.type === "list") children.push(this.list(child));
       else children.push(...this.inline(child));
     }
