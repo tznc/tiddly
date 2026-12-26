@@ -1,13 +1,11 @@
 // A scripted stand-in for the agent CLI, so the demo records the real app
-// without a model or an API key. It answers the two prompts the demo sends
-// with fixed notes and speaks the CLI's stream-json, which the app parses as
+// without a model or an API key. It answers the prompt the demo sends
+// with a fixed note and speaks the CLI's stream-json, which the app parses as
 // it would a real run (src-tauri/src/ai.rs).
 import { fileName } from "./seed.ts";
 
 /** What the demo asks the agent, after the landing page's example. */
 export const ASK = "Summarise the journal into a note called Week 50. Link each entry and list the follow-ups.";
-/** The brief of the board's task card. */
-export const TASK = "Write a note for each book on the Reading list that has none yet, linked back to it.";
 
 type Write = { title: string; tags?: string; text: string };
 export type Run = { reads: string[]; writes: Write[]; reply: string };
@@ -28,15 +26,6 @@ const WEEK_50: Write = {
 * Ask Ana about [[A Psalm for the Wild-Built]].`,
 };
 
-const BOOKS: Write[] = [
-  { title: "The Left Hand of Darkness", tags: "books", text: "By [[Le Guin]]. Next up on the [[Reading list]]." },
-  {
-    title: "A Psalm for the Wild-Built",
-    tags: "books",
-    text: "By Becky Chambers. On the [[Reading list]]; ask [[Ana]] about it.",
-  },
-];
-
 /** The scripted run for `prompt`: what it reads, what it writes and what it replies. */
 export function runFor(prompt: string): Run {
   if (prompt.includes("Week 50"))
@@ -45,13 +34,7 @@ export function runFor(prompt: string): Run {
       writes: [WEEK_50],
       reply: "I wrote Week 50. It links the three journal entries and lists three follow-ups.",
     };
-  if (prompt.includes("Reading list"))
-    return {
-      reads: ["Reading list"],
-      writes: BOOKS,
-      reply: `I wrote notes for ${BOOKS.map((b) => `**${b.title}**`).join(" and ")}, each linked back to the Reading list.`,
-    };
-  return { reads: [], writes: [], reply: "This demo agent only knows the demo's two tasks." };
+  return { reads: [], writes: [], reply: "This demo agent only knows the demo's task." };
 }
 
 export const tidFile = (w: Write) =>

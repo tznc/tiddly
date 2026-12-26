@@ -14,7 +14,7 @@ export function Demo({ video }: { video: DemoVideo }): ReactNode {
         className={styles.demoVideo}
         src={video.src}
         poster={video.poster ?? undefined}
-        aria-label="Demo of Tiddly: writing a note, asking an agent, a task on the board and the command palette"
+        aria-label="Demo of Tiddly: writing a Markdown note, encrypted sync, asking an agent, writing a plugin and the built-in plugins"
         controls
         muted
         playsInline

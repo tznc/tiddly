@@ -13,9 +13,9 @@ import { wikiReady } from "../flows.ts";
 import { type App, launch, type Running, stop } from "../harness.ts";
 import { openWikiFromMenu } from "../native.ts";
 import { textPdf } from "../pdf-fixture.ts";
-import { BIB, PLUGIN_NOTES } from "./plugin-notes.ts";
+import { BIB, writePluginNotes } from "./plugin-notes.ts";
 import { ASK } from "./fake-agent.ts";
-import { fileName, NOTES, seed } from "./seed.ts";
+import { seed } from "./seed.ts";
 
 const outDir = join(dirname(fileURLToPath(import.meta.url)), "../../web/static/img/plugins");
 const only = process.env.SHOTS_ONLY?.split(",");
@@ -136,11 +136,6 @@ const SHOTS: Record<string, (ui: Surface) => Promise<void>> = {
   },
 };
 
-const tid = ({ text = "", ...fields }: Record<string, string>) =>
-  `${Object.entries(fields)
-    .map(([name, value]) => `${name}: ${value}`)
-    .join("\n")}\n\n${text}\n`;
-
 /** Closes what a shot left open over the page. */
 async function reset(ui: Surface): Promise<void> {
   await ui.press("Escape");
@@ -159,11 +154,7 @@ try {
   const pid = running.proc.pid as number;
   const dir = join(running.root, "Field notes");
   seed(dir);
-  // Only the notes with an inbox label of their own belong in the Inbox.
-  for (const fields of [...NOTES, ...PLUGIN_NOTES].map(
-    (n): Record<string, string> => ({ type: "text/vnd.tiddlywiki", tag: "archive", ...n }),
-  ))
-    writeFileSync(join(dir, "tiddlers", fileName(fields.title ?? "")), tid(fields));
+  writePluginNotes(dir);
   writeFileSync(join(dir, "tiddlers", "Library map.pdf"), textPdf(2));
   writeFileSync(
     join(dir, "tiddlers", "Library map.pdf.meta"),

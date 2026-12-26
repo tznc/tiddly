@@ -1,4 +1,4 @@
-// The demo's script: scene order and length, and which scenes play a clip of
+// The demo's script, one scene for each highlighted section of the home page: scene order and length, and which scenes play a clip of
 // the app recorded by `npm run demo` in e2e/ (public/clips/<id>.mp4,
 // with its pointer and zoom track in <id>.json). Plain data (no JSX) so the
 // tests and the asset check read it with node.
@@ -18,11 +18,11 @@ export type Scene = {
 
 export const SCENES: Scene[] = [
   { id: "title", frames: 105 },
-  { id: "note", frames: 400, clip: true },
-  { id: "agent", frames: 720, clip: true },
-  { id: "board", frames: 400, clip: true },
-  { id: "palette", frames: 340, clip: true },
-  { id: "facts", frames: 135 },
+  { id: "files", frames: 390, clip: true },
+  { id: "hosted", frames: 240 },
+  { id: "ai", frames: 390, clip: true },
+  { id: "workshop", frames: 420, clip: true },
+  { id: "plugins", frames: 420, clip: true },
   { id: "end", frames: 120 },
 ];
 
