@@ -377,4 +377,23 @@ describe("a Markdown board as it is written", () => {
     expect(parseBoard(source).columns[0].cards.map((entry) => entry.note)).toEqual(["at 9", "", ""]);
     expect(relinkCards(source, "Meeting (Mon)", "Standup")).toContain("- [Standup](<#Standup>) at 9");
   });
+
+  it("reads a code block in a card of an indented list as code, also after a move", () => {
+    const code = "  ```\n  <!-- C:\\_dir\n  ```\n";
+    for (const pad of ["  ", "   "]) {
+      const fence = code.replace(/^ {2}/gm, `${pad}  `);
+      const source = markdown(`# A\n${pad}- [[x]]\n${fence}# B\n${pad}- [[y]]\n# C\n- [[z]] see -->\n`);
+      const moved = markdown(moveCard(source, card(source, "x"), column(source, "B"), 0));
+      for (const board of [source, moved]) {
+        expect(
+          shape(board).map(([name]) => name),
+          board.text,
+        ).toEqual(["A", "B", "C"]);
+        const [x] = parseBoard(board)
+          .columns.flatMap((entry) => entry.cards)
+          .filter((entry) => entry.title === "x");
+        expect(x.note, board.text).toBe("```\n<!-- C:\\_dir\n```");
+      }
+    }
+  });
 });

@@ -112,6 +112,9 @@ const unescapeMarkdown = (text: string) => text.replace(/\\([!-/:-@[-`{-~])/g, "
 const plainMarkdown = (text: string) =>
   text.replace(/\\([!-/:-@[-`{-~])|(`+)(?!`).*?(?<!`)\2(?!`)/g, (match, escaped?: string) => escaped ?? match);
 const indentOf = (line: string) => /^\s*/.exec(line)![0].replace(/\t/g, "    ").length;
+/** `line` as it reads inside a list item whose text starts `columns` in. */
+const outdent = (line: string, columns: number) =>
+  columns ? " ".repeat(Math.max(0, indentOf(line) - columns)) + line.trimStart() : line;
 const LIST_LINE = /^\s*(?:[-*+]|\d+[.)])\s/m;
 const decodeTitle = (text: string) => {
   try {
@@ -185,8 +188,8 @@ export const parseBoard = (source: BoardSource): Board => {
   const columnKey = keyMaker();
   const cardKey = keyMaker();
   let level = 0;
-  // A code block in a list item ends with the item, closed or not.
-  let code: { marker: string; inItem: boolean } | undefined;
+  // A code block in a list item starts its lines `indent` columns in, and ends with the item, closed or not.
+  let code: { marker: string; indent: number } | undefined;
   // The indent of the list item that the lines are in, if they are in one.
   let itemIndent: number | undefined;
   let inComment = false;
@@ -198,10 +201,12 @@ export const parseBoard = (source: BoardSource): Board => {
     const indent = indentOf(line);
     const deeper = itemIndent !== undefined && indent > itemIndent;
     const indented = Boolean(syntax.indents) && !isBlank(line) && indent >= (itemIndent ?? 0) + 2;
-    if (code?.inItem && !indented && !isBlank(line)) code = undefined;
+    if (code?.indent && !indented && !isBlank(line)) code = undefined;
     const wasComment = inComment;
     const literal = Boolean(code) || wasComment;
-    const fence = literal ? null : syntax.fence.exec(line);
+    // In a list item, a code block's marks count from the item's text, not from the margin.
+    const inside = syntax.indents && itemIndent !== undefined && indent >= itemIndent + 2 ? itemIndent + 2 : 0;
+    const fence = literal ? null : syntax.fence.exec(outdent(line, inside));
     const heading = literal || fence ? null : syntax.heading.exec(line);
     if (heading && (!level || levelOf(heading[1]) <= level)) {
       level ||= levelOf(heading[1]);
@@ -223,14 +228,11 @@ export const parseBoard = (source: BoardSource): Board => {
     // A list line under another item is part of that item, not a card of its own.
     const link = literal || !column || deeper ? null : syntax.readLink(syntax.item.exec(line)?.[2] ?? "");
     if (code) {
-      if (syntax.closes(line, code.marker)) code = undefined;
+      if (syntax.closes(outdent(line, code.indent), code.marker)) code = undefined;
     } else if (fence) {
-      code = {
-        marker: fence[2],
-        inItem: itemIndent !== undefined && fence[1].length >= itemIndent + 2,
-      };
+      code = { marker: fence[2], indent: inside };
       // A code block outside the list item also ends the list.
-      if (!code.inItem) itemIndent = undefined;
+      if (!inside) itemIndent = undefined;
     } else {
       inComment = commentAfter(link ? link.rest : line, inComment) && lastClose > index;
     }
@@ -253,7 +255,7 @@ export const parseBoard = (source: BoardSource): Board => {
     const card = column?.cards[column.cards.length - 1];
     const belongs = (own: number) => {
       // A code block that is not part of the list item is not part of the card either.
-      if (fence && !code?.inItem) return false;
+      if (fence && !code?.indent) return false;
       if (wasComment || syntax.nested(line, own)) return true;
       if (!syntax.indents || !isBlank(line)) return false;
       const next = lines.slice(index + 1).find((entry) => !isBlank(entry)) ?? "";
@@ -269,7 +271,7 @@ export const parseBoard = (source: BoardSource): Board => {
   });
 
   for (const column of columns) column.text = text.get(column)!.join("\n").trim();
-  const openFence = code && !code.inItem ? code.marker : undefined;
+  const openFence = code && !code.indent ? code.marker : undefined;
   return { intro: intro.join("\n").trim(), columns, openFence };
 };
 
