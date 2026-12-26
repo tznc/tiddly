@@ -27,6 +27,7 @@ mod logseq;
 mod markdown;
 mod obsidian;
 mod org;
+mod outside_copies;
 mod plugin_approvals;
 mod plugins;
 #[cfg(test)]
@@ -179,6 +180,7 @@ pub(crate) struct WikiStore {
     /// What loads did about files that share a title, for `file_warnings`.
     moved_files: Vec<String>,
     hidden_files: Vec<String>,
+    held: outside_copies::Held,
 }
 
 /// Size and modification time of a file and of its `.meta` sidecar.
@@ -928,6 +930,7 @@ impl WikiStore {
             disk_stamps: HashMap::new(),
             moved_files: Vec::new(),
             hidden_files: Vec::new(),
+            held: Default::default(),
         };
         store.reload()?;
         if store.tiddlers.is_empty() {
@@ -1112,11 +1115,20 @@ impl WikiStore {
                 else {
                     continue;
                 };
-                let title = obsidian::title_from_path(&self.root_dir, &path, &titles);
-                // `read_md_file` never sets `title` (it isn't round-tripped
-                // from frontmatter); TW's wiki store indexes every tiddler
-                // by this field, so it must always be present, same as the
-                // header-parsed `title` in `read_tid_file`. Likewise, a note
+                // A front matter `title` is cosmetic in Obsidian. It names the tiddler only
+                // when the file name is the one the app gave that title.
+                let title = fields
+                    .get("title")
+                    .filter(|title| {
+                        !titles.contains(*title)
+                            && !obsidian::is_state_title(title)
+                            && obsidian::is_file_name_of(&path, title)
+                    })
+                    .cloned()
+                    .unwrap_or_else(|| obsidian::title_from_path(&self.root_dir, &path, &titles));
+                // TW's wiki store indexes every tiddler by this field, so it must
+                // always be present, same as the header-parsed `title` in
+                // `read_tid_file`. Likewise, a note
                 // authored purely in Obsidian has no `type:` frontmatter key,
                 // so default it here (mirrors `save_tiddler`'s default for
                 // notes that *do* go through the app first).
@@ -1482,6 +1494,9 @@ impl WikiStore {
         }
         if extension.as_deref() == Some("pdf") {
             return self.import_pdf(path);
+        }
+        if extension.as_deref() == Some(org::EXTENSION) {
+            return self.import_org(path);
         }
         let contents = self
             .fs
