@@ -7,7 +7,6 @@ declare const exports: Record<string, unknown>;
 import { createRoot, type Root } from "react-dom/client";
 import type { ReactElement } from "react";
 import { Board } from "./board";
-import { TreePage } from "./tree-page";
 import type { TwRequire } from "../lib/tw-widget";
 
 const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
@@ -48,14 +47,6 @@ abstract class ReactTreeWidget extends BaseWidget {
   }
 }
 
-class TreePageWidget extends ReactTreeWidget {
-  containerClass = "h-full";
-
-  view(): ReactElement {
-    return <TreePage />;
-  }
-}
-
 /** The body of a tree note. `tiddly-wide` gives it the full width of the river. */
 class TreeBoardWidget extends ReactTreeWidget {
   containerClass = "tiddly-wide h-[70vh] min-h-80";
@@ -66,6 +57,5 @@ class TreeBoardWidget extends ReactTreeWidget {
 }
 
 if ($tw.browser) {
-  exports["tiddly-tree-page"] = TreePageWidget;
   exports["tiddly-tree-board"] = TreeBoardWidget;
 }

@@ -35,7 +35,7 @@ describe("disabled first-party plugins", () => {
     const tw = twOf(iframeWin);
     expect(tw.wiki.isShadowTiddler("$:/plugins/tiddly-graph/ui/GraphView")).toBe(false);
     expect(tw.modules.titles["$:/plugins/tiddly-graph/graph.js"]).toBeUndefined();
-    expect(tw.wiki.isShadowTiddler("$:/plugins/tiddly-tree/ui/TreeView")).toBe(true);
+    expect(tw.wiki.isShadowTiddler("$:/plugins/tiddly-tree/tree.js")).toBe(true);
     expect(iframeQueries.queryByLabelText("Calendar view")).toBeNull();
   });
 

@@ -38,8 +38,8 @@ describe("trees as notes", () => {
     await waitFor(() => expect(iframeWin.document.activeElement).toBe(title));
   });
 
-  it("opens each tree's own board from the Trees page, and several side by side", async () => {
-    const { frame, iframeQueries, iframeWin, user } = await openWiki();
+  it("opens each tree's own board, several side by side, and has no page that lists trees", async () => {
+    const { frame, iframeWin } = await openWiki();
     for (const name of ["Alpha", "Beta"]) {
       await twPutTiddler(name, { tags: "$:/tags/TreeRoot", text: "" });
       await twPutTiddler(`${name}/Card 1`, {
@@ -51,15 +51,13 @@ describe("trees as notes", () => {
     }
     await waitForTiddlerSynced(iframeWin, "Beta/Card 1");
     const { $tw } = iframeWin as unknown as {
-      $tw: { wiki: { addTiddler(fields: Record<string, unknown>): void } };
+      $tw: { wiki: { addTiddler(fields: Record<string, unknown>): void; isShadowTiddler(title: string): boolean } };
     };
-    $tw.wiki.addTiddler({ title: "$:/StoryList", list: ["$:/plugins/tiddly-tree/ui/TreeView"] });
-    await user.click(await iframeQueries.findByRole("button", { name: "Alpha" }));
-    expect(await (await frame("Alpha")).findByText("card of Alpha")).toBeTruthy();
-
     $tw.wiki.addTiddler({ title: "$:/StoryList", list: ["Alpha", "Beta"] });
     expect(await (await frame("Beta")).findByText("card of Beta")).toBeTruthy();
+    expect(await (await frame("Alpha")).findByText("card of Alpha")).toBeTruthy();
     expect((await frame("Alpha")).queryByText("card of Beta")).toBeNull();
+    expect($tw.wiki.isShadowTiddler("$:/plugins/tiddly-tree/ui/TreeView")).toBe(false);
   });
 
   it("shows a tree's own text above its board, and its title once", async () => {

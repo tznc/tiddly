@@ -225,7 +225,7 @@ export const entries: [name: string, slug: string, sections: Record<string, stri
     "Trees",
     "tiddly-tree",
     {
-      structure: ["tiddly-tree-page", "tree-root", "tree-parent", "tree-order", "$:/tags/TreeRoot"],
+      structure: ["tree-root", "tree-parent", "tree-order", "$:/tags/TreeRoot"],
     },
   ],
   [
