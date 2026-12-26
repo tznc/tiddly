@@ -59,6 +59,7 @@ import { stashNotes } from "../lib/stash-notes";
 import { tileButton, tileGroup, tileText } from "../lib/tile-dom";
 import { isProtectedTitle } from "../shared-utils";
 import {
+  INBOX_EMPTY_TEXT,
   effectiveInboxTags,
   listInboxTitles,
   listSnoozedTitles,
@@ -606,10 +607,13 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
   container.insertBefore(tabRow, oldList);
 
   const titleEl = document.createElement("p");
-  titleEl.textContent =
-    tab === "inbox"
-      ? `${inboxTitles.length} item${inboxTitles.length === 1 ? "" : "s"} in inbox`
-      : `${snoozedTitles.length} snoozed item${snoozedTitles.length === 1 ? "" : "s"}`;
+  if (tab === "snoozed") {
+    titleEl.textContent = `${snoozedTitles.length} snoozed item${snoozedTitles.length === 1 ? "" : "s"}`;
+  } else if (inboxTitles.length === 0) {
+    titleEl.textContent = INBOX_EMPTY_TEXT;
+  } else {
+    titleEl.textContent = `${inboxTitles.length} item${inboxTitles.length === 1 ? "" : "s"} in inbox`;
+  }
   titleEl.style.cssText = "margin:0 0 12px;color:var(--foreground);";
   titleEl.dataset.tiddlyPart = "inbox:count";
   container.insertBefore(titleEl, oldList);
@@ -759,9 +763,7 @@ InboxHomeWidget.prototype.renderSummary = function (this: InboxHomeInstance, con
   const titles = listInboxTitles(wiki);
 
   container.appendChild(
-    tileText(
-      titles.length === 0 ? "Inbox is empty." : `${titles.length} item${titles.length === 1 ? "" : "s"} waiting`,
-    ),
+    tileText(titles.length === 0 ? INBOX_EMPTY_TEXT : `${titles.length} item${titles.length === 1 ? "" : "s"} waiting`),
   );
   if (titles.length === 0) return;
   const mkRow = (label: string, target: string) =>
