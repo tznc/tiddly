@@ -218,9 +218,19 @@ const findBlock = (text: string, canvas: string): Block | undefined => {
   return undefined;
 };
 
-/** `text` with `to` from `start` to `end`. Every change to a block goes through this, so the rest stays as it was. */
-const splice = (text: string, start: number, end: number, to = ""): string =>
-  text.slice(0, start) + to + text.slice(end);
+/** Puts `to` in place of the characters from `start` to `end`. */
+type Edit = [start: number, end: number, to: string];
+
+/** `text` with the edits, given in order. Every change to a block goes through this, so the rest stays as it was. */
+const edit = (text: string, edits: Edit[]): string => {
+  let next = "";
+  let at = 0;
+  for (const [start, end, to] of edits) {
+    next += text.slice(at, Math.max(at, start)) + to;
+    at = Math.max(at, end);
+  }
+  return next + text.slice(at);
+};
 
 /** What a link's label says besides the title. */
 const wordsOf = ({ title, label = "" }: Link, html: boolean): string => {
@@ -231,14 +241,15 @@ const wordsOf = ({ title, label = "" }: Link, html: boolean): string => {
 };
 
 /** Takes one link out of a block and puts `words` in its place. With no words, one space goes with it. */
-const cutLink = (text: string, { start, end }: Link, innerStart: number, words: string): string => {
+const cutLink = (text: string, { start, end }: Link, innerStart: number, words: string): Edit => {
   const space = (at: number) => text[at] === " " || text[at] === "\t";
-  if (words) return splice(text, start, end, words);
-  if (space(start - 1)) return splice(text, start - 1, end);
-  return splice(text, start, (start === innerStart || text[start - 1] === "\n") && space(end) ? end + 1 : end);
+  if (words) return [start, end, words];
+  if (space(start - 1)) return [start - 1, end, ""];
+  return [start, (start === innerStart || text[start - 1] === "\n") && space(end) ? end + 1 : end, ""];
 };
 
-const writeLink = (title: string, html: boolean): string => (html ? WIKITEXT_SYNTAX : MARKDOWN_SYNTAX).writeLink(title);
+const writeLink = (title: string, html: boolean): string =>
+  (html ? WIKITEXT_SYNTAX : MARKDOWN_SYNTAX).writeLink(title);
 
 /** A Markdown link with a label of its own. */
 const labelled = (label: string, title: string): string => {
@@ -248,19 +259,14 @@ const labelled = (label: string, title: string): string => {
 
 /** A Markdown note's old HTML block becomes the line of Markdown links, and keeps its words. */
 const toMarkdown = (text: string, block: Block): string => {
-  const inner = block.links.reduceRight(
-    (done, { title, label, start, end }) => {
-      const link = label === undefined ? MARKDOWN_SYNTAX.writeLink(title) : labelled(label, title);
-      return splice(done, start - block.innerStart, end - block.innerStart, link);
-    },
+  const inner = edit(
     text.slice(block.innerStart, block.innerEnd),
+    block.links.map(({ title, label, start, end }): Edit => {
+      const link = label === undefined ? MARKDOWN_SYNTAX.writeLink(title) : labelled(label, title);
+      return [start - block.innerStart, end - block.innerStart, link];
+    }),
   );
-  const words = inner
-    .trim()
-    .split("\n")
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .join(" ");
+  const words = inner.trim().split("\n").map((part) => part.trim()).filter(Boolean).join(" ");
   const line = `${PARAGRAPH_OPEN}${escapeMarkdown(block.written)}): ${words}`;
   const after = text.slice(block.end).replace(/^\s*\n|^[ \t]+/, "");
   return [text.slice(0, block.start).trimEnd(), line, after].filter(Boolean).join("\n\n");
@@ -299,7 +305,7 @@ export const addCanvasLink = (text: string, canvas: string, target: string, type
     at = innerStart + kept.length;
   }
   const link = writeLink(target, html);
-  return splice(source, at, at, html && at === innerStart ? link : ` ${link}`);
+  return edit(source, [[at, at, html && at === innerStart ? link : ` ${link}`]]);
 };
 
 export const removeCanvasLink = (text: string, canvas: string, target: string, type?: unknown): string => {
@@ -308,23 +314,17 @@ export const removeCanvasLink = (text: string, canvas: string, target: string, t
   if (!block) return text;
   const { html, start, end, innerStart, innerEnd } = block;
   const doomed = block.links.filter((link) => link.title === target);
-  // From the last link to the first, so that the places of the others stay.
-  const next = doomed.reduceRight(
-    (done, link) => cutLink(done, link, innerStart, html ? wordsOf(link, html) : ""),
+  const next = edit(
     source,
+    doomed.map((link) => cutLink(source, link, innerStart, html ? wordsOf(link, html) : "")),
   );
   const shift = source.length - next.length;
   // In a Markdown note the words of a label follow the block as a paragraph.
-  const words = html
-    ? ""
-    : doomed
-        .map((link) => wordsOf(link, html))
-        .filter(Boolean)
-        .join("\n\n");
+  const words = html ? "" : doomed.map((link) => wordsOf(link, html)).filter(Boolean).join("\n\n");
   if (next.slice(innerStart, innerEnd - shift).trim()) {
-    return words ? splice(next, end - shift, end - shift, `\n\n${words}`) : next;
+    return words ? edit(next, [[end - shift, end - shift, `\n\n${words}`]]) : next;
   }
-  if (words) return splice(source, start, end, words);
+  if (words) return edit(source, [[start, end, words]]);
   return (source.slice(0, start).trimEnd() + source.slice(end)).trimEnd();
 };
 
@@ -332,7 +332,7 @@ export const removeCanvasLink = (text: string, canvas: string, target: string, t
 export const renameCanvasLinks = (text: string, from: string, to: string, type?: unknown): string => {
   const [source, block] = openBlock(text, from, type);
   if (!block) return text;
-  return splice(source, ...block.name, block.html ? quotedName(to) : escapeMarkdown(to));
+  return edit(source, [[...block.name, block.html ? quotedName(to) : escapeMarkdown(to)]]);
 };
 
 /** The written link pointed at `to`, in the same form where that form can hold it. */
@@ -358,19 +358,19 @@ export const renameLinkTargets = (text: string, from: string, to: string, type?:
   if (MARKDOWN_TYPES.includes(type)) {
     for (const block of blocksOf(text).reverse()) if (block.html && holds(block)) source = toMarkdown(source, block);
   }
-  let next = source;
-  for (const block of blocksOf(source).reverse().filter(holds)) {
-    const { html, innerStart } = block;
-    const same = block.links.filter((link) => link.title === from || link.title === to);
-    const kept = same.find((link) => wordsOf(link, html)) ?? same.find((link) => link.title === to) ?? same[0];
-    for (const link of same.reverse()) {
-      if (link !== kept) next = cutLink(next, link, innerStart, wordsOf(link, html));
-      else if (link.title === from) {
-        next = splice(next, link.start, link.end, relink(next.slice(link.start, link.end), link, to, html));
-      }
-    }
-  }
-  return next;
+  const edits = blocksOf(source)
+    .filter(holds)
+    .flatMap((block) => {
+      const { html, innerStart } = block;
+      const same = block.links.filter((link) => link.title === from || link.title === to);
+      const kept = same.find((link) => wordsOf(link, html)) ?? same.find((link) => link.title === to) ?? same[0];
+      return same.flatMap((link): Edit[] => {
+        if (link !== kept) return [cutLink(source, link, innerStart, wordsOf(link, html))];
+        if (link.title !== from) return [];
+        return [[link.start, link.end, relink(source.slice(link.start, link.end), link, to, html)]];
+      });
+    });
+  return edit(source, edits);
 };
 
 /** Preview of a tiddler for a card: its words or its kind, without canvas link blocks. */
