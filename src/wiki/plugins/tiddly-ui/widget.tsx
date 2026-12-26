@@ -1,6 +1,7 @@
 import { Component, type ComponentType, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { WebLinks } from "./links";
+import { PluginAssets } from "./portals";
 import { explainError } from "./react-errors";
 import type { TwWidget, TwWidgetClass } from "../lib/tw-widget";
 
@@ -41,9 +42,25 @@ interface Host extends TwWidget {
   };
 }
 
+const isObject = (value: unknown) => Object.prototype.toString.call(value) === "[object Object]";
+
+// TiddlyWiki parses `text` and `title` as strings, the members of `tags` and `list` too, and saves an object as
+// "[object Object]". Other numbers and booleans keep their type: as strings, `!false` and `count + 1` go wrong.
+const fieldValue = (name: string, value: unknown) => {
+  if ((name === "text" || name === "title") && (typeof value === "number" || typeof value === "boolean"))
+    return String(value);
+  if (name === "text" && value instanceof Date) return value.toISOString();
+  if (isObject(value) || (name === "text" && Array.isArray(value))) return JSON.stringify(value);
+  if (!Array.isArray(value)) return value;
+  const members = value.map((member) => (isObject(member) ? JSON.stringify(member) : member));
+  return name === "tags" || name === "list" ? members.filter((member) => member != null).map(String) : members;
+};
+
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
   static getDerivedStateFromError = (error: Error) => ({ error });
+  // Only the workshop's preview sets this.
+  componentDidCatch = () => (window as { __workshopCrashed?: () => void }).__workshopCrashed?.();
   render() {
     if (!this.state.error) return this.props.children;
     return (
@@ -82,8 +99,11 @@ export const widget = (Base: TwWidgetClass, View: ComponentType<PluginProps>, as
       get: (title) => this.host.wiki.getTiddler(title)?.fields,
       save: (fields) => {
         const { wiki } = this.host;
-        const existing = wiki.getTiddler(fields.title);
-        wiki.addTiddler(new $tw.Tiddler(wiki.getCreationFields(), existing, fields, wiki.getModificationFields()));
+        const given = Object.fromEntries(
+          Object.entries(fields).map(([name, value]) => [name, fieldValue(name, value)]),
+        );
+        const existing = wiki.getTiddler(String(given.title));
+        wiki.addTiddler(new $tw.Tiddler(wiki.getCreationFields(), existing, given, wiki.getModificationFields()));
       },
       open: (title) => void this.dispatchEvent({ type: "tm-navigate", navigateTo: title }),
     };
@@ -103,7 +123,9 @@ export const widget = (Base: TwWidgetClass, View: ComponentType<PluginProps>, as
       this.root?.render(
         <WebLinks into={this.node}>
           <ErrorBoundary>
-            <View wiki={this.api} attributes={{ ...this.host.attributes }} assets={this.assets} />
+            <PluginAssets.Provider value={assetPrefix}>
+              <View wiki={this.api} attributes={{ ...this.host.attributes }} assets={this.assets} />
+            </PluginAssets.Provider>
           </ErrorBoundary>
         </WebLinks>,
       );
