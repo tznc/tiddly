@@ -44,7 +44,7 @@ import {
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { Toolbar } from "./Toolbar";
 import { TableToolbar } from "./TableToolbar";
-import { blockControlEvents } from "./wikitext/useBlockFocus";
+import { blockControlEvents, openInsertedBlock } from "./wikitext/useBlockFocus";
 import { wikitextExtensions } from "./wikitext/extensions";
 import { shiftIndent } from "./wikitext/nodes/indent";
 import { parseWikitextToDoc } from "./wikitext/parseWikitext";
@@ -250,6 +250,12 @@ export const SLASH_ITEMS: SlashItem[] = [
   },
 ];
 
+/** Inserts a block that is edited in fields, and puts the cursor in its first field. */
+function insertFieldBlock(editor: TiptapEditor, range: { from: number; to: number }, content: JSONContent): void {
+  chain(editor).focus().deleteRange(range).insertContent(content).run();
+  openInsertedBlock(editor, content.type!, range.from - 1);
+}
+
 const OUTLINE_ITEM: SlashItem = {
   id: "outlineBlock",
   icon: ListTree,
@@ -283,48 +289,32 @@ export const WIKITEXT_SLASH_ITEMS: SlashItem[] = [
     icon: CodeXml,
     title: "HTML Block",
     run: (editor, range) =>
-      chain(editor)
-        .focus()
-        .deleteRange(range)
-        .insertContent({ type: "htmlBlock", attrs: { source: "<div>\n\n</div>" } })
-        .run(),
+      insertFieldBlock(editor, range, { type: "htmlBlock", attrs: { source: "<div>\n\n</div>" } }),
   },
   {
     id: "widgetBlock",
     icon: Puzzle,
     title: "Widget Block",
     run: (editor, range) =>
-      chain(editor)
-        .focus()
-        .deleteRange(range)
-        .insertContent({
-          type: "widgetBlock",
-          attrs: { tag: "list", attrsSource: 'filter="[tag[]]"' },
-          content: [{ type: "paragraph" }],
-        })
-        .run(),
+      insertFieldBlock(editor, range, {
+        type: "widgetBlock",
+        attrs: { tag: "list", attrsSource: 'filter="[tag[]]"' },
+        content: [{ type: "paragraph" }],
+      }),
   },
   {
     id: "macroCallBlock",
     icon: Braces,
     title: "Macro Call",
     run: (editor, range) =>
-      chain(editor)
-        .focus()
-        .deleteRange(range)
-        .insertContent({ type: "macroCallBlock", attrs: { name: "", argsSource: "" } })
-        .run(),
+      insertFieldBlock(editor, range, { type: "macroCallBlock", attrs: { name: "", argsSource: "" } }),
   },
   {
     id: "transcludeBlock",
     icon: FileInput,
     title: "Transclusion",
     run: (editor, range) =>
-      chain(editor)
-        .focus()
-        .deleteRange(range)
-        .insertContent({ type: "transcludeBlock", attrs: { title: "", template: null } })
-        .run(),
+      insertFieldBlock(editor, range, { type: "transcludeBlock", attrs: { title: "", template: null } }),
   },
 ];
 

@@ -2,7 +2,7 @@ import { Node } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 
 import { WikitextPreview } from "../WikitextPreview";
-import { focusBlock, useBlockFocus } from "../useBlockFocus";
+import { fieldKeys, focusBlock, useBlockFocus } from "../useBlockFocus";
 
 function macroCallSource(name: string, argsSource: string): string {
   return argsSource ? `<<${name} ${argsSource}>>` : `<<${name}>>`;
@@ -29,6 +29,8 @@ function MacroCallBlockView({ node, updateAttributes, editor, getPos, extension 
     <NodeViewWrapper
       data-block="macroCallBlock"
       className="flex items-center gap-2 rounded-[8px] border border-border bg-foreground/2 p-2 font-mono text-sm"
+      data-form=""
+      onKeyDown={fieldKeys(editor, getPos)}
     >
       <span className="text-muted-foreground">{"<<"}</span>
       <input
