@@ -581,6 +581,10 @@ pub fn flush() {
                 cache.insert(path, (Some(stamp), index));
             }
         } else {
+            // The wiki folder is gone. Another one at this path must not get this index.
+            if latest && !path.parent().is_some_and(Path::is_dir) {
+                cache.remove(&path);
+            }
             let _ = fs::remove_file(&temp);
         }
     }
@@ -801,6 +805,11 @@ mod tests {
         temp
     }
 
+    /// Until dropped, no other test's flush writes this test's index.
+    fn no_flush() -> std::sync::MutexGuard<'static, ()> {
+        WRITING.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     thread_local! {
         /// How often this test's thread wrote an index file.
         pub(super) static WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -893,6 +902,7 @@ mod tests {
         let temp = tempdir().unwrap();
         let notes = [note("A", "heron")];
         reindex(temp.path(), &[note("A", "egret")], NOW, "manual").unwrap();
+        let no_flush = no_flush();
         incremental_upsert(temp.path(), "A", &notes[0].1, NOW).unwrap();
         // The crash: memory is lost.
         index_cache()
@@ -903,6 +913,7 @@ mod tests {
         // A save before any search must not start an index that holds only its note.
         incremental_upsert(temp.path(), "B", &fields(&[("text", "ibis")]), NOW).unwrap();
         assert!(!index_path(temp.path()).exists());
+        drop(no_flush);
         let found = |query| search(temp.path(), &notes, query, 5, NOW).unwrap().0.len();
         assert_eq!((found("heron"), found("egret")), (1, 0));
     }
@@ -912,13 +923,17 @@ mod tests {
         let temp = tempdir().unwrap();
         let root = temp.path().join("wiki");
         reindex(&root, &[], NOW, "manual").unwrap();
+        let no_flush = no_flush();
         incremental_upsert(&root, "A", &fields(&[("text", "heron")]), NOW).unwrap();
-        // Again if it fails: a flush in another test can add a file to the folder meanwhile.
-        while root.exists() {
-            let _ = fs::remove_dir_all(&root);
-        }
+        fs::remove_dir_all(&root).unwrap();
+        drop(no_flush);
         flush();
         assert!(!root.exists());
+        // Another wiki at the same path does not get the old one's index.
+        fs::create_dir(&root).unwrap();
+        let notes = [note("B", "egret")];
+        let found = |query| search(&root, &notes, query, 5, NOW).unwrap().0.len();
+        assert_eq!((found("heron"), found("egret")), (0, 1));
     }
 
     #[test]
