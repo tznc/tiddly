@@ -37,6 +37,7 @@ describe("questions that TiddlyWiki core asks", () => {
       findNavigator($tw.rootWidget)?.dispatchEvent({ type, tiddlerTitle, navigateTo: tiddlerTitle });
     const answer = async (name: string, button: string) => {
       const dialog = await iframeQueries.findByRole("alertdialog", { name });
+      await waitFor(() => expect(dialog.style.pointerEvents).toBe("auto"));
       await user.click(within(dialog).getByRole("button", { name: button }));
       await waitFor(() => expect(iframeQueries.queryByRole("alertdialog")).toBeNull());
     };
