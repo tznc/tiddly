@@ -95,18 +95,32 @@ function append(text: string, lines: number[], end: string): string {
   return parts.join("");
 }
 
-/** The lines that export reads by themselves, and the line before each. */
+// Math and TeX environments that export reads and the board's parser does not. A `$$` pair has no blank line.
+const TEX_BLOCK = /\$\$(?:(?!\n\s*\n)[\s\S])+?\$\$|\\begin\{([^{}]*)\}[\s\S]*?\\end\{\1\}/g;
+// The same inside a line of text: `$x$` as Pandoc reads it, and a TeX command such as `\textbf{..}`.
+const TEX_INLINE =
+  /(?<![\\$])\$(?![\s$])(?:\\[\s\S]|(?!\n[ \t\r]*\n)[^$\\])*?(?<=\S|\\\\\r?\n)\$(?!\d)|\\[a-zA-Z]+(?:\[[^\]]*\])?\{[^{}]*\}/g;
+
+/** The lines that must get no break, for export. */
 function exportLines(text: string): Set<number> {
   const kept = new Set<number>();
   const keep = (first: number, last: number): void => {
-    for (let line = first - 1; line <= last; line++) kept.add(line);
+    for (let line = first; line <= last; line++) kept.add(line);
   };
-  text.split(NEWLINE).forEach((line, index) => {
-    if (TRANSCLUSION_LINE.test(line.trim())) keep(index, index);
-  });
-  for (const match of text.matchAll(BOARD_LINES)) {
+  const span = (match: RegExpMatchArray): [first: number, last: number] => {
     const first = text.slice(0, match.index).split(NEWLINE).length - 1;
-    keep(first, first + match[0].split(NEWLINE).length - 1);
+    return [first, first + match[0].split(NEWLINE).length - 1];
+  };
+  // A line that export reads by itself gets no break, and nor does the line before it.
+  const keepBlock = (first: number, last: number): void => keep(first - 1, last);
+  text.split(NEWLINE).forEach((line, index) => {
+    if (TRANSCLUSION_LINE.test(line.trim())) keepBlock(index, index);
+  });
+  for (const match of text.matchAll(BOARD_LINES)) keepBlock(...span(match));
+  for (const match of text.matchAll(TEX_BLOCK)) keepBlock(...span(match));
+  for (const match of text.matchAll(TEX_INLINE)) {
+    const [first, last] = span(match);
+    keep(first, last - 1);
   }
   return kept;
 }
@@ -139,9 +153,13 @@ function harden(md: MarkdownIt, text: string): string {
     const after = parse(md, changed);
     return !!after && JSON.stringify(view(after, new Set())) === JSON.stringify(view(tokens, new Set(lines)));
   };
+  // For export, a backslash next to a `$` at the end or start of a line can open or close math.
+  const rows = text.split(NEWLINE);
+  const byDollar = (line: number): boolean => rows[line].endsWith("$") || /^[\s>]*\$/.test(rows[line + 1]);
   let result = text;
   const done: number[] = [];
   const add = (lines: number[], end: string): boolean => {
+    if (end === "\\" && lines.some(byDollar)) return false;
     const changed = append(result, lines, end);
     if (!same(changed, [...done, ...lines])) return false;
     result = changed;

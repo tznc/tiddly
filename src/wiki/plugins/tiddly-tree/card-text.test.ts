@@ -88,6 +88,11 @@ describe("card text", () => {
     ["~5\n~10", "~5  \n~10"],
     ["x^2\ny^2\nz\nw", "x^2  \ny^2\\\nz\\\nw"],
     ["a \nb", "a \\\nb"],
+    ["$HOME\n$PATH\nx", "$HOME  \n$PATH\\\nx"],
+    ["$5\r\n$a", "$5  \r\n$a"],
+    ["> $5\n> $$ x", "> $5  \n> $$ x"],
+    ["in $\nHOME$ y", "in $  \nHOME$ y"],
+    ["cost $a\nb$\nend", "cost $a\nb$  \nend"],
   ])("never lets the added break change the rest of the parse: %j", (typed, stored) => {
     expect(fromBoard(typed, MD)).toBe(stored);
     expect(fromBoard(stored, MD)).toBe(stored);
@@ -115,6 +120,20 @@ describe("card text", () => {
   ])("leaves a line that TiddlyWiki reads as a block: %j", (typed, stored) => {
     expect(fromBoard(typed, MD)).toBe(stored);
     expect(html(stored).replace(/<br>/g, "")).toBe(html(typed));
+  });
+
+  it.each([
+    ["$$\na+b\n$$", "$$\na+b\n$$"],
+    ["a\nb\n$$\nE = mc^2\n$$\nc\nd", "a\\\nb\n$$\nE = mc^2\n$$\nc\\\nd"],
+    ["> $$\r\n> a\r\n> $$", "> $$\r\n> a\r\n> $$"],
+    ["cost $a\nb$ now\nend", "cost $a\nb$ now\\\nend"],
+    ["a\n\\begin{align}\nx &= 1\n\n  y\n\\end{align}\nb", "a\n\\begin{align}\nx &= 1\n\n  y\n\\end{align}\nb"],
+    ["\\textbf{a\nb} c\nd", "\\textbf{a\nb} c\\\nd"],
+    ["costs $5\nand $6", "costs $5\\\nand $6"],
+    ["$5\n\\\\\n$c$ d\ne", "$5\n\\\\\n$c$ d\\\ne"],
+  ])("adds no break in math or TeX, which only export reads: %j", (typed, stored) => {
+    expect(fromBoard(typed, MD)).toBe(stored);
+    expect(toBoard(stored, MD)).toBe(typed);
   });
 
   it("exports a transclusion and a board line without a stray backslash", () => {
