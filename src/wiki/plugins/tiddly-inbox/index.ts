@@ -423,7 +423,7 @@ function scrollToOpened(container: HTMLElement): void {
   place.opened = undefined;
   // Expanded notes draw after this, so the line stays centred while the list grows, until you act.
   const observer = new ResizeObserver(() => {
-    const items = Array.from(container.querySelectorAll("li"));
+    const items = Array.from(container.querySelectorAll<HTMLElement>(".tiddly-inbox-list > li"));
     const item = items.find((li) => li.dataset.tiddlyTitle === opened.title) ?? items[opened.index] ?? items.at(-1);
     item?.scrollIntoView({ block: "center" });
   });

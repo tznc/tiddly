@@ -317,11 +317,11 @@ describe("inbox integration", () => {
     const { $tw } = iframeWin as Window & { $tw?: any };
     const until = new Date(Date.now() + 86_400_000).toISOString();
     for (const title of ["Later A", "Later B", "Later C"]) {
-      $tw.wiki.addTiddler(new $tw.Tiddler({ title, text: "note", tag: "inbox", "inbox-snooze-until": until }));
+      $tw.wiki.addTiddler(new $tw.Tiddler({ title, text: "* one\n* two\n* three", tag: "inbox", "inbox-snooze-until": until }));
     }
     const scrolled: string[] = [];
     (iframeWin as unknown as typeof globalThis).HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
-      if (this.dataset.tiddlyPart === "inbox:item") scrolled.push(this.dataset.tiddlyTitle!);
+      if (this.tagName === "LI") scrolled.push(this.dataset.tiddlyTitle ?? `bullet ${this.textContent}`);
     };
     let grow = () => {};
     Object.assign(iframeWin, {
@@ -365,6 +365,7 @@ describe("inbox integration", () => {
     grow();
     expect(scrolled).toHaveLength(2);
 
+    await user.click(await iframeQueries.findByRole("button", { name: /^Later A/ }));
     await openNote("Later B");
     $tw.wiki.deleteTiddler("Later B");
     await openInbox();
