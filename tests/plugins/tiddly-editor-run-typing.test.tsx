@@ -42,6 +42,7 @@ describe("Typing while a code block runs", () => {
     stdout: string,
     whileRunning: (element: Live) => unknown,
     type: string | undefined = "text/x-markdown",
+    text = BEFORE,
   ) => {
     render(<App />);
     wiki = new TestWiki();
@@ -49,7 +50,7 @@ describe("Typing while a code block runs", () => {
     const tw = (iframeWin as unknown as { $tw: Tw }).$tw;
     tw.wiki.addTiddler({
       title: "Host",
-      text: BEFORE,
+      text,
       ...(type && { type }),
     });
     tw.wiki.addTiddler({ title: "$:/StoryList", list: "Host" });
@@ -131,6 +132,23 @@ describe("Typing while a code block runs", () => {
     expect(saved()).toContain("done\n```");
     expect(saved()).toContain("Tail line. hello world");
   });
+
+  it.each(["- first\n\n  ```sh\n  echo done\n  ```", "> ```sh\n> echo done\n> ```"])(
+    "shows the results of a block in a list or quote and keeps the typing %#",
+    async (block) => {
+      const { saved, element } = await runNote(
+        "done\n",
+        (live) => type(live, " w0"),
+        "text/x-markdown",
+        `${block}\n\nTail line.`,
+      );
+      expect([...element.querySelectorAll("pre")].map((pre) => pre.textContent)).toEqual(["echo done", "done"]);
+      type(element, " w1");
+      await pastTheSaveDelay();
+      expect(saved()).toContain("Tail line. w0 w1");
+      expect(saved()).toMatch(/results\n(  |> )done\n(  |> )```/);
+    },
+  );
 
   it("keeps the last words when the output makes the note show its source", async () => {
     const { saved } = await runNote("a\n```\n# b\n", (element) => type(element, " w0"));
