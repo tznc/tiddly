@@ -205,8 +205,8 @@ function EventDialog({
               All day
             </label>
 
-            <div className="flex gap-2">
-              <div className="flex-1">
+            <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
+              <div className={cn("min-w-0", form.allDay ? "col-span-full" : "col-span-2 md:col-span-1")}>
                 <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-date">
                   Date
                 </label>
@@ -220,7 +220,7 @@ function EventDialog({
               </div>
               {!form.allDay && (
                 <>
-                  <div className="flex-1">
+                  <div className="min-w-0">
                     <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-start">
                       Start
                     </label>
@@ -231,7 +231,7 @@ function EventDialog({
                       onChange={(e) => onChange({ ...form, startTime: e.currentTarget.value })}
                     />
                   </div>
-                  <div className="flex-1">
+                  <div className="min-w-0">
                     <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-end">
                       End
                     </label>

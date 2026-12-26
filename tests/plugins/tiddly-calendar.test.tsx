@@ -196,6 +196,34 @@ describe("calendar reminders", () => {
   }, 30000);
 });
 
+describe("calendar event dialog", () => {
+  let wiki: TestWiki | undefined;
+
+  afterEach(() => {
+    wiki?.disposeWikiShellIframe();
+    wiki = undefined;
+  });
+
+  it("lays Date, Start and End out in a grid that can shrink", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeQueries, user } = await wiki.open();
+    await user.click(await iframeQueries.findByLabelText("Calendar view"));
+    await user.click(await iframeQueries.findByText("New event", { selector: "button" }));
+
+    const field = (id: string) => iframeDoc.getElementById(id)!.parentElement!;
+    await waitFor(() => expect(iframeDoc.getElementById("cal-end")).toBeTruthy());
+    expect([...field("cal-date").parentElement!.classList]).toEqual(
+      expect.arrayContaining(["grid", "grid-cols-2", "md:grid-cols-3"]),
+    );
+    for (const id of ["cal-date", "cal-start", "cal-end"]) expect([...field(id).classList]).toContain("min-w-0");
+    expect([...field("cal-date").classList]).toEqual(expect.arrayContaining(["col-span-2", "md:col-span-1"]));
+
+    await user.click(iframeQueries.getByLabelText("All day"));
+    expect([...field("cal-date").classList]).toContain("col-span-full");
+  }, 30000);
+});
+
 describe("reminders inside the calendar", () => {
   let wiki: TestWiki | undefined;
 
