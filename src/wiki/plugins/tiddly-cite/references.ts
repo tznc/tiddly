@@ -81,6 +81,25 @@ export interface SyncDeps {
   style: string;
 }
 
+/** Removes the private fields from the `cite-csl` of reference tiddlers, with or without a source. */
+export const stripPrivateFields = (titles: string[], wiki: ReferenceWiki): void => {
+  for (const title of titles) {
+    const existing = wiki.getFields(title);
+    if (!existing?.tags?.includes(REFERENCE_TAG)) continue;
+    let item: CslItem;
+    try {
+      item = JSON.parse(existing["cite-csl"] ?? "") as CslItem;
+      if (!Object.keys(item).some((key) => PRIVATE_FIELDS.has(key))) continue;
+    } catch {
+      continue;
+    }
+    wiki.putFields({
+      ...existing,
+      "cite-csl": JSON.stringify(shareable(item)),
+    });
+  }
+};
+
 /** Titles held in the trash, tree cards included. */
 const trashedTitles = (wiki: ReferenceWiki): Set<string> =>
   new Set(

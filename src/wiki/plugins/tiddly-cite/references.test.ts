@@ -7,6 +7,7 @@ import {
   citedKeys,
   REFERENCE_TAG,
   referenceFields,
+  stripPrivateFields,
   syncReferences,
   type ReferenceWiki,
 } from "./references";
@@ -57,7 +58,13 @@ describe("referenceFields", () => {
   });
 
   it("keeps private notes, abstracts and keywords out of the saved copy", () => {
-    const item = { ...smith, note: "secret", annote: "secret", abstract: "secret", keyword: "secret" };
+    const item = {
+      ...smith,
+      note: "secret",
+      annote: "secret",
+      abstract: "secret",
+      keyword: "secret",
+    };
 
     const fields = referenceFields(item, "(x)", "", "");
 
@@ -141,7 +148,11 @@ describe("syncReferences", () => {
 
   it("keeps the tags of the user's own @key note", async () => {
     const { wiki, tiddlers } = fakeWiki({
-      "@smith2024": { title: "@smith2024", tags: "people [[book club]]", text: "My colleague" },
+      "@smith2024": {
+        title: "@smith2024",
+        tags: "people [[book club]]",
+        text: "My colleague",
+      },
     });
     await syncReferences(["smith2024"], { ...deps, wiki });
     expect(tiddlers.get("@smith2024")).toMatchObject({
@@ -153,10 +164,21 @@ describe("syncReferences", () => {
   it.each([
     ["a note", { "@smith2024": { fields: { title: "@smith2024" } } }],
     ["a later copy", { "@smith2024 (from trash)": { fields: { title: "@smith2024" } } }],
-    ["a tree card", { Parent: { fields: { title: "Parent" }, cards: [{ title: "@smith2024" }] } }],
+    [
+      "a tree card",
+      {
+        Parent: {
+          fields: { title: "Parent" },
+          cards: [{ title: "@smith2024" }],
+        },
+      },
+    ],
   ])("does not recreate %s that is in the trash", async (_name, items) => {
     const { wiki, tiddlers } = fakeWiki({
-      "$:/TiddlyTrash": { title: "$:/TiddlyTrash", text: JSON.stringify({ version: 1, items }) },
+      "$:/TiddlyTrash": {
+        title: "$:/TiddlyTrash",
+        text: JSON.stringify({ version: 1, items }),
+      },
     });
     await syncReferences(["smith2024"], { ...deps, wiki });
     expect(tiddlers.has("@smith2024")).toBe(false);
@@ -171,6 +193,58 @@ describe("syncReferences", () => {
       style: "",
     });
     expect(library).not.toHaveBeenCalled();
+  });
+});
+
+describe("stripPrivateFields", () => {
+  const secret = {
+    note: "secret",
+    annote: "secret",
+    abstract: "secret",
+    keyword: "secret",
+  };
+
+  it("removes them from a saved copy whose source is gone, and keeps everything else", () => {
+    const note = {
+      title: "@smith2024",
+      tags: REFERENCE_TAG,
+      text: "My notes",
+      modified: "20261220120000000",
+    };
+    const { wiki, tiddlers } = fakeWiki({
+      "@smith2024": {
+        ...note,
+        "cite-csl": JSON.stringify({ ...smith, ...secret }),
+      },
+    });
+
+    stripPrivateFields(["@smith2024"], wiki);
+
+    expect(tiddlers.get("@smith2024")).toEqual({
+      ...note,
+      "cite-csl": JSON.stringify(smith),
+    });
+  });
+
+  it.each([JSON.stringify(smith), '{ "id": "spaced" }', '{"note": broken', "null", ""])(
+    "does not rewrite %j",
+    (csl) => {
+      const { wiki } = fakeWiki({ "@x": { title: "@x", tags: REFERENCE_TAG, "cite-csl": csl } });
+
+      stripPrivateFields(["@x", "@absent"], wiki);
+
+      expect(wiki.putFields).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe("stripPrivateFields on other notes", () => {
+  it("leaves a note that is not a reference tiddler", () => {
+    const { wiki } = fakeWiki({ mine: { title: "mine", "cite-csl": '{"note":"mine"}' } });
+
+    stripPrivateFields(["mine"], wiki);
+
+    expect(wiki.putFields).not.toHaveBeenCalled();
   });
 });
 
