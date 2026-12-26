@@ -8,6 +8,7 @@ declare const $tw: {
     isDate(value: unknown): value is Date;
     stringifyDate(value: Date): string;
     stringifyList(values: string[]): string;
+    parseStringArray(value: string): string[] | null;
     Logger: new (
       name: string,
       options?: Record<string, unknown>,
@@ -39,8 +40,11 @@ interface Tiddler {
 
 interface Wiki {
   getTiddler(title: string): Tiddler | undefined;
+  /** False for a shadow tiddler that nothing overrides. */
+  tiddlerExists(title: string): boolean;
   /** Goes up each time the tiddler is changed or deleted in this window. */
   getChangeCount(title: string): number;
+  getTiddlerList(title: string): string[];
 }
 
 interface SyncAdaptorOptions {
@@ -98,6 +102,7 @@ type SyncerForUpdatedTiddlers = {
   tiddlerInfo: Record<string, TiddlerInfoForSync>;
   forceSyncFromServer?: boolean;
   syncFromServer?(): void;
+  storeTiddler(fields: TwFields): void;
 };
 
 type GetUpdatedTiddlersCallback = (
@@ -164,10 +169,11 @@ type LocalAdaptorInstance = SyncAdaptor & {
   flushInProgress: Promise<void> | null;
   saveError: Error | null;
   hasPendingEdits: boolean;
-  /** Tiddlers fetched by `getUpdatedTiddlers`, used once by `loadTiddler`. */
+  /** Fetched by `getUpdatedTiddlers` but changed here since, so `loadTiddler` answers for them. */
   prefetched: Map<string, PrefetchedTiddler>;
-  /** When the current run of prefetched loads began. */
-  loadsStartedAt: number;
+  hasPrefetched: boolean;
+  /** The window's own notes are in the wiki, so they can be shown while the rest is on its way. */
+  openNotesLoaded: boolean;
   /** Until the wiki's saved tiddlers are here. A preloaded plugin is, but its unsaved work may not be. */
   loading: boolean;
   /** The last status or list request failed. */
@@ -194,11 +200,10 @@ type PendingSaveEntry = {
   const DEFAULT_BAG = "default";
   /** The open notes. A window for one note keeps its own, so it leaves those of the wiki alone. */
   const OPEN_NOTES_TITLES = ["$:/StoryList", "$:/HistoryList"];
-  const isOwnState = (title: string) =>
-    (window.parent as { __TIDDLY_NOTE__?: string }).__TIDDLY_NOTE__ !== undefined && OPEN_NOTES_TITLES.includes(title);
+  const START_TITLE = "$:/DefaultTiddlers";
+  const windowNote = () => (window.parent as { __TIDDLY_NOTE__?: string }).__TIDDLY_NOTE__;
+  const isOwnState = (title: string) => windowNote() !== undefined && OPEN_NOTES_TITLES.includes(title);
   const SAVE_DEBOUNCE_MS = 800;
-  /** Longest run of prefetched loads before the window gets to handle input and redraw. */
-  const MAX_LOAD_RUN_MS = 50;
 
   function toError(error: unknown): Error {
     return error instanceof Error ? error : new Error(String(error));
@@ -214,34 +219,70 @@ type PendingSaveEntry = {
   }
 
   /**
-   * Fills `instance.prefetched`. A failed fetch is skipped: `loadTiddler` retries it.
+   * Fetches `titles` and stores them in one pass, so TiddlyWiki sends one change event and runs no
+   * task for each. Returns the titles left to `loadTiddler`: a failed fetch, which it retries, and a
+   * note edited or deleted here since. The first load stores the window's own notes ahead of the rest.
    * Edits made in this window belong to the wiki that was open, so after a switch the copy wins.
    */
-  function prefetchTiddlers(
+  async function prefetchTiddlers(
     instance: LocalAdaptorInstance,
     syncer: SyncerForUpdatedTiddlers,
     titles: string[],
     sameWiki: boolean,
-  ): Promise<void> {
+  ): Promise<string[]> {
     const bridge = getBridge();
+    const changeCounts = new Map(
+      titles.map((title) => [
+        title,
+        sameWiki ? (syncer.tiddlerInfo[title]?.changeCount ?? instance.wiki.getChangeCount(title)) : Infinity,
+      ]),
+    );
     // Swapped in when complete. A sync can come during a load, and an emptied map would read as loaded.
     const prefetched = new Map<string, PrefetchedTiddler>();
-    return Promise.all(
-      titles.map((title) => {
-        const changeCount = sameWiki
-          ? (syncer.tiddlerInfo[title]?.changeCount ?? instance.wiki.getChangeCount(title))
-          : Infinity;
-        return bridge.tw_get_tiddler(title).then(
-          (fields) => {
-            prefetched.set(title, { fields, changeCount });
-          },
-          () => undefined,
-        );
-      }),
-    ).then(() => {
-      instance.prefetched = prefetched;
-      instance.loadsStartedAt = Date.now();
-    });
+    const stored = new Set<string>();
+    const fetchAll = (batch: string[]) =>
+      Promise.all(
+        batch.map((title) =>
+          bridge.tw_get_tiddler(title).then(
+            (fields) => {
+              prefetched.set(title, { fields, changeCount: changeCounts.get(title)! });
+            },
+            () => undefined,
+          ),
+        ),
+      );
+    const store = (batch: Iterable<string>) => {
+      for (const title of batch) {
+        const entry = prefetched.get(title);
+        if (!entry || instance.wiki.getChangeCount(title) > entry.changeCount) continue;
+        // Written here, so the syncer saves it before it loads the disk copy. Not so for the lists TiddlyWiki builds.
+        const unknown = !syncer.tiddlerInfo[title] && !OPEN_NOTES_TITLES.includes(title);
+        if (sameWiki && unknown && instance.wiki.tiddlerExists(title)) continue;
+        prefetched.delete(title);
+        stored.add(title);
+        syncer.storeTiddler(entry.fields);
+      }
+    };
+
+    if (!instance.hasPrefetched) {
+      const note = windowNote();
+      let open = note === undefined ? instance.wiki.getTiddlerList(OPEN_NOTES_TITLES[0]) : [note];
+      if (note === undefined && changeCounts.has(START_TITLE)) {
+        await fetchAll([START_TITLE]);
+        const named = $tw.utils.parseStringArray(prefetched.get(START_TITLE)?.fields.text ?? "") ?? [];
+        // A filter only gives the right start page on the whole wiki, so then nothing goes ahead.
+        open = named.every((title) => changeCounts.has(title)) ? [...open, ...named, START_TITLE] : [];
+      }
+      open = [...new Set(open)].filter((title) => changeCounts.has(title));
+      await fetchAll(open.filter((title) => !prefetched.has(title)));
+      store(open);
+      instance.openNotesLoaded = open.some((title) => stored.has(title));
+    }
+    await fetchAll(titles.filter((title) => !stored.has(title) && !prefetched.has(title)));
+    store(prefetched.keys());
+    instance.prefetched = prefetched;
+    instance.hasPrefetched = true;
+    return titles.filter((title) => !stored.has(title));
   }
 
   function normalizeFieldValue(value: unknown): string {
@@ -421,7 +462,8 @@ type PendingSaveEntry = {
     this.saveError = null;
     this.hasPendingEdits = false;
     this.prefetched = new Map();
-    this.loadsStartedAt = 0;
+    this.hasPrefetched = false;
+    this.openNotesLoaded = false;
     this.loadFailed = false;
     try {
       this.loading = Boolean(getBridge());
@@ -485,7 +527,7 @@ type PendingSaveEntry = {
       .then((status) => {
         this.hasStatus = true;
         // The bridge can come after the constructor ran.
-        this.loading = this.loadsStartedAt === 0;
+        this.loading = !this.hasPrefetched;
         this.wikiRootPath = status.wikiRootPath;
         this.recipe = status.space.recipe;
         this.isLoggedIn = status.username !== "GUEST";
@@ -579,15 +621,14 @@ type PendingSaveEntry = {
           modificationTitles: modifications,
           deletionTitles: deletions,
         });
-        // The syncer loads each modification as its own task. If each load waits on IPC, TW
-        // dispatches a "change" event and refreshes the page once per tiddler, which freezes
-        // the UI on startup. Fetch them all now so `loadTiddler` can answer from memory.
-        return prefetchTiddlers(this, syncer, modifications, sameWiki).then(() => {
+        // The syncer loads each modification as its own task, and each task looks at every
+        // tiddler, so start-up time grows with the square of the note count. Store them here.
+        return prefetchTiddlers(this, syncer, modifications, sameWiki).then((unstored) => {
           this.loadFailed = false;
           // At the end of a sync the syncer forgets a request made during it, such as a window
           // focus after an outside edit. The fetch makes that likely, so ask again.
           const askedAgain = syncer.forceSyncFromServer;
-          callback(null, { modifications, deletions });
+          callback(null, { modifications: unstored, deletions });
           if (askedAgain) syncer.syncFromServer?.();
         });
       })
@@ -643,7 +684,7 @@ type PendingSaveEntry = {
       });
     };
     // The syncer has no info for a note that this window never loaded or saved.
-    const isUnloaded = this.prefetched.has(title) || (this.loadFailed && this.loadsStartedAt === 0);
+    const isUnloaded = this.prefetched.has(title) || (this.loadFailed && !this.hasPrefetched);
     if (options?.tiddlerInfo || !isUnloaded || OPEN_NOTES_TITLES.includes(title)) {
       queue();
       return;
@@ -658,23 +699,14 @@ type PendingSaveEntry = {
   ) {
     const prefetched = this.prefetched.get(title);
     if (prefetched) {
-      // An edit or delete made here since the last sync is newer than the prefetched copy.
-      const answer = () => {
+      // A microtask, not a direct call: the syncer chains the next load from this callback,
+      // and a direct call would recurse once per tiddler.
+      queueMicrotask(() => {
         // Only now, so that `isLoading` stays true until the last note is in the wiki.
         this.prefetched.delete(title);
+        // An edit or delete made here since the last sync is newer than the prefetched copy.
         callback(null, this.wiki.getChangeCount(title) > prefetched.changeCount ? undefined : prefetched.fields);
-      };
-      if (Date.now() - this.loadsStartedAt >= MAX_LOAD_RUN_MS) {
-        setTimeout(() => {
-          this.loadsStartedAt = Date.now();
-          answer();
-        }, 0);
-        return;
-      }
-      // A microtask, not a direct call: the syncer chains the next load from this callback,
-      // and a direct call would recurse once per tiddler. Microtasks still finish before TW's
-      // setTimeout-based change dispatch, so a run of loads lands in one change event.
-      queueMicrotask(answer);
+      });
       return;
     }
     this.logger.log("loadTiddler: tw_get_tiddler", title);
@@ -692,7 +724,7 @@ type PendingSaveEntry = {
   };
 
   LocalTauriAdaptor.prototype.isLoading = function (this: LocalAdaptorInstance) {
-    if (this.loadsStartedAt > 0 && this.prefetched.size === 0) this.loading = false;
+    if (this.hasPrefetched && this.prefetched.size === 0) this.loading = false;
     return this.loading && !this.loadFailed;
   };
 
