@@ -1861,6 +1861,9 @@ const getAgentStore = (api: TiddlyAiApi): AgentStore => {
  * and moves it to the provider chosen in Settings.
  */
 const watchAgentBoard = (api: TiddlyAiApi) => {
+  // A note window sees the same cards and has no dock: it would run each one again, and
+  // save its own older chat over the main window's.
+  if ((window.parent as Window).__TIDDLY_NOTE__ !== undefined) return;
   // No wiki when the bundle is evaluated outside a booted TiddlyWiki (e.g. the bundler test).
   $tw.wiki?.addEventListener("change", (changes) => {
     if (!hasAgents()) return;
