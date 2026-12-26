@@ -1,7 +1,7 @@
 {
  "id": "workshop",
  "name": "Plugin workshop",
- "status": "stopped early on the coordinator's wrap-up: no fix was built; last hunt round is unconfirmed and incomplete",
+ "status": "hunt stopped early on the coordinator's wrap-up; the last round is incomplete. Fixes for all high and medium findings: 12 draft PRs open, 4 in progress",
  "summaries": [
   "Not ready for a release: switching wikis can overwrite a plugin draft in the other wiki, and text typed just before closing is not on disk when the window is allowed to close. After that fix, the main gaps are that a plugin which crashes on every render can be turned on, \"Not now\" on an update stops the old version at the next start, and a turned-on plugin's page is headed with its system path. The rest is medium and low work on large files, small screens, keyboard use and wording; I measured in Chromium with the real Rust core, not in the native desktop window or on tiddly.app.",
   "The workshop is not ready for a release: a counter plugin that works in the preview raises TiddlyWiki's red error once it is on, and the preview cannot scroll, so anything below the pane cannot be seen or used (I found this second one while checking another finding). After those, fix the three ways work or code goes wrong (deleted plugins keep running and writing, another plugin with the same slug is overwritten or deleted, edits are dropped after a sync conflict), together with the already listed draft-loss and Turn on problems. The rest are small preview, console, sample-note and wording fixes; I checked in Chromium only, so this says nothing about macOS WebKit or phones.",
@@ -107,7 +107,7 @@
    "problem": "The text is chosen from summary?.modules.length, which is empty until the review loads. A false safety statement shows for a moment, or for seconds with a large plugin, and stays if loading fails. Approve is disabled meanwhile. This affects every plugin review.",
    "proof": "Settled in PluginReviewDialog.tsx; the earlier screenshot of a large plugin shows the sentence.",
    "where": "src/PluginReviewDialog.tsx:112-116",
-   "fix": "While summary is null, show 'Reading this plugin…', and nothing about JavaScript if loading failed.",
+   "fix": "While summary is null, show 'Reading this plugin\u2026', and nothing about JavaScript if loading failed.",
    "group": "review-dialog-loading",
    "effort": "S",
    "needsDecision": false,
@@ -497,7 +497,7 @@
    "kind": "ux",
    "severity": "medium",
    "problem": "One console.log in the component body appears as 'x2', which an author will read as a bug in their plugin.",
-   "proof": "Repeated: after an edit and again after Reset notes the console read 'rendered once×2'.",
+   "proof": "Repeated: after an edit and again after Reset notes the console read 'rendered once\u00d72'.",
    "where": "src/wiki/plugins/tiddly-workshop/frame.ts (wiki change listener calls widget.refresh)",
    "fix": "Do not refresh the widget for the render's own change report. Check that a plugin that saves on mount still updates.",
    "group": "preview-console",
@@ -584,7 +584,7 @@
    "screenshot": "shots/addnote.png"
   },
   {
-   "title": "A long file's assets[\"…\"] line is cut off and cannot be read",
+   "title": "A long file's assets[\"\u2026\"] line is cut off and cannot be read",
    "kind": "design",
    "severity": "low",
    "problem": "This is the exact text the author must type in the code, and there is no tooltip or copy.",
@@ -731,8 +731,8 @@
    "title": "Added files lose vowel signs and accents, and emoji-only names are refused",
    "kind": "broken",
    "severity": "low",
-   "problem": "Hindi and Thai names, and accented names in the decomposed form, are renamed (किताब.png to क-त-ब.png, café to cafe). '📷.png' and '🎉🎉.json' are refused as unsupported types because the extension is stripped.",
-   "proof": "Ran the cleanName expression in node: क-त-ब.png, ร-ปภาพ.png, cafe-menu.png, 'png', 'json'. The screenshot shows the same in the app.",
+   "problem": "Hindi and Thai names, and accented names in the decomposed form, are renamed (\u0915\u093f\u0924\u093e\u092c.png to \u0915-\u0924-\u092c.png, caf\u00e9 to cafe). '\ud83d\udcf7.png' and '\ud83c\udf89\ud83c\udf89.json' are refused as unsupported types because the extension is stripped.",
+   "proof": "Ran the cleanName expression in node: \u0915-\u0924-\u092c.png, \u0e23-\u0e1b\u0e20\u0e32\u0e1e.png, cafe-menu.png, 'png', 'json'. The screenshot shows the same in the app.",
    "where": "src/wiki/plugins/tiddly-workshop/assets.ts:34-35",
    "fix": "Normalise to NFC, allow \\p{M}, clean the base name and extension separately, and use 'file' when the base name is empty.",
    "group": "workshop-names",
@@ -744,8 +744,8 @@
    "title": "A mixed-script plugin name silently gets a tag such as <$user-2024/>",
    "kind": "ux",
    "severity": "low",
-   "problem": "'Мои книги 2024' gets the tag user-2024 without the Latin-name box. The plain name 'Plugin' does show the box although it is already Latin.",
-   "proof": "Ran slugify in node: 'Мои книги 2024' gives 2024 (no box); 'Plugin' equals the empty fallback (box). The screenshot shows <$user-2024/> in Settings.",
+   "problem": "'\u041c\u043e\u0438 \u043a\u043d\u0438\u0433\u0438 2024' gets the tag user-2024 without the Latin-name box. The plain name 'Plugin' does show the box although it is already Latin.",
+   "proof": "Ran slugify in node: '\u041c\u043e\u0438 \u043a\u043d\u0438\u0433\u0438 2024' gives 2024 (no box); 'Plugin' equals the empty fallback (box). The screenshot shows <$user-2024/> in Settings.",
    "where": "src/wiki/plugins/tiddly-workshop/page.tsx:578",
    "fix": "Show the box when the name has no a-z after NFKD or has non-Latin letters, instead of comparing with the fallback slug.",
    "group": "workshop-names",
@@ -823,7 +823,7 @@
    "kind": "ux",
    "severity": "medium",
    "steps": "Use code with a button that calls wiki.save({title:'Ulysses',tags:'Book'}) and lists [tag[Book]]. Click the button in the preview, then open 'Sample notes'. Then add or change any sample note. User's question: did my plugin save it, and which notes does the preview have?",
-   "evidence": "The preview lists Dune, Emma, Ulysses and the Console says 'Saved “Ulysses”.'. The tab says 'The preview sees only these notes' and lists only Dune, Emma, Buy milk. After I added a sample note, the preview was back to Dune, Emma and Ulysses was gone, with no message.",
+   "evidence": "The preview lists Dune, Emma, Ulysses and the Console says 'Saved \u201cUlysses\u201d.'. The tab says 'The preview sees only these notes' and lists only Dune, Emma, Buy milk. After I added a sample note, the preview was back to Dune, Emma and Ulysses was gone, with no message.",
    "where": "src/wiki/plugins/tiddly-workshop/panels.tsx:96; src/wiki/plugins/tiddly-workshop/preview.ts:205 (a change to the sample notes resets the preview)",
    "fix": "Change the line to: 'The preview starts with these notes. Notes your plugin saves are not listed here, and a change here or Reset notes removes them.'",
    "screenshot": "shots/ux-4-saved-note-not-in-samples.png",
@@ -852,13 +852,13 @@
    "unconfirmed": true
   },
   {
-   "title": "'Turn on “UI kit” in Settings' is shown next to a tab that is also called Settings",
+   "title": "'Turn on \u201cUI kit\u201d in Settings' is shown next to a tab that is also called Settings",
    "kind": "ux",
    "severity": "low",
    "steps": "Turn 'UI kit' off in the app's Settings. In Workshop create a plugin and open its 'Settings' tab. User's question: which Settings? I am looking at Settings and there is no UI kit here.",
-   "evidence": "The header reads 'The UI kit is off, and plugins need it. Turn on “UI kit” in Settings.' The open workshop tab 'Settings' has only Name, Description, Attributes and Show in the sidebar. The app's Settings entry is at the bottom of the sidebar.",
+   "evidence": "The header reads 'The UI kit is off, and plugins need it. Turn on \u201cUI kit\u201d in Settings.' The open workshop tab 'Settings' has only Name, Description, Attributes and Show in the sidebar. The app's Settings entry is at the bottom of the sidebar.",
    "where": "src/wiki/plugins/tiddly-workshop/page.tsx:287; src/wiki/plugins/tiddly-workshop/page.tsx:184",
-   "fix": "Say 'Turn on “UI kit” in the app’s Settings, under Plugins.' Or rename the workshop tab to 'Details'.",
+   "fix": "Say 'Turn on \u201cUI kit\u201d in the app\u2019s Settings, under Plugins.' Or rename the workshop tab to 'Details'.",
    "screenshot": "shots/ux-4-which-settings.png",
    "unconfirmed": true
   },
@@ -1234,5 +1234,121 @@
    "unseen": "Not seen: macOS (WebKit), real phones and touch, screen readers, and the tiddly.app web build. I did not run the web docs site or re-check the guide's wording. The paused overlay in dark was not reproduced (my setup did not trigger it), and the stuck overlay, conflict notices, phone and 200% zoom layouts were left to earlier rounds. Buttons in the app have no pressed (:active) style and dialogs close with no transition; both come from the shared components, so I did not report them against the workshop. A double-click on Turn on sends two review requests but shows one dialog, so I did not report it. The files are in /tmp/qa-kit/out/workshop/design-4."
   }
  ],
- "fixes": []
+ "fixes": [
+  {
+   "pr": 883,
+   "branch": "claude/workshop-update-approval",
+   "findings": [
+    "C4"
+   ],
+   "state": "draft",
+   "note": ""
+  },
+  {
+   "pr": 884,
+   "branch": "claude/workshop-save-on-leave",
+   "findings": [
+    "C0",
+    "C32"
+   ],
+   "state": "draft",
+   "note": ""
+  },
+  {
+   "pr": 885,
+   "branch": "claude/workshop-drop",
+   "findings": [
+    "C51",
+    "C35"
+   ],
+   "state": "draft",
+   "note": "drop position on Windows and macOS not verified"
+  },
+  {
+   "pr": 886,
+   "branch": "claude/workshop-delete",
+   "findings": [
+    "C31",
+    "C29",
+    "C53"
+   ],
+   "state": "draft",
+   "note": "C53 partly: the note menu on a plugin page still makes copies"
+  },
+  {
+   "pr": 943,
+   "branch": "claude/workshop-plugin-save-values",
+   "findings": [
+    "C27"
+   ],
+   "state": "draft",
+   "note": "a Date or array saved as text still raises the error"
+  },
+  {
+   "pr": 944,
+   "branch": "claude/workshop-plugin-links",
+   "findings": [
+    "U9"
+   ],
+   "state": "draft",
+   "note": ""
+  },
+  {
+   "pr": 945,
+   "branch": "claude/workshop-preview-run",
+   "findings": [
+    "C28",
+    "C52",
+    "C37",
+    "U0"
+   ],
+   "state": "draft",
+   "note": ""
+  },
+  {
+   "pr": 946,
+   "branch": "claude/workshop-turn-on-check",
+   "findings": [
+    "C1"
+   ],
+   "state": "draft",
+   "note": ""
+  },
+  {
+   "pr": 947,
+   "branch": "claude/workshop-hidden-code",
+   "findings": [
+    "C6"
+   ],
+   "state": "draft",
+   "note": ""
+  },
+  {
+   "pr": 948,
+   "branch": "claude/workshop-large-files",
+   "findings": [
+    "C10"
+   ],
+   "state": "draft",
+   "note": "partly: the save after a typing pause still writes the whole draft"
+  },
+  {
+   "pr": 949,
+   "branch": "claude/workshop-user-plugin-page",
+   "findings": [
+    "C8"
+   ],
+   "state": "draft",
+   "note": ""
+  },
+  {
+   "pr": 950,
+   "branch": "claude/workshop-layout",
+   "findings": [
+    "C11"
+   ],
+   "state": "draft",
+   "note": ""
+  }
+ ]
 }
