@@ -164,7 +164,8 @@ describe("in other formats", () => {
 
   const inOrgView = (code: string) => {
     type Node = { type: string; value: string; children: Node[] };
-    const nodes = (text: string) => (parse(text) as unknown as Node).children.filter(({ type }) => type !== "emptyLine");
+    const nodes = (text: string) =>
+      (parse(text) as unknown as Node).children.filter(({ type }) => type !== "emptyLine");
     const [quote, ...outside] = nodes(quoteMarkup("text/x-org", [{ text: code, isCode: true }], "Page", REF));
     const [block, ...after] = nodes(quote.value);
     return { outside, after: after.map(({ type }) => type), code: block.value?.replace(/\u200b/g, "") };
@@ -177,14 +178,12 @@ describe("in other formats", () => {
     },
   );
 
-  it.each([
-    "        a\n    b\n        c",
-    "    a\n\n\tb\nc",
-    "    a\n        b\n    #+end_src\n      c",
-    "\t\ta\n\tb",
-  ])("keeps the nesting of code whose first line is the deepest in the Org view: %j", (code) => {
-    expect(inOrgView(code)).toEqual({ outside: [], after: ["paragraph"], code });
-  });
+  it.each(["        a\n    b\n        c", "    a\n\n\tb\nc", "    a\n        b\n    #+end_src\n      c", "\t\ta\n\tb"])(
+    "keeps the nesting of code whose first line is the deepest in the Org view: %j",
+    (code) => {
+      expect(inOrgView(code)).toEqual({ outside: [], after: ["paragraph"], code });
+    },
+  );
 
   it("embeds a clip by its title", () => {
     expect(clipMarkup("text/vnd.tiddlywiki", "Clip 1.png", "Page", REF)).toContain("[img[Clip 1.png]]");
