@@ -92,7 +92,39 @@ describe("importJsonCanvas", () => {
       noWiki,
     );
     expect(result.tiddlers).toEqual([]);
-    expect(result.skipped).toEqual({ groups: 1, edges: 2 });
+    expect(result.skipped).toEqual({ nodes: 0, groups: 1, edges: 2 });
+  });
+
+  it("skips cards that would become system tiddlers or add header lines to a .tid file", async () => {
+    const result = await importJsonCanvas(
+      canvasFile(
+        [
+          { id: "l", type: "link", url: "$:/core/ui/PageTemplate", x: 0, y: 0 },
+          { id: "t", type: "text", text: "# $:/SiteTitle\nnot a note", x: 0, y: 0 },
+          { id: "n", type: "link", url: "x\ntitle: $:/core/ui/PageTemplate", x: 0, y: 0 },
+          fileNode("a", "A.md"),
+        ],
+        [{ id: "e", fromNode: "a", toNode: "l" }],
+      ),
+      "Map",
+      noWiki,
+    );
+    expect(result.tiddlers).toEqual([]);
+    expect(Object.keys(parseLayout(result.canvas.text))).toEqual(["A"]);
+    expect(result.skipped).toEqual({ nodes: 3, groups: 0, edges: 1 });
+  });
+
+  it("never gives a new card the canvas title", async () => {
+    const result = await importJsonCanvas(
+      canvasFile([
+        { id: "t", type: "text", text: "# Plan\nfirst card", x: 0, y: 0 },
+        { id: "l", type: "link", url: "Plan", x: 9, y: 9 },
+      ]),
+      "Plan",
+      noWiki,
+    );
+    expect(result.tiddlers.map((t) => t.title)).toEqual(["Plan (2)", "Plan (3)"]);
+    expect(Object.keys(parseLayout(result.canvas.text))).toEqual(["Plan (2)", "Plan (3)"]);
   });
 
   it("rejects files that are not JSON Canvas", async () => {

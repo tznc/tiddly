@@ -6,6 +6,7 @@
  * - text nodes become new markdown tiddlers titled by their first line.
  * - link nodes become tiddlers titled by their URL.
  * - edges become canvas links in the source tiddler's text.
+ * - nodes titled `$:/…` or with a line break are skipped: they could replace parts of the app.
  * - groups are skipped: tiddly-canvas has no frames yet.
  */
 
@@ -16,7 +17,7 @@ export type ImportedTiddler = { title: string; text: string; type?: string; tags
 export type JsonCanvasImport = {
   canvas: ImportedTiddler & { tags: string; type: string };
   tiddlers: ImportedTiddler[];
-  skipped: { groups: number; edges: number };
+  skipped: { nodes: number; groups: number; edges: number };
 };
 
 /** Reads a tiddler's text from the wiki on disk; `undefined` when it does not exist. */
@@ -39,6 +40,9 @@ const noteTitleFromFile = (file: string): string => {
   const name = file.split("/").pop() ?? file;
   return name.toLowerCase().endsWith(".md") ? name.slice(0, -3) : name;
 };
+
+// A `$:/` title overrides the app's own tiddlers; a line break adds header lines to the `.tid` file.
+const isUnsafeTitle = (title: string): boolean => title.startsWith("$:/") || /[\r\n]/.test(title);
 
 const firstLineTitle = (text: string): string =>
   (text.split("\n").find((line) => line.trim()) ?? "Untitled")
@@ -63,7 +67,8 @@ export const importJsonCanvas = async (
 
   const out = new Map<string, ImportedTiddler>();
   const titleById = new Map<string, string>();
-  const taken = async (title: string) => out.has(title) || (await wiki.getText(title)) !== undefined;
+  const taken = async (title: string) =>
+    title === canvasTitle || out.has(title) || (await wiki.getText(title)) !== undefined;
   const freshTitle = async (base: string) => {
     let title = base;
     for (let n = 2; await taken(title); n++) title = `${base} (${n})`;
@@ -72,20 +77,31 @@ export const importJsonCanvas = async (
 
   let layout: Layout = {};
   let groups = 0;
+  let skippedNodes = 0;
   for (const node of nodes) {
     let title: string | undefined;
     if (node.type === "file" && typeof node.file === "string") {
       title = noteTitleFromFile(node.file);
     } else if (node.type === "text" && typeof node.text === "string") {
-      title = await freshTitle(firstLineTitle(node.text));
-      out.set(title, { title, type: "text/x-markdown", text: node.text });
+      title = firstLineTitle(node.text);
     } else if (node.type === "link" && typeof node.url === "string") {
       title = node.url;
-      if (!(await taken(title))) out.set(title, { title, text: node.url });
     } else if (node.type === "group") {
       groups++;
     }
     if (!title) continue;
+    if (isUnsafeTitle(title)) {
+      skippedNodes++;
+      continue;
+    }
+    if (node.type === "text") {
+      const text = node.text as string;
+      title = await freshTitle(title);
+      out.set(title, { title, type: "text/x-markdown", text });
+    } else if (node.type === "link") {
+      if (title === canvasTitle) title = await freshTitle(title);
+      if (!(await taken(title))) out.set(title, { title, text: node.url as string });
+    }
     if (typeof node.id === "string") titleById.set(node.id, title);
     layout = placeNode(layout, title, { x: Number(node.x) || 0, y: Number(node.y) || 0 });
   }
@@ -106,6 +122,6 @@ export const importJsonCanvas = async (
   return {
     canvas: { title: canvasTitle, tags: CANVAS_TAG, type: "application/json", text: serializeLayout(layout) },
     tiddlers: [...out.values()],
-    skipped: { groups, edges: skippedEdges },
+    skipped: { nodes: skippedNodes, groups, edges: skippedEdges },
   };
 };

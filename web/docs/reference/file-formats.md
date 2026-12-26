@@ -17,7 +17,7 @@ Tiddly scans the `tiddlers/` tree for `.tid`, Markdown, Org, PDF and Excalidraw 
 | `.md` | Markdown source | Filename without extension. Check for an existing title first. |
 | `.ics` | Calendar events | One file may yield several [events](./plugins/tiddly-calendar.md). |
 | `.apkg` | Anki notes | Reimport matches `anki-note-id`. New notes use the first field with a unique title. |
-| `.canvas` | Obsidian canvas | Duplicate canvas names gain a number. Links can update existing notes. |
+| `.canvas` | Obsidian canvas | Duplicate canvas names gain a number. Links can update existing notes. A card whose title would start with `$:/` or contain a line break is skipped. |
 | `.pdf` | PDF tiddler | Keeps the extension. A duplicate becomes `Paper (2).pdf`. |
 
 For the confirmation and error flow see [import tiddlers](../guides/import-tiddlers.md). Use [JSON transfer](../guides/single-file-tiddlywiki.md) for an HTML wiki. [Whole-wiki export](../guides/export-wiki.md) produces interactive HTML or a static site.
