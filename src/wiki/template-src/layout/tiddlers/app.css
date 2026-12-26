@@ -44,6 +44,11 @@ main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"], .tc-tiddler-frame
   max-width: none;
 }
 
+/* The editor's toolbar sticks to the top of the story, so the caret stops below it. */
+.tiddly-app main:has(.ProseMirror-focused) {
+  scroll-padding-top: calc(var(--icon-button) + 22px);
+}
+
 .tc-titlebar {
   display: flex;
   /* A toolbar that does not fit beside the title moves above it, so it stays in the corner. */

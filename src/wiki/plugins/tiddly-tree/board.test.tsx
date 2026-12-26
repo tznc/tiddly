@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import MarkdownIt from "markdown-it";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { installConfirmDialog } from "../components/confirm-dialog";
@@ -8,6 +9,7 @@ import { TRASH_STORE_TITLE, serializeStore } from "../tiddly-trash/trash-core";
 import { TREE_ORDER_FIELD, TREE_PARENT_FIELD, TREE_ROOT_FIELD } from "./tree-core";
 import { Board } from "./board";
 import { shownAbove } from "./card-view";
+import { alignColumns } from "./column-scroll";
 
 class FakeTiddler {
   fields: Record<string, unknown>;
@@ -25,6 +27,7 @@ function installFakeWiki() {
   const store = new Map<string, FakeTiddler>();
   (globalThis as unknown as { $tw: unknown }).$tw = {
     Tiddler: FakeTiddler,
+    Wiki: { parsers: { "text/x-markdown": { prototype: { md: new MarkdownIt({ html: true }) } } } },
     wiki: {
       filterTiddlers: () => [...store.keys()],
       getTiddler: (title: string) => store.get(title),
@@ -980,7 +983,7 @@ describe("Board: typed text is safe", () => {
     expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("C1\nC2\nC3");
   });
 
-  it("rewrites a wikitext card only once it is edited, and keeps its type", async () => {
+  it("leaves a wikitext card as it is", async () => {
     const { store, user } = setup();
     const card = () => store.get("Root/Card 1")?.fields;
     Object.assign(card() ?? {}, { type: "text/vnd.tiddlywiki", text: "C1\nC2" });
@@ -989,7 +992,7 @@ describe("Board: typed text is safe", () => {
     expect(card()?.text).toBe("C1\nC2");
     await user.dblClick(screen.getByText(/C1/));
     await user.keyboard("{Enter}C3{Escape}");
-    expect(card()).toMatchObject({ type: "text/vnd.tiddlywiki", text: "C1<br>\nC2<br>\nC3" });
+    expect(card()).toMatchObject({ type: "text/vnd.tiddlywiki", text: "C1\nC2\nC3" });
   });
 });
 
@@ -1047,6 +1050,13 @@ describe("Board: a card shows its note", () => {
     expect(selected()).toBeUndefined();
   });
 
+  it("caps a narrow board's toolbar at the board width, not at window room that changes while a note closes", async () => {
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(236);
+    const { user } = setup();
+    await user.click(screen.getByText("Alpha"));
+    expect(screen.getByRole("toolbar", { hidden: true }).style.maxWidth).toBe("236px");
+  });
+
   it("sizes the editor to its text, when it opens and while typing", async () => {
     vi.spyOn(HTMLTextAreaElement.prototype, "scrollHeight", "get").mockImplementation(function (
       this: HTMLTextAreaElement,
@@ -1068,5 +1078,19 @@ describe("shownAbove", () => {
     const card = { parentWidget: outer };
     expect(shownAbove({ parentWidget: card }, "Root")).toBe(true);
     expect(shownAbove({ parentWidget: card }, "Other")).toBe(false);
+  });
+});
+
+describe("alignColumns", () => {
+  it("moves only the board's own columns, not those of a board drawn in a card", () => {
+    const board = document.createElement("div");
+    board.innerHTML = `<div data-column><div data-card="A"><div data-board><div data-column></div></div></div></div>
+      <div data-column><div data-card="B"></div></div>`;
+    const moved: Element[] = [];
+    board.querySelectorAll("[data-column]").forEach((column) => {
+      column.scrollTo = () => void moved.push(column);
+    });
+    alignColumns(board, ["A", "B"], 1);
+    expect(moved).toEqual([...board.children]);
   });
 });

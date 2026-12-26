@@ -15,6 +15,7 @@ type Tw = {
   wiki: { renderText(output: string, type: string, text: string): string };
 };
 let tw: Tw;
+const html = (text: string): string => tw.wiki.renderText("text/html", MD, text);
 
 beforeAll(async () => {
   tw = require("tiddlywiki").TiddlyWiki() as Tw;
@@ -22,93 +23,67 @@ beforeAll(async () => {
   tw.boot.argv = ["+plugins/tiddlywiki/markdown", "--version"];
   await new Promise<void>((resolve) => tw.boot.boot(resolve));
   const { window } = new (require("jsdom").JSDOM)("");
-  Object.assign(globalThis, {
-    $tw: tw,
-    window,
-    document: window.document,
-    Node: window.Node,
-  });
+  Object.assign(globalThis, { $tw: tw, window, document: window.document, Node: window.Node });
 });
 
 describe("card text", () => {
-  it.each([MD, WIKI])("keeps three lines in the note view and the note editor: %s", (type) => {
-    const stored = fromBoard("C1\nC2\nC3", type);
-    expect(tw.wiki.renderText("text/html", type, stored).match(/<br>/g)).toHaveLength(2);
-    const saved = readRichNote("Card", { text: stored, type })?.text ?? "";
-    expect(toBoard(saved, type)).toBe("C1\nC2\nC3");
+  it("keeps three typed lines in the note view and the note editor", () => {
+    const stored = fromBoard("C1\nC2\nC3", MD);
+    expect(stored).toBe("C1\\\nC2\\\nC3");
+    expect(html(stored).match(/<br>/g)).toHaveLength(2);
+    const saved = readRichNote("Card", { text: stored, type: MD })?.text ?? "";
+    expect(toBoard(saved, MD)).toBe("C1\nC2\nC3");
   });
 
   it.each([
-    [MD, "- eggs\n- flour"],
-    [MD, "# Title\nText"],
-    [MD, "```\nrun \\\nthis\n```"],
-    [MD, "| a |\n| - |\n| b |"],
-    [MD, "one\n\ntwo"],
-    [MD, "a | b\n--|--\nc | d"],
-    [MD, "<div>\na\nb\n</div>"],
-    [MD, "1. a\n2. b"],
-    [WIKI, "* eggs\n* flour"],
-    [WIKI, "<div>\na\n</div>"],
-  ])("adds no break where the lines are markup: %s %j", (type, text) => {
-    expect(fromBoard(text, type)).toBe(text);
-    expect(toBoard(text, type)).toBe(text);
+    ["- eggs\nfree range\n- flour", "- eggs\\\nfree range\n- flour"],
+    ["1. Milk\n   two litres\n2. Eggs", "1. Milk\\\n   two litres\n2. Eggs"],
+    ["1. a\n   - sub\n2. b", "1. a\n   - sub\n2. b"],
+    ["Chapter\n2. two\n3. three", "Chapter\\\n2. two\\\n3. three"],
+    ["Mon | gym\nTue | rest\nWed | gym", "Mon | gym\\\nTue | rest\\\nWed | gym"],
+    ["cat a | grep b\nls | wc\n|x| = 5\nnext", "cat a | grep b\\\nls | wc\\\n|x| = 5\\\nnext"],
+    ["| a | b |\n|---|---|\n| c | d |", "| a | b |\n|---|---|\n| c | d |"],
+    ["a\n```\nrun \\\nthis\n```\nb\nc", "a\n```\nrun \\\nthis\n```\nb\\\nc"],
+    ["    a\n    b\n\nTodo:\n    milk", "    a\n    b\n\nTodo:\\\n    milk"],
+    ["<div>\na\nb\n</div>", "<div>\na\nb\n</div>"],
+    ["<b>Note</b>: x\ny", "<b>Note</b>: x\\\ny"],
+    ["# Title\nText\n\nSet\next\n===", "# Title\nText\n\nSet\\\next\n==="],
+    ["> a\nlazy\n> b", "> a\\\nlazy\\\n> b"],
+    ["a `x\ny` b\n[one\ntwo](u)", "a `x\ny` b\\\n[one\\\ntwo](u)"],
+    ["one  \ntwo\n\nthree", "one  \ntwo\n\nthree"],
+    ["C:\\\\\nx\ny", "C:\\\\\\\nx\\\ny"],
+    ["a\r\nb\r\n\r\n- c\r\nd", "a\\\r\nb\r\n\r\n- c\\\r\nd"],
+  ])("breaks only the soft breaks of the parser: %j", (typed, stored) => {
+    expect(fromBoard(typed, MD)).toBe(stored);
+    expect(fromBoard(stored, MD)).toBe(stored);
+    expect(toBoard(stored, MD)).toBe(typed);
   });
 
-  it.each([
-    "|!Item|!Qty|\n|eggs<br>free range|6|",
-    "* milk<br>oat\n* bread",
-    "! Title<br>sub",
-    "; term<br>more",
-    "$$\na = 1\n+ 2\n$$",
-    "@@.box\nsome\ntext\n@@",
-  ])("keeps the markup of a wikitext card that is edited: %j", (text) => {
-    expect(fromBoard(`${toBoard(text, WIKI)}!`, WIKI)).toBe(`${text}!`);
+  it("stores one typed backslash at the end of a line as it is, and hides it", () => {
+    expect(fromBoard("C:\\\nx", MD)).toBe("C:\\\nx");
+    expect(toBoard("C:\\\nx", MD)).toBe("C:\nx");
+    expect(fromBoard("C:\nx", MD)).toBe("C:\\\nx");
   });
 
-  it("shows a stored wikitext break as a line only where typing would store it again", () => {
-    const shown = toBoard("a<br> b\n* milk<br>oat<br>bran\n@@.red x@@<br>y", WIKI);
-    expect(shown).toBe("a\nb\n* milk<br>oat<br>bran\n@@.red x@@\ny");
+  it.each(["a\\\n\\\nb", "a\\\n---\\\nb"])("shows the text as stored where hiding would lose some: %j", (stored) => {
+    expect(toBoard(stored, MD)).toBe(stored);
+    expect(fromBoard(stored, MD)).toBe(stored);
   });
 
-  it("keeps a typed backslash at the end of a line", () => {
-    const stored = fromBoard("C:\\\nx", MD);
-    expect(tw.wiki.renderText("text/html", MD, stored)).toContain("C:\\<br>");
-    expect(fromBoard(toBoard(stored, MD), MD)).toBe(stored);
+  it("changes no other character, so the escapes of the note editor stay", () => {
+    expect(toBoard("a\\_b \\* &lt;\\\nc", MD)).toBe("a\\_b \\* &lt;\nc");
   });
 
-  const editAsNote = (typed: string): string => {
-    const text = fromBoard(typed, MD);
-    expect(tw.wiki.renderText("text/html", MD, text).match(/<br>/g)).toHaveLength(2);
-    return readRichNote("Card", { text, type: MD })?.text ?? "";
-  };
-
-  it("shows no escape codes of the note editor", () => {
-    const typed = "a_b costs 5 * 3 > 2 <3\n[x] done\n~4 & snake_ _x";
-    const saved = editAsNote(typed);
-    expect(saved).toContain("\\*");
-    expect(toBoard(saved, MD)).toBe(typed);
+  it("leaves a wikitext card as it is, in both directions", () => {
+    for (const text of ["a\nb", "a\\\nb", "a<br>\nb"]) {
+      expect(fromBoard(text, WIKI)).toBe(text);
+      expect(toBoard(text, WIKI)).toBe(text);
+    }
   });
 
-  it("breaks the indented lines of a paragraph", () => {
-    expect(toBoard(editAsNote("Todo:\n    milk\n    eggs"), MD)).toBe("Todo:\nmilk\neggs");
-  });
-
-  it("breaks the lines after inline HTML, seen in the note view: the rich editor cannot keep the tag", () => {
-    const stored = fromBoard("<b>Note</b>: x\ny\nz", MD);
-    expect(tw.wiki.renderText("text/html", MD, stored).match(/<br>/g)).toHaveLength(2);
-    expect(toBoard(stored, MD)).toBe("<b>Note</b>: x\ny\nz");
-  });
-
-  it.each(["```\na \\* &lt;\n```", "text\n\n    a \\*\n    b &gt;", "`a \\* &lt;` b", "<div>\na\nb\n</div>"])(
-    "leaves code and HTML blocks as they are: %j",
-    (text) => {
-      expect(fromBoard(text, MD)).toBe(text);
-      expect(toBoard(text, MD)).toBe(text);
-    },
-  );
-
-  it("keeps the escapes of the lines that an edit does not touch", () => {
-    const stored = "\\- no list\\\n\\*no italics\\* &lt;b>";
-    expect(fromBoard(`${toBoard(stored, MD)}\nmore`, MD, stored)).toBe(`${stored}\\\nmore`);
+  it("leaves the parser as it was", () => {
+    const before = html("a\nb\\\nc");
+    fromBoard("a\nb", MD);
+    expect(html("a\nb\\\nc")).toBe(before);
   });
 });

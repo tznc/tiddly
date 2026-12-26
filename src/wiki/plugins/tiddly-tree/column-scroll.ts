@@ -17,7 +17,8 @@ const MIN_HEIGHT = 320;
  */
 export function alignColumns(board: HTMLElement, lineUp: readonly (string | undefined)[], selectedDepth: number): void {
   const behavior = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
-  const columns = [...board.querySelectorAll<HTMLElement>("[data-column]")];
+  // A board drawn inside a card has columns of its own.
+  const columns = [...board.querySelectorAll<HTMLElement>(":scope > [data-column]")];
   const topOf = (column: HTMLElement, element: Element) =>
     element.getBoundingClientRect().top - column.getBoundingClientRect().top;
   const find = (column: HTMLElement, name: "card" | "group", title: string | undefined) =>
