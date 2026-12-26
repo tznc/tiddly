@@ -496,6 +496,8 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
           value={quickText}
           onChange={(e) => setQuickText(e.target.value)}
           onKeyDown={(e) => {
+            // The Enter that picks an input-method candidate. WebKit reports it as keyCode 229 only.
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               trySubmit(QUICK_PRESETS[0].build);
