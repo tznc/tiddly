@@ -1577,6 +1577,8 @@ impl WikiStore {
             .iter()
             // An earlier import could make a system tiddler: never write to one again.
             .filter(|(title, _)| !title.starts_with("$:/"))
+            // A draft holds its note's id too.
+            .filter(|(_, stored)| !stored.fields.contains_key("draft.of"))
             .filter_map(|(title, stored)| {
                 Some((
                     stored.fields.get(apkg::NOTE_ID_FIELD)?.clone(),
@@ -1585,8 +1587,14 @@ impl WikiStore {
             })
             .collect();
         let mut titles = Vec::with_capacity(notes.len());
+        let mut tags_read = std::collections::HashMap::new();
         for note in &notes {
             let mut fields = apkg::note_fields(note);
+            let tags = fields["tags"].clone();
+            if !tags_read.contains_key(&tags) {
+                tags_read.insert(tags.clone(), self.imported_tags(&tags)?);
+            }
+            fields.insert("tags".to_string(), tags_read[&tags].clone());
             let title = match existing.get(&note.id.to_string()) {
                 Some(title) => {
                     if let Some(stored) = self.tiddlers.get(title) {
@@ -1595,7 +1603,16 @@ impl WikiStore {
                     title.clone()
                 }
                 None => {
-                    let base = apkg::note_title(note);
+                    let mut base = apkg::note_title(note);
+                    // A title that the next load reads differently could be a system title,
+                    // or the title of another note.
+                    loop {
+                        let read = self.title_read_back(&base);
+                        if read == base {
+                            break;
+                        }
+                        base = apkg::clean_title(&read, note.id);
+                    }
                     let mut title = base.clone();
                     let mut n = 2;
                     while self.tiddlers.contains_key(&title) {
@@ -1627,6 +1644,53 @@ impl WikiStore {
             }
         }
         Ok(titles)
+    }
+
+    /// The title that the next load gives a new note saved as `title`. A Logseq graph takes it
+    /// from the file name and decodes `%XX`; the other formats keep it in the file.
+    fn title_read_back(&self, title: &str) -> String {
+        if self.format != WikiFormat::LogseqGraph {
+            return title.to_string();
+        }
+        // A root that does not exist, so no file adds a suffix to the name.
+        let root = std::env::temp_dir().join(format!("tiddly-probe-{}", uuid::Uuid::new_v4()));
+        let path = logseq::allocate_page_path(&root, title, &HashSet::new());
+        logseq::title_from_page_path(&root.join(logseq::PAGES_DIR), &path, &HashSet::new())
+    }
+
+    /// `tags` as this wiki's format reads them back after a save, without system tags. A format
+    /// can split a tag (a Logseq graph does at a comma), and a part can then be a system tag.
+    fn imported_tags(&self, tags: &str) -> AppResult<String> {
+        let dir = std::env::temp_dir().join(format!("tiddly-probe-{}", uuid::Uuid::new_v4()));
+        let native = self.format == WikiFormat::Native;
+        let path = dir.join(if native { "probe.tid" } else { "probe.md" });
+        self.fs
+            .create_dir_all(&dir)
+            .map_err(|error| error.to_string())?;
+        let mut tags = tags.to_string();
+        let read = loop {
+            let fields = btree_map([("title", "probe"), ("tags", &tags), ("text", "")]);
+            let read = self
+                .write_tiddler_file("probe", &path, &fields)
+                .and_then(|()| match self.format {
+                    WikiFormat::Native => read_tid_file(self.fs.as_ref(), &path),
+                    WikiFormat::ObsidianVault => obsidian::read_md_file(&path),
+                    WikiFormat::LogseqGraph => logseq::read_page_file(&path),
+                });
+            let read = match read {
+                Ok(fields) => apkg::without_system_tags(
+                    fields.get("tags").map(String::as_str).unwrap_or_default(),
+                ),
+                Err(error) => break Err(error),
+            };
+            if read == tags {
+                break Ok(tags);
+            }
+            tags = read;
+        };
+        let _ = self.fs.remove_file(&path);
+        let _ = self.fs.remove_dir(&dir);
+        read
     }
 
     /// Parses every `VEVENT` in an `.ics` file into tiddler field maps, each with
@@ -2355,6 +2419,107 @@ mod import_file_tests {
         WikiStore::new(temp.path().join("wiki")).expect("create wiki store")
     }
 
+    /// Gives the second deck of a legacy package the name `deck`.
+    fn rename_deck(pkg: &Path, deck: &str) {
+        let db = pkg.with_extension("sqlite");
+        let mut zip = zip::ZipArchive::new(fs::File::open(pkg).unwrap()).unwrap();
+        let mut entry = zip.by_name("collection.anki2").unwrap();
+        std::io::copy(&mut entry, &mut fs::File::create(&db).unwrap()).unwrap();
+        drop(entry);
+        rusqlite::Connection::open(&db)
+            .unwrap()
+            .execute(
+                "UPDATE col SET decks = ?1",
+                [serde_json::json!({"2": {"name": deck}}).to_string()],
+            )
+            .unwrap();
+        let mut zip = zip::ZipWriter::new(fs::File::create(pkg).unwrap());
+        zip.start_file("collection.anki2", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::copy(&mut fs::File::open(&db).unwrap(), &mut zip).unwrap();
+        zip.finish().unwrap();
+    }
+
+    #[test]
+    fn an_anki_import_makes_no_system_tag_or_title_in_any_wiki_format() {
+        for marker in [None, Some(".obsidian"), Some("logseq")] {
+            let temp = tempdir().expect("temp dir");
+            if let Some(marker) = marker {
+                fs::create_dir_all(temp.path().join("wiki").join(marker)).unwrap();
+            }
+            let mut store = store_in(&temp);
+            for title in ["GettingStarted", "core"] {
+                let note = btree_map([("title", title), ("text", "mine")]);
+                store.save_tiddler(title, note).unwrap();
+            }
+            store.reload_from_disk().unwrap();
+            let before = store.tiddlers.clone();
+            let pkg = temp.path().join("deck.apkg");
+            apkg::tests::write_apkg(
+                &pkg,
+                false,
+                &[
+                    (
+                        10,
+                        2,
+                        &["%24:/core/ui/PageTemplate", "a"],
+                        "x,$:/tags/Stylesheet",
+                    ),
+                    (11, 2, &["%2524:/core/ui/ViewTemplate", "b"], ""),
+                    (12, 2, &["%47ettingStarted", "c"], ""),
+                    (13, 2, &["50% of 100%", "d"], ""),
+                ],
+            );
+            rename_deck(&pkg, "a,$:/tags/Stylesheet");
+
+            let titles = store.import_file(&pkg).expect("import succeeds");
+            store.reload_from_disk().unwrap();
+
+            for (title, stored) in &before {
+                let after = &store.tiddlers[title];
+                assert_eq!(
+                    after.fields["text"], stored.fields["text"],
+                    "{marker:?} {title}"
+                );
+            }
+            assert_eq!(store.tiddlers.len(), before.len() + 4, "{marker:?}");
+            for title in &titles {
+                assert!(!title.starts_with("$:/"), "{marker:?} {title}");
+                assert!(!before.contains_key(title), "{marker:?} {title}");
+                let fields = &store.tiddlers.get(title).expect(title).fields;
+                let tags = obsidian::parse_tw_tags_field(&fields["tags"]);
+                assert!(
+                    !tags.iter().any(|tag| tag.starts_with("$:/")),
+                    "{marker:?} {tags:?}"
+                );
+            }
+            assert_eq!(titles[3], "50% of 100%");
+        }
+    }
+
+    #[test]
+    fn an_anki_deck_with_a_comma_stays_usable_in_any_wiki_format() {
+        for (marker, expected) in [
+            (None, "Anki [[Anki/Spanish, basic]]"),
+            (Some(".obsidian"), "Anki [[Anki/Spanish, basic]]"),
+            // A comma separates tags in a Logseq page.
+            (Some("logseq"), "Anki Anki/Spanish basic"),
+        ] {
+            let temp = tempdir().expect("temp dir");
+            if let Some(marker) = marker {
+                fs::create_dir_all(temp.path().join("wiki").join(marker)).unwrap();
+            }
+            let mut store = store_in(&temp);
+            let pkg = temp.path().join("deck.apkg");
+            apkg::tests::write_apkg(&pkg, false, &[(10, 2, &["perro", "dog"], "")]);
+            rename_deck(&pkg, "Spanish, basic");
+            store.import_file(&pkg).expect("import succeeds");
+            assert_eq!(store.tiddlers["perro"].fields["tags"], expected);
+            store.reload_from_disk().unwrap();
+            assert_eq!(store.tiddlers["perro"].fields["tags"], expected);
+        }
+    }
+
     #[test]
     fn imports_an_anki_package_and_updates_it_on_reimport() {
         let temp = tempdir().expect("temp dir");
@@ -2534,6 +2699,23 @@ mod import_file_tests {
             let text = store.get_tiddler("colours").expect("note")["text"].clone();
             assert!(text.contains(": green"), "{marker}: {text}");
         }
+    }
+
+    #[test]
+    fn anki_reimport_leaves_a_draft_of_the_note_alone() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let pkg = temp.path().join("deck.apkg");
+        apkg::tests::write_apkg(&pkg, false, &[(10, 1, &["Alpha", "one"], "")]);
+        store.import_file(&pkg).unwrap();
+        let mut draft = store.get_tiddler("Alpha").unwrap();
+        draft.insert("draft.of".into(), "Alpha".into());
+        store.save_tiddler("Draft of 'Alpha'", draft).unwrap();
+        let draft = store.get_tiddler("Draft of 'Alpha'").unwrap();
+
+        apkg::tests::write_apkg(&pkg, false, &[(10, 1, &["Alpha", "two"], "")]);
+        assert_eq!(store.import_file(&pkg).unwrap(), ["Alpha"]);
+        assert_eq!(store.get_tiddler("Draft of 'Alpha'").unwrap(), draft);
     }
 
     #[test]
