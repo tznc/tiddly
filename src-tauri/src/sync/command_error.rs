@@ -57,6 +57,7 @@ impl From<SyncError> for SyncCommandError {
             ),
             SyncError::Network(m) => ("network", m),
             SyncError::Conflict => ("conflict", "That name is already taken.".into()),
+            SyncError::Refused(m) => ("refused", m),
             SyncError::Corrupt(m) => ("corrupt", m),
             SyncError::UpdateRequired(_) => (
                 "update_required",

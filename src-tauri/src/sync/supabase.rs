@@ -93,6 +93,44 @@ impl SupabaseRemote {
         }
         Err(error_from_response(status, &body))
     }
+
+    /// An invite call. The server refuses these for reasons that the person
+    /// can act on, so the error says why.
+    fn post_invite(&self, rpc: &str, body: Value, prefer: &str) -> Result<String, SyncError> {
+        let request = self.post_request(rpc, body, prefer)?;
+        let response = self
+            .http
+            .send(request, MAX_BODY_BYTES)
+            .map_err(SyncError::Network)?;
+        let status = response.status;
+        let body = String::from_utf8_lossy(&response.body).into_owned();
+        if (200..300).contains(&status) {
+            return Ok(body);
+        }
+        if matches!(status, 401 | 429) {
+            return Err(error_from_response(status, &body));
+        }
+        let json = serde_json::from_str::<Value>(&body).unwrap_or_default();
+        Err(SyncError::Refused(match json["code"].as_str() {
+            Some("PT403") => {
+                let limit =
+                    self.post_json("rpc/wiki_member_limit", json!({}), "return=representation")?;
+                format!("This wiki already has {} invited people.", limit.trim())
+            }
+            Some("23505") => "This address is already invited.".into(),
+            _ => match json["message"].as_str().and_then(sentence) {
+                Some(message) => message,
+                None => format!("The server refused this request (HTTP {status})."),
+            },
+        }))
+    }
+}
+
+/// The server's lowercase message as a sentence.
+fn sentence(message: &str) -> Option<String> {
+    let mut chars = message.trim().trim_end_matches('.').chars();
+    let first = chars.next()?.to_uppercase();
+    Some(format!("{first}{}.", chars.as_str()))
 }
 
 /// Maps a PostgREST error response to a sync error.
@@ -119,6 +157,16 @@ fn parse_time(text: &str) -> Option<chrono::DateTime<chrono::Utc>> {
 
 impl SupabaseRemote {
     fn post_json(&self, path: &str, body: Value, prefer: &str) -> Result<String, SyncError> {
+        let request = self.post_request(path, body, prefer)?;
+        self.send(request)
+    }
+
+    fn post_request(
+        &self,
+        path: &str,
+        body: Value,
+        prefer: &str,
+    ) -> Result<HttpRequest, SyncError> {
         let mut request = self.request("POST", format!("{}/{path}", self.rest_url));
         request.headers.push(("prefer".into(), prefer.into()));
         request.headers.push((
@@ -126,7 +174,7 @@ impl SupabaseRemote {
             "application/json; charset=utf-8".into(),
         ));
         request.body = serde_json::to_vec(&body).map_err(|e| SyncError::Network(e.to_string()))?;
-        self.send(request)
+        Ok(request)
     }
 
     fn get_rows<T: for<'de> Deserialize<'de>>(&self, path: &str) -> Result<Vec<T>, SyncError> {
@@ -631,14 +679,14 @@ impl SupabaseRemote {
     /// Invites an email address to a wiki the signed-in user owns.
     pub fn invite_member(&self, wiki_id: Uuid, email: &str, role: &str) -> Result<Uuid, SyncError> {
         let body = json!({ "p_wiki_id": wiki_id, "p_email": email, "p_role": role });
-        let body = self.post_json("rpc/invite_wiki_member", body, "return=representation")?;
+        let body = self.post_invite("rpc/invite_wiki_member", body, "return=representation")?;
         serde_json::from_str::<Uuid>(&body)
             .map_err(|e| SyncError::Network(format!("bad invite_wiki_member response: {e}")))
     }
 
     /// Accepts an invite sent to the signed-in user's confirmed email.
     pub fn accept_invite(&self, invite_id: Uuid) -> Result<(), SyncError> {
-        self.post_json(
+        self.post_invite(
             "rpc/accept_wiki_invite",
             json!({ "p_invite_id": invite_id }),
             "return=minimal",
@@ -690,7 +738,7 @@ impl SupabaseRemote {
 
     /// The owner cancels an invite, or the invitee declines it.
     pub fn cancel_invite(&self, invite_id: Uuid) -> Result<(), SyncError> {
-        self.post_json(
+        self.post_invite(
             "rpc/cancel_wiki_invite",
             json!({ "p_invite_id": invite_id }),
             "return=minimal",
