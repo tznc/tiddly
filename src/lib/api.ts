@@ -741,7 +741,8 @@ export const syncUnlinkDevice = (id: string) => tauriInvoke<void>("sync_unlink_d
 export const syncSafetyNumber = (userId: string) => tauriInvoke<string>("sync_safety_number", { userId });
 
 /** Trusts another account's current identity after comparing safety numbers. */
-export const syncConfirmIdentity = (userId: string) => tauriInvoke<void>("sync_confirm_identity", { userId });
+export const syncConfirmIdentity = (userId: string, number: string) =>
+  tauriInvoke<string | null>("sync_confirm_identity", { userId, number });
 
 /** --- Collaboration (shell commands; `collab_*` in `src-tauri/src/sync_commands.rs`) --- */
 
