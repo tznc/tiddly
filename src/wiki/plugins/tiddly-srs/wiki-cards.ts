@@ -27,6 +27,7 @@ declare const $tw: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     getTiddlerText(title: string, defaultText?: string): string;
     addTiddler(tiddler: unknown): void;
+    deleteTiddler(title: string): void;
   };
   rootWidget: { dispatchEvent: (event: Record<string, unknown>) => void };
 };
@@ -70,12 +71,17 @@ export function listDecks(): Deck[] {
     .filter((deck): deck is Deck => deck !== null);
 }
 
-export function saveDeck(name: string, filter: string): Deck {
-  const title = deckTitleForName(name, $tw.wiki.filterTiddlers(`[tag[${DECK_TAG}]]`));
-  $tw.wiki.addTiddler(
-    new $tw.Tiddler({ title, tags: DECK_TAG, caption: name.trim(), filter: filter.trim(), text: "" }),
-  );
+/** Creates a deck, or changes the one titled `existing`. */
+export function saveDeck(name: string, filter: string, existing?: string): Deck {
+  const title = existing ?? deckTitleForName(name, $tw.wiki.filterTiddlers(`[tag[${DECK_TAG}]]`));
+  const base = existing ? $tw.wiki.getTiddler(existing) : { text: "", tags: DECK_TAG };
+  $tw.wiki.addTiddler(new $tw.Tiddler(base, { title, caption: name.trim(), filter: filter.trim() }));
   return { title, name: name.trim(), filter: filter.trim() };
+}
+
+/** Removes the deck only. Its notes, cards and review history stay. */
+export function deleteDeck(title: string): void {
+  $tw.wiki.deleteTiddler(title);
 }
 
 /** The selected deck's title, or "" for all cards. Kept in a $:/state tiddler. */

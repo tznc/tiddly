@@ -1,4 +1,5 @@
-import { useMemo, useState, type ReactElement } from "react";
+import { Fragment, useMemo, useState, type ReactElement } from "react";
+import { Ellipsis, Pencil, Trash2 } from "lucide-react";
 
 import { Button } from "../components/ui/button";
 import {
@@ -9,12 +10,19 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu";
 import { Input } from "../components/ui/input";
+import { confirmInWiki } from "../lib/confirm";
 import { cn } from "../lib/utils";
 import type { AnkiDeck } from "../../bridge";
 import { ANKI_DECK_PREFIX } from "./anki-review";
 import type { Deck } from "./deck";
-import { countDeckCards, loadDueCards, saveDeck } from "./wiki-cards";
+import { countDeckCards, deleteDeck, loadDueCards, saveDeck } from "./wiki-cards";
 
 interface DeckBarProps {
   decks: Deck[];
@@ -23,7 +31,9 @@ interface DeckBarProps {
   /** Selected deck title, or `anki:` + an Anki deck name; "" for all cards. */
   selected: string;
   onSelect: (title: string) => void;
-  onCreated: (deck: Deck) => void;
+  /** A deck was created or changed. */
+  onSaved: (deck: Deck) => void;
+  onDeleted: () => void;
 }
 
 function DeckChip({
@@ -57,31 +67,36 @@ function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 
-function NewDeckDialog({
-  open,
-  onOpenChange,
-  onCreated,
+/** Creates a deck, or edits `deck`. Mounted only while open. */
+function DeckDialog({
+  deck,
+  decks,
+  onClose,
+  onSaved,
 }: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onCreated: (deck: Deck) => void;
+  deck?: Deck;
+  decks: Deck[];
+  onClose: () => void;
+  onSaved: (deck: Deck) => void;
 }) {
-  const [name, setName] = useState("");
-  const [filter, setFilter] = useState("");
+  const [name, setName] = useState(deck?.name ?? "");
+  const [filter, setFilter] = useState(deck?.filter ?? "");
   const counts = useMemo(() => (filter.trim() ? countDeckCards(filter) : null), [filter]);
-  const canSave = Boolean(name.trim() && filter.trim());
+  const key = (value: string) => value.trim().toLowerCase();
+  // An unchanged name is allowed, so decks that already share one can still be edited.
+  const taken =
+    key(name) !== key(deck?.name ?? "") && decks.some((d) => d.title !== deck?.title && key(d.name) === key(name));
+  const canSave = Boolean(name.trim() && filter.trim()) && !taken;
   const save = () => {
     if (!canSave) return;
-    onCreated(saveDeck(name, filter));
-    setName("");
-    setFilter("");
-    onOpenChange(false);
+    onSaved(saveDeck(name, filter, deck?.title));
+    onClose();
   };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>New deck</DialogTitle>
+          <DialogTitle>{deck ? "Edit deck" : "New deck"}</DialogTitle>
           <DialogDescription>
             A deck is a filter: it reviews the cards in every note the filter returns.
           </DialogDescription>
@@ -97,6 +112,7 @@ function NewDeckDialog({
             Deck name
             <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Spanish" />
           </label>
+          {taken && <p className="text-xs text-destructive">A deck named “{name.trim()}” already exists.</p>}
           <label className="flex flex-col gap-1 text-sm">
             Filter
             <Input
@@ -112,7 +128,7 @@ function NewDeckDialog({
             </p>
           )}
           <DialogFooter>
-            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="ghost" onClick={onClose}>
               Cancel
             </Button>
             <Button type="submit" disabled={!canSave}>
@@ -125,8 +141,39 @@ function NewDeckDialog({
   );
 }
 
-export function DeckBar({ decks, ankiDecks, selected, onSelect, onCreated }: DeckBarProps): ReactElement {
-  const [creating, setCreating] = useState(false);
+function DeckMenu({ deck, onEdit, onDeleted }: { deck: Deck; onEdit: () => void; onDeleted: () => void }) {
+  const remove = async () => {
+    const confirmed = await confirmInWiki({
+      title: `Delete the deck “${deck.name}”?`,
+      text: "Your notes, cards and review history are kept.",
+      action: "Delete deck",
+    });
+    if (!confirmed) return;
+    deleteDeck(deck.title);
+    onDeleted();
+  };
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" className="-ml-1 size-8" aria-label={`Deck menu for ${deck.name}`}>
+          <Ellipsis aria-hidden />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent>
+        <DropdownMenuItem onSelect={onEdit}>
+          <Pencil aria-hidden /> Edit
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void remove()}>
+          <Trash2 aria-hidden /> Delete
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+export function DeckBar({ decks, ankiDecks, selected, onSelect, onSaved, onDeleted }: DeckBarProps): ReactElement {
+  // The deck in the open dialog: null for a new one, undefined while the dialog is closed.
+  const [editing, setEditing] = useState<Deck | null | undefined>(undefined);
   const now = new Date();
   return (
     <div className="tiddly-srs-decks flex flex-wrap items-center gap-2">
@@ -137,13 +184,15 @@ export function DeckBar({ decks, ankiDecks, selected, onSelect, onCreated }: Dec
         onClick={() => onSelect("")}
       />
       {decks.map((deck) => (
-        <DeckChip
-          key={deck.title}
-          label={deck.name}
-          due={loadDueCards(now, deck.filter).length}
-          active={selected === deck.title}
-          onClick={() => onSelect(deck.title)}
-        />
+        <Fragment key={deck.title}>
+          <DeckChip
+            label={deck.name}
+            due={loadDueCards(now, deck.filter).length}
+            active={selected === deck.title}
+            onClick={() => onSelect(deck.title)}
+          />
+          {selected === deck.title && <DeckMenu deck={deck} onEdit={() => setEditing(deck)} onDeleted={onDeleted} />}
+        </Fragment>
       ))}
       {ankiDecks.map((deck) => (
         <DeckChip
@@ -154,10 +203,12 @@ export function DeckBar({ decks, ankiDecks, selected, onSelect, onCreated }: Dec
           onClick={() => onSelect(ANKI_DECK_PREFIX + deck.name)}
         />
       ))}
-      <Button variant="ghost" className="h-8 px-2 text-xs" onClick={() => setCreating(true)}>
+      <Button variant="ghost" className="h-8 px-2 text-xs" onClick={() => setEditing(null)}>
         New deck
       </Button>
-      <NewDeckDialog open={creating} onOpenChange={setCreating} onCreated={onCreated} />
+      {editing !== undefined && (
+        <DeckDialog deck={editing ?? undefined} decks={decks} onClose={() => setEditing(undefined)} onSaved={onSaved} />
+      )}
     </div>
   );
 }

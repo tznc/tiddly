@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -148,7 +148,7 @@ describe("flashcard review", () => {
     await iframeQueries.findByText("Matches 2 cards in 1 note");
     await user.click(await iframeQueries.findByRole("button", { name: "Save deck" }));
 
-    await user.click(await iframeQueries.findByRole("button", { name: /Languages/ }));
+    await user.click(await iframeQueries.findByRole("button", { name: /^Languages/ }));
     await waitFor(() => expect(iframeBody.querySelector(".tiddly-srs-question")?.textContent).toBe("perro"));
     expect(iframeBody.querySelector(".tiddly-srs-review")?.textContent).toContain("2 due");
 
@@ -168,9 +168,54 @@ describe("flashcard review", () => {
     await user.type(await iframeQueries.findByLabelText("Deck name", { selector: "input" }), "Languages");
     await user.type(iframeQueries.getByLabelText("Filter", { selector: "input" }), "[[tag[[Language]]{Enter}");
 
-    await iframeQueries.findByRole("button", { name: /Languages/ });
+    await iframeQueries.findByRole("button", { name: /^Languages/ });
     expect(iframeQueries.queryByText("Save deck")).toBeNull();
   }, 30000);
+
+  it("renames, changes and deletes a deck, and refuses a second deck with the same name", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
+    const tw = (iframeWin as unknown as { $tw: { wiki: { tiddlerExists(title: string): boolean } } }).$tw;
+    await twPutTiddler("Spanish", { text: "perro :: dog", tags: "Language" } as never);
+    await twPutTiddler("Geography", { text: "Capital of France :: Paris", tags: "Places" } as never);
+    await waitFor(() => expect(tw.wiki.tiddlerExists("Spanish") && tw.wiki.tiddlerExists("Geography")).toBe(true));
+    const file = () => join(wiki!.tiddlersDir, "$__plugins_tiddly-srs_decks_spansh.tid");
+    const field = (label: string) => iframeQueries.getByLabelText(label, { selector: "input" });
+    const question = () => iframeBody.querySelector(".tiddly-srs-question")?.textContent;
+
+    await user.click(await iframeQueries.findByRole("button", { name: "Review view" }));
+    await user.click(await iframeQueries.findByRole("button", { name: "New deck" }));
+    await user.type(field("Deck name"), "Spansh");
+    await user.type(field("Filter"), "[[tag[[Language]]{Enter}");
+    await waitFor(() => expect(question()).toBe("perro"));
+
+    await user.click(await iframeQueries.findByRole("button", { name: "New deck" }));
+    await user.type(field("Deck name"), " spansh ");
+    await user.type(field("Filter"), "[[tag[[Places]]{Enter}");
+    await iframeQueries.findByText("A deck named “spansh” already exists.");
+    await user.click(iframeQueries.getByRole("button", { name: "Cancel" }));
+    expect(iframeQueries.getAllByRole("button", { name: /Spansh/i, pressed: true })).toHaveLength(1);
+
+    await user.click(await iframeQueries.findByRole("button", { name: "Deck menu for Spansh" }));
+    await user.click(await iframeQueries.findByRole("menuitem", { name: "Edit" }));
+    await user.clear(await iframeQueries.findByLabelText("Deck name", { selector: "input" }));
+    await user.type(field("Deck name"), "Spanish");
+    await user.clear(field("Filter"));
+    await user.type(field("Filter"), "[[tag[[Places]]{Enter}");
+    await waitFor(() => expect(question()).toBe("Capital of France"));
+    await waitFor(() => expect(readFileSync(file(), "utf8")).toContain("caption: Spanish\n"));
+    expect(readFileSync(file(), "utf8")).toContain("filter: [tag[Places]]");
+
+    await user.click(await iframeQueries.findByRole("button", { name: "Deck menu for Spanish" }));
+    await user.click(await iframeQueries.findByRole("menuitem", { name: "Delete" }));
+    await iframeQueries.findByText("Delete the deck “Spanish”?");
+    await user.click(iframeQueries.getByRole("button", { name: "Delete deck" }));
+    await waitFor(() => expect(existsSync(file())).toBe(false));
+    expect(iframeQueries.queryByRole("button", { name: /Spanish/ })).toBeNull();
+    expect(iframeQueries.getByRole("button", { name: /All cards/, pressed: true })).toBeTruthy();
+    expect((await twGetTiddler("Geography"))?.text).toBe("Capital of France :: Paris");
+  }, 60000);
 
   it("reviews an Anki deck through AnkiConnect in a sandboxed frame", async () => {
     const anki = await startFakeAnki([

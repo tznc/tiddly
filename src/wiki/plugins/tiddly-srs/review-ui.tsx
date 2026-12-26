@@ -52,15 +52,20 @@ export function ReviewPage({ navigate }: { navigate: (title: string) => void }):
         ankiDecks={ankiDecks}
         selected={ankiDeck ? deckTitle : (deck?.title ?? "")}
         onSelect={choose}
-        onCreated={(created) => {
+        onSaved={(saved) => {
           setDecks(listDecks());
-          choose(created.title);
+          choose(saved.title);
+        }}
+        onDeleted={() => {
+          setDecks(listDecks());
+          choose("");
         }}
       />
       {ankiDeck ? (
         <AnkiReviewSession key={deckTitle} deck={ankiDeck} onAnswered={reloadAnkiDecks} />
       ) : (
-        <ReviewSession key={deck?.title ?? ""} filter={deck?.filter} navigate={navigate} />
+        // A changed filter starts a new queue.
+        <ReviewSession key={`${deck?.title}\n${deck?.filter}`} filter={deck?.filter} navigate={navigate} />
       )}
     </div>
   );

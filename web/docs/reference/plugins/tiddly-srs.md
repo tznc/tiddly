@@ -25,7 +25,7 @@ Cards come only from wikitext, Markdown, Org and plain text notes. Other note ty
 
 ## Identity and review
 
-`<$tiddly-srs-review/>` opens the review interface. `<$tiddly-srs-home/>` supplies the Home tile. Decks use `$:/tags/tiddly-srs/Deck`.
+`<$tiddly-srs-review/>` opens the review interface. `<$tiddly-srs-home/>` supplies the Home tile. Decks use `$:/tags/tiddly-srs/Deck`. To edit or delete a deck, select it and open the menu beside it. Deleting a deck keeps its notes and review history.
 
 The first review replaces provisional identity with a durable ID. Keep the `<!--srs:id-->` marker on the card's line, or the whole-note `srs-id` field, when editing; you can type after the marker. If a new card's question changes or goes away while it waits in the queue, its grade is not saved and the queue reloads. Copying the marker into a new card can conflate schedules.
 
