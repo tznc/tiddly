@@ -311,21 +311,29 @@ pub fn status(connection: &Connection, wiki_root: &str) -> Result<GraphIndexStat
     }
 }
 
+/// Every node with its degree: the edges that touch it, a self link once.
+/// Degrees are counted in one pass, because no index finds an edge by `source OR target`.
+const NODES_SQL: &str = "
+    WITH degrees AS (
+        SELECT title, COUNT(*) AS degree
+        FROM (
+            SELECT source_title AS title FROM graph_edges WHERE wiki_root = ?1
+            UNION ALL
+            SELECT target_title FROM graph_edges
+            WHERE wiki_root = ?1 AND target_title <> source_title
+        )
+        GROUP BY title
+    )
+    SELECT n.title, n.node_type, COALESCE(d.degree, 0)
+    FROM graph_nodes n
+    LEFT JOIN degrees d ON d.title = n.title
+    WHERE n.wiki_root = ?1
+    ORDER BY n.title ASC
+";
+
 pub fn network(connection: &Connection, wiki_root: &str) -> Result<GraphNetworkResponse, String> {
     let mut nodes_stmt = connection
-        .prepare(
-            "
-            SELECT n.title, n.node_type,
-              (
-                SELECT COUNT(*)
-                FROM graph_edges e
-                WHERE e.wiki_root = n.wiki_root AND (e.source_title = n.title OR e.target_title = n.title)
-              ) AS degree
-            FROM graph_nodes n
-            WHERE n.wiki_root = ?1
-            ORDER BY n.title ASC
-            ",
-        )
+        .prepare(NODES_SQL)
         .map_err(|error| error.to_string())?;
 
     let nodes = nodes_stmt
@@ -914,5 +922,58 @@ mod tests {
         // A link with a label shows the label, and the excerpt stays around it.
         let labelled = format!("{} [[the zettel|Zettel one]] end", "word ".repeat(40));
         assert!(build_backlink_snippet(&labelled, "Zettel one").ends_with("the zettel end"));
+    }
+
+    /// SQLite instructions the node query of `network` runs for `count` linked notes.
+    fn node_query_steps(count: usize) -> i32 {
+        let conn = open_db();
+        let notes: Vec<_> = (0..count)
+            .map(|i| {
+                let text = format!("[[Note {}]]", (i + 1) % count);
+                (
+                    format!("Note {i}"),
+                    fields(&[("text", &text), ("tags", "all")]),
+                )
+            })
+            .collect();
+        full_reindex(&conn, "w", &notes, "20260101000000000", "startup").unwrap();
+        let mut stmt = conn.prepare(NODES_SQL).unwrap();
+        let rows = stmt.query_map(params!["w"], |_| Ok(())).unwrap().count();
+        assert_eq!(rows, count);
+        stmt.get_status(rusqlite::StatementStatus::VmStep)
+    }
+
+    #[test]
+    fn network_counts_degrees_in_one_pass_over_the_edges() {
+        let (small, large) = (node_query_steps(100), node_query_steps(400));
+        // Four times the notes: about 4 times the work in one pass, 16 times with one scan per note.
+        assert!(large < small * 8, "{small} steps grew to {large}");
+    }
+
+    #[test]
+    fn network_degree_counts_each_edge_of_a_note_once() {
+        let conn = open_db();
+        let notes = vec![
+            (
+                "A".to_string(),
+                fields(&[("text", "[[A]] [[B]]"), ("tags", "B")]),
+            ),
+            ("B".to_string(), fields(&[("text", "[[A]]")])),
+            ("Lone".to_string(), fields(&[("text", "x")])),
+        ];
+        full_reindex(&conn, "w", &notes, "20260101000000000", "startup").unwrap();
+        // The same titles in another wiki add nothing.
+        full_reindex(&conn, "other", &notes, "20260101000000000", "startup").unwrap();
+        let degrees: Vec<_> = network(&conn, "w")
+            .unwrap()
+            .nodes
+            .into_iter()
+            .map(|node| (node.title, node.degree))
+            .collect();
+        // A: its self link, the link and the tag to B, and the link from B.
+        assert_eq!(
+            degrees,
+            [("A".into(), 4), ("B".into(), 3), ("Lone".into(), 0)]
+        );
     }
 }
