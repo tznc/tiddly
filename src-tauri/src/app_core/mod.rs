@@ -1524,8 +1524,9 @@ impl WikiStore {
     }
 
     /// Imports every note in an Anki package as a tiddler. A note imported before (same
-    /// `anki-note-id`) updates its tiddler in place; a new note gets a title from its first
-    /// field, deduped against the wiki.
+    /// `anki-note-id`) updates its tiddler in place and keeps the user's edits (see
+    /// `apkg::merge_stored`); a new note gets a title from its first field, deduped against the
+    /// wiki.
     fn import_apkg(&mut self, path: &Path) -> AppResult<Vec<String>> {
         let notes = apkg::read_notes(path)?;
         let mut existing: std::collections::HashMap<String, String> = self
@@ -1546,9 +1547,7 @@ impl WikiStore {
             let title = match existing.get(&note.id.to_string()) {
                 Some(title) => {
                     if let Some(stored) = self.tiddlers.get(title) {
-                        for (name, value) in &stored.fields {
-                            fields.entry(name.clone()).or_insert_with(|| value.clone());
-                        }
+                        apkg::merge_stored(&mut fields, note.id, &stored.fields);
                     }
                     title.clone()
                 }
@@ -2356,6 +2355,85 @@ mod import_file_tests {
             fields.get("text").map(String::as_str),
             Some("perro :: dog (animal) <!--srs:aa-->")
         );
+    }
+
+    #[test]
+    fn anki_reimport_keeps_edits_tags_and_the_reviewed_marker() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let pkg = temp.path().join("deck.apkg");
+        let import = |store: &mut WikiStore, answer: &str| {
+            let notes: &[(i64, i64, &[&str], &str)] = &[(10, 2, &["colours", answer], "new")];
+            apkg::tests::write_apkg(&pkg, false, notes);
+            store.import_file(&pkg).expect("import");
+            store.get_tiddler("colours").expect("note")
+        };
+        let edit = |store: &mut WikiStore, name: &str, value: String| {
+            let mut fields = store.get_tiddler("colours").expect("note");
+            fields.insert(name.to_string(), value);
+            store.save_tiddler("colours", fields).expect("save");
+        };
+
+        let fields = import(&mut store, "red<br>blue");
+        assert_eq!(fields["text"], "; colours <!--srs:aa-->\n: red\n: blue");
+
+        // A review under an older parser left the card's schedule under a question line marker.
+        edit(
+            &mut store,
+            "text",
+            "; colours <!--srs:k1-->\r\n: red\r\n: blue <!--srs:aa-->\n".into(),
+        );
+        edit(&mut store, "tags", "Anki mine [[two words]]".into());
+        let fields = import(&mut store, "red<br>green");
+        assert_eq!(fields["text"], "; colours <!--srs:k1-->\n: red\n: green");
+        assert_eq!(
+            fields["tags"],
+            "Anki mine [[two words]] Anki/Lang/Spanish new"
+        );
+
+        let mine = format!("{}\n\nMy note", fields["text"]);
+        edit(&mut store, "text", mine.clone());
+        assert_eq!(import(&mut store, "red<br>pink")["text"], mine);
+        assert_eq!(import(&mut store, "red<br>grey")["text"], mine);
+    }
+
+    #[test]
+    fn anki_reimport_of_a_note_without_a_text_hash_keeps_changed_text() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let pkg = temp.path().join("deck.apkg");
+        let old = "; q\n: a\n: b <!--srs:aa-->";
+        let note = btree_map([("title", "q"), ("text", old), ("anki-note-id", "10")]);
+        store.save_tiddler("q", note).expect("save");
+        let import = |store: &mut WikiStore, answer: &str| {
+            apkg::tests::write_apkg(&pkg, false, &[(10, 1, &["q", answer], "")]);
+            store.import_file(&pkg).expect("import");
+            store.get_tiddler("q").expect("note")["text"].clone()
+        };
+
+        assert_eq!(import(&mut store, "a<br>c"), old);
+        // The same text as the deck adopts the note, so later changes arrive.
+        assert_eq!(import(&mut store, "a<br>b"), "; q <!--srs:aa-->\n: a\n: b");
+        assert_eq!(import(&mut store, "a<br>c"), "; q <!--srs:aa-->\n: a\n: c");
+    }
+
+    #[test]
+    fn anki_reimport_updates_untouched_notes_in_vaults_after_a_reopen() {
+        for marker in [".obsidian", "logseq"] {
+            let temp = tempdir().expect("temp dir");
+            let root = temp.path().join("vault");
+            fs::create_dir_all(root.join(marker)).expect("vault");
+            fs::create_dir_all(root.join("pages")).expect("pages");
+            let pkg = temp.path().join("deck.apkg");
+            for answer in ["red<br>blue", "red<br>green"] {
+                apkg::tests::write_apkg(&pkg, false, &[(10, 1, &["colours", answer], "")]);
+                let mut store = WikiStore::new(root.clone()).expect("open");
+                store.import_file(&pkg).expect("import");
+            }
+            let store = WikiStore::new(root.clone()).expect("open");
+            let text = store.get_tiddler("colours").expect("note")["text"].clone();
+            assert!(text.contains(": green"), "{marker}: {text}");
+        }
     }
 
     #[test]

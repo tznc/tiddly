@@ -102,7 +102,7 @@ describe("cards: durable ids", () => {
     expect(cloze).toMatchObject({ id: "cell7-c1", answer: "@@.tiddly-cloze-answer ATP@@ is made here" });
   });
 
-  it("reads the marker at the end of a definition's answer, where an Anki import puts it", () => {
+  it("reads the marker at the end of a definition's answer, where an earlier Anki import put it", () => {
     const [card] = parseCards("Art", { text: "; Primary colours\n: red\n: blue <!--srs:aa-->" });
     expect(card).toMatchObject({ id: "aa", durable: true, answer: "red\n\nblue" });
   });

@@ -9,8 +9,9 @@
 use std::{collections::HashMap, fs, io::Read, path::Path};
 
 use rusqlite::{Connection, OptionalExtension};
+use sha2::{Digest, Sha256};
 
-use super::AppResult;
+use super::{obsidian::parse_tw_tags_field, AppResult};
 use crate::TwFields;
 
 const COLLECTION_NAMES: [&str; 3] = [
@@ -23,6 +24,8 @@ const FIELD_SEPARATOR: char = '\u{1f}';
 pub(crate) const ANKI_TAG: &str = "Anki";
 /// Field that holds the Anki note id, so a second import updates the same tiddlers.
 pub(crate) const NOTE_ID_FIELD: &str = "anki-note-id";
+/// Field that holds a hash of the imported text, so a second import can tell if the user edited it.
+const TEXT_HASH_FIELD: &str = "anki-text-hash";
 const MAX_TITLE_CHARS: usize = 60;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -267,11 +270,11 @@ pub(crate) fn note_text(note: &AnkiNote) -> String {
             format!("{question} :: {single} {marker}")
         }
         _ => {
-            let mut text = format!("; {question}");
+            let mut text = format!("; {question} {marker}");
             for line in &answer {
                 text.push_str(&format!("\n: {line}"));
             }
-            format!("{text} {marker}")
+            text
         }
     }
 }
@@ -358,6 +361,60 @@ fn strip_cloze(text: &str) -> String {
     out
 }
 
+fn tags_field(tags: &[String]) -> String {
+    tags.iter()
+        .map(|tag| {
+            if tag.contains(' ') {
+                format!("[[{tag}]]")
+            } else {
+                tag.clone()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A hash of the text without its srs markers, line endings and trailing spaces: a review may
+/// change those, and that is no edit.
+fn text_hash(text: &str) -> String {
+    let marker = regex_lite::Regex::new(r"\s*<!--srs:[0-9a-z]+-->").expect("valid regex");
+    let text = marker.replace_all(text, "");
+    let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
+    format!("{:x}", Sha256::digest(lines.join("\n").trim_end()))
+}
+
+/// Updates the fields of a second import with what the stored note must keep: text the user
+/// edited, the id in the first line's srs marker (its schedule), all tags and other fields.
+pub(crate) fn merge_stored(fields: &mut TwFields, note_id: i64, stored: &TwFields) {
+    let old = stored.get("text").map(String::as_str).unwrap_or_default();
+    let new = fields.get("text").cloned().unwrap_or_default();
+    let old_hash = text_hash(old);
+    // A note imported before the hash was stored counts as edited, unless it matches the deck.
+    if old_hash != text_hash(&new) && stored.get(TEXT_HASH_FIELD) != Some(&old_hash) {
+        fields.insert("text".to_string(), old.to_string());
+        fields.remove(TEXT_HASH_FIELD);
+    } else if let Some(id) = old.lines().next().and_then(|line| {
+        line.split_once("<!--srs:")?
+            .1
+            .split_once("-->")
+            .map(|(id, _)| id)
+    }) {
+        let imported = format!("<!--srs:{}-->", card_id(note_id));
+        let kept = format!("<!--srs:{id}-->");
+        fields.insert("text".to_string(), new.replacen(&imported, &kept, 1));
+    }
+    let mut tags = parse_tw_tags_field(stored.get("tags").map(String::as_str).unwrap_or_default());
+    for tag in parse_tw_tags_field(fields.get("tags").map(String::as_str).unwrap_or_default()) {
+        if !tags.contains(&tag) {
+            tags.push(tag);
+        }
+    }
+    fields.insert("tags".to_string(), tags_field(&tags));
+    for (name, value) in stored {
+        fields.entry(name.clone()).or_insert_with(|| value.clone());
+    }
+}
+
 /// Tiddler fields for a note, without a title.
 pub(crate) fn note_fields(note: &AnkiNote) -> TwFields {
     let mut tags = vec![
@@ -376,17 +433,12 @@ pub(crate) fn note_fields(note: &AnkiNote) -> TwFields {
             tag
         })
         .filter(|tag| !tag.is_empty() && !tag.starts_with("$:/"))
-        .map(|tag| {
-            if tag.contains(' ') {
-                format!("[[{tag}]]")
-            } else {
-                tag.clone()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ");
+        .collect::<Vec<_>>();
+    let tags = tags_field(&tags);
     let mut fields = TwFields::new();
-    fields.insert("text".to_string(), note_text(note));
+    let text = note_text(note);
+    fields.insert(TEXT_HASH_FIELD.to_string(), text_hash(&text));
+    fields.insert("text".to_string(), text);
     fields.insert("tags".to_string(), tags);
     fields.insert(NOTE_ID_FIELD.to_string(), note.id.to_string());
     fields
@@ -507,7 +559,7 @@ pub(crate) mod tests {
                 "red<br>yellow",
                 "<div>blue</div>"
             ])),
-            "; Primary colours\n: red\n: yellow\n: blue <!--srs:aloyw3v28-->"
+            "; Primary colours <!--srs:aloyw3v28-->\n: red\n: yellow\n: blue"
         );
     }
 
@@ -603,7 +655,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             note_text(&note(&["q", "{{c1::x||Plain note}}<br>b"])),
-            format!("; q\n: {extra}\n: b {marker}")
+            format!("; q {marker}\n: {extra}\n: b")
         );
         // No card side can put `{{`, `||`, a widget or a macro together once the clozes are gone.
         assert_eq!(

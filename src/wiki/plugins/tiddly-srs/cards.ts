@@ -112,7 +112,7 @@ export function parseCards(title: string, fields: Record<string, unknown>): Pars
       let answerId: string | undefined;
       while (lines[i + 1]?.startsWith(":")) {
         i += 1;
-        // An Anki import puts the marker after the last answer line.
+        // An earlier Anki import put the marker after the last answer line.
         const part = splitMarker(lines[i]!.slice(1));
         answer.push(part.content.trim());
         answerId ??= part.id;
