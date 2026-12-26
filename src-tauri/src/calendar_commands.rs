@@ -12,7 +12,7 @@ use tauri_plugin_opener::OpenerExt;
 use crate::ai_keys::Keychain;
 use crate::app_core::{AppCore, AppResult};
 use crate::calendar_sync::{
-    self as calendars, Account, CalendarState, CalendarSync, ManyDeletes, Provider,
+    self as calendars, Account, CalendarState, CalendarSync, Provider, Question,
 };
 use crate::sync::http::UreqHttp;
 use crate::{window_label_from_invoke, AppHost};
@@ -83,7 +83,7 @@ async fn background<T: Send + 'static>(
 }
 
 /// One round of the wiki's calendars. Its windows reload the notes that changed.
-fn sync_wiki(app: &AppHandle, root: &str, only: Option<i64>, agreed: Option<ManyDeletes>) {
+fn sync_wiki(app: &AppHandle, root: &str, only: Option<i64>, agreed: Option<Question>) {
     let host = app.state::<AppHost>();
     let sync = app.state::<CalendarSync>();
     let changed = sync.sync_with(&host.core, root, only, agreed, &|calendar, round| {
@@ -244,7 +244,7 @@ pub fn calendar_sync_unlink(id: i64, app: AppHandle) -> AppResult<()> {
 #[tauri::command]
 pub async fn calendar_sync_now(
     id: Option<i64>,
-    agreed: Option<ManyDeletes>,
+    agreed: Option<Question>,
     app: AppHandle,
     window_label: Option<String>,
 ) -> AppResult<()> {

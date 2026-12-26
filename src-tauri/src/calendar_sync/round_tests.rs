@@ -36,7 +36,7 @@ impl Notes for Wiki {
 
 pub(super) struct Device {
     pub wiki: RefCell<Wiki>,
-    db: Connection,
+    pub db: Connection,
     pub calendar: Calendar,
 }
 
@@ -137,13 +137,20 @@ impl Remote for Cloud {
     }
 }
 
+/// A device on which the user already sends notes to the calendar.
 pub(super) fn device() -> Device {
+    let device = just_linked("work");
+    store::allow_sends(&device.db, device.calendar.id).unwrap();
+    device
+}
+
+pub(super) fn just_linked(calendar: &str) -> Device {
     let db = Connection::open_in_memory().unwrap();
     store::init_schema(&db).unwrap();
     let mut calendar = Calendar {
         wiki_root: "/wiki".into(),
         account_id: "a".into(),
-        remote_id: "work".into(),
+        remote_id: calendar.into(),
         name: "Work".into(),
         writable: true,
         ..Calendar::default()
@@ -243,16 +250,16 @@ pub(super) fn events_that_all_vanish_wait_for_the_user() {
     let round = |allow| run_round(&device, &cloud, &device.calendar, allow);
     assert_eq!(
         round(None),
-        Err(RoundError::ManyDeletes(ManyDeletes {
+        Err(RoundError::Question(Question {
             count: 6,
-            in_wiki: true
+            ask: Ask::DeleteNotes
         }))
     );
     assert_eq!(device.titles().len(), 6);
     assert_eq!(
-        round(Some(ManyDeletes {
+        round(Some(Question {
             count: 6,
-            in_wiki: true
+            ask: Ask::DeleteNotes
         }))
         .unwrap()
         .pulled,

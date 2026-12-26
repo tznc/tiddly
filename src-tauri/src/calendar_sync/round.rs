@@ -2,11 +2,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
-use super::event::{is_title_for, merge, note_title, EventData, MARK, SOURCE, UID};
+use super::event::{is_title_for, merge, note_title, EventData, When, MARK, SOURCE, STAMP, UID};
 use super::push;
 use super::sides::*;
 use super::store::{self, Calendar, Link};
@@ -14,6 +14,8 @@ use crate::app_core::AppResult;
 
 /// Changes handled in one hold of the core lock.
 const STEP: usize = 50;
+/// Earlier versions of an event kept for drafts that are still open.
+const TRAIL: usize = 10;
 /// A round that would delete this many events, and more than half of them, asks first. A wiki
 /// folder that is not mounted looks the same as every note deleted.
 const MANY_DELETES: usize = 5;
@@ -28,11 +30,42 @@ pub(crate) fn since() -> DateTime<Utc> {
 
 /// Whether an event is too old for an import to have found it. The day in between covers an event
 /// that ages while the round runs.
+/// A day by which a series with a `COUNT` has ended for certain. It can end long before.
+fn last_counted_day(when: &When) -> Option<NaiveDate> {
+    let part = |name: &str| {
+        let mut parts = when
+            .rrule
+            .split(';')
+            .filter_map(|part| part.split_once('='));
+        parts.find(|part| part.0 == name).map(|part| part.1)
+    };
+    let count: i64 = part("COUNT")?.parse().ok()?;
+    let interval: i64 = part("INTERVAL").unwrap_or("1").parse().ok()?;
+    // The longest wait for a next day, such as 29 February.
+    let days = match part("FREQ")? {
+        "DAILY" | "WEEKLY" if part("BYMONTH").is_none() => 7,
+        "MONTHLY" if part("BYMONTH").is_none() => 100,
+        "YEARLY" => 8 * 366,
+        _ => return None,
+    };
+    let start: NaiveDate = when.start.get(..10)?.parse().ok()?;
+    let days = count.checked_mul(interval)?.checked_mul(days)?;
+    start.checked_add_signed(Duration::try_days(days)?)
+}
+
 pub(super) fn is_past(event: &EventData) -> bool {
-    let last = match event.when.rrule.split_once("UNTIL=") {
+    let rule = &event.when.rrule;
+    let counted;
+    let last = match rule.split_once("UNTIL=") {
         Some((_, until)) => until,
-        None if event.when.rrule.is_empty() => &event.when.end,
-        None => return false,
+        None if rule.is_empty() => &event.when.end,
+        None => match last_counted_day(&event.when) {
+            Some(day) => {
+                counted = day.to_string();
+                &counted
+            }
+            None => return false,
+        },
     };
     let day =
         |value: &str| -> String { value.chars().filter(char::is_ascii_digit).take(8).collect() };
@@ -99,7 +132,9 @@ pub(super) fn shelve(calendar: &Calendar, notes: &dyn Notes, links: &[Link]) -> 
                 continue;
             }
             let found = others.iter().position(|note| {
-                field(note, UID) == link.uid && (!exact || note.title == link.title)
+                let uid = note_uid(note);
+                (uid == link.uid || uid == link.trail.first_uid)
+                    && (!exact || note.title == link.title)
             });
             if let Some(index) = found {
                 linked.insert(link.remote_id.clone(), others.remove(index));
@@ -153,12 +188,16 @@ pub(super) fn absorb(
     } else {
         &remote.uid
     };
+    let mut trail = base.map(|link| link.trail.clone()).unwrap_or_default();
+    let stamp = digest(&[&serde_json::to_string(&data).map_err(|error| error.to_string())?]);
     let (title, given) = match note {
         None => {
             let title = free_title(calendar, notes, &data.title, uid);
             let mut fields = data.new_note(uid, &calendar.name);
             fields.insert(MARK.into(), mark(calendar));
+            fields.insert(STAMP.into(), stamp.clone());
             notes.save(&title, fields)?;
+            trail.stamp = stamp;
             (title, true)
         }
         Some(note) => {
@@ -180,8 +219,23 @@ pub(super) fn absorb(
                 true => note.title.clone(),
                 false => free_title(calendar, notes, &merged.title, uid),
             };
+            let before = field(note, STAMP).to_string();
+            if base.is_none() {
+                trail.first_uid = note_uid(note);
+            }
             if title != note.title || fields != note.fields {
+                fields.insert(STAMP.into(), stamp.clone());
                 notes.save(&title, fields)?;
+                let agreed = base.map_or(local, |link| link.base.clone());
+                trail
+                    .earlier
+                    .retain(|(old, _)| *old != before && *old != stamp);
+                trail.earlier.push((before, agreed));
+                let extra = trail.earlier.len().saturating_sub(TRAIL);
+                trail.earlier.drain(..extra);
+                trail.stamp = stamp;
+            } else {
+                trail.stamp = before;
             }
             if title != note.title {
                 notes.delete(&note.title)?;
@@ -200,8 +254,44 @@ pub(super) fn absorb(
         title,
         etag: remote.etag,
         base: data,
+        trail,
     };
     store::put_link(connection, calendar.id, &link)
+}
+
+/// Joins each saved draft that was opened before sync last wrote its note with what sync wrote.
+/// Without this, the draft's old values would count as the user's edits.
+pub(super) fn refresh_old_copies(
+    calendar: &Calendar,
+    notes: &mut dyn Notes,
+    connection: &Connection,
+) -> AppResult<()> {
+    let links = store::links(connection, calendar.id)?;
+    let shelf = shelve(calendar, notes, &links);
+    for link in &links {
+        let Some(note) = shelf.linked.get(&link.remote_id) else {
+            continue;
+        };
+        let stamp = field(note, STAMP);
+        let mut earlier = link.trail.earlier.iter().rev();
+        let opened_on =
+            earlier.find(|(earlier, _)| earlier == stamp && *earlier != link.trail.stamp);
+        let (Some((_, opened_on)), Some(local)) = (opened_on, local_event(note, Some(link))) else {
+            continue;
+        };
+        // The title is not a value of the note: it is where the note is.
+        let opened_on = EventData {
+            title: link.base.title.clone(),
+            ..opened_on.clone()
+        };
+        let mut fields = note.fields.clone();
+        merge(&opened_on, &local, &link.base).write_to(&mut fields);
+        fields.insert(UID.into(), link.uid.clone());
+        fields.insert(MARK.into(), mark(calendar));
+        fields.insert(STAMP.into(), link.trail.stamp.clone());
+        notes.save(&note.title, fields)?;
+    }
+    Ok(())
 }
 
 fn pull_one(
@@ -256,15 +346,13 @@ fn pull_one(
 
 /// Asks before a round deletes many events of one side, unless the user agreed to that many there.
 pub(super) fn ask_first(
-    deletes: ManyDeletes,
+    deletes: Question,
     linked: usize,
-    agreed: Option<ManyDeletes>,
+    agreed: Option<Question>,
 ) -> Result<(), RoundError> {
     let many = deletes.count >= MANY_DELETES && deletes.count * 2 > linked;
-    let agreed = agreed
-        .is_some_and(|agreed| agreed.in_wiki == deletes.in_wiki && agreed.count >= deletes.count);
-    match many && !agreed {
-        true => Err(RoundError::ManyDeletes(deletes)),
+    match many && !deletes.is_in(agreed) {
+        true => Err(RoundError::Question(deletes)),
         false => Ok(()),
     }
 }
@@ -308,12 +396,12 @@ fn follow_moves(
     Ok(())
 }
 
-/// Runs one round. `agreed` is what the user allowed after a [`RoundError::ManyDeletes`].
+/// Runs one round. `agreed` is what the user allowed after a [`RoundError::Question`].
 pub(crate) fn run_round(
     local: &dyn LocalSide,
     remote: &dyn Remote,
     calendar: &Calendar,
-    agreed: Option<ManyDeletes>,
+    agreed: Option<Question>,
 ) -> Result<Report, RoundError> {
     let (mut cursor, mut known) = (None, BTreeMap::new());
     local.step(&mut |_, connection| {
@@ -344,6 +432,7 @@ pub(crate) fn run_round(
     }
     let mut gone = 0;
     local.step(&mut |notes, connection| {
+        refresh_old_copies(calendar, notes, connection)?;
         follow_moves(calendar, connection, &mut changes)?;
         let shelf = shelve(calendar, notes, &store::links(connection, calendar.id)?);
         // An event whose note is gone too is already deleted on both sides.
@@ -351,9 +440,9 @@ pub(crate) fn run_round(
         gone = changes.iter().filter(deletes).count();
         Ok(())
     })?;
-    let deletes = ManyDeletes {
+    let deletes = Question {
         count: gone,
-        in_wiki: true,
+        ask: Ask::DeleteNotes,
     };
     ask_first(deletes, known.len(), agreed)?;
 

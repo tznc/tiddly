@@ -58,7 +58,7 @@ fn an_edit_changes_only_the_lines_of_what_differs() {
     assert_eq!(before.description, "Bring notes");
     assert_eq!(before.when.start, "2027-01-04T08:00:00Z");
     assert_eq!(before.when.end, "2027-01-04T08:15:00Z");
-    assert_eq!(write(RICH, &before, &before, now()), RICH);
+    assert_eq!(write(RICH, &before, &before, now()).unwrap(), RICH);
 
     let mut after = before.clone();
     after.title = "Sync".into();
@@ -70,7 +70,7 @@ fn an_edit_changes_only_the_lines_of_what_differs() {
             "BEGIN:VALARM",
             "LOCATION:Room 4\r\nLAST-MODIFIED:20270101T120000Z\r\nBEGIN:VALARM",
         );
-    assert_eq!(write(RICH, &before, &after, now()), expected);
+    assert_eq!(write(RICH, &before, &after, now()).unwrap(), expected);
 }
 
 #[test]
@@ -79,7 +79,7 @@ fn a_new_time_keeps_the_zone_of_the_event_and_replaces_a_duration() {
     let mut after = before.clone();
     after.when.start = "2027-01-04T10:00:00Z".into();
     after.when.end = "2027-01-04T11:00:00Z".into();
-    let out = write(RICH, &before, &after, now());
+    let out = write(RICH, &before, &after, now()).unwrap();
     assert!(out.contains("DTSTART;TZID=Europe/Berlin:20270104T110000\r\n"));
     assert!(out.contains("DTEND;TZID=Europe/Berlin:20270104T120000\r\n"));
     assert!(out.contains("SEQUENCE:3\r\n") && !out.contains("DURATION"));
@@ -133,4 +133,49 @@ fn text_cannot_add_a_property() {
     for line in ics.split(['\r', '\n']) {
         assert!(!line.starts_with("X-BAD") && !line.starts_with("ATTENDEE"));
     }
+}
+
+#[test]
+fn a_series_with_changed_days_is_moved_only_in_the_calendar() {
+    let series = RICH.replace("DURATION:PT15M", "DURATION:PT15M\r\nRRULE:FREQ=WEEKLY");
+    let cancelled = series[..series.rfind("BEGIN:VEVENT").unwrap()].replace(
+        "SEQUENCE",
+        "EXDATE;TZID=Europe/Berlin:20270111T090000\r\nSEQUENCE",
+    ) + "END:VCALENDAR\r\n";
+    for ics in [series, cancelled] {
+        let (_, before) = read(&ics).unwrap();
+        let mut moved = before.clone();
+        moved.when.start = "2027-01-04T07:00:00Z".into();
+        assert!(write(&ics, &before, &moved, now()).is_err(), "{ics}");
+        let mut renamed = before.clone();
+        renamed.title = "Sync".into();
+        assert!(write(&ics, &before, &renamed, now()).is_ok());
+    }
+}
+
+#[test]
+fn a_series_keeps_the_zone_that_its_file_names() {
+    let file = |zone: &str| {
+        format!(
+            "BEGIN:VCALENDAR\r\nBEGIN:VTIMEZONE\r\nTZID:{zone}\r\nBEGIN:STANDARD\r\n\
+             DTSTART:16010101T000000\r\nTZOFFSETFROM:-0800\r\nTZOFFSETTO:-0800\r\n\
+             END:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\nUID:u1\r\n\
+             DTSTART;TZID={zone}:20270104T200000\r\nRRULE:FREQ=WEEKLY;BYDAY=MO\r\n\
+             END:VEVENT\r\nEND:VCALENDAR\r\n"
+        )
+    };
+    let moved = |ics: &str| {
+        let (_, before) = read(ics).unwrap();
+        let mut after = before.clone();
+        after.when.start = "2027-01-05T05:00:00Z".into();
+        after.when.end = "2027-01-05T06:00:00Z".into();
+        let out = write(ics, &before, &after, now());
+        (before, out)
+    };
+    let (before, out) = moved(&file("Pacific Standard Time"));
+    assert_eq!(before.when.time_zone, "America/Los_Angeles");
+    let start = "DTSTART;TZID=America/Los_Angeles:20270104T210000";
+    assert!(out.unwrap().contains(start));
+    // Nothing says which days a rule means in a zone that only the file knows.
+    assert!(moved(&file("Our Office")).1.is_err());
 }

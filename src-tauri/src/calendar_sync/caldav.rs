@@ -520,6 +520,7 @@ impl Remote for CalDavCalendar {
         let old = String::from_utf8(reply.body)
             .map_err(|_| RemoteError::Rejected("The event is not UTF-8 text.".into()))?;
         let new = ics_edit::write(&old, before, after, Utc::now());
+        let new = new.map_err(RemoteError::Rejected)?;
         match self.put(id, ("If-Match", etag), new)? {
             200..=299 => self.get(id)?.ok_or(RemoteError::Gone),
             status => Err(problem(status)),

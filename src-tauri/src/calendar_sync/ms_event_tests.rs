@@ -62,7 +62,10 @@ fn a_new_repeating_event_comes_back_as_it_was_sent() {
             },
         }),
     );
+    // The form that Graph keeps, or a later edit there would look like a new time.
     let saved = as_sent(event_from(&reply).unwrap(), &event);
+    assert_eq!(saved.data.when, event_from(&reply).unwrap().data.when);
+    event.when.rrule = "FREQ=WEEKLY;BYDAY=MO".into();
     assert_eq!(saved.data, event);
     assert_eq!((saved.uid.as_str(), saved.etag.as_str()), ("uid-1", "W/1"));
 }
@@ -127,4 +130,22 @@ fn a_status_that_graph_cannot_store_is_not_sent_and_stays() {
     assert_eq!(changed(&tea(), &after), Ok(json!({"showAs": "tentative"})));
     let reply = event_from(&graph("e1", json!({"showAs": "tentative"}))).unwrap();
     assert_eq!(as_sent(reply, &after).data.status, "TENTATIVE");
+}
+
+#[test]
+fn a_day_that_some_months_do_not_have_is_refused() {
+    // Outlook would use the last day of a short month; the wiki's rule skips the month.
+    let on = |start: &str, rrule: &str| {
+        let mut event = tea();
+        event.when.start = format!("{start}T08:00:00Z");
+        event.when.end = format!("{start}T09:00:00Z");
+        event.when.time_zone = "UTC".into();
+        event.when.rrule = rrule.into();
+        times(&event.when).is_ok()
+    };
+    assert!(!on("2026-03-31", "FREQ=MONTHLY"));
+    assert!(!on("2026-03-02", "FREQ=MONTHLY;BYMONTHDAY=29"));
+    assert!(!on("2028-02-29", "FREQ=YEARLY"));
+    assert!(on("2026-03-28", "FREQ=MONTHLY"));
+    assert!(on("2026-03-31", "FREQ=YEARLY"));
 }

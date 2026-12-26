@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use super::api::{delete_secret, save_secret, Access};
 use super::local::WikiSide;
 use super::round::run_round;
-use super::sides::{ManyDeletes, Remote, RemoteError, RoundError};
+use super::sides::{Question, Remote, RemoteError, RoundError};
 use super::store::{self, Account, Calendar, Provider};
 use crate::ai_keys::SecretStore;
 use crate::app_core::AppResult;
@@ -26,7 +26,7 @@ pub struct CalendarState {
     pub last_synced: Option<String>,
     pub error: Option<String>,
     pub signed_out: bool,
-    pub many_deletes: Option<ManyDeletes>,
+    pub question: Option<Question>,
     pub problems: Vec<String>,
 }
 
@@ -142,7 +142,7 @@ impl CalendarSync {
         core: &CoreLock,
         wiki_root: &str,
         only: Option<i64>,
-        agreed: Option<ManyDeletes>,
+        agreed: Option<Question>,
         open: &Open<'_>,
     ) -> bool {
         let _round = lock(&self.round);
@@ -182,7 +182,7 @@ impl CalendarSync {
                     state.problems = report.problems;
                 }
                 Err(RoundError::SignedOut) => state.signed_out = true,
-                Err(RoundError::ManyDeletes(deletes)) => state.many_deletes = Some(deletes),
+                Err(RoundError::Question(question)) => state.question = Some(question),
                 Err(RoundError::Failed(message)) => state.error = Some(message),
             }
             lock(&self.states).insert(calendar.id, state);

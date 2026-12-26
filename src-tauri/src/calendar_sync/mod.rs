@@ -24,7 +24,7 @@ mod zone;
 
 pub(crate) use connect::providers;
 pub(crate) use service::{link, CalendarState, CalendarSync};
-pub(crate) use sides::{ManyDeletes, RemoteCalendar};
+pub(crate) use sides::{Question, RemoteCalendar};
 pub(crate) use store::{
     accounts, calendars as linked, init_schema, remove_calendar as unlink, Account, Provider,
 };
@@ -37,6 +37,8 @@ mod caldav_tests;
 mod connect_tests;
 #[cfg(test)]
 mod deletes_tests;
+#[cfg(test)]
+mod draft_tests;
 #[cfg(test)]
 mod event_tests;
 #[cfg(test)]
@@ -59,6 +61,8 @@ mod oauth_tests;
 mod push_tests;
 #[cfg(test)]
 mod round_tests;
+#[cfg(test)]
+mod send_tests;
 #[cfg(test)]
 mod service_tests;
 #[cfg(test)]

@@ -126,7 +126,17 @@ fn convert(rrule: &str, start: NaiveDateTime, zone: Tz, all_day: bool) -> Option
                 if position.is_some() {
                     return None;
                 }
-                json!({"type": "absolute", "dayOfMonth": month_day.unwrap_or(start.day())})
+                let day = month_day.unwrap_or(start.day());
+                // Outlook takes the last day of a month that is too short; an RRULE skips it.
+                let shortest = match (yearly, month.unwrap_or(start.month())) {
+                    (false, _) | (true, 2) => 28,
+                    (true, 4 | 6 | 9 | 11) => 30,
+                    _ => 31,
+                };
+                if day > shortest {
+                    return None;
+                }
+                json!({"type": "absolute", "dayOfMonth": day})
             } else {
                 let number = match (days[0].0, position) {
                     (Some(number), None) if days.len() == 1 => number,
