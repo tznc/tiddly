@@ -92,6 +92,60 @@ a {
   color: var(--destructive);
 }
 
+/* A trashed note's first words and tags, under its title. */
+.tiddly-trash-preview {
+  display: flex;
+  gap: 0 6px;
+  /* No width of its own, so a long note cannot widen the column. */
+  width: 0;
+  min-width: 100%;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--muted-foreground);
+}
+
+.tiddly-trash-preview > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tiddly-trash-preview > .tiddly-trash-preview-tags {
+  flex: none;
+  max-width: 60%;
+}
+
+.tiddly-trash-preview-tags > span {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--muted);
+}
+
+/* Room for the words beside the title. A phone has none to spare. */
+@media (min-width: 640px) {
+  .tiddly-trash-table td:nth-child(2) {
+    width: 50%;
+  }
+}
+
+/* On a phone the tags would leave the words no room, so they go below. */
+@media (max-width: 639px) {
+  .tiddly-trash-preview {
+    flex-wrap: wrap;
+  }
+
+  .tiddly-trash-preview > span {
+    flex: 1 0 100%;
+  }
+
+  .tiddly-trash-preview > .tiddly-trash-preview-tags {
+    max-width: 100%;
+  }
+}
+
 /* TiddlyWiki's tabs, in its sidebar and the control panel. */
 .tc-tab-buttons {
   display: flex;

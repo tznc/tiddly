@@ -16,6 +16,7 @@ declare const $tw: {
     ): void;
     stringifyDate(value: Date): string;
     stringifyList(values: string[]): string;
+    parseStringArray(value: string): string[] | null;
   };
   rootWidget: { dispatchEvent: (e: Record<string, unknown>) => void };
 };
@@ -35,6 +36,7 @@ import { repointCard } from "../lib/tree-family";
 import { confirmInWiki } from "../lib/confirm";
 import { showNotice } from "../lib/notice";
 import { reopen } from "../lib/reopen";
+import { notePreview } from "../lib/snippet";
 import { isProtectedTitle } from "../shared-utils";
 
 type Wiki = {
@@ -126,6 +128,26 @@ function collectActionTitles(wiki: Wiki, self: WidgetInstance, filterAttr?: stri
     titles.push(tiddlerAttr);
   }
   return titles;
+}
+
+/** The first words of the note, then its tags, muted under its title. */
+function previewLine(fields: Record<string, string | undefined>): HTMLElement {
+  const span = (text: string, className = "") => {
+    const el = document.createElement("span");
+    el.textContent = text;
+    el.className = className;
+    return el;
+  };
+  const line = document.createElement("div");
+  line.className = "tiddly-trash-preview";
+  line.appendChild(span(notePreview(fields).slice(0, 200) || "(No text)"));
+  const tags = ($tw.utils.parseStringArray(fields.tags ?? "") ?? []).filter((tag) => !tag.startsWith("$:/"));
+  if (tags.length) {
+    const chips = span("", "tiddly-trash-preview-tags");
+    chips.append(...tags.map((tag) => span(tag)));
+    line.appendChild(chips);
+  }
+  return line;
 }
 
 function removeTitleFromStoryList(wiki: Wiki, storyTitle: string, title: string): void {
@@ -440,6 +462,7 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
 
     const td1 = document.createElement("td");
     td1.textContent = title;
+    td1.appendChild(previewLine(store.items[title].fields));
 
     const td2 = document.createElement("td");
     td2.textContent = store.items[title]?.trashedAt?.slice(0, 19).replace("T", " ") ?? "";

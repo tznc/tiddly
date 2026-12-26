@@ -242,6 +242,28 @@ describe("trash integration", () => {
     return { ...session, $tw, items, setTrash, trashed };
   };
 
+  it("shows the first words or the kind of each trashed note, and its tags", async () => {
+    const { iframeQueries, setTrash } = await openTrashWith(["Plan"]);
+    const trashedAt = "2026-01-01T00:00:00Z";
+    const note = (title: string, fields: object) => ({ fields: { title, ...fields }, trashedAt });
+    setTrash({
+      Plan: note("Plan", {
+        type: "text/x-markdown",
+        text: "# Budget\n\n**Cut** [costs](#Costs)",
+        tags: "[[two words]] $:/x",
+      }),
+      Scan: note("Scan", { type: "application/pdf", text: "JVBERi0=" }),
+      Blank: note("Blank", { text: "" }),
+    });
+    const line = (title: string) =>
+      [...iframeQueries.getByText(title, { selector: "td" }).querySelectorAll("span")]
+        .filter((part) => !part.childElementCount)
+        .map((part) => part.textContent);
+    await waitFor(() => expect(line("Plan")).toEqual(["Budget Cut costs", "two words"]));
+    expect(line("Scan")).toEqual(["PDF"]);
+    expect(line("Blank")).toEqual(["(No text)"]);
+  });
+
   it("empties trash from the Trash view", async () => {
     const { iframeQueries, user } = await openTrashWith(["Plan", "Draft"]);
     await waitFor(() => expect(Verifier.tiddlerContains(trashTidPath(), "body of Plan")).toBeTruthy());
