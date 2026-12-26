@@ -6,7 +6,7 @@ import { Card, CardContent } from "../components/ui/card";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { cn } from "../lib/utils";
 import { AgendaPage, useWikiVersion } from "./agenda-ui";
-import type { Fields } from "./org-core";
+import { effectiveTodo, type Fields } from "./org-core";
 import { useOrgHeadings } from "./org-headings";
 import { buildTodoBoard, cardName, TODO_ITEMS_FILTER } from "./todo-board";
 import { nextTodoPatch, readTodoSequence, TODO_KEYWORDS_CONFIG, toFloating } from "./todo-actions";
@@ -35,7 +35,9 @@ export function TodoBoard({ navigate }: { navigate: (title: string) => void }): 
   const { headings, error, cycle } = useOrgHeadings();
   // A note title has no line break, so a heading's drag key cannot be taken for one.
   const headingKey = (file: string, start: number) => `${start}\n${file}`;
+  const [refused, setRefused] = useState("");
   const setState = (keyword: string, title: string) => {
+    setRefused("");
     const heading = headings.find((h) => headingKey(h.file, h.start) === title);
     if (heading) {
       if (heading.todo !== keyword) void cycle(heading, keyword);
@@ -43,14 +45,17 @@ export function TodoBoard({ navigate }: { navigate: (title: string) => void }): 
     }
     const tiddler = $tw.wiki.getTiddler(title);
     if (!tiddler) return;
+    // A column can come from a file's own `#+TODO:` line alone; a note cannot take that state.
+    if (![...seq.active, ...seq.done].includes(keyword) && !items.some((i) => effectiveTodo(i.fields) === keyword))
+      return setRefused(`The wiki has no ${keyword} state.`);
     $tw.wiki.addTiddler(new $tw.Tiddler(tiddler, nextTodoPatch(tiddler.fields, seq, toFloating(new Date()), keyword)));
     $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
   };
   return (
     <div data-tiddly-part="org-board" className="flex flex-col gap-2">
-      {error && (
+      {(refused || error) && (
         <p role="alert" className="text-sm text-destructive">
-          {error}
+          {refused || error}
         </p>
       )}
       <ColumnBoard

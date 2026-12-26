@@ -7,6 +7,8 @@ import { TodayTile } from "./today-tile";
 import { TodoBoard } from "./todo-board-ui";
 import { toFloating } from "./todo-actions";
 
+declare const $tw: { wiki: object };
+
 const today = toFloating(new Date()).slice(0, 10);
 
 const heading = (name: string, over: Partial<OrgItem> = {}): OrgItem => ({
@@ -162,10 +164,57 @@ describe("headings of .org notes on the Board", () => {
     );
   });
 
+  it("does not give a note a state that only a file has", async () => {
+    notes.Milk = { todo: "TODO" };
+    const addTiddler = vi.fn();
+    const wiki = $tw.wiki as unknown as Record<string, unknown>;
+    wiki.filterTiddlers = (filter: string) => (filter.includes("has[todo]") ? ["Milk"] : ["Home"]);
+    wiki.addTiddler = addTiddler;
+    Object.assign($tw, { Tiddler: class {}, rootWidget: { dispatchEvent: vi.fn() } });
+    orgItems.mockResolvedValue([heading("Pay the water", { todo: "PAID", done: true })]);
+    render(<TodoBoard navigate={vi.fn()} />);
+    await screen.findByRole("button", { name: /Pay the water/ });
+    drag(screen.getByRole("button", { name: "Milk" }), "PAID");
+    expect(screen.getByRole("alert").textContent).toBe("The wiki has no PAID state.");
+    expect(addTiddler).not.toHaveBeenCalled();
+    drag(screen.getByRole("button", { name: "Milk" }), "DONE");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(addTiddler).toHaveBeenCalledTimes(1);
+  });
+
   it("does not write a state the file does not have", async () => {
     render(<TodoBoard navigate={vi.fn()} />);
     drag(await screen.findByRole("button", { name: /Pay the water/ }), "NEXT");
     expect((await screen.findByRole("alert")).textContent).toBe("“Home” has no NEXT state.");
     expect(update).not.toHaveBeenCalled();
+  });
+});
+
+describe("two quick changes of one heading", () => {
+  it("writes once, also from two views, until the list is loaded again", async () => {
+    let loaded!: (headings: OrgItem[]) => void;
+    render(
+      <>
+        <AgendaPage navigate={vi.fn()} />
+        <TodayTile navigate={vi.fn()} />
+      </>,
+    );
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "TODO" })).toHaveLength(2));
+    const [agenda, tile] = screen.getAllByRole("button", { name: "TODO" });
+    orgItems.mockImplementationOnce(() => new Promise<OrgItem[]>((resolve) => (loaded = resolve)));
+    fireEvent.click(agenda);
+    fireEvent.click(tile);
+    await waitFor(() => expect(orgItems).toHaveBeenCalledTimes(2));
+    // A change while the list loads starts a newer load; the first one must not end the wait.
+    let reloaded!: (headings: OrgItem[]) => void;
+    orgItems.mockImplementationOnce(() => new Promise<OrgItem[]>((resolve) => (reloaded = resolve)));
+    change("Home");
+    await waitFor(() => expect(orgItems).toHaveBeenCalledTimes(3));
+    await act(async () => loaded([heading("Pay the water")]));
+    await act(async () => fireEvent.click(agenda));
+    expect(update).toHaveBeenCalledTimes(1);
+    await act(async () => reloaded([heading("Pay the water")]));
+    fireEvent.click(agenda);
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
   });
 });
