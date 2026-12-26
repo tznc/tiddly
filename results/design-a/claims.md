@@ -1,0 +1,14 @@
+# Claimed by the design-a session (26 December 2026, 18:45 UTC)
+
+The owner asked this session to fix all high and medium findings of results/design-a/results.json with the recommended option.
+Left alone: every id in qa-kit/decisions/items.json, every open pull request, polish findings, and editor-34 (goes with decide-phone-toolbar).
+Branches: claude/design-*. Order: areas nobody else edits first.
+
+1. History: keep-10 (not its Trash part) 11 12 13 14 23 24 26 27 28 37 45 46 47 48
+2. Shared parts (components/ui, app.css): keep-25 29 30 32 33 38 50, calendar-7 8 24 51 62
+3. Dashboard: calendar-18 19 20 21 22 23 31 33 36 37 38 39 40 41 60 61, and the first click lost after typing in a note tile
+4. Shell: keep-2 3 4 16 31
+5. Editor: editor-2 9 11 12 13 14 22 23 24 25 26 27 29 30 32 33 39 41 43 44 47 48 49 50, keep-41; then editor-4 10 38 on top of the toolbar branches
+6. Calendar: calendar-2 5 6 9 10 12 13 15 16 17 27 28 30 32 45
+7. Reminders: calendar-48 52 54 57 58 59 (same as capture-12 16 19 28 30 31 34 58 of design-b)
+8. Trash, on top of the trash branches: keep-1 8 39
