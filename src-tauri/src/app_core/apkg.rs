@@ -11,7 +11,7 @@ use std::{collections::HashMap, fs, io::Read, path::Path};
 use rusqlite::{Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
 
-use super::{obsidian::parse_tw_tags_field, AppResult};
+use super::AppResult;
 use crate::TwFields;
 
 const COLLECTION_NAMES: [&str; 3] = [
@@ -438,8 +438,8 @@ pub(crate) fn merge_stored(fields: &mut TwFields, note_id: i64, stored: &TwField
         let kept = format!("<!--srs:{id}-->");
         fields.insert("text".to_string(), new.replacen(&imported, &kept, 1));
     }
-    let mut tags = parse_tw_tags_field(stored.get("tags").map(String::as_str).unwrap_or_default());
-    for tag in parse_tw_tags_field(fields.get("tags").map(String::as_str).unwrap_or_default()) {
+    let mut tags = tw_tags(stored.get("tags").map(String::as_str).unwrap_or_default());
+    for tag in tw_tags(fields.get("tags").map(String::as_str).unwrap_or_default()) {
         if !tags.contains(&tag) {
             tags.push(tag);
         }
@@ -680,6 +680,21 @@ pub(crate) mod tests {
         assert_eq!(
             tw_tags("a\u{feff}b [[c d]] e\u{a0}f [[g]]h]] [[]]"),
             ["a", "b", "c d", "e\u{a0}f", "g]]h"]
+        );
+    }
+
+    #[test]
+    fn a_second_import_keeps_the_users_tags_as_tiddlywiki_reads_them() {
+        let mut stored = note_fields(&note(&["a", "b"]));
+        stored.insert(
+            "tags".into(),
+            "x\u{a0}$:/tags/Stylesheet $:/tags/Macro".into(),
+        );
+        let mut fields = note_fields(&note(&["a", "b"]));
+        merge_stored(&mut fields, 1234567890123, &stored);
+        assert_eq!(
+            tw_tags(fields.get("tags").unwrap())[..2],
+            ["x\u{a0}$:/tags/Stylesheet", "$:/tags/Macro"]
         );
     }
 
