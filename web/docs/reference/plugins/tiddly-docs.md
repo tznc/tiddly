@@ -18,7 +18,7 @@ Pass `tiddler` explicitly to both widgets. `<$tiddly-docs-preview tiddler="Repor
 
 ## Assembly
 
-A transclusion on a line of its own, such as `{{Results}}` or `{{Results||Summary}}`, separates sections. Inline transclusions stay in the surrounding text. Markdown, LaTeX, Typst and Org sections can pass through in source format. TiddlyWiki renders wikitext sections to HTML first.
+A transclusion on a line of its own, such as `{{Results}}` or `{{Results||Summary}}`, separates sections. Inline transclusions stay in the surrounding text. Markdown, LaTeX, Typst and Org sections can pass through in source format. TiddlyWiki renders wikitext sections to HTML first. A [tree](./tiddly-tree.md) note is followed by its cards as one nested list, in the order of the board, and `<$tiddly-tree-board/>` in a note becomes the same list.
 
 ## Example
 

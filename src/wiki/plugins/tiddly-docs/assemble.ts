@@ -1,8 +1,11 @@
 import type { DocRequest, DocSection } from "../../../lib/api";
 import { parseTwList } from "../shared-tags";
+import { TREE_ROOT_TAG } from "../tiddly-tree/tree-core";
+import { treeCards, treeOutline } from "../tiddly-tree/outline";
 
 /** The part of `$tw.wiki` that assembly needs. */
 export type DocWiki = {
+  filterTiddlers(filter: string): string[];
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
   renderText(
     outputType: string,
@@ -77,12 +80,22 @@ export const leadingPragmas = (text: string): string => {
   return kept.join("\n").trim();
 };
 
+/** TiddlyWiki wraps rendered Markdown in a div, which Markdown export would write as a `:::` block. */
+const unwrapMarkdown = (html: string): string => {
+  if (!html.includes('<div class="markdown">')) return html;
+  const { body } = new DOMParser().parseFromString(html, "text/html");
+  for (const div of body.querySelectorAll("div.markdown")) div.replaceWith(...div.childNodes);
+  return body.innerHTML;
+};
+
 const renderWikitext = (wiki: DocWiki, owner: string, text: string): DocSection => ({
   title: null,
   format: "html",
-  source: wiki.renderText("text/html", "text/vnd.tiddlywiki", text, {
-    variables: { currentTiddler: owner },
-  }),
+  source: unwrapMarkdown(
+    wiki.renderText("text/html", "text/vnd.tiddlywiki", text, {
+      variables: { currentTiddler: owner },
+    }),
+  ),
 });
 
 const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
@@ -95,7 +108,7 @@ const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
   const body = String(tiddler.fields.text ?? "");
   const format = sectionFormat(tiddler.fields.type);
   const pragmas = format === "html" ? leadingPragmas(body) : "";
-  return splitBlocks(body).flatMap((block): DocSection[] => {
+  const sections = splitBlocks(body).flatMap((block): DocSection[] => {
     if (block.kind === "transclude") {
       if (block.template) return [renderWikitext(wiki, title, `{{${block.title}||${block.template}}}`)];
       if ([...path, title].includes(block.title)) {
@@ -108,7 +121,12 @@ const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
     const text = pragmas && !block.text.startsWith(pragmas) ? `${pragmas}\n${block.text}` : block.text;
     return [renderWikitext(wiki, title, text)];
   });
+  // A tree's writing is in its cards, which no field of the note holds.
+  const cards = isTree(tiddler.fields) ? treeOutline(wiki, title) : "";
+  return cards ? [...sections, renderWikitext(wiki, title, cards)] : sections;
 };
+
+const isTree = (fields: Record<string, unknown>): boolean => [fields.tags].flat().includes(TREE_ROOT_TAG);
 
 /**
  * Builds the export request for any tiddler: its body in order, split at block-level
@@ -135,10 +153,18 @@ export const buildDocRequest = (wiki: DocWiki, title: string): DocRequest => {
 export const docTitles = (wiki: DocWiki, title: string, seen: string[] = []): string[] => {
   if (seen.includes(title)) return seen;
   seen.push(title);
-  for (const block of splitBlocks(String(wiki.getTiddler(title)?.fields.text ?? ""))) {
+  const fields = wiki.getTiddler(title)?.fields;
+  for (const block of splitBlocks(String(fields?.text ?? ""))) {
     if (block.kind !== "transclude") continue;
     docTitles(wiki, block.title, seen);
     if (block.template && !seen.includes(block.template)) seen.push(block.template);
   }
+  if (fields && isTree(fields)) seen.push(...treeCards(wiki, title).filter((card) => !seen.includes(card)));
   return seen;
 };
+
+/** Whether a wiki change can alter a document with these `docTitles`. A new card is not one of them yet, but its tree is. */
+export const docChanged = (wiki: DocWiki, deps: string[], changed: Record<string, unknown>): boolean =>
+  Object.keys(changed).some(
+    (title) => deps.includes(title) || deps.includes(String(wiki.getTiddler(title)?.fields["tree-root"])),
+  );
