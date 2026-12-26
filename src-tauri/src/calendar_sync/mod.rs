@@ -52,6 +52,8 @@ mod push_tests;
 #[cfg(test)]
 mod round_tests;
 #[cfg(test)]
+mod send_tests;
+#[cfg(test)]
 mod service_tests;
 #[cfg(test)]
 mod store_tests;

@@ -87,6 +87,7 @@ pub(crate) fn init_schema(connection: &Connection) -> AppResult<()> {
                 name TEXT NOT NULL,
                 writable INTEGER NOT NULL,
                 cursor TEXT,
+                sends INTEGER NOT NULL DEFAULT 0,
                 UNIQUE (wiki_root, account_id, remote_id),
                 UNIQUE (wiki_root, name)
             );
@@ -222,6 +223,18 @@ pub(crate) fn set_cursor(connection: &Connection, id: i64, cursor: Option<&str>)
         )
         .map(|_| ())
         .map_err(error)
+}
+
+/// Whether new notes go to the calendar without a question.
+pub(crate) fn sends(connection: &Connection, id: i64) -> AppResult<bool> {
+    let sql = "SELECT sends FROM calendar_links WHERE id = ?1";
+    let row = connection.query_row(sql, [id], |row| row.get(0));
+    row.map_err(error)
+}
+
+pub(crate) fn allow_sends(connection: &Connection, id: i64) -> AppResult<()> {
+    let sql = "UPDATE calendar_links SET sends = 1 WHERE id = ?1";
+    connection.execute(sql, [id]).map(|_| ()).map_err(error)
 }
 
 pub(crate) fn links(connection: &Connection, calendar_id: i64) -> AppResult<Vec<Link>> {

@@ -5,7 +5,7 @@ use super::api_tests::Script;
 use super::local_tests::{app, App};
 use super::round_tests::{event, Cloud};
 use super::service::*;
-use super::sides::{ManyDeletes, Remote, RemoteError};
+use super::sides::{Ask, Question, Remote, RemoteError};
 use super::store::{self, Account, Provider};
 use crate::ai_keys::MemoryStore;
 
@@ -13,7 +13,7 @@ fn service() -> CalendarSync {
     CalendarSync::new(Script::new(&[]), Arc::new(MemoryStore::default()))
 }
 
-fn sync(service: &CalendarSync, app: &App, cloud: &Cloud, agreed: Option<ManyDeletes>) -> bool {
+fn sync(service: &CalendarSync, app: &App, cloud: &Cloud, agreed: Option<Question>) -> bool {
     let open = |_: &_, round: &mut dyn FnMut(&dyn Remote)| {
         round(cloud);
         Ok(())
@@ -67,13 +67,13 @@ fn many_deletions_wait_for_an_answer_that_counts_once() {
         cloud.remove(&number.to_string());
     }
     sync(&service, &app, &cloud, None);
-    let waiting = service.state(app.calendar.id).many_deletes.unwrap();
-    assert_eq!((waiting.count, waiting.in_wiki), (6, true));
+    let waiting = service.state(app.calendar.id).question.unwrap();
+    assert_eq!((waiting.count, waiting.ask), (6, Ask::DeleteNotes));
     assert!(app.note("Tea 1").is_some());
 
     assert!(sync(&service, &app, &cloud, Some(waiting)));
     assert!(app.note("Tea 1").is_none());
-    assert!(service.state(app.calendar.id).many_deletes.is_none());
+    assert!(service.state(app.calendar.id).question.is_none());
 }
 
 #[test]
