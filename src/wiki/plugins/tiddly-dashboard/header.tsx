@@ -113,6 +113,7 @@ export function DashboardHeader(props: HeaderProps): ReactElement {
   }, [renaming]);
   const [resetting, setResetting] = useState(false);
   const editName = useRef(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
   return (
     <>
       {renaming ? (
@@ -129,7 +130,7 @@ export function DashboardHeader(props: HeaderProps): ReactElement {
           {title}
         </h1>
       )}
-      <div className="ml-auto flex flex-wrap justify-end gap-2">
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
         {props.editing && props.undo && <Button onClick={props.undo}>Undo</Button>}
         {props.editing && props.canEdit && !props.emptySlot && <AddTile {...props.addTile} />}
         {props.hasMenu && props.canEdit && !props.emptySlot && (
@@ -140,7 +141,7 @@ export function DashboardHeader(props: HeaderProps): ReactElement {
         {props.hasMenu && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button aria-label="Dashboard menu" title="Dashboard menu" variant="ghost" size="icon">
+              <Button ref={menuButton} aria-label="Dashboard menu" title="Dashboard menu" variant="ghost" size="icon">
                 <Ellipsis aria-hidden />
               </Button>
             </DropdownMenuTrigger>
@@ -187,19 +188,24 @@ export function DashboardHeader(props: HeaderProps): ReactElement {
       ))}
       {props.canEdit && props.emptySlot && createPortal(<AddTile {...props.addTile} />, props.emptySlot)}
       <Dialog open={resetting} onOpenChange={setResetting}>
-        <DialogContent className="gap-3 sm:max-w-md">
+        <DialogContent
+          className="gap-3 sm:max-w-md"
+          // A menu item opened the dialog and is gone, so the focus would fall to the page.
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            menuButton.current?.focus();
+          }}
+        >
           <DialogTitle>Reset Home?</DialogTitle>
           <DialogDescription>
             Home shows every tile again and your other changes to Home are lost. Your notes do not change.
           </DialogDescription>
           <DialogFooter>
             <DialogClose asChild>
-              <Button className="justify-center">Cancel</Button>
+              <Button>Cancel</Button>
             </DialogClose>
             <DialogClose asChild>
-              <Button className="justify-center" onClick={props.reset}>
-                Reset Home
-              </Button>
+              <Button onClick={props.reset}>Reset Home</Button>
             </DialogClose>
           </DialogFooter>
         </DialogContent>
