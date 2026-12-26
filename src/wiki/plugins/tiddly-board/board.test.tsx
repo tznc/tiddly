@@ -211,7 +211,9 @@ describe("BoardView", () => {
   });
 
   it("says before deleting a column that the text written on its cards goes too", async () => {
-    const user = await open("! Todo\n* [[Buy paint]] before Friday\n\n! Doing\n* [[Call Ana]]\n** about the fence\n* [[Gone]]\n");
+    const user = await open(
+      "! Todo\n* [[Buy paint]] before Friday\n\n! Doing\n* [[Call Ana]]\n** about the fence\n* [[Gone]]\n",
+    );
     for (const [name, said] of [
       ["Todo", "Its card leaves the board. The note stays in your wiki. Text written under its card is deleted."],
       ["Doing", "Its cards leave the board. The notes stay in your wiki. Text written under its cards is deleted."],

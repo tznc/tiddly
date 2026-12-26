@@ -166,7 +166,7 @@ describe("Kanban", () => {
     expect(onOpen).toHaveBeenCalledWith("a");
   });
 
-  it("does not take focus back from a field elsewhere after a drag", () => {
+  it("leaves focus elsewhere on a redraw after a drag that kept the card's focus", () => {
     const view = (
       <>
         <input aria-label="Elsewhere" />
@@ -175,7 +175,6 @@ describe("Kanban", () => {
     );
     const { rerender } = render(view);
     layOutColumns100WideCards40High();
-    // Moving the last card to the top keeps its element, so it never loses focus.
     card("c").focus();
     fireEvent.pointerDown(card("c"), at(50, 110));
     fireEvent.pointerMove(window, at(50, 25));

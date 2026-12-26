@@ -79,7 +79,11 @@ const ColumnView = memo(function ColumnView({ column, dropIndex, dragged, sorted
         {column.actions}
       </div>
       {column.intro}
-      <div className="min-h-2 max-h-[calc(100dvh-16rem)] space-y-2 overflow-y-auto p-0.5" data-kanban-list role="list">
+      <div
+        className="min-h-2 max-h-[calc(100dvh-16rem)] space-y-2 overflow-y-auto px-0.5 py-1"
+        data-kanban-list
+        role="list"
+      >
         {column.cards.map((card) => {
           const line = !sorted && card.id !== dragged && place++ === dropIndex;
           return (
@@ -123,10 +127,10 @@ export function Kanban({ columns, onMove, sorted = false, anchor, children }: Ka
   useLayoutEffect(() => {
     if (!refocus.current) return;
     const card = findCardElement(root.current, refocus.current);
-    if (!card || card === document.activeElement) return;
+    if (!card) return;
+    // Done even if the card kept its focus, or a later redraw would take focus from wherever it is then.
     refocus.current = null;
-    // A card that kept its focus leaves the request open; the user may be typing elsewhere by now.
-    if (document.activeElement === document.body || root.current?.contains(document.activeElement)) card.focus();
+    card.focus();
   });
 
   const move = (id: string, drop: Drop) => {
