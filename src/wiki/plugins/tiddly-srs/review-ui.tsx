@@ -7,7 +7,15 @@ import { ANKI_DECK_PREFIX, AnkiReviewSession, useAnkiDecks } from "./anki-review
 import { formatInterval, type QueueItem } from "./deck";
 import { gradeCard, type SrsGrade } from "./srs-core";
 import { DeckBar } from "./deck-bar";
-import { fieldsOf, listDecks, loadDueCards, saveReview, selectDeck, selectedDeckTitle } from "./wiki-cards";
+import {
+  countDeckCards,
+  fieldsOf,
+  listDecks,
+  loadDueCards,
+  saveReview,
+  selectDeck,
+  selectedDeckTitle,
+} from "./wiki-cards";
 
 declare const $tw: {
   wiki: {
@@ -40,7 +48,8 @@ function renderCardText(source: string, text: string): string {
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
 
-const countAnkiNotes = () => $tw.wiki.filterTiddlers("[has[anki-note-id]count[]]")[0];
+// Cards, not notes: a second import can add a reverse card to a note that is there.
+const countAnkiCards = () => countDeckCards("[has[anki-note-id]]").cards;
 
 export function ReviewPage({ navigate }: { navigate: (title: string) => void }): ReactElement {
   const [decks, setDecks] = useState(() => listDecks());
@@ -49,9 +58,9 @@ export function ReviewPage({ navigate }: { navigate: (title: string) => void }):
   const ankiDeck = deckTitle.startsWith(ANKI_DECK_PREFIX) ? deckTitle.slice(ANKI_DECK_PREFIX.length) : null;
   const deck = decks.find((d) => d.title === deckTitle);
   // An Anki import can finish while this view is open: load its cards.
-  const [ankiNotes, setAnkiNotes] = useState(countAnkiNotes);
+  const [ankiCards, setAnkiCards] = useState(countAnkiCards);
   useEffect(() => {
-    const onChange = () => setAnkiNotes(countAnkiNotes());
+    const onChange = () => setAnkiCards(countAnkiCards());
     $tw.wiki.addEventListener("change", onChange);
     return () => $tw.wiki.removeEventListener("change", onChange);
   }, []);
@@ -74,7 +83,7 @@ export function ReviewPage({ navigate }: { navigate: (title: string) => void }):
       {ankiDeck ? (
         <AnkiReviewSession key={deckTitle} deck={ankiDeck} onAnswered={reloadAnkiDecks} />
       ) : (
-        <ReviewSession key={`${deck?.title ?? ""} ${ankiNotes}`} filter={deck?.filter} navigate={navigate} />
+        <ReviewSession key={`${deck?.title ?? ""} ${ankiCards}`} filter={deck?.filter} navigate={navigate} />
       )}
     </div>
   );

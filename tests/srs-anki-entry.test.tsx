@@ -114,7 +114,7 @@ const stubWiki = () => {
     wiki: {
       filterTiddlers: (filter: string) => {
         if (filter === "[has[anki-note-id]count[]]") return [String(notes.size)];
-        return filter.startsWith("[all[tiddlers]") ? [...notes.keys()] : [];
+        return /^\[(all\[tiddlers\]|has\[anki-note-id\]\])/.test(filter) ? [...notes.keys()] : [];
       },
       getTiddler: (title: string) => (notes.has(title) ? { fields: notes.get(title) } : undefined),
       getTiddlerText: (_title: string, fallback = "") => fallback,
@@ -163,5 +163,8 @@ describe("the review view", () => {
     });
     expect(screen.getByText("1 due")).toBeTruthy();
     expect(screen.getByRole("button", { name: /All cards/ }).textContent).toBe("All cards1");
+
+    await add("perro", { title: "perro", text: "perro :: dog\n\ndog :: perro", "anki-note-id": "1" });
+    expect(screen.getByText("2 due")).toBeTruthy();
   });
 });
