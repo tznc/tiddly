@@ -334,6 +334,19 @@ fn triple_lowbar_name(title: &str) -> String {
     name + suffix
 }
 
+/// `triple_lowbar_name` of the title with `suffix`, in at most `room` bytes. A
+/// `_1` added to the finished name could complete a `___`.
+fn suffixed_triple_lowbar_name(title: &str, suffix: &str, room: usize) -> String {
+    let mut end = title.floor_char_boundary(room);
+    loop {
+        let name = triple_lowbar_name(&format!("{}{suffix}", &title[..end]));
+        if name.len() <= room || end == 0 {
+            return name;
+        }
+        end = title.floor_char_boundary(end - 1);
+    }
+}
+
 /// Reverses `triple_lowbar_name` as Logseq does (`tri-lb-title-parsing`), except
 /// that an escaped slash never leaves an empty namespace to drop. Logseq decodes
 /// one `%XX` at a time, so the bytes of a non-ASCII character stay as written.
@@ -437,7 +450,8 @@ pub(crate) fn allocate_page_path(
     in_use: &HashSet<PathBuf>,
 ) -> PathBuf {
     let pages_dir = graph_root.join(PAGES_DIR);
-    let base_name = if uses_triple_lowbar(graph_root) {
+    let triple_lowbar = uses_triple_lowbar(graph_root);
+    let base_name = if triple_lowbar {
         triple_lowbar_name(title)
     } else {
         percent_encode_unsafe(title)
@@ -449,9 +463,14 @@ pub(crate) fn allocate_page_path(
         } else {
             format!("_{counter}")
         };
-        let room = 255 - ".md".len() - suffix.len();
-        let stem = &base_name[..base_name.floor_char_boundary(room)];
-        let candidate = pages_dir.join(format!("{stem}{suffix}.md"));
+        let room = 255 - ".md".len();
+        let stem = if triple_lowbar && counter > 0 {
+            suffixed_triple_lowbar_name(title, &suffix, room)
+        } else {
+            let end = base_name.floor_char_boundary(room - suffix.len());
+            format!("{}{suffix}", &base_name[..end])
+        };
+        let candidate = pages_dir.join(format!("{stem}.md"));
         if !candidate.exists() && !in_use.contains(&candidate) {
             return candidate;
         }
@@ -1099,6 +1118,31 @@ mod tests {
             assert_eq!(text_of(&store, "c___d").as_deref(), Some("cd"), "{config}");
             assert_eq!(text_of(&store, "a/b").as_deref(), Some("ab"), "{config}");
             assert!(dir.path().join(PAGES_DIR).join("a%2Fb.md").exists());
+        }
+    }
+
+    #[test]
+    fn triple_lowbar_counter_reads_back_as_part_of_the_title() {
+        let dir = tempfile::tempdir().unwrap();
+        triple_lowbar_graph(dir.path(), TRIPLE_LOWBAR);
+        let pages = dir.path().join(PAGES_DIR);
+        let long = "a".repeat(300);
+        let long_namespaces = "é/".repeat(200);
+        for title in ["notes__", "Wait.", "CON", "a/", &long, &long_namespaces] {
+            let mut in_use = HashSet::new();
+            in_use.insert(allocate_page_path(dir.path(), title, &in_use));
+            for counter in 1..=11 {
+                let path = allocate_page_path(dir.path(), title, &in_use);
+                assert!(path.file_name().unwrap().len() <= 255, "{path:?}");
+                let read = title_from_page_path(&pages, &path, &HashSet::new(), true);
+                let kept = read.strip_suffix(&format!("_{counter}"));
+                if title.len() < 200 {
+                    assert_eq!(kept, Some(title), "{path:?}");
+                } else {
+                    assert!(kept.is_some_and(|kept| title.starts_with(kept)), "{path:?}");
+                }
+                assert!(in_use.insert(path));
+            }
         }
     }
 }
