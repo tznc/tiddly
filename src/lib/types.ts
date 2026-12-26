@@ -35,6 +35,8 @@ export interface ImportTiddlerFilesResult {
   notices?: string[];
   /** Flashcards that an Anki package made. */
   cards?: number;
+  /** Titles whose edited text an Anki import left alone. */
+  kept?: string[];
 }
 
 export interface SemanticSearchResult {

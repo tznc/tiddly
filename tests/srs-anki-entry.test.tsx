@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as api from "../src/lib/api";
+import type { ImportTiddlerFilesResult } from "../src/lib/types";
 import TiddlerImportDropzone from "../src/TiddlerImportDropzone";
 import { ReviewPage } from "../src/wiki/plugins/tiddly-srs/review-ui";
 
@@ -41,8 +42,8 @@ describe("importing an Anki deck", () => {
     expect((await screen.findByRole("alertdialog")).textContent).not.toContain("Anki");
   });
 
-  const importDeck = async (onReviewCards?: () => void) => {
-    vi.spyOn(api, "importTiddlerFiles").mockResolvedValue({ imported: ["perro"], errors: [], cards: 2 });
+  const importDeck = async (onReviewCards?: () => void, result?: ImportTiddlerFilesResult) => {
+    vi.spyOn(api, "importTiddlerFiles").mockResolvedValue(result ?? { imported: ["perro"], errors: [], cards: 2 });
     const success = vi.spyOn(toast, "success");
     const onImported = vi.fn();
     render(<TiddlerImportDropzone onImported={onImported} onReviewCards={onReviewCards} />);
@@ -62,6 +63,15 @@ describe("importing an Anki deck", () => {
     });
     (success.mock.calls[0][1]?.action as unknown as { onClick: () => void }).onClick();
     expect(review).toHaveBeenCalledOnce();
+  });
+
+  it("claims no import when every note was kept as the user edited it", async () => {
+    const notice = "Spanish.apkg: 1 edited note was kept as it is.";
+    const warning = vi.spyOn(toast, "warning");
+    const result = { imported: ["perro"], kept: ["perro"], errors: [], cards: 0, notices: [notice] };
+    const success = await importDeck(undefined, result);
+    expect(warning).toHaveBeenCalledWith(notice, { duration: 10000 });
+    expect(success).not.toHaveBeenCalled();
   });
 
   it("says how to review them while Flashcards is off", async () => {

@@ -564,12 +564,14 @@ fn text_hash(text: &str) -> String {
 
 /// Updates the fields of a second import with what the stored note must keep: text the user
 /// edited, the id in the first line's srs marker (its schedule), all tags and other fields.
-pub(crate) fn merge_stored(fields: &mut TwFields, note_id: i64, stored: &TwFields) {
+/// True if it kept the user's text, so the note's cards were not written.
+pub(crate) fn merge_stored(fields: &mut TwFields, note_id: i64, stored: &TwFields) -> bool {
     let old = stored.get("text").map(String::as_str).unwrap_or_default();
     let new = fields.get("text").cloned().unwrap_or_default();
     let old_hash = text_hash(old);
     // A note imported before the hash was stored counts as edited, unless it matches the deck.
-    if old_hash != text_hash(&new) && stored.get(TEXT_HASH_FIELD) != Some(&old_hash) {
+    let edited = old_hash != text_hash(&new) && stored.get(TEXT_HASH_FIELD) != Some(&old_hash);
+    if edited {
         fields.insert("text".to_string(), old.to_string());
         fields.remove(TEXT_HASH_FIELD);
     } else if let Some(id) = old.lines().next().and_then(|line| {
@@ -592,6 +594,7 @@ pub(crate) fn merge_stored(fields: &mut TwFields, note_id: i64, stored: &TwField
     for (name, value) in stored {
         fields.entry(name.clone()).or_insert_with(|| value.clone());
     }
+    edited
 }
 
 /// Tiddler fields for a note, without a title.

@@ -73,7 +73,7 @@ async function runImport(
   try {
     const result = await importAll(dropped);
     const plugins = importedPluginTitles(result.imported);
-    const notes = result.imported.filter((title) => !plugins.includes(title));
+    const notes = result.imported.filter((title) => !plugins.includes(title) && !result.kept?.includes(title));
     const cards = result.cards ?? 0;
     if (notes.length > 0 && cards === 0) {
       toast.success(notes.length === 1 ? `Imported "${notes[0]}"` : `Imported ${notes.length} tiddlers`);

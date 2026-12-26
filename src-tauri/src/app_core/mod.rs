@@ -180,6 +180,8 @@ pub(crate) struct WikiStore {
     pub(crate) import_notices: Vec<String>,
     /// The flashcards that an Anki import made.
     pub(crate) import_cards: usize,
+    /// The titles whose edited text an Anki import left alone.
+    pub(crate) import_kept: Vec<String>,
     /// What loads did about files that share a title, for `file_warnings`.
     moved_files: Vec<String>,
     hidden_files: Vec<String>,
@@ -931,6 +933,7 @@ impl WikiStore {
             file_stamps: HashMap::new(),
             import_notices: Vec::new(),
             import_cards: 0,
+            import_kept: Vec::new(),
             disk_stamps: HashMap::new(),
             moved_files: Vec::new(),
             hidden_files: Vec::new(),
@@ -1588,12 +1591,14 @@ impl WikiStore {
             })
             .collect();
         let mut titles = Vec::with_capacity(notes.len());
+        let (mut cards, mut skipped, mut kept) = (0, 0, 0);
         for note in &notes {
             let mut fields = apkg::note_fields(note);
+            let mut edited = false;
             let title = match existing.get(&note.id.to_string()) {
                 Some(title) => {
                     if let Some(stored) = self.tiddlers.get(title) {
-                        apkg::merge_stored(&mut fields, note.id, &stored.fields);
+                        edited = apkg::merge_stored(&mut fields, note.id, &stored.fields);
                     }
                     title.clone()
                 }
@@ -1611,23 +1616,38 @@ impl WikiStore {
             };
             fields.insert("title".to_string(), title.clone());
             self.save_tiddler(&title, fields)?;
+            let left_out = apkg::skipped_cards(note);
+            skipped += left_out;
+            if edited {
+                kept += 1;
+                self.import_kept.push(title.clone());
+            } else {
+                cards += note.ords.len() - left_out;
+            }
             titles.push(title);
         }
         let file = path.file_name().unwrap_or_default().to_string_lossy();
-        let skipped: usize = notes.iter().map(apkg::skipped_cards).sum();
-        self.import_cards += notes.iter().map(|note| note.ords.len()).sum::<usize>() - skipped;
+        self.import_cards += cards;
         for (count, one, many) in [
-            (skipped, "Anki card was", "Anki cards were"),
+            (
+                skipped,
+                "Anki card was not imported",
+                "Anki cards were not imported",
+            ),
             (
                 media,
-                "picture or sound file was",
-                "picture or sound files were",
+                "picture or sound file was not imported",
+                "picture or sound files were not imported",
+            ),
+            (
+                kept,
+                "edited note was kept as it is",
+                "edited notes were kept as they are",
             ),
         ] {
             if count > 0 {
                 let what = if count == 1 { one } else { many };
-                self.import_notices
-                    .push(format!("{file}: {count} {what} not imported."));
+                self.import_notices.push(format!("{file}: {count} {what}."));
             }
         }
         Ok(titles)
@@ -2441,6 +2461,49 @@ mod import_file_tests {
                 "deck.apkg: 2 picture or sound files were not imported."
             ]
         );
+    }
+
+    #[test]
+    fn anki_reimport_counts_only_the_notes_it_wrote() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let pkg = temp.path().join("deck.apkg");
+        apkg::tests::write_apkg(
+            &pkg,
+            false,
+            &[
+                (10, 1, &["perro", "dog"], ""),
+                (11, 1, &["gato", "cat"], ""),
+            ],
+        );
+        let import = |store: &mut WikiStore| {
+            store.import_file(&pkg).expect("import succeeds");
+            (
+                std::mem::take(&mut store.import_cards),
+                std::mem::take(&mut store.import_kept),
+                std::mem::take(&mut store.import_notices),
+            )
+        };
+        let edit = |store: &mut WikiStore, title: &str| {
+            let mut fields = store.get_tiddler(title).unwrap();
+            fields.insert("text".into(), "mine".into());
+            store.save_tiddler(title, fields).unwrap();
+        };
+        import(&mut store);
+        assert_eq!(import(&mut store), (2, vec![], vec![]));
+
+        edit(&mut store, "perro");
+        let notice = "deck.apkg: 1 edited note was kept as it is.";
+        assert_eq!(
+            import(&mut store),
+            (1, vec!["perro".to_string()], vec![notice.to_string()])
+        );
+
+        edit(&mut store, "gato");
+        let notice = "deck.apkg: 2 edited notes were kept as they are.";
+        let (cards, kept, notices) = import(&mut store);
+        assert_eq!((cards, kept.len()), (0, 2));
+        assert_eq!(notices, [notice]);
     }
 
     #[test]

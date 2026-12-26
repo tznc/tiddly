@@ -1364,6 +1364,7 @@ struct ImportTiddlerFilesResult {
     errors: Vec<ImportedTiddlerFileError>,
     notices: Vec<String>,
     cards: usize,
+    kept: Vec<String>,
 }
 
 /// Reads a dropped Obsidian `.canvas` file. The shell converts it into canvas tiddlers in
@@ -1490,6 +1491,7 @@ fn import_tiddler_files(
     let mut to_index: Vec<(String, TwFields)> = Vec::new();
     let mut notices: Vec<String> = Vec::new();
     let mut cards = 0;
+    let mut kept = Vec::new();
     let wiki_root = {
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
         for path in &paths {
@@ -1510,6 +1512,7 @@ fn import_tiddler_files(
         }
         notices.append(&mut store.import_notices);
         cards += std::mem::take(&mut store.import_cards);
+        kept.append(&mut store.import_kept);
         store.wiki_root().display().to_string()
     };
     for (title, fields) in &to_index {
@@ -1533,6 +1536,7 @@ fn import_tiddler_files(
         errors,
         notices,
         cards,
+        kept,
     })
 }
 
