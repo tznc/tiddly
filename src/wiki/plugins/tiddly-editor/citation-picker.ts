@@ -28,6 +28,7 @@ type Entry =
 
 const MAX_ITEMS = 12;
 const ZOTERO_SOURCE = "zotero";
+const SEARCHING: Entry = { kind: "note", text: "Searching…" };
 
 /** Asks tiddly-cite to open its settings dialog. */
 export const openCitationSettings = (): void => {
@@ -77,11 +78,17 @@ export const rankItems = (items: PickerItem[], query: string): PickerItem[] => {
 /**
  * The Markdown serializer escapes `[`, `]` and `_` in text, which would turn `[@key]` into
  * `\[@key\]`: no longer a Pandoc citation. This undoes that inside citation groups only.
+ * At the start of a line `[@key]: word` is a link reference definition, which shows nothing,
+ * so the colon there gets an escape.
  */
 export const keepCitations = (markdown: string): string =>
   markdown.replace(
-    /\\\[([^\[\]\n]*?-?@[^\[\]\n]*?)\\\]/g,
-    (_match, inner: string) => `[${inner.replace(/\\_/g, "_")}]`,
+    /\\\[([^\[\]\n]*?-?@[^\[\]\n]*?)\\\](:?)/g,
+    (_match, inner: string, colon: string, offset: number) => {
+      const before = markdown.slice(markdown.lastIndexOf("\n", offset) + 1, offset);
+      const startsBlock = /^(?:[ \t>]|(?:[-+*]|\d+[.)])[ \t])*$/.test(before);
+      return `[${inner.replace(/\\_/g, "_")}]${colon && startsBlock ? "\\" : ""}${colon}`;
+    },
   );
 
 /**
@@ -238,8 +245,19 @@ export const createCitationExtension = () =>
           pluginKey,
           char: "[@",
           allowSpaces: true,
+          // From the last `[@`, after anything. The default matcher starts at an earlier citation in the line.
+          findSuggestionMatch: ({ $position }) => {
+            const before = $position.nodeBefore?.text ?? "";
+            const at = before.lastIndexOf("[@");
+            // `[[@` starts a link to a tiddler such as a person, not a citation.
+            if (at < 0 || before[at - 1] === "[") return null;
+            const range = { from: $position.pos - before.length + at, to: $position.pos };
+            return { range, query: before.slice(at + 2), text: before.slice(at) };
+          },
           // A finished citation such as `[@smith2024]` must not reopen the menu.
           allow: ({ state, range }) => {
+            const $from = state.doc.resolve(range.from);
+            if ($from.parent.type.spec.code || $from.nodeAfter?.marks.some((mark) => mark.type.spec.code)) return false;
             const typed = state.doc.textBetween(range.from, range.to);
             const query = partQuery(typed.slice(2));
             if (!citeBridge()?.cite_library || typed.includes("]") || query === null) return false;
@@ -266,6 +284,8 @@ export const createCitationExtension = () =>
             let selected = 0;
             let current: SuggestionProps<Entry, Entry> | null = null;
             const choosable = () => (current?.items ?? []).filter((entry) => entry.kind !== "note");
+            // A search is running: the sources listed belong to what was typed before.
+            const stale = () => current?.items[0] === SEARCHING;
             const draw = () => {
               if (!root || !current) return;
               root.innerHTML = "";
@@ -291,27 +311,30 @@ export const createCitationExtension = () =>
                 if (isSelected) row.scrollIntoView({ block: "nearest" });
               }
             };
+            // No items yet, or an older search answered first: list the old rows below "Searching…".
+            const show = (props: SuggestionProps<Entry, Entry>) => {
+              const old = current?.items.filter((entry) => entry !== SEARCHING) ?? [];
+              current = props.items.length ? props : { ...props, items: [SEARCHING, ...old] };
+              selected = stale() ? -1 : 0;
+              draw();
+            };
             return {
               onStart: (props) => {
                 // The search can answer after the menu already closed.
                 if (!pluginKey.getState(editor.state)?.active) return;
-                current = props;
-                selected = 0;
                 // It can also have closed and opened again, between two sources.
                 root?.remove();
                 root = document.createElement("div");
                 root.className =
                   "tiddly-citation-picker fixed z-[9999] max-h-[320px] min-w-[260px] max-w-[420px] overflow-auto rounded-[10px] border border-border bg-popover py-1 shadow-lg";
                 document.body.appendChild(root);
-                draw();
+                show(props);
               },
-              onUpdate: (props) => {
-                current = props;
-                selected = 0;
-                draw();
-              },
+              onBeforeUpdate: show,
+              onUpdate: show,
               onKeyDown: ({ event }) => {
                 if (event.key === "Tab") return true;
+                if (root && stale()) return ["Enter", "ArrowUp", "ArrowDown"].includes(event.key);
                 const entries = choosable();
                 if (event.key === "Escape" || entries.length === 0) return false;
                 if (event.key === "ArrowDown" || event.key === "ArrowUp") {

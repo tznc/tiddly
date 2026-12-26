@@ -83,6 +83,45 @@ describe("keepCitations", () => {
   });
 });
 
+describe("a citation before a colon", () => {
+  const save = (html: string) => {
+    const editor = new TiptapEditor({
+      extensions: [StarterKit, Markdown],
+      content: html,
+    });
+    const storage = editor.storage as unknown as {
+      markdown: { getMarkdown(): string };
+    };
+    const saved = keepCitations(storage.markdown.getMarkdown());
+    editor.destroy();
+    return saved;
+  };
+  const reload = (markdown: string) => {
+    const editor = new TiptapEditor({
+      extensions: [StarterKit, Markdown],
+      content: markdown,
+    });
+    const text = editor.getText();
+    editor.destroy();
+    return text;
+  };
+
+  it.each([
+    ["<p>[@moe]: essential</p>", "[@moe]\\: essential"],
+    ["<blockquote><p>[@moe]: essential</p></blockquote>", "> [@moe]\\: essential"],
+    ["<ul><li><p>[-@moe; @lee]: essential</p></li></ul>", "- [-@moe; @lee]\\: essential"],
+    ["<p>As [@moe]: essential</p>", "As [@moe]: essential"],
+  ])("stays text in saved Markdown: %s", (html, saved) => {
+    expect(save(html)).toBe(saved);
+    expect(reload(saved)).toContain("]: essential");
+    expect(save(`<p>Reading list</p>${html}`)).toBe(`Reading list\n\n${saved}`);
+  });
+
+  it("leaves code as it is", () => {
+    expect(save("<pre><code>[@moe]: essential</code></pre>")).toContain("\n[@moe]: essential\n");
+  });
+});
+
 describe("createCitationExtension", () => {
   it("lives next to the slash menu in one editor", () => {
     const editor = new TiptapEditor({
@@ -144,6 +183,100 @@ describe("citation picker menu", () => {
       await caretAfter(spot);
       expect(menu(), spot).toBeNull();
     }
+  });
+
+  it.each(["word", "As.", "(", "See,"])("opens when [@ follows %s", async (before) => {
+    open(before);
+    await caretAfter(before);
+    await type("[@smi");
+    await enter();
+    expect(editor.getText()).toBe(`${before}[@smith2024]`);
+  });
+
+  it.each(["[@lee2020] and word", "One [@lee2020]. Two.", "One [@lee2020] (", "[see @lee2020, p. 3].", "[@lee2020]"])(
+    "opens when [@ follows %s, after an earlier citation",
+    async (before) => {
+      open(before);
+      await caretAfter(before);
+      await type("[@smi");
+      await enter();
+      expect(editor.getText()).toBe(`${before}[@smith2024]`);
+    },
+  );
+
+  it("stays closed in a [[@name]] link", async () => {
+    open("See");
+    await caretAfter("See");
+    await type(" [[@john");
+    expect(menu()).toBeNull();
+  });
+
+  it("stays closed in code", async () => {
+    editor = new TiptapEditor({
+      element: document.body.appendChild(document.createElement("div")),
+      extensions: [StarterKit, createCitationExtension()],
+      content: "<pre><code>a</code></pre><p><code>b</code></p>",
+    });
+    for (const spot of ["a", "b"]) {
+      await caretAfter(spot);
+      await type("[@");
+      expect(menu(), spot).toBeNull();
+    }
+  });
+
+  describe("while a search is running", () => {
+    let answer: ((items: unknown[]) => void)[];
+
+    beforeEach(() => {
+      answer = [];
+      Object.assign((window as unknown as Host).__TW_TAURI_BRIDGE__ as object, {
+        zotero_search: () => new Promise((resolve) => answer.push(resolve)),
+      });
+    });
+
+    const reply = async (index: number, items: unknown[]) => {
+      answer[index](items);
+      await settle();
+    };
+
+    it("does not insert a source from the old results on Enter", async () => {
+      open("As");
+      await caretAfter("As");
+      await type(" [@");
+      await reply(0, [smith, lee]);
+      await type("lee");
+      expect(menu()?.textContent).toContain("Searching…");
+      await enter();
+      expect(editor.getText()).toBe("As [@lee");
+      await reply(answer.length - 1, [lee]);
+      expect(menu()?.textContent).not.toContain("Searching…");
+      await enter();
+      expect(editor.getText()).toBe("As [@lee2020]");
+    });
+
+    it("replaces the whole query when an old row is clicked", async () => {
+      open("As");
+      await caretAfter("As");
+      await type(" [@");
+      await reply(0, [smith, lee]);
+      await type("lee");
+      click(itemLabel(lee));
+      expect(editor.getText()).toBe("As [@lee2020]");
+    });
+
+    it("keeps waiting when an older search answers first", async () => {
+      open("As");
+      await caretAfter("As");
+      await type(" [@");
+      editor.view.dispatch(editor.state.tr.insertText("l"));
+      await settle();
+      await reply(0, [smith, lee]);
+      expect(menu()?.textContent).toContain("Searching…");
+      await enter();
+      expect(editor.getText()).toBe("As [@l");
+      await reply(1, [lee]);
+      expect(menu()?.textContent).toContain("Writing with Sources");
+    });
   });
 
   it("stays closed while a locator or suffix is typed", async () => {
