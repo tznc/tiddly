@@ -119,7 +119,7 @@ describe("tiddly-org macro rule", () => {
   it("stops a macro that calls itself twice after 1000 calls", () => {
     const html = render({ title: "Doubling", text: "{{{a}}}", macros: "a: x{{{a}}}{{{a}}}" });
     expect(html.split("x").length - 1).toBeLessThanOrEqual(1000);
-    expect(html).toContain("more than 1000 macro calls");
+    expect(html.split("more than 1000 macro calls").length - 1).toBe(1);
   });
 
   it("counts the 1000 calls per refresh, not over the life of the view", () => {

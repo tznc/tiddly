@@ -2,7 +2,8 @@
  * `org-macro` widget, made by `macro-rule.ts` for `{{{name(args)}}}`: looks up the macro for the
  * current tiddler (its `macros` field, then global `$:/tags/Macro/Org` tiddlers), puts the
  * arguments in for `$1`…`$n`, and renders the result as wikitext. Expansion stops at a nesting
- * depth of 20, and after 1000 calls under one outermost macro. A tiddler that does not define the name gets core's filtered transclusion.
+ * depth of 20, and after 1000 calls under one outermost macro. A tiddler that does not define the
+ * name gets core's filtered transclusion.
  * `org-macro-value` renders the dynamic values of the built-in library (`macros/tiddlers`).
  * Built to `$:/plugins/tiddly-org/macro-widget.js` (module-type: widget).
  */
@@ -68,6 +69,8 @@ class OrgMacroWidget extends BaseWidget {
     // The depth limit alone does not stop a macro that calls itself twice: 2^20 expansions.
     const outer = above.at(-1) ?? this;
     outer.calls = above.length ? outer.calls + 1 : 1;
+    // Say so once: a wall of errors would stall the window too.
+    if (outer.calls > MAX_MACRO_CALLS + 1) return this.makeChildWidgets([]);
     const text =
       outer.calls > MAX_MACRO_CALLS
         ? error(`more than ${MAX_MACRO_CALLS} macro calls`)
