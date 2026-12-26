@@ -52,7 +52,8 @@ describe("Empty Macro Call block", () => {
       return input!;
     });
     expect(tw.wiki.getTiddler("Macros")?.fields.text).toBe(text);
-    await user.type(name, "now");
+    await waitFor(() => expect(name.ownerDocument.activeElement === name).toBe(true));
+    await user.keyboard("now");
     await waitFor(() =>
       expect(tw.wiki.getTiddler("Macros")?.fields.text.trim()).toBe("Some text.\n\n<<now>>\n\nMore."),
     );
