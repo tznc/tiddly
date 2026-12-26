@@ -400,10 +400,17 @@ fn next_messages(chats: &HashMap<String, Vec<Turn>>, session_id: &str, prompt: &
     turns
 }
 
-/// A failed run keeps what it added, such as tool calls that changed the wiki. A length cut-off
-/// keeps even the bare prompt, so that the user can ask for smaller parts.
+/// A failed run keeps what it added, such as tool calls that changed the wiki, once the provider
+/// has accepted it: a refused history, for example one that is too large, would fail every later
+/// message. A length cut-off keeps even the bare prompt, so that the user can ask for smaller parts.
 fn keeps_history(turns: &[Turn], error: Option<&str>) -> bool {
-    error == Some(ai_http::CUT_OFF) || !matches!(turns.last(), Some(Turn::User(_)))
+    match turns.last() {
+        Some(Turn::Assistant { .. }) => true,
+        Some(Turn::Tools(_)) => {
+            error.is_some_and(|e| e == ai_http::CUT_OFF || e.starts_with(ai_http::INCOMPLETE))
+        }
+        _ => error == Some(ai_http::CUT_OFF),
+    }
 }
 
 /// How a direct-API or hosted run reaches its model.
@@ -948,14 +955,28 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_run_keeps_its_history_unless_it_added_nothing_but_the_prompt() {
+    fn a_failed_run_keeps_only_a_history_that_the_provider_accepted() {
         let prompt = vec![Turn::User("write a long note".into())];
         let worked = [prompt.clone(), vec![Turn::Tools(vec![])]].concat();
-        let cut_off = Some(ai_http::CUT_OFF);
-        assert!(keeps_history(&prompt, cut_off));
-        assert!(keeps_history(&worked, cut_off));
-        assert!(keeps_history(&worked, Some("connection reset")));
-        assert!(!keeps_history(&prompt, Some("invalid key")));
+        let reply = Turn::Assistant {
+            text: "Hal".into(),
+            calls: vec![],
+        };
+        let broke_off = [worked.clone(), vec![reply]].concat();
+        for (turns, error, keeps) in [
+            (&broke_off, None, true),
+            (&broke_off, Some("connection reset"), true),
+            (&prompt, Some(ai_http::CUT_OFF), true),
+            (&worked, Some(ai_http::CUT_OFF), true),
+            (&worked, Some("The answer is incomplete: reset"), true),
+            (&prompt, Some("The answer is incomplete: reset"), false),
+            (&prompt, Some("invalid key"), false),
+            // Saved, a history that is too large would fail every later message.
+            (&worked, Some("HTTP 413: prompt is over the limit"), false),
+            (&worked, Some("context length exceeded"), false),
+        ] {
+            assert_eq!(keeps_history(turns, error), keeps, "{turns:?} {error:?}");
+        }
     }
 
     #[test]

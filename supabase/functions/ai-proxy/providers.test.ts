@@ -245,3 +245,16 @@ Deno.test("parseStream reports a cut-off or failed reply as an error", async () 
   }
   assertEquals(await errorOf("openai", piece, "[DONE]"), "");
 });
+
+Deno.test("parseStream keeps a finished reply when the connection drops after it", async () => {
+  const chunks = [
+    { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "t1", name: "plugin_list" } },
+    { type: "message_delta", delta: { stop_reason: "tool_use" } },
+  ].map((e) => new TextEncoder().encode(`data: ${JSON.stringify(e)}\n\n`));
+  const body = new ReadableStream<Uint8Array>({
+    pull: (controller) => (chunks.length ? controller.enqueue(chunks.shift()!) : controller.error(new Error("reset"))),
+  });
+  assertEquals(await collect(parseStream("anthropic", body)), [
+    { type: "tool_call", id: "t1", name: "plugin_list", input: {} },
+  ]);
+});

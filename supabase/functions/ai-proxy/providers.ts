@@ -213,8 +213,11 @@ export async function* parseStream(provider: Provider, body: ReadableStream<Uint
     }
   } catch {
     // A dropped or garbled stream. Its usage is incomplete, so the call is settled as before: at zero.
-    yield { type: "error", error: "The answer is incomplete: the response ended early." };
-    return;
+    // After the end of the reply, nothing of the answer is missing.
+    if (!ended) {
+      yield { type: "error", error: "The answer is incomplete: the response ended early." };
+      return;
+    }
   }
   for (const [index, c] of [...calls.entries()].sort(([a], [b]) => a - b)) {
     if (c.name) yield { type: "tool_call", id: c.id || `call_${index}`, name: c.name, input: parseInput(c.json) };

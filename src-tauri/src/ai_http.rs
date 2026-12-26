@@ -15,7 +15,7 @@ use crate::ai_turns::{self, CallCollector, ToolCall, ToolSpec, Turn};
 
 const MAX_TOKENS: u32 = 4096;
 pub const CUT_OFF: &str = "The answer was cut off at the model's length limit.";
-const INCOMPLETE: &str = "The answer is incomplete: the response ended early.";
+pub const INCOMPLETE: &str = "The answer is incomplete";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct HttpCall {
@@ -303,15 +303,15 @@ pub fn stream(
                 }
             }
             Err(error) => {
-                failed = Some(format!("The answer is incomplete: {error}"));
+                failed = Some(format!("{INCOMPLETE}: {error}"));
                 break;
             }
         }
     }
     if !parser.ended {
-        parser
-            .error
-            .get_or_insert_with(|| failed.unwrap_or_else(|| INCOMPLETE.into()));
+        parser.error.get_or_insert_with(|| {
+            failed.unwrap_or_else(|| format!("{INCOMPLETE}: the response ended early."))
+        });
     }
 }
 
