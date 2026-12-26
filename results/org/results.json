@@ -1667,6 +1667,23 @@
    "findings": [
     "Text typed in 'Edit Org source' is lost on reload or leaving, with no warning"
    ]
+  },
+  {
+   "branch": "claude/org-off-gates",
+   "pullRequest": 983,
+   "findings": [
+    "With Org-mode off, code blocks still show Run and can still run",
+    "With Org-mode off, task slash commands and Mod-Shift-T still write fields",
+    "With Org-mode off, deadline warnings still appear in Calendar, Reminders and the badge"
+   ]
+  },
+  {
+   "branch": "claude/org-large-files",
+   "pullRequest": 984,
+   "findings": [
+    "Larger .org files show as plain source",
+    "One bare '* TODO' heading turns the whole note into raw source"
+   ]
   }
  ],
  "pullRequests": [
@@ -1680,6 +1697,8 @@
   921,
   966,
   967,
-  975
+  975,
+  983,
+  984
  ]
 }
