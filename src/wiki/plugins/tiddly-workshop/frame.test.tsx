@@ -106,6 +106,17 @@ export default () => { throw new Error("no such list"); };`);
     expect(page().textContent).toContain("no such list");
   });
 
+  it("says the plugin failed when a component throws, in the first render or later", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await show('export default () => { throw new Error("every time"); };');
+    expect(sent).toContainEqual({ type: "tiddly:workshop-failed", run, reason: "crash" });
+    await show(`import { useState } from "react";
+      export default () => { const [list, set] = useState([]); return <button onClick={() => set(null)}>{list.length}</button>; };`);
+    expect(sent).not.toContainEqual(expect.objectContaining({ type: "tiddly:workshop-failed" }));
+    act(() => page().querySelector("button")?.click());
+    expect(sent).toContainEqual({ type: "tiddly:workshop-failed", run, reason: "crash" });
+  });
+
   it("reports an error thrown while the module loads, and recovers on the next edit", async () => {
     await show('throw new Error("at load"); export default () => <b>never</b>;');
     expect(logs()).toEqual([expect.objectContaining({ level: "error", text: "Error: at load (line 1)" })]);

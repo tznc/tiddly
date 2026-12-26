@@ -287,6 +287,7 @@ const blockedReason = ({ failure, state }: ReturnType<typeof useLivePreview>, ha
   if (!hasKit) return "The UI kit is off, and plugins need it. Turn on “UI kit” in Settings.";
   if (failure === "loop") return "It has a loop that does not end.";
   if (failure === "load") return "It did not start. The console says why.";
+  if (failure === "crash") return "It stops with an error. The console says why.";
   if (state === "stuck" || state === "paused") return "It has to run in the preview first.";
   return null;
 };

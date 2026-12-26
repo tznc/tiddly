@@ -43,6 +43,8 @@ interface Host extends TwWidget {
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
   static getDerivedStateFromError = (error: Error) => ({ error });
+  // Only the workshop's preview sets this.
+  componentDidCatch = () => (window as { __workshopCrashed?: () => void }).__workshopCrashed?.();
   render() {
     if (!this.state.error) return this.props.children;
     return (
