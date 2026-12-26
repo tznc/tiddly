@@ -181,8 +181,8 @@ pub(super) fn event(title: &str) -> EventData {
     EventData {
         title: title.into(),
         when: When {
-            start: "2027-01-04T09:00:00Z".into(),
-            end: "2027-01-04T10:00:00Z".into(),
+            start: "2099-01-04T09:00:00Z".into(),
+            end: "2099-01-04T10:00:00Z".into(),
             ..When::default()
         },
         ..EventData::default()
@@ -241,7 +241,13 @@ pub(super) fn events_that_all_vanish_wait_for_the_user() {
     device.sync(&cloud);
     (0..6).for_each(|id: i32| cloud.remove(&id.to_string()));
     let round = |allow| run_round(&device, &cloud, &device.calendar, allow);
-    assert_eq!(round(false), Err(RoundError::ManyDeletes(6)));
+    assert_eq!(
+        round(false),
+        Err(RoundError::ManyDeletes {
+            count: 6,
+            in_wiki: true
+        })
+    );
     assert_eq!(device.titles().len(), 6);
     assert_eq!(round(true).unwrap().pulled, 6);
     assert!(device.titles().is_empty());

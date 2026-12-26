@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use chrono::{DateTime, Duration, Utc};
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
@@ -16,6 +17,27 @@ const STEP: usize = 50;
 /// A round that would delete this many events, and more than half of them, asks first. A wiki
 /// folder that is not mounted looks the same as every note deleted.
 const MANY_DELETES: usize = 5;
+
+/// How far back a calendar is imported.
+const PAST_DAYS: i64 = 90;
+
+/// The first moment that an import covers.
+pub(crate) fn since() -> DateTime<Utc> {
+    Utc::now() - Duration::days(PAST_DAYS)
+}
+
+/// Whether an event is too old for an import to have found it. The day in between covers an event
+/// that ages while the round runs.
+pub(super) fn is_past(event: &EventData) -> bool {
+    let last = match event.when.rrule.split_once("UNTIL=") {
+        Some((_, until)) => until,
+        None if event.when.rrule.is_empty() => &event.when.end,
+        None => return false,
+    };
+    let day =
+        |value: &str| -> String { value.chars().filter(char::is_ascii_digit).take(8).collect() };
+    day(last) < (since() + Duration::days(1)).format("%Y%m%d").to_string()
+}
 
 pub(super) fn field<'a>(note: &'a Note, name: &str) -> &'a str {
     note.fields
@@ -209,7 +231,10 @@ pub(crate) fn run_round(
         Ok(())
     })?;
     if !allow_many_deletes && too_many(missing, known.len()) {
-        return Err(RoundError::ManyDeletes(missing));
+        return Err(RoundError::ManyDeletes {
+            count: missing,
+            in_wiki: false,
+        });
     }
 
     let found = remote.changes(cursor.as_deref(), &known)?;
@@ -226,7 +251,10 @@ pub(crate) fn run_round(
     let gone = |change: &&Change| matches!(change, Change::Gone(id) if known.contains_key(id));
     let gone = changes.iter().filter(gone).count();
     if !allow_many_deletes && too_many(gone, known.len()) {
-        return Err(RoundError::ManyDeletes(gone));
+        return Err(RoundError::ManyDeletes {
+            count: gone,
+            in_wiki: true,
+        });
     }
 
     let mut report = Report::default();

@@ -67,7 +67,13 @@ fn many_deletions_wait_for_the_user() {
     device.sync(&cloud);
     device.wiki.borrow_mut().0.clear();
     let round = |allow| run_round(&device, &cloud, &device.calendar, allow);
-    assert_eq!(round(false), Err(RoundError::ManyDeletes(6)));
+    assert_eq!(
+        round(false),
+        Err(RoundError::ManyDeletes {
+            count: 6,
+            in_wiki: false
+        })
+    );
     assert_eq!(cloud.events().len(), 6);
     assert_eq!(round(true).unwrap().pushed, 6);
     assert!(cloud.events().is_empty());
@@ -120,4 +126,24 @@ fn an_event_deleted_in_the_wiki_leaves_the_calendar() {
     device.wiki.borrow_mut().0.clear();
     device.sync(&cloud);
     assert!(cloud.events().is_empty());
+}
+
+#[test]
+fn an_old_note_that_no_event_matches_is_not_sent() {
+    // After a calendar is linked again, events from before the import still have their notes.
+    let (cloud, device) = (Cloud::default(), device());
+    device.add("Standup");
+    device.edit("Standup", "calendar-start", "2020-01-06T09:00:00Z");
+    device.edit("Standup", "calendar-end", "2020-01-06T09:15:00Z");
+    assert_eq!(device.sync(&cloud), Report::default());
+
+    device.edit(
+        "Standup",
+        "calendar-rrule",
+        "FREQ=DAILY;UNTIL=20200301T000000Z",
+    );
+    assert_eq!(device.sync(&cloud), Report::default());
+
+    device.edit("Standup", "calendar-rrule", "FREQ=DAILY");
+    assert_eq!(device.sync(&cloud).pushed, 1);
 }
