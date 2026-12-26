@@ -16,7 +16,11 @@ const seed = (layout: Record<string, string>, notes: Record<string, string>) => 
   return store;
 };
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 type Press = "pointerdown" | "pointermove" | "pointerup" | "pointercancel";
 const press = (type: Press, target: Element, pointerId: number, clientX = 0, clientY = 0, button = 0) => {
@@ -232,6 +236,16 @@ describe("CanvasSurface", () => {
     expect([...screen.getByTestId("canvas-world").querySelectorAll("button")]).toEqual(cards);
   });
 
+  it("keeps a dropped card on top", () => {
+    seed({ A: "0,0", B: "300,0" }, { A: "", B: "" });
+    render(<CanvasSurface canvas="Map" onMove={vi.fn()} />);
+    const card = screen.getByRole("button", { name: /^A/ });
+    press("pointerdown", card, 1);
+    press("pointermove", card, 1, 50, 20);
+    press("pointerup", card, 1, 50, 20);
+    expect(card.style.zIndex).toBe("1");
+  });
+
   it("pinches when a second finger lands before the card under the first has moved", () => {
     seed({ A: "0,0" }, { A: "" });
     const onMove = vi.fn();
@@ -306,8 +320,63 @@ describe("CanvasSurface", () => {
       await userEvent.click(screen.getByRole("button", { name: new RegExp(`^${name}`) }));
       return screen.getByRole("button", { name: `Remove ${name} from canvas` }).style.top;
     };
-    expect(await top("A")).toContain("196px - var(--icon-button)");
-    expect(await top("B")).toContain("92px");
+    expect(await top("A")).toBe("172px");
+    expect(await top("B")).toBe("92px");
+  });
+
+  const zoomOut = async (times: number) => {
+    for (let i = 0; i < times; i++) await userEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+  };
+
+  it("puts no button over a card's title or middle, so one between close cards is not drawn", async () => {
+    seed({ A: "0,0", B: "0,108", C: "0,216" }, { A: "", B: addCanvasLink("", "Map", "C"), C: "" });
+    render(<CanvasSurface canvas="Map" onRemove={vi.fn()} onDisconnect={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: /^C/ }));
+    await zoomOut(6);
+    expect(parseFloat(screen.getByRole("button", { name: "Remove C from canvas" }).style.top)).toBeGreaterThan(216);
+    await userEvent.click(screen.getByRole("button", { name: /^B/ }));
+    expect(screen.queryByRole("button", { name: "Remove B from canvas" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove link from B to C" })).toBeNull();
+  });
+
+  it("draws no card or unlink buttons while linking", async () => {
+    seed({ A: "0,200", B: "300,200" }, { A: addCanvasLink("", "Map", "B"), B: "" });
+    render(<CanvasSurface canvas="Map" onRemove={vi.fn()} onConnect={vi.fn()} onDisconnect={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link A to another card" }));
+    expect(screen.queryByRole("button", { name: /^Remove|^Link A/ })).toBeNull();
+  });
+
+  it("keeps the buttons of a cut-off card inside the pane, also after the pane is resized", async () => {
+    let width = 800;
+    let resized = () => {};
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resized = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    seed({ A: "0,0" }, { A: "" });
+    render(<CanvasSurface canvas="Map" onRemove={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    const startLeft = 290;
+    const left = () => parseFloat(screen.getByRole("button", { name: "Remove A from canvas" }).style.left) + startLeft;
+    const pan = (deltaX: number) => fireEvent.wheel(screen.getByTestId("canvas-background"), { deltaX });
+    pan(-500);
+    expect(left() + 500).toBe(800 - 24);
+    pan(1000);
+    expect(left() - 500).toBe(28);
+    pan(-1100);
+    expect(left() + 600).toBe(890 + 220 - 24);
+    width = 900;
+    act(() => resized());
+    expect(left() + 600).toBe(900 - 24);
   });
 
   it("draws canvas links solid and other links between cards dashed", () => {
