@@ -18,3 +18,4 @@ e-title|1025|html|editor-29
 s-fonts|1053|html|keep-2
 e-styles|1055|html|editor-2 11 14 33 41 49 keep-41
 u-popover|1069|html|keep-25
+h-select|1073|html|keep-26(already fixed) 27 37
