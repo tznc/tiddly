@@ -11,8 +11,8 @@ it("captures a calendar event card", async () => {
   const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
   await twPutTiddler("Standup", {
     tags: "CalendarEvent",
-    "calendar-start": "2026-08-14T10:00:00",
-    "calendar-end": "2026-08-14T10:15:00",
+    "calendar-start": "2030-08-14T10:00:00",
+    "calendar-end": "2030-08-14T10:15:00",
     "calendar-source": "Work",
     "calendar-location": "Room 4",
   });

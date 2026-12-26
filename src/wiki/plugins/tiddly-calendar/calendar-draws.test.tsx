@@ -52,7 +52,7 @@ beforeEach(() => {
   notes = Object.fromEntries(
     Array.from({ length: 30 }, (_, i) => [
       `Event ${i + 10}`,
-      event(`2026-03-${String((i % 9) + 1).padStart(2, "0")}T10:00:00Z`),
+      event(`2030-03-${String((i % 9) + 1).padStart(2, "0")}T10:00:00Z`),
     ]),
   );
   reminders = {

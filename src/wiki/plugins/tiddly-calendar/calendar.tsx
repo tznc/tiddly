@@ -1,4 +1,4 @@
-import { BellIcon, CalendarDaysIcon, MapPin, RepeatIcon } from "lucide-react";
+import { BellIcon, CalendarDaysIcon, HistoryIcon, MapPin, RepeatIcon } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
 
 import { Badge } from "../components/ui/badge";
@@ -100,6 +100,20 @@ function loadEvents(wiki: CalendarWikiAdapter): CalendarEvent[] {
     .listEventTitles()
     .map((title) => parseCalendarEvent(title, wiki.getFields(title) ?? {}))
     .filter((event): event is CalendarEvent => event !== null);
+}
+
+/** Over before today. An event that started earlier and still runs is not past. */
+function isPast({ start, end, allDay, rrule }: CalendarEventDraft, todayKey: string): boolean {
+  // Recurrences are not expanded, so only an UNTIL before today ends one.
+  if (rrule) {
+    const until = /UNTIL=(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)(\d\d)(Z?))?/.exec(rrule);
+    if (!until) return false;
+    const [, y, m, d, h, min, s, z] = until;
+    return dayKeyForEvent(h ? `${y}-${m}-${d}T${h}:${min}:${s}${z}` : `${y}-${m}-${d}`) < todayKey;
+  }
+  // An all-day end is the day after the last one.
+  const over = allDay ? end.slice(0, 10) <= todayKey : dayKeyForEvent(end) < todayKey;
+  return over && dayKeyForEvent(start) < todayKey;
 }
 
 interface EventFormState {
@@ -610,6 +624,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
   const [pendingImportPaths, setPendingImportPaths] = useState<string[] | null>(null);
   const [importMessage, setImportMessage] = useState<string | null>(null);
   const [activeSource, setActiveSource] = useState<string | "all">("all");
+  const [showPast, setShowPast] = useState(false);
   const [activeView, setActiveView] = useState(() => wiki.takeRequestedView());
   /** `null` = closed, `"new"` = creating, else the reminder being edited. */
   const [editingReminder, setEditingReminder] = useState<ReminderV1 | "new" | null>(null);
@@ -638,6 +653,12 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
     [events, activeSource],
   );
   const today = new Date();
+  const todayKey = formatDayKeyLocal(today);
+  const hasPast = visibleEvents.some((event) => isPast(event, todayKey));
+  const listedEvents = useMemo(
+    () => (showPast ? visibleEvents : visibleEvents.filter((event) => !isPast(event, todayKey))),
+    [visibleEvents, showPast, todayKey],
+  );
   const remindersEnabled = wiki.remindersEnabled();
   const reminderStore = useMemo(() => wiki.readReminders(), [wiki, refreshToken]);
   // Reminders have no source, so a source filter hides them.
@@ -648,7 +669,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
         : [],
     [wiki, remindersEnabled, reminderStore, activeSource],
   );
-  const groups = useMemo(() => groupAgendaByDay(visibleEvents, reminderItems), [visibleEvents, reminderItems]);
+  const groups = useMemo(() => groupAgendaByDay(listedEvents, reminderItems), [listedEvents, reminderItems]);
   const reminderCount = reminderItems.filter((item) => item.kind === "reminder" && !item.done).length;
   const deadlineCount = reminderItems.filter((item) => item.kind === "deadline").length;
 
@@ -700,16 +721,18 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
 
   const closeDialog = () => setDialogOpen(false);
 
-  const createEvent = () => {
+  /** Returns the saved event. */
+  const createEvent = (): CalendarEventDraft => {
     const draft = formToDraft(form);
     const title = uniqueEventTitle(draft.title, new Set(wiki.listTitles()));
     wiki.saveTiddler(title, toTiddlerFields({ ...draft, title }));
+    return draft;
   };
 
-  /** Writes only what the user changed in the form; false when the event is gone. */
-  const updateEvent = (from: string): boolean => {
+  /** Writes only what the user changed in the form; returns the saved event, or null when the event is gone. */
+  const updateEvent = (from: string): CalendarEventDraft | null => {
     const event = parseCalendarEvent(from, wiki.getFields(from) ?? {});
-    if (!event) return false;
+    if (!event) return null;
     const current = formFromEvent(event);
     const draft = formToDraft(applyEdits(openedForm, form, current), event);
     const title =
@@ -725,16 +748,19 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
       wiki.deleteTiddler(from);
       wiki.relinkTiddler(from, title);
     }
-    return true;
+    // The form has no recurrence, so the event keeps its own.
+    return { ...draft, rrule: event.rrule };
   };
 
   const handleSubmit = (formEvent: FormEvent) => {
     formEvent.preventDefault();
-    if (!editingTitle) createEvent();
-    else if (!updateEvent(editingTitle)) {
+    const saved = editingTitle ? updateEvent(editingTitle) : createEvent();
+    if (!saved) {
       setSaveError("This event was deleted or renamed while you were editing it. Nothing was saved.");
       return;
     }
+    // A saved event must not drop out of sight.
+    if (isPast(saved, todayKey)) setShowPast(true);
     setDialogOpen(false);
     setRefreshToken((token) => token + 1);
   };
@@ -819,7 +845,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
         <div>
           <div className="text-lg font-semibold text-foreground">Calendar</div>
           <div className="text-sm text-muted-foreground">
-            {visibleEvents.length} event{visibleEvents.length === 1 ? "" : "s"}
+            {listedEvents.length} event{listedEvents.length === 1 ? "" : "s"}
             {reminderCount > 0 ? ` · ${reminderCount} reminder${reminderCount === 1 ? "" : "s"}` : ""}
             {deadlineCount > 0 ? ` · ${deadlineCount} deadline${deadlineCount === 1 ? "" : "s"}` : ""}
           </div>
@@ -894,9 +920,17 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
         </div>
       ) : null}
 
+      {!shownView && hasPast ? (
+        <Button type="button" variant="ghost" className="mb-3" onClick={() => setShowPast(!showPast)}>
+          <HistoryIcon aria-hidden />
+          {showPast ? "Hide past events" : "Show past events"}
+        </Button>
+      ) : null}
+
       {shownView ? null : groups.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-          No events yet. Create an event{remindersEnabled ? " or a reminder" : ""}, or import an .ics calendar.
+          {hasPast ? "No upcoming events." : "No events yet."} Create an event{remindersEnabled ? " or a reminder" : ""}
+          , or import an .ics calendar.
         </div>
       ) : (
         // Cards read times in the local time zone, so another zone draws them all again.
