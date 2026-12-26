@@ -219,7 +219,10 @@ fn pre_line(block: &str, cloze: bool) -> String {
             '|' => cloze,
             // A web address or a system title would become a link.
             ':' => next.starts_with('/'),
-            '[' => next.starts_with('[') || next.starts_with("img") || next.starts_with("ext"),
+            // Also `[/]` and `[%]`, which tiddly-org fills in with progress.
+            '[' => ["[", "img", "ext", "/]", "%]"]
+                .iter()
+                .any(|start| next.starts_with(start)),
             // Bold, italic, underline, superscript, subscript, style and dashes come in pairs.
             '\'' | '/' | '_' | '^' | ',' | '-' => previous == Some(ch) || next.starts_with(ch),
             _ => false,
@@ -792,6 +795,14 @@ pub(crate) mod tests {
         assert_eq!(
             tw_tags(fields.get("tags").unwrap())[..2],
             ["x\u{a0}$:/tags/Stylesheet", "$:/tags/Macro"]
+        );
+    }
+
+    #[test]
+    fn org_cookies_in_a_pre_block_stay_as_written() {
+        assert_eq!(
+            html_lines("<pre>a[/] b[%] [1/2] [50%]</pre>", false),
+            ["<pre>a&#91;/] b&#91;%] [1/2] [50%]</pre>"]
         );
     }
 
