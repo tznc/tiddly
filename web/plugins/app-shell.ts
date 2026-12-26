@@ -9,7 +9,7 @@ import {
   APP_SHELL_CSS,
   appShellRoutes,
   docsRedirects,
-  importMetaEnv,
+  importMetaEnvCode,
   inlineScriptHashes,
   MOVED_DOCS,
   pagesHeaders,
@@ -80,7 +80,7 @@ export default function appShell(_context: LoadContext): Plugin {
         },
         plugins: [
           new currentBundler.instance.DefinePlugin({
-            "import.meta.env": JSON.stringify(importMetaEnv(process.env)),
+            "import.meta.env": importMetaEnvCode(process.env),
           }),
         ],
       };

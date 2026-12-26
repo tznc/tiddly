@@ -6,6 +6,7 @@ import {
   appShellRoutes,
   contentSecurityPolicy,
   importMetaEnv,
+  importMetaEnvCode,
   supabaseConfig,
   inlineScriptHashes,
   pagesHeaders,
@@ -34,6 +35,10 @@ test("importMetaEnv gives the app its Vite env from the site's Supabase settings
   assert.equal(env.DEV, false);
   assert.equal(env.VITE_SUPABASE_URL, "https://x.supabase.co");
   assert.equal(env.VITE_SUPABASE_ANON_KEY, "anon");
+});
+
+test("importMetaEnvCode is valid code right after an arrow", () => {
+  assert.equal(new Function(`return () => ${importMetaEnvCode({})}.MODE;`)()(), "web");
 });
 
 test("supabaseConfig falls back to the production project when the build sets none", () => {
