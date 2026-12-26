@@ -21,11 +21,14 @@ const FORMATS: [label: string, savedInWikitext: string, savedInMarkdown: string 
   ["Inline Code", `\`${TEXT}\``, `\`${TEXT}\``],
   ["Underline", `__${TEXT}__`, null],
   ["Highlight", `@@${TEXT}@@`, null],
-  ["Bullet List", `* ${TEXT}`, `- ${TEXT}`],
-  ["Numbered List", `# ${TEXT}`, `1. ${TEXT}`],
-  ["Task List", `* [ ] ${TEXT}`, `- [ ] ${TEXT}`],
   ["Quote", `> ${TEXT}`, `> ${TEXT}`],
 ];
+
+const LISTS = [
+  ["Bullet list", `* ${TEXT}`, `- ${TEXT}`],
+  ["Numbered list", `# ${TEXT}`, `1. ${TEXT}`],
+  ["Task list", `* [ ] ${TEXT}`, `- [ ] ${TEXT}`],
+] as const;
 
 describe.each([
   ["wikitext", undefined, 1],
@@ -91,8 +94,11 @@ describe.each([
   });
 
   const style = () => screen.getByRole("button", { name: /^Text style/ });
-  const choose = async (name: string) => {
-    await userEvent.click(style());
+  const list = () => screen.getByRole("button", { name: /^List:/ });
+  const active = () => list().classList.contains("bg-foreground/8");
+  const checked = () => screen.queryByRole("menuitemradio", { checked: true })?.textContent ?? null;
+  const choose = async (name: string, trigger = style) => {
+    await userEvent.click(trigger());
     await userEvent.click(screen.getByRole("menuitemradio", { name }));
     await waitFor(() => expect(document.activeElement).toBe(editor.view.dom));
   };
@@ -161,21 +167,27 @@ describe.each([
     await waitFor(() => expect(String(fields.text).trim()).toBe("> Words"));
   });
 
-  it("opens the menu for a finger on the tap, not as it touches, and keeps the selection", async () => {
-    const { selection } = editor.state;
-    act(() => editor.view.focus());
-    const oneHand = userEvent.setup();
-    await oneHand.pointer({ keys: "[TouchA>]", target: style() });
-    expect(screen.queryByRole("menu")).toBeNull();
-    await oneHand.pointer({ keys: "[/TouchA]", target: style() });
-    expect(screen.getByRole("menu")).toBeTruthy();
-    expect(screen.getByRole("toolbar").classList.contains("hidden")).toBe(false);
-    expect(editor.state.selection.toJSON()).toEqual(selection.toJSON());
-    await oneHand.pointer({ keys: "[TouchA>]", target: style() });
-    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-    await oneHand.pointer({ keys: "[/TouchA]", target: style() });
-    expect(screen.queryByRole("menu")).toBeNull();
-  });
+  it.each([
+    ["text style", style],
+    ["list", list],
+  ])(
+    "opens the %s menu for a finger on the tap, not as it touches, and keeps the selection",
+    async (_menu, trigger) => {
+      const { selection } = editor.state;
+      act(() => editor.view.focus());
+      const oneHand = userEvent.setup();
+      await oneHand.pointer({ keys: "[TouchA>]", target: trigger() });
+      expect(screen.queryByRole("menu")).toBeNull();
+      await oneHand.pointer({ keys: "[/TouchA]", target: trigger() });
+      expect(screen.getByRole("menu")).toBeTruthy();
+      expect(screen.getByRole("toolbar").classList.contains("hidden")).toBe(false);
+      expect(editor.state.selection.toJSON()).toEqual(selection.toJSON());
+      await oneHand.pointer({ keys: "[TouchA>]", target: trigger() });
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      await oneHand.pointer({ keys: "[/TouchA]", target: trigger() });
+      expect(screen.queryByRole("menu")).toBeNull();
+    },
+  );
 
   it("names a block the menu cannot set, and checks none of its choices", async () => {
     act(() => void editor.commands.setHeading({ level: 4 }));
@@ -201,5 +213,70 @@ describe.each([
     );
     act(() => void editor.commands.selectAll());
     expect(style().textContent).toBe("Mixed");
+  });
+
+  it("has one list menu next to Quote, in place of the list buttons", () => {
+    expect(list().nextElementSibling).toBe(screen.getByRole("button", { name: "Quote" }));
+    expect(list().textContent).toBe("");
+    expect(list().querySelectorAll("svg")).toHaveLength(2);
+    expect(list().querySelector("svg.lucide-list")).toBeTruthy();
+    expect(list().title).toBe("List: None");
+    expect(screen.queryByRole("button", { name: /^(Bullet|Numbered|Task) List$/i })).toBeNull();
+  });
+
+  it.each(LISTS)("%s formats the text, saves it and switches off again", async (label, ...saved) => {
+    await choose(label, list);
+    await waitFor(() => expect(String(fields.text).trim()).toBe(saved[column - 1]));
+    expect(list().getAttribute("aria-label")).toBe(`List: ${label}`);
+    expect(list().title).toBe(`List: ${label}`);
+    expect(active()).toBe(true);
+    await userEvent.click(list());
+    expect(checked()).toBe(label);
+    await userEvent.click(screen.getByRole("menuitemradio", { name: label }));
+    await waitFor(() => expect(String(fields.text).trim()).toBe(TEXT));
+    expect(list().getAttribute("aria-label")).toBe("List: None");
+    expect(active()).toBe(false);
+  });
+
+  it.each(LISTS.flatMap((from) => LISTS.filter((to) => to !== from).map((to) => [from[0], to[0], from, to] as const)))(
+    "changes a %s into a %s",
+    async (_from, label, from, to) => {
+      openWithCursorIn(from[column], TEXT);
+      await choose(label, list);
+      await waitFor(() => expect(String(fields.text).trim()).toBe(to[column]));
+      expect(list().title).toBe(`List: ${label}`);
+    },
+  );
+
+  it("counts the innermost list around the cursor", async () => {
+    openWithCursorIn(column === 1 ? "* One\n*# Words" : "- One\n  1. Words", "Words");
+    expect(list().title).toBe("List: Numbered list");
+    expect(list().querySelector("svg.lucide-list-ordered")).toBeTruthy();
+    await userEvent.click(list());
+    expect(checked()).toBe("Numbered list");
+  });
+
+  it("says Mixed for a selection over two list types, and checks none", async () => {
+    openWithCursorIn(column === 1 ? "* One\n\n# Two" : "- One\n\n1. Two", "One");
+    act(() => void editor.commands.selectAll());
+    expect(list().title).toBe("List: Mixed");
+    expect(active()).toBe(false);
+    await userEvent.click(list());
+    expect(checked()).toBeNull();
+  });
+
+  it("closes on Escape and returns to the text", async () => {
+    await userEvent.click(list());
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(document.activeElement).toBe(editor.view.dom));
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("goes from one menu straight to the other", async () => {
+    await userEvent.click(style());
+    await userEvent.click(list());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(screen.getByRole("menuitemradio", { name: "Task list" })).toBeTruthy();
+    expect(screen.getByRole("toolbar").classList.contains("hidden")).toBe(false);
   });
 });
