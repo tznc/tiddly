@@ -103,13 +103,15 @@ const MARKDOWN_LINK_RE =
   /(?<!\\)\[((?:\\.|\[\[[^[\]\n]*\]\]|\[[^[\]\n]*\]|[^[\]\\\n])*)\]\((?:<#((?:\\.|[^<>\\\n])*)>|#((?:\\.|[^()\\\s])*))\)/g;
 const BLOCK_OPEN = `<div class="${CANVAS_LINKS_CLASS}" data-canvas=`;
 const PARAGRAPH_OPEN = "Canvas links (";
+/** A renamed title can hold "<div": inside `[[ ]]` it does not end the block. */
+const TITLE_TAG = String.raw`(?<=\[\[[^[\]\n]{0,200})<(?=[^[\]\n]{0,200}\]\])`;
 /**
  * The HTML block of a wikitext note, or the line of a Markdown note. The line is the block whatever
  * words it holds, so that a period or a line break typed after the links does not hide it.
  */
 const BLOCK_RE = new RegExp(
   [
-    `${BLOCK_OPEN}("[^"]*"|'[^']*')>((?:[^<]|<(?!/?div\\b))*)</div>`,
+    `${BLOCK_OPEN}("[^"]*"|'[^']*')>((?:[^<]|<(?!/?div\\b)|${TITLE_TAG})*)</div>`,
     String.raw`^Canvas links \(((?:(?!\):)[^\r\n])*\):[^\r\n]*)`,
   ].join("|"),
   "gm",
@@ -149,6 +151,10 @@ type Block = {
 /** The canvas title as written in `data-canvas`: it cannot hold both kinds of quote, and the label shows it as is. */
 const attributeValue = (canvas: string): string =>
   canvas.includes('"') && canvas.includes("'") ? canvas.replaceAll('"', "”") : canvas;
+
+/** Whether an attribute names the canvas. Earlier versions wrote the double quotes of such a name as entities. */
+const namesCanvas = (written: string, canvas: string): boolean =>
+  written === attributeValue(canvas) || (canvas.includes("'") && written === canvas.replaceAll('"', "&quot;"));
 
 const quotedName = (canvas: string): string => {
   const value = attributeValue(canvas);
@@ -202,7 +208,7 @@ const lineOf = (block: Block, canvas: string): Block | undefined => {
   const { written, innerStart } = block;
   // Source is at most a few times longer than the name it writes, which bounds the search.
   for (let at = written.indexOf("):"); at >= 0 && at <= wanted.length * 6; at = written.indexOf("):", at + 1)) {
-    if (spaces(readMarkdown(written.slice(0, at))) !== wanted) continue;
+    if (spaces(attributeValue(readMarkdown(written.slice(0, at)))) !== wanted) continue;
     return { ...block, name: [innerStart, innerStart + at], innerStart: innerStart + at + 2 };
   }
   return undefined;
@@ -213,7 +219,7 @@ const findBlock = (text: string, canvas: string): Block | undefined => {
     if (!block.html) {
       const line = lineOf(block, canvas);
       if (line) return line;
-    } else if (block.written === attributeValue(canvas)) return block;
+    } else if (namesCanvas(block.written, canvas)) return block;
   }
   return undefined;
 };
@@ -232,13 +238,8 @@ const edit = (text: string, edits: Edit[]): string => {
   return next + text.slice(at);
 };
 
-/** What a link's label says besides the title. */
-const wordsOf = ({ title, label = "" }: Link, html: boolean): string => {
-  const name = html ? title : escapeMarkdown(title);
-  const words = label.trim();
-  if (words === name) return "";
-  return words.startsWith(`${name} `) ? words.slice(name.length + 1).trim() : words;
-};
+/** The words of a link's label, unless it only repeats the title. */
+const wordsOf = ({ title, label = "" }: Link): string => (label.trim() === title ? "" : label.trim());
 
 /** Takes one link out of a block and puts `words` in its place. With no words, one space goes with it. */
 const cutLink = (text: string, { start, end }: Link, innerStart: number, words: string): Edit => {
@@ -271,7 +272,9 @@ const toMarkdown = (text: string, block: Block): string => {
     .map((part) => part.trim())
     .filter(Boolean)
     .join(" ");
-  const line = `${PARAGRAPH_OPEN}${escapeMarkdown(block.written)}): ${words}`;
+  // An attribute wrote the double quotes of a name with both kinds of quote as entities.
+  const name = block.written.includes("'") ? block.written.replaceAll("&quot;", '"') : block.written;
+  const line = `${PARAGRAPH_OPEN}${escapeMarkdown(name)}): ${words}`;
   const after = text.slice(block.end).replace(/^\s*\n|^[ \t]+/, "");
   return [text.slice(0, block.start).trimEnd(), line, after].filter(Boolean).join("\n\n");
 };
@@ -282,6 +285,14 @@ const openBlock = (text: string, canvas: string, type: unknown): [string, Block 
   if (!block?.html || !MARKDOWN_TYPES.includes(type)) return [text, block];
   const next = toMarkdown(text, block);
   return [next, findBlock(next, canvas)];
+};
+
+/** `text` without the block from `start` to `end`. Lines above and below it stay in paragraphs of their own. */
+const dropBlock = (text: string, start: number, end: number): string => {
+  const before = text.slice(0, start).trimEnd();
+  const rest = text.slice(end);
+  const after = rest.replace(/^\s*\n/, "");
+  return (before + (before && after !== rest ? "\n\n" : "") + after).trimEnd();
 };
 
 export const readCanvasLinks = (text: string, canvas: string): string[] => [
@@ -320,21 +331,21 @@ export const removeCanvasLink = (text: string, canvas: string, target: string, t
   const doomed = block.links.filter((link) => link.title === target);
   const next = edit(
     source,
-    doomed.map((link) => cutLink(source, link, innerStart, html ? wordsOf(link, html) : "")),
+    doomed.map((link) => cutLink(source, link, innerStart, html ? wordsOf(link) : "")),
   );
   const shift = source.length - next.length;
   // In a Markdown note the words of a label follow the block as a paragraph.
   const words = html
     ? ""
     : doomed
-        .map((link) => wordsOf(link, html))
+        .map((link) => wordsOf(link))
         .filter(Boolean)
         .join("\n\n");
   if (next.slice(innerStart, innerEnd - shift).trim()) {
     return words ? edit(next, [[end - shift, end - shift, `\n\n${words}`]]) : next;
   }
   if (words) return edit(source, [[start, end, words]]);
-  return (source.slice(0, start).trimEnd() + source.slice(end)).trimEnd();
+  return dropBlock(source, start, end);
 };
 
 /** Names the canvas by its new title in the links drawn on it. */
@@ -372,9 +383,9 @@ export const renameLinkTargets = (text: string, from: string, to: string, type?:
     .flatMap((block) => {
       const { html, innerStart } = block;
       const same = block.links.filter((link) => link.title === from || link.title === to);
-      const kept = same.find((link) => wordsOf(link, html)) ?? same.find((link) => link.title === to) ?? same[0];
+      const kept = same.find((link) => wordsOf(link)) ?? same.find((link) => link.title === to) ?? same[0];
       return same.flatMap((link): Edit[] => {
-        if (link !== kept) return [cutLink(source, link, innerStart, wordsOf(link, html))];
+        if (link !== kept) return [cutLink(source, link, innerStart, wordsOf(link))];
         if (link.title !== from) return [];
         return [[link.start, link.end, relink(source.slice(link.start, link.end), link, to, html)]];
       });
