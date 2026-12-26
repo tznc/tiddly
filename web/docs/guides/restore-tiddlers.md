@@ -10,7 +10,7 @@ description: "Recover a note from Trash or compare and restore saved versions in
 2. Choose **Restore**. **Delete forever** discards the stored copy.
 3. Search for the title. If another note now uses it, look for a suffix such as `(from trash)` or `(from trash) 2`. Compare both before consolidating them.
 
-Deleting a file from the filesystem can bypass Trash. If the note is missing, check your [backup](./back-up-wiki.md).
+Another program, such as the chat agent, can delete or rewrite a note file while the wiki is open. A deleted note goes to Trash after a short wait, usually about a minute. If you close Tiddly before that, it does not go to Trash. **Version history** keeps the text from before such a change, marked **Before outside change**. It keeps no later text from that program until you save or delete the note in Tiddly. To see the history of a deleted note, create a note with the same title. Tiddly does not do this for Obsidian vaults or Logseq graphs, or while the wiki is closed. It also does not do this when more than 100 notes change at once, as in a `git checkout`. If the note is missing, check your [backup](./back-up-wiki.md).
 
 ## The note exists but the text changed
 
