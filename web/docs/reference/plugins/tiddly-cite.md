@@ -38,7 +38,7 @@ Tiddly looks up a citation key in this order:
 2. Zotero, when **Use Zotero on this computer** is on. Zotero must be running with the Better BibTeX add-on.
 3. Saved copies: the CSL JSON on each `@key` reference tiddler.
 
-When Zotero is closed, Tiddly formats citations from saved copies. A citation formatted this way gets the `tiddly-cite-saved` class and a tooltip that says why. The source list belongs to each wiki.
+When Zotero is closed, or a library file cannot be read and a cited key is not found elsewhere, Tiddly formats citations from saved copies. A citation formatted this way gets the `tiddly-cite-saved` class and a tooltip that says why. When the style cannot be read, a citation keeps its source text, gets the `tiddly-cite-error` class and shows the reason in a tooltip. The source list belongs to each wiki.
 
 ## Reference tiddlers
 

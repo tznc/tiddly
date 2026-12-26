@@ -60,7 +60,8 @@ const wikiText = (title: string): string =>
 /** `cite_render` through the Tauri bridge, with this wiki's style and saved copies of sources. */
 const bridgeRender: Render = (groups) => {
   const api = citeBridge();
-  if (!api?.cite_render) return Promise.reject(new Error("No Tauri bridge"));
+  // Without the bridge nothing is wrong with the note, so there is no reason to show.
+  if (!api?.cite_render) return Promise.reject();
   const wiki = typeof $tw === "undefined" ? undefined : $tw.wiki;
   const style = wikiText(STYLE_CONFIG);
   const keys = groups.flat().map((item) => item.key);
@@ -68,8 +69,14 @@ const bridgeRender: Render = (groups) => {
   return api.cite_render(groups, style || undefined, saved);
 };
 
-/** Formatted HTML by citation source; `null` means "leave as text" (a bare @word that cites nothing). */
-type Formatted = Map<string, string | null>;
+/**
+ * What each citation source shows: formatted HTML (with a warning when saved copies were used), the
+ * error that stopped formatting, or `null` to leave it as text (a bare @word that cites nothing).
+ */
+type Shown = { html: string; warning: string | null } | { error: string } | null;
+type Formatted = Map<string, Shown>;
+
+const isBare = (range: CitationRange): boolean => range.items.length === 1 && !!range.items[0].authorInText;
 
 const chipsKey = new PluginKey<Formatted>("citationChips");
 
@@ -79,11 +86,15 @@ const lastFormatted = new Map<string, Formatted>();
 const cacheKey = (ranges: CitationRange[]): string =>
   [wikiText(STYLE_CONFIG), ...ranges.map((range) => range.source)].join("\u0000");
 
-const chip = (html: string, view: EditorView, from: number) => {
+const chip = (html: string, warning: string | null, view: EditorView, from: number) => {
   const element = document.createElement("span");
   element.className = "tiddly-cite-chip cursor-text rounded-[4px] bg-foreground/5 px-0.5";
   // Weavon's HTML writer escapes library text, so its output is safe to insert.
   element.innerHTML = html;
+  if (warning) {
+    element.classList.add("tiddly-cite-saved");
+    element.title = warning;
+  }
   element.addEventListener("mousedown", (event) => {
     event.preventDefault();
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from + 1)));
@@ -96,8 +107,13 @@ const decorations = (state: EditorState, formatted: Formatted, view: () => Edito
   const { from: selFrom, to: selTo } = state.selection;
   const found: Decoration[] = [];
   for (const range of citationRanges(state.doc)) {
-    const html = formatted.get(range.source);
-    if (html == null) continue;
+    const shown = formatted.get(range.source);
+    if (!shown) continue;
+    if ("error" in shown) {
+      found.push(Decoration.inline(range.from, range.to, { class: "tiddly-cite-error", title: shown.error }));
+      continue;
+    }
+    const { html, warning } = shown;
     // While the cursor touches a citation, show its source so it can be edited.
     if (selFrom <= range.to && selTo >= range.from) continue;
     found.push(
@@ -107,8 +123,8 @@ const decorations = (state: EditorState, formatted: Formatted, view: () => Edito
       }),
     );
     found.push(
-      Decoration.widget(range.from, () => chip(html, view()!, range.from), {
-        key: `${range.from}:${html}`,
+      Decoration.widget(range.from, () => chip(html, warning, view()!, range.from), {
+        key: `${range.from}:${html}:${warning}`,
         side: -1,
         ignoreSelection: true,
       }),
@@ -156,15 +172,22 @@ export const createCitationChipsExtension = ({
                   const formatted: Formatted = new Map();
                   ranges.forEach((range, index) => {
                     if (formatted.has(range.source)) return;
-                    const bare =
-                      range.items.length === 1 && range.items[0].authorInText && missing.has(range.items[0].key);
-                    formatted.set(range.source, bare ? null : (result.citations[index] ?? null));
+                    const html = result.citations[index];
+                    const plain = html === undefined || (isBare(range) && missing.has(range.items[0].key));
+                    formatted.set(range.source, plain ? null : { html, warning: result.warning });
                   });
                   if (lastFormatted.size >= 200) lastFormatted.clear();
                   lastFormatted.set(key, formatted);
                   view.dispatch(view.state.tr.setMeta(chipsKey, formatted));
                 },
-                () => undefined,
+                (error: unknown) => {
+                  if (!error || currentView !== view || requested !== signature) return;
+                  lastFormatted.delete(key);
+                  // A bare @word may cite nothing, so it is not marked.
+                  const marked = ranges.filter((range) => !isBare(range));
+                  const failed: Formatted = new Map(marked.map((range) => [range.source, { error: String(error) }]));
+                  view.dispatch(view.state.tr.setMeta(chipsKey, failed));
+                },
               );
             };
             const schedule = () => {

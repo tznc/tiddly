@@ -107,6 +107,36 @@ describe("citation chips", () => {
   });
 });
 
+describe("citation chips with a problem", () => {
+  it("say why saved copies were used", async () => {
+    const warning = "Cannot read /lib.json; using saved copies of your sources";
+    render.mockImplementationOnce(async () => ({ citations: ["(Lee 2020)"], bibliography: [], missing: [], warning }));
+    const target = makeEditor("See [@saved].");
+    await vi.waitFor(() => expect(chips(target)).toEqual(["(Lee 2020)"]));
+    const chip = target.view.dom.querySelector<HTMLElement>(".tiddly-cite-chip")!;
+    expect(chip.title).toBe(warning);
+    expect(chip.classList).toContain("tiddly-cite-saved");
+  });
+
+  it("mark the source and say why when nothing can be formatted", async () => {
+    render.mockImplementationOnce(() => Promise.reject("Cannot read style /gone.csl"));
+    const target = makeEditor("See [@unstyled] and @everyone.");
+    const marked = () => [...target.view.dom.querySelectorAll<HTMLElement>(".tiddly-cite-error")];
+    await vi.waitFor(() => expect(marked().map((element) => element.textContent)).toEqual(["[@unstyled]"]));
+    expect(marked()[0].title).toBe("Cannot read style /gone.csl");
+    expect(chips(target)).toEqual([]);
+  });
+
+  it("mark nothing in a wiki without the Tauri bridge", async () => {
+    editor = new TiptapEditor({
+      extensions: [StarterKit, createCitationChipsExtension()],
+      content: "<p>See [@published].</p>",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(editor.view.dom.querySelector(".tiddly-cite-error")).toBeNull();
+  });
+});
+
 describe("citation chips of an open note", () => {
   const result = (text: string): CiteRendered => ({
     citations: [text],
