@@ -41,6 +41,10 @@ On a disposable task with no priority, four clicks return the field to its origi
 
 `tiddly-org-agenda` and `tiddly-org-today` mount the agenda and Today card. The `text/x-org` parser and `org-source-editor` handle Org documents. See [Org macros](./tiddly-org-macros.md) for substitutions. Review executable source blocks before granting execution access.
 
+In the desktop app, the agenda and Today card also list the open headings of `.org` files that have a `SCHEDULED` or `DEADLINE` date. A heading row opens its note. Its state button moves to the next keyword of the file's `#+TODO:` lines (`TODO`, `DONE` without them) and writes it to the file.
+
+The task board shows every heading with a keyword, done ones too, in that keyword's column. Dropping a heading card on a column writes that keyword to the file. A keyword that the file does not have is not written.
+
 ## Coordinate with outlines
 
 For an item with `outline-parent` or an existing `outline-done` field, a task state change also updates the outline completion flag. Test a nonrepeating item in [Bullets](./tiddly-bullets.md) by switching to DONE and back to TODO. Check both the checkbox and the `todo` field.

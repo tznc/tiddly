@@ -214,9 +214,14 @@ struct Line<'a> {
     end: usize,
 }
 
+/// Where the file's text starts: after a byte-order mark, which every patch keeps first.
+fn text_start(src: &str) -> usize {
+    src.len() - src.strip_prefix('\u{feff}').unwrap_or(src).len()
+}
+
 fn split_lines(src: &str) -> Vec<Line<'_>> {
     let mut lines = Vec::new();
-    let mut start = 0;
+    let mut start = text_start(src);
     while start < src.len() {
         let end = src[start..]
             .find('\n')
@@ -228,6 +233,31 @@ fn split_lines(src: &str) -> Vec<Line<'_>> {
         start = end;
     }
     lines
+}
+
+/// The lines outside `#+BEGIN_x` … `#+END_x` blocks, whose `#+` lines are only text. As in
+/// Org, a block with no end before the next headline is not a block.
+fn outside_blocks<'a>(lines: &[Line<'a>]) -> Vec<Line<'a>> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < lines.len() {
+        let line = lines[at].text.trim().to_ascii_lowercase();
+        let end = line.strip_prefix("#+begin_").and_then(|rest| {
+            let end = format!("#+end_{}", rest.split_whitespace().next()?);
+            lines[at + 1..]
+                .iter()
+                .take_while(|line| stars(line.text).is_none())
+                .position(|line| line.text.trim().eq_ignore_ascii_case(&end))
+        });
+        match end {
+            Some(end) => at += end + 2,
+            None => {
+                out.push(lines[at]);
+                at += 1;
+            }
+        }
+    }
+    out
 }
 
 /// Byte range of `part`, a subslice of `line.text`.
@@ -422,7 +452,8 @@ pub(crate) fn parse(src: &str) -> OrgDoc {
     let newline = if src.contains("\r\n") { "\r\n" } else { "\n" };
 
     let mut todo: Option<TodoSequence> = None;
-    for keyword in lines.iter().filter_map(parse_keyword) {
+    let settings = outside_blocks(&lines);
+    for keyword in settings.iter().filter_map(parse_keyword) {
         if ["TODO", "SEQ_TODO", "TYP_TODO"]
             .iter()
             .any(|key| keyword.key.eq_ignore_ascii_case(key))
@@ -442,8 +473,12 @@ pub(crate) fn parse(src: &str) -> OrgDoc {
         .iter()
         .position(|line| stars(line.text).is_some())
         .unwrap_or(lines.len());
-    let keywords: Vec<Keyword> = lines[..first_heading]
+    let first_heading_at = lines
+        .get(first_heading)
+        .map_or(src.len(), |line| line.start);
+    let keywords: Vec<Keyword> = settings
         .iter()
+        .take_while(|line| line.start < first_heading_at)
         .filter_map(parse_keyword)
         .collect();
     let drawer_at = lines[..first_heading].iter().position(|line| {

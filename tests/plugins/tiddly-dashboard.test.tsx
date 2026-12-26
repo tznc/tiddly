@@ -5,7 +5,7 @@ import { twPutTiddler, twReloadWikiStore } from "../../src/lib/api";
 import { ZETTELKASTEN_VIEW_TITLE } from "../../src/wiki/plugins/tiddly-zettelkasten/zettel-core";
 import { INBOX_VIEW_TITLE } from "../../src/wiki/plugins/tiddly-trash/trash-core";
 import { HOME_VIEW_TITLE } from "../../src/wiki/template-src/shell-home";
-import { openTitles, TestWiki, waitForTiddlerSynced } from "../test-utils";
+import { openTitles, TestWiki, waitForStartupSync, waitForTiddlerSynced } from "../test-utils";
 
 describe("home integration", () => {
   let wiki: TestWiki | undefined;
@@ -56,12 +56,50 @@ describe("home integration", () => {
   ])("the %s tile title on Home opens that page", async (label, viewTitle) => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeDoc, iframeQueries, user } = await wiki.open();
+    const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
+    await waitForStartupSync(iframeWin);
 
     await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
     await user.click(await iframeQueries.findByRole("link", { name: label }));
 
     await waitFor(() => expect(openTitles(iframeDoc)).toEqual([viewTitle]));
+  });
+
+  it("finishes a click on a tile title although a note changes while the pointer is down", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
+    await waitForStartupSync(iframeWin);
+    await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
+    const target = await iframeQueries.findByRole("link", { name: "Inbox" });
+    const tiddlers = (iframeWin as unknown as { $tw: { wiki: { addTiddler(fields: Record<string, string>): void } } })
+      .$tw.wiki;
+
+    await user.pointer({ keys: "[MouseLeft>]", target });
+    tiddlers.addTiddler({ title: "Arrives During Click" });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await user.pointer({ keys: "[/MouseLeft]", target });
+
+    await waitFor(() => expect(openTitles(iframeDoc)).toEqual([INBOX_VIEW_TITLE]));
+  });
+
+  it("shows a change that came while the pointer was down once it is released", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
+    await waitForStartupSync(iframeWin);
+    await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
+    const target = await iframeQueries.findByRole("heading", { name: "Inbox" });
+    const tiddlers = (iframeWin as unknown as { $tw: { wiki: { addTiddler(fields: Record<string, string>): void } } })
+      .$tw.wiki;
+
+    await user.pointer({ keys: "[MouseLeft>]", target });
+    tiddlers.addTiddler({ title: "Arrives During Press" });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(notesWidget(iframeDoc).queryByRole("button", { name: "Arrives During Press" })).toBeNull();
+    await user.pointer({ keys: "[/MouseLeft]", target });
+
+    await notesWidget(iframeDoc).findByRole("button", { name: "Arrives During Press" });
   });
 
   it("pinning a note moves it into the Pinned section, out of Recent", async () => {
