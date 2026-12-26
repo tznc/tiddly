@@ -141,6 +141,10 @@ describe("text/x-org parser", () => {
     });
   });
 
+  it("does not show the #+TITLE line of a file with a byte-order mark", () => {
+    expect(render(tw, "\uFEFF#+TITLE: Windows plan\nBody.\n")).not.toContain("TITLE");
+  });
+
   it("reads TODO keywords from the wiki config, and from #+TODO: lines first", () => {
     tw.wiki.addTiddler({
       title: "$:/config/tiddly-org/todo-keywords",
@@ -253,7 +257,7 @@ describe("text/x-org parser", () => {
     );
   });
 
-  it.each(["", "# -*- mode: org -*-\n\n"])("folds the property drawer of the file, after %j", (before) => {
+  it.each(["", "\uFEFF", "# -*- mode: org -*-\n\n"])("folds the property drawer of the file, after %j", (before) => {
     const html = render(tw, `${before}:PROPERTIES:\n:ID: r1\n:END:\n#+TITLE: Roses\nBody.\n`);
     expect(html).toContain(
       '<details class="tiddly-org-drawer"><summary>PROPERTIES</summary><pre>:ID: r1</pre></details><p>Body.',
