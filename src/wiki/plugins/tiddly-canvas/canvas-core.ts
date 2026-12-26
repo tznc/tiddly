@@ -248,8 +248,7 @@ const cutLink = (text: string, { start, end }: Link, innerStart: number, words: 
   return [start, (start === innerStart || text[start - 1] === "\n") && space(end) ? end + 1 : end, ""];
 };
 
-const writeLink = (title: string, html: boolean): string =>
-  (html ? WIKITEXT_SYNTAX : MARKDOWN_SYNTAX).writeLink(title);
+const writeLink = (title: string, html: boolean): string => (html ? WIKITEXT_SYNTAX : MARKDOWN_SYNTAX).writeLink(title);
 
 /** A Markdown link with a label of its own. */
 const labelled = (label: string, title: string): string => {
@@ -266,7 +265,12 @@ const toMarkdown = (text: string, block: Block): string => {
       return [start - block.innerStart, end - block.innerStart, link];
     }),
   );
-  const words = inner.trim().split("\n").map((part) => part.trim()).filter(Boolean).join(" ");
+  const words = inner
+    .trim()
+    .split("\n")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(" ");
   const line = `${PARAGRAPH_OPEN}${escapeMarkdown(block.written)}): ${words}`;
   const after = text.slice(block.end).replace(/^\s*\n|^[ \t]+/, "");
   return [text.slice(0, block.start).trimEnd(), line, after].filter(Boolean).join("\n\n");
@@ -320,7 +324,12 @@ export const removeCanvasLink = (text: string, canvas: string, target: string, t
   );
   const shift = source.length - next.length;
   // In a Markdown note the words of a label follow the block as a paragraph.
-  const words = html ? "" : doomed.map((link) => wordsOf(link, html)).filter(Boolean).join("\n\n");
+  const words = html
+    ? ""
+    : doomed
+        .map((link) => wordsOf(link, html))
+        .filter(Boolean)
+        .join("\n\n");
   if (next.slice(innerStart, innerEnd - shift).trim()) {
     return words ? edit(next, [[end - shift, end - shift, `\n\n${words}`]]) : next;
   }
