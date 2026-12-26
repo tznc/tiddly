@@ -1,4 +1,4 @@
 title: $:/plugins/tiddly-journal/ui/Entry
 type: text/vnd.tiddlywiki
 
-<$let currentTiddler=<<entry>>><$transclude tiddler="$:/core/ui/ViewTemplate/body" mode="block"/></$let>
+<$let currentTiddler=<<entry>>><$transclude tiddler="$:/plugins/tiddly-collab/ViewTemplate/editing" mode="block"/><$transclude tiddler="$:/core/ui/ViewTemplate/body" mode="block"/></$let>

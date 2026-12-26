@@ -315,6 +315,7 @@ export const PdfViewer = ({
         </Button>
         <span className="mx-1" />
         <Input
+          type="search"
           aria-label="Search in PDF"
           placeholder="Search"
           className="w-36"
