@@ -16,6 +16,7 @@ const code = buildSync({
 const openTrash = (notes: Record<string, { text: string; type?: string }>) => {
   const { window } = new JSDOM("<div id=root></div>");
   vi.stubGlobal("window", window);
+  vi.stubGlobal("CustomEvent", window.CustomEvent);
   vi.stubGlobal("document", window.document);
   const items = Object.fromEntries(
     Object.entries(notes).map(([title, fields]) => [
