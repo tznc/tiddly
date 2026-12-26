@@ -63,7 +63,6 @@ export function MultiSelect({
   const matches = all
     .filter((option) => option.label.toLowerCase().includes(needle))
     .sort((a, b) => closeness(b.label) - closeness(a.label));
-  const groups = [...new Set(matches.map((option) => option.group))];
   const canCreate =
     creatable && candidate !== "" && !all.some((option) => isExact(option.label) || isExact(option.value));
 
@@ -84,6 +83,33 @@ export function MultiSelect({
   useEffect(() => {
     if (unaimed) setHighlight(noRow);
   }, [unaimed, highlight]);
+
+  // While typing, chosen matches go below the Create row, so Enter does not remove one by surprise.
+  const renderMatches = (below: boolean) => {
+    const rows = matches.filter((option) => (candidate !== "" && selected.includes(option.value)) === below);
+    return [...new Set(rows.map((option) => option.group))].map((group) => (
+      <Command.Group
+        key={group ?? ""}
+        heading={group}
+        className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:text-muted-foreground"
+      >
+        {rows
+          .filter((option) => option.group === group)
+          .map((option) => (
+            <Command.Item
+              className={itemClass}
+              key={option.value}
+              value={option.value}
+              onSelect={() => choose(option.value)}
+            >
+              {option.icon}
+              <span className="min-w-0 flex-1 truncate">{option.label}</span>
+              {selected.includes(option.value) ? <CheckIcon /> : null}
+            </Command.Item>
+          ))}
+      </Command.Group>
+    ));
+  };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) return;
@@ -188,6 +214,7 @@ export function MultiSelect({
             onMouseDown={(event) => event.preventDefault()}
           >
             <Command.List className="max-h-60 overflow-y-auto p-1">
+              {renderMatches(false)}
               {canCreate ? (
                 <Command.Item className={itemClass} value={`create:${candidate}`} onSelect={() => choose(candidate)}>
                   <PlusIcon />
@@ -196,28 +223,7 @@ export function MultiSelect({
                   </span>
                 </Command.Item>
               ) : null}
-              {groups.map((group) => (
-                <Command.Group
-                  key={group ?? ""}
-                  heading={group}
-                  className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:text-muted-foreground"
-                >
-                  {matches
-                    .filter((option) => option.group === group)
-                    .map((option) => (
-                      <Command.Item
-                        className={itemClass}
-                        key={option.value}
-                        value={option.value}
-                        onSelect={() => choose(option.value)}
-                      >
-                        {option.icon}
-                        <span className="min-w-0 flex-1 truncate">{option.label}</span>
-                        {selected.includes(option.value) ? <CheckIcon /> : null}
-                      </Command.Item>
-                    ))}
-                </Command.Group>
-              ))}
+              {renderMatches(true)}
               {matches.length === 0 && !canCreate ? (
                 <div className="px-2 py-3 text-sm text-muted-foreground">{emptyText}</div>
               ) : null}
