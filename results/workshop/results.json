@@ -1,0 +1,1238 @@
+{
+ "id": "workshop",
+ "name": "Plugin workshop",
+ "status": "stopped early on the coordinator's wrap-up: no fix was built; last hunt round is unconfirmed and incomplete",
+ "summaries": [
+  "Not ready for a release: switching wikis can overwrite a plugin draft in the other wiki, and text typed just before closing is not on disk when the window is allowed to close. After that fix, the main gaps are that a plugin which crashes on every render can be turned on, \"Not now\" on an update stops the old version at the next start, and a turned-on plugin's page is headed with its system path. The rest is medium and low work on large files, small screens, keyboard use and wording; I measured in Chromium with the real Rust core, not in the native desktop window or on tiddly.app.",
+  "The workshop is not ready for a release: a counter plugin that works in the preview raises TiddlyWiki's red error once it is on, and the preview cannot scroll, so anything below the pane cannot be seen or used (I found this second one while checking another finding). After those, fix the three ways work or code goes wrong (deleted plugins keep running and writing, another plugin with the same slug is overwritten or deleted, edits are dropped after a sync conflict), together with the already listed draft-loss and Turn on problems. The rest are small preview, console, sample-note and wording fixes; I checked in Chromium only, so this says nothing about macOS WebKit or phones.",
+  "The Plugin workshop is not ready for a release on these findings alone: with a plugin open, a file dropped anywhere in the desktop wiki goes into the plugin instead of being imported (repeated here with simulated Tauri drag events in Chromium, not on macOS or Windows). After that, forms do nothing in the preview, and the plugin page's note menu can leave an override that survives deleting the plugin; the rest is low, and the already-listed findings were not re-checked in this pass. Eight small pull requests cover what is left here."
+ ],
+ "real": [
+  {
+   "title": "An open draft is not saved before leaving: a wiki switch writes it into the other wiki, and closing right after typing loses the last keystrokes",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "The workshop does not listen for the save-now event. On a wiki switch, its pagehide handler writes the draft after Rust has opened the other wiki, which overwrites that wiki's draft of the same name. On close or quit, the 500 ms autosave timer is invisible to the leave check.",
+   "proof": "Reran the switch with two fixture wikis that both had 'Reading list': wiki two's .tid held its own code before and wiki one's code after; a tw_put_tiddler followed open_desktop_path. Reran leave-window 80 ms and 300 ms after typing: leave_window after 1 ms, typed text not on disk. The native window destroy was not run.",
+   "where": "src/wiki/plugins/tiddly-workshop/page.tsx:236-248",
+   "fix": "In useAutosave listen for SAVE_NOW_EVENT (lib/save-now.ts): flush, then clear isTouched so that the later pagehide writes nothing. Remove the listener on unmount. Add a test.",
+   "group": "workshop-save-on-leave",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-wiki-switch-overwrites.png"
+  },
+  {
+   "title": "A plugin that crashes on every render can be turned on, and the app says it is on",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The UI kit's error boundary catches the render error, so the preview never reports a failure and 'Turn on' stays enabled. After approval the workshop says 'On' and the plugin's page shows only the error.",
+   "proof": "Replaced the code with a component that throws: preview showed 'This plugin stopped', Turn on was enabled, and after Approve and reload the header showed 'On' with the same error.",
+   "where": "src/wiki/plugins/tiddly-ui/widget.tsx:43-54; src/wiki/plugins/tiddly-workshop/page.tsx:286",
+   "fix": "Have the error boundary signal the preview frame, so that frame.ts sends tiddly:workshop-failed. blockedReason then says 'It stops with an error. The console says why.'",
+   "group": "workshop-turn-on-check",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/throw-on.png"
+  },
+  {
+   "title": "Turn on is greyed out with no reason on other tabs, or shows the previous error's reason",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "A syntax error disables Turn on without words in the header, and its message is inside the Code tab only. After an endless loop, a new syntax error still shows 'It has a loop that does not end.'",
+   "proof": "With a typo, the Settings tab header had a disabled Turn on and no text. After while(true) and then 'return <div>', the header still gave the loop reason.",
+   "where": "src/wiki/plugins/tiddly-workshop/page.tsx:286 and :316",
+   "fix": "Check the compile problem first in blockedReason and return 'The code has an error. See the Code tab.'",
+   "group": "workshop-turn-on-check",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/noreason.png"
+  },
+  {
+   "title": "A plugin that updates or saves without end runs on with no warning and can be turned on",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "The loop check covers only loop statements. A useEffect with no dependency list, or wiki.save during render, repeats for ever; turned on, the second would keep writing a real note (the last part is read from the code, not run).",
+   "proof": "useEffect case: n=2124102 after 6 s, empty console, Turn on enabled. Save case: 'Saved \"c\".' counted 1069 and rising, Turn on enabled.",
+   "where": "src/wiki/plugins/tiddly-workshop/frame.ts:188-201",
+   "fix": "Count renders and saves per second in the frame. Above a limit, log 'This plugin updates without end' and send tiddly:workshop-failed with reason 'loop'.",
+   "group": "workshop-turn-on-check",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/saveloop.png"
+  },
+  {
+   "title": "'Not now' on an update makes the working plugin disappear at the next start",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "Update writes the new, unapproved pack over the approved one before the review. If the user declines, the old version runs until restart and then does not load, with no warning. Approving later brings it back.",
+   "proof": "Turned on 'Books', changed the code, pressed Update then Not now: the note still showed version one. After a reload it read \"Undefined widget 'user-books'\" and the list said 'Off'.",
+   "where": "src/wiki/plugins/tiddly-workshop/page.tsx:164-172",
+   "fix": "Smallest: after 'Not now' on an update, and in the list, say 'The old version stops at the next start until you approve this one.'",
+   "alternative": "Keep the approved pack until approval: hold the pending pack aside and swap it in on Approve. This changes the approval flow.",
+   "group": "workshop-update-approval",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/notnow.png"
+  },
+  {
+   "title": "A plugin that was never turned on shows 'Update' and 'Needs update'",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "After 'Not now' and one more edit, the draft differs from the unapproved pack and is treated as an update.",
+   "proof": "Turn on, Not now, one edit: header button 'Update', list status 'Needs update'.",
+   "where": "src/wiki/plugins/tiddly-workshop/drafts.ts:150-162; turn-on.tsx:5-10",
+   "fix": "Return 'edited' only when the plugin is running or was approved; otherwise keep 'Turn on'.",
+   "group": "workshop-update-approval",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "An imported or synced pack can carry extra code that the editor never shows, and Turn on keeps it",
+   "kind": "security",
+   "severity": "medium",
+   "problem": "The workshop keeps inner tiddlers it did not write, and compares only name, description, source, sidebar and files. The editor shows harmless code while the pack also has a startup module. The approval dialog does warn, so the gate holds.",
+   "proof": "Added a startup module to an approved pack and reloaded: the list said 'Off', the editor showed only the starter code. The dialog warned about app controls. After approval the module ran with the bridge available.",
+   "where": "src/wiki/plugins/tiddly-workshop/pack.ts:114-139; drafts.ts:148-175",
+   "fix": "Show a notice in the workspace that lists the inner tiddlers the workshop did not write: 'This plugin also contains code that the editor does not show.' Offer 'Remove it' and 'Keep it' before Turn on.",
+   "group": "workshop-hidden-code",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/t-hidden-module-editor.png"
+  },
+  {
+   "title": "The review window says 'This plugin has no JavaScript' while it is still loading",
+   "kind": "security",
+   "severity": "low",
+   "problem": "The text is chosen from summary?.modules.length, which is empty until the review loads. A false safety statement shows for a moment, or for seconds with a large plugin, and stays if loading fails. Approve is disabled meanwhile. This affects every plugin review.",
+   "proof": "Settled in PluginReviewDialog.tsx; the earlier screenshot of a large plugin shows the sentence.",
+   "where": "src/PluginReviewDialog.tsx:112-116",
+   "fix": "While summary is null, show 'Reading this plugin…', and nothing about JavaScript if loading failed.",
+   "group": "review-dialog-loading",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-review-says-no-javascript.png"
+  },
+  {
+   "title": "A turned-on plugin's page is headed '$:/plugins/user/reading-list/page'",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The top bar and the note heading show the system title, although the pack sets a caption. The shell uses captions only for $:/plugins/tiddly- titles.",
+   "proof": "Turned on 'Reading list' and clicked its sidebar link: both headings read $:/plugins/user/reading-list/page, with the workshop still open below.",
+   "where": "src/wiki/template-src/tiddly-shell.tsx:201; the note heading template",
+   "fix": "Use the caption also for titles that match $:/plugins/user/<slug>/page, in the top bar and in the note heading.",
+   "group": "user-plugin-page",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/page.png"
+  },
+  {
+   "title": "A plugin's sidebar entry looks like a stray link",
+   "kind": "design",
+   "severity": "low",
+   "problem": "It has no icon, starts where the icons are, and is in link colour because .tc-tiddlylink beats .tiddly-nav-item.",
+   "proof": "Screenshot after turn-on: 'Reading list' at x=0 of the entry, colour rgb(74,60,107), no icon, unlike every entry above it.",
+   "where": "src/wiki/template-src/layout/tiddlers/app.css:874; src/wiki/plugins/tiddly-workshop/pack.ts:134",
+   "fix": "Raise the specificity of .tiddly-nav-item for the colour and give it a default 16 px icon slot.",
+   "group": "user-plugin-page",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/throw-on.png"
+  },
+  {
+   "title": "With large files in a plugin, typing is slow and every pause rewrites all the files",
+   "kind": "speed",
+   "severity": "medium",
+   "problem": "Files live inside the draft JSON and the pack, which are parsed and stringified again on each keystroke and written whole after each pause. There is no total size limit.",
+   "proof": "With 5 files of 2,000,000 characters: 111 ms per key (16 ms with none), 24 M characters parsed and 38 M stringified per key, and a 10,000,653 byte write for 5 typed characters.",
+   "where": "src/wiki/plugins/tiddly-workshop/drafts.ts:95 and :108-127; page.tsx:309 and :580",
+   "fix": "Cache readWorkshopPack and packMark by the pack text, skip packs that already have a draft in listDrafts, and memoise store.drafts().",
+   "alternative": "Also set a total size limit per plugin, or store each file as its own tiddler (changes the storage format).",
+   "group": "workshop-large-files",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "On a phone or at 200% zoom the preview is a thin strip, smaller than the empty console",
+   "kind": "design",
+   "severity": "medium",
+   "problem": "The fixed section height, the wrapped header and the fixed console leave almost nothing for the preview below md.",
+   "proof": "Measured preview height 149 px at 390x844 and 65 px at 640x400; console 135 px in both.",
+   "where": "src/wiki/plugins/tiddly-workshop/page.tsx:348 and :450; panels.tsx:190",
+   "fix": "Below md let the section grow (taller min height) and collapse the console to its title row while it is empty.",
+   "group": "workshop-layout",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/size-390.png"
+  },
+  {
+   "title": "Console warnings are hard to read in the light theme",
+   "kind": "design",
+   "severity": "low",
+   "problem": "Warning text uses --color-attention on the paper background, about 2.3:1, at about 10 px.",
+   "proof": "Computed colour rgb(212,149,42) at 10.125 px on the light background, seen in the app.",
+   "where": "src/wiki/plugins/tiddly-workshop/panels.tsx:181",
+   "fix": "Keep the text in foreground colour, mark warnings with an attention-coloured left border and the word 'Warning:'.",
+   "group": "workshop-layout",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/focus.png"
+  },
+  {
+   "title": "The code editor's focus outline is missing along the left edge",
+   "kind": "design",
+   "severity": "low",
+   "problem": "The opaque line number gutter paints over the inset outline.",
+   "proof": "Focused the editor: the ring shows on the other sides and starts only right of the line numbers.",
+   "where": "src/wiki/plugins/tiddly-workshop/editor.tsx:42",
+   "fix": "Draw the ring with an ::after overlay above the gutter.",
+   "group": "workshop-layout",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/focus.png"
+  },
+  {
+   "title": "Adding a file silently replaces another whose name differs only before cleaning",
+   "kind": "data_loss",
+   "severity": "low",
+   "problem": "Names are cleaned before they are compared, so 'books 1.csv' and 'books-1.csv' are the same asset and the first content is dropped without a message.",
+   "proof": "Added 'books 1.csv' and then 'books-1.csv' with other content: the draft held one asset, and no message said that one replaced another.",
+   "where": "src/wiki/plugins/tiddly-workshop/panels.tsx:19-28; assets.ts:33",
+   "fix": "When the cleaned names match but the original names differ, add a suffix or report the replacement.",
+   "group": "workshop-remove-and-replace",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "Remove deletes a file or sample note at once, with no undo",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The item and any text in the note are gone after autosave. The editor's undo does not cover these panels.",
+   "proof": "Pressed Remove on a file and a note: no dialog and no Undo; the code calls onChange directly.",
+   "where": "src/wiki/plugins/tiddly-workshop/panels.tsx:75-81 and :118-124",
+   "fix": "Keep the removed item and show 'Removed cover.png' with an Undo button (the house rule: undo when it can be undone).",
+   "group": "workshop-remove-and-replace",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "none"
+  },
+  {
+   "title": "A plugin whose draft file is damaged vanishes from the list without a word",
+   "kind": "data_loss",
+   "severity": "low",
+   "problem": "A draft with invalid JSON is skipped, so its source cannot be seen or recovered from the app.",
+   "proof": "Cut one draft .tid in the middle of its JSON and reloaded: its row was gone, with no message.",
+   "where": "src/wiki/plugins/tiddly-workshop/drafts.ts:108-116",
+   "fix": "List it as 'Cannot be read', with a way to copy the raw text and to delete it.",
+   "group": "workshop-list",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "none"
+  },
+  {
+   "title": "Two plugins with the same name cannot be told apart",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The slug gets a number but the name does not, so the rows, button names and delete dialog are identical.",
+   "proof": "Created 'Books' twice: two identical 'Books / Draft' rows.",
+   "where": "src/wiki/plugins/tiddly-workshop/drafts.ts:131-146",
+   "fix": "When the slug gets a number, add it to the name too.",
+   "group": "workshop-list",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/longdel.png"
+  },
+  {
+   "title": "The 'Name in Latin letters, for its tag' box silently drops non-Latin input, and 'tag' reads as a note tag",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Non-Latin text in the second box gives the slug 'plugin' with no message. The word 'tag' means note tags elsewhere in the app.",
+   "proof": "Created a Japanese-named plugin with kana in the second box: the draft file is Workshop/plugin.",
+   "where": "src/wiki/plugins/tiddly-workshop/page.tsx:576-615",
+   "fix": "Label it 'Short name in Latin letters, used to show it in a note', and disable Create with a hint while the text gives no slug.",
+   "group": "workshop-list",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "The delete dialog cuts off a long plugin name",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "A long name without spaces runs out of the dialog.",
+   "proof": "74-character name: dialog clientWidth 376, scrollWidth 530, title clipped.",
+   "where": "src/wiki/plugins/tiddly-workshop/page.tsx:648",
+   "fix": "Add min-w-0 and overflow-wrap:anywhere to DialogTitle.",
+   "group": "workshop-list",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/longdel.png"
+  },
+  {
+   "title": "Keyboard focus is lost after most steps",
+   "kind": "accessibility",
+   "severity": "low",
+   "problem": "Focus falls to the document body after Create, Edit, All plugins, closing the delete dialog and 'Not now'.",
+   "proof": "document.activeElement was BODY after Create plugin, Not now, All plugins, Escape on the delete dialog and Edit.",
+   "where": "src/wiki/plugins/tiddly-workshop/page.tsx:355-365 and :627-665",
+   "fix": "Set focus on each view change, and return it to the opening button when a dialog closes.",
+   "group": "workshop-keyboard",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "Nothing on screen says how to leave the code editor with the keyboard",
+   "kind": "accessibility",
+   "severity": "low",
+   "problem": "Tab indents, which is intended. Escape then Tab leaves, but only a code comment says so.",
+   "proof": "Two Tabs stayed in 'Plugin code'; Escape then Tab moved to the preview. Neither page nor guide mentions it.",
+   "where": "src/wiki/plugins/tiddly-workshop/editor.tsx:70-73; web/docs/reference/plugins/tiddly-workshop.md",
+   "fix": "Show 'Press Escape, then Tab, to leave the editor' while it has focus, and add it to the guide.",
+   "group": "workshop-keyboard",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "The starter plugin ignores attributes and shows an unexplained empty list once on",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "'Attributes in the preview' does nothing with the starter code. In a wiki with no Book notes the turned-on starter shows an input reading 'Book' and nothing else.",
+   "proof": "Set tag=\"Task\": preview still showed Dune and Emma with 'Book'. The starter source has no attributes prop, visible label or empty state.",
+   "where": "src/wiki/plugins/tiddly-workshop/drafts.ts:37-62; panels.tsx:157-164",
+   "fix": "Use useState(attributes.tag ?? \"Book\"), add 'No notes are tagged {tag} yet.' and a visible label. Add a one-line description under the attributes field.",
+   "group": "workshop-first-use",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/workspace.png"
+  },
+  {
+   "title": "The preview is not labelled as sample data, and 'Reset notes' sounds like the user's own notes",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "On the Code tab nothing says that Dune and Emma are made-up notes. The header button 'Reset notes' sits beside Turn on.",
+   "proof": "Opened a new plugin: the preview pane has no heading; the explanation is only inside the Sample notes tab.",
+   "where": "src/wiki/plugins/tiddly-workshop/page.tsx:380 and :480",
+   "fix": "Add a small heading 'Preview, with sample notes' and rename the button 'Reset sample notes' (also in the guide and tests).",
+   "group": "workshop-first-use",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/workspace.png"
+  },
+  {
+   "title": "The guide names a 'Plugin workshop' switch that Settings does not have",
+   "kind": "docs",
+   "severity": "low",
+   "problem": "Settings and the sidebar say 'Workshop'; the guide, view caption and feature flag say 'Plugin workshop'.",
+   "proof": "Settings screenshot shows only 'Workshop'; the guide line reads 'Turn on Plugin workshop in Settings'.",
+   "where": "web/docs/reference/plugins/tiddly-workshop.md:13; src/lib/feature-flags.ts:62; src/wiki/template/tiddlers/$__plugins_tiddly-workshop_ui_WorkshopView.tid:2",
+   "fix": "Use 'Workshop' in all three, and check whether the guide line is generated from the flag name.",
+   "group": "workshop-first-use",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-1-name-in-settings.png"
+  },
+  {
+   "title": "Opening an imported draft runs its code at once, with network access",
+   "kind": "security",
+   "severity": "low",
+   "problem": "Edit runs the code in the sandbox with no question and no CSP. It can send the draft's sample notes, anything typed in the preview and the reader's address. It cannot reach notes or the bridge. This is separate from the note-started preview mode handled elsewhere.",
+   "proof": "With a local stub: 0 requests before Edit; after Edit a fetch, a WebSocket, an image and a beacon. Bridge undefined, shell and wiki blocked. Not tested in the Tauri webview.",
+   "where": "src/wiki/template/tiddlers/$__plugins_tauri-shim_preview-preload.tid; src/wiki/plugins/tiddly-workshop/frame.ts",
+   "fix": "For the workshop frame add a meta CSP that blocks connections and remote images, media and fonts. It does not stop navigation.",
+   "alternative": "Ask before the first run of a draft that this device did not write, or state in the guide that the preview has network access.",
+   "group": "workshop-preview-network",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/tech-1-preview-sends.png"
+  },
+  {
+   "title": "A plugin stylesheet with an unquoted url() containing a brace escapes its scope",
+   "kind": "bug",
+   "severity": "low",
+   "problem": "The brace balancer counts braces inside url(), so later rules become global, against the guide's 'to the plugin only'. It needs an unusual stylesheet.",
+   "proof": "CSS 'url({) } } body{outline:12px solid red}' gave the preview body a 12 px red outline. Not run after approval; the same function builds the installed pack.",
+   "where": "src/wiki/plugins/tiddly-workshop/pack.ts:38-55",
+   "fix": "Skip unquoted url(...) and backslash escapes in the balancer's regex, and add both to pack.test.tsx.",
+   "group": "workshop-css-scope",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/t-css-escapes.png"
+  },
+  {
+   "title": "A counter plugin that works in the preview breaks once turned on: saving a number or object raises TiddlyWiki's red error",
+   "kind": "crash",
+   "severity": "high",
+   "problem": "wiki.save({title, text: n + 1}) stores a number as the tiddler text. The preview shows no error, but in the real wiki it raises 'Internal JavaScript Error' and the counter does not advance on screen. Objects are saved as '[object Object]'.",
+   "proof": "Repeated: turned a counter on, put <$user-counter/> in a note, clicked. Red box 'this.parser.source.indexOf is not a function', button still 'Count 0', file on disk holds 1. The preview had logged only Saved \"Tally\".",
+   "where": "src/wiki/plugins/tiddly-ui/widget.tsx (PluginWiki.save)",
+   "fix": "Before creating the tiddler, turn numbers and booleans into String(value) and plain objects into JSON.stringify(value). Keep strings, arrays and Date. Add a test.",
+   "group": "plugin-save-values",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/counter.png"
+  },
+  {
+   "title": "The preview cannot be scrolled, so anything below the pane is out of reach",
+   "kind": "broken",
+   "severity": "high",
+   "problem": "A plugin taller than the preview (about 470 px at 1280x800) is cut off. The mouse wheel, PageDown and End do nothing, so the author cannot see or click the rest.",
+   "proof": "New, found while checking the 'bar hides the bottom' finding. Rendered 60 rows: after wheel, PageDown and End no element had scrolled and Row 60 stayed at y=1447, with the pane ending at y=625. html and body are overflow hidden. Control: the same wheel scrolls a div with overflow auto inside the plugin.",
+   "where": "src/wiki/plugins/tiddly-workshop/frame.ts (the <main> created in startFrame)",
+   "fix": "Make the preview's <main> the scroller: height 100vh, box-sizing border-box, overflow auto. Add a browser check with tall content.",
+   "group": "preview-pane",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/noscroll.png"
+  },
+  {
+   "title": "A deleted plugin keeps running in notes and can still write to them",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "Delete removes the code and approval but the widget stays registered until a reload. The dialog says notes will stop showing it. After a reload the note shows 'Undefined widget'.",
+   "proof": "Repeated: turned on a plugin with a save button, deleted it, then opened a new note with <$user-reading-list/>. It rendered, and clicking it wrote Stamped.tid. After reload: Undefined widget 'user-reading-list'.",
+   "where": "src/wiki/plugins/tiddly-workshop/page.tsx (store.remove)",
+   "fix": "When the deleted plugin is running, restart the wiki after the deletion is written. Say in the dialog that notes using the tag will show 'Undefined widget'.",
+   "group": "delete-running-plugin",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/still.png"
+  },
+  {
+   "title": "A new draft with the name of a just-deleted plugin says 'It is on' in its delete dialog",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The new draft gets the same slug, and isOn only asks whether a pack with that title was booted.",
+   "proof": "Repeated: deleted the plugin that was on, created 'Reading list' again, clicked Delete. The dialog said 'It is on. Notes that use it will stop showing it.'",
+   "where": "src/wiki/plugins/tiddly-workshop/page.tsx (isOn)",
+   "fix": "Return true only when the pack tiddler still exists as well as running(draft).",
+   "group": "delete-running-plugin",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-2-new-plugin-said-on.png"
+  },
+  {
+   "title": "Update or Delete on a draft overwrites or deletes another plugin with the same slug",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "A plugin without source.jsx that arrives under $:/plugins/user/<slug> (agent, import or sync) after the draft was made is treated as the draft's own. Update replaces its name, description and widget.js, and Delete removes it for good. Neither says so. Rated medium, not high, because it needs that same-slug arrival.",
+   "proof": "Repeated both. No 'Another version' banner; after Update the .tid read name 'Reading list', empty description and the new source. Delete removed both files, nothing went to $:/TiddlyTrash, and the dialog did not mention the other plugin.",
+   "where": "src/wiki/plugins/tiddly-workshop/page.tsx (store.remove, store.pack) and drafts.ts (otherVersion)",
+   "fix": "When a pack exists and readWorkshopPack returns null: refuse Turn on/Update with a message naming that plugin, and delete only the draft.",
+   "group": "foreign-pack",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-2-other-plugin-update.png"
+  },
+  {
+   "title": "After 'changed in another window', leaving the editor drops the unsaved typing without asking",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "While the conflict notice is up nothing is saved, and All plugins or opening another page unmounts the editor and discards the typed lines. Medium because the notice does say the edits are not saved and the trigger is rare.",
+   "proof": "Repeated: typed a line, changed the draft tiddler from outside within 0.5 s, typed another line, clicked All plugins. The file on disk had neither line, only the outside change.",
+   "where": "src/wiki/plugins/tiddly-workshop/page.tsx (useAutosave flush/unmount)",
+   "fix": "On unmount with unsaved work and a conflict, save it as a second draft '<name> (your version)', or block leaving until the user chooses.",
+   "group": "conflict-leave",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/chaos-2-conflict-leave.png"
+  },
+  {
+   "title": "A draft with a syntax error opens to a blank preview that says 'Showing the last version that worked.'",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "No version has run since the draft was opened, so the message is false and reads as if work was lost.",
+   "proof": "Repeated: added '(' to the code, All plugins, Edit. The preview body text was empty and the strip was shown. Two reviewers reported this; merged.",
+   "where": "src/wiki/plugins/tiddly-workshop/page.tsx (the problem && state === 'ready' strip), preview.ts",
+   "fix": "Show the strip only after a run has finished in this session. Otherwise show 'Fix the error to see the preview.'",
+   "group": "preview-pane",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/blank.png"
+  },
+  {
+   "title": "The 'last version that worked' strip covers the bottom of the preview",
+   "kind": "design",
+   "severity": "low",
+   "problem": "The strip is laid over the frame, so the bottom 24 px of the plugin are hidden while there is an error. This still matters once the preview scrolls.",
+   "proof": "Confirmed in the code (absolute bottom-0 over the iframe) and in the screenshot, where rows end under the strip.",
+   "where": "src/wiki/plugins/tiddly-workshop/page.tsx",
+   "fix": "Make the strip a shrink-0 row after the frame's container instead of an overlay.",
+   "group": "preview-pane",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-2-banner-covers.png"
+  },
+  {
+   "title": "A file dropped on the preview is lost and the 'Drop to add' overlay stays over the workshop",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "In a browser the drop goes to the sandboxed frame. The file is not added, and the washed-out overlay remains after switching tabs. The desktop app takes drops differently and was not tested.",
+   "proof": "Repeated with CDP Input.dispatchDragEvent: dragged over the editor, moved to the preview, dropped. Tab still 'Files', overlay count 1 after 2 s and after clicking Settings.",
+   "where": "src/wiki/plugins/tiddly-workshop/page.tsx (iframe and onDragLeave)",
+   "fix": "Give the iframe pointer-events-none while dropping is true.",
+   "group": "preview-pane",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/drop.png"
+  },
+  {
+   "title": "A syntax error message pushes the line being typed out of view at the bottom of the editor",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The error row shrinks the editor without scrolling, so with the cursor on the last visible line the text being typed disappears behind the message at each pause.",
+   "proof": "Repeated: 60 lines, Control+End, typed 'x = ('. Lines end at 61 and the typed line 62 is hidden under 'Line 62: Unexpected token'.",
+   "where": "src/wiki/plugins/tiddly-workshop/editor.tsx",
+   "fix": "Add a ResizeObserver on the host that scrolls the selection into view when the editor has focus.",
+   "group": "editor-cursor",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/cursor.png"
+  },
+  {
+   "title": "The console shows each render log twice (x2)",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "One console.log in the component body appears as 'x2', which an author will read as a bug in their plugin.",
+   "proof": "Repeated: after an edit and again after Reset notes the console read 'rendered once×2'.",
+   "where": "src/wiki/plugins/tiddly-workshop/frame.ts (wiki change listener calls widget.refresh)",
+   "fix": "Do not refresh the widget for the render's own change report. Check that a plugin that saves on mount still updates.",
+   "group": "preview-console",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-2-log-twice.png"
+  },
+  {
+   "title": "The console drops console.debug, table and trace, and prints %s and %c literally",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "Some standard logging calls show nothing and format strings are not applied.",
+   "proof": "Repeated: debug and table lines were absent and the console showed '%s has %d Ada 2'. LOG_LEVELS holds only log, info, warn and error.",
+   "where": "src/wiki/plugins/tiddly-workshop/protocol.ts, frame.ts (log)",
+   "fix": "Wrap debug, trace and table too, and apply %s %d %i %o %c before joining.",
+   "group": "preview-console",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-2-console.png"
+  },
+  {
+   "title": "Code removed by an edit keeps running in the preview",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "Zero-delay timer chains are not tracked and nodes added to body are not removed, so output from the old version appears as the new one's until Restart preview.",
+   "proof": "Confirmed in the code (only delay > 0 is tracked and only <main> is cleared). The screenshot shows 'version 2' with the old banner and old log lines.",
+   "where": "src/wiki/plugins/tiddly-workshop/frame-watch.ts, frame.ts",
+   "fix": "Track zero-delay timers made by plugin code, or reload the frame when the previous run left timers or body/head nodes.",
+   "group": "preview-run-state",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "shots/tech-2-old-code-runs.png"
+  },
+  {
+   "title": "Running another plugin erases the 'did not finish' mark of the one that froze the app",
+   "kind": "crash",
+   "severity": "low",
+   "problem": "There is one localStorage key for all plugins and wikis. After A hangs the app, previewing B overwrites and then clears it, so A runs unpaused and can freeze the app again.",
+   "proof": "Settled in the code: markRunning(slug) sets and removes the single key 'tiddly.workshop.running'. The freeze itself was not reproduced.",
+   "where": "src/wiki/plugins/tiddly-workshop/preview.ts (RUNNING_KEY)",
+   "fix": "Use one key per wiki and slug.",
+   "group": "preview-run-state",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "An escaped brace in a plugin stylesheet escapes the plugin's scope",
+   "kind": "security",
+   "severity": "low",
+   "problem": "scopeCss counts '\\{' as a brace and CSS does not, so a later rule lands outside @scope and styles the whole page once the plugin is on. Fix it together with the known url() case.",
+   "proof": "Token count checked against the regex, and in the wiki page 'p.x\\{ { } } body{outline...}' inside @scope outlined the body in red. The screenshot shows the same in the preview.",
+   "where": "src/wiki/plugins/tiddly-workshop/pack.ts (scopeCss)",
+   "fix": "Add a \\\\[\\s\\S] alternative to the regex so escapes pass through uncounted, with a test.",
+   "group": "css-scope",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-2-css-backslash.png"
+  },
+  {
+   "title": "Sample notes silently vanish or keep wrong tags in the preview",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "A note with no title is skipped, a repeated title replaces the other note, and 'Book, Fiction' makes the tag 'Book,'. Nothing says so.",
+   "proof": "Settled in the code (previewMessage filters empty titles, notes are added by title, tags pass through as TiddlyWiki syntax) and in the screenshot, where Ulysses is missing from the list.",
+   "where": "src/wiki/plugins/tiddly-workshop/panels.tsx (NotesPanel), preview.ts",
+   "fix": "Placeholder 'Tags, separated by spaces'; a line under a note with an empty or repeated title.",
+   "group": "side-panels",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-2-sample-note-hidden.png"
+  },
+  {
+   "title": "'Add note' adds the card below the visible area",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Once the panel is full the button seems to do nothing.",
+   "proof": "Repeated: after three clicks the newest card started at y=839, the panel ended at y=760 and scrollTop was 0.",
+   "where": "src/wiki/plugins/tiddly-workshop/panels.tsx (NotesPanel)",
+   "fix": "Focus the new note's Title input, which also scrolls to it.",
+   "group": "side-panels",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/addnote.png"
+  },
+  {
+   "title": "A long file's assets[\"…\"] line is cut off and cannot be read",
+   "kind": "design",
+   "severity": "low",
+   "problem": "This is the exact text the author must type in the code, and there is no tooltip or copy.",
+   "proof": "Screenshot shows it truncated; the code element has class 'truncate' and no title.",
+   "where": "src/wiki/plugins/tiddly-workshop/panels.tsx (FilesPanel)",
+   "fix": "Use break-all select-all instead of truncate.",
+   "group": "side-panels",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-2-files.png"
+  },
+  {
+   "title": "A plugin can take a built-in's name, giving two 'Calendar' entries in the sidebar",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Create accepts the name of a built-in sidebar entry without a word, and the two look the same.",
+   "proof": "Repeated: created and turned on 'Calendar'; the sidebar had the built-in Calendar and a second 'Calendar' link.",
+   "where": "src/wiki/plugins/tiddly-workshop/page.tsx (create form)",
+   "fix": "On Create, say under the field that Tiddly already has that name and ask for another.",
+   "group": "create-and-list",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/cal.png"
+  },
+  {
+   "title": "The workshop forgets the open plugin after a look at a note",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Returning to Workshop shows the list, so trying a plugin against a note means finding and opening it again each time.",
+   "proof": "Repeated: had a plugin open, opened 'Plain note', clicked Workshop. The list was shown.",
+   "where": "src/wiki/plugins/tiddly-workshop/page.tsx (WorkshopPage state)",
+   "fix": "Keep the open slug in sessionStorage until All plugins is chosen.",
+   "group": "create-and-list",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/forget.png"
+  },
+  {
+   "title": "Nothing in the workshop or guide says how to turn a plugin off",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The header shows only 'On' and the list offers Edit and Delete, so a user may delete the code to stop the plugin. The switch is in Settings, Plugins.",
+   "proof": "Confirmed in turn-on.tsx (status 'on' is a plain span), the banner text and the guide.",
+   "where": "src/wiki/plugins/tiddly-workshop/turn-on.tsx, page.tsx banner, web/docs/reference/plugins/tiddly-workshop.md",
+   "fix": "Add 'To turn it off, open Settings, Plugins' to the banner and the guide.",
+   "group": "workshop-wording",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-2-no-turn-off.png"
+  },
+  {
+   "title": "The guide says any mistake keeps the last working preview, but a runtime error replaces it",
+   "kind": "docs",
+   "severity": "low",
+   "problem": "Only syntax and compile errors keep the old view.",
+   "proof": "The guide line 'After a mistake, the preview keeps the last version that worked' against the ErrorBoundary in widget.tsx; the screenshot shows 'This plugin stopped'.",
+   "where": "web/docs/reference/plugins/tiddly-workshop.md",
+   "fix": "Say that a syntax error keeps the last version and an error while running shows the message.",
+   "group": "workshop-wording",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-2-guide-last-version.png"
+  },
+  {
+   "title": "Typing the advertised plugin tag into a Markdown note shows it as text",
+   "kind": "markdown",
+   "severity": "medium",
+   "problem": "The banner and Settings tell the user to write <$user-slug/> in a note. In a Markdown note the editor escapes it.",
+   "proof": "Repeated: typed it in both kinds of note. Markdown stored '&lt;$user-books/&gt;'; wikitext stored '<$user-books/>'.",
+   "where": "src/wiki/plugins editor Markdown save path; page.tsx and panels.tsx carry the instruction",
+   "fix": "Keep a typed <$user-.../> line as a widget in Markdown notes.",
+   "alternative": "Say in the banner and Settings that typing the tag in a Markdown note shows only text.",
+   "group": "markdown-plugin-tag",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/Md.png"
+  },
+  {
+   "title": "'Delete plugin' loses its red text on hover",
+   "kind": "design",
+   "severity": "low",
+   "problem": "At the moment of clicking, the destructive button looks like an ordinary highlighted one; only the border stays red.",
+   "proof": "Repeated: text rgb(179,65,46) at rest, rgb(74,60,107) on hover.",
+   "where": "src/wiki/plugins/tiddly-workshop/page.tsx (delete dialog)",
+   "fix": "Use the kit's destructive button variant.",
+   "group": "workshop-wording",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/hover.png"
+  },
+  {
+   "title": "A file dropped on any note goes into the open plugin instead of being imported",
+   "kind": "broken",
+   "severity": "high",
+   "problem": "While a plugin is open in the Workshop, even below the note you are reading, every desktop file drop goes to the plugin. A .md or .json file becomes a plugin file (and would ship with the plugin). A .tid file is refused. Nothing is imported.",
+   "proof": "Re-ran the drop on the real shell and Rust core in Chromium with simulated Tauri drag events: Plain note open above the workshop, dropped 'Holiday plans.md' and 'Recipe.tid'. No import dialog, neither note exists, draft assets ['Holiday-plans.md'], toast 'Recipe.tid cannot be added'. Code: getWorkshop only checks that .tiddly-workshop exists. Not tried on macOS or Windows.",
+   "where": "src/Wiki.tsx:371; src/TiddlerImportDropzone.tsx:125-136",
+   "fix": "Pass payload.position to getWorkshop and return the workshop window only when elementFromPoint in the wiki frame is inside .tiddly-workshop (convert position units per OS). Use the same test for the overlay text. Add a test with a drop outside the workshop.",
+   "group": "workshop-drop",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-3-drop-on-note.png"
+  },
+  {
+   "title": "Forms do nothing in the preview, and confirm/alert are silently ignored",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "In the preview, Enter and a submit button never call onSubmit, and confirm() returns false without a dialog. The workshop console says nothing. The same form works once the plugin is on.",
+   "proof": "Re-ran: preview list stayed empty after Enter and the submit button, and the browser logged 'Blocked form submission ... allow-forms permission is not set'. After Turn on, Enter added 'Dune'. The confirm/alert part was checked from the screenshot and the sandbox attribute. The allow-forms fix itself was not tested. Chromium only.",
+   "where": "src/wiki/plugins/tiddly-workshop/page.tsx:498 (sandbox); frame.ts",
+   "fix": "Use sandbox=\"allow-scripts allow-forms\", call preventDefault on 'submit' in frame.ts after the plugin's handlers so the frame cannot navigate, and replace alert, confirm and prompt in the frame with a console warning.",
+   "group": "preview-forms",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-3-form-dead-in-preview.png"
+  },
+  {
+   "title": "The note menu on a plugin's page writes a copy that hides updates and survives Delete",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The plugin page has the normal note menu. 'Convert to Zettel' (or Edit, after a warning) saves a real tiddler over the plugin's page. It stays after the plugin is deleted and is listed as a Zettel note; by the code, later updates and a new plugin of the same name are hidden by it. Edit opens raw wikitext, not the plugin's code.",
+   "proof": "Re-ran: Turn on, Convert to Zettel on the page, Delete plugin, reload. $__plugins_user_reading-list_page.tid stayed on disk, and [tag[Zettel]] listed '$:/plugins/user/reading-list/page'.",
+   "where": "src/wiki/plugins/tiddly-workshop/pack.ts:130; page.tsx remove()",
+   "fix": "Hide the note actions menu on $:/plugins/user/*/page, and in remove() also delete real tiddlers under $:/plugins/user/<slug>/ that the pack owned. An 'Edit in Workshop' button on the page would be a separate addition.",
+   "group": "plugin-page",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/chaos-3-deleted-plugin-in-zettelkasten.png"
+  },
+  {
+   "title": "A plugin's sidebar entry opens its page on top of the current view",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Built-in sidebar entries replace what is open. A workshop plugin's entry adds its page above the Workshop or other view.",
+   "proof": "Re-ran: after clicking 'Reading list' the StoryList held the plugin page and WorkshopView. Inbox, Trash, All, Calendar and Zettelkasten each left only their own view.",
+   "where": "src/wiki/plugins/tiddly-workshop/pack.ts:132-134",
+   "fix": "Make $:/plugins/user/*/page sidebar links dispatch tiddly-shell:navigate-open-solo (for example, handle the click in the shell's sidebar-nav list).",
+   "group": "plugin-page",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/design-3-sidebar-link-stacks.png"
+  },
+  {
+   "title": "Added files lose vowel signs and accents, and emoji-only names are refused",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "Hindi and Thai names, and accented names in the decomposed form, are renamed (किताब.png to क-त-ब.png, café to cafe). '📷.png' and '🎉🎉.json' are refused as unsupported types because the extension is stripped.",
+   "proof": "Ran the cleanName expression in node: क-त-ब.png, ร-ปภาพ.png, cafe-menu.png, 'png', 'json'. The screenshot shows the same in the app.",
+   "where": "src/wiki/plugins/tiddly-workshop/assets.ts:34-35",
+   "fix": "Normalise to NFC, allow \\p{M}, clean the base name and extension separately, and use 'file' when the base name is empty.",
+   "group": "workshop-names",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-3-file-names-mangled.png"
+  },
+  {
+   "title": "A mixed-script plugin name silently gets a tag such as <$user-2024/>",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "'Мои книги 2024' gets the tag user-2024 without the Latin-name box. The plain name 'Plugin' does show the box although it is already Latin.",
+   "proof": "Ran slugify in node: 'Мои книги 2024' gives 2024 (no box); 'Plugin' equals the empty fallback (box). The screenshot shows <$user-2024/> in Settings.",
+   "where": "src/wiki/plugins/tiddly-workshop/page.tsx:578",
+   "fix": "Show the box when the name has no a-z after NFKD or has non-Latin letters, instead of comparing with the fallback slug.",
+   "group": "workshop-names",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-3-mixed-name-tag-2024.png"
+  },
+  {
+   "title": "With 'UI kit' off, workshop plugins stop working but still say On",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Turning off UI kit leaves 'Undefined widget' in notes and on the plugin page, while the Workshop and Settings show the plugin as on. Nothing connects the two.",
+   "proof": "Opened the screenshot showing the error in a note and on the page, and checked the code: the module defines no widget without the kit, and hasKit() only blocks Turn on.",
+   "where": "src/wiki/plugins/tiddly-workshop/pack.ts:73-76; drafts.ts status; turn-on.tsx labels",
+   "fix": "Show 'Needs UI kit' as the status when hasKit() is false, and say in the UI kit description that Workshop plugins need it.",
+   "group": "kit-status",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/ux-3-uikit-off-note.png"
+  },
+  {
+   "title": "A deleted plugin's code, files and sample notes stay in the history database",
+   "kind": "security",
+   "severity": "low",
+   "problem": "Each draft autosave stores a full snapshot, including files, in tiddly.db (up to ten). Delete says it removes code, files and sample notes, but these rows stay and no screen shows them. Large files also grow the database about tenfold.",
+   "proof": "Settled in code: tw_put_tiddler and tw_delete_tiddler call insert_snapshot for every title, with no exception for drafts and no purge on delete. The sizes (19 MB after delete for a 1.9 MB file) are the tester's measurement, not repeated.",
+   "where": "src-tauri/src/history.rs:106 (insert_snapshot); src-tauri/src/lib.rs",
+   "fix": "Skip history for titles starting with $:/config/Tiddly/Workshop/ and purge existing rows for the draft on delete.",
+   "group": "draft-history",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": ""
+  },
+  {
+   "title": "A plugin's @keyframes and @font-face names affect the whole app, though the guide says stylesheets apply to the plugin only",
+   "kind": "design",
+   "severity": "low",
+   "problem": "A plugin keyframe named like an app one, such as 'spin', replaces the app's animation. @scope does not limit keyframe or font names.",
+   "proof": "Settled in code and CSS rules: scopeCss only wraps the file in @scope, which does not scope @keyframes or @font-face. The guide says 'to the plugin only'. The tester's measured before and after values were not re-run.",
+   "where": "src/wiki/plugins/tiddly-workshop/pack.ts:38-52; web/docs/reference/plugins/tiddly-workshop.md:48",
+   "fix": "Add one sentence to the guide: names in @keyframes and @font-face are shared with the app, so give them your own; use :scope, not :root.",
+   "group": "workshop-guide",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": ""
+  },
+  {
+   "title": "Green strings on the current code line are under 4.5:1 in the light theme",
+   "kind": "design",
+   "severity": "low",
+   "problem": "String text on the active line has a contrast of 4.33:1 at 13px.",
+   "proof": "Recomputed #2f7d5b on rgb(244,238,229): 4.33. The editor uses var(--success) for strings.",
+   "where": "src/wiki/plugins/tiddly-workshop/editor.tsx:34",
+   "fix": "Use color-mix(in srgb, var(--success) 88%, var(--foreground)) for strings.",
+   "group": "editor-contrast",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-3-green-active-line.png"
+  }
+ ],
+ "unconfirmed": [
+  {
+   "title": "My plugin shows a blank pane and nothing says why",
+   "kind": "ux",
+   "severity": "medium",
+   "steps": "Workshop, create 'Reading list'. Replace the code with: export default function Books() { <p>hi</p>; } (the return is forgotten). Wait 2 s. The same happens with wiki.filter('[tag[book]]') in lower case. User's question: is it still loading, broken, or did it work?",
+   "evidence": "Preview body text is \"\". The Console is \"\", there is no alert, and 'Turn on' is enabled. The lower-case filter gave the same result.",
+   "where": "src/wiki/plugins/tiddly-workshop/frame.ts:189 (widget.render, with no check for empty output)",
+   "fix": "After a render that did not fail, if the page has no text and no element with a size (check again after effects run), show a muted line in the preview: 'Your plugin ran but shows nothing. Check that it returns something.'",
+   "screenshot": "shots/ux-4-blank-no-return.png",
+   "unconfirmed": true
+  },
+  {
+   "title": "The note my plugin saved is not under 'Sample notes', and it disappears when I edit a sample note",
+   "kind": "ux",
+   "severity": "medium",
+   "steps": "Use code with a button that calls wiki.save({title:'Ulysses',tags:'Book'}) and lists [tag[Book]]. Click the button in the preview, then open 'Sample notes'. Then add or change any sample note. User's question: did my plugin save it, and which notes does the preview have?",
+   "evidence": "The preview lists Dune, Emma, Ulysses and the Console says 'Saved “Ulysses”.'. The tab says 'The preview sees only these notes' and lists only Dune, Emma, Buy milk. After I added a sample note, the preview was back to Dune, Emma and Ulysses was gone, with no message.",
+   "where": "src/wiki/plugins/tiddly-workshop/panels.tsx:96; src/wiki/plugins/tiddly-workshop/preview.ts:205 (a change to the sample notes resets the preview)",
+   "fix": "Change the line to: 'The preview starts with these notes. Notes your plugin saves are not listed here, and a change here or Reset notes removes them.'",
+   "screenshot": "shots/ux-4-saved-note-not-in-samples.png",
+   "unconfirmed": true
+  },
+  {
+   "title": "After I change the code, the banner still says the plugin is on, next to an 'Update' button",
+   "kind": "ux",
+   "severity": "low",
+   "steps": "Turn on a plugin. After the reload, do not click 'Got it'. Change the code. User's question: is my change live or not?",
+   "evidence": "The header button reads 'Update'. Directly below it the banner still reads 'Reading list is on. Open it from the sidebar. To show it inside a note, write <$user-reading-list/>' while the preview shows the new, not yet installed version.",
+   "where": "src/wiki/plugins/tiddly-workshop/page.tsx:407",
+   "fix": "Render the banner only while the status is 'on': isWelcome && store.status(draft) === \"on\".",
+   "screenshot": "shots/ux-4-stale-on-notice.png",
+   "unconfirmed": true
+  },
+  {
+   "title": "'Update' asks me the same thing as the first time and never says it updated",
+   "kind": "ux",
+   "severity": "low",
+   "steps": "Turn on a plugin, change its code, click 'Update', then 'Approve and reload'. User's question: am I installing a second copy, and did the update happen?",
+   "evidence": "The dialog is titled 'Review Reading list' with the first-install text, including 'Approve it only if you trust where it came from'. It has no word about an update. After the reload the banner says 'Reading list is on.', the same as after the first install.",
+   "where": "src/PluginReviewDialog.tsx:112; src/wiki/plugins/tiddly-workshop/page.tsx:409",
+   "fix": "When an earlier approval exists for this plugin title, title the dialog 'Review the update to {name}'. After an update, have the banner say '{name} is updated.'",
+   "screenshot": "shots/ux-4-update-dialog.png",
+   "unconfirmed": true
+  },
+  {
+   "title": "'Turn on “UI kit” in Settings' is shown next to a tab that is also called Settings",
+   "kind": "ux",
+   "severity": "low",
+   "steps": "Turn 'UI kit' off in the app's Settings. In Workshop create a plugin and open its 'Settings' tab. User's question: which Settings? I am looking at Settings and there is no UI kit here.",
+   "evidence": "The header reads 'The UI kit is off, and plugins need it. Turn on “UI kit” in Settings.' The open workshop tab 'Settings' has only Name, Description, Attributes and Show in the sidebar. The app's Settings entry is at the bottom of the sidebar.",
+   "where": "src/wiki/plugins/tiddly-workshop/page.tsx:287; src/wiki/plugins/tiddly-workshop/page.tsx:184",
+   "fix": "Say 'Turn on “UI kit” in the app’s Settings, under Plugins.' Or rename the workshop tab to 'Details'.",
+   "screenshot": "shots/ux-4-which-settings.png",
+   "unconfirmed": true
+  },
+  {
+   "title": "I rename my plugin, but the tag to write in notes keeps the old name, with no word why",
+   "kind": "ux",
+   "severity": "low",
+   "steps": "Create 'Reading list'. In the workshop Settings tab change Name to 'Shopping helper'. User's question: is this tag out of date, and which one do I type?",
+   "evidence": "The header and list show 'Shopping helper', but the same tab says 'To show it inside a note, write <$user-reading-list/>'.",
+   "where": "src/wiki/plugins/tiddly-workshop/panels.tsx:176",
+   "fix": "When slugify(name) differs from the slug, add: 'The tag keeps the first name, so notes that use it keep working.'",
+   "screenshot": "shots/ux-4-renamed-old-tag.png",
+   "unconfirmed": true
+  },
+  {
+   "title": "I cannot find how to share or back up my plugin",
+   "kind": "docs",
+   "severity": "low",
+   "steps": "Finish a plugin and look for Export or Share in the Workshop list, the plugin's header, its tabs and the guide. User's question: how do I give this to someone or move it to another wiki?",
+   "evidence": "The workshop and tiddly-workshop.md have no export or share wording. 'Publish' and 'Export' exist only in the app's Settings > Plugins > Installed plugins, at the bottom below all built-in plugins, and the plugin is listed there after it is turned on.",
+   "where": "web/docs/reference/plugins/tiddly-workshop.md (section 'Turn it on'); src/wiki/plugins/tiddly-workshop/page.tsx:409",
+   "fix": "Add to the guide and to the 'is on' banner: 'To share it, open Settings, Plugins, Installed plugins, and select Export.'",
+   "screenshot": "shots/ux-4-export-only-in-settings.png",
+   "unconfirmed": true
+  },
+  {
+   "title": "On a phone, 'Turn on' drops onto a row of its own",
+   "kind": "design",
+   "severity": "low",
+   "steps": "Set the window to 390 x 844 and open a draft in the Workshop.",
+   "evidence": "The header takes three rows: the name, then 'All plugins / Reset notes / Restart preview', then 'Turn on' alone at the far left. This uses height that the small preview (149 px measured) needs. Once the status is 'On', the header fits two rows.",
+   "where": "src/wiki/plugins/tiddly-workshop/page.tsx:366",
+   "fix": "Below the md breakpoint, put the main button on the name row (order it with the h2), or shorten 'Restart preview' to 'Restart' so that the four controls fit one row.",
+   "screenshot": "shots/ux-4-phone-header.png",
+   "unconfirmed": true
+  },
+  {
+   "title": "Clicking 'Workshop' in the sidebar does nothing while a plugin is open",
+   "kind": "ux",
+   "severity": "low",
+   "steps": "Open a draft in the Workshop, then click 'Workshop' in the sidebar to get back to the plugin list. User's question: did my click register, and where is the list?",
+   "evidence": "After the click and 1.2 s the code editor was still open (count 1). The only way back to the list is the 'All plugins' text button.",
+   "where": "src/wiki/template-src/tiddly-shell.tsx:1685; src/wiki/plugins/tiddly-workshop/page.tsx:540",
+   "fix": "When the Workshop entry is clicked while it is already the active view, send an event that makes WorkshopPage call setOpen(null), after the draft is flushed.",
+   "screenshot": "none",
+   "unconfirmed": true
+  },
+  {
+   "title": "A normal web link in my turned-on plugin replaces the whole app with the web page",
+   "kind": "broken",
+   "severity": "high",
+   "steps": "1. Workshop, new plugin, code: export default function P() { return <p>Cover from <a href=\"https://books.invalid/dune\">the publisher</a></p>; } (books.invalid was answered by a local stub page). 2. Click the link in the preview. 3. Turn on, approve, open the plugin from the sidebar, click the link.",
+   "evidence": "In the preview the pane only says 'The preview stopped. Your code is saved.' and does not mention the link. Turned on, the wiki frame navigates to the page. The page then had only the two frames http://tiddly.localhost/ and https://books.invalid/dune, the stub filled the whole 1280x800 window with no way back, and the shell threw a SecurityError setting __TW_TAURI_BRIDGE__. The cause overlaps the known item 'A note can replace the desktop wiki view with a remote page'. The new part is that an ordinary author link triggers it. The test bed has no CSP; tauri.conf.json has csp null. On tiddly.app, frame-src 'self' would block the page (not tested).",
+   "where": "src/wiki/plugins/tiddly-ui/widget.tsx:122 (the plugin's root element lets links navigate the frame)",
+   "fix": "On the plugin's root element, intercept clicks on a[href] with an http(s) address: preventDefault and ask the shell to open it in the system browser, as 'tiddly:open-workshop-guide' does. In the preview, write a console line instead: 'Opens <address> in your browser. The preview stays on this plugin.'",
+   "screenshot": "shots/chaos-4-link-leaves-wiki.png",
+   "unconfirmed": true
+  },
+  {
+   "title": "My stylesheet does not apply inside my plugin's dialog",
+   "kind": "broken",
+   "severity": "medium",
+   "steps": "1. New plugin. Files: add st.css containing .mine { color: rgb(255,0,0); border: 4px solid red; padding: 12px; }. 2. Code: one <p className=\"mine\"> in the page and one inside <Dialog><DialogTrigger asChild><Button>Details</Button></DialogTrigger><DialogContent><DialogTitle>Dune</DialogTitle><p className=\"mine\">...</p></DialogContent></Dialog> (imports from \"tiddly\"). 3. Click Details in the preview. 4. Turn on, open the plugin page, click Details.",
+   "evidence": "Computed style in the preview and when turned on was the same. Outside the dialog: color rgb(255,0,0), border 4px. Inside the dialog: rgb(29,28,46), border 0px. No error or warning. The dialog is portalled to the body, outside the @scope root. Popover uses the same kind of Portal (read in code, not run).",
+   "where": "src/wiki/plugins/tiddly-workshop/pack.ts:52",
+   "fix": "Have the kit's widget() give DialogContent and PopoverContent a portal container that carries the same data-plugin-assets attribute (a div under body), so the scoped rules match. Until then, add to the guide under 'Add files': 'Stylesheets do not reach dialogs and popovers.'",
+   "screenshot": "shots/chaos-4-dialog-css.png",
+   "unconfirmed": true
+  },
+  {
+   "title": "Sample notes have no dates and I cannot give them fields, so a plugin that uses either shows nothing in the preview",
+   "kind": "ux",
+   "severity": "medium",
+   "steps": "1. New plugin with console.log(wiki.filter(\"[tag[Book]days:modified[-7]]\")), console.log(wiki.filter(\"[tag[Book]!sort[created]]\")) and console.log(Object.keys(wiki.get(\"Dune\"))). 2. Look at the console and at the Sample notes tab.",
+   "evidence": "Console: 'modified last 7 days []', 'newest first [\"Dune\",\"Emma\"]' (no created date to sort by), 'fields of Dune title,tags,text'. The Sample notes tab offers only Title, Tags and Text. A 'recent notes' or 'books by author field' plugin cannot be tried before it runs on the real notes.",
+   "where": "src/wiki/plugins/tiddly-workshop/preview.ts:79",
+   "fix": "In previewMessage, give each sample note created and modified set to now, in TiddlyWiki date form: notes...map(note => ({ created: stamp, modified: stamp, ...note })). Add to the guide: 'Sample notes have a title, tags and text only.' A 'Fields' box per sample note is the larger step.",
+   "screenshot": "shots/chaos-4-sample-notes-no-fields.png",
+   "unconfirmed": true
+  },
+  {
+   "title": "Opening the Files tab of an imported or hand-made plugin can blow up the whole workshop",
+   "kind": "crash",
+   "severity": "low",
+   "steps": "1. Put a pack $:/plugins/user/shelf in the wiki with source.jsx and an assets/data.txt tiddler that has no \"type\" field (written here with tw_put_tiddler, as an import or agent could). 2. Workshop, Edit Shelf, select Files.",
+   "evidence": "TiddlyWiki's red 'Internal JavaScript Error ... Uncaught TypeError: Cannot read properties of undefined (reading 'startsWith')'. The workshop section is gone (locator count 0). It was reproduced on two runs.",
+   "where": "src/wiki/plugins/tiddly-workshop/pack.ts:160 (used by panels.tsx:30 isImage)",
+   "fix": "In readWorkshopPack: .map(([title, value]) => ({ name: title.slice(prefix.length), type: String(value?.type ?? \"text/plain\"), text: String(value?.text ?? \"\") }))",
+   "screenshot": "shots/chaos-4-pack-asset-blank.png",
+   "unconfirmed": true
+  },
+  {
+   "title": "Pressing Tab on a code suggestion indents the line instead of taking the suggestion",
+   "kind": "ux",
+   "severity": "medium",
+   "steps": "Turn on the Workshop, create a plugin, clear the code. Type `const books = [];`, press Enter, type `bo`. When the suggestion `books` shows, press Tab.",
+   "evidence": "The suggestion list closes and the line reads `  bo` (two spaces added before what was typed). The lines read back as [\"const books = [];\",\"  bo\"]. Enter is the only key that accepts.",
+   "where": "src/wiki/plugins/tiddly-workshop/editor.tsx:109",
+   "fix": "Import acceptCompletion from @codemirror/autocomplete and put `{ key: \"Tab\", run: acceptCompletion }` in the keymap before indentWithTab. It returns false when no list is open, so Tab still indents then.",
+   "screenshot": "shots/design-4-tab-after.png",
+   "unconfirmed": true
+  },
+  {
+   "title": "The code suggestion list looks like a different app: square corners, no shadow, another typeface",
+   "kind": "design",
+   "severity": "low",
+   "steps": "Open a plugin, go to line 3 of the starter code and type `co`.",
+   "evidence": "Computed on .cm-tooltip-autocomplete: border-radius 0px, box-shadow none, list font `monospace` (the editor itself uses the app's --font-mono), 13px, rows 17.6px high. Every other popup and control here is rounded.",
+   "where": "src/wiki/plugins/tiddly-workshop/editor.tsx:47",
+   "fix": "In `look` add \"& .cm-tooltip\": { borderRadius: \"var(--radius-md, 8px)\", boxShadow: \"0 4px 12px rgb(0 0 0 / 0.1)\", overflow: \"hidden\" }, \"& .cm-tooltip.cm-tooltip-autocomplete > ul\": { fontFamily: \"var(--font-mono, monospace)\", padding: \"4px\" }, \"& .cm-tooltip-autocomplete > ul > li\": { padding: \"3px 8px\", borderRadius: \"4px\" }. Now: radius 0, no shadow, monospace, rows 17.6px. After: radius 8px, soft shadow, DM Mono, rows about 24px.",
+   "screenshot": "shots/design-4-complete-square.png",
+   "unconfirmed": true
+  },
+  {
+   "title": "Wrapped code lines start again at the left edge, so the nesting of my JSX is lost",
+   "kind": "design",
+   "severity": "low",
+   "steps": "At a 1024x700 window, paste a component with an indented `<li key={title} className=\"...\" onClick={...}>` line into the editor.",
+   "evidence": "Continuation rows of line 6, indented 10 spaces, start in column 0, to the left of their parents <ul> and <div>. All its visual rows begin at the same x (296). This is separate from the starter code wrapping at all.",
+   "where": "src/wiki/plugins/tiddly-workshop/editor.tsx:106",
+   "fix": "Keep lineWrapping and add a small line-decoration extension that gives each line with n leading spaces `padding-left: calc(6px + (n + 2)ch); text-indent: -(n + 2)ch`, so wrapped rows hang two characters inside their own indent (now: 0ch).",
+   "screenshot": "shots/design-4-wrap-indent.png",
+   "unconfirmed": true
+  },
+  {
+   "title": "Clicking a plugin's name in the list does nothing; only the small Edit button opens it",
+   "kind": "ux",
+   "severity": "low",
+   "steps": "Create two or three plugins, go to All plugins, click or double-click a plugin's name or the empty part of its row.",
+   "evidence": "Nothing opens after a click or a double-click (no All plugins header appears). The row's cursor is `auto` and it has no hover state. In All tiddlers, the stable list, the note's title is itself the button that opens it (all-view.tsx:113).",
+   "where": "src/wiki/plugins/tiddly-workshop/page.tsx:627",
+   "fix": "Make the name and description block a button that does setOpen(draft): `<button className=\"min-w-0 flex-1 cursor-pointer rounded-md px-1 text-left focus-visible:ring-2 focus-visible:ring-ring\">`, give the li `hover:bg-accent/50`, and keep Edit and Delete as they are.",
+   "screenshot": "shots/design-4-list-rtl.png",
+   "unconfirmed": true
+  },
+  {
+   "title": "In the console, a warning, an error and a normal message differ only by text colour",
+   "kind": "ux",
+   "severity": "low",
+   "steps": "Use this code: console.log(\"saved 3 books\"); console.warn(\"no author on Emma\"); console.error(\"could not sort\"); console.info(\"ready\"); then export default function P(){return <p>Hello</p>}. Look at the Console.",
+   "evidence": "The four lines have the same weight, with no icon, word or background: log and info rgb(29,28,46), warn rgb(212,149,42), error rgb(179,65,46). Someone who does not see red and amber apart, or a screen reader, cannot tell which is which. This is separate from the known low contrast of warnings.",
+   "where": "src/wiki/plugins/tiddly-workshop/panels.tsx:212",
+   "fix": "Before warn lines show lucide TriangleAlert, and before error lines CircleX (size-3, mr-1.5, aria-hidden), each with an sr-only \"Warning: \" or \"Error: \". Reserve the same 18px on log lines so the text stays aligned.",
+   "screenshot": "shots/design-4-console-levels.png",
+   "unconfirmed": true
+  }
+ ],
+ "dropped": [
+  {
+   "title": "Duplicates: crash-still-offers-Turn-on (3), large files (2), network (2), sidebar link (2), preview size (2), focus lost (2), Remove without undo (2), Reset notes wording (2), close/quit and wiki switch (2)",
+   "why": "Merged into one entry each."
+  },
+  {
+   "title": "Endless chain of promises freezes the app",
+   "why": "Contrived code that no synchronous check can stop; the guide already says some code can freeze the app. The renderer crash was not repeated."
+  },
+  {
+   "title": "Same plugin opened twice says 'did not finish' and 'another window'",
+   "why": "Seen again, but it needs the workshop widget embedded a second time; the conflict warning works and nothing is lost."
+  },
+  {
+   "title": "Exports show the raw tag or ':::' fences",
+   "why": "Seen again, but known.md already plans it: the export pull request that unwraps divs and the one that renders Markdown notes with TiddlyWiki first."
+  },
+  {
+   "title": "A typo reports the next line with 'Unexpected token'",
+   "why": "Normal parser behaviour; the reported place is where parsing fails."
+  },
+  {
+   "title": "A runtime error names a line that the editor does not mark",
+   "why": "A new feature; the console already gives the line."
+  },
+  {
+   "title": "Header buttons shift when the disabled reason appears",
+   "why": "Cosmetic reflow; the reason text itself is covered by the Turn on reason entry."
+  },
+  {
+   "title": "Console text is 10 px",
+   "why": "It is the size that text-xs has throughout the wiki UI, not specific to this plugin. The warning contrast is kept."
+  },
+  {
+   "title": "No filled primary button",
+   "why": "The house rule says at most one filled button per view, not that there must be one."
+  },
+  {
+   "title": "The starter code wraps on a laptop",
+   "why": "Taste; the editor wraps long lines by design."
+  },
+  {
+   "title": "The first screen does not say what a plugin does",
+   "why": "Copy preference; it says what to do, links the guide, and creating a plugin gives a working example."
+  },
+  {
+   "title": "The preview takes about 3 s to start on each open",
+   "why": "Measured only in headless Chromium on a shared machine; a fresh frame per draft is a deliberate isolation and recovery design, and the fix is a redesign."
+  },
+  {
+   "title": "People who never turn the workshop on still download it",
+   "why": "All preview plugins are compiled in by design, and no small fix was proposed."
+  },
+  {
+   "title": "Delete says notes will stop showing the plugin, but they keep running it",
+   "why": "Duplicate, merged into the deleted-plugin-keeps-running finding."
+  },
+  {
+   "title": "A plugin with a typo opens to an empty preview that says 'last version that worked'",
+   "why": "Duplicate, merged with the blank-preview finding."
+  },
+  {
+   "title": "Deleting a draft also deletes a plugin of the same name / Update overwrites another plugin",
+   "why": "Both real; merged into one finding with one cause and one fix."
+  },
+  {
+   "title": "The bar hides the bottom of my plugin and I cannot scroll it into view",
+   "why": "Kept only the covering strip as low; the scrolling part is a larger defect listed on its own (the preview never scrolls)."
+  },
+  {
+   "title": "Find in the code editor looks like it belongs to another app",
+   "why": "Taste: it is the editor library's stock panel and it works."
+  },
+  {
+   "title": "Find and replace has tiny controls (duplicate)",
+   "why": "Same stock panel; styling preference, nothing fails."
+  },
+  {
+   "title": "Switching the theme resets the preview",
+   "why": "A theme change re-runs the plugin as any edit does; the stale theme while the code has a syntax error is momentary and trivial."
+  },
+  {
+   "title": "Sample note boxes have no labels once filled",
+   "why": "Taste; the fields have placeholders and accessible names. The tag syntax hint is in the sample-notes finding."
+  },
+  {
+   "title": "Refused-file errors cannot be dismissed",
+   "why": "Taste: the messages are correct and are replaced on the next add."
+  },
+  {
+   "title": "A black icon is invisible in the Files list in the dark theme",
+   "why": "A thumbnail of the user's own artwork on the dark ground; the file name is shown and nothing fails."
+  },
+  {
+   "title": "Plugin rows do not react to the pointer and long names are cut on a phone",
+   "why": "Taste: rows are not controls (Edit is), and truncating a 74-character name is ordinary."
+  },
+  {
+   "title": "The workshop tabs have no hover state",
+   "why": "Taste, and it is the shared UI kit, not this plugin."
+  },
+  {
+   "title": "Files I drop on a note go into my plugin instead of being imported (tech copy)",
+   "why": "Duplicate of the drop finding, merged."
+  },
+  {
+   "title": "A PNG or JSON file with an emoji-only name is refused",
+   "why": "Merged into the file-name finding."
+  },
+  {
+   "title": "On my plugin's own page, 'Edit' warns me off and opens raw wikitext",
+   "why": "Merged into the plugin-page menu finding. The warning is TiddlyWiki's intended protection, and an Edit in Workshop button is a new feature."
+  },
+  {
+   "title": "After I switch the Workshop off, my plugin keeps running and I have no way to delete it",
+   "why": "Switching off the authoring tool is not meant to uninstall. The card has a switch, turning the Workshop back on restores Delete, and a Remove action is a new feature."
+  },
+  {
+   "title": "Turning my own unchanged plugin back on asks me to review it again",
+   "why": "Turn on always goes through the review dialog by design. It costs one extra click and errs on the safe side."
+  },
+  {
+   "title": "The list says 'Needs review' but the button says 'Turn on'",
+   "why": "Wording preference. Turn on opens the review."
+  },
+  {
+   "title": "The Console is an unexplained blank box",
+   "why": "Taste. The box is labelled Console and the guide explains it."
+  },
+  {
+   "title": "The preview shows phone-size text",
+   "why": "Expected responsive behaviour in a narrower pane (13.5px against 11.8px). Changing the shared kit inputs is not justified by this."
+  },
+  {
+   "title": "A half-typed preview attribute shows raw code with no error",
+   "why": "A temporary mid-typing state that shows exactly what is wrong. The attributes are not shipped with the plugin, so Turn on is rightly enabled."
+  },
+  {
+   "title": "The workshop's first page has no title",
+   "why": "Consistency taste. The app header already says Plugin workshop."
+  },
+  {
+   "title": "Turn on gives no sign that it is working",
+   "why": "Only seen with a simulated 3 s disk delay. The second click writes the same pack again and does no harm."
+  },
+  {
+   "title": "File names jump left and right in the Files list",
+   "why": "Cosmetic alignment with no effect on use."
+  },
+  {
+   "title": "The conflict buttons do not say the other version is thrown away",
+   "why": "Wording preference. 'Use that version' and 'Keep my version' are clear choices."
+  },
+  {
+   "title": "Status badges all look the same",
+   "why": "Taste. Each badge states its status in words."
+  },
+  {
+   "title": "A long one-word name cuts off the tag",
+   "why": "Contrived input (an 80-character word with no spaces)."
+  },
+  {
+   "title": "Tab focus looks different from other controls",
+   "why": "Focus is visible. A different outline style is taste."
+  }
+ ],
+ "notes": [
+  {
+   "good": "The create step is one field and one button, and it opens a working, live example at once. An unclosed tag gives a plain message with the line marked, and the preview keeps the last version that worked. A render error and an endless loop show clear text with the line, and the loop blocks Turn on with its reason. The review dialog defaults focus to 'Not now'. Delete asks first and says what is lost and that notes using an enabled plugin stop showing it. A rejected file type names the accepted types. After approval the app returns to the plugin and says how to use it. The empty list page and the error states fit at 390 px.",
+   "unseen": "Not reached: dark theme; macOS/WebKit and real phones (Chromium only); the web build on tiddly.app; drag and drop of files (only the file picker); the 'preview stopped' and 'paused' states; the two-window conflict notices and the 'another version was installed' notice; safe mode; the UI-kit-off state; Publish and Export of a workshop plugin; turning a user plugin off and on from Settings. The guide was read from the repository source, not the live site. Driver scripts are in /tmp/qa-kit/out/workshop/ux1."
+  },
+  {
+   "good": "These held in the runs:\n- The starter plugin runs in the preview at once.\n- Turn on, Approve and reload returns to the plugin with 'On'.\n- while(true) is stopped, and 'Turn on' is disabled with a reason. Deep recursion and setState during render give readable errors and the app stays responsive.\n- The preview sees only the sample notes. It gets no bridge and no top window, and its forged review and close messages are ignored.\n- Names with quotes, brackets, wikitext characters, Japanese and 80 characters create safe file names.\n- Deleting a turned-on plugin removes the draft, pack and approval from disk, and nothing loads after a reload.\n- A description with a trailing space did not trigger a false 'another version' notice.\n- Leaving the view while typing kept the text.\n- Two editors of one plugin warn instead of overwriting silently, and deletion elsewhere is announced.",
+   "unseen": "Not reached:\n- The stable plugins (search, tags, trash, history, inbox, journal, calendar, reminders, dashboard, graph, outline, PDF, drawings, export, Zettelkasten) were not run one by one against Workshop. I only used the command palette and sidebar navigation with a draft open.\n- Turning the preview off and on again in Settings.\n- Importing a hand-made or agent-made pack, and the 'Another version was installed' notice.\n- A real drag and drop of files.\n- A plugin that stops the wiki at boot (safe mode).\n- Native second windows, quitting the real Tauri app (including whether a quit within 10 s leaves the preview 'paused'), macOS or WebKit, phones and tiddly.app.\n- Publishing a wiki that has drafts. Known.md already covers $:/config being published.\n\nAll runs were in Chromium with the real shell and Rust core. Scripts are in /tmp/qa-kit/out/workshop/chaos-1."
+  },
+  {
+   "good": "Both themes hold for body text: muted text is 5.31:1 and error red 5.12:1 on paper, and the dark editor, console and error line are clear. Syntax errors are excellent: a plain sentence with the line and the fix, a red line in the editor, and 'Showing the last version that worked'. The loop guard stops while(true) with a clear message. Long console lines wrap, long names and descriptions truncate in the list and header, and the drop overlay is clear. The UI is built from the shared kit, with visible focus rings. The workshop adds no animation of its own beyond the kit's 150 ms button colour transition.",
+   "unseen": "Not reached: the 'changed in another window', 'deleted' and 'another version installed' notices; the paused and 'preview stopped' covers; the Files list with real assets and its file errors; drag and drop in the desktop app; hover and press states on each control; reduced motion measured in the browser; dark theme of the list and dialog; macOS WebKit and real phones (all runs were Chromium on Linux). The guide link was not followed."
+  },
+  {
+   "good": "Measured in Chromium with the real shell and Rust core:\n- No leaks after 30 open and close cycles: DOM nodes 572 to 572, JS listeners 1340 to 1340, window/document listener counts identical, heap 143 to 145 MB.\n- No idle cost: 0 new timers and 0 bridge commands in 5 s on the list and in an open workspace, including inside the preview frame.\n- The preview sandbox held: no bridge, and access to the shell and to the real wiki's $tw was blocked. It saw only sample notes.\n- The approval gate held: a changed pack did not load until it was approved, and the review dialog warned and asked for a trust tick.\n- A note created by a plugin's wiki.save with Markdown storage on was written as a plain .md file ('- one', '**bold**').\n- With the preview off, the user's plugin still renders in wikitext and Markdown notes, and drafts stay on disk.\n- <$user-books/> and <$user-books.Shelf/> both render in Markdown notes.\nFrom code: note count matters little, because the list does two passes over titles and the preview never reads real notes.",
+   "unseen": "- No runs with 100, 1,000 or 10,000 notes. The scaling statement comes from the code.\n- Not tested in the Tauri webview, WebKit, phones or the built web app, so whether the sandboxed frame gets Tauri internals there is unknown. The test bed injects a stub into every frame, so its 'tauri object' line means nothing.\n- Desktop file drop onto the workshop and the real import dropzone were not driven. Imports were simulated with tiddler files or $tw.wiki.addTiddler.\n- The CSS escape was not checked after approval.\n- HTML, LaTeX, EPUB and ODT export were not checked.\n- Publishing a workshop plugin to the registry was not exercised.\n- Drafts in published sites are already covered by the known $:/config item and were not rechecked.\n- preview-preload note navigation was left out, as instructed.\nScripts are in /tmp/qa-kit/out/workshop/tech-1."
+  },
+  {
+   "good": "Measured and held: the widget written as the banner says works in both Markdown and wikitext notes. Messages for empty code, a missing default export and an unavailable package (lodash) are plain and say what to do. Render and click errors reach the console with a line number, and wiki.save is logged as 'Saved \\\"New book\\\"'. Rejected files get one clear sentence each (wrong type, over 2 MB). Clicking a title in the preview says why nothing opened. Escape then Tab leaves the editor without closing the view. Ctrl+F then Escape closes only the find panel. The delete dialog focuses Cancel. A plugin switched off in Settings shows 'Off' in the workshop list.",
+   "unseen": "Chromium only: nothing on macOS WebKit, a real phone or a screen reader. tiddly.app web build not run. Not reached: import/export round trip and Publish of a workshop plugin, rename after turning on, dark theme (covered in round 1), the loading state on a large wiki, drag and drop from the desktop, a full keyboard-only pass of the Files and Sample notes tabs, and re-enabling a switched-off plugin with Turn on (the code at usePluginTools.tsx clears the Disabled flag; not run)."
+  },
+  {
+   "good": "Both themes keep the editor's syntax colours, selection, autocomplete list and search matches readable. Long plugin names fit the desktop header. Module and syntax errors name the line and mark it in red in both themes. Unsupported and oversized files are refused with a named reason. Drag over the editor shows a clear dashed drop target and adds the file. The review dialog after Turn on is clear, and the app returns to the plugin with a 'is on' notice that says where to find it. The plugin list fits 390 px with large buttons. The workshop's own code adds no decorative animation.",
+   "unseen": "macOS WebKit and real phones or touch (everything was Chromium at 1280x800, plus the list only at 390 px). Desktop drag and drop through the Tauri shell. tiddly.app. Screen readers. Reduced motion was not measured (the workshop itself adds no animation; the dialog comes from the shared kit). The update flow and the 'another version installed' and 'changed in another window' notices. 200% zoom was not repeated because it is already known."
+  },
+  {
+   "good": "These held in the real shell with the real Rust core:\n- A double click on Turn on gave one review dialog, and approving it worked.\n- Turning a plugin off in Settings showed 'Off' in the workshop, and Turn on opened the review again.\n- Number and boolean values in fields other than text saved as strings without blocking later saves.\n- A widget line with an attribute survived editing in a wikitext note and in a Markdown note. Typing <$user-reading-list/> into a new note rendered the widget.\n- Editing a plugin page through the note menu asks 'Edit anyway?' first.\n- Ctrl+K from the code editor opened the palette and left the code unchanged, and a search for the code text found no draft.\n- The compiler accepted arrow, class, memo and 'export { A as default }' exports.\nScripts are in /tmp/qa-kit/out/workshop/chaos-2.",
+   "unseen": "- Two real windows or tabs: the outside change was simulated by writing the draft tiddler in the wiki.\n- Sync merging two offline edits of one draft. Drafts sync as one line of JSON and the text merge was not exercised.\n- tiddly.app (web) and the desktop WebView.\n- Backup export and re-import of drafts.\n- The preview switched off and on in Settings.\n- Quit in the middle of a turn-on.\n- PDF, drawings, calendar, graph and Zettelkasten on workshop content beyond the plugin page's note menu.\n- On a plugin page, 'Move to trash' and 'Mark done' did nothing visible. This looks like general behaviour for plugin-owned pages, so I did not report it."
+  },
+  {
+   "good": "Measured, with the preview on, in the built app over the real Rust core.\n- With 100 and 1,000 notes, five typing pauses in the editor made exactly 5 tw_put_tiddler calls (one per pause) and no other bridge calls, with no long tasks. Ten seconds idle with the workshop open: 0 bridge calls, 0 long tasks.\n- 30 edits and then 30 preview restarts: heap 289 to 292 MB, event listeners flat at 2972, preview DOM 195 elements and 2 style tags throughout, 3 frames. DOM nodes rose from 1032 to 2939 during the edits and then stayed flat.\n- A plugin that logs 100, 1,000 or 10,000 lines during render did not trigger the 'preview stopped' screen. The longest freeze was under 1 s.\n- From code: the shell's plugin-review and preview-result listeners check the source window, so the preview frame cannot open the review dialog by posting to them. Console text from the preview renders as text only.",
+   "unseen": "- 10,000 notes: the test bed did not finish loading the wiki, so nothing was measured at that size.\n- The macOS Tauri webview (whether IPC reaches a sandboxed frame), the tiddly.app CSP headers and a real desktop drop were not run.\n- Markdown, Word and PDF export were covered by round 1 and not rerun.\n- Start-up cost with the preview off was not measured again, since it is already listed.\n- The 30,000-line log run ended without a result (likely the loop guard stopping the loop, not confirmed), so it is not reported."
+  },
+  {
+   "good": "Turning a plugin off in Settings shows 'Off' in the Workshop list, and approving from the Workshop turns it back on. The Review dialog focuses 'Not now' and says in plain words what the plugin can do. Sample notes states clearly that your own notes stay out of the preview. After approval the app comes back to the plugin with a notice naming its tag. The drag overlay does say 'Drop to add to the plugin' before the drop. At 390 px the tabs, notice and header wrap without overlapping.",
+   "unseen": "macOS/WebKit and real phones: everything ran in Chromium on Linux. File drops used simulated Tauri drag events, not a real system drag, and the tiddly.app web drop path was not tried. Also not run: a full keyboard-only pass of the whole job (focus loss and leaving the editor are already known), dark theme, renaming a turned-on plugin, Export then re-import of a workshop plugin, Publish, the 'changed in another window' and 'Another version was installed' notices, and safe mode. No other new result came from the 390 px pass; its thin preview is already known. Scripts are in /tmp/qa-kit/out/workshop/ux3."
+  },
+  {
+   "good": "These held in Chromium with the real shell and Rust core. A plugin switched off in Settings shows 'Off', and Turn on plus approve turns it on again. Delete removes the draft, the pack, the approval and the disabled flag from disk, and a new plugin with the same name then turns on normally. A plugin embedded in a wikitext note through the editor renders and survives a reload. Typing in that note and pressing the plugin's save button at once kept both edits on disk, and the widget's half-typed input survived typing elsewhere in the note. With the workshop preview switched off and on again, the draft and the turned-on plugin were still there. wiki.save with an empty title is ignored, and a blank title did not leave the syncer stuck.",
+   "unseen": "The native Tauri file drop, macOS WebKit, phones and two real windows. Publish, sync and the web build. Turn on during safe mode. PDF, drawing, graph, dashboard and outline views combined with a plugin, apart from what is listed. A trash or history round trip of a note that a plugin saved."
+  },
+  {
+   "good": "Text contrast measured in both themes on the header, tabs, gutter and code: everything sampled is at least 5.3:1 except the green strings (4.33 to 4.52 in light); dark is 7.5:1 or more. The focus rings on inputs, the switch and the header buttons show once their 150 ms transition ends. The layout holds at 1280x600, 1000x700 and 800x600, with editor, preview and console all visible. Arabic text with an emoji in a plugin name renders correctly in the header and the list. The delete dialog is clear in both themes and puts focus on Cancel. The review dialog has one filled button. Syntax colours, autocomplete and select-all stay readable in dark.",
+   "unseen": "macOS WebKit, real phones and touch; 200% zoom again (already known); reduced-motion emulation (the workshop defines no animation of its own, and the shared Button, Switch and Dialog transitions were not tested under it); hover and press states beyond what earlier rounds reported; the 'Another version was installed' and 'deleted in another window' notices and the paused and stopped overlays were read in code, not rendered in this round; the tiddly.app web build; the guide page's appearance."
+  },
+  {
+   "good": "Measured or seen in the built app with the real Rust core:\n- With Markdown storage on, a wikitext note that holds <$user-books/> (block or inline) stayed wikitext on disk with the tag intact. This held with the plugin on and with it turned off.\n- Deleting a plugin that was off leaves its Disabled tiddler behind, but approving a new plugin of the same name removes it. The new plugin runs and shows its sidebar link.\n- The review dialog for the untouched starter plugin says 'No warning signs found', with no checkbox to click through.\n- The preview wiki's non-system notes are exactly the three sample notes.\n- The list page stays responsive with many drafts. Typing 10 characters in 'New plugin' took 48, 60 and 226 ms with 10, 100 and 1,000 drafts, with no long tasks. Work is linear, one JSON.parse per draft per key.\nFrom code only: the shell's message listeners check the sender, so the preview cannot drive the review dialog or the shell.",
+   "unseen": "- The packaged desktop apps (WebKit on macOS, WebView2 on Windows). The drop finding used simulated Tauri drag events in Chromium.\n- The tiddly.app web build: its CSP, the workshop in the web core, and several tabs.\n- Phones.\n- Publishing a workshop plugin to the registry, and syncing drafts between devices.\n- Speed with 100 or 1,000 sample notes or files in one draft.\n- A note that contains <$tiddly-workshop/> itself, and its export.\n- Idle timers inside the preview's second wiki.\n- I did not repeat the earlier 30-times open and close leak run or the export runs."
+  },
+  {
+   "good": "The starter plugin runs as soon as it is created. Clicking a note in the preview explains itself in the Console ('Opens \\u201cDune\\u201d. The preview stays on this plugin.'), and a save is logged. The guide's JSX example runs as written. Error messages for a missing export, an unknown import, an object child and an undefined component are plain, and runtime errors name the line in the Console. In a new ordinary note (New..., Note), typing <$user-reading-list/> in the editor renders the plugin in place. An installed plugin is listed in Settings under its own name and description. By keyboard, Tab reaches the header buttons, the four tabs, the editor and, after Esc then Tab, the controls inside the preview. At 390 px there is no sideways overflow in the workshop, and the review dialog fits with full-width buttons.",
+   "unseen": "The macOS or Tauri window itself (Chromium only), tiddly.app and the site build of the guide (I read the markdown source), real screen readers, real touch input, 200% zoom, dark theme (covered by earlier rounds), Publish from Settings (it would need a live service), importing an exported plugin into a second wiki, safe mode after a plugin that stops the wiki from starting, and a list with many plugins. Scripts and working files are in /tmp/qa-kit/out/workshop/ux-4."
+  },
+  {
+   "good": "These held in Chromium with the real shell and Rust core:\n- Ctrl+K and Ctrl+N from the code editor work, and the draft file stayed on disk.\n- Double-clicking Turn on opened only one review dialog.\n- Reloading just after a good preview did not leave it paused.\n- 'Not now' on a first Turn on, then Delete, removed both the draft and pack files. So did 'Not now' on an Update, then Delete, and nothing came back after a reload.\n- A plugin embedded in a wikitext note renders in the read view. Typing in its input and pressing Backspace or Delete left the note's text on disk unchanged.\n- wiki.save from that plugin changed only the field or text it was given.\n- 3,000 console lines, 8,000 console lines, and a 20,000-pass logging loop (stopped by the loop guard) did not freeze the app for more than about 1.3 s.\n- localStorage works in the preview through the in-memory stand-in.",
+   "unseen": "I did not reach:\n- The desktop app itself (WebKit, the native file drop, quit in the middle), phones, or the web build on tiddly.app.\n- Two real windows or tabs, and cloud or folder sync conflicts.\n- Switching the Workshop preview off and on while a draft is open.\n- Very large numbers of plugins or sample notes.\n- Each of the 18 stable plugins against workshop notes. This round I touched only the editor and read view, the command menu and the sidebar; earlier rounds covered the note menu actions.\n\nThe turned-on runs used a test bed with no CSP."
+  },
+  {
+   "good": "These held in Chromium. A dark-theme preview restart showed no white flash: the overlay stayed until the frame was already dark. An edit that only adds a comment showed no blank or half-drawn preview in animation-frame samples. At 1920 and 2560 px the workshop uses the full width. The delete dialog starts with focus on Cancel and renders a right-to-left name correctly. In dark, the editor's color-scheme is dark and the bracket match is readable. Ctrl+K from the editor opens the app's command menu. The Settings card for Workshop matches the other plugin cards and has its Preview badge. The workshop adds no animation of its own.",
+   "unseen": "Not seen: macOS (WebKit), real phones and touch, screen readers, and the tiddly.app web build. I did not run the web docs site or re-check the guide's wording. The paused overlay in dark was not reproduced (my setup did not trigger it), and the stuck overlay, conflict notices, phone and 200% zoom layouts were left to earlier rounds. Buttons in the app have no pressed (:active) style and dialogs close with no transition; both come from the shared components, so I did not report them against the workshop. A double-click on Turn on sends two review requests but shows one dialog, so I did not report it. The files are in /tmp/qa-kit/out/workshop/design-4."
+  }
+ ],
+ "fixes": []
+}
