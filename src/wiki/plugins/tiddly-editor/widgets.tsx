@@ -10,6 +10,7 @@ import { TitleEditor } from "./title-editor";
 import { PreviewHost } from "./wikitext/WikitextPreview";
 import type { TwRequire } from "../lib/tw-widget";
 import { NAME_NOTE_TITLE } from "../shared-utils";
+import { orgEnabled } from "../tiddly-org/enabled";
 
 declare const require: TwRequire;
 
@@ -362,7 +363,8 @@ class TiddlyTaskLineWidget extends BaseWidget {
   }
 
   draw(): void {
-    this.root?.render(<TaskLine title={this.title} fields={$tw.wiki.getTiddler(this.title)?.fields ?? {}} />);
+    const fields = orgEnabled($tw.wiki) ? $tw.wiki.getTiddler(this.title)?.fields : undefined;
+    this.root?.render(<TaskLine title={this.title} fields={fields ?? {}} />);
   }
 
   refresh(changedTiddlers: Record<string, boolean>) {

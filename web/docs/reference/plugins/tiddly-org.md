@@ -35,7 +35,7 @@ On a disposable task with no priority, four clicks return the field to its origi
 
 ## With the plugin off
 
-Code blocks in the editor keep their language field but have no header arguments field and no Run button. The editor has no task slash commands or `Mod-Shift-T`. Calendar and Reminders show no deadline warnings, and Settings hides **Code blocks**. Note text and task fields stay as they are.
+Code blocks in the editor keep their language field but have no header arguments field and no Run button. The editor has no task slash commands or `Mod-Shift-T`. Calendar and Reminders show no deadline warnings, and Settings hides **Code blocks**. The task state and dates no longer show under a note's title. Note text and task fields stay as they are.
 
 ## org-cookie
 
