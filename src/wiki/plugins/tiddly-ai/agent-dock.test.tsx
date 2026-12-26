@@ -91,6 +91,55 @@ describe("AgentDock", () => {
     expect(screen.queryByRole("button", { name: "Minimise agents" })).toBeNull();
   });
 
+  it("shows Agent settings in a popover, so the dock's header stays where it is", async () => {
+    const { user } = setup();
+    await expandDock(user);
+    await user.click(screen.getByRole("button", { name: "Agent settings" }));
+    const select = screen.getByRole("combobox", { name: "Orchestrator provider" });
+    expect(document.querySelector(".tiddly-agent-dock")?.contains(select)).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Agent settings" }));
+    expect(screen.queryByRole("combobox", { name: "Orchestrator provider" })).toBeNull();
+  });
+
+  describe("replies that arrive out of sight", () => {
+    const ASK = 'Which?\n```options\n{"question": "Which notes?", "options": ["All"]}\n```';
+    const bar = () => screen.getByRole("button", { name: /^AI Agents/ }).textContent;
+    const reply = async (runs: PendingRun[], id: string, text: string) => {
+      act(() => void activeStore.send(id, "Go"));
+      await act(async () =>
+        runs[runs.length - 1].resolve({ text, providerSessionId: "s", costUsd: null, editedFiles: false }),
+      );
+    };
+
+    it("counts them on the bar until the chat is shown", async () => {
+      const { runs, store, user } = setup();
+      await reply(runs, "orchestrator", ASK);
+      expect(bar()).toBe("AI Agents1 needs input");
+      const id = store.addChat({ kind: "task", title: "Card" });
+      await reply(runs, id, "Done.");
+      expect(bar()).toBe("AI Agents1 needs input");
+      await expandDock(user);
+      expect(bar()).toBe("AI Agents1 new reply");
+      await user.click(list().getByRole("button", { name: "Card" }));
+      expect(bar()).toBe("AI Agents");
+      await user.click(screen.getByRole("button", { name: "Minimise agents" }));
+      expect(bar()).toBe("AI Agents");
+    });
+
+    it("counts a minimised window, and not a turn the user stopped", async () => {
+      const { runs, store } = setup();
+      const id = store.addChat({});
+      act(() => store.setMinimized(id, true));
+      await reply(runs, id, "Done.");
+      expect(bar()).toBe("AI Agents1 new reply");
+      act(() => store.setMinimized(id, false));
+      expect(bar()).toBe("AI Agents");
+      act(() => void store.send("orchestrator", "Go"));
+      await act(async () => store.stop("orchestrator"));
+      expect(bar()).toBe("AI Agents");
+    });
+  });
+
   it("opens a new chat window and streams a reply into it", async () => {
     const { runs, user } = setup();
     const chat = await newChat(user);

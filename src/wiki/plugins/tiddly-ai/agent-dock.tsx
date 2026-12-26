@@ -21,6 +21,7 @@ import {
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
+import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { Spinner } from "../components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
 import { cn } from "../lib/utils";
@@ -59,6 +60,12 @@ const PROVIDERS: ProviderEntry[] = [
   { id: "openrouter", label: "OpenRouter (own key)" },
   { id: "custom", label: "Custom endpoint (own key)" },
 ];
+
+/** The chat waits for the user to answer its last reply. */
+const asksUser = ({ messages }: AgentChat) => {
+  const last = messages[messages.length - 1];
+  return last?.role === "assistant" && !last.error && parseOptionsBlock(last.text).questions.length > 0;
+};
 
 const needsModel = (provider: AiProvider) => !CLI_PROVIDERS.some((entry) => entry.id === provider);
 
@@ -382,11 +389,11 @@ function ChatBody({
         })}
       </div>
       <form
-        className="m-2 flex shrink-0 flex-col rounded-lg bg-muted/60 transition-shadow focus-within:ring-2 focus-within:ring-ring/40"
+        className="m-2 flex shrink-0 flex-col rounded-lg border border-input bg-card transition-shadow focus-within:ring-2 focus-within:ring-ring"
         onSubmit={send}
       >
         <textarea
-          className="max-h-32 min-h-[2lh] w-full resize-none border-0 bg-transparent px-2.5 pt-2 pb-0 text-xs leading-[1.5] shadow-none outline-none [field-sizing:content] disabled:opacity-50"
+          className="max-h-32 min-h-[2lh] w-full resize-none border-0 bg-transparent px-2.5 pt-2 pb-0 text-xs leading-[1.5] shadow-none outline-none [field-sizing:content] placeholder:text-muted-foreground disabled:opacity-50"
           disabled={blocked}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
@@ -537,7 +544,6 @@ export function AgentDock({
   const chats = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [expanded, setExpanded] = useState(false);
   const isMobile = useIsMobile();
-  const [showSettings, setShowSettings] = useState(false);
   const working = chats.filter((chat) => chat.running).length;
   const orchestrator = chats.find((chat) => chat.kind === "orchestrator");
   const orchestratorProvider = orchestrator?.provider;
@@ -546,6 +552,23 @@ export function AgentDock({
   // A phone has no minimised windows: they would cover the dock's bar.
   const windows = others.filter((chat) => chat.open && !(isMobile && chat.minimized));
   const shown = new Set([...windows].sort((a, b) => b.openedAt - a.openedAt).slice(0, isMobile ? 1 : room));
+
+  // On a phone a chat window covers the orchestrator.
+  const onScreen = (chat: AgentChat) =>
+    chat.kind === "orchestrator" ? expanded && !(isMobile && shown.size > 0) : shown.has(chat) && !chat.minimized;
+  useEffect(() => {
+    chats.filter(onScreen).forEach((chat) => store.markRead(chat.id));
+  });
+  // A task card that waits is already counted by `needsInput`.
+  const unseen = chats.filter(
+    (chat) =>
+      chat.unread &&
+      !onScreen(chat) &&
+      !needsInput.some((task) => chat.kind === "task" && task.chatId === chat.id && task.title === chat.title),
+  );
+  const asking = unseen.filter(asksUser).length;
+  const inputs = needsInput.length + asking;
+  const replies = unseen.length - asking;
 
   const deleteChat = async ({ id, title }: AgentChat) => {
     const confirmed = await confirmInWiki({
@@ -578,9 +601,12 @@ export function AgentDock({
             type="button"
           >
             <span className="flex-1">AI Agents</span>
-            {needsInput.length > 0 && (
+            {/* One badge: the bar has no room for two beside the spinner. */}
+            {(inputs > 0 || replies > 0) && (
               <Badge className="bg-primary/10">
-                {needsInput.length} {needsInput.length === 1 ? "needs" : "need"} input
+                {inputs > 0
+                  ? `${inputs} ${inputs === 1 ? "needs" : "need"} input`
+                  : `${replies} new ${replies === 1 ? "reply" : "replies"}`}
               </Badge>
             )}
             {working > 0 && (
@@ -591,16 +617,36 @@ export function AgentDock({
             )}
           </button>
           {expanded && (
-            <Button
-              aria-label="Agent settings"
-              aria-pressed={showSettings}
-              size="icon"
-              onClick={() => setShowSettings(!showSettings)}
-              type="button"
-              variant="ghost"
-            >
-              <Settings2 />
-            </Button>
+            // A popover, so that the gear stays under the pointer: the dock grows upwards.
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button aria-label="Agent settings" size="icon" type="button" variant="ghost">
+                  <Settings2 />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-64 px-3 py-2 text-xs" side="top">
+                <label className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Orchestrator provider</span>
+                  <ProviderSelect
+                    providers={CLI_PROVIDERS}
+                    aria-label="Orchestrator provider"
+                    onChange={(provider) => provider !== orchestratorProvider && onOrchestratorProvider(provider)}
+                    value={orchestratorProvider ?? "claude"}
+                  />
+                </label>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  Switching starts a new session; the transcript stays.
+                </p>
+                <Button
+                  className="mt-2 h-7 w-full justify-center border border-border text-xs"
+                  onClick={openAiSettings}
+                  type="button"
+                  variant="ghost"
+                >
+                  AI providers…
+                </Button>
+              </PopoverContent>
+            </Popover>
           )}
           {onOpenBoard && (
             <TooltipProvider>
@@ -636,30 +682,6 @@ export function AgentDock({
         </div>
         {expanded && (
           <>
-            {showSettings && (
-              <div className="border-t border-border px-3 py-2 text-xs">
-                <label className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">Orchestrator provider</span>
-                  <ProviderSelect
-                    providers={CLI_PROVIDERS}
-                    aria-label="Orchestrator provider"
-                    onChange={(provider) => provider !== orchestratorProvider && onOrchestratorProvider(provider)}
-                    value={orchestratorProvider ?? "claude"}
-                  />
-                </label>
-                <p className="mt-1 text-[11px] text-muted-foreground">
-                  Switching starts a new session; the transcript stays.
-                </p>
-                <Button
-                  className="mt-2 h-7 w-full justify-center border border-border text-xs"
-                  onClick={openAiSettings}
-                  type="button"
-                  variant="ghost"
-                >
-                  AI providers…
-                </Button>
-              </div>
-            )}
             {needsInput.length > 0 && (
               <div className="shrink-0 border-t border-border py-1 text-xs">
                 <p className="px-3 py-1 text-[11px] text-muted-foreground">Needs your input</p>

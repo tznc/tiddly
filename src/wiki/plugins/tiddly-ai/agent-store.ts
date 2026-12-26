@@ -23,6 +23,8 @@ export interface AgentChat {
   /** Provider-side conversation id, used to resume the next turn. */
   providerSessionId?: string;
   running: boolean;
+  /** A turn settled and the dock has not shown the chat since. */
+  unread?: boolean;
   /** Shown as a window in the dock. */
   open: boolean;
   /** Higher means opened more recently; the dock hides the oldest windows when space runs out. */
@@ -206,6 +208,9 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
         minimized: open ? false : chat.minimized,
         openedAt: open ? ++opened : chat.openedAt,
       })),
+    markRead: (id: string) => {
+      if (find(id)?.unread) update(id, (chat) => ({ ...chat, unread: false }));
+    },
     setMinimized: (id: string, minimized: boolean) => update(id, (chat) => ({ ...chat, minimized })),
     /** Sessions belong to one provider, so switching starts a new conversation. */
     setProvider: (id: string, provider: AiProvider, model?: string) => {
@@ -217,6 +222,7 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
         upgradeRequired: false,
         messages: [],
         providerSessionId: undefined,
+        unread: false,
       }));
     },
     /** The next turn uses `model`; the conversation continues. */
@@ -302,7 +308,8 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
         }));
       } finally {
         controllers.delete(id);
-        update(id, (current) => ({ ...current, running: false }));
+        // A turn the user stopped is no news to them.
+        update(id, (current) => ({ ...current, running: false, unread: current.unread || !controller.signal.aborted }));
         const settled = find(id);
         if (settled) options.onTurnComplete?.(settled);
         flushInbox(id);
