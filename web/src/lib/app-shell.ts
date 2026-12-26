@@ -47,6 +47,9 @@ export const importMetaEnv = (env: Record<string, string | undefined>) => ({
   VITE_SUPABASE_ANON_KEY: supabaseConfig(env).anonKey,
 });
 
+/** The code that replaces `import.meta.env`. Without the parentheses, `() => {…}.MODE` is a syntax error. */
+export const importMetaEnvCode = (env: Record<string, string | undefined>) => `(${JSON.stringify(importMetaEnv(env))})`;
+
 /**
  * Cloudflare Pages `_redirects`: a wildcard app route (`/invite/*`) serves its
  * page for every path below it, with status 200. No middleware runs on the site.
