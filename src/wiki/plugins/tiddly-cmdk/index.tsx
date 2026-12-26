@@ -10,6 +10,7 @@ import { NoteKind } from "../components/note-type-icon";
 import { listNoteTypes, NEW_NOTE_EVENT, noteTypeOf, type NoteType, type NoteTypeWiki } from "../lib/note-types";
 import { canPublish, openPublish, PUBLISH_LABEL } from "../lib/publish-entry";
 import type { TwRequire } from "../lib/tw-widget";
+import { GRAPH_VIEW_TITLE } from "../tiddly-graph/shared";
 import { useDebouncedValue } from "../lib/use-debounced-value";
 
 declare const $tw: {
@@ -174,8 +175,20 @@ function Palette({ navigate }: PaletteProps): ReactElement {
     const kind = kindOf(title);
     return kind && <NoteKind type={kind} />;
   };
-  const pendingOptions = pending?.options?.(target, query) ?? [];
   const notes = visibleSemantic.length > 0 ? visibleSemantic : visibleLexical;
+  // A new query or new results start at the top, or further down if the highlighted row is there.
+  const listRef = useRef<HTMLDivElement>(null);
+  const results = notes.map((note) => note.title).join("\n");
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    list.scrollTop = 0;
+    const frame = requestAnimationFrame(() =>
+      list.querySelector('[cmdk-item][aria-selected="true"]')?.scrollIntoView({ block: "nearest" }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [query, results]);
+  const pendingOptions = pending?.options?.(target, query) ?? [];
   // A note whose title matches comes before "New…", so Enter opens it.
   const notesFirst = lowered !== "" && notes.some(inTitle);
 
@@ -197,18 +210,6 @@ function Palette({ navigate }: PaletteProps): ReactElement {
     const next = chosen.current || (rowValues[0] ?? "");
     if (next !== selected) setSelected(next);
   }, [open, rowValues, selected]);
-
-  // cmdk does not follow rows that move under the highlight: start at the top, then scroll only as far as it needs.
-  const list = useRef<HTMLDivElement>(null);
-  const order = rowValues.join("\n");
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      if (!list.current) return;
-      list.current.scrollTop = 0;
-      list.current.querySelector("[cmdk-item][aria-selected=true]")?.scrollIntoView({ block: "nearest" });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [open, query, order]);
 
   const closeAndReset = () => {
     setOpen(false);
@@ -286,7 +287,7 @@ function Palette({ navigate }: PaletteProps): ReactElement {
               placeholder={pending ? (pending.placeholder ?? pending.label) : "Search, jump, or run a command…"}
             />
           </div>
-          <Command.List ref={list} className="flex-1 overflow-y-auto p-1.5 [scrollbar-width:thin]">
+          <Command.List ref={listRef} className="flex-1 overflow-y-auto p-1.5 [scrollbar-width:thin]">
             {pending ? (
               <Command.Group heading={`${pending.label.replace(/…$/, "")}: ${target}`} className={groupCls}>
                 {pendingOptions.map((option) => (
@@ -464,6 +465,11 @@ class CmdkWidget extends BaseWidget {
   }
 
   private navigate = (title: string): void => {
+    // The shell sends other navigation back to the graph while it is open.
+    if ($tw.wiki.filterTiddlers("[list[$:/StoryList]]").includes(GRAPH_VIEW_TITLE)) {
+      window.dispatchEvent(new CustomEvent("tiddly-shell:navigate-open-solo", { detail: { title } }));
+      return;
+    }
     this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
   };
 }
