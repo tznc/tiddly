@@ -107,6 +107,16 @@ describe("disabled first-party plugins", () => {
     expect(tw.wiki.getTiddler("Tidy up")?.fields["agent-status"]).toBe("todo");
   });
 
+  it("starts no agent in a note window, which has no dock to show or stop it", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeWin } = await wiki.open({ note: "GettingStarted" });
+    const tw = twOf(iframeWin);
+    tw.wiki.addTiddler({ title: "Tidy up", tags: "$:/tags/AgentTask", "agent-status": "todo" });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(tw.wiki.getTiddler("Tidy up")?.fields["agent-status"]).toBe("todo");
+  });
+
   it("opens the agent board from the dock when both plugins are on", async () => {
     render(<App />);
     wiki = new TestWiki();

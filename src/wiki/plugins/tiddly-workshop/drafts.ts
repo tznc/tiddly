@@ -103,6 +103,13 @@ export const packMark = (pack: Fields) => {
   return `${text.length}-${hash >>> 0}`;
 };
 
+/**
+ * The name of an installed plugin that has no workshop source, such as an agent's or an import
+ * that came under the same tag. A draft must not replace it or delete it.
+ */
+export const foreignName = (pack: Fields | undefined) =>
+  pack && !readWorkshopPack(pack) ? pack.name || pack.title : null;
+
 /** The text of the saved draft, or undefined when there is none. */
 export const savedDraft = (wiki: DraftWiki, slug: string) =>
   wiki.getTiddler(DRAFT_PREFIX + slug)?.fields.text as string | undefined;
