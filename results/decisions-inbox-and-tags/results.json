@@ -1,0 +1,127 @@
+{
+ "note": "Built by hand and with own subagents. Pictures (raw HTML) are in the session's chat, not in this public repository. Tested in jsdom with the Rust core and in Chromium; not in the macOS app, WebKitGTK or on a phone.",
+ "results": {
+  "inbox-no-app-notes": {
+   "pr": 862,
+   "state": "merged by owner",
+   "verdict": "second agent tried to break it; findings fixed",
+   "merge_after": [],
+   "open": []
+  },
+  "tag-multi-select": {
+   "pr": 912,
+   "state": "merged by owner",
+   "verdict": "second agent tried to break it; findings fixed",
+   "merge_after": [],
+   "open": []
+  },
+  "inbox-one-line": {
+   "pr": 922,
+   "state": "draft",
+   "verdict": "second agent tried to break it; findings fixed",
+   "merge_after": [],
+   "open": []
+  },
+  "inbox-not-left-empty": {
+   "pr": 931,
+   "state": "draft",
+   "verdict": "second agent tried to break it; findings fixed",
+   "merge_after": [],
+   "open": []
+  },
+  "inbox-newest-first": {
+   "pr": 1047,
+   "state": "draft",
+   "verdict": "second agent tried to break it; findings fixed",
+   "merge_after": [
+    922
+   ],
+   "open": [
+    "Vault notes with an ISO created date sort wrong until the loader converts it; the bugfix session has this."
+   ]
+  },
+  "inbox-keeps-place": {
+   "pr": 1050,
+   "state": "draft",
+   "verdict": "second agent tried to break it; findings fixed",
+   "merge_after": [
+    922
+   ],
+   "open": [
+    "Switching to a sub wiki reloads the page, so the place is not kept."
+   ]
+  },
+  "tag-enter-picks-match": {
+   "pr": 1076,
+   "state": "draft",
+   "verdict": "second agent tried to break it; findings fixed",
+   "merge_after": [],
+   "open": []
+  },
+  "tag-add-without-edit": {
+   "pr": 1077,
+   "state": "draft",
+   "verdict": "second agent tried to break it; findings fixed",
+   "merge_after": [
+    976,
+    1076
+   ],
+   "open": [
+    "In a vault or graph, tags on a PDF or image are not saved, as with Edit on main; the bugfix session fixes the store."
+   ]
+  },
+  "inbox-snooze-back": {
+   "pr": 1169,
+   "state": "draft",
+   "verdict": "second agent tried to break it; no blocking finding",
+   "merge_after": [
+    922,
+    1047
+   ],
+   "open": []
+  },
+  "inbox-mark-all-done": {
+   "pr": 1170,
+   "state": "draft",
+   "verdict": "second agent tried to break it; no blocking finding",
+   "merge_after": [
+    922
+   ],
+   "open": [
+    "Saving about 50 notes and their Undo to disk took about 45 s in a test."
+   ]
+  },
+  "inbox-find-or-create-tag": {
+   "pr": 1188,
+   "state": "draft",
+   "verdict": "second agent tried to break it; findings fixed",
+   "merge_after": [
+    976,
+    1076
+   ],
+   "open": [
+    "No Cancel: closing the picker saves.",
+    "A typed $:/ name still shows a Create row, which adds nothing.",
+    "A name with ]] in it is saved as broken tags.",
+    "With very many tags in a short window the input can be below the edge."
+   ]
+  }
+ },
+ "extra": {
+  "tag-field-polish": {
+   "pr": 976,
+   "state": "draft",
+   "verdict": "self-reviewed",
+   "merge_after": [],
+   "open": []
+  },
+  "inbox-undo-flake": {
+   "pr": 989,
+   "state": "draft",
+   "verdict": "test only; self-reviewed",
+   "merge_after": [],
+   "open": []
+  }
+ },
+ "conflicts": "#1047, #1050, #1169, #1170 and #1188 add tests at the same place in tests/plugins/tiddly-inbox.test.tsx; the rest are updated after each merge."
+}
