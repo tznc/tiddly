@@ -1805,6 +1805,7 @@ impl WikiStore {
         if self.unreadable.contains_key(&stored.path) {
             return Ok(());
         }
+        self.retain_beside(|(old, new)| *old != stored.path && *new != stored.path);
         if self.fs.exists(&stored.path) {
             self.fs
                 .remove_file(&stored.path)

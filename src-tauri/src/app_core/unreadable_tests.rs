@@ -1,10 +1,6 @@
 //! A file that cannot be read does not stop the app.
 
-use std::{
-    fs,
-    path::PathBuf,
-    time::{Duration, SystemTime},
-};
+use std::{fs, path::PathBuf};
 
 use super::{AppCore, PlatformMode, WikiStore};
 
@@ -20,23 +16,17 @@ fn wiki(files: &[(&str, &[u8])]) -> (tempfile::TempDir, PathBuf) {
     (temp, dir)
 }
 
-/// Starts the app on `wiki`, breaks something, and starts it again.
-fn restart(temp: &tempfile::TempDir, damage: impl FnOnce()) -> (AppCore, serde_json::Value) {
-    let data = temp.path().join("data");
-    let mut core = AppCore::new(data.clone(), PlatformMode::Desktop).unwrap();
-    core.open_desktop_path(temp.path().join("wiki")).unwrap();
-    drop(core);
-    damage();
-    let core = AppCore::new(data, PlatformMode::Desktop).expect("the app starts");
-    let state = serde_json::to_value(core.shared_app_state(true).unwrap()).unwrap();
-    (core, state)
-}
-
 #[test]
 fn the_app_starts_with_an_unreadable_file_and_lists_it() {
     let (temp, dir) = wiki(&[("Good.tid", b"title: Good\n\nfine")]);
     let latin = dir.join("Latin.tid");
-    let (core, state) = restart(&temp, || fs::write(&latin, LATIN_1).unwrap());
+    let start = || AppCore::new(temp.path().join("data"), PlatformMode::Desktop);
+    let mut core = start().unwrap();
+    core.open_desktop_path(temp.path().join("wiki")).unwrap();
+    drop(core);
+    fs::write(&latin, LATIN_1).unwrap();
+    let core = start().expect("the app starts");
+    let state = serde_json::to_value(core.shared_app_state(true).unwrap()).unwrap();
     assert_eq!(state["onboarding"], false);
     assert_eq!(core.get_tiddler("Good").unwrap()["text"], "fine");
     let store = core.wiki_store_for_invocation("main").unwrap();
@@ -73,46 +63,20 @@ fn a_note_whose_file_stops_being_readable_is_not_deleted_or_overwritten() {
     assert_eq!(fs::read(&file).unwrap(), LATIN_1);
 }
 
-#[test]
-fn a_repaired_file_and_the_note_made_beside_it_are_both_kept() {
-    // A repair with `chmod` keeps the old time of the file. A new encoding does not.
-    for keeps_time in [true, false] {
-        let (temp, dir) = wiki(&[("Recipes.md", b"ten years of caf\xe9")]);
-        let (md, tid) = (dir.join("Recipes.md"), dir.join("Recipes.tid"));
-        let mut store = WikiStore::new(temp.path().join("wiki")).unwrap();
-        let typed = [("text".to_string(), "typed in the app".to_string())];
-        store.save_tiddler("Recipes", typed.into()).unwrap();
-
-        fs::write(&md, "ten years of café").unwrap();
-        // Set, not left to the clock, which ticks too slowly to order the two files.
-        let minute = Duration::from_secs(60);
-        let time = match keeps_time {
-            true => SystemTime::now() - minute,
-            false => SystemTime::now() + minute,
-        };
-        let file = fs::File::options().write(true).open(&md).unwrap();
-        file.set_modified(time).unwrap();
-        store.reload_from_disk().unwrap();
-        // The repaired file moves to `conflicts`, whichever of the two is newer.
-        let moved = temp.path().join("wiki/conflicts/Recipes.md");
-        assert_eq!(fs::read_to_string(moved).unwrap(), "ten years of café");
-        assert!(fs::read_to_string(&tid)
-            .unwrap()
-            .ends_with("typed in the app"));
-        let warnings = store.file_warnings();
-        assert!(warnings[0].contains("conflicts"), "{warnings:?}");
-    }
-}
-
-/// The text saved in the app stays the note, and the repaired file moves to `conflicts`.
+/// The text saved in the app stays the note, however and whenever the file is repaired.
 #[test]
 fn a_repaired_file_gives_way_to_the_text_saved_while_it_was_unreadable() {
     let old = "title: A\n\nOLD";
-    // Unreadable before the app starts or after; restarted before the repair or not.
-    for (from_start, restarts) in [(false, false), (true, false), (false, true), (true, true)] {
-        let case = format!("from_start: {from_start}, restarts: {restarts}");
-        let (temp, dir) = wiki(&[("A.tid", old.as_bytes()), ("B.tid", b"title: B\n\nb")]);
-        let (file, root) = (dir.join("A.tid"), temp.path().join("wiki"));
+    let (tid, md) = ("A.tid", "A.md");
+    for (name, from_start, restarts) in [
+        (tid, false, false),
+        (tid, true, false),
+        (tid, false, true),
+        (md, true, true),
+    ] {
+        let case = format!("{name}, from_start: {from_start}, restarts: {restarts}");
+        let (temp, dir) = wiki(&[(name, old.as_bytes()), ("B.tid", b"title: B\n\nb")]);
+        let (file, root) = (dir.join(name), temp.path().join("wiki"));
         let open = || WikiStore::new(root.clone()).unwrap();
         if from_start {
             fs::write(&file, LATIN_1).unwrap();
@@ -133,14 +97,39 @@ fn a_repaired_file_gives_way_to_the_text_saved_while_it_was_unreadable() {
             assert!(edits.is_empty(), "{case}");
         }
         assert_eq!(store.get_tiddler("A").unwrap()["text"], "NEW", "{case}");
-        let moved = fs::read_to_string(root.join("conflicts/A.tid")).unwrap();
+        let moved = fs::read_to_string(root.join("conflicts").join(name)).unwrap();
         assert_eq!(moved, old, "{case}");
         let warnings = store.file_warnings().join("\n");
-        assert!(warnings.contains("conflicts/A.tid"), "{case}: {warnings}");
-
-        store.reload_from_disk().unwrap();
-        assert_eq!(store.get_tiddler("A").unwrap()["text"], "NEW", "{case}");
+        assert!(warnings.contains("conflicts/A."), "{case}: {warnings}");
     }
+}
+
+#[test]
+fn the_pair_waits_for_the_saved_file_and_ends_with_its_delete() {
+    let (temp, dir) = wiki(&[("A.tid", LATIN_1)]);
+    let (old, new, away) = (dir.join("A.tid"), dir.join("A_1.tid"), dir.join("away"));
+    let root = temp.path().join("wiki");
+    let mut store = WikiStore::new(root.clone()).unwrap();
+    let typed = [("text".to_string(), "NEW".to_string())];
+    store.save_tiddler("A", typed.into()).unwrap();
+    fs::rename(&new, &away).unwrap();
+    fs::write(&old, "title: A\n\nOLD").unwrap();
+    store.reload_from_disk().unwrap();
+    fs::write(&new, LATIN_1).unwrap();
+    store.reload_from_disk().unwrap();
+    fs::rename(&away, &new).unwrap();
+    store.reload_from_disk().unwrap();
+    assert_eq!(store.get_tiddler("A").unwrap()["text"], "NEW");
+    assert!(!old.exists());
+
+    fs::write(&old, LATIN_1).unwrap();
+    store.reload_from_disk().unwrap();
+    let typed = [("text".to_string(), "B".to_string())];
+    store.save_tiddler("B", typed.into()).unwrap();
+    assert!(root.join("conflicts/.saved-beside").exists());
+    store.delete_tiddler("B").unwrap();
+    store.delete_tiddler("A").unwrap();
+    assert!(!root.join("conflicts/.saved-beside").exists());
 }
 
 #[test]

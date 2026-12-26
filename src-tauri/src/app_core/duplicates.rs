@@ -34,6 +34,11 @@ impl WikiStore {
         loaded: &mut BTreeMap<String, StoredTiddler>,
     ) {
         self.hidden_files.clear();
+        let read: BTreeSet<PathBuf> = loaded
+            .values()
+            .chain(&others)
+            .map(|file| file.path.clone())
+            .collect();
         let mut groups: BTreeMap<String, Vec<StoredTiddler>> = BTreeMap::new();
         for file in others {
             let title = file.fields["title"].clone();
@@ -46,7 +51,6 @@ impl WikiStore {
             let gives_way = |old: &StoredTiddler, new: &StoredTiddler| {
                 self.beside.contains(&(old.path.clone(), new.path.clone()))
             };
-            // What was saved in the app stays the note.
             let saved = files
                 .iter()
                 .position(|new| files.iter().any(|old| gives_way(old, new)));
@@ -61,10 +65,17 @@ impl WikiStore {
             }
             loaded.insert(title, shown);
         }
-        // A file that reads again and is still in place has no title in common with the save.
+        // A pair ends once both files have been read and no move is left to do.
+        let unreadable = std::mem::take(&mut self.unreadable);
+        self.retain_beside(|pair| {
+            unreadable.contains_key(&pair.0) || !read.contains(&pair.1) || not_moved.contains(pair)
+        });
+        self.unreadable = unreadable;
+    }
+
+    pub(super) fn retain_beside(&mut self, keep: impl Fn(&(PathBuf, PathBuf)) -> bool) {
         let before = self.beside.len();
-        self.beside
-            .retain(|pair| self.unreadable.contains_key(&pair.0) || not_moved.contains(pair));
+        self.beside.retain(|pair| keep(pair));
         if self.beside.len() != before {
             self.write_beside();
         }
