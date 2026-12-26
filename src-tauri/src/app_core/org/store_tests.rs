@@ -193,6 +193,173 @@ fn field_edits_reapply_onto_an_external_change() {
     assert_eq!(conflict_files(&dir), Vec::<String>::new());
 }
 
+/// A window whose first save is under way: what it sent, and what the store saved for it.
+fn first_save(file: &str, sent: &[(&str, &str)]) -> (TempDir, WikiStore, PathBuf, TwFields) {
+    let temp = tempdir().unwrap();
+    let (mut store, dir) = wiki(&temp, &[("Task.org", file)]);
+    let sent = with(store.window_tiddler("Task").unwrap(), sent);
+    store.save_tiddler("Task", sent.clone()).unwrap();
+    (temp, store, dir.join("Task.org"), sent)
+}
+
+/// Saves what the window shows when its text changed during the last save: the saved fields, its
+/// own text, and the revision it sent. Returns what it sent.
+fn save_typed(store: &mut WikiStore, sent: &TwFields, text: &str) -> TwFields {
+    let mut window = store.get_tiddler("Task").unwrap();
+    window.insert("text".into(), text.into());
+    window.insert("revision".into(), sent["revision"].clone());
+    store.save_tiddler("Task", window.clone()).unwrap();
+    window
+}
+
+#[test]
+fn a_tag_added_before_typing_during_the_save_stays() {
+    let (_temp, mut store, path, sent) = first_save("Body.\n", &[("tags", "a")]);
+    // The same save again, as after a lost answer.
+    store.save_tiddler("Task", sent.clone()).unwrap();
+    save_typed(&mut store, &sent, "Body.\nTyped.\n");
+    assert_eq!(read(&path), "#+FILETAGS: :a:\nBody.\nTyped.\n");
+    assert_eq!(field(&store, "Task", "tags").as_deref(), Some("a"));
+}
+
+#[test]
+fn every_patched_line_stays_when_the_text_was_typed_during_the_save() {
+    let fields = [
+        ("tags", "a"),
+        ("todo", "TODO"),
+        ("priority", "A"),
+        ("scheduled", "<2026-12-27>"),
+        ("deadline", "<2026-12-28>"),
+        ("custom", "x"),
+    ];
+    let (_temp, mut store, path, sent) = first_save("Body.\n", &fields);
+    let patched = read(&path);
+    save_typed(&mut store, &sent, "Body.\r\nTyped.  ");
+    let text = read(&path);
+    for line in patched.lines() {
+        assert_eq!(text.matches(line).count(), 1, "{line}: {text:?}");
+    }
+    assert!(text.ends_with("Body.\r\nTyped.  "), "{text:?}");
+    for (name, value) in fields {
+        assert_eq!(field(&store, "Task", name).as_deref(), Some(value));
+    }
+}
+
+#[test]
+fn a_title_line_the_first_save_added_stays() {
+    let temp = tempdir().unwrap();
+    let (mut store, dir) = wiki(&temp, &[]);
+    let sent = btree_map([("type", "text/x-org"), ("text", "Body.\n")]);
+    let saved = store.save_tiddler("Task", sent).unwrap().fields.unwrap();
+    assert_eq!(saved["text"], "#+TITLE: Task\nBody.\n");
+    let mut window = store.get_tiddler("Task").unwrap();
+    window.insert("text".into(), "Body.\nTyped.\n".into());
+    window.remove("revision");
+    store.save_tiddler("Task", window).unwrap();
+    assert_eq!(
+        read(&dir.join("Task.org")),
+        "#+TITLE: Task\nBody.\nTyped.\n"
+    );
+}
+
+#[test]
+fn a_removed_field_stays_removed_when_the_text_was_typed_during_the_save() {
+    let file = ":PROPERTIES:\n:ID: 1\n:PRIORITY: A\n:END:\n#+filetags: :a:\nBody.\n";
+    let temp = tempdir().unwrap();
+    let (mut store, dir) = wiki(&temp, &[("Task.org", file)]);
+    let mut sent = store.window_tiddler("Task").unwrap();
+    sent.remove("tags");
+    sent.remove("priority");
+    store.save_tiddler("Task", sent.clone()).unwrap();
+    save_typed(&mut store, &sent, &format!("{file}Typed.\n"));
+    assert_eq!(
+        read(&dir.join("Task.org")),
+        ":PROPERTIES:\n:ID: 1\n:END:\nBody.\nTyped.\n"
+    );
+}
+
+#[test]
+fn a_tag_changed_again_during_the_save_wins() {
+    let (_temp, mut store, path, sent) = first_save("Body.\n", &[("tags", "a")]);
+    let mut window = with(sent, &[("tags", "b"), ("text", "Body.\nTyped.\n")]);
+    store.save_tiddler("Task", window.clone()).unwrap();
+    assert_eq!(read(&path), "#+FILETAGS: :b:\nBody.\nTyped.\n");
+    window.remove("tags");
+    window.insert("text".into(), "Body.\nTyped more.\n".into());
+    store.save_tiddler("Task", window).unwrap();
+    assert_eq!(read(&path), "Body.\nTyped more.\n");
+}
+
+#[test]
+fn lines_stay_over_several_saves_and_a_failed_one_while_the_window_stays_behind() {
+    let (_temp, mut store, path, sent) = first_save("Body.\n", &[("tags", "a")]);
+    let second = save_typed(&mut store, &sent, "Body.\n1\n");
+    let third = save_typed(&mut store, &second, "Body.\n2\n");
+    // A folder in the way of the temporary file is not portable, so the file itself fails.
+    let text = read(&path);
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    let failed = with(third.clone(), &[("text", "Body.\n3\n")]);
+    assert!(store.save_tiddler("Task", failed).is_err());
+    fs::remove_dir(&path).unwrap();
+    fs::write(&path, text).unwrap();
+    save_typed(&mut store, &third, "Body.\n3\n");
+    assert_eq!(read(&path), "#+FILETAGS: :a:\nBody.\n3\n");
+}
+
+#[test]
+fn a_typed_keyword_line_wins_and_a_deleted_one_stays_deleted() {
+    let (_temp, mut store, path, sent) = first_save("Body.\n", &[("tags", "a")]);
+    save_typed(&mut store, &sent, "#+FILETAGS: :c:\nBody.\n");
+    assert_eq!(read(&path), "#+FILETAGS: :c:\nBody.\n");
+
+    // The window took the saved version, so deleting the line is the user's edit.
+    let (_temp, mut store, path, _) = first_save("Body.\n", &[("tags", "a")]);
+    let taken = store.get_tiddler("Task").unwrap();
+    store
+        .save_tiddler("Task", with(taken, &[("text", "Body.\n")]))
+        .unwrap();
+    assert_eq!(read(&path), "Body.\n");
+    assert_eq!(field(&store, "Task", "tags"), None);
+}
+
+#[test]
+fn typing_during_the_save_over_an_outside_edit_still_writes_a_conflict_file() {
+    let (_temp, mut store, path, sent) = first_save("Body.\n", &[("tags", "a")]);
+    let external = format!("{}Emacs.\n", read(&path));
+    fs::write(&path, &external).unwrap();
+    save_typed(&mut store, &sent, "Body.\nTyped.\n");
+    assert_eq!(read(&path), external);
+    let dir = path.parent().unwrap();
+    let conflicts = conflict_files(dir);
+    assert_eq!(conflicts.len(), 1, "{conflicts:?}");
+    assert_eq!(
+        read(&dir.join(&conflicts[0])),
+        "#+FILETAGS: :a:\nBody.\nTyped.\n"
+    );
+}
+
+#[test]
+fn lines_typed_by_hand_stay_after_a_save_that_hit_an_outside_edit() {
+    for typed in [
+        ":PROPERTIES:\n:CUSTOM: v\n:END:\n#+FILETAGS: :mine:\nBody.\n",
+        "#+FILETAGS: :mine:\nBody.\n",
+    ] {
+        let temp = tempdir().unwrap();
+        let (mut store, dir) = wiki(&temp, &[("Task.org", "Body.\n")]);
+        let path = dir.join("Task.org");
+        let sent = with(store.window_tiddler("Task").unwrap(), &[("text", typed)]);
+        fs::write(&path, "Body.\nOutside.\n").unwrap();
+        store.save_tiddler("Task", sent.clone()).unwrap();
+        // The same save again, as after a lost answer, still leaves the outside edit.
+        store.save_tiddler("Task", sent.clone()).unwrap();
+        assert_eq!(read(&path), "Body.\nOutside.\n");
+        let more = format!("{typed}Typed.\n");
+        save_typed(&mut store, &sent, &more);
+        assert_eq!(read(&path), more);
+    }
+}
+
 #[test]
 fn a_body_edit_over_an_external_change_writes_a_conflict_file() {
     let temp = tempdir().unwrap();

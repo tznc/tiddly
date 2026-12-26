@@ -821,4 +821,9 @@ describe("tauri-syncadaptor, a note saved differently from what was sent", () =>
     expect(note).toEqual({ title: "Task", text: "saved", tags: "home later", todo: "TODO", revision: "2" });
     expect(storeTiddler).not.toHaveBeenCalled();
   });
+
+  it("keeps the revision it sent with a text typed during the save, which lacks the saved lines", async () => {
+    const { note } = await save({ text: "typed more" });
+    expect(note).toEqual({ title: "Task", text: "typed more", tags: "home urgent" });
+  });
 });

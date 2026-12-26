@@ -171,7 +171,7 @@ pub(crate) struct WikiStore {
     /// Native `.org` files as last read or written, to notice edits made in Emacs.
     org_stamps: BTreeMap<PathBuf, org::FileStamp>,
     /// What the window last sent for each `.org` note that was saved differently.
-    org_sent: BTreeMap<PathBuf, TwFields>,
+    org_sent: BTreeMap<PathBuf, (TwFields, bool)>,
     /// Every file as last read or written, for `window_revision`.
     file_stamps: HashMap<OsString, DiskStamp>,
     /// Every file as of the last reload, so the next one reads only the changed ones.
@@ -1414,6 +1414,7 @@ impl WikiStore {
                 .as_ref()
                 .filter(|stored| stored.path == path)
                 .map(|stored| &stored.fields);
+            let disk = fs::read_to_string(&path).ok();
             let asked = incoming_fields.clone();
             let mut sent = asked.clone();
             match window_revision {
@@ -1428,7 +1429,22 @@ impl WikiStore {
             if kept_as_sent {
                 self.org_sent.remove(&path);
             } else {
-                self.org_sent.insert(path.clone(), sent);
+                // False when the file won over the text, as in a conflict with an outside edit.
+                // The same send again keeps the first answer: its text is by now the file's.
+                let took_text = match self.org_sent.get(&path) {
+                    Some((last, took_text))
+                        if ["text", "revision"]
+                            .iter()
+                            .all(|name| last.get(*name) == sent.get(*name)) =>
+                    {
+                        *took_text
+                    }
+                    _ => {
+                        stored.get("text") == sent.get("text")
+                            || stored.get("text") != disk.as_ref()
+                    }
+                };
+                self.org_sent.insert(path.clone(), (sent, took_text));
                 saved_fields = Some(stored.clone());
             }
             incoming_fields = stored;

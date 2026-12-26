@@ -233,9 +233,43 @@ fn apply_fields(text: &str, fields: &TwFields, changed: &[String]) -> String {
     text
 }
 
+/// What `doc` states on the line that the field `name` is written to.
+fn line_value<'a>(doc: &'a super::OrgDoc, name: &str) -> Option<&'a str> {
+    let keyword = |key| doc.keyword(key).map(|keyword| keyword.value.as_str());
+    match name {
+        "title" => keyword("title"),
+        "tags" => keyword("filetags"),
+        _ => Some(&doc.drawer.as_ref()?.get(name)?.value),
+    }
+}
+
+/// The text in `fields` was typed over `sent`, which lacks the lines that the last save patched
+/// into `saved`. Patches in again each of those lines that the typing left alone.
+fn restore_lines(fields: &TwFields, sent: &TwFields, saved: &TwFields) -> String {
+    let text = |fields: &TwFields| fields.get("text").cloned().unwrap_or_default();
+    let [before, after, now] = [sent, saved, fields].map(|fields| parse(&text(fields)));
+    let properties: BTreeSet<String> = [&before, &after]
+        .iter()
+        .flat_map(|doc| doc.drawer.iter().flat_map(|drawer| &drawer.properties))
+        .map(|property| property.key.to_lowercase())
+        .filter(|name| !RESERVED.contains(&name.as_str()))
+        .collect();
+    let lost: Vec<String> = ["title".to_string(), "tags".to_string()]
+        .into_iter()
+        .chain(properties)
+        .filter(|name| {
+            let sent = line_value(&before, name);
+            sent == line_value(&now, name) && sent != line_value(&after, name)
+        })
+        .collect();
+    apply_fields(&text(fields), fields, &lost)
+}
+
 impl WikiStore {
-    /// A window that has not taken the saved version sends what it sent before. What it did not
-    /// change since then is stale, not an edit: replaces it in `fields` by what was saved.
+    /// A window that has not taken the saved version sends the revision it sent before. What it
+    /// did not change since then is stale, not an edit: replaces it in `fields` by what was saved.
+    /// A text it did change gets the saved lines it cannot know, unless the file won over what
+    /// it sent: then the saved text is no patch of it, and its own lines are not stale.
     pub(crate) fn drop_unedited(
         &self,
         path: &Path,
@@ -244,11 +278,9 @@ impl WikiStore {
         saved: &TwFields,
     ) {
         let same = |last: &&TwFields, name: &str| last.get(name) == sent.get(name);
-        let Some(last) = self
-            .org_sent
-            .get(path)
-            .filter(|last| same(last, "text") && same(last, "revision"))
-        else {
+        let Some((last, _)) = self.org_sent.get(path).filter(|(last, took_text)| {
+            same(&last, "revision") && (*took_text || same(&last, "text"))
+        }) else {
             return;
         };
         let names: BTreeSet<String> = fields.keys().chain(saved.keys()).cloned().collect();
@@ -260,6 +292,11 @@ impl WikiStore {
                 Some(value) => fields.insert(name, value.clone()),
                 None => fields.remove(&name),
             };
+        }
+        // An unchanged text was replaced by the saved one above.
+        if !same(&last, "text") {
+            let text = restore_lines(fields, last, saved);
+            fields.insert("text".into(), text);
         }
     }
 

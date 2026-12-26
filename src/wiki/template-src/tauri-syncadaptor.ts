@@ -288,8 +288,11 @@ type PendingSaveEntry = {
     if (!current) return;
     const now = normalizeFields(current.fields);
     const fields = { ...current.fields };
+    // A text changed since it was sent lacks the lines the save patched in. Its old revision tells the store so.
+    const behind = now.text !== entry.fields.text && saved.text !== entry.fields.text;
     for (const name of new Set([...Object.keys(entry.fields), ...Object.keys(saved)])) {
       if (name === "title" || name === "bag" || now[name] !== entry.fields[name]) continue;
+      if (name === "revision" && behind) continue;
       if (saved[name] === undefined) delete fields[name];
       else fields[name] = saved[name];
     }
