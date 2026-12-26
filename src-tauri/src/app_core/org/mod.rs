@@ -318,6 +318,21 @@ fn parse_property(line: &Line) -> Option<Property> {
     })
 }
 
+/// A line Org allows before the file-level property drawer. Keywords are accepted too.
+fn may_precede_drawer(line: &Line) -> bool {
+    let text = line.text.trim();
+    text.is_empty() || text == "#" || text.starts_with("# ") || parse_keyword(line).is_some()
+}
+
+/// Where a new line at the top of the file goes: after a byte-order mark, and after an
+/// Emacs `-*- … -*-` cookie, which Emacs reads only on the first line.
+fn top_of_file(src: &str) -> usize {
+    split_lines(src)
+        .first()
+        .filter(|line| may_precede_drawer(line) && line.text.matches("-*-").count() >= 2)
+        .map_or(text_start(src), |line| line.end)
+}
+
 /// A property drawer starting at `lines[at]`, ending before the next headline.
 fn parse_drawer(lines: &[Line], at: usize) -> Option<Drawer> {
     if !lines
@@ -482,10 +497,9 @@ pub(crate) fn parse(src: &str) -> OrgDoc {
         .take_while(|line| line.start < first_heading_at)
         .filter_map(parse_keyword)
         .collect();
-    let drawer_at = lines[..first_heading].iter().position(|line| {
-        let text = line.text.trim();
-        !(text.is_empty() || text == "#" || text.starts_with("# ") || parse_keyword(line).is_some())
-    });
+    let drawer_at = lines[..first_heading]
+        .iter()
+        .position(|line| !may_precede_drawer(line));
     let drawer = drawer_at.and_then(|at| parse_drawer(&lines[..first_heading], at));
 
     let mut headings: Vec<Heading> = Vec::new();

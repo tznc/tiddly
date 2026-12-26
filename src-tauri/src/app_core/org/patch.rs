@@ -4,7 +4,7 @@
 
 use std::ops::Range;
 
-use super::{text_start, Drawer, Heading, OrgDoc, PlanningKind, Timestamp};
+use super::{text_start, top_of_file, Drawer, Heading, OrgDoc, PlanningKind, Timestamp};
 
 /// Replace `range` of the source with `text`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -91,7 +91,7 @@ pub(crate) fn set_keyword(src: &str, doc: &OrgDoc, key: &str, value: Option<&str
             let at = match (doc.keywords.last(), &doc.drawer) {
                 (Some(last), _) => last.line.end,
                 (None, Some(drawer)) => drawer.range.end,
-                (None, None) => text_start(src),
+                (None, None) => top_of_file(src),
             };
             insert_lines(src, at, &[keyword_line(doc, key, value)])
         }
@@ -115,7 +115,10 @@ fn keyword_line(doc: &OrgDoc, key: &str, value: &str) -> String {
 /// Adds a `#+DATE:` line after `#+TITLE`, else at the top. Not after the last keyword, as
 /// [`set_keyword`] does: that can be a `#+RESULTS:` or `#+CAPTION:` of the text below it.
 pub(crate) fn add_date(src: &str, doc: &OrgDoc, value: &str) -> Option<Edit> {
-    let top = doc.drawer.as_ref().map_or(text_start(src), |d| d.range.end);
+    let top = doc
+        .drawer
+        .as_ref()
+        .map_or(top_of_file(src), |d| d.range.end);
     let at = doc.keyword("title").map_or(top, |title| title.line.end);
     insert_lines(src, at, &[keyword_line(doc, "DATE", value)])
 }
@@ -160,7 +163,7 @@ pub(crate) fn set_file_property(
     key: &str,
     value: Option<&str>,
 ) -> Option<Edit> {
-    set_property(src, doc.drawer.as_ref(), text_start(src), key, value)
+    set_property(src, doc.drawer.as_ref(), top_of_file(src), key, value)
 }
 
 /// Sets or removes a property in a heading's drawer, creating the drawer after the
