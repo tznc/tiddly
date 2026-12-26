@@ -638,7 +638,7 @@ fn widget_target(text: &str) -> Target {
 }
 
 /// The `#Title` address of a Markdown link, read from just after `](`. Other
-/// addresses name no note, and are only cut out.
+/// addresses name no note, and are cut out unless they hold a `[[`.
 fn markdown_target(text: &str) -> Target {
     let angled = text.starts_with('<');
     let mut depth = 0usize;
@@ -701,6 +701,10 @@ fn markdown_target(text: &str) -> Target {
     } else {
         &text[..end]
     };
+    // Logseq's page alias `[alias]([[Page]])`: leave the wikilink for its reader.
+    if !address.starts_with('#') && address.contains("[[") {
+        return (read_to, None);
+    }
     let title = address.strip_prefix('#').map(|title| {
         let title = unescape_markdown(title);
         percent_decode(&title).unwrap_or(title)
@@ -1003,6 +1007,20 @@ mod tests {
             ("[Meeting](#Meeting_(Mon))", "Meeting_(Mon)"),
             (r#"[t](<#Plan> "a tooltip")"#, "Plan"),
             ("[t](#50%)", "50%"),
+        ] {
+            assert_eq!(extract_bracket_links(text), titles(&[title]), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_wikilink_in_a_markdown_address_stays_a_link() {
+        for (text, title) in [
+            ("see [alias]([[Alpha]]) today", "Alpha"),
+            ("[alias](<[[Alpha]]>)", "Alpha"),
+            (r#"[alias]([[Alpha]] "a tooltip")"#, "Alpha"),
+            ("array[0]([[Alpha]])", "Alpha"),
+            ("call](x,[[Beta]])", "Beta"),
+            ("[1](参见[[页面]])", "页面"),
         ] {
             assert_eq!(extract_bracket_links(text), titles(&[title]), "{text}");
         }
