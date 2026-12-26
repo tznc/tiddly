@@ -665,3 +665,32 @@ fn each_change_carries_the_writer_s_key_log_head() {
         }]
     );
 }
+
+#[test]
+fn a_viewer_still_pulls_and_keeps_local_changes_until_they_may_write() {
+    let remote = FakeRemote::default();
+    let key = wiki_key();
+    let (mut owner, mut viewer) = (Device::new(), Device::new());
+    owner.save("Plan", "from the owner", 10);
+    owner.sync(&remote, &key).unwrap();
+
+    remote.viewer.set(true);
+    viewer.save("Mine", "from the viewer", 20);
+    let report = viewer.sync(&remote, &key).unwrap();
+    assert_eq!((report.pushed, report.pulled), (0, 1));
+    assert_eq!(viewer.text("Plan"), Some("from the owner"));
+    assert_eq!(store::outbox_len(&viewer.conn, ROOT).unwrap(), 1);
+
+    remote.viewer.set(false);
+    assert_eq!(viewer.sync(&remote, &key).unwrap().pushed, 1);
+}
+
+#[test]
+fn a_role_that_cannot_be_read_does_not_stop_a_push() {
+    let remote = FakeRemote::default();
+    remote.role_unreadable.set(true);
+    let mut editor = Device::new();
+    editor.save("Plan", "text", 10);
+    let report = editor.sync(&remote, &wiki_key()).unwrap();
+    assert_eq!((report.pushed, report.view_only), (1, false));
+}

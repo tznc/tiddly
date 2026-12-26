@@ -20,6 +20,8 @@ Embed an Excalidraw scene as an SVG preview with an editor.
 
 The parser handles `application/vnd.excalidraw+json`. Preserve the full JSON scene when moving a drawing. An SVG preview alone cannot reconstruct the editable elements. The editor library loads on first render. The shared library lives at `$:/config/tiddly-excalidraw/library`.
 
+An element link of the form `#Title` counts as a link from the drawing, so `links[]` and `backlinks[]` include it. A change to a note's title does not change the element link.
+
 ## Example
 
 ```text
