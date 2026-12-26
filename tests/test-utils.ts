@@ -82,6 +82,17 @@ export const waitForTiddlerSynced = async (iframeWin: Window, title: string): Pr
   });
 };
 
+/**
+ * Waits until the syncer's first loads from disk are in the wiki, which can be after `open()`
+ * returns. When they arrive, pages draw again and replace what a test has already found.
+ * `$:/SiteTitle` is in every wiki folder, and `tiddlerExists` leaves out the shadow of it.
+ */
+export const waitForStartupSync = (iframeWin: Window) =>
+  waitFor(() => {
+    const { wiki } = (iframeWin as Window & { $tw: { wiki: { tiddlerExists(title: string): boolean } } }).$tw;
+    expect(wiki.tiddlerExists("$:/SiteTitle")).toBe(true);
+  });
+
 /** Creates a note from the header's New… menu, as a user does. */
 export const clickNewNote = async (
   iframeQueries: WikiOpenSession["iframeQueries"],

@@ -14,7 +14,7 @@ Write, preview and debug your own Tiddly plugins in JSX, inside the app.
 
 ## Write a plugin
 
-Name a plugin and select **Create plugin**. The preview runs your code as you type. Tiddly saves each draft with the wiki. The page is the widget `<$tiddly-workshop/>`.
+Name a plugin and select **Create plugin**. The preview runs your code as you type. Tiddly saves each draft with the wiki. If another window changes or deletes a plugin and you leave before you choose what to keep, your unsaved typing becomes a second draft, **Name (your version)**. The page is the widget `<$tiddly-workshop/>`.
 
 ```jsx
 import { useState } from "react";
@@ -54,11 +54,11 @@ Drop files on the workshop, or select **Add files**. It takes PNG, JPG, GIF, Web
 - After a mistake, the preview keeps the last version that worked.
 - Tiddly stops loops that do not end. Code that builds such a loop from text can still freeze the app. Your draft stays, and its preview is paused when you open it again.
 
-The preview is a sandboxed frame. It cannot read or change your notes.
+The preview is a sandboxed frame. It cannot read or change your notes. A web link does not open there: the console shows its address. When the plugin is on, a web link opens in your system browser.
 
 ## Turn it on
 
-Select **Turn on**. It is available once the plugin runs in the preview. Tiddly saves the plugin and shows what it contains. After you approve it, the wiki reloads and the plugin runs with the same access as the app. Every update needs your approval again.
+Select **Turn on**. It is available once the plugin runs in the preview. Tiddly saves the plugin and shows what it contains. After you approve it, the wiki reloads and the plugin runs with the same access as the app. Every update needs your approval again. If you select **Not now** on an update, Tiddly keeps the version that you approved before.
 
 If a plugin stops the wiki from starting, the next start is in safe mode, with installed plugins off.
 
