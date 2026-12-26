@@ -20,7 +20,7 @@ A tree is a note tagged `$:/tags/TreeRoot`. Choose **New…**, then **Tree** to 
 | --- | --- |
 | `tree-root` | Root title shared by all cards in this tree |
 | `tree-parent` | Immediate parent title, or root title for a top-level card |
-| `tree-order` | Fractional sibling key. Preserve as a string. |
+| `tree-order` | Fractional sibling key. Preserve as a string. Trees numbers a group again when no number is left between two cards. |
 
 Moving a branch between trees requires updating root references throughout the branch. Use the tree UI to maintain those relationships.
 
