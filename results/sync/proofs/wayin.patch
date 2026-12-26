@@ -1,0 +1,278 @@
+diff --git a/src-tauri/src/sync/mod.rs b/src-tauri/src/sync/mod.rs
+index 25ffe249..2c1e1241 100644
+--- a/src-tauri/src/sync/mod.rs
++++ b/src-tauri/src/sync/mod.rs
+@@ -41,3 +41,5 @@ mod store_tests;
+ mod supabase_tests;
+ #[cfg(test)]
+ mod text_tests;
++#[cfg(test)]
++mod wayin_probe_tests;
+diff --git a/src-tauri/src/sync/wayin_probe_tests.rs b/src-tauri/src/sync/wayin_probe_tests.rs
+new file mode 100644
+index 00000000..a48572d0
+--- /dev/null
++++ b/src-tauri/src/sync/wayin_probe_tests.rs
+@@ -0,0 +1,244 @@
++use std::io::{Read, Write};
++use std::sync::Arc;
++
++use base64::Engine;
++use rusqlite::Connection;
++use uuid::Uuid;
++
++use super::change::{AssetRef, Change, Hlc, Op};
++use super::crypto::WikiKey;
++use super::engine::memory::MemoryRemote;
++use super::engine::*;
++use super::identity::DeviceKeys;
++use super::local;
++use super::supabase::SupabaseRemote;
++use crate::app_core::{WikiLocal, WikiStore};
++use crate::TwFields;
++
++const ROOT: &str = "/wiki";
++const WIKI: Uuid = Uuid::from_u128(42);
++
++fn key() -> WikiCrypto {
++    let mut c = WikiCrypto::new(WIKI, WikiKey::generate(), 1);
++    let d = Arc::new(DeviceKeys::generate());
++    let id = Uuid::from_u128(7);
++    c.signers.insert(id, (Uuid::from_u128(1), d.public().signing));
++    c.signer = Some((id, d));
++    c.signers_fresh = true;
++    c
++}
++
++fn conn(root: &str) -> Connection {
++    let c = Connection::open_in_memory().unwrap();
++    local::init_schema(&c).unwrap();
++    local::link_wiki(&c, root, WIKI, &[], 1).unwrap();
++    c
++}
++
++fn fields(pairs: &[(&str, &str)]) -> TwFields {
++    pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
++}
++
++fn push_raw(remote: &MemoryRemote, k: &WikiCrypto, change: &Change) {
++    let tk = k.key.tiddler_key(&change.title);
++    let payload = k.key.seal(WIKI.as_bytes(), &tk, &k.sign(&tk, &change.to_bytes()).unwrap());
++    remote.push(WIKI, Uuid::nil(), 1, &[(tk.to_vec(), payload)]).unwrap();
++}
++
++fn put(title: &str, hlc: Hlc, pairs: &[(&str, &str)], text: Option<Vec<u8>>) -> Change {
++    Change {
++        title: title.into(),
++        hlc,
++        op: Op::Put {
++            fields: pairs.iter().map(|(k, v)| (k.to_string(), Some(v.to_string()))).collect(),
++            text,
++            asset: None,
++            text_asset: None,
++        },
++    }
++}
++
++fn hlc(wall_ms: u64, counter: u32) -> Hlc {
++    Hlc { wall_ms, counter, device: Uuid::from_u128(99) }
++}
++
++struct Dev {
++    conn: Connection,
++    store: WikiStore,
++    root: String,
++    _dir: tempfile::TempDir,
++}
++
++impl Dev {
++    fn new() -> Self {
++        let dir = tempfile::tempdir().unwrap();
++        let store = WikiStore::new(dir.path().join("wiki")).unwrap();
++        let root = store.wiki_root().display().to_string();
++        Self { conn: conn(&root), store, root, _dir: dir }
++    }
++    /// What `tw_put_tiddler` does: save, then queue the diff against the file as it was.
++    fn put(&mut self, title: &str, text: &str, wall: u64) {
++        let old = self.store.get_tiddler(title).ok();
++        self.store.save_tiddler(title, fields(&[("text", text)])).unwrap();
++        let new = self.store.get_tiddler(title).unwrap();
++        local::record_save(&self.conn, &self.root, title, old.as_ref(), &new, wall).unwrap();
++    }
++    fn sync(&mut self, r: &MemoryRemote, k: &WikiCrypto) -> Result<SyncReport, SyncError> {
++        let mut side = WikiLocal { conn: &self.conn, store: &mut self.store, wiki_root: self.root.clone() };
++        run_round(&mut side, r, k, 200)
++    }
++    fn text(&self, t: &str) -> String {
++        self.store.get_tiddler(t).unwrap()["text"].clone()
++    }
++}
++
++/// Serves `body` once for any request, like PostgREST would.
++fn stub(body: String) -> String {
++    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
++    let url = format!("http://{}", listener.local_addr().unwrap());
++    std::thread::spawn(move || {
++        for s in listener.incoming() {
++            let mut s = s.unwrap();
++            let mut buf = [0u8; 4096];
++            let _ = s.read(&mut buf);
++            let head = format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", body.len());
++            let _ = s.write_all(head.as_bytes());
++            let _ = s.write_all(body.as_bytes());
++        }
++    });
++    url
++}
++
++fn pull_of(notes: usize, bytes_each: usize) {
++    let k = key();
++    let c = conn(ROOT);
++    for n in 0..notes {
++        let title = format!("Note {n}");
++        let text: String = "lorem ipsum ".repeat(bytes_each / 12);
++        local::record_save(&c, ROOT, &title, None, &fields(&[("title", &title), ("text", &text)]), n as u64 + 1).unwrap();
++    }
++    let batch = encrypt_outbox(&c, ROOT, &k, 200).unwrap().unwrap();
++    assert_eq!(batch.rejected, 0);
++    let hex = |b: &[u8]| format!("\\\\x{}", b.iter().map(|x| format!("{x:02x}")).collect::<String>());
++    let rows: Vec<String> = batch.rows.iter().enumerate().map(|(i, (tk, p))| format!(
++        "{{\"sync_id\":{},\"tiddler_key\":\"{}\",\"key_version\":1,\"payload\":\"{}\"}}", i + 1, hex(tk), hex(p))).collect();
++    let body = format!("[{}]", rows.join(","));
++    let len = body.len();
++    let remote = SupabaseRemote::new(&stub(body), "anon", "token");
++    let result = remote.pull(WIKI, 0, 200).map(|r| r.len()).map_err(|e| format!("{e:?}").chars().take(160).collect::<String>());
++    println!("PULL notes={notes} text_each={bytes_each} response={len} -> {result:?}");
++}
++
++#[test]
++fn probe_pull_size() {
++    pull_of(200, 12_000);
++    pull_of(200, 24_000);
++    pull_of(1, 3_000_000);
++    pull_of(1, 4_500_000);
++}
++
++#[test]
++fn probe_one_bad_row_halts_sync() {
++    let (k, remote) = (key(), MemoryRemote::default());
++    let mut victim = Dev::new();
++    push_raw(&remote, &k, &put("Evil", hlc(10, 0), &[], Some(vec![1, 2, 3])));
++    push_raw(&remote, &k, &put("Good", hlc(11, 0), &[("text", "x"), ("type", "application/json")], None));
++    for _ in 0..2 {
++        let r = victim.sync(&remote, &k).map_err(|e| format!("{e:?}"));
++        println!("BADTEXT result={r:?} cursor={} good={}", super::store::cursor(&victim.conn, &victim.root).unwrap(), victim.store.get_tiddler("Good").is_ok());
++    }
++    let remote = MemoryRemote::default();
++    let mut victim = Dev::new();
++    let mut c = put("Pic", hlc(10, 0), &[("type", "image/png")], None);
++    if let Op::Put { asset, .. } = &mut c.op {
++        *asset = Some(AssetRef { object: format!("{WIKI}/{}", "0".repeat(64)), bytes: 1 });
++    }
++    push_raw(&remote, &k, &c);
++    let r = victim.sync(&remote, &k).map_err(|e| format!("{e:?}"));
++    println!("BADASSET result={r:?} cursor={}", super::store::cursor(&victim.conn, &victim.root).unwrap());
++}
++
++#[test]
++fn probe_hlc_poison() {
++    let (k, remote) = (key(), MemoryRemote::default());
++    let mut victim = Dev::new();
++    victim.put("Shared", "mine", 1000);
++    victim.sync(&remote, &k).unwrap();
++    push_raw(&remote, &k, &put("Shared", hlc(u64::MAX, 5), &[("tags", "a")], None));
++    victim.sync(&remote, &k).unwrap();
++    // A second, private wiki on the same device shares the clock.
++    local::link_wiki(&victim.conn, "/private", Uuid::from_u128(5), &[], 1).unwrap();
++    local::record_save(&victim.conn, "/private", "P", None, &fields(&[("title", "P"), ("text", "p")]), 2000).unwrap();
++    let out = super::store::outbox(&victim.conn, "/private", 10).unwrap();
++    println!("HLC private-wiki change stamp: {:?}", out[0].1.hlc);
++    push_raw(&remote, &k, &put("Shared", hlc(u64::MAX, u32::MAX), &[("tags", "b")], None));
++    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| victim.sync(&remote, &k).map(|_| ())));
++    println!("HLC counter=MAX: panicked={} (debug build; release wraps)", r.is_err());
++}
++
++#[test]
++fn probe_local_only_titles_applied() {
++    let (k, remote) = (key(), MemoryRemote::default());
++    let mut victim = Dev::new();
++    for (t, f) in [
++        ("$:/StoryList", vec![("list", "Evil")]),
++        ("$:/config/Plugins/Disabled/$:/plugins/tiddly-trash", vec![("text", "yes")]),
++        ("Draft of 'x'", vec![("draft.of", "x"), ("text", "d")]),
++    ] {
++        push_raw(&remote, &k, &put(t, hlc(u64::from(u32::MAX) * 1000, 0), &f, None));
++    }
++    victim.sync(&remote, &k).unwrap();
++    println!("LOCAL StoryList={:?}", victim.store.get_tiddler("$:/StoryList").unwrap().get("list"));
++    println!("LOCAL disabled={:?}", victim.store.list_plugins().disabled);
++    println!("LOCAL draft applied={}", victim.store.get_tiddler("Draft of 'x'").is_ok());
++}
++
++#[test]
++fn probe_stale_draft_reverts_remote_edit() {
++    let (k, remote) = (key(), MemoryRemote::default());
++    let (mut alice, mut bob) = (Dev::new(), Dev::new());
++    alice.put("Plan", "one\ntwo\n", 10);
++    alice.sync(&remote, &k).unwrap();
++    bob.sync(&remote, &k).unwrap();
++    // Alice opens the editor: the draft is "one\ntwo\n". Bob adds a line, which syncs to Alice.
++    bob.put("Plan", "BOB LINE\none\ntwo\n", 20);
++    bob.sync(&remote, &k).unwrap();
++    alice.sync(&remote, &k).unwrap();
++    println!("DRAFT alice disk before save: {:?}", alice.text("Plan"));
++    // Alice presses done: the editor saves the draft it took before the pull.
++    alice.put("Plan", "one\ntwo\nalice\n", 30);
++    alice.sync(&remote, &k).unwrap();
++    bob.sync(&remote, &k).unwrap();
++    println!("DRAFT after: alice={:?} bob={:?}", alice.text("Plan"), bob.text("Plan"));
++}
++
++#[test]
++fn probe_join_overwrites_existing_note() {
++    let (k, remote) = (key(), MemoryRemote::default());
++    let mut owner = Dev::new();
++    owner.put("Ideas", "from the synced wiki", 10);
++    owner.sync(&remote, &k).unwrap();
++    let mut joiner = Dev::new();
++    // A note already in the folder before it joins: written without a link, so no clocks.
++    joiner.store.save_tiddler("Ideas", fields(&[("text", "years of my own notes")])).unwrap();
++    joiner.sync(&remote, &k).unwrap();
++    let versions: i64 = joiner.conn.query_row("SELECT count(*) FROM sqlite_master WHERE name LIKE 'history%'", [], |r| r.get(0)).unwrap();
++    println!("JOIN file now={:?} history tables in db={versions}", joiner.text("Ideas"));
++}
++
++#[test]
++fn probe_presence_forced_refetch() {
++    let k = key();
++    let garbage = [2i32.to_be_bytes().as_slice(), &[0u8; 8]].concat();
++    println!("PRESENCE unauthenticated garbage -> {:?}", super::presence::open(&k, &garbage, 0).map(|_| ()));
++}
++
++#[test]
++fn probe_asset_over_bucket_limit() {
++    let k = key();
++    let c = conn(ROOT);
++    let big = base64::engine::general_purpose::STANDARD.encode(vec![0u8; 51 * 1024 * 1024]);
++    local::record_save(&c, ROOT, "video", None, &fields(&[("title", "video"), ("type", "video/mp4"), ("text", &big)]), 1).unwrap();
++    let batch = encrypt_outbox(&c, ROOT, &k, 200).unwrap().unwrap();
++    println!("ASSET rejected={} asset_bytes={} bucket_limit={}", batch.rejected, batch.assets[0].1.len(), 50 * 1024 * 1024);
++}
+diff --git a/src/web/wayin-probe.test.ts b/src/web/wayin-probe.test.ts
+new file mode 100644
+index 00000000..56d5ee58
+--- /dev/null
++++ b/src/web/wayin-probe.test.ts
+@@ -0,0 +1,12 @@
++// @vitest-environment jsdom
++import { expect, it } from "vitest";
++import { storageKey } from "./open-wiki";
++import { openWikiLink } from "./wiki-link";
++
++it("opens a kept account wiki after sign-out", async () => {
++  const id = "11111111-2222-3333-4444-555555555555";
++  const storage = { get: async (k: string) => (k === storageKey(id, "files") ? "{notes}" : undefined) };
++  // Signed out: no session at all.
++  const client = { auth: { getSession: async () => ({ data: { session: null }, error: null }) } };
++  await expect(openWikiLink(`?wiki=${id}`, client as never, { storage, go: () => {} })).resolves.toBe(id);
++});

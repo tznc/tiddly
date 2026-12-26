@@ -1,0 +1,1 @@
+export default { root: "/tmp/claude-0/s/774833254494/scratchpad/sync-review/wayin", cacheDir: "/tmp/claude-0/s/774833254494/scratchpad/sync-review/wayin-js/cache", test: { include: ["src/web/wayin-probe.test.ts"] } };

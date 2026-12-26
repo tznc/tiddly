@@ -1,0 +1,241 @@
+diff --git a/src-tauri/web-core/tests/server_review.rs b/src-tauri/web-core/tests/server_review.rs
+new file mode 100644
+index 00000000..e5e36ef1
+--- /dev/null
++++ b/src-tauri/web-core/tests/server_review.rs
+@@ -0,0 +1,235 @@
++
++
++use std::collections::HashMap;
++use std::io::{BufRead, BufReader, Read, Write};
++use std::net::TcpListener;
++use std::sync::{Arc, Mutex};
++
++use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
++use serde_json::{json, Value};
++use tiddly_web_core::sync::change::{Change, Hlc, Op};
++use tiddly_web_core::sync::crypto::WikiKey;
++use tiddly_web_core::sync::engine::*;
++use tiddly_web_core::sync::identity::*;
++use tiddly_web_core::sync::keylog;
++use tiddly_web_core::sync::local;
++use tiddly_web_core::sync::session::*;
++use tiddly_web_core::sync::supabase::{bytea, from_bytea};
++use uuid::Uuid;
++
++struct Dev { user: Uuid, cert: DeviceCert, keys: DeviceKeys, revoked: bool }
++
++#[derive(Default)]
++struct Server {
++    identities: HashMap<Uuid, [u8; 32]>,
++    devices: Vec<Dev>,
++    members: Vec<Uuid>,
++    /// (device) -> (wrap, version): the newest wrap the server serves.
++    wraps: HashMap<Uuid, (Vec<u8>, i32)>,
++    history: Vec<(i32, i64, Vec<u8>)>,
++    log: Vec<(Uuid, keylog::Hash)>,
++    invites: Vec<(Uuid, &'static str)>,
++    rows: Vec<RemoteRow>,
++    wikis: Vec<Uuid>,
++    rotations: Vec<Value>,
++    added: Vec<Value>,
++    fail_rotate_for: Option<Uuid>,
++    calls: Vec<String>,
++}
++
++impl Server {
++    fn relog(&mut self, user: Uuid) {
++        let devs: Vec<(DeviceCert, bool)> = self.devices.iter()
++            .filter(|d| d.user == user && !d.revoked).map(|d| (d.cert.clone(), false)).collect();
++        self.log.push((user, keylog::leaf(user, &self.identities[&user], &devs)));
++    }
++    fn account(&mut self, user: Uuid) -> (IdentityKey, Uuid, DeviceKeys) {
++        let id = IdentityKey::generate();
++        self.identities.insert(user, id.public());
++        let (did, keys) = self.device(user, &id);
++        (id, did, keys)
++    }
++    fn device(&mut self, user: Uuid, id: &IdentityKey) -> (Uuid, DeviceKeys) {
++        let (did, keys) = (Uuid::new_v4(), DeviceKeys::generate());
++        let cert = id.certify(user, did, &keys.public());
++        self.devices.push(Dev { user, cert, keys: keys.clone(), revoked: false });
++        self.relog(user);
++        (did, keys)
++    }
++
++    fn handle(&mut self, method: &str, path: &str, body: &[u8]) -> (u16, String) {
++        self.calls.push(format!("{method} {path}"));
++        let (name, query) = path.trim_start_matches("/rest/v1/").split_once('?').unwrap_or((path.trim_start_matches("/rest/v1/"), ""));
++        let q: HashMap<&str, &str> = query.split('&').filter_map(|p| p.split_once('=')).collect();
++        let eq = |k: &str| q.get(k).and_then(|v| v.strip_prefix("eq.")).map(|v| v.parse::<Uuid>().unwrap());
++        let out: Value = match (method, name) {
++            ("GET", "account_identities") => json!(self.identities.get(&eq("user_id").unwrap()).map(|k| json!({"identity_key": bytea(k)})).into_iter().collect::<Vec<_>>()),
++            ("GET", "devices") => json!(self.devices.iter().filter(|d| Some(d.user) == eq("user_id") && !(q.contains_key("revoked_at") && d.revoked)).map(|d| json!({
++                "id": d.cert.device_id, "kind": "device", "created_at": "2026-12-01", "x25519": bytea(&d.cert.public.x25519),
++                "kem": bytea(&d.cert.public.kem), "signing": bytea(&d.cert.public.signing), "cert_sig": bytea(&d.cert.signature)})).collect::<Vec<_>>()),
++            ("GET", "wiki_members") => if q.contains_key("user_id") {
++                json!(self.wikis.iter().map(|w| json!({"wiki_id": w})).collect::<Vec<_>>())
++            } else { json!(self.members.iter().map(|u| json!({"user_id": u})).collect::<Vec<_>>()) },
++            ("GET", "wiki_device_keys") => json!(self.wraps.get(&eq("device_id").unwrap()).map(|(w, v)| json!({"wrapped_key": bytea(w), "key_version": v})).into_iter().collect::<Vec<_>>()),
++            ("GET", "wiki_key_history") => json!(self.history.iter().map(|(v, at, s)| json!({"key_version": v, "rotated_at_sync_id": at, "prev_key_sealed": bytea(s)})).collect::<Vec<_>>()),
++            ("GET", "key_log") => json!(self.log.iter().enumerate().map(|(i, (u, l))| json!({"seq": i + 1, "user_id": u, "leaf": bytea(l)})).collect::<Vec<_>>()),
++            ("GET", "wikis") => json!([{"last_sync_id": self.rows.len()}]),
++            ("GET", "wiki_invites") => json!(self.invites.iter().map(|(u, r)| json!({"accepted_by": u, "role": r})).collect::<Vec<_>>()),
++            ("POST", "rpc/revoke_device") => {
++                let b: Value = serde_json::from_slice(body).unwrap();
++                let id: Uuid = b["p_device_id"].as_str().unwrap().parse().unwrap();
++                let Some(d) = self.devices.iter_mut().find(|d| d.cert.device_id == id && !d.revoked) else {
++                    return (403, json!({"code": "42501"}).to_string());
++                };
++                d.revoked = true;
++                let user = d.user;
++                self.relog(user);
++                Value::Null
++            }
++            ("POST", "rpc/rotate_wiki_key") => {
++                let b: Value = serde_json::from_slice(body).unwrap();
++                if self.fail_rotate_for.map(|w| json!(w)) == Some(b["p_wiki_id"].clone()) {
++                    return (409, json!({"code": "40001"}).to_string());
++                }
++                self.rotations.push(b);
++                Value::Null
++            }
++            ("POST", "rpc/add_wiki_member") => { self.added.push(serde_json::from_slice(body).unwrap()); Value::Null }
++            _ => return (404, format!("unhandled {method} {path}")),
++        };
++        (200, out.to_string())
++    }
++}
++
++fn serve(server: Arc<Mutex<Server>>) -> String {
++    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
++    let url = format!("http://{}", listener.local_addr().unwrap());
++    std::thread::spawn(move || {
++        for stream in listener.incoming() {
++            let mut stream = stream.unwrap();
++            let mut reader = BufReader::new(stream.try_clone().unwrap());
++            let mut first = String::new();
++            reader.read_line(&mut first).unwrap();
++            let mut len = 0;
++            loop {
++                let mut line = String::new();
++                reader.read_line(&mut line).unwrap();
++                if line == "\r\n" || line.is_empty() { break; }
++                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") { len = v.trim().parse().unwrap(); }
++            }
++            let mut body = vec![0; len];
++            reader.read_exact(&mut body).unwrap();
++            let mut parts = first.split_whitespace();
++            let (m, p) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
++            let (status, out) = server.lock().unwrap().handle(m, p, &body);
++            write!(stream, "HTTP/1.1 {status} x\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{out}", out.len()).unwrap();
++        }
++    });
++    url
++}
++
++struct Victim { server: Arc<Mutex<Server>>, url: String, me: Uuid, id: IdentityKey, did: Uuid, device: DeviceKeys, wiki: Uuid, dir: tempfile::TempDir }
++
++impl Victim {
++    fn new() -> Self {
++        let me = Uuid::new_v4();
++        let mut s = Server::default();
++        let (id, did, device) = s.account(me);
++        let wiki = Uuid::new_v4();
++        s.members.push(me);
++        s.wikis.push(wiki);
++        let dir = tempfile::tempdir().unwrap();
++        let secrets = FileSecretStore::new(dir.path().to_path_buf());
++        store_local_keys(&secrets, me, &LocalKeys { identity: IdentityKey::from_secret(id.secret()), device_id: did, device: device.clone() }).unwrap();
++        let server = Arc::new(Mutex::new(s));
++        let url = serve(server.clone());
++        Victim { server, url, me, id, did, device, wiki, dir }
++    }
++    fn secrets(&self) -> FileSecretStore { FileSecretStore::new(self.dir.path().to_path_buf()) }
++    /// A fresh app start.
++    fn session(&self) -> SyncSession {
++        let claims = URL_SAFE_NO_PAD.encode(format!(r#"{{"sub":"{}"}}"#, self.me));
++        let mut s = SyncSession::default();
++        s.set_auth(Some(Auth::new(&self.url, "anon", &format!("e30.{claims}.sig"))));
++        s
++    }
++    fn wrap(&self, key: &WikiKey, version: i32) {
++        let w = wrap_for_device(&self.device.public(), self.wiki.as_bytes(), version, key).unwrap();
++        self.server.lock().unwrap().wraps.insert(self.did, (w, version));
++    }
++}
++
++fn put(title: &str, text: &str, wall_ms: u64) -> Change {
++    Change { title: title.into(), hlc: Hlc { wall_ms, counter: 0, device: Uuid::new_v4() },
++        op: Op::Put { fields: [("text".to_string(), Some(text.to_string()))].into(), text: None, asset: None, text_asset: None } }
++}
++
++/// What a device writes: signed by `device`, sealed with `key`. Built with the
++/// app's own encrypt_outbox.
++fn row(wiki: Uuid, key: &WikiKey, version: i32, did: Uuid, device: &DeviceKeys, change: &Change, sync_id: i64) -> RemoteRow {
++    let mut c = WikiCrypto::new(wiki, key.clone(), version);
++    c.signer = Some((did, Arc::new(device.clone())));
++    let conn = rusqlite::Connection::open_in_memory().unwrap();
++    local::init_schema(&conn).unwrap();
++    tiddly_web_core::sync::store::record_local(&conn, "/w", change).unwrap();
++    let batch = encrypt_outbox(&conn, "/w", &c, 1).unwrap().unwrap();
++    let (tk, payload) = batch.rows[0].clone();
++    RemoteRow { sync_id, tiddler_key: tk, key_version: version, payload }
++}
++
++struct Local { cursor: i64, applied: Vec<(i64, Change)>, skipped: Vec<String> }
++impl LocalSide for Local {
++    fn device_id(&mut self) -> Result<Uuid, SyncError> { Ok(Uuid::nil()) }
++    fn next_push_batch(&mut self, _: &WikiCrypto, _: usize) -> Result<Option<PushBatch>, SyncError> { Ok(None) }
++    fn ack(&mut self, _: i64) -> Result<(), SyncError> { Ok(()) }
++    fn cursor(&mut self) -> Result<i64, SyncError> { Ok(self.cursor) }
++    fn apply(&mut self, c: &[(i64, Uuid, Change)]) -> Result<(), SyncError> {
++        for (id, _, ch) in c { self.cursor = *id; self.applied.push((*id, ch.clone())); }
++        Ok(())
++    }
++    fn skip(&mut self, id: i64, why: &str) -> Result<(), SyncError> { self.cursor = id; self.skipped.push(why.into()); Ok(()) }
++}
++
++struct Serve(Vec<RemoteRow>);
++impl Remote for Serve {
++    fn push(&self, _: Uuid, _: Uuid, _: i32, _: &[(Vec<u8>, Vec<u8>)]) -> Result<(), SyncError> { Ok(()) }
++    // A dishonest server returns what it likes, whatever `after` says.
++    fn pull(&self, _: Uuid, _: i64, _: usize) -> Result<Vec<RemoteRow>, SyncError> { Ok(self.0.clone()) }
++    fn upload_asset(&self, _: Uuid, _: &str, _: &[u8]) -> Result<(), SyncError> { Ok(()) }
++    fn download_asset(&self, _: Uuid, _: &str) -> Result<Vec<u8>, SyncError> { Err(SyncError::Network("none".into())) }
++}
++
++/// A viewer registers one device with a junk certificate. The server accepts it
++/// (register_device does not check cert_sig), even after it is unlinked again.
++#[test]
++fn a_members_junk_device_stops_sync_and_its_own_removal() {
++    let v = Victim::new();
++    v.wrap(&WikiKey::generate(), 1);
++    let viewer = Uuid::new_v4();
++    {
++        let mut s = v.server.lock().unwrap();
++        s.account(viewer);
++        s.members.push(viewer);
++        s.device(viewer, &IdentityKey::generate()); // signed by a key that is not the viewer's identity
++        s.devices.last_mut().unwrap().revoked = true; // unlinked: still fetched for old signatures
++        s.relog(viewer);
++    }
++    let open = v.session().wiki_crypto(&v.secrets(), v.wiki).err();
++    println!("owner opens wiki: {open:?}");
++    let remove = v.session().remove_member(&v.secrets(), v.wiki, viewer).err();
++    println!("owner removes viewer: {remove:?}");
++    assert!(open.is_some() && remove.is_some());
++}
++
++/// What rotate_wiki_key lets a viewer store (proved with SQL): a junk wrap.
++#[test]
++fn a_junk_rotation_leaves_the_owner_unable_to_remove_the_viewer() {
++    let v = Victim::new();
++    v.wrap(&WikiKey::generate(), 1);
++    let viewer = Uuid::new_v4();
++    { let mut s = v.server.lock().unwrap(); s.account(viewer); s.members.push(viewer); }
++    v.server.lock().unwrap().wraps.insert(v.did, (vec![0], 2));
++    let remove = v.session().remove_member(&v.secrets(), v.wiki, viewer).err();
++    println!("owner removes viewer: {remove:?}");
++    assert!(remove.is_some());
++}

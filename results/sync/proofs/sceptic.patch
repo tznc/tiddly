@@ -1,0 +1,916 @@
+diff --git a/src-tauri/src/sync/mod.rs b/src-tauri/src/sync/mod.rs
+index 25ffe249..2c1e1241 100644
+--- a/src-tauri/src/sync/mod.rs
++++ b/src-tauri/src/sync/mod.rs
+@@ -41,3 +41,5 @@ mod store_tests;
+ mod supabase_tests;
+ #[cfg(test)]
+ mod text_tests;
++#[cfg(test)]
++mod wayin_probe_tests;
+diff --git a/src-tauri/src/sync/wayin_probe_tests.rs b/src-tauri/src/sync/wayin_probe_tests.rs
+new file mode 100644
+index 00000000..a48572d0
+--- /dev/null
++++ b/src-tauri/src/sync/wayin_probe_tests.rs
+@@ -0,0 +1,244 @@
++use std::io::{Read, Write};
++use std::sync::Arc;
++
++use base64::Engine;
++use rusqlite::Connection;
++use uuid::Uuid;
++
++use super::change::{AssetRef, Change, Hlc, Op};
++use super::crypto::WikiKey;
++use super::engine::memory::MemoryRemote;
++use super::engine::*;
++use super::identity::DeviceKeys;
++use super::local;
++use super::supabase::SupabaseRemote;
++use crate::app_core::{WikiLocal, WikiStore};
++use crate::TwFields;
++
++const ROOT: &str = "/wiki";
++const WIKI: Uuid = Uuid::from_u128(42);
++
++fn key() -> WikiCrypto {
++    let mut c = WikiCrypto::new(WIKI, WikiKey::generate(), 1);
++    let d = Arc::new(DeviceKeys::generate());
++    let id = Uuid::from_u128(7);
++    c.signers.insert(id, (Uuid::from_u128(1), d.public().signing));
++    c.signer = Some((id, d));
++    c.signers_fresh = true;
++    c
++}
++
++fn conn(root: &str) -> Connection {
++    let c = Connection::open_in_memory().unwrap();
++    local::init_schema(&c).unwrap();
++    local::link_wiki(&c, root, WIKI, &[], 1).unwrap();
++    c
++}
++
++fn fields(pairs: &[(&str, &str)]) -> TwFields {
++    pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
++}
++
++fn push_raw(remote: &MemoryRemote, k: &WikiCrypto, change: &Change) {
++    let tk = k.key.tiddler_key(&change.title);
++    let payload = k.key.seal(WIKI.as_bytes(), &tk, &k.sign(&tk, &change.to_bytes()).unwrap());
++    remote.push(WIKI, Uuid::nil(), 1, &[(tk.to_vec(), payload)]).unwrap();
++}
++
++fn put(title: &str, hlc: Hlc, pairs: &[(&str, &str)], text: Option<Vec<u8>>) -> Change {
++    Change {
++        title: title.into(),
++        hlc,
++        op: Op::Put {
++            fields: pairs.iter().map(|(k, v)| (k.to_string(), Some(v.to_string()))).collect(),
++            text,
++            asset: None,
++            text_asset: None,
++        },
++    }
++}
++
++fn hlc(wall_ms: u64, counter: u32) -> Hlc {
++    Hlc { wall_ms, counter, device: Uuid::from_u128(99) }
++}
++
++struct Dev {
++    conn: Connection,
++    store: WikiStore,
++    root: String,
++    _dir: tempfile::TempDir,
++}
++
++impl Dev {
++    fn new() -> Self {
++        let dir = tempfile::tempdir().unwrap();
++        let store = WikiStore::new(dir.path().join("wiki")).unwrap();
++        let root = store.wiki_root().display().to_string();
++        Self { conn: conn(&root), store, root, _dir: dir }
++    }
++    /// What `tw_put_tiddler` does: save, then queue the diff against the file as it was.
++    fn put(&mut self, title: &str, text: &str, wall: u64) {
++        let old = self.store.get_tiddler(title).ok();
++        self.store.save_tiddler(title, fields(&[("text", text)])).unwrap();
++        let new = self.store.get_tiddler(title).unwrap();
++        local::record_save(&self.conn, &self.root, title, old.as_ref(), &new, wall).unwrap();
++    }
++    fn sync(&mut self, r: &MemoryRemote, k: &WikiCrypto) -> Result<SyncReport, SyncError> {
++        let mut side = WikiLocal { conn: &self.conn, store: &mut self.store, wiki_root: self.root.clone() };
++        run_round(&mut side, r, k, 200)
++    }
++    fn text(&self, t: &str) -> String {
++        self.store.get_tiddler(t).unwrap()["text"].clone()
++    }
++}
++
++/// Serves `body` once for any request, like PostgREST would.
++fn stub(body: String) -> String {
++    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
++    let url = format!("http://{}", listener.local_addr().unwrap());
++    std::thread::spawn(move || {
++        for s in listener.incoming() {
++            let mut s = s.unwrap();
++            let mut buf = [0u8; 4096];
++            let _ = s.read(&mut buf);
++            let head = format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", body.len());
++            let _ = s.write_all(head.as_bytes());
++            let _ = s.write_all(body.as_bytes());
++        }
++    });
++    url
++}
++
++fn pull_of(notes: usize, bytes_each: usize) {
++    let k = key();
++    let c = conn(ROOT);
++    for n in 0..notes {
++        let title = format!("Note {n}");
++        let text: String = "lorem ipsum ".repeat(bytes_each / 12);
++        local::record_save(&c, ROOT, &title, None, &fields(&[("title", &title), ("text", &text)]), n as u64 + 1).unwrap();
++    }
++    let batch = encrypt_outbox(&c, ROOT, &k, 200).unwrap().unwrap();
++    assert_eq!(batch.rejected, 0);
++    let hex = |b: &[u8]| format!("\\\\x{}", b.iter().map(|x| format!("{x:02x}")).collect::<String>());
++    let rows: Vec<String> = batch.rows.iter().enumerate().map(|(i, (tk, p))| format!(
++        "{{\"sync_id\":{},\"tiddler_key\":\"{}\",\"key_version\":1,\"payload\":\"{}\"}}", i + 1, hex(tk), hex(p))).collect();
++    let body = format!("[{}]", rows.join(","));
++    let len = body.len();
++    let remote = SupabaseRemote::new(&stub(body), "anon", "token");
++    let result = remote.pull(WIKI, 0, 200).map(|r| r.len()).map_err(|e| format!("{e:?}").chars().take(160).collect::<String>());
++    println!("PULL notes={notes} text_each={bytes_each} response={len} -> {result:?}");
++}
++
++#[test]
++fn probe_pull_size() {
++    pull_of(200, 12_000);
++    pull_of(200, 24_000);
++    pull_of(1, 3_000_000);
++    pull_of(1, 4_500_000);
++}
++
++#[test]
++fn probe_one_bad_row_halts_sync() {
++    let (k, remote) = (key(), MemoryRemote::default());
++    let mut victim = Dev::new();
++    push_raw(&remote, &k, &put("Evil", hlc(10, 0), &[], Some(vec![1, 2, 3])));
++    push_raw(&remote, &k, &put("Good", hlc(11, 0), &[("text", "x"), ("type", "application/json")], None));
++    for _ in 0..2 {
++        let r = victim.sync(&remote, &k).map_err(|e| format!("{e:?}"));
++        println!("BADTEXT result={r:?} cursor={} good={}", super::store::cursor(&victim.conn, &victim.root).unwrap(), victim.store.get_tiddler("Good").is_ok());
++    }
++    let remote = MemoryRemote::default();
++    let mut victim = Dev::new();
++    let mut c = put("Pic", hlc(10, 0), &[("type", "image/png")], None);
++    if let Op::Put { asset, .. } = &mut c.op {
++        *asset = Some(AssetRef { object: format!("{WIKI}/{}", "0".repeat(64)), bytes: 1 });
++    }
++    push_raw(&remote, &k, &c);
++    let r = victim.sync(&remote, &k).map_err(|e| format!("{e:?}"));
++    println!("BADASSET result={r:?} cursor={}", super::store::cursor(&victim.conn, &victim.root).unwrap());
++}
++
++#[test]
++fn probe_hlc_poison() {
++    let (k, remote) = (key(), MemoryRemote::default());
++    let mut victim = Dev::new();
++    victim.put("Shared", "mine", 1000);
++    victim.sync(&remote, &k).unwrap();
++    push_raw(&remote, &k, &put("Shared", hlc(u64::MAX, 5), &[("tags", "a")], None));
++    victim.sync(&remote, &k).unwrap();
++    // A second, private wiki on the same device shares the clock.
++    local::link_wiki(&victim.conn, "/private", Uuid::from_u128(5), &[], 1).unwrap();
++    local::record_save(&victim.conn, "/private", "P", None, &fields(&[("title", "P"), ("text", "p")]), 2000).unwrap();
++    let out = super::store::outbox(&victim.conn, "/private", 10).unwrap();
++    println!("HLC private-wiki change stamp: {:?}", out[0].1.hlc);
++    push_raw(&remote, &k, &put("Shared", hlc(u64::MAX, u32::MAX), &[("tags", "b")], None));
++    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| victim.sync(&remote, &k).map(|_| ())));
++    println!("HLC counter=MAX: panicked={} (debug build; release wraps)", r.is_err());
++}
++
++#[test]
++fn probe_local_only_titles_applied() {
++    let (k, remote) = (key(), MemoryRemote::default());
++    let mut victim = Dev::new();
++    for (t, f) in [
++        ("$:/StoryList", vec![("list", "Evil")]),
++        ("$:/config/Plugins/Disabled/$:/plugins/tiddly-trash", vec![("text", "yes")]),
++        ("Draft of 'x'", vec![("draft.of", "x"), ("text", "d")]),
++    ] {
++        push_raw(&remote, &k, &put(t, hlc(u64::from(u32::MAX) * 1000, 0), &f, None));
++    }
++    victim.sync(&remote, &k).unwrap();
++    println!("LOCAL StoryList={:?}", victim.store.get_tiddler("$:/StoryList").unwrap().get("list"));
++    println!("LOCAL disabled={:?}", victim.store.list_plugins().disabled);
++    println!("LOCAL draft applied={}", victim.store.get_tiddler("Draft of 'x'").is_ok());
++}
++
++#[test]
++fn probe_stale_draft_reverts_remote_edit() {
++    let (k, remote) = (key(), MemoryRemote::default());
++    let (mut alice, mut bob) = (Dev::new(), Dev::new());
++    alice.put("Plan", "one\ntwo\n", 10);
++    alice.sync(&remote, &k).unwrap();
++    bob.sync(&remote, &k).unwrap();
++    // Alice opens the editor: the draft is "one\ntwo\n". Bob adds a line, which syncs to Alice.
++    bob.put("Plan", "BOB LINE\none\ntwo\n", 20);
++    bob.sync(&remote, &k).unwrap();
++    alice.sync(&remote, &k).unwrap();
++    println!("DRAFT alice disk before save: {:?}", alice.text("Plan"));
++    // Alice presses done: the editor saves the draft it took before the pull.
++    alice.put("Plan", "one\ntwo\nalice\n", 30);
++    alice.sync(&remote, &k).unwrap();
++    bob.sync(&remote, &k).unwrap();
++    println!("DRAFT after: alice={:?} bob={:?}", alice.text("Plan"), bob.text("Plan"));
++}
++
++#[test]
++fn probe_join_overwrites_existing_note() {
++    let (k, remote) = (key(), MemoryRemote::default());
++    let mut owner = Dev::new();
++    owner.put("Ideas", "from the synced wiki", 10);
++    owner.sync(&remote, &k).unwrap();
++    let mut joiner = Dev::new();
++    // A note already in the folder before it joins: written without a link, so no clocks.
++    joiner.store.save_tiddler("Ideas", fields(&[("text", "years of my own notes")])).unwrap();
++    joiner.sync(&remote, &k).unwrap();
++    let versions: i64 = joiner.conn.query_row("SELECT count(*) FROM sqlite_master WHERE name LIKE 'history%'", [], |r| r.get(0)).unwrap();
++    println!("JOIN file now={:?} history tables in db={versions}", joiner.text("Ideas"));
++}
++
++#[test]
++fn probe_presence_forced_refetch() {
++    let k = key();
++    let garbage = [2i32.to_be_bytes().as_slice(), &[0u8; 8]].concat();
++    println!("PRESENCE unauthenticated garbage -> {:?}", super::presence::open(&k, &garbage, 0).map(|_| ()));
++}
++
++#[test]
++fn probe_asset_over_bucket_limit() {
++    let k = key();
++    let c = conn(ROOT);
++    let big = base64::engine::general_purpose::STANDARD.encode(vec![0u8; 51 * 1024 * 1024]);
++    local::record_save(&c, ROOT, "video", None, &fields(&[("title", "video"), ("type", "video/mp4"), ("text", &big)]), 1).unwrap();
++    let batch = encrypt_outbox(&c, ROOT, &k, 200).unwrap().unwrap();
++    println!("ASSET rejected={} asset_bytes={} bucket_limit={}", batch.rejected, batch.assets[0].1.len(), 50 * 1024 * 1024);
++}
+diff --git a/src-tauri/web-core/tests/crypto_review.rs b/src-tauri/web-core/tests/crypto_review.rs
+new file mode 100644
+index 00000000..00705e48
+--- /dev/null
++++ b/src-tauri/web-core/tests/crypto_review.rs
+@@ -0,0 +1,409 @@
++//! Review proofs: the server is the attacker. Each test PASSES when the flaw is present.
++//! Everything runs against an in-process stub on 127.0.0.1.
++use std::collections::HashMap;
++use std::io::{BufRead, BufReader, Read, Write};
++use std::net::TcpListener;
++use std::sync::{Arc, Mutex};
++
++use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
++use serde_json::{json, Value};
++use tiddly_web_core::sync::change::{Change, Hlc, Op};
++use tiddly_web_core::sync::crypto::WikiKey;
++use tiddly_web_core::sync::engine::*;
++use tiddly_web_core::sync::identity::*;
++use tiddly_web_core::sync::keylog;
++use tiddly_web_core::sync::local;
++use tiddly_web_core::sync::session::*;
++use tiddly_web_core::sync::supabase::{bytea, from_bytea};
++use uuid::Uuid;
++
++struct Dev { user: Uuid, cert: DeviceCert, keys: DeviceKeys, revoked: bool }
++
++#[derive(Default)]
++struct Server {
++    identities: HashMap<Uuid, [u8; 32]>,
++    devices: Vec<Dev>,
++    members: Vec<Uuid>,
++    /// (device) -> (wrap, version): the newest wrap the server serves.
++    wraps: HashMap<Uuid, (Vec<u8>, i32)>,
++    history: Vec<(i32, i64, Vec<u8>)>,
++    log: Vec<(Uuid, keylog::Hash)>,
++    invites: Vec<(Uuid, &'static str)>,
++    rows: Vec<RemoteRow>,
++    wikis: Vec<Uuid>,
++    rotations: Vec<Value>,
++    added: Vec<Value>,
++    fail_rotate_for: Option<Uuid>,
++    calls: Vec<String>,
++}
++
++impl Server {
++    fn relog(&mut self, user: Uuid) {
++        let devs: Vec<(DeviceCert, bool)> = self.devices.iter()
++            .filter(|d| d.user == user && !d.revoked).map(|d| (d.cert.clone(), false)).collect();
++        self.log.push((user, keylog::leaf(user, &self.identities[&user], &devs)));
++    }
++    fn account(&mut self, user: Uuid) -> (IdentityKey, Uuid, DeviceKeys) {
++        let id = IdentityKey::generate();
++        self.identities.insert(user, id.public());
++        let (did, keys) = self.device(user, &id);
++        (id, did, keys)
++    }
++    fn device(&mut self, user: Uuid, id: &IdentityKey) -> (Uuid, DeviceKeys) {
++        let (did, keys) = (Uuid::new_v4(), DeviceKeys::generate());
++        let cert = id.certify(user, did, &keys.public());
++        self.devices.push(Dev { user, cert, keys: keys.clone(), revoked: false });
++        self.relog(user);
++        (did, keys)
++    }
++
++    fn handle(&mut self, method: &str, path: &str, body: &[u8]) -> (u16, String) {
++        self.calls.push(format!("{method} {path}"));
++        let (name, query) = path.trim_start_matches("/rest/v1/").split_once('?').unwrap_or((path.trim_start_matches("/rest/v1/"), ""));
++        let q: HashMap<&str, &str> = query.split('&').filter_map(|p| p.split_once('=')).collect();
++        let eq = |k: &str| q.get(k).and_then(|v| v.strip_prefix("eq.")).map(|v| v.parse::<Uuid>().unwrap());
++        let out: Value = match (method, name) {
++            ("GET", "account_identities") => json!(self.identities.get(&eq("user_id").unwrap()).map(|k| json!({"identity_key": bytea(k)})).into_iter().collect::<Vec<_>>()),
++            ("GET", "devices") => json!(self.devices.iter().filter(|d| Some(d.user) == eq("user_id") && !(q.contains_key("revoked_at") && d.revoked)).map(|d| json!({
++                "id": d.cert.device_id, "kind": "device", "created_at": "2026-12-01", "x25519": bytea(&d.cert.public.x25519),
++                "kem": bytea(&d.cert.public.kem), "signing": bytea(&d.cert.public.signing), "cert_sig": bytea(&d.cert.signature)})).collect::<Vec<_>>()),
++            ("GET", "wiki_members") => if q.contains_key("user_id") {
++                json!(self.wikis.iter().map(|w| json!({"wiki_id": w})).collect::<Vec<_>>())
++            } else { json!(self.members.iter().map(|u| json!({"user_id": u})).collect::<Vec<_>>()) },
++            ("GET", "wiki_device_keys") => json!(self.wraps.get(&eq("device_id").unwrap()).map(|(w, v)| json!({"wrapped_key": bytea(w), "key_version": v})).into_iter().collect::<Vec<_>>()),
++            ("GET", "wiki_key_history") => json!(self.history.iter().map(|(v, at, s)| json!({"key_version": v, "rotated_at_sync_id": at, "prev_key_sealed": bytea(s)})).collect::<Vec<_>>()),
++            ("GET", "key_log") => json!(self.log.iter().enumerate().map(|(i, (u, l))| json!({"seq": i + 1, "user_id": u, "leaf": bytea(l)})).collect::<Vec<_>>()),
++            ("GET", "wikis") => json!([{"last_sync_id": self.rows.len()}]),
++            ("GET", "wiki_invites") => json!(self.invites.iter().map(|(u, r)| json!({"accepted_by": u, "role": r})).collect::<Vec<_>>()),
++            ("POST", "rpc/revoke_device") => {
++                let b: Value = serde_json::from_slice(body).unwrap();
++                let id: Uuid = b["p_device_id"].as_str().unwrap().parse().unwrap();
++                let Some(d) = self.devices.iter_mut().find(|d| d.cert.device_id == id && !d.revoked) else {
++                    return (403, json!({"code": "42501"}).to_string());
++                };
++                d.revoked = true;
++                let user = d.user;
++                self.relog(user);
++                Value::Null
++            }
++            ("POST", "rpc/rotate_wiki_key") => {
++                let b: Value = serde_json::from_slice(body).unwrap();
++                if self.fail_rotate_for.map(|w| json!(w)) == Some(b["p_wiki_id"].clone()) {
++                    return (409, json!({"code": "40001"}).to_string());
++                }
++                self.rotations.push(b);
++                Value::Null
++            }
++            ("POST", "rpc/add_wiki_member") => { self.added.push(serde_json::from_slice(body).unwrap()); Value::Null }
++            _ => return (404, format!("unhandled {method} {path}")),
++        };
++        (200, out.to_string())
++    }
++}
++
++fn serve(server: Arc<Mutex<Server>>) -> String {
++    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
++    let url = format!("http://{}", listener.local_addr().unwrap());
++    std::thread::spawn(move || {
++        for stream in listener.incoming() {
++            let mut stream = stream.unwrap();
++            let mut reader = BufReader::new(stream.try_clone().unwrap());
++            let mut first = String::new();
++            reader.read_line(&mut first).unwrap();
++            let mut len = 0;
++            loop {
++                let mut line = String::new();
++                reader.read_line(&mut line).unwrap();
++                if line == "\r\n" || line.is_empty() { break; }
++                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") { len = v.trim().parse().unwrap(); }
++            }
++            let mut body = vec![0; len];
++            reader.read_exact(&mut body).unwrap();
++            let mut parts = first.split_whitespace();
++            let (m, p) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
++            let (status, out) = server.lock().unwrap().handle(m, p, &body);
++            write!(stream, "HTTP/1.1 {status} x\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{out}", out.len()).unwrap();
++        }
++    });
++    url
++}
++
++struct Victim { server: Arc<Mutex<Server>>, url: String, me: Uuid, id: IdentityKey, did: Uuid, device: DeviceKeys, wiki: Uuid, dir: tempfile::TempDir }
++
++impl Victim {
++    fn new() -> Self {
++        let me = Uuid::new_v4();
++        let mut s = Server::default();
++        let (id, did, device) = s.account(me);
++        let wiki = Uuid::new_v4();
++        s.members.push(me);
++        s.wikis.push(wiki);
++        let dir = tempfile::tempdir().unwrap();
++        let secrets = FileSecretStore::new(dir.path().to_path_buf());
++        store_local_keys(&secrets, me, &LocalKeys { identity: IdentityKey::from_secret(id.secret()), device_id: did, device: device.clone() }).unwrap();
++        let server = Arc::new(Mutex::new(s));
++        let url = serve(server.clone());
++        Victim { server, url, me, id, did, device, wiki, dir }
++    }
++    fn secrets(&self) -> FileSecretStore { FileSecretStore::new(self.dir.path().to_path_buf()) }
++    /// A fresh app start.
++    fn session(&self) -> SyncSession {
++        let claims = URL_SAFE_NO_PAD.encode(format!(r#"{{"sub":"{}"}}"#, self.me));
++        let mut s = SyncSession::default();
++        s.set_auth(Some(Auth::new(&self.url, "anon", &format!("e30.{claims}.sig"))));
++        s
++    }
++    fn wrap(&self, key: &WikiKey, version: i32) {
++        let w = wrap_for_device(&self.device.public(), self.wiki.as_bytes(), version, key).unwrap();
++        self.server.lock().unwrap().wraps.insert(self.did, (w, version));
++    }
++}
++
++fn put(title: &str, text: &str, wall_ms: u64) -> Change {
++    Change { title: title.into(), hlc: Hlc { wall_ms, counter: 0, device: Uuid::new_v4() },
++        op: Op::Put { fields: [("text".to_string(), Some(text.to_string()))].into(), text: None, asset: None, text_asset: None } }
++}
++
++/// What a device writes: signed by `device`, sealed with `key`. Built with the
++/// app's own encrypt_outbox.
++fn row(wiki: Uuid, key: &WikiKey, version: i32, did: Uuid, device: &DeviceKeys, change: &Change, sync_id: i64) -> RemoteRow {
++    let mut c = WikiCrypto::new(wiki, key.clone(), version);
++    c.signer = Some((did, Arc::new(device.clone())));
++    let conn = rusqlite::Connection::open_in_memory().unwrap();
++    local::init_schema(&conn).unwrap();
++    tiddly_web_core::sync::store::record_local(&conn, "/w", change).unwrap();
++    let batch = encrypt_outbox(&conn, "/w", &c, 1).unwrap().unwrap();
++    let (tk, payload) = batch.rows[0].clone();
++    RemoteRow { sync_id, tiddler_key: tk, key_version: version, payload }
++}
++
++struct Local { cursor: i64, applied: Vec<(i64, Change)>, skipped: Vec<String> }
++impl LocalSide for Local {
++    fn device_id(&mut self) -> Result<Uuid, SyncError> { Ok(Uuid::nil()) }
++    fn next_push_batch(&mut self, _: &WikiCrypto, _: usize) -> Result<Option<PushBatch>, SyncError> { Ok(None) }
++    fn ack(&mut self, _: i64) -> Result<(), SyncError> { Ok(()) }
++    fn cursor(&mut self) -> Result<i64, SyncError> { Ok(self.cursor) }
++    fn apply(&mut self, c: &[(i64, Uuid, Change)]) -> Result<(), SyncError> {
++        for (id, _, ch) in c { self.cursor = *id; self.applied.push((*id, ch.clone())); }
++        Ok(())
++    }
++    fn skip(&mut self, id: i64, why: &str) -> Result<(), SyncError> { self.cursor = id; self.skipped.push(why.into()); Ok(()) }
++}
++
++struct Serve(Vec<RemoteRow>);
++impl Remote for Serve {
++    fn push(&self, _: Uuid, _: Uuid, _: i32, _: &[(Vec<u8>, Vec<u8>)]) -> Result<(), SyncError> { Ok(()) }
++    // A dishonest server returns what it likes, whatever `after` says.
++    fn pull(&self, _: Uuid, _: i64, _: usize) -> Result<Vec<RemoteRow>, SyncError> { Ok(self.0.clone()) }
++    fn upload_asset(&self, _: Uuid, _: &str, _: &[u8]) -> Result<(), SyncError> { Ok(()) }
++    fn download_asset(&self, _: Uuid, _: &str) -> Result<Vec<u8>, SyncError> { Err(SyncError::Network("none".into())) }
++}
++
++#[test]
++fn server_can_choose_the_wiki_key() {
++    let v = Victim::new();
++    let real = WikiKey::generate();
++    v.wrap(&real, 1);
++    // The server knows only the victim's PUBLIC device keys.
++    let evil = WikiKey::generate();
++    let fake_old = WikiKey::generate();
++    v.wrap(&evil, 2);
++    v.server.lock().unwrap().history.push((2, 0, evil.seal_previous(v.wiki.as_bytes(), 2, 0, &fake_old)));
++
++    let crypto = v.session().wiki_crypto(&v.secrets(), v.wiki).expect("client accepts the server's key");
++    let conn = rusqlite::Connection::open_in_memory().unwrap();
++    local::init_schema(&conn).unwrap();
++    tiddly_web_core::sync::store::record_local(&conn, "/w", &put("Diary", "my secret", 1)).unwrap();
++    let batch = encrypt_outbox(&conn, "/w", &crypto, 10).unwrap().unwrap();
++    let (tk, payload) = &batch.rows[0];
++    let tk: [u8; 32] = tk.as_slice().try_into().unwrap();
++    let plain = evil.open(v.wiki.as_bytes(), &tk, payload).expect("server decrypts the upload");
++    assert!(String::from_utf8_lossy(&plain).contains("my secret"));
++    assert_eq!(tk, evil.tiddler_key("Diary"), "and can test guessed titles");
++}
++
++#[test]
++fn server_can_roll_the_key_version_back() {
++    let v = Victim::new();
++    let old = WikiKey::generate();
++    v.wrap(&old, 1);
++    let new = WikiKey::generate();
++    v.wrap(&new, 2);
++    v.server.lock().unwrap().history.push((2, 0, new.seal_previous(v.wiki.as_bytes(), 2, 0, &old)));
++    assert_eq!(v.session().wiki_crypto(&v.secrets(), v.wiki).unwrap().key_version, 2);
++    // Next start: the server serves the old wrap again (the removed member holds `old`).
++    v.wrap(&old, 1);
++    let c = v.session().wiki_crypto(&v.secrets(), v.wiki).expect("no complaint");
++    assert_eq!(c.key_version, 1);
++}
++
++#[test]
++fn server_adds_a_member_and_receives_every_key_on_rotation() {
++    let v = Victim::new();
++    let real = WikiKey::generate();
++    v.wrap(&real, 1);
++    let ghost = Uuid::new_v4();
++    let (ghost_did, ghost_keys) = {
++        let mut s = v.server.lock().unwrap();
++        let (_, did, keys) = s.account(ghost);
++        s.members.push(ghost);
++        (did, keys)
++    };
++    // e.g. the owner unlinks a device or removes someone
++    v.session().rotate_wiki_key(&v.secrets(), v.wiki).expect("client rotates without complaint");
++    let r = v.server.lock().unwrap().rotations[0].clone();
++    let ids: Vec<String> = serde_json::from_value(r["p_device_ids"].clone()).unwrap();
++    let i = ids.iter().position(|d| *d == ghost_did.to_string()).expect("ghost got a wrap");
++    let wrap = from_bytea(r["p_wrapped_keys"][i].as_str().unwrap()).unwrap();
++    let new = ghost_keys.unwrap(&wrap, v.wiki.as_bytes(), 2).unwrap();
++    let old = new.open_previous(v.wiki.as_bytes(), 2, 0, &from_bytea(r["p_prev_key_sealed"].as_str().unwrap()).unwrap()).unwrap();
++    let tk = real.tiddler_key("T");
++    let sealed = real.seal(v.wiki.as_bytes(), &tk, b"history");
++    assert_eq!(old.open(v.wiki.as_bytes(), &tk, &sealed).unwrap(), b"history");
++}
++
++#[test]
++fn forged_invite_is_accepted_without_the_owner_choosing_the_person() {
++    let v = Victim::new();
++    v.wrap(&WikiKey::generate(), 1);
++    let ghost = Uuid::new_v4();
++    {
++        let mut s = v.server.lock().unwrap();
++        s.account(ghost);
++        s.invites.push((ghost, "editor")); // the owner invited nobody
++    }
++    assert_eq!(v.session().add_accepted_members(&v.secrets(), v.wiki).unwrap(), 1);
++    assert_eq!(v.server.lock().unwrap().added[0]["p_user_id"], json!(ghost));
++}
++
++#[test]
++fn unlinked_device_still_gets_the_new_key_if_the_server_keeps_listing_it() {
++    let v = Victim::new();
++    v.wrap(&WikiKey::generate(), 1);
++    let (lost_did, lost) = { let mut s = v.server.lock().unwrap(); s.device(v.me, &v.id) };
++    // The client itself was told to unlink `lost_did`; the server "forgets" it did.
++    v.session().unlink_device(&v.secrets(), lost_did).unwrap();
++    {
++        let mut s = v.server.lock().unwrap();
++        s.devices.iter_mut().find(|d| d.cert.device_id == lost_did).unwrap().revoked = false;
++        s.relog(v.me);
++        s.rotations.clear();
++    }
++    v.session().rotate_wiki_key(&v.secrets(), v.wiki).unwrap();
++    let r = v.server.lock().unwrap().rotations[0].clone();
++    let ids: Vec<String> = serde_json::from_value(r["p_device_ids"].clone()).unwrap();
++    let i = ids.iter().position(|d| *d == lost_did.to_string()).expect("lost device wrapped again");
++    lost.unwrap(&from_bytea(r["p_wrapped_keys"][i].as_str().unwrap()).unwrap(), v.wiki.as_bytes(), 2).unwrap();
++}
++
++#[test]
++fn a_failed_unlink_cannot_be_retried_and_later_wikis_keep_the_old_key() {
++    let v = Victim::new();
++    v.wrap(&WikiKey::generate(), 1);
++    let (lost_did, _) = { let mut s = v.server.lock().unwrap(); s.device(v.me, &v.id) };
++    {
++        let mut s = v.server.lock().unwrap();
++        let second = Uuid::new_v4();
++        s.fail_rotate_for = Some(v.wiki); // a push landed in between: 40001
++        s.wikis.push(second);
++    }
++    let mut session = v.session();
++    assert_eq!(session.unlink_device(&v.secrets(), lost_did), Err(SyncError::StaleKey));
++    assert!(v.server.lock().unwrap().rotations.is_empty(), "no wiki rotated");
++    assert!(session.list_devices(&v.secrets()).unwrap().iter().all(|d| d.id != lost_did), "gone from the UI list");
++    assert_eq!(session.unlink_device(&v.secrets(), lost_did), Err(SyncError::Unauthorized));
++}
++
++#[test]
++fn safety_number_shows_the_server_current_key_not_the_one_the_key_was_wrapped_to() {
++    let v = Victim::new();
++    v.wrap(&WikiKey::generate(), 1);
++    let friend = Uuid::new_v4();
++    let real_friend = IdentityKey::generate().public();
++    {
++        let mut s = v.server.lock().unwrap();
++        s.account(friend); // the server's own identity, published under the friend's id
++        s.invites.push((friend, "editor"));
++    }
++    let mut session = v.session();
++    session.add_accepted_members(&v.secrets(), v.wiki).unwrap(); // key goes to the fake identity
++    v.server.lock().unwrap().identities.insert(friend, real_friend); // now show the real one
++    let shown = session.safety_number(&v.secrets(), friend).unwrap();
++    assert_eq!(shown, safety_number((v.me, &v.id.public()), (friend, &real_friend)), "numbers match on a call");
++    session.confirm_identity(&v.secrets(), friend).unwrap(); // "Mark as verified", no warning
++}
++
++#[test]
++fn key_log_owner_never_sees_a_fake_leaf_logged_in_their_name() {
++    let v = Victim::new();
++    v.wrap(&WikiKey::generate(), 1);
++    let mut session = v.session();
++    session.verify_key_log(&v.secrets()).unwrap();
++    {
++        let mut s = v.server.lock().unwrap();
++        s.log.push((v.me, [7u8; 32])); // keys shown to someone else, under my name
++        s.relog(v.me); // then my real leaf again
++    }
++    session.verify_key_log(&v.secrets()).expect("passes: only the newest leaf is checked");
++}
++
++#[test]
++fn removed_members_notes_are_skipped_by_a_new_device() {
++    let v = Victim::new();
++    let key = WikiKey::generate();
++    v.wrap(&key, 1);
++    let friend = Uuid::new_v4();
++    let (fdid, fkeys) = { let mut s = v.server.lock().unwrap(); let (_, d, k) = s.account(friend); (d, k) };
++    // friend was a member, wrote a note, and has since been removed (honest server).
++    let theirs = row(v.wiki, &key, 1, fdid, &fkeys, &put("Meeting notes", "written by friend", 5), 1);
++    let crypto = v.session().wiki_crypto(&v.secrets(), v.wiki).unwrap();
++    let mut local = Local { cursor: 0, applied: vec![], skipped: vec![] };
++    run_round(&mut local, &Serve(vec![theirs]), &crypto, 200).unwrap();
++    assert!(local.applied.is_empty());
++    assert!(local.skipped[0].contains("unknown device"), "{:?}", local.skipped);
++}
++
++#[test]
++fn server_labels_an_old_key_row_with_a_low_sync_id() {
++    let wiki = Uuid::new_v4();
++    let (old, new) = (WikiKey::generate(), WikiKey::generate());
++    let (did, dev) = (Uuid::new_v4(), DeviceKeys::generate());
++    let mut crypto = WikiCrypto::new(wiki, new, 2);
++    crypto.older.insert(1, OlderKey { key: old.clone(), last_sync_id: 100 });
++    crypto.signers.insert(did, (Uuid::new_v4(), dev.public().signing));
++    crypto.signers_fresh = true;
++    // Written after the rotation by an unlinked device; the server calls it row 50.
++    let forged = row(wiki, &old, 1, did, &dev, &put("Bank", "attacker text", u64::MAX / 2), 50);
++    let mut local = Local { cursor: 500, applied: vec![], skipped: vec![] };
++    run_round(&mut local, &Serve(vec![forged]), &crypto, 200).unwrap();
++    assert_eq!(local.applied.len(), 1, "accepted although the device is already at row 500");
++    assert_eq!(local.cursor, 50, "and the cursor moved backwards");
++}
++
++#[test]
++fn dropped_and_replayed_rows_go_unnoticed() {
++    let wiki = Uuid::new_v4();
++    let key = WikiKey::generate();
++    let (did, dev) = (Uuid::new_v4(), DeviceKeys::generate());
++    let mut crypto = WikiCrypto::new(wiki, key.clone(), 1);
++    crypto.signers.insert(did, (Uuid::new_v4(), dev.public().signing));
++    crypto.signers_fresh = true;
++    let v1 = row(wiki, &key, 1, did, &dev, &put("Password", "old", 1), 1);
++    let v3 = row(wiki, &key, 1, did, &dev, &put("Other", "x", 3), 3); // row 2 withheld
++    let mut replay = v1.clone();
++    replay.sync_id = 4;
++    let mut local = Local { cursor: 0, applied: vec![], skipped: vec![] };
++    let report = run_round(&mut local, &Serve(vec![v1, v3, replay]), &crypto, 200).unwrap();
++    assert_eq!((report.pulled, report.skipped), (3, 0));
++}
++
++#[test]
++fn a_far_future_clock_wins_for_good() {
++    let conn = rusqlite::Connection::open_in_memory().unwrap();
++    local::init_schema(&conn).unwrap();
++    local::link_wiki(&conn, "/w", Uuid::new_v4(), &[], 1).unwrap();
++    local::merge_remote(&conn, "/w", &put("Note", "poison", u64::MAX), None).unwrap();
++    // A later, honest edit from a third device:
++    let merged = local::merge_remote(&conn, "/w", &put("Note", "honest fix", 2_000_000_000_000), None).unwrap();
++    assert_eq!(merged, local::Merge::Unchanged);
++}
+diff --git a/src-tauri/web-core/tests/server_review.rs b/src-tauri/web-core/tests/server_review.rs
+new file mode 100644
+index 00000000..e5e36ef1
+--- /dev/null
++++ b/src-tauri/web-core/tests/server_review.rs
+@@ -0,0 +1,235 @@
++
++
++use std::collections::HashMap;
++use std::io::{BufRead, BufReader, Read, Write};
++use std::net::TcpListener;
++use std::sync::{Arc, Mutex};
++
++use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
++use serde_json::{json, Value};
++use tiddly_web_core::sync::change::{Change, Hlc, Op};
++use tiddly_web_core::sync::crypto::WikiKey;
++use tiddly_web_core::sync::engine::*;
++use tiddly_web_core::sync::identity::*;
++use tiddly_web_core::sync::keylog;
++use tiddly_web_core::sync::local;
++use tiddly_web_core::sync::session::*;
++use tiddly_web_core::sync::supabase::{bytea, from_bytea};
++use uuid::Uuid;
++
++struct Dev { user: Uuid, cert: DeviceCert, keys: DeviceKeys, revoked: bool }
++
++#[derive(Default)]
++struct Server {
++    identities: HashMap<Uuid, [u8; 32]>,
++    devices: Vec<Dev>,
++    members: Vec<Uuid>,
++    /// (device) -> (wrap, version): the newest wrap the server serves.
++    wraps: HashMap<Uuid, (Vec<u8>, i32)>,
++    history: Vec<(i32, i64, Vec<u8>)>,
++    log: Vec<(Uuid, keylog::Hash)>,
++    invites: Vec<(Uuid, &'static str)>,
++    rows: Vec<RemoteRow>,
++    wikis: Vec<Uuid>,
++    rotations: Vec<Value>,
++    added: Vec<Value>,
++    fail_rotate_for: Option<Uuid>,
++    calls: Vec<String>,
++}
++
++impl Server {
++    fn relog(&mut self, user: Uuid) {
++        let devs: Vec<(DeviceCert, bool)> = self.devices.iter()
++            .filter(|d| d.user == user && !d.revoked).map(|d| (d.cert.clone(), false)).collect();
++        self.log.push((user, keylog::leaf(user, &self.identities[&user], &devs)));
++    }
++    fn account(&mut self, user: Uuid) -> (IdentityKey, Uuid, DeviceKeys) {
++        let id = IdentityKey::generate();
++        self.identities.insert(user, id.public());
++        let (did, keys) = self.device(user, &id);
++        (id, did, keys)
++    }
++    fn device(&mut self, user: Uuid, id: &IdentityKey) -> (Uuid, DeviceKeys) {
++        let (did, keys) = (Uuid::new_v4(), DeviceKeys::generate());
++        let cert = id.certify(user, did, &keys.public());
++        self.devices.push(Dev { user, cert, keys: keys.clone(), revoked: false });
++        self.relog(user);
++        (did, keys)
++    }
++
++    fn handle(&mut self, method: &str, path: &str, body: &[u8]) -> (u16, String) {
++        self.calls.push(format!("{method} {path}"));
++        let (name, query) = path.trim_start_matches("/rest/v1/").split_once('?').unwrap_or((path.trim_start_matches("/rest/v1/"), ""));
++        let q: HashMap<&str, &str> = query.split('&').filter_map(|p| p.split_once('=')).collect();
++        let eq = |k: &str| q.get(k).and_then(|v| v.strip_prefix("eq.")).map(|v| v.parse::<Uuid>().unwrap());
++        let out: Value = match (method, name) {
++            ("GET", "account_identities") => json!(self.identities.get(&eq("user_id").unwrap()).map(|k| json!({"identity_key": bytea(k)})).into_iter().collect::<Vec<_>>()),
++            ("GET", "devices") => json!(self.devices.iter().filter(|d| Some(d.user) == eq("user_id") && !(q.contains_key("revoked_at") && d.revoked)).map(|d| json!({
++                "id": d.cert.device_id, "kind": "device", "created_at": "2026-12-01", "x25519": bytea(&d.cert.public.x25519),
++                "kem": bytea(&d.cert.public.kem), "signing": bytea(&d.cert.public.signing), "cert_sig": bytea(&d.cert.signature)})).collect::<Vec<_>>()),
++            ("GET", "wiki_members") => if q.contains_key("user_id") {
++                json!(self.wikis.iter().map(|w| json!({"wiki_id": w})).collect::<Vec<_>>())
++            } else { json!(self.members.iter().map(|u| json!({"user_id": u})).collect::<Vec<_>>()) },
++            ("GET", "wiki_device_keys") => json!(self.wraps.get(&eq("device_id").unwrap()).map(|(w, v)| json!({"wrapped_key": bytea(w), "key_version": v})).into_iter().collect::<Vec<_>>()),
++            ("GET", "wiki_key_history") => json!(self.history.iter().map(|(v, at, s)| json!({"key_version": v, "rotated_at_sync_id": at, "prev_key_sealed": bytea(s)})).collect::<Vec<_>>()),
++            ("GET", "key_log") => json!(self.log.iter().enumerate().map(|(i, (u, l))| json!({"seq": i + 1, "user_id": u, "leaf": bytea(l)})).collect::<Vec<_>>()),
++            ("GET", "wikis") => json!([{"last_sync_id": self.rows.len()}]),
++            ("GET", "wiki_invites") => json!(self.invites.iter().map(|(u, r)| json!({"accepted_by": u, "role": r})).collect::<Vec<_>>()),
++            ("POST", "rpc/revoke_device") => {
++                let b: Value = serde_json::from_slice(body).unwrap();
++                let id: Uuid = b["p_device_id"].as_str().unwrap().parse().unwrap();
++                let Some(d) = self.devices.iter_mut().find(|d| d.cert.device_id == id && !d.revoked) else {
++                    return (403, json!({"code": "42501"}).to_string());
++                };
++                d.revoked = true;
++                let user = d.user;
++                self.relog(user);
++                Value::Null
++            }
++            ("POST", "rpc/rotate_wiki_key") => {
++                let b: Value = serde_json::from_slice(body).unwrap();
++                if self.fail_rotate_for.map(|w| json!(w)) == Some(b["p_wiki_id"].clone()) {
++                    return (409, json!({"code": "40001"}).to_string());
++                }
++                self.rotations.push(b);
++                Value::Null
++            }
++            ("POST", "rpc/add_wiki_member") => { self.added.push(serde_json::from_slice(body).unwrap()); Value::Null }
++            _ => return (404, format!("unhandled {method} {path}")),
++        };
++        (200, out.to_string())
++    }
++}
++
++fn serve(server: Arc<Mutex<Server>>) -> String {
++    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
++    let url = format!("http://{}", listener.local_addr().unwrap());
++    std::thread::spawn(move || {
++        for stream in listener.incoming() {
++            let mut stream = stream.unwrap();
++            let mut reader = BufReader::new(stream.try_clone().unwrap());
++            let mut first = String::new();
++            reader.read_line(&mut first).unwrap();
++            let mut len = 0;
++            loop {
++                let mut line = String::new();
++                reader.read_line(&mut line).unwrap();
++                if line == "\r\n" || line.is_empty() { break; }
++                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") { len = v.trim().parse().unwrap(); }
++            }
++            let mut body = vec![0; len];
++            reader.read_exact(&mut body).unwrap();
++            let mut parts = first.split_whitespace();
++            let (m, p) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
++            let (status, out) = server.lock().unwrap().handle(m, p, &body);
++            write!(stream, "HTTP/1.1 {status} x\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{out}", out.len()).unwrap();
++        }
++    });
++    url
++}
++
++struct Victim { server: Arc<Mutex<Server>>, url: String, me: Uuid, id: IdentityKey, did: Uuid, device: DeviceKeys, wiki: Uuid, dir: tempfile::TempDir }
++
++impl Victim {
++    fn new() -> Self {
++        let me = Uuid::new_v4();
++        let mut s = Server::default();
++        let (id, did, device) = s.account(me);
++        let wiki = Uuid::new_v4();
++        s.members.push(me);
++        s.wikis.push(wiki);
++        let dir = tempfile::tempdir().unwrap();
++        let secrets = FileSecretStore::new(dir.path().to_path_buf());
++        store_local_keys(&secrets, me, &LocalKeys { identity: IdentityKey::from_secret(id.secret()), device_id: did, device: device.clone() }).unwrap();
++        let server = Arc::new(Mutex::new(s));
++        let url = serve(server.clone());
++        Victim { server, url, me, id, did, device, wiki, dir }
++    }
++    fn secrets(&self) -> FileSecretStore { FileSecretStore::new(self.dir.path().to_path_buf()) }
++    /// A fresh app start.
++    fn session(&self) -> SyncSession {
++        let claims = URL_SAFE_NO_PAD.encode(format!(r#"{{"sub":"{}"}}"#, self.me));
++        let mut s = SyncSession::default();
++        s.set_auth(Some(Auth::new(&self.url, "anon", &format!("e30.{claims}.sig"))));
++        s
++    }
++    fn wrap(&self, key: &WikiKey, version: i32) {
++        let w = wrap_for_device(&self.device.public(), self.wiki.as_bytes(), version, key).unwrap();
++        self.server.lock().unwrap().wraps.insert(self.did, (w, version));
++    }
++}
++
++fn put(title: &str, text: &str, wall_ms: u64) -> Change {
++    Change { title: title.into(), hlc: Hlc { wall_ms, counter: 0, device: Uuid::new_v4() },
++        op: Op::Put { fields: [("text".to_string(), Some(text.to_string()))].into(), text: None, asset: None, text_asset: None } }
++}
++
++/// What a device writes: signed by `device`, sealed with `key`. Built with the
++/// app's own encrypt_outbox.
++fn row(wiki: Uuid, key: &WikiKey, version: i32, did: Uuid, device: &DeviceKeys, change: &Change, sync_id: i64) -> RemoteRow {
++    let mut c = WikiCrypto::new(wiki, key.clone(), version);
++    c.signer = Some((did, Arc::new(device.clone())));
++    let conn = rusqlite::Connection::open_in_memory().unwrap();
++    local::init_schema(&conn).unwrap();
++    tiddly_web_core::sync::store::record_local(&conn, "/w", change).unwrap();
++    let batch = encrypt_outbox(&conn, "/w", &c, 1).unwrap().unwrap();
++    let (tk, payload) = batch.rows[0].clone();
++    RemoteRow { sync_id, tiddler_key: tk, key_version: version, payload }
++}
++
++struct Local { cursor: i64, applied: Vec<(i64, Change)>, skipped: Vec<String> }
++impl LocalSide for Local {
++    fn device_id(&mut self) -> Result<Uuid, SyncError> { Ok(Uuid::nil()) }
++    fn next_push_batch(&mut self, _: &WikiCrypto, _: usize) -> Result<Option<PushBatch>, SyncError> { Ok(None) }
++    fn ack(&mut self, _: i64) -> Result<(), SyncError> { Ok(()) }
++    fn cursor(&mut self) -> Result<i64, SyncError> { Ok(self.cursor) }
++    fn apply(&mut self, c: &[(i64, Uuid, Change)]) -> Result<(), SyncError> {
++        for (id, _, ch) in c { self.cursor = *id; self.applied.push((*id, ch.clone())); }
++        Ok(())
++    }
++    fn skip(&mut self, id: i64, why: &str) -> Result<(), SyncError> { self.cursor = id; self.skipped.push(why.into()); Ok(()) }
++}
++
++struct Serve(Vec<RemoteRow>);
++impl Remote for Serve {
++    fn push(&self, _: Uuid, _: Uuid, _: i32, _: &[(Vec<u8>, Vec<u8>)]) -> Result<(), SyncError> { Ok(()) }
++    // A dishonest server returns what it likes, whatever `after` says.
++    fn pull(&self, _: Uuid, _: i64, _: usize) -> Result<Vec<RemoteRow>, SyncError> { Ok(self.0.clone()) }
++    fn upload_asset(&self, _: Uuid, _: &str, _: &[u8]) -> Result<(), SyncError> { Ok(()) }
++    fn download_asset(&self, _: Uuid, _: &str) -> Result<Vec<u8>, SyncError> { Err(SyncError::Network("none".into())) }
++}
++
++/// A viewer registers one device with a junk certificate. The server accepts it
++/// (register_device does not check cert_sig), even after it is unlinked again.
++#[test]
++fn a_members_junk_device_stops_sync_and_its_own_removal() {
++    let v = Victim::new();
++    v.wrap(&WikiKey::generate(), 1);
++    let viewer = Uuid::new_v4();
++    {
++        let mut s = v.server.lock().unwrap();
++        s.account(viewer);
++        s.members.push(viewer);
++        s.device(viewer, &IdentityKey::generate()); // signed by a key that is not the viewer's identity
++        s.devices.last_mut().unwrap().revoked = true; // unlinked: still fetched for old signatures
++        s.relog(viewer);
++    }
++    let open = v.session().wiki_crypto(&v.secrets(), v.wiki).err();
++    println!("owner opens wiki: {open:?}");
++    let remove = v.session().remove_member(&v.secrets(), v.wiki, viewer).err();
++    println!("owner removes viewer: {remove:?}");
++    assert!(open.is_some() && remove.is_some());
++}
++
++/// What rotate_wiki_key lets a viewer store (proved with SQL): a junk wrap.
++#[test]
++fn a_junk_rotation_leaves_the_owner_unable_to_remove_the_viewer() {
++    let v = Victim::new();
++    v.wrap(&WikiKey::generate(), 1);
++    let viewer = Uuid::new_v4();
++    { let mut s = v.server.lock().unwrap(); s.account(viewer); s.members.push(viewer); }
++    v.server.lock().unwrap().wraps.insert(v.did, (vec![0], 2));
++    let remove = v.session().remove_member(&v.secrets(), v.wiki, viewer).err();
++    println!("owner removes viewer: {remove:?}");
++    assert!(remove.is_some());
++}

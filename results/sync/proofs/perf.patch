@@ -1,0 +1,450 @@
+diff --git a/probe.vitest.config.mjs b/probe.vitest.config.mjs
+new file mode 100644
+index 00000000..997fc1d0
+--- /dev/null
++++ b/probe.vitest.config.mjs
+@@ -0,0 +1 @@
++export default { test: { environment: "node", include: ["src/web/perf_probe.test.ts"] } };
+diff --git a/src-tauri/src/app_core/sync.rs b/src-tauri/src/app_core/sync.rs
+index 967d7a0d..7c422da1 100644
+--- a/src-tauri/src/app_core/sync.rs
++++ b/src-tauri/src/app_core/sync.rs
+@@ -1112,3 +1112,123 @@ mod round_tests {
+         );
+     }
+ }
++
++#[cfg(test)]
++mod perf_probe_apply {
++    use super::*;
++    use crate::sync::crypto::WikiKey;
++    use crate::sync::engine::memory::MemoryRemote;
++    use crate::PlatformMode;
++    use std::time::Instant;
++
++    const LABEL: &str = super::super::DEFAULT_DESKTOP_WINDOW_LABEL;
++
++    fn device(wiki: Uuid) -> (tempfile::TempDir, AppCore, String) {
++        let temp = tempfile::tempdir().unwrap();
++        let mut core = AppCore::new(temp.path().join("data"), PlatformMode::Desktop).unwrap();
++        core.open_desktop_path(temp.path().join("wiki")).unwrap();
++        let root = core.wiki_store_for_invocation(LABEL).unwrap().wiki_root().display().to_string();
++        let _ = wiki;
++        (temp, core, root)
++    }
++
++    fn crypto(wiki: Uuid) -> WikiCrypto {
++        let mut crypto = WikiCrypto::new(wiki, WikiKey::generate(), 1);
++        let d = std::sync::Arc::new(crate::sync::identity::DeviceKeys::generate());
++        crypto.signers.insert(Uuid::from_u128(6), (Uuid::from_u128(1), d.public().signing));
++        crypto.signer = Some((Uuid::from_u128(6), d));
++        crypto.signers_fresh = true;
++        crypto
++    }
++
++    #[test]
++    fn probe_first_sync_scaling() {
++        let wiki = Uuid::from_u128(5);
++        for n in [500usize, 2000] {
++            let (temp, mut core, root) = device(wiki);
++            let dir = std::path::Path::new(&root).join("tiddlers");
++            let body = "word ".repeat(200);
++            for i in 0..n {
++                std::fs::write(dir.join(format!("Note{i}.tid")), format!("title: Note {i}\n\n{body}{i}")).unwrap();
++            }
++            core.reload_wiki_from_disk_for_window(LABEL).unwrap();
++            let t = Instant::now();
++            let queued = core.link_wiki_for_window(LABEL, wiki).unwrap();
++            println!("n={n}: queue on enable ({queued}) {:?}", t.elapsed());
++            let crypto = crypto(wiki);
++            let remote = MemoryRemote::default();
++            let t = Instant::now();
++            core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
++            let bytes: usize = remote.rows.borrow().iter().map(|r| r.payload.len()).sum();
++            println!("n={n}: first device push + pull of own echo {:?}, server bytes {bytes}", t.elapsed());
++            let (_t2, mut other, _) = device(wiki);
++            other.join_wiki_for_window(LABEL, wiki).unwrap();
++            let t = Instant::now();
++            other.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
++            println!("n={n}: second device pull+apply {:?}", t.elapsed());
++            drop(temp);
++        }
++    }
++
++    #[test]
++    fn probe_interrupted_enable_leaves_notes_never_queued() {
++        let wiki = Uuid::from_u128(5);
++        let (_temp, mut core, root) = device(wiki);
++        for i in 0..20 {
++            core.wiki_store_for_invocation_mut(LABEL)
++                .unwrap()
++                .save_tiddler(&format!("Note {i:02}"), crate::app_core::btree_map([("text", "x")]))
++                .unwrap();
++        }
++        let conn = core.connection().unwrap();
++        // Stands in for the process ending (or a disk error) part way through the loop.
++        conn.execute_batch("CREATE TRIGGER stop AFTER INSERT ON sync_outbox WHEN (SELECT COUNT(*) FROM sync_outbox) > 5 BEGIN SELECT RAISE(ABORT, 'interrupted'); END;").unwrap();
++        let result = core.link_wiki_for_window(LABEL, wiki);
++        conn.execute_batch("DROP TRIGGER stop").unwrap();
++        let remote = MemoryRemote::default();
++        let crypto = crypto(wiki);
++        let report = core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
++        println!(
++            "enable -> {result:?}; linked = {:?}; pushed {} of 20+ notes; pending after = {}",
++            local::linked_wiki(&conn, &root).unwrap(),
++            report.pushed,
++            store::outbox_len(&conn, &root).unwrap()
++        );
++        assert!(report.pushed >= 20, "notes were silently left out");
++    }
++
++    #[test]
++    fn probe_history_rows_for_typing() {
++        let wiki = Uuid::from_u128(5);
++        let (_temp, mut core, root) = device(wiki);
++        core.join_wiki_for_window(LABEL, wiki).unwrap();
++        let conn = core.connection().unwrap();
++        let crypto = crypto(wiki);
++        let remote = MemoryRemote::default();
++        let mut text = "A journal entry. ".repeat(100);
++        let mut old: Option<TwFields> = None;
++        for i in 0..60u64 {
++            text.push_str("more words here ");
++            let new = crate::app_core::btree_map([("title", "J"), ("type", "text/x-markdown"), ("text", text.as_str()), ("modified", &format!("2026{i:013}"))]);
++            local::record_save(&conn, &root, "J", old.as_ref(), &new, 1000 + i).unwrap();
++            old = Some(new);
++        }
++        core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
++        let rows = remote.rows.borrow();
++        let total: usize = rows.iter().map(|r| r.payload.len()).sum();
++        println!("60 saves of one note -> {} server rows, {total} bytes kept (note is {} bytes)", rows.len(), text.len());
++
++        // One JSON document (a drawing, the trash) edited slightly 20 times.
++        let remote = MemoryRemote::default();
++        let mut old: Option<TwFields> = None;
++        for i in 0..20u64 {
++            let doc = format!("{{\"v\":{i},\"data\":\"{}\"}}", "a".repeat(1_000_000));
++            let new = crate::app_core::btree_map([("title", "D"), ("type", "application/json"), ("text", doc.as_str())]);
++            local::record_save(&conn, &root, "D", old.as_ref(), &new, 5000 + i).unwrap();
++            old = Some(new);
++        }
++        let pushed = core.sync_wiki_for_window(LABEL, &remote, &crypto);
++        let total: usize = remote.rows.borrow().iter().map(|r| r.payload.len()).sum();
++        println!("20 small edits of a 1 MB JSON note -> {total} bytes kept on the server ({pushed:?})");
++    }
++}
+diff --git a/src-tauri/src/sync/mod.rs b/src-tauri/src/sync/mod.rs
+index 25ffe249..412941a3 100644
+--- a/src-tauri/src/sync/mod.rs
++++ b/src-tauri/src/sync/mod.rs
+@@ -30,6 +30,8 @@ mod live_tests;
+ #[cfg(test)]
+ mod local_tests;
+ #[cfg(test)]
++mod perf_probe;
++#[cfg(test)]
+ mod presence_tests;
+ #[cfg(test)]
+ mod rounds_tests;
+diff --git a/src-tauri/src/sync/perf_probe.rs b/src-tauri/src/sync/perf_probe.rs
+new file mode 100644
+index 00000000..5b32d84a
+--- /dev/null
++++ b/src-tauri/src/sync/perf_probe.rs
+@@ -0,0 +1,270 @@
++//! Review probes (not product code). Each prints measurements.
++use std::io::{BufRead, BufReader, Read, Write};
++use std::net::TcpListener;
++use std::sync::atomic::{AtomicUsize, Ordering};
++use std::sync::{Arc, Mutex};
++use std::time::Instant;
++use uuid::Uuid;
++
++use super::engine::Remote;
++use super::identity::{wrap_for_device, DeviceCert, DeviceKeys, IdentityKey};
++use super::keylog;
++use super::crypto::WikiKey;
++use super::session::*;
++use super::supabase::{bytea, SupabaseRemote};
++
++#[derive(Default)]
++pub struct Counts {
++    pub conns: AtomicUsize,
++    pub reqs: AtomicUsize,
++    pub bytes_out: AtomicUsize,
++    pub paths: Mutex<Vec<String>>,
++}
++
++type Route = Arc<dyn Fn(&str, &str) -> String + Send + Sync>;
++
++/// Keep-alive HTTP stub on 127.0.0.1. `slow` = max upload bytes/second.
++fn stub(route: Route, slow: Option<usize>) -> (String, Arc<Counts>) {
++    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
++    let url = format!("http://{}", listener.local_addr().unwrap());
++    let counts = Arc::new(Counts::default());
++    let c = counts.clone();
++    std::thread::spawn(move || {
++        for stream in listener.incoming().flatten() {
++            c.conns.fetch_add(1, Ordering::SeqCst);
++            let (c, route) = (c.clone(), route.clone());
++            std::thread::spawn(move || {
++                let mut out = stream.try_clone().unwrap();
++                let mut reader = BufReader::new(stream);
++                loop {
++                    let mut line = String::new();
++                    if reader.read_line(&mut line).unwrap_or(0) == 0 {
++                        return;
++                    }
++                    let mut parts = line.split_whitespace();
++                    let (method, path) = (
++                        parts.next().unwrap_or("").to_string(),
++                        parts.next().unwrap_or("").to_string(),
++                    );
++                    let mut len = 0usize;
++                    loop {
++                        let mut h = String::new();
++                        if reader.read_line(&mut h).unwrap_or(0) == 0 {
++                            return;
++                        }
++                        if h == "\r\n" {
++                            break;
++                        }
++                        let h = h.to_ascii_lowercase();
++                        if let Some(v) = h.strip_prefix("content-length:") {
++                            len = v.trim().parse().unwrap();
++                        }
++                    }
++                    let mut left = len;
++                    let mut chunk = vec![0u8; 12_500];
++                    while left > 0 {
++                        let n = left.min(chunk.len());
++                        if reader.read_exact(&mut chunk[..n]).is_err() {
++                            return;
++                        }
++                        left -= n;
++                        if let Some(rate) = slow {
++                            std::thread::sleep(std::time::Duration::from_secs_f64(
++                                n as f64 / rate as f64,
++                            ));
++                        }
++                    }
++                    let body = route(&method, &path);
++                    c.reqs.fetch_add(1, Ordering::SeqCst);
++                    c.bytes_out.fetch_add(body.len(), Ordering::SeqCst);
++                    c.paths.lock().unwrap().push(format!("{method} {path}"));
++                    let head = format!(
++                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n",
++                        body.len()
++                    );
++                    if out.write_all(head.as_bytes()).is_err() || out.write_all(body.as_bytes()).is_err() {
++                        return;
++                    }
++                }
++            });
++        }
++    });
++    (url, counts)
++}
++
++fn rows_json(n: usize, payload: usize) -> String {
++    let p = bytea(&vec![7u8; payload]);
++    let k = bytea(&[1u8; 32]);
++    let rows: Vec<String> = (1..=n)
++        .map(|i| {
++            format!(
++                "{{\"sync_id\":{i},\"tiddler_key\":{},\"key_version\":1,\"payload\":{}}}",
++                serde_json::to_string(&k).unwrap(),
++                serde_json::to_string(&p).unwrap()
++            )
++        })
++        .collect();
++    format!("[{}]", rows.join(","))
++}
++
++#[test]
++fn probe_pull_over_ten_mib_never_succeeds() {
++    for (n, size) in [(200, 20 * 1024), (200, 28 * 1024), (1, 4 << 20), (1, 6 << 20)] {
++        let body = rows_json(n, size);
++        let len = body.len();
++        let (url, _) = stub(Arc::new(move |_, _| body.clone()), None);
++        let remote = SupabaseRemote::new(&url, "anon", "t");
++        let result = remote.pull(Uuid::from_u128(1), 0, 200).map(|r| r.len());
++        println!("{n} rows of {size} B (response {len} B) -> {result:?}");
++    }
++}
++
++#[test]
++fn probe_slow_uplink_asset_upload() {
++    let (url, _) = stub(Arc::new(|_, _| "{}".to_string()), Some(125_000)); // 1 Mbit/s
++    let remote = SupabaseRemote::new(&url, "anon", "t");
++    let start = Instant::now();
++    let result = remote.upload_asset(Uuid::from_u128(1), "w/o", &vec![0u8; 8 << 20]);
++    println!("8 MiB at 1 Mbit/s -> {result:?} after {:?}", start.elapsed());
++}
++
++fn token(user: Uuid) -> String {
++    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
++    format!("e30.{}.sig", URL_SAFE_NO_PAD.encode(format!(r#"{{"sub":"{user}"}}"#)))
++}
++
++struct Account {
++    user: Uuid,
++    identity: IdentityKey,
++    cert: DeviceCert,
++}
++
++fn device_json(c: &DeviceCert) -> String {
++    format!(
++        "{{\"id\":\"{}\",\"x25519\":{},\"kem\":{},\"signing\":{},\"cert_sig\":{},\"kind\":\"device\"}}",
++        c.device_id,
++        serde_json::to_string(&bytea(&c.public.x25519)).unwrap(),
++        serde_json::to_string(&bytea(&c.public.kem)).unwrap(),
++        serde_json::to_string(&bytea(&c.public.signing)).unwrap(),
++        serde_json::to_string(&bytea(&c.signature)).unwrap(),
++    )
++}
++
++/// A wiki with `members` members on a server whose global key log holds `other` other accounts.
++fn run_session(members: usize, other: usize) {
++    let wiki = Uuid::from_u128(77);
++    let accounts: Vec<Account> = (0..members)
++        .map(|i| {
++            let user = Uuid::from_u128(1000 + i as u128);
++            let identity = IdentityKey::generate();
++            let device = DeviceKeys::generate();
++            let cert = identity.certify(user, Uuid::new_v4(), &device.public());
++            Account { user, identity, cert }
++        })
++        .collect();
++    // This device is member 0.
++    let device = DeviceKeys::generate();
++    let identity = IdentityKey::generate();
++    let me = Uuid::from_u128(1000);
++    let my_cert = identity.certify(me, Uuid::new_v4(), &device.public());
++    let key = WikiKey::generate();
++    let wrap = wrap_for_device(&device.public(), wiki.as_bytes(), 1, &key).unwrap();
++    let mut log: Vec<String> = Vec::new();
++    let mut push_leaf = |user: Uuid, leaf: keylog::Hash| {
++        let seq = log.len() + 1;
++        log.push(format!(
++            "{{\"seq\":{seq},\"user_id\":\"{user}\",\"leaf\":{}}}",
++            serde_json::to_string(&bytea(&leaf)).unwrap()
++        ));
++    };
++    for i in 0..other {
++        push_leaf(Uuid::from_u128(1_000_000 + i as u128), [3u8; 32]);
++    }
++    let mut info: std::collections::HashMap<String, (String, String)> = Default::default();
++    for (i, a) in accounts.iter().enumerate() {
++        let (idk, cert) = if i == 0 {
++            (identity.public(), my_cert.clone())
++        } else {
++            (a.identity.public(), a.cert.clone())
++        };
++        push_leaf(a.user, keylog::leaf(a.user, &idk, &[(cert.clone(), false)]));
++        info.insert(
++            a.user.to_string(),
++            (
++                format!("[{{\"identity_key\":{}}}]", serde_json::to_string(&bytea(&idk)).unwrap()),
++                format!("[{}]", device_json(&cert)),
++            ),
++        );
++    }
++    let member_rows = format!(
++        "[{}]",
++        accounts.iter().map(|a| format!("{{\"user_id\":\"{}\"}}", a.user)).collect::<Vec<_>>().join(",")
++    );
++    let wrap_row = format!("[{{\"wrapped_key\":{},\"key_version\":1}}]", serde_json::to_string(&bytea(&wrap)).unwrap());
++    let log = Arc::new(log);
++    let route: Route = Arc::new(move |method, path| {
++        let user = |p: &str| {
++            let at = p.find("user_id=eq.").unwrap() + 11;
++            p[at..at + 36].to_string()
++        };
++        if path.contains("/rpc/sync_round_begin") {
++            "null".into()
++        } else if method == "POST" {
++            String::new()
++        } else if path.contains("/key_log?") {
++            let at = path.find("seq=gt.").unwrap() + 7;
++            let after: usize = path[at..].split('&').next().unwrap().parse().unwrap();
++            format!("[{}]", log[after.min(log.len())..(after + 1000).min(log.len())].join(","))
++        } else if path.contains("/wiki_device_keys?") {
++            wrap_row.clone()
++        } else if path.contains("/wiki_members?") {
++            member_rows.clone()
++        } else if path.contains("/account_identities?") {
++            info[&user(path)].0.clone()
++        } else if path.contains("/devices?") {
++            info[&user(path)].1.clone()
++        } else {
++            "[]".into()
++        }
++    });
++    let (url, counts) = stub(route, None);
++    let dir = tempfile::tempdir().unwrap();
++    let secrets = FileSecretStore::new(dir.path().to_path_buf());
++    store_local_keys(&secrets, me, &LocalKeys { identity, device_id: my_cert.device_id, device }).unwrap();
++    let mut session = SyncSession::default();
++    session.set_auth(Some(Auth::new(&url, "anon", &token(me))));
++    let snap = |label: &str, start: Instant| {
++        println!(
++            "members={members} log={} | {label}: {} requests, {} new TCP connections, {} response bytes, {:?}",
++            other + members,
++            counts.reqs.swap(0, Ordering::SeqCst),
++            counts.conns.swap(0, Ordering::SeqCst),
++            counts.bytes_out.swap(0, Ordering::SeqCst),
++            start.elapsed()
++        );
++    };
++    let t = Instant::now();
++    let crypto = session.wiki_crypto(&secrets, wiki).unwrap();
++    snap("open wiki key (first round after start)", t);
++    // Idle round, as sync_round does it.
++    let t = Instant::now();
++    session.begin_round(wiki).unwrap();
++    session.remote().unwrap().pull(wiki, 0, 200).unwrap();
++    session.check_peer_heads(&[]).unwrap();
++    snap("idle round", t);
++    // A round that pushed or pulled a change: one peer head to compare.
++    let t = Instant::now();
++    session.begin_round(wiki).unwrap();
++    let remote = session.remote().unwrap();
++    remote.push(wiki, Uuid::nil(), 1, &[(vec![0; 32], vec![0; 500])]).unwrap();
++    remote.pull(wiki, 0, 200).unwrap();
++    session.check_peer_heads(&[crypto.key_log_head]).unwrap();
++    snap("one-note round", t);
++}
++
++#[test]
++fn probe_round_costs() {
++    run_session(1, 10);
++    run_session(1, 100_000);
++    run_session(100, 100);
++}
+diff --git a/src/web/perf_probe.test.ts b/src/web/perf_probe.test.ts
+new file mode 100644
+index 00000000..0b37e11a
+--- /dev/null
++++ b/src/web/perf_probe.test.ts
+@@ -0,0 +1,20 @@
++import { expect, test } from "vitest";
++import { serveCore } from "./core-host";
++
++test("probe: an idle sync_now rewrites the whole wiki to storage", async () => {
++  const files = JSON.stringify({ "tiddlers/a.tid": "x".repeat(20_000_000) });
++  let written = 0;
++  let exports = 0;
++  const core = {
++    invoke: () => JSON.stringify({ pushed: 0, pulled: 0 }),
++    exportFiles: () => (exports++, files),
++    exportDb: () => new Uint8Array(5_000_000),
++  };
++  const handle = serveCore(
++    async () => core as never,
++    async (saved) => void (written += (saved.files?.length ?? 0) + (saved.db?.length ?? 0)),
++  );
++  for (let i = 0; i < 120; i++) await handle({ id: i, cmd: "sync_now", args: "{}" });
++  console.log(`120 idle rounds (one hour of a tab): ${exports} exports, ${written} bytes written`);
++  expect(exports).toBe(120);
++});

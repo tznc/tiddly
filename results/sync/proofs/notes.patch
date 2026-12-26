@@ -1,0 +1,353 @@
+diff --git a/src-tauri/src/app_core/mod.rs b/src-tauri/src/app_core/mod.rs
+index f622550f..4e241485 100644
+--- a/src-tauri/src/app_core/mod.rs
++++ b/src-tauri/src/app_core/mod.rs
+@@ -29,6 +29,8 @@ mod org;
+ mod plugin_approvals;
+ mod plugins;
+ #[cfg(test)]
++mod review_probe;
++#[cfg(test)]
+ mod reload_tests;
+ #[cfg(test)]
+ mod revision_tests;
+diff --git a/src-tauri/src/app_core/review_probe.rs b/src-tauri/src/app_core/review_probe.rs
+new file mode 100644
+index 00000000..9f40f3f4
+--- /dev/null
++++ b/src-tauri/src/app_core/review_probe.rs
+@@ -0,0 +1,334 @@
++use super::*;
++use crate::sync::crypto::WikiKey;
++use crate::sync::engine::memory::MemoryRemote;
++use crate::sync::engine::{Remote, SyncReport, WikiCrypto};
++use crate::sync::{local, store};
++use crate::{AppCore, PlatformMode, TwFields};
++use std::path::PathBuf;
++use uuid::Uuid;
++
++const L: &str = super::DEFAULT_DESKTOP_WINDOW_LABEL;
++
++struct Dev {
++    data: PathBuf,
++    wiki: PathBuf,
++    core: AppCore,
++}
++
++impl Dev {
++    fn new(base: &std::path::Path, name: &str) -> Dev {
++        let data = base.join(name).join("data");
++        let wiki = base.join(name).join("wiki");
++        let mut core = AppCore::new(data.clone(), PlatformMode::Desktop).unwrap();
++        core.open_desktop_path(wiki.clone()).unwrap();
++        Dev { data, wiki, core }
++    }
++    fn root(&self) -> String {
++        self.core.wiki_store_for_invocation(L).unwrap().wiki_root().display().to_string()
++    }
++    // What tw_put_tiddler does.
++    fn save(&mut self, title: &str, pairs: &[(&str, &str)]) {
++        let root = self.root();
++        let store = self.core.wiki_store_for_invocation_mut(L).unwrap();
++        let old = store.get_tiddler(title).ok();
++        let mut fields: TwFields = old.clone().unwrap_or_default();
++        for (k, v) in pairs {
++            fields.insert(k.to_string(), v.to_string());
++        }
++        store.save_tiddler(title, fields).unwrap();
++        let new = store.get_tiddler(title).unwrap();
++        let conn = self.core.connection().unwrap();
++        local::record_save(&conn, &root, title, old.as_ref(), &new, now()).unwrap();
++        std::thread::sleep(std::time::Duration::from_millis(3));
++    }
++    fn delete(&mut self, title: &str) {
++        let root = self.root();
++        let store = self.core.wiki_store_for_invocation_mut(L).unwrap();
++        let old = store.get_tiddler(title).unwrap();
++        store.delete_tiddler(title).unwrap();
++        let conn = self.core.connection().unwrap();
++        local::record_delete(&conn, &root, title, &old, now()).unwrap();
++        std::thread::sleep(std::time::Duration::from_millis(3));
++    }
++    fn sync(&mut self, r: &MemoryRemote, k: &WikiCrypto) -> Result<SyncReport, String> {
++        self.core.sync_wiki_for_window(L, r, k).map_err(|e| format!("{e:?}"))
++    }
++    fn get(&mut self, title: &str) -> Option<TwFields> {
++        self.core.wiki_store_for_invocation(L).unwrap().get_tiddler(title).ok()
++    }
++    fn text(&mut self, title: &str) -> Option<String> {
++        self.get(title).map(|f| f.get("text").cloned().unwrap_or_default())
++    }
++    fn pending(&mut self) -> usize {
++        let root = self.root();
++        store::outbox_len(&self.core.connection().unwrap(), &root).unwrap()
++    }
++}
++
++fn now() -> u64 {
++    chrono::Utc::now().timestamp_millis() as u64
++}
++
++fn keys() -> WikiCrypto {
++    let mut c = WikiCrypto::new(Uuid::from_u128(5), WikiKey::generate(), 1);
++    let d = std::sync::Arc::new(crate::sync::identity::DeviceKeys::generate());
++    c.signers.insert(Uuid::from_u128(6), (Uuid::from_u128(1), d.public().signing));
++    c.signer = Some((Uuid::from_u128(6), d));
++    c.signers_fresh = true;
++    c
++}
++
++/// Two linked devices that both hold "Note" with `text`.
++fn pair(text: &str) -> (tempfile::TempDir, Dev, Dev, MemoryRemote, WikiCrypto) {
++    let t = tempfile::tempdir().unwrap();
++    let (mut a, mut b) = (Dev::new(t.path(), "a"), Dev::new(t.path(), "b"));
++    let (r, k) = (MemoryRemote::default(), keys());
++    a.core.link_wiki_for_window(L, k.wiki_id).unwrap();
++    a.save("Note", &[("text", text), ("tags", "keep")]);
++    a.sync(&r, &k).unwrap();
++    b.core.join_wiki_for_window(L, k.wiki_id).unwrap();
++    b.sync(&r, &k).unwrap();
++    (t, a, b, r, k)
++}
++
++fn settle(a: &mut Dev, b: &mut Dev, r: &MemoryRemote, k: &WikiCrypto) {
++    for _ in 0..2 {
++        a.sync(r, k).unwrap();
++        b.sync(r, k).unwrap();
++    }
++}
++
++#[test]
++fn p01_delete_then_later_edit() {
++    let (_t, mut a, mut b, r, k) = pair("one\ntwo\n");
++    a.delete("Note");
++    b.save("Note", &[("text", "one\ntwo\nthree\n")]);
++    settle(&mut a, &mut b, &r, &k);
++    println!("A={:?}\nB={:?}", a.get("Note"), b.get("Note"));
++}
++
++#[test]
++fn p02_edit_then_later_delete() {
++    let (_t, mut a, mut b, r, k) = pair("one\ntwo\n");
++    b.save("Note", &[("text", "one\ntwo\nPRECIOUS\n")]);
++    a.delete("Note");
++    b.sync(&r, &k).unwrap();
++    settle(&mut a, &mut b, &r, &k);
++    println!("A={:?}\nB={:?}", a.get("Note"), b.get("Note"));
++}
++
++#[test]
++fn p03_disk_write_fails_during_apply() {
++    let (_t, mut a, mut b, r, k) = pair("one\n");
++    a.save("Note", &[("text", "one\nfrom A\n")]);
++    a.sync(&r, &k).unwrap();
++    let file = b.wiki.join("tiddlers/Note.tid");
++    let saved = std::fs::read(&file).unwrap();
++    std::fs::remove_file(&file).unwrap();
++    std::fs::create_dir(&file).unwrap(); // any write error: full disk, locked file
++    println!("first round: {:?}", b.sync(&r, &k).map(|_| ()));
++    std::fs::remove_dir(&file).unwrap();
++    std::fs::write(&file, saved).unwrap();
++    println!("retry: {:?}", b.sync(&r, &k));
++    println!("B after retry={:?} pending={}", b.text("Note"), b.pending());
++    b.save("Note", &[("text", "one\nfrom B\n")]);
++    settle(&mut a, &mut b, &r, &k);
++    println!("after B's next save: A={:?} B={:?}", a.text("Note"), b.text("Note"));
++}
++
++#[test]
++fn p04_external_edit_not_yet_reloaded() {
++    let (_t, mut a, mut b, r, k) = pair("one\n");
++    a.save("Note", &[("text", "one\nfrom A\n")]);
++    a.sync(&r, &k).unwrap();
++    let file = b.wiki.join("tiddlers/Note.tid");
++    let s = std::fs::read_to_string(&file).unwrap();
++    std::fs::write(&file, s.replace("one\n", "one\nEDITED IN VIM\n")).unwrap();
++    b.sync(&r, &k).unwrap();
++    println!("B file:\n{}", std::fs::read_to_string(&file).unwrap());
++}
++
++#[test]
++fn p05_edit_while_app_closed() {
++    let (_t, mut a, mut b, r, k) = pair("one\n");
++    let file = b.wiki.join("tiddlers/Note.tid");
++    let (data, wiki) = (b.data.clone(), b.wiki.clone());
++    let s = std::fs::read_to_string(&file).unwrap();
++    b.core = AppCore::new(data.join("unused"), PlatformMode::Desktop).unwrap(); // close
++    std::fs::write(&file, s.replace("one\n", "one\nOFFLINE EDITOR LINE\n")).unwrap();
++    std::fs::write(b.wiki.join("tiddlers/Made Outside.tid"), "title: Made Outside\n\nhello").unwrap();
++    b.core = AppCore::new(data, PlatformMode::Desktop).unwrap();
++    b.core.open_desktop_path(wiki).unwrap();
++    b.core.reload_and_record_external_edits(L).unwrap();
++    b.sync(&r, &k).unwrap();
++    println!("pending={} report done", b.pending());
++    a.sync(&r, &k).unwrap();
++    println!("A={:?} new note on A={:?}", a.text("Note"), a.text("Made Outside"));
++    a.save("Note", &[("text", "one\nfrom A\n")]);
++    settle(&mut a, &mut b, &r, &k);
++    println!("after A edits: B={:?}", b.text("Note"));
++}
++
++#[test]
++fn p06_relink_to_another_wiki() {
++    let (t, mut a, _b, _r, _k) = pair("the whole body of the note\n");
++    let (r2, mut k2) = (MemoryRemote::default(), keys());
++    k2.wiki_id = Uuid::from_u128(99);
++    a.core.link_wiki_for_window(L, k2.wiki_id).unwrap();
++    a.sync(&r2, &k2).unwrap();
++    let mut c = Dev::new(t.path(), "c");
++    c.core.join_wiki_for_window(L, k2.wiki_id).unwrap();
++    c.sync(&r2, &k2).unwrap();
++    println!("C Note={:?}", c.get("Note"));
++}
++
++#[test]
++fn p07_join_into_non_empty_folder() {
++    let (t, mut a, _b, r, k) = pair("body from A\n");
++    let mut c = Dev::new(t.path(), "c");
++    c.save("Note", &[("text", "C's own note, years of work\n")]);
++    c.save("Only On C", &[("text", "x")]);
++    c.core.join_wiki_for_window(L, k.wiki_id).unwrap();
++    let rep = c.sync(&r, &k).unwrap();
++    a.sync(&r, &k).unwrap();
++    println!("report={rep:?}\nC Note={:?}\nA Only On C={:?}\npending={}", c.text("Note"), a.text("Only On C"), c.pending());
++}
++
++#[test]
++fn p08_editor_open_across_a_pull() {
++    let (_t, mut a, mut b, r, k) = pair("one\ntwo\n");
++    let draft = b.text("Note").unwrap(); // B opens the editor
++    a.save("Note", &[("text", "one\nLINE FROM A\ntwo\n")]);
++    a.sync(&r, &k).unwrap();
++    b.sync(&r, &k).unwrap(); // the pull lands while B types
++    b.save("Note", &[("text", &format!("{draft}B typed\n"))]); // B clicks done
++    settle(&mut a, &mut b, &r, &k);
++    println!("A={:?}\nB={:?}", a.text("Note"), b.text("Note"));
++}
++
++#[test]
++fn p09_rename_against_edit() {
++    let (_t, mut a, mut b, r, k) = pair("one\ntwo\n");
++    let f = a.get("Note").unwrap();
++    a.delete("Note");
++    a.save("Renamed", &[("text", &f["text"]), ("tags", "keep")]);
++    b.save("Note", &[("text", "one\ntwo\nthree\n")]);
++    settle(&mut a, &mut b, &r, &k);
++    println!("A old={:?} new={:?}", a.get("Note"), a.text("Renamed"));
++    println!("B old={:?} new={:?}", b.get("Note"), b.text("Renamed"));
++}
++
++#[test]
++fn p10_same_new_title_on_two_devices() {
++    let (_t, mut a, mut b, r, k) = pair("x");
++    a.save("2026-12-26", &[("text", "morning notes written on the laptop\n")]);
++    b.save("2026-12-26", &[("text", "phone call notes\n")]);
++    settle(&mut a, &mut b, &r, &k);
++    println!("A={:?}\nB={:?}", a.text("2026-12-26"), b.text("2026-12-26"));
++}
++
++#[test]
++fn p11_link_interrupted() {
++    let t = tempfile::tempdir().unwrap();
++    let mut a = Dev::new(t.path(), "a");
++    for i in 0..10 {
++        a.save(&format!("N{i}"), &[("text", "body")]);
++    }
++    let (r, k) = (MemoryRemote::default(), keys());
++    a.core.connection().unwrap().execute_batch(
++        "CREATE TRIGGER full BEFORE INSERT ON sync_outbox WHEN (SELECT COUNT(*) FROM sync_outbox) >= 3 BEGIN SELECT RAISE(ABORT,'database or disk is full'); END;").unwrap();
++    println!("link: {:?}", a.core.link_wiki_for_window(L, k.wiki_id));
++    a.core.connection().unwrap().execute_batch("DROP TRIGGER full").unwrap();
++    a.sync(&r, &k).unwrap();
++    println!("linked={:?} pending={} uploaded rows={} of at least 11", local::linked_wiki(&a.core.connection().unwrap(), &a.root()).unwrap().is_some(), a.pending(), r.rows.borrow().len());
++}
++
++#[test]
++fn p12_pull_response_over_10_mib() {
++    use std::io::{Read, Write};
++    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
++    let url = format!("http://{}", l.local_addr().unwrap());
++    std::thread::spawn(move || {
++        let (mut s, _) = l.accept().unwrap();
++        let mut buf = [0u8; 4096];
++        let _ = s.read(&mut buf);
++        // one row holding a 6 MiB payload, hex encoded as PostgREST sends bytea
++        let body = format!(r#"[{{"sync_id":1,"tiddler_key":"\\x{}","key_version":1,"payload":"\\x{}"}}]"#, "00".repeat(32), "ab".repeat(6 * 1024 * 1024));
++        let _ = write!(s, "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", body.len());
++        let _ = s.write_all(body.as_bytes());
++    });
++    let remote = crate::sync::supabase::SupabaseRemote::new(&url, "k", "t");
++    println!("pull: {:?}", remote.pull(Uuid::from_u128(5), 0, 200).map(|r| r.len()));
++}
++
++#[test]
++fn p13_too_large_is_dropped_and_reported_nowhere() {
++    let (_t, mut a, mut b, r, k) = pair("x");
++    let big = "a".repeat(11 * 1024 * 1024);
++    a.save("Big", &[("text", &big)]);
++    let rep = a.sync(&r, &k).unwrap();
++    b.sync(&r, &k).unwrap();
++    println!("report={rep:?} pending={} on B={}", a.pending(), b.get("Big").is_some());
++}
++
++#[test]
++fn p14_drawing_edited_on_both() {
++    let (_t, mut a, mut b, r, k) = pair("x");
++    a.save("Draw", &[("type", "application/json"), ("text", "{\"e\":[]}")]);
++    settle(&mut a, &mut b, &r, &k);
++    a.save("Draw", &[("text", "{\"e\":[\"A shape\"]}")]);
++    b.save("Draw", &[("text", "{\"e\":[\"B shape\"]}")]);
++    settle(&mut a, &mut b, &r, &k);
++    println!("A={:?}\nB={:?}", a.text("Draw"), b.text("Draw"));
++}
++
++#[test]
++fn p15_random_two_devices() {
++    // Random saves, deletes and syncs; after settling both sides must agree.
++    let mut bad = 0;
++    let mut first = None;
++    for seed in 1u64..=40 {
++        let (_t, mut a, mut b, r, k) = pair("start\n");
++        let mut x = seed.wrapping_mul(0x9E3779B97F4A7C15);
++        let mut log = Vec::new();
++        for step in 0..12 {
++            x ^= x << 13; x ^= x >> 7; x ^= x << 17;
++            let d = if x & 1 == 0 { &mut a } else { &mut b };
++            let who = if x & 1 == 0 { "A" } else { "B" };
++            match (x >> 8) % 5 {
++                0 | 1 => {
++                    let t = format!("{}{who}{step}\n", d.text("Note").unwrap_or_default());
++                    d.save("Note", &[("text", &t)]);
++                    log.push(format!("{who} edit"));
++                }
++                2 if d.get("Note").is_some() => { d.delete("Note"); log.push(format!("{who} delete")); }
++                _ => { d.sync(&r, &k).unwrap(); log.push(format!("{who} sync")); }
++            }
++        }
++        settle(&mut a, &mut b, &r, &k);
++        let strip = |f: Option<TwFields>| f.map(|mut f| { f.remove("revision"); f.entry("text".into()).or_default(); f });
++        let (x, y) = (strip(a.get("Note")), strip(b.get("Note")));
++        if x != y {
++            bad += 1;
++            if first.as_ref().map_or(true, |(n, ..): &(usize, u64, String)| log.len() < *n) {
++                first = Some((log.len(), seed, format!("{log:?}\nA={x:?}\nB={y:?}")));
++            }
++        }
++    }
++    println!("diverged in {bad} of 40 runs; example: {first:?}");
++}
++
++#[test]
++fn p16_refused_push_stops_pulling() {
++    // A viewer (the app never makes the wiki read only) or a full free quota:
++    // the server refuses the push, here with the same error mapping.
++    let (_t, mut a, mut b, r, k) = pair("one\n");
++    b.save("Note", &[("text", "one\nviewer typed\n")]);
++    a.save("Note", &[("text", "one\nnewer from owner\n")]);
++    a.sync(&r, &k).unwrap();
++    for _ in 0..3 {
++        *r.reject.borrow_mut() = Some(crate::sync::engine::SyncError::Unauthorized);
++        println!("B round: {:?}", b.sync(&r, &k).map(|_| ()));
++    }
++    println!("B={:?} pending={}", b.text("Note"), b.pending());
++}
