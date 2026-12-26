@@ -268,3 +268,55 @@ describe("reminders inside the calendar", () => {
     await iframeQueries.findByText("Pay invoice");
   }, 30000);
 });
+
+describe("calendar event names", () => {
+  let wiki: TestWiki | undefined;
+
+  afterEach(() => {
+    wiki?.disposeWikiShellIframe();
+    wiki = undefined;
+  });
+
+  type Fields = Record<string, unknown> | undefined;
+  const openCalendarWithNote = async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const opened = await wiki.open();
+    await twPutTiddler("Plain note", { tags: "work", text: "Keep me" });
+    await waitForTiddlerSynced(opened.iframeWin, "Plain note");
+    const fields = (title: string): Fields =>
+      (
+        opened.iframeWin as unknown as { $tw: { wiki: { getTiddler(t: string): { fields: Fields } | undefined } } }
+      ).$tw.wiki.getTiddler(title)?.fields as Fields;
+    await opened.user.click(await opened.iframeQueries.findByLabelText("Calendar view"));
+    return { ...opened, fields };
+  };
+
+  it("does not overwrite a note when a new event has its name", async () => {
+    const { iframeQueries, user, fields } = await openCalendarWithNote();
+
+    await user.click(await iframeQueries.findByText("New event", { selector: "button" }));
+    await user.type(await iframeQueries.findByPlaceholderText("Team sync"), "Plain note");
+    await user.click(await iframeQueries.findByText("Create", { selector: "button" }));
+
+    await iframeQueries.findByText("Plain note (2)", { selector: "button" });
+    expect(fields("Plain note")).toMatchObject({ text: "Keep me", tags: ["work"] });
+    expect(fields("Plain note (2)")?.tags).toEqual(["CalendarEvent"]);
+  }, 30000);
+
+  it("does not overwrite a note when an event is renamed to its name", async () => {
+    const { iframeWin, iframeQueries, user, fields } = await openCalendarWithNote();
+    await twPutTiddler("Standup", { tags: "CalendarEvent", "calendar-start": "2030-01-01T09:00:00" });
+    await waitForTiddlerSynced(iframeWin, "Standup");
+
+    await user.click(await iframeQueries.findByText("Standup", { selector: "button" }));
+    const input = await iframeQueries.findByDisplayValue("Standup");
+    await user.clear(input);
+    await user.type(input, "Plain note");
+    await user.click(await iframeQueries.findByText("Save", { selector: "button" }));
+
+    await iframeQueries.findByText("Plain note (2)", { selector: "button" });
+    expect(fields("Plain note")).toMatchObject({ text: "Keep me", tags: ["work"] });
+    expect(fields("Standup")).toBeUndefined();
+  }, 30000);
+});

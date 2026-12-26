@@ -82,7 +82,7 @@ export const CanvasSurface = ({
   onConnect,
   onDisconnect,
 }: CanvasSurfaceProps): ReactElement => {
-  const layout = parseLayout($tw.wiki.getTiddlerText(canvas, "{}"));
+  const layout = parseLayout($tw.wiki.getTiddlerText(canvas, "{}")) ?? {};
   const [view, setView] = useState<View>({ x: 0, y: 0, zoom: 1 });
   const surfaceRef = useRef<HTMLDivElement>(null);
   const panFrom = useRef<{ x: number; y: number } | null>(null);
