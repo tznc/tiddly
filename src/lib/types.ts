@@ -105,7 +105,7 @@ export interface GraphIndexStatus {
 
 export interface HistoryVersionSummary {
   id: number;
-  changeType: "save" | "delete";
+  changeType: "save" | "delete" | "outside";
   snapshotAt: string;
   revision: string | null;
   /** The member whose signed change this was; `null` when made on this device. */
@@ -116,7 +116,7 @@ export interface HistoryVersionSummary {
 export interface HistoryActivityEntry {
   id: number;
   title: string;
-  changeType: "save" | "delete";
+  changeType: "save" | "delete" | "outside";
   snapshotAt: string;
   /** The member whose signed change this was; `null` when made on this device. */
   author: string | null;
