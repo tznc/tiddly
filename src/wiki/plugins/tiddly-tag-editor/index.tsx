@@ -1,7 +1,6 @@
 import { useMemo, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
-import { buildTagTree, parseTwList, stringifyTwList } from "../shared-tags";
 import { MultiSelect, type MultiSelectOption } from "../components/multi-select";
 import type { TwRequire } from "../lib/tw-widget";
 
@@ -13,6 +12,10 @@ declare const $tw: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     addTiddler(tiddler: unknown): void;
   };
+  utils: {
+    parseStringArray(value: unknown): string[] | null;
+    stringifyList(value: string[]): string;
+  };
 };
 
 declare const require: TwRequire;
@@ -20,21 +23,13 @@ declare const exports: Record<string, unknown>;
 const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 
 function buildTagOptions(): MultiSelectOption[] {
-  const allTags = $tw.wiki.filterTiddlers("[tags[]]");
-  const tagToTitles = new Map<string, string[]>();
-  for (const tag of allTags) tagToTitles.set(tag, []);
-  const tree = buildTagTree(tagToTitles);
-
-  const options: MultiSelectOption[] = [];
-  const walk = (nodes: typeof tree, depth: number) => {
-    for (const node of nodes) {
-      const prefix = depth > 0 ? `${"  ".repeat(depth)}› ` : "";
-      options.push({ value: node.path, label: `${prefix}${node.name}` });
-      walk(node.children, depth + 1);
+  const tags = new Set($tw.wiki.filterTiddlers("[tags[]]"));
+  for (const tag of [...tags]) {
+    for (let at = tag.indexOf("/", 1); at > 0; at = tag.indexOf("/", at + 1)) {
+      if (tag[at - 1] !== "/") tags.add(tag.slice(0, at));
     }
-  };
-  walk(tree, 0);
-  return options;
+  }
+  return [...tags].sort((a, b) => a.localeCompare(b)).map((tag) => ({ value: tag, label: tag }));
 }
 
 interface TagEditorProps {
@@ -46,10 +41,21 @@ function TagEditor({ tiddlerTitle, onChange }: TagEditorProps): ReactElement {
   const options = useMemo(() => buildTagOptions(), [tiddlerTitle]);
   const defaultValue = useMemo(() => {
     const fields = $tw.wiki.getTiddler(tiddlerTitle)?.fields;
-    return parseTwList(fields?.tags);
+    return $tw.utils.parseStringArray(fields?.tags) ?? [];
   }, [tiddlerTitle]);
 
-  return <MultiSelect options={options} defaultValue={defaultValue} onValueChange={onChange} placeholder="Add tags" />;
+  return (
+    <MultiSelect
+      options={options}
+      defaultValue={defaultValue}
+      onValueChange={onChange}
+      creatable
+      label="Tags"
+      placeholder="Search tags..."
+      createLabel="Create tag"
+      emptyText="No tags found."
+    />
+  );
 }
 
 class TagEditorWidget extends BaseWidget {
@@ -79,7 +85,7 @@ class TagEditorWidget extends BaseWidget {
     const title = this.getAttribute("tiddler");
     if (!title) return;
     const existing = $tw.wiki.getTiddler(title);
-    $tw.wiki.addTiddler(new $tw.Tiddler(existing, { tags: stringifyTwList(tags) }));
+    $tw.wiki.addTiddler(new $tw.Tiddler(existing, { tags: $tw.utils.stringifyList(tags) }));
   };
 }
 

@@ -40,19 +40,27 @@ export const resolveDateInput = (input: string, today: string): string | null =>
   return ts ? formatTimestamp(ts) : null;
 };
 
+/** A bare date moves the current value: its time, repeater and warning stay. */
+const moveTo = (value: string, current: string): string => {
+  const ts = parseTimestamp(current);
+  return ts && /^\d{4}-\d{2}-\d{2}$/.test(value) ? formatTimestamp({ ...ts, date: value }) : value;
+};
+
 /** Choices for "Schedule…" / "Set deadline…"; value "" removes the field. */
 export const dateOptions = (query: string, today: string, current: string): Option[] => {
   if (query.trim()) {
-    const value = resolveDateInput(query, today);
-    return value ? [{ label: `Set to ${value}`, value }] : [];
+    const typed = resolveDateInput(query, today);
+    if (!typed) return [];
+    const value = moveTo(typed, current);
+    return [{ label: `Set to ${value}`, value }];
   }
   const quick: Option[] = [
     ["Today", 0],
     ["Tomorrow", 1],
     ["Next week", 7],
   ].map(([label, days]) => {
-    const value = shiftDate(today, days as number, "d");
-    return { label: `${label} (${value})`, value };
+    const date = shiftDate(today, days as number, "d");
+    return { label: `${label} (${date})`, value: moveTo(date, current) };
   });
   return current ? [...quick, { label: "Remove", value: "" }] : quick;
 };
