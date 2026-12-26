@@ -1,14 +1,23 @@
 import { Editor } from "@tiptap/core";
+import { cleanup, render, screen } from "@testing-library/react";
+import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { loadDeadlineWarnings } from "../tiddly-org/agenda-wiki";
-import { noteExtensions } from "./Editor";
+import NoteEditor, { noteExtensions } from "./Editor";
 
 const DISABLED = "$:/config/Plugins/Disabled/$:/plugins/tiddly-org";
 const stubOrg = (on: boolean) =>
   vi.stubGlobal("$tw", {
+    wikiRules: {},
+    config: {},
     Wiki: { parsers: {} },
     wiki: {
+      getTiddler: () => undefined,
+      getTiddlerList: () => [],
+      getTiddlerDataCached: () => [],
+      filterTiddlers: () => [],
+      renderText: () => "",
       getTiddlerText: (title: string) => (title === DISABLED && !on ? "yes" : undefined),
       parseText: () => ({ tree: [] }),
     },
@@ -18,6 +27,7 @@ Element.prototype.scrollIntoView = () => {};
 
 let editor: Editor | undefined;
 afterEach(() => {
+  cleanup();
   editor?.destroy();
   editor = undefined;
   document.body.innerHTML = "";
@@ -38,22 +48,22 @@ const extensionsNamed = (markdown: boolean) =>
   Object.fromEntries(noteExtensions("Note", markdown).map((extension) => [extension.name, extension]));
 
 describe.each([true, false])("the editor with Org-mode off (markdown: %s)", (markdown) => {
-  it("has no task shortcut and no Run button on code blocks", () => {
-    stubOrg(false);
-    const extensions = extensionsNamed(markdown);
-    expect(extensions.orgShortcuts).toBeUndefined();
-    expect((extensions.codeBlock.config as { addNodeView?: unknown }).addNodeView).toBeUndefined();
-  });
-
-  it("has both with Org-mode on", () => {
-    stubOrg(true);
-    const extensions = extensionsNamed(markdown);
-    expect(extensions.orgShortcuts).toBeDefined();
-    expect((extensions.codeBlock.config as { addNodeView?: unknown }).addNodeView).toBeDefined();
+  it.each([false, true])("has the task shortcut only with Org-mode on (%s)", (on) => {
+    stubOrg(on);
+    expect("orgShortcuts" in extensionsNamed(markdown)).toBe(on);
   });
 });
 
 describe("Org-mode off", () => {
+  it.each([false, true])("shows a block's language, and Run only with Org-mode on (%s)", async (on) => {
+    stubOrg(on);
+    const fields = { title: "Note", type: "text/x-markdown", text: "```sh :results output\necho hi\n```" };
+    render(createElement(NoteEditor, { tiddlerTitle: "Note", tiddler: { fields } }));
+    expect((await screen.findByLabelText<HTMLInputElement>("Language")).value).toBe("sh");
+    expect(Boolean(screen.queryByRole("button", { name: "Run" }))).toBe(on);
+    expect(Boolean(screen.queryByLabelText("Header args"))).toBe(on);
+  });
+
   it.each([
     [false, "No matching commands"],
     [true, "Deadline"],
