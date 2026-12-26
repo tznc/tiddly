@@ -71,4 +71,28 @@ describe("all integration", () => {
     await waitFor(() => expect(iframeQueries.queryByText("Atlas")).toBeNull());
     await row(/^Plan ?Work ?Tree$/);
   });
+
+  it("shows the chosen tag chips as pressed, and clears all filters at once", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, iframeWin, user } = await wiki.open();
+    await seedNote(iframeWin, "Chip Note A", "alpha", "project");
+    await seedNote(iframeWin, "Chip Note B", "beta");
+    await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
+
+    const chip = await iframeQueries.findByRole("button", { name: "project", pressed: false });
+    expect(iframeQueries.getByText("Tags:")).toBeTruthy();
+    expect(iframeQueries.queryByRole("button", { name: "Clear filters" })).toBeNull();
+
+    await user.click(chip);
+    expect(chip.getAttribute("aria-pressed")).toBe("true");
+    expect(iframeQueries.queryByText("Chip Note B")).toBeNull();
+
+    const filterInput = iframeQueries.getByPlaceholderText("Filter by title…") as HTMLInputElement;
+    await user.type(filterInput, "Note");
+    await user.click(iframeQueries.getByRole("button", { name: "Clear filters" }));
+    await iframeQueries.findByText("Chip Note B");
+    expect(chip.getAttribute("aria-pressed")).toBe("false");
+    expect(filterInput.value).toBe("");
+  });
 });
