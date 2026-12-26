@@ -334,8 +334,15 @@ fn no_card(line: &str) -> String {
     line.replace(" :: ", " &#58;&#58; ")
 }
 
+/// Where the first `{{c1::` of `text` is.
+fn find_cloze(text: &str) -> Option<usize> {
+    text.match_indices("{{c")
+        .map(|(at, _)| at)
+        .find(|&at| cloze_opener(&text[at..]).is_some())
+}
+
 fn has_cloze(text: &str) -> bool {
-    text.contains("{{c") && text.contains("::")
+    find_cloze(text).is_some()
 }
 
 /// The tiddler text for a note, with each card's srs id already in its marker, so a card keeps
@@ -390,12 +397,8 @@ fn card_text(question: &str, answer: &[String], marker: &str) -> String {
 /// The question and answer of the second card of an Anki "Basic (and reversed card)" note, or
 /// its "optional reversed" kind: the second field asks, the first answers.
 fn reverse_card(note: &AnkiNote) -> Option<(String, Vec<String>)> {
-    let cloze = |field: &String| {
-        field
-            .match_indices("{{c")
-            .any(|(at, _)| cloze_opener(&field[at..]).is_some())
-    };
-    if !note.ords.contains(&0) || !note.ords.contains(&1) || note.fields.iter().any(cloze) {
+    let cloze = note.fields.iter().any(|field| has_cloze(field));
+    if !note.ords.contains(&0) || !note.ords.contains(&1) || cloze {
         return None;
     }
     let question = html_lines(note.fields.get(1)?, false).join(" ");
@@ -483,7 +486,7 @@ pub(crate) fn note_title(note: &AnkiNote) -> String {
 fn strip_cloze(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
-    while let Some(start) = rest.find("{{c") {
+    while let Some(start) = find_cloze(rest) {
         out.push_str(&rest[..start]);
         let body = &rest[start + 3..];
         let Some(end) = body.find("}}") else {
@@ -894,6 +897,16 @@ pub(crate) mod tests {
             html_lines("<pre>a[/] b[%] [1/2] [50%]</pre>", false),
             ["<pre>a&#91;/] b&#91;%] [1/2] [50%]</pre>"]
         );
+    }
+
+    #[test]
+    fn braces_next_to_a_double_colon_are_not_a_cloze() {
+        let n = note(&["What does CSS ::before do with {{content}}?", "Adds it"]);
+        assert_eq!(
+            note_text(&n),
+            "; What does CSS ::before do with &#123;&#123;content}}? <!--srs:aloyw3v28-->\n: Adds it"
+        );
+        assert_eq!(note_title(&n), "What does CSS ::before do with content?");
     }
 
     #[test]
