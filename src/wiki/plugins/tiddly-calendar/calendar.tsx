@@ -15,6 +15,7 @@ import {
   type CalendarEventDraft,
   colorForSource,
   dayKeyForEvent,
+  formatDayKeyLocal,
   formatEventTimeRange,
   icsFileNameForEvent,
   parseCalendarEvent,
@@ -102,10 +103,10 @@ interface EventFormState {
   source: string;
 }
 
-function blankForm(dayKey?: string): EventFormState {
+export function blankForm(dayKey?: string): EventFormState {
   return {
     title: "",
-    date: dayKey ?? new Date().toISOString().slice(0, 10),
+    date: dayKey ?? formatDayKeyLocal(new Date()),
     startTime: "09:00",
     endTime: "10:00",
     allDay: false,
@@ -115,12 +116,19 @@ function blankForm(dayKey?: string): EventFormState {
   };
 }
 
-function formFromEvent(event: CalendarEvent): EventFormState {
+/** Local "HH:mm" of a timed value (which may be UTC), or "" without a time. */
+function localTime(value: string): string {
+  const date = new Date(value);
+  if (!value.includes("T") || Number.isNaN(date.getTime())) return "";
+  return date.toTimeString().slice(0, 5);
+}
+
+export function formFromEvent(event: CalendarEvent): EventFormState {
   return {
     title: event.title,
-    date: event.start.slice(0, 10),
-    startTime: event.allDay ? "09:00" : event.start.slice(11, 16) || "09:00",
-    endTime: event.allDay ? "10:00" : event.end.slice(11, 16) || "10:00",
+    date: event.allDay ? event.start.slice(0, 10) : dayKeyForEvent(event.start),
+    startTime: event.allDay ? "09:00" : localTime(event.start) || "09:00",
+    endTime: event.allDay ? "10:00" : localTime(event.end) || "10:00",
     allDay: event.allDay,
     location: event.location,
     description: event.description,
@@ -128,8 +136,21 @@ function formFromEvent(event: CalendarEvent): EventFormState {
   };
 }
 
-function formToDraft(form: EventFormState): CalendarEventDraft {
+export function formToDraft(form: EventFormState, previous?: CalendarEvent | null): CalendarEventDraft {
   const title = form.title.trim() || "Untitled event";
+  const before = previous ? formFromEvent(previous) : null;
+  // An untouched time keeps its stored form: UTC marker, seconds, end date.
+  if (previous && before && (["date", "startTime", "endTime", "allDay"] as const).every((k) => form[k] === before[k])) {
+    return {
+      title,
+      start: previous.start,
+      end: previous.end,
+      allDay: previous.allDay,
+      location: form.location.trim(),
+      description: form.description,
+      source: form.source.trim(),
+    };
+  }
   if (form.allDay) {
     const start = form.date;
     const end = new Date(`${form.date}T00:00:00`);
@@ -137,7 +158,7 @@ function formToDraft(form: EventFormState): CalendarEventDraft {
     return {
       title,
       start,
-      end: end.toISOString().slice(0, 10),
+      end: formatDayKeyLocal(end),
       allDay: true,
       location: form.location.trim(),
       description: form.description,
@@ -597,12 +618,10 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
 
   const handleSubmit = (formEvent: FormEvent) => {
     formEvent.preventDefault();
-    const draft = formToDraft(form);
+    const previous = editingTitle ? parseCalendarEvent(editingTitle, wiki.getFields(editingTitle) ?? {}) : null;
+    const draft = formToDraft(form, previous);
     const existingTitles = new Set(wiki.listEventTitles());
-    const previousUid =
-      editingTitle && editingTitle !== draft.title
-        ? parseCalendarEvent(editingTitle, wiki.getFields(editingTitle) ?? {})?.uid
-        : undefined;
+    const previousUid = editingTitle && editingTitle !== draft.title ? previous?.uid : undefined;
     const previousFields = editingTitle ? wiki.getFields(editingTitle) : undefined;
     const uid = typeof previousFields?.["calendar-uid"] === "string" ? previousFields["calendar-uid"] : previousUid;
     const title = uniqueEventTitle(draft.title, existingTitles, editingTitle);
