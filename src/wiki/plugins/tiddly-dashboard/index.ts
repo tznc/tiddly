@@ -239,6 +239,7 @@ NotesHomeWidget.prototype.renderNotes = function (this: NotesHomeInstance, conta
 // ─── Dashboard: Home, or the tiles listed inside the widget ───────────────────
 
 const MAX_LIST_ROWS = 10;
+const BOARD_FILTER_TITLE = "$:/plugins/tiddly-board/ViewTemplateBodyFilter";
 
 interface HomeGridInstance extends WidgetInstance {
   isDashboard: true;
@@ -605,8 +606,13 @@ const openForNaming = (title: string) => {
 };
 
 HomeGridWidget.prototype.renderTransclusion = function (this: HomeGridInstance, body: HTMLElement, title: string) {
+  // The template that draws the note as a board when it is opened. None for other notes, or with Boards off.
+  const [board] = this.wiki.filterTiddlers(
+    this.wiki.getTiddlerText(BOARD_FILTER_TITLE, ""),
+    this.makeFakeWidgetWithVariables({ currentTiddler: title }),
+  );
   // Without these, the note reads and writes the dashboard's fields, as its outline does.
-  const child = this.wiki.makeTranscludeWidget(title, {
+  const child = this.wiki.makeTranscludeWidget(board ?? title, {
     parentWidget: this,
     document,
     importPageMacros: true,

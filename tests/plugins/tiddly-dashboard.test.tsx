@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
 import { fireEvent, render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
+import { parseTid } from "../../src/build/first-party-packs";
 import { twPutTiddler, twReloadWikiStore } from "../../src/lib/api";
 import { ZETTELKASTEN_VIEW_TITLE } from "../../src/wiki/plugins/tiddly-zettelkasten/zettel-core";
 import { INBOX_VIEW_TITLE } from "../../src/wiki/plugins/tiddly-trash/trash-core";
@@ -306,6 +308,30 @@ describe("home integration", () => {
     });
     await user.click(await iframeQueries.findByRole("button", { name: "Loop" }));
     await waitFor(() => frame(iframeDoc, "Loop").getByText("A dashboard cannot show another dashboard."));
+  });
+
+  it("draws a board in a note tile with the board's own template, and as a list with Boards off", async () => {
+    const tiles = dashboardText('<$tile note="Kitchen"/>', '<$tile note="Draft plan"/>');
+    const board = { tags: "$:/tags/Board", text: "! To do\n* [[Paint]]" };
+    const { iframeDoc, iframeQueries, iframeWin, user } = await openHome({
+      Reading: { ...DASHBOARD_FIELDS, text: tiles },
+      Kitchen: board,
+      "Draft plan": { text: "Not a board" },
+    });
+    await user.click(await iframeQueries.findByRole("button", { name: "Reading" }));
+    await waitFor(() => frame(iframeDoc, "Reading").getByRole("heading", { name: "To do" }));
+
+    const filter = parseTid(
+      readFileSync("src/wiki/plugins/tiddly-board/tiddlers/ViewTemplateBodyFilter.tid", "utf8"),
+    ) as Record<string, string>;
+    addTiddler(iframeWin, filter);
+    addTiddler(iframeWin, {
+      title: "$:/plugins/tiddly-board/ViewTemplateBody",
+      text: "Columns of <<currentTiddler>>",
+    });
+    await waitFor(() => frame(iframeDoc, "Reading").getByText("Columns of Kitchen"));
+    expect(frame(iframeDoc, "Reading").queryByRole("heading", { name: "To do" })).toBeNull();
+    frame(iframeDoc, "Reading").getByText("Not a board");
   });
 
   it("orders Home by its saved list and still shows a tile it does not list", async () => {
