@@ -12,6 +12,7 @@ declare const require: (title: string) => unknown;
 declare const exports: Record<string, unknown>;
 
 import type { TwWidget, TwWidgetClass } from "../lib/tw-widget";
+import { announceEditing, EDITING_OVERLAY_ATTR } from "../lib/editing-overlay";
 import { browserDownload, type ExportDrawingOptions, exportDrawing } from "./drawing-export";
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { createDrawingSession } from "./drawing-session";
@@ -99,15 +100,26 @@ const openEditor = (doc: Document, title: string): void => {
     onCopy: (from, copy) => loadLib().showCopyNotice(doc, from, copy),
     delayMs: SAVE_DELAY_MS,
   });
+  // The title moves with a rename, or to the copy that unsaved work went to.
+  const nameOverlay = () => {
+    if (overlay.getAttribute(EDITING_OVERLAY_ATTR) === session.title()) return;
+    overlay.setAttribute(EDITING_OVERLAY_ATTR, session.title());
+    announceEditing(doc);
+  };
+  const onWikiChange = (changes: Record<string, unknown>) => {
+    session.sync(changes);
+    nameOverlay();
+  };
   window.addEventListener(SAVE_NOW_EVENT, session.flush);
-  $tw.wiki.addEventListener("change", session.sync);
+  $tw.wiki.addEventListener("change", onWikiChange);
   const close = () => {
     window.removeEventListener(SAVE_NOW_EVENT, session.flush);
     session.flush();
-    $tw.wiki.removeEventListener("change", session.sync);
+    $tw.wiki.removeEventListener("change", onWikiChange);
     unmount();
     overlay.remove();
     giveBackKeyboard();
+    announceEditing(doc);
     closeOpenEditor = null;
   };
   const mount = (text: string) =>
@@ -150,6 +162,7 @@ const openEditor = (doc: Document, title: string): void => {
     });
   let unmount = mount($tw.wiki.getTiddlerText(title, ""));
   closeOpenEditor = close;
+  nameOverlay();
 };
 
 const BaseWidget = (require("$:/core/modules/widgets/widget.js") as { widget: TwWidgetClass }).widget;

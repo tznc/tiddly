@@ -2,6 +2,7 @@
 // the keys; this side reports what this window edits and keeps the peers the
 // shell posts back, for the avatars and the editing notice.
 
+import { EDITING_CHANGE_EVENT, EDITING_OVERLAY_ATTR } from "../lib/editing-overlay";
 import { onShellMessage } from "../lib/messages";
 
 export const PRESENCE_STATE_MESSAGE = "tiddly:presence-state";
@@ -63,7 +64,7 @@ const isEditable = (el: Element | null): el is HTMLElement =>
  * Posts `{ type: PRESENCE_STATE_MESSAGE, editing }` whenever the tiddler this
  * window edits changes. Editing means focus in an editable element inside a
  * tiddler frame or an embedded editor, outside system (`$:/`) pages; `draftOf` maps a draft's title to the tiddler it
- * edits.
+ * edits. An open full-screen editor counts as editing its note, wherever the focus is.
  */
 export const reportEditing = (
   doc: Document,
@@ -74,10 +75,13 @@ export const reportEditing = (
   // The editor takes the focus to tick a task box or radio button. That is not editing until the next key or press.
   let ticked = false;
   const titleOf = (el: Element | null) => {
-    if (ticked || !isEditable(el)) return null;
-    // A page that embeds editors, like the Journal, marks each one with `data-editing-title`.
-    const frame = el.closest("[data-editing-title], .tc-tiddler-frame[data-tiddler-title]");
-    const title = frame?.getAttribute("data-editing-title") ?? frame?.getAttribute("data-tiddler-title");
+    let title = doc.querySelector(`[${EDITING_OVERLAY_ATTR}]`)?.getAttribute(EDITING_OVERLAY_ATTR);
+    if (!title) {
+      if (ticked || !isEditable(el)) return null;
+      // A page that embeds editors, like the Journal, marks each one with `data-editing-title`.
+      const frame = el.closest("[data-editing-title], .tc-tiddler-frame[data-tiddler-title]");
+      title = frame?.getAttribute("data-editing-title") ?? frame?.getAttribute("data-tiddler-title");
+    }
     const note = title ? (draftOf(title) ?? title) : null;
     return note?.startsWith("$:/") ? null : note;
   };
@@ -96,11 +100,14 @@ export const reportEditing = (
     // A press or key in an editor that already has the focus fires no focusin.
     if (!ticked) setTimeout(() => update(titleOf(doc.activeElement)), 0);
   };
+  const onOverlay = () => update(titleOf(doc.activeElement));
+  doc.addEventListener(EDITING_CHANGE_EVENT, onOverlay);
   doc.addEventListener("pointerdown", onPress, true);
   doc.addEventListener("keydown", onPress, true);
   doc.addEventListener("focusin", onFocusIn);
   doc.addEventListener("focusout", onFocusOut);
   return () => {
+    doc.removeEventListener(EDITING_CHANGE_EVENT, onOverlay);
     doc.removeEventListener("pointerdown", onPress, true);
     doc.removeEventListener("keydown", onPress, true);
     doc.removeEventListener("focusin", onFocusIn);

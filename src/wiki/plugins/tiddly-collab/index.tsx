@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 import { reportEditing, showPeers } from "./presence";
-import { EditingNotice, PeerAvatars } from "./presence-ui";
+import { EditingNotice, PeerAvatars, showOverlayNotices } from "./presence-ui";
 import { ShareButton } from "./share";
 import type { TwRequire } from "../lib/tw-widget";
 
@@ -60,6 +60,7 @@ if (disabled) {
     return typeof of === "string" ? of : undefined;
   };
   showPeers(window);
+  showOverlayNotices(document, draftOf);
   reportEditing(document, (message) => window.parent.postMessage(message, "*"), draftOf);
 
   // Header anchors render outside the navigator, so `tm-navigate` would not
