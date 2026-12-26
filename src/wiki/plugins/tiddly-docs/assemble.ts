@@ -29,7 +29,7 @@ export const sectionFormat = (type: unknown): string => (typeof type === "string
 
 export type Block = { kind: "text"; text: string } | { kind: "transclude"; title: string; template: string | null };
 
-const TRANSCLUSION_LINE = /^\{\{([^{}|]+?)(?:\|\|([^{}]+?))?\}\}$/;
+export const TRANSCLUSION_LINE = /^\{\{([^{}|]+?)(?:\|\|([^{}]+?))?\}\}$/;
 
 /** Splits a body at lines that are only a transclusion (`{{Title}}` or `{{Title||Template}}`). */
 export const splitBlocks = (text: string): Block[] => {
@@ -85,9 +85,18 @@ const renderWikitext = (wiki: DocWiki, owner: string, text: string): DocSection 
   }),
 });
 
-/** A code block or a comment, which are skipped, or a board that has its lines to itself. */
-const MARKDOWN_BOARDS =
-  /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)*(`{3,}(?![^\n]*`)|~{3,})[\s\S]*?(?:^[ \t]*\1[`~]*[ \t]*$|$(?![\s\S]))|<!--[\s\S]*?-->|^( {0,3})(<\$tiddly-board(?:\s(?:"[^"]*"|'[^']*'|<<[^<>]*>>|[^'"<>])*)?(?:\/>|><\/\$tiddly-board>))[ \t]*$/gm;
+/** A board widget that has its lines to itself. The groups are its indent and its tag. */
+const boardLine = (name: string): string =>
+  String.raw`^( {0,3})(<\$${name}(?:\s(?:"[^"]*"|'[^']*'|<<[^<>]*>>|[^'"<>])*)?(?:\/>|><\/\$${name}>))[ \t]*$`;
+
+/** The lines of both kinds of board, for an editor that must leave them as they are. */
+export const BOARD_LINES = new RegExp(boardLine("tiddly-(?:tree-)?board"), "gm");
+
+/** A code block or a comment, which are skipped, or a board to write out. */
+const MARKDOWN_BOARDS = new RegExp(
+  `${/^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)*(`{3,}(?![^\n]*`)|~{3,})[\s\S]*?(?:^[ \t]*\1[`~]*[ \t]*$|$(?![\s\S]))|<!--[\s\S]*?-->/.source}|${boardLine("tiddly-board")}`,
+  "gm",
+);
 
 /** Markdown would read this text after a list as a part of the list. In a list item, it can be the next item. */
 const JOINS_LIST = /^\s*\n(?: {2}|\t| ?(?:[-*+]|\d+[.)])[ \t])/;
