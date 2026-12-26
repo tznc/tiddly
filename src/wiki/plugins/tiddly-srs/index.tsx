@@ -13,7 +13,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { SrsHomeTile } from "./home-tile";
 import { ReviewPage } from "./review-ui";
 import { SRS_REVIEW_VIEW_TITLE } from "./srs-core";
-import { selectDeck } from "./wiki-cards";
 
 const Widget = require("$:/core/modules/widgets/widget.js").widget;
 
@@ -73,13 +72,10 @@ SrsHomeWidget.prototype.render = function (this: WidgetInstance, parent: Element
 };
 
 SrsHomeWidget.prototype.renderTile = function (this: WidgetInstance) {
-  const startReview = () => {
-    // The tile counts every due card, so the review starts on "All cards".
-    selectDeck("");
+  const startReview = () =>
     window.dispatchEvent(
       new CustomEvent("tiddly-shell:navigate-open-solo", { detail: { title: SRS_REVIEW_VIEW_TITLE } }),
     );
-  };
   this.__srsRoot?.render(React.createElement(SrsHomeTile, { startReview }));
 };
 

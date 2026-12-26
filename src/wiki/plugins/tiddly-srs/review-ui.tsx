@@ -55,7 +55,7 @@ function openCardLink(event: MouseEvent) {
   const href = link?.getAttribute("href") ?? link?.getAttribute("xlink:href");
   if (href == null || href.startsWith("#")) return;
   event.preventDefault();
-  if (/^\s*https?:/i.test(href)) {
+  if (/^\s*(https?|mailto):/i.test(href)) {
     window.__TW_TAURI_BRIDGE__?.open_external?.(href.trim()).catch((error) => console.error(error));
   }
 }
