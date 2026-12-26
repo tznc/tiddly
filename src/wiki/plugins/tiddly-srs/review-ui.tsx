@@ -4,11 +4,20 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card, CardContent } from "../components/ui/card";
 import { ANKI_DECK_PREFIX, AnkiReviewSession, useAnkiDecks } from "./anki-review";
-import { formatInterval, SELECTED_DECK_STATE, type QueueItem } from "./deck";
+import { formatInterval, pendingLines, SELECTED_DECK_STATE } from "./deck";
 import { gradeCard, type SrsGrade } from "./srs-core";
 import { DeckBar } from "./deck-bar";
 import { inOtherNote, isReviewKey } from "./review-keys";
-import { fieldsOf, listDecks, loadDueCards, saveReview, selectDeck, selectedDeckTitle } from "./wiki-cards";
+import { useRecheck } from "./use-recheck";
+import {
+  fieldsOf,
+  listDecks,
+  loadReview,
+  NEW_CARDS_PER_DAY,
+  saveReview,
+  selectDeck,
+  selectedDeckTitle,
+} from "./wiki-cards";
 
 declare const window: Window &
   typeof globalThis & { __TW_TAURI_BRIDGE__?: { open_external?: (url: string) => Promise<void> } };
@@ -119,10 +128,14 @@ export function ReviewPage({ navigate }: { navigate: (title: string) => void }):
 }
 
 function ReviewSession({ navigate, filter }: { navigate: (title: string) => void; filter?: string }): ReactElement {
-  const [queue, setQueue] = useState<QueueItem[]>(() => loadDueCards(new Date(), filter));
+  const [review, setReview] = useState(() => loadReview(new Date(), filter));
   const [revealed, setRevealed] = useState(false);
   const [reviewed, setReviewed] = useState(0);
+  const { queue } = review;
   const current = queue[0];
+  const reload = useCallback(() => setReview(loadReview(new Date(), filter)), [filter]);
+  // Not while a card is on screen: a reload could swap it for another one.
+  useRecheck(current ? null : review, reload);
 
   const previews = useMemo(() => {
     if (!current) return {} as Record<SrsGrade, string>;
@@ -140,9 +153,9 @@ function ReviewSession({ navigate, filter }: { navigate: (title: string) => void
       if (!current || !revealed) return;
       if (saveReview(current, value, new Date())) setReviewed((n) => n + 1);
       setRevealed(false);
-      setQueue(loadDueCards(new Date(), filter));
+      reload();
     },
-    [current, revealed, filter],
+    [current, revealed, reload],
   );
 
   const openSource = useCallback(
@@ -171,15 +184,21 @@ function ReviewSession({ navigate, filter }: { navigate: (title: string) => void
   }, [current, revealed, grade, openSource]);
 
   if (!current) {
+    const pending = pendingLines(review, new Date(), NEW_CARDS_PER_DAY);
     return (
       <Card className="tiddly-srs-done">
         <CardContent className="flex flex-col items-start gap-3 p-6">
-          <p className="text-base font-medium">All caught up</p>
+          <p className="text-base font-medium">{pending.length ? "Done for now" : "All caught up"}</p>
+          {pending.map((line) => (
+            <p key={line} className="text-sm">
+              {line}
+            </p>
+          ))}
           <p className="text-sm text-muted-foreground">
             {reviewed > 0 ? `You reviewed ${reviewed} card${reviewed === 1 ? "" : "s"}. ` : ""}
             Add cards to any note with a <code>question :: answer</code> line.
           </p>
-          <Button onClick={() => setQueue(loadDueCards(new Date(), filter))}>Check again</Button>
+          <Button onClick={reload}>Check again</Button>
         </CardContent>
       </Card>
     );

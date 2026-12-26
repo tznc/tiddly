@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { buildQueue, DECK_PREFIX, deckSourceTitles, deckTitleForName, formatInterval, parseDeck } from "./deck";
+import {
+  buildReview,
+  DECK_PREFIX,
+  deckSourceTitles,
+  deckTitleForName,
+  formatInterval,
+  parseDeck,
+  pendingLines,
+} from "./deck";
 import { gradeCard, newCardState, toStateFields } from "./srs-core";
 
 const NOW = new Date("2026-12-01T10:00:00.000Z");
@@ -12,24 +20,45 @@ describe("deck: building the review queue", () => {
   ];
 
   it("treats cards without a state tiddler as new and due now", () => {
-    const queue = buildQueue(notes, [], NOW);
+    const { queue } = buildReview(notes, [], NOW);
     expect(queue.map((item) => item.card.question)).toEqual(["Capital of France", "Capital of Japan"]);
     expect(queue.every((item) => item.state.phase === "new")).toBe(true);
   });
 
   it("uses the saved state and leaves out cards that are not due", () => {
     const graded = gradeCard(newCardState(NOW), "easy", NOW, { fuzz: false }).state;
-    const queue = buildQueue(notes, [toStateFields("fr1", "Geography", graded)], NOW);
+    const { queue } = buildReview(notes, [toStateFields("fr1", "Geography", graded)], NOW);
     expect(queue.map((item) => item.card.question)).toEqual(["Capital of Japan"]);
   });
 
   it("caps new cards", () => {
-    expect(buildQueue(notes, [], NOW, { newLimit: 1 })).toHaveLength(1);
+    expect(buildReview(notes, [], NOW, { newLimit: 1 }).queue).toHaveLength(1);
   });
 
   it("ignores state tiddlers whose card no longer exists", () => {
     const orphan = toStateFields("gone", "Deleted", newCardState(NOW));
-    expect(buildQueue(notes, [orphan], NOW)).toHaveLength(2);
+    expect(buildReview(notes, [orphan], NOW).queue).toHaveLength(2);
+  });
+});
+
+describe("deck: what is still to come", () => {
+  const due = (id: string, minutes: number) => {
+    const at = new Date(NOW.getTime() + minutes * 60_000);
+    return toStateFields(id, "Trip", { ...newCardState(NOW), phase: "learning", due: at });
+  };
+  const lines = (text: string, states: Record<string, unknown>[]) =>
+    pendingLines(buildReview([{ title: "Trip", fields: { text } }], states, NOW, { newLimit: 0 }), NOW, 1);
+
+  it("counts the cards that come back within the hour and the new cards over the limit", () => {
+    const text = "a :: 1 <!--srs:a-->\nb :: 2 <!--srs:b-->\nc :: 3 <!--srs:c-->\nd :: 4\ne :: 5";
+    expect(lines(text, [due("a", 1), due("b", 10), due("c", 61)])).toEqual([
+      "2 cards come back, the first in 1 min.",
+      "2 new cards wait for later days (limit: 1 new cards a day).",
+    ]);
+  });
+
+  it("says nothing when nothing is to come", () => {
+    expect(lines("a :: 1 <!--srs:a-->", [due("a", 3000)])).toEqual([]);
   });
 });
 

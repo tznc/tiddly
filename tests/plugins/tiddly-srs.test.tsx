@@ -32,7 +32,7 @@ describe("flashcard review", () => {
     await user.click(await iframeQueries.findByRole("button", { name: /Show answer/ }));
     await iframeQueries.findByText("Paris");
     await user.click(await iframeQueries.findByRole("button", { name: /^Good/ }));
-    await iframeQueries.findByText("All caught up");
+    await iframeQueries.findByText("1 card comes back in 10 min.");
 
     const marked = await waitFor(async () => {
       const text = String((await twGetTiddler("Geography"))?.text ?? "");
@@ -54,7 +54,7 @@ describe("flashcard review", () => {
       timeout: 10000,
     });
     await user.click(await iframeQueries.findByRole("button", { name: "Check again" }));
-    await iframeQueries.findByText("All caught up");
+    await iframeQueries.findByText("Done for now");
     expect(iframeQueries.queryByText("What is the capital of France?")).toBeNull();
   });
 
@@ -295,6 +295,39 @@ describe("flashcard review", () => {
     await user.click(await within(tile).findByRole("button", { name: "Start review" }));
     await iframeQueries.findByText("France");
   }, 30000);
+
+  it("says which cards are still to come when none are due, and shows them when due", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
+    const tw = (
+      iframeWin as unknown as { $tw: { wiki: { addTiddler(f: object): void; tiddlerExists(t: string): boolean } } }
+    ).$tw;
+    const today = new Date().toISOString().slice(0, 10);
+    tw.wiki.addTiddler({ title: `$:/srs/log/${today}`, text: '{"phaseBefore":"new"}\n'.repeat(20) });
+    const due = new Date(Date.now() + 8000).toISOString().replace(/\D/g, "");
+    tw.wiki.addTiddler({ title: "$:/srs/state/abc", "srs-card": "abc", "srs-due": due, "srs-phase": "learning" });
+    await twPutTiddler("Capitals", { text: "France :: Paris <!--srs:abc-->\nSpain :: Madrid" });
+    await waitFor(() => expect(tw.wiki.tiddlerExists("Capitals")).toBe(true));
+
+    await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
+    await waitFor(() => {
+      const tile = iframeBody.querySelector(".tiddly-srs-home")?.textContent;
+      expect(tile).toContain("1 card comes back in 1 min");
+      expect(tile).toContain("1 new card waits for tomorrow");
+    });
+
+    await user.click(await iframeQueries.findByRole("button", { name: "Review view" }));
+    await waitFor(() => {
+      const done = iframeBody.querySelector(".tiddly-srs-done")?.textContent;
+      expect(done).toContain("Done for now");
+      expect(done).toContain("1 card comes back in 1 min");
+      expect(done).toContain("1 new card waits for tomorrow (limit: 20 new cards a day)");
+    });
+    await waitFor(() => expect(iframeBody.querySelector(".tiddly-srs-question")?.textContent).toBe("France"), {
+      timeout: 15000,
+    });
+  }, 40000);
 
   it("saves a new deck with the Enter key", async () => {
     render(<App />);

@@ -1,6 +1,6 @@
 /** Joins the cards found in tiddlers with their saved state into a review queue. Pure. */
 import { parseCards, type ParsedCard } from "./cards";
-import { dueQueue, fromStateFields, newCardState, type CardState } from "./srs-core";
+import { dueQueue, fromStateFields, isDue, newCardState, type CardState } from "./srs-core";
 
 export interface QueueItem {
   cardId: string;
@@ -14,12 +14,22 @@ export interface SourceTiddler {
   fields: Record<string, unknown>;
 }
 
-export function buildQueue(
+export interface Review {
+  queue: QueueItem[];
+  /** Started cards, not due yet, that come back within the hour. */
+  soon: number;
+  firstSoon?: Date;
+  lastSoon?: Date;
+  /** New cards over the daily limit. */
+  heldNew: number;
+}
+
+export function buildReview(
   tiddlers: SourceTiddler[],
   stateFields: Record<string, unknown>[],
   now: Date,
   options: { newLimit?: number } = {},
-): QueueItem[] {
+): Review {
   const saved = new Map<string, CardState>();
   for (const fields of stateFields) {
     const stored = fromStateFields(fields);
@@ -31,7 +41,31 @@ export function buildQueue(
       items.push({ cardId: card.id, source: title, card, state: saved.get(card.id) ?? newCardState(now) });
     }
   }
-  return dueQueue(items, now, options);
+  const queue = dueQueue(items, now, options);
+  const soon = items
+    .filter(({ state }) => !isDue(state, now) && state.due.getTime() - now.getTime() <= 3_600_000)
+    .map(({ state }) => state.due)
+    .sort((a, b) => a.getTime() - b.getTime());
+  const isNew = (item: QueueItem) => item.state.phase === "new";
+  const heldNew = items.filter(isNew).length - queue.filter(isNew).length;
+  return { queue, soon: soon.length, firstSoon: soon[0], lastSoon: soon.at(-1), heldNew };
+}
+
+/** What a finished review still has to come, one sentence each. */
+export function pendingLines(review: Review, now: Date, newPerDay: number): string[] {
+  const { soon, firstSoon, lastSoon, heldNew } = review;
+  const lines: string[] = [];
+  if (firstSoon && lastSoon) {
+    const minutes = (due: Date) => Math.max(1, Math.ceil((due.getTime() - now.getTime()) / 60_000));
+    const first = minutes(firstSoon) === minutes(lastSoon) ? "" : ", the first";
+    lines.push(`${soon} card${soon === 1 ? " comes" : "s come"} back${first} in ${minutes(firstSoon)} min.`);
+  }
+  if (heldNew > 0) {
+    const cards = heldNew === 1 ? "new card waits" : "new cards wait";
+    const when = heldNew > newPerDay ? "later days" : "tomorrow";
+    lines.push(`${heldNew} ${cards} for ${when} (limit: ${newPerDay} new cards a day).`);
+  }
+  return lines;
 }
 
 /** Short label for the time from `from` to `to`, as shown on grade buttons. */

@@ -1,15 +1,22 @@
-import type { ReactElement } from "react";
+import { useCallback, useState, type ReactElement } from "react";
 
-import { listDecks, loadDueCards } from "./wiki-cards";
+import { pendingLines } from "./deck";
+import { useRecheck } from "./use-recheck";
+import { listDecks, loadDueCards, loadReview, NEW_CARDS_PER_DAY } from "./wiki-cards";
 
 /** Home grid tile: how many cards are due, per deck, and a button into the Review view when any are. */
 export function SrsHomeTile({ startReview }: { startReview: () => void }): ReactElement {
+  const [, setTick] = useState(0);
+  const reload = useCallback(() => setTick((n) => n + 1), []);
   const now = new Date();
-  const due = loadDueCards(now).length;
+  const review = loadReview(now);
+  const due = review.queue.length;
+  useRecheck(review, reload);
+  const pending = due > 0 ? [] : pendingLines(review, now, NEW_CARDS_PER_DAY);
   const decks = listDecks().map((deck) => ({ name: deck.name, due: loadDueCards(now, deck.filter).length }));
   return (
     <div>
-      <p className="tiddly-tile-text">{due > 0 ? `${due} due` : "All caught up"}</p>
+      <p className="tiddly-tile-text">{due > 0 ? `${due} due` : pending.join(" ") || "All caught up"}</p>
       {decks.length > 0 && (
         <ul className="tiddly-tile-list">
           {decks.map((deck) => (

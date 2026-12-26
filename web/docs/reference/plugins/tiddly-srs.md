@@ -25,7 +25,7 @@ Cards come only from wikitext, Markdown, Org and plain text notes. Other note ty
 
 ## Identity and review
 
-`<$tiddly-srs-review/>` opens the review interface. `<$tiddly-srs-home/>` supplies the Home tile. Decks use `$:/tags/tiddly-srs/Deck`. A card can use its note's title and fields, such as `<<currentTiddler>>` and `{{!!capital}}`. A web link on a card opens in your browser, not in place of the app.
+`<$tiddly-srs-review/>` opens the review interface. `<$tiddly-srs-home/>` supplies the Home tile. A review shows at most 20 new cards a day. When no card is due, both say how many cards come back within the hour and how many new cards wait, and a card that comes back appears when it is due. Decks use `$:/tags/tiddly-srs/Deck`. A card can use its note's title and fields, such as `<<currentTiddler>>` and `{{!!capital}}`. A web link on a card opens in your browser, not in place of the app.
 
 The first review replaces provisional identity with a durable ID. Keep the `<!--srs:id-->` marker on the card's line, or the whole-note `srs-id` field, when editing; you can type after the marker. If a new card's question changes or goes away while it waits in the queue, its grade is not saved and the queue reloads. Copying the marker into a new card can conflate schedules.
 
