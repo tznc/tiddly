@@ -89,6 +89,11 @@ describe("tiddler links", () => {
     expect(linkToTitle("#$:/tags/Foo")).toBe("$:/tags/Foo");
   });
 
+  it("reads the &quot; that Excalidraw stores for a double quote", () => {
+    expect(linkToTitle("#Say &quot;hi&quot;")).toBe('Say "hi"');
+    expect(linkToTitle("#a%26quot%3B")).toBe("a&quot;");
+  });
+
   it("ignores external and empty links", () => {
     expect(linkToTitle("https://example.com/#x")).toBeNull();
     expect(linkToTitle("#")).toBeNull();
