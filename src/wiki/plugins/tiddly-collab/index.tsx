@@ -71,6 +71,8 @@ if (disabled) {
   exports["tiddly-collab-presence"] = reactWidget(() => <PeerAvatars />);
   exports["tiddly-collab-editing"] = reactWidget((widget) => {
     const title = widget.getAttribute("tiddler");
-    return <EditingNotice title={draftOf(title) ?? title} />;
+    // JSON text, such as a drawing or a board, syncs as one value.
+    const whole = /(\/|\+)json$/.test(String($tw.wiki.getTiddler(title)?.fields.type ?? ""));
+    return <EditingNotice title={draftOf(title) ?? title} whole={whole} />;
   });
 }

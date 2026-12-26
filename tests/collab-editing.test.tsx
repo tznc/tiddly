@@ -168,7 +168,7 @@ describe("collab editing notice", () => {
 
     await peerEdits("Sketch");
     await waitFor(() => expect(inBar()).toMatch(NOTICE));
-    expect(inBar()).toContain("Drawings do not merge");
+    expect(inBar()).toContain("Changes here do not merge");
 
     await user.click(overlay()!.querySelector<HTMLElement>("[tabindex]")!);
     act(remount);
@@ -187,6 +187,9 @@ describe("collab editing notice", () => {
     act(() => close());
     expect(overlay()).toBeNull();
     await waitFor(() => expect(reported()).toBeNull());
+    openNote(iframeWin, "Plan of the house");
+    const above = () => doc.querySelector('.tc-tiddler-frame [role="status"]')?.textContent;
+    await waitFor(() => expect(above()).toContain("Changes here do not merge"));
     post.mockRestore();
   });
 });

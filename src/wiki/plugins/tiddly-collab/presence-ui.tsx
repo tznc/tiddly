@@ -71,8 +71,8 @@ export function PeerAvatars(): ReactElement | null {
   );
 }
 
-/** Above a tiddler's body while someone else edits it. */
-export function EditingNotice({ title, drawing }: { title: string; drawing?: boolean }): ReactElement | null {
+/** Above a tiddler's body while someone else edits it. `whole`: the note syncs as one value, such as a drawing. */
+export function EditingNotice({ title, whole }: { title: string; whole?: boolean }): ReactElement | null {
   const peers = usePeers();
   const members = useMembers(peers);
   const editors = unique(peers.filter((peer) => peer.editing === title));
@@ -87,8 +87,8 @@ export function EditingNotice({ title, drawing }: { title: string; drawing?: boo
   return (
     <p role="status" className="bg-muted text-muted-foreground mb-2 rounded-md px-3 py-1.5 text-xs">
       {who}{" "}
-      {drawing
-        ? "Drawings do not merge: the last one saved replaces the other."
+      {whole
+        ? "Changes here do not merge: one version can replace the other."
         : "Changes merge, but you may overwrite each other's wording."}
     </p>
   );
@@ -107,7 +107,7 @@ export const showOverlayNotices = (doc: Document, draftOf: (title: string) => st
       const title = slot.closest(`[${EDITING_OVERLAY_ATTR}]`)?.getAttribute(EDITING_OVERLAY_ATTR) ?? "";
       const root = roots.get(slot) ?? createRoot(slot);
       roots.set(slot, root);
-      root.render(<EditingNotice title={draftOf(title) ?? title} drawing />);
+      root.render(<EditingNotice title={draftOf(title) ?? title} whole />);
     }
   });
 };
