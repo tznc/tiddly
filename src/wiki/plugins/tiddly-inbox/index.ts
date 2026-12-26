@@ -24,12 +24,16 @@ declare const $tw: {
     stringifyList(values: string[]): string;
     formatDateString(value: Date, template: string): string;
   };
-  rootWidget: { dispatchEvent: (e: Record<string, unknown>) => void };
+  rootWidget: {
+    dispatchEvent: (e: Record<string, unknown>) => void;
+    invokeActionString(actions: string, widget: null, event: null, variables: Record<string, string>): void;
+  };
   hooks?: {
     addHook: (name: string, fn: (event: Record<string, unknown>) => Record<string, unknown>) => void;
   };
   wiki?: {
     addTiddler(tiddler: unknown): void;
+    isShadowTiddler(title: string): boolean;
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     getTiddlerText(title: string, defaultText?: string): string;
     filterTiddlers(filter: string): string[];
@@ -43,10 +47,13 @@ import {
   INBOX_VIEW_TITLE,
   SNOOZE_UNTIL_FIELD,
   TRASH_STORE_TITLE,
+  TRASH_VIEW_TITLE,
   parseStore,
   serializeStore,
 } from "../tiddly-trash/trash-core";
 import { AlarmClock, Check, createElement as createIcon, type IconNode, Tag, Trash2 } from "lucide";
+import { showNotice } from "../lib/notice";
+import { reopen } from "../lib/reopen";
 import { notePreview } from "../lib/snippet";
 import { stashNotes } from "../lib/stash-notes";
 import { tileButton, tileGroup, tileText } from "../lib/tile-dom";
@@ -59,6 +66,7 @@ import {
   savePickedTags,
   stringifyTags,
   tagsToList,
+  whenLabel,
 } from "./inbox-core";
 
 type Wiki = {
@@ -141,6 +149,13 @@ function writeTrashStore(wiki: Wiki, store: ReturnType<typeof parseStore>): void
 
 function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[]): void {
   if (!titles.length) return;
+  // The Trash plugin's action also offers Undo. The code below is for a wiki with that plugin off.
+  if ($tw.wiki.isShadowTiddler(TRASH_VIEW_TITLE)) {
+    for (const card of titles) {
+      $tw.rootWidget.invokeActionString("<$action-movetotrash $tiddler=<<card>>/>", null, null, { card });
+    }
+    return;
+  }
   const { store, removed } = stashNotes(readTrashStore(wiki), wiki, titles, tiddlerFieldsToSerializable);
   writeTrashStore(wiki, store);
   for (const title of removed) {
@@ -230,23 +245,15 @@ function openTagPicker(wiki: Wiki, title: string, anchor: HTMLElement, onSaved: 
   document.addEventListener("mousedown", closeOnOutside, true);
 }
 
-function triageToArchive(wiki: Wiki, title: string): Record<string, unknown> | null {
+function triageToArchive(wiki: Wiki, title: string): void {
   const tiddler = wiki.getTiddler(title);
-  if (!tiddler) return null;
+  if (!tiddler) return;
   const fields = { ...(tiddler.fields ?? {}) };
   const tags = effectiveInboxTags(fields).filter((tag) => tag !== INBOX_LABEL);
   if (!tags.includes(ARCHIVE_LABEL)) tags.push(ARCHIVE_LABEL);
   fields.tag = stringifyTags(tags);
   delete fields[SNOOZE_UNTIL_FIELD];
   wiki.addTiddler(new $tw.Tiddler(fields));
-  return fields;
-}
-
-function persistTriageResult(wiki: Wiki, title: string, fields?: Record<string, unknown> | null): void {
-  const latest = wiki.getTiddler(title);
-  if (!latest) return;
-  wiki.addTiddler(new $tw.Tiddler(latest, { title }));
-  $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
 }
 
 function triageSnooze(wiki: Wiki, title: string, untilIso: string): void {
@@ -258,6 +265,47 @@ function triageSnooze(wiki: Wiki, title: string, untilIso: string): void {
   fields.tag = stringifyTags(tags);
   fields[SNOOZE_UNTIL_FIELD] = untilIso;
   wiki.addTiddler(new $tw.Tiddler(fields));
+}
+
+/** Runs `apply` on each note, closes it, and says `message` with an Undo of both. */
+function triage(
+  wiki: Wiki,
+  storyTitle: string,
+  titles: string[],
+  message: string,
+  apply: (title: string) => void,
+): void {
+  const story = wiki.getTiddlerList(storyTitle);
+  const before = titles.flatMap((title) => {
+    const fields = wiki.getTiddler(title)?.fields;
+    return fields ? [{ title, fields }] : [];
+  });
+  for (const title of titles) {
+    apply(title);
+    removeTitleFromStoryList(wiki, storyTitle, title);
+  }
+  $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
+  if (!before.length) return;
+  const undo = () => {
+    for (const { title, fields } of before) {
+      const latest = wiki.getTiddler(title);
+      if (!latest) continue;
+      const state = { tag: fields.tag, [SNOOZE_UNTIL_FIELD]: fields[SNOOZE_UNTIL_FIELD] };
+      wiki.addTiddler(new $tw.Tiddler(latest, state));
+    }
+    reopen(wiki, storyTitle, story, titles);
+    $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
+  };
+  showNotice({ text: message, action: { label: "Undo", run: undo } });
+}
+
+function markDone(wiki: Wiki, storyTitle: string, titles: string[]): void {
+  triage(wiki, storyTitle, titles, "Marked done", (title) => triageToArchive(wiki, title));
+}
+
+function snooze(wiki: Wiki, storyTitle: string, titles: string[], until: string): void {
+  const message = `Snoozed until ${whenLabel(until)}`;
+  triage(wiki, storyTitle, titles, message, (title) => triageSnooze(wiki, title, until));
 }
 
 interface FilterAttrs {
@@ -310,12 +358,8 @@ MarkDoneWidget.prototype.refresh = function (this: WidgetInstance, changedTiddle
 MarkDoneWidget.prototype.invokeAction = function (this: WidgetInstance & DoneAttrs) {
   const wiki = this.wiki;
   const titles = [...new Set(collectActionTitles(wiki, this, this.actionFilter, this.actionTiddler))];
-  for (const title of titles) {
-    if (isProtectedTitle(title)) continue;
-    const archivedFields = triageToArchive(wiki, title);
-    removeTitleFromStoryList(wiki, this.storyTitle, title);
-    persistTriageResult(wiki, title, archivedFields);
-  }
+  const allowed = titles.filter((title) => !isProtectedTitle(title));
+  markDone(wiki, this.storyTitle, allowed);
   return true;
 };
 
@@ -356,12 +400,8 @@ SnoozeInboxWidget.prototype.invokeAction = function (this: WidgetInstance & Snoo
   const wiki = this.wiki;
   const titles = [...new Set(collectActionTitles(wiki, this, this.actionFilter, this.actionTiddler))];
   const until = this.until?.trim() || defaultSnoozeUntil();
-  for (const title of titles) {
-    if (isProtectedTitle(title)) continue;
-    triageSnooze(wiki, title, until);
-    removeTitleFromStoryList(wiki, this.storyTitle, title);
-  }
-  $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
+  const allowed = titles.filter((title) => !isProtectedTitle(title));
+  snooze(wiki, this.storyTitle, allowed, until);
   return true;
 };
 
@@ -497,18 +537,14 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
 
     actions.appendChild(
       mkBtn("Done", Check, () => {
-        const archivedFields = triageToArchive(wiki, title);
-        removeTitleFromStoryList(wiki, storyTitle, title);
-        persistTriageResult(wiki, title, archivedFields);
+        markDone(wiki, storyTitle, [title]);
         rerender();
       }),
     );
 
     actions.appendChild(
       mkBtn("Snooze", AlarmClock, () => {
-        triageSnooze(wiki, title, defaultSnoozeUntil());
-        removeTitleFromStoryList(wiki, storyTitle, title);
-        $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
+        snooze(wiki, storyTitle, [title], defaultSnoozeUntil());
         rerender();
       }),
     );
@@ -533,6 +569,13 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     body.textContent = notePreview(fields).slice(0, 220) || "(No text)";
     body.style.cssText = "margin-top:8px;color:var(--foreground);";
     item.appendChild(body);
+
+    if (tab === "snoozed") {
+      const back = document.createElement("div");
+      back.textContent = `Back ${whenLabel(String(fields[SNOOZE_UNTIL_FIELD]))}`;
+      back.style.cssText = "margin-top:8px;font-size:12px;color:var(--muted-foreground);";
+      item.appendChild(back);
+    }
 
     const currentTags = tagsToList(fields.tags).filter((tag) => !tag.startsWith("$:/"));
     if (currentTags.length > 0) {

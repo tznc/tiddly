@@ -10,7 +10,7 @@ use uuid::Uuid;
 use crate::app_core::{CoreLocal, SYNC_BATCH_SIZE};
 use crate::sync::change::Change;
 use crate::sync::engine::{run_round, LocalSide, PushBatch, SyncError, SyncReport, WikiCrypto};
-use crate::sync::session::{Auth, DeviceInfo};
+use crate::sync::session::{Auth, DeviceInfo, SharedKey};
 use crate::sync::supabase::{Member, MyInvite, WikiInvite};
 use crate::sync::{local, presence, store};
 use crate::{window_label_from_invoke, AppHost};
@@ -300,12 +300,12 @@ pub fn collab_cancel_invite(id: Uuid, state: State<'_, AppHost>) -> CommandResul
 }
 
 /// Owner: adds everyone who accepted an invite to the open wiki, wrapping
-/// the key to their devices. Returns how many were added.
+/// the key to their devices. Reports who was left out.
 #[tauri::command]
 pub fn collab_add_accepted(
     state: State<'_, AppHost>,
     window_label: Option<String>,
-) -> CommandResult<usize> {
+) -> CommandResult<SharedKey> {
     let wiki_id = linked_wiki_id(&state, &window_label_from_invoke(window_label))?;
     let mut session = lock(&state.sync)?;
     Ok(session
@@ -369,8 +369,9 @@ pub fn collab_seal_presence(
     Ok(B64.encode(sealed))
 }
 
-/// Opens a member's presence from the open wiki's realtime channel.
-#[tauri::command]
+/// Opens a member's presence from the open wiki's realtime channel. Off the
+/// main thread: it may fetch the wiki key.
+#[tauri::command(async)]
 pub fn collab_open_presence(
     state: State<'_, AppHost>,
     sealed: String,
@@ -391,8 +392,9 @@ pub fn collab_open_presence(
     })
 }
 
-/// Runs `step` with the open wiki's key; after a rotation or a newly linked
-/// device, fetches the key and signers again, once.
+/// Runs a presence `step` with the open wiki's key; after a rotation or a newly
+/// linked device, fetches the key and signers again, once, and not more than
+/// once a minute.
 fn with_wiki_crypto<T>(
     state: &AppHost,
     label: &str,
@@ -407,7 +409,7 @@ fn with_wiki_crypto<T>(
     };
     match attempt() {
         Err(SyncError::StaleKey) => {
-            lock(&state.sync)?.forget_wiki_key(wiki_id);
+            lock(&state.sync)?.forget_wiki_key_for_presence(wiki_id, now_ms());
             Ok(attempt()?)
         }
         result => Ok(result?),
@@ -510,5 +512,111 @@ impl LocalSide for HostLocal<'_> {
     }
     fn skip(&mut self, sync_id: i64, reason: &str) -> Result<(), SyncError> {
         self.with(|c| c.skip(sync_id, reason))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+    use crate::sync::crypto::WikiKey;
+    use crate::sync::identity::{wrap_for_device, DeviceKeys, IdentityKey};
+    use crate::sync::session::{store_local_keys, FileSecretStore, LocalKeys, SyncSession};
+    use crate::sync::supabase::bytea;
+    use crate::{AppCore, CoreLock, PlatformMode};
+
+    const LABEL: &str = "main";
+
+    /// A local server that holds this device's wiki key and nothing else.
+    fn stub_server(wrapped: String) -> (String, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let requests = Arc::new(AtomicUsize::new(0));
+        let count = requests.clone();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut lines = BufReader::new(&stream).lines().map_while(Result::ok);
+                let first = lines.next().unwrap_or_default();
+                lines.take_while(|line| !line.is_empty()).for_each(drop);
+                count.fetch_add(1, Ordering::SeqCst);
+                let body = if first.contains("/wiki_device_keys?") {
+                    format!(r#"[{{"wrapped_key":{wrapped},"key_version":1}}]"#)
+                } else {
+                    "[]".into()
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        (url, requests)
+    }
+
+    #[test]
+    fn forged_presence_cannot_make_the_app_fetch_keys_again_and_again() {
+        let temp = tempfile::tempdir().unwrap();
+        let (wiki_id, user) = (Uuid::from_u128(5), Uuid::from_u128(1));
+        let keys = LocalKeys {
+            identity: IdentityKey::generate(),
+            device_id: Uuid::from_u128(6),
+            device: DeviceKeys::generate(),
+        };
+        let wrap = wrap_for_device(
+            &keys.device.public(),
+            wiki_id.as_bytes(),
+            1,
+            &WikiKey::generate(),
+        )
+        .unwrap();
+        let (url, requests) = stub_server(serde_json::to_string(&bytea(&wrap)).unwrap());
+
+        let mut core = AppCore::new(temp.path().join("data"), PlatformMode::Desktop).unwrap();
+        core.open_desktop_path(temp.path().join("wiki")).unwrap();
+        let root = core
+            .wiki_store_for_invocation(LABEL)
+            .unwrap()
+            .wiki_root()
+            .display()
+            .to_string();
+        local::link_wiki(&core.connection().unwrap(), &root, wiki_id, &[], 1).unwrap();
+        let secrets = FileSecretStore::new(temp.path().join("secrets"));
+        store_local_keys(&secrets, user, &keys).unwrap();
+        let mut session = SyncSession::default();
+        let claims = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(format!(r#"{{"sub":"{user}"}}"#));
+        session.set_auth(Some(Auth::new(&url, "anon", &format!("e30.{claims}.sig"))));
+        let host = AppHost {
+            core: CoreLock(Mutex::new(core)),
+            theme_enabled: Mutex::new(false),
+            workflows_enabled: false.into(),
+            sync: Mutex::new(session),
+            secrets,
+        };
+
+        with_wiki_crypto(&host, LABEL, |_| Ok(())).unwrap();
+        let one_fetch = requests.load(Ordering::SeqCst);
+
+        // The key version in front of a presence is not authenticated.
+        let forged = i32::MAX.to_be_bytes();
+        for _ in 0..5 {
+            let opened = with_wiki_crypto(&host, LABEL, |crypto| {
+                presence::open(crypto, &forged, now_ms())
+            });
+            assert_eq!(opened.unwrap_err().code, "stale_key");
+        }
+        assert_eq!(requests.load(Ordering::SeqCst), 2 * one_fetch);
+
+        // A minute later a real rotation or a new device is picked up again.
+        lock(&host.sync)
+            .unwrap()
+            .forget_wiki_key_for_presence(wiki_id, now_ms() + 60_000);
+        with_wiki_crypto(&host, LABEL, |_| Ok(())).unwrap();
+        assert_eq!(requests.load(Ordering::SeqCst), 3 * one_fetch);
     }
 }
