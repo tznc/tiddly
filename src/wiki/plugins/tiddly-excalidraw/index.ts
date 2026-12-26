@@ -131,7 +131,7 @@ const openEditor = (doc: Document, title: string): void => {
           scene,
           renderers: {
             png: (current) => lib.renderPng(current, false),
-            svg: async (current) => (await lib.renderSvg(current, false)).outerHTML,
+            svg: (current) => lib.renderSvg(current, false),
           },
           save: nativeSave(doc),
           download: browserDownload(doc),
