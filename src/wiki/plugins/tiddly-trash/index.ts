@@ -336,6 +336,7 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
     b.type = "button";
     b.textContent = label;
     b.className = "tc-btn" + (danger ? " tc-popup-keep" : "");
+    if (danger) b.dataset.variant = "destructive";
     b.onclick = onClick;
     return b;
   };
