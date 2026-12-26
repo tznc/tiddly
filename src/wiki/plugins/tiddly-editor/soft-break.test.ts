@@ -177,3 +177,54 @@ describe("the lines of a wikitext paragraph", () => {
     expect(wikitextToMarkdown("a :: 1\nb :: 2\n- c")).toBe("a :: 1\nb :: 2\n\\- c");
   });
 });
+
+describe("a paragraph of several lines that goes into a code block", () => {
+  const LINES = "a :: 1\nb :: 2";
+
+  it("keeps its lines when it becomes one", () => {
+    load(LINES);
+    editor.commands.toggleCodeBlock();
+    expect(saved()).toBe(`\`\`\`\n${LINES}\n\`\`\``);
+  });
+
+  it("keeps its lines when three backticks are typed in front of it", () => {
+    load(LINES);
+    editor.commands.insertContent("```");
+    const { from } = editor.state.selection;
+    const typed = () => editor.state.tr.insertText(" ");
+    expect(editor.view.someProp("handleTextInput", (handle) => handle(editor.view, from, from, " ", typed))).toBe(true);
+    expect(saved()).toBe(`\`\`\`\n${LINES}\n\`\`\``);
+  });
+
+  it.each(["Backspace", "Delete"])("keeps its lines when %s joins it to the code block above", (key) => {
+    load(`\`\`\`\nx\n\`\`\`\n\n${LINES}`);
+    editor.commands.setTextSelection(key === "Delete" ? 2 : at("a ::"));
+    editor.commands.keyboardShortcut(key);
+    expect(saved()).toBe(`\`\`\`\nx${LINES}\n\`\`\``);
+  });
+
+  it("keeps its lines when pasted into one", () => {
+    load(`\`\`\`\nx\n\`\`\`\n\n${LINES}`);
+    editor.commands.setTextSelection({ from: at("a ::"), to: at("2") + 1 });
+    const { dom, text } = editor.view.serializeForClipboard(editor.state.selection.content());
+    editor.commands.setTextSelection(at("x") + 1);
+    const data: Record<string, string> = { "text/html": dom.innerHTML, "text/plain": text };
+    const paste = new window.Event("paste", { cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: { getData: (type: string) => data[type] ?? "" } });
+    editor.view.dom.dispatchEvent(paste);
+    expect(saved()).toBe(`\`\`\`\nx${LINES}\n\`\`\`\n\n${LINES}`);
+  });
+
+  it("is one step for Undo", () => {
+    load(LINES);
+    editor.commands.toggleCodeBlock();
+    editor.commands.undo();
+    expect(saved()).toBe(LINES);
+  });
+
+  it("keeps its words apart as a heading", () => {
+    load(LINES);
+    editor.commands.setHeading({ level: 2 });
+    expect(saved()).toBe("!! a :: 1 b :: 2");
+  });
+});
