@@ -2787,11 +2787,16 @@ class AiActionsWidget extends BaseWidget {
     this.root.render(
       <AiActionsMenu
         api={api}
-        getFields={() => ({ ...($tw.wiki.getTiddler(title)?.fields ?? { title }) })}
+        getFields={(of = title) => {
+          const fields = $tw.wiki.getTiddler(of)?.fields;
+          return fields && { ...fields };
+        }}
         save={(updates) => {
           const current = $tw.wiki.getTiddler(title);
           $tw.wiki.addTiddler(new $tw.Tiddler(current ?? { title }, updates, { modified: new Date() }));
         }}
+        // The header shows this as a toast.
+        notify={(message) => window.postMessage({ type: "tiddly:export-complete-toast", message }, "*")}
       />,
     );
   }

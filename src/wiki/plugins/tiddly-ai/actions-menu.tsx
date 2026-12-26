@@ -1,34 +1,62 @@
 import { Sparkles } from "lucide-react";
-import { useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 
 import { Button } from "../components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { Spinner } from "../components/ui/spinner";
+import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { ACTION_SYSTEM_PROMPT, AI_ACTIONS, applyActionResult, buildActionPrompt, type AiActionId } from "./actions";
 import type { TiddlyAiApi } from "./client";
 
 interface AiActionsMenuProps {
   api: TiddlyAiApi;
-  getFields: () => Record<string, unknown>;
+  /** The fields of the note, or undefined when no note has its title. */
+  getFields: (title?: string) => Record<string, unknown> | undefined;
   save: (updates: Record<string, unknown>) => void;
+  /** Says an error where it stays visible after the menu closes. */
+  notify?: (message: string) => void;
 }
 
 /** View-toolbar menu that runs a Claude Code action on one tiddler and saves the reply into it. */
-export function AiActionsMenu({ api, getFields, save }: AiActionsMenuProps): ReactElement {
+export function AiActionsMenu({ api, getFields, save, notify }: AiActionsMenuProps): ReactElement {
   const [open, setOpen] = useState(false);
   const [running, setRunning] = useState<AiActionId | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // TiddlyWiki removes this menu when the More menu closes or the note goes, while the run goes on.
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = open;
+    return () => {
+      shown.current = false;
+    };
+  }, [open]);
+
+  /** The note as it is now, after open editors write what they still hold back. */
+  const readNote = () => {
+    window.dispatchEvent(new Event(SAVE_NOW_EVENT));
+    return getFields();
+  };
 
   const runAction = async (id: AiActionId) => {
     setRunning(id);
     setError(null);
     try {
-      const fields = getFields();
-      const reply = await api.complete(buildActionPrompt(id, fields), { systemPrompt: ACTION_SYSTEM_PROMPT });
-      save(applyActionResult(id, fields, reply));
+      const sent = readNote();
+      if (!sent) throw new Error("There is no note to work on.");
+      const prompt = buildActionPrompt(id, sent, getFields);
+      const reply = await api.complete(prompt, {
+        systemPrompt: ACTION_SYSTEM_PROMPT,
+      });
+      const now = readNote();
+      if (!now) throw new Error("The note was removed or renamed while the AI worked. Nothing was saved.");
+      if (now.text !== sent.text) throw new Error("The note changed while the AI worked. Nothing was saved.");
+      save(applyActionResult(id, now, reply));
       setOpen(false);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      const message = caught instanceof Error ? caught.message : String(caught);
+      setError(message);
+      if (!shown.current) notify?.(message);
     } finally {
       setRunning(null);
     }
