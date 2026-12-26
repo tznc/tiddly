@@ -258,7 +258,7 @@ export interface TauriBridge {
   collab_remove_member: (userId: string) => Promise<void>;
   /** The safety number with a member, and trusting their current identity. */
   sync_safety_number: (userId: string) => Promise<string>;
-  sync_confirm_identity: (userId: string) => Promise<void>;
+  sync_confirm_identity: (userId: string, number: string) => Promise<string | null>;
   history_get_version: (title: string, versionId: number) => Promise<TwFields>;
   history_restore_version: (title: string, versionId: number) => Promise<TwPutTiddlerResult>;
   /** Runs a workflow tiddler's action list immediately and records the result to history. */
@@ -511,7 +511,7 @@ export const bridge: TauriBridge = {
   collab_add_accepted: () => ipcCollabAddAccepted(),
   collab_remove_member: (userId) => ipcCollabRemoveMember(userId),
   sync_safety_number: (userId) => ipcSyncSafetyNumber(userId),
-  sync_confirm_identity: (userId) => ipcSyncConfirmIdentity(userId),
+  sync_confirm_identity: (userId, number) => ipcSyncConfirmIdentity(userId, number),
   history_get_version: (title, versionId) => ipcHistoryGetVersion(title, versionId),
   history_restore_version: async (title, versionId) => {
     console.info("[tiddly] history_restore_version →", { title, versionId });
