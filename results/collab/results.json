@@ -1,0 +1,1301 @@
+{
+ "id": "collab",
+ "name": "Collaboration",
+ "note": "Stopped early on request. All hunted findings went through the sceptic.",
+ "summaries": [
+  "Collaboration is not ready for a release. Three high problems block it: a viewer who changes anything stops receiving the shared wiki (from the code), a synced change arriving in the note you are typing in erases the other person's paragraph and drops your keystrokes (repeated, with the pull simulated), and one person's safety number can be shown and marked verified under another's name (repeated). Behind those, presence is wrong in several ways (also sent with the preview off, never cleared, missing after reload, warning covered by the toolbar), invite errors are misleading, and the web build cannot share at all; no real server, native window or wasm core was run.",
+  "Collaboration is not ready for a release: the main blockers are in the 27 problems already on the list you gave me, and this pass confirms 17 more, none of them high on its own. The most serious new ones are missing editing warnings (Edit view, drawings, outline rows), an Activity tab that reports renames as deletions, dates changes by arrival time and can fail to open a note, and an invite that waits until the owner happens to open Share. All testing was in Chromium with a stubbed bridge and a fake realtime server; the sync join, the Activity dates and the main-thread blocking are settled from code only, and nothing was tried on macOS, a phone or real sync.",
+  "Collaboration is not ready for a release, mainly because of problems already on the list, which I did not re-test: a synced edit erasing the other person's paragraph, a safety number shown under the wrong name, and presence that stays after someone goes. This batch adds nothing high: two medium items (Keep does not stop a running removal, and filter boxes on view pages raise false 'is editing this' warnings) and a few small ones. All checks ran in headless Chromium with a stubbed sync bridge and fake presence, so macOS, real phones and real two-window or two-account use are untested.",
+  "Collaboration is not ready for release: among the new findings, two people adding reminders in a shared wiki silently loses one (the only high here), and re-inviting a member jams sharing and can let a removed person back in. The invitee and owner flows also break in places (a Sync panel that cannot scroll, an off-screen Accept button, a 'sharing the key' status that never ends), and tiddly.app users send no presence. These come on top of the problems already on the list, including erased paragraphs, the viewer sync failure and presence shown while the preview is off."
+ ],
+ "real": [
+  {
+   "title": "A viewer who changes anything stops receiving the shared wiki and is told 'Sign in to sync'",
+   "kind": "broken",
+   "severity": "high",
+   "problem": "Viewers can edit and save like anyone else and no hint says they are view-only. The round pushes before it pulls, the server refuses a viewer's push (42501), so every later round fails at the push and pulls nothing. The error reads as signed out and pauses the sync interval.",
+   "proof": "Code: run_round (engine.rs) pushes with `?` before the pull loop and acks only after a successful push; push_changes raises 42501 'not allowed to write to this wiki'; error_from_response maps it to Unauthorized; 'unauthorized' is in BLOCKING_ERRORS. No role check anywhere in engine, session, local or the iframe. An earlier cargo test with a stand-in server showed the same. The screenshot shows the viewer editor accepting text. Not run against Supabase.",
+   "where": "src-tauri/src/sync/engine.rs (run_round); src/sync/driver.ts; src/wiki/plugins/tiddly-collab/share.tsx:145",
+   "fix": "Give the client its role. For a viewer skip the push loop and still pull, and show a persistent line 'View only: your changes stay on this device.' (read-only editor if the owner prefers). Fix the dialog text 'Members read and edit it'.",
+   "group": "collab-viewer",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/ux-1-viewer-edits.png"
+  },
+  {
+   "title": "A synced change to the note you are typing in erases the other person's paragraph and drops your keystrokes",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "When a pull writes another person's change into a note with a focused editor, the editor loses focus, further typing goes nowhere, and unsaved editor text is then saved over the pulled version. The other person's new paragraph disappears from the note and the overwrite syncs back. It survives only in History. This is related to the known outside-change item, but that item's disk comparison would not catch it, because the wiki has already re-read the new version.",
+   "proof": "Ran sceptic/t9.mjs (real shell and core; pull simulated by tw_put_tiddler plus the 'tiddly:tiddlers-imported' message). Idle cursor: ' AFTER' typed after the pull is not on disk. Typing when it lands: disk ends 'MINE1', the new 'ANNA-TWO paragraph.' is gone, and 'MINE2' and 'AFTER' are lost. The real sync apply was not run.",
+   "where": "src/Wiki.tsx reloadFromDisk; src/wiki/template-src/tiddly-shell.tsx:389 (syncFromServer under a mounted editor)",
+   "fix": "Before a pulled version replaces a note with a mounted editor, flush the editor text, three-way merge it with the pulled text and apply it in place so focus and cursor stay.",
+   "alternative": "Hold the pulled version for a focused note and show 'Anna changed this note' with a Merge action.",
+   "group": "collab-pull-merge",
+   "effort": "L",
+   "needsDecision": true,
+   "screenshot": "shots/chaos-1-peer-paragraph-lost.png"
+  },
+  {
+   "title": "One person's safety number is shown under another person's name and can be marked as verified",
+   "kind": "security",
+   "severity": "high",
+   "problem": "The safety number panel is reused when another member is picked, so the old number stays under the new name while the new one loads, or for good if it fails. 'Mark as verified' stays enabled and confirms the new person's identity, which was never compared.",
+   "proof": "Ran sceptic/v1.mjs: opened Anna's number, then Bob's with his fetch failing. Panel read 'Compare this number with Bob Stone' above Anna's 11111 22222..., and the click called sync_confirm_identity with Bob's id.",
+   "where": "src/wiki/plugins/tiddly-collab/share.tsx:243",
+   "fix": "Add key={verifying.userId} to <SafetyNumber>.",
+   "group": "collab-safety",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-safety-wrong-person.png"
+  },
+  {
+   "title": "With Collaboration switched off (the default), others are still told you are here",
+   "kind": "privacy",
+   "severity": "medium",
+   "problem": "The shell joins presence, seals and tracks this device's state on every synced wiki without looking at the preview flag. Members with the preview on see this person's avatar.",
+   "proof": "Code: SyncProvider always passes presence options to watchWiki; only the iframe widgets read the disabled title. An earlier run with the preview off recorded 2 presence tracks in 62 s.",
+   "where": "src/sync/SyncProvider.tsx:68",
+   "fix": "Pass the presence options only when isFeatureEnabled('collab') and add it to the effect's dependencies.",
+   "group": "collab-presence-state",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "People stay shown as present and editing after the connection is lost or you sign out",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "Nothing ever clears the peer list: stop() does not report an empty list, channel errors are ignored, and signing out leaves the wiki linked so the watch keeps running.",
+   "proof": "Ran v1.mjs: 12 s after the socket was closed and refused the header still said 'Also here: Anna Berg'; after sync_status reported signed out it still did. Code: sync_status keeps linkedWikiId after sign-out; realtime.ts handles only SUBSCRIBED.",
+   "where": "src/sync/realtime.ts:69-80; src/sync/SyncProvider.tsx",
+   "fix": "Call onPeers([]) on CHANNEL_ERROR, TIMED_OUT, CLOSED and in stop(); run the watch only while status.signedIn.",
+   "group": "collab-presence-state",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-presence-after-signout.png"
+  },
+  {
+   "title": "People already in the wiki do not appear after you open or reload it",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The shell posts the peer list once, before TiddlyWiki is listening, so it is dropped. Peers appear only at their next re-track (up to about 60 s).",
+   "proof": "Ran v1.mjs: 2 of 2 reloads showed no avatar after 4 s although the fake server held the peer. A fast local server makes this certain; a slow real join may hide it.",
+   "where": "src/Wiki.tsx showPeers (about line 301); src/wiki/plugins/tiddly-collab/presence.ts showPeers",
+   "fix": "Keep the last peers in a ref; have the iframe ask for them when it starts listening and send them again.",
+   "group": "collab-presence-state",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-peer-missing-after-reload.png"
+  },
+  {
+   "title": "Forged presence makes every member's app re-fetch wiki keys again and again",
+   "kind": "security",
+   "severity": "medium",
+   "problem": "The key version in front of a sealed presence is not authenticated. A value above the current one returns StaleKey, which drops the cached key and fetches it again, on every such presence from any member (viewers included). The command is synchronous, so on desktop it runs on the main thread and can freeze the window.",
+   "proof": "Code: presence::open returns StaleKey when version > key_version; with_wiki_crypto forgets the key and retries with no limit. An earlier run with a local HTTP stub counted 7 requests per forged entry and about 2 s per open at 300 ms latency.",
+   "where": "src-tauri/src/sync_commands.rs:396-415; src-tauri/src/sync/presence.rs:48",
+   "fix": "For presence, allow the forget-and-fetch at most once a minute per wiki, and make collab_open_presence async.",
+   "group": "collab-presence-rekey",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "The 'is editing this' warning is hidden behind the editor toolbar once your cursor is in the note",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The floating toolbar covers the notice exactly when two people are in the same note. The open toolbar branch named in known.md may move it; re-check on top of that branch.",
+   "proof": "Ran v1.mjs: after clicking into the text, elementFromPoint at the notice's centre hit another element (covered: true). Screenshot shows only the top of the letters.",
+   "where": "src/wiki/plugins/tiddly-collab/presence-ui.tsx:84; $__plugins_tiddly-collab_ViewTemplate_editing.tid",
+   "fix": "Leave room for the toolbar under the notice, or place the notice where the bottom-full toolbar does not reach.",
+   "group": "collab-editing-notice",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-notice-hidden.png"
+  },
+  {
+   "title": "On the Journal page nobody is warned that two people write the same day",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "Editing is reported as the enclosing frame (JournalView), not the day being written, and journal entries show no notice.",
+   "proof": "Ran v1.mjs: with the cursor in today's entry the closest titled frame is '$:/plugins/tiddly-journal/ui/JournalView'; a peer editing '2026-12-26' produced only the avatar, no editing notice.",
+   "where": "src/wiki/plugins/tiddly-collab/presence.ts titleOf; journal view template",
+   "fix": "Mark each embedded editor with data-tiddler-title of the note it edits, use the closest such element, and render the editing widget above each entry.",
+   "group": "collab-editing-notice",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-journal-no-notice.png"
+  },
+  {
+   "title": "If the member list fails once, people stay 'Someone' after you are back online",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "The loader depends only on whether someone is unknown, which stays true, so it never retries. Your own second device also shows as another person.",
+   "proof": "Ran v1.mjs: collab_members failing, then working again and the peer re-sending presence: still 'Also here: Someone', 0 new calls.",
+   "where": "src/wiki/plugins/tiddly-collab/presence-ui.tsx:11-27",
+   "fix": "One module-level member store with a single in-flight load, retried on the next presence update when a peer is unknown.",
+   "group": "collab-presence-ui",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-1-stuck-someone.png"
+  },
+  {
+   "title": "While someone else is online, each note you open asks the server for the member list again",
+   "kind": "speed",
+   "severity": "low",
+   "problem": "Every editing widget instance keeps its own member map and loads it on mount, through a synchronous command that calls the server.",
+   "proof": "Ran v1.mjs: opening one more note with a peer present made 1 new collab_members call. An earlier run counted 30 calls for 30 opens. Code: useMembers state is per component.",
+   "where": "src/wiki/plugins/tiddly-collab/presence-ui.tsx:11-27",
+   "fix": "Share one member store (same change as the 'Someone' fix).",
+   "group": "collab-presence-ui",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "On a phone, seven or more people push the Share button off the header, and initials say who only on hover",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Avatars have no cap. At 390 px they cover the Share button and crush the wiki name. A name is only in a title attribute, so touch and keyboard users cannot read it.",
+   "proof": "Screenshot at 390 px with 7 peers shows no Share button; earlier hit tests found it covered at 7 to 10 peers. Code: every peer is rendered as a span with title only.",
+   "where": "src/wiki/plugins/tiddly-collab/presence-ui.tsx:45-70",
+   "fix": "Show at most 3 avatars and a '+N' chip; make the group a button that opens a popover with the names.",
+   "group": "collab-presence-ui",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/chaos-1-phone-share-hidden.png"
+  },
+  {
+   "title": "Hostile or emoji names break the avatar and can reverse the warning text",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Initials take half of a surrogate pair, and direction override characters in a provider name reorder the notice and the member list. Markup stays inert.",
+   "proof": "Code: word[0] and raw displayName in JSX. Screenshots show the replacement glyph before 'A' and, in earlier runs, a reversed notice.",
+   "where": "src/wiki/plugins/tiddly-collab/presence-ui.tsx:40; share.tsx member rows",
+   "fix": "Use Array.from(word)[0] and strip U+202A-202E and U+2066-2069 from display names (or wrap names in <bdi>).",
+   "group": "collab-presence-ui",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-1-emoji-initials.png"
+  },
+  {
+   "title": "A changed safety number blocks every accepted invitee, names a UUID and cannot be resolved",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "add_accepted_members stops at the first invitee whose identity changed, so later ones are not added. The message shows an account id, the row keeps 'sharing the key\u2026', and there is no Safety number button because the person is not a member yet.",
+   "proof": "Code: the loop in session.rs:1081 uses `?` on trusted_identity; command_error.rs formats the UUID; share.tsx offers Safety number only on member rows. Screenshot from a stubbed error.",
+   "where": "src-tauri/src/sync/session.rs:1070-1108; src-tauri/src/sync/command_error.rs; src/wiki/plugins/tiddly-collab/share.tsx:267",
+   "fix": "Skip the failing invitee and add the rest; report who by email on the invite row with a Safety number button and 'Not shared: check the safety number'.",
+   "group": "collab-safety",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "shots/ux-1-identity-changed.png"
+  },
+  {
+   "title": "'Mark as verified' leaves no trace",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The panel closes and the member looks as before, so you cannot tell whether it worked or whom you have checked.",
+   "proof": "Code: CollabMember has no verified field and onDone only closes the panel; screenshot after verifying shows no mark.",
+   "where": "src/wiki/plugins/tiddly-collab/share.tsx SafetyNumber",
+   "fix": "At least show a status line '<name> marked as verified.'; a lasting badge needs a flag from the core.",
+   "group": "collab-safety",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/ux-1-after-verify.png"
+  },
+  {
+   "title": "Invite mistakes answer with 'Sign in to sync', 'That name is already taken' or raw JSON",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The generic sync error mapping is used for sharing: the member limit (PT403) and refused invites (42501) become 'Sign in to sync.' while signed in, a duplicate invite (23505) becomes 'That name is already taken.', and inviting yourself shows the HTTP 400 JSON body.",
+   "proof": "Code: error_from_response and SyncCommandError traced against the raise statements in collab_invites.sql. Screenshots from stubbed strings built the same way; no server run.",
+   "where": "src-tauri/src/sync/supabase.rs:100-112; src-tauri/src/sync/command_error.rs",
+   "fix": "For the invite calls map PT403 to 'This wiki already has 10 invited people.', 23505 to 'This address is already invited.', and otherwise show the server's message field as a sentence.",
+   "group": "collab-errors",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "shots/design-1-err-limit.png"
+  },
+  {
+   "title": "A failed invite empties the email field",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "run() swallows the error, so the form clears the address as if it had been sent.",
+   "proof": "Ran v1.mjs: after a failing invite the field value was \"\" with the error shown.",
+   "where": "src/wiki/plugins/tiddly-collab/share.tsx:304",
+   "fix": "Return success from run() and clear the field only then.",
+   "group": "collab-errors",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-1-invite-self.png"
+  },
+  {
+   "title": "Signed out, offline or removed, the Share dialog gives no way forward",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Signed out shows 'Sign in to sync.' with only 'Try again'. Offline shows the transport error with the server URL. A removed member sees an empty bordered line with no text.",
+   "proof": "Code: readable() passes the message through; the empty list renders an empty <ul>, and wiki_member_directory returns no rows without access. Screenshots from stubbed states.",
+   "where": "src/wiki/plugins/tiddly-collab/share.tsx:50,180-195",
+   "fix": "Sign-in button (posts tiddly:open-sync) for unauthorized; 'Cannot reach the sync server.' for network; 'You no longer have access to this shared wiki.' for an empty list.",
+   "group": "collab-errors",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-1-removed-member.png"
+  },
+  {
+   "title": "On tiddly.app the Share button only shows 'collab_members is not available on the web'",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The web core has none of the sharing commands, yet the button and Activity tab are there, with a 'Try again' that cannot work. The docs do not say sharing is desktop only.",
+   "proof": "Code: web.rs has no collab_* or sync_safety_number arm and answers '<cmd> is not available on the web'; SyncPanel hides invites on web. Screenshot from a bridge returning that string; the wasm core was not run.",
+   "where": "src-tauri/src/web.rs:594; src/wiki/plugins/tiddly-collab/share.tsx",
+   "fix": "On web show 'Sharing is available in the desktop app.' instead of the dialog body and do not report presence; say so in share.md.",
+   "group": "collab-web",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/ux-1-web-share-error.png"
+  },
+  {
+   "title": "Nothing says an invite sends no email, or that Invite or Remove is working or done",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The only feedback is a new row 'Waiting for them to accept'. No mail is sent, so the owner waits for someone who was never told. While busy the buttons only disable.",
+   "proof": "Code: invite_wiki_member only inserts a row and nothing sends mail; InviteForm has no busy label or success status. Screenshot after inviting.",
+   "where": "src/wiki/plugins/tiddly-collab/share.tsx:267-340",
+   "fix": "'Inviting\u2026'/'Removing\u2026' while busy, then a status line 'Invited <email>. Tiddly sends no email: ask them to open File > Sync\u2026, sign in with this address and accept.'",
+   "group": "collab-dialog",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-1-after-invite.png"
+  },
+  {
+   "title": "Remove looks like nothing happened with many members, and keyboard users lose their place",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The confirmation is added below the whole list, off screen with 9 members, and focus stays on 'Remove'. After 'Keep' focus drops to the dialog box. The tabs have no arrow keys or tabpanel.",
+   "proof": "Ran v1.mjs: focus stays on 'Remove', and on the dialog DIV after Keep. Screenshot with 9 members shows no visible confirmation.",
+   "where": "src/wiki/plugins/tiddly-collab/share.tsx:151,217",
+   "fix": "Use an alert dialog for the removal ('Remove member', destructive) and Radix-style tab keyboard handling.",
+   "group": "collab-dialog",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "shots/design-1-remove-offscreen.png"
+  },
+  {
+   "title": "The Share dialog has no Close button and its actions break the house button rule",
+   "kind": "design",
+   "severity": "low",
+   "problem": "The only ways out are Escape or the backdrop. 'Safety number', 'Remove', 'Cancel' and 'Keep' are unbordered ghost text and the final removal is not destructive-coloured.",
+   "proof": "Ran v1.mjs: 0 buttons named Close. Code uses variant=\"ghost\" on those four; known.md house rules require bordered text actions and a labelled way out.",
+   "where": "src/wiki/plugins/tiddly-collab/share.tsx:81,202-260",
+   "fix": "Add a Close button, drop the ghost variant on text actions, use destructive with the label 'Remove member'.",
+   "group": "collab-dialog",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-1-remove-long.png"
+  },
+  {
+   "title": "On a phone, ordinary names and email addresses are cut off in the member list",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Badge and two buttons take the row, so the owner cannot read whom they are removing.",
+   "proof": "Screenshots at 390 px show 'bob@examp\u2026' and 'vic@exa\u2026'.",
+   "where": "src/wiki/plugins/tiddly-collab/share.tsx:193-200",
+   "fix": "Let the row wrap below sm so actions drop to a second line.",
+   "group": "collab-dialog",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-1-390-members.png"
+  },
+  {
+   "title": "An invitee cannot tell which wiki an invite is for or how to get it",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "Invites name no wiki, sit below the filled 'Turn on sync for this wiki' button that would upload the invitee's own folder, and the shared wiki is later listed only as 'Synced wiki created <date>'. A folder already synced shows no list at all.",
+   "proof": "Code: SyncPanel.tsx invite texts and list; SyncPanelHost listWikis selects only id and created_at although wikis.name exists; my_wiki_invites returns no name. Screenshot of the accepted state.",
+   "where": "src/sync/SyncPanel.tsx:256,426-460; src/sync/SyncPanelHost.tsx listWikis; my_wiki_invites",
+   "fix": "Return and show the wiki name in the invite and the list, put Invites above the upload step, and say 'open an empty folder and pick <name> there'.",
+   "group": "collab-invitee",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/ux-1-invitee-accepted.png"
+  },
+  {
+   "title": "A member cannot leave a shared wiki or decline an invite",
+   "kind": "missing",
+   "severity": "low",
+   "problem": "The server has leave_wiki and lets an invitee cancel an invite, but no screen offers either.",
+   "proof": "grep: nothing in src, src-tauri/src or web/src calls leave_wiki; SyncPanel Invites offers only Accept.",
+   "where": "src/wiki/plugins/tiddly-collab/share.tsx member rows; src/sync/SyncPanel.tsx:426",
+   "fix": "'Leave wiki' with a confirmation on your own row (new collab_leave command) and 'Decline' beside 'Accept'.",
+   "group": "collab-leave",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/design-1-my-invites.png"
+  },
+  {
+   "title": "In Activity a long note title vanishes, deleted notes are links and your own rows repeat",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "A long title is replaced by '\u2026'. A note edited and later deleted opens 'Missing tiddler'. Versions with author null and with your own id show as two identical 'You edited' rows.",
+   "proof": "Screenshots show 'Gina Park edited \u2026'. Code: an inline-block button inside a truncate span; fold() compares raw authors; every non-delete row is a button. Data was stubbed.",
+   "where": "src/wiki/plugins/tiddly-collab/activity.tsx:17-75",
+   "fix": "Truncate the title element itself, map your own id to null before folding, and render plain text when the tiddler does not exist.",
+   "group": "collab-activity",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-1-activity.png"
+  },
+  {
+   "title": "A member who names themselves 'You' appears in Activity as you",
+   "kind": "security",
+   "severity": "low",
+   "problem": "The display name comes from the sign-in profile and Activity shows no email, so another member's edits and deletions can read as your own.",
+   "proof": "Code: who() returns member.displayName beside the literal 'You'. Screenshot shows 'You deleted Budget' for another member (stubbed data).",
+   "where": "src/wiki/plugins/tiddly-collab/activity.tsx:53-57",
+   "fix": "Append the email when the name is 'You' or matches another member's name.",
+   "group": "collab-activity",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-1-name-you.png"
+  },
+  {
+   "title": "The docs do not say how to get the Share button or what sharing needs",
+   "kind": "docs",
+   "severity": "low",
+   "problem": "share.md omits that Collaboration must be turned on in Settings, that inviting needs a paid plan, that it is desktop only and that no email is sent. The plugin page is developer text and does not say it is a preview.",
+   "proof": "Read share.md and tiddly-collab.md in the built tree against feature-flags.ts, collab_invites.sql and web.rs.",
+   "where": "web/docs/service/share.md; web/docs/reference/plugins/tiddly-collab.md",
+   "fix": "Add those prerequisites before the steps and on the plugin page.",
+   "group": "collab-docs",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "In the Edit view, the 'someone else is editing this' warning is gone",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "A note opened with ... > Edit shows no warning, although the other person is still editing and your own presence is reported for that note. The widget is only in the view template.",
+   "proof": "Repeated: the read view showed 'Anna Berg is editing this'; after Edit a draft existed, there were 0 role=status elements, and my tracked state was editing 'Plain note'.",
+   "where": "src/wiki/template/tiddlers/$__plugins_tiddly-collab_ViewTemplate_editing.tid:2",
+   "fix": "Add a second tiddler tagged $:/tags/EditTemplate with the same <$tiddly-collab-editing> widget. index.tsx already maps a draft to its note.",
+   "group": "collab-editing-notice",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/editmode.png"
+  },
+  {
+   "title": "Two people can draw in the same drawing and neither is told",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The full-screen drawing editor is outside the note frame, so drawing is not reported as editing, and a peer's notice and the header initials are hidden under the editor. The overwrite itself is already listed; the missing warning is not.",
+   "proof": "Repeated: drew a rectangle while a peer edited 'Sketch'. My tracked state stayed editing=null and a hit test showed the peer's notice covered.",
+   "where": "src/wiki/plugins/tiddly-collab/presence.ts:64; src/wiki/plugins/tiddly-excalidraw/index.ts:78",
+   "fix": "Put the note title on the drawing overlay, let titleOf count focus inside it as editing that title, and mount the editing notice in the overlay's top bar.",
+   "group": "collab-editing-notice",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/drawing.png"
+  },
+  {
+   "title": "Outline rows neither show nor report who is editing them",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "Each outline row is its own note. A peer editing a row's note causes no notice on the outline, and typing in a row is reported as editing the outline note, so someone with the row's note open is not warned.",
+   "proof": "Repeated: a peer editing 'second bullet' gave no notice on 'Outline note'; focus in the 'second bullet' row tracked editing 'Outline note'.",
+   "where": "src/wiki/plugins/tiddly-collab/presence.ts:66",
+   "fix": "In titleOf, prefer el.closest('[data-bullet-id]') over the tiddler frame, and mark the outline row whose id a peer is editing.",
+   "group": "collab-editing-notice",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/outline.png"
+  },
+  {
+   "title": "With Collaboration on, every note gets an empty line above its text",
+   "kind": "design",
+   "severity": "low",
+   "problem": "The editing widget's empty inline-flex container takes a line box even when nobody else is there.",
+   "proof": "Repeated: title-to-body gap was 85.0 px; setting the empty container to display:contents gave 63.4 px.",
+   "where": "src/wiki/plugins/tiddly-collab/index.tsx:30",
+   "fix": "Set container.style.display = 'contents'.",
+   "group": "collab-editing-notice",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/gap.png"
+  },
+  {
+   "title": "Renaming a note shows in Activity as 'You deleted <old name>'",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "A rename is recorded as a delete and a save, so Activity reports a deletion. Teammates would read that the note was removed. Deleted notes still being links is already listed.",
+   "proof": "Repeated: renamed 'Plain note' to 'Plain note for Friday'. The top row was 'You deleted Plain note' and no row said renamed.",
+   "where": "src/wiki/plugins/tiddly-collab/activity.tsx:63",
+   "fix": "Record a rename as its own change type and show 'renamed A to B'.",
+   "alternative": "Say 'removed or renamed' on delete rows.",
+   "group": "collab-activity",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/rename-activity.png"
+  },
+  {
+   "title": "Clicking a note in Activity can do nothing",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "From a full-page view such as Graph the dialog closes and the page stays. A note that is already open further down is not scrolled into view.",
+   "proof": "Repeated: on Graph the StoryList stayed on GraphView after the click. With four notes open, the wanted note's box was at y=1199 before and after.",
+   "where": "src/wiki/plugins/tiddly-collab/index.tsx:67",
+   "fix": "Open through the same path as a link from a full-page view (the th-navigating hooks) and scroll the note into view.",
+   "group": "collab-activity",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/click-graph.png"
+  },
+  {
+   "title": "Activity dates a teammate's change by when your device received it",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "After time away, every pulled edit carries the time of the pull beside the member's name, not the time the person made it.",
+   "proof": "Settled in code, not run with two devices: reindex() passes tw_timestamp_now() to history::record_remote_snapshot, and ActivityFeed prints snapshot_at.",
+   "where": "src-tauri/src/app_core/sync.rs:385",
+   "fix": "For Merge::Write pass the tiddler's 'modified' field, falling back to now; keep now for deletes. Order recent_activity by snapshot_at DESC, id DESC, and add a Rust test.",
+   "group": "collab-activity",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "Offline, Activity calls colleagues and your own other device 'A former member'",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "A failed member list is treated as an empty one, so every author, including your own account id, reads as removed.",
+   "proof": "Repeated with stubbed history: with collab_members failing, both Anna's row and my own read 'A former member edited ...'.",
+   "where": "src/wiki/plugins/tiddly-collab/activity.tsx:32",
+   "fix": "Keep a failed load apart from an empty list: label authors 'Someone' and add 'Could not load names.'",
+   "group": "collab-activity",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/offline-activity.png"
+  },
+  {
+   "title": "With many members, the safety number and an invite error open off screen",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The safety number panel appears below the list and the invite error above it, both outside the visible dialog body. The click seems to do nothing, and a failed invite looks sent. The Remove case and the emptied field are already listed.",
+   "proof": "Repeated with 10 members at 1280x800: after 'Safety number' the code was at y=784 with the dialog ending at 704; after a refused invite the alert was scrolled out above the view.",
+   "where": "src/wiki/plugins/tiddly-collab/share.tsx:173 and :243",
+   "fix": "Render the invite error under the form, and scroll the safety panel into view and focus it when it opens.",
+   "group": "collab-share-dialog",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/safety-offscreen.png"
+  },
+  {
+   "title": "After you remove a member, their safety number panel stays and 'Mark as verified' still works",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "Removing a member does not clear the open verification panel.",
+   "proof": "Repeated: opened Anna's safety number, removed her, pressed 'Mark as verified'. sync_confirm_identity was called with the removed id and no message appeared.",
+   "where": "src/wiki/plugins/tiddly-collab/share.tsx:229",
+   "fix": "In the remove action: if (verifying?.userId === removing.userId) setVerifying(null).",
+   "group": "collab-share-dialog",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/removed.png"
+  },
+  {
+   "title": "The Share window tells a viewer that members edit the wiki, and says nothing about roles",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "A viewer reads 'Share this wiki' and 'Members read and edit it'. Nothing says what Editor or Viewer can do, that only the owner invites, or how to change a role (remove and invite again).",
+   "proof": "Repeated as a viewer: that title and text appeared beside my 'Viewer' badge, with no invite form and no explanation. Member rows have no role control.",
+   "where": "src/wiki/plugins/tiddly-collab/share.tsx:147",
+   "fix": "Say 'Editors can change notes; viewers can only read.' Give non-owners the title 'People in this wiki' and name the owner. Tell owners to remove and re-invite to change a role.",
+   "alternative": "Add a role select with a set-role server call.",
+   "group": "collab-share-dialog",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/viewer.png"
+  },
+  {
+   "title": "An invite refused for lack of a paid plan gives nowhere to go",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The dialog shows 'Sync requires a paid subscription.' with no button, on a wiki where sync is already set up.",
+   "proof": "Repeated with a stubbed payment_required error; only the red line appeared.",
+   "where": "src/wiki/plugins/tiddly-collab/share.tsx:173",
+   "fix": "For payment_required show 'Inviting people needs a paid plan.' with a button that opens the Sync panel's upgrade path.",
+   "group": "collab-share-dialog",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/paid.png"
+  },
+  {
+   "title": "Arrow keys do not move between the Members and Activity tabs",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The buttons claim role=tab but have no arrow-key handling and no tabpanel.",
+   "proof": "Repeated: ArrowRight left focus and selection on Members; the dialog had 0 tabpanel elements.",
+   "where": "src/wiki/plugins/tiddly-collab/share.tsx:183",
+   "fix": "Add left and right arrow handling with roving tabIndex and wrap each body in role=tabpanel.",
+   "group": "collab-share-dialog",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "An accepted invite waits until the owner happens to open Share, and nothing tells the owner",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The only caller of collab_add_accepted is the Share dialog's load. The docs ask the owner to reopen Share, but the app tells neither side: the invitee reads that the wiki appears once the owner's 'app shares it'.",
+   "proof": "Settled in code (the single call is share.tsx:133) and checked against web/docs/service/share.md and the SyncPanel text.",
+   "where": "src/wiki/plugins/tiddly-collab/share.tsx:133; src/sync/SyncPanel.tsx:445",
+   "fix": "Change the invitee text to 'Accepted. Ask <owner> to open Share in their wiki; the wiki then appears here.'",
+   "alternative": "Run collab_add_accepted after the owner's sync round. This shares the key without the owner looking, so the owner should decide.",
+   "group": "collab-invite-flow",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/ux-2-accepted-waiting.png"
+  },
+  {
+   "title": "Picking a synced wiki links a folder that already has notes with no confirmation",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "One click links the current folder. Shared notes are written into it, and any old note you edit afterwards is queued to the shared wiki. There is no confirm and no way to unlink. The docs say to use a dedicated folder; the panel only says the wiki is brought to this folder.",
+   "proof": "Settled in code: sync_join only calls link_wiki with an empty queue, with no check for existing notes. The linked panel offers no stop action. Not run with real sync.",
+   "where": "src/sync/SyncPanel.tsx:255; src-tauri/src/app_core/sync.rs:132",
+   "fix": "When the folder holds notes, confirm first: 'Notes you change here are added to the shared wiki. Use an empty folder to keep them apart.'",
+   "alternative": "Also add a 'Stop syncing this folder' action.",
+   "group": "collab-invite-flow",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/ux-2-join-no-warning.png"
+  },
+  {
+   "title": "Sharing commands make server requests on the desktop app's main thread",
+   "kind": "speed",
+   "severity": "medium",
+   "problem": "collab_members, collab_wiki_invites, collab_invite, collab_add_accepted and collab_remove_member are non-async Tauri commands that do blocking HTTP with a 30 s timeout, so a slow server can freeze the window.",
+   "proof": "Settled in code (plain #[tauri::command] pub fn; sync/http.rs timeout 30 s). No desktop freeze was timed. In Chromium one peer arriving with 20 notes open made 21 collab_members calls; that repetition is already listed.",
+   "where": "src-tauri/src/sync_commands.rs:253",
+   "fix": "Mark the collab commands that reach the server #[tauri::command(async)]. collab_open_presence needs it too when it re-fetches keys.",
+   "group": "collab-commands-async",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "Ctrl+N with the Share dialog open creates a note behind it and loses the typed email",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "The global Mod+N shortcut runs while a dialog is open, and further typing replaces what was in the email field.",
+   "proof": "Repeated: typed 'carol@exam', pressed Ctrl+N, typed 'ple.com'. The field read 'ple.com' and a note 'Untitled' was created behind the dialog.",
+   "where": "src/wiki/plugins/tiddly-cmdk/index.tsx:71",
+   "fix": "Return early from the Mod+N handler when a [role=dialog] is open.",
+   "group": "cmdk-new-note-dialog",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ctrln.png"
+  },
+  {
+   "title": "Pressing Keep while a removal is running closes the panel, but the person is still removed",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "While the removal waits on the server, the confirm button is disabled but Keep is not. Keep looks like it cancels, closes the panel, and the member is removed anyway with no message.",
+   "proof": "Re-ran chaos3/s2.mjs: confirm disabled=true, Keep disabled=false, panel gone after Keep, then collab_remove_member completed with Anna's id. Screenshot opened.",
+   "where": "src/wiki/plugins/tiddly-collab/share.tsx, Keep button in the removing panel",
+   "fix": "Add disabled={busy} to Keep and label the confirm button 'Removing\u2026' while busy.",
+   "group": "share-dialog-actions",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-3-keep-during-remove.png"
+  },
+  {
+   "title": "Clicking a filter box or checkbox on Trash, All, Reminders or Graph tells teammates you are editing that page",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "Any input inside a tiddler frame counts as editing, including system view pages. A teammate on the same page is warned about overwriting your wording.",
+   "proof": "Re-ran chaos3/s6.mjs: tracked editing was TrashView, AllView, RemindersView and GraphView after one click each. A peer sending the TrashView title produced 'Anna Berg is editing this\u2026' on the Trash page.",
+   "where": "src/wiki/plugins/tiddly-collab/presence.ts, isEditable and titleOf",
+   "fix": "Return null for titles starting with '$:/' and do not count checkbox, radio or search inputs.",
+   "group": "presence-reports",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-3-trash-editing.png"
+  },
+  {
+   "title": "HTML in a shared or imported note can make your app report that you are editing a different note",
+   "kind": "security",
+   "severity": "low",
+   "problem": "titleOf takes the nearest .tc-tiddler-frame[data-tiddler-title], so a fake frame written inside a note body chooses the title that is signed and sent as your presence.",
+   "proof": "Settled in code: el.closest(...) picks the inner element. The opened screenshot from the earlier run shows the window reporting 'Salary list' while typing in 'Team quiz'. The teammate side was not run.",
+   "where": "src/wiki/plugins/tiddly-collab/presence.ts, titleOf",
+   "fix": "Walk up to the outermost matching frame and add a test with a nested frame.",
+   "group": "presence-reports",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-3-spoofed-editing.png"
+  },
+  {
+   "title": "After the wiki frame restarts, you are still reported as editing the note you were in",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "The new frame sends no presence state until something gets focus, while the shell keeps the old title and re-sends it on its heartbeat.",
+   "proof": "My run: tracked {editing:'List note'}, then location.reload() on the wiki frame: 0 new tracks, last state still 'List note', focus on BODY. The Settings plugin-change path was not run (read in code: only the iframe key changes).",
+   "where": "src/sync/SyncProvider.tsx (editing ref) and presence.ts reportEditing",
+   "fix": "Have reportEditing post editing: null once when it starts.",
+   "group": "presence-reports",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "The notice about your own other window or device says 'another device' and 'each other's wording'",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "When the only other editor is you, the text speaks of 'each other' although nobody else is there. It also says 'another device' when it may be a second window on the same computer (macOS New Window), because only the window's own presence key is skipped.",
+   "proof": "Re-ran chaos3/s6.mjs with a peer that has my user id and another key: 'You are editing this on another device. Changes merge, but you may overwrite each other's wording.' Two real Tauri windows were not run.",
+   "where": "src/wiki/plugins/tiddly-collab/presence-ui.tsx, EditingNotice",
+   "fix": "Own only: 'You are editing this in another window or on another device. One edit may replace the other.' Mixed case: 'you in another window or device'.",
+   "group": "presence-wording",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-3-own-device-each-other.png"
+  },
+  {
+   "title": "An email address typed while an invite is sending is erased when the invite succeeds",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "The field stays enabled during the request and is cleared whatever it holds when the request ends.",
+   "proof": "Re-ran chaos3/s2.mjs: field disabled=false, 'dave@example.com' before release, empty after; only carol was invited.",
+   "where": "src/wiki/plugins/tiddly-collab/share.tsx, InviteForm submit",
+   "fix": "Clear only if the field still holds the sent address and the invite succeeded. The same line as the listed failed-invite item, so fix both together.",
+   "group": "share-dialog-actions",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "Opening a safety number shows no loading state, moves the buttons under it and greys every other action",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Until the number arrives there is no text or space for it, and the shared busy flag disables all row buttons.",
+   "proof": "My run with a held stub: Close moved from y=437 to y=491 when the number arrived, and Remove was disabled while loading. Screenshot opened.",
+   "where": "src/wiki/plugins/tiddly-collab/share.tsx, SafetyNumber and run()",
+   "fix": "Always render the number box with 'Getting the number\u2026' at its final height, and load it with local state instead of run().",
+   "group": "share-dialog-actions",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-3-safety-loading.png"
+  },
+  {
+   "title": "Closing the Share window puts keyboard focus back at the start of the page",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The dialog is opened without a DialogTrigger, so focus does not return to the Share button.",
+   "proof": "My run: Enter on Share, Escape, activeElement is BODY, and the next Tab lands on the 'wiki-1' switcher.",
+   "where": "src/wiki/plugins/tiddly-collab/share.tsx, ShareButton",
+   "fix": "Wrap the button in <DialogTrigger asChild> and drop its onClick.",
+   "group": "share-dialog-a11y",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "A screen reader hears the same 'Safety number', 'Remove' and 'Cancel invite' names for every row",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The row buttons do not name the person or address they act on.",
+   "proof": "My ariaSnapshot showed identical 'Safety number' and 'Remove' buttons for both members; the code sets aria-label='Cancel invite' on every invite. No real screen reader was used.",
+   "where": "src/wiki/plugins/tiddly-collab/share.tsx, member and invite rows",
+   "fix": "Add aria-labels that include the member's name or the invited email; keep the visible words.",
+   "group": "share-dialog-a11y",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "Activity stops at 30 rows without saying so",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Older changes are cut off and the list looks complete.",
+   "proof": "My run with 80 distinct entries: 30 list items and no 'latest' or 'show more' text. Both earlier screenshots opened.",
+   "where": "src/wiki/plugins/tiddly-collab/activity.tsx, SHOW_ROWS",
+   "fix": "When the folded list is longer than 30, add a muted line 'Showing the latest 30 changes.'",
+   "group": "activity-cap",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-3-activity-cap-30.png"
+  },
+  {
+   "title": "The sharing guide does not say that an invite can only be accepted in the desktop app",
+   "kind": "docs",
+   "severity": "low",
+   "problem": "tiddly.app shows no Invites section, and neither the sharing guide nor its troubleshooting page says so, so an invitee on the web looks for an invite that never appears.",
+   "proof": "Settled in code: SyncPanel renders Invites only when !web. Read share.md and troubleshoot-sharing.md; neither mentions it (share.md only says 'open a dedicated folder'). The web build was not run.",
+   "where": "web/docs/service/share.md step 2 and troubleshoot-sharing.md; src/sync/SyncPanel.tsx",
+   "fix": "Add 'Accept in the desktop app. tiddly.app does not show invites yet.' to both pages.",
+   "group": "invite-docs",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "In a shared wiki, two people adding a reminder keeps only one of them",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "All reminders live in one application/json tiddler, which syncs as a single value with last writer wins. If two people (or two devices) add or edit reminders between syncs, one side's reminders disappear everywhere with no conflict copy or message. The trash store has a similar known problem; the reminders store is not on the known list.",
+   "proof": "Settled in code: reminders-ui.tsx:53 writes $:/plugins/tiddly-reminders/Store as application/json (the calendar uses the same writer), has_whole_value_text in sync/change.rs is true for that type, and is_synced does not exclude the title. The reporter's engine test qa_shared_reminders is present in out/collab/chaos4/rs; I did not rerun it.",
+   "where": "src-tauri/src/sync/change.rs (has_whole_value_text, is_synced); src/wiki/plugins/tiddly-reminders/reminders-ui.tsx:53",
+   "fix": "Merge the reminders store per item id when a remote value arrives, keeping deletions, with an engine test for two devices adding reminders.",
+   "alternative": "Store one tiddler per reminder. If reminders are meant to be personal, add the store title to LOCAL_TITLES so it does not sync.",
+   "group": "reminders-merge",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "none"
+  },
+  {
+   "title": "Saving the calendar's Edit event dialog undoes what a teammate changed while it was open",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "The dialog copies the event when it opens, and Save writes every field back. A teammate's change that syncs in meanwhile is overwritten without a warning, including fields you did not touch. It is medium rather than high because the pulled version should remain in the note's History.",
+   "proof": "Settled in code: calendar.tsx openEditDialog copies formFromEvent(event) into state and handleSubmit saves toTiddlerFields of the whole form. The reporter's a7.mjs changes Location and Description on disk with the dialog open and then saves; I opened the screenshot, which shows the dialog with a teammate present and no notice.",
+   "where": "src/wiki/plugins/tiddly-calendar/calendar.tsx:590-613",
+   "fix": "Keep the form as it was on open. On Save, write only the fields the user changed and take the current value for the others.",
+   "group": "calendar-edit-merge",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-4-event-dialog-no-warning.png"
+  },
+  {
+   "title": "Inviting an existing member jams sharing, and after Remove the leftover invite lets them back in",
+   "kind": "security",
+   "severity": "medium",
+   "problem": "The server accepts an invite for someone who is already a member (the obvious way to try to change a role). Once they accept, adding them fails with 'That name is already taken', the role does not change, and accepted people later in the list are not added. Remove only deletes invites that were already accepted, so an unaccepted one stays; the removed person can accept it and the owner's app adds them again.",
+   "proof": "Settled in code: invite_wiki_member has no member check, add_wiki_member inserts into wiki_members without handling the existing row, add_accepted_members returns at the first error, and remove_wiki_member deletes only invites with accepted_by = p_user_id (its header comment says 'any open invite'). The reporter ran scen.sql and scen2.sql on a local Postgres. I opened both screenshots (stubbed bridge).",
+   "where": "supabase/migrations/20261226000002_collab_invites.sql (invite_wiki_member, add_wiki_member); supabase/migrations/20261226000003_collab_remove_member.sql; src-tauri/src/sync/session.rs (add_accepted_members)",
+   "fix": "In a new migration, refuse an invite for an address that is already a member, and have remove_wiki_member also delete invites by the removed user's email. In add_accepted_members, carry on with the other invitees when one fails. Add pgTAP and engine tests.",
+   "alternative": "Let a re-invite update the member's role instead of refusing it.",
+   "group": "reinvite-member",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/chaos-4-reinvite-member.png"
+  },
+  {
+   "title": "'Mark as verified' can trust a key other than the one whose safety number was compared",
+   "kind": "security",
+   "severity": "medium",
+   "problem": "The button sends only the user id, and Rust fetches the identity again and pins whatever the server returns at that moment. A server that swaps the key while the panel is open gets a key trusted whose number was never shown. It needs a hostile or compromised server.",
+   "proof": "Settled in code: session.rs confirm_identity calls fetch_identity and pins the result, safety_number fetches separately, and share.tsx passes only member.userId. The reporter reproduced it with the real Rust core against a local stub (tech4/pin.mjs); I did not rerun it.",
+   "where": "src-tauri/src/sync/session.rs (confirm_identity); src/wiki/plugins/tiddly-collab/share.tsx:359; src/wiki/bridge.ts; src/lib/api.ts:744",
+   "fix": "Pass the displayed number to sync_confirm_identity and pin only if the freshly fetched identity produces the same number; otherwise reload the panel and say the number changed.",
+   "group": "verify-shown-number",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "People on tiddly.app send no presence and see none",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The web core has no presence commands, so someone editing a shared wiki in the browser shows no initials and no editing notice to desktop users, and sees nobody. This is separate from the known Share button error on the web.",
+   "proof": "Settled in code: web.rs has no collab_seal_presence or collab_open_presence arm and falls through to 'is not available on the web'; SyncProvider.tsx calls both for every linked wiki, with no other web implementation. A two-client run was not done.",
+   "where": "src-tauri/src/web.rs:594; src/sync/SyncProvider.tsx:80-106",
+   "fix": "Add collab_seal_presence, collab_open_presence and collab_members to the web core dispatch, using the shared presence code.",
+   "alternative": "State in the sharing guide that people on tiddly.app are not shown.",
+   "group": "web-presence",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "none"
+  },
+  {
+   "title": "The Sync panel does not scroll, so invites push device buttons, Sign out and errors off screen",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "At the desktop minimum window of 1024x640, a few invites and devices make the panel taller than the window. Nothing scrolls, so 'Link a new device', 'Sign out' and error messages from Accept cannot be seen.",
+   "proof": "Settled in code: SheetContent is a fixed flex column with no overflow rule and the SyncPanel body div has none; tauri.conf.json sets minHeight 640. The opened screenshot at 1024x640 shows the Devices list cut off at the bottom edge.",
+   "where": "src/sync/SyncPanel.tsx:169",
+   "fix": "Give the body div min-h-0 flex-1 overflow-y-auto so the header and footer stay in place.",
+   "group": "sync-panel-invites",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-4-sync-panel-cut-off.png"
+  },
+  {
+   "title": "An invite from a long email address has no visible Accept button",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The address does not wrap and pushes Accept outside the panel, with no way to scroll to it. The invite can then only be accepted by keyboard, if at all.",
+   "proof": "Settled in code: the Invites row span has no min-w-0 or wrapping class (SyncPanel.tsx:443). The opened screenshot shows the address clipped at the panel edge and no button.",
+   "where": "src/sync/SyncPanel.tsx:442-452",
+   "fix": "Add min-w-0 wrap-anywhere to the text span and shrink-0 to the Accept button.",
+   "group": "sync-panel-invites",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-4-invite-long-email-1280.png"
+  },
+  {
+   "title": "Accepting a cancelled invite shows 'unauthorized: Sign in to sync.' and keeps the dead invite",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The invitee sees an internal error code and is told to sign in while signed in. The row and its Accept button stay, so pressing again fails the same way. The known invite-mistake item covers the owner's side only.",
+   "proof": "Settled in code: SyncPanelHost passes collabMyInvites and collabAcceptInvite without readable(), supabase.rs:109 maps 42501 to Unauthorized, and accept() reloads only on success. The opened screenshot (stubbed bridge) shows the raw message and the row still there.",
+   "where": "src/sync/SyncPanelHost.tsx:110-111; src/sync/SyncPanel.tsx:432-436",
+   "fix": "Run both calls through readable(), reload the list after a failed accept too, and for 'unauthorized' say the invite is no longer open.",
+   "group": "sync-panel-invites",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-4-accept-cancelled-invite.png"
+  },
+  {
+   "title": "An invite is not mentioned in the Sync panel until you have made keys",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "A signed-in invitee without keys sees only the key setup step, with nothing to say the invite arrived or that keys are needed to accept it.",
+   "proof": "Settled in code: SyncPanel.tsx:172 renders Invites only when status.keysReady. The opened screenshot with a pending invite in the stub shows no mention of it.",
+   "where": "src/sync/SyncPanel.tsx:172",
+   "fix": "On the Keys step (desktop), load invites and show '<email> invited you to a wiki. Create your keys to accept.'",
+   "group": "sync-panel-invites",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/ux-4-invitee-no-keys.png"
+  },
+  {
+   "title": "Each pending invite adds another filled button to the Sync panel",
+   "kind": "design",
+   "severity": "low",
+   "problem": "With invites waiting, the panel has one filled Accept per invite next to the filled 'Sync now', against the one-filled-button rule in design/README.md.",
+   "proof": "Settled in code: the Accept button has no variant, so it is filled. The opened screenshot shows five filled buttons.",
+   "where": "src/sync/SyncPanel.tsx:449",
+   "fix": "Give Accept variant=\"outline\".",
+   "group": "sync-panel-invites",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-4-sync-panel-cut-off.png"
+  },
+  {
+   "title": "An accepted invite still says 'Accepted, sharing the key\u2026' after sharing failed, with no retry",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "When collab_add_accepted fails, the row claims work is in progress although nothing is running. 'Try again' appears only when the member list fails, so the owner must guess to close and reopen Share.",
+   "proof": "Settled in code: share.tsx:267 derives the text from invite.accepted alone and 'Try again' requires members === null. Both opened screenshots (stubbed failures) show the error above and the unchanged row.",
+   "where": "src/wiki/plugins/tiddly-collab/share.tsx:126-137 and :267",
+   "fix": "Track a failed add. Show 'Accepted. Not added yet.' with a 'Try again' button that calls load(), and show 'sharing the key\u2026' only while the call runs.",
+   "group": "share-dialog-states",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/ux-4-sharing-the-key-forever.png"
+  },
+  {
+   "title": "The safety number panel does not say what to do if the numbers differ",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The panel explains only the matching case, so a user with a mismatch has 'Mark as verified' and 'Close' and no advice. The advice exists only in the docs.",
+   "proof": "Settled in code (share.tsx:349-352) and in the opened screenshot.",
+   "where": "src/wiki/plugins/tiddly-collab/share.tsx:350",
+   "fix": "Add: 'If it differs, do not mark it as verified. Stop adding private notes and remove them, or ask the owner to.'",
+   "group": "share-dialog-states",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-4-safety-no-mismatch-path.png"
+  },
+  {
+   "title": "Closing a safety number or cancelling an invite by keyboard loses your place",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The focused button is removed from the page and focus falls back to the dialog container, so the next Tab starts again at the tabs. The known focus items cover Remove and closing the whole window.",
+   "proof": "Settled in code: onDone unmounts the panel and Cancel removes its row, and nothing restores focus. Two reviewers measured activeElement as the dialog container (ux-4/t4.mjs); I did not rerun it.",
+   "where": "src/wiki/plugins/tiddly-collab/share.tsx:243 and :270-282",
+   "fix": "Focus the button that opened the panel when it closes; after Cancel invite, focus the next Cancel or the Email input.",
+   "group": "share-dialog-states",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "Your own other device first appears as a stranger while the member list loads",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Until collab_members answers, your second device shows as an 'S' avatar and 'Someone is editing this', then changes to the own-device wording. Real members also appear first as 'Someone'. The flash lasts as long as the request.",
+   "proof": "Settled in code: useMembers starts with an empty Map, so isMe is unknown and the name falls back to 'Someone' (presence-ui.tsx:12-28, :52-54). Both opened screenshots show it with the request delayed to 4 s by a stub.",
+   "where": "src/wiki/plugins/tiddly-collab/presence-ui.tsx:12-28",
+   "fix": "Start members as null and render no avatars or notice until the first answer; on failure set an empty Map so 'Someone' still shows.",
+   "group": "presence-loading",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-4-own-device-someone-flash.png"
+  }
+ ],
+ "dropped": [
+  {
+   "title": "Clicking into a note to read it reports you as editing",
+   "why": "Intended: presence.ts defines editing as focus in an editable element of a note. Narrowing it to typed input is a product change the owner can ask for."
+  },
+  {
+   "title": "Editing warning and initials are about 10 px high",
+   "why": "Follows the wiki's small type size; a design preference, with no failed task shown."
+  },
+  {
+   "title": "Presence circles melt into the dark header",
+   "why": "Taste: the initials stay readable."
+  },
+  {
+   "title": "Tabs and Activity list out of line; stray dot before times",
+   "why": "Cosmetic preference with no effect on use."
+  },
+  {
+   "title": "Dialog height jumps while loading and between tabs",
+   "why": "Normal for a content-sized dialog."
+  },
+  {
+   "title": "Sharing is reachable only through one icon (no command palette entry)",
+   "why": "The header button has an accessible name and tooltip; a palette action is a feature request."
+  },
+  {
+   "title": "'Set up sync' opens a panel that does not mention sharing",
+   "why": "The Share dialog states why sync is needed before handing over to the shared Sync panel; the paid-plan and prerequisite gap is covered by the docs finding."
+  },
+  {
+   "title": "Activity showed $:/StoryList and $:/TiddlyTrash (seen in a screenshot)",
+   "why": "Stubbed data: the real history_recent_activity excludes system tiddlers."
+  },
+  {
+   "title": "Duplicates across the four reviews (viewer, notice hidden, stale presence, missing peers, off-but-present, invite errors, wiped email, web error, identity changed, verified mark, emoji avatar, long title, phone rows, keyboard focus)",
+   "why": "Merged into the single entries above, with severities corrected (high kept only for lost data and security)."
+  },
+  {
+   "title": "While I draw, nobody is told (ux)",
+   "why": "Merged with the drawing finding; severity is medium because the overwrite is already listed."
+  },
+  {
+   "title": "Activity says I deleted a renamed note; old name opens 'Missing tiddler'",
+   "why": "Merged with the rename finding. Deleted notes being links is already listed."
+  },
+  {
+   "title": "Viewer sees 'Members read and edit it' (design)",
+   "why": "Merged with the viewer copy finding."
+  },
+  {
+   "title": "I cannot change someone from Editor to Viewer",
+   "why": "A new feature. The missing explanation is folded into the role copy finding."
+  },
+  {
+   "title": "Tabs do not react to hover or arrow keys (design)",
+   "why": "Arrow keys merged. The missing hover style is taste."
+  },
+  {
+   "title": "Failed invite shows nothing / Safety number seems to do nothing",
+   "why": "Merged into one off-screen finding."
+  },
+  {
+   "title": "Remote rename or delete turns the open note into 'Missing tiddler'",
+   "why": "Standard TiddlyWiki behaviour for any synced deletion, not part of sharing or presence. The lost keystrokes are already listed and the proposed notice is a new feature."
+  },
+  {
+   "title": "'Cancel' deletes an invite at once",
+   "why": "The missing Close button and the action styling are already listed. The button's accessible name is 'Cancel invite', the docs describe 'Cancel' for pending invites, and the owner can simply invite again."
+  },
+  {
+   "title": "Escape in the safety or remove panel closes the whole Share window",
+   "why": "The panels are inline sections, not dialogs, so Escape closing the dialog is the expected behaviour."
+  },
+  {
+   "title": "Book button opens the widget reference",
+   "why": "Every first-party plugin row links to /docs/reference/plugins/<slug>/ by one rule (SettingsDialog.tsx:78). The missing user guidance is already listed."
+  },
+  {
+   "title": "Text in Share is about 10 px and phone fields are under 16 px",
+   "why": "Comes from the app-wide 13.5 px root size, not from this plugin. The iOS zoom was not observed."
+  },
+  {
+   "title": "Note names in Activity do not look clickable",
+   "why": "Taste: hover underline is the pattern the app already uses for note titles."
+  },
+  {
+   "title": "The editing warning is grey on grey",
+   "why": "Taste: the reported dark colours give high contrast."
+  },
+  {
+   "title": "Note text jumps down when someone starts editing",
+   "why": "An inline notice taking its own height is intended; 9 px, and scroll position holds when scrolled."
+  },
+  {
+   "title": "Forced-colours mode hides the selected tab",
+   "why": "In the shared Tabs primitive, not this plugin; only emulated."
+  },
+  {
+   "title": "Warning live region may not be read out",
+   "why": "No screen reader was run, so no effect was observed."
+  },
+  {
+   "title": "A synced system note removes the Share button",
+   "why": "The disabled-plugin list is wiki content for every plugin by design. It needs a hand-made system note, and whether Settings can restore it was not shown to fail."
+  },
+  {
+   "title": "Presence is re-opened for every device on every heartbeat",
+   "why": "No measured user-visible cost at realistic team sizes. The forged-presence refetch is already listed."
+  },
+  {
+   "title": "Each note has its own React root and about 137 listeners",
+   "why": "No measured harm and no leak."
+  },
+  {
+   "title": "The bundle loads when Collaboration is off",
+   "why": "About 6 ms in a stub measurement, and the same as other built-in plugins."
+  },
+  {
+   "title": "Switching Collaboration off does not say the wiki is still shared",
+   "why": "The row describes only UI (button, presence, notices), so this is a copy preference and no confusion was observed. The per-device scope applies to every preview switch, not to this plugin."
+  },
+  {
+   "title": "The safety number panel does not say how the other person finds theirs",
+   "why": "Wording preference; share.md says to open Share, Safety number. The off-by-default hurdle goes away if the preview is released switched on."
+  },
+  {
+   "title": "An editor gets no reason why there is no way to invite",
+   "why": "Covered by the listed item that the Share window says nothing about roles."
+  },
+  {
+   "title": "Header initials do not say which note a person is in",
+   "why": "A new feature. The avatars show who is here, and the note's notice shows who edits it, by design."
+  },
+  {
+   "title": "A new note is listed in Activity as 'edited'",
+   "why": "History records only save and delete by design; 'edited' versus 'created' is wording."
+  },
+  {
+   "title": "A member with no profile name is shown as their email twice",
+   "why": "Sign-in is Google only, which normally supplies a name, so the email fallback is practically unreachable. Truncation on phones is already listed."
+  },
+  {
+   "title": "A note's History does not say who saved each version",
+   "why": "A new feature in the History plugin; Activity already names authors."
+  },
+  {
+   "title": "The safety number wraps differently on each screen",
+   "why": "Design preference. The groups keep the same order and can be read in sequence at any width."
+  },
+  {
+   "title": "No mark for which person a panel is for, and two panels can be open",
+   "why": "Each panel names its person, so this is layout taste; the stale panel after removal is already listed."
+  },
+  {
+   "title": "Three people with the same initials look alike",
+   "why": "Covered by the listed item that initials say who only on hover."
+  },
+  {
+   "title": "With many editors the warning becomes a paragraph of names",
+   "why": "Needs about eight people in one note at once, and truncating the names is taste."
+  },
+  {
+   "title": "Activity does not update while open",
+   "why": "A snapshot in a short-lived modal dialog that reloads on each tab switch; live updating is an addition."
+  },
+  {
+   "title": "Role picker text is smaller than the Email field and Invite button",
+   "why": "Confirmed (10.1px against 11.8px) but cosmetic."
+  },
+  {
+   "title": "Focus ring on tabs and Activity links is faint",
+   "why": "It is the app-wide default ring, and the known list already covers hard-to-see focus."
+  },
+  {
+   "title": "Activity gets slower as history grows",
+   "why": "Re-measured: under 10 ms up to 10,000 rows, and about 85 ms only at 100,000 rows in a 1 GB database. Not noticeable at realistic sizes; the index is optional."
+  },
+  {
+   "title": "After I type in a note for a few seconds, what my teammate did to it disappears from Activity and History",
+   "why": "Caused by the known history limit (ten rows per note, one per autosave). The code confirms it, but it should be fixed and checked with that item, ideally by not letting one's own autosaves evict another author's last row."
+  },
+  {
+   "title": "My teammate's change disappears from Activity after I save the same note ten times",
+   "why": "Duplicate of the item above, with the same known cause (MAX_VERSIONS_PER_TITLE)."
+  },
+  {
+   "title": "Reminders: teammates receive your reminders",
+   "why": "Part of the reminders finding only. Sharing a wiki shares its content, so this is not a defect by itself; the lost-reminder part is kept."
+  },
+  {
+   "title": "The big button above my invite uploads my own folder instead of joining",
+   "why": "Ordering preference. The button and its text say plainly that it uploads this wiki, and the invite with its Accept button is visible below."
+  },
+  {
+   "title": "When sharing the key fails, the invite still says 'Accepted, sharing the key\u2026' (design)",
+   "why": "Duplicate of the ux finding; merged."
+  },
+  {
+   "title": "With the keyboard, closing a safety number or cancelling an invite drops your place (design)",
+   "why": "Duplicate of the ux safety-number focus finding; merged."
+  },
+  {
+   "title": "Removing someone does not say that they keep the notes they already have",
+   "why": "Wording preference. The text already limits the effect to anything written after removal, and the docs say downloaded data remains."
+  },
+  {
+   "title": "The Share window says members read and edit this wiki, then says it is only on this device",
+   "why": "Taste: the header is a general description of sharing, and the body states the current state clearly. The same sentence is already on the list for viewers."
+  },
+  {
+   "title": "The Collaboration reference page says it has no Settings entry",
+   "why": "Covered by the listed item that the docs do not say how to get the Share button. Fix the sentence at reference/plugins/tiddly-collab.md:19 in that pull request."
+  },
+  {
+   "title": "Invites appear late in the Sync panel and push the device buttons down",
+   "why": "Ordinary asynchronous loading with a minor shift; no wrong action or failure was shown."
+  }
+ ],
+ "notes": [
+  {
+   "agent": "hunt:chaos:1",
+   "good": "With presence stubbed: join, leave and editing notices worked for a second person and for my own other device, and an unknown peer shows as 'Someone'. Opening the opening palette or moving focus to the shell clears my editing state, and so does closing the note. The notice works in a draft. Sharing and presence wrote nothing to disk (only my own rename changed files). HTML, wikitext and quotes in names stayed plain text, and long names and emails truncate in the member list. A double Enter sends one invite. A wiki that is not synced offers 'Set up sync'. Switching the preview off and on removes and restores the button without errors. No page errors in the runs.",
+   "unseen": "No real Supabase, account or key: the bridge sync and collab commands were stubs over the real Rust note store, and the realtime server was a local fake. Real presence sealing, key rotation and server rules were left to the other review. A removed member's own screen, the invitee's Accept flow in the Sync panel, two desktop windows, quit in the middle of an invite or removal, dark theme, macOS/WebKit and phones were not tested. Of the stable plugins only editor, journal, outline and history were exercised against this plugin; search, tags, trash, inbox, calendar, reminders, dashboard, graph, PDF, drawings, export and Zettelkasten were not. Renaming the note locally while a peer still reports the old title keeps the notice on the renamed view (seen once, not judged). Harness and scripts: /tmp/qa-kit/out/collab/chaos (collab.mjs, lib.mjs, t1-t12.mjs, cargo.log); I removed my cargo target folder."
+  },
+  {
+   "agent": "hunt:ux:1",
+   "good": "With the preview off there is no Share button. The Settings > Plugins switch adds and removes it with no console errors. An unsynced wiki gets a plain sentence and a 'Set up sync' button. Remove asks first, names the person and says what happens. The editing notice is plain, sits above the note body and wraps a very long name at 390 px. Names are rendered as text by React. Activity shows 'A former member' for someone who has left and readable dates.",
+   "unseen": "No real Supabase, two real devices or live Realtime server: members, invites and errors came from a bridge stub, and presence from a local Phoenix stub. The wasm web build, macOS/WebKit, a real phone and a screen reader were not run. Dark theme was not checked. The sign-in and key-setup steps for a new invitee were read in code but not walked. Encryption, server rules and the sync engine were left to the other review. Scripts and stubs are in /tmp/qa-kit/out/collab/ux (I removed my copied build tree and dist)."
+  },
+  {
+   "agent": "hunt:design:1",
+   "good": "Member list, invite list and remove-confirm read clearly in both themes. A long email in the invite list truncates without breaking the layout. CJK and '@'-only names render well. System ($:) titles are filtered out of Activity in Rust (read in code). The not-synced state explains itself and 'Set up sync' opens the Sync sheet. Native email validation catches a malformed address. Ghost buttons do show a keyboard focus ring. A viewer sees no owner controls. The dialog fits at 390 px and at 640x400 (200% zoom), where its body scrolls. The editing notice is hidden when nobody else is editing and moves the text only about 9 px.",
+   "unseen": "No native Tauri/WebKit, real touch, screen reader, real Supabase or Google sign-in. Server and engine errors were stubbed with strings derived from the code, not produced by a server. Members, presence and activity were stubbed at the bridge; realtime was a local WebSocket stub. Not run: the tiddly.app web build (Invites are hidden there in code), Remove or Accept failure paths, the safety-number failure and changed-number states, and what happens when a viewer types (the app reads no role outside the dialog; read in code). Dialog enter/exit motion is the shared dialog's (transition all 200ms ease; reduced motion not honoured by that class, read from computed style only) and is not reported as a collab finding. Harness is in /tmp/qa-kit/out/collab/design."
+  },
+  {
+   "agent": "hunt:tech:1",
+   "good": "No leak: after 30 open/close of a note, a member joining caused only 1 member-list call, so the React roots are unmounted. A peer changing what they edit causes no extra member calls. With 300 notes, render time was the same with the preview on and off (about 6.2-6.6 s), with one empty wrapper div per note when on. With the preview off there is no Share button and no member-list call. The plugin's widget bundle (479,539 bytes, React and the dialog included) is still loaded and run at boot when off; re-running it took about 9 ms. With 22 devices present, one presence refresh makes 22 collab_open_presence calls (it grows with the square of the device count, but a valid open makes 0 server requests). Markdown (from code): the plugin writes nothing into notes, so nothing is left in Markdown, export or another app. Names and titles are rendered as React text, malformed presence JSON is skipped, and both message listeners use onShellMessage/onWikiMessage (from code).",
+   "unseen": "Native Tauri/WebKit app (the main-thread blocking is read from code); a real Supabase Realtime server (a fake websocket was used); tiddly.app (web.rs has no collab_* commands, read in code only, not run); 1,000 open notes (the run exceeded the 60 s wait, so only 1, 10, 100 and 300 were measured); 10,000-row activity history; docs/Word/PDF export runs."
+  },
+  {
+   "agent": "hunt:chaos:2",
+   "good": "These held in the runs:\n- The open Share dialog kept its typed email, and the same input element, through a new note in the wiki, a story change, a simulated sync reload, Members/Activity tab switches, Ctrl+Backslash and Ctrl+N. Typing after Ctrl+N is the one problem.\n- Ctrl+K does not open over the Share dialog.\n- A local title rename updated the tracked editing state to the new title.\n- Activity opened notes from the Trash, All and Journal pages.\n- A peer editing the outline note itself got the notice.\n- No page or console errors were logged in the runs that reported them.",
+   "unseen": "Not reached:\n- Turning the preview off and on again.\n- Dashboard tiles, PDF highlights, and trash or restore of a note while a peer has it (my menu click for trash failed).\n- Two real windows, and quit in the middle of an action.\n- The real sync engine and server: presence, members, history authors and remote changes were stubbed or simulated.\n- The native Tauri/WebKit app (where removing a focused element may not fire focusout), phones and the web build.\n- Calendar, reminders, inbox, journal, search, export and Zettelkasten on a collaborator's notes beyond what is listed.\n\nHelper scripts are in /tmp/qa-kit/out/collab/chaos2."
+  },
+  {
+   "agent": "hunt:ux:2",
+   "good": "Turning Collaboration off and on in Settings removes and restores the Share button without losing the open note, and no console errors appeared. The member list shows name, email, role and 'You' clearly, and only the owner gets invite and remove controls. The editing warning names the person in plain words in the read view. Accept is a single click, and the panel then states that it was accepted.",
+   "unseen": "All runs were Chromium at 1280x800 with a stubbed bridge, a fake realtime socket and no real Supabase or second real client; nothing on macOS WebKit, phones or screen readers. The join-into-a-folder-with-notes effect on others was read in code, not run. I did not repeat 390 px or dark-mode checks that round 1 covered, and did not check outline, calendar or home-page editing for presence. The tiddly.app web build was not run."
+  },
+  {
+   "agent": "hunt:design:2",
+   "good": "When peers join, only the avatar group appears; Share and the other header buttons do not move. While scrolled down, scroll anchoring keeps the text in place when the editing notice comes and goes. At 200% zoom (640x400) the dialog fits and its body scrolls. Touch buttons, inputs and the select are 44px high. The dark theme sets color-scheme: dark in the wiki frame. Opening a note from Activity while on Journal or Calendar puts the note above that page, where you can see it.",
+   "unseen": "Native Tauri/WebKit, real touch and iOS focus zoom, screen readers, a real Windows high-contrast theme, and real two-device sync (presence peers and members were stubbed; the Activity time finding rests on code). I did not measure animation frame by frame or reduced motion on the dialog, nor the caret while typing when the notice appears. An Activity click on a note already open off screen does not scroll to it, but a wiki link behaves the same, so I left it out as app-wide. All browser runs used the earlier design review's built tree with stubs; its collab plugin and ui kit sources match chaos-all/src. My scripts are in /tmp/qa-kit/out/collab/design2."
+  },
+  {
+   "agent": "hunt:tech:2",
+   "good": "The plugin writes nothing into notes: its code has no addTiddler, setText, deleteTiddler, localStorage or fetch call, so there is nothing of it to export or to lose in Markdown storage, in another Markdown app, or with the preview off (from code; export was not run). Opening and closing a note 30 times leaks no elements or React roots, because TiddlyWiki calls onDestroy. With the preview off the widgets render nothing and add no listeners or DOM. With the preview on and nobody else there, open notes make no member requests. Opening the core editor and waiting did not put a draft into Activity.",
+   "unseen": "No native desktop or Tauri run, so the main-thread freeze is from code only. No WebKit, phone, or real Supabase. No two-device sync run, so the disabled tiddler travelling to the owner is from code. Markdown, Word and PDF export were not run. The tiddly.app web build and published wikis were not tried. Speed was measured with 60 open notes, not 1,000 or 10,000, and the Activity query was not benchmarked on a large history."
+  },
+  {
+   "agent": "hunt:chaos:3",
+   "good": "All of this ran on the earlier rounds' build with fake realtime and stubbed collab commands over the real Rust core. No page errors in the runs. Renaming a note from its title while editing it moved the tracked presence to the new title. A focused editor removed by a story change or deletion sent editing:null (Chromium only). Opening Settings from the wiki while editing also sent editing:null. Edit from More reported the real note title, not the draft title, and unsaved drafts did not show in Activity. Opening and clicking into nine kinds of note without typing wrote nothing to Activity. Trash then restore listed edited, deleted, edited in the right order with correct times (restore reads as 'edited').",
+   "unseen": "Real Tauri windows and note windows, macOS/WebKit (which may not send focusout when a focused editor is removed) and phones. Dashboard tiles: my fixture's <$tile> did not render as a tile, so editing a note inside a tile was not tested. The preview switched off and on again, History restore, PDF beside-note, Calendar event editing, the Details panel, export and publish with a teammate present were not exercised. Read from the code but not run: a member whose clock is more than 2 minutes off has their presence dropped with no message (presence.rs MAX_AGE_MS; presence_tests.rs asserts the refusal). Also from the code only: if the wiki frame reloads itself while the shell stays up, the shell keeps the last editing title, because nothing posts null."
+  },
+  {
+   "agent": "hunt:ux:3",
+   "good": "Share is 3 Tabs from the start of the page; Enter opens it and Escape closes it. At 390 px the Remove confirmation wraps a very long name and keeps 'Keep' on screen. Switching the preview off removes the Share button at once. The safety number is built from both accounts, so both sides see the same digits (read in code).",
+   "unseen": "Tested in Chromium only, with a stubbed sync bridge and a fake realtime socket: no macOS/WebKit, real phone, touch or screen reader. Not run: the web build (the invite finding is read in code), the History panel, switching the preview back on, offline and signed-out states (already known), dark theme, and the real Sync panel flow for an invitee."
+  },
+  {
+   "agent": "hunt:design:3",
+   "good": "Checked and held:\n- The Share icon matches its header neighbours (24x24, 16 px icon, stroke 2, muted ink).\n- The dialog stays within 76vh at 640x400, 720x450, 844x390 and 640x360, and its body scrolls, so Invite stays reachable at 200% zoom.\n- Dark theme text, inputs, dividers and the removal panel's border use the tokens and read clearly.\n- Note links in Activity underline on hover and have a pointer cursor.\n- The plugin adds no animation of its own, so there is no plugin motion to remove under reduced motion.\n- No page errors or console errors in any run.",
+   "unseen": "- Not tested: macOS/WebKit, real phones and the on-screen keyboard, real screen readers, forced colours (covered by an earlier round), and tiddly.app's web build.\n- All sharing, presence and activity data came from a stubbed bridge in Chromium over the real shell and Rust core. No Supabase, account or network was used, so real timing of the safety number request was not measured (the stub was held by hand).\n- The two-panels screenshot shows a shortened 6-group stub number; the wrapping shots use the real 12-group format.\n- Scripts are in /tmp/qa-kit/out/collab/design3."
+  },
+  {
+   "agent": "hunt:tech:3",
+   "good": "No leaks seen with a stubbed member list. Share dialog opened and closed 30 times (with both tabs): wiki DOM stayed at 345 elements and the listeners that existed before did not increase; bridge calls were exactly 60 collab_members, 30 collab_wiki_invites and 30 history_recent_activity. Three notes opened and closed 30 times with a peer present: 345 to 347 elements, and one new unknown peer then caused only 2 member calls (header plus one open note), so closed notes do unmount. Removing or deleting the note being typed in posted editing: null (Chromium). Editing inside the Edit view listed only the real note in Activity, with no draft rows. Markdown: from the code, the plugin writes nothing into notes (only $:/StoryList when an Activity row is clicked), so Markdown, Word and PDF export and other Markdown apps are unaffected. Names, emails and titles are rendered as React text, with no raw HTML. Both sides of the window messages use the source-checking helpers.",
+   "unseen": "No real realtime channel or sync server: the member list and peers were stubs, so the shell's SyncProvider and watchWiki were read, not run, and the teammate side of the two presence findings was not run. WebKit (macOS) was not run; it may not fire focusout when a focused note is removed, which would leave a stale 'editing' state. Also not run: phone, Windows, tiddly.app, wiki export or publish with the collab widgets, and member lists of 100 or more."
+  },
+  {
+   "agent": "hunt:chaos:4",
+   "good": "The Share dialog stayed open and kept a half-typed email while $:/SiteTitle, the theme, the default notes and a note changed underneath it. None of the runs that logged page problems showed any. A teammate's injected presence appeared in the header on the calendar page. In the reminders, invite and removal runs, the local SQL and engine tests behaved deterministically.",
+   "unseen": "No real Supabase or Realtime server: presence, invites and members were stubs, a local Postgres with a minimal auth/realtime shim, or the engine's fake remote. Not reached: two real app windows, the Tauri/WebKit app, phones, a two-client run with tiddly.app, and Realtime presence rate limits. Collaboration switched off and on, reload and quit mid-action, and wild titles were not repeated in this round. Not every stable plugin was run against shared notes; only calendar, reminders, history/Activity and the dashboard page (no editor there) were tried."
+  },
+  {
+   "agent": "hunt:ux:4",
+   "good": "Switching Collaboration on in Settings makes the Share button appear at once, with no manual reload. The Share button does not move when another person's initials appear beside it (x stayed 1048.6 px), so there is no mis-click from that. At 390 px the invite form (Email, Role, Invite) fits on one row. 'Set up sync' is a clear next step on an unsynced wiki. The invite line names who sent it and whether it is to view or edit.",
+   "unseen": "All runs used a stubbed bridge and a fake local realtime server in Chromium, so nothing was checked on macOS WebKit, a real phone or a real Supabase server. I did not run the web (tiddly.app) build, dark theme, or a screen reader. I did not reach the viewer's or removed member's Sync panel against real engine responses."
+  },
+  {
+   "agent": "hunt:design:4",
+   "good": "Header buttons do not move when avatars appear or go: Share stayed at x=1049 and the avatars grow to its left. A normal display name, safety number and remove confirmation read well in dark. A very long name wraps inside 'Remove <name>' at desktop width, with only 4 px of sideways overflow. The Share dialog's Activity tab had one scrollbar at 1024x640, not two. Initial focus lands on the Members tab with a visible ring. Motion: nothing slides or fades in the Share dialog or Sync panel, so reduced motion is respected in practice; only 150 ms button colour and ring transitions ran. The declared duration-150/200 dialog classes (shared plugin dialog) and the Sync sheet's data-open/animate-in classes never produced an enter animation (computed animation-name none).",
+   "unseen": "No WebKit/macOS or real phone. The Sync panel was tested on an existing round-1 build with a stub Supabase URL (/tmp/qa-kit/out/collab/design/dist, read only), because the chaos-all build has no sync configured; its source lines were read from chaos-all/src. All sharing data, errors and delays came from a stubbed bridge, not from a real server or the fake server of the Rust tests. The cancelled-invite error path was traced in code, not run against Postgres. I did not test the web build's sync panel, forced colours, a real 200% zoom in the webview, the Settings preview switch, or the docs pages rendered in a browser (read as Markdown only)."
+  },
+  {
+   "agent": "hunt:tech:4",
+   "good": "Opening and closing a note 30 times leaks nothing: after a warm-up, DOM nodes stayed at 465 and JS listeners at 1726 with Collaboration on and one peer editing (453 and 1328 with it off), before and after. TiddlyWiki 5.4.1 calls onDestroy, so the React roots are unmounted. App.tsx keys the Wiki component by wiki id, so the 'note I am editing' state cannot carry from one wiki into another wiki's presence channel (read in code). Names, emails, titles and presence data are rendered as React text, and malformed presence JSON is dropped. In the code, the plugin writes nothing into notes, so it adds nothing that Markdown storage or export would have to carry.",
+   "unseen": "No real Supabase, two real devices, the macOS or Windows app, or phones; Chromium only. The safety-number swap was run through the real Rust core against a local stub, not through the Share dialog in the browser. Not run: the 2-minute presence time limit with a skewed clock (a teammate whose clock is off by more than that would likely not show, read in code only; a run needs a key log stub or a Rust test build). Not measured: member or invite lists of 1,000 or more, presence with hundreds of keys, printing or static HTML export while someone else edits, and timings at 10,000 notes (history growth is already listed as dropped)."
+  }
+ ],
+ "fixes": [
+  {
+   "branch": "claude/collab-collab-presence-state",
+   "pr": "https://github.com/tznc/tiddly/pull/824",
+   "state": "reviewed: pass"
+  },
+  {
+   "branch": "claude/collab-collab-safety",
+   "pr": "https://github.com/tznc/tiddly/pull/825",
+   "state": "reviewed: pass"
+  },
+  {
+   "branch": "claude/collab-collab-presence-rekey",
+   "pr": "https://github.com/tznc/tiddly/pull/827",
+   "state": "reviewed: pass"
+  },
+  {
+   "branch": "claude/collab-collab-editing-notice",
+   "pr": null,
+   "state": "UNFINISHED: no review, checks not confirmed, no gallery, not merged with present main"
+  }
+ ],
+ "reports": {
+  "fix:collab-safety": "Both findings in collab-safety are fixed in one commit on `claude/collab-collab-safety` (worktree `/tmp/qa-kit/wt/collab-safety`), not pushed, no pull request. The commit is `fix(collab): keep safety numbers with their person and share past a changed one`: 10 files, +292 -57. The base is e8fcca0. origin/main has since moved to 2c7a72a and I did not rebase.\n\n**Fixes**\n- **Number under the wrong name:** `<SafetyNumber key={verifying.userId}>`. A failed fetch now leaves no number and \"Mark as verified\" disabled.\n- **Changed identity blocking invitees:**\n  - `add_accepted_members` skips only that invitee and returns `{added, changed}`.\n  - `WikiInvite` now carries `acceptedBy`.\n  - The invite row shows \"Not shared: check the safety number\" with a Safety number button.\n  - After \"Mark as verified\", sharing runs again.\n- **Docs:** one paragraph added in `web/docs/service/share.md`.\n\n**Failed first, for the right reason**\n- `cargo test --lib sync::session_tests`: 7 passed, 1 failed with `IdentityChanged(...0002)` (new test against a local TCP stub).\n- `vitest share.test.tsx`: 2 failed, 8 passed. Anna's number stayed under Bob, and there was no \"Not shared\" row.\n\n**Final results**\n\n| Command | Result |\n| --- | --- |\n| `vitest run src/wiki/plugins/tiddly-collab/` | 18 passed |\n| `cargo test --lib sync::` | 183 passed. `live_tests` return early without a Supabase stack, so they only compiled |\n| `cargo clippy --all-targets -- -D warnings` | exit 0 |\n| `cargo fmt --check` | exit 0 |\n| `tsc --noEmit -p .` | exit 0 |\n| `npm run build:wiki` | exit 0 |\n| `vitest run tests/bundler.test.ts` | 64 passed |\n| `biome format`, `ast-grep scan` (whole repo) | exit 0 |\n| `oxlint`, `eslint` (changed TS files only) | clean |\n| `npm run pretest` | exit 0 |\n| `vitest run --shard=1/2` | 152 files, 1404 tests passed |\n| `vitest run --shard=2/2` | 151 files, 1560 tests passed |\n\n- **Formatter slip:** I first ran `npx prettier --write` on the two share files, which is not the repo's formatter. `npx biome` then failed with \"could not determine executable\". I reformatted with `node_modules/.bin/biome`, and the committed diff has no prettier churn.\n- **Shared Rust target:** `pretest` and the cargo runs wrote to the shared `src-tauri/target`, as the link requires.\n\n**Screenshots** (real shell in Chromium, collab commands stubbed, device scale 2, all four opened)\n- `/tmp/qa-kit/qa/collab-safety-before.png` and `/tmp/qa-kit/qa/collab-safety-after.png`: the held-back invitee.\n- `/tmp/qa-kit/qa/collab-safety-number-before.png` and `/tmp/qa-kit/qa/collab-safety-number-after.png`: Anna's number, then Bob's with a failing fetch.\n\n**Not run:** live Supabase tests, Playwright e2e, the docs site build, LemmaScript verify, and anything on macOS or phones. \"Mark as verified\" from the invite row was tested in jsdom only, not clicked in Chromium.\n\n**Still open (from reading the code, not reproduced)**\n- A person who has only been invited cannot see the safety number on their side, because the button exists only on member rows of a wiki they can open. The panel's \"matches on both screens\" text may therefore be impossible to follow for an invitee.\n- An existing member with a changed identity can still produce the `identity_changed` message with an account UUID, for example when removing someone. I did not change `command_error.rs`.\n- Any other error for one invitee, such as a missing identity or an uncertified device, still stops the loop for those after them.\n",
+  "fix:collab-presence-state": "All three findings are fixed in one commit, \"fix(collab): share presence only while on and signed in, and keep the peer list current\", on branch `claude/collab-collab-presence-state` in `/tmp/qa-kit/wt/collab-presence-state`. It touches 8 files (+164/-20). Nothing was pushed and no pull request was opened.\n\n**Fixes**\n1. **Collaboration off:** `SyncProvider` now passes presence options to `watchWiki` only when `isFeatureEnabled(\"collab\")`, so the device no longer tracks itself.\n2. **Stale peers:** `realtime.ts` reports an empty list on `CHANNEL_ERROR`, `TIMED_OUT`, `CLOSED` and `stop()`. The wiki is watched only while `status.signedIn`.\n3. **Missing peers after reload:** the iframe sends `tiddly:presence-request` once it listens, and the shell sends the last peers again. This stays inside `SyncProvider`, so `Wiki.tsx` is unchanged.\n\n**Two further changes the fixes needed**\n- **Channel reuse:** supabase-js hands out the old channel for a topic until it has left, and `subscribe()` does nothing on it. A new watch now waits for the previous `removeChannel`, which matters when the switch is toggled. A unit test covers this.\n- **Names after reload:** with peers now arriving during iframe load, the avatar read \"Someone\" and stayed that way. The frame did not yet have its own bridge. `presence-ui.tsx` now falls back to `window.parent.__TW_TAURI_BRIDGE__`. I saw this in the browser, then saw a new test fail on it before the fix.\n\n`web/docs/reference/plugins/tiddly-collab.md` has two new sentences on when presence is shared and shown.\n\n**Failing first:** before the fix, `npx vitest run` on the three presence test files gave 5 failed and 10 passed. The failures were the new tests.\n\n**Browser check** (Chromium, real shell and Rust core, stubbed sync and collab commands, fake local realtime socket):\n\n| Step | origin/main | branch |\n|---|---|---|\n| Peer shown after reload | no | yes, \"Anna Berg\" |\n| Cleared after socket loss | no | yes, and back after reconnect |\n| Cleared after sign-out | no | yes, and back after sign-in (1 new join) |\n| Collaboration off, then reload | 1 presence track | 0 tracks |\n| Switched on again without reload | not tracked, no peer | tracked, peer shown |\n\nNo page problems were logged. Screenshots, both opened with Read: `/tmp/qa-kit/qa/collab-presence-state-before.png` and `/tmp/qa-kit/qa/collab-presence-state-after.png`. The harness is in `/tmp/qa-kit/out/collab/collab-presence-state/` (`qa.mjs`, `build.sh`).\n\n**Commands and results**\n- **Touched and related tests** (11 files, including bundler, collab-preview and sync): 110 passed.\n- **Full suite:** `npx vitest run --shard=1/2` passed 154 files and 1624 tests. `--shard=2/2` passed 153 files and 1568 tests.\n- **Type check:** `npx tsc --noEmit -p .` was clean.\n- **Lint:** `npm run lint` was clean after I removed three test comments it rejected. `oxlint` on the touched paths was clean.\n- **ESLint:** on the sync and collab paths it gave 0 errors and 8 `react-hooks/exhaustive-deps` warnings, one of them in `SyncProvider.tsx`.\n- **Format and build:** `npm run format:check` was clean and `npm run build:wiki` succeeded.\n\n**Not run**\n- **Rust:** no Rust changed, so I ran no Rust checks and no `npm run pretest`. The suite used the existing `src-tauri/target` build.\n- **Platforms:** nothing was tested on macOS (WebKit), on phones, in the web build or against a real Supabase server.\n- **Slot rule:** the browser runs, the harness builds and the two shards went through `slots/run.sh`. The targeted vitest runs, `tsc`, lint and `build:wiki` did not.\n\nThe `node_modules` and `src-tauri/target` links are not committed.",
+  "review:collab-presence-state": {
+   "verdict": "pass",
+   "findings": [
+    {
+     "file": "src/sync/SyncProvider.tsx",
+     "problem": "Small regression from the signed-in gate. The tiddly:presence-state listener now lives in the same effect as the watch, so what the wiki posts while signed out is thrown away, and editing.current keeps its old value. After sign-in, others can see 'X is editing' when nobody is editing, or no notice while someone is editing. It stays wrong until focus changes again. Suggested fix: record editing.current in a listener that does not depend on watchedWikiId, and call retrack through a ref.",
+     "evidence": "Real shell and Rust core, stubbed sync_status, fake realtime socket (/tmp/qa-kit/out/collab/review-presence-state/brk.mjs and brkmain.mjs). Steps: focus a textarea appended in the 'Plain note' frame, set sync_status to signedIn:false and dispatch tiddly:local-change, blur, sign in again. The last tracked state on the branch is editing='Plain note' with focus on BODY; origin/main tracks null. Reverse order (blur, sign out, focus, sign in): the branch tracks null with the textarea focused; origin/main tracks 'Plain note'. It needs sign-in to drop or return while the focus is in an editor (expired or revoked session, late session restore), so it is unlikely.",
+     "severity": "minor"
+    }
+   ],
+   "checked": "Read the whole diff of claude/collab-collab-presence-state (one commit, 8 files) with the surrounding code (driver, auth, Settings toggle, installed supabase realtime-js 2.120 channel removal). Opened both screenshots: same state and size; only the 'AB' avatar differs, as expected.\n\nCommands and results:\n- In a copy of the tree with the 4 source files reverted to origin/main, ran the 3 presence test files through slots/run.sh: 6 failed, 10 passed. Every failure is a new test, failing on the missing behaviour.\n- In the worktree, sync-provider-presence, sync-realtime, tiddly-collab and bundler tests: 6 files, 92 tests passed.\n- `npx tsc --noEmit -p .` clean; `npm run -s format:check` and `npm run -s lint` showed no problems.\n- Built the branch with vite (stub Supabase URL) and ran it in Chromium. The peer avatar showed after 3 of 3 reloads (origin/main: 0 of 3). After 4 quick Collaboration toggles the peer came back. Toggling off and on with the socket down showed no avatar; after the socket returned, the avatar came back and the device tracked again. No page problems were logged.\n\nNot run: the full 2-shard suite, a separate build:wiki, ESLint, Rust checks (no Rust changed), real Supabase, macOS WebKit, phones, web build.\n\ngit status in the worktree shows only the untracked src-tauri/target link. No tracked file was edited, nothing committed or pushed. I removed my temporary tree copy, build and tmp folders."
+  },
+  "review:collab-safety": {
+   "verdict": "pass",
+   "findings": [
+    {
+     "file": "src/wiki/plugins/tiddly-collab/share.tsx; web/docs/service/share.md",
+     "problem": "For a held-back invitee, the panel and the new docs paragraph ask the owner to compare the number with the invitee, but the invitee has no screen that shows it. The owner can only press 'Mark as verified' without comparing, or cancel the invite. This limitation comes from the existing design, and the requested button now makes it reachable. The author listed it under 'Still open'. The docs could say what to confirm (that the person really reset their keys) instead of 'confirm the number'.",
+     "evidence": "grep for sync_safety_number/syncSafetyNumber in src shows one UI caller: share.tsx, inside the Share dialog of an open wiki (member rows, and now invite rows the owner sees). A person who is not yet a member has no row for this wiki. The panel text reads 'If it matches on both screens, you share with the right person'. Not reproduced with two real accounts.",
+     "severity": "minor"
+    }
+   ],
+   "checked": "I read the full diff (dacaea9, 10 files, +292 -57). Both fixes hold, and nothing blocks the merge.\n\nTests fail without the change (in a temporary worktree of the branch, since removed):\n- With share.tsx taken from origin/main, `vitest share.test.tsx` gave 2 failed, 9 passed. Anna's number stayed on screen under Bob, and there was no 'Not shared' row.\n- With the loop in session.rs reverted to `?`, `cargo test --lib sync::session_tests` gave 7 passed, 1 failed with IdentityChanged(...0002).\n- With the change restored, the same cargo command gave 8 passed.\n\nOn the branch: `vitest run src/wiki/plugins/tiddly-collab/` gave 18 passed, `tsc --noEmit -p .` exited 0, and `biome format` on the files of the last commit was clean. `git merge-tree` against origin/main (2c7a72a) produced a tree with no conflict.\n\nIn Chromium (real shell, collab commands stubbed, the author's built 'after' tree, share.tsx identical to the commit), with script /tmp/qa-kit/out/collab/review-safety/click.mjs:\n- The author had only tested 'Mark as verified' from the invite row in jsdom. I clicked it in Chromium with 2 held invitees and 10 other members. The panel was on screen without scrolling, sync_confirm_identity got the right account id, add_accepted ran again, and the second held invitee stayed marked.\n- The 3-member run showed the panel on screen, then stopped on a selector error in my own script, so it did not check the step after verifying.\n\nI opened all four screenshots. They match the described behaviour and use theme colours.\n\nWikiInvite serialises camelCase, so `acceptedBy` matches the TypeScript type. There is no web-core implementation of the collab commands to update.\n\nNot run: the whole unit suite, bundler tests, build:wiki, clippy, cargo fmt, oxlint, eslint, the live Supabase tests, a docs build, and anything on macOS or phones."
+  },
+  "fix:collab-presence-rekey": "Fixed and committed on `claude/collab-collab-presence-rekey` in `/tmp/qa-kit/wt/collab-presence-rekey`: `1b612e4f fix(collab): limit key fetches that presence can ask for`. Not pushed, no PR.\n\n**Change** (2 files, 132 insertions, 5 deletions, about 80 of them the test)\n- `src-tauri/src/sync/session.rs`: new `forget_wiki_key_for_presence(wiki_id, now_ms)` drops the cached key at most once per 60 s per wiki.\n- `src-tauri/src/sync_commands.rs`: `with_wiki_crypto` (used only by presence) calls it. `collab_open_presence` is now `#[tauri::command(async)]`, so it runs off the main thread.\n- Test `forged_presence_cannot_make_the_app_fetch_keys_again_and_again` uses a local HTTP stub on 127.0.0.1 and counts requests.\n\n**Test before the fix:** failed with 24 requests against the 8 allowed (5 forged entries, 4 requests per key fetch with the stub). It passes after the fix, including the check that a fetch is allowed again a minute later.\n\n**Commands and results**\n- `cargo test --lib forged_presence` before the fix: 1 failed (24 != 8).\n- `cargo test --lib -- forged_presence presence sync::`: 183 passed.\n- `cargo test --lib`: 604 passed, 1 ignored.\n- `cargo clippy --all-targets -- -D warnings`: clean.\n- `cargo clippy -p tiddly-web-core --locked -- -D warnings`: finished without errors.\n- `cargo fmt --check`: clean after `cargo fmt`.\n- `npx tsc --noEmit`: OK.\n- `npm run lint`: no findings shown.\n- `npx oxlint .`: warnings only in files I did not touch.\n- `npm run format:check`: no fixes needed.\n- `npm run build:wiki`: wrote `public/wiki`.\n- `npm run pretest`: exit 0.\n- `npx vitest run` on the bundler, sync-provider-presence, sync-realtime and collab-preview tests: 72 passed.\n- `npx vitest run --shard=1/2`: 154 files, 1620 tests passed.\n- `npx vitest run --shard=2/2`: 153 files, 1568 tests passed.\n\n**Not run**\n- No wasm32 check, because the target is not installed.\n- CI's `cargo clippy --all-features` and `cargo test --tests` variants were not run.\n- The async command was not tried in a real desktop window, so the window freeze was not measured before or after.\n- No screenshots, since nothing visible changes. `web/docs` does not describe key refresh, so it is unchanged.\n\n**Behaviour to know about**\n- A real key rotation or a newly linked device that arrives within a minute of an earlier presence-triggered fetch shows up in presence only after that minute, or after a sync round refreshes the key.\n\n**Seen in the code only, not measured and not changed**\n- `SyncSession::wiki_crypto` runs its network requests while the caller holds the `state.sync` mutex. Another synchronous command that needs that lock would still wait during the one allowed fetch.\n- If that fetch fails (offline, or a removed member), no key stays cached, so each later presence tries to fetch again.\n\nThe `node_modules` and `src-tauri/target` links are not committed.",
+  "fix:collab-editing-notice": "**collab-editing-notice: committed, not pushed, no pull request**\n\n- Worktree: `/tmp/qa-kit/wt/collab-editing-notice`, branch `claude/collab-collab-editing-notice`, commit `a427bba4` \"fix(collab): warn about a second editor on the Journal and in the Edit view\". 7 files, +94/-6.\n- Screenshots (2x, same state and size, both opened with Read): `/tmp/qa-kit/qa/collab-editing-notice-before.png` and `/tmp/qa-kit/qa/collab-editing-notice-after.png`.\n\n**Findings**\n1. **Toolbar hides the notice: already fixed on origin/main, no change made.** The toolbar branch (#794, `217b0207`) is merged. On origin/main (`477a6b9a`) with the cursor in the note, 0 of 12 sample points on the notice were covered, at 1280px and at 390px. The toolbar starts 10px below the notice.\n2. **Journal: fixed.** Each day's editor has `data-editing-title`, `presence.ts` uses the closest one, and `Entry.tid` shows the notice above the entry. In Chromium, my reported title changed from `$:/plugins/tiddly-journal/ui/JournalView` to `2026-12-26`, and the notice appears, uncovered.\n3. **Edit view: fixed.** New `$__plugins_tiddly-collab_EditTemplate_editing.tid`. The notice count went from 0 to 1.\n4. **Empty line: fixed, but not the way the finding proposed.** `display: contents` stretched the notice to full width and left it 3px from the toolbar. I used `className = \"inline-flex empty:hidden\"` instead. The title-to-text distance with nobody else there went from 108px to 86px. With a peer, the read view's geometry is the same as before. The class applies to all three collab widgets, so an empty presence container in the header is hidden too.\n\nI also added one sentence to `web/docs/reference/plugins/tiddly-collab.md`.\n\n**Commands and results**\n- New test `tests/collab-editing.test.tsx`, before the fix: the Journal case failed (reported `JournalView`, expected the day). The Edit view case first passed wrongly, so I scoped it to the draft frame; it then failed with no notice in that frame. After the fix, 2/2 passed.\n- `npm run -s build:wiki`: exit 0.\n- `npx tsc --noEmit`: exit 0.\n- `npm run -s lint`: failed once on a `//` comment in my test. I removed it, then exit 0.\n- `npx oxlint .`: exit 0, with warnings.\n- `npx eslint src tests`: 0 errors, 36 warnings.\n- `npx biome format`: exit 0. A later run failed with \"npm error could not determine executable to run\"; `npm run -s format:check` then passed (1066 files).\n- Targeted vitest (collab, journal, bundler, docs-integrations): 9 files, 126 tests passed.\n- Whole suite, shard 1/2: 154 files, 1576 tests passed. Shard 2/2: 154 files, 1614 tests passed.\n- Both builds (origin/main and the branch) with Collaboration on, then `node qa.mjs before` and `node qa.mjs after` against a stubbed bridge and fake realtime socket: no page errors. Scripts are in `/tmp/qa-kit/out/collab/collab-editing-notice/`. I removed the temporary origin/main worktree I made there.\n\n**Not run or not covered**\n- No Rust checks: no Rust changed. I used the existing `src-tauri/target` build and did not rebuild it.\n- Nothing was tested on macOS (WebKit), a phone device or the tiddly.app build.\n- `npm run test:scripts`, the supabase and publish suites, and the docs site build were not run.\n- Editors embedded elsewhere (for example dashboard tiles) are not marked with `data-editing-title`; I did not test them.\n- `src-tauri/target` shows as untracked in the worktree. It is the link and is not committed.\n- `claude/collab-collab-presence-state` also edits `presence.ts` and the same docs page, in different lines. I did not try merging the two.\n",
+  "review:collab-presence-rekey": {
+   "verdict": "pass",
+   "findings": [
+    {
+     "file": "src-tauri/src/sync_commands.rs",
+     "problem": "collab_seal_presence stays a synchronous command, so it runs on the main thread. If it overlaps the one allowed refetch in the now-async collab_open_presence, it waits on the sync mutex, which is held across the network requests, and the window stalls for that time. This is not new (both commands ran on the main thread before), and the refetch is now limited to once a minute per wiki. Making collab_seal_presence async too would remove this stall on the presence path.",
+     "evidence": "Temporary test in a copy of the branch: local stub with 300 ms per request, a forged open in one thread, with_wiki_crypto(seal) started 50 ms later in another. It printed SEAL_WAIT_MS=1173. Not tried in a real desktop window.",
+     "severity": "minor"
+    },
+    {
+     "file": "src-tauri/src/sync/session.rs",
+     "problem": "Trade-off of the limit: a real StaleKey from presence (key rotation or newly linked device) within 60 s of an earlier presence-triggered refetch is refused until the minute ends or a sync round refreshes the key, so that peer can be missing from presence for a while. The author's report says this, and it follows from the requested once-a-minute fix.",
+     "evidence": "forget_wiki_key_for_presence does nothing inside PRESENCE_REFRESH_MS; the branch test shows that further stale_key results inside the window make no requests. The delay seen in the UI was not measured.",
+     "severity": "minor"
+    }
+   ],
+   "checked": "Read git diff origin/main...claude/collab-collab-presence-rekey (session.rs, sync_commands.rs; commit 1b612e4f, no model names), presence.rs, wiki_crypto, SyncProvider.tsx and realtime.ts. All runs were in a copy under /tmp/qa-kit/out/collab/review-rekey with its own cargo target, which I deleted afterwards; no tracked file was edited. The worktree shows only the untracked src-tauri/target link.\n\nResults:\n- Call site reverted to forget_wiki_key, `cargo test --lib forged_presence`: FAILED, 24 != 8 (the right reason).\n- With the fix: 1 passed, then 30/30 repeated passes.\n- `cargo test --lib -- presence sync::` with proxy variables cleared: 183 passed.\n- `cargo fmt --check`: clean.\n- `cargo clippy --all-targets --all-features -- -D warnings`: finished; one manifest-level unused_dependencies warning (tauri-plugin-single-instance) in a file the branch does not touch.\n- Temporary seal-wait measurement: 1173 ms.\n\nChecked by reading: the stub only serves GETs for these fetches. The HTTP client is ureq, so the async command does not hit a blocking-client-inside-runtime panic. report() keeps its generation check, so async opens do not reorder peer lists. A forged entry that uses the minute's refetch still refreshes the key and signers for the other peers, so it does not permanently starve a real newcomer. web.rs and src/web show no presence command. web/docs/reference/plugins/tiddly-collab.md does not describe key refresh. No visible change, so no screenshots are needed.\n\nNot run: the app in Chromium or a real desktop window (Rust-only change that needs a signed-in realtime channel), the full `cargo test --lib`, the unit suite shards, tsc, lint, build:wiki, and a wasm32 check."
+  }
+ }
+}
