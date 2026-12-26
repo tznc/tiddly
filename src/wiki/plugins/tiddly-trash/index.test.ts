@@ -13,15 +13,15 @@ const code = buildSync({
   external: ["$:/core/modules/widgets/widget.js"],
 }).outputFiles[0].text;
 
-const openTrash = (notes: Record<string, { text: string; type?: string }>) => {
+const openTrash = (notes: Record<string, { text: string; title?: string; type?: string; trashedAt?: string }>) => {
   const { window } = new JSDOM("<div id=root></div>");
   vi.stubGlobal("window", window);
   vi.stubGlobal("CustomEvent", window.CustomEvent);
   vi.stubGlobal("document", window.document);
   const items = Object.fromEntries(
-    Object.entries(notes).map(([title, fields]) => [
+    Object.entries(notes).map(([title, { trashedAt = "2026-01-01T00:00:00.000Z", ...fields }]) => [
       title,
-      { fields: { title, ...fields }, trashedAt: "2026-01-01T00:00:00.000Z" },
+      { fields: { title, ...fields }, trashedAt },
     ]),
   );
   const tiddlers = new Map([["$:/TiddlyTrash", JSON.stringify({ version: 1, items })]]);
@@ -56,6 +56,7 @@ const openTrash = (notes: Record<string, { text: string; type?: string }>) => {
   new exports["tiddly-trash-manager"]().render(root, null);
   const search = () => root.querySelector("input[type=search]");
   return {
+    window,
     document: window.document,
     search,
     type: (value: string) => {
@@ -68,7 +69,7 @@ const openTrash = (notes: Record<string, { text: string; type?: string }>) => {
         .find((tr: Element) => tr.children[1].firstChild?.textContent === title)
         .querySelector("input")
         .click(),
-    click: (name: string) => root.querySelector(`button[aria-label="${name}"]`).click(),
+    click: (name: string, nth = 0) => root.querySelectorAll(`button[aria-label="${name}"]`)[nth].click(),
     ticked: () =>
       [...root.querySelectorAll("tbody tr")]
         .filter((tr: Element) => tr.querySelector("input")?.checked)
@@ -131,5 +132,32 @@ describe("search in Trash", () => {
     click("Restore “Note 3”");
     expect(search().hidden).toBe(true);
     expect(rows()).toHaveLength(9);
+  });
+});
+
+describe("two trashed notes with one title", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("calls the second one by its own name, and says when it was deleted before it goes", () => {
+    const { document, window, rows, click, text } = openTrash({
+      Plan: { text: "one", trashedAt: new Date(2025, 4, 18, 16, 40).toISOString() },
+      "Plan (from trash)": { title: "Plan", text: "two", trashedAt: new Date(2025, 4, 20, 9, 5).toISOString() },
+    });
+    expect(rows()).toEqual(["Plan", "Plan"]);
+    expect(text()).not.toContain("from trash");
+    expect(document.querySelectorAll('[aria-label*="from trash"]')).toHaveLength(0);
+
+    let request: { title: string; text: string } | undefined;
+    window.addEventListener("tiddly:confirm", (event: CustomEvent) => {
+      event.preventDefault();
+      request = event.detail.request;
+    });
+    const times = [...document.querySelectorAll("tbody td:nth-child(3)")].map((td) =>
+      td.textContent?.replace(/\s/g, " "),
+    );
+    expect(times).toEqual(["May 20, 2025, 9:05 AM", "May 18, 2025, 4:40 PM"]);
+    click("Delete “Plan” forever", 1);
+    expect(request?.title).toBe("Delete “Plan” forever?");
+    expect(request?.text.replace(/\s/g, " ")).toMatch(`Deleted ${times[1]}. You cannot restore notes that are deleted`);
   });
 });
