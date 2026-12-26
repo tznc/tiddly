@@ -20,7 +20,7 @@ import type * as EditorLib from "./editor-lib";
 import {
   EXCALIDRAW_TYPE,
   LIBRARY_TITLE,
-  linkToTitle,
+  linkTarget,
   parseLibrary,
   parseScene,
   readScene,
@@ -61,18 +61,31 @@ const navigateFromOverlay = (title: string) => {
 
 type SaveDrawingExport = NonNullable<ExportDrawingOptions["save"]>;
 
-/** The app bridge's native Save dialog, or undefined in a plain browser. */
-const nativeSave = (doc: Document): SaveDrawingExport | undefined => {
-  const win = doc.defaultView as
-    | (Window & { __TW_TAURI_BRIDGE__?: { save_drawing_export?: SaveDrawingExport } })
-    | null;
+type AppBridge = { save_drawing_export?: SaveDrawingExport; open_url?: (url: string) => void };
+
+/** The app's bridge, or undefined in a plain browser. */
+const appBridge = (doc: Document): AppBridge | undefined => {
+  const win = doc.defaultView as (Window & { __TW_TAURI_BRIDGE__?: AppBridge }) | null;
   let bridge = win?.__TW_TAURI_BRIDGE__;
   try {
     bridge ??= (win?.parent as typeof win)?.__TW_TAURI_BRIDGE__;
   } catch {
     // A cross-origin parent is not the app shell.
   }
-  return bridge?.save_drawing_export;
+  return bridge;
+};
+
+/** Follows a link on a shape. The frame itself never navigates, so the caller prevents the default. */
+const followLink = (doc: Document, link: string | null, openNote: (title: string) => void): void => {
+  const target = linkTarget(link, (title) => Boolean($tw.wiki.getTiddler(title)));
+  if (!target) return;
+  if ("title" in target) return openNote(target.title);
+  const url = new URL(target.url);
+  // A link to a shape in this app points at the app's own page, which is nothing to open outside.
+  if (url.host === doc.defaultView?.location.host && url.searchParams.has("element")) return;
+  const open = appBridge(doc)?.open_url;
+  if (open) open(target.url);
+  else doc.defaultView?.open(target.url, "_blank", "noopener");
 };
 
 let closeOpenEditor: (() => void) | null = null;
@@ -101,7 +114,25 @@ const openEditor = (doc: Document, title: string): void => {
   });
   window.addEventListener(SAVE_NOW_EVENT, session.flush);
   $tw.wiki.addEventListener("change", session.sync);
+  const openLink = (link: string | null) =>
+    followLink(doc, link, (target) => {
+      close();
+      navigateFromOverlay(target);
+    });
+  // Links in the editor and in its dialogs, which Excalidraw puts on the body. The listener is on the
+  // document so that it runs after Excalidraw's own, which prevents the default when it opens a link.
+  const onAnchor = (event: Event) => {
+    const anchor = (event.target as Element).closest?.("a");
+    if (!anchor?.closest(".tiddly-excalidraw-overlay, .excalidraw-modal-container")) return;
+    const handled = event.defaultPrevented;
+    event.preventDefault();
+    if (!handled && event.type === "click") openLink(anchor.getAttribute("href"));
+  };
+  doc.addEventListener("click", onAnchor);
+  doc.addEventListener("auxclick", onAnchor);
   const close = () => {
+    doc.removeEventListener("click", onAnchor);
+    doc.removeEventListener("auxclick", onAnchor);
     window.removeEventListener(SAVE_NOW_EVENT, session.flush);
     session.flush();
     $tw.wiki.removeEventListener("change", session.sync);
@@ -133,14 +164,11 @@ const openEditor = (doc: Document, title: string): void => {
             png: (current) => lib.renderPng(current, false),
             svg: async (current) => (await lib.renderSvg(current, false)).outerHTML,
           },
-          save: nativeSave(doc),
+          save: appBridge(doc)?.save_drawing_export,
           download: browserDownload(doc),
         }).catch((error: Error) => console.error("[tiddly-excalidraw] export failed:", error));
       },
-      onOpenTiddler: (target) => {
-        close();
-        navigateFromOverlay(target);
-      },
+      onOpenLink: openLink,
       onClose: close,
       onError: (error) => {
         console.error("[tiddly-excalidraw] editor failed:", error);
@@ -199,6 +227,10 @@ class ExcalidrawWidget extends BaseWidget {
       openedFrom = container.closest<HTMLElement>(".tc-tiddler-frame");
       this.onClick(event);
     });
+    // A middle click would open the link in a new window.
+    container.addEventListener("auxclick", (event) => {
+      if ((event.target as Element).closest("a")) event.preventDefault();
+    });
     parent.insertBefore(container, nextSibling);
     this.domNodes.push(container);
     this.container = container;
@@ -253,11 +285,13 @@ class ExcalidrawWidget extends BaseWidget {
     const target = event.target as Element;
     const anchor = target.closest("a");
     if (anchor) {
-      const title = linkToTitle(anchor.getAttribute("href") ?? anchor.getAttribute("xlink:href"));
-      if (title) {
-        event.preventDefault();
-        this.dispatchEvent({ type: "tm-navigate", navigateTo: title, navigateFromTitle: this.title });
-      }
+      event.preventDefault();
+      // As for the Edit button below: a block around the drawing must not open for editing too.
+      event.stopPropagation();
+      const link = anchor.getAttribute("href") ?? anchor.getAttribute("xlink:href");
+      followLink(target.ownerDocument, link, (title) =>
+        this.dispatchEvent({ type: "tm-navigate", navigateTo: title, navigateFromTitle: this.title }),
+      );
       return;
     }
     const opensEditor = target.closest(".tiddly-excalidraw-edit, .tiddly-excalidraw-empty");

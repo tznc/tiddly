@@ -104,7 +104,9 @@ pub(crate) fn indexable_text(fields: &TwFields) -> String {
             .and_then(|link| link.strip_prefix('#'))
             .filter(|title| !title.is_empty())
         {
-            parts.push(format!("[[{}]]", percent_decode(title)));
+            // Excalidraw stores a double quote in a link as `&quot;`.
+            let title = percent_decode(&title.replace("&quot;", "\""));
+            parts.push(format!("[[{title}]]"));
         }
         if let Some(words) = field("originalText")
             .or_else(|| field("text"))
@@ -270,6 +272,7 @@ mod tests {
         {"id":"r","type":"rectangle","strokeColor":"#1971c2","link":"#Sleep notes"},
         {"id":"u","type":"rectangle","link":"#A%20%25%20B"},
         {"id":"w","type":"rectangle","link":"https://example.com"},
+        {"id":"q","type":"rectangle","link":"#Say &quot;hi&quot; %26quot;"},
         {"id":"a","type":"arrow","points":[[0,0],[90,0]]},
         {"id":"t","type":"text","text":"Hippocampus →\nCortex","originalText":"Hippocampus → Cortex"},
         {"id":"f","type":"frame","name":"Memory"},
@@ -283,7 +286,7 @@ mod tests {
         fields.insert("text".into(), INDEX_SCENE.into());
         assert_eq!(
             indexable_text(&fields),
-            "[[Sleep notes]]\n[[A % B]]\nHippocampus → Cortex\nMemory"
+            "[[Sleep notes]]\n[[A % B]]\n[[Say \"hi\" &quot;]]\nHippocampus → Cortex\nMemory"
         );
     }
 
