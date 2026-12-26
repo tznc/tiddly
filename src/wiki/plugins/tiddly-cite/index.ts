@@ -7,7 +7,7 @@
 import type { CiteItem, TauriBridge } from "../../bridge";
 import type { TwRequire } from "../lib/tw-widget";
 import { citeBridge } from "./bridge";
-import { STYLE_CONFIG } from "./config";
+import { LIBRARY_STATE, STYLE_CONFIG } from "./config";
 import { cachedIntext, savedReferences } from "./references";
 import { createCiteQueue } from "./render-queue";
 import { safeCiteHtml } from "./safe-html";
@@ -38,6 +38,8 @@ const queueFor = (api: CiteBridge, style: string, field: FieldReader) => {
 };
 
 class CiteWidget extends BaseWidget {
+  private span?: HTMLSpanElement;
+
   render(parent: Element, nextSibling: Element | null): void {
     this.parentDomNode = parent;
     this.computeAttributes();
@@ -48,7 +50,12 @@ class CiteWidget extends BaseWidget {
     span.textContent = source;
     parent.insertBefore(span, nextSibling);
     this.domNodes.push(span);
+    this.span = span;
+    this.format(span, source);
+  }
 
+  /** Fills the span, or fills it again in place: its old text stays until the new one arrives. */
+  private format(span: HTMLSpanElement, source: string): void {
     const api = citeBridge();
     let items: CiteItem[];
     try {
@@ -74,6 +81,8 @@ class CiteWidget extends BaseWidget {
     queueFor(api as CiteBridge, style, field)
       .request(this.getVariable("currentTiddler"), items)
       .then(({ html, missing, warning }) => {
+        span.className = "tiddly-cite";
+        span.removeAttribute("title");
         if (warning) {
           span.classList.add("tiddly-cite-saved");
           span.title = warning;
@@ -82,7 +91,10 @@ class CiteWidget extends BaseWidget {
           span.classList.add("tiddly-cite-missing");
           span.title = `Not in your library: ${missing.join(", ")}`;
           // A bare @word that is not a citation key stays plain text.
-          if (items.length === 1 && items[0].authorInText) return;
+          if (items.length === 1 && items[0].authorInText) {
+            span.textContent = source;
+            return;
+          }
         }
         span.replaceChildren(...safeCiteHtml(html));
       })
@@ -96,6 +108,10 @@ class CiteWidget extends BaseWidget {
     const changedAttributes = this.computeAttributes();
     if (changedTiddlers[STYLE_CONFIG] || changedAttributes.source || changedAttributes.items) {
       this.refreshSelf();
+      return true;
+    }
+    if (changedTiddlers[LIBRARY_STATE] && this.span) {
+      this.format(this.span, this.getAttribute("source", ""));
       return true;
     }
     return false;

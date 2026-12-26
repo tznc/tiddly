@@ -10,7 +10,7 @@ import { bibliographyGroups, cachedEntries } from "./bibliography";
 import { savedReferences } from "./references";
 import { citeBridge } from "./bridge";
 import { safeCiteHtml } from "./safe-html";
-import { STYLE_CONFIG } from "./config";
+import { LIBRARY_STATE, STYLE_CONFIG } from "./config";
 
 declare const $tw: { browser: boolean };
 declare const require: TwRequire;
@@ -26,6 +26,7 @@ const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 
 class BibliographyWidget extends BaseWidget {
   private titles: string[] = [];
+  private reload?: () => Promise<void>;
 
   render(parent: Element, nextSibling: Element | null): void {
     this.parentDomNode = parent;
@@ -70,17 +71,16 @@ class BibliographyWidget extends BaseWidget {
       return;
     }
     const style = (wiki.getTiddlerText(STYLE_CONFIG, "") ?? "").trim();
-    api
-      .cite_render(
+    this.reload = () =>
+      api.cite_render!(
         groups,
         style || undefined,
         savedReferences(
           groups.flat().map((item) => item.key),
           (title) => wiki.getTiddler(title)?.fields["cite-csl"] as string | undefined,
         ),
-      )
-      .then(({ bibliography }) => show(bibliography.map((entry) => entry.html)))
-      .catch(showCached);
+      ).then(({ bibliography }) => show(bibliography.map((entry) => entry.html)));
+    this.reload().catch(showCached);
   }
 
   refresh(changedTiddlers: Record<string, boolean>): boolean {
@@ -94,6 +94,8 @@ class BibliographyWidget extends BaseWidget {
       this.refreshSelf();
       return true;
     }
+    // In place: a list that empties while it loads would move the page on each window focus.
+    if (changedTiddlers[LIBRARY_STATE]) void this.reload?.().catch(() => undefined);
     return false;
   }
 }

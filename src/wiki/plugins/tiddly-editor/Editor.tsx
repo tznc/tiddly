@@ -68,7 +68,10 @@ import { EmbedBlock } from "./markdown-embed";
 import { selectTitle } from "./title-editor";
 
 declare const $tw: UnwrittenNoteTw & {
-  wiki: { parseText(type: string, text: string, options?: { parseAsInline: boolean }): { tree: ParseNode[] } };
+  wiki: {
+    isShadowTiddler?(title: string): boolean;
+    parseText(type: string, text: string, options?: { parseAsInline: boolean }): { tree: ParseNode[] };
+  };
 };
 
 type Tiddler = {
@@ -575,6 +578,12 @@ const SelectedDividers = Extension.create({
   ],
 });
 
+/** None while Citations is off: the plugin then has no settings dialog and nothing formats the rendered note. */
+const citationExtensions = (): Extensions =>
+  typeof $tw !== "undefined" && $tw.wiki.isShadowTiddler?.("$:/plugins/tiddly-cite/cite.js")
+    ? [createCitationExtension(), createCitationChipsExtension()]
+    : [];
+
 export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensions => {
   const org = orgParts(tiddlerTitle);
   return markdown
@@ -596,8 +605,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         TitleKey,
         createSlashExtension([...SLASH_ITEMS, ...org.slashItems]),
         ...org.shortcuts,
-        createCitationExtension(),
-        createCitationChipsExtension(),
+        ...citationExtensions(),
         EmbedChips,
         KeepTab,
       ]
@@ -618,8 +626,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         TitleKey,
         createSlashExtension([...WIKITEXT_SLASH_ITEMS, ...org.slashItems]),
         ...org.shortcuts,
-        createCitationExtension(),
-        createCitationChipsExtension(),
+        ...citationExtensions(),
         EmbedChips,
         KeepTab,
       ];

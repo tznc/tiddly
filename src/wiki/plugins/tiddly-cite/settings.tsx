@@ -10,7 +10,7 @@ import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
 import { Switch } from "../components/ui/switch";
-import { AUTO_BIBLIOGRAPHY_CONFIG, STYLE_CONFIG } from "./config";
+import { AUTO_BIBLIOGRAPHY_CONFIG, LIBRARY_STATE, STYLE_CONFIG } from "./config";
 
 export type CiteSettingsApi = Pick<
   TauriBridge,
@@ -91,6 +91,7 @@ export function CitationSettingsDialog({
       (next) => {
         setSources(next);
         setError(null);
+        wiki.setText(LIBRARY_STATE, String(Date.now()));
       },
       (reason: unknown) => setError(String(reason)),
     );

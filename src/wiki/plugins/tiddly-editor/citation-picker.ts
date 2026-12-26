@@ -9,8 +9,13 @@ import { PluginKey } from "@tiptap/pm/state";
 import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
 
 import type { TauriBridge } from "../../bridge";
-import { OPEN_SETTINGS_EVENT } from "../tiddly-cite/config";
+import { LIBRARY_STATE, OPEN_SETTINGS_EVENT } from "../tiddly-cite/config";
 import { menuRowClass } from "./menu-row";
+
+declare const $tw: {
+  wiki: { addTiddler(tiddler: unknown): void };
+  Tiddler: new (fields: Record<string, unknown>) => unknown;
+};
 
 export type PickerItem = { id: string; [field: string]: unknown };
 
@@ -138,6 +143,7 @@ const runEntry = async (api: CiteBridge, editor: TiptapEditor, range: Range, ent
   if (entry.kind === "enable-zotero") {
     // Leave the typed text alone: the next keystroke searches Zotero.
     await api.cite_add_source?.(ZOTERO_SOURCE);
+    $tw.wiki.addTiddler(new $tw.Tiddler({ title: LIBRARY_STATE, text: String(Date.now()) }));
     editor.commands.focus();
   }
 };
