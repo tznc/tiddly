@@ -3,6 +3,7 @@
  * `/priority` and Mod-Shift-T. They edit the tiddler's fields, never its body.
  */
 import { Extension, type Editor as TiptapEditor } from "@tiptap/core";
+import { CalendarClock, CalendarDays, Flag, SquareCheck } from "lucide";
 
 import type { FieldPatch, Fields, TodoSequence } from "../tiddly-org/org-core";
 import {
@@ -103,8 +104,10 @@ export const orgSlashItems = (title: string) => {
     deadline: "Deadline",
     priority: "Priority",
   };
+  const icons = { todo: SquareCheck, schedule: CalendarDays, deadline: CalendarClock, priority: Flag };
   return ORG_SLASH_IDS.map((id) => ({
     id,
+    icon: icons[id],
     title: titles[id],
     run: (editor: TiptapEditor, range: { from: number; to: number }) => {
       editor.chain().focus().deleteRange(range).run();

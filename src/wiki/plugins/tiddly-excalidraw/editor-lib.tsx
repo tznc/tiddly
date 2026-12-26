@@ -4,11 +4,12 @@
  */
 import { Excalidraw, exportToBlob, exportToSvg, MainMenu, restoreElements } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import type { LibraryItems } from "@excalidraw/excalidraw/types";
 import { createRoot } from "react-dom/client";
 import excalidrawCss from "tiddly-excalidraw-css";
 import { useCloseButton } from "./drawing-close";
+import { EditorBoundary } from "./editor-boundary";
 import { type LibraryItem, linkToTitle, type Scene } from "./excalidraw-core";
 
 const STYLE_ID = "tiddly-excalidraw-css";
@@ -56,6 +57,7 @@ export interface EditorProps {
   onOpenTiddler(title: string): void;
   onExport(format: "png" | "svg", scene: Scene): void;
   onClose(): void;
+  onError(error: Error): void;
 }
 
 const DrawingEditor = ({
@@ -67,7 +69,10 @@ const DrawingEditor = ({
   onOpenTiddler,
   onExport,
   onClose,
-}: EditorProps) => {
+}: Omit<EditorProps, "onError">) => {
+  // Excalidraw loads the scene asynchronously, where a throw leaves "Loading scene..." up for good.
+  // Restoring it here first puts that error in front of the boundary.
+  useState(() => restoreElements(scene.elements as unknown as RestoreInput, null, { repairBindings: true }));
   const api = useRef<ExcalidrawImperativeAPI | null>(null);
   const closeButton = useCloseButton({ api, onClose });
   const exportCurrent = (format: "png" | "svg") => {
@@ -121,6 +126,10 @@ const DrawingEditor = ({
 export const mountEditor = (container: HTMLElement, props: EditorProps): (() => void) => {
   injectCss(container.ownerDocument);
   const root = createRoot(container);
-  root.render(<DrawingEditor {...props} />);
+  root.render(
+    <EditorBoundary onError={props.onError}>
+      <DrawingEditor {...props} />
+    </EditorBoundary>,
+  );
   return () => root.unmount();
 };

@@ -81,6 +81,7 @@ pub(crate) fn indexable_text(fields: &TwFields) -> String {
     if !is_excalidraw_type(fields) {
         return text.to_string();
     }
+    let text = text.trim_start_matches('\u{feff}');
     let Ok(scene) = serde_json::from_str::<serde_json::Value>(text) else {
         return String::new();
     };
@@ -296,6 +297,10 @@ mod tests {
         broken.insert("type".into(), EXCALIDRAW_TYPE.into());
         broken.insert("text".into(), "not json".into());
         assert_eq!(indexable_text(&broken), "");
+        let mut bom = TwFields::new();
+        bom.insert("type".into(), EXCALIDRAW_TYPE.into());
+        bom.insert("text".into(), format!("\u{feff}{INDEX_SCENE}"));
+        assert!(indexable_text(&bom).starts_with("[[Sleep notes]]"));
     }
 
     #[test]
