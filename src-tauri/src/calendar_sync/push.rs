@@ -1,9 +1,11 @@
 //! The second half of a round: sends what notes changed since both sides last agreed.
 
+use std::collections::BTreeSet;
+
 use rusqlite::Connection;
 
-use super::event::{EventData, UID};
-use super::round::{absorb, ask_first, create_key, field, is_past, local_event, shelve};
+use super::event::{EventData, MARK, SOURCE, UID};
+use super::round::*;
 use super::sides::*;
 use super::store::{self, Calendar, Link};
 use crate::app_core::AppResult;
@@ -39,6 +41,7 @@ enum Push {
         event: EventData,
     },
     Update {
+        /// With the title that the note had when it was read.
         link: Link,
         event: EventData,
     },
@@ -47,10 +50,12 @@ enum Push {
 
 fn plan_pushes(
     calendar: &Calendar,
-    notes: &dyn Notes,
+    notes: &mut dyn Notes,
     connection: &Connection,
+    report: &mut Report,
 ) -> AppResult<Vec<Push>> {
     let links = store::links(connection, calendar.id)?;
+    let uids: BTreeSet<String> = links.iter().map(|link| link.uid.clone()).collect();
     let mut shelf = shelve(calendar, notes, &links);
     let mut pushes = Vec::new();
     for link in links {
@@ -58,17 +63,32 @@ fn plan_pushes(
             None => pushes.push(Push::Delete(link)),
             Some(note) => {
                 if let Some(event) = local_event(&note, Some(&link)).filter(|e| *e != link.base) {
+                    let title = note.title;
+                    let link = Link { title, ..link };
                     pushes.push(Push::Update { link, event });
                 }
             }
         }
     }
-    for note in shelf.others {
+    for mut note in shelf.others {
         // An old note can be of an event that the calendar has, but that no import returns.
-        if let Some(event) = local_event(&note, None).filter(|event| !is_past(event)) {
+        let Some(event) = local_event(&note, None).filter(|event| !is_past(event)) else {
+            continue;
+        };
+        let uid = field(&note, UID);
+        if uids.contains(uid) {
+            let problem = "this note is a copy. To send it, remove its calendar-uid field.";
+            report.problems.push(format!("{}: {problem}", note.title));
+        } else if uid.is_empty() || field(&note, MARK) != mark(calendar) {
             let key = create_key(calendar, &note);
+            if uid.is_empty() {
+                // Finds the note again if it is renamed while the event is sent.
+                note.fields.insert(UID.into(), note_uid(&note));
+                notes.save(&note.title, note.fields.clone())?;
+            }
             pushes.push(Push::Create { note, key, event });
         }
+        // The calendar deleted the event of any other note.
     }
     Ok(pushes)
 }
@@ -87,7 +107,13 @@ fn push_one(
                 Ok(()) | Err(RemoteError::Gone) => {}
                 Err(error) => return Err(error.into()),
             }
-            local.step(&mut |_, connection| {
+            local.step(&mut |notes, connection| {
+                // The note can still exist, under another calendar.
+                for note in notes.events() {
+                    if field(&note, UID) == link.uid && field(&note, SOURCE) != calendar.name {
+                        unmark(notes, &note)?;
+                    }
+                }
                 store::drop_link(connection, calendar.id, &link.remote_id)
             })?;
             return Ok(());
@@ -145,7 +171,7 @@ pub(super) fn push(
     let (mut pushes, mut linked) = (Vec::new(), 0);
     local.step(&mut |notes, connection| {
         linked = store::links(connection, calendar.id)?.len();
-        pushes = plan_pushes(calendar, notes, connection)?;
+        pushes = plan_pushes(calendar, notes, connection, report)?;
         Ok(())
     })?;
     let deletes = pushes.iter().filter(|p| matches!(p, Push::Delete(_)));

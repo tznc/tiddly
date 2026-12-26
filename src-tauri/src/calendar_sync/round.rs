@@ -1,12 +1,12 @@
 //! One sync round of one linked calendar.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Duration, Utc};
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
-use super::event::{merge, note_title, EventData, SOURCE, UID};
+use super::event::{is_title_for, merge, note_title, EventData, MARK, SOURCE, UID};
 use super::push;
 use super::sides::*;
 use super::store::{self, Calendar, Link};
@@ -46,15 +46,37 @@ pub(super) fn field<'a>(note: &'a Note, name: &str) -> &'a str {
         .unwrap_or_default()
 }
 
-/// The same on each device that has the note, so two devices create one event.
-pub(super) fn create_key(calendar: &Calendar, note: &Note) -> String {
-    let parts = [
-        &calendar.remote_id,
-        field(note, UID),
-        field(note, "created"),
-    ];
+fn digest(parts: &[&str]) -> String {
     let digest = Sha256::digest(parts.join("\n"));
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The note's uid. A note written by hand has none: it gets the same one on each device.
+pub(super) fn note_uid(note: &Note) -> String {
+    match field(note, UID) {
+        "" => digest(&[&note.title, field(note, "created")]),
+        uid => uid.to_string(),
+    }
+}
+
+/// The same on each device that has the note, so two devices create one event.
+pub(super) fn create_key(calendar: &Calendar, note: &Note) -> String {
+    let uid = note_uid(note);
+    digest(&[&calendar.remote_id, &uid, field(note, "created")])
+}
+
+/// The value of [`MARK`] on the notes of this calendar's events.
+pub(super) fn mark(calendar: &Calendar) -> String {
+    digest(&[&calendar.remote_id])[..16].to_string()
+}
+
+/// Lets a note whose event is gone be sent as a new one.
+pub(super) fn unmark(notes: &mut dyn Notes, note: &Note) -> AppResult<()> {
+    let mut fields = note.fields.clone();
+    match fields.remove(MARK) {
+        Some(_) => notes.save(&note.title, fields),
+        None => Ok(()),
+    }
 }
 
 /// This calendar's notes, split into those of a link and the others.
@@ -97,11 +119,19 @@ pub(super) fn local_event(note: &Note, link: Option<&Link>) -> Option<EventData>
     Some(event)
 }
 
-fn free_title(notes: &dyn Notes, summary: &str) -> String {
+/// A title for the note of the event `uid`. A note of the same event can have it already, if an
+/// earlier rename stopped after its first half.
+fn free_title(calendar: &Calendar, notes: &dyn Notes, summary: &str, uid: &str) -> String {
+    let own: BTreeSet<String> = notes
+        .events()
+        .into_iter()
+        .filter(|note| field(note, UID) == uid && field(note, SOURCE) == calendar.name)
+        .map(|note| note.title)
+        .collect();
     let base = note_title(summary);
     let mut title = base.clone();
     let mut number = 2;
-    while notes.exists(&title) {
+    while notes.exists(&title) && !own.contains(&title) {
         title = format!("{base} ({number})");
         number += 1;
     }
@@ -123,32 +153,46 @@ pub(super) fn absorb(
     } else {
         &remote.uid
     };
-    let title = match note {
+    let (title, given) = match note {
         None => {
-            let title = free_title(notes, &data.title);
-            notes.save(&title, data.new_note(uid, &calendar.name))?;
-            title
+            let title = free_title(calendar, notes, &data.title, uid);
+            let mut fields = data.new_note(uid, &calendar.name);
+            fields.insert(MARK.into(), mark(calendar));
+            notes.save(&title, fields)?;
+            (title, true)
         }
         Some(note) => {
             // A note whose start cannot be read has no edit to keep.
-            let local = local_event(note, base).unwrap_or_else(|| data.clone());
+            let mut local = local_event(note, base).unwrap_or_else(|| data.clone());
+            // Another device can have named this note already.
+            let untouched = base.is_some_and(|link| link.title == note.title);
+            if !untouched && is_title_for(&note.title, &data.title) {
+                local.title = data.title.clone();
+            }
             // Without an agreed copy the remote event stands.
             let merged = merge(base.map_or(&local, |link| &link.base), &local, &data);
             let mut fields = note.fields.clone();
             merged.write_to(&mut fields);
             fields.insert(UID.into(), uid.clone());
-            if merged.title != local.title {
-                let title = free_title(notes, &merged.title);
+            fields.insert(MARK.into(), mark(calendar));
+            let title = match merged.title == local.title || note_title(&merged.title) == note.title
+            {
+                true => note.title.clone(),
+                false => free_title(calendar, notes, &merged.title, uid),
+            };
+            if title != note.title || fields != note.fields {
                 notes.save(&title, fields)?;
-                notes.delete(&note.title)?;
-                title
-            } else {
-                if fields != note.fields {
-                    notes.save(&note.title, fields)?;
-                }
-                note.title.clone()
             }
+            if title != note.title {
+                notes.delete(&note.title)?;
+            }
+            (title, merged.title == data.title)
         }
+    };
+    // The user's own new title is not the one that sync gave: it still has to be sent.
+    let title = match base {
+        Some(link) if !given => link.title.clone(),
+        _ => title,
     };
     let link = Link {
         uid: uid.clone(),
@@ -200,6 +244,8 @@ fn pull_one(
                 // An edited note is kept, and the push makes its event again.
                 if local_event(note, Some(link)).as_ref() == Some(&link.base) {
                     notes.delete(&note.title)?;
+                } else {
+                    unmark(notes, note)?;
                 }
             }
             store::drop_link(connection, calendar.id, &id)?;
@@ -221,6 +267,45 @@ pub(super) fn ask_first(
         true => Err(RoundError::ManyDeletes(deletes)),
         false => Ok(()),
     }
+}
+
+/// Moves the link of an event that is gone to an event with the same uid: a provider can give an
+/// event a new id.
+fn follow_moves(
+    calendar: &Calendar,
+    connection: &Connection,
+    changes: &mut Vec<Change>,
+) -> AppResult<()> {
+    let links = store::links(connection, calendar.id)?;
+    let mut gone: BTreeSet<String> = changes
+        .iter()
+        .filter_map(|change| match change {
+            Change::Gone(id) => Some(id.clone()),
+            Change::Saved(_) => None,
+        })
+        .collect();
+    for change in changes.iter() {
+        let Change::Saved(remote) = change else {
+            continue;
+        };
+        if links.iter().any(|link| link.remote_id == remote.id) {
+            continue;
+        }
+        let old = links
+            .iter()
+            .find(|link| link.uid == remote.uid && gone.contains(&link.remote_id));
+        if let Some(old) = old {
+            let link = Link {
+                remote_id: remote.id.clone(),
+                ..old.clone()
+            };
+            store::drop_link(connection, calendar.id, &old.remote_id)?;
+            store::put_link(connection, calendar.id, &link)?;
+            gone.remove(&old.remote_id);
+        }
+    }
+    changes.retain(|change| !matches!(change, Change::Gone(id) if !gone.contains(id)));
+    Ok(())
 }
 
 /// Runs one round. `agreed` is what the user allowed after a [`RoundError::ManyDeletes`].
@@ -251,8 +336,15 @@ pub(crate) fn run_round(
             });
         }
     }
+    for change in &mut changes {
+        match change {
+            Change::Saved(event) if event.uid.is_empty() => event.uid = event.id.clone(),
+            _ => {}
+        }
+    }
     let mut gone = 0;
     local.step(&mut |notes, connection| {
+        follow_moves(calendar, connection, &mut changes)?;
         let shelf = shelve(calendar, notes, &store::links(connection, calendar.id)?);
         // An event whose note is gone too is already deleted on both sides.
         let deletes = |c: &&Change| matches!(c, Change::Gone(id) if shelf.linked.contains_key(id));
