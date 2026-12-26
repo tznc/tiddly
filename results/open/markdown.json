@@ -1,0 +1,87 @@
+{
+ "note": "Reworked after these reviews; the rework was not reviewed again.",
+ "branches": {
+  "lost-text": "claude/fix-markdown-editor-lost-text",
+  "note-links": "claude/fix-markdown-note-links"
+ },
+ "reviews": {
+  "lost-text": {
+   "verdict": "needs_changes",
+   "findings": [
+    {
+     "file": "src/wiki/plugins/tiddly-editor/markdown-serialize.ts",
+     "problem": "REGRESSION, garbles text. The `__` fix in State.esc (`/(?<=\\\\_)_|_(?=\\\\_)/g`) also matches an underscore that super.esc already escaped, when another `\\_` follows it. It writes `\\\\_`, so a literal backslash appears in the user's text. Fix idea: consume escaped pairs first, e.g. replace /\\\\.|_/g and add a backslash only to a bare `_`. Add these inputs to CASES.",
+     "evidence": "Paragraph typed `__ and __`. origin/main saves `\\_\\_ and \\_\\_`, reads `__ and __`. Branch saves (raw characters) `\\\\_\\_ and \\\\_\\_`, reads `\\_ and \\_`. `blanks: __ , __`: main correct, branch reads `blanks: \\_ , \\_`. `__]__`: main correct, branch reads `\\_]\\_`. The random run found the same with `(__]__!...` in a task item.",
+     "severity": "blocks_merge"
+    },
+    {
+     "file": "src/wiki/plugins/tiddly-editor/markdown-serialize.ts",
+     "problem": "`ran(source, found)` counts the serializer's own `&lt;`/`&gt;` (every typed `<`/`>`) and text inside code spans and blocks as 'the note already ran it'. So a typed `&lt;`, `{{T}}` or `^^x^^` is not escaped in such a note. A literal `&lt;` that the branch itself escaped loses the escape on the next open, and the note then opens as source. main saves the literal unescaped, so it opens as a rich note there. The brief says a note must never open as source because of this. Fix idea: never apply `ran` to entities (a parsed text node holding `&lt;` is always literal), and strip code from `source` before the other checks. The `:` definition test also matches lines inside code blocks.",
+     "evidence": "(a) Open `a &lt; b` (shows a < b), type ` type &lt; here`: branch and main both save `a &lt; b type &lt; here`, which TiddlyWiki shows as `a < b type < here`. A listed case is still not fixed. (b) Type `write &lt; for <`: the branch saves `write \\&lt; for &lt;`. Reopened, readRichNote is undefined (opens as source), and the resave is `write &lt; for &lt;`, so the escape is lost. main opens its own saved text rich. (c) Open `Run `{{T}}`.` and type ` Write {{T}} to transclude`: saved unescaped, TiddlyWiki shows `Write  to transclude` (words gone), same on main. (d) `x^^2^^` in code plus typed x^^2^^: the branch saves the typed one as `x\\^\\^2\\^\\^`, and the note then opens as source. main's saved text opens rich. (e) Code block `: y` plus typed `: x` after a break: the branch saves `\\: x`, and the note then opens as source.",
+     "severity": "blocks_merge"
+    },
+    {
+     "file": "src/wiki/plugins/tiddly-editor/markdown-serialize.ts",
+     "problem": "REGRESSION: an existing note that nobody edited, with a literal no-break space (U+00A0, common in text pasted from web pages) at the start of a paragraph or list item, now opens as source. escapeLineStart turns it into `&nbsp;`, which makes TiddlyWiki's reading differ, so readsTheSame fails.",
+     "evidence": "readRichNote with the same probe on an origin/main export and on the branch. `\\u00a0Indented with a pasted no-break space`: main rich=true, saves unchanged; branch rich=false, saves `&nbsp;Indented...`. `Intro\\n\\n\\u00a0\\u00a0pasted paragraph`: main true, branch false. `- \\u00a0item`: main true, branch false.",
+     "severity": "blocks_merge"
+    },
+    {
+     "file": "src/wiki/plugins/tiddly-editor/markdown-serialize.ts",
+     "problem": "An empty item with a list in it is still broken when it is nested under an item that has text: the text becomes a level 2 heading. The bytes are the same as on main, so this is not a regression, but the listed case is only fixed at top level or after a paragraph. A plain nested empty item does the same.",
+     "evidence": "ul(li(p('a'), ul(li(p(), ul(li(p('c'))))))) saves `- a\\n  - \\n    - c` on both, and reads back as empty item, heading 'a', list 'c'. `- a\\n  - ` also reads 'a' as a heading on both.",
+     "severity": "minor"
+    },
+    {
+     "file": "src/wiki/plugins/tiddly-editor/markdown-serialize.ts",
+     "problem": "A table delimiter typed after Shift+Enter is not escaped and becomes a table. Same as main.",
+     "evidence": "Paragraph `a | b`, break, `---|---` saves `a | b\\\\\\n---|---` on both and reopens as a table with header cells `a` and `b\\`; the `---|---` text is gone.",
+     "severity": "minor"
+    },
+    {
+     "file": "src/wiki/plugins/tiddly-editor/markdown-serialize.ts",
+     "problem": "The code fence grows even when not needed, so a note that needs no escape changes bytes on its first edit. A line with an info string such as ```js cannot close a fence.",
+     "evidence": "Source \"```\\n```js\\n```\": main saves it unchanged, branch saves \"````\\n```js\\n````\". It still reads the same.",
+     "severity": "minor"
+    }
+   ],
+   "checked": "All runs were in /tmp/claude-0/s/774833254494/scratchpad/wt/mdtext, with node_modules and src-tauri/target symlinked. Both links, my zz-*.test.ts files and my temp folder (which held a `git archive` export of origin/main) are removed; `git status` is clean. Nothing was committed or pushed.\n- `vitest run src/wiki/plugins/tiddly-editor/markdown-serialize.test.ts`: 61/61 pass on the branch.\n- Same test file on the origin/main export, with a no-op keepEmptyItems stub: 40 failed, 21 passed. The tests do fail without the change.\n- `vitest run src/wiki/plugins/tiddly-editor --maxWorkers=2`: 24 files, 613/613 pass (run after removing my review test).\n- `tsc --noEmit`: exit 0.\n- `npm ls prosemirror-markdown`: 1.13.5, one copy. The lockfile change is the one root line. I did not run `npm ci`.\n- Random documents (old = branch extensions without LosslessMarkdown plus main's keepWikiLinks regex): three seeds, time-capped, 780 documents (210, 293, 277), no crashes. One round-trip regression, which is the `__` bug. The branch round-trips far more documents than old (80 vs 41, 117 vs 74, 121 vs 81). The generator hits many cases outside this scope, so these are not pass rates.\n- Targeted probes: run on both the branch and the main export for the `__` and readRichNote findings; the other probes compared old and new serializer inside the branch.\n- Unedited notes: 160 tracked .md/.mdx files, old vs new save output, 0 differences. This corpus has no cases like the no-break space one.\n- Screenshots opened: before and after match the description. The gap between the two lists is barely visible, as the author said. I did not retake them.\n- Not run: the whole test suite (so I did not check the author's tiddly-dashboard failure), lint and format tools, `build:wiki`, the real app, the Rust/disk path, and conflicts with claude/editor-table-line-breaks."
+  },
+  "note-links": {
+   "verdict": "needs_changes",
+   "findings": [
+    {
+     "file": "src/wiki/plugins/tiddly-editor/link-relinker.ts",
+     "problem": "Renaming an image note with parentheses in its name leaves its picture broken. MARKDOWN_PARTS takes only `<...>` or `[^()<\\s]+` as a target, but NoteImage writes `![p](Screenshot%20\\(2\\).png)`, and a hand-written `![m](Shot%20(2).png)` also fails to match. Image targets are not in the safety check, so nothing notices. The image rewrite also uses encodeURIComponent, which does not encode `(` or `)`. So a rename TO `Plan (2).png` writes a form that the next rename misses, and a rename to `2) Plan.png` writes a broken image with stray text.",
+     "evidence": "Branch: the editor wrote `![p](Screenshot%20\\(2\\).png)` for note `Screenshot (2).png`. After renaming to `Shot.png` the text is unchanged, so the picture is dead. `![m](Shot%20(2).png) and [o](<#Shot (2).png>)` -> only [o] changes. Renaming `Other.png` to `2) Plan.png` turns `See ![p](Other.png) here` into `See ![p](2)%20Plan.png) here`; with `a)b` the rendered HTML is `<img src=\"a\">b)`. origin/main never updated plain image paths, but it did not show pictures with spaces either. So the feature this branch adds breaks on rename for a very common file name pattern.",
+     "severity": "blocks_merge"
+    },
+    {
+     "file": "src/wiki/plugins/tiddly-editor/link-relinker.ts",
+     "problem": "Regression: one link to the renamed note that the regex cannot rewrite now stops every link in that note from updating, including the `<#Title>` links that origin/main updated. linksIn now counts plain (no `#`) links, so the all-or-nothing check fails. This happens with parentheses in the target (`Mercury%20(planet)`), a single-quoted or parenthesised link title, spaces inside `( )`, a reference link `[x][r]`, or balanced brackets in the label.",
+     "evidence": "Rename `Mercury (planet)` -> `Venus`, text `[m](Mercury%20(planet)) and [o](<#Mercury (planet)>)`. Branch: unchanged. origin/main: `[m](Mercury%20(planet)) and [o](<#Venus>)`. Rename `Old` -> `New`: `[y](#Old) and [x](Old 'tip')`, `... [x](Old (tip))`, `... [see [1]](Old)`, `... [x]( Old )`, `... [x][r]\\n\\n[r]: Old` are all unchanged on the branch. origin/main gives `[y](<#New>) ...` for each. TiddlyWiki now draws `[m](Mercury%20(planet))` as a note link, so these links look fine until the rename.",
+     "severity": "blocks_merge"
+    },
+    {
+     "file": "src/wiki/plugins/tiddly-editor/link-relinker.ts",
+     "problem": "A rename now changes literal text in notes that nobody edited: link-shaped text in indented code blocks, HTML comments and escaped `\\[..](..)`. The safety check counts only real links, and every Markdown note is now scanned, not only backlinked ones.",
+     "evidence": "Rename `Old` -> `New`: `    [code](Old)` -> `    [code](<#New>)`; `\\[not](Old)` -> `\\[not](<#New>)`; `<!-- [c](Old) -->` -> `<!-- [c](<#New>) -->`. origin/main leaves all three unchanged. It needs a note with that exact text and a note with that title, so it is unlikely.",
+     "severity": "minor"
+    },
+    {
+     "file": "src/wiki/plugins/tiddly-editor/link-relinker.ts",
+     "problem": "relink now parses every Markdown note on every rename, even notes that cannot contain the old title. A cheap text prefilter would avoid it.",
+     "evidence": "3000 Markdown notes of about 1 KB each, renaming a title nobody links to: branch 4230 ms, origin/main 0 ms (measured at load average about 24, so the absolute number is inflated).",
+     "severity": "minor"
+    },
+    {
+     "file": "src/wiki/plugins/tiddly-editor/widgets.tsx",
+     "problem": "relinkBody now compares targetTitle(href), which strips a leading `#` and decodes `%xx`, against the old title. It does this for wikitext editors too. A renamed note whose title starts with `#` (or contains `%20`) no longer has its own self-links updated in the open editor.",
+     "evidence": "Read from the code, not run: for from = `#tag` and href = `#tag`, targetTitle returns `tag`, which is not equal to from. origin/main compared `href === from`, which matched.",
+     "severity": "minor"
+    }
+   ],
+   "checked": "Reviewed `git diff origin/main...HEAD` (commit 281aaff5). origin/main has moved 18 commits past the merge base e8fcca07; `git merge-tree --write-tree origin/main HEAD` returned a tree with no conflicts. The merged tree was not tested.\n\nRuns:\n- Author's 3 test files plus tests/bundler.test.ts on the branch: 149/149 passed.\n- Tests without the change (a copy of the merge base plus the branch's tests and note-links.ts): 8 editor cases in note-links and 2 relinker cases fail as expected, and insert-dialog has 2 failures (53 passed). The note-links rendering cases pass there because I copied note-links.ts so the test could import it. I did not run bundler.test.ts on the base.\n- Differential relink probes against origin/main's relinker: 28 text forms and 13 odd target titles, plus parenthesis renames (results in the findings).\n- Random editor save differential against the merge-base Editor: 285 inputs in 60 s, 39 differed (expected forms), 0 with words lost, 0 unstable on a second save.\n- Paste probes: no words lost.\n- One probe threw `target.replace is not a function`. This is a save crash for an image whose src, alt or title is all digits, such as `![p](2024)`, `![5](u.png)` or `![](a \\\"2\\\")`. The merge-base Editor throws too, so it predates this branch and is not counted, but it is a real lost save and worth its own fix.\n\nScreenshots: opened /tmp/claude-0/s/774833254494/scratchpad/qa/mdlinks-before.png and mdlinks-after.png. Before shows a broken picture, after shows it. The links look the same in both.\n\nOne command of mine was refused by the harness safety check (it could not parse a combined command as free of removals). It contained no removal, and I resent the work as plain separate steps.\n\nCleanup: removed my probe files, the node_modules and target links, and my base copy; `git status` in the worktree is clean. No tracked file was edited and nothing was committed or pushed.\n\nNot run: browser or app QA of my own, desktop/WebKit, the whole suite, tsc and lint, cargo build. Tests used the prebuilt native library from /home/user/tiddly/src-tauri/target. Nothing new to save to memory."
+  }
+ }
+}

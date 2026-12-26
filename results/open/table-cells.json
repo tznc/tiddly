@@ -1,0 +1,87 @@
+{
+ "branch": "claude/editor-table-line-breaks",
+ "reviews": [
+  {
+   "verdict": "needs_changes",
+   "findings": [
+    {
+     "file": "src/wiki/plugins/tiddly-editor/wikitext/inline.ts",
+     "problem": "Cells merge in the editor when one starts with '<' plus a digit and a later cell in the row has '>'. This hits existing stored tables and newly typed text; TiddlyWiki draws two cells. CELL_TOKEN_RE's tag rule allows a digit as the first character of a tag name (`<\\/?[A-Za-z0-9$.]`), but TiddlyWiki's findNextTag uses `<([a-zA-Z\\-\\$\\.]+)`. This breaks the rule that a table TiddlyWiki reads differently must fall back to source.",
+     "evidence": "Stored '|!Fast|!Slow|\\n|<5 ms|>10 ms|'. Branch: opens in the rich editor with body row ['<5 ms|>10 ms'] (one cell); TiddlyWiki draws ['<5 ms','>10 ms']; resave is unchanged, so anything typed goes into the merged cell. origin/main: ['<5 ms','>10 ms']. The same happens with '|<2 s|x -> y|', and with typing '<5 ms' and 'x > y' into two cells and reopening (branch: one cell; main: two). In a scratch copy, changing the first character class to [A-Za-z$.-] restored two cells for both stored examples (I did not run the existing tests with that change).",
+     "severity": "blocks_merge"
+    },
+    {
+     "file": "src/wiki/plugins/tiddly-editor/wikitext/serializeWikitext.ts",
+     "problem": "In a wikitext cell, a link whose label contains '|' (a common web page title such as 'Docs | Site'), or an image whose tooltip contains '|', makes the whole note reopen as raw source. withoutBars writes <a href>, <$link> or [img tooltip=...], and showsSource rejects all three on reload. The author's test 'writes a link label with | as a widget' checks only what TiddlyWiki draws, not reopening.",
+     "evidence": "In cell 1, insert the text 'Docs | Site' linked to https://a.com/x, save, then readRichNote. Saved '|<a href=\"\"\"https://a.com/x\"\"\">Docs &#124; Site</a>|c2|' and the result is RAW. Label 'a|b' linked to Note ('<$link to=...>', also when bold) is RAW. Image alt 'a|b' is RAW. The same content in a paragraph reopens rich, and all of these in Markdown cells reopen correctly. origin/main: stays rich but splits the cell ('[[Docs ', ' Site', 'https://a.com/x]]'), so the branch is better: no words are lost and TiddlyWiki draws it correctly. It still does not open again as shown.",
+     "severity": "blocks_merge"
+    },
+    {
+     "file": "src/wiki/plugins/tiddly-editor/wikitext/inline.ts",
+     "problem": "Unpaired or paired openers typed in separate cells of one row still join the cells on reload. A backtick in each of two cells reopens as one code cell. '<<' with '>>', '<!--' with '-->' and '[ext[' with ']]' reopen as raw source. TiddlyWiki itself draws these rows merged on both builds.",
+     "evidence": "Type 'use `x' and 'use `y' into two cells. Saved '|use `x|use `y|'. Branch reopens ['use x|use y']; main reopens ['use `x','use `y']; TiddlyWiki draws one cell on both. Typing '<<' and '>>' gives RAW on the branch and two cells on main, with an empty drawing on both.",
+     "severity": "minor"
+    },
+    {
+     "file": "src/wiki/plugins/tiddly-editor/wikitext/serializeWikitext.ts",
+     "problem": "A ',' or '^' typed at the start of a wikitext cell is read by TiddlyWiki as vertical alignment, so the character is missing from the drawn table. The same behavior exists on origin/main (the escaping code never handled these characters), and they are not in the brief's list.",
+     "evidence": "Type ',5' and '^2' into two cells. Saved '|,5|^2|'. The editor reopens ',5' and '^2', but TiddlyWiki draws '5' and '2'. A cell holding only ',' or '^' draws empty. Markdown is correct.",
+     "severity": "minor"
+    },
+    {
+     "file": "src/wiki/plugins/tiddly-editor/wikitext/parseWikitext.ts",
+     "problem": "Scope of this review and what else passed. I found no other table-only save failures that matter. The remaining random-fuzz hits were the cases above, typed '<br>', '{{'/'}}' or '[[' syntax, or whitespace and formatting quirks around links. I did not run the existing test suite, the type check, lint, the build or real Chromium.",
+     "evidence": "Seeded random 3x2 tables in both formats (two runs, about 4,000 wikitext and 1,400 Markdown tables), saved, reopened and drawn with the real TiddlyWiki, plus targeted typed and stored cases compared with origin/main. All runs used copies under /tmp/claude-0/s/774833254494/scratchpad/rev-save-pSLu; the shared worktree was not touched and git status is clean. Markdown had no table-only reload failures apart from whitespace and '{{'/'}}'. Typed '|' that main split (URLs, '$:/' titles, code, links) now stays in its cell in both formats.",
+     "severity": "minor"
+    }
+   ]
+  },
+  {
+   "verdict": "pass",
+   "findings": [
+    {
+     "file": "src/wiki/plugins/tiddly-editor/wikitext/serializeWikitext.ts",
+     "problem": "Wikitext notes only: a link label (or image tooltip) with `|` in a cell is saved as `<a href>`, `<$link>` or `[img tooltip=...]`, which the editor cannot read back. The note then reopens as source for good. A pasted web link titled 'Article | Site' is a realistic way to hit this. The test 'writes a link label with `|` as a widget' checks only what TiddlyWiki draws, not the reopen.",
+     "evidence": "Paste HTML `<a href=\"https://example.com/a\">Article title | Site name</a>` into a cell. Branch saves `|c1<a href=\"\"\"https://example.com/a\"\"\">Article title &#124; Site name</a>|c2|`; TiddlyWiki draws it correctly; readRichNote returns no rich note (source view). Same result for an internal link label, an image tooltip `a|b` and an autolinked URL containing `|`. Without the change: saves `[[Article title | Site name|https://example.com/a]]`, TiddlyWiki draws only 'Article title' and the editor reopens it split into extra cells. So the branch is better than before, which is why this is not blocking. Markdown notes round-trip all of these.",
+     "severity": "minor"
+    },
+    {
+     "file": "src/wiki/plugins/tiddly-editor/table-cells.ts",
+     "problem": "Enter in a cell no longer starts a new paragraph, so the slash menu does not open on a new line inside a cell. canOpenSlashCommand requires only blank text before `/` in the paragraph, and the text before the break counts.",
+     "evidence": "Cell `c1`, press Enter, type `/head`, press Enter: no menu appears and the saved cell is `c1<br>/head<br>` (both formats). With a new paragraph, as before the change, `/` at the start of that line passes canOpenSlashCommand. The author's '/head plus Enter still ran' can only hold at the start of a cell. Most slash items are blocks, which are out of scope in cells.",
+     "severity": "minor"
+    },
+    {
+     "file": "src/wiki/plugins/tiddly-editor/wikitext/parseWikitext.ts",
+     "problem": "Unpaired syntax typed in two cells of one row (lone backtick, `[[a` and `b]]`, `{{a` and `b}}`) now merges the two cells when the note reopens, where the editor kept them apart before. It agrees with what TiddlyWiki draws. The author mentions only the backtick-style case.",
+     "evidence": "Type `5` pipe` (with a backtick) and `6` pipe` in two cells: saved `|5` pipe|6` pipe|c2|`; branch reopens as one cell `5 pipe|6 pipe`; without the change the editor reopened two cells (TiddlyWiki drew one in both). `[[a` + `b]]`: branch reopens as a single cell showing `a`; before it showed `[[a` and `b]]`. `{{a` + `b}}`: branch reopens as source. The source text is not lost, and the input is unlikely.",
+     "severity": "minor"
+    },
+    {
+     "file": "src/wiki/plugins/tiddly-editor/wikitext/parseWikitext.ts",
+     "problem": "Text typed literally as `&#124;` in a cell reads back as `|`.",
+     "evidence": "Type ` &#124;` in a cell: branch saves `c1 &#124;` and reopens `c1 |`, in both formats as measured with the editor. TiddlyWiki draws `|` for that source anyway. Typed `<br>` in a wikitext cell still becomes a break, which the old code did too.",
+     "severity": "minor"
+    },
+    {
+     "file": "src/wiki/plugins/tiddly-editor/table-cells.ts",
+     "problem": "Pasting one line that ends with a newline into a cell adds a trailing break, saved as `<br>`. With CRLF, the `replace(/\\n$/)` leaves `\\r` and the split produces an empty last line or falls to the default parser.",
+     "evidence": "pasteText of `x\\n`, `x\\r\\n` or `x\\n\\n` into `c1` saves `c1x<br>` in both formats. Without the change wikitext saved the same `c1x<br>` (as an empty second paragraph) and Markdown saved `[table]`, so this is not a regression.",
+     "severity": "minor"
+    },
+    {
+     "file": "src/wiki/plugins/tiddly-editor/Editor.tsx",
+     "problem": "The branch no longer merges cleanly into the current origin/main and must be rebased. origin/main also changed parseWikitext.ts, serializeWikitext.ts and roundTrip.ts since the merge base, so the tests need a rerun after the rebase. I did not test the merged result.",
+     "evidence": "`git merge-tree --write-tree origin/main claude/editor-table-line-breaks` reports CONFLICT in Editor.tsx, wikitext/serializeWikitext.ts and web/docs/reference/plugins/tiddly-editor.md. Merge base is e8fcca07.",
+     "severity": "minor"
+    },
+    {
+     "file": "src/wiki/plugins/tiddly-editor/table-cells.test.ts",
+     "problem": "Review record, not a defect: what was run and what was not.",
+     "evidence": "table-cells.test.ts on the branch: 99/99 passed. The same tests with the source change removed (merge-base sources in a scratch copy): 65 failed. Throwaway zz-edit probes (branch and merge base, jsdom editor plus real TiddlyWiki) covered Enter, Shift+Enter, Tab, marks at and across breaks, cell selections, paste, undo/redo, row, column and header changes, merge cells, quotes and lists. No lost or garbled text found that is new compared with the merge base, apart from the contrived cross-cell case above. Markdown `[table]` after merge cells or header toggles, and lists or code blocks in a cell splitting the row, behave the same without the change. I opened the four screenshots and they show what the author said: before, wikitext has a stray third cell `Beds]]` and `See [[planting plan`, Markdown is the literal `[table]`; after, both show the two-line cell with bold and an underlined link. Not run: full suite, type check, lint, build:wiki, real Chromium keys (arrows, native Backspace, clipboard). Scratch copies, zz-edit files and both symlinks are removed; git status in the worktree is clean. No memory notes used.",
+     "severity": "minor"
+    }
+   ]
+  }
+ ]
+}
