@@ -51,6 +51,17 @@ describe("CanvasPane", () => {
     expect(openState(store)).toBe("Untitled 2");
   });
 
+  it("gives a new canvas no title that drawn links or Trash still use", async () => {
+    const store = installFakeWiki();
+    const text = '<div class="tiddly-canvas-links" data-canvas="Untitled">[[A]]</div>';
+    store.set("Plan", new FakeTiddler({ title: "Plan", text }));
+    const items = { "Untitled 2": { fields: { title: "Untitled 2" }, trashedAt: "2026-01-01" } };
+    store.set("$:/TiddlyTrash", new FakeTiddler({ text: JSON.stringify({ version: 1, items }) }));
+    render(<CanvasPane />);
+    await userEvent.click(screen.getByRole("button", { name: "New canvas" }));
+    expect(openState(store)).toBe("Untitled 3");
+  });
+
   it("closes the pane", async () => {
     const store = installFakeWiki();
     seedCanvas(store, "Alpha");

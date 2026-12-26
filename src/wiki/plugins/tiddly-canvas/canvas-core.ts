@@ -57,13 +57,14 @@ export const serializeLayout = (layout: Layout): string => {
 
 /**
  * The text with `change` applied to its positions. Entries with no readable position stay as they
- * are. Null when the text cannot be read, so that the caller does not write over it.
+ * are. Null when there is nothing to write: `change` returned its input, or the text cannot be read.
  */
 export const rewriteLayout = (text: string, change: (layout: Layout) => Layout): string | null => {
   const data = readEntries(text);
   const before = parseLayout(text);
   if (!data || !before) return null;
   const after = change(before);
+  if (after === before) return null;
   const next = { ...data };
   for (const title of Object.keys(before)) if (!Object.hasOwn(after, title)) delete next[title];
   for (const [title, { x, y }] of Object.entries(after)) next[title] = `${x},${y}`;
@@ -148,6 +149,15 @@ export const renameCanvasLinks = (text: string, from: string, to: string): strin
   const block = findBlock(text, from);
   return block ? text.slice(0, block.start) + renderBlock(to, block.links) + text.slice(block.end) : text;
 };
+
+/** Points the links that every canvas drew to a renamed note at its new title. */
+export const renameLinkTargets = (text: string, from: string, to: string): string =>
+  text.replace(BLOCK_RE, (block: string, quoted?: string, single?: string) => {
+    const canvas = quoted ?? single ?? "";
+    const links = readCanvasLinks(block, canvas);
+    if (!links.includes(from)) return block;
+    return renderBlock(canvas, [...new Set(links.map((link) => (link === from ? to : link)))]);
+  });
 
 /** Preview of a tiddler for a card: its words or its kind, without canvas link blocks. */
 export const cardExcerpt = (fields: { type?: unknown; text?: unknown }, max = 120): string => {

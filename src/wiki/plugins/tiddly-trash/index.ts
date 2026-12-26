@@ -30,6 +30,7 @@ import {
   TRASH_VIEW_TITLE,
   uniqueRestoreTitle,
 } from "./trash-core";
+import { followCanvasRestore } from "../tiddly-canvas/canvas-wiki";
 import { stashNotes } from "../lib/stash-notes";
 import { repointCard } from "../lib/tree-family";
 import { confirmInWiki } from "../lib/confirm";
@@ -180,6 +181,7 @@ function restoreTitles(wiki: Wiki, storyTitle: string, titles: string[]): void {
     for (const card of cards) {
       wiki.addTiddler(new $tw.Tiddler(card, { title: renamed.get(String(card.title)) }, repointCard(card, renamed)));
     }
+    followCanvasRestore(entry.fields.tags, title, target);
     wiki.addTiddler(new $tw.Tiddler(entry.fields, { title: target }));
     addTitleToStoryTop(wiki, storyTitle, target);
     store = removeTitles(store, [key]);

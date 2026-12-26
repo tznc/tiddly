@@ -77,6 +77,51 @@ describe("canvases as notes", () => {
     await iframeQueries.findByTestId("edge Plan→Draft");
   });
 
+  it("moves a renamed note's card on every canvas, and the links drawn to it", async () => {
+    const { frame, iframeQueries, iframeWin, text, user } = await openWiki();
+    const block = (to: string) => `<div class="tiddly-canvas-links" data-canvas="Map">[[${to}]]</div>`;
+    const canvas = { tags: "$:/tags/Canvas", type: "application/json" };
+    await twPutTiddler("Draft", { text: "Chapter one" });
+    await twPutTiddler("Plan", { text: block("Draft") });
+    await twPutTiddler("Notes", { text: block("Draft"), type: "text/x-markdown" } as never);
+    await twPutTiddler("Map", { ...canvas, text: '{"Draft":"300,60"}' } as never);
+    await twPutTiddler("Other", { ...canvas, text: '{"Draft":"1,2"}' } as never);
+    await twPutTiddler("Empty", { ...canvas, text: "{}" } as never);
+    await waitForTiddlerSynced(iframeWin, "Empty");
+
+    await user.keyboard("{Meta>}k{/Meta}");
+    await user.type(await iframeQueries.findByPlaceholderText("Search, jump, or run a command…"), "Draft");
+    await user.click(await iframeQueries.findByText("Draft", { selector: ".cmdk-item .lbl" }));
+    const title = (await frame("Draft")).getByText("Draft", { selector: ".tc-title" });
+    await user.clear(title);
+    await user.type(title, "Essay{Enter}");
+
+    await waitFor(() => expect(JSON.parse(text("Map") ?? "")).toEqual({ Essay: "300,60" }));
+    expect(JSON.parse(text("Other") ?? "")).toEqual({ Essay: "1,2" });
+    expect(text("Empty")).toBe("{}");
+    expect(text("Plan")).toBe(block("Essay"));
+    expect(text("Notes")).toBe(block("Essay"));
+  });
+
+  it.each([
+    ["moves a canvas's links with it when a note has taken its title", {}, "Map (from trash)"],
+    ["leaves the links to the canvas that has taken the title", { tags: "$:/tags/Canvas" }, "Map"],
+  ])("restoring from Trash %s", async (_name, taker, expected) => {
+    const { iframeQueries, iframeWin, text, user } = await openWiki();
+    const block = (canvas: string) => `<div class="tiddly-canvas-links" data-canvas="${canvas}">[[Draft]]</div>`;
+    const fields = { tags: "$:/tags/Canvas", type: "application/json", text: "{}" };
+    const stored = { version: 1, items: { Map: { fields: { ...fields, title: "Map" }, trashedAt: "2026-01-01" } } };
+    await twPutTiddler("Plan", { text: block("Map") });
+    await twPutTiddler("Map", { ...taker, text: "{}" } as never);
+    await twPutTiddler("$:/TiddlyTrash", { type: "application/json", text: JSON.stringify(stored) } as never);
+    await waitForTiddlerSynced(iframeWin, "$:/TiddlyTrash");
+
+    await user.click(await iframeQueries.findByText("Trash", { selector: "button *" }));
+    await user.click(await iframeQueries.findByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(text("Map (from trash)")).toBe("{}"));
+    expect(text("Plan")).toBe(block(expected));
+  });
+
   it("opens a canvas it cannot read for editing, with its text unchanged", async () => {
     const { iframeQueries, iframeWin, text, user } = await openWiki();
     const damaged = '{"Plan":"40,60",}';
