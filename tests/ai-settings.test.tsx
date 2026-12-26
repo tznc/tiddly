@@ -56,11 +56,11 @@ const MODELS: HostedModel[] = [
     tiddly: price(8.8, 44, null, 0.44),
   },
 ];
-const keyRows = (configured: string[] = []) =>
+const keyRows = (configured: string[] = [], customUrl = "http://localhost:11434/v1") =>
   (["anthropic", "openai", "openrouter", "custom"] as const).map((provider) => ({
     provider,
     configured: configured.includes(provider),
-    baseUrl: null,
+    baseUrl: provider === "custom" && configured.includes(provider) ? customUrl : null,
   }));
 
 const setup = (usage: AiUsage | Error, configured: string[] = []) => {
@@ -102,6 +102,33 @@ describe("AI settings tab", () => {
     const user = setup(new Error("Sign in to use hosted models."));
     await user.click(await screen.findByRole("button", { name: "Sign in" }));
     expect(post).toHaveBeenCalledWith({ type: "tiddly:open-sync" }, "*");
+  });
+
+  it("shows other usage errors with a retry instead of asking to sign in", async () => {
+    const user = setup(new Error("Request failed: no network"));
+    expect(await screen.findByText("Request failed: no network")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+    api.aiUsage.mockResolvedValue(SYNC);
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("progressbar")).toBeTruthy();
+    expect(api.aiHostedModels).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows the saved custom URL and saves a new key on its own", async () => {
+    const user = setup(FREE, ["custom"]);
+    const custom = keyRow("Custom endpoint");
+    const url = custom.getByLabelText("Custom endpoint base URL") as HTMLInputElement;
+    await vi.waitFor(() => expect(url.value).toBe("http://localhost:11434/v1"));
+    expect(custom.getByPlaceholderText("Saved. Leave empty to keep it")).toBeTruthy();
+    await user.clear(url);
+    await user.type(url, "http://localhost:8080/v1");
+    expect(custom.queryByPlaceholderText("Saved. Leave empty to keep it")).toBeNull();
+    await user.clear(url);
+    await user.type(url, "http://localhost:11434/v2");
+    expect(custom.getByPlaceholderText("Saved. Leave empty to keep it")).toBeTruthy();
+    await user.type(custom.getByLabelText("Custom endpoint API key"), "k2");
+    await user.click(custom.getByRole("button", { name: "Save" }));
+    expect(api.aiSetKey).toHaveBeenCalledWith("custom", "k2", "http://localhost:11434/v2");
   });
 
   it("lists each model's Tiddly and provider price per token type", async () => {
