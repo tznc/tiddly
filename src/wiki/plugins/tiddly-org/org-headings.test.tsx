@@ -7,6 +7,8 @@ import { TodayTile } from "./today-tile";
 import { TodoBoard } from "./todo-board-ui";
 import { toFloating } from "./todo-actions";
 
+declare const $tw: { wiki: object };
+
 const today = toFloating(new Date()).slice(0, 10);
 
 const heading = (name: string, over: Partial<OrgItem> = {}): OrgItem => ({
@@ -160,6 +162,24 @@ describe("headings of .org notes on the Board", () => {
         todo: "WAIT",
       }),
     );
+  });
+
+  it("does not give a note a state that only a file has", async () => {
+    notes.Milk = { todo: "TODO" };
+    const addTiddler = vi.fn();
+    const wiki = $tw.wiki as unknown as Record<string, unknown>;
+    wiki.filterTiddlers = (filter: string) => (filter.includes("has[todo]") ? ["Milk"] : ["Home"]);
+    wiki.addTiddler = addTiddler;
+    Object.assign($tw, { Tiddler: class {}, rootWidget: { dispatchEvent: vi.fn() } });
+    orgItems.mockResolvedValue([heading("Pay the water", { todo: "PAID", done: true })]);
+    render(<TodoBoard navigate={vi.fn()} />);
+    await screen.findByRole("button", { name: /Pay the water/ });
+    drag(screen.getByRole("button", { name: "Milk" }), "PAID");
+    expect(screen.getByRole("alert").textContent).toBe("The wiki has no PAID state.");
+    expect(addTiddler).not.toHaveBeenCalled();
+    drag(screen.getByRole("button", { name: "Milk" }), "DONE");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(addTiddler).toHaveBeenCalledTimes(1);
   });
 
   it("does not write a state the file does not have", async () => {
