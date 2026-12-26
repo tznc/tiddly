@@ -92,6 +92,18 @@ describe("dragging a tile", () => {
     expect(tiles[0].style.order).toBe("1");
   });
 
+  it("drops on the tile under the pointer, also while that tile still slides", () => {
+    const { tiles, point, drop, over } = setUp();
+    over(tiles[1]);
+    nextFrame();
+    let animations = [{ finish: () => (animations = []) }] as unknown as Animation[];
+    tiles[2].getAnimations = () => animations;
+    over(tiles[2]);
+    nextFrame();
+    point("pointerup", 10, 410);
+    expect(drop).toHaveBeenCalledWith(2);
+  });
+
   it.each([
     ["pointerup", true],
     ["pointercancel", false],

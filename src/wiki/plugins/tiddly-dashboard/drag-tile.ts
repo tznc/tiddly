@@ -142,22 +142,24 @@ export const dragTile = (card: HTMLElement, handle: HTMLElement, start: PointerE
     const dy = within(y - grab.y - box.top - top, -top, grid.offsetHeight - card.offsetHeight - top);
     card.style.transform = `translate(${dx}px, ${dy}px)`;
   };
+  const makeRoom = () => {
+    const under = document
+      .elementsFromPoint(x, y)
+      .find((element) => element.parentElement === grid && element !== card);
+    // A tile that is still sliding is not yet where the pointer meets it.
+    if (under?.getAnimations?.().length) return;
+    // After a swap the same tile can still be under the pointer. Swapping again would make both jump.
+    if (under && under !== over) {
+      arrange(moveItem(order, order.indexOf(card), order.indexOf(under as HTMLElement)), others);
+    }
+    over = under;
+  };
   const step = () => {
     // The dashboard was replaced, for example because another device changed it.
     if (!card.isConnected) return listening.abort();
     if (y < EDGE * 2) scroller.scrollBy(0, -8);
     else if (y > window.innerHeight - EDGE) scroller.scrollBy(0, 8);
-    const under = document
-      .elementsFromPoint(x, y)
-      .find((element) => element.parentElement === grid && element !== card);
-    // A tile that is still sliding is not yet where the pointer meets it.
-    if (!under?.getAnimations?.().length) {
-      // After a swap the same tile can still be under the pointer. Swapping again would make both jump.
-      if (under && under !== over) {
-        arrange(moveItem(order, order.indexOf(card), order.indexOf(under as HTMLElement)), others);
-      }
-      over = under;
-    }
+    makeRoom();
     follow();
     frame = requestAnimationFrame(step);
   };
@@ -165,6 +167,10 @@ export const dragTile = (card: HTMLElement, handle: HTMLElement, start: PointerE
   const end = (dropped: boolean) => {
     cancelAnimationFrame(frame);
     delete card.dataset.dragging;
+    if (dropped && card.isConnected) {
+      for (const tile of others) for (const sliding of tile.getAnimations?.() ?? []) sliding.finish();
+      makeRoom();
+    }
     const to = order.indexOf(card);
     if (dropped && card.isConnected && to !== tiles.indexOf(card)) {
       card.style.transform = "";
