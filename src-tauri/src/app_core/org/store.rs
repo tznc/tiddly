@@ -264,7 +264,7 @@ fn line_value<'a>(doc: &'a super::OrgDoc, name: &str) -> Option<&'a str> {
 
 /// The text in `fields` was typed over `sent`, which lacks the lines that the last save patched
 /// into `saved`. Patches in again each of those lines that the typing left alone.
-fn restore_lines(fields: &TwFields, sent: &TwFields, saved: &TwFields) -> String {
+fn restore_lines(path: &Path, fields: &TwFields, sent: &TwFields, saved: &TwFields) -> String {
     let text = |fields: &TwFields| fields.get("text").cloned().unwrap_or_default();
     let [before, after, now] = [sent, saved, fields].map(|fields| parse(&text(fields)));
     let properties: BTreeSet<String> = [&before, &after]
@@ -281,7 +281,7 @@ fn restore_lines(fields: &TwFields, sent: &TwFields, saved: &TwFields) -> String
             sent == line_value(&now, name) && sent != line_value(&after, name)
         })
         .collect();
-    apply_fields(&text(fields), fields, &lost)
+    apply_fields(path, &text(fields), fields, &lost)
 }
 
 impl WikiStore {
@@ -314,7 +314,7 @@ impl WikiStore {
         }
         // An unchanged text was replaced by the saved one above.
         if !same(&last, "text") {
-            let text = restore_lines(fields, last, saved);
+            let text = restore_lines(path, fields, last, saved);
             fields.insert("text".into(), text);
         }
     }
