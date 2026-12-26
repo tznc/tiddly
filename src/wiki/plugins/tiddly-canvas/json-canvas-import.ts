@@ -5,13 +5,27 @@
  * - file nodes place the note named by the file (`Notes/Idea.md` → `Idea`).
  * - text nodes become new markdown tiddlers titled by their first line.
  * - link nodes become tiddlers titled by their URL.
- * - edges become canvas links in the source tiddler's text.
+ * - edges become canvas links in the source tiddler's text; an edge is skipped when the source
+ *   cannot hold one (PDF, drawing) or the target's title cannot be written as a link.
  * - groups are skipped: tiddly-canvas has no frames yet.
  */
 
-import { addCanvasLink, CANVAS_TAG, type Layout, placeNode, serializeLayout } from "./canvas-core";
+import {
+  addCanvasLink,
+  CANVAS_TAG,
+  canHoldLinks,
+  canLinkTo,
+  type Layout,
+  placeNode,
+  serializeLayout,
+} from "./canvas-core";
 
-export type ImportedTiddler = { title: string; text: string; type?: string; tags?: string };
+export type ImportedTiddler = {
+  title: string;
+  text: string;
+  type?: string;
+  tags?: string;
+};
 
 export type JsonCanvasImport = {
   canvas: ImportedTiddler & { tags: string; type: string };
@@ -19,8 +33,11 @@ export type JsonCanvasImport = {
   skipped: { groups: number; edges: number };
 };
 
-/** Reads a tiddler's text from the wiki on disk; `undefined` when it does not exist. */
-export type WikiReader = { getText: (title: string) => Promise<string | undefined> };
+/** Reads a tiddler from the wiki on disk; `undefined` when it, or the field, does not exist. */
+export type WikiReader = {
+  getText: (title: string) => Promise<string | undefined>;
+  getType: (title: string) => Promise<string | undefined>;
+};
 
 type RawNode = {
   id?: unknown;
@@ -87,7 +104,10 @@ export const importJsonCanvas = async (
     }
     if (!title) continue;
     if (typeof node.id === "string") titleById.set(node.id, title);
-    layout = placeNode(layout, title, { x: Number(node.x) || 0, y: Number(node.y) || 0 });
+    layout = placeNode(layout, title, {
+      x: Number(node.x) || 0,
+      y: Number(node.y) || 0,
+    });
   }
 
   let skippedEdges = 0;
@@ -95,16 +115,25 @@ export const importJsonCanvas = async (
     const from = titleById.get(String(edge.fromNode));
     const to = titleById.get(String(edge.toNode));
     const fromText = from === undefined ? undefined : (out.get(from)?.text ?? (await wiki.getText(from)));
-    if (from === undefined || to === undefined || fromText === undefined) {
+    const type = from === undefined || out.has(from) ? out.get(from ?? "")?.type : await wiki.getType(from);
+    if (from === undefined || to === undefined || fromText === undefined || !canLinkTo(to) || !canHoldLinks(type)) {
       skippedEdges++;
       continue;
     }
     const existing = out.get(from) ?? { title: from, text: fromText };
-    out.set(from, { ...existing, text: addCanvasLink(fromText, canvasTitle, to) });
+    out.set(from, {
+      ...existing,
+      text: addCanvasLink(fromText, canvasTitle, to),
+    });
   }
 
   return {
-    canvas: { title: canvasTitle, tags: CANVAS_TAG, type: "application/json", text: serializeLayout(layout) },
+    canvas: {
+      title: canvasTitle,
+      tags: CANVAS_TAG,
+      type: "application/json",
+      text: serializeLayout(layout),
+    },
     tiddlers: [...out.values()],
     skipped: { groups, edges: skippedEdges },
   };

@@ -66,13 +66,24 @@ const BLOCK_RE = new RegExp(
   `<div class="${CANVAS_LINKS_CLASS}" data-canvas=(?:"([^"]*)"|'([^']*)')>([^<]*)</div>`,
   "g",
 );
-const LINK_RE = /\[\[([^\]]+)\]\]/g;
+const LINK_RE = /\[\[(.+?)\]\]/g;
+/** What would end or split a `[[title]]` link, or stop the block from matching. */
+const UNLINKABLE_RE = /\[\[|\]\]|\]$|[|<\r\n]/;
+/** Note types whose text can take a link block; in any other (PDF, drawing) it corrupts the file. */
+const LINKABLE_TYPES: unknown[] = [undefined, "", "text/vnd.tiddlywiki", "text/x-markdown"];
+
+export const canHoldLinks = (type: unknown): boolean => LINKABLE_TYPES.includes(type);
+export const canLinkTo = (title: string): boolean => !UNLINKABLE_RE.test(title);
 
 type Block = { start: number; end: number; links: string[] };
 
+/** The canvas title as written in `data-canvas`: only a title with both kinds of quote needs escaping. */
+const attributeValue = (canvas: string): string =>
+  canvas.includes('"') && canvas.includes("'") ? canvas.replaceAll('"', "&quot;") : canvas;
+
 const findBlock = (text: string, canvas: string): Block | undefined => {
   for (const match of text.matchAll(BLOCK_RE)) {
-    if ((match[1] ?? match[2]) !== canvas) continue;
+    if ((match[1] ?? match[2]) !== attributeValue(canvas)) continue;
     const links = Array.from(match[3].matchAll(LINK_RE), (link) => link[1]);
     return { start: match.index, end: match.index + match[0].length, links };
   }
@@ -80,13 +91,15 @@ const findBlock = (text: string, canvas: string): Block | undefined => {
 };
 
 const renderBlock = (canvas: string, links: string[]): string => {
-  const quoted = canvas.includes('"') ? `'${canvas}'` : `"${canvas}"`;
+  const value = attributeValue(canvas);
+  const quoted = value.includes('"') ? `'${value}'` : `"${value}"`;
   return `<div class="${CANVAS_LINKS_CLASS}" data-canvas=${quoted}>${links.map((link) => `[[${link}]]`).join(" ")}</div>`;
 };
 
 export const readCanvasLinks = (text: string, canvas: string): string[] => findBlock(text, canvas)?.links ?? [];
 
 export const addCanvasLink = (text: string, canvas: string, target: string): string => {
+  if (!canLinkTo(target)) return text;
   const block = findBlock(text, canvas);
   if (!block) {
     const body = text.trimEnd();

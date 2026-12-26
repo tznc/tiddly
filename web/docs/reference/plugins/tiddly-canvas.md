@@ -8,7 +8,7 @@ sidebar_label: "Canvas"
 
 Read positions from a canvas data tiddler and trace links back to their source notes.
 
-**Plugin**  `$:/plugins/tiddly-canvas`
+**Plugin** `$:/plugins/tiddly-canvas`
 
 **Current build** · Without the pane, inspect the layout as JSON and use ordinary backlinks to follow edges.
 
@@ -17,6 +17,8 @@ Read positions from a canvas data tiddler and trace links back to their source n
 Choose **New…**, then **Canvas** to make one. Search and All mark each canvas with its icon. A canvas has tag `$:/tags/Canvas` and type `application/json`. Its text maps member titles to coordinate strings, for example `{"Plan":"12,30","Draft":"-8,20"}`. The filter `[[Thesis map]getindex[Plan]]` returns `12,30` for that layout.
 
 Drawing an edge changes the source note's text. The links live in a `div` with class `tiddly-canvas-links` and a `data-canvas` attribute naming the canvas. Preserve these blocks when rewriting text so backlinks remain intact. Renaming a canvas by its title updates the attribute.
+
+Only a note of type `text/vnd.tiddlywiki`, `text/x-markdown` or no type can be the source of a drawn link, so a PDF or drawing card has no link button. A link cannot point to a title that holds `[[`, `]]`, `|`, `<` or a line break, or that ends with `]`. Importing a `.canvas` file skips such edges.
 
 ## tiddly-canvas-pane
 

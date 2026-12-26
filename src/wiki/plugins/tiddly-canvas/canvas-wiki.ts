@@ -40,7 +40,14 @@ export const openCanvas = (title: string): void => writeState(CANVAS_OPEN_STATE_
 export const createCanvas = (): string => {
   let title = "Untitled";
   for (let n = 2; $tw.wiki.tiddlerExists(title); n++) title = `Untitled ${n}`;
-  $tw.wiki.addTiddler(new $tw.Tiddler({ title, tags: CANVAS_TAG, type: "application/json", text: "{}" }));
+  $tw.wiki.addTiddler(
+    new $tw.Tiddler({
+      title,
+      tags: CANVAS_TAG,
+      type: "application/json",
+      text: "{}",
+    }),
+  );
   return title;
 };
 
@@ -51,8 +58,9 @@ export const updateLayout = (canvas: string, change: (layout: Layout) => Layout)
   $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title: canvas, text: serializeLayout(layout) }));
 };
 
-/** Rewrites a tiddler's text, keeping its other fields and stamping it as modified. */
+/** Rewrites a tiddler's text, keeping its other fields and stamping it as modified. Never creates one. */
 export const updateText = (title: string, change: (text: string) => string): void => {
+  if (!$tw.wiki.tiddlerExists(title)) return;
   const prev = $tw.wiki.getTiddler(title);
   const text = change($tw.wiki.getTiddlerText(title, ""));
   $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title, text }, $tw.wiki.getModificationFields?.()));

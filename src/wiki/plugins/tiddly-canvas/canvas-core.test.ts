@@ -15,11 +15,16 @@ import {
 
 describe("canvas layout", () => {
   it("parses a JSON data tiddler of title to x,y", () => {
-    expect(parseLayout('{"A":"10,20","Note: B":"-5,0"}')).toEqual({ A: { x: 10, y: 20 }, "Note: B": { x: -5, y: 0 } });
+    expect(parseLayout('{"A":"10,20","Note: B":"-5,0"}')).toEqual({
+      A: { x: 10, y: 20 },
+      "Note: B": { x: -5, y: 0 },
+    });
   });
 
   it("skips malformed entries and bad JSON", () => {
-    expect(parseLayout('{"A":"10","B":"x,1","C":3,"D":"4,5"}')).toEqual({ D: { x: 4, y: 5 } });
+    expect(parseLayout('{"A":"10","B":"x,1","C":3,"D":"4,5"}')).toEqual({
+      D: { x: 4, y: 5 },
+    });
     expect(parseLayout("not json")).toEqual({});
     expect(parseLayout('["A"]')).toEqual({});
     expect(parseLayout("")).toEqual({});
@@ -28,7 +33,10 @@ describe("canvas layout", () => {
   it("serializes one entry per line and round-trips", () => {
     const text = serializeLayout({ A: { x: 10, y: 20 }, B: { x: 0, y: -4 } });
     expect(text).toBe('{\n  "A": "10,20",\n  "B": "0,-4"\n}');
-    expect(parseLayout(text)).toEqual({ A: { x: 10, y: 20 }, B: { x: 0, y: -4 } });
+    expect(parseLayout(text)).toEqual({
+      A: { x: 10, y: 20 },
+      B: { x: 0, y: -4 },
+    });
   });
 
   it("places, moves and rounds positions without mutating the input", () => {
@@ -36,13 +44,18 @@ describe("canvas layout", () => {
     const placed = placeNode(empty, "A", { x: 10.6, y: -3.2 });
     expect(placed).toEqual({ A: { x: 11, y: -3 } });
     expect(empty).toEqual({});
-    expect(placeNode(placed, "A", { x: 0, y: 0 })).toEqual({ A: { x: 0, y: 0 } });
+    expect(placeNode(placed, "A", { x: 0, y: 0 })).toEqual({
+      A: { x: 0, y: 0 },
+    });
   });
 
   it("removes and renames nodes", () => {
     const layout = { A: { x: 1, y: 2 }, B: { x: 3, y: 4 } };
     expect(removeNode(layout, "A")).toEqual({ B: { x: 3, y: 4 } });
-    expect(renameNode(layout, "A", "C")).toEqual({ C: { x: 1, y: 2 }, B: { x: 3, y: 4 } });
+    expect(renameNode(layout, "A", "C")).toEqual({
+      C: { x: 1, y: 2 },
+      B: { x: 3, y: 4 },
+    });
     expect(renameNode(layout, "Missing", "C")).toBe(layout);
   });
 });
@@ -73,6 +86,24 @@ describe("canvas links in tiddler text", () => {
     const text = addCanvasLink("", 'The "big" map', "A");
     expect(text).toBe(`<div class="tiddly-canvas-links" data-canvas='The "big" map'>[[A]]</div>`);
     expect(readCanvasLinks(text, 'The "big" map')).toEqual(["A"]);
+  });
+
+  it("keeps one block for a canvas title that has both quotes", () => {
+    const canvas = `The "big" map's`;
+    const text = addCanvasLink(addCanvasLink("Body", canvas, "A"), canvas, "B");
+    expect(readCanvasLinks(text, canvas)).toEqual(["A", "B"]);
+    expect(text.match(/<div/g)).toHaveLength(1);
+    expect(removeCanvasLink(removeCanvasLink(text, canvas, "A"), canvas, "B")).toBe("Body");
+  });
+
+  it("refuses targets that would not survive a [[link]]", () => {
+    for (const target of ["Pros | Cons", "a]]b", "a[[b", "Note [1]", "x < y", "two\nlines", "u]]<$button>"]) {
+      expect(addCanvasLink("Body", "Map", target)).toBe("Body");
+    }
+  });
+
+  it("reads back a target with a single bracket inside", () => {
+    expect(readCanvasLinks(addCanvasLink("", "Map", "[a] b"), "Map")).toEqual(["[a] b"]);
   });
 
   it("removes a link, and the block when it is empty", () => {
