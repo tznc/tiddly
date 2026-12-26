@@ -48,6 +48,7 @@ function inline(nodes: WikiNodeJSON[] = []): string {
         if (node.attrs?.alt) throw new Unsupported();
         return `![](${String(node.attrs?.src ?? "")})`;
       }
+      if (node.type === "softBreak") return "\n";
       if (node.type !== "text") throw new Unsupported();
       const marks = node.marks ?? [];
       if (marks.some((mark) => !MARK_TYPES.has(mark.type))) throw new Unsupported();
@@ -69,7 +70,7 @@ function inline(nodes: WikiNodeJSON[] = []): string {
 }
 
 // A line that would otherwise start a Markdown block (heading, quote, list) is escaped.
-const escapeLineStart = (text: string): string => text.replace(/^(#|>|[-+](?=\s)|\d+[.)](?=\s))/, "\\$1");
+const escapeLineStart = (text: string): string => text.replace(/^(#|>|[-+](?=\s)|\d+[.)](?=\s))/gm, "\\$1");
 
 function list(node: WikiNodeJSON, indent: string): string[] {
   // The Markdown editor cannot hold tasks and bullets in one list, or a task with no text.

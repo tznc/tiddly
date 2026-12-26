@@ -150,7 +150,8 @@ function endAddress(part: string, rest: string): string {
   return `${part.slice(0, -last.length)}[[${address}]]${last.slice(address.length)}`;
 }
 
-export function serializeInline(nodes: WikiNodeJSON[] = []): string {
+/** `softBreak` is written for a line break inside a paragraph. Elsewhere the text has one line, so it is a space. */
+export function serializeInline(nodes: WikiNodeJSON[] = [], softBreak = " "): string {
   const marksAt = nodes.map((node) => (node.marks ?? []).map((mark) => mark.type));
   const reach = (type: string, index: number): number => {
     let end = index;
@@ -168,7 +169,10 @@ export function serializeInline(nodes: WikiNodeJSON[] = []): string {
       .reverse()
       .sort((a, b) => reach(b, index) - reach(a, index));
     open.push(...opening);
-    parts.push(...[...closing, ...opening].map((type) => DELIMITERS[type]), leafText(node));
+    parts.push(
+      ...[...closing, ...opening].map((type) => DELIMITERS[type]),
+      node.type === "softBreak" ? softBreak : leafText(node),
+    );
   });
   parts.push(...open.reverse().map((type) => DELIMITERS[type]));
   return parts.reduceRight((rest, part) => endAddress(part, rest) + rest, "");
