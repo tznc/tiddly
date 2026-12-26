@@ -1,7 +1,20 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import type { Transaction } from "@tiptap/pm/state";
+import { Selection, type Transaction } from "@tiptap/pm/state";
+
+// The block that was just opened by a click or the slash menu, whose first field takes the keys.
+// Left in the editor, the next typing would replace the block.
+const wantsField = new WeakMap<TiptapEditor, number>();
+
+function focusField(editor: TiptapEditor, pos: number): boolean {
+  const dom = editor.view.nodeDOM(pos) as Element | null;
+  const field = dom?.querySelector<HTMLInputElement>("[data-form] :is(input, textarea)");
+  if (!field) return false;
+  field.focus();
+  field.setSelectionRange(field.value.length, field.value.length);
+  return true;
+}
 
 // Per-block "am I being edited" signal: true when the document selection intersects
 // this node's range. Every custom block NodeView uses this to swap between its
@@ -37,6 +50,22 @@ export function useBlockFocus(editor: TiptapEditor, getPos: () => number | undef
       update(transaction.getMeta("blur")?.event.relatedTarget ?? document.activeElement);
     const onFocusOut = (event: FocusEvent) => update(event.relatedTarget);
     const view = editor.view.dom;
+    // A click on a closed atom block opens it at the release, wherever the page moved to by then: the
+    // editor's focus or a neighbour that closes can replace the block before the `click` event.
+    const onPress = (event: MouseEvent) => {
+      const pos = getPos();
+      const target = event.target as Element;
+      const dom = pos === undefined ? null : editor.view.nodeDOM(pos);
+      if (event.button !== 0 || !editor.isEditable || !node.isAtom || !(dom instanceof Element)) return;
+      if (!dom.contains(target) || dom.querySelector("[data-form]") || target.closest("button, .tc-tiddlylink")) return;
+      const release = (up: MouseEvent) => {
+        if (Math.hypot(up.clientX - event.clientX, up.clientY - event.clientY) > 4) return;
+        // After ProseMirror's own handling of the release.
+        setTimeout(() => focusBlock(editor, getPos));
+      };
+      view.ownerDocument.addEventListener("mouseup", release, { once: true });
+    };
+    view.addEventListener("mousedown", onPress);
     update();
     editor.on("transaction", onTransaction);
     editor.on("selectionUpdate", onTransaction);
@@ -45,24 +74,44 @@ export function useBlockFocus(editor: TiptapEditor, getPos: () => number | undef
       editor.off("transaction", onTransaction);
       editor.off("selectionUpdate", onTransaction);
       view.removeEventListener("focusout", onFocusOut);
+      view.removeEventListener("mousedown", onPress);
     };
   }, [editor, getPos, node]);
 
+  useEffect(() => {
+    const pos = getPos();
+    if (!focused || pos === undefined || wantsField.get(editor) !== pos) return;
+    wantsField.delete(editor);
+    focusField(editor, pos);
+  }, [focused, editor, getPos]);
+
   return focused;
+}
+
+function openBlock(editor: TiptapEditor, pos: number): void {
+  // Not the `focus` command: that one waits a frame, and then takes the focus back from the field.
+  editor.view.focus();
+  editor.commands.setNodeSelection(pos);
+  // A form that is not there yet takes the focus when it appears.
+  if (!focusField(editor, pos)) wantsField.set(editor, pos);
+}
+
+/** Opens the block of this type that the slash menu just put at or after `from`. */
+export function openInsertedBlock(editor: TiptapEditor, type: string, from: number): void {
+  let found: number | undefined;
+  editor.state.doc.descendants((node, pos) => {
+    if (pos >= from && node.type.name === type) found ??= pos;
+  });
+  if (found !== undefined) openBlock(editor, found);
 }
 
 export function focusBlock(editor: TiptapEditor, getPos: () => number | undefined): void {
   const pos = getPos();
   if (pos === undefined) return;
-  const node = editor.state.doc.nodeAt(pos);
-  // Atom blocks (htmlBlock, macroCallBlock, transcludeBlock, ...) have no addressable
-  // interior — there's nothing at pos + 1 with inline content for a TextSelection to
-  // land in, so ProseMirror throws ("TextSelection endpoint not pointing into a node
-  // with inline content"). Only a NodeSelection over the block itself is valid there.
-  // Non-atomic blocks (e.g. widgetBlock's "block+" content) do have real content to
-  // place a cursor into, so a TextSelection just inside them still makes sense.
-  if (node?.isAtom) {
-    editor.chain().focus().setNodeSelection(pos).run();
+  // An atom block (htmlBlock, macroCallBlock, transcludeBlock) has only its fields to type in.
+  // A widgetBlock has content, so a click puts the cursor inside it.
+  if (editor.state.doc.nodeAt(pos)?.isAtom) {
+    openBlock(editor, pos);
   } else {
     editor
       .chain()
@@ -71,6 +120,26 @@ export function focusBlock(editor: TiptapEditor, getPos: () => number | undefine
       .run();
   }
 }
+
+/** Escape, or Enter in a one-line field, leaves a block's field for the text. */
+export const fieldKeys = (editor: TiptapEditor, getPos: () => number | undefined) => (event: ReactKeyboardEvent) => {
+  const { key, target, nativeEvent } = event;
+  const oneLine = target instanceof editor.view.dom.ownerDocument.defaultView!.HTMLInputElement;
+  const field = oneLine || (target as Element).tagName === "TEXTAREA";
+  // Enter and Escape that end an input method's composition belong to it.
+  if (!field || nativeEvent.isComposing || nativeEvent.keyCode === 229) return;
+  if (key !== "Escape" && !(key === "Enter" && oneLine)) return;
+  const pos = getPos();
+  const node = pos === undefined ? null : editor.state.doc.nodeAt(pos);
+  if (pos === undefined || !node) return;
+  event.preventDefault();
+  event.stopPropagation();
+  // Enter goes on into a widget's content; otherwise the cursor goes after the block.
+  const at = key === "Enter" && !node.isAtom ? pos + 1 : pos + node.nodeSize;
+  const next = Selection.findFrom(editor.state.doc.resolve(at), 1, true);
+  editor.view.focus();
+  if (next) editor.view.dispatch(editor.state.tr.setSelection(next).scrollIntoView());
+};
 
 const pressedControl = (event: Event) => (event.target as Element).closest<HTMLElement>("button, .tc-tiddlylink");
 

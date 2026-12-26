@@ -3,7 +3,7 @@ import { Node } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 
 import { PreviewHost, WikitextPreview } from "../WikitextPreview";
-import { focusBlock, useBlockFocus } from "../useBlockFocus";
+import { fieldKeys, focusBlock, useBlockFocus } from "../useBlockFocus";
 import { cardSummary, showsAsCard, TransclusionCard } from "./transclusionCard";
 
 declare const $tw: {
@@ -69,6 +69,8 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
   return (
     <NodeViewWrapper
       data-block="transcludeBlock"
+      data-form=""
+      onKeyDown={fieldKeys(editor, getPos)}
       className="flex flex-col gap-1.5 rounded-[8px] border border-border bg-foreground/2 p-2 text-sm"
     >
       <label className="flex items-center gap-2">
