@@ -13,7 +13,7 @@ use chrono::{DateTime, Utc};
 
 use super::{parse, set_file_property, set_keyword, Timestamp};
 use crate::app_core::{
-    markdown::write_atomic, obsidian::parse_tw_tags_field, AppResult, WikiStore,
+    line_breaks, markdown::write_atomic, obsidian::parse_tw_tags_field, AppResult, WikiStore,
 };
 use crate::TwFields;
 
@@ -91,6 +91,8 @@ pub(crate) fn is_side_file(path: &Path) -> bool {
 pub(crate) fn wants_org_file(title: &str, fields: &TwFields) -> bool {
     !title.starts_with("$:/")
         && !fields.contains_key("plugin-type")
+        // `#+TITLE` is one line, and only a `.tid` file can fold a title.
+        && !fields.get("title").is_some_and(|title| title.contains(['\n', '\r']))
         && fields.get("type").map(String::as_str) == Some(ORG_TYPE)
 }
 
@@ -187,6 +189,7 @@ pub(crate) fn derive_fields(path: &Path, text: &str) -> TwFields {
     fields.insert("title".into(), title);
     fields.insert("type".into(), ORG_TYPE.into());
     fields.insert("text".into(), text.into());
+    line_breaks::unfold(&mut fields);
     fields
 }
 
@@ -309,6 +312,10 @@ impl WikiStore {
         fields: &TwFields,
         previous: Option<&TwFields>,
     ) -> AppResult<TwFields> {
+        // Tags become `#+FILETAGS`, which splits them at any white space.
+        let fields = &*line_breaks::fold(fields, RESERVED);
+        let previous = previous.map(|old| line_breaks::fold(old, RESERVED));
+        let previous = previous.as_deref();
         let text_of = |fields: &TwFields| fields.get("text").cloned().unwrap_or_default();
         let changed = changed_fields(fields, previous);
         let body_edited = previous.is_none_or(|old| text_of(old) != text_of(fields));
@@ -319,6 +326,7 @@ impl WikiStore {
         let base = match (previous, disk) {
             (Some(old), Some(disk)) if stamp.as_ref().is_some_and(|stamp| stamp.changed(&disk)) => {
                 let on_disk = derive_fields(path, &disk);
+                let on_disk = line_breaks::fold(&on_disk, RESERVED);
                 if body_edited
                     || changed
                         .iter()

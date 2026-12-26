@@ -23,6 +23,9 @@ mod excalidraw;
 mod exports;
 #[cfg(test)]
 mod file_name_tests;
+#[cfg(test)]
+mod line_break_tests;
+mod line_breaks;
 mod logseq;
 mod markdown;
 mod obsidian;
@@ -1978,6 +1981,7 @@ pub(in crate::app_core) fn parse_tid_content(contents: &str) -> TwFields {
         }
     }
     fields.insert("text".to_string(), body.to_string());
+    line_breaks::unfold(&mut fields);
     fields
 }
 
@@ -2041,7 +2045,7 @@ fn write_pdf_with_meta(fs: &dyn Fs, path: &Path, fields: &TwFields) -> AppResult
         .decode(text.split_whitespace().collect::<String>())
         .map_err(|error| format!("PDF text is not base64: {error}"))?;
     fs.write(path, &bytes).map_err(|error| error.to_string())?;
-    let mut meta_fields = fields.clone();
+    let mut meta_fields = line_breaks::fold(fields, &[]).into_owned();
     meta_fields.remove("text");
     let mut header = Vec::new();
     if let Some(title) = meta_fields.remove("title") {
@@ -2112,11 +2116,12 @@ fn write_tid_file(fs: &dyn Fs, path: &Path, fields: &TwFields) -> AppResult<()> 
             .map_err(|error| error.to_string())?;
     }
 
+    let fields = line_breaks::fold(fields, &[]);
     let mut lines = Vec::new();
     if let Some(title) = fields.get("title") {
         lines.push(format!("title: {title}"));
     }
-    for (name, value) in fields {
+    for (name, value) in fields.iter() {
         if name == "title" || name == "text" || name == "bag" {
             continue;
         }
