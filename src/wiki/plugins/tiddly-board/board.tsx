@@ -161,7 +161,7 @@ function Menu({ label, items }: { label: string; items: [name: string, run: () =
             <Fragment key={index}>
               {last && index > 0 && <DropdownMenuPrimitive.Separator className="-mx-1 my-1 h-px bg-border" />}
               <DropdownMenuItem
-                className={cn("break-words text-xs", last && "text-destructive focus:text-destructive")}
+                className={cn("text-xs [overflow-wrap:anywhere]", last && "text-destructive focus:text-destructive")}
                 onSelect={() => (picked.current = run)}
               >
                 {name}
