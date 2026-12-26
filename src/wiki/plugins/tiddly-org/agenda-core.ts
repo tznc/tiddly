@@ -50,12 +50,13 @@ const MAX_STEPS = 5000;
 /** Every date in [from, to] on which `ts` occurs. */
 const occurrences = (ts: Timestamp, from: string, to: string): string[] => {
   const out: string[] = [];
-  let date = ts.date;
   const rep = ts.repeater;
-  for (let i = 0; i < MAX_STEPS && date <= to; i++) {
+  let date = ts.date;
+  for (let n = 1; n <= MAX_STEPS && date <= to; n++) {
     if (date >= from) out.push(date);
     if (!rep || rep.unit === "h" || rep.value <= 0) break;
-    date = shiftDate(date, rep.value, rep.unit);
+    // Counted from the first date: stepping from the last one would carry a month's overflow forward.
+    date = shiftDate(ts.date, n * rep.value, rep.unit);
   }
   return out;
 };
@@ -82,12 +83,15 @@ export const buildAgenda = (items: { title: string; fields: Fields }[], opts: Ag
       const ts = parseTimestamp(str(fields[field]));
       if (!ts) continue;
       const hits = occurrences(ts, opts.start, end);
-      for (const date of hits) add(date, { kind, time: ts.time, daysDelta: 0 });
-      if (!todayInRange || hits.includes(opts.today)) continue;
       const delta = daysBetween(opts.today, ts.date);
-      if (delta < 0) {
+      // A task stays overdue on a day it repeats; a note with no state has nothing to miss.
+      const overdue = todayInRange && delta < 0 && (todo !== "" || !hits.includes(opts.today));
+      for (const date of hits) {
+        if (!(overdue && date === opts.today)) add(date, { kind, time: ts.time, daysDelta: 0 });
+      }
+      if (overdue) {
         add(opts.today, { kind: `${kind}-overdue`, daysDelta: delta });
-      } else if (kind === "deadline" && delta > 0) {
+      } else if (todayInRange && !hits.includes(opts.today) && kind === "deadline" && delta > 0) {
         const warn = ts.warning ? ts.warning.value * WARNING_UNIT_DAYS[ts.warning.unit] : (opts.warningDays ?? 14);
         if (delta <= warn) add(opts.today, { kind: "deadline-upcoming", daysDelta: delta });
       }
