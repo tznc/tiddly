@@ -50,3 +50,15 @@ describe("messages after a dropped file is imported", () => {
     await vi.waitFor(() => expect(dismiss).toHaveBeenCalledWith(7));
   });
 });
+
+describe("a dropped .org file", () => {
+  it("is imported only after the user confirms", async () => {
+    const importFiles = vi.spyOn(api, "importTiddlerFiles").mockResolvedValue({ imported: ["Plan"], errors: [] });
+    render(<TiddlerImportDropzone />);
+    await act(async () => (webview.drop as Drop)({ payload: { type: "drop", paths: ["/tmp/Plan.org"] } }));
+    expect(await screen.findByRole("button", { name: "Import" })).toBeTruthy();
+    expect(importFiles).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    await vi.waitFor(() => expect(importFiles).toHaveBeenCalledWith(["/tmp/Plan.org"]));
+  });
+});

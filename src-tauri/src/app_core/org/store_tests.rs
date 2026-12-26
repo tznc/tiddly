@@ -308,3 +308,61 @@ fn a_save_that_patches_the_file_returns_it_and_a_later_undo_of_the_patch_is_an_e
         .unwrap();
     assert_eq!(read(&dir.join("Task.org")), original);
 }
+
+fn import(
+    store: &mut WikiStore,
+    temp: &TempDir,
+    name: &str,
+    text: &[u8],
+) -> Result<Vec<String>, String> {
+    let dir = temp.path().join("downloads");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join(name), text).unwrap();
+    store.import_file(&dir.join(name))
+}
+
+#[test]
+fn importing_an_org_file_copies_it_unchanged() {
+    let temp = tempdir().unwrap();
+    let (mut store, dir) = wiki(&temp, &[]);
+    let text = "\u{feff}* TODO call mum\r\n:PROPERTIES:\r\n:ID:  x\r\n:END:\r\nno newline";
+    let titles = import(&mut store, &temp, "Calls.org", text.as_bytes()).unwrap();
+    assert_eq!(titles, ["Calls"]);
+    assert_eq!(read(&dir.join("Calls.org")), text);
+    assert_eq!(
+        field(&store, "Calls", "type").as_deref(),
+        Some("text/x-org")
+    );
+    store.reload_from_disk().unwrap();
+    assert_eq!(field(&store, "Calls", "text").as_deref(), Some(text));
+}
+
+#[test]
+fn importing_an_org_file_never_replaces_a_file_or_note() {
+    let temp = tempdir().unwrap();
+    let mine = "#+title: Mine\nkeep\n";
+    let (mut store, dir) = wiki(&temp, &[("plan.org", mine)]);
+
+    let same_name = import(&mut store, &temp, "plan.org", b"#+title: Other\n");
+    assert!(same_name.unwrap_err().contains("plan.org"));
+    let same_title = import(&mut store, &temp, "new.org", b"#+title: Mine\n");
+    assert!(same_title.unwrap_err().contains("Mine"));
+
+    assert_eq!(read(&dir.join("plan.org")), mine);
+    assert!(!dir.join("new.org").exists());
+}
+
+#[test]
+fn importing_an_org_file_refuses_what_would_not_load_as_a_note() {
+    let temp = tempdir().unwrap();
+    let (mut store, dir) = wiki(&temp, &[]);
+    for (name, text) in [
+        (".#lock.org", &b"x"[..]),
+        ("plan.conflict-20260101T000000.org", b"x"),
+        ("system.org", b"#+title: $:/SiteTitle\n"),
+        ("latin1.org", b"caf\xe9\n"),
+    ] {
+        assert!(import(&mut store, &temp, name, text).is_err(), "{name}");
+        assert!(!dir.join(name).exists(), "{name}");
+    }
+}
