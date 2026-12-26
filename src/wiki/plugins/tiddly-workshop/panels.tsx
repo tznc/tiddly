@@ -188,7 +188,11 @@ export const Console = ({ logs, onClear }: { logs: LogEntry[]; onClear: () => vo
     if (list.current && following.current) list.current.scrollTop = list.current.scrollHeight;
   }, [logs]);
   return (
-    <section aria-label="Console" className="flex h-40 shrink-0 flex-col border-t border-border">
+    <section
+      aria-label="Console"
+      // Below md an empty console is only its title row.
+      className={`flex shrink-0 flex-col border-t border-border md:h-40 ${logs.length > 0 ? "h-40" : ""}`}
+    >
       <div className="flex items-center justify-between px-3 py-1 text-xs font-medium text-muted-foreground">
         Console
         <Button
