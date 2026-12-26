@@ -12,6 +12,7 @@
 use std::{
     collections::HashSet,
     fs,
+    io::ErrorKind,
     path::{Path, PathBuf},
     time::SystemTime,
 };
@@ -403,36 +404,87 @@ pub(crate) fn read_page_file(path: &Path) -> AppResult<TwFields> {
     Ok(fields)
 }
 
+/// Saves a page. The property lines on disk stay as they are, except for those that changed.
 pub(crate) fn write_page_file(path: &Path, fields: &TwFields) -> AppResult<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
+    let disk = match fs::read_to_string(path) {
+        Ok(contents) => contents,
+        Err(error) if error.kind() == ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(error.to_string()),
+    };
+    let eol = if disk.contains("\r\n") { "\r\n" } else { "\n" };
+    let property = |line: &str| parse_property_line(line.trim_end_matches(['\r', '\n']));
+    let mut lines = disk.split_inclusive('\n').peekable();
+    let old: Vec<(&str, (String, String))> = std::iter::from_fn(|| {
+        let line = lines.next_if(|line| property(line).is_some())?;
+        Some((line, property(line)?))
+    })
+    .collect();
+    let separator = lines.next().filter(|line| line.trim_end().is_empty());
 
-    let mut property_lines = Vec::new();
-    for (name, value) in fields {
-        if BOOKKEEPING_FIELDS.contains(&name.as_str()) {
-            continue;
-        }
-        if value.is_empty() {
-            continue;
-        }
-        if name == "tags" {
-            if let Some(joined) = tw_tags_field_to_properties(value) {
-                property_lines.push(format!("tags:: {joined}"));
+    // The last line of a repeated key is the one the app shows.
+    let shown: TwFields = old.iter().map(|(_, property)| property.clone()).collect();
+    let mut block = String::new();
+    for (index, (line, (key, value))) in old.iter().enumerate() {
+        let repeated = old[index + 1..].iter().any(|(_, (later, _))| later == key);
+        let incoming = fields.get(key).filter(|_| key != "title");
+        let unchanged = if key == "title" || BOOKKEEPING_FIELDS.contains(&key.as_str()) {
+            true
+        } else if key == "tags" {
+            let was = properties_tags_to_tw_tags(value).map(|tags| parse_tw_tags_field(&tags));
+            was == incoming
+                .map(|tags| parse_tw_tags_field(tags))
+                .filter(|tags| !tags.is_empty())
+        } else {
+            incoming.map_or(shown[key].is_empty(), |new| *new == shown[key])
+        };
+        if unchanged || (repeated && incoming.is_some()) {
+            block += line;
+        } else if let Some(new) = incoming {
+            if let Some(new) = property_line(key, new) {
+                block += &new;
+                block += &line[line.trim_end_matches(['\r', '\n']).len()..];
             }
+        }
+    }
+    for (name, value) in fields {
+        if BOOKKEEPING_FIELDS.contains(&name.as_str())
+            || shown.contains_key(name)
+            || value.is_empty()
+        {
             continue;
         }
-        property_lines.push(format!("{name}:: {value}"));
+        if let Some(line) = property_line(name, value) {
+            if !block.is_empty() && !block.ends_with('\n') {
+                block += eol;
+            }
+            block += &line;
+            block += eol;
+        }
     }
 
-    let body = fields.get("text").cloned().unwrap_or_default();
-    let output = if property_lines.is_empty() {
-        body
-    } else {
-        format!("{}\n\n{}", property_lines.join("\n"), body)
-    };
+    let body = fields.get("text").map(String::as_str).unwrap_or_default();
+    if !block.is_empty() {
+        if old.is_empty() {
+            block += eol;
+        } else if let Some(separator) = separator {
+            block += separator;
+        }
+        if !block.ends_with('\n') && !body.is_empty() {
+            block += eol;
+            block += eol;
+        }
+    }
+    write_atomic(path, format!("{block}{body}").as_bytes()).map_err(|error| error.to_string())
+}
 
-    write_atomic(path, output.as_bytes()).map_err(|error| error.to_string())
+fn property_line(name: &str, value: &str) -> Option<String> {
+    if name == "tags" {
+        return tw_tags_field_to_properties(value).map(|tags| format!("tags:: {tags}"));
+    }
+    Some(format!("{name}:: {value}"))
 }
 
 /// Splits a page's leading contiguous run of `key:: value` lines (page
@@ -595,7 +647,7 @@ mod tests {
     }
 
     #[test]
-    fn properties_round_trip_preserves_custom_fields_and_drops_title() {
+    fn properties_round_trip_preserves_custom_fields_and_title() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("Note.md");
         fs::write(
@@ -628,8 +680,8 @@ mod tests {
 
         let rewritten = fs::read_to_string(&path).unwrap();
         assert!(
-            !rewritten.contains("title::"),
-            "bookkeeping title must never be re-emitted"
+            rewritten.contains("title:: Ignored Cosmetic Title"),
+            "the user's title stays as written"
         );
         assert!(!rewritten.contains("revision::"));
         assert!(rewritten.contains("status:: draft"));

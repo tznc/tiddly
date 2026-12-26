@@ -30,6 +30,8 @@ mod org;
 mod plugin_approvals;
 mod plugins;
 #[cfg(test)]
+mod properties_tests;
+#[cfg(test)]
 mod reload_tests;
 #[cfg(test)]
 mod revision_tests;

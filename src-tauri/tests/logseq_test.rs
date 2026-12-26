@@ -249,8 +249,8 @@ fn editing_a_graph_page_writes_properties_back_to_the_md_file() {
         "TW bookkeeping never leaks into properties"
     );
     assert!(
-        !on_disk.contains("title::"),
-        "title stays filename-derived, never re-added to properties"
+        on_disk.contains("title:: Ignored\n"),
+        "the user's own title line stays as written"
     );
     assert!(on_disk.ends_with("- Updated block with [[Other Idea]]."));
 
