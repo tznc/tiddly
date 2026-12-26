@@ -34,7 +34,7 @@ use crate::sync::store as sync_store;
 use crate::{disabled_config_titles, SharedAppState, TwFields, WikiSummary, DEFAULT_RECIPE};
 
 const WIKI_ID: &str = "web";
-/// The browser-only wiki at /try: kept in IndexedDB, never in an account or
+/// The browser-only wiki at /web/: kept in IndexedDB, never in an account or
 /// folder. Its folder name is also its `$:/SiteTitle`.
 const WIKI_NAME: &str = "Unsaved wiki";
 const WIKI_ROOT: &str = "/Unsaved wiki";

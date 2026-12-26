@@ -15,7 +15,7 @@ const dev = { dev: true };
 describe("feature flags", () => {
   afterEach(() => localStorage.clear());
 
-  it("lists ai, kanban, tree, org, collab, cite, canvas, srs, workshop and browser as previews, each with a package.json flag", () => {
+  it("lists ai, kanban, tree, org, collab, cite, canvas, srs, workshop, workflows and browser as previews, each with a package.json flag", () => {
     expect(PREVIEW_FEATURES.map((feature) => feature.id)).toEqual([
       "ai",
       "kanban",
@@ -26,6 +26,7 @@ describe("feature flags", () => {
       "canvas",
       "srs",
       "workshop",
+      "workflows",
       "browser",
     ]);
     for (const feature of PREVIEW_FEATURES) {
@@ -92,6 +93,12 @@ describe("feature flags", () => {
   it("disables the flashcards plugin while the srs preview is off", () => {
     setFeatureEnabled("srs", false);
     expect(previewDisabledPlugins(dev)).toEqual(["$:/plugins/tiddly-srs"]);
+  });
+
+  it("keeps the workflows plugin off in release builds until the user turns it on", () => {
+    expect(previewDisabledPlugins(release)).toContain("$:/plugins/tiddly-workflows");
+    setFeatureEnabled("workflows", true);
+    expect(previewDisabledPlugins(release)).not.toContain("$:/plugins/tiddly-workflows");
   });
 
   it("disables the plugins of previews that are off", () => {

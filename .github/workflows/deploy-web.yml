@@ -170,7 +170,7 @@ jobs:
           SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
       - name: Check documentation metadata, links and downloads
         run: python3 scripts/check-docs.py
-      # The web app's Rust core as wasm, served at /app/core/.
+      # The web app's Rust core as wasm, served at /web/core/.
       # sqlite-wasm-rs compiles SQLite with the runner's clang.
       - name: Install Rust
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
@@ -186,7 +186,7 @@ jobs:
           workspaces: "src-tauri -> target"
       - name: Build the wasm core
         working-directory: ${{ github.workspace }}
-        run: bash scripts/release/build-web-core.sh web/build/app/core
+        run: bash scripts/release/build-web-core.sh web/build/web/core
       - name: Publish to Production
         if: github.ref == 'refs/heads/main'
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3

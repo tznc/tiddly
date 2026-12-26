@@ -15,7 +15,7 @@ import { openInThisTab } from "./one-tab";
 // App commands go to the wasm core in a worker (core-worker.ts), which also
 // keeps the wiki in IndexedDB.
 // The bundler only builds a worker written inline as below; the site's base
-// (e.g. /app/) and the wiki to open go to the worker as its name.
+// (e.g. /web/) and the wiki to open go to the worker as its name.
 installTauriShim(window as unknown as Record<string, unknown>, async () => {
   openedWiki.id = await openWikiLink(window.location.search, supabase);
   let worker: Worker | undefined;

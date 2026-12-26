@@ -64,6 +64,12 @@ export const PREVIEW_FEATURES = [
     plugins: ["tiddly-workshop"],
   },
   {
+    id: "workflows",
+    name: "Workflows",
+    description: "Scheduled and on-save workflows.",
+    plugins: ["tiddly-workflows"],
+  },
+  {
     id: "browser",
     name: "Web browser",
     description: "Open web pages beside your notes, and quote, link or clip them.",

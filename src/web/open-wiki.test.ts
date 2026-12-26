@@ -72,7 +72,7 @@ describe("isAccountWiki", () => {
 });
 
 describe("storageKey", () => {
-  it("keeps the unsaved wiki's records where /try saved them", () => {
+  it("keeps the unsaved wiki's records where it kept them before account wikis", () => {
     expect(storageKey("unsaved", "files")).toBe("files");
     expect(storageKey(ID, "files")).toBe(`${ID}/files`);
     expect(storageKey(ID, "db")).toBe(`${ID}/db`);

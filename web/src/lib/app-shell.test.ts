@@ -14,14 +14,14 @@ import {
   pagesRedirects,
 } from "./app-shell.ts";
 
-test("the app shell lives at /app/", () => {
-  assert.equal(APP_SHELL_BASE, "/app/");
+test("the app shell lives at /web/", () => {
+  assert.equal(APP_SHELL_BASE, "/web/");
 });
 
-test("appShellRoutes adds one Docusaurus route per app route, plus /app/", () => {
-  assert.deepEqual(appShellRoutes(["/try", "/auth/callback", "/settings/*"]), [
-    { path: "/app/", exact: true },
-    { path: "/try/", exact: true },
+test("appShellRoutes adds one Docusaurus route per app route, plus /web/", () => {
+  assert.deepEqual(appShellRoutes(["/sign-out", "/auth/callback", "/settings/*"]), [
+    { path: "/web/", exact: true },
+    { path: "/sign-out/", exact: true },
     { path: "/auth/callback/", exact: true },
     { path: "/settings/", exact: false },
   ]);
@@ -29,7 +29,7 @@ test("appShellRoutes adds one Docusaurus route per app route, plus /app/", () =>
 
 test("importMetaEnv gives the app its Vite env from the site's Supabase settings", () => {
   const env = importMetaEnv({ SUPABASE_URL: "https://x.supabase.co", SUPABASE_ANON_KEY: "anon" });
-  assert.equal(env.BASE_URL, "/app/");
+  assert.equal(env.BASE_URL, "/web/");
   assert.equal(env.PROD, true);
   assert.equal(env.DEV, false);
   assert.equal(env.VITE_SUPABASE_URL, "https://x.supabase.co");
@@ -53,7 +53,7 @@ test("supabaseConfig keeps a build's own project, such as the local QA stack", (
 
 test("pagesRedirects serves each wildcard app route's page for paths below it", () => {
   assert.equal(
-    pagesRedirects(["/try", "/settings/*", "/invite/*"]),
+    pagesRedirects(["/sign-out", "/settings/*", "/invite/*"]),
     "/settings/* /settings/ 200\n/invite/* /invite/ 200\n",
   );
 });
@@ -83,15 +83,15 @@ test("pagesHeaders caches content-hashed build assets for a year", () => {
 });
 
 test("pagesHeaders gives every app page the CSP and noindex, but not the wiki iframe", () => {
-  const headers = pagesHeaders(["/try", "/invite/*"], ["'sha256-abc='"]).replace(/^\/assets\/\*\n.*\n/, "");
+  const headers = pagesHeaders(["/sign-out", "/invite/*"], ["'sha256-abc='"]).replace(/^\/assets\/\*\n.*\n/, "");
   assert.equal(
     headers,
-    ["/app/", "/try/", "/invite/*"]
+    ["/web/", "/sign-out/", "/invite/*"]
       .map(
         (path) =>
           `${path}\n  Content-Security-Policy: ${contentSecurityPolicy(["'sha256-abc='"])}\n  X-Robots-Tag: noindex\n`,
       )
       .join(""),
   );
-  assert.doesNotMatch(headers, /\/app\/\*/);
+  assert.doesNotMatch(headers, /\/web\/\*/);
 });

@@ -15,67 +15,6 @@
   background: var(--color-surface);
 }
 
-/* Workflows: a head row over the diagram card. */
-.headRow {
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  align-items: end;
-  column-gap: 24px;
-  margin-bottom: 48px;
-}
-.headRow h2 {
-  grid-column: 1 / span 6;
-}
-.headRow p {
-  grid-column: 7 / -1;
-  max-width: 34em;
-  margin: 0;
-  color: var(--color-muted);
-}
-.diagram {
-  position: relative;
-  padding: 40px 48px 32px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--r-xl);
-  background: var(--color-bg);
-}
-.diagram svg {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-.tall {
-  display: none !important;
-}
-.lines path {
-  fill: none;
-  stroke: color-mix(in srgb, var(--color-ink) 22%, transparent);
-  stroke-width: 1.5;
-}
-.node rect {
-  fill: var(--color-surface);
-  stroke: var(--color-line);
-}
-.main rect {
-  stroke: var(--color-action);
-  stroke-width: 1.5;
-}
-.k {
-  fill: var(--color-muted);
-  font: 500 13px var(--font-text);
-}
-.t {
-  fill: var(--color-ink);
-  font: 500 19px var(--font-text);
-}
-.m {
-  fill: var(--color-muted);
-  font: 400 14px var(--font-mono);
-}
-.pulses circle {
-  fill: var(--color-action);
-}
-
 /* Agents and questions: text on the left, the figure or the list on the right. */
 .split {
   display: grid;
@@ -372,13 +311,10 @@
 }
 
 @media (max-width: 1023px) {
-  .headRow,
   .split {
     grid-template-columns: 1fr;
     row-gap: 16px;
   }
-  .headRow h2,
-  .headRow p,
   .splitText,
   .dockScene,
   .faqList {
@@ -386,9 +322,6 @@
   }
   .split {
     row-gap: 32px;
-  }
-  .diagram {
-    padding: 32px 24px 24px;
   }
   .dockScene {
     height: 480px;
@@ -400,21 +333,6 @@
 }
 
 @media (max-width: 639px) {
-  .headRow {
-    margin-bottom: 32px;
-  }
-  .diagram {
-    padding: 12px;
-    border-radius: var(--r-lg);
-  }
-  .wide {
-    display: none !important;
-  }
-  .tall {
-    display: block !important;
-    max-width: 340px;
-    margin-inline: auto;
-  }
   .agents,
   .faq {
     --hm: 2;
