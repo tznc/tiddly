@@ -270,7 +270,7 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
   }, []);
 
   useEffect(() => {
-    // Such files can arrive at any time, from a cloud folder for example.
+    // Files that share a title can arrive at any time, from a cloud folder for example.
     const shown = new Set<string>();
     const check = async () => {
       for (const warning of await wikiFileWarnings()) {

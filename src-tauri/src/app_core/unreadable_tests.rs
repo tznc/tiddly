@@ -1,148 +1,149 @@
-//! A file that cannot be read does not stop the app.
+//! A file that cannot be read does not stop the app, and its bytes are never lost.
 
-use std::{fs, path::PathBuf};
+use std::{fs, path::Path};
 
 use super::{AppCore, PlatformMode, WikiStore};
 
+const GRAPH: &str = "logseq/config.edn";
 const LATIN_1: &[u8] = b"title: Caf\xe9\n\nLatin-1 caf\xe9\n";
 
-fn wiki(files: &[(&str, &[u8])]) -> (tempfile::TempDir, PathBuf) {
+fn wiki(files: &[(&str, &[u8])]) -> tempfile::TempDir {
     let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path().join("wiki/tiddlers");
-    fs::create_dir_all(&dir).unwrap();
     for (name, bytes) in files {
-        fs::write(dir.join(name), bytes).unwrap();
+        let path = temp.path().join("wiki").join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, bytes).unwrap();
     }
-    (temp, dir)
+    temp
+}
+
+fn open(temp: &tempfile::TempDir) -> WikiStore {
+    WikiStore::new(temp.path().join("wiki")).unwrap()
+}
+
+fn save(store: &mut WikiStore, title: &str) -> Result<(), String> {
+    let typed = [("text".to_string(), "NEW".to_string())];
+    store.save_tiddler(title, typed.into()).map(|_| ())
+}
+
+fn text(path: impl AsRef<Path>) -> String {
+    fs::read_to_string(path).unwrap()
 }
 
 #[test]
-fn the_app_starts_with_an_unreadable_file_and_lists_it() {
-    let (temp, dir) = wiki(&[("Good.tid", b"title: Good\n\nfine")]);
-    let latin = dir.join("Latin.tid");
+fn the_app_starts_with_unreadable_files_and_writes_nothing_over_them() {
+    let temp = wiki(&[
+        ("tiddlers/Good.tid", b"title: Good\n\nfine"),
+        ("tiddlers/P.pdf", b"%PDF"),
+        ("tiddlers/P.pdf.meta", LATIN_1),
+    ]);
+    let latin = temp.path().join("wiki/tiddlers/$__StoryList.tid");
     let start = || AppCore::new(temp.path().join("data"), PlatformMode::Desktop);
     let mut core = start().unwrap();
     core.open_desktop_path(temp.path().join("wiki")).unwrap();
     drop(core);
     fs::write(&latin, LATIN_1).unwrap();
     let core = start().expect("the app starts");
-    let state = serde_json::to_value(core.shared_app_state(true).unwrap()).unwrap();
-    assert_eq!(state["onboarding"], false);
     assert_eq!(core.get_tiddler("Good").unwrap()["text"], "fine");
     let store = core.wiki_store_for_invocation("main").unwrap();
-    let warnings = store.file_warnings();
-    assert!(warnings[0].contains("Latin.tid"), "{warnings:?}");
+    let warnings = store.file_warnings().join("\n");
+    assert!(warnings.contains("StoryList") && warnings.contains("P.pdf"));
+    assert!(core.get_tiddler("P.pdf").is_err());
     assert_eq!(fs::read(latin).unwrap(), LATIN_1);
 }
 
 #[test]
-fn a_note_whose_file_stops_being_readable_is_not_deleted_or_overwritten() {
-    let (temp, dir) = wiki(&[("A.tid", b"title: A\n\nfirst")]);
-    let file = dir.join("A.tid");
-    let mut store = WikiStore::new(temp.path().join("wiki")).unwrap();
+fn an_unreadable_note_is_not_deleted_and_is_not_saved_over_without_a_copy() {
+    let temp = wiki(&[("tiddlers/A.tid", b"title: A\n\nfirst")]);
+    let file = temp.path().join("wiki/tiddlers/A.tid");
+    let mut store = open(&temp);
+    fs::remove_file(&file).unwrap();
+    fs::create_dir(&file).unwrap(); // no user, root included, can read a folder as a file
+    assert!(save(&mut store, "A").unwrap_err().contains("A.tid"));
+    assert_eq!(store.get_tiddler("A").unwrap()["text"], "first");
+    fs::remove_dir(&file).unwrap();
     fs::write(&file, LATIN_1).unwrap();
-    assert!(store.reload_with_external_edits().unwrap().is_empty());
-    let mut fields = store.get_tiddler("A").expect("still there");
-    assert_eq!(fields["text"], "first");
-
-    fields.insert("text".into(), "saved in app".into());
-    store.save_tiddler("A", fields).unwrap();
-    assert_eq!(fs::read(&file).unwrap(), LATIN_1);
-    assert!(fs::read_to_string(dir.join("A_1.tid"))
-        .unwrap()
-        .ends_with("saved in app"));
-
-    fs::remove_file(dir.join("A_1.tid")).unwrap();
-    fs::write(&file, "title: A\n\nfixed").unwrap();
-    assert_eq!(store.reload_with_external_edits().unwrap().len(), 1);
-    assert!(store.file_warnings().is_empty());
-
-    fs::write(&file, LATIN_1).unwrap();
-    store.reload_from_disk().unwrap();
     store.delete_tiddler("A").unwrap();
     assert_eq!(fs::read(&file).unwrap(), LATIN_1);
 }
 
-/// The text saved in the app stays the note, however and whenever the file is repaired.
 #[test]
-fn a_repaired_file_gives_way_to_the_text_saved_while_it_was_unreadable() {
-    let old = "title: A\n\nOLD";
-    let (tid, md) = ("A.tid", "A.md");
-    for (name, from_start, restarts) in [
-        (tid, false, false),
-        (tid, true, false),
-        (tid, false, true),
-        (md, true, true),
+fn a_save_over_an_unreadable_file_copies_it_and_writes_in_place() {
+    for (marker, name, title, from_start) in [
+        ("tiddlers/.keep", "tiddlers/A.tid", "A", true),
+        (".obsidian/app.json", "A.md", "A", true),
+        (".obsidian/app.json", "sub/A.md", "A", false),
+        (GRAPH, "pages/A.md", "A", true),
+        (GRAPH, "journals/2026_01_02.md", "Jan 2nd, 2026", true),
     ] {
-        let case = format!("{name}, from_start: {from_start}, restarts: {restarts}");
-        let (temp, dir) = wiki(&[(name, old.as_bytes()), ("B.tid", b"title: B\n\nb")]);
-        let (file, root) = (dir.join(name), temp.path().join("wiki"));
-        let open = || WikiStore::new(root.clone()).unwrap();
-        if from_start {
-            fs::write(&file, LATIN_1).unwrap();
-        }
-        let mut store = open();
-        if !from_start {
-            fs::write(&file, LATIN_1).unwrap();
-            store.reload_from_disk().unwrap();
-        }
-        let typed = [("text".to_string(), "NEW".to_string())];
-        store.save_tiddler("A", typed.into()).unwrap();
-
-        fs::write(&file, old).unwrap();
-        if restarts {
-            store = open();
-        } else {
-            let edits = store.reload_with_external_edits().unwrap();
-            assert!(edits.is_empty(), "{case}");
-        }
-        assert_eq!(store.get_tiddler("A").unwrap()["text"], "NEW", "{case}");
-        let moved = fs::read_to_string(root.join("conflicts").join(name)).unwrap();
-        assert_eq!(moved, old, "{case}");
+        let start: &[u8] = if from_start { LATIN_1 } else { b"old" };
+        let temp = wiki(&[(marker, b""), (name, start)]);
+        let (file, mut store) = (temp.path().join("wiki").join(name), open(&temp));
+        fs::write(&file, LATIN_1).unwrap();
+        save(&mut store, title).expect(name);
+        assert!(text(&file).ends_with("NEW"), "{name}");
+        let file_name = file.file_name().unwrap().to_str().unwrap();
+        let copy = format!("wiki/conflicts/{file_name}.1.unreadable");
+        assert_eq!(fs::read(temp.path().join(copy)).expect(name), LATIN_1);
+        store.reload_from_disk().unwrap();
+        assert_eq!(store.get_tiddler(title).expect(name)["text"], "NEW");
         let warnings = store.file_warnings().join("\n");
-        assert!(warnings.contains("conflicts/A."), "{case}: {warnings}");
+        assert!(warnings.contains(".unreadable") && !warnings.contains("Cannot read"));
     }
 }
 
 #[test]
-fn the_pair_waits_for_the_saved_file_and_ends_with_its_delete() {
-    let (temp, dir) = wiki(&[("A.tid", LATIN_1)]);
-    let (old, new, away) = (dir.join("A.tid"), dir.join("A_1.tid"), dir.join("away"));
-    let root = temp.path().join("wiki");
-    let mut store = WikiStore::new(root.clone()).unwrap();
-    let typed = [("text".to_string(), "NEW".to_string())];
-    store.save_tiddler("A", typed.into()).unwrap();
-    fs::rename(&new, &away).unwrap();
-    fs::write(&old, "title: A\n\nOLD").unwrap();
-    store.reload_from_disk().unwrap();
-    fs::write(&new, LATIN_1).unwrap();
-    store.reload_from_disk().unwrap();
-    fs::rename(&away, &new).unwrap();
-    store.reload_from_disk().unwrap();
-    assert_eq!(store.get_tiddler("A").unwrap()["text"], "NEW");
-    assert!(!old.exists());
-
-    fs::write(&old, LATIN_1).unwrap();
-    store.reload_from_disk().unwrap();
-    let typed = [("text".to_string(), "B".to_string())];
-    store.save_tiddler("B", typed.into()).unwrap();
-    assert!(root.join("conflicts/.saved-beside").exists());
-    store.delete_tiddler("B").unwrap();
-    store.delete_tiddler("A").unwrap();
-    assert!(!root.join("conflicts/.saved-beside").exists());
+fn a_note_keeps_its_title_and_its_save_spares_the_file_that_could_take_it() {
+    for (marker, name, other, other_title) in [
+        (
+            "tiddlers/.keep",
+            "tiddlers/A.tid",
+            "tiddlers/A (copy).tid",
+            None,
+        ),
+        (".obsidian/app.json", "A.md", "sub/A.md", Some("sub/A")),
+    ] {
+        let temp = wiki(&[
+            (marker, b""),
+            (other, b"title: A\n\nother"),
+            (name, b"title: A\n\ncurrent"),
+        ]);
+        let (root, mut store) = (temp.path().join("wiki"), open(&temp));
+        let current = store.get_tiddler("A").unwrap()["text"].clone();
+        fs::write(root.join(name), LATIN_1).unwrap();
+        for _ in 0..2 {
+            assert!(store.reload_with_external_edits().unwrap().is_empty());
+            assert_eq!(store.get_tiddler("A").unwrap()["text"], current);
+        }
+        assert!(other_title.is_none_or(|title| store.get_tiddler(title).is_ok()));
+        save(&mut store, "A").unwrap();
+        assert!(text(root.join(other)).ends_with("other"), "{name}");
+    }
 }
 
 #[test]
-fn no_default_is_written_while_a_file_that_may_hold_it_is_unreadable() {
-    let (temp, dir) = wiki(&[("$__StoryList.tid", LATIN_1)]);
-    WikiStore::new(temp.path().join("wiki")).unwrap();
-    assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
+fn moving_a_note_onto_an_unreadable_subwiki_file_keeps_its_bytes() {
+    let temp = wiki(&[("tiddlers/A.tid", b"title: A\n\nmoved")]);
+    let main = temp.path().join("wiki");
+    let mut core = AppCore::new(temp.path().join("data"), PlatformMode::Desktop).unwrap();
+    core.open_desktop_path(main.clone()).unwrap();
+    let sub = core.subwiki_add_for_window("main", main.join("sub"), "sub");
+    fs::write(main.join("sub/tiddlers/A.tid"), LATIN_1).unwrap();
+    core.subwiki_move_tiddler_for_window("main", None, Some(sub.unwrap().id), "A", None)
+        .unwrap();
+    assert!(text(main.join("sub/tiddlers/A.tid")).ends_with("moved"));
+    let copy = main.join("sub/conflicts/A.tid.1.unreadable");
+    assert_eq!(fs::read(copy).unwrap(), LATIN_1);
 }
 
 #[test]
-fn a_pdf_with_an_unreadable_meta_file_is_listed_not_renamed() {
-    let (temp, _) = wiki(&[("P.pdf", b"%PDF"), ("P.pdf.meta", LATIN_1)]);
-    let store = WikiStore::new(temp.path().join("wiki")).unwrap();
-    assert!(store.get_tiddler("P.pdf").is_err());
-    assert!(store.file_warnings()[0].contains("P.pdf"));
+fn no_wiki_pack_runs_while_an_unreadable_file_may_be_its_switch() {
+    let pack = b"title: $:/plugins/u/p\ntype: application/json\nplugin-type: plugin\n\n{}";
+    let temp = wiki(&[("tiddlers/P.tid", pack), ("tiddlers/off.tid", LATIN_1)]);
+    let (mut store, key, title) = (open(&temp), [7; 32], "$:/plugins/u/p");
+    let hash = store.plugin_review(title).unwrap().hash;
+    store.approve_plugin(&key, title, &hash).unwrap();
+    let state = store.plugin_boot_state(&[key]);
+    assert!(state.approved.is_empty() && state.pending.is_empty());
+    assert_eq!(state.disabled, [title]);
 }

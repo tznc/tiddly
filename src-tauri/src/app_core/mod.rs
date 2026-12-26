@@ -184,8 +184,6 @@ pub(crate) struct WikiStore {
     /// What loads did about files that share a title, for `file_warnings`.
     moved_files: Vec<String>,
     hidden_files: Vec<String>,
-    /// Pairs of an unreadable file and a file the app saved while it was. Kept on disk too.
-    beside: BTreeSet<(PathBuf, PathBuf)>,
 }
 
 /// Size and modification time of a file and of its `.meta` sidecar.
@@ -882,7 +880,6 @@ impl AppCore {
             .map(|records| records.into_iter().map(WikiRecord::into_summary).collect())
     }
 }
-
 impl WikiRecord {
     fn into_summary(self) -> WikiSummary {
         WikiSummary {
@@ -943,9 +940,7 @@ impl WikiStore {
             unreadable: BTreeMap::new(),
             moved_files: Vec::new(),
             hidden_files: Vec::new(),
-            beside: BTreeSet::new(),
         };
-        store.beside = store.read_beside();
         store.reload()?;
         // A file that cannot be read may hold one of the defaults.
         if store.unreadable.is_empty() {
@@ -964,7 +959,7 @@ impl WikiStore {
     fn reload(&mut self) -> AppResult<Reloaded> {
         let mut plan = ReloadPlan::new(self);
         let mut loaded = BTreeMap::new();
-        let known = std::mem::take(&mut self.unreadable);
+        self.unreadable.clear();
         let result = match self.format {
             WikiFormat::Native => self.reload_native(&mut loaded, &mut plan),
             WikiFormat::ObsidianVault => self.reload_vault(&mut loaded, &mut plan),
@@ -978,30 +973,33 @@ impl WikiStore {
             ..
         } = plan;
         if let Err(error) = result {
-            // Still never to be written: this load may have stopped before it reached them.
-            self.unreadable.extend(known);
             loaded.retain(|_, stored| !fresh.contains(stored.path.as_os_str()));
             previous.append(&mut loaded);
             self.tiddlers = previous;
             return Err(error);
         }
         let mut file_stamps = stamps.clone();
-        // A note whose file can no longer be read is not deleted: it stays as last read.
+        // A note whose file can no longer be read keeps its title and its last read text.
         for path in self.unreadable.keys() {
             let key = path.as_os_str();
             stamps.remove(key); // read it again next time
             let Some(title) = title_by_path.get(key) else {
                 continue;
             };
-            if loaded.contains_key(title) {
-                continue;
-            }
             if let Some(stored) = previous.remove(title) {
                 fresh.remove(key); // unchanged, so not an edit
                 if let Some(stamp) = self.file_stamps.get(key) {
                     file_stamps.insert(key.to_owned(), *stamp);
                 }
-                loaded.insert(title.clone(), stored);
+                let Some(mut other) = loaded.insert(title.clone(), stored) else {
+                    continue;
+                };
+                // A vault or graph note that took the title gets its own one back.
+                let own = title_by_path.get(other.path.as_os_str());
+                if let Some(own) = own.filter(|own| !loaded.contains_key(*own)) {
+                    other.fields.insert("title".to_string(), own.clone());
+                    loaded.insert(own.clone(), other);
+                }
             }
         }
         let is_fresh = |stored: &StoredTiddler| fresh.contains(stored.path.as_os_str());
@@ -1456,6 +1454,9 @@ impl WikiStore {
         // A note whose `.org`/`.md`/`.tid` format changed (its type, or the Markdown setting) moves
         // to a new file; the old one is removed only after the new one is written.
         let (path, replaced_path) = self.path_for_write(title, &incoming_fields);
+        for file in replaced_path.iter().chain([&path]) {
+            self.keep_unreadable(file)?;
+        }
         let saved_path = path
             .canonicalize()
             .map(|canonical| canonical.display().to_string())
@@ -1501,7 +1502,6 @@ impl WikiStore {
         eprintln!("[tiddly] saved tiddler {:?} -> {}", title, saved_path);
         info!("saved tiddler {:?} -> {}", title, saved_path);
 
-        self.note_saved_beside_unreadable(&path);
         self.stamp(&path);
         let stored = StoredTiddler {
             fields: incoming_fields,
@@ -1730,24 +1730,16 @@ impl WikiStore {
                 if obsidian::is_state_title(title) {
                     self.allocate_tid_path(title)
                 } else {
-                    let in_use: HashSet<PathBuf> = self
-                        .tiddlers
-                        .values()
-                        .map(|stored| stored.path.clone())
-                        .collect();
-                    obsidian::allocate_md_path(&self.root_dir, title, &in_use)
+                    obsidian::allocate_md_path(&self.root_dir, title, &|path| self.taken(path))
                 }
             }
             WikiFormat::LogseqGraph => {
                 if logseq::is_state_title(title) {
                     self.allocate_tid_path(title)
                 } else {
-                    let in_use: HashSet<PathBuf> = self
-                        .tiddlers
-                        .values()
-                        .map(|stored| stored.path.clone())
-                        .collect();
-                    logseq::allocate_page_path(&self.root_dir, title, &in_use)
+                    self.unreadable_journal(title).unwrap_or_else(|| {
+                        logseq::allocate_page_path(&self.root_dir, title, &|path| self.taken(path))
+                    })
                 }
             }
         }
@@ -1802,10 +1794,10 @@ impl WikiStore {
         let Some(stored) = self.tiddlers.remove(title) else {
             return Ok(());
         };
-        if self.unreadable.contains_key(&stored.path) {
+        let file = &stored.path;
+        if self.unreadable.contains_key(file) || self.fs.exists(file) && !self.reads(file) {
             return Ok(());
         }
-        self.retain_beside(|(old, new)| *old != stored.path && *new != stored.path);
         if self.fs.exists(&stored.path) {
             self.fs
                 .remove_file(&stored.path)
@@ -1836,22 +1828,34 @@ impl WikiStore {
             .strip_suffix(".pdf")
             .or_else(|| sanitized.strip_suffix(".PDF"))
             .unwrap_or(&sanitized);
-        let in_use: HashSet<PathBuf> = self
-            .tiddlers
-            .values()
-            .map(|stored| stored.path.clone())
-            .collect();
         (0_u32..)
             .map(|n| match n {
                 0 => self.tiddlers_dir.join(format!("{base_name}.pdf")),
                 n => self.tiddlers_dir.join(format!("{base_name}_{n}.pdf")),
             })
-            .find(|candidate| {
-                !self.fs.exists(candidate)
-                    && !self.fs.exists(&meta_path(candidate))
-                    && !in_use.contains(candidate)
-            })
+            .find(|pdf| !self.taken(pdf) && !self.taken(&meta_path(pdf)))
             .expect("an unused path")
+    }
+
+    fn unreadable_journal(&self, title: &str) -> Option<PathBuf> {
+        let formats = logseq::read_journal_formats(&self.root_dir);
+        let journals = self.root_dir.join(logseq::JOURNALS_DIR);
+        let mut paths = self
+            .unreadable
+            .keys()
+            .filter(|path| path.starts_with(&journals));
+        let named = |path: &&PathBuf| {
+            let stem = path.file_stem().and_then(|stem| stem.to_str());
+            stem.and_then(|stem| logseq::journal_title_from_stem(stem, &formats))
+                .is_some_and(|journal| journal == title)
+        };
+        paths.find(named).cloned()
+    }
+
+    /// Whether `path` is in use. An unreadable file is free: a save copies it away first.
+    fn taken(&self, path: &Path) -> bool {
+        self.tiddlers.values().any(|stored| stored.path == path)
+            || (self.fs.exists(path) && !self.unreadable.contains_key(path))
     }
 
     /// Where to write `title`, and the file it replaces. A note whose `.md`/`.tid` format
@@ -1863,10 +1867,6 @@ impl WikiStore {
         fields: &TwFields,
     ) -> (PathBuf, Option<PathBuf>) {
         match self.tiddlers.get(title).map(|stored| stored.path.clone()) {
-            // Keep both: what the unreadable file holds now is unknown.
-            Some(old) if self.unreadable.contains_key(&old) => {
-                (self.allocate_path_for_new_tiddler(title, fields), None)
-            }
             Some(old)
                 if self.format == WikiFormat::Native
                     && is_note_file(&old)
@@ -1909,11 +1909,6 @@ impl WikiStore {
     fn allocate_path_in(&self, dir: &Path, title: &str, extension: &str) -> PathBuf {
         let base_name = sanitize_title_for_path(title);
         let mut counter = 0_u32;
-        let in_use: HashSet<PathBuf> = self
-            .tiddlers
-            .values()
-            .map(|stored| stored.path.clone())
-            .collect();
 
         loop {
             let suffix = if counter == 0 {
@@ -1922,7 +1917,7 @@ impl WikiStore {
                 format!("_{counter}")
             };
             let candidate = dir.join(format!("{base_name}{suffix}.{extension}"));
-            if !self.fs.exists(&candidate) && !in_use.contains(&candidate) {
+            if !self.taken(&candidate) {
                 return candidate;
             }
             counter += 1;

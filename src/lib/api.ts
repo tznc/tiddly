@@ -115,7 +115,7 @@ export const twGetStatus = () => tauriInvoke<TwStatus>("tw_get_status", withWind
 
 export const twGetSkinnyTiddlers = () => tauriInvoke<TwFields[]>("tw_get_skinny_tiddlers", withWindowLabel());
 
-/** What loading the wiki left out, and did about files that share a title. */
+/** What loading the wiki did about files that share a title. */
 export const wikiFileWarnings = () => tauriInvoke<string[]>("wiki_file_warnings", withWindowLabel());
 
 export const twReloadWikiStore = () => tauriInvoke<void>("tw_reload_wiki_store", withWindowLabel());

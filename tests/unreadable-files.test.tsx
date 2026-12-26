@@ -12,7 +12,6 @@ describe("files that cannot be read", () => {
     mkdirSync(wiki.tiddlersDir, { recursive: true });
     writeFileSync(join(wiki.tiddlersDir, "Latin.tid"), Buffer.from("title: Caf\xe9\n\ncaf\xe9", "latin1"));
     await wiki.open();
-
     await screen.findByText(/Cannot read .*Latin\.tid: .*left as it is/);
     wiki.disposeWikiShellIframe();
   }, 40000);

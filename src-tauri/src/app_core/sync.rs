@@ -501,6 +501,9 @@ impl WikiStore {
             + 1;
         fields.insert("revision".into(), revision.to_string());
         let (path, replaced_path) = self.path_for_write(title, &fields);
+        for file in replaced_path.iter().chain([&path]) {
+            self.keep_unreadable(file)?;
+        }
         if self.format == WikiFormat::Native && org::is_org_path(&path) {
             let previous = self
                 .tiddlers
@@ -514,7 +517,6 @@ impl WikiStore {
         if let Some(old) = replaced_path {
             super::remove_note_files(self.fs.as_ref(), &old)?;
         }
-        self.note_saved_beside_unreadable(&path);
         self.stamp(&path);
         self.tiddlers
             .insert(title.to_string(), StoredTiddler { fields, path });
@@ -589,7 +591,7 @@ mod tests {
     }
 
     #[test]
-    fn a_remote_note_written_beside_an_unreadable_file_stays_the_note() {
+    fn a_remote_note_replaces_an_unreadable_file_after_copying_it() {
         let temp = tempdir().unwrap();
         let file = temp.path().join("wiki/tiddlers/A.tid");
         let mut store = WikiStore::new(temp.path().join("wiki")).unwrap();
@@ -597,10 +599,9 @@ mod tests {
         store.reload_from_disk().unwrap();
         let remote = change("A", 50, put(&[("text", "REMOTE")]));
         store.apply_remote_change(&conn(), &remote).unwrap();
-
-        std::fs::write(&file, "title: A\n\nOLD").unwrap();
-        assert!(store.reload_with_external_edits().unwrap().is_empty());
-        assert_eq!(store.get_tiddler("A").unwrap()["text"], "REMOTE");
+        assert!(std::fs::read_to_string(&file).unwrap().contains("REMOTE"));
+        let copy = temp.path().join("wiki/conflicts/A.tid.1.unreadable");
+        assert_eq!(std::fs::read(copy).unwrap(), [0xff]);
     }
 
     #[test]

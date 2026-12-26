@@ -342,7 +342,7 @@ pub(crate) fn title_from_asset_path(
 pub(crate) fn allocate_page_path(
     graph_root: &Path,
     title: &str,
-    in_use: &HashSet<PathBuf>,
+    taken: &dyn Fn(&Path) -> bool,
 ) -> PathBuf {
     let pages_dir = graph_root.join(PAGES_DIR);
     let base_name = percent_encode_unsafe(title);
@@ -356,7 +356,7 @@ pub(crate) fn allocate_page_path(
         let room = 255 - ".md".len() - suffix.len();
         let stem = &base_name[..base_name.floor_char_boundary(room)];
         let candidate = pages_dir.join(format!("{stem}{suffix}.md"));
-        if !candidate.exists() && !in_use.contains(&candidate) {
+        if !taken(&candidate) {
             return candidate;
         }
         counter += 1;
@@ -696,11 +696,11 @@ mod tests {
         let pages_dir = dir.path().join("pages");
         fs::create_dir_all(&pages_dir).unwrap();
 
-        let first = allocate_page_path(dir.path(), "Project/Tasks", &HashSet::new());
+        let first = allocate_page_path(dir.path(), "Project/Tasks", &Path::exists);
         assert_eq!(first, pages_dir.join("Project%2FTasks.md"));
         fs::write(&first, "x").unwrap();
 
-        let second = allocate_page_path(dir.path(), "Project/Tasks", &HashSet::new());
+        let second = allocate_page_path(dir.path(), "Project/Tasks", &Path::exists);
         assert_eq!(second, pages_dir.join("Project%2FTasks_1.md"));
     }
 

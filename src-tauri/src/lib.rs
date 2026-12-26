@@ -947,7 +947,7 @@ fn tw_reload_wiki_store(state: State<'_, AppHost>, window_label: Option<String>)
     core.reload_wiki_from_disk_for_window(label.as_str())
 }
 
-/// What loading the wiki left out, and did about files that share a title.
+/// What loading the wiki did about files that share a title.
 #[tauri::command]
 fn wiki_file_warnings(
     state: State<'_, AppHost>,
@@ -1210,7 +1210,7 @@ fn spawn_wiki_watcher(app: AppHandle) {
             Ok(mut core) => core.windows_with_outside_edits(root),
             Err(_) => return,
         };
-        // A reload that fails is reported by the next poll.
+        // An unreadable file is reported by the next poll.
         for label in edited.unwrap_or_default() {
             let _ = emitter.emit_to(label.as_str(), WIKI_FILES_CHANGED_EVENT, ());
         }
