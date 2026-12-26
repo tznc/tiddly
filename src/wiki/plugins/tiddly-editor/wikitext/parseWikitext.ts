@@ -4,7 +4,7 @@ import { paragraph, type WikiDocJSON, type WikiNodeJSON } from "./types";
 
 const PRAGMA_START_RE = /^\\(rules|import|define|function|procedure|widget)(\s|$)/;
 const LIST_ITEM_RE = /^([*#;:>]+)\s?(.*)$/;
-const TASK_RE = /^\[([ x])\]\s(.*)$/;
+const TASK_RE = /^\[([ x])\](?:\s(.*))?$/;
 const HEADING_RE = /^(!{1,6})\s?(.*)$/;
 const HR_RE = /^-{3,}$/;
 const TABLE_ROW_RE = /^\|.*\|([fhck]?)$/;
@@ -203,23 +203,37 @@ function itemTypeFor(char: string): string | null {
 function buildSiblingsAtDepth(items: ListLine[], depth: number): WikiNodeJSON[] {
   const result: WikiNodeJSON[] = [];
   let idx = 0;
+  let joined = false;
   while (idx < items.length) {
     // Group by container type, not raw marker char: ';' (term) and ':' (item) both
     // belong to the same definitionList and must land in one container.
     const containerType = containerTypeFor(items[idx].markers[depth]);
+    // `* [ ] text` is how a task is saved. Tasks and plain bullets next to each other make separate lists.
+    let isTask: boolean | undefined;
+    let split = false;
     let j = idx;
-    while (j < items.length && containerTypeFor(items[j].markers[depth]) === containerType) j++;
-    result.push(buildGroup(items.slice(idx, j), depth, containerType));
+    for (; j < items.length && containerTypeFor(items[j].markers[depth]) === containerType; j++) {
+      // A deeper line belongs to the item above it.
+      if (containerType !== "bulletList" || items[j].markers.length > depth + 1) continue;
+      const task = TASK_RE.test(items[j].text);
+      split = isTask !== undefined && task !== isTask;
+      if (split) break;
+      isTask = task;
+    }
+    const type = containerType === "bulletList" && isTask !== false ? "taskList" : containerType;
+    const list = buildGroup(items.slice(idx, j), depth, containerType, type);
+    // No blank line was between them, so the save adds none.
+    if (joined) list.attrs = { joined };
+    result.push(list);
+    joined = split;
     idx = j;
   }
   return result;
 }
 
-function buildGroup(items: ListLine[], depth: number, containerType: string): WikiNodeJSON {
-  // `* [ ] text` is how a task list is saved. One plain item in the list keeps the whole list a plain one.
-  const isTaskList =
-    containerType === "bulletList" && items.every((i) => i.markers.length > depth + 1 || TASK_RE.test(i.text));
-  const container: WikiNodeJSON = { type: isTaskList ? "taskList" : containerType, content: [] };
+function buildGroup(items: ListLine[], depth: number, containerType: string, type: string): WikiNodeJSON {
+  const isTaskList = type === "taskList";
+  const container: WikiNodeJSON = { type, content: [] };
   const isDefinitionList = containerType === "definitionList";
   let idx = 0;
   while (idx < items.length) {
@@ -235,7 +249,7 @@ function buildGroup(items: ListLine[], depth: number, containerType: string): Wi
     }
 
     const task = isTaskList ? item.text.match(TASK_RE) : null;
-    const leafChildren: WikiNodeJSON[] = [paragraph(parseInline(task ? task[2] : item.text))];
+    const leafChildren: WikiNodeJSON[] = [paragraph(parseInline(task ? (task[2] ?? "") : item.text))];
     const nestedRun: ListLine[] = [];
     while (
       idx < items.length &&

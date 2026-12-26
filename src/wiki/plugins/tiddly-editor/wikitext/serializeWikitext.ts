@@ -8,6 +8,7 @@ function trimTrailingBlank(lines: string[]): string[] {
 }
 
 const LISTS = new Set(["bulletList", "orderedList", "taskList", "definitionList", "blockquote"]);
+const STAR_LISTS = new Set(["bulletList", "taskList"]);
 
 /**
  * TiddlyWiki list items, `>` quotes and table cells hold one line of inline text. Any other block in
@@ -87,7 +88,9 @@ function nodeText(node: WikiNodeJSON): string {
 
 function blocksToLines(nodes: WikiNodeJSON[]): string[] {
   const lines: string[] = [];
-  for (const node of nodes) {
+  for (const [i, node] of nodes.entries()) {
+    // A blank line ends the list above. Drop it between a task list and bullets that had none.
+    if (node.attrs?.joined && STAR_LISTS.has(node.type) && STAR_LISTS.has(nodes[i - 1]?.type)) lines.pop();
     switch (node.type) {
       case "paragraph":
         lines.push(serializeInline(node.content), "");
