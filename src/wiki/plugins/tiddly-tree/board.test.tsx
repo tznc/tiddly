@@ -70,8 +70,8 @@ describe("Board: every column shows every card", () => {
     seedCard(store, "Root/Card 1a", "Alpha one", "Root/Card 1", 1000);
     seedCard(store, "Root/Card 1b", "Alpha two", "Root/Card 1", 2000);
     seedCard(store, "Root/Card 3a", "Gamma one", "Root/Card 3", 1000);
-    render(<Board rootTitle="Root" />);
-    return { store, user: userEvent.setup() };
+    const { rerender } = render(<Board rootTitle="Root" />);
+    return { store, user: userEvent.setup(), rerender };
   };
   const cardOf = (text: string) => screen.getByText(text).closest<HTMLElement>("[data-card]");
   const selected = () => document.querySelector<HTMLElement>('[data-card][aria-current="true"]')?.dataset.card;
@@ -137,6 +137,21 @@ describe("Board: every column shows every card", () => {
     expect(live?.textContent).toBe("Alpha two, card 2 of 3, 0 child cards");
     await user.keyboard("{Escape}");
     expect(live?.textContent).toBe("");
+  });
+
+  it("leaves the live region alone while a card is typed in and saved", async () => {
+    const { store, user, rerender } = setup();
+    const live = document.querySelector('[aria-live="polite"]');
+    screen.getByRole("group", { name: "Cards of Root" }).focus();
+    await user.keyboard("{ArrowDown}{Enter}");
+    const before = live?.textContent;
+    await user.keyboard(" more");
+    act(() => void window.dispatchEvent(new Event(SAVE_NOW_EVENT)));
+    expect(store.get("Root/Card 1")?.fields.text).toBe("Alpha more");
+    rerender(<Board rootTitle="Root" />);
+    expect(live?.textContent).toBe(before);
+    await user.keyboard("{Escape}");
+    expect(live?.textContent).toBe("Alpha more, card 1 of 3, 2 child cards");
   });
 
   it("keeps the board, and announces nothing, when a change from outside puts the selected card in a cycle", async () => {

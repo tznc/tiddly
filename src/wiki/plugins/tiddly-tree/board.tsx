@@ -431,7 +431,8 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   let announcement = "";
   // A card in a `tree-parent` cycle, made by a change from outside, is in no column.
   const column = cardColumns[path.length - 1];
-  if (column?.includes(selected)) {
+  // Not while editing: each save would read the card again, over the typing.
+  if (!editingTitle && column?.includes(selected)) {
     const count = childrenOf(nodes, selected).length;
     const text = $tw.wiki.getTiddlerText(selected, "") || "Empty card";
     announcement = `${text}, card ${column.indexOf(selected) + 1} of ${column.length}, ${count} child card${count === 1 ? "" : "s"}`;
