@@ -88,6 +88,66 @@ describe("trash integration", () => {
     await waitFor(() => expect(Verifier.tiddlerContains(toTrashTidPath(), "undo me")).toBeTruthy());
   });
 
+  it("moves a note to Trash from edit mode without a question, and Undo brings back the unsaved edit", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeQueries, iframeWin, user } = await openWiki();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    $tw.wiki.addTiddler({ title: "ToTrash", text: "saved body" });
+    $tw.wiki.addTiddler({ title: "Keep me", text: "still open" });
+    $tw.wiki.addTiddler({ title: "$:/StoryList", list: ["ToTrash", "Keep me"] });
+    const frame = (title: string) =>
+      waitFor(() => {
+        const found = iframeBody.querySelector<HTMLElement>(`[data-tiddler-title="${title}"]`);
+        expect(found).toBeTruthy();
+        return within(found!);
+      });
+    const note = await frame("ToTrash");
+    await user.click(await note.findByTitle("More actions"));
+    await user.click(await note.findByTitle("Edit this tiddler"));
+    const draft = await waitFor(() => {
+      const found = $tw.wiki.findDraft("ToTrash");
+      expect(found).toBeTruthy();
+      return found as string;
+    });
+    const editor = await frame(draft);
+    $tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(draft), { text: "unsaved edit" }));
+
+    await user.click(await editor.findByRole("button", { name: "Move to trash" }));
+
+    expect(iframeQueries.queryByRole("alertdialog")).toBeNull();
+    const notice = (await iframeQueries.findByText("Moved “ToTrash” to Trash")).closest("[role=status]");
+    expect($tw.wiki.tiddlerExists("ToTrash")).toBe(false);
+    expect($tw.wiki.tiddlerExists(draft)).toBe(false);
+    expect($tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["Keep me"]);
+    await waitFor(() => expect(Verifier.tiddlerContains(trashTidPath(), "saved body")).toBeTruthy());
+
+    await user.click(within(notice as HTMLElement).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect($tw.wiki.getTiddlerList("$:/StoryList")).toEqual([draft, "Keep me"]));
+    expect($tw.wiki.getTiddlerText("ToTrash")).toBe("saved body");
+    expect($tw.wiki.getTiddlerText(draft)).toBe("unsaved edit");
+  });
+
+  it("keeps Delete in edit mode for a note that was never saved and for a system note", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeWin } = await openWiki();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    for (const title of ["Brand new", "$:/config/Mine"]) {
+      const draft = `Draft of '${title}'`;
+      if (title.startsWith("$:/")) $tw.wiki.addTiddler({ title, text: "system" });
+      $tw.wiki.addTiddler({ title: draft, "draft.of": title, "draft.title": title, text: "typed" });
+      $tw.wiki.addTiddler({ title: "$:/StoryList", list: [draft] });
+      const editor = await waitFor(() => {
+        const found = iframeBody.querySelector<HTMLElement>(`[data-tiddler-title="${draft}"]`);
+        expect(found).toBeTruthy();
+        return within(found!);
+      });
+      expect(await editor.findByRole("button", { name: "Delete this tiddler" })).toBeTruthy();
+      expect(editor.queryByRole("button", { name: "Move to trash" })).toBeNull();
+    }
+  });
+
   const TREE = {
     Book: { tags: "$:/tags/TreeRoot" },
     "Book/Card 1": { text: "one", "tree-root": "Book", "tree-parent": "Book", "tree-order": "1000" },

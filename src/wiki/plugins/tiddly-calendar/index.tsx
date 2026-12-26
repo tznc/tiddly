@@ -81,8 +81,8 @@ function buildAdapter(self: WidgetInstance): CalendarWikiAdapter {
     listTitles: () => wiki.allTitles(),
     getFields: (title) => wiki.getTiddler(title)?.fields,
     tiddlerExists: (title) => wiki.tiddlerExists(title),
-    saveTiddler: (title, fields) => {
-      const previous = wiki.getTiddler(title);
+    saveTiddler: (title, fields, from = title) => {
+      const previous = wiki.getTiddler(from);
       wiki.addTiddler(new $tw.Tiddler(previous, { title }, fields));
     },
     deleteTiddler: (title) => {
