@@ -192,6 +192,7 @@ class TiddlyEditorWidget extends BaseWidget {
       this.setVariable("tiddly-source-mode", this.sourceOpen ? "edit" : readonly ? "readonly" : "view");
       this.makeChildWidgets([SOURCE_NOTE]);
       this.renderChildren(container, null);
+      if (this.sourceOpen) container.addEventListener("keydown", this.onSourceKey);
       return;
     }
 
@@ -232,6 +233,15 @@ class TiddlyEditorWidget extends BaseWidget {
     source?.setSelectionRange(0, 0);
     (source ?? this.findFirstDomNode()?.querySelector<HTMLElement>(".tiddly-source-button"))?.focus();
     return false;
+  };
+
+  onSourceKey = (event: KeyboardEvent) => {
+    // An input method takes Escape to drop what it is composing.
+    // WebKit reports the Escape that ends a composition with keyCode 229.
+    if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.onSourceButton({ param: "close" });
   };
 
   sourceField = () => (this.sourceOpen ? this.findFirstDomNode()?.querySelector("textarea") : undefined);
