@@ -92,10 +92,13 @@ export const serializeScene = (scene: Scene, previous = ""): string => {
   );
 };
 
+/** Excalidraw stores a double quote in a link as `&quot;`. */
+const unquote = (link: string) => link.replace(/&quot;/g, '"');
+
 /** `#Title` element links point at tiddlers; anything else is an external link. */
 export const linkToTitle = (link: string | null | undefined): string | null => {
   if (typeof link !== "string" || !link.startsWith("#") || link.length < 2) return null;
-  const raw = link.slice(1);
+  const raw = unquote(link.slice(1));
   try {
     return decodeURIComponent(raw);
   } catch {

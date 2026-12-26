@@ -25,7 +25,7 @@ type CollabBridge = {
   collab_add_accepted: () => Promise<CollabSharedKey>;
   collab_remove_member: (userId: string) => Promise<void>;
   sync_safety_number: (userId: string) => Promise<string>;
-  sync_confirm_identity: (userId: string) => Promise<void>;
+  sync_confirm_identity: (userId: string, number: string) => Promise<string | null>;
 };
 
 declare const window: Window & typeof globalThis & { __TW_TAURI_BRIDGE__?: Partial<CollabBridge> };
@@ -144,8 +144,8 @@ function ShareDialogBody({
       <DialogHeader>
         <DialogTitle>Share this wiki</DialogTitle>
         <DialogDescription>
-          Members read and edit it end-to-end encrypted. Compare safety numbers to be sure you share with the right
-          person.
+          Editors can change it and viewers can only read it, end-to-end encrypted. Compare safety numbers to be sure
+          you share with the right person.
         </DialogDescription>
       </DialogHeader>
       <div role="tablist">
@@ -168,7 +168,7 @@ function ShareDialogBody({
           <ActivityFeed onOpen={onOpen} />
         </DialogBody>
       )}
-      <DialogBody className="flex flex-col gap-4 pt-4" hidden={tab !== "members"}>
+      <DialogBody className="flex flex-col gap-4 pt-5" hidden={tab !== "members"}>
         {error && (
           <p role="alert" className="text-destructive text-sm">
             {error}
@@ -377,6 +377,7 @@ function SafetyNumber({
   onDone: () => void;
 }): ReactElement {
   const [number, setNumber] = useState<string | null>(null);
+  const [moved, setMoved] = useState(false);
   useEffect(() => {
     void run(async () => setNumber(await requireBridge().sync_safety_number(member.userId)));
   }, [member.userId, run]);
@@ -386,13 +387,24 @@ function SafetyNumber({
         Compare this number with {member.displayName}, in person or over a call. If it matches on both screens, you
         share with the right person.
       </p>
+      {moved && (
+        <p role="alert" className="text-destructive">
+          This number changed since you opened it, so nothing was marked as verified. Compare the new number.
+        </p>
+      )}
       {number && <code className="bg-muted rounded px-2 py-1 font-mono text-sm leading-6">{number}</code>}
       <div className="flex gap-2">
         <Button
           disabled={busy || !number}
           onClick={() =>
             run(async () => {
-              await requireBridge().sync_confirm_identity(member.userId);
+              if (!number) return;
+              const now = await requireBridge().sync_confirm_identity(member.userId, number);
+              if (now !== null) {
+                setNumber(now);
+                setMoved(true);
+                return;
+              }
               onDone();
               // An invitee held back by the old number gets the key now.
               await onVerified();

@@ -34,11 +34,11 @@ it("sets task state, priority and dates on the current tiddler from the Cmd+K pa
   );
 
   await user.keyboard("{Meta>}k{/Meta}");
-  await iframeQueries.findByText("This tiddler: Submit grant report");
+  await iframeQueries.findByText("This note: Submit grant report");
   await captureDocument(iframeDoc, {
     name: "org-cmdk-01-commands",
     expectations: [
-      "The palette shows a 'This tiddler: Submit grant report' group above Actions, listing Set task state…, Cycle priority, Schedule…, Set deadline… and Clear task.",
+      "The palette shows a 'This note: Submit grant report' group above Actions, listing Set task state…, Cycle priority, Schedule…, Set deadline… and Clear task.",
     ],
   });
 
