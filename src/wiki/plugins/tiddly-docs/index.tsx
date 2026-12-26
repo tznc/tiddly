@@ -1,7 +1,7 @@
 import { createRoot, type Root } from "react-dom/client";
 
 import type { DocRequest } from "../../../lib/api";
-import { docTitles, type DocWiki } from "./assemble";
+import { docChanged, docTitles, type DocWiki } from "./assemble";
 import { drawPicture, requestWithDrawings } from "./drawings";
 import { ExportButton } from "./export-dialog";
 import { Preview } from "./preview";
@@ -90,7 +90,7 @@ class DocsPreviewWidget extends BaseWidget {
   refresh(changedTiddlers: Record<string, boolean>): boolean {
     // Only the tiddlers this document transcludes matter; wikitext macros elsewhere
     // are picked up on the next change to one of them.
-    if (this.deps.some((title) => changedTiddlers[title])) void this.draw();
+    if (docChanged($tw.wiki, this.deps, changedTiddlers)) void this.draw();
     return false;
   }
 
