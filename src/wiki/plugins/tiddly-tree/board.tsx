@@ -22,6 +22,7 @@ import {
   TREE_ORDER_FIELD,
   TREE_PARENT_FIELD,
   TREE_ROOT_FIELD,
+  TREE_ROOT_TAG,
   buildNodeMap,
   childrenOf,
   computeAddChild,
@@ -48,6 +49,7 @@ declare const $tw: {
     addTiddler(tiddler: unknown): void;
     deleteTiddler(title: string): void;
     isShadowTiddler(title: string): boolean;
+    getTiddlersWithTag(tag: string): string[];
   };
   rootWidget: {
     invokeActionString(actions: string, widget: null, event: null, variables: Record<string, string>): void;
@@ -390,6 +392,16 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   };
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
+
+  // A note can name a tree that is renamed or in Trash. A card added there would be in no tree.
+  // The card being edited stays until its edit ends, so the typed text is saved.
+  if (!$tw.wiki.getTiddlersWithTag(TREE_ROOT_TAG).includes(rootTitle) && !nodes[editingTitle ?? ""]) {
+    return (
+      <div className="flex h-full items-center justify-center break-words px-5 text-center text-[13px] text-muted-foreground">
+        No tree named "{rootTitle}"
+      </div>
+    );
+  }
 
   return (
     // A note gives the board its height. The Trees page does not.

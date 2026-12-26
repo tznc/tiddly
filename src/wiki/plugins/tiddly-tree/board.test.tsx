@@ -19,8 +19,12 @@ class FakeTiddler {
   }
 }
 
+const trees = new Set<string>();
+
 function installFakeWiki() {
   const store = new Map<string, FakeTiddler>();
+  trees.clear();
+  trees.add("Root");
   (globalThis as unknown as { $tw: unknown }).$tw = {
     Tiddler: FakeTiddler,
     wiki: {
@@ -34,6 +38,7 @@ function installFakeWiki() {
         store.delete(title);
       },
       isShadowTiddler: () => false,
+      getTiddlersWithTag: () => [...trees],
     },
   };
   return store;
@@ -53,6 +58,40 @@ function seedCard(store: Map<string, FakeTiddler>, title: string, text: string, 
 }
 
 beforeAll(installConfirmDialog);
+
+describe("Board: the named note is not a tree", () => {
+  afterEach(cleanup);
+
+  it("says so and offers no way to add a card, also when cards are left", async () => {
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
+    const view = render(<Board rootTitle="Root" />);
+    trees.clear();
+    view.rerender(<Board rootTitle="Root" />);
+    expect(screen.getByText('No tree named "Root"')).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+    store.clear();
+    view.rerender(<Board rootTitle="Root" />);
+    expect(screen.queryByRole("button")).toBeNull();
+    trees.add("Root");
+    view.rerender(<Board rootTitle="Root" />);
+    expect(screen.getByRole("button", { name: "+ Add first card" })).toBeTruthy();
+  });
+
+  it("keeps the editor and saves its text when the tree goes away mid-edit", async () => {
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
+    const user = userEvent.setup();
+    const view = render(<Board rootTitle="Root" />);
+    await user.dblClick(screen.getByText("Alpha"));
+    await user.keyboard(" more");
+    trees.clear();
+    view.rerender(<Board rootTitle="Root" />);
+    await user.keyboard("{Escape}");
+    expect(store.get("Root/Card 1")?.fields.text).toBe("Alpha more");
+    expect(screen.getByText('No tree named "Root"')).toBeTruthy();
+  });
+});
 
 describe("Board: every column shows every card", () => {
   afterEach(() => {
