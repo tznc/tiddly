@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
 
 use super::event::EventData;
 use crate::app_core::AppResult;
@@ -98,15 +99,19 @@ pub(crate) trait LocalSide {
 
 pub(crate) type Step<'a> = dyn FnMut(&mut dyn Notes, &Connection) -> AppResult<()> + 'a;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ManyDeletes {
+    pub count: usize,
+    /// Whether they are notes rather than events of the calendar.
+    pub in_wiki: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RoundError {
     SignedOut,
     /// The round would delete this many. It runs once the user agrees.
-    ManyDeletes {
-        count: usize,
-        /// Whether it would delete notes rather than events of the calendar.
-        in_wiki: bool,
-    },
+    ManyDeletes(ManyDeletes),
     Failed(String),
 }
 

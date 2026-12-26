@@ -69,7 +69,7 @@ impl App {
     }
     fn round(&self, cloud: &Cloud) -> (Report, bool) {
         let side = self.side();
-        let report = run_round(&side, cloud, &self.calendar, false).unwrap();
+        let report = run_round(&side, cloud, &self.calendar, None).unwrap();
         (report, side.changed.into_inner())
     }
     fn reopen(&self) {

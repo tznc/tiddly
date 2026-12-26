@@ -208,34 +208,37 @@ fn pull_one(
     }
 }
 
-fn too_many(deleted: usize, linked: usize) -> bool {
-    deleted >= MANY_DELETES && deleted * 2 > linked
+/// Asks before a round deletes many events of one side, unless the user agreed to that many there.
+pub(super) fn ask_first(
+    deletes: ManyDeletes,
+    linked: usize,
+    agreed: Option<ManyDeletes>,
+) -> Result<(), RoundError> {
+    let many = deletes.count >= MANY_DELETES && deletes.count * 2 > linked;
+    let agreed = agreed
+        .is_some_and(|agreed| agreed.in_wiki == deletes.in_wiki && agreed.count >= deletes.count);
+    match many && !agreed {
+        true => Err(RoundError::ManyDeletes(deletes)),
+        false => Ok(()),
+    }
 }
 
-/// Runs one round. `allow_many_deletes` is the user's answer to [`RoundError::ManyDeletes`].
+/// Runs one round. `agreed` is what the user allowed after a [`RoundError::ManyDeletes`].
 pub(crate) fn run_round(
     local: &dyn LocalSide,
     remote: &dyn Remote,
     calendar: &Calendar,
-    allow_many_deletes: bool,
+    agreed: Option<ManyDeletes>,
 ) -> Result<Report, RoundError> {
-    let (mut cursor, mut known, mut missing) = (None, BTreeMap::new(), 0);
-    local.step(&mut |notes, connection| {
-        let links = store::links(connection, calendar.id)?;
-        missing = links.len() - shelve(calendar, notes, &links).linked.len();
+    let (mut cursor, mut known) = (None, BTreeMap::new());
+    local.step(&mut |_, connection| {
         cursor = store::cursor(connection, calendar.id)?;
-        known = links
+        known = store::links(connection, calendar.id)?
             .into_iter()
             .map(|link| (link.remote_id, link.etag))
             .collect();
         Ok(())
     })?;
-    if !allow_many_deletes && too_many(missing, known.len()) {
-        return Err(RoundError::ManyDeletes {
-            count: missing,
-            in_wiki: false,
-        });
-    }
 
     let found = remote.changes(cursor.as_deref(), &known)?;
     let mut changes = found.changes;
@@ -248,14 +251,19 @@ pub(crate) fn run_round(
             });
         }
     }
-    let gone = |change: &&Change| matches!(change, Change::Gone(id) if known.contains_key(id));
-    let gone = changes.iter().filter(gone).count();
-    if !allow_many_deletes && too_many(gone, known.len()) {
-        return Err(RoundError::ManyDeletes {
-            count: gone,
-            in_wiki: true,
-        });
-    }
+    let mut gone = 0;
+    local.step(&mut |notes, connection| {
+        let shelf = shelve(calendar, notes, &store::links(connection, calendar.id)?);
+        // An event whose note is gone too is already deleted on both sides.
+        let deletes = |c: &&Change| matches!(c, Change::Gone(id) if shelf.linked.contains_key(id));
+        gone = changes.iter().filter(deletes).count();
+        Ok(())
+    })?;
+    let deletes = ManyDeletes {
+        count: gone,
+        in_wiki: true,
+    };
+    ask_first(deletes, known.len(), agreed)?;
 
     let mut report = Report::default();
     for step in changes.chunks(STEP) {
@@ -271,7 +279,7 @@ pub(crate) fn run_round(
         store::set_cursor(connection, calendar.id, found.cursor.as_deref())
     })?;
     if calendar.writable {
-        push::push(local, remote, calendar, &mut report)?;
+        push::push(local, remote, calendar, agreed, &mut report)?;
     }
     Ok(report)
 }
