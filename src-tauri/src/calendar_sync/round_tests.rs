@@ -181,8 +181,8 @@ pub(super) fn event(title: &str) -> EventData {
     EventData {
         title: title.into(),
         when: When {
-            start: "2027-01-04T09:00:00Z".into(),
-            end: "2027-01-04T10:00:00Z".into(),
+            start: "2099-01-04T09:00:00Z".into(),
+            end: "2099-01-04T10:00:00Z".into(),
             ..When::default()
         },
         ..EventData::default()

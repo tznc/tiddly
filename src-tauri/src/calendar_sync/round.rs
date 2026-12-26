@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use chrono::{Duration, SecondsFormat, Utc};
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
@@ -16,6 +17,31 @@ const STEP: usize = 50;
 /// A round that would delete this many events, and more than half of them, asks first. A wiki
 /// folder that is not mounted looks the same as every note deleted.
 const MANY_DELETES: usize = 5;
+
+/// How far back a calendar is imported.
+const PAST_DAYS: i64 = 90;
+
+/// The first moment of the import, `days_later` days into it.
+fn past(days_later: i64) -> String {
+    (Utc::now() - Duration::days(PAST_DAYS - days_later)).to_rfc3339_opts(SecondsFormat::Secs, true)
+}
+
+pub(crate) fn since() -> String {
+    past(0)
+}
+
+/// Whether an event is too old for an import to have found it. The day in between covers an event
+/// that ages while the round runs.
+pub(super) fn is_past(event: &EventData) -> bool {
+    let last = match event.when.rrule.split_once("UNTIL=") {
+        Some((_, until)) => until,
+        None if event.when.rrule.is_empty() => &event.when.end,
+        None => return false,
+    };
+    let day =
+        |value: &str| -> String { value.chars().filter(char::is_ascii_digit).take(8).collect() };
+    day(last) < day(&past(1))
+}
 
 pub(super) fn field<'a>(note: &'a Note, name: &str) -> &'a str {
     note.fields

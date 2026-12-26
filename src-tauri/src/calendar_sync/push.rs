@@ -3,7 +3,7 @@
 use rusqlite::Connection;
 
 use super::event::{EventData, UID};
-use super::round::{absorb, create_key, field, local_event, shelve};
+use super::round::{absorb, create_key, field, is_past, local_event, shelve};
 use super::sides::*;
 use super::store::{self, Calendar, Link};
 use crate::app_core::AppResult;
@@ -64,7 +64,8 @@ fn plan_pushes(
         }
     }
     for note in shelf.others {
-        if let Some(event) = local_event(&note, None) {
+        // An old note can be of an event that the calendar has, but that no import returns.
+        if let Some(event) = local_event(&note, None).filter(|event| !is_past(event)) {
             let key = create_key(calendar, &note);
             pushes.push(Push::Create { note, key, event });
         }
