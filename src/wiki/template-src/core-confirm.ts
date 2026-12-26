@@ -31,9 +31,7 @@ interface Tw {
     execute(title: "$:/core/modules/widgets/navigator.js"): {
       navigator: { prototype: Record<string, NavigatorHandler> };
     };
-    execute(title: "$:/core/modules/widgets/action-confirm.js"): {
-      "action-confirm": { prototype: ConfirmWidget };
-    };
+    execute(title: "$:/core/modules/widgets/action-confirm.js"): { "action-confirm": { prototype: ConfirmWidget } };
   };
   crypto: { setPassword(password: null): void };
   hooks: { addHook(name: string, callback: () => void): void };
@@ -123,11 +121,7 @@ export const installCoreConfirm = ($tw: Tw): void => {
   const { invokeAction } = widget;
   widget.invokeAction = function (triggeringWidget, event) {
     if (!this.prompt) return invokeAction.call(this, triggeringWidget, event);
-    void confirmInWiki({
-      title: "Are you sure?",
-      text: this.message,
-      action: "Continue",
-    }).then((confirmed) => {
+    void confirmInWiki({ title: "Are you sure?", text: this.message, action: "Continue" }).then((confirmed) => {
       if (confirmed) this.invokeActions(triggeringWidget, event);
     });
     return true;

@@ -34,11 +34,7 @@ describe("questions that TiddlyWiki core asks", () => {
     for (const fields of tiddlers) $tw.wiki.addTiddler(new $tw.Tiddler(fields));
     const { iframeQueries, user } = session;
     const send = (type: string, tiddlerTitle: string) =>
-      findNavigator($tw.rootWidget)?.dispatchEvent({
-        type,
-        tiddlerTitle,
-        navigateTo: tiddlerTitle,
-      });
+      findNavigator($tw.rootWidget)?.dispatchEvent({ type, tiddlerTitle, navigateTo: tiddlerTitle });
     const answer = async (name: string, button: string) => {
       const dialog = await iframeQueries.findByRole("alertdialog", { name });
       await waitFor(() => expect(dialog.style.pointerEvents).toBe("auto"));
@@ -68,11 +64,7 @@ describe("questions that TiddlyWiki core asks", () => {
         return within(found as HTMLElement);
       });
       await user.click(await frame.findByTitle("More actions"));
-      await user.click(
-        await iframeQueries.findByTitle("Delete this tiddler", {
-          selector: "button",
-        }),
-      );
+      await user.click(await iframeQueries.findByTitle("Delete this tiddler", { selector: "button" }));
     };
     await press();
     await answer("Delete “Plan”?", "Cancel");
@@ -243,12 +235,7 @@ describe("questions that TiddlyWiki core asks", () => {
 <$button actions="""<$action-confirm $prompt="no"><$action-setfield $tiddler="Plan" text="at once"/></$action-confirm>""">Now</$button>`;
     const { answer, iframeQueries, quiet, send, user, wikiOf } = await openWith([
       { title: "Plan", text: "body" },
-      {
-        title: "Tools",
-        text: act,
-        type: "text/vnd.tiddlywiki",
-        tags: "$:/tags/AboveStory",
-      },
+      { title: "Tools", text: act, type: "text/vnd.tiddlywiki", tags: "$:/tags/AboveStory" },
     ]);
     send("tm-navigate", "Plan");
     const press = async (name: string) => user.click(await iframeQueries.findByRole("button", { name }));
