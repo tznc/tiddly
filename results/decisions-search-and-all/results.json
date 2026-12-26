@@ -60,5 +60,14 @@
    "when a title matches, notes go above Go to (decided while merging #881)"
   ],
   "merge_first": null
+ },
+ "search-limit-line": {
+  "pr": 1063,
+  "html": "results/decisions-search-and-all/html/1063-first-25-line.html",
+  "verdict": "needs_changes (stale base), reworked onto #926",
+  "open": [
+   "pictures taken before #881 reordered the groups"
+  ],
+  "merge_first": 926
  }
 }
