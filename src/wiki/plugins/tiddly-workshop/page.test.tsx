@@ -1,6 +1,7 @@
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { type Draft, draftFields, listDrafts, newDraft, packMark } from "./drafts";
 import { buildWorkshopPack } from "./pack";
 import { SAVE_DELAY_MS, WorkshopPage, wikiStore } from "./page";
@@ -46,6 +47,16 @@ describe("WorkshopPage", () => {
     expect(screen.getByLabelText("Plugin preview").getAttribute("sandbox")).toBe("allow-scripts allow-forms");
   });
 
+  it("lets a file drag pass over the preview, which would keep the drop", async () => {
+    const { user } = setup();
+    await user.click(screen.getByRole("button", { name: "Edit Quotes" }));
+    const preview = screen.getByLabelText("Plugin preview");
+    expect(preview.classList).not.toContain("pointer-events-none");
+    fireEvent.dragOver(document.body, { dataTransfer: { types: ["Files"] } });
+    expect(preview.classList).toContain("pointer-events-none");
+    await waitFor(() => expect(preview.classList).not.toContain("pointer-events-none"));
+  });
+
   it("warns that a plugin is on before it deletes it, and only then", async () => {
     const { tiddlers, user } = setup();
     const warned: string[] = [];
@@ -83,6 +94,31 @@ describe("saving to the app", () => {
     expect(JSON.parse(saved[0].text)).toMatchObject({ source: draft.source });
   });
 
+  it("asks to keep the old version only when the write replaces the running one", async () => {
+    const { wiki } = wikiOf();
+    const draft = newDraft(wiki, "Diary");
+    const deletedButStillBooted = buildWorkshopPack({ ...draft, source: "export default () => <p>deleted</p>;" });
+    const bridge = {
+      tw_put_tiddler: async (_title: string, fields: Record<string, string>) => wiki.addTiddler(fields),
+    };
+    const store = wikiStore(
+      wiki,
+      { __TW_TAURI_BRIDGE__: bridge, __TIDDLY_BOOT_PLUGINS__: [deletedButStillBooted] },
+      () => {},
+    );
+    const post = vi.spyOn(window.parent, "postMessage");
+    const keeps = async () => {
+      await store.turnOn(draft, store.pack(draft));
+      return (post.mock.lastCall![0] as { keep: boolean }).keep;
+    };
+
+    expect(await keeps()).toBe(false);
+    expect(await keeps()).toBe(false);
+    wiki.addTiddler(deletedButStillBooted);
+    expect(await keeps()).toBe(true);
+    post.mockRestore();
+  });
+
   it("writes the last edits when the page closes, and nothing when there are none", async () => {
     const { saved, store, user } = await open();
     render(<WorkshopPage store={store} />);
@@ -93,6 +129,18 @@ describe("saving to the app", () => {
     await user.type(screen.getByLabelText("Description"), "Mine");
     window.dispatchEvent(new Event("pagehide"));
     expect(saved.map(({ text }) => JSON.parse(text).description)).toEqual(["Mine"]);
+  });
+
+  it("saves at once when the app is about to leave, and writes nothing after that", async () => {
+    const { saved, store, user } = await open();
+    render(<WorkshopPage store={store} />);
+    await user.click(screen.getByRole("button", { name: "Edit Diary" }));
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    await user.type(screen.getByLabelText("Description"), "Mine");
+    window.dispatchEvent(new Event(SAVE_NOW_EVENT));
+    expect(store.drafts()[0].description).toBe("Mine");
+    window.dispatchEvent(new Event("pagehide"));
+    expect(saved).toEqual([]);
   });
 });
 
@@ -155,6 +203,36 @@ describe("WorkshopPage with work from elsewhere", () => {
     }
   });
 
+  const copy = "Diary (your version)";
+  const versions = (store: ReturnType<typeof wikiStore>) =>
+    Object.fromEntries(store.drafts().map(({ name, description }) => [name, description]));
+
+  it.each(["changed", "deleted"])("keeps unsaved typing as a second draft when leaving a %s plugin", async (how) => {
+    const { wiki, user, draft, store, edit } = await open();
+    await edit();
+    await user.type(description(), "Mine");
+    if (how === "changed") wiki.addTiddler(draftFields({ ...draft, description: "Theirs" }));
+    else wiki.deleteTiddler(draftFields(draft).title);
+    await user.click(screen.getByRole("button", { name: "All plugins" }));
+    expect(versions(store)).toEqual({ ...(how === "changed" && { Diary: "Theirs" }), [copy]: "Mine" });
+  });
+
+  it("writes that second draft once when the app leaves or the page closes during a conflict", async () => {
+    for (const event of [SAVE_NOW_EVENT, "pagehide"]) {
+      const { wiki, user, draft, store, edit } = await open();
+      const written: string[] = [];
+      store.write = async ({ name }) => void written.push(name);
+      await edit();
+      await user.type(description(), "Mine");
+      wiki.addTiddler(draftFields({ ...draft, description: "Theirs" }));
+      window.dispatchEvent(new Event(event));
+      window.dispatchEvent(new Event("pagehide"));
+      cleanup();
+      expect(versions(store)).toEqual({ Diary: "Theirs", [copy]: "Mine" });
+      expect(written).toEqual(event === "pagehide" ? [copy] : []);
+    }
+  });
+
   it("does not bring back a plugin that another window deleted", async () => {
     const { wiki, user, draft, saved, edit, pause } = await open();
     await edit();
@@ -178,6 +256,45 @@ describe("WorkshopPage with work from elsewhere", () => {
     expect(saved()).toMatchObject({ description: "Newer", installed: packMark(newer(draft)) });
   });
 
+  it("does not take the version put back after a declined update for someone else's", async () => {
+    const { wiki } = wikiOf();
+    const draft = newDraft(wiki, "Diary");
+    const old = buildWorkshopPack(draft);
+    wiki.addTiddler(old);
+    wiki.addTiddler(draftFields({ ...draft, description: "Two", installed: packMark(old) }));
+    const bridge = {
+      tw_put_tiddler: async (_title: string, fields: Record<string, string>) => wiki.addTiddler(fields),
+    };
+    const store = wikiStore(wiki, { __TW_TAURI_BRIDGE__: bridge, __TIDDLY_BOOT_PLUGINS__: [old] }, () => {});
+    const user = userEvent.setup();
+    const first = render(<WorkshopPage store={store} />);
+    await user.click(screen.getByRole("button", { name: "Edit Diary" }));
+    const source = screen.getByLabelText<HTMLIFrameElement>("Plugin preview").contentWindow!;
+    const post = vi.spyOn(source, "postMessage").mockImplementation(() => {});
+    const answerForTheFrameThatDoesNotRunHere = (data: object) =>
+      act(
+        () =>
+          void window.dispatchEvent(
+            new CustomEvent("tiddly:sandbox-message", {
+              detail: { source, data },
+            }),
+          ),
+      );
+    answerForTheFrameThatDoesNotRunHere({ type: "tiddly:workshop-ready" });
+    await vi.waitFor(() => expect(post).toHaveBeenCalled());
+    answerForTheFrameThatDoesNotRunHere({ type: "tiddly:workshop-rendered", run: 1 });
+    await user.click(screen.getByRole("button", { name: "Update" }));
+    first.unmount();
+    const putOldPackBackAsTheShellDoesOnNotNow = () => wiki.addTiddler(old);
+    putOldPackBackAsTheShellDoesOnNotNow();
+    render(<WorkshopPage store={store} />);
+    expect(screen.getByText("Needs update")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Edit Diary" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(/Diary is on\./)).toBeNull();
+    sessionStorage.clear();
+  });
+
   it("waits until the wiki has loaded, because a draft can come after its plugin", async () => {
     const { setLoading, paint } = await open();
     setLoading(true);
@@ -189,10 +306,10 @@ describe("WorkshopPage with work from elsewhere", () => {
   });
 
   it("comes back to a plugin that was just turned on, and says so once", async () => {
-    sessionStorage.setItem("tiddly.workshop.turned-on", "diary");
     const { wiki } = wikiOf();
     const draft = newDraft(wiki, "Diary");
     const pack = buildWorkshopPack(draft);
+    sessionStorage.setItem("tiddly.workshop.turned-on", `diary ${packMark(pack)}`);
     wiki.addTiddler(draftFields(draft));
     wiki.addTiddler(pack);
     const store = wikiStore(wiki, { __TIDDLY_BOOT_PLUGINS__: [pack] }, () => {});
