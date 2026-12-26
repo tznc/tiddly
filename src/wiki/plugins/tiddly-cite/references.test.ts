@@ -56,6 +56,14 @@ describe("referenceFields", () => {
     });
   });
 
+  it("keeps private notes, abstracts and keywords out of the saved copy", () => {
+    const item = { ...smith, note: "secret", annote: "secret", abstract: "secret", keyword: "secret" };
+
+    const fields = referenceFields(item, "(x)", "", "");
+
+    expect(JSON.parse(fields["cite-csl"])).toEqual(smith);
+  });
+
   it("leaves out fields the item does not have", () => {
     const fields = referenceFields({ id: "x", type: "book", title: "T" }, "(x)", "", "");
     expect(Object.keys(fields)).not.toContain("cite-doi");

@@ -47,7 +47,7 @@ The first time a note cites a key, Tiddly creates a reference tiddler with the t
 | Field | Value |
 | --- | --- |
 | `cite-key` | The citation key |
-| `cite-csl` | The CSL JSON of the source, used as the saved copy |
+| `cite-csl` | The CSL JSON of the source, used as the saved copy. It leaves out `note`, `annote`, `abstract` and `keyword`, so your private notes are not published |
 | `cite-entry`, `cite-intext`, `cite-style` | The formatted reference, the in-text citation and the style that made them |
 | `cite-authors`, `cite-year`, `cite-title` | Author, year and title. The offline bibliography sorts by author and year |
 | `cite-doi`, `cite-url` | Present when the source has them |

@@ -34,6 +34,12 @@ const year = (item: CslItem): string => {
 const plainText = (html: string): string =>
   new DOMParser().parseFromString(html, "text/html").body.textContent?.trim() ?? "";
 
+/** Fields for the reader's eyes only. A reference tiddler is published with the wiki, so it never holds them. */
+const PRIVATE_FIELDS = new Set(["note", "annote", "abstract", "keyword"]);
+
+const shareable = (item: CslItem) =>
+  Object.fromEntries(Object.entries(item).filter(([key]) => !PRIVATE_FIELDS.has(key)));
+
 /**
  * The cite fields of a reference tiddler. `entry` stays HTML: it is shown through TiddlyWiki's own
  * parser (which drops unsafe elements), never assigned to innerHTML.
@@ -48,7 +54,7 @@ export const referenceFields = (
     title: referenceTitle(item.id),
     tags: REFERENCE_TAG,
     "cite-key": item.id,
-    "cite-csl": JSON.stringify(item),
+    "cite-csl": JSON.stringify(shareable(item)),
     "cite-authors": authors(item),
     "cite-year": year(item),
     "cite-title": typeof item.title === "string" ? item.title : "",
