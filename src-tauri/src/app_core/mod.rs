@@ -1100,11 +1100,20 @@ impl WikiStore {
                 else {
                     continue;
                 };
-                let title = obsidian::title_from_path(&self.root_dir, &path, &titles);
-                // `read_md_file` never sets `title` (it isn't round-tripped
-                // from frontmatter); TW's wiki store indexes every tiddler
-                // by this field, so it must always be present, same as the
-                // header-parsed `title` in `read_tid_file`. Likewise, a note
+                // A front matter `title` is cosmetic in Obsidian. It names the tiddler only
+                // when the file name is the one the app gave that title.
+                let title = fields
+                    .get("title")
+                    .filter(|title| {
+                        !titles.contains(*title)
+                            && !obsidian::is_state_title(title)
+                            && obsidian::is_file_name_of(&path, title)
+                    })
+                    .cloned()
+                    .unwrap_or_else(|| obsidian::title_from_path(&self.root_dir, &path, &titles));
+                // TW's wiki store indexes every tiddler by this field, so it must
+                // always be present, same as the header-parsed `title` in
+                // `read_tid_file`. Likewise, a note
                 // authored purely in Obsidian has no `type:` frontmatter key,
                 // so default it here (mirrors `save_tiddler`'s default for
                 // notes that *do* go through the app first).
