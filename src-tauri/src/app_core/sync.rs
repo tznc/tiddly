@@ -481,6 +481,8 @@ impl WikiStore {
         conn: &Connection,
         change: &Change,
     ) -> AppResult<Merge> {
+        // Before the merge, which records the change as applied.
+        self.check_folder()?;
         let wiki_root = self.wiki_root().display().to_string();
         let current = self.tiddlers.get(&change.title).map(|t| t.fields.clone());
         let merge = local::merge_remote(conn, &wiki_root, change, current.as_ref())?;
@@ -871,6 +873,56 @@ mod round_tests {
         .unwrap();
         assert!(matches!(&texts[..], [Merge::Write(f)] if f["text"] == "written by vim"));
     }
+    #[test]
+    fn a_missing_folder_is_not_a_delete_of_every_note() {
+        for gone in ["", "tiddlers"] {
+            let (temp, mut core, root, crypto) = setup();
+            core.link_wiki_for_window(LABEL, crypto.wiki_id).unwrap();
+            let conn = core.connection().unwrap();
+            store::ack(&conn, &root, i64::MAX).unwrap();
+            let folder = std::path::Path::new(&root).join(gone);
+            let away = temp.path().join("away");
+            std::fs::rename(&folder, &away).unwrap();
+
+            let error = core.reload_and_record_external_edits(LABEL);
+            assert!(error.is_err(), "{gone:?}: reload of a missing folder");
+            assert_eq!(store::outbox(&conn, &root, 10).unwrap().len(), 0);
+            let store = core.wiki_store_for_invocation_mut(LABEL).unwrap();
+            let mut fields = store.get_tiddler("GettingStarted").unwrap();
+            fields.insert("text".into(), "typed while away".into());
+            assert!(store.save_tiddler("GettingStarted", fields).is_err());
+            assert!(store.save_tiddler("New", TwFields::new()).is_err());
+            assert!(store.delete_tiddler("GettingStarted").is_err());
+            assert!(store.get_tiddler("GettingStarted").is_ok());
+            let remote = MemoryRemote::default();
+            let phone = other_device(crypto.wiki_id);
+            other_device_saves(&phone, &remote, &crypto, "From Phone", "hello");
+            assert!(core.sync_wiki_for_window(LABEL, &remote, &crypto).is_err());
+            assert!(!folder.exists(), "{gone:?}: the folder was recreated");
+
+            std::fs::rename(&away, &folder).unwrap();
+            assert_eq!(core.reload_and_record_external_edits(LABEL).unwrap(), 0);
+            core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+            let store = core.wiki_store_for_invocation(LABEL).unwrap();
+            assert_eq!(store.get_tiddler("From Phone").unwrap()["text"], "hello");
+        }
+    }
+
+    #[test]
+    fn a_byte_order_mark_does_not_delete_a_note() {
+        let (_temp, mut core, root, crypto) = setup();
+        core.link_wiki_for_window(LABEL, crypto.wiki_id).unwrap();
+        let conn = core.connection().unwrap();
+        store::ack(&conn, &root, i64::MAX).unwrap();
+        let path = std::path::Path::new(&root).join("tiddlers/GettingStarted.tid");
+        let written = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, format!("\u{feff}{written}")).unwrap();
+
+        assert_eq!(core.reload_and_record_external_edits(LABEL).unwrap(), 0);
+        let store = core.wiki_store_for_invocation(LABEL).unwrap();
+        assert!(store.get_tiddler("GettingStarted").is_ok());
+    }
+
     #[test]
     fn whatever_rescans_the_folder_first_queues_outside_edits() {
         type Rescan = fn(&mut AppCore, &str);

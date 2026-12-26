@@ -303,7 +303,9 @@ impl WebCore {
     pub fn export_files(&self) -> Result<String, String> {
         let root = Path::new(WIKI_ROOT);
         let mut files = BTreeMap::new();
-        for path in self.fs.walk_files(root, &|_| true) {
+        let (paths, walked) = self.fs.walk_files(root, &|_| true);
+        walked.map_err(|error| error.to_string())?;
+        for path in paths {
             let text = self
                 .fs
                 .read_to_string(&path)

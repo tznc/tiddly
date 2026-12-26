@@ -2913,6 +2913,10 @@ pub fn run() {
                 };
                 let _ = core.reload_and_record_external_edits(&target);
                 if let Ok(store) = core.wiki_store_for_invocation(&target) {
+                    // The index is written inside the folder, so a missing one would come back.
+                    if !store.wiki_root().is_dir() {
+                        return;
+                    }
                     let notes = store.note_snapshot();
                     let _ = rag::reindex(
                         store.wiki_root(),

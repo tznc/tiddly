@@ -5,7 +5,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc,
     },
 };
@@ -16,6 +16,7 @@ use super::{vfs::FsMetadata, Fs, MemFs, WikiStore};
 struct CountingFs {
     inner: MemFs,
     reads: AtomicUsize,
+    unreadable_folder: AtomicBool,
 }
 
 impl CountingFs {
@@ -44,7 +45,14 @@ impl Fs for CountingFs {
     fn read_dir(&self, path: &Path) -> io::Result<Vec<PathBuf>> {
         self.inner.read_dir(path)
     }
-    fn walk_files(&self, root: &Path, keep: &dyn Fn(&Path) -> bool) -> Vec<PathBuf> {
+    fn walk_files(
+        &self,
+        root: &Path,
+        keep: &dyn Fn(&Path) -> bool,
+    ) -> (Vec<PathBuf>, io::Result<()>) {
+        if self.unreadable_folder.load(Ordering::SeqCst) {
+            return (Vec::new(), Err(io::ErrorKind::PermissionDenied.into()));
+        }
         self.inner.walk_files(root, keep)
     }
     fn metadata(&self, path: &Path) -> io::Result<FsMetadata> {
@@ -157,6 +165,16 @@ fn changes_beside_an_unreadable_file_are_reported_once_it_is_gone() {
     assert_eq!(store.get_tiddler("C").unwrap()["text"], "first");
     fs.remove_file(&note_path("Broken")).unwrap();
     assert_eq!(edited_titles(&mut store), vec!["A", "Added"]);
+}
+
+#[test]
+fn a_folder_that_cannot_be_walked_keeps_the_tiddlers() {
+    let (fs, mut store) = store_with(&["A"]);
+    fs.unreadable_folder.store(true, Ordering::SeqCst);
+    assert!(store.reload_with_external_edits().is_err());
+    assert!(store.get_tiddler("A").is_ok());
+    fs.unreadable_folder.store(false, Ordering::SeqCst);
+    assert!(edited_titles(&mut store).is_empty());
 }
 
 #[test]

@@ -32,8 +32,13 @@ pub(crate) trait Fs: Send + Sync {
     /// Direct children of a directory.
     fn read_dir(&self, path: &Path) -> io::Result<Vec<PathBuf>>;
     /// Every file below `root`, recursively, skipping (and not entering) entries
-    /// for which `keep` is false. Unreadable entries and a missing `root` are skipped.
-    fn walk_files(&self, root: &Path, keep: &dyn Fn(&Path) -> bool) -> Vec<PathBuf>;
+    /// for which `keep` is false. Unreadable entries are skipped; the second value
+    /// is then an error, as it is for a missing `root`.
+    fn walk_files(
+        &self,
+        root: &Path,
+        keep: &dyn Fn(&Path) -> bool,
+    ) -> (Vec<PathBuf>, io::Result<()>);
     fn metadata(&self, path: &Path) -> io::Result<FsMetadata>;
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
     fn exists(&self, path: &Path) -> bool {
@@ -71,14 +76,20 @@ impl Fs for StdFs {
             .map(|entry| entry.map(|entry| entry.path()))
             .collect()
     }
-    fn walk_files(&self, root: &Path, keep: &dyn Fn(&Path) -> bool) -> Vec<PathBuf> {
-        walkdir::WalkDir::new(root)
+    fn walk_files(
+        &self,
+        root: &Path,
+        keep: &dyn Fn(&Path) -> bool,
+    ) -> (Vec<PathBuf>, io::Result<()>) {
+        let mut walked = Ok(());
+        let files = walkdir::WalkDir::new(root)
             .into_iter()
             .filter_entry(|entry| entry.depth() == 0 || keep(entry.path()))
-            .filter_map(Result::ok)
+            .filter_map(|entry| entry.map_err(|error| walked = Err(error.into())).ok())
             .filter(|entry| entry.file_type().is_file())
             .map(walkdir::DirEntry::into_path)
-            .collect()
+            .collect();
+        (files, walked)
     }
     fn metadata(&self, path: &Path) -> io::Result<FsMetadata> {
         let meta = std::fs::metadata(path)?;
@@ -185,17 +196,25 @@ mod mem {
             }
             Ok(children(&nodes, path).cloned().collect())
         }
-        fn walk_files(&self, root: &Path, keep: &dyn Fn(&Path) -> bool) -> Vec<PathBuf> {
+        fn walk_files(
+            &self,
+            root: &Path,
+            keep: &dyn Fn(&Path) -> bool,
+        ) -> (Vec<PathBuf>, io::Result<()>) {
             let nodes = self.0.lock().unwrap();
+            if !is_dir(&nodes, root) {
+                return (Vec::new(), fail(ErrorKind::NotFound, root));
+            }
             let below_root =
                 |path: &Path| path.ancestors().take_while(|dir| *dir != root).all(keep);
-            nodes
+            let files = nodes
                 .iter()
                 .filter(|(path, (bytes, _))| {
                     bytes.is_some() && path.starts_with(root) && below_root(path)
                 })
                 .map(|(path, _)| path.clone())
-                .collect()
+                .collect();
+            (files, Ok(()))
         }
         fn metadata(&self, path: &Path) -> io::Result<FsMetadata> {
             let nodes = self.0.lock().unwrap();
@@ -337,6 +356,7 @@ mod tests {
                     |path: PathBuf| path.strip_prefix(root).unwrap().display().to_string();
                 let mut found: Vec<String> = fs
                     .walk_files(root, keep)
+                    .0
                     .into_iter()
                     .map(relative)
                     .collect();
@@ -360,7 +380,8 @@ mod tests {
                 ["a/b/two.tid", "a/one.tid", "top.tid"],
                 "keep prunes dirs too"
             );
-            assert!(fs.walk_files(&root.join("nope"), &|_| true).is_empty());
+            let (files, walked) = fs.walk_files(&root.join("nope"), &|_| true);
+            assert!(files.is_empty() && walked.is_err(), "a missing root");
         }
 
         pub(super) fn rename_file_and_dir(fs: &dyn Fs, root: &Path) {

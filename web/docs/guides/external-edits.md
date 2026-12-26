@@ -14,3 +14,7 @@ Avoid editing the same tiddler in two places at once. For a bulk rewrite, [back 
 ## If changes are missing
 
 Check the wiki root and search by the **title field**. A filename change alone does not rename that field. Look for another file with the same title, an unsupported extension or a missing `title` header. Inspect [file formats](../reference/file-formats.md). Preserve both versions separately before resolving conflicting edits.
+
+## If the wiki folder is missing
+
+If you rename, move or unmount the folder of an open wiki, Tiddly says that it cannot find the folder. It keeps the notes on screen, deletes nothing from your other devices and does not create a new folder. Put the folder back under the same name to save changes again. Do not close Tiddly before you do if you made changes in the meantime.

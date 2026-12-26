@@ -930,6 +930,7 @@ impl WikiStore {
     /// rest over from memory. On an error, keeps the tiddlers as they were,
     /// so the next reload reads every file and reports what changed.
     fn reload(&mut self) -> AppResult<Reloaded> {
+        self.check_folder()?;
         let mut plan = ReloadPlan::new(self);
         let mut loaded = BTreeMap::new();
         let result = match self.format {
@@ -961,6 +962,23 @@ impl WikiStore {
         self.disk_stamps = stamps;
         self.tiddlers = loaded;
         Ok(Reloaded { previous, reread })
+    }
+
+    /// Fails when the folder was renamed, removed or unmounted. Read as it is, it would
+    /// hold no notes, which sync would take for a delete of every one; and a write would
+    /// create it again.
+    fn check_folder(&self) -> AppResult<()> {
+        let folder = match self.format {
+            WikiFormat::Native => &self.tiddlers_dir,
+            _ => &self.root_dir,
+        };
+        if self.fs.is_dir(folder) {
+            return Ok(());
+        }
+        Err(format!(
+            "Cannot find the wiki folder {}. Nothing was deleted. Put the folder back to save changes.",
+            folder.display()
+        ))
     }
 
     fn stamp(&mut self, path: &Path) {
@@ -1000,7 +1018,8 @@ impl WikiStore {
         loaded: &mut BTreeMap<String, StoredTiddler>,
         plan: &mut ReloadPlan,
     ) -> AppResult<()> {
-        let paths = self.fs.walk_files(&self.tiddlers_dir, &|_| true);
+        let (paths, walked) = self.fs.walk_files(&self.tiddlers_dir, &|_| true);
+        walked.map_err(|error| format!("Cannot read the wiki folder: {error}"))?;
         for (path, cached) in plan.pair(paths) {
             if org::is_side_file(&path) {
                 continue;
@@ -1055,7 +1074,7 @@ impl WikiStore {
     ) -> AppResult<()> {
         let mut titles: HashSet<String> = HashSet::new();
 
-        let paths = self.fs.walk_files(&self.tiddlers_dir, &|_| true);
+        let paths = self.fs.walk_files(&self.tiddlers_dir, &|_| true).0;
         for (path, cached) in plan.pair(paths) {
             if path.extension().and_then(|ext| ext.to_str()) != Some("tid") {
                 continue;
@@ -1083,7 +1102,7 @@ impl WikiStore {
                     .is_some_and(|name| name.eq_ignore_ascii_case("exports"))
         };
         let keep = |path: &Path| not_hidden(path) && !is_exports(path);
-        let paths = vfs::shallow_first(self.fs.walk_files(&self.root_dir, &keep));
+        let paths = vfs::shallow_first(self.fs.walk_files(&self.root_dir, &keep).0);
         for (path, cached) in plan.pair(paths) {
             let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
                 continue;
@@ -1145,7 +1164,7 @@ impl WikiStore {
     ) -> AppResult<()> {
         let mut titles: HashSet<String> = HashSet::new();
 
-        let paths = self.fs.walk_files(&self.tiddlers_dir, &|_| true);
+        let paths = self.fs.walk_files(&self.tiddlers_dir, &|_| true).0;
         for (path, cached) in plan.pair(paths) {
             if path.extension().and_then(|ext| ext.to_str()) != Some("tid") {
                 continue;
@@ -1162,7 +1181,7 @@ impl WikiStore {
         }
 
         let pages_dir = self.root_dir.join(logseq::PAGES_DIR);
-        let paths = vfs::shallow_first(self.fs.walk_files(&pages_dir, &|_| true));
+        let paths = vfs::shallow_first(self.fs.walk_files(&pages_dir, &|_| true).0);
         for (path, cached) in plan.pair(paths) {
             if excalidraw::is_excalidraw_path(&path) {
                 let Ok(fields) = cached.map_or_else(|| excalidraw::read_file(&path), Ok) else {
@@ -1195,7 +1214,7 @@ impl WikiStore {
 
         let journals_dir = self.root_dir.join(logseq::JOURNALS_DIR);
         let journal_formats = logseq::read_journal_formats(&self.root_dir);
-        let paths = vfs::shallow_first(self.fs.walk_files(&journals_dir, &|_| true));
+        let paths = vfs::shallow_first(self.fs.walk_files(&journals_dir, &|_| true).0);
         for (path, cached) in plan.pair(paths) {
             if path
                 .extension()
@@ -1223,7 +1242,7 @@ impl WikiStore {
         }
 
         let assets_dir = self.root_dir.join(logseq::ASSETS_DIR);
-        let paths = vfs::shallow_first(self.fs.walk_files(&assets_dir, &|_| true));
+        let paths = vfs::shallow_first(self.fs.walk_files(&assets_dir, &|_| true).0);
         for (path, cached) in plan.pair(paths) {
             let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
                 continue;
@@ -1355,6 +1374,7 @@ impl WikiStore {
         title: &str,
         mut incoming_fields: TwFields,
     ) -> AppResult<TwPutTiddlerResult> {
+        self.check_folder()?;
         let now = tw_timestamp_now();
         let existing = self.tiddlers.get(title).cloned();
         let next_revision = existing
@@ -1714,6 +1734,7 @@ impl WikiStore {
     }
 
     pub(crate) fn delete_tiddler(&mut self, title: &str) -> AppResult<()> {
+        self.check_folder()?;
         let Some(stored) = self.tiddlers.remove(title) else {
             return Ok(());
         };
@@ -1922,6 +1943,8 @@ fn read_tid_file(fs: &dyn Fs, path: &Path) -> AppResult<TwFields> {
 }
 
 pub(in crate::app_core) fn parse_tid_content(contents: &str) -> TwFields {
+    // Windows editors add a byte order mark, which would hide the `title` line.
+    let contents = contents.strip_prefix('\u{feff}').unwrap_or(contents);
     let normalized = contents.replace("\r\n", "\n");
     let (header_text, body) = match normalized.split_once("\n\n") {
         Some((headers, text)) => (headers, text),

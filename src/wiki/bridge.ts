@@ -1,4 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
+import { toast } from "sonner";
 
 import type { AiEventPayload, AiExitPayload } from "./plugins/tiddly-ai/client";
 import {
@@ -386,6 +387,18 @@ function ensureWorkflowListener(): void {
   }).then(() => undefined);
 }
 
+const FOLDER_TOAST = "wiki-folder";
+
+/** TiddlyWiki's own alerts are not on screen here, so the shell says that the wiki folder is gone. */
+const sayIfFolderIsGone = <T>(call: Promise<T>): Promise<T> =>
+  call.catch((error: unknown) => {
+    const message = String(error);
+    if (/^Cannot (find|read) the wiki folder/.test(message)) {
+      toast.error(message, { id: FOLDER_TOAST, duration: Infinity });
+    }
+    throw error;
+  });
+
 /** Lets the sync driver schedule a round soon after a local write (see `src/sync/SyncProvider.tsx`). */
 const notifyLocalChange = () => {
   if (typeof window !== "undefined") window.dispatchEvent(new Event("tiddly:local-change"));
@@ -410,7 +423,8 @@ export const bridge: TauriBridge = {
   tw_get_skinny_tiddlers: async () => {
     console.info("[tiddly] tw_get_skinny_tiddlers →");
     try {
-      const result = await ipcTwGetSkinnyTiddlers();
+      const result = await sayIfFolderIsGone(ipcTwGetSkinnyTiddlers());
+      toast.dismiss(FOLDER_TOAST);
       console.info("[tiddly] tw_get_skinny_tiddlers ok", { count: result.length });
       return result;
     } catch (error) {
@@ -433,7 +447,7 @@ export const bridge: TauriBridge = {
   tw_put_tiddler: async (title, fields) => {
     console.info("[tiddly] tw_put_tiddler →", title);
     try {
-      const result = await ipcTwPutTiddler(title, fields);
+      const result = await sayIfFolderIsGone(ipcTwPutTiddler(title, fields));
       console.info("[tiddly] tw_put_tiddler ok", { title, savedPath: result.savedPath, revision: result.revision });
       notifyLocalChange();
       return result;
