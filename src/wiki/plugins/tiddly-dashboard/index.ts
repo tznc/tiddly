@@ -84,6 +84,7 @@ type Wiki = {
     options?: Record<string, unknown>,
   ): {
     render(parent: Element, nextSibling: Element | null): void;
+    refresh(changedTiddlers: Record<string, boolean>): boolean;
     destroy?(): void;
   };
 };
@@ -105,6 +106,7 @@ interface WidgetInstance {
 
 interface ChildWidget {
   render(parent: Element, nextSibling: Element | null): void;
+  refresh(changedTiddlers: Record<string, boolean>): boolean;
   destroy?(): void;
 }
 
@@ -255,12 +257,17 @@ interface HomeGridInstance extends WidgetInstance {
   headerRoot?: Root;
   /** Drawing the tiles again would end a drag or a rename, so a change waits until it is over. */
   hold?: { changed: boolean };
+  lists: Array<{ body: HTMLElement; filter: string }>;
+  transclusions: ChildWidget[];
+  refreshAroundTyping(changedTiddlers: Record<string, boolean>): boolean;
   onDestroy?(): void;
 }
 
 function HomeGridWidget(this: HomeGridInstance, parseTreeNode: unknown, options: unknown) {
   this.childWidgets = [];
   this.openLists = new Set();
+  this.lists = [];
+  this.transclusions = [];
   this.initialise(parseTreeNode, options);
 }
 HomeGridWidget.prototype = new Widget(undefined, undefined);
@@ -298,8 +305,29 @@ HomeGridWidget.prototype.refresh = function (this: HomeGridInstance, changedTidd
     (title) => !title.startsWith("$:/temp/") && !title.startsWith("$:/state/popup/"),
   );
   if (significant && this.hold) this.hold.changed = true;
-  else if (significant) this.redraw();
+  else if (significant && !this.refreshAroundTyping(changedTiddlers)) this.redraw();
   return false;
+};
+
+/**
+ * A redraw would mount a note tile's content again and lose what the user types next. While focus is
+ * in one, each tile updates itself instead. The next change after focus leaves draws the whole grid.
+ */
+HomeGridWidget.prototype.refreshAroundTyping = function (
+  this: HomeGridInstance,
+  changedTiddlers: Record<string, boolean>,
+) {
+  if (!document.activeElement?.closest("[data-note-tile]")) return false;
+  if (!this.domNodes[0]?.contains(document.activeElement)) return false;
+  // A change to the page itself can add, move or remove tiles.
+  if (changedTiddlers[this.getVariable("currentTiddler") ?? ""]) return false;
+  // Title links are left out: nothing changes in them, and they cannot draw themselves again here.
+  for (const child of this.transclusions) child.refresh(changedTiddlers);
+  for (const { body, filter } of this.lists) {
+    body.replaceChildren();
+    this.renderNoteRows(body, filter);
+  }
+  return true;
 };
 
 HomeGridWidget.prototype.redraw = function (this: HomeGridInstance) {
@@ -308,6 +336,8 @@ HomeGridWidget.prototype.redraw = function (this: HomeGridInstance) {
   keepFocus(body, () => {
     for (const child of this.childWidgets) child.destroy?.();
     this.childWidgets = [];
+    this.lists = [];
+    this.transclusions = [];
     body.replaceChildren();
     this.renderGrid(body);
   });
@@ -584,8 +614,15 @@ const openForNaming = (title: string) => {
 };
 
 HomeGridWidget.prototype.renderTransclusion = function (this: HomeGridInstance, body: HTMLElement, title: string) {
-  const child = this.wiki.makeTranscludeWidget(title, { parentWidget: this, document, importPageMacros: true });
+  // Without these, the note reads and writes the dashboard's fields, as its outline does.
+  const child = this.wiki.makeTranscludeWidget(title, {
+    parentWidget: this,
+    document,
+    importPageMacros: true,
+    variables: { currentTiddler: title, storyTiddler: title },
+  });
   this.childWidgets.push(child);
+  this.transclusions.push(child);
   child.render(body, null);
 };
 
@@ -673,8 +710,12 @@ HomeGridWidget.prototype.renderTile = function (this: HomeGridInstance, grid: HT
   this.renderTitle(card, heading, page, !tile.title);
   card.appendChild(body);
 
-  if (tile.list) this.renderNoteRows(body, tile.list);
-  else if (tile.links) this.renderLinks(body, tile.links);
+  // Marks the content that `refreshAroundTyping` must not mount again.
+  if (tile.note) body.dataset.noteTile = "";
+  if (tile.list) {
+    this.lists.push({ body, filter: tile.list });
+    this.renderNoteRows(body, tile.list);
+  } else if (tile.links) this.renderLinks(body, tile.links);
   else if (fields) this.renderTransclusion(body, source);
   else if (tile.note) body.appendChild(tileText("This note does not exist."));
   else body.appendChild(tileText("This tile is not available. Its plugin may be turned off."));
