@@ -27,9 +27,11 @@ export const addReadEmbeds = (md: MarkdownIt): void => {
       inline.content = `{{${embedTitle(embed.title)}}}`;
       inline.children = [];
       state.push("paragraph_close", "p", -1);
-      // Never shows. The link keeps the note in the target's backlinks, and renames follow it.
-      const to = state.md.utils.escapeHtml(embed.title);
-      state.push("html_block", "", 0).content = `<$list filter=""><$link to=e"${to}"/></$list>`;
+      // Shows only while the target is missing. The link keeps the note in its backlinks, and renames follow it.
+      const { escapeHtml } = state.md.utils;
+      const missing = escapeHtml(`[[${embedTitle(embed.title)}]!is[tiddler]!is[shadow]]`);
+      const link = `<$link to=e"${escapeHtml(embed.title)}"/>`;
+      state.push("html_block", "", 0).content = `<$list filter=e"${missing}">${link}</$list>`;
       state.line = startLine + 1;
       return true;
     },

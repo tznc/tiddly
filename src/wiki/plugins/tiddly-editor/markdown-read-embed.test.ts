@@ -36,6 +36,14 @@ describe("Markdown embeds in the read view (TiddlyWiki's parser)", () => {
     expect(render(embed)).toBe(render(transclusion));
   });
 
+  it("shows a link while the target does not exist, and its text once it does", () => {
+    expect(render("a\n\n![[Not yet]]\n\nb")).toMatch(/<a[^>]*missing[^>]*>Not yet<\/a>/);
+    expect(render("![[Sketch.excalidraw]]")).toContain(">Sketch.excalidraw</a>");
+    tw.wiki.addTiddler({ title: "Not yet", text: "written now" });
+    expect(render("![[Not yet]]")).toBe(render("{{Not yet}}"));
+    expect(render("![[Flow.excalidraw]]")).not.toContain("<a");
+  });
+
   it("still counts as a link, so backlinks and renames keep working", () => {
     const wiki = tw.wiki as unknown as RelinkWiki & typeof tw.wiki & { getTiddlerText(title: string): string };
     Object.assign(wiki, { getModificationFields: () => ({}) });
