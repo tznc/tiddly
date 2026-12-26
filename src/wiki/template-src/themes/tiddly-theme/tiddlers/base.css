@@ -43,6 +43,16 @@ a {
   margin-right: 0.3em;
 }
 
+/* TiddlyWiki draws no chip of its own here. A tag's colour field still wins, as an inline style. */
+.tc-tag-label {
+  display: inline-block;
+  margin: 0 4px 4px 0;
+  padding: 0 8px;
+  background: var(--secondary);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
 .tc-btn-invisible:hover,
 .tc-btn-text:hover {
   background: var(--accent);
