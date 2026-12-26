@@ -1,0 +1,50 @@
+{
+ "sticky-toolbar": {
+  "pr": 872,
+  "state": "merged",
+  "artifact": "https://claude.ai/artifact/Xuu14osQasW4B8M3smGJEA",
+  "verdict": "needs_changes, reworked",
+  "open": [
+   "toolbar hides over the top 1-2 lines",
+   "WebKit and phones untested"
+  ]
+ },
+ "link-dialog-finds-notes": {
+  "pr": 879,
+  "artifact": "https://claude.ai/artifact/JMZ3ZLYZuQgoynsb4mFHs3",
+  "verdict": "needs_changes, reworked",
+  "open": [
+   "typed wikitext title with | saves a garbled link",
+   "quote in a title is not relinked on rename",
+   "click a match then Enter does not submit",
+   "50 matches max with no N-more line"
+  ]
+ },
+ "table-bar-below": {
+  "pr": 880,
+  "artifact": "https://claude.ai/artifact/W8wES7JegxzRABXQhPpkfM",
+  "verdict": "pass",
+  "open": [
+   "table taller than the window still overlaps the toolbar"
+  ]
+ },
+ "ctrl-k-link": {
+  "pr": 891,
+  "artifact": "https://claude.ai/artifact/2vKCN8DC9FwJovjDR1DM2p",
+  "verdict": "pass",
+  "open": [
+   "selection in a code block opens a dialog that can only refuse"
+  ]
+ },
+ "phone-toolbar": {
+  "pr": 927,
+  "artifact": null,
+  "pending": "galleries/phone-toolbar",
+  "verdict": "needs_changes, reworked",
+  "open": [
+   "Strikethrough, Code, List, Quote still need a swipe",
+   "short text style name on phone was not asked for",
+   "real phones and WebKit untested"
+  ]
+ }
+}
