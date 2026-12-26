@@ -49,7 +49,7 @@ describe("Embedded note card", () => {
     });
 
     await user.click(name);
-    await waitFor(() => expect(tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["Host", "Project plan"]));
+    await waitFor(() => expect(tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["Project plan", "Host"]));
     expect(iframeBody.querySelector('input[placeholder="Note title"]')).toBeNull();
   });
 
@@ -71,10 +71,10 @@ describe("Embedded note card", () => {
       expect(iframeBody.querySelector('[data-tiddler-title="Host"] .ProseMirror')?.textContent).toContain("Host"),
     );
     await user.click(field);
-    await waitFor(() => expect(tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["Host", "Plan"]));
+    await waitFor(() => expect(tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["Plan", "Host"]));
     tw.wiki.addTiddler({ title: "$:/StoryList", list: "Host" });
     await user.click(within(iframeBody).getByRole("button", { name: "Plan" }));
-    await waitFor(() => expect(tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["Host", "Plan"]));
+    await waitFor(() => expect(tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["Plan", "Host"]));
   });
 
   it("keeps the card for a title that ends in !!", async () => {
@@ -90,6 +90,6 @@ describe("Embedded note card", () => {
     expect(within(iframeBody).getAllByRole("button", { name: "Change embedded note" })).toHaveLength(1);
     expect(within(iframeBody).queryByText("Note not found")).toBeNull();
     await user.click(name);
-    await waitFor(() => expect(tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["Host", "Wow!!"]));
+    await waitFor(() => expect(tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["Wow!!", "Host"]));
   });
 });

@@ -37,6 +37,7 @@ import { installOrgTitle } from "./org-title";
 import { fitHeaderEnd } from "./header-fit";
 import { installNoteLinks } from "./note-links";
 import { installNoteMenu } from "./note-menu";
+import { installNoteView } from "./note-view";
 import { installNoteWindow } from "./note-window";
 import { runPreview } from "./plugin-preview";
 import { Anchor, HostWidget, Wikitext } from "../plugins/components/anchor";
@@ -2892,6 +2893,8 @@ if ($tw.browser) {
       openWindow: (title) => shell.postMessage({ type: "tiddly:open-note-window", title }, "*"),
       closeWindow: () => shell.postMessage({ type: "tiddly:close-window" }, "*"),
     });
+    // After the note window, which takes a new note out of the story before the note view reads it.
+    installNoteView($tw as unknown as Parameters<typeof installNoteView>[0]);
     installNoteMenu(
       (callback) => $tw.hooks?.addHook("th-page-refreshed", callback),
       () => $tw.popup,
