@@ -997,13 +997,16 @@ main:has(.tiddly-graph-page) {
   fill: currentColor;
 }
 
-.tiddly-note-menu-separator {
-  height: 1px;
-  margin: 4px 0;
-  background: var(--color-line);
+/* A line only between two groups that draw an entry. */
+.tiddly-note-menu-group:has(.tiddly-note-menu-entry button)
+  ~ .tiddly-note-menu-group:has(.tiddly-note-menu-entry button) {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--color-line);
 }
 
-.tiddly-note-menu-separator + .tiddly-note-menu-row .tiddly-note-menu-entry button {
+/* The last group removes the note. */
+.tiddly-note-menu-group:last-child .tiddly-note-menu-entry button {
   color: var(--color-danger);
 }
 

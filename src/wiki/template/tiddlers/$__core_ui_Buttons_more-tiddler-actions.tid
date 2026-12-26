@@ -24,14 +24,21 @@ description: {{$:/language/Buttons/More/Hint}}
 <$reveal state=<<qualify "$:/state/popup/more">> type="popup" position="belowleft" retain="yes">
 	<div class="tc-drop-down tiddly-note-menu" role="menu" aria-label={{$:/language/Buttons/More/Hint}}>
 		<$let tv-config-toolbar-icons="yes" tv-config-toolbar-text="yes" tv-config-toolbar-class="tc-btn-invisible">
-			<$list filter="[all[shadows+tiddlers]tag[$:/tags/ViewToolbar]!has[draft.of]] [[$:/plugins/tiddly-trash/ui/ButtonMoveToTrash]tag[$:/tags/ViewToolbar]] -[[$:/core/ui/Buttons/more-tiddler-actions]] -[[$:/core/ui/Buttons/info]] -[[$:/core/ui/Buttons/permalink]] -[[$:/core/ui/Buttons/permaview]] -[all[shadows+tiddlers]match[$:/plugins/tiddly-trash/ui/ButtonMoveToTrash]then[$:/core/ui/Buttons/delete]] -[list[$:/state/tiddly-shell/hidden-buttons]]"
+			<$let buttons={{{ [all[shadows+tiddlers]tag[$:/tags/ViewToolbar]!has[draft.of]] -[[$:/core/ui/Buttons/more-tiddler-actions]] -[[$:/core/ui/Buttons/info]] -[[$:/core/ui/Buttons/permalink]] -[[$:/core/ui/Buttons/permaview]] -[all[shadows+tiddlers]match[$:/plugins/tiddly-trash/ui/ButtonMoveToTrash]then[$:/core/ui/Buttons/delete]] -[list[$:/state/tiddly-shell/hidden-buttons]] +[format:titlelist[]join[ ]] }}}
+				make="$:/core/ui/Buttons/new-here $:/core/ui/Buttons/clone $:/core/ui/Buttons/edit $:/plugins/tiddly-shell/ui/ButtonCopy"
+				output="$:/plugins/tiddly-docs/ui/ButtonExport $:/plugins/tiddly-docs/ui/ButtonPreview $:/plugins/tiddly-history/ui/ButtonHistory"
+				track="$:/plugins/tiddly-inbox/ui/ButtonMarkDone $:/plugins/tiddly-inbox/ui/ButtonSnooze $:/plugins/tiddly-reminders/ui/ButtonRemind $:/plugins/tiddly-zettelkasten/ui/ButtonAddToZettelkasten"
+				view="$:/plugins/tiddly-shell/ui/ButtonDetails $:/core/ui/Buttons/new-journal-here $:/core/ui/Buttons/close-others $:/core/ui/Buttons/close $:/core/ui/Buttons/fold-others $:/core/ui/Buttons/fold"
+				remove="$:/plugins/tiddly-trash/ui/ButtonMoveToTrash $:/core/ui/Buttons/delete"
+			>
+			<$let other={{{ [enlist<buttons>] -[enlist<make>] -[enlist<output>] -[enlist<track>] -[enlist<view>] -[enlist<remove>] +[format:titlelist[]join[ ]] }}}>
+			<$list filter="make output track view other remove" variable="group">
+			<div class="tiddly-note-menu-group" role="group">
+			<$list filter="[<group>getvariable[]enlist-input[]] :filter[enlist<buttons>match<currentTiddler>]"
 				variable="listItem"
 			>
 				<$let when={{{ [<listItem>get[toolbar-when]] }}}>
 				<%if [<currentTiddler>subfilter<when>count[]match[0]] %>
-				<%if [<listItem>match[$:/plugins/tiddly-trash/ui/ButtonMoveToTrash]] %>
-				<div class="tiddly-note-menu-separator" role="separator"></div>
-				<%endif%>
 				<div class="tiddly-note-menu-row" role="none">
 					<div class="tiddly-note-menu-entry" role="none">
 						<$set name="tv-config-toolbar-class"
@@ -56,6 +63,10 @@ description: {{$:/language/Buttons/More/Hint}}
 				<%endif%>
 				</$let>
 			</$list>
+			</div>
+			</$list>
+			</$let>
+			</$let>
 		</$let>
 	</div>
 </$reveal>

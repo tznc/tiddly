@@ -22,9 +22,13 @@ describe("the More menu of a note", () => {
       [...iframeBody.querySelectorAll('[role="menu"] [role="menuitem"]')].map((item) =>
         item.getAttribute("aria-label"),
       );
+    const groups = () =>
+      [...iframeBody.querySelectorAll('[role="menu"] [role="group"]')]
+        .map((group) => [...group.querySelectorAll('[role="menuitem"]')].map((item) => item.getAttribute("aria-label")))
+        .filter((group) => group.length > 0);
     const focused = () => iframeBody.ownerDocument.activeElement?.getAttribute("aria-label");
     const isOpen = () => iframeBody.querySelector('.tc-popup:not([hidden]) > [role="menu"]') !== null;
-    return { ...opened, names, focused, isOpen };
+    return { ...opened, names, groups, focused, isOpen };
   };
 
   it("moves through its entries with the arrow keys, Home and End", async () => {
@@ -63,21 +67,43 @@ describe("the More menu of a note", () => {
     expect(names()).not.toContain("Delete this tiddler");
   });
 
-  it("has Move to trash last, after a separator, and last for the arrow keys", async () => {
-    const { user, names, focused, iframeQueries } = await openMenu();
-    const entry = iframeQueries.getByRole("menuitem", { name: "Move to trash" });
-    expect(names().at(-1)).toBe("Move to trash");
-    expect(entry.closest(".tiddly-note-menu-row")?.previousElementSibling?.getAttribute("role")).toBe("separator");
+  it("groups its entries in a fixed order, Move to trash last, and the arrow keys follow it", async () => {
+    const { user, groups, names, focused } = await openMenu();
+    await waitFor(() =>
+      expect(groups()).toEqual([
+        ["new here", "Clone this tiddler", "Edit this tiddler", "Copy"],
+        ["Export", "Preview", "Version history"],
+        ["Mark done", "Snooze note", "Remind me about this", "Convert to Zettel"],
+        ["Details", "new journal here", "close others", "close", "fold other tiddlers", "fold tiddler"],
+        ["AI actions", "Cycle task state"],
+        ["Move to trash"],
+      ]),
+    );
     await waitFor(() => expect(focused()).toBe(names()[0]));
-    await user.keyboard("{End}");
+    for (const name of names().slice(1)) {
+      await user.keyboard("{ArrowDown}");
+      expect(focused()).toBe(name);
+    }
+    await user.keyboard("{Home}{End}");
     expect(focused()).toBe("Move to trash");
   });
 
-  it("has Delete when the Trash plugin is off", async () => {
-    const { names, iframeBody } = await openMenu(["$:/plugins/tiddly-trash"]);
+  it("puts a button of another plugin in the group before Move to trash", async () => {
+    const { groups, iframeWin } = await openMenu();
+    const { $tw } = iframeWin as unknown as { $tw: { wiki: { addTiddler(fields: Record<string, string>): void } } };
+    $tw.wiki.addTiddler({
+      title: "$:/plugins/someone/ui/Frob Button",
+      tags: "$:/tags/ViewToolbar",
+      caption: "Frob",
+      text: '<$button aria-label="Frob">Frob</$button>',
+    });
+    await waitFor(() => expect(groups().slice(-2)).toEqual([expect.arrayContaining(["Frob"]), ["Move to trash"]]));
+  });
+
+  it("has Delete in the place of Move to trash when the Trash plugin is off", async () => {
+    const { groups, names } = await openMenu(["$:/plugins/tiddly-trash"]);
     expect(names()).not.toContain("Move to trash");
-    expect(names()).toContain("Delete this tiddler");
-    expect(iframeBody.querySelector('[role="menu"] [role="separator"]')).toBeNull();
+    expect(groups().at(-1)).toEqual(["Delete this tiddler"]);
   });
 
   it("shows starred entries in the toolbar of every note, and keeps them in the menu", async () => {
