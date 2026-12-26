@@ -32,6 +32,7 @@ import {
   groupReminders,
   isRecurring,
   markReminderDone,
+  nextWeeklyOccurrence,
   parseStore,
   QUICK_PRESETS,
   quickPresets,
@@ -188,6 +189,16 @@ function editorStateToSchedule(state: EditorState): ReminderSchedule {
   return { type: "weekly", time: timeOf(state.at) || "09:00", daysOfWeek: days };
 }
 
+/** "Days of week" keeps a date the user cannot see. When leaving it, a time already past moves to the next one. */
+function changeMode(state: EditorState, mode: ScheduleMode): EditorState {
+  const at = new Date(state.at);
+  const now = new Date();
+  if (state.mode !== "weekly" || !(at <= now)) return { ...state, mode };
+  const days = state.weeklyDays.size ? [...state.weeklyDays] : [0, 1, 2, 3, 4, 5, 6];
+  const next = nextWeeklyOccurrence(days, at.getHours(), at.getMinutes(), now);
+  return { ...state, mode, at: toDatetimeLocalValue(next.toISOString()) };
+}
+
 const WEEKDAY_TOGGLES = [
   { day: 0, label: "S" },
   { day: 1, label: "M" },
@@ -249,13 +260,10 @@ export function ScheduleEditorDialog({
           />
 
           <Tabs className="gap-1 border-b border-border">
-            <TabsTrigger active={state.mode === "once"} onClick={() => setState((s) => ({ ...s, mode: "once" }))}>
+            <TabsTrigger active={state.mode === "once"} onClick={() => setState((s) => changeMode(s, "once"))}>
               Once
             </TabsTrigger>
-            <TabsTrigger
-              active={state.mode === "interval"}
-              onClick={() => setState((s) => ({ ...s, mode: "interval" }))}
-            >
+            <TabsTrigger active={state.mode === "interval"} onClick={() => setState((s) => changeMode(s, "interval"))}>
               Recurring
             </TabsTrigger>
             <TabsTrigger active={state.mode === "weekly"} onClick={() => setState((s) => ({ ...s, mode: "weekly" }))}>
