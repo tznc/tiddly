@@ -14,10 +14,12 @@ Start with a [synced wiki](./sync.md). Share grants access to the collection. If
 
 ## Invite and join
 
-1. **Owner** — Open the wiki and select **Share**. Enter the email address the recipient uses to sign in. Choose **Viewer** for read-only access or **Editor** for contributors, then **Invite**.
+1. **Owner** — Open the wiki and select **Share**. Enter the email address the recipient uses to sign in. Choose **Viewer** for read-only access or **Editor** for contributors, then **Invite**. Tiddly sends no email, so tell the recipient about the invitation yourself.
 2. **Recipient** — Open a dedicated folder, sign in to Sync and finish [key setup](./devices.md). Under **Invites**, check the sender and role, then select **Accept**.
 3. **Owner** — Reopen **Share** while online so the app can grant the accepted member access to the encrypted wiki. Confirm their name and role in the member list.
 4. **Recipient** — Reopen Sync and select the shared wiki when available. Search for a known title to check access.
+
+If the invite reads **Accepted. Not added yet.**, select **Try again**.
 
 If the recipient sees **Accepted** but the wiki is missing, the owner’s app may still need to share the key. Recheck steps 3 and 4 before sending another invite.
 

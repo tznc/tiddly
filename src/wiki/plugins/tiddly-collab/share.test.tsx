@@ -248,4 +248,81 @@ describe("tiddly-collab share dialog", () => {
     expect(await screen.findByText("Gina Google")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });
+
+  it("says it is inviting, then that no email was sent", async () => {
+    let finish = () => {};
+    bridge({
+      collab_invite: vi.fn(() => new Promise<void>((done) => (finish = done))),
+    });
+    const user = await open();
+    await user.type(screen.getByLabelText("Email"), "new@example.com");
+    await user.click(screen.getByRole("button", { name: "Invite" }));
+    expect(screen.getByRole("button", { name: "Inviting…" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("status").textContent).toBe("");
+    finish();
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(
+        "Invited new@example.com. Tiddly sends no email: ask them to open File > Sync…, sign in with this address and accept.",
+      ),
+    );
+    expect(screen.getByLabelText("Email")).toHaveProperty("value", "");
+  });
+
+  it("shows a refused invite under the form and keeps the address", async () => {
+    bridge({
+      collab_invite: vi.fn(async () => {
+        throw "network: Could not reach the sync server.";
+      }),
+    });
+    const user = await open();
+    const email = screen.getByLabelText("Email");
+    await user.type(email, "new@example.com");
+    await user.click(screen.getByRole("button", { name: "Invite" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("Could not reach the sync server.");
+    expect(email.closest("form")!.compareDocumentPosition(alert)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(email).toHaveProperty("value", "new@example.com");
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
+
+  it("cannot be told to keep a member whose removal is running", async () => {
+    bridge({ collab_remove_member: vi.fn(() => new Promise<void>(() => {})) });
+    const user = await open();
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    await user.click(screen.getByRole("button", { name: "Remove Gina Google" }));
+    expect(screen.getByRole("button", { name: "Removing…" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Keep" })).toHaveProperty("disabled", true);
+  });
+
+  it("scrolls to the safety number panel and focuses it", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    bridge();
+    const user = await open();
+    await user.click(screen.getByRole("button", { name: "Safety number" }));
+    await screen.findByText(/12345 67890 12345/);
+    const panel = screen.getByRole("group", { name: "Safety number" });
+    expect(document.activeElement).toBe(panel);
+    expect(scroll.mock.contexts).toContain(panel);
+  });
+
+  it("says an accepted invitee was not added, and tries again", async () => {
+    let finish = () => {};
+    const add = vi
+      .fn()
+      .mockRejectedValueOnce("network: Could not reach the sync server.")
+      .mockImplementation(() => new Promise((done) => (finish = () => done({ added: 0, changed: [] }))));
+    bridge({
+      collab_wiki_invites: vi.fn(async () => [{ id: "i-1", email: "sam@example.com", role: "viewer", accepted: true }]),
+      collab_add_accepted: add,
+    });
+    const user = await open();
+    const row = within((await screen.findByText(/Accepted\. Not added yet\./)).closest("li")!);
+    await user.click(row.getByRole("button", { name: "Try again" }));
+    await row.findByText(/sharing the key…/);
+    expect(row.queryByRole("button", { name: "Try again" })).toBeNull();
+    finish();
+    await row.findByText(/Not added yet/);
+    expect(add).toHaveBeenCalledTimes(2);
+  });
 });

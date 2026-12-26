@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactElement } from "react";
 import { ShieldCheck, Users } from "lucide-react";
 
 import { Badge } from "../components/ui/badge";
@@ -53,6 +53,9 @@ const readable = (error: unknown): string => {
   return match ? match[1] : text;
 };
 
+/** Brings a message or panel that opens below the fold into view. */
+const reveal = (element: Element | null) => element?.scrollIntoView?.({ block: "nearest" });
+
 /** A Share button for the page controls, opening the members dialog.
  *  `onOpen` navigates to a tiddler picked in the activity feed. */
 export function ShareButton({ onOpen }: { onOpen?: (title: string) => void }): ReactElement {
@@ -102,6 +105,8 @@ function ShareDialogBody({
   const [removing, setRemoving] = useState<CollabMember | null>(null);
   const [verifying, setVerifying] = useState<Pick<CollabMember, "userId" | "displayName"> | null>(null);
   const [changed, setChanged] = useState<string[]>([]);
+  const [adding, setAdding] = useState(false);
+  const [removal, setRemoval] = useState(false);
 
   const run = useCallback(async (action: () => Promise<void>) => {
     setError(null);
@@ -129,9 +134,14 @@ function ShareDialogBody({
     const amOwner = loaded.members.some((m) => m.isMe && m.role === "owner");
     // Invitees who accepted get the wiki key from the owner's device.
     if (amOwner && loaded.invites.some((i) => i.accepted)) {
-      const shared = await requireBridge().collab_add_accepted();
-      setChanged(shared.changed);
-      if (shared.added > 0) await reload();
+      setAdding(true);
+      try {
+        const shared = await requireBridge().collab_add_accepted();
+        setChanged(shared.changed);
+        if (shared.added > 0) await reload();
+      } finally {
+        setAdding(false);
+      }
     }
   }, [reload]);
   const load = useCallback(() => run(refresh), [refresh, run]);
@@ -225,15 +235,20 @@ function ShareDialogBody({
                 disabled={busy}
                 onClick={() =>
                   run(async () => {
-                    await requireBridge().collab_remove_member(removing.userId);
-                    setRemoving(null);
-                    await reload();
+                    setRemoval(true);
+                    try {
+                      await requireBridge().collab_remove_member(removing.userId);
+                      setRemoving(null);
+                      await reload();
+                    } finally {
+                      setRemoval(false);
+                    }
                   })
                 }
               >
-                Remove {removing.displayName}
+                {removal ? "Removing…" : `Remove ${removing.displayName}`}
               </Button>
-              <Button variant="ghost" onClick={() => setRemoving(null)}>
+              <Button variant="ghost" disabled={removal} onClick={() => setRemoving(null)}>
                 Keep
               </Button>
             </div>
@@ -251,17 +266,7 @@ function ShareDialogBody({
           />
         )}
 
-        {amOwner && (
-          <InviteForm
-            busy={busy}
-            onInvite={(email, role) =>
-              run(async () => {
-                await requireBridge().collab_invite(email, role);
-                await reload();
-              })
-            }
-          />
-        )}
+        {amOwner && <InviteForm busy={busy} run={run} reload={reload} />}
 
         {amOwner && invites.length > 0 && (
           <section className="flex flex-col gap-2">
@@ -278,7 +283,11 @@ function ShareDialogBody({
                         {heldBack ? (
                           <span className="text-destructive">Not shared: check the safety number</span>
                         ) : invite.accepted ? (
-                          "Accepted, sharing the key…"
+                          adding ? (
+                            "Accepted, sharing the key…"
+                          ) : (
+                            "Accepted. Not added yet."
+                          )
                         ) : (
                           "Waiting for them to accept"
                         )}
@@ -297,6 +306,11 @@ function ShareDialogBody({
                           }
                         >
                           Safety number
+                        </Button>
+                      )}
+                      {invite.accepted && !heldBack && !adding && (
+                        <Button variant="ghost" disabled={busy} onClick={load}>
+                          Try again
                         </Button>
                       )}
                       <Button
@@ -326,40 +340,74 @@ function ShareDialogBody({
 
 function InviteForm({
   busy,
-  onInvite,
+  run,
+  reload,
 }: {
   busy: boolean;
-  onInvite: (email: string, role: "editor" | "viewer") => Promise<void>;
+  run: (action: () => Promise<void>) => Promise<void>;
+  reload: () => Promise<unknown>;
 }): ReactElement {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"editor" | "viewer">("editor");
+  const [sending, setSending] = useState(false);
+  const [result, setResult] = useState<{ invited?: string; error?: string }>({});
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    void onInvite(email.trim(), role).then(() => setEmail(""));
+    const address = email.trim();
+    setResult({});
+    setSending(true);
+    void run(async () => {
+      try {
+        await requireBridge().collab_invite(address, role);
+      } catch (reason) {
+        setResult({ error: readable(reason) });
+        return;
+      } finally {
+        setSending(false);
+      }
+      setEmail("");
+      setResult({ invited: address });
+      await reload();
+    });
   };
   return (
-    <form className="flex flex-wrap items-end gap-2" onSubmit={submit}>
-      <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs font-medium">
-        Email
-        <Input
-          type="email"
-          required
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          placeholder="name@example.com"
-        />
-      </label>
-      <label className="flex flex-col gap-1 text-xs font-medium">
-        Role
-        <NativeSelect size="sm" value={role} onChange={(e) => setRole(e.target.value as "editor" | "viewer")}>
-          <NativeSelectOption value="editor">Editor</NativeSelectOption>
-          <NativeSelectOption value="viewer">Viewer</NativeSelectOption>
-        </NativeSelect>
-      </label>
-      <Button type="submit" disabled={busy || !email.trim()}>
-        Invite
-      </Button>
-    </form>
+    <div>
+      <form className="flex flex-wrap items-end gap-2" onSubmit={submit}>
+        <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs font-medium">
+          Email
+          <Input
+            type="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="name@example.com"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-medium">
+          Role
+          <NativeSelect size="sm" value={role} onChange={(e) => setRole(e.target.value as "editor" | "viewer")}>
+            <NativeSelectOption value="editor">Editor</NativeSelectOption>
+            <NativeSelectOption value="viewer">Viewer</NativeSelectOption>
+          </NativeSelect>
+        </label>
+        <Button type="submit" disabled={busy || !email.trim()}>
+          {sending ? "Inviting…" : "Invite"}
+        </Button>
+      </form>
+      {result.error && (
+        <p role="alert" ref={reveal} className="text-destructive mt-2 text-sm">
+          {result.error}
+        </p>
+      )}
+      <p role="status">
+        {result.invited && (
+          <span ref={reveal} className="mt-2 block text-sm">
+            Invited {result.invited}. Tiddly sends no email: ask them to open File &gt; Sync…, sign in with this address
+            and accept.
+          </span>
+        )}
+      </p>
+    </div>
   );
 }
 
@@ -378,11 +426,21 @@ function SafetyNumber({
 }): ReactElement {
   const [number, setNumber] = useState<string | null>(null);
   const [moved, setMoved] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => panel.current?.focus({ preventScroll: true }), []);
+  // Again when the number arrives, which makes the panel taller.
+  useEffect(() => void reveal(panel.current), [number]);
   useEffect(() => {
     void run(async () => setNumber(await requireBridge().sync_safety_number(member.userId)));
   }, [member.userId, run]);
   return (
-    <div className="flex flex-col gap-2 rounded-md border p-3 text-sm">
+    <div
+      ref={panel}
+      role="group"
+      aria-label="Safety number"
+      tabIndex={-1}
+      className="focus-visible:ring-ring/50 flex flex-col gap-2 rounded-md border p-3 text-sm outline-none focus-visible:ring-[3px]"
+    >
       <p>
         Compare this number with {member.displayName}, in person or over a call. If it matches on both screens, you
         share with the right person.
