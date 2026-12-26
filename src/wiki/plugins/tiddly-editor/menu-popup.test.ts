@@ -143,6 +143,28 @@ describe.each([
   });
 });
 
+it("does not open the sources when the search answers after the focus has left the note", async () => {
+  vi.stubGlobal("$tw", { Wiki: { parsers: {} } });
+  let answer = (_sources: { id: string }[]) => {};
+  const cite_library = vi.fn(() => new Promise<{ id: string }[]>((resolve) => (answer = resolve)));
+  vi.stubGlobal("__TW_TAURI_BRIDGE__", { cite_library });
+  const editor = new TiptapEditor({
+    element: document.body.appendChild(document.createElement("main")),
+    extensions: [StarterKit, createCitationExtension()],
+  });
+  editor.view.focus();
+  editor.commands.insertContent("[@");
+  await vi.waitFor(() => expect(cite_library).toHaveBeenCalled());
+  document.body.appendChild(document.createElement("input")).focus();
+  answer([{ id: "lee2020" }]);
+  await flush();
+  await flush();
+  expect(menu()).toBeNull();
+  editor.destroy();
+  document.body.innerHTML = "";
+  vi.unstubAllGlobals();
+});
+
 it("gives each editor's menu its own id", async () => {
   vi.stubGlobal("$tw", { Wiki: { parsers: {} } });
   Element.prototype.scrollIntoView = vi.fn();

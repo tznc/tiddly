@@ -11,7 +11,7 @@ import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
 
 import type { TauriBridge } from "../../bridge";
 import { OPEN_SETTINGS_EVENT } from "../tiddly-cite/config";
-import { openMenuPopup } from "./menu-popup";
+import { closeOnBlur, openMenuPopup } from "./menu-popup";
 import { menuRowClass } from "./menu-row";
 
 export type PickerItem = { id: string; [field: string]: unknown };
@@ -289,6 +289,7 @@ export const createCitationExtension = () =>
       // Its own key: the slash menu already uses Suggestion's default one.
       const pluginKey = new PluginKey("citationPicker");
       return [
+        closeOnBlur(pluginKey),
         Suggestion<Entry, Entry>({
           editor,
           pluginKey,
@@ -387,13 +388,7 @@ export const createCitationExtension = () =>
                 menu?.close();
                 const size = "max-h-[320px] min-w-[260px] max-w-[min(420px,calc(100vw-16px))]";
                 const rect = () => current?.clientRect?.();
-                menu = openMenuPopup(
-                  editor,
-                  pluginKey,
-                  "Sources",
-                  `tiddly-citation-picker flex flex-col ${size}`,
-                  rect,
-                );
+                menu = openMenuPopup(editor, "Sources", `tiddly-citation-picker flex flex-col ${size}`, rect);
                 root = menu.root;
                 show(props);
               },

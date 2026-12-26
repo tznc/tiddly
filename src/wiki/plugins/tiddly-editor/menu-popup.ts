@@ -1,16 +1,27 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
-import type { PluginKey } from "@tiptap/pm/state";
+import { Plugin, type PluginKey } from "@tiptap/pm/state";
 import { exitSuggestion } from "@tiptap/suggestion";
 
 let opened = 0;
 
+/** Closes the menu when the note loses the focus, also one whose rows are still being searched. */
+export const closeOnBlur = (pluginKey: PluginKey) =>
+  new Plugin({
+    props: {
+      handleDOMEvents: {
+        blur: (view) => {
+          if (pluginKey.getState(view.state)?.active) exitSuggestion(view, pluginKey);
+        },
+      },
+    },
+  });
+
 /**
- * The box of the slash menu or the citation menu. It stays by the cursor, closes when the note loses the focus,
+ * The box of the slash menu or the citation menu. It stays by the cursor,
  * and is a listbox to a screen reader, though the focus stays in the note.
  */
 export const openMenuPopup = (
   editor: TiptapEditor,
-  pluginKey: PluginKey,
   label: string,
   className: string,
   cursor: () => DOMRect | null | undefined,
@@ -47,12 +58,8 @@ export const openMenuPopup = (
   const follow = (event: Event) => {
     if (!(event.target instanceof Node && root.contains(event.target))) place();
   };
-  const leave = () => {
-    if (!editor.isDestroyed) exitSuggestion(editor.view, pluginKey);
-  };
   window.addEventListener("scroll", follow, true);
   window.addEventListener("resize", follow);
-  editor.on("blur", leave);
 
   return {
     root,
@@ -70,7 +77,6 @@ export const openMenuPopup = (
     close: () => {
       window.removeEventListener("scroll", follow, true);
       window.removeEventListener("resize", follow);
-      editor.off("blur", leave);
       note.removeAttribute("aria-controls");
       note.removeAttribute("aria-activedescendant");
       root.remove();
