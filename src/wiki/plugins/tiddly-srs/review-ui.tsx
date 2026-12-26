@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useState, type MouseEvent, type ReactElement } from "react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -9,8 +9,13 @@ import { gradeCard, type SrsGrade } from "./srs-core";
 import { DeckBar } from "./deck-bar";
 import { fieldsOf, listDecks, loadDueCards, saveReview, selectDeck, selectedDeckTitle } from "./wiki-cards";
 
+declare const window: Window &
+  typeof globalThis & { __TW_TAURI_BRIDGE__?: { open_external?: (url: string) => Promise<void> } };
+
 declare const $tw: {
-  wiki: { renderText(outputType: string, textType: string, text: string): string };
+  wiki: {
+    renderText(outputType: string, textType: string, text: string, options: { variables: object }): string;
+  };
   utils: { htmlEncode(text: string): string };
 };
 
@@ -24,11 +29,22 @@ const GRADES: { grade: SrsGrade; label: string; key: string }[] = [
 function renderCardText(source: string, text: string): string {
   const type = String(fieldsOf(source).type || "text/vnd.tiddlywiki");
   try {
-    return $tw.wiki.renderText("text/html", type, text);
+    return $tw.wiki.renderText("text/html", type, text, { variables: { currentTiddler: source } });
   } catch (error) {
     // A widget that throws here would empty the whole Review page.
     console.error(error);
     return $tw.utils.htmlEncode(text);
+  }
+}
+
+// A card is plain HTML: a followed link would load its page in place of the whole app.
+function openCardLink(event: MouseEvent) {
+  const link = (event.target as Element).closest("a, area");
+  const href = link?.getAttribute("href") ?? link?.getAttribute("xlink:href");
+  if (href == null || href.startsWith("#")) return;
+  event.preventDefault();
+  if (/^\s*https?:/i.test(href)) {
+    window.__TW_TAURI_BRIDGE__?.open_external?.(href.trim()).catch((error) => console.error(error));
   }
 }
 
@@ -132,7 +148,7 @@ function ReviewSession({ navigate, filter }: { navigate: (title: string) => void
         {reviewed > 0 && <span>{reviewed} reviewed</span>}
       </div>
       <Card>
-        <CardContent className="flex flex-col gap-4 p-6">
+        <CardContent className="flex flex-col gap-4 p-6" onClick={openCardLink}>
           <div
             className="tiddly-srs-question text-lg"
             dangerouslySetInnerHTML={{ __html: renderCardText(current.source, current.card.question) }}

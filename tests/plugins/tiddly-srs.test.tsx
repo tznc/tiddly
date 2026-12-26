@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { render, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { fireEvent, render, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../../src/App";
 import { twGetTiddler, twPutTiddler } from "../../src/lib/api";
 import { startFakeAnki } from "../fake-anki";
@@ -81,6 +81,36 @@ describe("flashcard review", () => {
     );
     expect(iframeBody.querySelector(".tiddly-srs-review")?.textContent).toContain("1 due");
   }, 30000);
+
+  it.each([
+    ["text/vnd.tiddlywiki", '<a href="http://example.invalid/x">source</a>'],
+    ["text/x-markdown", "[source](http://example.invalid/x)"],
+  ])(
+    "fills in a %s note's title and fields, and opens its web links outside the app",
+    async (type, link) => {
+      render(<App />);
+      wiki = new TestWiki();
+      const { iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
+      const win = iframeWin as unknown as {
+        $tw: { wiki: { tiddlerExists(title: string): boolean } };
+        __TW_TAURI_BRIDGE__: { open_external(url: string): Promise<void> };
+      };
+      const opened = vi.fn(async () => {});
+      win.__TW_TAURI_BRIDGE__.open_external = opened;
+      const text = `${link} on <<currentTiddler>> :: {{!!capital}}`;
+      await twPutTiddler("France", { text, type, capital: "Paris" } as never);
+      await waitFor(() => expect(win.$tw.wiki.tiddlerExists("France")).toBe(true));
+
+      await user.click(await iframeQueries.findByRole("button", { name: "Review view" }));
+      const anchor = await iframeQueries.findByRole("link", { name: "source" });
+      expect(iframeBody.querySelector(".tiddly-srs-question")?.textContent).toContain("on France");
+      expect(fireEvent.click(anchor)).toBe(false);
+      expect(opened).toHaveBeenCalledWith("http://example.invalid/x");
+      await user.click(iframeQueries.getByRole("button", { name: /Show answer/ }));
+      expect(iframeBody.querySelector(".tiddly-srs-answer")?.textContent).toContain("Paris");
+    },
+    30000,
+  );
 
   it("renders cloze deletions in the note and asks each one in review", async () => {
     render(<App />);
