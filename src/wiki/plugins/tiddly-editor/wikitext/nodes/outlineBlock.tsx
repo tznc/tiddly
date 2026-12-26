@@ -52,7 +52,10 @@ export const OutlineBlock = Node.create({
     return ["div", { ...HTMLAttributes, "data-type": "outlineBlock" }];
   },
   addNodeView() {
-    // ProseMirror takes no event from inside the block, so no click there selects it.
-    return ReactNodeViewRenderer(OutlineBlockNodeView, { stopEvent: () => true });
+    // ProseMirror takes no click or key from inside the block, so none selects it. It must still see a drop,
+    // or text dragged here leaves the note. It must not see a dragstart, or it replaces the dragged text.
+    return ReactNodeViewRenderer(OutlineBlockNodeView, {
+      stopEvent: ({ event }) => event.type === "dragstart" || !/^(drag|drop)/.test(event.type),
+    });
   },
 });

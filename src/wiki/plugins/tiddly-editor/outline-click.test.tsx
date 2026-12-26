@@ -5,8 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { OutlineBlock } from "./wikitext/nodes/outlineBlock";
 
+const seen = vi.fn(() => true);
+
 function Note() {
   const editor = useEditor({
+    editorProps: { handleDOMEvents: { dragstart: seen, dragenter: seen, dragover: seen, drop: seen, dragend: seen } },
     extensions: [StarterKit, OutlineBlock.configure({ tiddlerTitle: "Host" })],
     content: { type: "doc", content: [{ type: "outlineBlock" }] },
   });
@@ -53,5 +56,40 @@ describe("a click on blank space in an outline", () => {
     const click = createEvent.mouseDown(line);
     fireEvent(line, click);
     expect(click.defaultPrevented).toBe(false);
+  });
+});
+
+describe("dragging over an outline", () => {
+  beforeEach(() => {
+    seen.mockClear();
+    vi.stubGlobal("$tw", {
+      wiki: {
+        getTiddler: (title: string) => ({ fields: { title } }),
+        getTiddlerList: (title: string) => (title === "Host" ? ["one"] : []),
+        getTiddlerText: () => "",
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      },
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it.each(["dragEnter", "dragOver", "drop", "dragEnd"] as const)(
+    "lets the editor handle %s on a line",
+    async (type) => {
+      render(<Note />);
+      fireEvent[type](await waitFor(() => screen.getByDisplayValue("one")));
+      expect(seen).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("leaves a drag that starts in a line to the browser", async () => {
+    render(<Note />);
+    fireEvent.dragStart(await waitFor(() => screen.getByDisplayValue("one")));
+    expect(seen).not.toHaveBeenCalled();
   });
 });
