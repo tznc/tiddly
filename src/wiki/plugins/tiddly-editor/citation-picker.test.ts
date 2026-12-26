@@ -173,9 +173,100 @@ describe("citation picker menu", () => {
   };
   const menu = () => document.querySelector(".tiddly-citation-picker");
   const click = (label: string) => {
-    const row = [...menu()!.querySelectorAll("button")].find((button) => button.textContent === label)!;
+    const row = [...menu()!.querySelectorAll("button")].find((button) => button.textContent!.startsWith(label))!;
     row.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
   };
+
+  const press = async (key: string) => {
+    editor.view.dom.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    await settle();
+  };
+  const rows = () => [...menu()!.querySelectorAll("button")].map((button) => button.textContent);
+  const bridge = (replies: object) => Object.assign((window as unknown as Host).__TW_TAURI_BRIDGE__ as object, replies);
+  const search = async (query: string) => {
+    open("As");
+    await caretAfter("As");
+    await type(` [@${query}`);
+  };
+
+  it("lets Enter make a new line when nothing matches", async () => {
+    const add = vi.fn(async () => {});
+    bridge({ cite_sources: async () => [], cite_add_source: add });
+    await search("todo");
+    await press("Enter");
+    expect(add).not.toHaveBeenCalled();
+    expect(editor.state.doc.childCount).toBe(2);
+  });
+
+  it.each([
+    ["ArrowDown", "enables Zotero", 1, 0],
+    ["ArrowUp", "opens the settings", 0, 1],
+  ])("runs an action chosen with %s when nothing matches: %s", async (key, _what, added, opened) => {
+    const add = vi.fn(async () => {});
+    const settings = vi.fn();
+    window.addEventListener(OPEN_SETTINGS_EVENT, settings);
+    bridge({ cite_sources: async () => [], cite_add_source: add });
+    await search("todo");
+    await press(key);
+    await press("Enter");
+    window.removeEventListener(OPEN_SETTINGS_EVENT, settings);
+    expect(add).toHaveBeenCalledTimes(added);
+    expect(settings).toHaveBeenCalledTimes(opened);
+  });
+
+  it("offers library sources next to Zotero's, the library copy of a shared key first", async () => {
+    const zed = { id: "zed2021", title: "A history of blacksmiths" };
+    bridge({ zotero_search: async () => [{ id: "smith2024", title: "Zotero copy" }, zed] });
+    await search("smith");
+    expect(rows().slice(0, -2)).toEqual([
+      expect.stringContaining("Spaced Repetition"),
+      expect.stringContaining("blacksmiths"),
+    ]);
+    await press("Enter");
+    expect(editor.getText()).toBe("As [@smith2024]");
+  });
+
+  it("keeps room for Zotero hits when the library alone fills the menu", async () => {
+    const many = (prefix: string) => Array.from({ length: 20 }, (_, i) => ({ id: `${prefix}${i}` }));
+    bridge({ cite_library: async () => many("file"), zotero_search: async () => many("zot") });
+    await search("");
+    expect(rows().filter((row) => row!.includes("@file"))).toHaveLength(6);
+    expect(rows().filter((row) => row!.includes("@zot"))).toHaveLength(6);
+  });
+
+  it("shortens a long author list but still finds a later author", async () => {
+    const author = ["Adams", "Baker", "Zhou"].map((family) => ({ family }));
+    bridge({ cite_library: async () => [{ id: "atlas", title: "Collision data", author }] });
+    await search("zhou");
+    expect(rows()[0]).toBe("Adams et al. · Collision data@atlas");
+  });
+
+  it("tells twins apart by key and journal", async () => {
+    const twin = (id: string, journal?: string) => ({ ...lee, id, "container-title": journal });
+    bridge({ cite_library: async () => [twin("lee2020a", "Preprints"), twin("lee2020b")] });
+    await search("lee");
+    expect(rows()[0]).toBe("Lee 2020 · Writing with Sources@lee2020a · Preprints");
+    expect(rows()[1]).toBe("Lee 2020 · Writing with Sources@lee2020b");
+  });
+
+  it("scrolls the sources only, so the actions stay in view", async () => {
+    await search("");
+    const [first, , pickRow, settings] = menu()!.querySelectorAll("button");
+    expect(first.parentElement!.className).toContain("overflow-y-auto");
+    expect(pickRow.parentElement).toBe(menu());
+    expect(settings.parentElement).toBe(menu());
+  });
+
+  it("scrolls to the selected source once the menu is complete", async () => {
+    await search("");
+    const complete = rows().length;
+    const calls: [string | null, number][] = [];
+    Element.prototype.scrollIntoView = function () {
+      calls.push([this.textContent, rows().length]);
+    };
+    await press("ArrowDown");
+    expect(calls).toEqual([[rows()[1], complete]]);
+  });
 
   it("stays closed while the cursor moves through a finished citation", async () => {
     open("First [@lee2020, p. 12] and [@lee2020] end.");

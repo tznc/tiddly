@@ -1,6 +1,6 @@
 /**
- * Citation picker for the editor: typing `[@` (or Mod-Shift-C) opens a menu that searches Zotero
- * through Better BibTeX, or the wiki's library files when Zotero is not available, and inserts a
+ * Citation picker for the editor: typing `[@` (or Mod-Shift-C) opens a menu that searches the
+ * wiki's library files and Zotero (through Better BibTeX), and inserts a
  * Pandoc citation such as `[@smith2024]`. The menu also offers Zotero's own picker (CAYW) and, when
  * Zotero is not yet a source of this wiki, a way to turn it on.
  */
@@ -39,19 +39,21 @@ export const citationText = (keys: string[]): string => `[${keys.map((key) => `@
 
 type CslName = { family?: string; given?: string; literal?: string };
 
-const authors = (item: PickerItem): string =>
-  ((item.author as CslName[] | undefined) ?? [])
+const authors = (item: PickerItem, short: boolean): string => {
+  const names = ((item.author as CslName[] | undefined) ?? [])
     .map((name) => name.family ?? name.literal ?? "")
-    .filter(Boolean)
-    .join(", ");
+    .filter(Boolean);
+  return short && names.length > 2 ? `${names[0]} et al.` : names.join(", ");
+};
 
 const year = (item: PickerItem): string => {
   const parts = (item.issued as { "date-parts"?: unknown[][] } | undefined)?.["date-parts"];
   return parts?.[0]?.[0] !== undefined ? String(parts[0][0]) : "";
 };
 
-export const itemLabel = (item: PickerItem): string => {
-  const who = [authors(item), year(item)].filter(Boolean).join(" ");
+/** `short` is for a menu row; a search needs every author. */
+export const itemLabel = (item: PickerItem, short = false): string => {
+  const who = [authors(item, short), year(item)].filter(Boolean).join(" ");
   const title = typeof item.title === "string" ? item.title : "";
   return [who, title].filter(Boolean).join(" · ") || item.id;
 };
@@ -183,22 +185,34 @@ const citeBridge = (): CiteBridge | undefined => {
   }
 };
 
-/** Menu entries for a query: Zotero search when Zotero answers, the library files otherwise. */
+/**
+ * Library and Zotero hits in one list. A key in both is the library's, as when it is formatted,
+ * and neither side can push the other out of the menu.
+ */
+const mergeItems = (library: PickerItem[], zotero: PickerItem[], query: string): PickerItem[] => {
+  const own = new Map(library.map((item) => [item.id, item]));
+  const files = rankItems(library, query);
+  const seen = new Set(files.map((item) => item.id));
+  const rest = zotero.map((item) => own.get(item.id) ?? item).filter((item) => !seen.has(item.id) && seen.add(item.id));
+  const fileRoom = Math.max(MAX_ITEMS / 2, MAX_ITEMS - rest.length);
+  return [...files.slice(0, fileRoom), ...rest].slice(0, MAX_ITEMS);
+};
+
+/** Menu entries for a query: the matching sources, then the actions. */
 const searchEntries = async (api: CiteBridge, query: string): Promise<Entry[]> => {
   const sources = (await api.cite_sources?.().catch(() => [])) ?? [];
   const zoteroOn = sources.some((source) => source.path === ZOTERO_SOURCE);
-  let items: PickerItem[] = [];
   let zoteroError: string | null = null;
-  if (zoteroOn && api.zotero_search) {
-    items = await api.zotero_search(query).catch((error: unknown) => {
-      zoteroError = String(error);
-      return [];
-    });
-  }
-  if (items.length === 0 && api.cite_library) {
-    items = rankItems(await api.cite_library().catch(() => []), query);
-  }
-  const entries: Entry[] = items.slice(0, MAX_ITEMS).map((item) => ({ kind: "item", item }));
+  const search = async (): Promise<PickerItem[]> =>
+    zoteroOn && api.zotero_search
+      ? api.zotero_search(query).catch((error: unknown) => {
+          zoteroError = String(error);
+          return [];
+        })
+      : [];
+  const library = async (): Promise<PickerItem[]> => (await api.cite_library?.().catch(() => [])) ?? [];
+  const items = mergeItems(...(await Promise.all([library(), search()])), query);
+  const entries: Entry[] = items.map((item) => ({ kind: "item", item }));
   if (zoteroError) entries.push({ kind: "note", text: zoteroError });
   if (items.length === 0 && !zoteroError) entries.push({ kind: "note", text: "No matching sources" });
   entries.push(zoteroOn ? { kind: "zotero-pick" } : { kind: "enable-zotero" });
@@ -206,12 +220,23 @@ const searchEntries = async (api: CiteBridge, query: string): Promise<Entry[]> =
   return entries;
 };
 
-const entryText = (entry: Entry): string => {
-  if (entry.kind === "item") return itemLabel(entry.item);
+const entryText = (entry: Exclude<Entry, { kind: "item" }>): string => {
   if (entry.kind === "zotero-pick") return "Pick in Zotero…";
   if (entry.kind === "enable-zotero") return "Use Zotero on this computer";
   if (entry.kind === "settings") return "Citation settings…";
   return entry.text;
+};
+
+/** A source row: authors, year and title, then the key that goes into the note, to tell twins apart. */
+const itemLines = (item: PickerItem): HTMLSpanElement[] => {
+  const title = document.createElement("span");
+  title.className = "line-clamp-2";
+  title.textContent = itemLabel(item, true);
+  const key = document.createElement("span");
+  key.className = "block truncate font-mono text-xs text-muted-foreground";
+  const journal = item["container-title"];
+  key.textContent = typeof journal === "string" && journal ? `@${item.id} · ${journal}` : `@${item.id}`;
+  return [title, key];
 };
 
 const runEntry = async (api: CiteBridge, editor: TiptapEditor, range: Range, entry: Entry) => {
@@ -294,6 +319,9 @@ export const createCitationExtension = () =>
                 root.style.top = `${rect.bottom + window.scrollY + 6}px`;
                 root.style.left = `${rect.left + window.scrollX}px`;
               }
+              // Only the sources scroll, so the actions below them stay in view.
+              let list: HTMLDivElement | null = null;
+              let selectedRow: HTMLElement | null = null;
               for (const entry of current.items) {
                 const row = document.createElement(entry.kind === "note" ? "div" : "button");
                 const isSelected = choosable()[selected] === entry;
@@ -302,20 +330,31 @@ export const createCitationExtension = () =>
                     ? "px-[0.55rem] py-[0.45rem] text-sm text-muted-foreground"
                     : menuRowClass(isSelected);
                 if (entry.kind !== "item" && entry.kind !== "note") row.classList.add("border-t", "border-border");
-                row.textContent = entryText(entry);
+                if (entry.kind === "item") row.append(...itemLines(entry.item));
+                else row.textContent = entryText(entry);
                 row.addEventListener("mousedown", (event) => {
                   event.preventDefault();
                   current?.command(entry);
                 });
-                root.appendChild(row);
-                if (isSelected) row.scrollIntoView({ block: "nearest" });
+                if (entry.kind !== "item") root.appendChild(row);
+                else {
+                  if (!list) {
+                    list = root.appendChild(document.createElement("div"));
+                    list.className = "min-h-0 overflow-y-auto";
+                  }
+                  list.appendChild(row);
+                }
+                if (isSelected) selectedRow = row;
               }
+              // Last: the actions below shrink the list, which would push a row scrolled to earlier out of view.
+              selectedRow?.scrollIntoView({ block: "nearest" });
             };
             // No items yet, or an older search answered first: list the old rows below "Searching…".
             const show = (props: SuggestionProps<Entry, Entry>) => {
               const old = current?.items.filter((entry) => entry !== SEARCHING) ?? [];
               current = props.items.length ? props : { ...props, items: [SEARCHING, ...old] };
-              selected = stale() ? -1 : 0;
+              // With no source to insert, nothing is preselected, so Enter makes a new line.
+              selected = !stale() && current.items.some((entry) => entry.kind === "item") ? 0 : -1;
               draw();
             };
             return {
@@ -326,7 +365,7 @@ export const createCitationExtension = () =>
                 root?.remove();
                 root = document.createElement("div");
                 root.className =
-                  "tiddly-citation-picker fixed z-[9999] max-h-[320px] min-w-[260px] max-w-[420px] overflow-auto rounded-[10px] border border-border bg-popover py-1 shadow-lg";
+                  "tiddly-citation-picker fixed z-[9999] flex max-h-[320px] flex-col min-w-[260px] max-w-[420px] overflow-auto rounded-[10px] border border-border bg-popover py-1 shadow-lg";
                 document.body.appendChild(root);
                 show(props);
               },
@@ -338,11 +377,13 @@ export const createCitationExtension = () =>
                 const entries = choosable();
                 if (event.key === "Escape" || entries.length === 0) return false;
                 if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                  selected = (selected + (event.key === "ArrowDown" ? 1 : entries.length - 1)) % entries.length;
+                  const up = event.key === "ArrowUp";
+                  // From no selection, up goes to the last row.
+                  selected = (Math.max(selected, up ? 0 : -1) + (up ? entries.length - 1 : 1)) % entries.length;
                   draw();
                   return true;
                 }
-                if (event.key === "Enter") {
+                if (event.key === "Enter" && selected >= 0) {
                   current?.command(entries[selected]);
                   return true;
                 }
