@@ -25,7 +25,7 @@ type: text/css
   .tiddly-tile-corner { width: 40px; height: 40px; opacity: 1; }
 }
 .home-widget-card[data-resizing] { outline: 2px solid var(--ring); outline-offset: 2px; user-select: none; }
-.home-widget-card[data-dragging] { opacity: 0.5; outline: 2px solid var(--ring); outline-offset: 2px; }
+.home-widget-card[data-dragging] { z-index: 2; box-shadow: var(--shadow-lg); outline: 2px solid var(--ring); outline-offset: 2px; user-select: none; }
 /* A dashboard shows its title itself, so the note title bar, date and tags above it only repeat things. */
 .tc-tiddler-frame:has(.tiddly-dashboard-page) :is(.tc-tiddler-title, .tc-subtitle, .tc-tags-wrapper) { display: none; }
 

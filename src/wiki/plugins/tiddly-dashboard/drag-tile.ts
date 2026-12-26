@@ -89,34 +89,76 @@ export const dragCorner = (
   });
 };
 
+/** Runs `change`, then lets each of `tiles` slide from where it was to where it is now. */
+const slide = (tiles: HTMLElement[], change: () => void) => {
+  const from = tiles.map((tile) => tile.getBoundingClientRect());
+  change();
+  tiles.forEach((tile, index) => {
+    tile.style.transition = tile.style.transform = "";
+    const to = tile.getBoundingClientRect();
+    const x = from[index].left - to.left;
+    const y = from[index].top - to.top;
+    if (!x && !y) return;
+    tile.style.transform = `translate(${x}px, ${y}px)`;
+    // Reading the layout here makes the offset above the start of the transition.
+    tile.getBoundingClientRect();
+    // Under reduced motion the duration is 0.
+    tile.style.transition = "transform var(--dur-2) var(--ease-out)";
+    tile.style.transform = "";
+  });
+};
+
 /**
  * Moves `card` among its siblings while the pointer (mouse, pen or finger) is down, and calls `drop`
- * with its new position, or without one when the card did not move. Escape puts it back. The tiles move with CSS `order`, because moving the
- * element itself would end the pointer capture.
+ * with its new position, or without one when the card did not move. Escape puts it back. The card
+ * follows the pointer. The tiles move with CSS `order`, because moving the element itself would end
+ * the pointer capture.
  */
 export const dragTile = (card: HTMLElement, handle: HTMLElement, start: PointerEvent, drop: (to?: number) => void) => {
   const grid = card.parentElement as HTMLElement;
   const tiles = [...grid.children] as HTMLElement[];
+  const others = tiles.filter((tile) => tile !== card);
   const scroller = scrollerOf(grid);
   let order = tiles;
   let over: Element | undefined;
   let { clientX: x, clientY: y } = start;
+  const held = card.getBoundingClientRect();
+  const grab = { x: x - held.left, y: y - held.top };
 
-  const arrange = (next: HTMLElement[]) => {
+  const arrange = (next: HTMLElement[], sliding: HTMLElement[]) => {
     order = next;
-    for (const tile of tiles) tile.style.order = String(next.indexOf(tile));
+    slide(sliding, () => {
+      for (const tile of tiles) tile.style.order = String(next.indexOf(tile));
+    });
+  };
+  // Offsets ignore transforms, so they give the card's slot. The grid's box follows each scroll.
+  // The card stays inside the grid: past its edge it would add room to scroll into, without end.
+  const follow = () => {
+    const box = grid.getBoundingClientRect();
+    const left = card.offsetLeft - grid.offsetLeft;
+    const top = card.offsetTop - grid.offsetTop;
+    const within = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+    const dx = within(x - grab.x - box.left - left, -left, grid.offsetWidth - card.offsetWidth - left);
+    const dy = within(y - grab.y - box.top - top, -top, grid.offsetHeight - card.offsetHeight - top);
+    card.style.transform = `translate(${dx}px, ${dy}px)`;
   };
   const step = () => {
     // The dashboard was replaced, for example because another device changed it.
     if (!card.isConnected) return listening.abort();
     if (y < EDGE * 2) scroller.scrollBy(0, -8);
     else if (y > window.innerHeight - EDGE) scroller.scrollBy(0, 8);
-    const under = document.elementsFromPoint(x, y).find((element) => element.parentElement === grid);
-    // After a swap the same tile can still be under the pointer. Swapping again would make both jump.
-    if (under && under !== over && under !== card) {
-      arrange(moveItem(order, order.indexOf(card), order.indexOf(under as HTMLElement)));
+    const under = document
+      .elementsFromPoint(x, y)
+      .find((element) => element.parentElement === grid && element !== card);
+    // A tile that is still sliding is not yet where the pointer meets it.
+    if (!under?.getAnimations?.().length) {
+      // After a swap the same tile can still be under the pointer. Swapping again would make both jump.
+      if (under && under !== over) {
+        arrange(moveItem(order, order.indexOf(card), order.indexOf(under as HTMLElement)), others);
+      }
+      over = under;
     }
-    over = under;
+    follow();
     frame = requestAnimationFrame(step);
   };
   const move = (event: PointerEvent) => ({ clientX: x, clientY: y } = event);
@@ -124,12 +166,16 @@ export const dragTile = (card: HTMLElement, handle: HTMLElement, start: PointerE
     cancelAnimationFrame(frame);
     delete card.dataset.dragging;
     const to = order.indexOf(card);
-    if (dropped && card.isConnected && to !== tiles.indexOf(card)) return drop(to);
-    arrange(tiles);
+    if (dropped && card.isConnected && to !== tiles.indexOf(card)) {
+      card.style.transform = "";
+      return drop(to);
+    }
+    arrange(tiles, tiles);
     drop();
   };
 
   const listening = followPointer(handle, start, move, end);
   card.dataset.dragging = "";
+  card.style.transition = "";
   let frame = requestAnimationFrame(step);
 };
