@@ -15,3 +15,4 @@ d-sticky|987|html|calendar-60 41(pin)
 d-drag|1021|html|calendar-19
 h-changes|1024|html|keep-11 12 13 14
 e-title|1025|html|editor-29
+s-fonts|1053|html|keep-2
