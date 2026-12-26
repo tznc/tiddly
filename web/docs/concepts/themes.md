@@ -4,19 +4,23 @@ description: "How Tiddly themes work, and how to write one with styles, layouts 
 
 # Themes
 
-A theme in Tiddly is a TiddlyWiki theme plugin: a plugin tiddler with `plugin-type: theme`. The tiddler `$:/theme` holds the title of the active theme. Tiddly ships one built-in theme, Tiddly, with the title `$:/themes/tiddly-theme`.
+A theme in Tiddly is a TiddlyWiki theme plugin: a plugin tiddler with `plugin-type: theme`. The tiddler `$:/theme` holds the title of the active theme. Tiddly ships three themes: Tiddly (`$:/themes/tiddly-theme`), and TiddlyWiki's own Snow White and Vanilla.
 
-You choose a theme in **Settings › Appearance**. The same page lists the styles and layouts of the active theme.
+You choose a look in **Settings › Appearance**, under **Style**. One list holds every theme and every style of a theme. A theme that you install adds a card for itself and one for each of its styles. If the active theme has layouts, the page lists them below.
 
 ## The Tiddly theme
 
 The Tiddly theme supports light and dark mode. It offers five styles:
 
-- Default
+- Tiddly, the default
 - Nord
 - Solarized
 - Mono
 - Sepia
+
+## TiddlyWiki's themes
+
+Snow White and Vanilla use TiddlyWiki's own colors and your system font, in light and dark mode. The header, the sidebar and the command menu stay. The two themes share their colors and type. Snow White adds shadows, and Vanilla is flat.
 
 ## Installing a theme
 
@@ -38,13 +42,16 @@ A theme plugin can contain stylesheets, styles, layouts and any other tiddlers a
 | `name` | The name in **Settings › Appearance** |
 | `description` | One line under the name |
 | `tiddly-color-schemes` | `light`, `dark`, or `light dark` |
-| `dependents` | `$:/themes/tiddly-theme`, to keep the Tiddly app layout |
+| `tiddly-preview` | Four colors for the preview in **Settings › Appearance**: background, surface, text, accent |
+| `dependents` | Themes to load under yours, for example `$:/themes/tiddly-theme` to start from the Tiddly look |
 
-### Keep the Tiddly app layout
+### The app layout
 
-The Tiddly theme contains the page template with the header, the sidebar and the command menu. Add `$:/themes/tiddly-theme` to the `dependents` field of your theme. TiddlyWiki then loads the Tiddly theme under yours, and your stylesheets change its look.
+The header, the sidebar and the command menu come from the plugin `$:/plugins/tiddly-layout`, not from a theme. They show under every theme.
 
-A theme without this field replaces the whole page. The header, the sidebar and the command menu do not show.
+To start from an existing look, name that theme in the `dependents` field. TiddlyWiki then loads it under yours, and your stylesheets change its look.
+
+To replace the whole page, put your own `$:/core/ui/PageTemplate` in the theme.
 
 ### Color schemes
 
@@ -55,6 +62,12 @@ The `tiddly-color-schemes` field lists the color schemes your theme supports:
 - `light`: Tiddly always uses light mode and hides the toggle.
 
 A theme without the field supports light mode only. In dark mode, the `html` element has the class `dark` and the attribute `data-theme="dark"`. Write your dark rules against `html.dark`.
+
+### Preview colors
+
+The `tiddly-preview` field sets the colors that **Settings › Appearance** shows on the theme's card, for example `#1d1a24 #272331 #e9e2f2 #bb99ff`. Write exactly four hex colors, in this order: background, surface, text, accent. Tiddly shows no preview for any other value.
+
+A style can have its own `tiddly-preview` field. A style without one uses the theme's.
 
 ### Styles
 
@@ -67,6 +80,7 @@ A style is a set of CSS rules that the user can select on top of your theme. Eac
 | `type` | `text/css` |
 | `caption` | The name in **Settings › Appearance** |
 | `description` | One line under the name |
+| `tiddly-preview` | Optional. The style's own preview colors |
 
 The text of the tiddler is the CSS. Tiddly saves the selected style in `$:/config/tiddly/theme-style`. Tiddly applies the style only while its title starts with the title of the active theme. Do not also tag a style with `$:/tags/Stylesheet`, because TiddlyWiki would then apply it all the time.
 
@@ -84,7 +98,7 @@ The text of the tiddler is the wikitext of the page. When the user selects a lay
 
 ## Example
 
-This theme is dark only, keeps the Tiddly app layout, and offers one style and one layout. Save it as a `.tid` file and drop it on the Tiddly window.
+This theme is dark only, builds on the Tiddly theme, and offers one style and one layout. Save it as a `.tid` file and drop it on the Tiddly window.
 
 ```text
 title: $:/themes/you/dusk
@@ -93,11 +107,12 @@ plugin-type: theme
 name: Dusk
 description: Low light for late reading.
 tiddly-color-schemes: dark
+tiddly-preview: #1d1a24 #272331 #e9e2f2 #bb99ff
 dependents: $:/themes/tiddly-theme
 
 {"tiddlers":{
 "$:/themes/you/dusk/base":{"title":"$:/themes/you/dusk/base","tags":"$:/tags/Stylesheet","type":"text/css","text":"body.tc-body { background: #1d1a24; color: #e9e2f2; }"},
-"$:/themes/you/dusk/styles/ember":{"title":"$:/themes/you/dusk/styles/ember","tags":"$:/tags/Tiddly/ThemeStyle","type":"text/css","caption":"Ember","description":"Warm orange accents.","text":"body.tc-body a { color: #f29d52; }"},
+"$:/themes/you/dusk/styles/ember":{"title":"$:/themes/you/dusk/styles/ember","tags":"$:/tags/Tiddly/ThemeStyle","type":"text/css","caption":"Ember","description":"Warm orange accents.","tiddly-preview":"#1d1a24 #272331 #e9e2f2 #f29d52","text":"body.tc-body a { color: #f29d52; }"},
 "$:/themes/you/dusk/layouts/focus":{"title":"$:/themes/you/dusk/layouts/focus","tags":"$:/tags/Layout","name":"Focus","description":"Only the story river.","text":"<$transclude tiddler=\"$:/core/ui/PageTemplate/story\"/>"}
 }}
 ```

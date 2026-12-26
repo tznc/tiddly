@@ -5,14 +5,17 @@ import { RadioGroup, RadioGroupItem } from "./components/radio-group";
 import { pluginBootState, twGetTiddler, twPutTiddler } from "./lib/api";
 import { applyUiTheme } from "./themes/apply";
 import {
+  BUNDLED_THEMES,
+  type PreviewColors,
   readThemePack,
   STYLE_CONFIG_TITLE,
   TIDDLY_THEME,
   type ThemeManifest,
   tiddlySlug,
   tiddlyStyleTitle,
+  tiddlyWikiThemeTitle,
 } from "./themes/contract";
-import { FIRST_PARTY_THEMES, THEME_CONFIG_TITLE } from "./themes/first-party";
+import { FIRST_PARTY_THEMES, type FirstPartyTheme, THEME_CONFIG_TITLE, TIDDLYWIKI_PALETTE } from "./themes/first-party";
 import UiZoomSettings from "./UiZoomSettings";
 import { THEME_TIDDLER_TITLE } from "./wiki/theme-mode";
 
@@ -20,20 +23,64 @@ const LAYOUT_TITLE = "$:/layout";
 /** RadioGroup values cannot be empty; this stands for TiddlyWiki's standard layout. */
 const STANDARD_LAYOUT = "standard";
 
-type Swatch = [string, string, string, string];
+interface Swatch extends PreviewColors {
+  shadow?: boolean;
+}
 
-/* Background, surface, ink and action colours of each Tiddly style. The default palette is
- * read from the primitive tokens, which no theme overrides. */
-const tiddlySwatches = new Map<string, Swatch>([
-  [tiddlyStyleTitle("default"), ["var(--paper-100)", "var(--paper-50)", "var(--ink-900)", "var(--lav-700)"]],
-  ...FIRST_PARTY_THEMES.map((theme): [string, Swatch] => [
-    tiddlyStyleTitle(theme.slug),
-    [theme.light.bg, theme.light.surface, theme.light.ink, theme.light.action],
-  ]),
+const lightSwatch = ({ light: { bg, surface, ink, action } }: FirstPartyTheme): Swatch => ({
+  bg,
+  surface,
+  ink,
+  action,
+});
+
+/* The light colours of each bundled look, by its option value. The default palette is read from the
+ * primitive tokens, which no theme overrides. */
+const swatches = new Map<string, Swatch>([
+  [
+    tiddlyStyleTitle("default"),
+    { bg: "var(--paper-100)", surface: "var(--paper-50)", ink: "var(--ink-900)", action: "var(--lav-700)" },
+  ],
+  ...FIRST_PARTY_THEMES.map((theme): [string, Swatch] => [tiddlyStyleTitle(theme.slug), lightSwatch(theme)]),
+  [tiddlyWikiThemeTitle("snowwhite"), { ...lightSwatch(TIDDLYWIKI_PALETTE), shadow: true }],
+  [tiddlyWikiThemeTitle("vanilla"), lightSwatch(TIDDLYWIKI_PALETTE)],
 ]);
 
-const schemeLabel = (theme: ThemeManifest) =>
-  theme.canToggleColorScheme ? "Light and dark" : theme.colorSchemes.includes("dark") ? "Dark only" : "Light only";
+/** A look the user can pick: a theme, or one of its styles. The Tiddly theme always has a style. */
+interface Look extends Option {
+  theme: string;
+  style: string;
+}
+
+const looksOf = (theme: ThemeManifest): Look[] => {
+  const builtIn = theme.title === TIDDLY_THEME.title;
+  const badge = theme.canToggleColorScheme
+    ? undefined
+    : theme.colorSchemes.includes("dark")
+      ? "Dark only"
+      : "Light only";
+  const look = (value: string, style: string, name: string, description: string, preview?: PreviewColors): Look => ({
+    value,
+    theme: theme.title,
+    style,
+    name,
+    description,
+    badge,
+    swatch: swatches.get(value) ?? preview,
+  });
+  return [
+    ...(builtIn ? [] : [look(theme.title, "", theme.name, theme.description, theme.preview)]),
+    ...theme.styles.map((style) =>
+      look(
+        style.title,
+        style.title,
+        builtIn ? style.caption : `${theme.name}: ${style.caption}`,
+        style.description,
+        style.preview,
+      ),
+    ),
+  ];
+};
 
 interface Selection {
   theme: string;
@@ -52,9 +99,9 @@ interface AppearanceSettingsProps {
   onWikiChanged: () => void;
 }
 
-/** Installed themes, with Tiddly first, and the active theme's styles and layouts. */
+/** One list of looks, the bundled ones first, then the installed themes; and the active theme's layouts. */
 const AppearanceSettings = ({ onWikiChanged }: AppearanceSettingsProps) => {
-  const [themes, setThemes] = useState<ThemeManifest[]>([TIDDLY_THEME]);
+  const [themes, setThemes] = useState<ThemeManifest[]>(BUNDLED_THEMES);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -72,12 +119,12 @@ const AppearanceSettings = ({ onWikiChanged }: AppearanceSettingsProps) => {
     ]).then(([approved, theme, style, legacy, layout]) => {
       if (cancelled) return;
       const installed = approved.flatMap((fields) => readThemePack(fields) ?? []);
-      setThemes([TIDDLY_THEME, ...installed]);
+      setThemes([...BUNDLED_THEMES, ...installed]);
       const active = theme || TIDDLY_THEME.title;
       const slug = tiddlySlug({ theme: active, style, legacy });
       setSelection({
         theme: active,
-        style: style || (active === TIDDLY_THEME.title ? tiddlyStyleTitle(slug || "default") : ""),
+        style: active === TIDDLY_THEME.title ? tiddlyStyleTitle(slug || "default") : style,
         layout,
       });
     });
@@ -100,18 +147,24 @@ const AppearanceSettings = ({ onWikiChanged }: AppearanceSettingsProps) => {
 
   const active = themes.find((theme) => theme.title === selection?.theme);
 
-  const chooseTheme = (title: string) => {
-    const theme = themes.find((candidate) => candidate.title === title);
-    const style = theme?.styles[0]?.title ?? "";
-    void save({ theme: title, style, layout: "" }, [
-      [THEME_TIDDLER_TITLE, title],
+  const looks = themes.flatMap(looksOf);
+  const activeLooks = looks.filter((look) => look.theme === selection?.theme);
+  // A style that the active theme does not have changes nothing, so the theme itself is the look.
+  const activeLook = activeLooks.find((look) => look.style === selection?.style) ?? activeLooks[0];
+
+  const chooseLook = (value: string) => {
+    const look = looks.find((candidate) => candidate.value === value);
+    if (!look || !selection) return;
+    const { theme, style } = look;
+    if (theme === selection.theme) {
+      void save({ ...selection, style }, [[STYLE_CONFIG_TITLE, style]]);
+      return;
+    }
+    void save({ theme, style, layout: "" }, [
+      [THEME_TIDDLER_TITLE, theme],
       [STYLE_CONFIG_TITLE, style],
       [LAYOUT_TITLE, ""],
     ]);
-  };
-
-  const chooseStyle = (style: string) => {
-    if (selection) void save({ ...selection, style }, [[STYLE_CONFIG_TITLE, style]]);
   };
 
   const chooseLayout = (value: string) => {
@@ -128,30 +181,12 @@ const AppearanceSettings = ({ onWikiChanged }: AppearanceSettingsProps) => {
       )}
       <UiZoomSettings />
       <OptionGroup
-        label="Theme"
-        value={selection?.theme ?? ""}
+        label="Style"
+        value={activeLook?.value ?? ""}
         disabled={selection === null}
-        onValueChange={chooseTheme}
-        options={themes.map((theme) => ({
-          value: theme.title,
-          name: theme.name,
-          description: theme.description,
-          badge: schemeLabel(theme),
-        }))}
+        onValueChange={chooseLook}
+        options={looks}
       />
-      {active && active.styles.length > 0 && (
-        <OptionGroup
-          label="Style"
-          value={selection?.style ?? ""}
-          onValueChange={chooseStyle}
-          options={active.styles.map((style) => ({
-            value: style.title,
-            name: style.caption,
-            description: style.description,
-            swatch: tiddlySwatches.get(style.title),
-          }))}
-        />
-      )}
       {active && active.layouts.length > 0 && (
         <OptionGroup
           label="Layout"
@@ -235,13 +270,17 @@ const OptionItem = ({ option }: { option: Option }) => {
   );
 };
 
-const SwatchPreview = ({ swatch: [bg, surface, ink, action] }: { swatch: Swatch }) => (
+const SwatchPreview = ({ swatch: { bg, surface, ink, action, shadow } }: { swatch: Swatch }) => (
   <div
     aria-hidden="true"
+    data-swatch=""
     className="flex h-8 items-center gap-1.5 rounded-md border border-border px-2"
     style={{ background: bg }}
   >
-    <span className="h-4 flex-1 rounded-sm" style={{ background: surface }} />
+    <span
+      className="h-4 flex-1 rounded-sm"
+      style={{ background: surface, boxShadow: shadow ? "1px 1px 5px rgb(0 0 0 / 0.3)" : undefined }}
+    />
     <span className="size-3 rounded-full" style={{ background: ink }} />
     <span className="size-3 rounded-full" style={{ background: action }} />
   </div>

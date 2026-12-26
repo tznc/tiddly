@@ -354,8 +354,41 @@ describe("bundler: tiddly-theme plugin pack", () => {
     expect(base.type).toBe("text/css");
   });
 
+  it("declares both color schemes and ships each Tiddly style as a theme style tiddler", () => {
+    expect(header).toContain("tiddly-color-schemes: light dark");
+    for (const style of TIDDLY_THEME.styles) {
+      const tiddler = tiddlers[style.title];
+      expect(tiddler).toBeDefined();
+      expect(tiddler.tags).toBe(STYLE_TAG);
+      expect(tiddler.caption).toBe(style.caption);
+    }
+  });
+});
+
+/* The app layout stays when the user picks another theme, so nothing it needs may ship in the Tiddly theme. */
+describe("bundler: tiddly-layout plugin pack", () => {
+  const read = async (file: string) => {
+    const raw = await fs.readFile(path.join(GENERATED_TIDDLERS, file), "utf8");
+    return (JSON.parse(stripTidHeader(raw)) as { tiddlers: Record<string, Record<string, string>> }).tiddlers;
+  };
+  let tiddlers: Record<string, Record<string, string>> = {};
+
+  beforeAll(async () => {
+    tiddlers = await read("tiddly-layout.tid");
+  });
+
+  it("ships the Tailwind build and the shell's styles, which the theme leaves out", async () => {
+    const app = tiddlers["$:/plugins/tiddly-layout/app"];
+    expect(app.tags).toBe("$:/tags/Stylesheet");
+    expect(app.text).toContain("@layer utilities");
+    expect(app.text).toContain(".tb-search");
+    const theme = await read("tiddly-theme.tid");
+    expect(theme["$:/themes/tiddly-theme/base"].text).not.toContain("@layer utilities");
+    expect(theme["$:/core/ui/PageTemplate"]).toBeUndefined();
+  });
+
   it("embeds the design system fonts, so the offline app renders Figtree, Gabarito and DM Mono", () => {
-    const fonts = tiddlers["$:/themes/tiddly-theme/fonts"];
+    const fonts = tiddlers["$:/plugins/tiddly-layout/fonts"];
     expect(fonts).toBeDefined();
     expect((fonts.tags ?? "").split(/\s+/)).toContain("$:/tags/Stylesheet");
     expect(fonts.type).toBe("text/css");
@@ -366,16 +399,6 @@ describe("bundler: tiddly-theme plugin pack", () => {
     expect(fonts.text).not.toContain("./files/");
   });
 
-  it("declares both color schemes and ships each Tiddly style as a theme style tiddler", () => {
-    expect(header).toContain("tiddly-color-schemes: light dark");
-    for (const style of TIDDLY_THEME.styles) {
-      const tiddler = tiddlers[style.title];
-      expect(tiddler).toBeDefined();
-      expect(tiddler.tags).toBe(STYLE_TAG);
-      expect(tiddler.caption).toBe(style.caption);
-    }
-  });
-
   it("imports TiddlyWiki's global macros in the page template, so $:/ControlPanel can render its tabs", () => {
     const pageTemplate = tiddlers["$:/core/ui/PageTemplate"];
     expect(pageTemplate).toBeDefined();
@@ -383,6 +406,7 @@ describe("bundler: tiddly-theme plugin pack", () => {
   });
 });
 
+/* Values write -- as \-\-, because TiddlyWiki reads them as wikitext, where -- becomes a dash. */
 describe("bundler: Tiddly palette", () => {
   const dictionary = (text: string) =>
     new Map(
@@ -422,11 +446,11 @@ describe("bundler: Tiddly palette", () => {
     const colours = dictionary(palette?.text ?? "");
     expect(vanillaKeys.filter((key) => !colours.has(key))).toEqual([]);
     expect([...colours.values()].filter((value) => /#[0-9a-f]{3,8}\b/i.test(value))).toEqual([]);
-    expect(colours.get("background")).toBe("var(--card)");
-    expect(colours.get("page-background")).toBe("var(--background)");
-    expect(colours.get("foreground")).toBe("var(--foreground)");
-    expect(colours.get("tiddler-title-foreground")).toBe("var(--foreground)");
-    expect(colours.get("primary")).toBe("var(--primary)");
+    expect(colours.get("background")).toBe("var(\\-\\-card)");
+    expect(colours.get("page-background")).toBe("var(\\-\\-background)");
+    expect(colours.get("foreground")).toBe("var(\\-\\-foreground)");
+    expect(colours.get("tiddler-title-foreground")).toBe("var(\\-\\-foreground)");
+    expect(colours.get("primary")).toBe("var(\\-\\-primary)");
   });
 });
 

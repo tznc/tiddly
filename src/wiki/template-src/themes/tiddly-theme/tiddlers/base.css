@@ -1,10 +1,3 @@
-@import "tailwindcss";
-
-@import "tw-animate-css";
-@import "shadcn/tailwind.css";
-
-@import "../../../../../../src/theme.css";
-
 html,
 body.tc-body {
   background: var(--background);
@@ -13,8 +6,6 @@ body.tc-body {
   font-size: 13.5px;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
-  height: 100%;
-  overflow: hidden;
 }
 
 h1,
@@ -29,138 +20,12 @@ h3,
   color: var(--primary-foreground);
 }
 
-.tc-sidebar-wrapper,
-.tc-topbar,
-.tc-page-controls {
-  display: none !important;
-}
-
 .tc-tiddler-frame {
   background: var(--card);
   color: var(--card-foreground);
   border: 1px solid var(--border);
   padding: 1rem 1.25rem;
-  margin: 1rem auto;
-}
-
-/* Notes line up with the toolbar above them. */
-.tc-tiddler-frame,
-.river-hd {
-  max-width: 800px;
-}
-
-/* Pages such as Home and Calendar use the whole width, and so does the toolbar above them.
-   A note's view asks for the same with the class tiddly-wide. */
-.tc-tiddler-frame:is([data-tiddler-title^="$:/plugins/"], :has(.tiddly-wide)),
-main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"], .tc-tiddler-frame .tiddly-wide) .river-hd {
-  max-width: none;
-}
-
-.tc-titlebar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-/* A long title breaks into lines first. The toolbar moves below it only when the card is too
-   narrow for both. */
-.tc-titlebar:not(.tc-tiddler-controls) > :where(:not(.tc-tiddler-controls)) {
-  flex: 1 1 8rem;
-}
-
-.tc-titlebar > .tc-tiddler-title-icon {
-  flex: none;
-}
-
-/* The title is a field. It fills the row up to the note's edges (the frame's padding) and its buttons. */
-.tc-titlebar > :has(.tc-title[contenteditable]) {
-  flex: 1 1 14rem;
-  min-width: 0;
-}
-
-.tc-titlebar .tc-title[contenteditable] {
-  width: auto;
-  margin: -1rem -0.5rem 0 -1.25rem;
-  padding: 1rem 0.5rem 0.25rem 1.25rem;
-}
-
-/* In source, no date line keeps the title off the text. */
-.tc-tiddler-edit-title {
-  margin-bottom: 0.5rem;
-}
-
-/* The line under a field, drawn inside its padding so that nothing moves. */
-.tc-title[contenteditable] {
-  background:
-    linear-gradient(var(--title-line, transparent) 0 0) 0 calc(100% + 0.25rem) / 100% 2px no-repeat content-box
-    border-box;
-}
-
-@media (hover: hover) {
-  [data-title-hover] {
-    cursor: text;
-  }
-
-  .tc-title[contenteditable]:hover,
-  [data-title-hover] .tc-title[contenteditable] {
-    --title-line: color-mix(in srgb, var(--muted-foreground) 60%, transparent);
-  }
-}
-
-.tc-tiddler-frame .tc-title[contenteditable]:focus {
-  --title-line: var(--ring);
-}
-
-.tc-tiddler-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.125rem;
-  margin-left: auto;
-  order: 2;
-}
-
-.tc-tiddler-controls .tc-btn-text {
-  display: none;
-}
-
-.tc-tiddler-controls .tc-btn-invisible,
-.tc-tiddler-controls .tc-btn-invisible.tc-toolbar-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  /* Some buttons sit in a reveal, where they would align to the text baseline. */
-  vertical-align: top;
-  /* A button that also shows text grows, so its label cannot cover the next icon. */
-  gap: 0.25rem;
-  width: auto;
-  min-width: var(--icon-button);
-  height: var(--icon-button);
-  padding: 0 0.2rem;
-  white-space: nowrap;
-}
-
-.tc-tiddler-controls img {
-  width: var(--icon-size);
-  height: var(--icon-size);
-}
-
-/* Room for the editor's floating toolbar, which would cover the buttons in this row.
-   A margin would collapse into the editor's own. */
-.tc-tiddler-edit-title {
-  padding-bottom: 1.5rem;
-}
-
-/* Core icons have no fill of their own, so they would stay black in dark mode. */
-.tc-tiddler-controls svg:not([fill]) {
-  fill: currentColor;
-}
-
-/* Pull the "more actions" disclosure to the far right of the icon row. */
-.tc-tiddler-controls [class*="tc-btn-%24%3A%2Fcore%2Fui%2FButtons%2Fmore-tiddler-actions"] {
-  order: 99;
+  margin-block: 1rem;
 }
 
 .tc-tiddlylink,
@@ -174,853 +39,100 @@ a {
   color: var(--accent-foreground);
 }
 
-.tb {
+/* TiddlyWiki's tabs, in its sidebar and the control panel. */
+.tc-tab-buttons {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 40px;
-  padding: 0 12px;
-  background: var(--background);
-  border-bottom: 0.5px solid var(--border);
+  flex-wrap: wrap;
+  margin-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border);
 }
 
-/* macOS: the traffic lights sit in the header (src/title-bar.ts). A margin on the first item,
-   not padding, keeps the search box in the centre of the window. */
-.overlay-title-bar .tb {
-  height: var(--title-bar-height);
+.tc-tab-buttons button {
+  padding: 4px 7px;
+  color: var(--muted-foreground);
 }
 
-.overlay-title-bar .tb > :first-child {
-  margin-left: calc(var(--window-buttons-width) - 12px);
-}
-
-.overlay-title-bar .tb-brand {
-  max-width: calc(var(--tb-side, 100vw) - 98px - var(--window-buttons-width));
-}
-
-.tb-brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-right: 6px;
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-
-.tb-mark {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  background: var(--accent);
-  color: var(--accent-foreground);
-  display: grid;
-  place-items: center;
-  font-weight: 700;
-  font-size: 11.5px;
-  letter-spacing: -0.04em;
-}
-
-.tb-title {
-  border: 0;
-  background: transparent;
+.tc-tab-buttons button.tc-tab-selected {
   color: var(--foreground);
-  font-weight: 600;
-  font-size: 13px;
-  letter-spacing: -0.01em;
+  box-shadow: 0 2px 0 var(--primary);
 }
 
-.tb-divider {
-  width: 0.5px;
-  height: 18px;
-  background: var(--input);
-  margin: 0 2px;
-  flex-shrink: 0;
-}
-
-.tb-crumb {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--muted-foreground);
-  font-size: 12.5px;
-  white-space: nowrap;
-  flex-shrink: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.tb-crumb b,
-.tb-crumb strong {
-  color: var(--foreground);
-  font-weight: 500;
-}
-
-.tb-crumb .sep {
-  color: color-mix(in srgb, var(--muted-foreground) 60%, transparent);
-  font-weight: 300;
-}
-
-.tb-spacer {
-  flex: 1;
-}
-
-.tb-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 26px;
-  padding: 0 10px 0 9px;
-  background: var(--secondary);
-  border: 0.5px solid transparent;
-  border-radius: 6px;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  flex: 1;
-  max-width: 230px;
-  transition: border-color 0.12s;
-}
-
-.tb-search:hover {
-  border-color: var(--input);
-}
-
-.tb-search .kbd {
-  margin-left: auto;
-  font-size: 10.5px;
-  color: color-mix(in srgb, var(--muted-foreground) 75%, transparent);
-  background: var(--card);
-  border: 0.5px solid var(--border);
-  border-radius: 4px;
-  padding: 1px 5px;
-  letter-spacing: 0.02em;
-}
-
-.tb-seg {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px;
-  border-radius: 7px;
-  border: 0.5px solid var(--border);
-  background: var(--secondary);
-  flex-shrink: 0;
-}
-
-.tb-icon {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: var(--icon-button);
-  border: 0;
-  border-radius: 5px;
-  padding: 0 8px;
-  background: transparent;
-  color: var(--muted-foreground);
-  font-size: 11.5px;
-  font-weight: 500;
-}
-
-.tb-icon:hover {
-  background: color-mix(in srgb, var(--foreground) 4%, transparent);
-  color: var(--foreground);
-}
-
-.tb-icon-only {
-  width: var(--icon-button);
-  justify-content: center;
-  gap: 0;
-  padding: 0;
-}
-
-.tb-end {
-  display: contents;
-}
-
-/* Plugin buttons that do not fit scroll here. They never push the search box or leave the window. */
-.tb-anchor {
-  flex: 0 1 auto;
-  min-width: 0;
-  white-space: nowrap;
-}
-
-.tb-anchor > * {
-  flex-shrink: 0;
-}
-
-.tb-anchor[data-crowded] {
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-/* Web app: where the wiki is kept, and the button that saves it to an account. */
-.tb-save {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-shrink: 0;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.tb-save-action {
-  height: 26px;
-  padding: 0 12px;
-  border-color: transparent;
-  background: var(--primary);
-  color: var(--primary-foreground);
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.tb-save-action:hover {
-  background: color-mix(in srgb, var(--primary) 88%, black);
-  color: var(--primary-foreground);
-}
-
-.tb-brand {
-  flex-shrink: 1;
-  min-width: 0;
-}
-
-.tb-brand .river-menu-wrap {
-  min-width: 0;
-}
-
-.tb-mark {
-  flex-shrink: 0;
-}
-
-.tb-title {
-  max-width: 100%;
-}
-
-/* Touch buttons fill the height of the header. */
-@media (pointer: coarse) {
-  .tb {
-    height: 44px;
-  }
-
-  .tb-seg {
-    padding: 0;
-    border: 0;
-    background: transparent;
-  }
-}
-
-/* Phones have room for icons only. The search button stays last. */
-@media (max-width: 767px) {
-  .tb {
-    gap: 4px;
-    height: 44px;
-  }
-
-  /* Always room for the mark and the arrow of the wiki menu. */
-  .tb-brand {
-    flex: 1 0 62px;
-  }
-
-  .tb-title {
-    height: 44px;
-  }
-
-  .tb-divider,
-  .tb-crumb,
-  .tb-spacer,
-  .tb-icon > span:last-child,
-  .tb-search > span {
-    display: none;
-  }
-
-  .tb-seg {
-    gap: 0;
-    padding: 0;
-    border: 0;
-    background: transparent;
-  }
-
-  .tb-icon,
-  .tb-search {
-    justify-content: center;
-    width: var(--icon-button);
-    min-width: 0;
-    height: var(--icon-button);
-    padding: 0;
-    background: transparent;
-  }
-
-  .tb-search {
-    order: 1;
-    flex: none;
-  }
-
-  /* The save line takes a second row, so nothing leaves the screen. */
-  .tb:has(> .tb-end > .tb-save) {
-    flex-wrap: wrap;
-    row-gap: 0;
-    height: auto;
-    min-height: 44px;
-  }
-
-  .tb:has(> .tb-end > .tb-save) .tb-brand {
-    height: 44px;
-  }
-
-  .tb-save {
-    order: 2;
-    flex: 0 0 calc(100% + 24px);
-    justify-content: space-between;
-    margin: 0 -12px;
-    padding: 4px 12px;
-    border-top: 0.5px solid var(--border);
-    font-size: 13px;
-  }
-
-  .tb-save-action {
-    height: 44px;
-    font-size: 14px;
-  }
-}
-
-/* The search box sits in the centre of the window. Both sides get the same width, so long names
-   truncate on the left, and wide plugin buttons on the right shrink the search box. */
-@media (min-width: 768px) {
-  .tb {
-    --tb-search: max(36px, min(230px, 100% - 2 * var(--tb-end-content, 0px) - 20px));
-    --tb-side: calc((100% - var(--tb-search)) / 2 - 10px);
-  }
-
-  .tb-brand {
-    max-width: calc(var(--tb-side) - 110px);
-  }
-
-  .tb-crumb {
-    flex: 1 1 0;
-  }
-
-  .tb-spacer {
-    display: none;
-  }
-
-  .tb-search {
-    flex: 0 0 var(--tb-search);
-    min-width: 0;
-    max-width: none;
-    overflow: hidden;
-  }
-
-  .tb-search > span:not(.kbd) {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .tb-end {
-    display: flex;
-    flex: 0 0 var(--tb-side);
-    min-width: 0;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 10px;
-  }
-}
-
-/* Too little room for the search box and the whole save line: the button says enough. */
-@media (min-width: 768px) and (max-width: 1199px) {
-  .tb-save > span {
-    display: none;
-  }
-}
-
-.river-hd {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.river-tabs {
-  display: flex;
-  gap: 2px;
-  background: var(--secondary);
-  padding: 2px;
-  border-radius: 7px;
-}
-
-.river-tab {
-  padding: 4px 10px;
-  border-radius: 5px;
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--muted-foreground);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.river-tab.active {
-  background: var(--card);
-  color: var(--foreground);
-  box-shadow:
-    0 0 0 0.5px var(--input),
-    0 1px 2px rgba(0, 0, 0, 0.04);
-}
-
-.river-actions {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.river-meta {
-  font-size: 11px;
-  color: color-mix(in srgb, var(--muted-foreground) 80%, transparent);
-}
-
-.river-act {
-  width: var(--icon-button);
-  height: var(--icon-button);
-  border-radius: 6px;
-  border: 0;
-  background: transparent;
-  display: grid;
-  place-items: center;
-  color: var(--muted-foreground);
-}
-
-.river-act:hover {
-  background: color-mix(in srgb, var(--foreground) 4%, transparent);
-  color: var(--foreground);
-}
-
-.river-act-active {
-  background: color-mix(in srgb, var(--primary) 13%, transparent);
-  color: var(--primary);
-}
-
-.river-menu-wrap {
-  position: relative;
-}
-
-.river-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 40;
-  min-width: 220px;
-  padding: 6px;
-  background: var(--popover);
-  color: var(--popover-foreground);
-  border: 0.5px solid var(--input);
-  border-radius: 10px;
-  box-shadow: var(--shadow-lg);
-}
-
-.river-menu--left {
-  left: 0;
-  right: auto;
-}
-
-.tb-brand .river-menu {
-  max-width: 320px;
-  max-height: 70vh;
-  overflow-y: auto;
-}
-
-.river-menu-item {
-  width: 100%;
-  height: 30px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  padding: 0 10px;
-  text-align: left;
-  font-size: 12.5px;
-  color: color-mix(in srgb, var(--foreground) 85%, transparent);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.river-menu-separator {
-  height: 0.5px;
-  margin: 6px 0;
-  background: var(--border);
-}
-
-.river-menu-item:hover {
-  background: color-mix(in srgb, var(--foreground) 5%, transparent);
-}
-
-.river-menu-item.is-active {
-  background: color-mix(in srgb, var(--primary) 12%, transparent);
-  color: var(--primary);
-}
-
-.river-menu-item-subwiki {
-  padding-left: 20px;
-}
-
-.river-menu-item-empty {
-  color: var(--muted-foreground);
-  cursor: default;
-}
-
-.river-menu-arrow {
-  color: color-mix(in srgb, var(--muted-foreground) 70%, transparent);
-}
-
-.river-submenu-wrap {
-  position: relative;
-}
-
-.river-submenu {
-  position: absolute;
-  top: -6px;
-  left: calc(100% + 6px);
-  min-width: 180px;
-  padding: 6px;
-  background: var(--popover);
-  border: 0.5px solid var(--input);
-  border-radius: 10px;
-  box-shadow: var(--shadow-lg);
-}
-
-.insp {
-  background: var(--background);
-  border-left: 0.5px solid var(--border);
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--muted-foreground) 45%, transparent) transparent;
-}
-
-.insp-tabs {
-  display: flex;
-  min-height: var(--icon-button);
-  border-bottom: 0.5px solid var(--border);
-  padding: 0 6px;
-  gap: 2px;
-}
-
-.insp-tab {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 9px 8px 8px;
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--muted-foreground);
-}
-
-.insp-tab.active {
-  color: var(--foreground);
-}
-
-.insp-tab.active::after {
-  content: "";
-  position: absolute;
-  left: 4px;
-  right: 4px;
-  bottom: -0.5px;
-  height: 1.5px;
-  background: var(--primary);
-  border-radius: 2px 2px 0 0;
-}
-
-.insp-tab .ct {
-  font-size: 10px;
-  background: var(--secondary);
-  padding: 1px 4px;
-  border-radius: 3px;
-  color: var(--muted-foreground);
-}
-
-.insp-tab.active .ct {
-  background: color-mix(in srgb, var(--primary) 14%, transparent);
-  color: var(--accent-foreground);
-}
-
-.insp-sect {
-  padding: 14px 14px 12px;
-  border: 0;
-  border-bottom: 0.5px solid var(--border);
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  margin: 0;
-}
-
-.insp-sect-hd {
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: color-mix(in srgb, var(--muted-foreground) 75%, transparent);
-  margin-bottom: 8px;
-}
-
-.insp-raw {
-  width: 100%;
-  height: auto;
-  justify-content: space-between;
-  padding: 0 12px;
-  margin: 0;
-}
-
-.insp-raw[data-state="open"] {
-  margin-bottom: 8px;
-}
-
-.insp-raw[data-state="open"] > svg {
-  transform: rotate(180deg);
-}
-
-.insp-row {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 3px 0;
+/* All four of TiddlyWiki's sidebar tabs fit on one line. */
+.tiddly-core-tabs .tc-tab-buttons button {
+  padding: 4px 5px;
   font-size: 12px;
 }
 
-.insp-row .k {
-  color: color-mix(in srgb, var(--muted-foreground) 82%, transparent);
-  width: 78px;
-  flex-shrink: 0;
-}
-
-.insp-row .v {
-  color: color-mix(in srgb, var(--foreground) 78%, transparent);
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
-}
-
-.insp-row .v.mono {
-  font-size: 11px;
-}
-
-.bl-item {
-  padding: 8px 0;
-  border-top: 0.5px solid var(--border);
-  cursor: pointer;
-}
-
-.bl-item:first-child {
-  border-top: 0;
-  padding-top: 2px;
-}
-
-.bl-item:hover {
-  background: color-mix(in srgb, var(--foreground) 4%, transparent);
-}
-
-.bl-item-title {
-  margin-bottom: 2px;
+/* The type and fields of a note, below its text. */
+.tc-edit-type-selector-wrapper,
+.tc-edit-field-add,
+.tc-type-selector {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--foreground);
-}
-
-.bl-item-title .ico {
-  color: var(--muted-foreground);
-}
-
-.bl-item-ctx {
-  font-size: 11.5px;
-  color: var(--muted-foreground);
-  line-height: 1.5;
-}
-
-.tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 18px;
-  padding: 0 7px;
-  border-radius: 4px;
-  font-size: 10.5px;
-  font-weight: 500;
-  background: var(--secondary);
-  color: color-mix(in srgb, var(--foreground) 75%, transparent);
-}
-
-body.tc-body.tiddly-graph-locked .tc-tiddler-controls,
-body.tc-body.tiddly-graph-locked .tc-title,
-body.tc-body.tiddly-graph-locked button[aria-label="Mark done"],
-body.tc-body.tiddly-graph-locked button[aria-label="Move to trash"] {
-  display: none !important;
-}
-
-/* The graph covers the whole story column, whatever frame and padding it sits in. */
-main:has(.tiddly-graph-page) {
-  position: relative;
-  overflow: hidden;
-}
-
-/* Anchors (src/wiki/plugins/anchors.ts): places user plugins insert content. Hidden while
- * nothing is tagged for them. */
-[data-tiddly-anchor]:empty {
-  display: none;
-}
-
-[data-tiddly-anchor^="sidebar-"] {
-  display: flex;
-  flex-direction: column;
-}
-
-/* Each element a plugin puts here is its own board column (a grid item). */
-[data-tiddly-anchor="board-columns"] {
-  display: contents;
-}
-
-[data-tiddly-anchor="header-actions"] {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-/* A sidebar-style link or button for user plugins: <$link class="tiddly-nav-item"/>. */
-/* Matches the built-in sidebar entries' size and spacing. */
-.tiddly-nav-item {
-  display: flex;
-  width: 100%;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
-  border-radius: var(--radius-md);
-  padding: 0.5rem;
-  color: var(--sidebar-foreground);
-  text-decoration: none;
-  font-size: 0.875rem;
-  font-style: normal;
-  line-height: 1.25rem;
-  height: 2rem;
 }
 
-.tiddly-nav-item:hover {
-  background: var(--sidebar-accent);
-  color: var(--sidebar-accent-foreground);
+.tc-edit-type-selector-wrapper,
+.tc-edit-field-add {
+  margin-top: 0.75rem;
 }
 
-/* The More menu of a note (note-menu.ts). It looks like the header's menus. */
-.tc-tiddler-controls {
+.tc-type-selector-dropdown-wrapper,
+.tc-edit-field-add-name-wrapper {
   position: relative;
 }
 
-.tiddly-note-menu {
-  width: max-content;
-  min-width: 200px;
-  max-width: min(280px, calc(100vw - 8px));
+.tc-edit-fields {
+  width: 100%;
+}
+
+.tc-edit-field-name {
+  width: 8rem;
+  color: var(--muted-foreground);
+}
+
+.tc-edit-field-remove {
+  width: var(--icon-button);
+}
+
+:is(.tc-edit-fields, .tc-edit-field-add, .tc-type-selector) input {
+  width: 100%;
+  padding: 2px 8px;
+  background: var(--background);
+  border: 1px solid var(--input);
+  border-radius: 6px;
+}
+
+:is(.tc-edit-field-add, .tc-type-selector) input {
+  width: 12rem;
+}
+
+.tc-block-dropdown {
+  position: absolute;
+  z-index: 40;
+  min-width: 220px;
+  max-height: 50vh;
   padding: 6px;
   overflow-y: auto;
   background: var(--popover);
-  color: var(--popover-foreground);
-  border: 0.5px solid var(--input);
+  border: 1px solid var(--input);
   border-radius: 10px;
   box-shadow: var(--shadow-lg);
 }
 
-.tc-tiddler-controls .tiddly-note-menu button {
-  display: flex;
-  justify-content: flex-start;
-  gap: 8px;
-  width: 100%;
-  height: 30px;
-  padding: 0 10px;
+.tc-block-dropdown a {
+  display: block;
+  padding: 4px 10px;
   border-radius: 6px;
-  color: color-mix(in srgb, var(--foreground) 85%, transparent);
-  font-size: 12.5px;
 }
 
-.tc-tiddler-controls .tiddly-note-menu button:is(:hover, :focus) {
-  background: color-mix(in srgb, var(--foreground) 5%, transparent);
-  outline: none;
+.tc-block-dropdown a:is(:hover, .tc-list-item-selected),
+.tc-block-dropdown .tc-list-item-selected a {
+  background: var(--accent);
 }
 
-.tc-tiddler-controls .tiddly-note-menu .tc-btn-text {
-  display: block;
-}
-
-.tiddly-note-menu .tc-btn-text::first-letter {
-  text-transform: uppercase;
-}
-
-/* Buttons made for the toolbar have no text, so the menu shows their accessible name. */
-.tiddly-note-menu button:not(:has(.tc-btn-text))::after {
-  content: attr(aria-label);
-  order: -1;
-}
-
-.tiddly-note-menu button > svg {
-  order: -2;
-}
-
-.tiddly-note-menu-row {
-  display: flex;
-  align-items: flex-start;
-}
-
-/* Some entries are only for some notes and draw nothing for the others. */
-.tiddly-note-menu-row:not(:has(.tiddly-note-menu-entry button)) {
-  display: none;
-}
-
-.tiddly-note-menu-entry {
-  flex: 1;
-  min-width: 0;
-}
-
-.tiddly-note-menu-entry :not(button, [hidden]):has(button) {
-  display: block;
-}
-
-.tc-tiddler-controls .tiddly-note-menu .tiddly-note-star {
-  flex: none;
-  width: 30px;
-  justify-content: center;
-  padding: 0;
-}
-
-.tiddly-note-star::after {
-  display: none;
-}
-
-.tc-tiddler-controls .tiddly-note-star svg {
+.tc-dropdown-item {
+  padding: 4px 10px;
   color: var(--muted-foreground);
-}
-
-.tc-tiddler-controls .tiddly-note-star[aria-checked="true"] svg {
-  color: var(--primary);
-}
-
-.tiddly-note-star[aria-checked="true"] svg path {
-  fill: currentColor;
-}
-
-/* A menu inside the menu, such as the export formats, opens in place. */
-.tiddly-note-menu .tc-popup:not([hidden]) {
-  display: block;
-  position: static !important;
-  padding-left: 24px;
-}
-
-/* Phones and tablets: the same query as useIsCompact in plugins/hooks/use-mobile.ts. */
-@media (max-width: 1023px), (max-width: 1279px) and (pointer: coarse) {
-  .river-menu-item {
-    height: 44px;
-  }
-
-  .tc-tiddler-controls .tiddly-note-menu button {
-    height: 44px;
-  }
-
-  .tc-tiddler-controls .tiddly-note-menu .tiddly-note-star {
-    width: 44px;
-  }
 }

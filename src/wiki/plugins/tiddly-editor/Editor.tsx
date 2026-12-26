@@ -603,7 +603,7 @@ export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, 
     <div className={`group/editor relative w-full ${readonly ? "" : "mt-6 pointer-coarse:mt-[40px]"}`}>
       {!readonly ? <Toolbar editor={editor} /> : null}
       {!readonly ? <InsertDialog editor={editor} tiddlerTitle={tiddlerTitle} /> : null}
-      <div className="rounded-[10px] border border-border bg-card">
+      <div className="tiddly-note-body rounded-[10px] border border-border bg-card">
         {!readonly ? <TableToolbar editor={editor} /> : null}
         <EditorContent
           editor={editor}
