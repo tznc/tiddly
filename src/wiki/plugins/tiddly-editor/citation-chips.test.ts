@@ -3,7 +3,9 @@ import StarterKit from "@tiptap/starter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { CiteItem, CiteRendered } from "../../bridge";
+import { LIBRARY_STATE, STYLE_CONFIG } from "../tiddly-cite/config";
 import { citationRanges, createCitationChipsExtension } from "./citation-chips";
+import { noteExtensions } from "./Editor";
 
 const render = vi.fn(
   async (groups: CiteItem[][]): Promise<CiteRendered> => ({
@@ -21,11 +23,32 @@ afterEach(() => {
   editor?.destroy();
   editor = null;
   render.mockClear();
+  vi.unstubAllGlobals();
 });
 
-const makeEditor = (content: string) => {
+const stubWiki = (texts: Record<string, string> = {}) => {
+  const listeners = new Set<(changes: Record<string, unknown>) => void>();
+  vi.stubGlobal("$tw", {
+    wiki: {
+      isShadowTiddler: (title: string) => title in texts,
+      getTiddler: (title: string) => (title in texts ? { fields: { text: texts[title] } } : undefined),
+      getTiddlerText: (title: string, fallback?: string) => texts[title] ?? fallback ?? null,
+      addEventListener: (_type: string, listener: (changes: Record<string, unknown>) => void) =>
+        listeners.add(listener),
+      removeEventListener: (_type: string, listener: (changes: Record<string, unknown>) => void) =>
+        listeners.delete(listener),
+    },
+  });
+  const set = (title: string, text: string) => {
+    texts[title] = text;
+    for (const listener of listeners) listener({ [title]: {} });
+  };
+  return { set, listeners };
+};
+
+const makeEditor = (content: string, delayMs = 0) => {
   editor = new TiptapEditor({
-    extensions: [StarterKit, createCitationChipsExtension({ render, delayMs: 0 })],
+    extensions: [StarterKit, createCitationChipsExtension({ render, delayMs })],
     content: `<p>${content}</p>`,
   });
   return editor;
@@ -81,5 +104,48 @@ describe("citation chips", () => {
     await vi.waitFor(() => expect(render).toHaveBeenCalled());
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(chips(target)).toEqual([]);
+  });
+});
+
+describe("citation chips of an open note", () => {
+  const result = (text: string): CiteRendered => ({
+    citations: [text],
+    bibliography: [],
+    missing: [],
+    warning: null,
+  });
+
+  it.each([STYLE_CONFIG, LIBRARY_STATE])("are formatted again when %s changes", async (title) => {
+    const wiki = stubWiki();
+    render.mockImplementationOnce(async () => result("before"));
+    const target = makeEditor(`See [@changes-${title === STYLE_CONFIG ? "style" : "library"}].`);
+    await vi.waitFor(() => expect(chips(target)).toEqual(["before"]));
+    render.mockImplementationOnce(async () => result("after"));
+    wiki.set(title, "ieee");
+    await vi.waitFor(() => expect(chips(target)).toEqual(["after"]));
+    target.destroy();
+    expect(wiki.listeners.size).toBe(0);
+  });
+
+  it("are asked for at once on each open, and show the last result when the note opens again", async () => {
+    stubWiki();
+    const first = makeEditor("See [@reopened].", 60_000);
+    expect(render).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(chips(first)).toEqual(["(reopened 2024)"]));
+    first.destroy();
+    const second = makeEditor("See [@reopened].", 60_000);
+    expect(chips(second)).toEqual(["(reopened 2024)"]);
+    expect(render).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("citation extensions of the note editor", () => {
+  it.each([true, false])("are left out while Citations is off (markdown: %s)", (markdown) => {
+    const names = () => noteExtensions("Note", markdown).map((extension) => extension.name);
+    stubWiki();
+    expect(names()).not.toContain("citationPicker");
+    expect(names()).not.toContain("citationChips");
+    stubWiki({ "$:/plugins/tiddly-cite/cite.js": "" });
+    expect(names()).toEqual(expect.arrayContaining(["citationPicker", "citationChips"]));
   });
 });

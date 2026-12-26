@@ -12,7 +12,7 @@ import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import type { CiteItem, CiteRendered } from "../../bridge";
 import { citeBridge } from "../tiddly-cite/bridge";
 import { findCitations } from "../tiddly-cite/citations";
-import { STYLE_CONFIG } from "../tiddly-cite/config";
+import { LIBRARY_STATE, STYLE_CONFIG } from "../tiddly-cite/config";
 import { savedReferences } from "../tiddly-cite/references";
 
 export interface CitationRange {
@@ -41,21 +41,28 @@ export const citationRanges = (doc: PmNode): CitationRange[] => {
 
 type Render = (groups: CiteItem[][]) => Promise<CiteRendered>;
 
+type ChangeListener = (changes: Record<string, unknown>) => void;
+
 declare const $tw:
   | {
       wiki: {
         getTiddlerText(title: string, fallback?: string): string | null;
         getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
+        addEventListener?(type: "change", listener: ChangeListener): void;
+        removeEventListener?(type: "change", listener: ChangeListener): void;
       };
     }
   | undefined;
+
+const wikiText = (title: string): string =>
+  (typeof $tw === "undefined" ? "" : ($tw.wiki.getTiddlerText(title, "") ?? "")).trim();
 
 /** `cite_render` through the Tauri bridge, with this wiki's style and saved copies of sources. */
 const bridgeRender: Render = (groups) => {
   const api = citeBridge();
   if (!api?.cite_render) return Promise.reject(new Error("No Tauri bridge"));
   const wiki = typeof $tw === "undefined" ? undefined : $tw.wiki;
-  const style = (wiki?.getTiddlerText(STYLE_CONFIG, "") ?? "").trim();
+  const style = wikiText(STYLE_CONFIG);
   const keys = groups.flat().map((item) => item.key);
   const saved = savedReferences(keys, (title) => wiki?.getTiddler(title)?.fields["cite-csl"] as string | undefined);
   return api.cite_render(groups, style || undefined, saved);
@@ -65,6 +72,12 @@ const bridgeRender: Render = (groups) => {
 type Formatted = Map<string, string | null>;
 
 const chipsKey = new PluginKey<Formatted>("citationChips");
+
+/** The last result for each style and list of citations, so a note that opens again shows no raw keys. */
+const lastFormatted = new Map<string, Formatted>();
+
+const cacheKey = (ranges: CitationRange[]): string =>
+  [wikiText(STYLE_CONFIG), ...ranges.map((range) => range.source)].join("\u0000");
 
 const chip = (html: string, view: EditorView, from: number) => {
   const element = document.createElement("span");
@@ -119,7 +132,7 @@ export const createCitationChipsExtension = ({
         new Plugin<Formatted>({
           key: chipsKey,
           state: {
-            init: () => new Map(),
+            init: (_config, state) => lastFormatted.get(cacheKey(citationRanges(state.doc))) ?? new Map(),
             apply: (tr, value) => tr.getMeta(chipsKey) ?? value,
           },
           props: {
@@ -131,7 +144,8 @@ export const createCitationChipsExtension = ({
             let requested = "";
             const refresh = () => {
               const ranges = citationRanges(view.state.doc);
-              const signature = ranges.map((range) => range.source).join("\u0000");
+              const key = cacheKey(ranges);
+              const signature = `${wikiText(LIBRARY_STATE)}\u0000${key}`;
               if (signature === requested) return;
               requested = signature;
               if (ranges.length === 0) return;
@@ -146,6 +160,8 @@ export const createCitationChipsExtension = ({
                       range.items.length === 1 && range.items[0].authorInText && missing.has(range.items[0].key);
                     formatted.set(range.source, bare ? null : (result.citations[index] ?? null));
                   });
+                  if (lastFormatted.size >= 200) lastFormatted.clear();
+                  lastFormatted.set(key, formatted);
                   view.dispatch(view.state.tr.setMeta(chipsKey, formatted));
                 },
                 () => undefined,
@@ -155,13 +171,20 @@ export const createCitationChipsExtension = ({
               clearTimeout(timer);
               timer = setTimeout(refresh, delayMs);
             };
-            schedule();
+            const onChange: ChangeListener = (changes) => {
+              if (changes[STYLE_CONFIG] || changes[LIBRARY_STATE]) refresh();
+            };
+            const wiki = typeof $tw === "undefined" ? undefined : $tw.wiki;
+            wiki?.addEventListener?.("change", onChange);
+            // Only typing waits: a note that opens shows its citations as soon as they are formatted.
+            refresh();
             return {
               update: (_view, previous) => {
                 if (!previous.doc.eq(view.state.doc)) schedule();
               },
               destroy: () => {
                 clearTimeout(timer);
+                wiki?.removeEventListener?.("change", onChange);
                 currentView = null;
               },
             };

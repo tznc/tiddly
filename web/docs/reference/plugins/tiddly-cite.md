@@ -76,6 +76,7 @@ Without the native renderer, the bibliography uses the cached `cite-entry` field
 
 - Type `[@` to open the citation picker. It searches your library files and Zotero. **Pick in Zotero…** opens the Zotero citation dialog. **Citation settings…** opens the settings.
 - The editor shows each citation as a chip with its formatted text. Put the cursor on the chip to edit the source.
+- Open notes format their citations again when you change the style or the sources, and when the window regains focus.
 
 ## Settings
 

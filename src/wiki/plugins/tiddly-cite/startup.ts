@@ -1,12 +1,12 @@
 /**
  * Keeps `@key` reference tiddlers in step with the library: after a note that cites a key is
- * saved, when the window regains focus (the library file may have changed) and when the citation
- * style changes. Needs the Tauri bridge; does nothing in a published wiki.
+ * saved, when the sources may have changed (`LIBRARY_STATE`, also set here when the window
+ * regains focus) and when the citation style changes. Needs the Tauri bridge; does nothing in a published wiki.
  * Built to `$:/plugins/tiddly-cite/startup.js` (module-type: startup).
  */
 import { onShellMessage } from "../lib/messages";
 import { citeBridge } from "./bridge";
-import { STYLE_CONFIG } from "./config";
+import { LIBRARY_STATE, STYLE_CONFIG } from "./config";
 import { citedKeys, REFERENCE_TAG, type ReferenceWiki, syncReferences } from "./references";
 
 interface TwTiddler {
@@ -56,7 +56,7 @@ exports.startup = () => {
   const changed = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   wiki.addEventListener("change", (changes) => {
-    if (changes[STYLE_CONFIG]) refreshAll();
+    if (changes[STYLE_CONFIG] || changes[LIBRARY_STATE]) refreshAll();
     for (const [title, change] of Object.entries(changes)) {
       if (!change.deleted && !title.startsWith("$:/") && !title.startsWith("@")) changed.add(title);
     }
@@ -69,7 +69,9 @@ exports.startup = () => {
     }, SYNC_DELAY_MS);
   });
   onShellMessage(({ type }) => {
-    if (type === "tiddly:window-focused") refreshAll();
+    // A library file or Zotero may have changed while the window was away.
+    if (type === "tiddly:window-focused")
+      wiki.addTiddler(new $tw.Tiddler({ title: LIBRARY_STATE, text: String(Date.now()) }));
   });
   setTimeout(refreshAll, SYNC_DELAY_MS);
 };

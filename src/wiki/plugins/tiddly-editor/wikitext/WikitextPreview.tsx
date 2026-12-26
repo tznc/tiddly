@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef } from "react";
 
+import { LIBRARY_STATE, STYLE_CONFIG } from "../../tiddly-cite/config";
 import type { TwWidget } from "../../lib/tw-widget";
 
 // `$tw.wiki.renderText` always targets `$tw.fakeDocument` and returns a string — not
@@ -15,9 +16,12 @@ declare const $tw: {
       options?: Record<string, unknown>,
     ): {
       render(parent: Element, nextSibling: Element | null): void;
+      refresh(changedTiddlers: Record<string, unknown>): boolean;
       destroy(): void;
       dispatchEvent(event: Record<string, unknown>): boolean;
     };
+    addEventListener?(type: "change", listener: (changes: Record<string, unknown>) => void): void;
+    removeEventListener?(type: "change", listener: (changes: Record<string, unknown>) => void): void;
   };
 };
 
@@ -54,6 +58,7 @@ export function WikitextPreview({
 
     widgetRef.current?.destroy();
     container.innerHTML = "";
+    let onChange: ((changes: Record<string, unknown>) => void) | undefined;
 
     try {
       const parser = $tw.wiki.parseText(type, text, { parseAsInline: inline });
@@ -82,6 +87,11 @@ export function WikitextPreview({
       }
       widgetNode.render(container, null);
       widgetRef.current = widgetNode;
+      // A preview is drawn once. Citations in it must still follow their style and library.
+      onChange = (changes) => {
+        if (changes[STYLE_CONFIG] || changes[LIBRARY_STATE]) widgetNode.refresh(changes);
+      };
+      $tw.wiki.addEventListener?.("change", onChange);
     } catch (error) {
       // A broken block's wikitext shouldn't take down the whole editor.
       // eslint-disable-next-line no-console
@@ -89,6 +99,7 @@ export function WikitextPreview({
     }
 
     return () => {
+      if (onChange) $tw.wiki.removeEventListener?.("change", onChange);
       widgetRef.current?.destroy();
       widgetRef.current = null;
     };

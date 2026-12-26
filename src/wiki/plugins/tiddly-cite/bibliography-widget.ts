@@ -9,7 +9,7 @@ import type { TwRequire } from "../lib/tw-widget";
 import { bibliographyGroups, cachedEntries } from "./bibliography";
 import { savedReferences } from "./references";
 import { citeBridge } from "./bridge";
-import { STYLE_CONFIG } from "./config";
+import { LIBRARY_STATE, STYLE_CONFIG } from "./config";
 
 declare const $tw: { browser: boolean };
 declare const require: TwRequire;
@@ -28,6 +28,7 @@ class BibliographyWidget extends BaseWidget {
   declare makeChildWidgets: (parseTreeNodes: unknown[]) => void;
   declare renderChildren: (parent: Element, nextSibling: Element | null) => void;
   private titles: string[] = [];
+  private reload?: () => Promise<void>;
 
   render(parent: Element, nextSibling: Element | null): void {
     this.parentDomNode = parent;
@@ -57,22 +58,21 @@ class BibliographyWidget extends BaseWidget {
       return;
     }
     const style = (wiki.getTiddlerText(STYLE_CONFIG, "") ?? "").trim();
-    api
-      .cite_render(
+    this.reload = () =>
+      api.cite_render!(
         groups,
         style || undefined,
         savedReferences(
           groups.flat().map((item) => item.key),
           (title) => wiki.getTiddler(title)?.fields["cite-csl"] as string | undefined,
         ),
-      )
-      .then(({ bibliography }) => {
+      ).then(({ bibliography }) => {
         // Weavon's HTML writer escapes library text, so its output is safe to insert.
         container.innerHTML = bibliography
           .map((entry) => `<div class="tiddly-bibliography-entry">${entry.html}</div>`)
           .join("");
-      })
-      .catch(showCached);
+      });
+    this.reload().catch(showCached);
   }
 
   refresh(changedTiddlers: Record<string, boolean>): boolean {
@@ -85,6 +85,8 @@ class BibliographyWidget extends BaseWidget {
       this.refreshSelf();
       return true;
     }
+    // In place: a list that empties while it loads would move the page on each window focus.
+    if (changedTiddlers[LIBRARY_STATE]) void this.reload?.().catch(() => undefined);
     return false;
   }
 }

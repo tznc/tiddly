@@ -2,6 +2,7 @@ import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { TwWidget } from "../../lib/tw-widget";
+import { LIBRARY_STATE, STYLE_CONFIG } from "../../tiddly-cite/config";
 import { PreviewHost, WikitextPreview } from "./WikitextPreview";
 
 type Tree = {
@@ -14,7 +15,11 @@ type Made = {
   tree: Tree;
   variables?: Record<string, string>;
   parentWidget: unknown;
-  widget: { destroy: () => void; dispatchEvent: (event: Record<string, unknown>) => boolean };
+  widget: {
+    destroy: () => void;
+    refresh: () => void;
+    dispatchEvent: (event: Record<string, unknown>) => boolean;
+  };
 };
 
 const ROOT_WIDGET = {};
@@ -28,7 +33,7 @@ const stubTw = () => {
         tree: [{ type: "text", text }],
       }),
       makeWidget: (parser: { tree: Tree }, options: Pick<Made, "variables" | "parentWidget">) => {
-        const widget = { render: vi.fn(), destroy: vi.fn(), dispatchEvent: vi.fn() };
+        const widget = { render: vi.fn(), refresh: vi.fn(), destroy: vi.fn(), dispatchEvent: vi.fn() };
         made.push({ tree: parser.tree, variables: options.variables, parentWidget: options.parentWidget, widget });
         return widget;
       },
@@ -91,5 +96,27 @@ describe("WikitextPreview", () => {
 
     unmount();
     expect(widget.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes a new citation style or library on to the widgets it drew, and no other change", () => {
+    const made = stubTw();
+    const listeners = new Set<(changes: Record<string, unknown>) => void>();
+    Object.assign((globalThis as unknown as { $tw: { wiki: object } }).$tw.wiki, {
+      addEventListener: (_type: string, listener: (changes: Record<string, unknown>) => void) =>
+        listeners.add(listener),
+      removeEventListener: (_type: string, listener: (changes: Record<string, unknown>) => void) =>
+        listeners.delete(listener),
+    });
+    const { unmount } = render(<WikitextPreview text="<<bibliography>>" />);
+    const change = (title: string) => listeners.forEach((listener) => listener({ [title]: {} }));
+    const { refresh } = made[0].widget;
+
+    change("Some note");
+    expect(refresh).not.toHaveBeenCalled();
+    change(STYLE_CONFIG);
+    change(LIBRARY_STATE);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    unmount();
+    expect(listeners.size).toBe(0);
   });
 });
