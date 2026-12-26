@@ -105,6 +105,26 @@ describe.each([
     editor.destroy();
   });
 
+  it.each([
+    "# Log\n[error]: timeout",
+    "# Log\n\n[2026-12-26]: deployed",
+    "- item\n\n[1]: https://a.test",
+    "# Log\nsee[^1]\n\n[^1]: note",
+    "# Log\n[docs][ref]\n\n[ref]: https://a.test/page 'Manual'",
+    "> [quoted]: words",
+    "- [term]: meaning",
+    "# Log\n<!-- hidden --> <span>shown</span>",
+    "# Log\n[run](javascript:go) [empty]() tail",
+    "```sh title words\nrun\n```",
+    "# Table\n\n| a |\n|---|\n| one |",
+  ])("keeps every word of %j", (text) => {
+    const editor = open(markdown);
+    paste(editor, text);
+    const note = saved(editor);
+    for (const word of text.match(/[\p{L}\p{N}]+/gu) ?? []) expect(note).toContain(word);
+    editor.destroy();
+  });
+
   it("joins a pasted link to the line it goes into", () => {
     const editor = open(markdown);
     editor.commands.insertContent("See ");
@@ -145,11 +165,35 @@ it("reads the lines of a Markdown note as before after a paste", () => {
   editor.destroy();
 });
 
+it("reads the link definitions of a Markdown note as before after a paste", () => {
+  const editor = open(true);
+  paste(editor, "# a");
+  editor.commands.setContent("[b][1]\n\n[1]: https://a.test");
+  expect(serializeEditorContent(editor)).toBe("[b](https://a.test)");
+  editor.destroy();
+});
+
+it("reads a pasted Markdown table as a table in a wikitext note", () => {
+  const editor = open(false);
+  paste(editor, "- x\n\n| a | b |\n|:--|--:|\n| 1 | 2 |");
+  expect(types(editor).slice(0, 2)).toEqual(["bulletList", "table"]);
+  editor.destroy();
+});
+
 it("leaves pasted wikitext lists and headings as they are in a wikitext note", () => {
-  for (const source of ["! Trip", "* star\n** deeper", "# one\n# two", "- a\n#* b"]) {
+  for (const source of [
+    "! Trip",
+    "* star\n** deeper",
+    "# one\n# two",
+    "- a\n#* b",
+    "* x\n\n|a|b|\n|1|2|",
+    "* x\n\n|!a|!b|h\n|1|2|",
+    "* x\n\n; term\n: def",
+    "- x\n;term\n:def",
+  ]) {
     const editor = open(false);
     paste(editor, source);
-    expect(editor.getText({ blockSeparator: "\n" })).toBe(source);
+    expect(editor.getText({ blockSeparator: "\n" })).toBe(source.replace(/\n+/g, "\n"));
     editor.destroy();
   }
 });

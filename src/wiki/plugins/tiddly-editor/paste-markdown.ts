@@ -6,8 +6,10 @@ import type { EditorView } from "@tiptap/pm/view";
 
 const MARKS = /^ {0,3}(?:(?:#{1,6}|[-*+]|\d{1,3}[.)]) |>|```|~~~)|\[[^\]\n]+\]\((?:[a-z]+:|[#/])[^\s)]*\)/im;
 
-// `! a`, `** a`, `#* a` and `# a` on two lines in a row are wikitext: read as Markdown they would change.
-export const WIKITEXT_MARKS = /^(?:!+[ \t]*[^![\s]|\*{2,}[ \t]|[*#]*(?:\*#|#\*)|# .*\r?\n# )/m;
+// `! a`, `** a`, `#* a`, `; a`, `: a` and `# a` on two lines in a row are wikitext, and so is a table row where no
+// line is a Markdown table's `|---|`: read as Markdown they would change.
+export const WIKITEXT_MARKS =
+  /^(?:!+[ \t]*[^![\s]|\*{2,}[ \t]|[*#]*(?:\*#|#\*)|# .*\r?\n# |;|:(?!-))|(?<![\s\S])(?![\s\S]*^[ \t]*\|?(?:[ \t]*:?-+:?[ \t]*\|)+[ \t:-]*$)[\s\S]*?^\|.*\|[cfhk]?[ \t]*$/m;
 
 // A table cell holds one line, and inline code holds text only. ProseMirror never asks in a code block.
 const keepsText = ($pos: ResolvedPos) =>
@@ -22,7 +24,12 @@ const pastesAsText = (view: EditorView) => {
   return input.shiftKey && input.lastKeyCode !== 45;
 };
 
-type Reader = { markdown: { parser: { md: { set(options: { breaks: boolean }): void }; parse(t: string): string } } };
+type Markdownit = {
+  set(options: { breaks: boolean }): void;
+  disable(rule: string): void;
+  enable(rule: string): void;
+};
+type Reader = { markdown: { parser: { md: Markdownit; parse(t: string): string } } };
 
 // A list of bullets and tasks is two lists here, or the editor adds an empty task before a bullet.
 const splitMixedLists = (html: string) => {
@@ -43,12 +50,17 @@ const splitMixedLists = (html: string) => {
   return body.innerHTML;
 };
 
-/** Reads Markdown with each line kept, where a note would join the lines of a paragraph. */
+/**
+ * Reads Markdown with each line kept, where a note would join the lines of a paragraph. A line such as
+ * `[error]: timeout` stays as text: read as a link definition it would not show.
+ */
 export const readPasted = (storage: unknown, text: string) => {
   const { parser } = (storage as Reader).markdown;
   parser.md.set({ breaks: true });
+  parser.md.disable("reference");
   const html = parser.parse(text);
   parser.md.set({ breaks: false });
+  parser.md.enable("reference");
   // The space after a task's box is still in its text, and a paste keeps spaces.
   return splitMixedLists(html.replace(/(data-type="taskItem"[^>]*>(?:<p>)?) /g, "$1"));
 };
