@@ -1,0 +1,1586 @@
+{
+ "id": "org",
+ "name": "Org-mode",
+ "status": "stopped early on request: rounds 1-3 confirmed by a sceptic agent (not re-checked by the session), round 4 partial and unconfirmed, no fixes started",
+ "summaries": [
+  {
+   "round": "confirm:1",
+   "summary": "Org-mode is not ready for a release: ordinary use loses data (a second field change on an .org note within a minute undoes the first on disk, and the quick date choices delete repeats), and larger .org files (250 headings, or 1500 plain lines) show only as raw source. Tasks inside .org files never reach the Agenda or Board, which needs an owner decision: build it, or say plainly that it is missing. With the preview off, the Run button, slash commands, shortcut and deadline warnings are still live; all checks ran in Chromium on Linux, so WebKit, phones and Emacs itself are untested."
+  },
+  {
+   "round": "confirm:2",
+   "summary": "Org-mode is not ready for release. Two defects that I repeated in the app lose user work: Ctrl+Enter in the Org source editor inserts a blank line that detaches the deadline and writes it to disk, and words typed while a code block runs disappear along with the results. The medium items (repeat dates after month ends, BOM and file-name tag handling in .org files, links after rename, results-fence markup, a macro freeze, unfilled cookies and macros) and the already listed findings also stand in the way."
+  },
+  {
+   "round": "confirm:3",
+   "summary": "Org-mode is not ready for a release. In this pass, text typed in the only Org source editor was lost on reload with no prompt, and a tag typed into #+FILETAGS was deleted from the file by the next tag change; a creation date and folded text can also be lost. Fix those two high items first, with the data-loss and main-task items already on your list, then the rest below, grouped as small independent pull requests."
+  }
+ ],
+ "real": [
+  {
+   "title": "A second field change on an .org note undoes the first one on disk",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "Set TODO, then priority within the poll interval: the file keeps only the priority. The window still shows both, so the loss appears after a restart.",
+   "proof": "Repeated (Task.org, menu Cycle task state, then the priority chip). Disk after the first click had ':TODO: TODO', after the second only ':PRIORITY: A', while the in-memory todo was still TODO.",
+   "where": "src-tauri/src/app_core/org/store.rs:266",
+   "fix": "A put whose text equals what the window last sent must count as 'body not edited', or the window must reload the note after a put that changed it. Add a Rust test with two field saves that both send the original text.",
+   "group": "org-writer",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/chaos-1-second-change-after-restart.png"
+  },
+  {
+   "title": "Every edited .org file gets a CREATOR/MODIFIER drawer that the note then shows",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "Typing one letter adds ':PROPERTIES: :CREATOR: local :MODIFIER: local :END:' above #+TITLE, and the view prints it as text. Renaming does the same.",
+   "proof": "Repeated: Minutes.org and Crlf.org both got the drawer after one typed letter; the renamed denote file got it too.",
+   "where": "src-tauri/src/app_core/org/store.rs:24",
+   "fix": "Add 'creator' and 'modifier' to RESERVED, with a test.",
+   "group": "org-writer",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/chaos-1-creator-drawer.png"
+  },
+  {
+   "title": "A CRLF .org file is rewritten with LF after one typed letter",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "All line endings of a Windows-made file change on the first edit, so the whole file differs for sync and version control.",
+   "proof": "Repeated: every \\r was gone from Crlf.org after typing 'x'. The editor writes doc.toString().",
+   "where": "src/wiki/plugins/tiddly-org/org-editor.ts:134",
+   "fix": "Set EditorState.lineSeparator from the file text and write state.sliceDoc(), also in the refresh comparison.",
+   "group": "org-writer",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": ""
+  },
+  {
+   "title": "A field with a line break breaks the property drawer",
+   "kind": "data_loss",
+   "severity": "low",
+   "problem": "The value is written raw, so the drawer is cut, a new headline appears, and the note loses its tags and that field after reload. Needs an import or script to set such a field.",
+   "proof": "Repeated: the file held ':SUMMARY: one\\n* not a heading\\ntwo'; after reload the note had neither tags nor summary.",
+   "where": "src-tauri/src/app_core/org/store.rs:227",
+   "fix": "Replace line breaks with a space when writing drawer values.",
+   "group": "org-writer",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": ""
+  },
+  {
+   "title": "A tag with a space comes back as a different tag",
+   "kind": "data_loss",
+   "severity": "low",
+   "problem": "'two words' is written to FILETAGS as 'two_words', so after a reload the .org note no longer shares the tag with other notes. A hyphen is kept as typed, although Org does not allow it in tags.",
+   "proof": "Repeated: the file held '#+FILETAGS: :two_words:read-later:'. The derived tags come from that line (code).",
+   "where": "src-tauri/src/app_core/org/store.rs:214",
+   "fix": "Keep the exact tags in a property when FILETAGS cannot hold them, or warn when tagging.",
+   "group": "org-writer",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": ""
+  },
+  {
+   "title": "An outside change sends my typed text to a hidden conflict file without a word",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "If the file changes on disk during an edit, the disk wins and my text goes to <name>.conflict-<time>.org. The app shows no notice and never lists that file; a second conflict in the same second would overwrite it (code).",
+   "proof": "Repeated with an append during Edit: Shared.org kept only the outside line, a conflict file appeared, no alert or text mentioned it, and after reload the paragraph was gone from the app.",
+   "where": "src-tauri/src/app_core/org/store.rs:279",
+   "fix": "Return the conflict path and show a notice with a way to open the copy; add a suffix if the path exists.",
+   "group": "org-conflict",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "results/org/shots/chaos-1-conflict-before-reload.png"
+  },
+  {
+   "title": "An Org note with '.conflict-' in its title disappears after restart",
+   "kind": "data_loss",
+   "severity": "low",
+   "problem": "Such a title is saved as .tid-style headers inside a .org file that the loader then skips. The title is unusual, and the file stays on disk.",
+   "proof": "Repeated: Merge.conflict-resolution.org started with 'title: ...' headers, and a title search after reload returned nothing.",
+   "where": "src-tauri/src/app_core/org/store.rs:70",
+   "fix": "Match only the exact generated suffix '.conflict-YYYYMMDDTHHMMSS' and never allocate such a name.",
+   "group": "org-conflict",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": ""
+  },
+  {
+   "title": "Rename, or trash and restore, moves an .org file and drops its denote name",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "The file leaves its subfolder for the tiddlers root, the denote identifier is lost from the name, and new lines are added. Relative file: links then break.",
+   "proof": "Repeated: sub/20220610T043241--project-plan__work.org became 'Plan 2027.org' with FILETAGS and a CREATOR drawer added. sub/deep/Trip.org was restored as Trip.org with a new #+TITLE line.",
+   "where": "src-tauri/src/app_core/mod.rs:1625",
+   "fix": "On rename keep the directory and change only #+TITLE (for denote names only the title part). Store the relative path in the trash entry and restore to it.",
+   "group": "org-file-paths",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": ""
+  },
+  {
+   "title": "Changing #+TITLE in the source renames the note only after a restart",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The old title stays until restart, then links to it break with no notice.",
+   "proof": "Repeated: the file said 'Shopping list' while the wiki still listed only 'Shopping'.",
+   "where": "src-tauri/src/app_core/org/store.rs:310",
+   "fix": "Rename with relink at save time, or keep the title and tell the user.",
+   "group": "org-file-paths",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": ""
+  },
+  {
+   "title": "Larger .org files show as plain source",
+   "kind": "broken",
+   "severity": "high",
+   "problem": "The whole note becomes one raw block: no headings, links or chips. Real Org files often reach this size.",
+   "proof": "Repeated: 250 headings with drawers and a 1500-line section both rendered as one pre. The finder traced it to a stack overflow in orga that the parser's catch hides. WebKit limits not measured.",
+   "where": "src/wiki/plugins/tiddly-org/org-parser.ts:383",
+   "fix": "Parse in chunks split at headlines with file settings read once. A very long single section needs an orga patch or a line split. Add tests with 1000 headings and 3000 lines.",
+   "group": "org-parser-limits",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/chaos-1-big-file-raw.png"
+  },
+  {
+   "title": "One bare '* TODO' heading turns the whole note into raw source",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "Emacs accepts the line, but orga throws and the whole file falls back to source.",
+   "proof": "Repeated with Ideas.org: one raw pre, no headings. The parser comment already names this case.",
+   "where": "src/wiki/plugins/tiddly-org/org-parser.ts:383",
+   "fix": "Give bare keyword headlines a placeholder title before parsing and remove it in headline(), or fall back per chunk.",
+   "group": "org-parser-limits",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/chaos-1-bare-todo-raw.png"
+  },
+  {
+   "title": "Blank lines and comments draw empty grey bars; image links show as code boxes",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "Nearly every real .org file shows empty boxes after keywords, drawers and blocks, and [[file:x.png]] appears as source.",
+   "proof": "Repeated: Std.org had empty pre.tiddly-org-raw elements 14 px high; Recipe.org had four empty ones and a boxed image link.",
+   "where": "src/wiki/plugins/tiddly-org/org-parser.ts:243",
+   "fix": "Return nothing for empty lines and comments, render block-level links as links or images, and render CENTER and VERSE contents (the finder saw those two as raw boxes).",
+   "group": "org-view",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/chaos-1-empty-boxes-and-image.png"
+  },
+  {
+   "title": "The file property drawer is printed as body text",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "Every Org-roam file shows ':ID: ...' above the note.",
+   "proof": "Repeated: Roses.org rendered ':ID: r1' as a paragraph.",
+   "where": "src/wiki/plugins/tiddly-org/org-parser.ts:383",
+   "fix": "Strip the leading drawer before rendering, or fold it like other drawers.",
+   "group": "org-view",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/chaos-1-id-link-dead.png"
+  },
+  {
+   "title": "Email links lose mailto: and bare web addresses are not links",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "[[mailto:a@b][mail]] points to a relative path, and https://... and <https://...> in text are not clickable.",
+   "proof": "Repeated: the mail link had href 'a@example.invalid'. The bare and angle forms are plain text in the finder's screenshot, and textWithSpecials has no URL handling.",
+   "where": "src/wiki/plugins/tiddly-org/org-parser.ts:156",
+   "fix": "Prefix the protocol for http, https and mailto, render other schemes as text, and link bare and angle-bracket http(s) addresses.",
+   "group": "org-view",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/tech-1-org-links.png"
+  },
+  {
+   "title": "An .org note's title is smaller than the headings inside it",
+   "kind": "design",
+   "severity": "low",
+   "problem": "The hierarchy is inverted, and unlike other notes it is hard to see which note is open.",
+   "proof": "Measured: title 13.5 px, first heading 18.2 px.",
+   "where": "src/wiki/template/tiddlers/$__plugins_tiddly-org_styles.tid",
+   "fix": "Give the title of text/x-org notes the same size as other note titles.",
+   "group": "org-view",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/design-1-org-title.png"
+  },
+  {
+   "title": "id: and denote: links do nothing when clicked",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The usual Org-roam and denote links are dead, although the backend can resolve them.",
+   "proof": "Repeated: org_resolve_link('id:r2') returned 'Garden', the click left the open notes unchanged, and nothing in src calls orgResolveLink. denote: takes the same branch (code).",
+   "where": "src/wiki/plugins/tiddly-org/org-parser.ts:168",
+   "fix": "Resolve on click through the bridge and navigate; say 'Note not found' on null.",
+   "group": "org-links",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/tech-1-id-link-dead.png"
+  },
+  {
+   "title": "A file: link to an .org file with a #+TITLE or denote name is dead",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The link targets the file stem, but the note's title comes from #+TITLE or the denote words.",
+   "proof": "Repeated: the link to sub/...--project-plan__work.org rendered as tc-tiddlylink-missing while the note 'project plan' existed.",
+   "where": "src/wiki/plugins/tiddly-org/org-parser.ts:100",
+   "fix": "Resolve file: targets by path through the same backend resolver, with the stem as fallback.",
+   "group": "org-links",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": ""
+  },
+  {
+   "title": "The quick choices in Schedule and Set deadline delete the repeat",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "Today, Tomorrow, Next week or a typed bare date replace the whole field, dropping the repeat, time and warning without notice. The slash date picker keeps them.",
+   "proof": "Repeated: deadline '2026-12-28 +1m', Tomorrow gave '2026-12-27'.",
+   "where": "src/wiki/plugins/tiddly-org/index.ts:147",
+   "fix": "For a bare date, replace only the date part of an existing value, as orgCommandPatch does. Add a test.",
+   "group": "org-date-values",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/design-1-repeater-drop.png"
+  },
+  {
+   "title": "A repeater of zero freezes the window when the task is marked done",
+   "kind": "crash",
+   "severity": "medium",
+   "problem": "'2026-12-01 ++0d' is accepted, and marking the task done loops for ever. It takes a deliberate or imported odd value.",
+   "proof": "Repeated: the palette set it, and after clicking the WAIT chip the page did not answer within 5 s. The while loop in advanceTimestamp shifts by zero.",
+   "where": "src/wiki/plugins/tiddly-org/org-core.ts:85",
+   "fix": "Require a value of at least 1 in REPEATER_RE and in timestamp.rs; bound its size so huge values cannot give NaN dates (the finder saw this on the pure function).",
+   "group": "org-date-values",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/chaos-1-zero-repeat-option.png"
+  },
+  {
+   "title": "The date command answers unreadable input with only 'No results found'",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "After typing 'next friday' or 12/31 there is no example of an accepted form, and the placeholder is gone.",
+   "proof": "Repeated with 'next friday' in Schedule.",
+   "where": "src/wiki/plugins/tiddly-org/index.ts:141",
+   "fix": "Show 'Type a date like 2027-01-15, tomorrow or +3d' when nothing parses.",
+   "group": "org-date-values",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/design-1-date-no-results.png"
+  },
+  {
+   "title": "The /schedule and /deadline box stays open over another note and changes the first one",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "The box has no visible label or note name and survives navigation. Set then writes to the note that is no longer on screen.",
+   "proof": "Repeated: opened on 'Pay rent', navigated to 'Roses', the box remained, and Set changed Pay rent's deadline to 2027-01-15.",
+   "where": "src/wiki/plugins/tiddly-editor/org-commands.ts:55",
+   "fix": "Close on outside pointerdown and editor destroy, add a visible 'Deadline' or 'Scheduled' label, and keep it inside the window.",
+   "group": "org-date-picker",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/ux-1-picker-follows.png"
+  },
+  {
+   "title": "Confirming an open Org source edit undoes a state change made from the Agenda",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "The draft holds the old task fields and Confirm writes them back. This needs a note with a draft, such as an .org source edit; Markdown notes have no Edit entry.",
+   "proof": "Repeated with a text/x-org note: three chip clicks set scheduled to 2027-01-02 and last-repeat; after Confirm both were reverted, with no warning.",
+   "where": "src/wiki/plugins/tiddly-org/agenda-ui.tsx:38",
+   "fix": "Apply the same patch to an existing draft, in one helper used by chips, board, palette and widgets.",
+   "group": "org-draft-fields",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": ""
+  },
+  {
+   "title": "Tasks inside .org files never appear in the Agenda, Board or Today tile",
+   "kind": "broken",
+   "severity": "high",
+   "problem": "SCHEDULED and DEADLINE under headings, the normal Org way, are ignored, including deadline warnings.",
+   "proof": "Repeated: org_items returned 'Pay the water' with deadline today, the Agenda did not list it, and nothing in src calls orgItems or orgItemUpdate.",
+   "where": "src/wiki/plugins/tiddly-org/agenda-wiki.ts:12",
+   "fix": "Merge org_items into the agenda and board and write through org_item_update. If not for this release, say in the description, empty state and docs that headings are not read.",
+   "group": "org-file-tasks",
+   "effort": "L",
+   "needsDecision": true,
+   "screenshot": "results/org/shots/ux-1-agenda-empty-with-org-tasks.png"
+  },
+  {
+   "title": "Task actions on an .org note write a top drawer that Emacs does not treat as a task",
+   "kind": "design",
+   "severity": "medium",
+   "problem": "State, priority and dates go to a file-level drawer while headings and planning lines stay unchanged, so Tiddly and Emacs disagree.",
+   "proof": "Repeated: Task.org got ':TODO: TODO' and ':PRIORITY: A' drawers with its heading untouched. The Emacs side follows Org's documented special properties; Emacs was not run.",
+   "where": "src-tauri/src/app_core/org/store.rs:227",
+   "fix": "Hide note-level task actions on text/x-org notes, or patch the first heading with org_item_update.",
+   "group": "org-file-tasks",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": ""
+  },
+  {
+   "title": "With Org-mode off, code blocks still show Run and can still run",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The Run node and the Code blocks setting are not tied to the plugin, although the setting says it requires Org-mode. Running still needs the device switch and a confirmation.",
+   "proof": "Settled in code: BabelCodeBlock is configured unconditionally. The finder's screenshot shows the dialog with the plugin off; I did not re-run it.",
+   "where": "src/wiki/plugins/tiddly-editor/Editor.tsx:478",
+   "fix": "With the plugin off use the plain code block (keeping the info string) and hide BabelSettingsSection.",
+   "group": "org-off-gates",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/tech-1-off-run-dialog.png"
+  },
+  {
+   "title": "With Org-mode off, task slash commands and Mod-Shift-T still write fields",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "A user can add todo or dates by accident and then has nothing on screen to see or remove them.",
+   "proof": "Settled in code: orgSlashItems and createOrgShortcutExtension are always added. The finder's screenshot shows /dead offering Deadline with the plugin off.",
+   "where": "src/wiki/plugins/tiddly-editor/Editor.tsx:489",
+   "fix": "Add both only when $:/plugins/tiddly-org is enabled.",
+   "group": "org-off-gates",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/tech-1-off-slash-run.png"
+  },
+  {
+   "title": "With Org-mode off, deadline warnings still appear in Calendar, Reminders and the badge",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "They keep nagging while the task chip and Agenda that would finish them are gone.",
+   "proof": "Settled in code: all three callers use loadDeadlineWarnings with no plugin check. The finder's screenshots show the rows with the plugin off.",
+   "where": "src/wiki/plugins/tiddly-org/agenda-wiki.ts:23",
+   "fix": "Return [] from loadDeadlineWarnings when the plugin is disabled.",
+   "group": "org-off-gates",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/ux-1-off-deadlines-remain.png"
+  },
+  {
+   "title": "With Org-mode off, .org notes render as jumbled wikitext",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Headings become bullets and '#+TITLE' a numbered item, with no hint why.",
+   "proof": "Screenshots from two finders, consistent with the parser living in the disabled pack.",
+   "where": "src/wiki/plugins/tiddly-org/org-parser.ts:356",
+   "fix": "Keep a minimal text/x-org parser outside the pack that shows preformatted source and says to turn Org-mode on.",
+   "group": "org-off-view",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "results/org/shots/ux-1-off-org-note.png"
+  },
+  {
+   "title": "Run never works when an earlier code block sits inside a list",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The editor counts indented blocks but findCodeBlocks only sees fences at column 0, so every Run reports 'not saved yet'.",
+   "proof": "Repeated: both Run buttons gave 'Code block not saved yet' for a list block followed by a top-level block. Quoted blocks share the cause (code).",
+   "where": "src/wiki/plugins/tiddly-org/babel-core.ts:53",
+   "fix": "Accept indented and '>' prefixed fences, strip the prefix from the body and restore it when writing results.",
+   "group": "org-babel",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/tech-1-run-not-saved.png"
+  },
+  {
+   "title": "#+BEGIN_SRC blocks in .org notes have no Run button and nothing says so",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The setting promises Run on sh, bash, python and node blocks, but only Markdown and editor blocks have it.",
+   "proof": "The finder's two screenshots, consistent with scanFences matching backtick fences only and the Org view emitting a plain codeblock.",
+   "where": "src/wiki/plugins/tiddly-org/babel-core.ts:53",
+   "fix": "Smallest: say in the setting that Run is not available in .org notes. Adding Run there is a new feature.",
+   "group": "org-babel",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "results/org/shots/ux-1-run-org.png"
+  },
+  {
+   "title": "A task note does not show when it is scheduled, due or repeating",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The note shows only the state and priority chips, so setting a date changes nothing visible.",
+   "proof": "Repeated: 'Pay rent' with scheduled and deadline showed only 'TODO #A'.",
+   "where": "src/wiki/template/tiddlers/$__plugins_tiddly-org_ui_ButtonTodo.tid",
+   "fix": "Show Scheduled and Due chips with the repeat, each opening its date command.",
+   "group": "org-note-dates",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "results/org/shots/ux-1-task-no-dates.png"
+  },
+  {
+   "title": "'Mark done' on a task note archives it and leaves the task open",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The inbox action and the task state share the word 'done': the note closes, but the task stays in the agenda.",
+   "proof": "Repeated: 'Write report' got tag 'archive', todo stayed NEXT and the Agenda still listed its deadline.",
+   "where": "src/wiki/plugins/tiddly-inbox/index.ts:313",
+   "fix": "When the note has todo, apply the DONE transition too (so repeats advance), or hide the inbox action on tasks.",
+   "group": "org-task-feedback",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "results/org/shots/ux-1-mark-done-still-open.png"
+  },
+  {
+   "title": "Finishing or clearing a task gives no message and no Undo",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "A done task leaves the list silently, a repeat jumps to its next date and reads TODO again, and Clear task wipes state, priority and dates at once.",
+   "proof": "Repeated: three chip clicks advanced a repeat with no status text, and Clear task removed todo with none. Fits the standing rule of Undo where possible.",
+   "where": "src/wiki/plugins/tiddly-org/agenda-ui.tsx:38 and index.ts:171",
+   "fix": "Show a notice with Undo: 'Marked done', 'Done. Next: <date>', 'Removed task and dates'.",
+   "group": "org-task-feedback",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": ""
+  },
+  {
+   "title": "On narrow screens the Board shows no task names",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "Five columns share the width, so titles are cut to nothing on a phone-sized window and truncated even on desktop.",
+   "proof": "Measured at 390 px: columns 53 px, title buttons 20 px, and 0 px with a priority badge in the finder's screenshot.",
+   "where": "src/wiki/plugins/components/column-board.tsx:37",
+   "fix": "Give columns a minimum width with horizontal scroll and let card titles wrap. Check other users of ColumnBoard.",
+   "group": "org-board",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/design-1-board-390.png"
+  },
+  {
+   "title": "Agenda labels are shorthand and do not say what is due",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "'Sched. 3 d. ago' and 'In 2 d.' make one task look like two identical rows, and the second does not say it is a deadline.",
+   "proof": "Repeated in the Agenda text; entryLabel builds these strings.",
+   "where": "src/wiki/plugins/tiddly-org/agenda-core.ts:120",
+   "fix": "Use 'Scheduled 3 days ago', 'Due in 2 days', 'Due today', as on the Events tab.",
+   "group": "org-agenda-words",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/design-1-agenda-words.png"
+  },
+  {
+   "title": "The agenda never shows the year or date range",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "After paging ahead, headings such as 'Monday, Feb 15' do not say which year.",
+   "proof": "Settled in code (dayHeading omits the year, no range label) and in the finder's screenshot.",
+   "where": "src/wiki/plugins/tiddly-org/agenda-ui.tsx:46",
+   "fix": "Add a range label with the year beside the arrows.",
+   "group": "org-agenda-words",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/design-1-no-year.png"
+  },
+  {
+   "title": "Empty agenda, board and tile do not say how to add a task, and use field names",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The agenda says to give a note a `scheduled` or `deadline` date, the empty board is five zeros, and no text names the commands.",
+   "proof": "Settled in code and screenshots; it breaks the standing wording rule of never showing field names.",
+   "where": "src/wiki/plugins/tiddly-org/agenda-ui.tsx:148",
+   "fix": "Say 'Open a note and choose Schedule, Set deadline or Set task state from the command menu (Cmd-K)'. Use the same names in the slash menu and card description.",
+   "group": "org-agenda-words",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/design-1-agenda-empty.png"
+  },
+  {
+   "title": "Export drops task state, priority and dates",
+   "kind": "markdown",
+   "severity": "medium",
+   "problem": "A Markdown note's task fields are not exported, and an .org source loses SCHEDULED and LOGBOOK. The owner requires a close match in Markdown.",
+   "proof": "Repeated for Org with docs_render to markdown: no SCHEDULED or clock line. Settled in code for Markdown notes: buildDocRequest sends only title, authors and body. The Pandoc span syntax is already covered by planned export work.",
+   "where": "src/wiki/plugins/tiddly-docs/assemble.ts:119",
+   "fix": "Add one plain line with state, priority and dates per section, and turn Org planning lines into plain text.",
+   "group": "org-export",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": ""
+  },
+  {
+   "title": "Today tile, Agenda and Board draw every task with no limit",
+   "kind": "speed",
+   "severity": "low",
+   "problem": "With many tasks Home becomes very large and each wiki change redraws all rows.",
+   "proof": "Settled in code (the tile maps all entries, useWikiVersion reacts to any change). The finder measured 40,382 DOM nodes and 1.2 s to open Home at 10,000 tasks; not re-measured.",
+   "where": "src/wiki/plugins/tiddly-org/today-tile.tsx:26",
+   "fix": "Cap the tile at about 10 rows with 'and N more', page long columns, and ignore $:/temp and $:/state changes.",
+   "group": "org-speed",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/tech-1-home-today-unbounded.png"
+  },
+  {
+   "title": "Old daily repeats are stepped one by one and break after 5000 steps",
+   "kind": "speed",
+   "severity": "low",
+   "problem": "The agenda walks every repeat from the start date, and a daily task more than 5000 days old never reaches today.",
+   "proof": "Settled in code (occurrences loop with MAX_STEPS 5000). The finder measured 6.4 s per change with 1000 notes from 2014; not re-measured.",
+   "where": "src/wiki/plugins/tiddly-org/agenda-core.ts:48",
+   "fix": "For day and week repeats jump to the first occurrence in range by arithmetic.",
+   "group": "org-speed",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": ""
+  },
+  {
+   "title": "Ctrl+Enter in the Org source editor adds a blank line and detaches the deadline",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "Ctrl+Enter (TiddlyWiki's save key) first runs CodeMirror's insertBlankLine, then saves. With the cursor in a headline, the blank line separates DEADLINE/SCHEDULED and the drawer from the heading. The deadline is lost to the app and the changed text is written to disk.",
+   "proof": "Repeated in the app: an org note with '* TODO Pay the rent' + DEADLINE + drawer, click the headline, Control+Enter without typing. Text became '* TODO Pay the rent\\n\\nDEADLINE: ...', the .org file on disk had the same, the draft closed and the deadline field was undefined. Cmd+Enter on macOS was not tried.",
+   "where": "src/wiki/plugins/tiddly-org/org-editor.ts (keymap.of([...defaultKeymap, ...historyKeymap]))",
+   "fix": "Filter 'Mod-Enter' out of defaultKeymap and add a test that it leaves the document unchanged.",
+   "group": "org-source-editor",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/ux-2-ctrl-enter-after.png"
+  },
+  {
+   "title": "Typing while a code block runs loses the last words and the results",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "When a run ends, babel writes the results into the stored text while the editor still has unsaved typing. The words typed last vanish, focus leaves the editor, no results block is written and no message appears.",
+   "proof": "Repeated in the app: sh block 'sleep 3; echo done', Run once, then typed w0..w29 after the block. Stored text ended at w15, there was no results block, document.activeElement was BODY and there were 0 dialogs.",
+   "where": "src/wiki/plugins/tiddly-org/babel-deps.ts (setText); the debounced saver in src/wiki/plugins/tiddly-editor/Editor.tsx",
+   "fix": "Flush the editor (the existing 'tiddly:save-now' event) before getText/setText when writing results, keep focus and caret after the redraw, and add a test that types during a run.",
+   "group": "babel-run",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/chaos-2-run-while-typing-loses.png"
+  },
+  {
+   "title": "Repeats on the 29th to 31st drift to other days in the Agenda for good",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "Each occurrence is shifted from the previous one, so one short month moves every later date.",
+   "proof": "Ran buildAgenda: '2026-01-31 +1m' gives the 3rd of every month of 2027; '2024-02-29 +1y' gives 03-01 even in 2028 and 2032; '2026-11-30 +1m' gives 01-30, 03-02, then the 2nd of each month.",
+   "where": "src/wiki/plugins/tiddly-org/agenda-core.ts (occurrences)",
+   "fix": "Compute occurrence n from the base date: shiftDate(ts.date, n * rep.value, rep.unit), with tests for Jan 31 +1m and Feb 29 +1y. Mark done still stores the overflowed date (2026-03-03); decide that separately.",
+   "alternative": "Clamp to the last day of the month, which differs from Org's overflow but never skips a month.",
+   "group": "agenda-repeat",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/chaos-2-monthly-31-drifts.png"
+  },
+  {
+   "title": "Renaming a note leaves links to it in .org notes dead",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "Wikitext and Markdown links follow a rename, but [[Old]] links in text/x-org notes are not rewritten, so they open a missing note.",
+   "proof": "Code: relinkText returns the text unchanged for any type other than wikitext and Markdown, although getTiddlerBacklinks lists the org note (checked in the app). The screenshot shows the dead link; my own UI rename did not complete, so that step was not repeated.",
+   "where": "src/wiki/plugins/tiddly-editor/link-relinker.ts (relinkText)",
+   "fix": "Add a text/x-org branch that rewrites [[Old]] and [[Old][label]] outside #+BEGIN/#+END blocks, with a test.",
+   "group": "org-relink",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/chaos-2-rename-org-link-dead.png"
+  },
+  {
+   "title": "Removing the last tag of a denote-named .org note: the tags come back",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "With no tags left, the #+filetags line is deleted, and the next load takes the tags from the __keywords in the file name again.",
+   "proof": "Repeated with the Rust core: cleared tags on ...__work_planning.org, the file lost #+filetags, and after reload tags were 'work planning'.",
+   "where": "src-tauri/src/app_core/org/store.rs (derive_fields fallback to denote keywords) and the tags patch",
+   "fix": "When the file name has keywords and tags become empty, keep an empty '#+filetags:' line. Add a test.",
+   "group": "org-file-read",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/chaos-2-last-tag-comes-back.png"
+  },
+  {
+   "title": "A byte-order mark hides #+TITLE and the drawer, and an edit writes a second drawer above",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "An .org file saved as UTF-8 with BOM takes its name from the file and shows the title line as text. With a leading drawer, the ID is not read and a field change puts a new drawer above it, so Org no longer reads the original ID.",
+   "proof": "Repeated with the Rust core: title was 'bom' instead of 'Windows plan'; id was undefined; after setting category=x the file was ':PROPERTIES: :CATEGORY: x :END:' followed by BOM and the original drawer.",
+   "where": "src-tauri/src/app_core/org/mod.rs (parse)",
+   "fix": "Skip a leading U+FEFF when parsing, keep the byte, and insert drawers and keywords after it. Test title, drawer and patch.",
+   "group": "org-file-read",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/chaos-2-bom-title-ignored.png"
+  },
+  {
+   "title": "An .org file that is not UTF-8 is silently missing",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "A Latin-1 .org file appears nowhere and nothing is reported. A new note with the same name is saved as Cafe_1.org beside it.",
+   "proof": "Repeated with the Rust core: the Latin-1 Cafe.org was not listed; saving 'Cafe' produced Cafe.org and Cafe_1.org.",
+   "where": "src-tauri/src/app_core/mod.rs (reload: 'let Ok(fields) = self.read_org_file(&path) else { continue }')",
+   "fix": "Collect unreadable .org paths and show one notice naming them.",
+   "group": "org-unreadable-notice",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "none"
+  },
+  {
+   "title": "Run output containing ``` turns into live markup in wikitext notes",
+   "kind": "markdown",
+   "severity": "medium",
+   "problem": "The results get a fence of four or more backticks, which the wikitext parser does not read as a code block. Output such as a catted file renders as headings, buttons and remote images.",
+   "proof": "Rendered the written form ('````results ... ````') with renderText in the app: the <$button> in the output became a real button element. The screenshot also shows a heading and an image.",
+   "where": "src/wiki/plugins/tiddly-org/babel-core.ts (resultsFence); babel-rule.ts",
+   "fix": "Extend the block rule to read a fence of three or more backticks with info 'results', closed by a matching run. The text on disk stays valid Markdown.",
+   "group": "babel-results-fence",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/tech-2-results-editor-on.png"
+  },
+  {
+   "title": "A failing code block with ':results silent' says nothing",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "In silent mode a non-zero exit or a timeout returns 'done', so failure and success look the same.",
+   "proof": "Code: runBlock returns status 'done' for silent mode whatever the exit code, and runAndReport shows a dialog only for 'error' or 'disabled'. The screenshot shows the unchanged note.",
+   "where": "src/wiki/plugins/tiddly-org/babel-runner.ts (runBlock)",
+   "fix": "In silent mode, return status 'error' with the output when exitCode is not 0 or the run timed out, so 'Code block failed' opens.",
+   "group": "babel-run",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/design-2-silent-fail.png"
+  },
+  {
+   "title": "A note with a macro that calls itself twice freezes the window",
+   "kind": "crash",
+   "severity": "medium",
+   "problem": "The depth limit of 20 does not limit breadth: 'a: {{{a}}}{{{a}}}' means about a million expansions. An .org file can carry the macro in its drawer. Only a crafted note triggers it.",
+   "proof": "Repeated in the app: after opening such an .org note the wiki frame did not answer within 30 s. Whether it freezes again after restart was not tested.",
+   "where": "src/wiki/plugins/tiddly-org/macro-widget.ts (execute)",
+   "fix": "Cap the total number of expansions under the outermost org-macro widget (for example 1000) and render the tc-error span above it.",
+   "group": "org-macro-limit",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": ".org notes ignore their own #+MACRO and #+AUTHOR lines and never fill [/] or [%]",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "A macro defined with #+MACRO shows as literal {{{greet(Sam)}}}, {{{author}}} prints nothing for a file with #+AUTHOR, and progress cookies in headings stay as typed.",
+   "proof": "Screenshots show all three. Code: macros come only from the 'macros' field and tagged tiddlers, and org-parser.ts has no cookie handling.",
+   "where": "src/wiki/plugins/tiddly-org/macros-core.ts (resolveOrgMacro), macro-library tiddlers, org-parser.ts",
+   "fix": "For text/x-org notes, read '#+MACRO: name body' and '#+AUTHOR:' from the text, and compute headline cookies from child states and checkboxes.",
+   "alternative": "Say in the two docs pages that #+MACRO, #+AUTHOR and heading cookies are not supported.",
+   "group": "org-macros-cookies",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "results/org/shots/ux-2-org-macros-literal.png"
+  },
+  {
+   "title": "[/], [%] and macros stay as raw symbols in normal notes",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "With the default editor on, wikitext and Markdown notes show the typed cookie and macro text while the title chip shows the count. Markdown notes do not fill cookies even with the editor off.",
+   "proof": "Screenshots of both note types. Code: $:/config/markdown/renderWikiTextPragma lists orgmacro but not orgcookie. Editor atoms for macros are already planned (known.md, Markdown item 10); cookies are not.",
+   "where": "src/wiki/template/tiddlers/$__config_markdown_renderWikiTextPragma.tid; web/docs/reference/plugins/tiddly-org.md and tiddly-org-macros.md",
+   "fix": "Add 'orgcookie' to the pragma and state in the docs that the note editor shows [/] and macros as typed.",
+   "alternative": "Have the editor draw [/] and [%] as read-only inline atoms, keeping the stored text.",
+   "group": "org-macros-cookies",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "results/org/shots/tech-2-cookie-trip-list-md.png"
+  },
+  {
+   "title": "A half-done checkbox [-] shows as ticked in .org notes",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "'- [-]' renders like '- [X]', while the progress chip does not count it.",
+   "proof": "Repeated in the app: the checkboxes for [X], [-] and [ ] had checked = true, true, false.",
+   "where": "src/wiki/plugins/tiddly-org/org-parser.ts (listItem, list.item.checkbox)",
+   "fix": "Read the source character; for '-' draw an unchecked box with a partial-state class (dash).",
+   "group": "org-render",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/design-2-partial-checkbox.png"
+  },
+  {
+   "title": "A wide .org table overflows the note on a phone",
+   "kind": "design",
+   "severity": "low",
+   "problem": "At 390 px the table sticks out of the note card and the whole page scrolls sideways.",
+   "proof": "Opened the screenshot: columns are cut off past the card edge. The .tiddly-org-body table style has no overflow container. Widths (506 px against 390) are the finder's measurement.",
+   "where": "src/wiki/template/tiddlers/$__plugins_tiddly-org_styles.tid",
+   "fix": ".tiddly-org-body table { display: block; max-width: 100%; overflow-x: auto; }",
+   "group": "org-render",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/ux-2-table-390.png"
+  },
+  {
+   "title": "The Org source editor opens without focus and has no accessible name",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "After Edit or Edit Org source, typing goes nowhere until you click in the text. The editor textbox has no label for screen readers.",
+   "proof": "Repeated in the app: activeElement was BODY after opening, and .cm-content had no aria-label or aria-labelledby.",
+   "where": "src/wiki/plugins/tiddly-org/org-editor.ts (render)",
+   "fix": "Focus the view after mounting (not when a new draft's title field should keep focus) and add contentAttributes aria-label 'Org source'.",
+   "group": "org-source-editor",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/design-2-editor-not-focused.png"
+  },
+  {
+   "title": "The focused Org editor is invisible in dark theme",
+   "kind": "design",
+   "severity": "low",
+   "problem": "The only focus style is CodeMirror's dark dotted outline, which does not show on the dark card.",
+   "proof": "In the app the focused editor's outline computed to dotted 1px rgb(33,33,33). The dark screenshot shows no visible focus.",
+   "where": "src/wiki/template/tiddlers/$__plugins_tiddly-org_styles.tid",
+   "fix": "div.tiddly-org-source .cm-editor.cm-focused { outline: 2px solid var(--ring); outline-offset: 1px; }",
+   "group": "org-source-editor",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/design-2-dark-editor-no-focus.png"
+  },
+  {
+   "title": "Nothing tells the user the keys that fold and move headings",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Tab folds and Alt+arrows move or re-level headings, but neither the editor nor the docs page says so.",
+   "proof": "Read the keymap in org-editor.ts and the whole of tiddly-org.md: no mention of these keys. The screenshot shows only '...' after folding.",
+   "where": "src/wiki/plugins/tiddly-org/org-editor.ts; web/docs/reference/plugins/tiddly-org.md",
+   "fix": "Add one muted line under the editor ('Tab folds a heading. Alt+Up/Down moves it. Alt+Left/Right changes its level.') and the same in the docs.",
+   "group": "org-source-editor",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "results/org/shots/ux-2-outline-keys.png"
+  },
+  {
+   "title": "There is no visible way to create an Org note",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "With Org-mode on, New... has no Org item. The user has to know to set the Type field to text/x-org.",
+   "proof": "Opened the New menu screenshot: Note, Journal entry, Event, Zettel, Drawing, Dashboard only. The docs page names no way to create one.",
+   "where": "New menu registration; src/wiki/plugins/tiddly-org",
+   "fix": "Add a New... item shown only with the plugin on: 'Org note', 'An outline with tasks, saved as an .org file', creating a text/x-org note and opening its editor.",
+   "group": "org-new-note",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "results/org/shots/ux-2-new-menu.png"
+  },
+  {
+   "title": "An .org note's menu has both 'Edit' and 'Edit Org source' for the same action",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Both send tm-edit-tiddler and open the Org editor, which breaks the house rule of one name per action. The button was added on purpose and has a test, so removing it is the owner's call.",
+   "proof": "In the app the More menu listed 'Edit this tiddler' and 'Edit Org source'; the button's source sends the same message as Edit.",
+   "where": "src/wiki/template/tiddlers/$__plugins_tiddly-org_ui_ButtonEditSource.tid",
+   "fix": "Remove the button, its line in toolbar-buttons.multids and its test case.",
+   "group": "org-menu-and-picker",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "results/org/shots/ux-2-org-menu.png"
+  },
+  {
+   "title": "The /schedule and /deadline date box does not say which date it sets",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Both commands open the same date field with Set and Clear; the name exists only as an aria-label and the typed command is already removed.",
+   "proof": "Code: openDatePicker sets aria-label only and appends input, Set, Clear. The screenshot shows no label.",
+   "where": "src/wiki/plugins/tiddly-editor/org-commands.ts (openDatePicker)",
+   "fix": "Add a visible label 'Deadline' or 'Scheduled for' before the input.",
+   "group": "org-menu-and-picker",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/ux-2-picker-390.png"
+  },
+  {
+   "title": "Text typed in 'Edit Org source' is lost on reload or leaving, with no warning",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "The editor writes only to a draft, and drafts are never saved to disk. Skipping drafts is deliberate for every note type, but this editor is the only way to change an Org note's body, and nothing warns you.",
+   "proof": "Repeated (b.mjs/a.mjs): opened the editor, typed a line, ran the leave-wiki save and reloaded. The file was unchanged, no draft remained and there was no beforeunload prompt. The native window close was not run.",
+   "where": "src/wiki/plugins/tiddly-org/org-editor.ts (updateListener); src/wiki/template-src/tauri-syncadaptor.ts saveTiddler (skips drafts); src/wiki/template-src/leave-wiki.ts",
+   "fix": "Make leaving refuse, with a 'Close anyway' choice, while a text/x-org draft differs from its note; or have the Org editor save the note itself as it changes.",
+   "alternative": "Add only a beforeunload and leave-wiki warning for every differing draft of any type.",
+   "group": "org-editor",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "results/org/shots/chaos-3-draft-before-reload.png"
+  },
+  {
+   "title": "A tag typed into #+FILETAGS does not show, and the next tag change deletes it from the file",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "After a body save the wiki keeps the old tags field. The next tag change rewrites FILETAGS from that stale list. It shares a cause with the listed #+TITLE and second-field-change items, but it loses a tag through a different path.",
+   "proof": "Repeated (b.mjs): added :urgent: in the source and confirmed. The note's tags stayed 'garden home'. Adding tag 'later' then wrote ':garden:home:later:', and 'urgent' was gone.",
+   "where": "src-tauri/src/app_core/org/store.rs write_org_tiddler / keep_store_fields; src/wiki/template-src/tauri-syncadaptor.ts save callback",
+   "fix": "Return the title and tags derived from the saved file to the wiki after an .org save, so the fields are never older than the text. Do this in the same change as the listed second-field-change fix if possible.",
+   "group": "org-file-fields",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/ux-3-filetags.png"
+  },
+  {
+   "title": "After one edit and a restart, a note from a .org file without #+DATE takes today as its creation date",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "'created' falls back to the file's modification time on every read, so editing the note moves it in Journal and in newest-created sorting.",
+   "proof": "Repeated (b.mjs): file dated 14 March showed created 20260314100000000 before and after the edit, then 20261226163554452 after reopening.",
+   "where": "src-tauri/src/app_core/org/store.rs read_org_file",
+   "fix": "Before the first write to a file with neither #+DATE nor :CREATED:, add '#+DATE:' from the created value held in memory.",
+   "alternative": "Keep the created date outside the file, so user files get no extra line.",
+   "group": "org-file-fields",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "results/org/shots/chaos-3-journal-date-moves.png"
+  },
+  {
+   "title": "Backspace after a folded heading deletes hidden text",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "At the end of a folded line, Backspace removes characters from the hidden subtree. The Delete key path at the same place was reported but I did not rerun it.",
+   "proof": "Repeated (b.mjs): folded '* Groceries', pressed End then Backspace four times. The draft lost '4711' from the hidden line 'alarm code is 4711'.",
+   "where": "src/wiki/plugins/tiddly-org/org-editor.ts (codeFolding and keymap)",
+   "fix": "When Backspace or Delete would change folded text, unfold that range and do nothing else.",
+   "group": "org-editor",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/chaos-3-folded-backspace.png"
+  },
+  {
+   "title": "Inline footnote text does not show",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "'[fn:: text]' and '[fn:n1:text]' render only the mark, so the words are invisible when reading.",
+   "proof": "Repeated in the app: the anonymous footnote renders an empty <sup>, and 'Ask for Ana' appears nowhere. orga keeps the text as a child of footnote.reference.",
+   "where": "src/wiki/plugins/tiddly-org/org-parser.ts case footnote.reference",
+   "fix": "Render the reference node's text children after the mark.",
+   "group": "org-render",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/chaos-3-results-footnote.png"
+  },
+  {
+   "title": "Code results and ': ' lines run together into one paragraph",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "Fixed-width lines, the way Emacs writes #+RESULTS, show with their colons and lose line breaks and column spacing.",
+   "proof": "Repeated in the app: the lines render inside one <p>. orga parses them as plain paragraph text.",
+   "where": "src/wiki/plugins/tiddly-org/org-parser.ts Converter.block (paragraph)",
+   "fix": "Group lines matching /^\\s*:( |$)/, strip the prefix and render them as <pre class=\"tiddly-org-example\">.",
+   "group": "org-render",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/chaos-3-results-footnote.png"
+  },
+  {
+   "title": "A list set to start at 5 is numbered 1 and shows '[@5]'",
+   "kind": "markdown",
+   "severity": "low",
+   "problem": "The Org list counter cookie is printed as text.",
+   "proof": "Repeated in the app: the output is <ol><li>[@5] fifth</li><li>sixth</li></ol>.",
+   "where": "src/wiki/plugins/tiddly-org/org-parser.ts list / listItem",
+   "fix": "Strip a leading [@N] and set start or value on the list.",
+   "group": "org-render",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/chaos-3-list-counter.png"
+  },
+  {
+   "title": "Heading levels 3 to 5 look the same, at body-text size",
+   "kind": "design",
+   "severity": "low",
+   "problem": "Only h1 to h3 are styled and h3 is 1rem, so outline depth cannot be read.",
+   "proof": "Settled in the styles tiddler (h3 1rem, no h4-h6 rules) and the screenshot.",
+   "where": "src/wiki/template/tiddlers/$__plugins_tiddly-org_styles.tid",
+   "fix": "Raise h1 to h3 and give h4 to h6 an indent or muted colour.",
+   "group": "org-render",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/design-3-levels.png"
+  },
+  {
+   "title": "Only the first #+FILETAGS line of a file counts",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "Org combines all FILETAGS lines; the app reads only the first.",
+   "proof": "Repeated (a.mjs): a file with ':garden:home:' and a second ':spring:' line had tags 'garden home'.",
+   "where": "src-tauri/src/app_core/org/store.rs derive_fields (doc.keyword)",
+   "fix": "Collect tags from every FILETAGS line; on a tag edit write the first and remove the others.",
+   "group": "org-file-fields",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "'Quote into note' from a PDF writes TiddlyWiki code into an Org note",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The note shows a {{...||...}} string instead of the quoted words, and Emacs cannot read it.",
+   "proof": "Settled in code: appendQuote uses quoteMarkup whatever the note's type, and the Org parser does not transclude. The screenshot shows the raw string.",
+   "where": "src/wiki/plugins/tiddly-pdf/index.tsx near line 165",
+   "fix": "For text/x-org append a #+BEGIN_QUOTE block with the highlighted text and a link.",
+   "group": "org-pdf-quote",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "results/org/shots/chaos-3-pdf-quote-org.png"
+  },
+  {
+   "title": "Existing .org files cannot be imported",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "Dropping a .org file is refused. Only files already in <wiki>/tiddlers/ appear, and the Org docs page does not say so.",
+   "proof": "Settled in code: IMPORTABLE_EXTENSIONS has no .org, and the drop texts omit it. The screenshot shows the refusal toast. The docs page is an API page with no word on files.",
+   "where": "src/wiki-import.ts; src/TiddlerImportDropzone.tsx; the import_tiddler_files command",
+   "fix": "Accept .org in the drop import, behind the same confirm dialog, and copy the file into tiddlers/.",
+   "alternative": "Only document where to put .org files.",
+   "group": "org-import",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "results/org/shots/ux-3-drop-org.png"
+  },
+  {
+   "title": "The /deadline and /schedule date box can open below the window",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The box is position:fixed, placed once at the caret with no edge clamp, and does not follow scrolling.",
+   "proof": "Settled in openDatePicker (top = coords.bottom + 6, no clamp or scroll handling). The screenshot shows it cut off at the bottom edge.",
+   "where": "src/wiki/plugins/tiddly-editor/org-commands.ts openDatePicker",
+   "fix": "Flip or clamp it inside the window and close or move it on scroll, or use a Popover.",
+   "group": "org-touch",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/design-3-picker-scrolled.png"
+  },
+  {
+   "title": "On touch screens the task state and priority buttons are far below normal button size",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The chips on the note and the Agenda rows are about 20 px high, and a missed tap changes state.",
+   "proof": "Settled in code (chip height 1.375rem, Agenda buttons py-0.5 with no coarse-pointer size). The screenshot matches; the 44x19 px measurement is the walker's.",
+   "where": "styles.tid chip rule; src/wiki/plugins/tiddly-org/agenda-ui.tsx EntryRow; org-commands.ts picker",
+   "fix": "Under pointer: coarse give chips, Agenda buttons and the date box controls the normal control height.",
+   "group": "org-touch",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/design-3-touch-agenda-light.png"
+  },
+  {
+   "title": "After midnight the Agenda and Today tile still show yesterday as today",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "They recompute only when the wiki changes, so an idle window keeps the old day.",
+   "proof": "Settled in code: useWikiVersion listens only for wiki changes. The screenshot with a controlled clock still heads 'Today' on Dec 26.",
+   "where": "src/wiki/plugins/tiddly-org/agenda-ui.tsx useWikiVersion; today-tile.tsx",
+   "fix": "Also re-render when the local date changes (timer and window focus), and move the anchor with it.",
+   "group": "org-agenda",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/chaos-3-after-midnight.png"
+  },
+  {
+   "title": "An empty week says 'Nothing scheduled' and asks for dates although dated tasks exist",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The text for an empty range is the same as for a wiki with no tasks.",
+   "proof": "Settled in code: the message depends only on the shown days being empty. Screenshot agrees.",
+   "where": "src/wiki/plugins/tiddly-org/agenda-ui.tsx (empty)",
+   "fix": "Say 'Nothing in this week' or 'on this day' when items exist; keep the how-to for none.",
+   "group": "org-agenda",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/ux-3-agenda-nothing-scheduled.png"
+  },
+  {
+   "title": "Finishing a task from the Agenda with the keyboard drops focus to the top",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The focused row is removed and focus falls to the body.",
+   "proof": "Settled in code: the row is filtered out on DONE and nothing moves focus. Not rerun in the browser.",
+   "where": "src/wiki/plugins/tiddly-org/agenda-ui.tsx EntryRow / cycleState",
+   "fix": "Move focus to the next row's state button, or to Today if none.",
+   "group": "org-agenda",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "On a phone the Agenda cuts task names to a few words",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "A fixed 112 px label column plus chips leaves little room, and the title is truncated.",
+   "proof": "Settled in code (w-28 label, truncate title); the screenshot shows 'Renew the car insu...'.",
+   "where": "src/wiki/plugins/tiddly-org/agenda-ui.tsx EntryRow",
+   "fix": "Below sm, wrap the title onto its own full-width line.",
+   "group": "org-agenda",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/ux-3-390-agenda.png"
+  },
+  {
+   "title": "Org notes preview as raw '#+TITLE ... * TODO' syntax in Inbox, Home and Backlinks",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Previews do not strip Org markup. The listed plain-words preview fix does not cover Org syntax.",
+   "proof": "Settled in code: the excerpt functions and build_backlink_snippet have no Org handling. The Inbox screenshot shows it.",
+   "where": "tiddly-inbox/index.ts excerpt; tiddly-dashboard/index.ts excerpt; src-tauri/src/graph.rs build_backlink_snippet",
+   "fix": "In the shared plain-snippet helper drop keyword lines, drawers, planning lines, stars, TODO words, priorities and tags, and show link labels.",
+   "group": "org-previews",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/ux-3-org-preview-raw.png"
+  },
+  {
+   "title": "The Run confirm box can hide commands below the visible area",
+   "kind": "security",
+   "severity": "medium",
+   "problem": "The code box is 256 px high and scrolls with no line count or 'more below' sign, so blank lines can push commands out of sight before Run once or Trust.",
+   "proof": "Settled in code (max-h-64 overflow-auto); the screenshot shows one echo line and empty space. WebKit not checked.",
+   "where": "src/wiki/plugins/tiddly-org/babel-ui.tsx",
+   "fix": "Show the line count and 'More code below' when it overflows, and enable the run buttons after the end has been seen.",
+   "group": "org-run-dialog",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "results/org/shots/tech-3-run-dialog-hides-code.png"
+  },
+  {
+   "title": "A python block imports files from the wiki folder that the confirm box never shows",
+   "kind": "security",
+   "severity": "low",
+   "problem": "Code is read from stdin with the wiki folder as working directory, so a json.py there is used by 'import json'. Trust covers only the block's text. The dialog does name the working folder.",
+   "proof": "Settled in code (python3 - with current_dir set to the wiki root), which is standard Python import behaviour. Screenshot shows only the two lines.",
+   "where": "src-tauri/src/babel.rs run",
+   "fix": "Set PYTHONSAFEPATH=1 (Python 3.11+). This also stops intended imports of helper files from the folder.",
+   "alternative": "Say in the dialog that files in the working folder can be loaded.",
+   "group": "org-run-dialog",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "results/org/shots/tech-3-python-loads-wiki-file.png"
+  },
+  {
+   "title": "After the Run dialog the keyboard loses its place",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The dialog is opened from code and the Run button is disabled meanwhile, so focus does not return to it.",
+   "proof": "Code shows no focus restore in confirmRun; the body-focus measurement is the walker's and I did not rerun it.",
+   "where": "src/wiki/plugins/tiddly-org/babel-ui.tsx confirmRun",
+   "fix": "Remember the invoking button and focus it after the run.",
+   "group": "org-run-dialog",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "Coloured command output leaves escape codes in the note",
+   "kind": "markdown",
+   "severity": "low",
+   "problem": "ANSI sequences are written into the results block as junk characters.",
+   "proof": "Settled in formatOutput, which strips nothing; the screenshot shows the glyphs.",
+   "where": "src/wiki/plugins/tiddly-org/babel-runner.ts formatOutput",
+   "fix": "Strip ANSI escape sequences before writing results.",
+   "group": "org-run-dialog",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/tech-3-colour-codes-in-results.png"
+  },
+  {
+   "title": "A running code block cannot be stopped",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The button is disabled while running, and ':timeout' allows up to 5 minutes.",
+   "proof": "Settled in code: no cancel command exists. Screenshot shows 'Running...'.",
+   "where": "src/wiki/plugins/tiddly-org/babel.ts; tiddly-editor/babel-codeblock-view.tsx; src-tauri/src/babel.rs",
+   "fix": "Add a Stop button and a babel_cancel command that kills the process group.",
+   "group": "org-run-controls",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "results/org/shots/ux-3-run-no-stop.png"
+  },
+  {
+   "title": "'Trust this block' cannot be undone",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "No setting or command lists or removes trusted blocks.",
+   "proof": "Settled in code: lib.rs has trust check and grant only. Screenshot shows only the on/off switch.",
+   "where": "src/BabelSettingsSection.tsx; src-tauri/src/babel_trust.rs",
+   "fix": "Add 'Forget trusted code blocks' under the switch.",
+   "group": "org-run-controls",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "results/org/shots/ux-3-trust-no-revoke.png"
+  },
+  {
+   "title": "The language and options boxes of a code block show no focus",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Both inputs use outline-none with no focus-visible style, so only the caret marks focus.",
+   "proof": "Settled in code; the screenshot shows only a caret.",
+   "where": "src/wiki/plugins/tiddly-editor/babel-codeblock-view.tsx inputs",
+   "fix": "Add the standard focus-visible ring.",
+   "group": "org-run-controls",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/design-3-args-focused.png"
+  },
+  {
+   "title": "A very large repeat number freezes the app or writes 'NaN-NaN-NaN' as the date",
+   "kind": "crash",
+   "severity": "low",
+   "problem": "The shifted date is invalid: '+' writes NaN and '++' loops forever. Only hand-edited or imported text would hold such a value.",
+   "proof": "Settled in advanceTimestamp: 999999999 days exceeds the Date range and isFuture(Invalid Date) is always false. Not rerun.",
+   "where": "src/wiki/plugins/tiddly-org/org-core.ts REPEATER_RE / advanceTimestamp",
+   "fix": "Limit the number to 4 digits and return null for an invalid date. Fix with the listed zero-repeat freeze.",
+   "group": "org-repeat",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "A deadline row in the Calendar says 'Overdue' twice",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "A red 'Overdue' badge sits next to 'Overdue by 3 d.'.",
+   "proof": "Settled in calendar.tsx (badge plus reminderWhen) and the screenshot.",
+   "where": "src/wiki/plugins/tiddly-calendar/calendar.tsx around line 481",
+   "fix": "For deadlines show one badge holding the reminderWhen text.",
+   "group": "org-calendar-row",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/design-3-calendar.png"
+  },
+  {
+   "title": "While editing, the top bar names the note \"Draft of 'Trip plan' by local\"",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The shell shows the draft tiddler's internal title. It applies to any draft, and Org editing always uses one.",
+   "proof": "Seen in the opened screenshot; not rerun.",
+   "where": "shell top bar title",
+   "fix": "When the open tiddler has draft.of, show draft.title.",
+   "group": "org-editor",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "results/org/shots/chaos-3-draft-before-reload.png"
+  }
+ ],
+ "unconfirmed": [
+  {
+   "agent": "hunt:chaos:4",
+   "status": "UNCONFIRMED",
+   "title": "I tick a task off in my outline, and it still shows as TODO and due in the Agenda",
+   "kind": "broken",
+   "severity": "medium",
+   "steps": "1. Make outline pages 'Buy paint' and 'Fix gate', each with todo: TODO and a deadline of tomorrow or the day after. 2. Open the outline note and tick both checkboxes. 3. Open the Agenda.",
+   "evidence": "After ticking, both notes hold outline-done: yes and still todo: TODO. The outline shows both struck through, but the Agenda lists both as TODO under Today ('In 1 d.', 'In 2 d.') and 'Buy paint' again as 'Deadline' on Sunday. No closed date is written and no repeat would advance. The docs say a task state change also updates the outline flag; the reverse direction does not exist.",
+   "where": "src/wiki/plugins/tiddly-bullets/bullets-core.ts:358",
+   "fix": "When the done flag changes on a page that has a `todo` field, apply nextTodoPatch(fields, seq, now, ticked ? seq.done[0] : seq.active[0]) along with outline-done, so closed and repeats are handled too.",
+   "screenshot": "results/org/shots/chaos-4-outline-ticked-agenda.png"
+  },
+  {
+   "agent": "hunt:chaos:4",
+   "status": "UNCONFIRMED",
+   "title": "A field I add to an Org note with a space in its name is gone after a restart",
+   "kind": "data_loss",
+   "severity": "medium",
+   "steps": "1. Open an .org note and choose Edit Org source. 2. Under 'Add a new field' enter name 'due date', value 'friday', press add, then confirm. 3. Restart the app (reload the folder).",
+   "evidence": "Before the restart the note has 'due date': friday and the file gets ':DUE DATE: friday' in its drawer. After the restart the field is undefined. The writer emits a key with a space, and the reader drops any key with whitespace. The line stays in the file as printed text.",
+   "where": "src-tauri/src/app_core/org/store.rs:227 (writer), src-tauri/src/app_core/org/mod.rs:272 (reader)",
+   "fix": "Encode the space in the drawer key and decode it on read (Emacs property names cannot contain spaces), or refuse such a field name for text/x-org with a message. Do not write a key that parse_property rejects.",
+   "screenshot": "results/org/shots/chaos-4-field-with-space-lost.png"
+  },
+  {
+   "agent": "hunt:chaos:4",
+   "status": "UNCONFIRMED",
+   "title": "An example inside my .org file becomes the note's name and tags, and a tag change rewrites the example",
+   "kind": "data_loss",
+   "severity": "medium",
+   "steps": "1. Put a file in tiddlers/ with no real #+TITLE and, before the first heading, '#+BEGIN_EXAMPLE', '#+TITLE: Put your title here', '#+FILETAGS: :yourtag:', '#+END_EXAMPLE'. 2. Open the wiki. 3. Add the tag 'work' to that note.",
+   "evidence": "The note is listed as 'Put your title here' with tag 'yourtag'. After the tag change the file reads '#+FILETAGS: :yourtag:work:' inside the BEGIN_EXAMPLE block; the text the user wrote as an example was edited.",
+   "where": "src-tauri/src/app_core/org/mod.rs:445",
+   "fix": "When collecting file keywords (and the #+TODO lines), skip lines between #+BEGIN_x and the matching #+END_x.",
+   "screenshot": "results/org/shots/chaos-4-example-block-title.png"
+  },
+  {
+   "agent": "hunt:chaos:4",
+   "status": "UNCONFIRMED",
+   "title": "On a journal day I have not written yet, /todo and /deadline delete what I typed and do nothing",
+   "kind": "broken",
+   "severity": "medium",
+   "steps": "1. Open Journal and click a missed day in the month calendar. 2. In the empty entry type /deadline, press Enter, then press Set. (Same with /todo.)",
+   "evidence": "The slash text disappears, the date box opens, Set closes it, and no tiddler 2026-12-22 exists afterwards (getTiddler returns null). The entry is empty, the day still reads 'Missed', there is no error and no console problem.",
+   "where": "src/wiki/plugins/tiddly-editor/org-commands.ts:48",
+   "fix": "In runOrgCommand, when the tiddler does not exist yet, create it the same way the editor's first write of an unwritten note does (title, journal tag and type from $:/temp/tiddly-editor/unwritten/<title>), then apply the patch.",
+   "screenshot": "results/org/shots/chaos-4-blankday-picker.png"
+  },
+  {
+   "agent": "hunt:chaos:4",
+   "status": "UNCONFIRMED",
+   "title": "A repeating task I missed does not look overdue on the days it repeats",
+   "kind": "broken",
+   "severity": "medium",
+   "steps": "1. Make 'Pay rent weekly' with todo TODO and deadline = 14 days ago '+1w', 'Water plants' scheduled 10 days ago '+1d', and a one-off deadline 14 days ago. 2. Open the Agenda.",
+   "evidence": "Today shows '14 d. ago' for the one-off bill only. The weekly rent, two payments behind, reads just 'Deadline' (due today), and the daily task reads 'Scheduled' although 10 days were never done. On a day that is not a repeat day the same weekly task would be reported as overdue.",
+   "where": "src/wiki/plugins/tiddly-org/agenda-core.ts:86",
+   "fix": "Skip the overdue entry only when the base date itself is today (`ts.date === opts.today`), not when any repeat falls today. If ts.date < today, add the '-overdue' entry, as Org does, and drop the duplicate on-date row for that task.",
+   "screenshot": "results/org/shots/chaos-4-missed-repeat-not-overdue.png"
+  },
+  {
+   "agent": "hunt:chaos:4",
+   "status": "UNCONFIRMED",
+   "title": "'Clear task' on a finished outline item leaves it ticked and struck through",
+   "kind": "broken",
+   "severity": "low",
+   "steps": "1. Take an outline item with todo DONE and outline-done yes. 2. Open its page, press Ctrl+K, run 'Clear task'. 3. Open the outline.",
+   "evidence": "todo and closed are removed, outline-done: yes stays. The outline still shows the item ticked and struck through, and effectiveTodo still reads it as DONE. 'Set task state… > None' does clear the flag.",
+   "where": "src/wiki/plugins/tiddly-org/org-commands.ts:71",
+   "fix": "In clearTaskPatch, also remove outline-done when the tiddler has it.",
+   "screenshot": "results/org/shots/chaos-4-cleared-still-ticked.png"
+  },
+  {
+   "agent": "hunt:chaos:4",
+   "status": "UNCONFIRMED",
+   "title": "The bin icon in Org edit mode deletes the note for good, not to Trash",
+   "kind": "ux",
+   "severity": "low",
+   "steps": "1. Open an .org note, choose Edit Org source. 2. Press the bin icon next to the confirm tick, then 'Delete note'.",
+   "evidence": "The .org file is removed from disk, the note is gone, and $:/TiddlyTrash holds only the older item. The dialog says it does not go to Trash, but the note menu's delete for the same note does use Trash, and Org notes are edited in this view.",
+   "where": "src/wiki/template/tiddlers/$__plugins_tiddly-org_EditTemplateBody.tid:1 (Org notes use the core edit toolbar)",
+   "fix": "In the edit toolbar, hide the core Delete button for text/x-org drafts, or make it run action-movetotrash on draft.of.",
+   "screenshot": "results/org/shots/chaos-4-edit-delete-confirm.png"
+  },
+  {
+   "agent": "hunt:ux:4",
+   "status": "UNCONFIRMED",
+   "title": "Searching 'todo', 'due' or 'agenda' finds nothing, and there is no command to open the Agenda",
+   "kind": "ux",
+   "severity": "medium",
+   "steps": "Org-mode on. Open any note, press Ctrl+K (the box says 'Search, jump, or run a command'). Type todo, then to do, done, due, date, agenda, org, one at a time. The user asks: 'Where are my tasks, and how do I make this one a to-do?'",
+   "evidence": "'todo', 'done', 'due', 'date' and 'org' gave no command ('todo' shows 'No results found.'). 'agenda' returned only the note 'Team sync', whose text contains 'Weekly agenda'. 'board' offered 'New dashboard'. 'task' does find 'Set task state…' and 'Clear task'. No Org command opens the Agenda or the Board, and the sidebar has no entry for them; they are a tab inside Calendar.",
+   "where": "src/wiki/plugins/tiddly-cmdk/index.tsx:152 (matches the label only); src/wiki/plugins/tiddly-org/index.ts:153",
+   "fix": "Add keywords?: string[] to PaletteCommand and match it next to the label ('todo to do done' on Set task state, 'due date' on Set deadline and Schedule). Register two commands with scope 'app': 'Open agenda' and 'Open task board'.",
+   "screenshot": "results/org/shots/ux-4-palette-todo.png"
+  },
+  {
+   "agent": "hunt:ux:4",
+   "status": "UNCONFIRMED",
+   "title": "'Cycle priority' on a note that is not a task seems to do nothing, but it writes a priority",
+   "kind": "ux",
+   "severity": "medium",
+   "steps": "Open a note with no task state. Ctrl+K, choose 'Cycle priority'. Look at the note. The user asks: 'Did that work?' The same palette also offers 'Clear task' on this note.",
+   "evidence": "The note's fields gained priority: 'A'. The toolbar showed no chip (its text was empty) and no status or alert appeared. The '#A' chip is drawn only when the note has a todo field, so each further run changes A, B, C and none with nothing to see. 'Clear task' is offered although the note has no task.",
+   "where": "src/wiki/template/tiddlers/$__plugins_tiddly-org_ui_ButtonTodo.tid (priority button inside has[todo]); src/wiki/plugins/tiddly-org/index.ts:161",
+   "fix": "Show the priority chip when the note has a priority field, with or without todo (change toolbar-when to match). Offer 'Clear task' only when the note has a task field.",
+   "screenshot": "results/org/shots/ux-4-priority-invisible.png"
+  },
+  {
+   "agent": "hunt:ux:4",
+   "status": "UNCONFIRMED",
+   "title": "The Agenda can open with today below the screen, and the 'Today' button does nothing",
+   "kind": "ux",
+   "severity": "medium",
+   "steps": "On a Saturday, have two open tasks scheduled on each day Monday to Friday and one today. At 390x844 open Calendar, then Agenda. Then press 'Today'. The user asks: 'Where is today?'",
+   "evidence": "Week view starts on Monday. The 'Today' heading is at y=850 and today's task at y=1189 in an 844 px window. After pressing 'Today' both positions are the same and scrollY is still 0, because the week already contains today.",
+   "where": "src/wiki/plugins/tiddly-org/agenda-ui.tsx:135 (onClick={() => setAnchor(today)})",
+   "fix": "Give today's <section> a ref and call scrollIntoView({block: 'start'}) when 'Today' is pressed and when the Agenda first mounts with today below the window.",
+   "screenshot": "results/org/shots/ux-4-today-below-fold.png"
+  },
+  {
+   "agent": "hunt:ux:4",
+   "status": "UNCONFIRMED",
+   "title": "A look at the Board throws away the week I had paged to",
+   "kind": "ux",
+   "severity": "low",
+   "steps": "Schedule a task 21 days ahead. Calendar, Agenda, press Next three times, press Board, press Agenda. The user asks: 'Where did my week go?'",
+   "evidence": "Before: the week of Monday Jan 11 with 1 entry. After Board and back: the week of Monday Dec 21 with 0 entries and 'Nothing scheduled.' Day or Week is also local to AgendaPage, so by the code it resets too.",
+   "where": "src/wiki/plugins/tiddly-org/agenda-ui.tsx:103-104; todo-board-ui.tsx:81",
+   "fix": "Move the span and anchor useState up into AgendaTab and pass them to AgendaPage as props.",
+   "screenshot": "results/org/shots/ux-4-week-lost.png"
+  },
+  {
+   "agent": "hunt:ux:4",
+   "status": "UNCONFIRMED",
+   "title": "A bare '[1/3]' box appears beside the title of a checklist note",
+   "kind": "ux",
+   "severity": "low",
+   "steps": "Org-mode on. Open a Markdown note with three checkboxes, one of them ticked. The user asks: 'What is [1/3], and why does a click do nothing?'",
+   "evidence": "The toolbar shows '[1/3]' in a dashed box beside the ... button. It is a span with an empty title and no aria-label, so there is no tooltip. The description 'Shows how many tasks in this note are done' is only in the wikitext definition.",
+   "where": "src/wiki/plugins/tiddly-org/index.ts:193-197 (OrgCookieWidget span); $__plugins_tiddly-org_styles.tid:22-27",
+   "fix": "Set span.title and aria-label to '1 of 3 tasks done', show '1/3 done', and use a solid border or none instead of the dashed one.",
+   "screenshot": "results/org/shots/ux-4-progress-chip.png"
+  },
+  {
+   "agent": "hunt:ux:4",
+   "status": "UNCONFIRMED",
+   "title": "The same task actions have different names in '/', Ctrl+K, the note menu and the date box",
+   "kind": "ux",
+   "severity": "low",
+   "steps": "In a Markdown note type / and look for the task items; open Ctrl+K; open the note's ... menu; open the /deadline box and then 'Set deadline…' on a note that has one. The user asks: 'Is this the same thing? Is TODO the same as Task List?'",
+   "evidence": "'/' offers 'TODO', 'Schedule', 'Deadline', 'Priority' (next to 'Task List', which makes checkboxes). Ctrl+K offers 'Set task state…', 'Schedule…', 'Set deadline…', 'Cycle priority'. The note menu says 'Cycle task state'. Removing a date is 'Clear' in the '/' box and 'Remove' in Ctrl+K, while 'Clear task' removes everything.",
+   "where": "src/wiki/plugins/tiddly-editor/org-commands.ts:110-113 and :85; src/wiki/plugins/tiddly-org/org-commands.ts (\"Remove\")",
+   "fix": "Use in the '/' menu: 'Make this note a TODO', 'Schedule…', 'Set deadline…', 'Cycle priority'. Name both removals 'Remove date'.",
+   "screenshot": "results/org/shots/ux-4-command-names-slash.png"
+  },
+  {
+   "agent": "hunt:ux:4",
+   "status": "UNCONFIRMED",
+   "title": "Pressing the state chip past CANCELLED with the keyboard drops focus to the top of the page",
+   "kind": "ux",
+   "severity": "low",
+   "steps": "Open a TODO note, Tab or focus the 'TODO' chip beside the title, press Enter five times. The user asks: 'Where am I now?'",
+   "evidence": "Focus stayed on 'Cycle task state' for NEXT, WAIT, DONE and CANCELLED. The fifth press removed the state, the chips disappeared and document.activeElement was BODY. A further Enter did nothing. This is the note toolbar, not the Agenda.",
+   "where": "src/wiki/template/tiddlers/$__plugins_tiddly-org_ui_ButtonTodo.tid",
+   "fix": "Keep one button in place for both states (only its label changes), or after the last step focus the note's 'more' button.",
+   "screenshot": "none"
+  },
+  {
+   "agent": "hunt:ux:4",
+   "status": "UNCONFIRMED",
+   "title": "The Events/Agenda, Agenda/Board and Day/Week tabs do not tell a screen reader which one is on",
+   "kind": "ux",
+   "severity": "low",
+   "steps": "Open Calendar, Agenda, and inspect the tab buttons or read them with a screen reader. The user asks: 'Which view am I in?'",
+   "evidence": "The page has no element with role=tab, and TabsTrigger sets no aria-selected or aria-pressed; the selected tab is shown only by an underline and text colour. The component is shared, so the Calendar's own tabs have the same gap.",
+   "where": "src/wiki/plugins/components/ui/tabs.tsx:13-27",
+   "fix": "Add aria-pressed={!!active} to the button in TabsTrigger.",
+   "screenshot": "none"
+  }
+ ],
+ "dropped": [
+  {
+   "title": "To tick off a task I must click through every state",
+   "why": "Cycling is the intended Org behaviour and the chip's tooltip says so; a state menu is a design change. The missing feedback and Undo is kept."
+  },
+  {
+   "title": "Overdue scheduled items look calm",
+   "why": "Colouring only deadlines red is a deliberate distinction."
+  },
+  {
+   "title": "I cannot click TODO or a checkbox in an .org view",
+   "why": "The view is read-only by design with 'Edit Org source'; editing from the view is a new feature. The tiny title is kept."
+  },
+  {
+   "title": "Board cards cannot be moved with the keyboard",
+   "why": "Wrong in part: the card title opens the note, where the state chip and 'Set task state' in the command menu work by keyboard."
+  },
+  {
+   "title": "Three rows of tabs, two called Agenda",
+   "why": "Layout preference; nothing fails."
+  },
+  {
+   "title": "A task with no priority shows '#-'",
+   "why": "Taste; it is the button that sets the priority."
+  },
+  {
+   "title": "State chips have no hover or press response",
+   "why": "Visual polish, not a defect seen in use."
+  },
+  {
+   "title": "The Today tile cuts long task names",
+   "why": "Ordinary truncation with the full name in the tooltip; layout preference."
+  },
+  {
+   "title": "The Run dialog highlights 'Trust this block' and says 'Tiddler'",
+   "why": "Button emphasis is taste; the word is a one-line copy nit that did not merit its own finding."
+  },
+  {
+   "title": "Settings card and docs page do not say how to start",
+   "why": "known.md already records that plugins have API pages rather than user guides; the card wording is taste."
+  },
+  {
+   "title": "Org users with the plugin off still load 1.26 MB of code",
+   "why": "Built-in packs are compiled in by design, and the suspected duplicate React was not checked."
+  },
+  {
+   "title": "Accept weekday names in the date command",
+   "why": "A new feature; only the missing hint is kept."
+  },
+  {
+   "title": "Markdown export of .org contains Pandoc-only syntax",
+   "why": "Already covered by the planned GitHub Markdown export work in known.md; the lost task data is kept."
+  },
+  {
+   "title": "Duplicate reports (.org tasks missing from agenda x3, id links x2, grey bars x2, Board on phone x2, no dates on note x2, picker x2, Mark-done/vanish x3, drawer state x2, plugin-off deadlines x3, plugin-off view x2)",
+   "why": "Merged into one finding each."
+  },
+  {
+   "title": "Two .org files with the same #+TITLE: only one shows",
+   "why": "Repeated with the Rust core, but it is the same title-collision line that known.md already covers ('two files with one title silently load whichever the walk returns last')."
+  },
+  {
+   "title": "A button hidden in a shared .org file deletes every note",
+   "why": "Not a new capability: a wikitext or Markdown note from the same folder can already carry the same widget, and per-note 'macros' is a documented feature. The quote-escaping route is the same file author."
+  },
+  {
+   "title": "Progress marks and macros in a normal note / progress cookie never fills (two reports)",
+   "why": "Merged into one finding about normal notes."
+  },
+  {
+   "title": "#+MACRO lines do nothing / .org cookies and macros do nothing (two reports)",
+   "why": "Merged into one finding about .org notes."
+  },
+  {
+   "title": "After 'Edit Org source' the cursor is not in the text / cursor not in editor (two reports)",
+   "why": "Merged into one focus finding."
+  },
+  {
+   "title": "An Org note has two edit commands (second report)",
+   "why": "Duplicate, merged."
+  },
+  {
+   "title": "Tab jumps out of the Org editor unless on a heading",
+   "why": "Repeated, but not trapping Tab is CodeMirror's deliberate keyboard-accessibility default. The missing accessible name is kept in the focus finding."
+  },
+  {
+   "title": "With custom task states the Board squeezes columns",
+   "why": "Same cause and same fix (column-board min width) as the listed 'On narrow screens the Board shows no task names'; that pull request should also cover wide screens with many states."
+  },
+  {
+   "title": "Schedule and task state lists do not show the current value",
+   "why": "An improvement rather than a defect; it overlaps the listed 'A task note does not show when it is scheduled, due or repeating'."
+  },
+  {
+   "title": "A run with no output adds an empty 'results' box",
+   "why": "Intended and matches Org, which writes an empty results block; the rest is taste."
+  },
+  {
+   "title": "Run button changes width and has no hover style",
+   "why": "Taste."
+  },
+  {
+   "title": "Dragging a Board card shows no target column",
+   "why": "Polish; the drop works."
+  },
+  {
+   "title": "Org checklists show a bullet and a checkbox",
+   "why": "Taste."
+  },
+  {
+   "title": "A note with very many code blocks takes seconds to show",
+   "why": "Only unrealistic sizes are slow (100 blocks cost 23 ms by the finder's own figures)."
+  },
+  {
+   "title": "A task command in Ctrl+K changes a different note from the one I am reading",
+   "why": "Intended: commands act on the top note, as the Inspector does (comment in tiddly-cmdk), and the group heading names it. The heading wording is already in known.md."
+  },
+  {
+   "title": "The note menu offers 'Cycle task state' to make a note a task",
+   "why": "Wording preference; 'task' is in the label and the action works."
+  },
+  {
+   "title": "Run is offered although code running is off",
+   "why": "Intended: the dialog says where the switch is and what it is called. A link to Settings would be a nicety."
+  },
+  {
+   "title": "The app runs a code block without trust if the caller skips the dialog",
+   "why": "Documented design (trust prompts are the caller's job), and known.md already records that an approved plugin can use every app command."
+  },
+  {
+   "title": "An empty code block seems to already say ':results output'",
+   "why": "A normal dimmed placeholder, visibly fainter than real text in the screenshot; taste."
+  },
+  {
+   "title": "Heading tags float away from their heading",
+   "why": "Right-aligned heading tags are a deliberate style (float: right), as in Org; taste."
+  },
+  {
+   "title": "Number columns in .org tables are left-aligned",
+   "why": "A styling preference and new feature; nothing is wrong or lost."
+  },
+  {
+   "title": "The open Board or Agenda redoes its work after every change",
+   "why": "About 26 ms at 1,000 tasks; only 10,000 tasks is noticeable, and the unbounded lists are already on the list."
+  },
+  {
+   "title": "After finishing a task from the Agenda, the keyboard loses its place (design report)",
+   "why": "Duplicate of the Agenda focus finding; the Run dialog half is kept separately."
+  }
+ ],
+ "notes": [
+  {
+   "agent": "hunt:chaos:1",
+   "good": "Opening and viewing .org files left them byte-identical. A tag-only edit kept CRLF and the rest of the file. A .org file in a sub folder with a denote name loads with the right title, tags and identifier. Planning lines, LOGBOOK with CLOCK, tables, checkboxes, footnotes and emphasis render well. [[Note]] links in Org files count in backlinks. Cycling state through the whole sequence on one field removes the drawer again. A javascript: link did not run. Monthly and leap-day repeaters roll over as org-core documents (31 Jan +1m gives 3 Mar).",
+   "unseen": "Chromium on Linux only: nothing on macOS/WebKit, phones or tiddly.app. Not run: two windows, Version history restore and document export of Org notes (the history dialog did not open in my script and I did not look into it), PDF, drawings, journal, dashboard tiles, semantic search, reminders and calendar deadline rows, Org macros, babel blocks. Daylight saving was not exercised with a DST time zone (the machine is UTC; date arithmetic is floating in code). Unsaved drafts did not survive a restart, but the same held for a wikitext note, so it is not listed as an Org finding. Scripts are in /tmp/qa-kit/out/org/chaos-1."
+  },
+  {
+   "agent": "hunt:ux:1",
+   "good": "The palette's state list is clear (TODO, NEXT, WAIT, DONE, CANCELLED, None). Its quick date choices (Today, Tomorrow, Next week) and +1w style input work. The Home Today tile shows today's work, and its 'Today >' link opens the Calendar Agenda tab. Day, Week, Today and arrow navigation in the agenda works, with visible focus rings and a sensible Tab order. The agenda list lays out well at 390 px, apart from cut long titles. Mod-Shift-T cycles the state, although nothing advertises it. In Org notes, drawers are collapsed and tables and planning lines are readable. The Org source editor keeps the source text, and Escape asks before it discards changes. The plugin switches off from Settings.",
+   "unseen": "Turning the plugin back on; dark theme; a large agenda and its speed; DST, month-end and leap-day behaviour; .org file round trips on disk; the tiddly.app web build; loading and error states; bullet outlines together with tasks; touch dragging; a screen reader; the in-app docs book icon (not opened, as it would reach the live site); actually running a code block. Screenshots are given as 'none' where I had no checked image for the finding. Smaller points seen but not listed: in the Org source editor, Tab on a non-heading line moves focus out of the editor; the agenda state button's accessible name is only the keyword, not the task; the task chips on a note are about 44 x 18 px at 390 px; the 'New...' menu has no way to make an Org note."
+  },
+  {
+   "agent": "hunt:design:1",
+   "good": "Light and dark themes both read well in the agenda, rendered notes, source editor, date picker and run dialog, all from the app tokens. Keyboard focus is visible on agenda chips and titles. The run dialog puts focus on Cancel and shows the interpreter, folder and code before anything runs. With code blocks off, Run explains how to turn them on. Rendered tables, links, checkboxes, planning stamps and collapsed drawers are tidy. The org source editor highlights headings and links with theme colours. The plugin adds no animations of its own, so there is nothing to fix for reduced motion in its own code. No page errors appeared in any run.",
+   "unseen": "Not run: the native Tauri/WebKit app, real touch, screen readers, tiddly.app web build, drag and drop on the board, a very large agenda, the real OS date-picker popup, the date picker at the right screen edge on a phone (the slash menu did not open mid-line in my 390 px tries), Settings page code-block switch on screen, Babel result output, org macros and cookie widget visuals. The shared Dialog transition (0.2s, 'all') and its reduced-motion behaviour are app-wide and were not assessed. 200 % zoom was checked only on the Board (640x400). Scripts are in /tmp/qa-kit/out/org/design-1."
+  },
+  {
+   "agent": "hunt:tech:1",
+   "good": "After 33 open/close rounds of Home, Agenda and the Org note and source editor, $:/tags change listeners stayed at 20, live DOM nodes stayed flat and no editor or dialog was left over. Detached DOM did stay in memory, also for a plain div, so that is app-wide and not from this plugin. No idle timers in the plugin. The Org parser builds only known elements: HTML export blocks show as text, and a javascript: link did not run in the app. Code runs only after the device switch, a click and a confirm dialog that shows the expanded code; trust is keyed by wiki, title and a hash, and the run log stores no code or output. The run working folder is kept inside the wiki (code reading). Org commands are not offered in the slash list as anything but task fields; nothing was sent off this machine by the plugin in these runs.",
+   "unseen": "macOS (WebKit) and phones; the desktop binary; tiddly.app and the web core. Word and PDF files were not rendered and checked. Drop or import of .org files, publishing of Org notes, Cmd+K Org commands, the outline keys in the source editor, DST, month-end and repeater behaviour (other angles), Emacs itself on the written files. External links did not open in Chromium for any note because the wiki frame's sandbox has no allow-popups; not judged here since it is not specific to Org."
+  },
+  {
+   "agent": "hunt:chaos:2",
+   "good": "Checked through the real Rust core: editing a note in an upper-case UP.ORG file kept its name. A note whose file was deleted outside while open was written back with the typed text. An unreadable Latin-1 file was not overwritten when a note with the same name was saved. Without typing during a run, the code block result is written correctly. Renaming through the title updates wikitext links, and Org links appear in backlinks.",
+   "unseen": "Not reached: history restore of an .org note, two windows on one note, the source editor's undo and outline keys, very large .org files or agendas, export, PDF, drawings, Zettelkasten and search against .org notes, preview off and on, tiddly.app (web core), macOS/WebKit and phones. No Emacs on this machine, so claims about Emacs behaviour come from reading its rules."
+  },
+  {
+   "agent": "hunt:ux:2",
+   "good": "Checkbox progress next to a note title updated at once when a box was ticked (0/2 to 1/2). Built-in {{{title}}} and {{{date}}} expand in .org notes. In the source editor, Tab on a plain line leaves the editor, so keyboard focus is not trapped. Esc asks before discarding (the same dialog as elsewhere in the app). The /deadline box stayed on screen at 390 px in the case tried.",
+   "unseen": "Tests ran in Chromium only, so nothing is known about macOS WebKit (including Cmd+Enter), real touch, screen readers or tiddly.app. I did not toggle the preview off and on again in this round, did not press the Alt+arrow outline keys, did not convert a note to Org through the Type box, and did not open the book (docs) link on the Settings card. Repeaters, daylight saving and large agendas were outside this UX pass."
+  },
+  {
+   "agent": "hunt:design:2",
+   "good": "The Run confirm dialog holds up with a very long working folder: it wraps, has no horizontal overflow, and all three buttons stay on screen at 200 % (640x400). The 'Code blocks are off' message says how to turn them on. A non-zero exit is written into the results as '[exit 3]'. Agenda rows at 640 px fit a long title with no clipping. Text selection in the Org editor is clear in dark theme. The toolbar state chip is right-aligned, so it stays under the pointer while cycling TODO to CANCELLED.",
+   "unseen": "Native WebKit window, real touch and screen readers were not tried. Org (eval) macro chip was not rendered by my .tid fixture, so its look is unjudged. Phone widths for the Org editor and tables, and wide tables below 640 px, were not checked. tiddly.app web build not run. Contrast of the faded chips, tags and drawer text was not measured. Animation review found nothing Org-specific to report: the chips, tabs and Run button have no transitions, and the dialog computed no animation."
+  },
+  {
+   "agent": "hunt:tech:2",
+   "good": "These are measured counts, mostly at 100 and 1,000 notes.\n- The open Agenda is rebuilt once per wiki change: 5 unrelated changes gave 5 agenda queries, at 10 to 20 ms per change with 1,000 notes, half of them tasks.\n- Opening 20 notes made 20 progress-cookie scans, about 1 ms in total.\n- 30 open and close rounds of the Agenda (at 100 notes) left no extra wiki change listeners and no extra DOM nodes.\n- The plugin did no work in 5 idle seconds.\n- javascript: and data: links in .org files lost their scheme and became harmless relative links.\n- Run still asks before running, and the babel process layer keeps the working folder inside the wiki, clears the environment and caps output (read in code).",
+   "unseen": "- The 10,000-note run did not finish booting within the test bed's 30 s wait, so there are no counts at that size.\n- Today tile re-renders, leaks from the .org source editor and typing cost in a large .org source were not measured.\n- Word and PDF export of the new cases was not run.\n- The web build (tiddly.app code path), the native macOS/Windows app and phones were not tested. All runs used Chromium with the real shell and Rust core.\n- The request log did not show whether the injected remote image was actually fetched; only the <img> element was confirmed."
+  },
+  {
+   "agent": "hunt:chaos:3",
+   "good": "Trash then restore kept the bytes of three .org files (two FILETAGS lines, lowercase keywords, a drawer with :HEADER-ARGS+: and ROAM keys, a repeated #+TITLE); only the file names and the created date changed. Restoring an earlier version from Version history wrote exactly that version, comments and heading drawer included. A file's own #+TODO: keywords show as chips with the right done state. Escape in the source editor asks before discarding. Moving a folded subtree with Alt+Down moved all of it. The 'javascript:' and 'data:' links tried became inert relative links.",
+   "unseen": "Native Tauri window close, quit and WebKit; a second window or a note window; the web build on tiddly.app; switching the plugin off and on with a draft open; DST transitions (read only: agenda and repeat maths use a UTC calendar); Clone of an Org note (my step failed); export, graph, drawings, outline, dashboard transclusion and Zettelkasten on Org notes beyond what earlier rounds reported; very large agendas; code block running."
+  },
+  {
+   "agent": "hunt:ux:3",
+   "good": "- An .org note with planning lines, drawers, footnotes, a table and a [[link]] reads cleanly at 1280 and 390 px; PROPERTIES and LOGBOOK are folded.\n- Links from .org notes show in Backlinks and in the graph data.\n- Escape in the Org source editor asks 'Discard changes to ...?' with named buttons instead of dropping typed text.\n- The Today tile header leads to Calendar with the Agenda tab selected; the Board keeps its sub-tab after a card opens a note.\n- With code running off, pressing Run explains that it is off and runs nothing. The confirm dialog shows the code, interpreter and folder, and fits at 390 px.\n- Org-mode carries a 'Preview' badge and a plain one-line description in Settings > Plugins.",
+   "unseen": "- Native Tauri/WebKit app, real touch, screen readers. The .org drop was simulated at the Tauri drag-drop listener.\n- tiddly.app (web build) import and .org behaviour.\n- What happens after switching the preview off in Settings and waiting for the reload: the switch was flipped but the result was not checked.\n- Dark theme, python/node blocks, custom #+TODO sequences, version history and export of .org notes, very large agendas.\n- All runs were in UTC on Dec 26 2026; no daylight-saving or leap-day checks from this angle."
+  },
+  {
+   "agent": "hunt:design:3",
+   "good": "Dark theme: the agenda, .org view and task chips had no text under 4.5:1 in my measurement, and the date box follows the dark colour scheme. In light theme the only org text under that was the 0.6-opacity empty-day headings and DONE and priority chips, at 4.37:1. The Home Today tile opens Calendar on the Agenda tab. The Agenda state chip shows a visible focus ring and keeps focus through TODO, NEXT and WAIT. The note's state chip stays under the pointer while its label width changes. The agenda at 640x400 (200% zoom) has no sideways scroll. A Markdown run writes a clear separate results block. The shared tab underline and buttons match the stable Calendar tabs.",
+   "unseen": "The real Tauri window (WKWebView or WebView2) and real touch devices, where coarse pointer was emulated in Chromium. Reduced motion and the Run dialog's open and close transition (a shared dialog part) were not exercised. The web build on tiddly.app, the web/docs reference pages, Run on an .org view, the outline-bullets progress cookie, 200% zoom on the .org source editor and settings, and large-agenda timing were not checked."
+  },
+  {
+   "agent": "hunt:tech:3",
+   "good": "Measured or tried, and held:\n- Opening and closing the Org source editor 30 times and the Agenda 30 times left DOM nodes, JS listeners, wiki change listeners, window/document listeners and CodeMirror instances unchanged.\n- The progress toolbar item is cheap at 10,000 notes: 30 child scans took 2 ms, and opening 30 notes took the same time with it hidden.\n- The plugin sets no interval timers (read in code).\n- A javascript: link in an .org note did not run when clicked. The parser drops the scheme, and the frame blocked the popup.\n- The Rust org reader loaded multibyte, bad-date, truncated, NUL, 20,000-star and 20,000-heading files with no panic: open 1.5 s, org_items 0.6 s.\n- :__PROTO__: and :CONSTRUCTOR: drawer keys did no harm. #+FILETAGS cannot give a system tag, because it splits on ':'.\n- Export runs Weavon with Context::pure, so no file or network access (read in code).\n- With Markdown storage on, todo, priority, scheduled, deadline, closed, last-repeat and a results block came back unchanged after reopening.\n- Three 1 MB appended runs took about 2.5 s each.",
+   "unseen": "- Native Tauri/WebKit app: how its scrollbars look and how external links open.\n- The tiddly.app web build and phones.\n- Cost with the preview switched off and at start (the 1.26 MB load is already listed as dropped), so it was not re-measured.\n- Real keystroke timing with the Board open.\n- Markdown export turns a ```sh :results output fence into one line of inline code. It was seen, but not filed because the planned export work on fence arguments already covers it.\n- Daylight-saving and leap-day behaviour (not this angle)."
+  },
+  {
+   "agent": "hunt:chaos:4",
+   "good": "Cloning an .org note made a second file and left the original byte for byte unchanged; both survived a reload. History restore of an .org note wrote the old text back to the file, with #+TITLE and #+FILETAGS intact. Discarding an Org source draft asks in an in-page dialog (no native confirm). Drafts were not written to disk. In the /deadline date box, typing over the month until the input was invalid left the existing deadline and repeat unchanged on Set.",
+   "unseen": "Not reached: two windows or note windows on one note, quit in the middle of a write, switching the preview off and on again, graph, PDF, drawings, export and Zettelkasten against Org notes in this round, the web build on tiddly.app, DST time zones (only the date arithmetic was read), macOS/WebKit and phones (Chromium only). Two Run clicks fired in the same tick left one button stuck on 'Running…' after Cancel; I did not report it because a person is unlikely to click that fast."
+  },
+  {
+   "agent": "hunt:ux:4",
+   "good": "Escape in the Org source editor after typing asks 'Discard changes to \\\"Garden project\\\"?' before anything is lost. The Home 'Today' tile heading goes to the Calendar's Agenda, not to a bare plugin page. A task opened from the Agenda opens above it, and the week stays. The state and priority chips stay visible at 390 px, and focus stays on the chip through NEXT, WAIT, DONE and CANCELLED. Settings has one clearly badged 'Org-mode' row with a switch and a docs link. The two docs macro examples tried (author falling back to creator, and a local greet macro) work as written.",
+   "unseen": "Not tried: macOS/WebKit, real phones or touch, dark theme, a screen reader, the tiddly.app web build, switching the preview from off back to on (the off click was made, but I did not verify the wiki's state afterwards beyond that), the command palette on a 390 px screen, and code-block running (covered by earlier rounds)."
+  },
+  {
+   "agent": "hunt:design:4",
+   "status": "stopped before it returned"
+  },
+  {
+   "agent": "hunt:tech:4",
+   "status": "stopped before it returned"
+  }
+ ],
+ "fixes": [],
+ "pullRequests": []
+}
