@@ -61,10 +61,10 @@ const openTrash = (notes: Record<string, { text: string; type?: string }>) => {
       search().value = value;
       search().dispatchEvent(new window.Event("input"));
     },
-    rows: () => [...root.querySelectorAll("tbody tr td:nth-child(2)")].map((td: Element) => td.textContent),
+    rows: () => [...root.querySelectorAll("tbody tr td:nth-child(2)")].map((td: Element) => td.firstChild?.textContent),
     tick: (title: string) =>
       [...root.querySelectorAll("tbody tr")]
-        .find((tr: Element) => tr.children[1].textContent === title)
+        .find((tr: Element) => tr.children[1].firstChild?.textContent === title)
         .querySelector("input")
         .click(),
     click: (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label).click(),
