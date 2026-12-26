@@ -22,7 +22,7 @@ import {
   appendQuote,
   literatureNoteFields,
   literatureNoteTitle,
-  quoteMarkup,
+  noteQuote,
   buildAnnotationFields,
   generateAnnotationId,
   listAnnotations,
@@ -162,7 +162,8 @@ class PdfViewerWidget extends BaseWidget {
       // Quote into the note's open draft if it is being edited, else into the note itself.
       const target = $tw.wiki.findDraft(this.note) ?? this.note;
       const note = $tw.wiki.getTiddler(target);
-      const text = appendQuote(String(note?.fields.text ?? ""), quoteMarkup(fields.title));
+      const quote = noteQuote(String(note?.fields.type ?? ""), fields);
+      const text = appendQuote(String(note?.fields.text ?? ""), quote);
       $tw.wiki.addTiddler(new $tw.Tiddler(note?.fields ?? { title: target }, { text, modified: now }));
     }
   }

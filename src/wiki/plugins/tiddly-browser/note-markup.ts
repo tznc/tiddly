@@ -10,7 +10,7 @@ const entity = (text: string): string => [...text].map((char) => `&#${char.codeP
 
 /** The same words, with nothing left that the format would read as markup. */
 const escapeLine = (format: Format, line: string): string => {
-  if (format === "org") return line.replace(/^(?=[*#|:+-])/, "\u200b").replace(/\[(?=\[)/g, "[\u200b");
+  if (format === "org") return line.replace(/^(?=[*#|:+-]|\d+[.)](?:\s|$))/, "\u200b").replace(/\[(?=\[)/g, "[\u200b");
   if (format === "markdown") {
     return line
       .replace(/[&<>{}[\]`*_~\\|$!^=]/g, entity)

@@ -4,6 +4,7 @@ import {
   appendQuote,
   literatureNoteFields,
   literatureNoteTitle,
+  noteQuote,
   annotationTitle,
   buildAnnotationFields,
   denormalizeRect,
@@ -170,6 +171,32 @@ describe("quoteMarkup", () => {
   });
 });
 
+describe("noteQuote", () => {
+  const fields = {
+    title: "Paper.pdf/annotation/1",
+    "pdf-source": "Paper.pdf",
+    "pdf-page": "3",
+    "pdf-quote": "1. the quick\nbrown [[fox]]",
+  };
+
+  it("writes an Org note an Org quote of the words, with a link to the highlight", () => {
+    expect(noteQuote("text/x-org", fields)).toBe(
+      "#+begin_quote\n\u200b1. the quick brown [\u200b[fox]]\n\n[[Paper.pdf/annotation/1][Paper.pdf, p. 3]]\n#+end_quote",
+    );
+  });
+
+  it("keeps only the link for a region with no words", () => {
+    expect(noteQuote("text/x-org", { ...fields, "pdf-quote": "" })).toBe(
+      "#+begin_quote\n[[Paper.pdf/annotation/1][Paper.pdf, p. 3]]\n#+end_quote",
+    );
+  });
+
+  it("leaves other notes with the transclusion", () => {
+    expect(noteQuote("text/vnd.tiddlywiki", fields)).toBe(quoteMarkup(fields.title));
+    expect(noteQuote("text/x-markdown", fields)).toBe(quoteMarkup(fields.title));
+  });
+});
+
 describe("targetStateTitle", () => {
   it("names the per-PDF jump state", () => {
     expect(targetStateTitle("Paper.pdf")).toBe("$:/state/tiddly-pdf/target/Paper.pdf");
@@ -199,5 +226,7 @@ describe("literature notes", () => {
     expect(appendQuote("", "{{A}}")).toBe("{{A}}\n");
     expect(appendQuote("Intro", "{{A}}")).toBe("Intro\n\n{{A}}\n");
     expect(appendQuote("Intro\n\n", "{{A}}")).toBe("Intro\n\n{{A}}\n");
+    expect(appendQuote("Intro \n", "{{A}}")).toBe("Intro \n\n{{A}}\n");
+    expect(appendQuote("Intro\n\n\n", "{{A}}")).toBe("Intro\n\n\n{{A}}\n");
   });
 });

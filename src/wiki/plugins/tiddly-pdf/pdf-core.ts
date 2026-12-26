@@ -2,6 +2,8 @@
  * Pure helpers for the PDF viewer: annotation tiddler fields, titles, and the
  * zoom-independent coordinate space (0–1 of the rendered page) highlights are stored in.
  */
+import { quoteMarkup as pageQuote } from "../tiddly-browser/note-markup";
+
 export const ANNOTATION_TAG = "pdf-annotation" as const;
 export const QUOTE_TEMPLATE_TITLE = "$:/plugins/tiddly-pdf/ui/QuoteTemplate" as const;
 
@@ -186,6 +188,16 @@ export const listAnnotations = (wiki: AnnotationWiki, pdfTitle: string): Annotat
     .filter((a): a is Annotation => a !== null && a.pdfTitle === pdfTitle)
     .sort((a, b) => a.page - b.page || (a.rects[0]?.y ?? 0) - (b.rects[0]?.y ?? 0));
 
+/**
+ * What "Quote into note" adds to a note of `type`. Org does not transclude, so an Org note gets the
+ * words themselves in a quote block, with a link to the highlight.
+ */
+export const noteQuote = (type: string, fields: Record<string, string>): string => {
+  if (type !== "text/x-org") return quoteMarkup(fields.title);
+  const words = (fields["pdf-quote"] ?? "").replace(/\s+/g, " ");
+  return pageQuote(type, words, `${fields["pdf-source"]}, p. ${fields["pdf-page"]}`, fields.title);
+};
+
 /** Wikitext that quotes an annotation (its highlighted text + a link back) inside a note. */
 export const quoteMarkup = (title: string): string =>
   /\{|\}|\|/.test(title)
@@ -214,6 +226,7 @@ export const literatureNoteFields = (pdfTitle: string, now: string): Record<stri
 
 /** Appends `markup` to note text as its own paragraph. */
 export const appendQuote = (text: string, markup: string): string => {
-  const body = text.replace(/\s+$/, "");
-  return body ? `${body}\n\n${markup}\n` : `${markup}\n`;
+  if (!text.trim()) return `${markup}\n`;
+  const gap = text.endsWith("\n\n") ? "" : text.endsWith("\n") ? "\n" : "\n\n";
+  return `${text}${gap}${markup}\n`;
 };
