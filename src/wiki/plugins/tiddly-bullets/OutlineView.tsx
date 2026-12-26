@@ -34,6 +34,9 @@ import {
   moveNodeDown,
   moveNodeUp,
   nextUntitledPageTitle,
+  OUTLINE_COLLAPSED_FIELD,
+  OUTLINE_DONE_FIELD,
+  OUTLINE_PARENT_FIELD,
   outdentNode,
   removeSubtree,
   renameNode,
@@ -45,8 +48,11 @@ import {
 import { stringifyTwList } from "../shared-tags";
 import { cookieKind, formatCookie, progressFor } from "../tiddly-org/cookies";
 import { readTodoSequence, TODO_KEYWORDS_CONFIG } from "../tiddly-org/todo-actions";
+import { followRename } from "../lib/follow-rename";
 import { stashNotes } from "../lib/stash-notes";
+import { cardsOf } from "../lib/tree-family";
 import { TRASH_STORE_TITLE, parseStore, serializeStore } from "../tiddly-trash/trash-core";
+import { SAVE_NOW_EVENT } from "../lib/save-now";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
@@ -62,6 +68,9 @@ declare const $tw: {
   wiki: {
     addTiddler(tiddler: unknown): void;
     deleteTiddler(title: string): void;
+    renameTiddler(from: string, to: string, options: Record<string, boolean>): void;
+    tiddlerExists(title: string): boolean;
+    isShadowTiddler(title: string): boolean;
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     getTiddlerText(title: string, defaultText?: string): string;
     getTiddlerList(title: string, field?: string): string[];
@@ -136,6 +145,31 @@ function persist(rootTitle: string, prevTree: BulletTree, nextTree: BulletTree):
   }
 }
 
+/** Fields an emptied line's note can carry and still hold nothing of its own. */
+const EMPTY_NOTE_FIELDS = new Set([
+  "title",
+  "list",
+  "type",
+  "created",
+  "modified",
+  "creator",
+  "modifier",
+  "bag",
+  "revision",
+  OUTLINE_PARENT_FIELD,
+  OUTLINE_DONE_FIELD,
+  OUTLINE_COLLAPSED_FIELD,
+]);
+
+/** True when a hard delete would lose something: a field with a value, or the note's tree cards. */
+function holdsContent(title: string): boolean {
+  const fields = Object.entries($tw.wiki.getTiddler(title)?.fields ?? {});
+  return (
+    fields.some(([name, value]) => !EMPTY_NOTE_FIELDS.has(name) && String(value) !== "") ||
+    cardsOf($tw.wiki, title).length > 0
+  );
+}
+
 /** Soft-deletes each removed page through the same trash store `tiddly-trash` uses, so it's recoverable from Trash. */
 function trashRemovedPages(removedIds: string[]): void {
   if (removedIds.length === 0) return;
@@ -169,6 +203,9 @@ function navigateTo(title: string): void {
     new $tw.Tiddler(wiki.getTiddler(STORY_LIST_TITLE), { title: STORY_LIST_TITLE, list: [title, ...list] }),
   );
 }
+
+/** A new line's note is "Untitled" or "Untitled 2" until it is named; the line itself shows empty. */
+const UNNAMED = /^Untitled( \d+)?$/;
 
 type FocusRequest = { id: string; selectAll?: boolean };
 
@@ -205,7 +242,8 @@ interface BulletRowProps {
   hasChildren: boolean;
   cookie?: string;
   registerInput: (id: string, el: HTMLInputElement | null) => void;
-  onCommitRename: (id: string, nextTitle: string) => void;
+  /** False when the note keeps its old name. */
+  onCommitRename: (id: string, nextTitle: string) => boolean;
   onKeyDown: (id: string, draft: string, commit: () => string, event: KeyboardEvent<HTMLInputElement>) => void;
   onToggleCollapsed: (id: string) => void;
   onToggleDone: (id: string) => void;
@@ -227,23 +265,24 @@ function BulletRow(props: BulletRowProps): ReactElement {
     onToggleDone,
     onOpen,
   } = props;
-  const [draft, setDraft] = useState(id);
+  const shown = UNNAMED.test(id) ? "" : id;
+  const [draft, setDraft] = useState(shown);
   const editingRef = useRef(false);
+  const typedRef = useRef(false);
 
   useEffect(() => {
-    if (!editingRef.current) setDraft(id);
-  }, [id]);
+    if (!editingRef.current) setDraft(shown);
+  }, [shown]);
 
   const commit = useCallback((): string => {
     editingRef.current = false;
     const trimmed = draft.trim();
-    if (!trimmed || trimmed === id) {
-      setDraft(id);
+    if (!trimmed || trimmed === id || !onCommitRename(id, trimmed)) {
+      setDraft(shown);
       return id;
     }
-    onCommitRename(id, trimmed);
     return trimmed;
-  }, [draft, id, onCommitRename]);
+  }, [draft, id, shown, onCommitRename]);
 
   return (
     <div className="group flex items-start gap-1 py-[3px]" style={{ paddingLeft: depth * 22 }} data-bullet-row={id}>
@@ -277,10 +316,19 @@ function BulletRow(props: BulletRowProps): ReactElement {
         data-bullet-id={id}
         onFocus={() => {
           editingRef.current = true;
+          typedRef.current = false;
         }}
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => {
+          typedRef.current = true;
+          setDraft(event.target.value);
+        }}
         onBlur={commit}
-        onKeyDown={(event) => onKeyDown(id, draft, commit, event)}
+        onKeyDown={(event) => {
+          // With no input since focus, undo and redo would change text elsewhere in the note.
+          const undo = (event.metaKey || event.ctrlKey) && /^[zy]$/i.test(event.key);
+          if (undo && !typedRef.current) event.preventDefault();
+          else onKeyDown(id, draft, commit, event);
+        }}
         className={
           "min-w-0 flex-1 border-0 bg-transparent py-[2px] text-[13.5px] leading-[1.4] outline-none placeholder:text-muted-foreground/60" +
           (done ? " text-muted-foreground/70 line-through" : " text-foreground")
@@ -295,9 +343,11 @@ function BulletRow(props: BulletRowProps): ReactElement {
 
 export interface OutlineViewProps {
   rootTitle: string;
+  /** Focus the first line when drawn, after adding one to an empty outline. */
+  autoFocus?: boolean;
 }
 
-export function OutlineView({ rootTitle }: OutlineViewProps): ReactElement {
+export function OutlineView({ rootTitle, autoFocus }: OutlineViewProps): ReactElement {
   const [tree, setTree] = useState<BulletTree>(() => loadTree(rootTitle));
   const treeRef = useRef(tree);
   treeRef.current = tree;
@@ -348,8 +398,8 @@ export function OutlineView({ rootTitle }: OutlineViewProps): ReactElement {
     if (request.selectAll) el.select();
   }, [rows]);
 
-  const freshTitle = useCallback((): string => {
-    const existing = new Set($tw.wiki.filterTiddlers("[all[tiddlers]]"));
+  const freshTitle = useCallback((reserved = ""): string => {
+    const existing = new Set([...$tw.wiki.filterTiddlers("[all[tiddlers]]"), reserved]);
     return nextUntitledPageTitle(existing);
   }, []);
 
@@ -359,9 +409,32 @@ export function OutlineView({ rootTitle }: OutlineViewProps): ReactElement {
     focusRequestRef.current = { id, selectAll: true };
   }, [applyMutation, freshTitle]);
 
+  useEffect(() => {
+    if (!autoFocus) return;
+    // Later: ProseMirror takes the focus back once it has drawn the block it inserted.
+    const timer = setTimeout(() => {
+      // A note not yet saved must be written first, or the first line creates it without its template.
+      window.dispatchEvent(new Event(SAVE_NOW_EVENT));
+      const first = treeRef.current[ROOT_ID]?.children[0];
+      if (first) inputsRef.current.get(first)?.focus();
+      else addFirstBullet();
+    });
+    return () => clearTimeout(timer);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const handleCommitRename = useCallback(
-    (id: string, nextTitle: string) => {
+    (id: string, nextTitle: string): boolean => {
+      const wiki = $tw.wiki;
+      // A row that is already gone can still blur. A taken name would overwrite that note.
+      // renameTiddler trims the old title, so a padded one would miss its note.
+      if (!treeRef.current[id] || id !== id.trim()) return false;
+      if (wiki.tiddlerExists(nextTitle) || wiki.isShadowTiddler(nextTitle)) return false;
+      // Before the rename: a card's own cards are found through the old note.
+      followRename(id, nextTitle);
+      // Keeps the note's text and fields, and relinks every list, so other outlines keep the line.
+      wiki.renameTiddler(id, nextTitle, { dontRenameInTags: true });
       applyMutation((t) => renameNode(t, id, nextTitle));
+      return true;
     },
     [applyMutation],
   );
@@ -393,9 +466,11 @@ export function OutlineView({ rootTitle }: OutlineViewProps): ReactElement {
         return;
       }
 
+      // Without Shift, the system uses these keys to delete a word or to the start of the line.
       if ((event.metaKey || event.ctrlKey) && event.key === "Backspace") {
+        if (!event.shiftKey) return;
         const node = treeRef.current[id];
-        if (!node || node.children.length > 0) return;
+        if (event.repeat || !node || node.children.length > 0) return;
         event.preventDefault();
         const fallbackId = rows[index - 1]?.id ?? rows[index + 1]?.id;
         applyMutation((t) => {
@@ -409,8 +484,10 @@ export function OutlineView({ rootTitle }: OutlineViewProps): ReactElement {
 
       if (event.key === "Enter") {
         event.preventDefault();
+        // Picked before the rename frees this line's old title: rows are keyed by title, so a new
+        // line with that title would take over the old row and its words.
+        const newId = freshTitle(draft.trim());
         const committedId = commit();
-        const newId = freshTitle();
         applyMutation((t) => insertSiblingAfter(t, committedId, newId));
         focusRequestRef.current = { id: newId, selectAll: true };
         return;
@@ -430,9 +507,12 @@ export function OutlineView({ rootTitle }: OutlineViewProps): ReactElement {
 
       if (event.key === "Backspace" && input.selectionStart === 0 && input.selectionEnd === 0 && draft === "") {
         const node = treeRef.current[id];
-        if (!node || node.children.length > 0) return;
+        if (event.repeat || !node || node.children.length > 0) return;
+        // An unnamed line shows empty even when its note is not, so nothing here was cleared.
+        if (UNNAMED.test(id) && holdsContent(id)) return;
         const previousId = rows[index - 1]?.id;
         event.preventDefault();
+        if (holdsContent(id)) trashRemovedPages([id]);
         applyMutation((t) => removeSubtree(t, id).tree);
         if (previousId) focusRequestRef.current = { id: previousId };
         return;
