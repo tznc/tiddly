@@ -13,7 +13,12 @@ type Tw = {
 type Live = HTMLElement & {
   editor: {
     getText(): string;
-    commands: { insertContent(text: string): boolean; undo(): boolean; setTextSelection(at: number): boolean; focus(): boolean };
+    commands: {
+      insertContent(text: string): boolean;
+      undo(): boolean;
+      setTextSelection(at: number): boolean;
+      focus(): boolean;
+    };
   };
 };
 
