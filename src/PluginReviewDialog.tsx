@@ -1,4 +1,4 @@
-import { type MouseEvent, useEffect, useMemo, useState } from "react";
+import { type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRightIcon } from "lucide-react";
 
 import {
@@ -24,6 +24,8 @@ interface PluginReviewDialogProps {
   /** Title of the pending pack to review, or null when closed. */
   title: string | null;
   onClose: () => void;
+  /** Called before `onClose` when the user says no. Not called while an approval is being saved. */
+  onDecline?: () => void;
   /** Called after the pack is approved; the wiki must reboot to load it. */
   onApproved: () => void;
 }
@@ -43,12 +45,13 @@ const TitleList = ({ heading, titles }: { heading: string; titles: string[] }) =
   );
 
 /** Shows what a pending plugin pack contains and can do, and approves the content it shows. */
-const PluginReviewDialog = ({ title, onClose, onApproved }: PluginReviewDialogProps) => {
+const PluginReviewDialog = ({ title, onClose, onDecline, onApproved }: PluginReviewDialogProps) => {
   const [review, setReview] = useState<PluginReview | null>(null);
   const [findings, setFindings] = useState<ScanFinding[] | null>(null);
   const [trusted, setTrusted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const summary = useMemo(() => review && summarizePack(review.fields), [review]);
+  const approving = useRef(false);
   const needsTrust = findings?.some(({ kind }) => SCAN_KINDS[kind].serious) ?? false;
 
   useEffect(() => {
@@ -80,6 +83,7 @@ const PluginReviewDialog = ({ title, onClose, onApproved }: PluginReviewDialogPr
     event.preventDefault();
     // The second click of a double-click could land on a new version that just appeared.
     if (!title || !review || event.detail > 1) return;
+    approving.current = true;
     try {
       await approvePlugin(title, review.hash);
       // An approved theme is used at once, so the reload shows it.
@@ -97,7 +101,15 @@ const PluginReviewDialog = ({ title, onClose, onApproved }: PluginReviewDialogPr
       setError(
         "This plugin changed while you were reviewing it, so it was not approved. Check the new version above before you approve it.",
       );
+    } finally {
+      approving.current = false;
     }
+  };
+
+  const dismiss = (open: boolean) => {
+    if (open) return;
+    if (!approving.current) onDecline?.();
+    onClose();
   };
 
   const name = summary?.name ?? title ?? "";
@@ -106,7 +118,7 @@ const PluginReviewDialog = ({ title, onClose, onApproved }: PluginReviewDialogPr
       ? "it can read, change and delete your notes, use your Tiddly account and send your notes to other websites"
       : "it can run code on your computer";
   return (
-    <AlertDialog open={title !== null} onOpenChange={(open) => !open && onClose()}>
+    <AlertDialog open={title !== null} onOpenChange={dismiss}>
       <AlertDialogContent className="flex max-h-[calc(100dvh-1rem)] flex-col wrap-anywhere">
         <AlertDialogHeader>
           <AlertDialogTitle>Review {name}</AlertDialogTitle>
