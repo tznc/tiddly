@@ -60,6 +60,7 @@ interface TwPutTiddlerResult {
   bag: string;
   revision: string;
   savedPath: string;
+  ranWorkflows?: boolean;
 }
 
 type TwFields = Record<string, string>;
@@ -331,6 +332,8 @@ type PendingSaveEntry = {
             for (const cb of entry.callbacks) {
               cb(null, { bag: result.bag || entry.bag }, result.revision);
             }
+            // Load what the workflows wrote before the next edit saves over it.
+            if (result.ranWorkflows) $tw.syncer?.syncFromServer?.();
           })
           .catch((error) => {
             failed[title] = {

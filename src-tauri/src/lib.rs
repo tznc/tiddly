@@ -1008,7 +1008,7 @@ fn tw_put_tiddler(
 ) -> AppResult<TwPutTiddlerResult> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let (result, saved_fields, wiki_root, fields_before_save) = {
+    let (mut result, saved_fields, wiki_root, fields_before_save) = {
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
         let fields_before_save = store.get_tiddler(&title).ok();
         let result = store.save_tiddler(&title, fields)?;
@@ -1043,7 +1043,13 @@ fn tw_put_tiddler(
             );
         }
         if state.workflows_enabled.load(Ordering::Relaxed) {
-            run_due_onsave_workflows(&mut core, label.as_str(), &title, saved_fields, &wiki_root);
+            result.ran_workflows = run_due_onsave_workflows(
+                &mut core,
+                label.as_str(),
+                &title,
+                saved_fields,
+                &wiki_root,
+            );
         }
     }
     Ok(result)
@@ -1053,23 +1059,26 @@ fn tw_put_tiddler(
 /// just saved (see `workflows::matches_onsave`). Best-effort: a workflow that errors during
 /// execution is still recorded to history (see `workflows::run_workflow`), and a workflow
 /// that can't be looked up or run at all is silently skipped rather than failing the save.
+/// Returns whether any workflow ran.
 fn run_due_onsave_workflows(
     core: &mut AppCore,
     label: &str,
     saved_title: &str,
     saved_fields: &TwFields,
     wiki_root: &str,
-) {
+) -> bool {
     let due_titles = {
         let Ok(store) = core.wiki_store_for_invocation(label) else {
-            return;
+            return false;
         };
         workflows::matches_onsave(store, saved_title, saved_fields)
     };
+    let mut ran = false;
     for workflow_title in due_titles {
         let started_at = tw_timestamp_now();
         let outcome = core.run_workflow_for_window(label, &workflow_title, &started_at);
         let Ok(outcome) = outcome else { continue };
+        ran = true;
         let finished_at = tw_timestamp_now();
         for (touched_title, touched_fields) in &outcome.touched {
             let _ = rag::incremental_upsert(
@@ -1101,6 +1110,7 @@ fn run_due_onsave_workflows(
             );
         }
     }
+    ran
 }
 
 /// Lets interval, daily and on-save workflows run, or stops them.

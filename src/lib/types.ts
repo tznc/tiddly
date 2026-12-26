@@ -18,6 +18,8 @@ export interface TwPutTiddlerResult {
   revision: string;
   /** Absolute path to the written `.tid` file. */
   savedPath: string;
+  /** On-save workflows wrote to the wiki during this save. */
+  ranWorkflows?: boolean;
 }
 
 export interface ImportedTiddlerFileError {

@@ -276,6 +276,8 @@ pub(crate) struct TwPutTiddlerResult {
     bag: String,
     revision: String,
     saved_path: String,
+    /// On-save workflows wrote to the wiki during this save, so the window syncs.
+    pub(crate) ran_workflows: bool,
 }
 
 impl AppCore {
@@ -1435,6 +1437,7 @@ impl WikiStore {
             bag: DEFAULT_BAG.to_string(),
             revision,
             saved_path,
+            ran_workflows: false,
         })
     }
 

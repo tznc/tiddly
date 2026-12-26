@@ -8,6 +8,7 @@ import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTi
 import { Input } from "../components/ui/input";
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
 
+import type { LeaveWiki } from "../../template-src/leave-wiki";
 import { takeNewRequest } from "../lib/note-types";
 import {
   ACTION_TYPES,
@@ -58,7 +59,9 @@ type WorkflowBridge = {
   ) => () => void;
 };
 
-declare const window: Window & typeof globalThis & { __TW_TAURI_BRIDGE__?: Partial<WorkflowBridge> };
+declare const window: Window &
+  typeof globalThis & { __TW_TAURI_BRIDGE__?: Partial<WorkflowBridge>; __TIDDLY_LEAVE_WIKI__?: LeaveWiki };
+declare const $tw: { syncer?: { syncFromServer?: () => void } };
 
 // ─── Live-refresh store ────────────────────────────────────────────────────
 // The wrapping TW widget (index.ts) bumps this on every relevant `refresh()`
@@ -512,11 +515,15 @@ export function WorkflowsPage({ wiki, Tiddler }: WorkflowsPageProps): ReactEleme
     setRunError(null);
     setRunningTitle(title);
     try {
-      await requireBridge().workflow_run_now(title);
+      const run = () => requireBridge().workflow_run_now(title);
+      // Rust runs what is on disk: save the waiting edits first, and start no save during the run.
+      await (window.__TIDDLY_LEAVE_WIKI__?.(run) ?? run());
       notifyWorkflowsChanged();
     } catch (error) {
       setRunError(errorMessage(`Failed to run "${title}"`, error));
     } finally {
+      // Also after a failed run, which may have run some of its steps.
+      $tw.syncer?.syncFromServer?.();
       setRunningTitle(null);
     }
   };

@@ -264,12 +264,17 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
   }, []);
 
   useEffect(() => {
-    // The Rust watcher saw files of this wiki change on disk.
-    const unlisten = listenInWindow("wiki-files-changed", () => {
+    const filesChanged = () => {
       iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:files-changed" }, "*");
-    });
+    };
+    // The Rust watcher saw files of this wiki change on disk. It does not see what the app
+    // writes itself, so the workflow scheduler announces its runs.
+    const unlisten = [
+      listenInWindow("wiki-files-changed", filesChanged),
+      listen("workflow-run-completed", filesChanged),
+    ];
     return () => {
-      unlisten.then((fn) => fn());
+      for (const stop of unlisten) stop.then((fn) => fn());
     };
   }, []);
 
