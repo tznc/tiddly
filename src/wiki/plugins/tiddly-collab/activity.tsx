@@ -60,7 +60,9 @@ export function ActivityFeed({ onOpen }: { onOpen: (title: string) => void }): R
       {rows.map((row) => (
         <li key={row.id} className="flex items-baseline justify-between gap-3 px-3 py-2">
           <span className="min-w-0 truncate">
-            {who(row.author)} {row.changeType === "delete" ? "deleted" : "edited"}{" "}
+            {row.changeType === "outside" ? "Changed outside Tiddly:" : who(row.author)}{" "}
+            {row.changeType === "delete" && "deleted "}
+            {row.changeType === "save" && "edited "}
             {row.changeType === "delete" ? (
               <span className="font-medium">{row.title}</span>
             ) : (

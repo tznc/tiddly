@@ -19,7 +19,7 @@ import { useIsPhone } from "../hooks/use-mobile";
 import { isMarkdownTiddlerType } from "../shared-utils";
 import { buildChangeBlocks, type ChangeBlock, type CharDiffToken } from "./diff";
 
-export type HistoryChangeType = "save" | "delete";
+export type HistoryChangeType = "save" | "delete" | "outside";
 
 export interface HistoryVersionLite {
   id: number;
@@ -121,7 +121,8 @@ interface HistoryPanelProps {
 
 type DetailTab = "preview" | "diff";
 
-const changeLabel = (version: HistoryVersionLite): string => (version.changeType === "delete" ? "Deleted" : "Saved");
+const CHANGE_LABELS = { save: "Saved", delete: "Deleted", outside: "Before outside change" };
+const changeLabel = (version: HistoryVersionLite): string => CHANGE_LABELS[version.changeType];
 
 /** On a phone the dialog is a sheet from the bottom, clear of the home indicator. */
 const SHEET_CLASSES =

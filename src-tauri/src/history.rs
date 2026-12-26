@@ -13,6 +13,8 @@ const MAX_VERSIONS_PER_TITLE: i64 = 10;
 
 pub const CHANGE_TYPE_SAVE: &str = "save";
 pub const CHANGE_TYPE_DELETE: &str = "delete";
+/// The text from before another program changed or removed the note.
+pub const CHANGE_TYPE_OUTSIDE: &str = "outside";
 
 #[derive(Clone, Debug)]
 pub struct HistoryVersionSummary {

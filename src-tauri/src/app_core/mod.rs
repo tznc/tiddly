@@ -27,6 +27,7 @@ mod logseq;
 mod markdown;
 mod obsidian;
 mod org;
+mod outside_copies;
 mod plugin_approvals;
 mod plugins;
 #[cfg(test)]
@@ -177,6 +178,7 @@ pub(crate) struct WikiStore {
     /// What loads did about files that share a title, for `file_warnings`.
     moved_files: Vec<String>,
     hidden_files: Vec<String>,
+    held: outside_copies::Held,
 }
 
 /// Size and modification time of a file and of its `.meta` sidecar.
@@ -922,6 +924,7 @@ impl WikiStore {
             disk_stamps: HashMap::new(),
             moved_files: Vec::new(),
             hidden_files: Vec::new(),
+            held: Default::default(),
         };
         store.reload()?;
         if store.tiddlers.is_empty() {
