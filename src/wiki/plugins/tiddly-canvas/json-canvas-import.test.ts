@@ -62,9 +62,16 @@ describe("importJsonCanvas", () => {
     [`${"x".repeat(59)}\u{1F600}tail`, `${"x".repeat(59)}\u{1F600}`],
     ["[x](<my file.md>)", "x"],
     ["%%private\nnote%%\nReal", "Real"],
+    ["`%%time` vs `%%timeit`", "%%time vs %%timeit"],
   ])("titles a text card %j without its Markdown marks", async (text, title) => {
     const result = await importJsonCanvas(canvasFile([{ type: "text", text }]), "Map", noWiki);
     expect(result.tiddlers).toEqual(title ? [{ title, type: "text/x-markdown", text }] : []);
+  });
+
+  it("looks for a title only near the start of a text card, so a large card cannot block the window", async () => {
+    const text = `${`${"{".repeat(10_000)}\n`.repeat(100)}Too late`;
+    const result = await importJsonCanvas(canvasFile([{ type: "text", text }]), "Map", noWiki);
+    expect(result.tiddlers.map((t) => t.title)).toEqual(["Untitled"]);
   });
 
   it.each(["[[Budget]]", "**Budget**", "Budget"])(

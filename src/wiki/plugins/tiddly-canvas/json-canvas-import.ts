@@ -62,15 +62,18 @@ const noteTitleFromFile = (file: string): string => {
   return name.toLowerCase().endsWith(".md") ? name.slice(0, -3) : name;
 };
 
+// How far into a text card to look for a title. Room for a long link; `toPlainSnippet` is slow on much more.
+const TITLE_SEARCH_LENGTH = 4_000;
+
 // The words of the first line that has any, without its Markdown marks: the title is also a file name.
 const firstLineTitle = (text: string): string => {
-  // `%%` starts and ends an Obsidian comment, which can span lines.
-  for (const line of text.replace(/%%[\s\S]*?%%/g, "").split(/[\r\n]/)) {
+  // `%%` starts and ends an Obsidian comment, which can span lines. In a code span it is only text.
+  const visible = text.replace(/`[^`\r\n]+`|%%[\s\S]*?%%/g, (match) => (match.startsWith("%") ? "" : match));
+  for (const line of visible.slice(0, TITLE_SEARCH_LENGTH).split(/[\r\n]/)) {
     // Code spans are literal: keep them away from the mark rules.
     const code: string[] = [];
     const words = toPlainSnippet(
       line
-        .slice(0, 10_000)
         .replace(/`([^`]+)`/g, (_match, span: string) => `\uE000${code.push(span) - 1}\uE001`)
         // Obsidian syntax: quote, callout and task marks, image sizes, `[[Note|shown text]]` and `==highlight==`.
         .replace(/^[\s>]*(?:(?:[-*+]|\d+[.)])\s+\[[ xX]\](?!\S)|\[![\w-]+\][+-]?)?/, "")
