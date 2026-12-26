@@ -1035,6 +1035,36 @@ describe("Board: a card shows its note", () => {
     expect(store.has("Root/Card 1")).toBe(true);
   });
 
+  it("leaves a click, a double-click and keys to what a widget in a card draws as clickable", async () => {
+    const opened = vi.fn();
+    const store = installFakeWiki();
+    Object.assign((globalThis as unknown as { $tw: { wiki: object } }).$tw.wiki, {
+      makeTranscludeWidget: () => ({
+        render: (parent: Element) => {
+          const item = Object.assign(document.createElement("div"), { textContent: "Note", tabIndex: 0 });
+          item.style.cursor = "grab";
+          item.addEventListener("click", opened);
+          parent.append("Heading", item);
+        },
+        refresh: () => false,
+      }),
+    });
+    seedCard(store, "Root/Card 1", "board", "Root", 1000);
+    render(<Board rootTitle="Root" />);
+    const user = userEvent.setup();
+    await user.click(screen.getByText("Note"));
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(selected()).toBeUndefined();
+    await user.dblClick(screen.getByText("Note"));
+    await user.keyboard("{Backspace}{Enter}");
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(store.has("Root/Card 1")).toBe(true);
+    await user.click(screen.getByText("Heading", { exact: false }));
+    expect(selected()).toBe("Root/Card 1");
+    await user.dblClick(screen.getByText("Heading", { exact: false }));
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("board");
+  });
+
   it("still selects and takes keys as a board that is itself in a card", async () => {
     const store = installFakeWiki();
     seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);

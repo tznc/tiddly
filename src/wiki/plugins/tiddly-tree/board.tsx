@@ -132,6 +132,17 @@ const inside = (board: Element, element: Element, selector: string): boolean => 
   return !!match && match !== board && board.contains(match);
 };
 
+/** A widget marks what takes its own clicks with the pointer: a kanban card, a canvas to pan, a row that opens. */
+const showsPointer = (element: Element): boolean => {
+  const card = element.closest("[data-card]");
+  if (!card) return false;
+  const { cursor } = getComputedStyle(element);
+  return /^(pointer|grab)$/.test(cursor) && cursor !== getComputedStyle(card).cursor;
+};
+
+const takesClick = (board: Element, element: Element): boolean =>
+  inside(board, element, CONTROLS) || showsPointer(element);
+
 const fitHeight = (editor: HTMLTextAreaElement): void => {
   const column = editor.closest<HTMLElement>("[data-column]");
   const top = column?.scrollTop ?? 0;
@@ -496,13 +507,13 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
         onMouseDownCapture={({ detail, target, currentTarget }) => {
           if (detail !== 1) return;
           const element = target as Element;
-          const card = inside(currentTarget, element, CONTROLS) ? null : element.closest<HTMLElement>("[data-card]");
+          const card = takesClick(currentTarget, element) ? null : element.closest<HTMLElement>("[data-card]");
           pressedCardRef.current = card?.dataset.card ?? null;
         }}
         onClickCapture={(event) => {
           if (pressedCardRef.current === null) return;
           // A press on a card leaves its title behind, and a key press on a link makes a click too.
-          if (event.detail < 2 && inside(event.currentTarget, event.target as Element, CONTROLS)) return;
+          if (event.detail < 2 && takesClick(event.currentTarget, event.target as Element)) return;
           event.stopPropagation();
           if (event.detail === 2) beginEdit(pressedCardRef.current);
           else select(pressedCardRef.current);
