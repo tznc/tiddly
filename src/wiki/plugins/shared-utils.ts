@@ -12,7 +12,7 @@ export function isProtectedTitle(title: string | undefined | null): boolean {
 }
 
 /** `$tw` keeps dates as Date objects, whose String() starts with the weekday name, so turn them into digits. */
-function dateKey(value: unknown): string {
+export function dateKey(value: unknown): string {
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? "" : value.toISOString().replace(/\D/g, "");
   return String(value ?? "").trim();
 }
