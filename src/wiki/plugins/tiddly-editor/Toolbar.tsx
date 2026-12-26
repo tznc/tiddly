@@ -1,5 +1,6 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
-import { AllSelection, TextSelection } from "@tiptap/pm/state";
+import type { ResolvedPos } from "@tiptap/pm/model";
+import { AllSelection, type EditorState, TextSelection } from "@tiptap/pm/state";
 import {
   Bold,
   Italic,
@@ -14,18 +15,24 @@ import {
   ListOrdered,
   ListChecks,
   Quote,
-  Heading1,
-  Heading2,
-  Heading3,
   Minus,
   FileSymlink,
   PenTool,
   Undo2,
   Redo2,
+  ChevronDown,
 } from "lucide-react";
+import { useRef, useState } from "react";
 
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu";
 import { chain } from "./Editor";
-import { createDrawingTiddler, type DrawingTw, drawingEmbedContent, hideDrawingWhenUnavailable } from "./drawing";
+import { createDrawingTiddler, type DrawingTw, embedContent, hideDrawingWhenUnavailable } from "./drawing";
 import { askFor } from "./insert-dialog";
 
 declare const $tw: DrawingTw;
@@ -46,29 +53,6 @@ const TOOLBAR_GROUPS: ToolbarButtonDef[][] = [
   [
     { id: "undo", label: "Undo", icon: Undo2, run: (e) => chain(e).focus().undo().run() },
     { id: "redo", label: "Redo", icon: Redo2, run: (e) => chain(e).focus().redo().run() },
-  ],
-  [
-    {
-      id: "h1",
-      label: "Heading 1",
-      icon: Heading1,
-      isActive: (e) => e.isActive("heading", { level: 1 }),
-      run: (e) => chain(e).focus().toggleHeading({ level: 1 }).run(),
-    },
-    {
-      id: "h2",
-      label: "Heading 2",
-      icon: Heading2,
-      isActive: (e) => e.isActive("heading", { level: 2 }),
-      run: (e) => chain(e).focus().toggleHeading({ level: 2 }).run(),
-    },
-    {
-      id: "h3",
-      label: "Heading 3",
-      icon: Heading3,
-      isActive: (e) => e.isActive("heading", { level: 3 }),
-      run: (e) => chain(e).focus().toggleHeading({ level: 3 }).run(),
-    },
   ],
   [
     {
@@ -116,27 +100,6 @@ const TOOLBAR_GROUPS: ToolbarButtonDef[][] = [
   ],
   [
     {
-      id: "bullet",
-      label: "Bullet List",
-      icon: List,
-      isActive: (e) => e.isActive("bulletList"),
-      run: (e) => chain(e).focus().toggleBulletList().run(),
-    },
-    {
-      id: "ordered",
-      label: "Numbered List",
-      icon: ListOrdered,
-      isActive: (e) => e.isActive("orderedList"),
-      run: (e) => chain(e).focus().toggleOrderedList().run(),
-    },
-    {
-      id: "task",
-      label: "Task List",
-      icon: ListChecks,
-      isActive: (e) => e.isActive("taskList"),
-      run: (e) => chain(e).focus().toggleTaskList().run(),
-    },
-    {
       id: "quote",
       label: "Quote",
       icon: Quote,
@@ -161,7 +124,7 @@ const TOOLBAR_GROUPS: ToolbarButtonDef[][] = [
       run: (e) =>
         chain(e)
           .focus()
-          .insertContent(drawingEmbedContent(e.schema.nodes, createDrawingTiddler($tw)))
+          .insertContent(embedContent(e, createDrawingTiddler($tw)))
           .run(),
     },
     { id: "hr", label: "Divider", icon: Minus, run: (e) => chain(e).focus().setHorizontalRule().run() },
@@ -170,32 +133,226 @@ const TOOLBAR_GROUPS: ToolbarButtonDef[][] = [
 
 /**
  * After a heading, list or quote the editor keeps an empty last line, and Select All covers it.
- * Leave that line out, or a button would format it too and could never switch off.
+ * Where the text of a Select All ends without it.
  */
+function textEnd({ doc }: EditorState): number {
+  const last = doc.lastChild;
+  const empty = doc.childCount > 1 && last?.isTextblock && last.content.size === 0;
+  return doc.content.size - (empty ? last.nodeSize : 0);
+}
+
+/** Leave that line out, or a button would format it too and could never switch off. */
 function selectTextOnly({ state, view }: TiptapEditor): void {
   const { doc, selection, tr } = state;
   if (!(selection instanceof AllSelection)) return;
-  const last = doc.lastChild;
-  const end = doc.childCount > 1 && last?.isTextblock && last.content.size === 0 ? last.nodeSize : 0;
-  view.dispatch(tr.setSelection(TextSelection.between(doc.resolve(0), doc.resolve(doc.content.size - end))));
+  view.dispatch(tr.setSelection(TextSelection.between(doc.resolve(0), doc.resolve(textEnd(state)))));
+}
+
+const TEXT_STYLE_CHOICES = ["Normal text", "Heading 1", "Heading 2", "Heading 3"];
+
+/** The style of every block in the selection, which may be one the menu cannot set. */
+function textStyle({ state }: TiptapEditor): string {
+  const { doc, selection } = state;
+  const styles = new Set<string>();
+  doc.nodesBetween(selection.from, selection instanceof AllSelection ? textEnd(state) : selection.to, (node) => {
+    if (!node.isTextblock) return true;
+    const { name } = node.type;
+    if (name === "paragraph") styles.add("Normal text");
+    else if (name === "heading") styles.add(`Heading ${node.attrs.level}`);
+    else styles.add(name === "codeBlock" ? "Code block" : "Other");
+    return false;
+  });
+  if (styles.size > 1) return "Mixed";
+  // A selected image or divider has no text style.
+  return styles.values().next().value ?? "Other";
+}
+
+type ToolbarMenuProps = ToolbarProps & { onHold: (held: boolean) => void };
+
+/** A toolbar button that opens a list of choices, with the current one checked. */
+function ToolbarMenu({
+  editor,
+  onHold,
+  value,
+  label,
+  title,
+  className,
+  face,
+  choices,
+  onChoose,
+}: ToolbarMenuProps & {
+  value: string;
+  label: string;
+  title: string;
+  className: string;
+  face: React.ReactNode;
+  choices: { value: string; icon?: ToolbarButtonDef["icon"] }[];
+  onChoose: (value: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const leftMenu = useRef(false);
+  // For a finger or pen: whether the menu was open as it touched. Radix closes it before the click.
+  const wasOpen = useRef<boolean | null>(null);
+  const show = (next: boolean) => {
+    setOpen(next);
+    if (!next) return;
+    leftMenu.current = false;
+    onHold(true);
+  };
+  return (
+    // Controlled: left to itself, Radix reports the opening only after the menu has taken the focus, and the toolbar
+    // would hide and slide in again.
+    <DropdownMenu modal={false} open={open} onOpenChange={show}>
+      <DropdownMenuTrigger
+        ref={triggerRef}
+        aria-label={label}
+        title={title}
+        // Radix opens on pointerdown, so a swipe that scrolls the toolbar opened the menu. Touch opens it on the click.
+        onPointerDown={(event) => {
+          wasOpen.current = event.pointerType === "mouse" ? null : open;
+          if (event.pointerType !== "mouse") event.preventDefault();
+        }}
+        onClick={() => {
+          if (wasOpen.current !== null) show(!wasOpen.current);
+          wasOpen.current = null;
+        }}
+        className={`flex h-(--icon-button) shrink-0 items-center rounded-[6px] text-foreground transition-colors hover:bg-foreground/6 data-[state=open]:bg-foreground/8 ${className}`}
+      >
+        {face}
+        <ChevronDown aria-hidden />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        collisionPadding={8}
+        onInteractOutside={({ target }) => {
+          leftMenu.current = !(target as Element).closest('[role="toolbar"]');
+        }}
+        // The trigger is no place to return to: the writer goes on in the text, unless they clicked elsewhere.
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          // Another menu of the toolbar has taken over: taking the focus back would close it.
+          const toolbar = triggerRef.current?.closest('[role="toolbar"]');
+          if (editor.isDestroyed || toolbar?.querySelector('[aria-haspopup="menu"][aria-expanded="true"]')) return;
+          if (!leftMenu.current) editor.view.focus();
+          onHold(false);
+        }}
+      >
+        <DropdownMenuRadioGroup value={value} onValueChange={onChoose}>
+          {choices.map(({ value: choice, icon: Icon }) => (
+            <DropdownMenuRadioItem key={choice} value={choice}>
+              {Icon && <Icon />}
+              {choice}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function TextStyleMenu(props: ToolbarMenuProps) {
+  const { editor } = props;
+  const style = textStyle(editor);
+  return (
+    <ToolbarMenu
+      {...props}
+      value={style}
+      label={`Text style: ${style}`}
+      title="Text style"
+      className="w-32 justify-between gap-1 px-2 text-sm whitespace-nowrap"
+      face={style}
+      choices={TEXT_STYLE_CHOICES.map((value) => ({ value }))}
+      onChoose={(choice) => {
+        // For the style a block already has, setNode lifts it out of its list or quote.
+        if (choice === style) return;
+        const level = TEXT_STYLE_CHOICES.indexOf(choice);
+        selectTextOnly(editor);
+        if (level === 0) chain(editor).setParagraph().run();
+        else chain(editor).setHeading({ level }).run();
+      }}
+    />
+  );
+}
+
+const LIST_CHOICES = [
+  { value: "Bullet list", node: "bulletList", icon: List, toggle: (e) => chain(e).toggleBulletList().run() },
+  { value: "Numbered list", node: "orderedList", icon: ListOrdered, toggle: (e) => chain(e).toggleOrderedList().run() },
+  { value: "Task list", node: "taskList", icon: ListChecks, toggle: (e) => chain(e).toggleTaskList().run() },
+] satisfies { value: string; node: string; icon: ToolbarButtonDef["icon"]; toggle: (e: TiptapEditor) => void }[];
+
+/** The innermost list around a position. */
+function listAt($pos: ResolvedPos): string {
+  for (let depth = $pos.depth; depth > 0; depth--) {
+    const list = LIST_CHOICES.find(({ node }) => node === $pos.node(depth).type.name);
+    if (list) return list.value;
+  }
+  return "None";
+}
+
+/** The list of every block in the selection. */
+function listType({ state }: TiptapEditor): string {
+  const { doc, selection } = state;
+  const lists = new Set<string>();
+  doc.nodesBetween(selection.from, selection instanceof AllSelection ? textEnd(state) : selection.to, (node, pos) => {
+    if (!node.isTextblock) return true;
+    lists.add(listAt(doc.resolve(pos)));
+    return false;
+  });
+  if (lists.size > 1) return "Mixed";
+  return lists.values().next().value ?? listAt(selection.$from);
+}
+
+function ListMenu(props: ToolbarMenuProps) {
+  const { editor } = props;
+  const type = listType(editor);
+  const current = LIST_CHOICES.find(({ value }) => value === type);
+  const Icon = current?.icon ?? List;
+  return (
+    <ToolbarMenu
+      {...props}
+      value={type}
+      label={`List: ${type}`}
+      title={`List: ${type}`}
+      className={`justify-center gap-0.5 px-1.5 ${current ? "bg-foreground/8" : ""}`}
+      face={<Icon aria-hidden />}
+      choices={LIST_CHOICES}
+      // Each command also switches its own list off, so choosing the current one does that.
+      onChoose={(choice) => {
+        selectTextOnly(editor);
+        LIST_CHOICES.find(({ value }) => value === choice)?.toggle(editor);
+      }}
+    />
+  );
 }
 
 export function Toolbar({ editor }: ToolbarProps) {
+  // A toolbar menu is portaled out of the editor, so focus within cannot keep the toolbar open for it.
+  const [held, setHeld] = useState(false);
   // Floats in the editor's top margin, which is sized to hold it (Editor.tsx): in the flow, it would push the text down
-  // between the two clicks of a double-click. The keyframe animation runs each time `display` brings it back.
+  // between the two clicks of a double-click. Without the focus it stays laid out but invisible, so it can fade and slide
+  // out too. `visibility` waits for the end of the way out and flips at once on the way in, or the button that Alt+F10
+  // focuses could not take the focus yet.
   // No scrollbar: it would make a narrow toolbar taller than that margin.
   return (
     <div
       role="toolbar"
       aria-label="Formatting"
       onMouseDown={(event) => event.preventDefault()}
-      className="absolute inset-x-0 bottom-full z-10 mb-1 hidden items-center gap-2 rounded-[10px] border border-border bg-card px-2 py-1.5 overflow-x-auto [scrollbar-width:none] group-focus-within/editor:flex animate-in fade-in-0 slide-in-from-bottom-2 motion-reduce:animate-none"
+      className={`absolute inset-x-0 bottom-full z-10 mb-1 flex items-center gap-2 rounded-[10px] border border-border bg-card px-2 py-1.5 overflow-x-auto [scrollbar-width:none] ease-[ease] ${
+        held
+          ? "translate-y-0 motion-safe:transition-[opacity,translate] motion-safe:duration-150"
+          : "pointer-events-none invisible translate-y-2 opacity-0 motion-safe:transition-[opacity,translate,visibility] motion-safe:duration-100 group-focus-within/editor:pointer-events-auto group-focus-within/editor:visible group-focus-within/editor:translate-y-0 group-focus-within/editor:opacity-100 motion-safe:group-focus-within/editor:transition-[opacity,translate] motion-safe:group-focus-within/editor:duration-150"
+      }`}
     >
+      <div className="flex items-center border-r border-border pr-2">
+        <TextStyleMenu editor={editor} onHold={setHeld} />
+      </div>
       {TOOLBAR_GROUPS.map((group, groupIndex) => (
         <div
           key={groupIndex}
           className="flex items-center gap-0.5 border-r border-border pr-2 last:border-r-0 last:pr-0"
         >
+          {group[0].id === "quote" && <ListMenu editor={editor} onHold={setHeld} />}
           {hideDrawingWhenUnavailable(group, $tw)
             // Underline/highlight only exist in the wikitext extension set, not the Markdown one.
             .filter(({ id }) => (id === "underline" || id === "highlight" ? Boolean(editor.schema.marks[id]) : true))

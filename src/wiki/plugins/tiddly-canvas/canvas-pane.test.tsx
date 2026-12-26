@@ -59,6 +59,22 @@ describe("CanvasPane", () => {
     expect(screen.getByText(/drag a tiddler from the story river/i)).toBeTruthy();
   });
 
+  it("says a damaged canvas could not be read, and leaves its data alone", async () => {
+    const store = installFakeWiki();
+    const damaged = '{"Note":"0,0",}';
+    seedCanvas(store, "Alpha", damaged);
+    store.set(CANVAS_OPEN_STATE_TITLE, new FakeTiddler({ title: CANVAS_OPEN_STATE_TITLE, text: "Alpha" }));
+    const onEdit = vi.fn();
+    render(<CanvasPane onEdit={onEdit} />);
+    expect(screen.getByRole("alert").textContent).toMatch(/could not be read/i);
+    expect(screen.queryByText(/0 cards/)).toBeNull();
+    expect(screen.queryByText(/drag a tiddler from the story river/i)).toBeNull();
+    expect(screen.queryByTestId("canvas-background")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Edit note" }));
+    expect(onEdit).toHaveBeenCalledWith("Alpha");
+    expect(store.get("Alpha")?.fields.text).toBe(damaged);
+  });
+
   it("shows the open canvas's cards", () => {
     const store = installFakeWiki();
     seedCanvas(store, "Alpha", '{"Note":"0,0"}');
