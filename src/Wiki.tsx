@@ -34,6 +34,7 @@ import type { PresencePeer } from "./sync/realtime";
 import { SyncProvider } from "./sync/SyncProvider";
 import { applyThemeModeClass, THEME_MODE_STORAGE_KEY, THEME_TIDDLER_TITLE } from "./wiki/theme-mode";
 import { bridge, installTauriBridge, removeTauriBridge } from "./wiki/bridge";
+import { workshopAt } from "./workshop-at";
 import { onWikiMessage } from "./wiki/plugins/lib/messages";
 
 const goTo = (url: string, replace = false) => (replace ? window.location.replace(url) : window.location.assign(url));
@@ -384,10 +385,7 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
         <TiddlerImportDropzone
           onImported={reloadFromDisk}
           onReviewPlugins={() => openSettings()}
-          getWorkshop={() => {
-            const frame = iframeRef.current;
-            return frame?.contentDocument?.querySelector(".tiddly-workshop") ? frame.contentWindow : null;
-          }}
+          getWorkshop={(point) => workshopAt(iframeRef.current, point)}
           wikiDocument={wikiDocument}
         />
         {pluginReview}
