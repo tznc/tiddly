@@ -64,8 +64,11 @@ describe("note types", () => {
 });
 
 describe("applyActionResult", () => {
-  it("summarize stores the reply in the summary field", () => {
-    expect(applyActionResult("summarize", { title: "Note", text: "x" }, "  Short.  ")).toEqual({ summary: "Short." });
+  it("summarize quotes the reply above the text, in the note's markup", () => {
+    expect(applyActionResult("summarize", { text: "x" }, "  One.\n\nTwo.  ")).toEqual({ text: "> One.\n> Two.\n\nx" });
+    expect(applyActionResult("summarize", { type: "text/x-org", text: "x" }, "One.")).toEqual({
+      text: "#+begin_quote\nOne.\n#+end_quote\n\nx",
+    });
   });
 
   it("rewrite replaces the text", () => {

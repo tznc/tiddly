@@ -56,7 +56,13 @@ const widgetBundleCases: WidgetBundleCase[] = [
   },
   {
     moduleTitle: "$:/plugins/tiddly-shell/widgets",
-    browserExportKeys: ["tiddly-header", "tiddly-ai-actions", "tiddly-agent-board", "tiddly-agent-dock"],
+    browserExportKeys: [
+      "tiddly-header",
+      "tiddly-ai-actions",
+      "tiddly-ai-action-panel",
+      "tiddly-agent-board",
+      "tiddly-agent-dock",
+    ],
   },
   {
     moduleTitle: "$:/plugins/tiddly-board/board.js",

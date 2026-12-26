@@ -104,11 +104,25 @@ const suggestedTags = (reply: string): string[] =>
     )
     .filter((tag) => tag && !tag.startsWith("$:/"));
 
-/** Turns the model's reply into the field updates to save on the tiddler. */
-export const applyActionResult = (id: AiActionId, fields: Fields, reply: string): Fields => {
+/** The reply without the code fence a model may wrap it in. */
+export const cleanReply = (fields: Fields, reply: string): string => {
   const text = stripFence(reply.trim(), fields.text);
   if (!text) throw new Error("The AI reply was empty.");
-  if (id === "summarize") return { summary: text };
+  return text;
+};
+
+/** `text` as a quote in the note's markup. `>` quotes in Markdown and in wikitext. */
+const quote = (text: string, type: unknown): string => {
+  const lines = text.split("\n").filter((line) => line.trim());
+  return type === "text/x-org"
+    ? ["#+begin_quote", ...lines, "#+end_quote"].join("\n")
+    : lines.map((line) => `> ${line}`).join("\n");
+};
+
+/** Turns the model's reply into the field updates to save on the tiddler. */
+export const applyActionResult = (id: AiActionId, fields: Fields, reply: string): Fields => {
+  const text = cleanReply(fields, reply);
+  if (id === "summarize") return { text: `${quote(text, fields.type)}\n\n${String(fields.text ?? "")}` };
   if (id === "rewrite") return { text };
   const tags = parseTags(fields.tags);
   const seen = new Set(tags.map((tag) => tag.toLowerCase()));

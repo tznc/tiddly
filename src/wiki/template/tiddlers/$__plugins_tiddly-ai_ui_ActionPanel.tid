@@ -1,0 +1,6 @@
+title: $:/plugins/tiddly-ai/ui/ActionPanel
+tags: $:/tags/ViewTemplate
+list-before: $:/core/ui/ViewTemplate/body
+
+\whitespace trim
+<$tiddly-ai-action-panel tiddler=<<currentTiddler>>/>

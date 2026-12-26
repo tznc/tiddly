@@ -78,7 +78,7 @@ import { WORKFLOWS_VIEW_TITLE } from "../plugins/tiddly-workflows/shared";
 import { BROWSER_PANE_TITLE, openBrowser } from "../plugins/tiddly-browser/browser-state";
 import { WORKSHOP_VIEW_TITLE } from "../plugins/tiddly-workshop/shared";
 import { GraphInspector } from "../plugins/tiddly-graph/graph";
-import { AiActionsMenu } from "../plugins/tiddly-ai/actions-menu";
+import { AiActionPanel, AiActionsMenu } from "../plugins/tiddly-ai/actions-menu";
 import { AgentDock, PLUGIN_INSTRUCTIONS, WIKI_SYSTEM_PROMPT } from "../plugins/tiddly-ai/agent-dock";
 import { AgentBoard, BOARD_VIEW_TITLE } from "../plugins/tiddly-ai/board";
 import { createAgentStore, type AgentChat, type AgentStore } from "../plugins/tiddly-ai/agent-store";
@@ -2768,6 +2768,8 @@ class AgentBoardWidget extends ReactWidget {
   }
 }
 
+type VersionBridge = { tw_put_tiddler?: (title: string, fields: Record<string, string>) => Promise<unknown> };
+
 /** `<$tiddly-ai-actions tiddler=…/>`: the view-toolbar AI menu for one tiddler. */
 class AiActionsWidget extends BaseWidget {
   private root: Root | null = null;
@@ -2787,6 +2789,8 @@ class AiActionsWidget extends BaseWidget {
     this.root.render(
       <AiActionsMenu
         api={api}
+        title={title}
+        onStart={() => $tw.popup?.cancel(0)}
         getFields={(of = title) => {
           const fields = $tw.wiki.getTiddler(of)?.fields;
           return fields && { ...fields };
@@ -2794,6 +2798,13 @@ class AiActionsWidget extends BaseWidget {
         save={(updates) => {
           const current = $tw.wiki.getTiddler(title);
           $tw.wiki.addTiddler(new $tw.Tiddler(current ?? { title }, updates, { modified: new Date() }));
+        }}
+        recordVersion={async () => {
+          const bridge = (window as unknown as { __TW_TAURI_BRIDGE__?: VersionBridge }).__TW_TAURI_BRIDGE__;
+          if (!bridge?.tw_put_tiddler) throw new Error("History is unavailable: tw_put_tiddler API is missing.");
+          const current = $tw.wiki.getTiddler(title) as unknown as { getFieldStrings(): Record<string, string> };
+          // Each save by the app is a version in the note's history.
+          await bridge.tw_put_tiddler(title, current.getFieldStrings());
         }}
         // The header shows this as a toast.
         notify={(message) => window.postMessage({ type: "tiddly:export-complete-toast", message }, "*")}
@@ -2808,6 +2819,13 @@ class AiActionsWidget extends BaseWidget {
   onDestroy(): void {
     this.root?.unmount();
     this.root = null;
+  }
+}
+
+/** `<$tiddly-ai-action-panel tiddler=…/>`: how the note's AI action goes, inside the note. */
+class AiActionPanelWidget extends ReactWidget {
+  protected renderReact(): ReactElement {
+    return <AiActionPanel title={String(this.getAttribute("tiddler"))} />;
   }
 }
 
@@ -2838,6 +2856,7 @@ if ($tw.browser) {
   exports["tiddly-sidebar"] = SidebarWidget;
   exports["tiddly-inspector"] = InspectorWidget;
   exports["tiddly-ai-actions"] = AiActionsWidget;
+  exports["tiddly-ai-action-panel"] = AiActionPanelWidget;
   exports["tiddly-agent-board"] = AgentBoardWidget;
   exports["tiddly-agent-dock"] = AgentDockWidget;
   watchAgentBoard(installTiddlyAi($tw));

@@ -20,7 +20,7 @@ Use `$:/tags/tiddly/anchor/board-top` for block content above the board. Each to
 
 ## Shell widgets
 
-The shell registers `tiddly-agent-board` for the board, `tiddly-agent-dock` for the dock and `tiddly-ai-actions` for the built-in action menu. These are internal view components. Use the tagged contributions above to add a column. The [agent tools](../plugin-api/agent-tools.md) that inspect packs run separately.
+The shell registers `tiddly-agent-board` for the board, `tiddly-agent-dock` for the dock, `tiddly-ai-actions` for the built-in action menu and `tiddly-ai-action-panel` for the panel in a note where an action shows its progress and reply. **Improve writing** and **Summarize** change the note only when you choose **Replace note** or **Add to note**. **Replace note** first records the present text in the note's history. These are internal view components. Use the tagged contributions above to add a column. The [agent tools](../plugin-api/agent-tools.md) that inspect packs run separately.
 
 ## Task data
 
