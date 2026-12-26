@@ -8,7 +8,7 @@ description: "Recover a note from Trash or compare and restore saved versions in
 
 1. Open **Trash** and locate the title and deletion time.
 2. Choose **Restore**. You stay in Trash. To read the note now, choose **Open** on the notice. **Delete forever** discards the stored copy.
-3. Search for the title. If another note now uses it, look for a suffix such as `(from trash)` or `(from trash) 2`. Compare both before consolidating them.
+3. If another note now uses the title, the restored note gets a suffix such as `(from trash)` or `(from trash) 2`, and the notice says so. Links to the old title go to the other note. Compare both before consolidating them.
 
 Deleting a file from the filesystem can bypass Trash. If the note is missing, check your [backup](./back-up-wiki.md).
 

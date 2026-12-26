@@ -74,6 +74,12 @@ interface RestoreAttrs extends FilterAttrs {
   storyTitle: string;
 }
 
+/** The title a note had when it was trashed, and the one it came back under. */
+interface Restored {
+  from: string;
+  to: string;
+}
+
 interface TrashManager extends WidgetInstance {
   selected: Record<string, boolean>;
   renderList(container: HTMLElement): void;
@@ -172,8 +178,8 @@ function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[]): vo
 }
 
 /** Puts trashed notes back with their tree cards. A title that is taken gets a new one, and the cards follow it. */
-function restoreTitles(wiki: Wiki, storyTitle: string, titles: string[], open = true): string[] {
-  const restored: string[] = [];
+function restoreTitles(wiki: Wiki, storyTitle: string, titles: string[], open = true): Restored[] {
+  const restored: Restored[] = [];
   let store = readStore(wiki);
   const existing = new Set(wiki.filterTiddlers("[all[tiddlers]]"));
   for (const key of titles) {
@@ -194,7 +200,7 @@ function restoreTitles(wiki: Wiki, storyTitle: string, titles: string[], open = 
       wiki.addTiddler(new $tw.Tiddler(card, { title: renamed.get(String(card.title)) }, repointCard(card, renamed)));
     }
     wiki.addTiddler(new $tw.Tiddler(entry.fields, { title: target }));
-    restored.push(target);
+    restored.push({ from: title, to: target });
     if (open) addTitleToStoryTop(wiki, storyTitle, target);
     store = removeTitles(store, [key]);
   }
@@ -203,15 +209,28 @@ function restoreTitles(wiki: Wiki, storyTitle: string, titles: string[], open = 
   return restored;
 }
 
+/** Says what came back, and why when a name is new. */
+function restoredText(restored: Restored[]): string {
+  const count = restored.length;
+  const renamed = restored.filter(({ from, to }) => from !== to).length;
+  if (count === 1) {
+    const [{ from, to }] = restored;
+    return renamed ? `Restored as “${to}”. Another note is already named “${from}”.` : `Restored “${to}”`;
+  }
+  if (!renamed) return `Restored ${count} notes`;
+  if (renamed === count) return `${count} notes were restored under new names because their names were taken.`;
+  const why = renamed === 1 ? "has a new name because its name was" : "have new names because their names were";
+  return `Restored ${count} notes. ${renamed} ${why} taken.`;
+}
+
 /** Restores from the Trash list. The notes stay closed, so the next row is where the eye is. */
 function restoreInPlace(wiki: Wiki, storyTitle: string, keys: string[]): void {
   const restored = restoreTitles(wiki, storyTitle, keys, false);
   if (!restored.length) return;
-  const what = restored.length === 1 ? `“${restored[0]}”` : `${restored.length} notes`;
   const openThem = () => {
-    for (const title of restored) if (wiki.getTiddler(title)) addTitleToStoryTop(wiki, storyTitle, title);
+    for (const { to } of restored) if (wiki.getTiddler(to)) addTitleToStoryTop(wiki, storyTitle, to);
   };
-  showNotice({ text: `Restored ${what}`, action: { label: "Open", run: openThem } });
+  showNotice({ text: restoredText(restored), action: { label: "Open", run: openThem } });
 }
 
 function MoveToTrashWidget(this: WidgetInstance, parseTreeNode: unknown, options: unknown) {
