@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 
 import { chain } from "./Editor";
-import { createDrawingTiddler, type DrawingTw, drawingEmbedContent, hideDrawingWhenUnavailable } from "./drawing";
+import { createDrawingTiddler, type DrawingTw, embedContent, hideDrawingWhenUnavailable } from "./drawing";
 import { askFor } from "./insert-dialog";
 
 declare const $tw: DrawingTw;
@@ -161,7 +161,7 @@ const TOOLBAR_GROUPS: ToolbarButtonDef[][] = [
       run: (e) =>
         chain(e)
           .focus()
-          .insertContent(drawingEmbedContent(e.schema.nodes, createDrawingTiddler($tw)))
+          .insertContent(embedContent(e, createDrawingTiddler($tw)))
           .run(),
     },
     { id: "hr", label: "Divider", icon: Minus, run: (e) => chain(e).focus().setHorizontalRule().run() },
