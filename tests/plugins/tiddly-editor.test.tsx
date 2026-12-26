@@ -1,6 +1,6 @@
 import path from "node:path";
 import { readFileSync } from "node:fs";
-import { render, waitFor } from "@testing-library/react";
+import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import App from "../../src/App";
@@ -369,9 +369,10 @@ describe("tiddly-editor integration", () => {
     });
     await user.clear(dateInput);
     await user.type(dateInput, "2026-12-20");
-    await user.click(iframeDoc.querySelector('.tiddly-org-date-picker button[type="submit"]') as HTMLElement);
+    const dateBox = within(iframeDoc.body).getByRole("dialog", { name: "Deadline" });
+    await user.click(within(dateBox).getByRole("button", { name: "Set" }));
     await waitFor(() => expect(fields().deadline).toBe("2026-12-20"));
-    expect(iframeDoc.querySelector(".tiddly-org-date-picker")).toBeNull();
+    expect(within(iframeDoc.body).queryByRole("dialog", { name: "Deadline" })).toBeNull();
     await user.keyboard("{Control>}{Shift>}t{/Shift}{/Control}");
     await waitFor(() => expect(fields().todo).toBe("NEXT"));
     await waitFor(() => expect(String(fields().text ?? "").trim()).toBe(""));

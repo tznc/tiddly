@@ -72,11 +72,12 @@ it("captures Org slash commands and Mod-Shift-T setting task fields", async () =
   await captureDocument(iframeDoc, {
     name: "org-slash-02-date-picker",
     expectations: [
-      "A small popover holds a date field with 'Set' and 'Clear' buttons (top-left in jsdom; the typed value is a DOM property, so the capture shows the empty mm/dd/yyyy mask).",
+      "A small popover holds a 'Deadline' heading, a date field and 'Set' and 'Clear' buttons (top-left in jsdom; the typed value is a DOM property, so the capture shows the empty mm/dd/yyyy mask).",
     ],
   });
 
-  await user.click(within(iframeDoc.querySelector(".tiddly-org-date-picker") as HTMLElement).getByText("Set"));
+  const dateBox = within(iframeDoc.body).getByRole("dialog", { name: "Deadline" });
+  await user.click(within(dateBox).getByRole("button", { name: "Set" }));
   await waitFor(() => expect(fields().deadline).toBe("2026-12-20"));
   await user.keyboard("{Control>}{Shift>}t{/Shift}{/Control}");
   await waitFor(() => expect(fields().todo).toBe("NEXT"));
