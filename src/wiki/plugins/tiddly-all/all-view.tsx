@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { ChevronRight } from "lucide-react";
 import { Collapsible } from "radix-ui";
 
@@ -10,6 +10,7 @@ import { NoteKind } from "../components/note-type-icon";
 import { listNoteTypes, noteTypeOf, type NoteType } from "../lib/note-types";
 import { WikitextPreview } from "../tiddly-editor/wikitext/WikitextPreview";
 import {
+  ALL_VIEW_TITLE,
   collectAllTags,
   filterNoteSummaries,
   listAllNoteSummaries,
@@ -25,6 +26,7 @@ declare const $tw: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     addTiddler(tiddler: unknown): void;
     filterTiddlers(filter: string, widgetCtx?: unknown): string[];
+    getTiddlerList(title: string): string[];
   };
 };
 
@@ -56,6 +58,20 @@ async function loadNoteBody(title: string): Promise<NoteBody> {
   return { text, type };
 }
 
+/** The body if the wiki store already holds it, so a preview that was left open has its height at once. */
+function storedBody(title: string): NoteBody | null {
+  const { text, type } = $tw.wiki.getTiddler(title)?.fields ?? {};
+  if (typeof text !== "string") return null;
+  return { text, type: typeof type === "string" ? type : "text/vnd.tiddlywiki" };
+}
+
+// Module state lasts until the wiki loads again.
+let keptQuery = "";
+let keptTags: string[] = [];
+let keptSort: AllSort = "changed";
+let keptScroll = 0;
+const keptOpen = new Set<string>();
+
 interface AllListRowProps {
   note: AllNoteSummary;
   kind?: NoteType;
@@ -63,8 +79,8 @@ interface AllListRowProps {
 }
 
 function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
-  const [open, setOpen] = useState(false);
-  const [body, setBody] = useState<NoteBody | null>(null);
+  const [open, setOpen] = useState(() => keptOpen.has(note.title));
+  const [body, setBody] = useState(() => (open ? storedBody(note.title) : null));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -89,7 +105,15 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
   }, [open, body, note.title]);
 
   return (
-    <Collapsible.Root open={open} onOpenChange={setOpen} className="rounded-md border border-border bg-card">
+    <Collapsible.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (next) keptOpen.add(note.title);
+        else keptOpen.delete(note.title);
+        setOpen(next);
+      }}
+      className="rounded-md border border-border bg-card"
+    >
       <Collapsible.Trigger asChild>
         <button
           type="button"
@@ -138,9 +162,6 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
   );
 }
 
-let keptQuery = "";
-let keptTags: string[] = [];
-
 interface AllListPageProps {
   navigate: (title: string) => void;
   /** Bump to force a re-scan of the wiki store (e.g. from the widget's TW `refresh`). */
@@ -151,7 +172,9 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
   const [notes, setNotes] = useState<AllNoteSummary[]>([]);
   const [query, setQuery] = useState(keptQuery);
   const [activeTags, setActiveTags] = useState(keptTags);
-  const [sort, setSort] = useState<AllSort>("changed");
+  const [sort, setSort] = useState(keptSort);
+  const sectionRef = useRef<HTMLElement>(null);
+  const scrollRestored = useRef(false);
 
   useEffect(() => {
     const syncerTitles = Object.keys($tw.syncer?.tiddlerInfo ?? {});
@@ -166,7 +189,27 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
   useEffect(() => {
     keptQuery = query;
     keptTags = activeTags;
-  }, [query, activeTags]);
+    keptSort = sort;
+  }, [query, activeTags, sort]);
+
+  // Runs after the rows and their previews are drawn: an effect of a child runs before its parent's.
+  useEffect(() => {
+    const section = sectionRef.current;
+    const scroller = section?.closest("main");
+    if (!section || !scroller || notes.length === 0) return;
+    if (!scrollRestored.current) {
+      scrollRestored.current = true;
+      scroller.scrollTop = keptScroll;
+    }
+    // Opening another page scrolls to the top while this one is still drawn, so the story list decides.
+    const keep = (): void => {
+      if (section.isConnected && $tw.wiki.getTiddlerList("$:/StoryList").includes(ALL_VIEW_TITLE)) {
+        keptScroll = scroller.scrollTop;
+      }
+    };
+    scroller.addEventListener("scroll", keep);
+    return () => scroller.removeEventListener("scroll", keep);
+  }, [notes]);
 
   const allTags = useMemo(() => collectAllTags(notes), [notes]);
   const types = listNoteTypes($tw.wiki);
@@ -182,7 +225,7 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
   };
 
   return (
-    <section className="mx-auto w-full max-w-[900px] bg-transparent p-4">
+    <section ref={sectionRef} className="mx-auto w-full max-w-[900px] bg-transparent p-4">
       <div className="mb-3 text-lg font-semibold text-foreground">All</div>
 
       <div className="mb-3 flex flex-col gap-2">
