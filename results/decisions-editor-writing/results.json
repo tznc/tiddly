@@ -39,7 +39,7 @@
  "phone-toolbar": {
   "pr": 927,
   "artifact": null,
-  "pending": "galleries/phone-toolbar",
+  "pending": "HTML made by the coordinating session",
   "verdict": "needs_changes, reworked",
   "open": [
    "Strikethrough, Code, List, Quote still need a swipe",
@@ -50,7 +50,7 @@
  "follow-links": {
   "pr": 929,
   "artifact": null,
-  "pending": "galleries/follow-links",
+  "pending": "HTML made by the coordinating session",
   "verdict": "pass",
   "open": [
    "popover has no keyboard route",
