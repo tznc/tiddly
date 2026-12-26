@@ -34,6 +34,24 @@ describe("dateOptions", () => {
     expect(dateOptions("", today, "").map((o) => o.value)).not.toContain("");
   });
 
+  it("keeps the time, repeater and warning of the current value when only the date changes", () => {
+    const current = "2026-12-28T09:00 +1m -2d";
+    expect(dateOptions("", today, current).map((o) => o.value)).toEqual([
+      "2026-12-18T09:00 +1m -2d",
+      "2026-12-19T09:00 +1m -2d",
+      "2026-12-25T09:00 +1m -2d",
+      "",
+    ]);
+    expect(dateOptions("2026-12-30", today, current)).toEqual([
+      { label: "Set to 2026-12-30T09:00 +1m -2d", value: "2026-12-30T09:00 +1m -2d" },
+    ]);
+    expect(dateOptions("+3d", today, "<2026-12-28 Mon +1m>")[0].value).toBe("2026-12-21 +1m");
+  });
+
+  it("replaces the whole value when the typed value says more than a date", () => {
+    expect(dateOptions("+3d 10:00", today, "2026-12-28 +1m")[0].value).toBe("2026-12-21T10:00");
+  });
+
   it("offers the typed date once it parses", () => {
     expect(dateOptions("+3d", today, "")).toEqual([{ label: "Set to 2026-12-21", value: "2026-12-21" }]);
     expect(dateOptions("nonsense", today, "")).toEqual([]);

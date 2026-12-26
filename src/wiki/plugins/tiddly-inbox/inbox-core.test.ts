@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { AGENT_TASK_TAG } from "../tiddly-ai/orchestrator";
+import { BOARD_TAG } from "../tiddly-board/board-core";
+import { createTree, insertChild, renameNode, ROOT_ID, treeToTiddlerPatches } from "../tiddly-bullets/bullets-core";
 import { CANVAS_TAG } from "../tiddly-canvas/canvas-core";
 import { REFERENCE_TAG } from "../tiddly-cite/config";
+import { snapshotFields, snapshotTitle } from "../tiddly-pdf/region-core";
 import { listInboxTitles, type InboxWiki, whenLabel } from "./inbox-core";
 
 const wikiOf = (tiddlers: Record<string, Record<string, unknown>>): InboxWiki => ({
@@ -26,6 +29,11 @@ describe("listInboxTitles", () => {
     expect(listInboxTitles(wiki)).toEqual(["Note"]);
   });
 
+  it("leaves boards out of the inbox", () => {
+    const wiki = wikiOf({ Note: { title: "Note" }, Sprint: { title: "Sprint", tags: BOARD_TAG } });
+    expect(listInboxTitles(wiki)).toEqual(["Note"]);
+  });
+
   it("leaves dashboards out of the inbox", () => {
     const wiki = wikiOf({ Note: { title: "Note" }, Reading: { title: "Reading", tags: "$:/tags/Dashboard" } });
     expect(listInboxTitles(wiki)).toEqual(["Note"]);
@@ -37,6 +45,40 @@ describe("listInboxTitles", () => {
       "@lee2020": { title: "@lee2020", tags: REFERENCE_TAG, "cite-key": "lee2020" },
     });
     expect(listInboxTitles(wiki)).toEqual(["Note"]);
+  });
+
+  it.each([
+    ["journal entries", "2026-12-26", { tags: "Journal" }],
+    ["calendar events", "Standup", { tags: "[[CalendarEvent]]" }],
+    ["PDF highlights", "Highlight", { tags: "[[Paper.pdf]] pdf-annotation", text: "a quote" }],
+    ["region snapshots", snapshotTitle("Highlight"), snapshotFields("Highlight", "data:image/png;base64,AA", "")],
+    ["the welcome note", "GettingStarted", { text: "Welcome" }],
+  ])("leaves %s out of the inbox", (_kind, title, fields) => {
+    const wiki = wikiOf({ Note: { title: "Note" }, [title]: { title, ...fields } });
+    expect(listInboxTitles(wiki)).toEqual(["Note"]);
+  });
+
+  it("leaves only the empty lines of an outline out", () => {
+    let tree = insertChild(createTree(), ROOT_ID, "Untitled");
+    tree = renameNode(tree, "Untitled", "call the bank");
+    tree = insertChild(tree, ROOT_ID, "Untitled");
+    tree = insertChild(tree, "call the bank", "Untitled 2");
+    tree = insertChild(tree, ROOT_ID, "Untitled 3");
+    const lines = Object.fromEntries(
+      treeToTiddlerPatches(tree).nodes.map(({ title, fields }) => [title, { title, ...fields }]),
+    );
+    const wiki = wikiOf({ ...lines, "Untitled 3": { ...lines["Untitled 3"], text: "has a body" } });
+    expect(listInboxTitles(wiki)).toEqual(["Untitled 3", "call the bank"]);
+  });
+
+  it("keeps a note named Untitled that is not an outline line, and other tagged notes", () => {
+    const wiki = wikiOf({ Untitled: { title: "Untitled" }, Soup: { title: "Soup", tags: "cooking" } });
+    expect(listInboxTitles(wiki)).toEqual(["Soup", "Untitled"]);
+  });
+
+  it("keeps an app-made note that was put in the inbox", () => {
+    const wiki = wikiOf({ "2026-12-26": { title: "2026-12-26", tags: "Journal", tag: "inbox" } });
+    expect(listInboxTitles(wiki)).toEqual(["2026-12-26"]);
   });
 });
 
