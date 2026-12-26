@@ -26,6 +26,7 @@ import { createCitationChipsExtension } from "./citation-chips";
 import { createCitationExtension, keepCitations } from "./citation-picker";
 import { menuRowClass } from "./menu-row";
 import { createOrgShortcutExtension, ORG_SLASH_IDS, orgSlashItems } from "./org-commands";
+import { NoteImage, NoteLink } from "./editor-links";
 import { createDrawingTiddler, type DrawingTw, drawingEmbedContent, hideDrawingWhenUnavailable } from "./drawing";
 import { askFor, InsertDialog } from "./insert-dialog";
 import { EmbedBlock } from "./markdown-embed";
@@ -474,12 +475,13 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
   markdown
     ? [
         // Markdown has no underline: the note would lose it on save.
-        StarterKit.configure({ codeBlock: false, underline: false, link: { openOnClick: false, autolink: true } }),
+        StarterKit.configure({ codeBlock: false, underline: false, link: false }),
+        NoteLink.configure({ openOnClick: false, autolink: true }),
         BabelCodeBlock.configure({ title: tiddlerTitle }),
         TaskList,
         TaskItem.configure({ nested: true }),
         // As a block of its own, an image is saved on the same line as the block after it.
-        Image.configure({ inline: true }),
+        NoteImage.configure({ inline: true }),
         TableKit.configure({ table: { resizable: false } }),
         Placeholder.configure({ placeholder: "Type '/' for commands" }),
         Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),

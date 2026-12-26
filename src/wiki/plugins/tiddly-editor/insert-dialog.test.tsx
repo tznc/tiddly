@@ -161,7 +161,15 @@ describe.each([
     cleanup();
     open(saved(), type);
     expect(editor.getText().trim()).toBe("Site");
-    expect(editor.getHTML()).toContain(`href="${start}`);
+    expect(editor.getHTML()).toContain(`href="${type && address === "Plan.md" ? "#" : ""}${start}`);
+  });
+
+  it("writes a link to a note in the form of the note", async () => {
+    open("", type);
+    press("Link");
+    await fill("Address", "Plan.md");
+    await answerWith("{Enter}");
+    await waitFor(() => expect(saved()).toBe(type ? "[Plan.md](<#Plan.md>)" : "[[Plan.md]]"));
   });
 
   it("offers the notes that can be embedded and says when none match", async () => {

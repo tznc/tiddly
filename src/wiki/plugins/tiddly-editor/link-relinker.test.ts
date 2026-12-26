@@ -46,6 +46,68 @@ describe("links to a renamed note", () => {
     );
   });
 
+  it("in the plain Markdown forms follow the note, which has its new title by then", () => {
+    tw.wiki.addTiddler({ title: "New note.png", text: "" });
+    expect(
+      relinkText(
+        tw.wiki,
+        {
+          text: "[a](Old%20note.png) ![b](<Old note.png>) [c](<Old note.png>) `[d](Old%20note.png)`",
+          type: "text/markdown",
+        },
+        "Old note.png",
+        "New note.png",
+      ),
+    ).toBe("[a](<#New note.png>) ![b](New%20note.png) [c](<#New note.png>) `[d](Old%20note.png)`");
+  });
+
+  it("change in a note that has only plain forms, which TiddlyWiki no longer reads as links", () => {
+    tw.wiki.addTiddler({ title: "Links", text: "![](Old) [a](Old)", type: "text/x-markdown" });
+    tw.wiki.addTiddler({ title: "New", text: "" });
+    relink(tw.wiki, "Old", "New");
+    expect(tw.wiki.getTiddlerText("Links")).toBe("![](New) [a](<#New>)");
+  });
+
+  it.each([
+    ["![p](Old%20\\(2\\).png)", "![p](New.png)"],
+    ["![m](Old%20(2).png)", "![m](New.png)"],
+    ["[![i](Old%20(2).png)](<#Old (2).png>)", "[![i](New.png)](<#New.png>)"],
+    ["[o](<#Old (2).png>) [m](Old%20(2).png)", "[o](<#New.png>) [m](<#New.png>)"],
+  ])("follow a name with parentheses: %s", (text, expected) => {
+    tw.wiki.addTiddler({ title: "New.png", text: "" });
+    expect(relinkText(tw.wiki, { text, type: "text/x-markdown" }, "Old (2).png", "New.png")).toBe(expected);
+  });
+
+  it.each([
+    ["Plan (2).png", "![p](Plan%20\\(2\\).png)"],
+    ["2) Plan.png", "![p](2\\)%20Plan.png)"],
+    ["a)b", "![p](a\\)b)"],
+    ["a\\b.png", "![p](a%5Cb.png)"],
+  ])("write a picture that the next rename finds again: %s", (title, written) => {
+    tw.wiki.addTiddler({ title, text: "" });
+    expect(markdown("![p](Old)", title)).toBe(written);
+    tw.wiki.addTiddler({ title: "Next", text: "" });
+    expect(relinkText(tw.wiki, { text: written, type: "text/x-markdown" }, title, "Next")).toBe("![p](Next)");
+  });
+
+  it.each([
+    ["[x](Old 'tip')", "[x](<#New> 'tip')"],
+    ["[x](Old (tip))", "[x](<#New> (tip))"],
+    ["[see [1]](Old)", "[see [1]](<#New>)"],
+    ["[x]( Old )", "[x](<#New>)"],
+    ["[x][r]\n\n[r]: Old", "[x][r]\n\n[r]: New"],
+    ["[x][r]\n\n[r]: #Old 'tip'", "[x][r]\n\n[r]: <#New> 'tip'"],
+    ["![x][r]\n\n[r]: Old", "![x][r]\n\n[r]: New"],
+  ])("follow %s", (text, expected) => {
+    tw.wiki.addTiddler({ title: "New", text: "" });
+    expect(markdown(text)).toBe(expected);
+  });
+
+  it("follow where they can, past a plain link with a two-line title that stays", () => {
+    tw.wiki.addTiddler({ title: "New", text: "" });
+    expect(markdown('[a](Old "two\nlines") [o](<#Old>)')).toBe('[a](Old "two\nlines") [o](<#New>)');
+  });
+
   it("stay as they are when the link syntax cannot hold the new title", () => {
     expect(wikitext("[[x|Old]]", "A]]B")).toBe("[[x|Old]]");
     expect(wikitext("[[Old]]", "a|b")).toBe('<$link to="a|b"/>');

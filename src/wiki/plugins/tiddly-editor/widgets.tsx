@@ -5,6 +5,7 @@ import type { JSONContent, Editor as TiptapEditor, TiptapEditorHTMLElement } fro
 import { Selection } from "@tiptap/pm/state";
 
 import Editor, { readRichNote, TEXT_STYLES } from "./Editor";
+import { targetTitle } from "./note-links";
 import { TitleEditor } from "./title-editor";
 import { PreviewHost } from "./wikitext/WikitextPreview";
 import type { TwRequire } from "../lib/tw-widget";
@@ -49,12 +50,15 @@ const textEditorIn = (element: Element | null): TiptapEditor | undefined =>
 
 /** Points the links in an editor's body at a note's new title, as `relinkText` does for its source. */
 const relinkBody = (body: JSONContent, from: string, to: string): JSONContent => {
-  const isLink = body.marks?.some((mark) => mark.type === "link" && mark.attrs?.href === from);
+  // A Markdown note also has "#Title" and "My%20Title".
+  const linksFrom = (mark: { type: string; attrs?: Record<string, unknown> }) =>
+    mark.type === "link" && targetTitle(String(mark.attrs?.href)) === from;
+  const isLink = body.marks?.some(linksFrom);
   return {
     ...body,
     ...(body.content && { content: body.content.map((node) => relinkBody(node, from, to)) }),
     ...(isLink && {
-      marks: body.marks!.map((mark) => (mark.type === "link" ? { ...mark, attrs: { ...mark.attrs, href: to } } : mark)),
+      marks: body.marks!.map((mark) => (linksFrom(mark) ? { ...mark, attrs: { ...mark.attrs, href: to } } : mark)),
       text: body.text === from ? to : body.text,
     }),
   };

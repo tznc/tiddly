@@ -99,9 +99,12 @@ function AddressForm({ editor, isLink, onClose }: FormProps & { isLink: boolean 
     const link = editor.extensionManager.extensions.find(({ name }) => name === "link")?.options;
     if (!link?.isAllowedUri(address, link)) return fail("address", "Use an address that starts with https://.");
     if (isWikitext(editor) && /[[\]|]/.test(text)) return fail("text", "Leave out the characters [ ] and |.");
-    const href = address === target.href ? address : toHref(editor, isLink, address);
+    const isNote = isLink && !isWikitext(editor) && $tw.wiki.tiddlerExists(address);
+    const changed = isNote ? `#${encodeURIComponent(address)}` : toHref(editor, isLink, address);
+    const href = address === target.href ? address : changed;
     onClose();
-    if (isLink) return insertLink(editor, href, text);
+    // Without a text, a link to a note shows the note's title, not its "#" address.
+    if (isLink) return insertLink(editor, href, text || (isNote ? address : ""));
     const image = { type: "image", attrs: { src: href, alt: text.trim() } };
     chain(editor).focus().insertContentAt(editor.state.selection.to, image).run();
   };
