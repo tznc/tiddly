@@ -10,6 +10,7 @@ import { NoteKind } from "../components/note-type-icon";
 import { listNoteTypes, NEW_NOTE_EVENT, noteTypeOf, type NoteType, type NoteTypeWiki } from "../lib/note-types";
 import { canPublish, openPublish, PUBLISH_LABEL } from "../lib/publish-entry";
 import type { TwRequire } from "../lib/tw-widget";
+import { GRAPH_VIEW_TITLE } from "../tiddly-graph/shared";
 import { useDebouncedValue } from "../lib/use-debounced-value";
 
 declare const $tw: {
@@ -404,6 +405,11 @@ class CmdkWidget extends BaseWidget {
   }
 
   private navigate = (title: string): void => {
+    // The shell sends other navigation back to the graph while it is open.
+    if ($tw.wiki.filterTiddlers("[list[$:/StoryList]]").includes(GRAPH_VIEW_TITLE)) {
+      window.dispatchEvent(new CustomEvent("tiddly-shell:navigate-open-solo", { detail: { title } }));
+      return;
+    }
     this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
   };
 }
