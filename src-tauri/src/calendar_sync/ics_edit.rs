@@ -246,17 +246,43 @@ fn stamp(now: DateTime<Utc>) -> String {
     now.format("%Y%m%dT%H%M%SZ").to_string()
 }
 
+/// Why the times of a series cannot be changed here, if they cannot.
+fn fixed_times(object: &Object) -> Option<&'static str> {
+    let changes_days = ["RECURRENCE-ID", "EXDATE", "RDATE"];
+    if object
+        .lines
+        .iter()
+        .any(|line| changes_days.contains(&line.name.as_str()))
+    {
+        // They name days by their old time, and would not match the new one.
+        return Some("Some of its days were changed or cancelled. Move it in the calendar.");
+    }
+    let zone = object.get("DTSTART")?.param("TZID")?;
+    // The rule counts days in that zone.
+    known_zone(zone)
+        .is_none()
+        .then_some("Its time zone is not known. Move it in the calendar.")
+}
+
 /// `ics` with the difference between `before` and `after` written into it.
 pub(crate) fn write(
     ics: &str,
     before: &EventData,
     after: &EventData,
     now: DateTime<Utc>,
-) -> String {
+) -> Result<String, String> {
     let mut object = Object::new(ics);
+    let (old, new) = (&before.when, &after.when);
+    let same_start =
+        (&old.start, old.all_day, &old.time_zone) == (&new.start, new.all_day, &new.time_zone);
+    if !old.rrule.is_empty() && !same_start {
+        if let Some(reason) = fixed_times(&object) {
+            return Err(reason.to_string());
+        }
+    }
     object.apply(before, after);
     if object.text() == ics {
-        return ics.to_string();
+        return Ok(ics.to_string());
     }
     // Attendees are told of a new time or status by a higher number.
     if before.when != after.when || before.status != after.status {
@@ -269,7 +295,7 @@ pub(crate) fn write(
     for name in ["DTSTAMP", "LAST-MODIFIED"] {
         object.set(name, Some((Vec::new(), stamp(now))), &[]);
     }
-    object.text()
+    Ok(object.text())
 }
 
 /// A new calendar object.

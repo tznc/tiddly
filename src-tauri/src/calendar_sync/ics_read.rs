@@ -4,6 +4,7 @@ use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, SecondsForm
 use chrono_tz::Tz;
 
 use super::event::{EventData, When};
+use super::ms_recurrence::iana_name;
 use super::zone::{from_clock, to_clock, zone_or_local};
 use crate::ics::unescape_text;
 
@@ -110,11 +111,14 @@ pub(super) fn property<'a>(lines: &'a [Line], own: &[usize], name: &str) -> Opti
         .find(|line| line.name == name)
 }
 
-/// The event itself. The other `VEVENT`s change single occurrences of it.
+/// The event itself. The other `VEVENT`s change single occurrences of it. An invitation to one day
+/// of a series has only that day.
 pub(super) fn master(lines: &[Line]) -> Option<(usize, usize)> {
-    components(lines, "VEVENT")
-        .into_iter()
-        .find(|c| property(lines, &properties(lines, *c), "RECURRENCE-ID").is_none())
+    let events = components(lines, "VEVENT");
+    let is_day =
+        |c: &(usize, usize)| property(lines, &properties(lines, *c), "RECURRENCE-ID").is_some();
+    let series = events.iter().find(|c| !is_day(c));
+    series.or(events.first()).copied()
 }
 
 fn offset_seconds(value: &str) -> Option<i64> {
@@ -172,9 +176,10 @@ fn by_rules(lines: &[Line], zone: (usize, usize), clock: NaiveDateTime) -> Optio
     Some(instant.and_utc().to_rfc3339_opts(SecondsFormat::Secs, true))
 }
 
-/// The IANA zone of a `TZID`, also inside a path like `/mozilla.org/.../Europe/Paris`.
+/// The zone of a `TZID`: a Windows name, or an IANA name, also inside a path like
+/// `/mozilla.org/.../Europe/Paris`.
 pub(super) fn known_zone(name: &str) -> Option<Tz> {
-    let parts: Vec<&str> = name.split('/').collect();
+    let parts: Vec<&str> = iana_name(name).split('/').collect();
     (0..parts.len()).find_map(|from| parts[from..].join("/").parse().ok())
 }
 

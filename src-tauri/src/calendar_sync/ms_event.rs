@@ -152,14 +152,10 @@ pub(super) fn changed(before: &EventData, after: &EventData) -> Result<Value, Re
     Ok(patch)
 }
 
-/// Graph cannot store every status, and writes some repeat rules another way. Where the reply says
-/// the same as what was sent, the sent form stays, so the note is left alone.
+/// Graph cannot store every status. One that it leaves out stays in the note.
 pub(super) fn as_sent(mut saved: RemoteEvent, sent: &EventData) -> RemoteEvent {
     if saved.data.status.is_empty() && !tentative(&sent.status) {
         saved.data.status = sent.status.clone();
-    }
-    if times(&saved.data.when).ok() == times(&sent.when).ok() {
-        saved.data.when = sent.when.clone();
     }
     saved
 }

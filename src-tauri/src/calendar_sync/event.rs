@@ -20,6 +20,10 @@ const STATUS: &str = "calendar-status";
 /// deleted event from one that was never sent.
 pub(crate) const MARK: &str = "calendar-link";
 
+/// Changes each time sync writes the note. A draft from before keeps the old one, so its values can
+/// be told from the user's edits.
+pub(crate) const STAMP: &str = "calendar-stamp";
+
 /// When an event is. It merges as one value: half of two edits is a time nobody chose.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
