@@ -12,6 +12,8 @@ Put your own list in `results/<name>/claims.md` on your results branch and tell 
 | Outline, Zettelkasten, search rows and calendar pull requests #835 to #848 | Design review: capture, find, think, files | open pull requests |
 | Drawings: every remaining finding, also `claude/ux-a-selected-drawing-stays-a-picture` | Drawing fixes | `qa-kit/workflows/drawing-fixes.js` here |
 | Flashcards: 36 findings, branches `claude/srs-*` | Preview: Flashcards | its results branch |
+| Web browser: 25 findings, branches `claude/browser-*` | Preview: Web browser | `results/browser/claims.md` on `claude/qa-results-browser` |
+| Plugin workshop: 25 findings, branches `claude/workshop-*` | Preview: Plugin workshop | its results branch |
 | Table cells, Markdown text that is saved damaged, Markdown links and pictures that name a note | main session | `claude/editor-table-line-breaks`, `claude/fix-markdown-editor-lost-text`, `claude/fix-markdown-note-links` |
 | How notes open (focused, bottom, top); the lost first click on a Home tile | main session | `claude/note-viewing-style`, `claude/fix-home-tile-click` |
 
@@ -20,6 +22,8 @@ Put your own list in `results/<name>/claims.md` on your results branch and tell 
 - `tiddly-editor/Editor.tsx`, `Toolbar.tsx`, `insert-dialog.tsx`: many branches. Add a small extension in its own file and touch these by a line or two.
 - `tiddly-editor/wikitext/inline.ts`, `parseWikitext.ts`, `serializeWikitext.ts`, `markdown-serialize.ts`, `link-relinker.ts`, `note-links.ts`: held by the main session until its three branches are open. Stack on them.
 - `components/ui/dialog.tsx`, `button.tsx`, `popover.tsx`: held by Design review: editor, calendar, shell.
+- Link clicks: where a web address opens is `src/wiki/plugins/lib/link-clicks.ts` (Preview: Web browser). Mod+click and the Open popover in the editor are `claude/decide-follow-links`. Links that name a note in Markdown are `claude/fix-markdown-note-links`. Links on shapes are the drawing session's.
+- `tiddly-shell.tsx`: `claude/note-viewing-style` first.
 - One Undo notice for the whole app: `claude/decide-undo-notice`. Do not make another.
 
 ## For every fix
