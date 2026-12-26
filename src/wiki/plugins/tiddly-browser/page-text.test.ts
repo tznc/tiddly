@@ -206,6 +206,14 @@ describe("a selection becomes a reference and back", () => {
     expect(locate(index, { quote: place.quote })?.startContainer).toBe(range.startContainer);
   });
 
+  it("stays quick on a long page of repeated rows that lost the words after the passage", () => {
+    const text = "from here up to there\n".repeat(40_000);
+    const index = { text } as ReturnType<typeof indexPage>;
+    const began = performance.now();
+    expect(locate(index, { quote: { start: "from", end: "there", prefix: "there", suffix: "gone" } })).toBeNull();
+    expect(performance.now() - began).toBeLessThan(5000);
+  });
+
   it("finds nothing when the text is gone", () => {
     const index = page("<p>a</p><p>b</p>");
     expect(locate(index, { quote: { start: "gone" } })).toBeNull();
