@@ -80,7 +80,7 @@ import { BROWSER_PANE_TITLE, openBrowser } from "../plugins/tiddly-browser/brows
 import { WORKSHOP_VIEW_TITLE } from "../plugins/tiddly-workshop/shared";
 import { GraphInspector } from "../plugins/tiddly-graph/graph";
 import { AiActionsMenu } from "../plugins/tiddly-ai/actions-menu";
-import { AgentDock, PLUGIN_INSTRUCTIONS, WIKI_SYSTEM_PROMPT } from "../plugins/tiddly-ai/agent-dock";
+import { AgentDock, DesktopOnlyDock, PLUGIN_INSTRUCTIONS, WIKI_SYSTEM_PROMPT } from "../plugins/tiddly-ai/agent-dock";
 import { AgentBoard, BOARD_VIEW_TITLE } from "../plugins/tiddly-ai/board";
 import { createAgentStore, type AgentChat, type AgentStore } from "../plugins/tiddly-ai/agent-store";
 import { OPTIONS_INSTRUCTIONS } from "../plugins/tiddly-ai/options";
@@ -1501,6 +1501,10 @@ function hasView(title: string): boolean {
 /** False when the tiddly-ai plugin is off: its tiddlers are not loaded, but this bundle still is. */
 const hasAgents = (): boolean => $tw.wiki.isShadowTiddler(BOARD_VIEW_TITLE);
 
+/** False on tiddly.app, where no agent can run. */
+const hasAgentHost = (): boolean =>
+  (window as Window & { __TW_TAURI_BRIDGE__?: { has_ai?: boolean } }).__TW_TAURI_BRIDGE__?.has_ai !== false;
+
 const hasAgentBoard = (): boolean => hasAgents() && $tw.wiki.isShadowTiddler("$:/plugins/tiddly-board/board.js");
 
 const setSidebarDrawerOpen = (open: boolean): void => {
@@ -1866,7 +1870,8 @@ const watchAgentBoard = (api: TiddlyAiApi) => {
   if ((window.parent as Window).__TIDDLY_NOTE__ !== undefined) return;
   // No wiki when the bundle is evaluated outside a booted TiddlyWiki (e.g. the bundler test).
   $tw.wiki?.addEventListener("change", (changes) => {
-    if (!hasAgents()) return;
+    // On the web a run fails, and sync would carry the failed card to the desktop.
+    if (!hasAgents() || !hasAgentHost()) return;
     if (agentStore && changes[ORCHESTRATOR_HISTORY_TITLE]) {
       const current = agentStore.getSnapshot().find((chat) => chat.kind === "orchestrator");
       if (current && !current.running && current.messages.length === 0) restoreOrchestrator(agentStore);
@@ -1886,7 +1891,7 @@ const watchAgentBoard = (api: TiddlyAiApi) => {
   // Keeps leases of live runs fresh and requeues cards whose run died, e.g. with the app.
   if ($tw.wiki) {
     setInterval(() => {
-      if (!hasAgents() || !readTasks($tw.wiki).some((task) => task.status === "running")) return;
+      if (!hasAgents() || !hasAgentHost() || !readTasks($tw.wiki).some((task) => task.status === "running")) return;
       getAgentStore(api);
       coordinator?.renew();
       coordinator?.tick();
@@ -2753,6 +2758,7 @@ class AgentDockWidget extends ReactWidget {
   protected renderReact(): ReactElement {
     const api = $tw.tiddlyAi;
     if (!api || !hasAgents()) return <></>;
+    if (!hasAgentHost()) return <DesktopOnlyDock />;
     const saveProvider = (provider: AiProvider) =>
       $tw.wiki.addTiddler(new $tw.Tiddler({ title: ORCHESTRATOR_PROVIDER_TITLE, text: provider }));
     return (
@@ -2784,7 +2790,7 @@ class AiActionsWidget extends BaseWidget {
     this.computeAttributes();
     this.execute();
     const api = $tw.tiddlyAi;
-    if (!api) return;
+    if (!api || !hasAgentHost()) return;
     const container = document.createElement("span");
     container.style.display = "inline-flex";
     parent.insertBefore(container, nextSibling);

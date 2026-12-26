@@ -422,6 +422,13 @@ function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore;
   );
 }
 
+/** Stands in for the dock on the web, where no agent can run. */
+export const DesktopOnlyDock = (): ReactElement => (
+  <div className="tiddly-agent-dock fixed bottom-0 right-4 z-40 flex min-h-9 w-[300px] items-center rounded-t-lg border border-b-0 border-border bg-background px-3 text-xs text-muted-foreground shadow-lg">
+    AI Agents needs the desktop app
+  </div>
+);
+
 /**
  * Chat dock fixed to the bottom right of the window: a bar that expands to list every
  * agent chat, with open chats as windows to its left. The orchestrator is pinned first
