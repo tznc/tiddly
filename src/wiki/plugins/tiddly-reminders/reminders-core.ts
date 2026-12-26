@@ -101,6 +101,11 @@ export function snoozeReminder(reminder: ReminderV1, until: string): ReminderV1 
   return { ...reminder, snoozedUntil: until };
 }
 
+/** The snooze, unless a later tick ended it: an older app version ticks without removing `snoozedUntil`. */
+export function activeSnooze({ snoozedUntil, lastCompletedAt }: ReminderV1): string | undefined {
+  return snoozedUntil && lastCompletedAt && snoozedUntil < lastCompletedAt ? undefined : snoozedUntil;
+}
+
 /** Undo `markReminderDone` — restores a completed `once` reminder, or resets a recurring reminder's cycle. */
 export function restoreReminder(reminder: ReminderV1): ReminderV1 {
   if (reminder.schedule.type === "once") {
@@ -175,7 +180,8 @@ function nextWeeklyOccurrence(daysOfWeek: number[], hours: number, minutes: numb
  * ahead to "the next one after today".
  */
 export function computeDueDate(reminder: ReminderV1, _now: Date): Date {
-  if (reminder.snoozedUntil) return new Date(reminder.snoozedUntil);
+  const snooze = activeSnooze(reminder);
+  if (snooze) return new Date(snooze);
   const schedule = reminder.schedule;
   if (schedule.type === "once") {
     return new Date(schedule.at);

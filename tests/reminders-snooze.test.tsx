@@ -9,9 +9,10 @@ const overdueDaily: ReminderSchedule = {
   anchorAt: "2020-01-01T09:00:00.000Z",
   everyDays: 1,
 };
+const MORNING = new Date(2030, 0, 2, 10);
 let store = "";
 
-const seed = (schedule: ReminderSchedule) => {
+const seed = (schedule: ReminderSchedule, extra: object = {}) => {
   store = JSON.stringify({
     version: 1,
     items: {
@@ -21,6 +22,7 @@ const seed = (schedule: ReminderSchedule) => {
         schedule,
         createdAt: "2020-01-01T00:00:00.000Z",
         done: false,
+        ...extra,
       },
     },
   });
@@ -36,6 +38,8 @@ const snooze = async (choice: string) => {
 
 describe("snoozing a due reminder", () => {
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(MORNING);
     vi.stubGlobal("$tw", {
       Tiddler: class {
         text: string;
@@ -56,6 +60,7 @@ describe("snoozing a due reminder", () => {
   });
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -97,5 +102,36 @@ describe("snoozing a due reminder", () => {
       "Tomorrow morning",
       "Next week",
     ]);
+  });
+
+  const offered = async () => {
+    await userEvent.setup().click(screen.getByRole("button", { name: "Snooze" }));
+    return (await screen.findAllByRole("menuitem")).map((item) => item.textContent);
+  };
+
+  it("does not offer this evening once it is 18:00, on a page drawn before then", async () => {
+    seed(overdueDaily);
+    render(<RemindersPage navigate={() => {}} />);
+    vi.setSystemTime(new Date(2030, 0, 2, 18));
+
+    expect(await offered()).toEqual(["In 1 hour", "Tomorrow morning", "Next week"]);
+  });
+
+  it("offers only times later than the due time", async () => {
+    seed({ type: "once", at: new Date(2030, 0, 2, 22).toISOString() });
+    render(<RemindersPage navigate={() => {}} />);
+
+    expect(await offered()).toEqual(["Tomorrow morning", "Next week"]);
+  });
+
+  it("ignores a snooze that an older app version left behind after a tick", () => {
+    seed(overdueDaily, {
+      lastCompletedAt: new Date(2030, 0, 2, 9).toISOString(),
+      snoozedUntil: new Date(2030, 0, 1, 9).toISOString(),
+    });
+    render(<RemindersPage navigate={() => {}} />);
+
+    expect(screen.queryByText("Upcoming")).not.toBeNull();
+    expect(screen.queryByText(/^Snoozed to /)).toBeNull();
   });
 });

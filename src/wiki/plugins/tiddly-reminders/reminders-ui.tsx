@@ -21,6 +21,8 @@ import { Input } from "../components/ui/input";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { cn } from "../lib/utils";
 import {
+  activeSnooze,
+  computeDueDate,
   editReminder,
   formatScheduleSummary,
   generateReminderId,
@@ -385,10 +387,23 @@ const presetTime = (id: string) => (now: Date) =>
 
 const SNOOZE_OPTIONS = [
   { label: "In 1 hour", until: (now: Date) => new Date(now.getTime() + 3_600_000).toISOString() },
-  { label: "This evening", until: presetTime("this-evening") },
+  // Today only: the preset moves on to tomorrow from 18:00, and then this time is past and not offered.
+  { label: "This evening", until: (now: Date) => new Date(new Date(now).setHours(18, 0, 0, 0)).toISOString() },
   { label: "Tomorrow morning", until: presetTime("tomorrow") },
   { label: "Next week", until: presetTime("next-week") },
 ];
+
+/** Mounted when the menu opens, so the times it offers are current. */
+function SnoozeItems({ reminder, onSnooze }: Pick<ReminderRowProps, "reminder" | "onSnooze">): ReactElement[] {
+  const now = new Date();
+  const after = Math.max(now.getTime(), computeDueDate(reminder, now).getTime());
+  // Never empty on an overdue or today row: tomorrow morning is later than both.
+  return SNOOZE_OPTIONS.filter((option) => Date.parse(option.until(now)) > after).map((option) => (
+    <DropdownMenuItem key={option.label} onSelect={() => onSnooze(reminder, option.until(new Date()))}>
+      {option.label}
+    </DropdownMenuItem>
+  ));
+}
 
 function ReminderRow({
   reminder,
@@ -400,6 +415,7 @@ function ReminderRow({
   onDelete,
 }: ReminderRowProps): ReactElement {
   const isCompleted = bucket === "completed";
+  const snooze = activeSnooze(reminder);
   return (
     <div className="flex items-start gap-2.5 border-b border-border/70 px-3 py-2.5 last:border-b-0">
       <input
@@ -419,9 +435,7 @@ function ReminderRow({
           <Badge className={cn(bucket === "overdue" && "bg-destructive/15 text-destructive")}>
             {formatScheduleSummary(reminder.schedule)}
           </Badge>
-          {reminder.snoozedUntil && (
-            <Badge>Snoozed to {formatScheduleSummary({ type: "once", at: reminder.snoozedUntil })}</Badge>
-          )}
+          {snooze && <Badge>Snoozed to {formatScheduleSummary({ type: "once", at: snooze })}</Badge>}
           {reminder.linkedTiddler && (
             <button
               type="button"
@@ -442,11 +456,7 @@ function ReminderRow({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              {SNOOZE_OPTIONS.map((option) => (
-                <DropdownMenuItem key={option.label} onSelect={() => onSnooze(reminder, option.until(new Date()))}>
-                  {option.label}
-                </DropdownMenuItem>
-              ))}
+              <SnoozeItems reminder={reminder} onSnooze={onSnooze} />
             </DropdownMenuContent>
           </DropdownMenu>
         )}
