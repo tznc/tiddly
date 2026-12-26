@@ -129,14 +129,28 @@ export function moveStart(form: EventFormState, date: string): EventFormState {
   return { ...form, date, endDate: addDays(form.endDate, days) };
 }
 
-export function blankForm(dayKey?: string): EventFormState {
-  const date = dayKey ?? formatDayKeyLocal(new Date());
+/** Today starts at the next full hour, at latest 23:00; other days at 09:00. */
+function defaultTimes(date: string): Pick<EventFormState, "startTime" | "endTime"> {
+  const now = new Date();
+  if (date !== formatDayKeyLocal(now)) return { startTime: "09:00", endTime: "10:00" };
+  const hour = Math.min(now.getHours() + 1, 23);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return { startTime: `${pad(hour)}:00`, endTime: hour === 23 ? "23:59" : `${pad(hour + 1)}:00` };
+}
+
+/** Sets the date of a new event. Times the user has not changed follow it. */
+export function withDate(form: EventFormState, date: string): EventFormState {
+  const before = defaultTimes(form.date);
+  const untouched = form.startTime === before.startTime && form.endTime === before.endTime;
+  return { ...moveStart(form, date), ...(untouched ? defaultTimes(date) : {}) };
+}
+
+export function blankForm(dayKey = formatDayKeyLocal(new Date())): EventFormState {
   return {
     title: "",
-    date,
-    endDate: date,
-    startTime: "09:00",
-    endTime: "10:00",
+    date: dayKey,
+    endDate: dayKey,
+    ...defaultTimes(dayKey),
     allDay: false,
     location: "",
     description: "",
@@ -264,7 +278,11 @@ function EventDialog({
             <div className="flex gap-2">
               <div className="flex-1">
                 <span className="mb-1 block text-xs font-semibold text-muted-foreground">Starts</span>
-                <DateField label="Starts" onChange={(date) => onChange(moveStart(form, date))} value={form.date} />
+                <DateField
+                  label="Starts"
+                  onChange={(date) => onChange((isEditing ? moveStart : withDate)(form, date))}
+                  value={form.date}
+                />
               </div>
               {!form.allDay && (
                 <div className="flex-1">

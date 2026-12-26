@@ -1,6 +1,6 @@
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
-import { blankForm, formFromEvent, formToDraft, moveStart } from "./calendar";
+import { blankForm, formFromEvent, formToDraft, moveStart, withDate } from "./calendar";
 import { buildGoogleCalendarUrl, buildIcsForEvent, parseCalendarEvent } from "./calendar-core";
 
 const originalTz = process.env.TZ;
@@ -46,6 +46,35 @@ describe.each([
     vi.setSystemTime(new Date("2026-08-14T00:30:00"));
     expect(blankForm().date).toBe("2026-08-14");
     vi.useRealTimers();
+  });
+});
+
+describe("new event times", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it.each([
+    ["00:00", "01:00", "02:00"],
+    ["14:30", "15:00", "16:00"],
+    ["21:59", "22:00", "23:00"],
+    ["22:10", "23:00", "23:59"],
+    ["23:45", "23:00", "23:59"],
+  ])("at %s today suggests %s to %s", (now, startTime, endTime) => {
+    vi.useFakeTimers({ now: new Date(`2026-08-14T${now}:00`) });
+    expect(blankForm()).toMatchObject({ date: "2026-08-14", startTime, endTime });
+  });
+
+  it("starts another day at 09:00", () => {
+    vi.useFakeTimers({ now: new Date("2026-08-14T14:30:00") });
+    expect(blankForm("2026-08-15")).toMatchObject({ startTime: "09:00", endTime: "10:00" });
+  });
+
+  it("follows the date until the times are changed", () => {
+    vi.useFakeTimers({ now: new Date("2026-08-14T14:30:00") });
+    const tomorrow = withDate(blankForm(), "2026-08-15");
+    expect(tomorrow).toMatchObject({ date: "2026-08-15", startTime: "09:00", endTime: "10:00" });
+    expect(withDate(tomorrow, "2026-08-14")).toMatchObject({ startTime: "15:00", endTime: "16:00" });
+    const typed = { ...blankForm(), endTime: "17:30" };
+    expect(withDate(typed, "2026-08-15")).toMatchObject({ date: "2026-08-15", startTime: "15:00", endTime: "17:30" });
   });
 });
 
