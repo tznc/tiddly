@@ -150,15 +150,18 @@ fn build(window: &WebviewWindow, url: &str, bounds: Bounds, script: String) -> A
 
 fn place(label: &str, bounds: Option<Bounds>) -> AppResult<()> {
     with_view(label, |view| {
+        #[cfg(target_os = "linux")]
+        linux::place(view, bounds);
+        #[cfg(not(target_os = "linux"))]
         if let Some(bounds) = bounds {
             #[cfg(target_os = "ios")]
             ios::place(view, bounds);
-            #[cfg(target_os = "linux")]
-            linux::place(view, bounds);
-            #[cfg(not(any(target_os = "ios", target_os = "linux")))]
+            #[cfg(not(target_os = "ios"))]
             view.set_bounds(rect(bounds))?;
         }
-        view.set_visible(bounds.is_some())
+        #[cfg(not(target_os = "linux"))]
+        view.set_visible(bounds.is_some())?;
+        Ok(())
     })
 }
 
@@ -195,6 +198,11 @@ fn close(label: &str) {
 
 #[cfg(target_os = "linux")]
 mod linux {
+    use std::{
+        cell::{Cell, RefCell},
+        collections::HashMap,
+    };
+
     use gtk::prelude::*;
     use tauri::WebviewWindow;
     use wry::{WebView, WebViewBuilder, WebViewBuilderExtUnix, WebViewExtUnix};
@@ -202,43 +210,54 @@ mod linux {
     use super::{text, Bounds};
     use crate::app_core::AppResult;
 
-    /// Holds the views above the app's page. GTK stacks widgets only in an overlay, so the app's
-    /// own webview moves into one the first time.
-    fn layer(window: &WebviewWindow) -> AppResult<gtk::Fixed> {
-        const NAME: &str = "tiddly-browser";
+    thread_local! {
+        /// Where each holder goes, counted from the corner of the app's page.
+        static PLACES: RefCell<HashMap<gtk::Layout, gtk::Rectangle>> = RefCell::default();
+    }
+
+    /// Holds a view over the app's page. The page has to stay the child of the window's own box:
+    /// Tauri aborts on a click in it anywhere else. A box does not stack its children, so the
+    /// holder asks it for no room and then takes its place itself.
+    fn holder(window: &WebviewWindow) -> AppResult<gtk::Layout> {
         let vbox = window.default_vbox().map_err(text)?;
-        let children = vbox.children();
-        let known = children
-            .iter()
-            .filter_map(|child| child.downcast_ref::<gtk::Overlay>())
-            .flat_map(|overlay| overlay.children())
-            .filter_map(|child| child.downcast::<gtk::Fixed>().ok())
-            .find(|fixed| fixed.widget_name() == NAME);
-        if let Some(fixed) = known {
-            return Ok(fixed);
-        }
-        let app = children
-            .iter()
+        let app = vbox
+            .children()
+            .into_iter()
             .find(|child| child.is::<webkit2gtk::WebView>())
             .ok_or("The window has no page")?;
-        let focused = app.has_focus();
-        let (overlay, fixed) = (gtk::Overlay::new(), gtk::Fixed::new());
-        fixed.set_widget_name(NAME);
-        vbox.remove(app);
-        overlay.add(app);
-        overlay.add_overlay(&fixed);
-        // Clicks beside the views belong to the app.
-        overlay.set_overlay_pass_through(&fixed, true);
-        vbox.pack_start(&overlay, true, true, 0);
-        overlay.show_all();
-        if focused {
-            app.grab_focus();
-        }
-        Ok(fixed)
+        let holder = gtk::Layout::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
+        vbox.pack_start(&holder, false, false, 0);
+        let on_box = vbox.connect_size_allocate({
+            let holder = holder.clone();
+            move |_, _| cover(&holder, &app)
+        });
+        let on_box = Cell::new(Some(on_box));
+        // The view goes when the pane closes.
+        holder.connect_remove(move |holder, _| {
+            if let Some(on_box) = on_box.take() {
+                vbox.disconnect(on_box);
+            }
+            vbox.remove(holder);
+            PLACES.with_borrow_mut(|places| places.remove(holder));
+        });
+        Ok(holder)
+    }
+
+    fn cover(holder: &gtk::Layout, app: &gtk::Widget) {
+        let Some(place) = PLACES.with_borrow(|places| places.get(holder).copied()) else {
+            return;
+        };
+        let corner = app.allocation();
+        holder.size_allocate(&gtk::Allocation::new(
+            corner.x() + place.x(),
+            corner.y() + place.y(),
+            place.width(),
+            place.height(),
+        ));
     }
 
     pub fn build(window: &WebviewWindow, builder: WebViewBuilder<'_>) -> AppResult<WebView> {
-        builder.build_gtk(&layer(window)?).map_err(text)
+        builder.build_gtk(&holder(window)?).map_err(text)
     }
 
     pub fn snapshot(view: &WebView, done: impl FnOnce(AppResult<Vec<u8>>) + 'static) {
@@ -260,15 +279,24 @@ mod linux {
         );
     }
 
-    /// Asks GTK for the place. wry's `set_bounds` lasts only until the next layout.
-    pub fn place(view: &WebView, bounds: Bounds) {
+    pub fn place(view: &WebView, bounds: Option<Bounds>) {
         let webview = view.webview();
-        // GTK keeps the old size of a widget that is resized while it is hidden.
-        webview.show();
-        if let Some(layer) = webview.parent().and_downcast::<gtk::Fixed>() {
-            layer.move_(&webview, bounds.x.round() as i32, bounds.y.round() as i32);
+        let Some(holder) = webview.parent().and_downcast::<gtk::Layout>() else {
+            return;
+        };
+        let Some(bounds) = bounds else {
+            return holder.hide();
+        };
+        let [x, y, width, height] =
+            [bounds.x, bounds.y, bounds.width, bounds.height].map(|side| side.round() as i32);
+        let place = gtk::Rectangle::new(x, y, width.max(1), height.max(1));
+        PLACES.with_borrow_mut(|places| places.insert(holder.clone(), place));
+        webview.set_size_request(place.width(), place.height());
+        holder.show_all();
+        holder.queue_resize();
+        if let Some(window) = holder.window() {
+            window.raise();
         }
-        webview.set_size_request(bounds.width.round() as i32, bounds.height.round() as i32);
     }
 }
 
