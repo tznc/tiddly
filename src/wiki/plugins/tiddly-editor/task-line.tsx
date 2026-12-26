@@ -1,6 +1,7 @@
 import type { MouseEvent } from "react";
 
 import { Badge } from "../components/ui/badge";
+import { repeatWords } from "../tiddly-org/repeat-words";
 import { openDatePicker, runOrgCommand } from "./org-commands";
 
 declare const $tw: { wiki: { getTiddler(title: string): { fields: Record<string, unknown> } | undefined } };
@@ -34,7 +35,7 @@ export function TaskLine({ title, fields }: { title: string; fields: Record<stri
     if (!text(field)) continue;
     chips.push({
       field,
-      label: `${word} ${dayLabel(text(field))}`,
+      label: `${word} ${dayLabel(text(field))}${repeatWords(text(field))}`,
       press: ({ currentTarget }) => {
         const next = currentTarget.nextElementSibling as HTMLElement | null;
         const heading = currentTarget.closest(".tc-tiddler-frame")?.querySelector<HTMLElement>(".tc-title");

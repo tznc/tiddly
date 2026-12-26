@@ -33,6 +33,10 @@ An unset or unrecognized `priority` becomes A. Further clicks advance to B, then
 
 On a disposable task with no priority, four clicks return the field to its original state.
 
+## Task line and commands
+
+The Scheduled and Due chips under a note's title say how often the date repeats. Cmd+K offers **Clear task** only for a note with a task field.
+
 ## org-cookie
 
 `<$org-cookie kind="%" empty="show"/>` renders progress. `tiddler` defaults to the current title. Use `kind="/"` for a fraction. Omit `kind` to infer it. Without `empty="show"` a zero total hides the cookie. `class` appends CSS classes.

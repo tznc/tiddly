@@ -1,4 +1,4 @@
-import { render, waitFor, within } from "@testing-library/react";
+import { act, render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import App from "../../src/App";
@@ -30,8 +30,8 @@ describe("Task line under a note's title", () => {
       text: "Body",
       todo: "TODO",
       priority: "A",
-      deadline: "2026-12-26",
-      scheduled: "2026-12-24T09:00",
+      deadline: "2026-12-26 +1m",
+      scheduled: "2026-12-24T09:00 .+2w -1d",
     });
     tw.wiki.addTiddler({ title: "$:/StoryList", list: "[[Ship it]] Plain" });
 
@@ -44,8 +44,8 @@ describe("Task line under a note's title", () => {
       { timeout: 15000 },
     );
     const fields = () => tw.wiki.getTiddler("Ship it")!.fields;
-    expect(note.getByRole("button", { name: "Due Dec 26, 2026" })).toBeTruthy();
-    expect(note.getByRole("button", { name: "Scheduled Dec 24, 2026" })).toBeTruthy();
+    expect(note.getByRole("button", { name: "Due Dec 26, 2026 · every month" })).toBeTruthy();
+    expect(note.getByRole("button", { name: "Scheduled Dec 24, 2026 · every 2 weeks after done" })).toBeTruthy();
     const plain = within(iframeBody.querySelector<HTMLElement>('[data-tiddler-title="Plain"]')!);
     expect(plain.queryByRole("group", { name: "Task" })).toBeNull();
 
@@ -54,7 +54,7 @@ describe("Task line under a note's title", () => {
     await user.click(note.getByRole("button", { name: "Priority A" }));
     await waitFor(() => expect(note.getByRole("button", { name: "Priority B" })).toBeTruthy());
 
-    await user.click(note.getByRole("button", { name: "Due Dec 26, 2026" }));
+    await user.click(note.getByRole("button", { name: /^Due/ }));
     const picker = within(within(iframeBody.ownerDocument.body).getByRole("form", { name: "Deadline" }));
     await user.click(picker.getByRole("button", { name: "Clear" }));
     await waitFor(() => expect(note.queryByRole("button", { name: /^Due/ })).toBeNull());
@@ -67,5 +67,26 @@ describe("Task line under a note's title", () => {
     await waitFor(() => expect(note.queryByRole("button", { name: /^Scheduled/ })).toBeNull());
     expect(scheduled.ownerDocument.activeElement?.classList.contains("tc-title")).toBe(true);
     expect(fields().text).toBe("Body");
+  });
+
+  it("offers Clear task only for a note that has a task field", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeWin, iframeQueries, user } = await wiki.open();
+    const tw = (iframeWin as unknown as { $tw: Tw }).$tw;
+    tw.wiki.addTiddler({ title: "Idea", text: "Body" });
+    tw.wiki.addTiddler({ title: "$:/StoryList", list: "Idea" });
+    const openPalette = async () => {
+      act(() => void iframeWin.dispatchEvent(new (iframeWin as typeof window).Event("tiddly-ui-cmdk-open")));
+      return within(await iframeQueries.findByRole("dialog", { name: "Command Menu" }));
+    };
+    const clearOffered = (palette: ReturnType<typeof within>) =>
+      !!palette.queryByRole("option", { name: "Clear task" });
+
+    const palette = await openPalette();
+    expect(clearOffered(palette)).toBe(false);
+    await user.click(palette.getByRole("option", { name: "Cycle priority" }));
+    await waitFor(() => expect(tw.wiki.getTiddler("Idea")!.fields.priority).toBe("A"));
+    expect(clearOffered(await openPalette())).toBe(true);
   });
 });

@@ -163,7 +163,7 @@ function Palette({ navigate }: PaletteProps): ReactElement {
   const visibleLexical = titlesFirst(lexicalResults).slice(0, 25);
   const matches = (label: string) => label.toLowerCase().includes(lowered);
   const commands = listPaletteCommands($tw as unknown as Record<string, unknown>).filter(
-    (command) => !command.disabled && matches(command.label),
+    (command) => !command.disabled && (command.when?.(target) ?? true) && matches(command.label),
   );
   const tiddlerCommands = target ? commands.filter((command) => command.scope !== "app") : [];
   const appCommands = commands.filter((command) => command.scope === "app");

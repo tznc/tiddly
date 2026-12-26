@@ -12,6 +12,8 @@ export type PaletteCommand = {
   scope?: "app";
   /** Leaves the command out of the palette. */
   disabled?: boolean;
+  /** Offers the command only for a note it can do something to. */
+  when?: (title: string) => boolean;
   /** If set, the palette asks for one of these (re-run as the user types) before `run`. */
   options?: (title: string, query: string) => PaletteOption[];
   /** Input placeholder while `options` are shown. */

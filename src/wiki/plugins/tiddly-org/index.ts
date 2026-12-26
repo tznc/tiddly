@@ -28,7 +28,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { TodayTile } from "./today-tile";
 import { AgendaTab } from "./todo-board-ui";
 import { registerPaletteCommands } from "../tiddly-cmdk/commands";
-import { clearTaskPatch, dateOptions, keywordOptions } from "./org-commands";
+import { clearTaskPatch, dateOptions, hasTaskFields, keywordOptions } from "./org-commands";
 import { DEADLINE_FIELD, type FieldPatch, type Fields, SCHEDULED_FIELD } from "./org-core";
 import { cookieKind, formatCookie, progressFor } from "./cookies";
 import { nextPriorityPatch, nextTodoPatch, readTodoSequence, toFloating, TODO_KEYWORDS_CONFIG } from "./todo-actions";
@@ -169,6 +169,7 @@ if ($tw.browser) {
     {
       id: "org-clear-task",
       label: "Clear task",
+      when: (title) => hasTaskFields($tw.wiki.getTiddler(title)?.fields ?? {}),
       run: (title) => writePatch($tw.wiki, title, clearTaskPatch),
     },
   ]);
