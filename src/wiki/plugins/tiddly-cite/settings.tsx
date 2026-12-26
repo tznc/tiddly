@@ -3,11 +3,20 @@
  * list at the end of notes. Sources are kept per wiki by the Rust side; style and reference list
  * are config tiddlers in the wiki.
  */
-import { type ReactElement, useCallback, useEffect, useId, useState } from "react";
+import { type ReactElement, useCallback, useEffect, useId, useRef, useState } from "react";
 
 import type { CiteSourceStatus, CiteStyle, TauriBridge, ZoteroStatus } from "../../bridge";
 import { Button } from "../components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../components/ui/dialog";
+import {
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "../components/ui/dialog";
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
 import { Switch } from "../components/ui/switch";
 import { AUTO_BIBLIOGRAPHY_CONFIG, STYLE_CONFIG } from "./config";
@@ -75,6 +84,12 @@ export function CitationSettingsDialog({
   const [autoList, setAutoList] = useState(() => wiki.getText(AUTO_BIBLIOGRAPHY_CONFIG).trim() === "yes");
   const [error, setError] = useState<string | null>(null);
   const styleId = useId();
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  // Added files push the error down, out of the scrolled area. jsdom has no scrollIntoView.
+  // The braces matter: Chromium returns a Promise, which React would call as the cleanup.
+  useEffect(() => {
+    errorRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [error]);
 
   const refresh = useCallback(() => {
     api.cite_sources().then(setSources, (reason: unknown) => setError(String(reason)));
@@ -101,17 +116,29 @@ export function CitationSettingsDialog({
   const customStyle = style !== "" && !styles.some((entry) => entry.id === style);
 
   const addFiles = async () => {
-    for (const path of await api.pick_bibliography_files()) await run(api.cite_add_source(path));
+    const failed: string[] = [];
+    for (const path of await api.pick_bibliography_files()) {
+      await api.cite_add_source(path).then(setSources, (reason: unknown) => failed.push(String(reason)));
+    }
+    setError(failed.join("\n") || null);
   };
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent
+        className="outline-none sm:max-w-lg"
+        // The dialog takes the focus, not its first switch: one more Enter would turn Zotero on.
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          (event.currentTarget as HTMLElement).focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Citations</DialogTitle>
           <DialogDescription>Where your sources come from and how citations look in this wiki.</DialogDescription>
         </DialogHeader>
-        <div className="space-y-5">
+        {/* A switch is clickable 12px past its edge: less side room makes the body scroll sideways. */}
+        <DialogBody className="-mx-3 scroll-py-1 space-y-5 px-3">
           <section className="space-y-2">
             <h3 className="text-sm font-medium">Zotero</h3>
             <SettingRow
@@ -135,24 +162,41 @@ export function CitationSettingsDialog({
               change.
             </p>
             <ul className="space-y-1">
-              {files.map((file) => (
-                <li
-                  className="flex items-center justify-between gap-2 rounded-md border border-border px-2 py-1.5"
-                  key={file.path}
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm">{file.path}</p>
-                    <p className={file.error ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
-                      {file.error ?? `${file.entries} sources`}
-                    </p>
-                  </div>
-                  <Button onClick={() => run(api.cite_remove_source(file.path))} variant="ghost">
-                    Remove
-                  </Button>
-                </li>
-              ))}
+              {files.map((file) => {
+                // The name first: two files in one folder differ only at the end of their path.
+                const split = Math.max(file.path.lastIndexOf("/"), file.path.lastIndexOf("\\"));
+                const name = file.path.slice(split + 1);
+                return (
+                  <li
+                    className="flex items-center justify-between gap-2 rounded-md border border-border px-2 py-1.5"
+                    key={file.path}
+                  >
+                    <div className="min-w-0">
+                      <div title={file.path}>
+                        <p className="text-sm break-all">{name}</p>
+                        <p className="text-xs break-all text-muted-foreground">{file.path.slice(0, split)}</p>
+                      </div>
+                      <p className={file.error ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+                        {file.error ?? `${file.entries} sources`}
+                      </p>
+                    </div>
+                    <Button
+                      aria-label={`Remove ${name}`}
+                      onClick={() => run(api.cite_remove_source(file.path))}
+                      variant="ghost"
+                    >
+                      Remove
+                    </Button>
+                  </li>
+                );
+              })}
             </ul>
             <Button onClick={() => void addFiles()}>Add library file…</Button>
+            {error ? (
+              <p className="text-xs break-words whitespace-pre-line text-destructive" ref={errorRef} role="alert">
+                {error}
+              </p>
+            ) : null}
           </section>
           <section className="space-y-2">
             <h3 className="text-sm font-medium">Formatting</h3>
@@ -193,8 +237,12 @@ export function CitationSettingsDialog({
               label="List references at the end of notes"
             />
           </section>
-        </div>
-        {error ? <p className="text-xs text-destructive">{error}</p> : null}
+        </DialogBody>
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button className="justify-center">Done</Button>
+          </DialogClose>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

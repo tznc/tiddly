@@ -67,6 +67,7 @@ exports.startup = () => {
     {
       id: "tiddly-cite-settings",
       label: "Citation settings",
+      scope: "app",
       run: () => setTimeout(open, 0),
     },
   ]);
