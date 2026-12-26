@@ -1,9 +1,10 @@
 /** The dialog of the Link, Image and Embed commands: `window.prompt` answers null at once in the macOS app. */
 import { type Editor as TiptapEditor, getMarkRange, type Range } from "@tiptap/core";
 import { Command } from "cmdk";
-import { type FormEvent, type ReactNode, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 
 import { Button } from "../components/ui/button";
+import { Combobox } from "../components/ui/combobox";
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogFooter, DialogTitle } from "../components/ui/dialog";
 import { Field, FieldError, FieldLabel } from "../components/ui/field";
 import { Input } from "../components/ui/input";
@@ -101,29 +102,6 @@ const noteTitles = (tiddlerTitle: string, unfit?: RegExp) =>
     .filter((title) => title !== tiddlerTitle && !unfit?.test(title))
     .map((id) => ({ id }));
 
-type NoteListProps = {
-  notes: { id: string }[];
-  onSelect: (title: string) => void;
-  className?: string;
-  children?: ReactNode;
-};
-
-const NoteList = ({ notes, onSelect, className = "max-h-60", children }: NoteListProps) => (
-  <Command.List className={`min-h-0 overflow-y-auto ${className}`}>
-    {children}
-    {notes.slice(0, 50).map(({ id }) => (
-      <Command.Item
-        className={`flex cursor-pointer items-center rounded-sm px-2 text-sm text-foreground data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground ${TOUCH_HEIGHT}`}
-        key={id}
-        onSelect={() => onSelect(id)}
-        value={id}
-      >
-        <span className="min-w-0 break-words">{id}</span>
-      </Command.Item>
-    ))}
-  </Command.List>
-);
-
 type NoteFieldProps = {
   editor: TiptapEditor;
   tiddlerTitle: string;
@@ -131,54 +109,41 @@ type NoteFieldProps = {
   error: string;
 };
 
+/** The notes that have the typed words. A web address searches nothing. */
+const matchingNotes = (titles: string[], text: string) =>
+  WEB_ADDRESS.test(text)
+    ? []
+    : rankItems(
+        titles.map((id) => ({ id })),
+        text,
+      ).map(({ id }) => id);
+
 /** The address of a link: what is typed also searches the notes, and a chosen note fills it in. */
 function NoteField({ editor, tiddlerTitle, value, error }: NoteFieldProps) {
-  const [{ address, query }, setState] = useState({
-    address: value,
-    query: "",
-  });
-  const [notes] = useState(() =>
+  const [address, setAddress] = useState(value);
+  const [titles] = useState(() =>
     // A wikitext link cannot hold these characters, or a title that looks like a script.
-    isWikitext(editor)
+    (isWikitext(editor)
       ? noteTitles(tiddlerTitle, /[[\]|]/).filter(({ id }) => isAllowed(editor, id))
-      : noteTitles(tiddlerTitle),
+      : noteTitles(tiddlerTitle)
+    ).map(({ id }) => id),
   );
-  const matches = query && !WEB_ADDRESS.test(query) ? rankItems(notes, query) : [];
-  const label = "Note or web address";
   return (
-    <Command className="flex flex-col gap-1" label={label} shouldFilter={false}>
-      <Field data-invalid={Boolean(error)}>
-        <FieldLabel className="w-full flex-col items-start gap-3">
-          {label}
-          <Command.Input
-            asChild
-            onValueChange={(next) => setState({ address: next, query: next.trim() })}
-            value={address}
-          >
-            <Input
-              aria-expanded={matches.length > 0}
-              aria-invalid={Boolean(error)}
-              className={TOUCH_HEIGHT}
-              name="address"
-              // cmdk would take these keys: without a list they are the field's, and Home and End always are.
-              onKeyDown={(event) => {
-                if (!matches.length || event.key === "Home" || event.key === "End") event.stopPropagation();
-              }}
-              placeholder="Type a note title or paste a link"
-            />
-          </Command.Input>
-        </FieldLabel>
-        <FieldError>{error || null}</FieldError>
-      </Field>
-      {matches.length ? (
-        <NoteList
-          // In a short window the list gets smaller, so the field above it stays in view.
-          className="max-h-[min(15rem,max(5.5rem,100dvh-28rem))]"
-          notes={matches}
-          onSelect={(id) => setState({ address: id, query: "" })}
-        />
-      ) : null}
-    </Command>
+    <Field data-invalid={Boolean(error)}>
+      <Combobox
+        aria-invalid={Boolean(error)}
+        className={TOUCH_HEIGHT}
+        filter={matchingNotes}
+        items={titles}
+        label="Note or web address"
+        name="address"
+        onSelect={setAddress}
+        onValueChange={setAddress}
+        placeholder="Type a note title or paste a link"
+        value={address}
+      />
+      <FieldError>{error || null}</FieldError>
+    </Field>
   );
 }
 
@@ -289,15 +254,22 @@ function EmbedForm({ editor, onClose, tiddlerTitle }: FormProps) {
           <Input className={TOUCH_HEIGHT} />
         </Command.Input>
       </FieldLabel>
-      <NoteList
-        notes={matches}
-        onSelect={(id) => {
-          onClose();
-          insertEmbed(editor, id);
-        }}
-      >
+      <Command.List className="max-h-60 min-h-0 overflow-y-auto">
         <Command.Empty className="p-2 text-sm text-muted-foreground">No note has this title.</Command.Empty>
-      </NoteList>
+        {matches.slice(0, 50).map(({ id }) => (
+          <Command.Item
+            className={`flex cursor-pointer items-center rounded-sm px-2 text-sm text-foreground data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground ${TOUCH_HEIGHT}`}
+            key={id}
+            onSelect={() => {
+              onClose();
+              insertEmbed(editor, id);
+            }}
+            value={id}
+          >
+            <span className="min-w-0 break-words">{id}</span>
+          </Command.Item>
+        ))}
+      </Command.List>
       {more > 0 && (
         <p className="text-sm text-muted-foreground">
           {more} more {more === 1 ? "note" : "notes"}. Type more of the title.

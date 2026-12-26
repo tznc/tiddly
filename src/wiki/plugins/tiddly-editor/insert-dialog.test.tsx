@@ -184,20 +184,70 @@ describe.each([
   const NOTE_LINK = ["[[Shopping list]]", "[Shopping list](#Shopping%20list)"][column];
   const options = () => screen.queryAllByRole("option").map((row) => row.textContent);
 
-  it("lists the matching notes and links to the one that is chosen", async () => {
+  const combobox = () => field("Note or web address");
+
+  it("lists the matching notes under the field and links to the one that is chosen", async () => {
     open("", type);
     press("Link");
-    expect((await field("Note or web address")).placeholder).toBe("Type a note title or paste a link");
+    expect((await combobox()).placeholder).toBe("Type a note title or paste a link");
+    expect((await combobox()).getAttribute("aria-expanded")).toBe("false");
     expect(options()).toEqual([]);
     await user.keyboard("shop list");
     expect(options()).toEqual(["Shopping and packing list", "Shopping list"]);
-    await user.keyboard("{ArrowDown}{Enter}");
-    expect((await field("Note or web address")).value).toBe("Shopping list");
+    const input = await combobox();
+    const list = screen.getByRole("listbox");
+    expect(input.getAttribute("aria-expanded")).toBe("true");
+    expect(input.getAttribute("aria-controls")).toBe(list.id);
+    expect(screen.getByRole("dialog").contains(list)).toBe(true);
+    await user.keyboard("{ArrowDown}");
+    const second = screen.getByRole("option", { name: "Shopping list" });
+    await waitFor(() => expect(input.getAttribute("aria-activedescendant")).toBe(second.id));
+    await user.keyboard("{Enter}");
+    expect(input.value).toBe("Shopping list");
+    expect(input.getAttribute("aria-expanded")).toBe("false");
     expect(options()).toEqual([]);
     await user.keyboard("{Enter}");
     await waitFor(() => expect(saved().trim()).toBe(NOTE_LINK));
     press("Link");
-    expect((await field("Note or web address")).value).toBe("Shopping list");
+    expect((await combobox()).value).toBe("Shopping list");
+  });
+
+  const ALL = ["Shopping and packing list", "Shopping list", "Odd {name}"];
+
+  it("opens the full list with the button or ArrowDown, and a click picks", async () => {
+    open("", type);
+    press("Link");
+    await combobox();
+    await user.click(screen.getByRole("button", { name: "Show list" }));
+    expect(options()).toEqual(ALL);
+    expect(document.activeElement).toBe(await combobox());
+    await user.click(screen.getByRole("option", { name: "Shopping list" }));
+    expect((await combobox()).value).toBe("Shopping list");
+    expect(options()).toEqual([]);
+    await user.keyboard("{ArrowDown}");
+    expect(options()).toEqual(ALL);
+    const first = screen.getAllByRole("option")[0];
+    await waitFor(async () => expect((await combobox()).getAttribute("aria-activedescendant")).toBe(first.id));
+  });
+
+  it("closes only the list with Escape, Tab or a click elsewhere in the dialog", async () => {
+    open("", type);
+    press("Link");
+    await combobox();
+    await user.keyboard("{ArrowDown}{Escape}");
+    expect(options()).toEqual([]);
+    expect(screen.queryByRole("dialog")).not.toBeNull();
+    await user.keyboard("shop{Tab}");
+    expect(options()).toEqual([]);
+    expect(document.activeElement).toBe(await field("Text"));
+    await user.click(screen.getByRole("button", { name: "Show list" }));
+    await user.click(screen.getByText("Add link", { selector: "h2" }));
+    expect(options()).toEqual([]);
+    await user.click(await combobox());
+    await user.keyboard("{ArrowDown}");
+    expect(options()).not.toEqual([]);
+    await user.keyboard("{Escape}{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("links to a note that is clicked and keeps the selected text", async () => {
@@ -226,7 +276,9 @@ describe.each([
     await user.type(await field("Note or web address"), "example.com");
     expect(options()).toEqual([]);
     await user.clear(await field("Note or web address"));
-    await user.type(await field("Note or web address"), "https://example.com{Enter}");
+    await user.type(await field("Note or web address"), "https://example.com{ArrowDown}");
+    expect(options()).toEqual([]);
+    await user.keyboard("{Enter}");
     await waitFor(() => expect(saved()).toContain("https://example.com"));
     press("Image");
     await user.type(await field("Address"), "example");
