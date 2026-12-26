@@ -311,3 +311,12 @@ export const QUICK_PRESETS: QuickPreset[] = [
     build: (now) => ({ type: "weekly", time: "09:00", daysOfWeek: [now.getDay()] }),
   },
 ];
+
+/** The presets whose label is true at `now`. The first one is what Enter and Save use. */
+export function quickPresets(now: Date): QuickPreset[] {
+  return QUICK_PRESETS.filter((preset) => {
+    if (preset.id === "this-evening") return now.getHours() < 18;
+    if (preset.id === "later-today") return isSameCalendarDay(addHours(now, 3), now);
+    return true;
+  });
+}

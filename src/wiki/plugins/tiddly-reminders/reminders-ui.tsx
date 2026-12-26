@@ -20,7 +20,7 @@ import {
   groupReminders,
   markReminderDone,
   parseStore,
-  QUICK_PRESETS,
+  quickPresets,
   REMINDERS_STORE_TITLE,
   removeReminder,
   restoreReminder,
@@ -212,7 +212,7 @@ export function ScheduleEditorDialog({
           </Tabs>
 
           <div className="flex flex-wrap gap-1.5">
-            {QUICK_PRESETS.map((preset) => (
+            {quickPresets(new Date()).map((preset) => (
               <button
                 key={preset.id}
                 type="button"
@@ -491,6 +491,10 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
     refresh();
   };
 
+  const presets = quickPresets(new Date());
+  const defaultLabel = presets[0].label.toLowerCase();
+  const submitDefault = () => trySubmit(quickPresets(new Date())[0].build);
+
   const activeCount = groups.overdue.length + groups.today.length;
   const orderedBuckets: ReminderBucket[] = ["overdue", "today", "upcoming"];
 
@@ -501,7 +505,7 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
       <div className="flex gap-2">
         <textarea
           rows={quickAddRows}
-          placeholder="Remind me to… (Enter to save, Shift+Enter for a new line)"
+          placeholder={`Remind me to… (Enter saves for ${defaultLabel}, or pick a time below)`}
           value={quickText}
           onChange={(e) => setQuickText(e.target.value)}
           onKeyDown={(e) => {
@@ -509,17 +513,17 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
             if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
-              trySubmit(QUICK_PRESETS[0].build);
+              submitDefault();
             }
           }}
           className="flex w-full resize-none overflow-hidden rounded-md border border-input bg-background px-3 py-1.5 text-sm shadow-sm transition placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         />
-        <Button type="button" disabled={!quickText.trim()} onClick={() => trySubmit(QUICK_PRESETS[0].build)}>
-          Save
+        <Button type="button" disabled={!quickText.trim()} onClick={submitDefault}>
+          Save for {defaultLabel}
         </Button>
       </div>
       <div className="flex flex-wrap gap-1.5">
-        {QUICK_PRESETS.map((preset) => (
+        {presets.map((preset) => (
           <button
             key={preset.id}
             type="button"

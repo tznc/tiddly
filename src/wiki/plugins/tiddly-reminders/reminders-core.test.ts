@@ -11,6 +11,7 @@ import {
   markReminderDone,
   parseStore,
   QUICK_PRESETS,
+  quickPresets,
   removeReminder,
   restoreReminder,
   serializeStore,
@@ -269,5 +270,25 @@ describe("reminders-core: QUICK_PRESETS", () => {
   it("weekdays preset fires Monday-Friday at 9am", () => {
     const schedule = QUICK_PRESETS.find((p) => p.id === "weekdays")!.build(now);
     expect(schedule).toEqual({ type: "weekly", time: "09:00", daysOfWeek: [1, 2, 3, 4, 5] });
+  });
+});
+
+describe("reminders-core: quickPresets", () => {
+  const at = (hours: number, minutes: number) => new Date(2026, 11, 26, hours, minutes);
+  const ids = (now: Date) => quickPresets(now).map((preset) => preset.id);
+
+  it("offers every preset in the afternoon", () => {
+    expect(ids(at(17, 59))).toEqual(QUICK_PRESETS.map((preset) => preset.id));
+  });
+
+  it("leaves out This evening from 18:00", () => {
+    expect(ids(at(18, 0)).slice(0, 2)).toEqual(["later-today", "tomorrow"]);
+    expect(ids(at(20, 59)).slice(0, 2)).toEqual(["later-today", "tomorrow"]);
+  });
+
+  it("also leaves out Later today once three hours from now is tomorrow", () => {
+    expect(ids(at(21, 0))[0]).toBe("tomorrow");
+    expect(ids(at(22, 40))[0]).toBe("tomorrow");
+    expect(ids(at(22, 40))).not.toContain("this-evening");
   });
 });
