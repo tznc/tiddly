@@ -136,3 +136,20 @@ describe("the lines of a Markdown paragraph", () => {
     },
   );
 });
+
+describe("a Markdown paragraph of several lines that goes into a code block", () => {
+  const LINES = "a :: 1\nb :: 2";
+
+  it("keeps its lines when it becomes one", () => {
+    load(LINES);
+    editor.commands.toggleCodeBlock();
+    expect(saved()).toBe(`\`\`\`\n${LINES}\n\`\`\``);
+  });
+
+  it.each(["Backspace", "Delete"])("keeps its lines when %s joins it to the code block above", (key) => {
+    load(`\`\`\`\nx\n\`\`\`\n\n${LINES}`);
+    editor.commands.setTextSelection(key === "Delete" ? 2 : at("a ::"));
+    editor.commands.keyboardShortcut(key);
+    expect(saved()).toBe(`\`\`\`\nx${LINES}\n\`\`\``);
+  });
+});
