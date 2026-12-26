@@ -79,5 +79,15 @@
    "no real phone or on-screen keyboard"
   ],
   "merge_first": null
+ },
+ "plugin-off-no-dead-button": {
+  "pr": 1106,
+  "html": "results/decisions-search-and-all/html/1106-plugin-off.html",
+  "verdict": "pass",
+  "open": [
+   "plain tags field has no visible label",
+   "no WebKit/phone check"
+  ],
+  "merge_first": null
  }
 }
