@@ -254,7 +254,10 @@ const OUTLINE_ITEM: SlashItem = {
   id: "outlineBlock",
   icon: ListTree,
   title: "Outline",
-  run: (editor, range) => chain(editor).focus().deleteRange(range).insertContent({ type: "outlineBlock" }).run(),
+  run: (editor, range) => {
+    (editor.storage as unknown as { outlineBlock: { focusNext: boolean } }).outlineBlock.focusNext = true;
+    chain(editor).focus().deleteRange(range).insertContent({ type: "outlineBlock" }).run();
+  },
 };
 
 // The wikitext pipeline has real structured node types for constructs the Markdown
