@@ -79,7 +79,7 @@ export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
     return (
       <Button
         autoFocus={escaped.current}
-        className="w-full justify-start gap-1 px-2 py-1 text-xs text-muted-foreground"
+        className="w-full justify-start gap-1 px-2 py-1 text-muted-foreground"
         onClick={() => {
           escaped.current = false;
           setOpen(true);
@@ -104,7 +104,7 @@ export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
         aria-expanded={options.length > 0}
         aria-label="Card title"
         autoFocus
-        className="h-8 text-xs"
+        className="h-8 text-sm"
         onChange={(event) => {
           setText(event.target.value);
           setMoved(null);
@@ -134,7 +134,7 @@ export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
         {options.map((option, index) => (
           <div
             aria-selected={index === active}
-            className={cn("cursor-pointer break-words rounded-sm px-2 py-1 text-xs", index === active && "bg-accent")}
+            className={cn("cursor-pointer break-words rounded-sm px-2 py-1 text-sm", index === active && "bg-accent")}
             id={`${id}-${index}`}
             key={`${option.isNew}${option.title}`}
             onMouseDown={(event) => event.preventDefault()}
@@ -149,7 +149,7 @@ export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
         {added}
       </p>
       {message && (
-        <p className="px-1 py-1 text-xs text-destructive" role="alert">
+        <p className="px-1 py-1 text-[12px] text-destructive" role="alert">
           {message}
         </p>
       )}

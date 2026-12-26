@@ -122,7 +122,7 @@ function BoardText({ text, type, render }: BoardTextProps): ReactElement | null 
       element.replaceChildren();
     };
   }, [text, type]);
-  return text ? <div className="break-words px-1 text-xs text-muted-foreground" ref={ref} /> : null;
+  return text ? <div className="break-words px-1 text-[12px] text-muted-foreground" ref={ref} /> : null;
 }
 
 /** A menu whose last entry, the destructive one, is set apart. */
@@ -177,7 +177,7 @@ function Menu({ label, items }: { label: string; items: [name: string, run: () =
             <Fragment key={index}>
               {last && index > 0 && <DropdownMenuPrimitive.Separator className="-mx-1 my-1 h-px bg-border" />}
               <DropdownMenuItem
-                className={cn("text-xs [overflow-wrap:anywhere]", last && "text-destructive focus:text-destructive")}
+                className={cn("[overflow-wrap:anywhere]", last && "text-destructive focus:text-destructive")}
                 onSelect={() => (picked.current = run)}
               >
                 {name}
@@ -213,7 +213,7 @@ function ColumnName({ value, others, onDone }: ColumnNameProps): ReactElement {
         aria-invalid={Boolean(problem)}
         aria-label="Column name"
         autoFocus
-        className="h-7 text-xs"
+        className="h-7 text-[14px] md:text-[14px]"
         onBlur={save}
         onChange={(event) => {
           setName(event.target.value);
@@ -230,7 +230,7 @@ function ColumnName({ value, others, onDone }: ColumnNameProps): ReactElement {
         value={name}
       />
       {problem && (
-        <p className="px-1 pt-1 text-xs text-destructive" id={id} role="alert">
+        <p className="px-1 pt-1 text-[12px] text-destructive" id={id} role="alert">
           {problem}
         </p>
       )}
@@ -340,11 +340,15 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
           <p className="line-clamp-4 break-words font-medium" title={card.title}>
             {card.title}
           </p>
-          {card.note && <p className="whitespace-pre-wrap break-words text-muted-foreground">{card.note}</p>}
-          {!note && !wiki.isShadowTiddler(card.title) && (
-            <p className="text-muted-foreground">{trashed.has(card.title) ? "In Trash" : "No note yet"}</p>
+          {card.note && (
+            <p className="whitespace-pre-wrap break-words text-[12px] text-muted-foreground">{card.note}</p>
           )}
-          {Array.isArray(tags) && tags.includes(BOARD_TAG) && <p className="text-muted-foreground">Board</p>}
+          {!note && !wiki.isShadowTiddler(card.title) && (
+            <p className="text-[12px] text-muted-foreground">{trashed.has(card.title) ? "In Trash" : "No note yet"}</p>
+          )}
+          {Array.isArray(tags) && tags.includes(BOARD_TAG) && (
+            <p className="text-[12px] text-muted-foreground">Board</p>
+          )}
         </div>
         <Menu
           items={[
@@ -446,7 +450,7 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
         </div>
         <Button
           aria-disabled={!canUndo}
-          className="gap-1 px-2 py-1 text-xs"
+          className="gap-1 px-2 py-1"
           disabled={!canUndo}
           onClick={undo}
           ref={undoButton}
@@ -458,7 +462,7 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
         </Button>
       </div>
       {!board.columns.length && (
-        <p className="px-1 text-xs text-muted-foreground">
+        <p className="px-1 text-[12px] text-muted-foreground">
           No columns yet. Add a column, then add notes to it as cards.
         </p>
       )}
@@ -471,7 +475,7 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
             <ColumnName onDone={nameColumn} others={otherNames()} value="" />
           ) : (
             <Button
-              className="w-full justify-start gap-1 px-2 py-1.5 text-xs"
+              className="w-full justify-start gap-1 px-2 py-1.5"
               onClick={() => setNaming("")}
               ref={addColumnButton}
               type="button"

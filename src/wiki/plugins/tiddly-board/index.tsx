@@ -33,7 +33,7 @@ class BoardWidget extends BaseWidget {
     // A board whose text shows it again, directly or through another board, would draw itself without end.
     for (let above = this.parentWidget; above; above = (above as BoardWidget).parentWidget) {
       if (!(above instanceof BoardWidget) || above.title !== this.title) continue;
-      container.className = "text-xs text-muted-foreground";
+      container.className = "text-[12px] text-muted-foreground";
       container.textContent = "This board is already shown above.";
       return;
     }
