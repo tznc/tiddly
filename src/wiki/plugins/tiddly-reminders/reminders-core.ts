@@ -262,6 +262,15 @@ export function formatScheduleSummary(schedule: ReminderSchedule): string {
   return `${dayLabel} at ${formatTimeOfDay(hours, minutes)}`;
 }
 
+/** "Done Today, 2:23 PM", or "Done Dec 23, 2026" for another day. `null` when `doneAt` can't be read. */
+export function formatDoneSummary(doneAt: string | undefined, now: Date): string | null {
+  const date = new Date(doneAt ?? "");
+  if (Number.isNaN(date.getTime())) return null;
+  return isSameCalendarDay(date, now)
+    ? `Done Today, ${date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`
+    : `Done ${date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}`;
+}
+
 /** Reminders that are due now (overdue or due today) — used for the sidebar badge count. */
 export function countActiveReminders(items: ReminderV1[], now: Date): number {
   const groups = groupReminders(items, now);

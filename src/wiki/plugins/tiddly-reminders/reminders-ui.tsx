@@ -15,6 +15,7 @@ import { Input } from "../components/ui/input";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { cn } from "../lib/utils";
 import {
+  formatDoneSummary,
   formatScheduleSummary,
   generateReminderId,
   groupReminders,
@@ -389,7 +390,8 @@ function ReminderRow({ reminder, bucket, navigate, onEdit, onToggleDone, onDelet
         </div>
         <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
           <Badge className={cn(bucket === "overdue" && "bg-destructive/15 text-destructive")}>
-            {formatScheduleSummary(reminder.schedule)}
+            {(isCompleted && formatDoneSummary(reminder.doneAt, new Date())) ||
+              formatScheduleSummary(reminder.schedule)}
           </Badge>
           {reminder.linkedTiddler && (
             <button
