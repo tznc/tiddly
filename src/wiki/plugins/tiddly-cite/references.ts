@@ -50,7 +50,8 @@ export const referenceFields = (
     "cite-csl": JSON.stringify(item),
     "cite-authors": authors(item),
     "cite-year": year(item),
-    "cite-title": typeof item.title === "string" ? item.title : "",
+    // Maths in a title carries CSL's case protection markup.
+    "cite-title": typeof item.title === "string" ? item.title.replace(/<span class="nocase">|<\/span>/g, "") : "",
   };
   if (typeof item.DOI === "string") fields["cite-doi"] = item.DOI;
   if (typeof item.URL === "string") fields["cite-url"] = item.URL;

@@ -4,10 +4,12 @@
 //! so the items match what tiddly-docs feeds to the same CSL processor at export.
 //! Each item is a CSL-JSON object whose `id` is the citation key.
 
-use std::path::Path;
+use std::{borrow::Cow, collections::HashMap, path::Path, sync::OnceLock};
 
+use regex_lite::{Captures, Regex};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 use crate::AppResult;
 
@@ -43,15 +45,112 @@ pub(crate) fn read_library(text: &str, format: BibFormat) -> AppResult<(Vec<Valu
     let text = text.trim_start_matches('\u{feff}');
     let (mut items, skipped) = match format {
         BibFormat::CslJson => read_csl_json(text)?,
-        _ => match parse(text, format) {
-            Ok(items) => (items, 0),
-            Err(error) => read_by_entry(text, format).ok_or(error)?,
-        },
+        _ => {
+            let text = match format {
+                BibFormat::Ris => Cow::Owned(add_ris_ids(text)),
+                _ => keep_case_beside_maths(text),
+            };
+            match parse(&text, format) {
+                Ok(items) => (items, 0),
+                Err(error) => read_by_entry(&text, format).ok_or(error)?,
+            }
+        }
     };
     let read = items.len();
     items.retain(|item| item["id"].as_str().is_some_and(|id| !id.is_empty()));
     let keyless = read - items.len();
     Ok((items, skipped + keyless))
+}
+
+/// Gives each RIS record without an `ID` a key made from its content. Weavon would number records
+/// with the same author and year in file order, so a new record could take an older one's key.
+fn add_ris_ids(text: &str) -> String {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let mut out = String::new();
+    for record in lines.split_inclusive(|line| line.starts_with("ER ")) {
+        let values = |tags: &'static [&str]| {
+            record.iter().filter_map(move |line| {
+                let (tag, rest) = line.split_at_checked(2)?;
+                let value = rest.trim_start().strip_prefix('-')?.trim();
+                (tags.contains(&tag) && !value.is_empty()).then_some(value)
+            })
+        };
+        let ended = record.last().is_some_and(|line| line.starts_with("ER "));
+        let start = record.iter().position(|line| !line.trim().is_empty());
+        for (index, line) in record.iter().enumerate() {
+            if ended && Some(index) == start && values(&["ID"]).next().is_none() {
+                // Only the fields that tell one work from another, so that the key outlives an
+                // added abstract or note.
+                let mut hash = Sha256::new();
+                for tags in [
+                    &["TY"][..],
+                    &["AU", "A1"],
+                    &["PY", "Y1"],
+                    &["TI", "T1"],
+                    &["T2", "JO", "JF", "BT"],
+                    &["VL"],
+                    &["IS"],
+                    &["SP"],
+                    &["DO"],
+                ] {
+                    for value in values(tags) {
+                        hash.update(value);
+                        hash.update([0]);
+                    }
+                    hash.update([1]);
+                }
+                // The citation parser reads ASCII keys only.
+                let ascii = |part: &str| -> String {
+                    part.chars().filter(char::is_ascii_alphanumeric).collect()
+                };
+                let author = values(&["AU", "A1"])
+                    .next()
+                    .and_then(|name| name.split([',', ' ']).next())
+                    .map(ascii);
+                let year = values(&["PY", "Y1"])
+                    .next()
+                    .and_then(|date| date.split('/').next())
+                    .map(ascii);
+                let mut id: Vec<String> = [author, year]
+                    .into_iter()
+                    .flatten()
+                    .filter(|part| !part.is_empty())
+                    .collect();
+                if id.is_empty() {
+                    id.push("ref".into());
+                }
+                let hash = hash.finalize();
+                id.push(format!("{:02x}{:02x}{:02x}", hash[0], hash[1], hash[2]));
+                out.push_str(&format!("ID  - {}\n", id.join("_")));
+            }
+            out.push_str(line);
+        }
+    }
+    out
+}
+
+/// Braces a capitalized word that touches maths, as in `$^{14}$C` or `$10^{-3}$\,K`, so that the
+/// BibTeX reader's sentence casing leaves a unit or an element symbol as it is.
+fn keep_case_beside_maths(text: &str) -> Cow<'_, str> {
+    static MATHS: OnceLock<Regex> = OnceLock::new();
+    let word = "[A-Za-z]*[A-Z][A-Za-z]*";
+    let maths = MATHS.get_or_init(|| {
+        // The first branch steps over TeX commands and `\$`.
+        Regex::new(&format!(
+            r"\\(?:[A-Za-z]+|.)|({word})?(\$(?:\\.|[^$\\\n])+\$(?:\\[,;:! ]|~)?)({word})?"
+        ))
+        .expect("a valid pattern")
+    });
+    maths.replace_all(text, |found: &Captures<'_>| {
+        let Some(math) = found.get(2) else {
+            return found[0].to_owned();
+        };
+        let braced = |group| match found.get(group) {
+            Some(word) => format!("{{{}}}", word.as_str()),
+            None => String::new(),
+        };
+        format!("{}{}{}", braced(1), math.as_str(), braced(3))
+    })
 }
 
 /// CSL-JSON, keyed by the citation key where an item names one (Zotero's own `id` is a URI).
@@ -142,7 +241,7 @@ fn read_by_entry(text: &str, format: BibFormat) -> Option<(Vec<Value>, usize)> {
 
 /// Parses bibliography text as a whole.
 fn parse(text: &str, format: BibFormat) -> AppResult<Vec<Value>> {
-    use weavon::ast::{Meta, MetaValue, Pandoc};
+    use weavon::ast::{walk::walk_inlines_mut, Block, Inline, Meta, MetaValue, Pandoc};
     use weavon::citeproc::{csljson, filter::BibFormat as WeavonFormat};
     use weavon::{Context, ConversionLimits, Writer, WriterOptions};
 
@@ -151,7 +250,7 @@ fn parse(text: &str, format: BibFormat) -> AppResult<Vec<Value>> {
     context.set_conversion_limits(ConversionLimits::restricted());
     let failed = |error: weavon::Error| format!("Could not read the bibliography: {error}");
 
-    let doc = match format {
+    let mut doc = match format {
         BibFormat::CslJson => {
             csljson::read_document_unpadded(text, context.limits.max_nesting_depth)
                 .map_err(failed)?
@@ -175,6 +274,47 @@ fn parse(text: &str, format: BibFormat) -> AppResult<Vec<Value>> {
         }
     };
 
+    // CSL has no maths, so write it as Unicode where Weavon can, and not as TeX.
+    let Some(weavon::Writer::Text(plain)) = weavon::formats::writer("plain") else {
+        return Err("Weavon has no plain text writer".into());
+    };
+    let mut dates = HashMap::new();
+    if let Some(references) = doc.meta.0.get_mut("references") {
+        walk_inlines_mut(references, |inline| {
+            if !matches!(inline, Inline::Math(..)) {
+                return;
+            }
+            let math = Pandoc {
+                meta: Meta::default(),
+                blocks: vec![Block::Plain(vec![inline.clone()])],
+            };
+            if let Ok(text) = plain.write(&math, &WriterOptions::default(), &mut context) {
+                let text = text.trim();
+                if !text.starts_with('$') {
+                    // A title-case style must not turn x or α into X or Α. Weavon's writer drops
+                    // a `nocase` span, so write the CSL markup for it as text.
+                    *inline = Inline::Str(if text.contains(char::is_lowercase) {
+                        format!(r#"<span class="nocase">{text}</span>"#).into()
+                    } else {
+                        text.into()
+                    });
+                }
+            }
+        });
+        if let MetaValue::MetaList(references) = references {
+            for reference in references {
+                let MetaValue::MetaMap(map) = reference else {
+                    continue;
+                };
+                if let (Some(MetaValue::MetaString(id)), Some(MetaValue::MetaString(date))) =
+                    (map.get("id"), map.get("issued"))
+                {
+                    dates.insert(id.to_string(), date.to_string());
+                }
+            }
+        }
+    }
+
     let Some(Writer::Text(writer)) = csljson::writer("csljson") else {
         return Err("Weavon has no CSL-JSON writer".into());
     };
@@ -184,7 +324,39 @@ fn parse(text: &str, format: BibFormat) -> AppResult<Vec<Value>> {
     if json.trim().is_empty() {
         return Ok(Vec::new());
     }
-    serde_json::from_str(&json).map_err(|error| format!("Weavon wrote invalid CSL-JSON: {error}"))
+    let mut items: Vec<Value> = serde_json::from_str(&json)
+        .map_err(|error| format!("Weavon wrote invalid CSL-JSON: {error}"))?;
+    for item in &mut items {
+        keep_date_text(item, &dates, format);
+    }
+    Ok(items)
+}
+
+/// Weavon writes a date that is not a number, such as `in press` or `Spring 2018`, with no parts.
+/// Puts the text back as a literal date, which every style prints. Reads the numbers of a RIS date.
+fn keep_date_text(item: &mut Value, dates: &HashMap<String, String>, format: BibFormat) {
+    let Some(date) = item["id"].as_str().and_then(|id| dates.get(id)) else {
+        return;
+    };
+    if let (BibFormat::Ris, Some(parts)) = (format, ris_date_parts(date)) {
+        item["issued"] = json!({ "date-parts": [parts] });
+    } else if item["issued"]["date-parts"][0].is_null() && !date.is_empty() {
+        item["issued"] = json!({ "literal": date });
+    }
+}
+
+/// RIS writes a date as `YYYY/MM/DD/other`, where each part after the year can be empty.
+fn ris_date_parts(date: &str) -> Option<Vec<u32>> {
+    let mut fields = date.split('/').map(str::trim);
+    let year = fields.next().filter(|year| year.len() == 4)?.parse().ok()?;
+    let mut parts = vec![year];
+    for max in [12, 31] {
+        match fields.next().and_then(|field| field.parse().ok()) {
+            Some(number) if (1..=max).contains(&number) => parts.push(number),
+            _ => break,
+        }
+    }
+    Some(parts)
 }
 
 /// One cited source inside a citation group, as the iframe parser sends it.
@@ -270,6 +442,21 @@ pub(crate) fn render(
         meta: library.meta,
         blocks: Vec::new(),
     };
+    if let Some(MetaValue::MetaList(list)) = doc.meta.0.get_mut("references") {
+        for (reference, item) in list.iter_mut().zip(references) {
+            // Reading CSL-JSON keeps a literal date as plain text, which the processor drops.
+            if let MetaValue::MetaMap(map) = reference {
+                if let (true, Some(literal)) = (
+                    item["issued"]["date-parts"][0].is_null(),
+                    item["issued"]["literal"].as_str(),
+                ) {
+                    let mut date = std::collections::BTreeMap::new();
+                    date.insert("literal".into(), MetaValue::MetaString(literal.into()));
+                    map.insert("issued".into(), MetaValue::MetaMap(date));
+                }
+            }
+        }
+    }
     doc.meta.0.remove("nocite");
     if style.is_some() {
         doc.meta
@@ -674,6 +861,122 @@ mod tests {
             out.citations
         );
         assert_eq!(resolve_style(Some("")).unwrap(), apa);
+    }
+
+    #[test]
+    fn a_ris_record_without_an_id_keeps_its_key_when_records_move() {
+        let record = |title: &str| {
+            format!("TY  - JOUR\nAU  - Smith, A\nPY  - 2024///\nTI  - {title}\nER  - \n\n")
+        };
+        let keys = |text: String| -> Vec<(String, String)> {
+            let items = parse_library(&text, BibFormat::Ris).unwrap();
+            let text = |v: &Value| v.as_str().unwrap().to_owned();
+            items
+                .iter()
+                .map(|item| (text(&item["title"]), text(&item["id"])))
+                .collect()
+        };
+        let old = keys(record("Sleep and memory"));
+        let new = keys(record("Caffeine does nothing") + &record("Sleep and memory"));
+        assert_eq!(new[1], old[0]);
+        assert_ne!(new[0].1, old[0].1);
+        // Readable, and only characters that the citation parser accepts in a key.
+        let key = &old[0].1;
+        assert!(key.starts_with("Smith_2024_"), "{key}");
+        assert!(
+            key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'),
+            "{key}"
+        );
+        let empty_id = keys("TY  - BOOK\nID  - \nTI  - No author\nER  - \n".into());
+        assert!(empty_id[0].1.starts_with("ref_"), "{empty_id:?}");
+        let own = keys("TY  - BOOK\nID  - mine\nTI  - T\nER  - \n".into());
+        assert_eq!(own[0].1, "mine");
+    }
+
+    /// Each source formatted alone in APA: its citation and its reference list entry.
+    fn formatted(items: &[Value], key: &str) -> String {
+        let style = resolve_style(None).unwrap();
+        let out = render(&[vec![cite(key)]], items, Some(&style)).unwrap();
+        format!("{} {}", out.citations[0], out.bibliography[0].html)
+    }
+
+    #[test]
+    fn a_date_that_is_not_a_number_is_still_printed() {
+        let bib = "@book{a, author={Fir, L.}, title={A}, year={in press}}\n\
+                   @book{b, author={Moe, L.}, title={B}, year={Spring 2018}}\n\
+                   @book{c, author={Oak, L.}, title={C}, year={Forthcoming}}\n";
+        let json = r#"[{"id":"d","type":"book","title":"D","issued":{"literal":"Spring 2018"}},
+                       {"id":"e","type":"book","title":"E","issued":{"raw":"in press"}}]"#;
+        let mut items = parse_library(bib, BibFormat::BibLaTeX).unwrap();
+        items.extend(parse_library(json, BibFormat::CslJson).unwrap());
+        for (key, date) in [
+            ("a", "in press"),
+            ("b", "Spring 2018"),
+            ("c", "Forthcoming"),
+            ("d", "Spring 2018"),
+            ("e", "in press"),
+        ] {
+            for style in BUNDLED_STYLES {
+                let out = render(&[vec![cite(key)]], &items, Some(style.text)).unwrap();
+                let entry = &out.bibliography[0].html;
+                // Chicago capitalizes "In press".
+                let found = entry.to_lowercase().contains(&date.to_lowercase());
+                assert!(found, "{key} {}: {entry}", style.id);
+            }
+            // In the citation too.
+            let text = formatted(&items, key);
+            assert_eq!(text.matches(date).count(), 2, "{key}: {text}");
+        }
+    }
+
+    #[test]
+    fn a_ris_date_is_read_as_year_month_and_day() {
+        for (date, parts) in [
+            ("2024/03/12", json!([[2024, 3, 12]])),
+            ("2024/03/12/", json!([[2024, 3, 12]])),
+            ("2024///", json!([[2024]])),
+            ("2024/03//Spring", json!([[2024, 3]])),
+        ] {
+            let ris = format!("TY  - BOOK\nID  - k\nAU  - Smith, A\nY1  - {date}\nER  - \n");
+            let items = parse_library(&ris, BibFormat::Ris).unwrap();
+            assert_eq!(items[0]["issued"]["date-parts"], parts, "{date}");
+            let text = formatted(&items, "k");
+            assert!(text.contains(">(Smith, 2024)<"), "{date}: {text}");
+        }
+    }
+
+    #[test]
+    fn maths_in_a_title_is_unicode_and_keeps_its_capitals() {
+        let bib = "@article{m, author={Ada, B.}, year={2021}, journal={Test Physics},\n\
+                   title={$\\alpha$-decay of $^{14}$C at $10^{-3}$\\,K costs \\$5 in C$_{60}$ for $x^2+y^2$}}";
+        let items = parse_library(bib, BibFormat::BibLaTeX).unwrap();
+        let title = items[0]["title"].as_str().unwrap();
+        let title = title
+            .replace(r#"<span class="nocase">"#, "")
+            .replace("</span>", "");
+        for part in ["α-decay", "¹⁴C", "10⁻³", "K costs $5", "C₆₀"] {
+            assert!(title.contains(part), "{part}: {title}");
+        }
+        for style in BUNDLED_STYLES {
+            let out = render(&[vec![cite("m")]], &items, Some(style.text)).unwrap();
+            let html = &out.bibliography[0].html;
+            // No title case inside maths.
+            assert!(
+                html.contains("x²") && html.contains("y²"),
+                "{}: {html}",
+                style.id
+            );
+            assert!(
+                out.bibliography[0].html.contains("¹⁴C"),
+                "{}: {html}",
+                style.id
+            );
+            assert!(
+                out.bibliography[0].html.contains('α'),
+                "{}: {html}",
+                style.id
+            );
+        }
     }
 
     #[test]

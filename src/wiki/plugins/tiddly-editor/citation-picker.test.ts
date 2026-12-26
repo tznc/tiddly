@@ -40,6 +40,7 @@ describe("citation picker helpers", () => {
   it("labels an item by authors, year and title", () => {
     expect(itemLabel(smith)).toBe("Smith, Müller 2024 · Spaced Repetition at Scale");
     expect(itemLabel({ id: "x" })).toBe("x");
+    expect(itemLabel({ id: "x", title: 'On <span class="nocase">x²</span>' })).toBe("On x²");
   });
 
   it("ranks items whose key, authors, year or title match every word", () => {

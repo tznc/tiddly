@@ -40,6 +40,10 @@ Tiddly looks up a citation key in this order:
 
 Library files must be UTF-8 text. In a CSL JSON file, the `citation-key`, `citekey` or `citationKey` of an item is its citation key; otherwise its `id` is. Tiddly skips an entry that it cannot read or that has no key, and the settings show how many it skipped. Zotero's own JSON formats, such as BetterBibTeX JSON, are not CSL JSON.
 
+A RIS record without an `ID` line gets a key such as `Smith_2024_3f9a2c`. The last part comes from the type, authors, date, titles, volume, issue, first page and DOI, so the order of the records does not matter. If you change one of these fields, the record gets a new key. Add an `ID` line to choose the key yourself.
+
+A date that is not a number, such as `year={in press}` or `Spring 2018`, prints as you wrote it. A RIS date such as `2024/03/12/` is read as year, month and day. Maths in a BibTeX title shows as Unicode where possible, such as ¹⁴C. Fractions and roots stay as TeX.
+
 When Zotero is closed, Tiddly formats citations from saved copies. A citation formatted this way gets the `tiddly-cite-saved` class and a tooltip that says why. The source list belongs to each wiki.
 
 ## Reference tiddlers
