@@ -54,4 +54,13 @@ Under **Your API keys**, choose the provider. Enter the key, or the base URL and
 
 A hosted request sends the prompt and its context through Tiddly's service to the model provider. A provider you configure yourself receives requests under its own terms. Review any note text in a request before you send it. [Encrypted wiki sync](./privacy.md) does not cover content you send for model processing.
 
+## Claude Code and Codex
+
+The desktop app runs these programs with the wiki folder as the working folder. A downloaded wiki can contain settings that run commands, so a run does not use the folder's own settings:
+
+- Claude Code loads your user settings only. It ignores the folder's `.claude/`, `CLAUDE.md` and `.mcp.json`. It also leaves out your own MCP servers.
+- Codex treats the folder as untrusted, so it ignores the folder's `.codex/`.
+
+Both can still use Tiddly's own tools. A version of either program that is too old for these options can fail to start.
+
 For plugin authors, see [AI Agents extension points](../reference/plugins/tiddly-ai.md).
