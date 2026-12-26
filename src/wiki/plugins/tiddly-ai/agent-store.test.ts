@@ -84,6 +84,37 @@ describe("createAgentStore", () => {
     expect(runs).toHaveLength(1);
   });
 
+  it("reports the history when a turn starts, when it settles and when it is cleared", async () => {
+    const { api, runs } = fakeApi();
+    const seen: string[][] = [];
+    const store = createAgentStore(api, {
+      onHistoryChange: (chat) => seen.push(chat.messages.map((message) => message.text)),
+    });
+    const id = store.addChat({});
+    const pending = store.send(id, "hi");
+    expect(seen).toEqual([["hi", ""]]);
+    runs[0].resolve(result("ok"));
+    await pending;
+    expect(seen.at(-1)).toEqual(["hi", "ok"]);
+    store.clear(id);
+    expect(seen.at(-1)).toEqual([]);
+  });
+
+  it.each(["stop", "clear", "setProvider"] as const)("%s drops the messages queued for the chat", async (action) => {
+    const { api, runs } = fakeApi();
+    const store = createAgentStore(api);
+    store.addChat({ kind: "orchestrator", title: "Orchestrator" });
+    const a = store.addChat({ title: "A" });
+    const first = store.send(a, "go");
+    void store.send("orchestrator", "plan");
+    runs[1].options.onEvent?.({ kind: "toolUse", id: "1", name: "send_message", input: { to: "A", message: "more" } });
+    if (action === "setProvider") store.setProvider(a, "codex");
+    else store[action](a);
+    await first;
+    expect(runs).toHaveLength(2);
+    expect(store.getSnapshot()[1].running).toBe(false);
+  });
+
   it("ignores sends while a run is in progress", () => {
     const { api, runs } = fakeApi();
     const store = createAgentStore(api);
@@ -93,7 +124,7 @@ describe("createAgentStore", () => {
     expect(runs).toHaveLength(1);
   });
 
-  it("switching provider starts a new conversation", async () => {
+  it("switching provider starts a new session and keeps the transcript", async () => {
     const { api, runs } = fakeApi();
     const store = createAgentStore(api);
     const id = store.addChat({ provider: "claude" });
@@ -101,7 +132,8 @@ describe("createAgentStore", () => {
     runs[0].resolve(result("ok"));
     await pending;
     store.setProvider(id, "codex");
-    expect(store.getSnapshot()[0]).toMatchObject({ provider: "codex", messages: [], providerSessionId: undefined });
+    expect(store.getSnapshot()[0]).toMatchObject({ provider: "codex", providerSessionId: undefined });
+    expect(store.getSnapshot()[0].messages.map((message) => message.text)).toEqual(["hi", "ok"]);
   });
 
   it("runs with the chat's model; switching provider sets its model, changing model keeps the session", async () => {
@@ -174,6 +206,7 @@ describe("createAgentStore", () => {
     await pending;
     expect(onTurnComplete).toHaveBeenCalledWith(
       expect.objectContaining({ id, running: false, messages: expect.any(Array) }),
+      false,
     );
     expect(onTurnComplete.mock.calls[0][0].messages).toHaveLength(3);
   });

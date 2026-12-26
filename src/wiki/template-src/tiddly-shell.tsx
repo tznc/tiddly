@@ -89,8 +89,8 @@ import {
   ORCHESTRATOR_HISTORY_TITLE,
   ORCHESTRATOR_PROVIDER_TITLE,
   orchestratorChat,
+  followProvider,
   orchestratorPrompt,
-  readOrchestratorProvider,
   saveOrchestrator,
 } from "../plugins/tiddly-ai/orchestrator";
 import { installTiddlyAi, type AiProvider, type TiddlyAiApi } from "../plugins/tiddly-ai/client";
@@ -1833,6 +1833,7 @@ const restoreOrchestrator = (store: AgentStore) => store.addChat(orchestratorCha
  */
 const getAgentStore = (api: TiddlyAiApi): AgentStore => {
   if (agentStore) return agentStore;
+  let leaving = false;
   const store = createAgentStore(api, {
     systemPrompt: (chat) => {
       const focused = $tw.wiki.filterTiddlers("[list[$:/StoryList]]")[0];
@@ -1841,15 +1842,23 @@ const getAgentStore = (api: TiddlyAiApi): AgentStore => {
       const base = `${WIKI_SYSTEM_PROMPT}\n${PLUGIN_INSTRUCTIONS}\n${rolePrompt(chat)}${board}\n${OPTIONS_INSTRUCTIONS}`;
       return focused ? `${base}\nThe user is viewing the tiddler "${focused}".` : base;
     },
-    onTurnComplete: (chat) => {
+    onHistoryChange: (chat) => {
       if (chat.kind === "orchestrator") saveOrchestrator($tw.wiki, $tw.Tiddler, chat);
-      coordinator?.handleTurnComplete(chat);
+    },
+    onTurnComplete: (chat, cancelled) => {
+      // A card cancelled by a reload is not failed: it runs again when its lease lapses.
+      if (!leaving) coordinator?.handleTurnComplete(chat, cancelled);
     },
     onToolUse: (chat, name, input) => coordinator?.applyTool(chat, name, input),
   });
   restoreOrchestrator(store);
   coordinator = createCoordinator({ wiki: $tw.wiki, Tiddler: $tw.Tiddler, store });
   agentStore = store;
+  // The CLI outlives the page, so a run left going would edit the wiki unseen.
+  window.addEventListener("pagehide", () => {
+    leaving = true;
+    store.getSnapshot().forEach((chat) => store.stop(chat.id));
+  });
   return store;
 };
 
@@ -1866,11 +1875,7 @@ const watchAgentBoard = (api: TiddlyAiApi) => {
       if (current && !current.running && current.messages.length === 0) restoreOrchestrator(agentStore);
     }
     if (agentStore && changes[ORCHESTRATOR_PROVIDER_TITLE]) {
-      const provider = readOrchestratorProvider($tw.wiki);
-      if (agentStore.getSnapshot()[0]?.provider !== provider) {
-        agentStore.stop("orchestrator");
-        restoreOrchestrator(agentStore);
-      }
+      followProvider(agentStore, $tw.wiki);
     }
     if (readTasks($tw.wiki).some((task) => task.status === "todo" || task.status === "running")) {
       getAgentStore(api);

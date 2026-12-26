@@ -11,7 +11,15 @@ import {
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../components/ui/dialog";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "../components/ui/dialog";
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
 import { Spinner } from "../components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
@@ -197,6 +205,11 @@ function ChatConfigDialog({
           <ProviderSelect onChange={(provider) => store.setProvider(chat.id, provider)} value={chat.provider} />
         </label>
         {open && <ModelSelect api={api} chat={chat} store={store} />}
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button type="button">Done</Button>
+          </DialogClose>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

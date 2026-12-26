@@ -189,7 +189,9 @@ export const createCoordinator = ({ wiki, Tiddler, store, now = Date.now }: Coor
     }
   };
 
-  const handleTurnComplete = (chat: AgentChat) => {
+  const handleTurnComplete = (chat: AgentChat, cancelled = false) => {
+    // Held results must not restart a stopped orchestrator. They stay on their cards.
+    if (chat.kind === "orchestrator" && cancelled) notices.length = 0;
     if (chat.kind === "task") {
       const task = readTasks(wiki).find((entry) => entry.chatId === chat.id);
       const reply = chat.messages[chat.messages.length - 1];

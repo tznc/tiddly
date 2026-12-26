@@ -42,8 +42,10 @@ export interface NewChat {
 interface AgentStoreOptions {
   /** System prompt for each turn of a chat (e.g. wiki layout plus the focused tiddler). */
   systemPrompt?: (chat: AgentChat) => string;
-  /** Called after every turn settles, with the chat's final state (e.g. to persist it). */
-  onTurnComplete?: (chat: AgentChat) => void;
+  /** Called after every turn settles, with the chat's final state; `cancelled` when it was stopped. */
+  onTurnComplete?: (chat: AgentChat, cancelled: boolean) => void;
+  /** Called when a chat's transcript changes: a turn starts or settles, it is cleared or its provider changes. */
+  onHistoryChange?: (chat: AgentChat) => void;
   /** Called for each call to one of Tiddly's chat tools, by its bare name, e.g. to write the board. */
   onToolUse?: (chat: AgentChat, name: TiddlyTool, input: Record<string, unknown>) => void;
 }
@@ -112,6 +114,10 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
       return last?.role === "assistant" ? { ...chat, messages: [...chat.messages.slice(0, -1), change(last)] } : chat;
     });
   const find = (id: string) => chats.find((chat) => chat.id === id);
+  const historyChanged = (id: string) => {
+    const chat = find(id);
+    if (chat) options.onHistoryChange?.(chat);
+  };
   const recipient = (from: AgentChat, to: string) => {
     const name = to.trim().toLowerCase();
     return chats.find(
@@ -202,17 +208,22 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
         provider,
         model,
         upgradeRequired: false,
-        messages: [],
         providerSessionId: undefined,
       }));
+      historyChanged(id);
     },
     /** The next turn uses `model`; the conversation continues. */
     setModel: (id: string, model: string) => update(id, (chat) => ({ ...chat, model, upgradeRequired: false })),
     clear: (id: string) => {
       store.stop(id);
       update(id, (chat) => ({ ...chat, messages: [], providerSessionId: undefined }));
+      historyChanged(id);
     },
-    stop: (id: string) => controllers.get(id)?.abort(),
+    /** Cancels the chat's turn and drops the messages queued for it, so they do not start a new one. */
+    stop: (id: string) => {
+      inboxes.delete(id);
+      controllers.get(id)?.abort();
+    },
     send: async (id: string, prompt: string): Promise<void> => {
       const chat = find(id);
       if (!chat || chat.running || !prompt.trim()) return;
@@ -227,6 +238,7 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
           { role: "assistant", text: "", tools: [] },
         ],
       }));
+      historyChanged(id);
       try {
         const result = await api.run({
           prompt,
@@ -273,8 +285,9 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
       } finally {
         controllers.delete(id);
         update(id, (current) => ({ ...current, running: false }));
+        historyChanged(id);
         const settled = find(id);
-        if (settled) options.onTurnComplete?.(settled);
+        if (settled) options.onTurnComplete?.(settled, controller.signal.aborted);
         flushInbox(id);
       }
     },

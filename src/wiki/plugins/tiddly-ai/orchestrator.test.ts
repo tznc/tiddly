@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import type { AgentChat } from "./agent-store";
+import { createAgentStore, type AgentChat } from "./agent-store";
+import type { AiRunOptions, AiRunResult, TiddlyAiApi } from "./client";
 import {
   AGENT_MEMORY_TAG,
   AGENT_TASK_TAG,
   HISTORY_LIMIT,
   ORCHESTRATOR_HISTORY_TITLE,
   ORCHESTRATOR_PROVIDER_TITLE,
+  followProvider,
   loadOrchestrator,
   orchestratorChat,
   orchestratorPrompt,
@@ -69,6 +71,17 @@ describe("orchestrator history", () => {
     expect(loaded.messages[0].text).toBe("5");
   });
 
+  it("keeps only well-formed messages of a damaged history", () => {
+    const { wiki, store, Tiddler } = fakeWiki();
+    const messages = [null, "text", { role: "system", text: "x" }, { role: "user" }, { role: "user", text: "hi" }];
+    const text = JSON.stringify({ messages: [...messages, { role: "assistant", text: "yo", tools: [1, "Edit A"] }] });
+    store.set(ORCHESTRATOR_HISTORY_TITLE, new Tiddler({ title: ORCHESTRATOR_HISTORY_TITLE, text }));
+    expect(loadOrchestrator(wiki)!.messages).toEqual([
+      { role: "user", text: "hi", tools: [] },
+      { role: "assistant", text: "yo", tools: ["Edit A"] },
+    ]);
+  });
+
   it("returns null for missing or corrupt history", () => {
     const { wiki, store, Tiddler } = fakeWiki();
     expect(loadOrchestrator(wiki)).toBeNull();
@@ -99,6 +112,39 @@ describe("orchestratorChat", () => {
       providerSessionId: undefined,
       messages: [{ text: "hi" }],
     });
+  });
+});
+
+describe("followProvider", () => {
+  it("keeps the question and the earlier answer when the provider changes during a turn", async () => {
+    const { wiki, store: tiddlers, Tiddler } = fakeWiki();
+    const api: TiddlyAiApi = {
+      run: ({ prompt, signal, onEvent }: Omit<AiRunOptions, "cwd">) =>
+        new Promise<AiRunResult>((resolve, reject) => {
+          if (prompt === "first") resolve({ text: "one", providerSessionId: "s1", costUsd: null, editedFiles: false });
+          else onEvent?.({ kind: "textDelta", text: "half" });
+          signal?.addEventListener("abort", () => reject(new Error("AI run cancelled")));
+        }),
+      complete: async () => "",
+      status: async () => ({ available: true, version: null, error: null }),
+    };
+    const save = (entry: AgentChat) => saveOrchestrator(wiki, Tiddler, entry);
+    const store = createAgentStore(api, { onTurnComplete: save, onHistoryChange: save });
+    store.addChat(orchestratorChat(wiki));
+    await store.send("orchestrator", "first");
+    const second = store.send("orchestrator", "second");
+    tiddlers.set(ORCHESTRATOR_PROVIDER_TITLE, new Tiddler({ title: ORCHESTRATOR_PROVIDER_TITLE, text: "codex" }));
+    followProvider(store, wiki);
+    await second;
+    const expected = [
+      { role: "user", text: "first", tools: [] },
+      { role: "assistant", text: "one", tools: [] },
+      { role: "user", text: "second", tools: [] },
+      { role: "assistant", text: "half", tools: [], error: "AI run cancelled" },
+    ];
+    expect(store.getSnapshot()[0]).toMatchObject({ provider: "codex", providerSessionId: undefined, running: false });
+    expect(store.getSnapshot()[0].messages).toEqual(expected);
+    expect(loadOrchestrator(wiki)).toMatchObject({ provider: "codex", messages: expected });
   });
 });
 

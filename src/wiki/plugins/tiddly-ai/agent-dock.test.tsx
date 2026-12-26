@@ -419,3 +419,13 @@ describe("AgentDock", () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe("AgentDock chat settings", () => {
+  it("closes the Configure dialog with Done", async () => {
+    const { user } = setup();
+    const chat = await newChat(user);
+    await user.click(chat.getByRole("button", { name: "Configure" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});

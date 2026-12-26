@@ -59,7 +59,7 @@ const setup = (clock = { now: 1_000_000 }) => {
   };
   const board = fakeWiki();
   let coordinator: ReturnType<typeof createCoordinator> | null = null;
-  const store = createAgentStore(api, { onTurnComplete: (chat) => coordinator?.handleTurnComplete(chat) });
+  const store = createAgentStore(api, { onTurnComplete: (...turn) => coordinator?.handleTurnComplete(...turn) });
   store.addChat({ kind: "orchestrator", title: "Orchestrator" });
   coordinator = createCoordinator({ wiki: board.wiki, Tiddler: FakeTiddler, store, now: () => clock.now });
   return { ...board, store, runs, coordinator, clock };
@@ -157,6 +157,30 @@ describe("createCoordinator", () => {
     await settle();
     expect(runs[3].options.prompt).toBe('Task "A" is done.\nResult: a done\n\nTask "B" is done.\nResult: b done');
   });
+
+  it.each(["stop", "clear", "setProvider"] as const)(
+    "%s on the orchestrator drops held results for good",
+    async (action) => {
+      const { addTask, store, runs, coordinator, field } = setup();
+      void store.send("orchestrator", "delegate");
+      addTask("A");
+      coordinator.tick();
+      runs[1].resolve(ok("a done"));
+      await settle();
+      if (action === "setProvider") store.setProvider("orchestrator", "codex");
+      else store[action]("orchestrator");
+      runs[0].reject(new Error("AI run cancelled"));
+      await settle();
+      expect(runs).toHaveLength(2);
+      expect(store.getSnapshot()[0].running).toBe(false);
+      expect(field("A", "agent-result")).toBe("a done");
+
+      void store.send("orchestrator", "next");
+      runs[2].resolve(ok("ok"));
+      await settle();
+      expect(runs).toHaveLength(3);
+    },
+  );
 
   it("leaves cards a chat owns to that chat", () => {
     const { addTask, runs, coordinator, field } = setup();

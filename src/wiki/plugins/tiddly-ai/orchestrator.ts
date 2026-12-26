@@ -1,4 +1,4 @@
-import type { AgentChat, ChatMessage, NewChat } from "./agent-store";
+import type { AgentChat, AgentStore, ChatMessage, NewChat } from "./agent-store";
 import type { AiProvider } from "./client";
 
 export const ORCHESTRATOR_HISTORY_TITLE = "$:/agents/orchestrator/history";
@@ -41,6 +41,14 @@ export const orchestratorPrompt = () =>
       "tells you when it finishes, with its result. Track progress on the board; do not do delegated work yourself.",
   ].join("\n\n");
 
+/** Agents edit `.tid` files directly, so a saved message can be anything. */
+const readMessage = (value: unknown): ChatMessage[] => {
+  const { role, text, tools, error } = (value ?? {}) as Record<string, unknown>;
+  if ((role !== "user" && role !== "assistant") || typeof text !== "string") return [];
+  const labels = Array.isArray(tools) ? tools.filter((tool): tool is string => typeof tool === "string") : [];
+  return [{ role, text, tools: labels, ...(typeof error === "string" ? { error } : {}) }];
+};
+
 export const loadOrchestrator = (wiki: WikiLike): OrchestratorHistory | null => {
   const text = wiki.getTiddler(ORCHESTRATOR_HISTORY_TITLE)?.fields.text;
   if (typeof text !== "string") return null;
@@ -50,7 +58,7 @@ export const loadOrchestrator = (wiki: WikiLike): OrchestratorHistory | null => 
     return {
       provider: parsed.provider === "codex" ? "codex" : "claude",
       providerSessionId: typeof parsed.providerSessionId === "string" ? parsed.providerSessionId : undefined,
-      messages: parsed.messages,
+      messages: parsed.messages.flatMap(readMessage),
     };
   } catch {
     return null;
@@ -86,4 +94,13 @@ export const orchestratorChat = (wiki: WikiLike): NewChat => {
     messages: history.messages,
     providerSessionId: history.provider === provider ? history.providerSessionId : undefined,
   };
+};
+
+/** Moves the orchestrator to the provider chosen in Settings. A running turn is stopped and stays in the transcript. */
+export const followProvider = (store: AgentStore, wiki: WikiLike) => {
+  const chat = store.getSnapshot()[0];
+  const provider = readOrchestratorProvider(wiki);
+  if (!chat || chat.provider === provider) return;
+  if (chat.running) store.setProvider(chat.id, provider);
+  else store.addChat(orchestratorChat(wiki));
 };
