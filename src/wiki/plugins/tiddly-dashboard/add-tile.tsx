@@ -85,7 +85,7 @@ function Picker({ kind, choices, add, picks, setPicks }: PickerProps) {
         />
         {/* Not Command.Items: cmdk selects the first one after a search, and Enter would untick it. */}
         {typed && unmatched.length > 0 && (
-          <div className="mt-2 max-h-[20vh] shrink-0 overflow-y-auto">
+          <div className="-mx-1 mt-1 max-h-[20vh] shrink-0 overflow-y-auto p-1">
             {unmatched.map((pick) => (
               <button
                 key={pick}
