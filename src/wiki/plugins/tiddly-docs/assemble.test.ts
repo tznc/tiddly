@@ -78,6 +78,21 @@ describe("buildDocRequest", () => {
     });
   });
 
+  it("draws a board in a Markdown note, and leaves one in a code sample as it is", () => {
+    const board = '<$tiddly-board tiddler="a > b"/>';
+    const sample = `\`\`\`\`\n\`\`\`\n${board}\n\`\`\`\`\n\n    ${board}\n\nInline ${board}`;
+    const wiki = fakeWiki({
+      Plan: { type: "text/x-markdown", text: `Before\n${board}\nBetween\n\n${sample}\n${board}\n\n    code\n` },
+    });
+    expect(buildDocRequest(wiki, "Plan").sections).toEqual([
+      { title: null, format: "markdown", source: "Before" },
+      { title: null, format: "html", source: `<html of="Plan">${board}\n</html>` },
+      { title: null, format: "markdown", source: `Between\n\n${sample}` },
+      { title: null, format: "html", source: `<html of="Plan">${board}\n</html>` },
+      { title: null, format: "markdown", source: "    code" },
+    ]);
+  });
+
   it("renders wikitext blocks through TiddlyWiki with the body's pragmas and its own currentTiddler", () => {
     const wiki = fakeWiki({
       Paper: {

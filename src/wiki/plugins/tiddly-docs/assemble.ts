@@ -85,6 +85,35 @@ const renderWikitext = (wiki: DocWiki, owner: string, text: string): DocSection 
   }),
 });
 
+const BOARD_LINE = /^ {0,3}<\$tiddly-board(?:\s(?:"[^"]*"|'[^']*'|[^'">])*)?\/>\s*$/;
+const FENCE = /^ {0,3}(`{3,}(?!.*`)|~{3,})(.*)$/;
+
+/** Markdown with each board on a line of its own drawn by TiddlyWiki, as the note shows it. Code samples stay as written. */
+const markdownWithBoards = (wiki: DocWiki, owner: string, text: string): DocSection[] => {
+  const sections: DocSection[] = [];
+  let pending: string[] = [];
+  let fence = "";
+  const flush = () => {
+    // Without the blank lines around it. The indent of a first line can mark a code block.
+    const source = pending.join("\n").replace(/^\s*\n|\s+$/g, "");
+    if (source) sections.push({ title: null, format: "markdown", source });
+    pending = [];
+  };
+  for (const line of text.split("\n")) {
+    const [, marks = "", info = ""] = FENCE.exec(line) ?? [];
+    if (!fence) fence = marks;
+    else if (marks.startsWith(fence) && !info.trim()) fence = "";
+    if (fence || !BOARD_LINE.test(line)) {
+      pending.push(line);
+      continue;
+    }
+    flush();
+    sections.push(renderWikitext(wiki, owner, `${line.trim()}\n`));
+  }
+  flush();
+  return sections;
+};
+
 const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
   const tiddler = wiki.getTiddler(title);
   if (!tiddler) {
@@ -103,6 +132,7 @@ const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
       }
       return expand(wiki, block.title, [...path, title]);
     }
+    if (format === "markdown") return markdownWithBoards(wiki, title, block.text);
     if (format !== "html") return [{ title: null, format, source: block.text }];
     if (block.text === pragmas) return [];
     const text = pragmas && !block.text.startsWith(pragmas) ? `${pragmas}\n${block.text}` : block.text;
