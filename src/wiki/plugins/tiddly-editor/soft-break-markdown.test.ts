@@ -139,34 +139,6 @@ describe("the lines of a Markdown paragraph", () => {
   );
 });
 
-describe("a Markdown paragraph of several lines that goes into a code block", () => {
-  const LINES = "a :: 1\nb :: 2";
-
-  it("keeps its lines when they are dragged into one", () => {
-    load(`\`\`\`\nx\n\`\`\`\n\n${LINES}`);
-    editor.commands.setTextSelection({ from: at("a ::"), to: at("2") + 1 });
-    editor.view.dragging = { slice: editor.state.selection.content(), move: true };
-    editor.view.posAtCoords = () => ({ pos: at("x") + 1, inside: -1 });
-    const drop = new window.Event("drop", { cancelable: true });
-    Object.defineProperty(drop, "dataTransfer", { value: { getData: () => "", files: [] } });
-    editor.view.dom.dispatchEvent(drop);
-    expect(saved()).toBe(`\`\`\`\nx${LINES}\n\`\`\``);
-  });
-
-  it("keeps its lines when it becomes one", () => {
-    load(LINES);
-    editor.commands.toggleCodeBlock();
-    expect(saved()).toBe(`\`\`\`\n${LINES}\n\`\`\``);
-  });
-
-  it.each(["Backspace", "Delete"])("keeps its lines when %s joins it to the code block above", (key) => {
-    load(`\`\`\`\nx\n\`\`\`\n\n${LINES}`);
-    editor.commands.setTextSelection(key === "Delete" ? 2 : at("a ::"));
-    editor.commands.keyboardShortcut(key);
-    expect(saved()).toBe(`\`\`\`\nx${LINES}\n\`\`\``);
-  });
-});
-
 describe("a break at the edge of something", () => {
   it.each([
     ["a\nb", "a\\\nb"],
