@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { type Draft, draftFields, listDrafts, newDraft, packMark } from "./drafts";
 import { buildWorkshopPack } from "./pack";
 import { SAVE_DELAY_MS, WorkshopPage, wikiStore } from "./page";
@@ -42,6 +43,16 @@ describe("WorkshopPage", () => {
     expect(row("Diary 2").getByText("Needs update")).toBeTruthy();
     expect(row("Maps").getByText("Needs review")).toBeTruthy();
     expect(row("Quotes").getByText("Draft")).toBeTruthy();
+  });
+
+  it("lets a file drag pass over the preview, which would keep the drop", async () => {
+    const { user } = setup();
+    await user.click(screen.getByRole("button", { name: "Edit Quotes" }));
+    const preview = screen.getByLabelText("Plugin preview");
+    expect(preview.classList).not.toContain("pointer-events-none");
+    fireEvent.dragOver(document.body, { dataTransfer: { types: ["Files"] } });
+    expect(preview.classList).toContain("pointer-events-none");
+    await waitFor(() => expect(preview.classList).not.toContain("pointer-events-none"));
   });
 
   it("warns that a plugin is on before it deletes it, and only then", async () => {
@@ -117,6 +128,18 @@ describe("saving to the app", () => {
     window.dispatchEvent(new Event("pagehide"));
     expect(saved.map(({ text }) => JSON.parse(text).description)).toEqual(["Mine"]);
   });
+
+  it("saves at once when the app is about to leave, and writes nothing after that", async () => {
+    const { saved, store, user } = await open();
+    render(<WorkshopPage store={store} />);
+    await user.click(screen.getByRole("button", { name: "Edit Diary" }));
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    await user.type(screen.getByLabelText("Description"), "Mine");
+    window.dispatchEvent(new Event(SAVE_NOW_EVENT));
+    expect(store.drafts()[0].description).toBe("Mine");
+    window.dispatchEvent(new Event("pagehide"));
+    expect(saved).toEqual([]);
+  });
 });
 
 describe("WorkshopPage with work from elsewhere", () => {
@@ -175,6 +198,36 @@ describe("WorkshopPage with work from elsewhere", () => {
       expect(description().value).toBe(kept);
       await user.click(screen.getByRole("button", { name: "All plugins" }));
       expect(saved().description).toBe(kept);
+    }
+  });
+
+  const copy = "Diary (your version)";
+  const versions = (store: ReturnType<typeof wikiStore>) =>
+    Object.fromEntries(store.drafts().map(({ name, description }) => [name, description]));
+
+  it.each(["changed", "deleted"])("keeps unsaved typing as a second draft when leaving a %s plugin", async (how) => {
+    const { wiki, user, draft, store, edit } = await open();
+    await edit();
+    await user.type(description(), "Mine");
+    if (how === "changed") wiki.addTiddler(draftFields({ ...draft, description: "Theirs" }));
+    else wiki.deleteTiddler(draftFields(draft).title);
+    await user.click(screen.getByRole("button", { name: "All plugins" }));
+    expect(versions(store)).toEqual({ ...(how === "changed" && { Diary: "Theirs" }), [copy]: "Mine" });
+  });
+
+  it("writes that second draft once when the app leaves or the page closes during a conflict", async () => {
+    for (const event of [SAVE_NOW_EVENT, "pagehide"]) {
+      const { wiki, user, draft, store, edit } = await open();
+      const written: string[] = [];
+      store.write = async ({ name }) => void written.push(name);
+      await edit();
+      await user.type(description(), "Mine");
+      wiki.addTiddler(draftFields({ ...draft, description: "Theirs" }));
+      window.dispatchEvent(new Event(event));
+      window.dispatchEvent(new Event("pagehide"));
+      cleanup();
+      expect(versions(store)).toEqual({ Diary: "Theirs", [copy]: "Mine" });
+      expect(written).toEqual(event === "pagehide" ? [copy] : []);
     }
   });
 
