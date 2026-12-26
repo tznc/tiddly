@@ -145,7 +145,7 @@ fn deck_names(conn: &Connection) -> AppResult<HashMap<i64, String>> {
 /// wikitext: `&lt;`, `&gt;` and `&amp;` stay encoded, and what would start a widget, macro,
 /// transclusion or code span is encoded too. `cloze` keeps the `{{c1::` openers of a cloze field.
 pub(crate) fn html_lines(html: &str, cloze: bool) -> Vec<String> {
-    let mut text = html.to_string();
+    let (mut text, pre) = take_pre(html, cloze);
     for (from, to) in [
         ("<br>", "\n"),
         ("<br/>", "\n"),
@@ -162,8 +162,77 @@ pub(crate) fn html_lines(html: &str, cloze: bool) -> Vec<String> {
     text.lines()
         .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
         .filter(|line| !line.is_empty())
-        .map(|line| neutralise(&line, cloze))
+        .map(|line| {
+            pre.iter()
+                .enumerate()
+                .fold(neutralise(&line, cloze), |line, (index, block)| {
+                    line.replace(&format!("\u{1}{index}\u{1}"), block)
+                })
+        })
         .collect()
+}
+
+/// Swaps each `<pre>` block for a placeholder, so the line handling leaves its spaces alone.
+fn take_pre(html: &str, cloze: bool) -> (String, Vec<String>) {
+    let regex = regex_lite::Regex::new(r"(?is)<pre(\s[^>]*)?>.*?</pre>").expect("valid regex");
+    let mut blocks = Vec::new();
+    let text = regex.replace_all(html, |found: &regex_lite::Captures| {
+        blocks.push(pre_line(&found[0], cloze));
+        format!("\u{1}{}\u{1}", blocks.len() - 1)
+    });
+    (text.into_owned(), blocks)
+}
+
+/// A `<pre>` block on one line, so it stays inside one side of a card. Its newlines become
+/// `&#10;`, and what wikitext reads as formatting or a link is encoded too: code shows as written.
+fn pre_line(block: &str, cloze: bool) -> String {
+    let block = block
+        .replace("\r\n", "\n")
+        .replace("&nbsp;", " ")
+        .replace("&quot;", "\"");
+    let mut out = String::with_capacity(block.len());
+    let mut index = 0;
+    while let Some(ch) = block[index..].chars().next() {
+        let rest = &block[index..];
+        if let Some(tag) = tag_or_url(rest).filter(|part| part.starts_with('<')) {
+            out.push_str(&neutralise(&tag.replace('\n', " "), cloze));
+            index += tag.len();
+            // HTML ignores a newline right after `<pre>`.
+            if tag[1..].to_ascii_lowercase().starts_with("pre") && block[index..].starts_with('\n')
+            {
+                index += 1;
+            }
+            continue;
+        }
+        if let Some(opener) = cloze_opener(rest).filter(|_| cloze) {
+            out.push_str(opener);
+            index += opener.len();
+            continue;
+        }
+        let previous = block[..index].chars().next_back();
+        index += ch.len_utf8();
+        let next = &block[index..];
+        let encode = match ch {
+            // `"""` is wikitext's hard line breaks. Every `"` goes, because cloze halves can join.
+            // The Citations preview reads `@key`, and takes a following `&#10;` or `</pre` with it.
+            '\n' | '{' | '`' | '~' | '"' | '@' => true,
+            '|' => cloze,
+            // A web address or a system title would become a link.
+            ':' => next.starts_with('/'),
+            '[' => next.starts_with('[') || next.starts_with("img") || next.starts_with("ext"),
+            // Bold, italic, underline, superscript, subscript, style and dashes come in pairs.
+            '\'' | '/' | '_' | '^' | ',' | '-' => previous == Some(ch) || next.starts_with(ch),
+            _ => false,
+        };
+        if ch == '<' {
+            out.push_str("&lt;");
+        } else if encode {
+            out.push_str(&format!("&#{:02};", u32::from(ch)));
+        } else {
+            out.push(ch);
+        }
+    }
+    out
 }
 
 /// Encodes what wikitext would run, as entities that show the same. Every `{` goes, not only `{{`,
@@ -309,16 +378,18 @@ pub(crate) fn note_title(note: &AnkiNote) -> String {
         }
     }
     // A title is not parsed, so it shows the characters themselves. `&amp;` goes last.
-    let plain = [
-        ("&#96;", "`"),
-        ("&#123;", "{"),
-        ("&#124;", "|"),
-        ("&lt;", "<"),
-        ("&gt;", ">"),
-        ("&amp;", "&"),
-    ]
-    .iter()
-    .fold(plain, |text, (from, to)| text.replace(from, to));
+    let number = regex_lite::Regex::new(r"&#([0-9]+);").expect("valid regex");
+    let plain = number.replace_all(&plain, |found: &regex_lite::Captures| {
+        match found[1].parse().ok().and_then(char::from_u32) {
+            Some(ch) => ch.to_string(),
+            None => found[0].to_string(),
+        }
+    });
+    let plain = [("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&")]
+        .iter()
+        .fold(plain.into_owned(), |text, (from, to)| {
+            text.replace(from, to)
+        });
     let plain = strip_cloze(&plain);
     let plain = plain.replace(['[', ']', '{', '}', '|'], "");
     let plain = plain.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -560,6 +631,32 @@ pub(crate) mod tests {
                 "<div>blue</div>"
             ])),
             "; Primary colours <!--srs:aloyw3v28-->\n: red\n: yellow\n: blue"
+        );
+    }
+
+    #[test]
+    fn code_in_pre_keeps_its_lines_and_indentation() {
+        let code = "<pre><code>def f(a):\n    if a:\n\n        return a // 2\r\n</code></pre>";
+        assert_eq!(
+            note_text(&note(&["Halve", code])),
+            "Halve :: <pre><code>def f(a):&#10;    if a:&#10;&#10;        return a &#47;&#47; 2&#10;</code></pre> <!--srs:aloyw3v28-->"
+        );
+        assert_eq!(
+            note_text(&note(&["<PRE class=\"x\">\n  {{c1::a__b}} &lt;i <$b> ''q'' [[t]] http://x/{id}</PRE>"])),
+            "<PRE class=\"x\">  {{c1::a&#95;&#95;b}} &lt;i &lt;$b> &#39;&#39;q&#39;&#39; &#91;[t]] http&#58;&#47;&#47;x/&#123;id}</PRE> <!--srs:aloyw3v28-->"
+        );
+        // `"""` is wikitext's hard line breaks, so a docstring's quotes would not show.
+        let docstring =
+            "<pre class=\"py\">\"\"\"A.\"\"\"\ns = &quot;&quot;&quot;b&quot;&quot;&quot;</pre>";
+        assert_eq!(
+            note_text(&note(&[docstring])),
+            "<pre class=\"py\">&#34;&#34;&#34;A.&#34;&#34;&#34;&#10;s = &#34;&#34;&#34;b&#34;&#34;&#34;</pre>"
+        );
+        assert_eq!(note_title(&note(&["<pre>a__b\n  `c`</pre>"])), "a__b `c`");
+        // The Citations preview would take `@property&#10` or `@x</pre` as a citation key.
+        assert_eq!(
+            note_text(&note(&["<pre>@property\ndef x(self):\n    @x</pre>"])),
+            "<pre>&#64;property&#10;def x(self):&#10;    &#64;x</pre>"
         );
     }
 
