@@ -48,11 +48,15 @@ export interface Board {
 interface Syntax {
   /** Groups: marker with any classes, name. */
   heading: RegExp;
-  /** Groups: list marker, the rest of the line. */
+  /** Groups: indent with list marker, the rest of the line. */
   item: RegExp;
-  nested: RegExp;
-  /** A line that stays in a list item also after a blank line. */
-  indented?: RegExp;
+  /** Whether a line under a card, whose bullet is indented by `indent`, belongs to it. */
+  nested(line: string, indent: number): boolean;
+  /** Whether lists can be indented, and their items can hold paragraphs after a blank line. */
+  indents?: boolean;
+  /** A line, and a column name, as they read without and with the markup's escapes. */
+  plain(text: string): string;
+  escape(text: string): string;
   /** Groups: indent, the marker that opens a code block. */
   fence: RegExp;
   closes(line: string, marker: string): boolean;
@@ -82,7 +86,9 @@ const readBrackets = (text: string): CardLink | null => {
 export const WIKITEXT_SYNTAX: Syntax = {
   heading: /^(!{1,6}(?:\.[^\s.]+)*)\s*(.*)$/,
   item: /^(\*)(?![*#;:>])\s*(.*)$/,
-  nested: /^\*[*#;:>]/,
+  nested: (line) => /^\*[*#;:>]/.test(line),
+  plain: (text) => text,
+  escape: (text) => text,
   fence: /^()(```)/,
   closes: (line) => line.startsWith("```"),
   marker: "!",
@@ -102,6 +108,11 @@ export const WIKITEXT_SYNTAX: Syntax = {
 
 const escapeMarkdown = (text: string) => text.replace(/[\\`*_[\]<>~|&]/g, "\\$&");
 const unescapeMarkdown = (text: string) => text.replace(/\\([!-/:-@[-`{-~])/g, "$1");
+/** Takes the escapes away, except in code spans, where a backslash is text. */
+const plainMarkdown = (text: string) =>
+  text.replace(/\\([!-/:-@[-`{-~])|(`+)(?!`).*?(?<!`)\2(?!`)/g, (match, escaped?: string) => escaped ?? match);
+const indentOf = (line: string) => /^\s*/.exec(line)![0].replace(/\t/g, "    ").length;
+const LIST_LINE = /^\s*(?:[-*+]|\d+[.)])\s/m;
 const decodeTitle = (text: string) => {
   try {
     return decodeURIComponent(text);
@@ -112,19 +123,24 @@ const decodeTitle = (text: string) => {
 
 export const MARKDOWN_SYNTAX: Syntax = {
   heading: /^(#{1,6})\s+(.*)$/,
-  item: /^([-*+])\s+(.*)$/,
-  nested: /^\s+\S/,
-  indented: /^(?: {2}|\t)\s*\S/,
+  item: /^( {0,3}[-*+])\s+(.*)$/,
+  nested: (line, indent) => Boolean(line.trim()) && indentOf(line) > indent,
+  indents: true,
+  plain: plainMarkdown,
+  escape: escapeMarkdown,
   // Backticks further along the line make it inline code, not a fence.
   fence: /^( {0,3})(`{3,}(?!.*`)|~{3,})/,
   closes: (line, marker) => /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line)?.[1].startsWith(marker) ?? false,
   marker: "#",
   bullet: "-",
   readLink: (text) => {
-    const match = /^\[((?:\\.|[^\]\\])*)\]\((?:<#((?:\\.|[^>\\])*)>|#([^)\s]*))\)(.*)$/.exec(text);
+    // A bare destination can hold escaped characters and one level of balanced parentheses.
+    const match = /^\[((?:\\.|[^\]\\])*)\]\((?:<#((?:\\.|[^>\\])*)>|#((?:\\.|\([^()\s]*\)|[^()\s\\])*))\)(.*)$/.exec(
+      text,
+    );
     if (!match) return readBrackets(text);
     // TiddlyWiki decodes %20 and the like in both forms of the destination.
-    const title = decodeTitle(match[2] === undefined ? match[3] : unescapeMarkdown(match[2]));
+    const title = decodeTitle(unescapeMarkdown(match[2] ?? match[3]));
     const label = unescapeMarkdown(match[1]);
     return title ? { title, label: label === title ? undefined : label, rest: match[4] } : null;
   },
@@ -171,14 +187,17 @@ export const parseBoard = (source: BoardSource): Board => {
   let level = 0;
   // A code block in a list item ends with the item, closed or not.
   let code: { marker: string; inItem: boolean } | undefined;
-  let inItem = false;
+  // The indent of the list item that the lines are in, if they are in one.
+  let itemIndent: number | undefined;
   let inComment = false;
   // A comment that nothing closes is text, so it cannot hide the rest of the board.
   const lastClose = lines.map((line) => line.includes("-->")).lastIndexOf(true);
 
   lines.forEach((line, index) => {
     const column = columns[columns.length - 1];
-    const indented = syntax.indented?.test(line) ?? false;
+    const indent = indentOf(line);
+    const deeper = itemIndent !== undefined && indent > itemIndent;
+    const indented = Boolean(syntax.indents) && !isBlank(line) && indent >= (itemIndent ?? 0) + 2;
     if (code?.inItem && !indented && !isBlank(line)) code = undefined;
     const wasComment = inComment;
     const literal = Boolean(code) || wasComment;
@@ -187,37 +206,63 @@ export const parseBoard = (source: BoardSource): Board => {
     if (heading && (!level || levelOf(heading[1]) <= level)) {
       level ||= levelOf(heading[1]);
       if (column) column.end = index;
-      const name = oneLine(heading[2]);
-      const next = { key: columnKey(name), name, cards: [], text: "", start: index, end: lines.length };
+      const name = syntax.plain(oneLine(heading[2]));
+      const next = {
+        key: columnKey(name),
+        name,
+        cards: [],
+        text: "",
+        start: index,
+        end: lines.length,
+      };
       columns.push(next);
       text.set(next, []);
-      inItem = false;
+      itemIndent = undefined;
       return;
     }
-    const link = literal || !column ? null : syntax.readLink(syntax.item.exec(line)?.[2] ?? "");
+    // A list line under another item is part of that item, not a card of its own.
+    const link = literal || !column || deeper ? null : syntax.readLink(syntax.item.exec(line)?.[2] ?? "");
     if (code) {
       if (syntax.closes(line, code.marker)) code = undefined;
     } else if (fence) {
-      code = { marker: fence[2], inItem: inItem && fence[1].length >= 2 };
+      code = {
+        marker: fence[2],
+        inItem: itemIndent !== undefined && fence[1].length >= itemIndent + 2,
+      };
+      // A code block outside the list item also ends the list.
+      if (!code.inItem) itemIndent = undefined;
     } else {
       inComment = commentAfter(link ? link.rest : line, inComment) && lastClose > index;
     }
-    if (/^(?:[-*+]|\d+[.)])\s/.test(line)) inItem = true;
-    else if (!indented && !isBlank(line)) inItem = false;
+    // Lines in code or a comment start and end no list. A blank line ends one, unless what follows is indented.
+    const ends = !indented && !isBlank(line) && (!deeper || isBlank(lines[index - 1]));
+    if (!literal && /^ {0,3}(?:[-*+]|\d+[.)])\s/.test(line) && (syntax.indents || !indent)) {
+      if (!deeper) itemIndent = indent;
+    } else if (!literal && ends) itemIndent = undefined;
     if (link) {
       const { title, rest } = link;
-      column.cards.push({ key: cardKey(title), title, note: rest.trim(), start: index, end: index + 1 });
+      column.cards.push({
+        key: cardKey(title),
+        title,
+        note: syntax.plain(rest.trim()),
+        start: index,
+        end: index + 1,
+      });
       return;
     }
     const card = column?.cards[column.cards.length - 1];
-    const belongs = () =>
-      wasComment ||
-      syntax.nested.test(line) ||
-      (isBlank(line) && syntax.indented?.test(lines.slice(index + 1).find((next) => !isBlank(next)) ?? ""));
-    if (card?.end === index && belongs()) {
+    const belongs = (own: number) => {
+      // A code block that is not part of the list item is not part of the card either.
+      if (fence && !code?.inItem) return false;
+      if (wasComment || syntax.nested(line, own)) return true;
+      if (!syntax.indents || !isBlank(line)) return false;
+      const next = lines.slice(index + 1).find((entry) => !isBlank(entry)) ?? "";
+      return indentOf(next) >= own + (LIST_LINE.test(next) ? 1 : 2);
+    };
+    if (card?.end === index && belongs(indentOf(lines[card.start]))) {
       card.end = index + 1;
       const more = wasComment ? "" : line.replace(/^[\s*#;:>+-]+/, "");
-      card.note = [card.note, more].filter(Boolean).join("\n");
+      card.note = [card.note, literal || fence ? more : syntax.plain(more)].filter(Boolean).join("\n");
       return;
     }
     (column ? text.get(column)! : intro).push(line);
@@ -255,8 +300,19 @@ const insertCard = (
     // Only the last column can end inside a code block that nothing closes.
     if (board.openFence && column.end === lines.length) lead = [board.openFence, ""];
   }
-  if (typeof card === "string") return [...lines.slice(0, at), ...lead, card, ...lines.slice(at)].join("\n");
+  // The card takes the indent of the list it goes into, or one of the two would end up inside the other.
+  // Without cards there, a list of other items only takes a card that is not indented.
+  const beside = others[index] ?? others[others.length - 1];
+  const indent = beside ? indentOf(lines[beside.start]) : LIST_LINE.test(column.text) ? 0 : undefined;
+  if (typeof card === "string") {
+    return [...lines.slice(0, at), ...lead, " ".repeat(indent ?? 0) + card, ...lines.slice(at)].join("\n");
+  }
   if (at >= card.start && at <= card.end) return source.text;
+  const shift = indent === undefined ? 0 : indent - indentOf(lines[card.start]);
+  for (let line = card.start; line < card.end; line++) {
+    if (shift < 0) lines[line] = lines[line].replace(new RegExp(`^ {0,${-shift}}`), "");
+    else if (!isBlank(lines[line])) lines[line] = " ".repeat(shift) + lines[line];
+  }
   return moveLines(lines, card.start, card.end, at, lead).join("\n");
 };
 
@@ -298,7 +354,7 @@ export const addColumn = (source: BoardSource, name: string): string => {
   const first = columns[0];
   const level = first ? levelOf(linesOf(source)[first.start]) : 1;
   const above = [source.text.trimEnd(), openFence].filter(Boolean).join("\n");
-  return `${above ? `${above}\n\n` : ""}${syntax.marker.repeat(level)} ${title}\n`;
+  return `${above ? `${above}\n\n` : ""}${syntax.marker.repeat(level)} ${syntax.escape(title)}\n`;
 };
 
 export const renameColumn = (source: BoardSource, key: string, name: string): string => {
@@ -306,7 +362,11 @@ export const renameColumn = (source: BoardSource, key: string, name: string): st
   const column = findColumn(parseBoard(source), key);
   if (!title || !column) return source.text;
   const lines = linesOf(source);
-  lines[column.start] = rewrite(lines[column.start], (line) => `${syntaxOf(source).heading.exec(line)![1]} ${title}`);
+  const syntax = syntaxOf(source);
+  lines[column.start] = rewrite(
+    lines[column.start],
+    (line) => `${syntax.heading.exec(line)![1]} ${syntax.escape(title)}`,
+  );
   return lines.join("\n");
 };
 

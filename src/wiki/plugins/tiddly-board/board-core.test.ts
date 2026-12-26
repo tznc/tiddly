@@ -300,3 +300,74 @@ describe("editing a board", () => {
     expect(relinkCards(source, "Old", "New")).toBe("! A\r\n* [[New]] soon\r\n");
   });
 });
+
+describe("a Markdown board as it is written", () => {
+  it("shows names and card text without backslashes, and keeps them in code", () => {
+    const source = markdown("# To\\_do \\[2026\\]\n- [[Alpha]] ask\\_sam \\*soon\\* `a\\_b`\n  file\\_name.txt\n");
+    const [first] = parseBoard(source).columns;
+    expect(first.name).toBe("To_do [2026]");
+    expect(first.cards[0].note).toBe("ask_sam *soon* `a\\_b`\nfile_name.txt");
+  });
+
+  it("keeps a column name through add and rename", () => {
+    const name = "a_b [c] *d* <e> & `f` \\g | ~h~";
+    const added = markdown(addColumn(markdown(""), name));
+    expect(added.text).toContain("a\\_b \\[c\\]");
+    expect(parseBoard(added).columns[0].name).toBe(name);
+    const renamed = markdown(renameColumn(markdown("# A\n"), column(markdown("# A\n"), "A"), name));
+    expect(parseBoard(renamed).columns[0].name).toBe(name);
+    expect(addColumn(wiki(""), name)).toBe(`! ${name}\n`);
+  });
+
+  it("reads cards in a list indented by up to 3 spaces, with deeper lines nested", () => {
+    for (const pad of [" ", "  ", "   "]) {
+      const source = markdown(`# A\n${pad}- [[x]]\n${pad}  - [[in x]]\n\n${pad}  more\n${pad}- [[y]]\n`);
+      expect(shape(source), pad).toEqual([["A", ["x", "y"]]]);
+      expect(parseBoard(source).columns[0].cards[0].note).toBe("[[in x]]\nmore");
+    }
+    expect(shape(markdown("# A\n    - [[code]]\n"))).toEqual([["A", []]]);
+    expect(shape(markdown("# A\n- plain\n  - [[under plain]]\n"))).toEqual([["A", []]]);
+    expect(shape(markdown("# A\n- [[x]]\n more\n  - [[in x]]\n"))).toEqual([["A", ["x"]]]);
+  });
+
+  it("keeps a deeper list line with its card also after a blank line", () => {
+    const source = markdown("# A\n  - [[x]]\n\n   - [[in x]]\n# B\n");
+    expect(moveCard(source, card(source, "x"), column(source, "B"), 0)).toBe("# A\n# B\n  - [[x]]\n\n   - [[in x]]\n");
+  });
+
+  it("leaves a code block outside the list item where it is", () => {
+    const source = markdown("# A\n  - [[x]]\n   ```\n# B\n   ```\n# C\n");
+    expect(moveCard(source, card(source, "x"), column(source, "C"), 0)).toBe(
+      "# A\n   ```\n# B\n   ```\n# C\n  - [[x]]\n",
+    );
+  });
+
+  it("keeps the indent of a card that is relinked or moved", () => {
+    const source = markdown("# A\n  - [[Old]] soon\n    note\n# B\n");
+    expect(relinkCards(source, "Old", "New")).toBe("# A\n  - [New](<#New>) soon\n    note\n# B\n");
+    expect(moveCard(source, card(source, "Old"), column(source, "B"), 0)).toBe(
+      "# A\n# B\n  - [[Old]] soon\n    note\n",
+    );
+  });
+
+  it("takes the indent of the list a card goes into, so no card ends up inside another", () => {
+    const source = markdown("# A\n  - [[x]]\n    note\n# B\n- [[y]]\n# C\n- plain\n");
+    const toB = (index: number) => moveCard(source, card(source, "x"), column(source, "B"), index);
+    expect(toB(1)).toBe("# A\n# B\n- [[y]]\n- [[x]]\n  note\n# C\n- plain\n");
+    expect(shape(markdown(toB(0)))[1][1]).toEqual(["x", "y"]);
+    const back = markdown(moveCard(source, card(source, "y"), column(source, "A"), 0));
+    expect(shape(back)[0][1]).toEqual(["y", "x"]);
+    expect(back.text).toContain("# A\n  - [[y]]\n  - [[x]]\n");
+    expect(shape(markdown(moveCard(source, card(source, "x"), column(source, "C"), 0)))[2][1]).toEqual(["x"]);
+    expect(addCard(source, column(source, "A"), "z")).toContain("    note\n  - [<z>](<#z>)".replace("<z>", "z"));
+  });
+
+  it("reads a destination with escaped or balanced parentheses", () => {
+    const source = markdown(
+      "# A\n- [Meeting (Mon)](#Meeting%20\\(Mon\\)) at 9\n- [Call (Ana)](#Call%20(Ana))\n- [(x](#\\(x)\n",
+    );
+    expect(shape(source)).toEqual([["A", ["Meeting (Mon)", "Call (Ana)", "(x"]]]);
+    expect(parseBoard(source).columns[0].cards.map((entry) => entry.note)).toEqual(["at 9", "", ""]);
+    expect(relinkCards(source, "Meeting (Mon)", "Standup")).toContain("- [Standup](<#Standup>) at 9");
+  });
+});
