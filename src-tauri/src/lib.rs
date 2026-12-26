@@ -34,8 +34,7 @@ mod app_core;
 mod babel;
 mod babel_trust;
 mod browser;
-// Its commands come with the settings page; until then only its tests call it.
-#[allow(dead_code)]
+mod calendar_commands;
 mod calendar_sync;
 pub mod catalog;
 mod cite;
@@ -66,6 +65,8 @@ mod zoom;
 mod zotero;
 // Named unqualified by the `tauri_test::setup` expansion of the sync commands.
 #[cfg(feature = "vitest")]
+use calendar_sync::Provider;
+#[cfg(feature = "vitest")]
 use sync_commands::SyncAuthArgs;
 #[cfg(feature = "vitest")]
 use uuid::Uuid;
@@ -93,7 +94,6 @@ const OPEN_FOLDER_EVENT: &str = "open-folder";
 #[cfg(desktop)]
 const APP_STATE_CHANGED_EVENT: &str = "app-state-changed";
 /// Sent to a window when files of the wiki it shows changed on disk.
-#[cfg(desktop)]
 const WIKI_FILES_CHANGED_EVENT: &str = "wiki-files-changed";
 /// How often the watcher picks up wikis opened or closed since.
 #[cfg(desktop)]
@@ -2812,10 +2812,10 @@ pub fn run() {
             }
             let data_root = resolve_app_data_root(app)?;
             let secrets = sync::session::FileSecretStore::new(data_root.join("secrets"));
+            let core = AppCore::new(data_root, platform).map_err(std::io::Error::other)?;
+            app.manage(calendar_commands::setup(&core).map_err(std::io::Error::other)?);
             app.manage(AppHost {
-                core: CoreLock(Mutex::new(
-                    AppCore::new(data_root, platform).map_err(std::io::Error::other)?,
-                )),
+                core: CoreLock(Mutex::new(core)),
                 theme_enabled: Mutex::new(true),
                 workflows_enabled: AtomicBool::new(false),
                 sync: Mutex::default(),
@@ -2846,7 +2846,10 @@ pub fn run() {
             }
             spawn_workflow_scheduler(app.handle().clone());
             #[cfg(desktop)]
-            spawn_wiki_watcher(app.handle().clone());
+            {
+                spawn_wiki_watcher(app.handle().clone());
+                calendar_commands::spawn_calendar_sync(app.handle().clone());
+            }
             Ok(())
         })
         .plugin(tauri_plugin_dialog::init())
@@ -3101,6 +3104,14 @@ pub fn run() {
         browser::browser_close,
         calendar_open_url,
         calendar_export_ics_file,
+        calendar_commands::calendar_sync_status,
+        calendar_commands::calendar_sync_sign_in,
+        calendar_commands::calendar_sync_cancel_sign_in,
+        calendar_commands::calendar_sync_sign_out,
+        calendar_commands::calendar_sync_calendars,
+        calendar_commands::calendar_sync_link,
+        calendar_commands::calendar_sync_unlink,
+        calendar_commands::calendar_sync_now,
         pdf_export_annotated,
         pdf_sync_annotations,
         docs_formats,
