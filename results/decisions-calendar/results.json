@@ -1,0 +1,125 @@
+{
+ "events-from-today": {
+  "pr": 903,
+  "gallery": "results/decisions-calendar/html/903-events-from-today.html",
+  "review": "pass",
+  "reworked": false,
+  "open": [
+   "A recurring event whose first occurrence is before today is hidden as past, although the series is still running. An example is an imported birthday or weekly meeting with calendar-rrule. If these are the only events, the box says \"No upcoming events.\" The list never expanded recurrences: before this change the series showed once, at its first date, so no future occurrence is lost. The owner should know about this limit. The docs sentence \"including earlier ones that still run\" does not cover recurring series."
+  ]
+ },
+ "event-end-date": {
+  "pr": 905,
+  "gallery": "results/decisions-calendar/html/905-event-end-date.html",
+  "review": "needs_changes",
+  "reworked": true,
+  "open": []
+ },
+ "running-events-today": {
+  "pr": 904,
+  "gallery": "results/decisions-calendar/html/904-running-events-today.html",
+  "review": "pass",
+  "reworked": false,
+  "open": [
+   "A timed event that ends exactly at midnight counts as still running on the next day. One from 8 PM to 12 AM on Dec 25 is listed under Today on Dec 26, although it has ended, and its card reads 'until Dec 26' for a single evening. The base listed it under its start day, so the move to Today is new. The form cannot create such an event; an .ics import or hand-edited fields can. The author disclosed the suffix.",
+   "A calendar-end that cannot be parsed (hand-typed or imported, such as 20261229 or 2026/12/29) now prints 'until undefined NaN' on the card. Before, the card read 'All day' or just the start time.",
+   "Timed events carried into Today sort by their original start timestamp. A 10 AM event that started yesterday therefore sits above today's 9 AM event, which looks out of order."
+  ]
+ },
+ "event-end-after-start": {
+  "pr": 906,
+  "gallery": "results/decisions-calendar/html/906-event-end-after-start.html",
+  "review": "pass",
+  "reworked": false,
+  "open": [
+   "A UTC event that spans the repeated hour at the autumn clock change shows 'End must be after start' as soon as it opens, and even a rename cannot be saved until the end is changed. The base saved it, keeping the stored values. endsTooEarly compares local clock strings, including for untouched times.",
+   "moveStart also keeps a negative duration. With an event already invalid (for example 3 PM to 2 PM, saved by the old code), moving Start earlier to fix it moves End with it, so the message stays. The user has to edit End instead.",
+   "A stored zero-length timed event (for example an imported one with DTEND equal to DTSTART) cannot be saved, even for a rename or a description edit, until its end is moved. This follows the item's 'End is not after Start' wording, but the owner should know."
+  ]
+ },
+ "event-one-send-menu": {
+  "pr": 898,
+  "gallery": "https://claude.ai/artifact/2MGgwX31iC2VPHCcBZLoAG",
+  "review": "pass",
+  "reworked": false,
+  "open": [
+   "On a phone the two menu rows are about 27px tall. They replace 44px buttons, and this card's comment promises finger-sized targets. It is the shared DropdownMenuItem default. A taller item class on these two rows would fix it if the owner wants that."
+  ]
+ },
+ "ask-before-deleting": {
+  "pr": 899,
+  "gallery": "https://claude.ai/artifact/Y1kNytZdzgRHGWppzGbt6T",
+  "review": "pass",
+  "reworked": false,
+  "open": [
+   "The desktop text depends only on has_history (desktop or web), not on whether the Version history plugin is on. If the user turns that plugin off in Settings, the dialog still says to use Version history, and there is no such button until the plugin is on again.",
+   "'To restore it, open a link to its title and use Version history.' is hard to follow. After the deletion there is often no link to that title, so the user has to write [[Title]] somewhere first, and the sentence does not say so.",
+   "The second new test sets has_history = false on the shared bridge object and never restores it. Later tests in the same file see the web behaviour."
+  ]
+ },
+ "calendar-own-colours": {
+  "pr": 954,
+  "gallery": "results/decisions-calendar/html/954-calendar-own-colours.html",
+  "review": "pass",
+  "reworked": false,
+  "open": []
+ },
+ "event-note-says-when": {
+  "pr": 959,
+  "gallery": "results/decisions-calendar/html/959-event-note-says-when.html",
+  "review": "pass",
+  "reworked": false,
+  "open": [
+   "Not introduced by this branch, but the new button adds a second route to it, from the note where the tags are visible. Save in the dialog drops every tag except CalendarEvent and changes a Markdown note (text/x-markdown) to text/vnd.tiddlywiki, so its Markdown then renders as wikitext. origin/main already does this from the Calendar card's title. Commit e28c377 (on claude/collab-calendar-edit-merge and claude/decide-event-end-date, not on origin/main) fixes it, so merge that first or with this one. Expect to reconcile calendar.tsx.",
+   "An event that spans several days, such as one imported from .ics, shows only its first day ('Mon, Dec 28 \u00b7 All day'). A timed event that ends on a later day shows no end date. The Calendar card on this base shows no end date either. If the end-date or running-events branches merge, this line should also show the last day. No test covers an all-day event."
+  ]
+ },
+ "calendar-field-offers": {
+  "pr": 955,
+  "gallery": "results/decisions-calendar/html/955-calendar-field-offers.html",
+  "review": "pass",
+  "reworked": false,
+  "open": [
+   "The capitals of a calendar with two or more events can no longer be changed in the dialog. Editing one of them from 'work' to 'Work' and pressing Save closes the dialog and silently keeps 'work'. Before this change you could fix the events one at a time. This follows the spec's on-save rule, and the author only carved out the one-event case. The owner should be told; the author's report does not mention it.",
+   "New event prefills a filtered calendar that no longer exists, for example after its only event was moved to another calendar, renamed or deleted. Saving without clearing the field brings the old calendar back. The stale filter itself is older than this change, and the name is visible in the field. A possible fix is to prefill only when sources.includes(activeSource).",
+   "The captions of 01 and 02 say Work is the filtered calendar, but neither picture shows it: the page behind the dialog is blank. The field contents they caption (empty before, 'Work' after) are correct. Nothing shows the datalist suggestions or the case-folding on save, which the pictures do not claim to show."
+  ]
+ },
+ "event-next-full-hour": {
+  "pr": 956,
+  "gallery": "results/decisions-calendar/html/956-event-next-full-hour.html",
+  "review": "pass",
+  "reworked": false,
+  "open": [
+   "withDate works out the old suggestion with the current clock. If the hour (or day) changes while the dialog is open, unedited times count as edited. A future day then keeps today's hour instead of 09:00 to 10:00. Remembering the suggested times, or a touched flag, would fix it.",
+   "Times the user typed that equal another day's default (09:00 to 10:00) are replaced if the date passes through another day and returns to today. Segment-by-segment date typing can produce such intermediate dates. It needs an unusual sequence.",
+   "On the spring-forward night the suggested start can be an hour that does not exist. The stored event then has a start and end that both resolve to 03:00, so it has zero length. This only happens between 01:00 and 01:59 on that night.",
+   "Not caused by this change: in all four pictures the End field runs past the dialog's right edge. It is worth a separate fix."
+  ]
+ },
+ "dialog-keeps-typing": {
+  "pr": 957,
+  "gallery": "results/decisions-calendar/html/957-dialog-keeps-typing.html",
+  "review": "pass",
+  "reworked": false,
+  "open": []
+ },
+ "event-shown-after-create": {
+  "pr": 958,
+  "gallery": "results/decisions-calendar/html/958-event-shown-after-create.html",
+  "review": "pass",
+  "reworked": false,
+  "open": [
+   "A source filter chosen on Events stays on while you are on another tab. A new event has no source, so after Create you land on Events and the event is still hidden. An imported event from a different source would be hidden too. The same already happens when you create on the Events tab itself, and the author disclosed it. A possible follow-up is setActiveSource(\"all\") next to setActiveView(null)."
+  ]
+ },
+ "sidebar-count-agrees": {
+  "pr": 960,
+  "gallery": "results/decisions-calendar/html/960-sidebar-count-agrees.html",
+  "review": "pass",
+  "reworked": false,
+  "open": [
+   "The page's due line can lag behind the sidebar badge while the Reminders tab stays open and a note's deadline changes. `deadlines` is memoized on `now`, which changes only when a reminder changes. The list was already stale in this way before; now the 'N due' line reads the same stale list. Optional fix: drop the useMemo for deadlines."
+  ]
+ }
+}
