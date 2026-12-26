@@ -55,11 +55,7 @@ class WorkshopWidget extends Widget {
 if ($tw?.browser) exports["tiddly-workshop"] = WorkshopWidget;
 
 // The wiki reloads when a plugin is turned on. This comes back to it, to say that it is on.
-const turnedOn = $tw?.browser ? turnedOnSlug() : null;
-const { __TIDDLY_BOOT_PLUGINS__: running } = (turnedOn ? window.parent : {}) as {
-  __TIDDLY_BOOT_PLUGINS__?: { title?: string }[];
-};
-if (turnedOn && running?.some(({ title }) => title === packTitleOf(turnedOn))) {
+if ($tw?.browser && turnedOnSlug((window.parent as Parameters<typeof wikiStore>[1]).__TIDDLY_BOOT_PLUGINS__)) {
   let isOpened = false;
   $tw.hooks?.addHook("th-page-refreshed", () => {
     if (isOpened) return;

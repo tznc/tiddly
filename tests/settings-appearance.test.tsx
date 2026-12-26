@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
@@ -14,9 +15,10 @@ import {
 } from "../src/lib/api";
 import { LAYOUT_TAG, STYLE_CONFIG_TITLE, STYLE_TAG, TIDDLY_THEME, tiddlyStyleTitle } from "../src/themes/contract";
 import { THEME_CONFIG_TITLE } from "../src/themes/first-party";
-import { emitEvent } from "./setup";
+import { emitEvent, resetTauriMocks, setCommandHandler } from "./setup";
 import { TestWiki } from "./test-utils";
 
+const native = createRequire(import.meta.url)("../src-tauri/target/index.cjs");
 const DUSK = "$:/themes/user/dusk";
 const EMBER = `${DUSK}/styles/ember`;
 const FOCUS = `${DUSK}/layouts/focus`;
@@ -56,6 +58,7 @@ describe("settings appearance", () => {
     wiki?.disposeWikiShellIframe();
     wiki = undefined;
     delete document.documentElement.dataset.tiddlyTheme;
+    resetTauriMocks();
   });
 
   const openSettings = async () => {
@@ -196,6 +199,37 @@ describe("settings appearance", () => {
 
     await user.click(within(styles).getByRole("radio", { name: /^Sepia/ }));
     await waitFor(async () => expect(await textOf("$:/layout")).toBe(""));
+  }, 30000);
+
+  it("keeps a layout chosen while the theme is still being saved", async () => {
+    const user = userEvent.setup();
+    wiki = new TestWiki();
+    await openDesktopPath(wiki.rootPath);
+    writeDuskPack(wiki);
+    await openDesktopPath(wiki.rootPath);
+    await approvePlugin(DUSK, (await pluginReview(DUSK)).hash);
+    render(<App />);
+    await wiki.open({ bootPlugins: (await pluginBootState()).approved });
+    const dialog = await openSettings();
+    await user.click(within(dialog).getByRole("tab", { name: "Appearance" }));
+    const dusk = await within(dialog).findByRole("radio", { name: /^Dusk ?Dark only/ });
+    let finishStyleSave = () => {};
+    const styleSave = new Promise<void>((resolve) => (finishStyleSave = resolve));
+    const savedLayouts: string[] = [];
+    setCommandHandler("tw_put_tiddler", async (args) => {
+      const { title, fields } = args as { title: string; fields: { text: string } };
+      if (title === STYLE_CONFIG_TITLE) await styleSave;
+      if (title === "$:/layout") savedLayouts.push(fields.text);
+      return native.invoke("tw_put_tiddler", args);
+    });
+
+    await user.click(dusk);
+    const layouts = await within(dialog).findByRole("radiogroup", { name: "Layout" });
+    await user.click(within(layouts).getByRole("radio", { name: /Focus/ }));
+    finishStyleSave();
+
+    await waitFor(() => expect(savedLayouts).toEqual(["", FOCUS]));
+    await waitFor(async () => expect(await textOf("$:/layout")).toBe(FOCUS));
   }, 30000);
 
   it("uses a theme as soon as its review is approved", async () => {
