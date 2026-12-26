@@ -184,7 +184,9 @@ describe("inbox integration", () => {
     $tw.wiki.addTiddler({ title: "Seeds", text: "basil", tag: "inbox" });
     await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
     await iframeQueries.findByText("Seeds");
-    const open = openTitles(iframeDoc);
+    const onlyInboxIsOpen = () => expect(openTitles(iframeDoc)).toEqual(["$:/plugins/tiddly-inbox/ui/InboxView"]);
+    const previousPageFinishedClosing = waitFor(onlyInboxIsOpen);
+    await previousPageFinishedClosing;
 
     await clickInboxItemAction(iframeBody, "Seeds", action);
     const notice = (await iframeQueries.findByText(message)).closest("[role=status]");
@@ -201,7 +203,7 @@ describe("inbox integration", () => {
       text: "basil",
       tag: "inbox",
     });
-    expect(openTitles(iframeDoc)).toEqual(open);
+    onlyInboxIsOpen();
   });
 
   it.each([
