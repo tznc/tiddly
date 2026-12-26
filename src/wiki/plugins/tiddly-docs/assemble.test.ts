@@ -125,6 +125,16 @@ describe("buildDocRequest", () => {
     ]);
   });
 
+  it("never prints a drawing's scene, transcluded or exported itself", () => {
+    const wiki = fakeWiki({
+      Paper: { type: "text/x-markdown", text: "{{D}}" },
+      D: { type: "application/vnd.excalidraw+json", text: '{"elements":[]}' },
+    });
+    const drawing = [{ title: null, format: "html", source: '<html of="D"><$excalidraw/></html>' }];
+    expect(buildDocRequest(wiki, "Paper").sections).toEqual(drawing);
+    expect(buildDocRequest(wiki, "D").sections).toEqual(drawing);
+  });
+
   it("names missing and circular transclusions in the error", () => {
     expect(() => buildDocRequest(fakeWiki({}), "Gone")).toThrow(/Gone/);
     expect(() => buildDocRequest(fakeWiki({ P: { text: "{{Missing section}}" } }), "P")).toThrow(/Missing section/);

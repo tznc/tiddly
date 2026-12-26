@@ -39,12 +39,15 @@ const exportInput = (scene: Scene, dark: boolean): ExportInput =>
 
 export const renderSvg = (scene: Scene, dark: boolean): Promise<SVGSVGElement> => exportToSvg(exportInput(scene, dark));
 
-/** PNG at 2x, so exports stay sharp on high-density screens. */
-export const renderPng = (scene: Scene, dark: boolean): Promise<Blob> => {
+/** PNG at 2x, so exports stay sharp on high-density screens, unless `scaleFor` picks another. */
+export const renderPng = (scene: Scene, dark: boolean, scaleFor = (_w: number, _h: number) => 2): Promise<Blob> => {
   const input = exportInput(scene, dark);
   return exportToBlob({
     ...input,
-    getDimensions: (width: number, height: number) => ({ width: width * 2, height: height * 2, scale: 2 }),
+    getDimensions: (width: number, height: number) => {
+      const scale = scaleFor(width, height);
+      return { width: width * scale, height: height * scale, scale };
+    },
     mimeType: "image/png",
     quality: 1,
   });

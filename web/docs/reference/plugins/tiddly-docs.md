@@ -20,6 +20,8 @@ Pass `tiddler` explicitly to both widgets. `<$tiddly-docs-preview tiddler="Repor
 
 A transclusion on a line of its own, such as `{{Results}}` or `{{Results||Summary}}`, separates sections. Inline transclusions stay in the surrounding text. Markdown, LaTeX, Typst and Org sections can pass through in source format. TiddlyWiki renders wikitext sections to HTML first.
 
+A drawing shows as its picture, a PNG inside the file. LaTeX export, and a drawing that cannot be drawn, give `Drawing: <title>` instead.
+
 ## Example
 
 ```text

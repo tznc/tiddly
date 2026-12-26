@@ -1,7 +1,8 @@
 import { createRoot, type Root } from "react-dom/client";
 
 import type { DocRequest } from "../../../lib/api";
-import { buildDocRequest, docTitles, type DocWiki } from "./assemble";
+import { docTitles, type DocWiki } from "./assemble";
+import { drawPicture, requestWithDrawings } from "./drawings";
 import { ExportButton } from "./export-dialog";
 import { Preview } from "./preview";
 import type { TwRequire } from "../lib/tw-widget";
@@ -57,6 +58,7 @@ class DocsPreviewWidget extends BaseWidget {
   private root: Root | null = null;
   private title = "";
   private deps: string[] = [];
+  private drawn = 0;
 
   render(parent: Element, nextSibling: Element | null): void {
     this.parentDomNode = parent;
@@ -67,25 +69,28 @@ class DocsPreviewWidget extends BaseWidget {
     parent.insertBefore(container, nextSibling);
     this.domNodes.push(container);
     this.root = createRoot(container);
-    this.draw();
+    void this.draw();
   }
 
-  private draw(): void {
+  private async draw(): Promise<void> {
     this.deps = docTitles($tw.wiki, this.title);
+    const latest = ++this.drawn;
     let request: DocRequest | null = null;
     let error: string | null = null;
     try {
-      request = buildDocRequest($tw.wiki, this.title);
+      request = await requestWithDrawings($tw.wiki, this.title, drawPicture);
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     }
+    // A later change may already be on screen.
+    if (latest !== this.drawn) return;
     this.root?.render(<Preview request={request} error={error} renderHtml={renderHtml} />);
   }
 
   refresh(changedTiddlers: Record<string, boolean>): boolean {
     // Only the tiddlers this document transcludes matter; wikitext macros elsewhere
     // are picked up on the next change to one of them.
-    if (this.deps.some((title) => changedTiddlers[title])) this.draw();
+    if (this.deps.some((title) => changedTiddlers[title])) void this.draw();
     return false;
   }
 
