@@ -1,6 +1,7 @@
 //! Tauri commands for calendar sync. Shell commands, so no `tw_` prefix. The core lock is never
 //! held during a network request.
 
+use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -103,31 +104,34 @@ fn sync_wiki(app: &AppHandle, root: &str, only: Option<i64>, agreed: Option<Ques
     }
 }
 
+/// The open wikis that have linked calendars.
+fn linked_wikis(app: &AppHandle) -> AppResult<Vec<String>> {
+    let host = app.state::<AppHost>();
+    let core = host.core.lock().map_err(|error| error.to_string())?;
+    let connection = core.connection()?;
+    let mut roots = Vec::new();
+    for id in core.active_wiki_ids() {
+        let store = core.wiki_store_by_id(&id)?;
+        let root = store.wiki_root().display().to_string();
+        if !calendars::linked(&connection, &root)?.is_empty() {
+            roots.push(root);
+        }
+    }
+    Ok(roots)
+}
+
+fn sync_open_wikis(app: &AppHandle) {
+    for root in linked_wikis(app).unwrap_or_default() {
+        sync_wiki(app, &root, None, None);
+    }
+}
+
 /// Syncs the calendars of each open wiki every [`TICK`].
 #[cfg(desktop)]
 pub(crate) fn spawn_calendar_sync(app: AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(TICK);
-        let linked = || -> AppResult<Vec<String>> {
-            let host = app.state::<AppHost>();
-            let core = host.core.lock().map_err(|error| error.to_string())?;
-            let connection = core.connection()?;
-            let mut roots = Vec::new();
-            for id in core.active_wiki_ids() {
-                let root = core
-                    .wiki_store_by_id(&id)?
-                    .wiki_root()
-                    .display()
-                    .to_string();
-                if !calendars::linked(&connection, &root)?.is_empty() {
-                    roots.push(root);
-                }
-            }
-            Ok(roots)
-        };
-        for root in linked().unwrap_or_default() {
-            sync_wiki(&app, &root, None, None);
-        }
+        sync_open_wikis(&app);
     });
 }
 
@@ -176,7 +180,10 @@ pub async fn calendar_sync_sign_in(
                 opened.map_err(|error| error.to_string())
             })?,
         };
-        sync.keep(&connection(app)?, &account, &secret)
+        sync.keep(&connection(app)?, &account, &secret)?;
+        let app = app.clone();
+        std::thread::spawn(move || sync_open_wikis(&app));
+        Ok(())
     })
     .await
 }
@@ -189,9 +196,11 @@ pub fn calendar_sync_cancel_sign_in(app: AppHandle) -> AppResult<()> {
 }
 
 #[tauri::command]
-pub fn calendar_sync_sign_out(account_id: String, app: AppHandle) -> AppResult<()> {
-    app.state::<CalendarSync>()
-        .sign_out(&connection(&app)?, &account_id)
+pub async fn calendar_sync_sign_out(account_id: String, app: AppHandle) -> AppResult<()> {
+    background(app, move |app, sync| {
+        sync.sign_out(&connection(app)?, &account_id)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -200,9 +209,7 @@ pub async fn calendar_sync_calendars(
     app: AppHandle,
 ) -> AppResult<Vec<AccountCalendar>> {
     background(app, move |app, sync| {
-        let accounts = calendars::accounts(&connection(app)?)?;
-        let account = accounts.iter().find(|account| account.id == account_id);
-        let found = sync.calendars(account.ok_or("This account is not signed in.")?)?;
+        let found = sync.calendars_now(&connection(app)?, &account_id)?;
         let calendar = |calendar: calendars::RemoteCalendar| AccountCalendar {
             id: calendar.id,
             name: calendar.name,
@@ -248,8 +255,15 @@ pub async fn calendar_sync_now(
     app: AppHandle,
     window_label: Option<String>,
 ) -> AppResult<()> {
-    background(app, move |app, _| {
-        sync_wiki(app, &wiki_root(app, window_label)?, id, agreed);
+    background(app, move |app, sync| {
+        let (root, connection) = (wiki_root(app, window_label)?, connection(app)?);
+        let linked = calendars::linked(&connection, &root)?.into_iter();
+        let accounts: BTreeSet<String> = linked.map(|link| link.account_id).collect();
+        for account in accounts {
+            // The round reports a service that does not answer.
+            let _ = sync.calendars_now(&connection, &account);
+        }
+        sync_wiki(app, &root, id, agreed);
         Ok(())
     })
     .await

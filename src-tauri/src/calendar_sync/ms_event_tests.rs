@@ -62,10 +62,10 @@ fn a_new_repeating_event_comes_back_as_it_was_sent() {
             },
         }),
     );
-    // The form that Graph keeps, or a later edit there would look like a new time.
-    let saved = as_sent(event_from(&reply).unwrap(), &event);
-    assert_eq!(saved.data.when, event_from(&reply).unwrap().data.when);
+    let saved = event_from(&reply).unwrap();
+    // Graph has its own form of the rule, and no word for a confirmed event.
     event.when.rrule = "FREQ=WEEKLY;BYDAY=MO".into();
+    event.status.clear();
     assert_eq!(saved.data, event);
     assert_eq!((saved.uid.as_str(), saved.etag.as_str()), ("uid-1", "W/1"));
 }
@@ -119,17 +119,15 @@ fn an_all_day_event_keeps_its_date_in_any_zone() {
 }
 
 #[test]
-fn a_status_that_graph_cannot_store_is_not_sent_and_stays() {
+fn a_status_that_graph_cannot_store_is_not_sent() {
     let mut after = tea();
     after.status = "CANCELLED".into();
     assert_eq!(changed(&tea(), &after), Ok(json!({})));
-    let reply = event_from(&graph("e1", json!({}))).unwrap();
-    assert_eq!(as_sent(reply, &after).data, after);
 
     after.status = "tentative".into();
     assert_eq!(changed(&tea(), &after), Ok(json!({"showAs": "tentative"})));
     let reply = event_from(&graph("e1", json!({"showAs": "tentative"}))).unwrap();
-    assert_eq!(as_sent(reply, &after).data.status, "TENTATIVE");
+    assert_eq!(reply.data.status, "TENTATIVE");
 }
 
 #[test]

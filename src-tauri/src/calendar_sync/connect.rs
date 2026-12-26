@@ -149,6 +149,21 @@ impl CalendarSync {
         }
     }
 
+    /// The account's calendars as they are now. Links keep the right to write that this finds.
+    pub(crate) fn calendars_now(
+        &self,
+        connection: &Connection,
+        account_id: &str,
+    ) -> AppResult<Vec<RemoteCalendar>> {
+        let accounts = store::accounts(connection)?;
+        let account = accounts.iter().find(|account| account.id == account_id);
+        let found = self.calendars(account.ok_or("This account is not signed in.")?)?;
+        for calendar in &found {
+            store::set_writable(connection, account_id, &calendar.id, calendar.writable)?;
+        }
+        Ok(found)
+    }
+
     /// Opens a linked calendar for a round.
     pub(crate) fn open(
         &self,
