@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use crate::app_core::{parse_tid_content, AppResult, WikiFormat, WikiStore};
+use crate::app_core::{parse_tid_content, vfs, AppResult, WikiFormat, WikiStore};
 use crate::TwFields;
 
 pub(crate) const SETTING_TITLE: &str = "$:/config/tiddly/MarkdownStorage";
@@ -71,8 +71,7 @@ pub(crate) fn read_file(path: &Path) -> AppResult<TwFields> {
     Ok(fields)
 }
 
-/// Writes the Markdown to `path` and every other field to the sidecar. Each
-/// file is written to a temporary name first and renamed into place.
+/// Writes the Markdown to `path` and every other field to the sidecar.
 pub(crate) fn write_file(path: &Path, fields: &TwFields) -> AppResult<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
@@ -139,11 +138,7 @@ impl WikiStore {
 }
 
 pub(super) fn write_atomic(path: &Path, contents: &str) -> AppResult<()> {
-    let mut temp_name = path.as_os_str().to_owned();
-    temp_name.push(".tmp");
-    let temp = PathBuf::from(temp_name);
-    fs::write(&temp, contents).map_err(|error| error.to_string())?;
-    fs::rename(&temp, path).map_err(|error| error.to_string())
+    vfs::write_atomic(path, contents.as_bytes()).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

@@ -80,3 +80,7 @@ harness = false
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "0.3"
 rusqlite = "0.39"
+
+# vfs.rs: a replaced note keeps its extended attributes and creation date.
+[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
+rustix = { version = "1", features = ["fs"] }
