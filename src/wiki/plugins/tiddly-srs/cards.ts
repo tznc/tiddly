@@ -4,11 +4,13 @@
  * - definition: a `; question` line followed by `: answer` lines (a TiddlyWiki definition list);
  * - cloze: a line with `{{c1::hidden}}` deletions, one card per cloze number;
  * - note: the whole tiddler (title asks, text answers) when its `flashcard` field is `yes`.
+ * Only prose notes hold cards, see `PROSE_TYPES`.
  *
  * A card's id is durable: once a card is first reviewed it gets a random id, kept in a hidden
  * `<!--srs:id-->` marker at the end of its line (or the `srs-id` field for a whole-tiddler card).
- * Edits to the question or answer keep the id, so they keep the schedule. Before that, a card
- * has a provisional id (`p…`), derived from its text, that nothing is stored under.
+ * The marker is read anywhere on the line, because text can be typed after it. Edits to the
+ * question or answer keep the id, so they keep the schedule. Before that, a card has a
+ * provisional id (`p…`), derived from its text, that nothing is stored under.
  */
 
 import { clozeNumbers, maskCloze, revealCloze, stripCloze } from "./cloze";
@@ -30,9 +32,19 @@ export interface ParsedCard {
   line: number;
 }
 
-const MARKER = /\s*<!--srs:([0-9a-z]+)-->\s*$/;
+// Not before a backtick: that is a marker quoted as code.
+const MARKER = /\s*<!--srs:([0-9a-z]+)-->(?!`)/g;
 const INLINE = /^(.*\S)\s+::\s+(\S.*)$/;
 const FENCE = /^\s*(```|~~~)/;
+/** Note types that hold prose. An id marker would break data such as JSON or a drawing. */
+const PROSE_TYPES = new Set([
+  "",
+  "text/vnd.tiddlywiki",
+  "text/x-markdown",
+  "text/markdown",
+  "text/plain",
+  "text/x-org",
+]);
 
 /** FNV-1a (32-bit), in base 36. */
 function hash(input: string): string {
@@ -56,8 +68,8 @@ export function newCardId(): string {
 }
 
 function splitMarker(line: string): { content: string; id?: string } {
-  const match = MARKER.exec(line);
-  return match ? { content: line.slice(0, match.index), id: match[1] } : { content: line };
+  const [first] = line.matchAll(MARKER);
+  return { content: line.replace(MARKER, ""), id: first?.[1] };
 }
 
 function card(
@@ -72,6 +84,7 @@ function card(
 }
 
 export function parseCards(title: string, fields: Record<string, unknown>): ParsedCard[] {
+  if (!PROSE_TYPES.has(String(fields.type ?? ""))) return [];
   const text = typeof fields.text === "string" ? fields.text : "";
   if (
     String(fields[FLASHCARD_FIELD] ?? "")
@@ -96,13 +109,17 @@ export function parseCards(title: string, fields: Record<string, unknown>): Pars
 
     if (content.startsWith(";")) {
       const answer: string[] = [];
+      let answerId: string | undefined;
       while (lines[i + 1]?.startsWith(":")) {
         i += 1;
-        answer.push(lines[i]!.slice(1).trim());
+        // An Anki import puts the marker after the last answer line.
+        const part = splitMarker(lines[i]!.slice(1));
+        answer.push(part.content.trim());
+        answerId ??= part.id;
       }
       const question = content.slice(1).trim();
       if (question && answer.length)
-        cards.push(card(title, "definition", question, answer.join("\n\n"), i - answer.length, id));
+        cards.push(card(title, "definition", question, answer.join("\n\n"), i - answer.length, id ?? answerId));
       continue;
     }
 

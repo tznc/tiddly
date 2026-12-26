@@ -9,12 +9,15 @@ import { Input } from "../components/ui/input";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { cn } from "../lib/utils";
 import {
+  applyEdits,
   buildGoogleCalendarUrl,
   buildIcsForEvent,
   type CalendarEvent,
   type CalendarEventDraft,
+  changedFields,
   colorForSource,
   dayKeyForEvent,
+  formatDayKeyLocal,
   formatEventTimeRange,
   icsFileNameForEvent,
   parseCalendarEvent,
@@ -39,9 +42,12 @@ import { defaultEditorState, ScheduleEditorDialog } from "../tiddly-reminders/re
 /** Read/write access to `CalendarEvent` tiddlers, supplied by the TW widget wrapper. */
 export interface CalendarWikiAdapter {
   listEventTitles(): string[];
+  /** Every tiddler title, so a new event name never lands on an existing note. */
+  listTitles(): string[];
   getFields(title: string): Record<string, unknown> | undefined;
   tiddlerExists(title: string): boolean;
-  saveTiddler(title: string, fields: Record<string, string>): void;
+  /** Writes `fields` over those of the note `from`, and saves the result as `title`. */
+  saveTiddler(title: string, fields: Record<string, string>, from?: string): void;
   deleteTiddler(title: string): void;
   navigate(title: string): void;
   /** True once after the New… menu asks for an event. */
@@ -102,10 +108,10 @@ interface EventFormState {
   source: string;
 }
 
-function blankForm(dayKey?: string): EventFormState {
+export function blankForm(dayKey?: string): EventFormState {
   return {
     title: "",
-    date: dayKey ?? new Date().toISOString().slice(0, 10),
+    date: dayKey ?? formatDayKeyLocal(new Date()),
     startTime: "09:00",
     endTime: "10:00",
     allDay: false,
@@ -115,12 +121,19 @@ function blankForm(dayKey?: string): EventFormState {
   };
 }
 
-function formFromEvent(event: CalendarEvent): EventFormState {
+/** Local "HH:mm" of a timed value (which may be UTC), or "" without a time. */
+function localTime(value: string): string {
+  const date = new Date(value);
+  if (!value.includes("T") || Number.isNaN(date.getTime())) return "";
+  return date.toTimeString().slice(0, 5);
+}
+
+export function formFromEvent(event: CalendarEvent): EventFormState {
   return {
     title: event.title,
-    date: event.start.slice(0, 10),
-    startTime: event.allDay ? "09:00" : event.start.slice(11, 16) || "09:00",
-    endTime: event.allDay ? "10:00" : event.end.slice(11, 16) || "10:00",
+    date: event.allDay ? event.start.slice(0, 10) : dayKeyForEvent(event.start),
+    startTime: event.allDay ? "09:00" : localTime(event.start) || "09:00",
+    endTime: event.allDay ? "10:00" : localTime(event.end) || "10:00",
     allDay: event.allDay,
     location: event.location,
     description: event.description,
@@ -128,8 +141,21 @@ function formFromEvent(event: CalendarEvent): EventFormState {
   };
 }
 
-function formToDraft(form: EventFormState): CalendarEventDraft {
+export function formToDraft(form: EventFormState, previous?: CalendarEvent | null): CalendarEventDraft {
   const title = form.title.trim() || "Untitled event";
+  const before = previous ? formFromEvent(previous) : null;
+  // An untouched time keeps its stored form: UTC marker, seconds, end date.
+  if (previous && before && (["date", "startTime", "endTime", "allDay"] as const).every((k) => form[k] === before[k])) {
+    return {
+      title,
+      start: previous.start,
+      end: previous.end,
+      allDay: previous.allDay,
+      location: form.location.trim(),
+      description: form.description,
+      source: form.source.trim(),
+    };
+  }
   if (form.allDay) {
     const start = form.date;
     const end = new Date(`${form.date}T00:00:00`);
@@ -137,7 +163,7 @@ function formToDraft(form: EventFormState): CalendarEventDraft {
     return {
       title,
       start,
-      end: end.toISOString().slice(0, 10),
+      end: formatDayKeyLocal(end),
       allDay: true,
       location: form.location.trim(),
       description: form.description,
@@ -159,6 +185,7 @@ interface EventDialogProps {
   open: boolean;
   form: EventFormState;
   isEditing: boolean;
+  error: string | null;
   onChange: (form: EventFormState) => void;
   onCancel: () => void;
   onSubmit: (event: FormEvent) => void;
@@ -169,6 +196,7 @@ function EventDialog({
   open,
   form,
   isEditing,
+  error,
   onChange,
   onCancel,
   onSubmit,
@@ -282,6 +310,12 @@ function EventDialog({
                 placeholder="e.g. Work, Personal"
               />
             </div>
+
+            {error ? (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            ) : null}
           </DialogBody>
           <DialogFooter>
             {isEditing && onDelete ? (
@@ -346,7 +380,7 @@ function ImportConfirmDialog({ paths, onCancel, onConfirm }: ImportConfirmProps)
  * the details and buttons under the title, with finger-sized targets; a wide one puts them on the right.
  * Those targets are in px because the app's rem is smaller than 16px.
  */
-const CARD_ROW = "flex items-start gap-4 border-l-4 px-3 pb-2 @lg:gap-2.5 @lg:py-2.5";
+const CARD_ROW = "flex items-start gap-4 px-3 pb-2 @lg:gap-2.5 @lg:py-2.5";
 const CARD_MARKER = "flex h-[44px] w-4 shrink-0 items-center justify-center @lg:h-5";
 const CARD_BODY = "min-w-0 flex-1 @lg:flex @lg:items-start @lg:gap-3";
 const CARD_TITLE =
@@ -385,7 +419,7 @@ function EventCard({ event, onEdit }: { event: CalendarEvent; onEdit: (event: Ca
   };
 
   return (
-    <Card data-tiddly-part="calendar:event" className={CARD_ROW} style={{ borderLeftColor: color.bar }}>
+    <Card data-tiddly-part="calendar:event" className={CARD_ROW}>
       <span className={CARD_MARKER}>
         <CalendarDaysIcon aria-hidden style={{ color: color.dot }} />
       </span>
@@ -449,11 +483,7 @@ function ReminderCard({
 }): ReactElement {
   const done = item.kind === "reminder" && item.done;
   return (
-    <Card
-      data-tiddly-part="calendar:reminder"
-      className={cn(CARD_ROW, "border-dashed bg-muted/40 shadow-none")}
-      style={{ borderLeftStyle: "solid" }}
-    >
+    <Card data-tiddly-part="calendar:reminder" className={cn(CARD_ROW, "border-dashed bg-muted/40 shadow-none")}>
       {item.kind === "reminder" ? (
         <label className={cn(CARD_MARKER, "-mx-[calc((44px-1rem)/2)] w-[44px] cursor-pointer")}>
           <input
@@ -507,6 +537,9 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingTitle, setEditingTitle] = useState<string | null>(null);
   const [form, setForm] = useState<EventFormState>(blankForm());
+  /** The form as the Edit dialog opened it, to tell the user's changes from those made meanwhile. */
+  const [openedForm, setOpenedForm] = useState(form);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [pendingImportPaths, setPendingImportPaths] = useState<string[] | null>(null);
   const [importMessage, setImportMessage] = useState<string | null>(null);
   const [activeSource, setActiveSource] = useState<string | "all">("all");
@@ -580,6 +613,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
   const openCreateDialog = () => {
     setEditingTitle(null);
     setForm(blankForm());
+    setSaveError(null);
     setDialogOpen(true);
   };
 
@@ -589,25 +623,47 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
 
   const openEditDialog = (event: CalendarEvent) => {
     setEditingTitle(event.title);
-    setForm(formFromEvent(event));
+    const opened = formFromEvent(event);
+    setForm(opened);
+    setOpenedForm(opened);
+    setSaveError(null);
     setDialogOpen(true);
   };
 
   const closeDialog = () => setDialogOpen(false);
 
+  const createEvent = () => {
+    const draft = formToDraft(form);
+    const title = uniqueEventTitle(draft.title, new Set(wiki.listTitles()));
+    wiki.saveTiddler(title, toTiddlerFields({ ...draft, title }));
+  };
+
+  /** Writes only what the user changed in the form; false when the event is gone. */
+  const updateEvent = (from: string): boolean => {
+    const event = parseCalendarEvent(from, wiki.getFields(from) ?? {});
+    if (!event) return false;
+    const current = formFromEvent(event);
+    const draft = formToDraft(applyEdits(openedForm, form, current), event);
+    const title =
+      form.title === openedForm.title ? from : uniqueEventTitle(draft.title, new Set(wiki.listTitles()), from);
+    const fields = changedFields(
+      toTiddlerFields({ ...formToDraft(current, event), uid: event.uid }),
+      toTiddlerFields({ ...draft, uid: event.uid }),
+    );
+    // A renamed event keeps the UID that its old title gave it.
+    if (title !== from) fields["calendar-uid"] = event.uid;
+    wiki.saveTiddler(title, fields, from);
+    if (title !== from) wiki.deleteTiddler(from);
+    return true;
+  };
+
   const handleSubmit = (formEvent: FormEvent) => {
     formEvent.preventDefault();
-    const draft = formToDraft(form);
-    const existingTitles = new Set(wiki.listEventTitles());
-    const previousUid =
-      editingTitle && editingTitle !== draft.title
-        ? parseCalendarEvent(editingTitle, wiki.getFields(editingTitle) ?? {})?.uid
-        : undefined;
-    const previousFields = editingTitle ? wiki.getFields(editingTitle) : undefined;
-    const uid = typeof previousFields?.["calendar-uid"] === "string" ? previousFields["calendar-uid"] : previousUid;
-    const title = uniqueEventTitle(draft.title, existingTitles, editingTitle);
-    wiki.saveTiddler(title, toTiddlerFields({ ...draft, title, uid }));
-    if (editingTitle && editingTitle !== title) wiki.deleteTiddler(editingTitle);
+    if (!editingTitle) createEvent();
+    else if (!updateEvent(editingTitle)) {
+      setSaveError("This event was deleted or renamed while you were editing it. Nothing was saved.");
+      return;
+    }
     setDialogOpen(false);
     setRefreshToken((token) => token + 1);
   };
@@ -769,6 +825,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
         open={dialogOpen}
         form={form}
         isEditing={editingTitle !== null}
+        error={saveError}
         onChange={setForm}
         onCancel={closeDialog}
         onSubmit={handleSubmit}

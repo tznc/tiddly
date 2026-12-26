@@ -8,7 +8,7 @@ import { Dialog, DialogClose, DialogContent, DialogFooter, DialogTitle } from ".
 import { Field, FieldError, FieldLabel } from "../components/ui/field";
 import { Input } from "../components/ui/input";
 import { rankItems } from "./citation-picker";
-import { drawingEmbedContent } from "./drawing";
+import { embedContent } from "./drawing";
 import { chain } from "./Editor";
 
 declare const $tw: { wiki: { filterTiddlers(filter: string): string[]; tiddlerExists(title: string): boolean } };
@@ -62,11 +62,13 @@ function insertLink(editor: TiptapEditor, href: string, text: string): void {
 }
 
 function insertEmbed(editor: TiptapEditor, title: string): void {
-  const { schema, selection } = editor.state;
-  // Tables, and in wikitext also lists and quotes, are saved as lines of text and would lose an embed block.
-  const asText = editor.isActive("table") || (isWikitext(editor) && selection.$to.depth > 1);
-  const embed = asText ? { type: "text", text: `{{${title}}}` } : drawingEmbedContent(schema.nodes, title);
-  chain(editor).focus().insertContentAt(selection.to, embed).run();
+  const { doc, selection } = editor.state;
+  const content = embedContent(editor, title);
+  // As text, the braces must not stick to the word before them.
+  if (content.type === "text" && /\S$/.test(doc.textBetween(selection.$to.start(), selection.to))) {
+    content.text = ` ${content.text}`;
+  }
+  chain(editor).focus().insertContentAt(selection.to, content).run();
 }
 
 /** The address as the note can save it: `example.com` is a website, unless a note has that name. */
@@ -156,10 +158,12 @@ function EmbedForm({ editor, onClose, tiddlerTitle }: FormProps & { tiddlerTitle
   // `{{…}}` cannot hold the title of a note with these characters, and a note cannot show itself.
   const [notes] = useState(() =>
     $tw.wiki
-      .filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]")
+      .filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]!sort[modified]]")
       .filter((title) => title !== tiddlerTitle && !/[{}|]|!!|##/.test(title))
       .map((id) => ({ id })),
   );
+  const matches = rankItems(notes, query);
+  const more = matches.length - 50;
   return (
     <Command className="flex min-h-0 flex-col gap-4" label="Note title" shouldFilter={false}>
       <DialogTitle>Embed a note</DialogTitle>
@@ -171,22 +175,25 @@ function EmbedForm({ editor, onClose, tiddlerTitle }: FormProps & { tiddlerTitle
       </FieldLabel>
       <Command.List className="max-h-60 min-h-0 overflow-y-auto">
         <Command.Empty className="p-2 text-sm text-muted-foreground">No note has this title.</Command.Empty>
-        {rankItems(notes, query)
-          .slice(0, 50)
-          .map(({ id }) => (
-            <Command.Item
-              className={`flex cursor-pointer items-center rounded-sm px-2 text-sm text-foreground data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground ${TOUCH_HEIGHT}`}
-              key={id}
-              onSelect={() => {
-                onClose();
-                insertEmbed(editor, id);
-              }}
-              value={id}
-            >
-              <span className="min-w-0 break-words">{id}</span>
-            </Command.Item>
-          ))}
+        {matches.slice(0, 50).map(({ id }) => (
+          <Command.Item
+            className={`flex cursor-pointer items-center rounded-sm px-2 text-sm text-foreground data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground ${TOUCH_HEIGHT}`}
+            key={id}
+            onSelect={() => {
+              onClose();
+              insertEmbed(editor, id);
+            }}
+            value={id}
+          >
+            <span className="min-w-0 break-words">{id}</span>
+          </Command.Item>
+        ))}
       </Command.List>
+      {more > 0 && (
+        <p className="text-sm text-muted-foreground">
+          {more} more {more === 1 ? "note" : "notes"}. Type more of the title.
+        </p>
+      )}
       <DialogFooter className="mt-0">
         <CancelButton />
       </DialogFooter>

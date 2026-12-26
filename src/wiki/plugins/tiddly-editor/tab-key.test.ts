@@ -45,7 +45,13 @@ describe.each([
     return event.defaultPrevented;
   };
 
-  beforeEach(() => vi.stubGlobal("$tw", { Wiki: { parsers: {} }, wiki: {} }));
+  beforeEach(() => {
+    const none = () => undefined;
+    vi.stubGlobal("$tw", {
+      Wiki: { parsers: {} },
+      wiki: { getTiddler: none, addEventListener: none, removeEventListener: none },
+    });
+  });
 
   afterEach(() => {
     cleanup();
@@ -54,14 +60,17 @@ describe.each([
     vi.unstubAllGlobals();
   });
 
-  it.each(["para", "head", "quote", "code", "first"])("stays in the editor and changes nothing: %s", (text) => {
-    open(NOTE + LIST);
-    cursorIn(text);
-    const { doc, selection } = editor.state;
-    expect(press()).toBe(true);
-    expect(editor.state.doc.toJSON()).toEqual(doc.toJSON());
-    expect(editor.state.selection.toJSON()).toEqual(selection.toJSON());
-  });
+  it.each(markdown ? ["para", "head", "quote", "code", "first"] : ["code", "first"])(
+    "stays in the editor and changes nothing: %s",
+    (text) => {
+      open(NOTE + LIST);
+      cursorIn(text);
+      const { doc, selection } = editor.state;
+      expect(press()).toBe(true);
+      expect(editor.state.doc.toJSON()).toEqual(doc.toJSON());
+      expect(editor.state.selection.toJSON()).toEqual(selection.toJSON());
+    },
+  );
 
   it("still indents the second list item", () => {
     open(LIST);
@@ -143,6 +152,15 @@ describe.each([
     for (const control of [readOnly, input, button]) expect(press({}, control)).toBe(false);
     editor.setEditable(false);
     expect(press({}, area)).toBe(false);
+  });
+
+  it("keeps Tab on the last field or Run button of a block, which would leave the note", async () => {
+    const language = await openWithNodeViews("codeBlock", { language: "filter" }, "input");
+    const [, args, run] = editor.view.dom.querySelectorAll("input, button");
+    for (const control of [language, args]) expect(press({}, control)).toBe(false);
+    expect(press({}, run)).toBe(true);
+    run.remove();
+    expect([press({}, args), press({ shiftKey: true }, args)]).toEqual([true, false]);
   });
 
   it("does not trap the focus when read-only", () => {

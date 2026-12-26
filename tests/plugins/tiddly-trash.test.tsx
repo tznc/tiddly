@@ -2,7 +2,7 @@ import path from "node:path";
 import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
-import { TestWiki, Verifier, waitForTiddlerSynced } from "../test-utils";
+import { openTitles, TestWiki, Verifier, waitForTiddlerSynced } from "../test-utils";
 import { twPutTiddler } from "../../src/lib/api";
 
 const confirmOnMacOs = () => false;
@@ -46,6 +46,10 @@ describe("trash integration", () => {
     await user.click(await note.findByTitle("Move to trash"));
     await user.click(await iframeQueries.findByText("Trash", { selector: "button *" }));
     const restoreButton = await iframeQueries.findByRole("button", { name: "Restore" });
+    for (const name of ["Delete forever", "Delete forever (selected)", "Empty trash"]) {
+      expect(iframeQueries.getByRole("button", { name }).dataset.variant).toBe("destructive");
+    }
+    expect(restoreButton.dataset.variant).toBeUndefined();
 
     await waitFor(() => {
       expect(Verifier.tiddlerContains(trashTidPath(), body)).toBeTruthy();
@@ -57,6 +61,31 @@ describe("trash integration", () => {
       expect(Verifier.tiddlerContains(toTrashTidPath(), body)).toBeTruthy();
       expect(Verifier.tiddlerContains(trashTidPath(), body)).toBeFalsy();
     });
+  });
+
+  it("says that it moved a note to Trash, and Undo puts it back where it was", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeDoc, iframeQueries, iframeWin, user } = await openWiki();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    $tw.wiki.addTiddler({ title: "ToTrash", text: "undo me" });
+    $tw.wiki.addTiddler({ title: "Keep me", text: "still open" });
+    $tw.wiki.addTiddler({ title: "$:/StoryList", list: ["Keep me", "ToTrash"] });
+    const note = await waitFor(() => {
+      const frame = iframeBody.querySelector<HTMLElement>('[data-tiddler-title="ToTrash"]');
+      expect(frame).toBeTruthy();
+      return within(frame!);
+    });
+    await user.click(await note.findByTitle("More actions"));
+    await user.click(await note.findByTitle("Move to trash"));
+
+    const notice = (await iframeQueries.findByText("Moved “ToTrash” to Trash")).closest("[role=status]");
+    await user.click(within(notice as HTMLElement).getByRole("button", { name: "Undo" }));
+
+    await waitFor(() => expect(openTitles(iframeDoc)).toEqual(["Keep me", "ToTrash"]));
+    expect($tw.wiki.getTiddlerText("ToTrash")).toBe("undo me");
+    expect(JSON.parse($tw.wiki.getTiddlerText("$:/TiddlyTrash")).items).toEqual({});
+    await waitFor(() => expect(Verifier.tiddlerContains(toTrashTidPath(), "undo me")).toBeTruthy());
   });
 
   const TREE = {
@@ -309,6 +338,7 @@ describe("trash integration", () => {
       for (const body of ["first", "second"]) {
         add("Untitled", body);
         act('<$action-movetotrash $tiddler="Untitled"/>');
+        await new Promise((resolve) => setTimeout(resolve, 5));
       }
       await session.user.click(await session.iframeQueries.findByText("Trash", { selector: "button *" }));
       await waitFor(() => expect(session.iframeQueries.getAllByRole("button", { name: "Restore" }).length).toBe(2));
@@ -317,7 +347,7 @@ describe("trash integration", () => {
 
     it("restores each one without touching the other or a live note", async () => {
       const { iframeQueries, user, text, add } = await openWithTwoTrashed();
-      await user.click(iframeQueries.getAllByRole("button", { name: "Restore" })[1]);
+      await user.click(iframeQueries.getAllByRole("button", { name: "Restore" })[0]);
       expect(text("Untitled")).toBe("second");
       add("Untitled", "live");
       await user.click(await iframeQueries.findByRole("button", { name: "Restore" }));

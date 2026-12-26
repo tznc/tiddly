@@ -43,10 +43,76 @@ a {
   margin-right: 0.3em;
 }
 
+/* TiddlyWiki draws no chip of its own here. A tag's colour field still wins, as an inline style. */
+.tc-tag-label {
+  display: inline-block;
+  margin: 0 4px 4px 0;
+  padding: 0 8px;
+  background: var(--secondary);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
 .tc-btn-invisible:hover,
 .tc-btn-text:hover {
   background: var(--accent);
   color: var(--accent-foreground);
+}
+
+/* The text buttons of Trash, Zettelkasten and the Inbox tag picker look like the default Button. */
+:is(.tiddly-trash-manager, .tiddly-zettelkasten-manager, .tiddly-inbox-tag-popover) .tc-btn {
+  padding: calc((var(--control-h) - 1.25rem) / 2 - 1px) 0.75rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: var(--foreground);
+  background: var(--background);
+  border: 1px solid var(--input);
+  border-radius: 6px;
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+}
+
+:is(.tiddly-trash-manager, .tiddly-zettelkasten-manager, .tiddly-inbox-tag-popover) .tc-btn:hover {
+  color: var(--accent-foreground);
+  background: var(--accent);
+}
+
+:is(.tiddly-trash-manager, .tiddly-zettelkasten-manager, .tiddly-inbox-tag-popover) .tc-btn:focus-visible {
+  outline: 2px solid var(--ring);
+}
+
+:is(.tiddly-trash-manager, .tiddly-zettelkasten-manager, .tiddly-inbox-tag-popover) .tc-btn[aria-selected="true"] {
+  color: var(--primary-foreground);
+  background: var(--primary);
+  border-color: transparent;
+}
+
+:is(.tiddly-trash-manager, .tiddly-zettelkasten-manager, .tiddly-inbox-tag-popover)
+  .tc-btn[data-variant="destructive"] {
+  color: var(--destructive);
+}
+
+/* The Trash search field looks like the shadcn Input. */
+.tiddly-trash-manager input[type="search"] {
+  width: 100%;
+  height: var(--control-h);
+  margin-bottom: 12px;
+  padding: 4px 10px;
+  font-size: 0.875rem;
+  color: var(--foreground);
+  background: transparent;
+  border: 1px solid var(--input);
+  border-radius: 8px;
+  outline: none;
+}
+
+.tiddly-trash-manager input[type="search"]::placeholder {
+  color: var(--muted-foreground);
+}
+
+.tiddly-trash-manager input[type="search"]:focus-visible {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
 }
 
 /* TiddlyWiki's tabs, in its sidebar and the control panel. */

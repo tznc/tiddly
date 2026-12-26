@@ -677,6 +677,7 @@ impl SupabaseRemote {
                 email: r.email,
                 role: r.role,
                 accepted: r.accepted_by.is_some(),
+                accepted_by: r.accepted_by,
             })
             .collect())
     }
@@ -774,6 +775,21 @@ impl SupabaseRemote {
 }
 
 impl Remote for SupabaseRemote {
+    fn is_viewer(&self, wiki_id: Uuid) -> Result<bool, SyncError> {
+        #[derive(Deserialize)]
+        struct Row {
+            role: String,
+        }
+        let path = format!(
+            "wiki_members?select=role&wiki_id=eq.{wiki_id}&user_id=eq.{}",
+            self.user_id()?
+        );
+        Ok(self
+            .get_rows::<Row>(&path)?
+            .first()
+            .is_some_and(|r| r.role == "viewer"))
+    }
+
     fn push(
         &self,
         wiki_id: Uuid,
@@ -889,6 +905,7 @@ pub struct WikiInvite {
     pub email: String,
     pub role: String,
     pub accepted: bool,
+    pub accepted_by: Option<Uuid>,
 }
 
 /// An invite addressed to the signed-in user (`my_wiki_invites`).

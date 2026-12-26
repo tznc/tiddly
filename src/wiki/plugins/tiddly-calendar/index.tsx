@@ -25,6 +25,7 @@ type Wiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
   addTiddler(tiddler: unknown): void;
   deleteTiddler(title: string): void;
+  allTitles(): string[];
   tiddlerExists(title: string): boolean;
   isShadowTiddler(title: string): boolean;
   filterTiddlers(filter: string, widgetCtx?: unknown): string[];
@@ -77,10 +78,11 @@ function buildAdapter(self: WidgetInstance): CalendarWikiAdapter {
   const wiki = self.wiki;
   return {
     listEventTitles: () => wiki.filterTiddlers("[tag[CalendarEvent]!has[draft.of]sort[title]]", self),
+    listTitles: () => wiki.allTitles(),
     getFields: (title) => wiki.getTiddler(title)?.fields,
     tiddlerExists: (title) => wiki.tiddlerExists(title),
-    saveTiddler: (title, fields) => {
-      const previous = wiki.getTiddler(title);
+    saveTiddler: (title, fields, from = title) => {
+      const previous = wiki.getTiddler(from);
       wiki.addTiddler(new $tw.Tiddler(previous, { title }, fields));
     },
     deleteTiddler: (title) => {

@@ -3,6 +3,7 @@
  * `/priority` and Mod-Shift-T. They edit the tiddler's fields, never its body.
  */
 import { Extension, type Editor as TiptapEditor } from "@tiptap/core";
+import { CalendarClock, CalendarDays, Flag, SquareCheck } from "lucide";
 
 import type { FieldPatch, Fields, TodoSequence } from "../tiddly-org/org-core";
 import {
@@ -43,7 +44,7 @@ export const orgCommandPatch = (
   return { [command]: DATE.test(current) ? current.replace(DATE, date) : date };
 };
 
-const runOrgCommand = (title: string, command: OrgCommand, date?: string): void => {
+export const runOrgCommand = (title: string, command: OrgCommand, date?: string): void => {
   const tiddler = $tw.wiki.getTiddler(title);
   if (!tiddler) return;
   const seq = readTodoSequence($tw.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG));
@@ -52,16 +53,20 @@ const runOrgCommand = (title: string, command: OrgCommand, date?: string): void 
 };
 
 /** A small date popover at the cursor; Set writes the field, Clear removes it. */
-const openDatePicker = (editor: TiptapEditor, title: string, field: "scheduled" | "deadline"): void => {
+export const openDatePicker = (
+  at: { left: number; bottom: number },
+  title: string,
+  field: "scheduled" | "deadline",
+  done: () => void,
+): void => {
   document.querySelector(".tiddly-org-date-picker")?.remove();
   const current = String($tw.wiki.getTiddler(title)?.fields[field] ?? "");
   const form = document.createElement("form");
   form.className =
     "tiddly-org-date-picker fixed z-[9999] flex items-center gap-1 rounded-[10px] border border-border bg-popover p-1.5 text-[13px] shadow-lg";
   form.setAttribute("aria-label", field === "deadline" ? "Deadline" : "Scheduled");
-  const coords = editor.view.coordsAtPos(editor.state.selection.from);
-  form.style.top = `${coords.bottom + 6}px`;
-  form.style.left = `${coords.left}px`;
+  form.style.top = `${at.bottom + 6}px`;
+  form.style.left = `${at.left}px`;
   const input = document.createElement("input");
   input.type = "date";
   input.setAttribute("aria-label", field === "deadline" ? "Deadline date" : "Scheduled date");
@@ -78,7 +83,7 @@ const openDatePicker = (editor: TiptapEditor, title: string, field: "scheduled" 
   const close = (date?: string) => {
     if (date !== undefined) runOrgCommand(title, field, date);
     form.remove();
-    editor.commands.focus();
+    done();
   };
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -103,13 +108,16 @@ export const orgSlashItems = (title: string) => {
     deadline: "Deadline",
     priority: "Priority",
   };
+  const icons = { todo: SquareCheck, schedule: CalendarDays, deadline: CalendarClock, priority: Flag };
   return ORG_SLASH_IDS.map((id) => ({
     id,
+    icon: icons[id],
     title: titles[id],
     run: (editor: TiptapEditor, range: { from: number; to: number }) => {
       editor.chain().focus().deleteRange(range).run();
       if (id === "schedule" || id === "deadline") {
-        openDatePicker(editor, title, id === "schedule" ? "scheduled" : "deadline");
+        const at = editor.view.coordsAtPos(editor.state.selection.from);
+        openDatePicker(at, title, id === "schedule" ? "scheduled" : "deadline", () => editor.commands.focus());
       } else {
         runOrgCommand(title, id);
       }

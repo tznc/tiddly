@@ -38,6 +38,7 @@ import { runPreview } from "./plugin-preview";
 import { Anchor, HostWidget, Wikitext } from "../plugins/components/anchor";
 import { NewMenu } from "../plugins/components/new-menu";
 import { installConfirmDialog } from "../plugins/components/confirm-dialog";
+import { installNotice } from "../plugins/components/notice";
 import { installLeaveWiki, type LeaveWiki } from "./leave-wiki";
 import { installMarkdownConvert } from "./markdown-convert";
 import { installPluginTools } from "./plugin-tools";
@@ -1243,6 +1244,7 @@ function RiverHeader({
           </button>
           {openMenu === "sort" && sortEnabled && (
             <div className="river-menu" role="menu" aria-label="Sort options">
+              <div className="px-2.5 py-1.5 text-xs font-medium text-muted-foreground">Sort open notes</div>
               <button
                 className={cn(
                   "river-menu-item",
@@ -2143,15 +2145,11 @@ function MoreIcon() {
 
 const RIVER_FILTER_MODE_TITLE = "$:/state/tiddly-ui/river/filter";
 const RIVER_SORT_MODE_TITLE = "$:/state/tiddly-ui/river/sort";
-const RIVER_FILTER_BACKUP_TITLE = "$:/state/tiddly-ui/river/filter-backup";
+const RIVER_HIDDEN_TITLE = "$:/state/tiddly-ui/river/filter-hidden";
 const RIVER_STORY_TITLE = "$:/StoryList";
 const HISTORY_TITLE = "$:/HistoryList";
 const GRAPH_LOCKED_BODY_CLASS = "tiddly-graph-locked";
 const GRAPH_LOCK_STATE_TITLE = "$:/state/tiddly-ui/graph/locked";
-
-function parseTwListField(raw: unknown): string[] {
-  return parseTwList(raw).filter(Boolean);
-}
 
 function dedupeTitles(titles: string[]): string[] {
   return [...new Set(titles)];
@@ -2554,23 +2552,10 @@ class HeaderWidget extends ReactWidget {
 }
 
 class RiverHeaderWidget extends ReactWidget {
-  private getFilterUniverse = (): string[] => {
-    const wiki = $tw.wiki;
-    let base = parseTwListField(wiki.getTiddlerText(RIVER_FILTER_BACKUP_TITLE, ""));
-    if (base.length === 0) {
-      base = this.readStoryList();
-    }
-    const existing = new Set(wiki.filterTiddlers("[all[tiddlers]]"));
-    return base.filter((title) => existing.has(title));
-  };
-
   private listFieldValues = (fieldName: "status" | "author"): string[] => {
     const wiki = $tw.wiki;
     const values = new Set<string>();
-    const universe = this.getFilterUniverse();
-    const fallbackOpen = this.readStoryList();
-    const source = universe.length > 0 ? universe : fallbackOpen;
-    for (const title of source) {
+    for (const title of dedupeTitles([...this.readStoryList(), ...this.readHidden()])) {
       if (title.startsWith("$:/")) continue;
       const fields = wiki.getTiddler(title)?.fields ?? {};
       const candidates = fieldName === "status" ? extractStatusCandidates(fields) : extractAuthorCandidates(fields);
@@ -2614,46 +2599,41 @@ class RiverHeaderWidget extends ReactWidget {
     return getStoryTitles($tw.wiki);
   };
 
+  /** The notes the filter took out of the story, less those deleted or trashed since. */
+  private readHidden = (): string[] => {
+    const trashed = trashedTitleSet($tw.wiki);
+    return $tw.wiki.getTiddlerList(RIVER_HIDDEN_TITLE).filter((t) => $tw.wiki.getTiddler(t) && !trashed.has(t));
+  };
+
+  private writeHidden = (titles: string[]): void => {
+    if (titles.length === 0) $tw.wiki.deleteTiddler(RIVER_HIDDEN_TITLE);
+    else $tw.wiki.addTiddler(new $tw.Tiddler({ title: RIVER_HIDDEN_TITLE, list: titles }));
+  };
+
   private applyRiverView = (requestedFilterMode: RiverFilterMode, requestedSortMode: RiverSortMode): void => {
     const wiki = $tw.wiki;
-    const current = this.readStoryList();
-    if (current.length === 0) return;
+    const open = dedupeTitles([...this.readStoryList(), ...this.readHidden()]);
+    if (open.length === 0) return;
 
-    let base = parseTwListField(wiki.getTiddlerText(RIVER_FILTER_BACKUP_TITLE, ""));
-    if (base.length === 0) {
-      base = [...current];
-      writeStringState(RIVER_FILTER_BACKUP_TITLE, base.join(" "));
-    }
-
-    const existing = new Set(wiki.filterTiddlers("[all[tiddlers]]"));
-    const liveBase = base.filter((title) => existing.has(title));
-    const filtered = liveBase.filter((title) => {
+    const filtered = open.filter((title) => {
       if (requestedFilterMode.type === "all") return true;
-      if (title.startsWith("$:/")) return false;
-      const fields = wiki.getTiddler(title)?.fields ?? {};
+      // Built-in pages and missing notes have no status or author. They stay open.
+      const fields = wiki.getTiddler(title)?.fields;
+      if (title.startsWith("$:/") || !fields) return true;
       const candidates =
         requestedFilterMode.type === "status" ? extractStatusCandidates(fields) : extractAuthorCandidates(fields);
       return candidates.some((candidate) => normalizeValue(candidate) === normalizeValue(requestedFilterMode.value));
     });
+    const dateField = requestedSortMode.field === "created" ? "created" : "modified";
+    // The stored form sorts by time. String(date) starts with the weekday.
+    const stamp = (title: string): string => wiki.getTiddler(title)?.getFieldStrings({ exclude: [] })[dateField] ?? "";
     const sorted = [...filtered].sort((a, b) => {
-      const aFields = wiki.getTiddler(a)?.fields ?? {};
-      const bFields = wiki.getTiddler(b)?.fields ?? {};
-      if (requestedSortMode.field === "created") {
-        const aCreated = String(aFields.created ?? "");
-        const bCreated = String(bFields.created ?? "");
-        const byCreated =
-          requestedSortMode.direction === "desc" ? bCreated.localeCompare(aCreated) : aCreated.localeCompare(bCreated);
-        return byCreated || a.localeCompare(b);
-      }
-      const aModified = String(aFields.modified ?? "");
-      const bModified = String(bFields.modified ?? "");
-      const byModified =
-        requestedSortMode.direction === "desc"
-          ? bModified.localeCompare(aModified)
-          : aModified.localeCompare(bModified);
-      return byModified || a.localeCompare(b);
+      const byDate =
+        requestedSortMode.direction === "desc" ? stamp(b).localeCompare(stamp(a)) : stamp(a).localeCompare(stamp(b));
+      return byDate || a.localeCompare(b);
     });
     this.setStoryList(sorted);
+    this.writeHidden(open.filter((title) => !filtered.includes(title)));
     const filterState =
       requestedFilterMode.type === "all" ? "all" : `${requestedFilterMode.type}:${requestedFilterMode.value}`;
     writeStringState(RIVER_FILTER_MODE_TITLE, filterState);
@@ -2681,6 +2661,10 @@ class RiverHeaderWidget extends ReactWidget {
     if (locked) {
       return <></>;
     }
+    // A hidden note that is open again is no longer hidden, so that closing it keeps it closed.
+    const hidden = this.readHidden();
+    const stillHidden = hidden.filter((title) => !storyTitles.includes(title));
+    if (stillHidden.length < hidden.length) this.writeHidden(stillHidden);
     const trashed = trashedTitleSet(wiki);
     const openCount = wiki.filterTiddlers("[list[$:/StoryList]]").length;
     const workspaceCount = wiki
@@ -2692,7 +2676,7 @@ class RiverHeaderWidget extends ReactWidget {
         workspaceCount={workspaceCount}
         onFilterChange={this.setFilterMode}
         onSortChange={this.setSortMode}
-        filterEnabled={openCount > 0}
+        filterEnabled={openCount > 0 || stillHidden.length > 0}
         sortEnabled={openCount > 0}
         filterMode={this.getFilterMode()}
         sortMode={this.getSortMode()}
@@ -2854,6 +2838,7 @@ if ($tw.browser) {
   exports["tiddly-agent-dock"] = AgentDockWidget;
   watchAgentBoard(installTiddlyAi($tw));
   installConfirmDialog();
+  installNotice();
   installCoreConfirm($tw as unknown as Parameters<typeof installCoreConfirm>[0]);
   // The declared $tw type covers the shell only; the full wiki has allTitles/getPluginInfo.
   installPluginTools(window, $tw as unknown as Parameters<typeof installPluginTools>[1]);

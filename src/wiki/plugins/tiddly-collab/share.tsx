@@ -15,17 +15,17 @@ import { Input } from "../components/ui/input";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { ActivityFeed } from "./activity";
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
-import type { CollabMember, CollabRole, CollabWikiInvite } from "../../../lib/api";
+import type { CollabMember, CollabRole, CollabSharedKey, CollabWikiInvite } from "../../../lib/api";
 
 type CollabBridge = {
   collab_members: () => Promise<CollabMember[]>;
   collab_wiki_invites: () => Promise<CollabWikiInvite[]>;
   collab_invite: (email: string, role: "editor" | "viewer") => Promise<string>;
   collab_cancel_invite: (id: string) => Promise<void>;
-  collab_add_accepted: () => Promise<number>;
+  collab_add_accepted: () => Promise<CollabSharedKey>;
   collab_remove_member: (userId: string) => Promise<void>;
   sync_safety_number: (userId: string) => Promise<string>;
-  sync_confirm_identity: (userId: string) => Promise<void>;
+  sync_confirm_identity: (userId: string, number: string) => Promise<string | null>;
 };
 
 declare const window: Window & typeof globalThis & { __TW_TAURI_BRIDGE__?: Partial<CollabBridge> };
@@ -100,7 +100,8 @@ function ShareDialogBody({
   const [notSynced, setNotSynced] = useState(false);
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState<CollabMember | null>(null);
-  const [verifying, setVerifying] = useState<CollabMember | null>(null);
+  const [verifying, setVerifying] = useState<Pick<CollabMember, "userId" | "displayName"> | null>(null);
+  const [changed, setChanged] = useState<string[]>([]);
 
   const run = useCallback(async (action: () => Promise<void>) => {
     setError(null);
@@ -123,18 +124,17 @@ function ShareDialogBody({
     return { members: nextMembers, invites: nextInvites };
   }, []);
 
-  const load = useCallback(
-    () =>
-      run(async () => {
-        const loaded = await reload();
-        const amOwner = loaded.members.some((m) => m.isMe && m.role === "owner");
-        // Invitees who accepted get the wiki key from the owner's device.
-        if (amOwner && loaded.invites.some((i) => i.accepted)) {
-          if ((await requireBridge().collab_add_accepted()) > 0) await reload();
-        }
-      }),
-    [reload, run],
-  );
+  const refresh = useCallback(async () => {
+    const loaded = await reload();
+    const amOwner = loaded.members.some((m) => m.isMe && m.role === "owner");
+    // Invitees who accepted get the wiki key from the owner's device.
+    if (amOwner && loaded.invites.some((i) => i.accepted)) {
+      const shared = await requireBridge().collab_add_accepted();
+      setChanged(shared.changed);
+      if (shared.added > 0) await reload();
+    }
+  }, [reload]);
+  const load = useCallback(() => run(refresh), [refresh, run]);
   useEffect(() => void load(), [load]);
 
   const amOwner = members?.some((m) => m.isMe && m.role === "owner") ?? false;
@@ -144,8 +144,8 @@ function ShareDialogBody({
       <DialogHeader>
         <DialogTitle>Share this wiki</DialogTitle>
         <DialogDescription>
-          Members read and edit it end-to-end encrypted. Compare safety numbers to be sure you share with the right
-          person.
+          Editors can change it and viewers can only read it, end-to-end encrypted. Compare safety numbers to be sure
+          you share with the right person.
         </DialogDescription>
       </DialogHeader>
       <div role="tablist">
@@ -240,7 +240,16 @@ function ShareDialogBody({
           </div>
         )}
 
-        {verifying && <SafetyNumber member={verifying} run={run} busy={busy} onDone={() => setVerifying(null)} />}
+        {verifying && (
+          <SafetyNumber
+            key={verifying.userId}
+            member={verifying}
+            run={run}
+            busy={busy}
+            onVerified={refresh}
+            onDone={() => setVerifying(null)}
+          />
+        )}
 
         {amOwner && (
           <InviteForm
@@ -258,30 +267,55 @@ function ShareDialogBody({
           <section className="flex flex-col gap-2">
             <h3 className="text-sm font-medium">Invites</h3>
             <ul className="flex flex-col divide-y rounded-md border">
-              {invites.map((invite) => (
-                <li key={invite.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
-                  <div className="flex min-w-0 flex-col">
-                    <span className="truncate">{invite.email}</span>
-                    <span className="text-muted-foreground text-xs">
-                      {ROLE_LABEL[invite.role]} ·{" "}
-                      {invite.accepted ? "Accepted, sharing the key…" : "Waiting for them to accept"}
-                    </span>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    aria-label="Cancel invite"
-                    disabled={busy}
-                    onClick={() =>
-                      run(async () => {
-                        await requireBridge().collab_cancel_invite(invite.id);
-                        await reload();
-                      })
-                    }
-                  >
-                    Cancel
-                  </Button>
-                </li>
-              ))}
+              {invites.map((invite) => {
+                const heldBack = changed.find((userId) => userId === invite.acceptedBy);
+                return (
+                  <li key={invite.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                    <div className="flex min-w-0 flex-col">
+                      <span className="truncate">{invite.email}</span>
+                      <span className="text-muted-foreground text-xs">
+                        {ROLE_LABEL[invite.role]} ·{" "}
+                        {heldBack ? (
+                          <span className="text-destructive">Not shared: check the safety number</span>
+                        ) : invite.accepted ? (
+                          "Accepted, sharing the key…"
+                        ) : (
+                          "Waiting for them to accept"
+                        )}
+                      </span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {heldBack && (
+                        <Button
+                          variant="ghost"
+                          disabled={busy}
+                          onClick={() =>
+                            setVerifying({
+                              userId: heldBack,
+                              displayName: invite.email,
+                            })
+                          }
+                        >
+                          Safety number
+                        </Button>
+                      )}
+                      <Button
+                        variant="ghost"
+                        aria-label="Cancel invite"
+                        disabled={busy}
+                        onClick={() =>
+                          run(async () => {
+                            await requireBridge().collab_cancel_invite(invite.id);
+                            await reload();
+                          })
+                        }
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           </section>
         )}
@@ -333,14 +367,17 @@ function SafetyNumber({
   member,
   run,
   busy,
+  onVerified,
   onDone,
 }: {
-  member: CollabMember;
+  member: Pick<CollabMember, "userId" | "displayName">;
   run: (action: () => Promise<void>) => Promise<void>;
   busy: boolean;
+  onVerified: () => Promise<void>;
   onDone: () => void;
 }): ReactElement {
   const [number, setNumber] = useState<string | null>(null);
+  const [moved, setMoved] = useState(false);
   useEffect(() => {
     void run(async () => setNumber(await requireBridge().sync_safety_number(member.userId)));
   }, [member.userId, run]);
@@ -350,14 +387,27 @@ function SafetyNumber({
         Compare this number with {member.displayName}, in person or over a call. If it matches on both screens, you
         share with the right person.
       </p>
+      {moved && (
+        <p role="alert" className="text-destructive">
+          This number changed since you opened it, so nothing was marked as verified. Compare the new number.
+        </p>
+      )}
       {number && <code className="bg-muted rounded px-2 py-1 font-mono text-sm leading-6">{number}</code>}
       <div className="flex gap-2">
         <Button
           disabled={busy || !number}
           onClick={() =>
             run(async () => {
-              await requireBridge().sync_confirm_identity(member.userId);
+              if (!number) return;
+              const now = await requireBridge().sync_confirm_identity(member.userId, number);
+              if (now !== null) {
+                setNumber(now);
+                setMoved(true);
+                return;
+              }
               onDone();
+              // An invitee held back by the old number gets the key now.
+              await onVerified();
             })
           }
         >
