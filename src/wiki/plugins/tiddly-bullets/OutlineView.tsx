@@ -174,6 +174,9 @@ function navigateTo(title: string): void {
   );
 }
 
+/** A new line's note is "Untitled" or "Untitled 2" until it is named; the line itself shows empty. */
+const UNNAMED = /^Untitled( \d+)?$/;
+
 type FocusRequest = { id: string; selectAll?: boolean };
 
 function CollapseToggle({
@@ -232,22 +235,23 @@ function BulletRow(props: BulletRowProps): ReactElement {
     onToggleDone,
     onOpen,
   } = props;
-  const [draft, setDraft] = useState(id);
+  const shown = UNNAMED.test(id) ? "" : id;
+  const [draft, setDraft] = useState(shown);
   const editingRef = useRef(false);
 
   useEffect(() => {
-    if (!editingRef.current) setDraft(id);
-  }, [id]);
+    if (!editingRef.current) setDraft(shown);
+  }, [shown]);
 
   const commit = useCallback((): string => {
     editingRef.current = false;
     const trimmed = draft.trim();
     if (!trimmed || trimmed === id || !onCommitRename(id, trimmed)) {
-      setDraft(id);
+      setDraft(shown);
       return id;
     }
     return trimmed;
-  }, [draft, id, onCommitRename]);
+  }, [draft, id, shown, onCommitRename]);
 
   return (
     <div className="group flex items-start gap-1 py-[3px]" style={{ paddingLeft: depth * 22 }} data-bullet-row={id}>
@@ -352,8 +356,8 @@ export function OutlineView({ rootTitle }: OutlineViewProps): ReactElement {
     if (request.selectAll) el.select();
   }, [rows]);
 
-  const freshTitle = useCallback((): string => {
-    const existing = new Set($tw.wiki.filterTiddlers("[all[tiddlers]]"));
+  const freshTitle = useCallback((reserved = ""): string => {
+    const existing = new Set([...$tw.wiki.filterTiddlers("[all[tiddlers]]"), reserved]);
     return nextUntitledPageTitle(existing);
   }, []);
 
@@ -421,8 +425,10 @@ export function OutlineView({ rootTitle }: OutlineViewProps): ReactElement {
 
       if (event.key === "Enter") {
         event.preventDefault();
+        // Picked before the rename frees this line's old title: rows are keyed by title, so a new
+        // line with that title would take over the old row and its words.
+        const newId = freshTitle(draft.trim());
         const committedId = commit();
-        const newId = freshTitle();
         applyMutation((t) => insertSiblingAfter(t, committedId, newId));
         focusRequestRef.current = { id: newId, selectAll: true };
         return;
