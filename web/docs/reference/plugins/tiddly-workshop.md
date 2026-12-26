@@ -36,7 +36,7 @@ Export one component as the default. It is the widget `<$user-books/>`. To show 
 | --- | --- |
 | `wiki.filter(filter)` | Titles that match a TiddlyWiki filter |
 | `wiki.get(title)` | The fields of a tiddler, or `undefined` |
-| `wiki.save(fields)` | Creates a tiddler, or changes only the fields you give |
+| `wiki.save(fields)` | Creates a tiddler, or changes only the fields you give. Objects are saved as JSON, and a number or true or false in `text` as text. Other fields come back as text after a reload, so read them with `Number(value)` or `String(value) === "true"` |
 | `wiki.open(title)` | Opens a tiddler |
 | `attributes` | Attributes given to the widget where it is used. For the preview, set them in **Settings** |
 | `assets["cover.png"]` | A file you added: a `src` for images and audio, the text of others |
@@ -52,13 +52,17 @@ Drop files on the workshop, or select **Add files**. It takes PNG, JPG, GIF, Web
 - **Sample notes** are the only notes the preview can read. **Reset notes** brings them back after a test.
 - The console lists logs, errors with their line, and the notes your plugin saves.
 - After a mistake, the preview keeps the last version that worked.
+- Forms run `onSubmit` and send nothing. `alert`, `confirm` and `prompt` show no dialog in the preview: the console says so.
+- When a plugin runs but shows nothing, the preview says so.
 - Tiddly stops loops that do not end. Code that builds such a loop from text can still freeze the app. Your draft stays, and its preview is paused when you open it again.
 
 The preview is a sandboxed frame. It cannot read or change your notes. A web link does not open there: the console shows its address. When the plugin is on, a web link opens in your system browser.
 
 ## Turn it on
 
-Select **Turn on**. It is available once the plugin runs in the preview. Tiddly saves the plugin and shows what it contains. After you approve it, the wiki reloads and the plugin runs with the same access as the app. Every update needs your approval again. If you select **Not now** on an update, Tiddly keeps the version that you approved before.
+Select **Turn on**. It is available once the plugin runs in the preview. It is not available for a plugin that stops with an error there. Tiddly saves the plugin and shows what it contains. After you approve it, the wiki reloads and the plugin runs with the same access as the app. Every update needs your approval again. If you select **Not now** on an update, Tiddly keeps the version that you approved before.
+
+**Delete** removes the draft and its plugin, with anything you saved over the plugin's page. If the plugin is running, the wiki restarts, and notes that use its tag show "Undefined widget". A plugin that was not made in the workshop can have the same tag as a draft. The workshop does not replace it, and **Delete** then removes only the draft.
 
 If a plugin stops the wiki from starting, the next start is in safe mode, with installed plugins off.
 
