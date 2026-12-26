@@ -1280,6 +1280,21 @@
    "pr": "https://github.com/tznc/tiddly/pull/897",
    "state": "reviewed: pass; draft",
    "gallery": "https://claude.ai/artifact/K6jqLFDDriTiY6ryLZFaE5"
+  },
+  {
+   "branch": "claude/collab-editing-notice",
+   "pr": "https://github.com/tznc/tiddly/pull/993",
+   "state": "reviewed: pass; draft"
+  },
+  {
+   "branch": "claude/collab-web-sharing",
+   "pr": "https://github.com/tznc/tiddly/pull/994",
+   "state": "reviewed: pass; draft"
+  },
+  {
+   "branch": "claude/collab-reinvite-client",
+   "pr": "https://github.com/tznc/tiddly/pull/995",
+   "state": "reviewed: pass; draft; stacked on #897"
   }
  ],
  "reports": {

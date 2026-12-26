@@ -13,10 +13,10 @@ One branch `claude/collab-<name>` and one draft pull request for each row.
 | activity-time, then activity-rename | 32 33 34 | app_core/sync.rs, history change types |
 | calendar-edit-merge (#894, merged) | 57, design-a calendar-2 | tiddly-calendar/calendar.tsx: what Save in the Edit event dialog writes |
 | share-dialog (#897), verify-shown-number (#896, merged), invite-errors | 15 19 36 45 59 66 | sync session, supabase.rs, bridge.ts, api.ts |
-| web-sharing | 18 60 | src-tauri/src/web.rs, web-core |
-| editing-notice, then drawing-notice | 7 8 28 29 46 | tiddly-journal/journal-page.tsx; drawing editor: its title on the overlay and a notice in the top bar |
+| web-sharing (#994) | 18 60 | src-tauri/src/web.rs, web-core |
+| editing-notice (#993), then drawing-notice | 7 8 28 29 46 | tiddly-journal/journal-page.tsx; drawing editor: its title on the overlay and a notice in the top bar |
 | sync-panel, then invite-names | 23 41 42 61 62 | src/sync/SyncPanel.tsx |
-| reinvite-server, reinvite-client | 58 | a migration alone in the first, sync session in the second |
+| reinvite-server, reinvite-client (#995) | 58 | a migration alone in the first, sync session in the second |
 | invite-names-server | 23 | a migration alone |
 
 Not touched: components/ui dialog, button and popover, the Markdown and wikitext serializers, the Undo notice.
