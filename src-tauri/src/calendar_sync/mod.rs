@@ -50,6 +50,8 @@ mod oauth_tests;
 #[cfg(test)]
 mod push_tests;
 #[cfg(test)]
+mod reply_tests;
+#[cfg(test)]
 mod round_tests;
 #[cfg(test)]
 mod send_tests;

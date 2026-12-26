@@ -144,7 +144,7 @@ fn a_change_graph_cannot_store_only_reads_the_event() {
     let mut after = tea();
     after.status = "CANCELLED".into();
     let saved = calendar(&http).update("e1", "W/1", &tea(), &after);
-    assert_eq!(saved.unwrap().data, after);
+    assert_eq!(saved.unwrap().data, tea());
     assert_eq!(sent(&http, 0).0, "GET");
 }
 
