@@ -1,13 +1,15 @@
 use std::collections::{BTreeMap, HashSet};
 
 use rusqlite::{params, Connection, OptionalExtension};
+use serde::Serialize;
 
 use crate::app_core::{indexable_text, org_link_aliases};
 use crate::TwFields;
 
 const GRAPH_SCHEMA_VERSION: i64 = 1;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GraphNode {
     pub id: String,
     pub title: String,
@@ -15,27 +17,31 @@ pub struct GraphNode {
     pub degree: usize,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GraphEdge {
     pub source: String,
     pub target: String,
     pub relation: String,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GraphNetworkResponse {
     pub nodes: Vec<GraphNode>,
     pub edges: Vec<GraphEdge>,
     pub stats: GraphStats,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GraphStats {
     pub node_count: usize,
     pub edge_count: usize,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GraphNodeDetailResponse {
     pub title: String,
     pub tags: Vec<String>,
@@ -43,7 +49,8 @@ pub struct GraphNodeDetailResponse {
     pub backlinks: Vec<GraphBacklink>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GraphBacklink {
     pub title: String,
     pub snippet: String,
