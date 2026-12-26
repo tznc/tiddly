@@ -8,11 +8,17 @@ import { orgaPatch } from "../../../build/orga-patch";
 const require = createRequire(import.meta.url);
 
 type Tw = {
+  fakeDocument: Document;
   boot: { argv: string[]; boot(callback: () => void): void };
   config: { fileExtensionInfo: Record<string, { type: string }> };
   wiki: {
     addTiddler(fields: Record<string, string>): void;
     renderTiddler(type: string, title: string, options?: object): string;
+    parseText(type: string, text: string): object;
+    makeWidget(parser: object): {
+      render(parent: Element, next: null): void;
+      refresh(changes: object, parent: Element, next: null): boolean;
+    };
   };
 };
 
@@ -294,6 +300,41 @@ describe("text/x-org parser", () => {
     ]);
     expect(html).toContain("<code>https://example.invalid/code</code>");
     expect(html).not.toContain("&lt;http");
+  });
+
+  it("keeps the spaces around a link in a table cell", () => {
+    expect(render(tw, "|  see https://example.invalid/t now  |\n")).toMatch(/<td>see <a [^>]*>[^<]*<\/a> now<\/td>/);
+  });
+
+  it("keeps signs that can end an address, and puts no link inside a styled link label", () => {
+    const html = render(
+      tw,
+      "https://example.invalid/?sig=dGVzdA== https://example.invalid/a_ [[https://example.invalid/l][*see https://example.invalid/m*]]\n",
+    );
+    const hrefs = [...html.matchAll(/href="([^"]*)"/g)].map((match) => match[1]);
+    expect(hrefs).toEqual([
+      "https://example.invalid/?sig=dGVzdA==",
+      "https://example.invalid/a_",
+      "https://example.invalid/l",
+    ]);
+    expect(html).toContain("<strong>see https://example.invalid/m</strong>");
+  });
+
+  it("does not freeze on a long run of brackets after an address", () => {
+    const start = performance.now();
+    expect(render(tw, `https://example.invalid/${")".repeat(50_000)}`)).toContain('href="https://example.invalid/"');
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+
+  it("shows an image that is added after the note was read", () => {
+    const parser = tw.wiki.parseText("text/x-org", "[[file:late.png]]");
+    const widget = tw.wiki.makeWidget(parser);
+    const container = tw.fakeDocument.createElement("div");
+    widget.render(container, null);
+    expect(container.innerHTML).toMatch(/<a class="tc-tiddlylink[^"]*" href="#late.png">late.png<\/a>/);
+    tw.wiki.addTiddler({ title: "late.png", type: "image/png", text: "iVBORw0KGgo=" });
+    widget.refresh({ "late.png": { modified: true } }, container, null);
+    expect(container.innerHTML).toContain('src="data:image/png;base64,iVBORw0KGgo="');
   });
 
   it("keeps unknown elements as raw source", () => {
