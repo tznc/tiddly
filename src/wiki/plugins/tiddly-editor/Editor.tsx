@@ -516,10 +516,12 @@ export const keepWikiLinks = (markdown: string): string =>
     link === undefined ? match : `[[${link.replace(/\\([\\*_`~])/g, "$1")}]]`,
   );
 
+const parseWiki = (source: string) => $tw.wiki.parseText("text/vnd.tiddlywiki", source).tree;
+
 const noteText = (editor: TiptapEditor, markdown: boolean): string =>
   markdown
     ? keepCitations(keepWikiLinks(serializeEditorContent(editor)))
-    : serializeDocToWikitext(editor.getJSON() as WikiDocJSON);
+    : serializeDocToWikitext(editor.getJSON() as WikiDocJSON, parseWiki);
 
 /** A note as the rich editor holds it, and the text it saves for that. */
 export type RichNote = { content: JSONContent; text: string };
@@ -527,11 +529,16 @@ export type RichNote = { content: JSONContent; text: string };
 const openNote = (title: string, fields: Record<string, unknown> | undefined): RichNote => {
   const text = String((fields ?? readUnwrittenNote($tw.wiki, title))?.text ?? "");
   const markdown = isMarkdownTiddler(fields);
-  const content = markdown ? text : (parseWikitextToDoc(text) as JSONContent);
-  const editor = new TiptapEditor({ element: null, extensions: noteExtensions(title, markdown), content });
-  const note = { content: editor.getJSON(), text: noteText(editor, markdown) };
-  editor.destroy();
-  return note;
+  const read = (indents: boolean): RichNote => {
+    const content = markdown ? text : (parseWikitextToDoc(text, indents) as JSONContent);
+    const editor = new TiptapEditor({ element: null, extensions: noteExtensions(title, markdown), content });
+    const note = { content: editor.getJSON(), text: noteText(editor, markdown) };
+    editor.destroy();
+    return note;
+  };
+  const note = read(true);
+  // A note whose wrappers TiddlyWiki reads otherwise saves without some of them. It opens with no indent at all.
+  return markdown || note.text === serializeDocToWikitext(note.content as WikiDocJSON) ? note : read(false);
 };
 
 /** Undefined when the rich editor would show plugin source, or its first key press would change what TiddlyWiki reads. */

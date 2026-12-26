@@ -49,7 +49,7 @@ function children(nodes?: ParseNode[], parent?: string): unknown[] {
 }
 
 /** `value` without source positions and without white space that never shows. */
-function meaning(value: unknown): unknown {
+export function meaning(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(meaning);
   if (!value || typeof value !== "object") return value;
   const node = value as ParseNode;
