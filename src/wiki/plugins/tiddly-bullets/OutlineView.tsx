@@ -74,6 +74,9 @@ declare const $tw: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     getTiddlerText(title: string, defaultText?: string): string;
     getTiddlerList(title: string, field?: string): string[];
+    getTiddlerBacklinks(title: string): string[];
+    getTiddlerBacktranscludes(title: string): string[];
+    getTiddlersWithTag(tag: string): string[];
     filterTiddlers(filter: string): string[];
     addEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
     removeEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
@@ -133,13 +136,6 @@ function persist(rootTitle: string, prevTree: BulletTree, nextTree: BulletTree):
     if (!changedSet.has(patch.title)) continue;
     wiki.addTiddler(new $tw.Tiddler(wiki.getTiddler(patch.title), { title: patch.title, ...patch.fields }));
   }
-  // A vanished id is a rename's old title (its content moved to the new title, so this is a
-  // plain hard delete, never a trash entry) or a leftover from a caller that detached a node
-  // without deleting it itself. Explicit subtree removal (trashRemovedPages) already deleted
-  // its ids before persist() runs, so deleting them again here is a harmless no-op.
-  for (const id of diff.removed) {
-    if (wiki.getTiddler(id)) wiki.deleteTiddler(id);
-  }
   if (diff.rootChanged) {
     wiki.addTiddler(new $tw.Tiddler(wiki.getTiddler(rootTitle), { title: rootTitle, list: stringifyTwList(rootList) }));
   }
@@ -168,6 +164,20 @@ function holdsContent(title: string): boolean {
     fields.some(([name, value]) => !EMPTY_NOTE_FIELDS.has(name) && String(value) !== "") ||
     cardsOf($tw.wiki, title).length > 0
   );
+}
+
+/** True when the note exists on its own: something besides its line in `parent` lists, links, shows or tags it. */
+function usedElsewhere(title: string, parent: string): boolean {
+  const wiki = $tw.wiki;
+  const listed = wiki
+    .filterTiddlers("[all[tiddlers]]")
+    .filter((other) => other !== parent && wiki.getTiddlerList(other, "list").includes(title));
+  return [
+    ...listed,
+    ...wiki.getTiddlerBacklinks(title),
+    ...wiki.getTiddlerBacktranscludes(title),
+    ...wiki.getTiddlersWithTag(title),
+  ].some((other) => other !== title && !other.startsWith("$:/"));
 }
 
 /** Soft-deletes each removed page through the same trash store `tiddly-trash` uses, so it's recoverable from Trash. */
@@ -204,7 +214,40 @@ function navigateTo(title: string): void {
   );
 }
 
+/** A new line's note is "Untitled" or "Untitled 2" until it is named; the line itself shows empty. */
+const UNNAMED = /^Untitled( \d+)?$/;
+
 type FocusRequest = { id: string; selectAll?: boolean };
+
+/** A line's words are its note's title. A line typed as `[[name]]` means that name. */
+const titleOf = (words: string): string => /^\[\[(.*)\]\]$/.exec(words.trim())?.[1].trim() ?? words.trim();
+
+const takenName = (name: string): string => `“${name}” already exists. Choose another name.`;
+
+/**
+ * Makes the existing note `name` the line in place of `id`, without writing over it. The old line's
+ * sub-lines go under it only when the old note is an unnamed one. That note also goes when nothing is
+ * in it and nothing else uses it.
+ */
+function linkNote(rootTitle: string, tree: BulletTree, id: string, name: string): void {
+  const wiki = $tw.wiki;
+  const update = (title: string, fields: Record<string, unknown>) =>
+    wiki.addTiddler(new $tw.Tiddler(wiki.getTiddler(title), { title, ...fields }));
+  const { parent, children } = tree[id];
+  const host = parent === ROOT_ID ? rootTitle : parent;
+  update(host, {
+    list: stringifyTwList(tree[parent].children.map((child) => (child === id ? name : child))),
+  });
+  // A named note keeps its sub-lines: they are its own list, not this line's.
+  if (UNNAMED.test(id) && children.length > 0) {
+    update(name, {
+      list: stringifyTwList([...wiki.getTiddlerList(name, "list"), ...children]),
+    });
+    for (const child of children) update(child, { "outline-parent": name });
+    update(id, { list: "" });
+  }
+  if (UNNAMED.test(id) && !holdsContent(id) && !usedElsewhere(id, host)) wiki.deleteTiddler(id);
+}
 
 function CollapseToggle({
   hasChildren,
@@ -239,9 +282,15 @@ interface BulletRowProps {
   hasChildren: boolean;
   cookie?: string;
   registerInput: (id: string, el: HTMLInputElement | null) => void;
-  /** False when the note keeps its old name. */
-  onCommitRename: (id: string, nextTitle: string) => boolean;
-  onKeyDown: (id: string, draft: string, commit: () => string, event: KeyboardEvent<HTMLInputElement>) => void;
+  /** Why the name is refused; the line's note then stays as it is. */
+  onCommitRename: (id: string, words: string) => string | undefined;
+  /** `commit` returns the line's note, or nothing when the name is refused. */
+  onKeyDown: (
+    id: string,
+    draft: string,
+    commit: () => string | undefined,
+    event: KeyboardEvent<HTMLInputElement>,
+  ) => void;
   onToggleCollapsed: (id: string) => void;
   onToggleDone: (id: string) => void;
   onOpen: (id: string) => void;
@@ -262,67 +311,103 @@ function BulletRow(props: BulletRowProps): ReactElement {
     onToggleDone,
     onOpen,
   } = props;
-  const [draft, setDraft] = useState(id);
+  const shown = UNNAMED.test(id) ? "" : id;
+  const [draft, setDraft] = useState(shown);
+  const [error, setError] = useState<string>();
   const editingRef = useRef(false);
+  const typedRef = useRef(false);
 
   useEffect(() => {
-    if (!editingRef.current) setDraft(id);
-  }, [id]);
+    if (!editingRef.current) setDraft(shown);
+  }, [shown]);
 
-  const commit = useCallback((): string => {
-    editingRef.current = false;
-    const trimmed = draft.trim();
-    if (!trimmed || trimmed === id || !onCommitRename(id, trimmed)) {
-      setDraft(id);
+  const restore = useCallback(() => {
+    setDraft(shown);
+    setError(undefined);
+  }, [shown]);
+
+  const commit = useCallback((): string | undefined => {
+    const name = titleOf(draft);
+    if (!draft.trim() || name === id) {
+      editingRef.current = false;
+      restore();
       return id;
     }
-    return trimmed;
-  }, [draft, id, onCommitRename]);
+    const refusal = onCommitRename(id, draft);
+    setError(refusal);
+    if (refusal) return undefined;
+    editingRef.current = false;
+    return name;
+  }, [draft, id, restore, onCommitRename]);
 
   return (
-    <div className="group flex items-start gap-1 py-[3px]" style={{ paddingLeft: depth * 22 }} data-bullet-row={id}>
-      <CollapseToggle hasChildren={hasChildren} collapsed={collapsed} onToggle={() => onToggleCollapsed(id)} />
-      <button
-        type="button"
-        aria-label="Open page"
-        onClick={() => onOpen(id)}
-        className="mt-[7px] grid size-4 shrink-0 cursor-pointer place-items-center bg-transparent p-0"
-        tabIndex={-1}
-      >
-        <span
-          className={
-            "block rounded-full transition-transform group-hover:scale-125 " +
-            (hasChildren ? "size-[7px] bg-foreground/70 ring-2 ring-foreground/15" : "size-[5px] bg-foreground/50")
-          }
+    <div style={{ paddingLeft: depth * 22 }} data-bullet-row={id}>
+      <div className="group flex items-start gap-1 py-[3px]">
+        <CollapseToggle hasChildren={hasChildren} collapsed={collapsed} onToggle={() => onToggleCollapsed(id)} />
+        <button
+          type="button"
+          aria-label="Open page"
+          onClick={() => onOpen(id)}
+          className="mt-[7px] grid size-4 shrink-0 cursor-pointer place-items-center bg-transparent p-0"
+          tabIndex={-1}
+        >
+          <span
+            className={
+              "block rounded-full transition-transform group-hover:scale-125 " +
+              (hasChildren ? "size-[7px] bg-foreground/70 ring-2 ring-foreground/15" : "size-[5px] bg-foreground/50")
+            }
+          />
+        </button>
+        <input
+          type="checkbox"
+          checked={done}
+          onChange={() => onToggleDone(id)}
+          aria-label={done ? "Mark not done" : "Mark done"}
+          className="mt-[6px] size-[13px] shrink-0 cursor-pointer accent-primary"
+          tabIndex={-1}
         />
-      </button>
-      <input
-        type="checkbox"
-        checked={done}
-        onChange={() => onToggleDone(id)}
-        aria-label={done ? "Mark not done" : "Mark done"}
-        className="mt-[6px] size-[13px] shrink-0 cursor-pointer accent-primary"
-        tabIndex={-1}
-      />
-      <input
-        ref={(el) => registerInput(id, el)}
-        type="text"
-        value={draft}
-        data-bullet-id={id}
-        onFocus={() => {
-          editingRef.current = true;
-        }}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => onKeyDown(id, draft, commit, event)}
-        className={
-          "min-w-0 flex-1 border-0 bg-transparent py-[2px] text-[13.5px] leading-[1.4] outline-none placeholder:text-muted-foreground/60" +
-          (done ? " text-muted-foreground/70 line-through" : " text-foreground")
-        }
-        placeholder="Untitled"
-        spellCheck={false}
-      />
-      {cookie && <span className="mt-[4px] shrink-0 text-[11px] tabular-nums text-muted-foreground">{cookie}</span>}
+        <input
+          ref={(el) => registerInput(id, el)}
+          type="text"
+          value={draft}
+          data-bullet-id={id}
+          onFocus={() => {
+            editingRef.current = true;
+            typedRef.current = false;
+          }}
+          aria-invalid={error ? true : undefined}
+          onChange={(event) => {
+            typedRef.current = true;
+            setDraft(event.target.value);
+            setError(undefined);
+          }}
+          onBlur={() => {
+            if (commit() !== undefined) return;
+            editingRef.current = false;
+            restore();
+          }}
+          onKeyDown={(event) => {
+            // With no input since focus, undo and redo would change text elsewhere in the note.
+            const undo = (event.metaKey || event.ctrlKey) && /^[zy]$/i.test(event.key);
+            if (undo && !typedRef.current) return event.preventDefault();
+            if (event.key !== "Escape") return onKeyDown(id, draft, commit, event);
+            event.preventDefault();
+            restore();
+          }}
+          className={
+            "min-w-0 flex-1 border-0 bg-transparent py-[2px] text-[13.5px] leading-[1.4] outline-none placeholder:text-muted-foreground/60" +
+            (done ? " text-muted-foreground/70 line-through" : " text-foreground")
+          }
+          placeholder="Untitled"
+          spellCheck={false}
+        />
+        {cookie && <span className="mt-[4px] shrink-0 text-[11px] tabular-nums text-muted-foreground">{cookie}</span>}
+      </div>
+      {error && (
+        <p role="alert" className="m-0 pl-[63px] text-xs text-destructive">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
@@ -384,8 +469,8 @@ export function OutlineView({ rootTitle, autoFocus }: OutlineViewProps): ReactEl
     if (request.selectAll) el.select();
   }, [rows]);
 
-  const freshTitle = useCallback((): string => {
-    const existing = new Set($tw.wiki.filterTiddlers("[all[tiddlers]]"));
+  const freshTitle = useCallback((reserved = ""): string => {
+    const existing = new Set([...$tw.wiki.filterTiddlers("[all[tiddlers]]"), reserved]);
     return nextUntitledPageTitle(existing);
   }, []);
 
@@ -409,20 +494,37 @@ export function OutlineView({ rootTitle, autoFocus }: OutlineViewProps): ReactEl
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleCommitRename = useCallback(
-    (id: string, nextTitle: string): boolean => {
+    (id: string, words: string): string | undefined => {
       const wiki = $tw.wiki;
-      // A row that is already gone can still blur. A taken name would overwrite that note.
+      const current = treeRef.current;
+      const name = titleOf(words);
+      // A row that is already gone can still blur.
+      if (!current[id]) return undefined;
+      // TiddlyWiki cannot hold these in a list: the line would drop out of the outline.
+      if (!name || name.includes("[[") || name.includes("]]")) return "A line name cannot contain [[ or ]].";
+      // A taken name would overwrite that note; only `[[name]]` asks for the note itself.
+      if (wiki.tiddlerExists(name) || wiki.isShadowTiddler(name)) {
+        const linked = words.trim().startsWith("[[") && wiki.tiddlerExists(name);
+        // Nor a note that is, or lists, the outline or one of its lines.
+        const loops = collectReachableTitles([name], (title) => wiki.getTiddlerList(title, "list")).some(
+          (title) => title === rootTitle || title in current,
+        );
+        if (!linked || loops) return takenName(name);
+        linkNote(rootTitle, current, id, name);
+        treeRef.current = loadTree(rootTitle);
+        setTree(treeRef.current);
+        return undefined;
+      }
       // renameTiddler trims the old title, so a padded one would miss its note.
-      if (!treeRef.current[id] || id !== id.trim()) return false;
-      if (wiki.tiddlerExists(nextTitle) || wiki.isShadowTiddler(nextTitle)) return false;
+      if (id !== id.trim()) return "This title starts or ends with a space. Rename the note on its own page.";
       // Before the rename: a card's own cards are found through the old note.
-      followRename(id, nextTitle);
+      followRename(id, name);
       // Keeps the note's text and fields, and relinks every list, so other outlines keep the line.
-      wiki.renameTiddler(id, nextTitle, { dontRenameInTags: true });
-      applyMutation((t) => renameNode(t, id, nextTitle));
-      return true;
+      wiki.renameTiddler(id, name, { dontRenameInTags: true });
+      applyMutation((t) => renameNode(t, id, name));
+      return undefined;
     },
-    [applyMutation],
+    [applyMutation, rootTitle],
   );
 
   const handleToggleCollapsed = useCallback(
@@ -440,7 +542,7 @@ export function OutlineView({ rootTitle, autoFocus }: OutlineViewProps): ReactEl
   );
 
   const handleKeyDown = useCallback(
-    (id: string, draft: string, commit: () => string, event: KeyboardEvent<HTMLInputElement>) => {
+    (id: string, draft: string, commit: () => string | undefined, event: KeyboardEvent<HTMLInputElement>) => {
       const input = event.currentTarget;
       const index = rows.findIndex((row) => row.id === id);
 
@@ -452,24 +554,26 @@ export function OutlineView({ rootTitle, autoFocus }: OutlineViewProps): ReactEl
         return;
       }
 
+      // Without Shift, the system uses these keys to delete a word or to the start of the line.
       if ((event.metaKey || event.ctrlKey) && event.key === "Backspace") {
+        if (!event.shiftKey) return;
         const node = treeRef.current[id];
-        if (!node || node.children.length > 0) return;
+        if (event.repeat || !node || node.children.length > 0) return;
         event.preventDefault();
         const fallbackId = rows[index - 1]?.id ?? rows[index + 1]?.id;
-        applyMutation((t) => {
-          const { tree: next, removedIds } = removeSubtree(t, id);
-          trashRemovedPages(removedIds);
-          return next;
-        });
+        if (!usedElsewhere(id, node.parent || rootTitle)) trashRemovedPages([id]);
+        applyMutation((t) => removeSubtree(t, id).tree);
         if (fallbackId) focusRequestRef.current = { id: fallbackId };
         return;
       }
 
       if (event.key === "Enter") {
         event.preventDefault();
+        // Picked before the rename frees this line's old title: rows are keyed by title, so a new
+        // line with that title would take over the old row and its words.
+        const newId = freshTitle(titleOf(draft));
         const committedId = commit();
-        const newId = freshTitle();
+        if (committedId === undefined) return;
         applyMutation((t) => insertSiblingAfter(t, committedId, newId));
         focusRequestRef.current = { id: newId, selectAll: true };
         return;
@@ -478,6 +582,7 @@ export function OutlineView({ rootTitle, autoFocus }: OutlineViewProps): ReactEl
       if (event.key === "Tab") {
         event.preventDefault();
         const committedId = commit();
+        if (committedId === undefined) return;
         if (event.shiftKey) {
           applyMutation((t) => outdentNode(t, committedId));
         } else {
@@ -489,10 +594,15 @@ export function OutlineView({ rootTitle, autoFocus }: OutlineViewProps): ReactEl
 
       if (event.key === "Backspace" && input.selectionStart === 0 && input.selectionEnd === 0 && draft === "") {
         const node = treeRef.current[id];
-        if (!node || node.children.length > 0) return;
+        if (event.repeat || !node || node.children.length > 0) return;
+        // An unnamed line shows empty even when its note is not, so nothing here was cleared.
+        if (UNNAMED.test(id) && holdsContent(id)) return;
         const previousId = rows[index - 1]?.id;
         event.preventDefault();
-        if (holdsContent(id)) trashRemovedPages([id]);
+        if (!usedElsewhere(id, node.parent || rootTitle)) {
+          if (holdsContent(id)) trashRemovedPages([id]);
+          else $tw.wiki.deleteTiddler(id);
+        }
         applyMutation((t) => removeSubtree(t, id).tree);
         if (previousId) focusRequestRef.current = { id: previousId };
         return;
@@ -528,7 +638,7 @@ export function OutlineView({ rootTitle, autoFocus }: OutlineViewProps): ReactEl
         return;
       }
     },
-    [rows, applyMutation, freshTitle],
+    [rows, applyMutation, freshTitle, rootTitle],
   );
 
   return (

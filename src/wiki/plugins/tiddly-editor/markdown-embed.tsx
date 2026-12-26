@@ -101,9 +101,11 @@ const EmbedBlockView = ({ node }: NodeViewProps) => {
   const fields = useTiddlerFields(title);
   const openNote = useOpenNote(title);
   const preview = <WikitextPreview text={`{{${title}}}`} />;
+  // A field, an index or a cloze names no note, so it gets no card.
+  const namesNote = !/!!|##|::/.test(title);
   return (
     <NodeViewWrapper data-block="embedBlock" contentEditable={false}>
-      {showsAsCard({ title, template: null, type: fields?.type }) ? (
+      {namesNote && showsAsCard({ title, template: null, type: fields?.type }) ? (
         <TransclusionCard
           title={title}
           summary={cardSummary(fields)}
