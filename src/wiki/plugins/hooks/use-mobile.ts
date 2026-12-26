@@ -17,3 +17,6 @@ export const useIsMobile = mediaQueryHook("(max-width: 767px)");
 
 /** Phones, narrow windows, and touch screens up to a landscape tablet. base.css repeats this query. */
 export const useIsCompact = mediaQueryHook("(max-width: 1023px), (max-width: 1279px) and (pointer: coarse)");
+
+/** True below Tailwind's `sm` breakpoint. */
+export const useIsPhone = mediaQueryHook("not all and (min-width: 40rem)");

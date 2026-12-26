@@ -246,6 +246,44 @@ describe("home integration", () => {
       iframeWin as unknown as { $tw: { wiki: { addTiddler(fields: Record<string, string>): void } } }
     ).$tw.wiki.addTiddler(fields);
 
+  it("shows a note tile's own outline and keeps the focus while its bullets are typed", async () => {
+    const outline = { text: "<$tiddly-bullets-outline/>" };
+    const { iframeDoc, iframeQueries, iframeWin, user } = await openHome({
+      Reading: {
+        ...DASHBOARD_FIELDS,
+        text: dashboardText(
+          '<$tile note="Packing"/>',
+          '<$tile note="Empty plan"/>',
+          '<$tile list="[list[Empty plan]]" title="Planned"/>',
+        ),
+      },
+      Packing: { ...outline, list: "Passport" },
+      Passport: {},
+      "Empty plan": outline,
+    });
+    const list = (title: string) =>
+      (
+        iframeWin as unknown as { $tw: { wiki: { getTiddlerList(title: string, field: string): string[] } } }
+      ).$tw.wiki.getTiddlerList(title, "list");
+    await user.click(await iframeQueries.findByRole("button", { name: "Reading" }));
+    await waitFor(() => frame(iframeDoc, "Reading").getByDisplayValue("Passport"));
+
+    await user.click(frame(iframeDoc, "Reading").getByRole("button", { name: "+ Add your first bullet" }));
+    await waitFor(() => expect(list("Empty plan")).toHaveLength(1));
+    expect(list("Reading")).toEqual([]);
+    expect(list("Packing")).toEqual(["Passport"]);
+
+    const typed = () => (iframeDoc.activeElement as HTMLInputElement).value;
+    await user.keyboard("milk{Enter}");
+    await waitFor(() => expect(list("Empty plan")).toHaveLength(2));
+    await frame(iframeDoc, "Reading").findByRole("button", { name: "milk" });
+    await user.keyboard("eggs{Enter}");
+    await waitFor(() => expect(list("Empty plan")).toHaveLength(3));
+    await frame(iframeDoc, "Reading").findByRole("button", { name: "eggs" });
+    await user.keyboard("jam");
+    expect(typed()).toBe("jam");
+  });
+
   it("shows the rest of a long list and keeps it open when a note changes", async () => {
     const books = Object.fromEntries([...Array(12)].map((_, index) => [`Book ${index + 10}`, { tags: "Book" }]));
     const { iframeDoc, iframeQueries, iframeWin, user } = await openHome({

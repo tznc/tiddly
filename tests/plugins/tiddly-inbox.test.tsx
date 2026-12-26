@@ -138,4 +138,48 @@ describe("inbox integration", () => {
     await waitFor(() => expect($tw.wiki.getTiddler("Soup").fields.tag).toBe("cooking archive"));
     expect($tw.wiki.getTiddler("Call the bank").fields.tag).toBe("inbox");
   });
+
+  it.each([
+    [
+      "adds the chosen tag to the note's own tags and takes it out of Inbox",
+      { tags: "[[two words]] $:/tags/Keep" },
+      ["garden"],
+      { tags: "[[two words]] $:/tags/Keep garden", tag: "archive" },
+    ],
+    ["keeps the note in Inbox when no tag is chosen", { tags: "garden" }, [], { tags: "garden", tag: undefined }],
+    [
+      "moves tags that an older version saved in `tag` to `tags`",
+      { tags: "garden inbox", tag: "[[raised beds]] inbox" },
+      [],
+      { tags: "garden inbox [[raised beds]]", tag: "inbox" },
+    ],
+    [
+      "takes the note out of Inbox when inbox is cleared and it has a tag",
+      { tags: "garden", tag: "inbox" },
+      ["inbox"],
+      { tags: "garden", tag: "archive" },
+    ],
+  ])("Save tags %s", async (_behaviour, before, clicks, after) => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeWin, iframeQueries, user } = await wiki.open();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    $tw.wiki.addTiddler({ title: "Seeds", text: "basil", ...before });
+    $tw.wiki.addTiddler({ title: "Beds", text: "other", tags: "garden" });
+
+    await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
+    const card = async () =>
+      within((await iframeQueries.findByText("Seeds")).closest("[data-tiddly-title]") as HTMLElement);
+    await user.click((await card()).getByRole("button", { name: "Tags" }));
+    for (const name of clicks) await user.click(iframeQueries.getByRole("checkbox", { name }));
+    await user.click(iframeQueries.getByRole("button", { name: "Save tags" }));
+
+    const fields = $tw.wiki.getTiddler("Seeds").getFieldStrings();
+    expect({ tags: fields.tags, tag: fields.tag }).toEqual(after);
+    if (after.tag !== "archive") {
+      for (const tag of $tw.utils.parseStringArray(after.tags).filter((t: string) => t !== "inbox")) {
+        expect((await card()).getByText(tag)).toBeTruthy();
+      }
+    }
+  });
 });

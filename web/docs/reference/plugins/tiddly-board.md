@@ -40,13 +40,13 @@ tags: $:/tags/Board
 * [[Measure walls]]
 ```
 
-Text after the link shows on the card. Other text stays where it is, above the columns or at the top of its column. Headings at a deeper level than the first one do not start a column. Markdown notes work the same way, with `#` headings and `-` lists.
+Text after the link shows on the card. Other text stays where it is, above the columns or at the top of its column. Headings at a deeper level than the first one do not start a column, and neither do headings or links in a code block or an HTML comment. Markdown notes work the same way, with `#` headings and `-` lists. There, indented paragraphs under a card belong to the card and move with it.
 
 Cards are ordinary links, so backlinks and the graph include them. When you change a note's title in Tiddly, its cards follow. If the title changes outside Tiddly, the card says **No note yet**.
 
 ## tiddly-board widget
 
-`<$tiddly-board tiddler="Kitchen"/>` draws a board inside another tiddler. Without the attribute, it draws the current tiddler.
+`<$tiddly-board tiddler="Kitchen"/>` draws a board inside another tiddler. Without the attribute, it draws the current tiddler. A board does not draw itself again inside its own text, also not through another board. It shows **This board is already shown above.** instead.
 
 Each column has `data-tiddly-part="board:column:<name>"` for styling, with the name in lower case and hyphens for spaces.
 
