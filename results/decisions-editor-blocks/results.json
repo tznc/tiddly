@@ -69,9 +69,9 @@
    "state": "draft",
    "verdict": "second agent tried to break it; findings fixed",
    "open": [
-    "Options page waits for the daily artifact limit to reset (00:00 UTC).",
     "A note that is only {{!!missing}} shows a blank, clickable block."
-   ]
+   ],
+   "html": "results/decisions-editor-blocks/html/932-embed-field-title.html"
   }
  }
 }
