@@ -235,6 +235,52 @@ describe("flashcard review", () => {
     await waitFor(() => expect(answer()).not.toBeNull());
   }, 30000);
 
+  it("ignores review keys after a click in another note, though the focus is on the page body", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
+    const tw = (
+      iframeWin as unknown as {
+        $tw: {
+          wiki: {
+            addTiddler(fields: object): void;
+            filterTiddlers(filter: string): string[];
+            getTiddlerList(title: string): string[];
+          };
+        };
+      }
+    ).$tw;
+    const graded = () => tw.wiki.filterTiddlers("[all[tiddlers]prefix[$:/srs/state/]]").length;
+    const answer = () => iframeBody.querySelector(".tiddly-srs-answer");
+    await twPutTiddler("Capitals", { text: "France :: Paris\n\nSpain :: Madrid\n\nPeru :: Lima" });
+    await waitFor(() => expect(tw.wiki.filterTiddlers("[[Capitals]is[tiddler]]")).toHaveLength(1));
+    await user.click(await iframeQueries.findByRole("button", { name: "Review view" }));
+    await iframeQueries.findByText("France");
+    tw.wiki.addTiddler({ title: "$:/StoryList", list: [...tw.wiki.getTiddlerList("$:/StoryList"), "Capitals"] });
+    const title = await waitFor(() => {
+      const element = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Capitals"] .tc-titlebar');
+      expect(element).not.toBeNull();
+      return element!;
+    });
+
+    await user.keyboard(" ");
+    await waitFor(() => expect(answer()).not.toBeNull());
+    await user.click(title);
+    expect(iframeWin.document.activeElement).toBe(iframeBody);
+    await user.keyboard("3");
+    expect(graded()).toBe(0);
+
+    await user.click(iframeBody.querySelector(".tiddly-srs-question")!);
+    await user.keyboard("3");
+    await waitFor(() => expect(graded()).toBe(1));
+
+    await user.keyboard(" ");
+    await user.click(await iframeQueries.findByRole("button", { name: /^Good/ }));
+    await waitFor(() => expect(graded()).toBe(2));
+    await user.keyboard(" ");
+    await waitFor(() => expect(answer()).not.toBeNull());
+  }, 30000);
+
   it("reveals with Space after a deck is picked or created with the mouse", async () => {
     render(<App />);
     wiki = new TestWiki();
