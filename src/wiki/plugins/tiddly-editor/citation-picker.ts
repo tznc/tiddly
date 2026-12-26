@@ -79,8 +79,9 @@ export const rankItems = (items: PickerItem[], query: string): PickerItem[] => {
  */
 export const keepCitations = (markdown: string): string =>
   markdown.replace(
-    /\\\[((?:[^\[\]\n]|\n(?!\n))*?-?@(?:[^\[\]\n]|\n(?!\n))*?)\\\]/g,
-    (_match, inner: string) => `[${inner.replace(/\\_/g, "_")}]`,
+    // Code is matched first and left alone: a `\[` there was typed.
+    /\\`|(`+)[^]+?\1|\\\[((?:[^\[\]\n]|\n(?!\n))*?-?@(?:[^\[\]\n]|\n(?!\n))*?)\\\]/g,
+    (match, _ticks, inner?: string) => (inner === undefined ? match : `[${inner.replace(/\\_/g, "_")}]`),
   );
 
 /** Replaces the typed trigger and query with citation text, as plain text the savers keep as is. */

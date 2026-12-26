@@ -153,3 +153,16 @@ describe("a Markdown paragraph of several lines that goes into a code block", ()
     expect(saved()).toBe(`\`\`\`\nx${LINES}\n\`\`\``);
   });
 });
+
+describe("citations over two lines", () => {
+  it.each(["```\n\\[\nme@host\n\\]\n```", "```\n\\[@key\\]\n```", "`\\[@key\\]`", "a `\\[`\nme@host\n`\\]` b"])(
+    "leave the backslashes of the code %j",
+    (markdown) => {
+      expect(keepCitations(markdown)).toBe(markdown);
+    },
+  );
+
+  it("are still unescaped after code and an escaped backtick", () => {
+    expect(keepCitations("`x` \\` \\[@a;\n@b\\]")).toBe("`x` \\` [@a;\n@b]");
+  });
+});
