@@ -123,15 +123,28 @@ impl CalendarSync {
         account: &Account,
         secret: &str,
     ) -> AppResult<()> {
+        let mut sessions = lock(&self.sessions);
+        if let Some(session) = sessions.remove(&account.id) {
+            session.end();
+        }
         save_secret(self.secrets.as_ref(), &account.id, secret)?;
-        lock(&self.sessions).remove(&account.id);
-        store::put_account(connection, account)
+        drop(sessions);
+        store::put_account(connection, account)?;
+        for id in store::calendars_of(connection, &account.id)? {
+            if let Some(state) = lock(&self.states).get_mut(&id) {
+                state.signed_out = false;
+            }
+        }
+        Ok(())
     }
 
     /// Notes of the account's calendars stay in their wikis.
     pub(crate) fn sign_out(&self, connection: &Connection, account: &str) -> AppResult<()> {
         store::remove_account(connection, account)?;
-        lock(&self.sessions).remove(account);
+        let mut sessions = lock(&self.sessions);
+        if let Some(session) = sessions.remove(account) {
+            session.end();
+        }
         delete_secret(self.secrets.as_ref(), account)
     }
 

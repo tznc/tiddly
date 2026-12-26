@@ -22,6 +22,8 @@ mod store;
 mod zone;
 
 #[cfg(test)]
+mod account_tests;
+#[cfg(test)]
 mod api_tests;
 #[cfg(test)]
 mod caldav_tests;
