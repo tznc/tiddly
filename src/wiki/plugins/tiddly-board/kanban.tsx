@@ -125,7 +125,8 @@ export function Kanban({ columns, onMove, sorted = false, anchor, children }: Ka
     const card = findCardElement(root.current, refocus.current);
     if (!card || card === document.activeElement) return;
     refocus.current = null;
-    card.focus();
+    // A card that kept its focus leaves the request open; the user may be typing elsewhere by now.
+    if (document.activeElement === document.body || root.current?.contains(document.activeElement)) card.focus();
   });
 
   const move = (id: string, drop: Drop) => {
@@ -136,7 +137,10 @@ export function Kanban({ columns, onMove, sorted = false, anchor, children }: Ka
     const total = target.cards.filter((entry) => entry.id !== id).length + 1;
     setStatus(`${card.name} moved to ${target.name}${sorted ? "" : `, ${drop.index + 1} of ${total}`}`);
   };
-  const { drag, onPointerDown, takeClick } = useCardDrag(root, move);
+  const { drag, onPointerDown, takeClick } = useCardDrag(root, (id, drop) => {
+    refocus.current = id;
+    move(id, drop);
+  });
 
   const onClick = (event: MouseEvent) => {
     const target = event.target as Element;

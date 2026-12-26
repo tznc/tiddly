@@ -258,6 +258,7 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
     const lost = [
       cards.length === 1 && "Its card leaves the board. The note stays in your wiki.",
       cards.length > 1 && "Its cards leave the board. The notes stay in your wiki.",
+      cards.some((card) => card.note) && `Text written under its ${cards.length > 1 ? "cards" : "card"} is deleted.`,
       own && "The text in this column is deleted.",
     ];
     const question = { title: `Delete “${name}”?`, text: lost.filter(Boolean).join(" "), action: "Delete column" };
