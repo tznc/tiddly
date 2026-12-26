@@ -241,6 +241,25 @@ describe("home integration", () => {
     await waitFor(() => expect(storyList(iframeWin)).toEqual(["Dune"]));
   });
 
+  it("names a web link's whole address and marks a link to a note that does not exist", async () => {
+    const links = "[[Weekly plan]] $:/core/ui/ViewTemplate/body [[Not yet]] https://example.com/minutes";
+    const { iframeDoc, iframeQueries, user } = await openHome({
+      Reading: { ...DASHBOARD_FIELDS, text: dashboardText(`<$tile links="${links}"/>`) },
+      "Weekly plan": { text: "Call the printers" },
+    });
+    await user.click(await iframeQueries.findByRole("button", { name: "Reading" }));
+    const page = await waitFor(() => frame(iframeDoc, "Reading"));
+    expect(page.getByRole("link", { name: "example.com/minutes" }).title).toBe("example.com/minutes");
+    const missing = page.getByRole("button", { name: "Not yet" });
+    expect(missing.title).toBe("No note with this name yet");
+    expect(missing.classList).toContain("tiddly-tile-missing");
+    for (const name of ["Weekly plan", "$:/core/ui/ViewTemplate/body"]) {
+      const row = page.getByRole("button", { name });
+      expect(row.title).toBe(name);
+      expect(row.classList).not.toContain("tiddly-tile-missing");
+    }
+  });
+
   const addTiddler = (iframeWin: Window, fields: Record<string, string>) =>
     (
       iframeWin as unknown as { $tw: { wiki: { addTiddler(fields: Record<string, string>): void } } }

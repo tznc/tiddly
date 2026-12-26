@@ -130,7 +130,7 @@ export function DashboardHeader(props: HeaderProps): ReactElement {
           {title}
         </h1>
       )}
-      <div className="ml-auto flex flex-wrap justify-end gap-2">
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
         {props.editing && props.undo && <Button onClick={props.undo}>Undo</Button>}
         {props.editing && props.canEdit && !props.emptySlot && <AddTile {...props.addTile} />}
         {props.hasMenu && props.canEdit && !props.emptySlot && (
