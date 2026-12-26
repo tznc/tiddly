@@ -196,7 +196,8 @@ describe("CanvasPane", () => {
     expect(positions(store)?.A).toEqual({ x: 0, y: 0 });
 
     await press(/^A/, "{ArrowRight}");
-    now.mockReturnValue(60_000); // The notice has gone.
+    const afterTheNotice = 60_000;
+    now.mockReturnValue(afterTheNotice);
     await press(/^A/, "{ArrowRight}");
     undo();
     expect(positions(store)?.A).toEqual({ x: 10, y: 0 });
