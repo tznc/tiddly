@@ -141,6 +141,10 @@ describe("text/x-org parser", () => {
     });
   });
 
+  it("does not show the #+TITLE line of a file with a byte-order mark", () => {
+    expect(render(tw, "\uFEFF#+TITLE: Windows plan\nBody.\n")).not.toContain("TITLE");
+  });
+
   it("reads TODO keywords from the wiki config, and from #+TODO: lines first", () => {
     tw.wiki.addTiddler({
       title: "$:/config/tiddly-org/todo-keywords",
