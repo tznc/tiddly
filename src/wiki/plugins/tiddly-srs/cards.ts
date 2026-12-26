@@ -4,7 +4,9 @@
  * - definition: a `; question` line followed by `: answer` lines (a TiddlyWiki definition list);
  * - cloze: a line with `{{c1::hidden}}` deletions, one card per cloze number;
  * - note: the whole tiddler (title asks, text answers) when its `flashcard` field is `yes`.
- * Only prose notes hold cards, see `PROSE_TYPES`.
+ * Only prose notes hold cards, see `PROSE_TYPES`. Code blocks, comments and headings hold none,
+ * see `readableLines`, unless the line already has a marker: that card has been reviewed. Inline
+ * code and link text can hold a cloze, but their `::` splits no line.
  *
  * A card's id is durable: once a card is first reviewed it gets a random id, kept in a hidden
  * `<!--srs:id-->` marker at the end of its line (or the `srs-id` field for a whole-tiddler card).
@@ -41,7 +43,14 @@ const TABLE_ROW = /^[\s>]*\|/;
 const ROW_END = /\s*(?:\|\s*[<>~]\s*)*\|[cfhk]?\s*$/;
 const LINE_END = /(?:\s*(?<!\\)(?:\\\\)*\\|\s*)$/;
 const INLINE = /^(.*\S)\s+::\s+(\S.*)$/;
-const FENCE = /^\s*(```|~~~)/;
+// A backtick fence has no backtick after it: "```a```" is inline code.
+const FENCE = /^\s*(`{3,}(?!.*`)|~{3,})/;
+// On one line: a code span, a comment, <pre>, [[link]] or [ext[link]], and a Markdown [link](url).
+const HIDDEN = /(`+)(?:(?!\1).)+\1|<!--.*?-->|<pre\b.*?<\/pre>|\[(?:ext|img[^[\]]*)?\[.*?\]\]|\[[^[\]]*\]\([^()]*\)/g;
+const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s/;
+// A definition's answer can follow its term on one line, after a <br>.
+const ANSWER_BREAK = /<br\s*\/?>\s*(?=:)/i;
+const ONLY_BREAKS = /^\s*(?:<br\s*\/?>\s*)*$/i;
 /** Note types that hold prose. An id marker would break data such as JSON or a drawing. */
 const PROSE_TYPES = new Set([
   "",
@@ -51,6 +60,11 @@ const PROSE_TYPES = new Set([
   "text/plain",
   "text/x-org",
 ]);
+
+/** `text` with every match of `HIDDEN` that `hides` accepts turned into x's of the same length. */
+function blank(text: string, hides: (hidden: string) => boolean = () => true): string {
+  return text.replace(HIDDEN, (hidden) => (hides(hidden) ? "x".repeat(hidden.length) : hidden));
+}
 
 /** FNV-1a (32-bit), in base 36. */
 function hash(input: string): string {
@@ -78,6 +92,81 @@ function splitMarker(line: string): { content: string; id?: string } {
   return { content: line.replace(MARKER, ""), id: first?.[1] };
 }
 
+/**
+ * What of each line, without its marker, can hold a card: the line with comments and <pre> blanked
+ * out, cut where one opens that ends on a later line. Null for a line of code, a comment or a
+ * heading. A line that already has a marker, outside a fence, is returned whole if it would
+ * otherwise lose a card.
+ */
+function readableLines(lines: string[], type: string): (string | null)[] {
+  const markdown = type === "text/markdown" || type === "text/x-markdown";
+  let heading: RegExp | undefined;
+  if (markdown) heading = /^ {0,3}#{1,6}(?:\s|$)/;
+  else if (type === "" || type === "text/vnd.tiddlywiki") heading = /^\s*!/;
+  else if (type === "text/x-org") heading = /^\*+\s/;
+  const contents = lines.map((line) => splitMarker(line).content);
+  const closedAfter = (i: number, end: string) => contents.slice(i + 1).some((line) => line.includes(end));
+  let closer = ""; // ends the open comment, <pre> or $$$ block
+  let fence = ""; // the open code fence
+  let plainFence = false; // a marker inside ``` or ~~~ is a quoted example
+  let inList = false;
+  let codeCanStart = true; // Markdown indented code cannot interrupt a paragraph
+
+  const read = (content: string, i: number): string | null => {
+    let from = 0;
+    if (closer) {
+      const at = content.indexOf(closer);
+      if (at < 0) return null;
+      from = at + closer.length;
+      closer = "";
+    } else if (fence) {
+      const end = content.trim();
+      if (end.startsWith(fence) && end === end[0]!.repeat(end.length)) fence = "";
+      return null;
+    } else {
+      fence = FENCE.exec(content)?.[1] ?? "";
+      if (fence) return null;
+      if (content.startsWith("$$$") && closedAfter(i, "$$$")) {
+        closer = "$$$";
+        return null;
+      }
+      const blank = !content.trim();
+      const indented = /^(?: {4}|\t)/.test(content);
+      if (markdown) {
+        if (indented && codeCanStart && !inList && !blank) return null;
+        if (LIST_ITEM.test(content)) inList = true;
+        else if (codeCanStart && !indented && !blank) inList = false;
+        codeCanStart = blank;
+      }
+      if (heading?.test(content)) {
+        codeCanStart = true;
+        inList = false;
+        return null;
+      }
+    }
+    const rest = content.slice(from);
+    const shown = "x".repeat(from) + blank(rest, (hidden) => hidden.startsWith("<"));
+    // Searched with code and links blanked too: a "<!--" quoted there opens nothing.
+    const opened = /<!--|<pre\b/.exec("x".repeat(from) + blank(rest));
+    const end = opened?.[0] === "<!--" ? "-->" : "</pre>";
+    if (!opened || !closedAfter(i, end)) return shown;
+    closer = end;
+    return shown.slice(0, opened.index);
+  };
+
+  return lines.map((line, i) => {
+    const toggles = /^\s*(```|~~~)/.test(line);
+    if (toggles) plainFence = !plainFence;
+    const { content, id } = splitMarker(line);
+    const shown = read(content, i);
+    const lost =
+      !shown ||
+      clozeNumbers(shown).length < clozeNumbers(content).length ||
+      !(shown.startsWith(";") || INLINE.test(shown) || clozeNumbers(shown).length);
+    return id && lost && !plainFence && !toggles ? content : shown;
+  });
+}
+
 function card(
   source: string,
   kind: ParsedCard["kind"],
@@ -103,33 +192,49 @@ export function parseCards(title: string, fields: Record<string, unknown>): Pars
 
   const cards: ParsedCard[] = [];
   const lines = text.split(/\r?\n/);
-  let inFence = false;
+  const readable = readableLines(lines, String(fields.type ?? ""));
   for (let i = 0; i < lines.length; i += 1) {
     const raw = lines[i] ?? "";
-    if (FENCE.test(raw)) {
-      inFence = !inFence;
-      continue;
-    }
-    if (inFence || !raw.trim()) continue;
-    const { content, id } = splitMarker(raw);
+    const shown = readable[i];
+    if (shown == null || !raw.trim()) continue;
+    const marked = splitMarker(raw);
+    const { id } = marked;
+    const content = marked.content.slice(0, shown.length);
 
     if (content.startsWith(";")) {
-      const answer: string[] = [];
+      const [term = "", ...sameLine] = content.split(ANSWER_BREAK);
+      const answer = sameLine.map((part) => part.slice(1).trim());
       let answerId: string | undefined;
-      while (lines[i + 1]?.startsWith(":")) {
-        i += 1;
+      const line = i;
+      let gap = false;
+      // The editor saves a blank line between the term and each answer.
+      for (let next = i + 1; next < lines.length; next += 1) {
+        const following = lines[next] ?? "";
+        if (ONLY_BREAKS.test(following)) {
+          gap = true;
+          continue;
+        }
+        if (!following.startsWith(":")) break;
+        // After a blank line, a reviewed cloze or `::` card on a ":" line stays its own card.
+        const part = splitMarker(following.slice(1));
+        const reviewed = part.id && (INLINE.test(part.content) || clozeNumbers(part.content).length);
+        if (gap && reviewed) break;
+        i = next;
         // An Anki import puts the marker after the last answer line.
-        const part = splitMarker(lines[i]!.slice(1));
         answer.push(part.content.trim());
         answerId ??= part.id;
       }
-      const question = content.slice(1).trim();
+      // The editor saves Shift+Enter as <br>, or as a backslash in Markdown.
+      const question = term
+        .slice(1)
+        .replace(/(?:<br\s*\/?>|(?<![\\\s])\\)\s*$/i, "")
+        .trim();
       if (question && answer.length)
-        cards.push(card(title, "definition", question, answer.join("\n\n"), i - answer.length, id ?? answerId));
+        cards.push(card(title, "definition", question, answer.join("\n\n"), line, id ?? answerId));
       continue;
     }
 
-    const numbers = clozeNumbers(content);
+    const numbers = clozeNumbers(shown);
     if (numbers.length) {
       for (const n of numbers) {
         cards.push({
@@ -141,8 +246,14 @@ export function parseCards(title: string, fields: Record<string, unknown>): Pars
       continue;
     }
 
-    const inline = INLINE.exec(content);
-    if (inline) cards.push(card(title, "inline", inline[1]!.trim(), inline[2]!.trim(), i, id));
+    // A reviewed card keeps a `::` that is in code.
+    const inline = INLINE.exec(blank(shown)) ?? (id ? INLINE.exec(shown) : null);
+    if (inline) {
+      // Matched on the blanked line, read from the real one: both are the same length.
+      const question = content.slice(0, inline[1]!.length).trim();
+      const answer = content.slice(-inline[2]!.length).trim();
+      cards.push(card(title, "inline", question, answer, i, id));
+    }
   }
   return cards;
 }
@@ -151,10 +262,14 @@ export function parseCards(title: string, fields: Record<string, unknown>): Pars
 export function withCardId(fields: Record<string, unknown>, target: ParsedCard, id: string): Record<string, unknown> {
   if (target.kind === "note") return { ...fields, [ID_FIELD]: id };
   const lines = String(fields.text ?? "").split(/\r?\n/);
-  const { content } = splitMarker(lines[target.line] ?? "");
+  const { content: whole } = splitMarker(lines[target.line] ?? "");
+  // A comment that goes on to later lines stays after the marker, which would otherwise close it.
+  const shown = readableLines(lines, String(fields.type ?? ""))[target.line];
+  const content = whole.slice(0, shown?.length ?? whole.length);
   const rowEnd = TABLE_ROW.test(content) ? content.search(ROW_END) : -1;
   const end = rowEnd < 0 ? content.search(LINE_END) : rowEnd;
-  lines[target.line] = `${content.slice(0, end).trimEnd()} <!--srs:${id}-->${content.slice(end)}`;
+  lines[target.line] =
+    `${content.slice(0, end).trimEnd()} <!--srs:${id}-->${content.slice(end)}${whole.slice(content.length)}`;
   return { ...fields, text: lines.join("\n") };
 }
 
