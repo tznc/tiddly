@@ -19,11 +19,9 @@ import {
 } from "./all-core";
 
 declare const $tw: {
-  Tiddler: new (...args: unknown[]) => unknown;
   syncer?: { tiddlerInfo?: Record<string, unknown> };
   wiki: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
-    addTiddler(tiddler: unknown): void;
     filterTiddlers(filter: string, widgetCtx?: unknown): string[];
   };
 };
@@ -45,14 +43,9 @@ function requireAllBridge(): AllBridge {
 
 type NoteBody = { text: string; type: string };
 
-/** Fetches a note's full body on demand and caches it back into the wiki store. */
-async function loadNoteBody(title: string): Promise<NoteBody> {
-  const bridge = requireAllBridge();
-  const fetched = await bridge.tw_get_tiddler(title);
-  const text = typeof fetched.text === "string" ? fetched.text : "";
-  const type = typeof fetched.type === "string" ? fetched.type : "text/vnd.tiddlywiki";
-  const existing = $tw.wiki.getTiddler(title);
-  $tw.wiki.addTiddler(new $tw.Tiddler({ title }, existing, fetched));
+function bodyOf(fields: AllTiddlerFields): NoteBody {
+  const text = typeof fields.text === "string" ? fields.text : "";
+  const type = typeof fields.type === "string" ? fields.type : "text/vnd.tiddlywiki";
   return { text, type };
 }
 
@@ -64,18 +57,23 @@ interface AllListRowProps {
 
 function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
   const [open, setOpen] = useState(false);
-  const [body, setBody] = useState<NoteBody | null>(null);
+  const [fetched, setFetched] = useState<NoteBody | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Never write the body back to the store: the syncer would save it over the file, and over unsaved words.
+  const stored = $tw.wiki.getTiddler(note.title);
+  const loaded = stored && typeof stored.fields.text === "string" && !("_is_skinny" in stored.fields);
+  const body = loaded ? bodyOf(stored.fields) : fetched;
+
   useEffect(() => {
-    if (!open || body) return;
+    if (!open || loaded) return;
     let cancelled = false;
     setLoading(true);
     setError(null);
-    loadNoteBody(note.title)
+    (async () => bodyOf(await requireAllBridge().tw_get_tiddler(note.title)))()
       .then((result) => {
-        if (!cancelled) setBody(result);
+        if (!cancelled) setFetched(result);
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof Error ? err.message : String(err));
@@ -86,7 +84,8 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
     return () => {
       cancelled = true;
     };
-  }, [open, body, note.title]);
+    // `stored` is replaced when the note changes, so a fetched body is read again.
+  }, [open, loaded, stored, note.title]);
 
   return (
     <Collapsible.Root open={open} onOpenChange={setOpen} className="rounded-md border border-border bg-card">
@@ -122,8 +121,8 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
             Open
           </Button>
         </div>
-        {loading ? <div className="text-xs text-muted-foreground">Loading…</div> : null}
-        {error ? (
+        {loading && !body ? <div className="text-xs text-muted-foreground">Loading…</div> : null}
+        {error && !loaded ? (
           <div className="rounded border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
             {error}
           </div>
