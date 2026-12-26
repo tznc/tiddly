@@ -15,6 +15,7 @@ import { flushSync } from "react-dom";
 
 import { Button } from "../components/ui/button";
 import { confirmInWiki } from "../lib/confirm";
+import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { TRASH_STORE_TITLE, TRASH_VIEW_TITLE, parseStore } from "../tiddly-trash/trash-core";
 import { CardToolbar } from "./card-toolbar";
 import { alignColumns, usePaneHeight } from "./column-scroll";
@@ -74,17 +75,18 @@ function writeNodeFields(title: string, changes: Partial<{ text: string; parent:
   if (changes.text !== undefined) fields.text = changes.text;
   if (changes.parent !== undefined) fields[TREE_PARENT_FIELD] = changes.parent;
   if (changes.order !== undefined) fields[TREE_ORDER_FIELD] = String(changes.order);
-  $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title, type: "text/vnd.tiddlywiki", ...fields }));
+  // The card keeps its type: a Markdown card read as wikitext would be damaged.
+  $tw.wiki.addTiddler(new $tw.Tiddler({ type: "text/vnd.tiddlywiki" }, prev, { title, ...fields }));
 }
 
-function createCard(rootTitle: string, placement: Placement, text = ""): string {
+function createCard(rootTitle: string, placement: Placement, text = "", type?: unknown): string {
   // Trash keeps one entry for each title, so a new card must not take the title of a card in there.
   const trashed = Object.keys(parseStore($tw.wiki.getTiddlerText(TRASH_STORE_TITLE, "")).items);
   const title = nextCardTitle(rootTitle, new Set([...$tw.wiki.filterTiddlers("[all[tiddlers]]"), ...trashed]));
   $tw.wiki.addTiddler(
     new $tw.Tiddler({
       title,
-      type: "text/vnd.tiddlywiki",
+      type: type ?? "text/vnd.tiddlywiki",
       text,
       [TREE_ROOT_FIELD]: rootTitle,
       [TREE_PARENT_FIELD]: placement.parent,
@@ -107,6 +109,8 @@ function deleteCardCascade(nodes: TreeNodeMap, title: string): void {
 
 /** Time for the pointer to cross other cards on its way to the toolbar, or to come back to it. */
 const HOVER_DELAY_MS = 200;
+/** A pause in typing this long saves the card. */
+const SAVE_DELAY_MS = 800;
 
 type Cursor = { start: number; end: number };
 type NewCard = { title: string; from: string };
@@ -200,17 +204,39 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     if (stored !== savedTextRef.current) {
       // The text also changed elsewhere, for example by a sync. Keep that version in a card below.
       const below = computeAddSiblingAfter(loadNodes(rootTitle), editingTitle);
-      if (below) createCard(rootTitle, below, stored);
+      if (below) createCard(rootTitle, below, stored, $tw.wiki.getTiddler(editingTitle)?.fields.type);
     }
     writeNodeFields(editingTitle, { text: draftRef.current });
     savedTextRef.current = draftRef.current;
   };
 
+  // Typed text must not wait for the editor to close: a reload, a wiki switch or a quit can come first.
+  const saveDraftRef = useRef(saveDraft);
+  saveDraftRef.current = saveDraft;
+  const saveTimerRef = useRef(0);
+  const saveLater = (): void => {
+    window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => saveDraftRef.current(), SAVE_DELAY_MS);
+  };
+  useEffect(() => {
+    const save = (): void => saveDraftRef.current();
+    window.addEventListener(SAVE_NOW_EVENT, save);
+    window.addEventListener("pagehide", save);
+    return () => {
+      window.removeEventListener(SAVE_NOW_EVENT, save);
+      window.removeEventListener("pagehide", save);
+      window.clearTimeout(saveTimerRef.current);
+      save();
+    };
+  }, []);
+
   /** The card made by the current edit, when it has no text and can go. */
   const unusedNewCard = (): NewCard | null => {
     const card = newCardRef.current;
     if (!card || card.title !== editingTitle) return null;
-    return draftRef.current.trim() || $tw.wiki.getTiddlerText(card.title, "").trim() ? null : card;
+    const stored = $tw.wiki.getTiddlerText(card.title, "");
+    // Text that this editor did not save came from elsewhere.
+    return draftRef.current.trim() || (stored !== savedTextRef.current && stored.trim()) ? null : card;
   };
 
   /** Runs when the text loses focus. The focus stays where it went, so the next keys do not reach the board. */
@@ -270,13 +296,22 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   };
 
   const deleteCard = async (title: string): Promise<void> => {
+    // Trash must get the text as typed, not as it was last saved.
+    saveDraft();
     const count = descendantsOf(nodes, title).length;
-    if (count > 0) {
-      const cards = `this card and its ${count} nested card${count === 1 ? "" : "s"}`;
+    // Without Trash there is no way back, so one card is asked about too.
+    const ask = count > 0 || !hasTrash();
+    if (ask) {
+      const nested = `this card and its ${count} nested card${count === 1 ? "" : "s"}`;
+      const cards = count === 0 ? "this card" : nested;
       const ok = await confirmInWiki(
         hasTrash()
           ? { title: `Move ${cards} to Trash?`, text: "You can restore them from Trash.", action: "Move to Trash" }
-          : { title: `Delete ${cards}?`, text: "This cannot be undone.", action: "Delete cards" },
+          : {
+              title: `Delete ${cards}?`,
+              text: "This cannot be undone.",
+              action: count ? "Delete cards" : "Delete card",
+            },
       );
       if (!ok) return;
     }
@@ -289,7 +324,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     select(fallback ?? current[title].parent);
     focusBoard();
     // The dialog gives the focus back to the delete button, which is now on the next card.
-    if (count > 0) setTimeout(focusBoard);
+    if (ask) setTimeout(focusBoard);
   };
 
   // The edited card keeps the toolbar, so passing over another card cannot take it away mid-edit.
@@ -389,6 +424,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     editorRef,
     cursorRef,
     draftRef,
+    saveLater,
   };
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
@@ -500,6 +536,7 @@ interface CardHandlers {
   editorRef: RefObject<HTMLTextAreaElement>;
   cursorRef: MutableRefObject<Cursor | null>;
   draftRef: MutableRefObject<string>;
+  saveLater: () => void;
 }
 
 interface ColumnProps {
@@ -601,6 +638,7 @@ const Card = memo(function Card({ title, text, selected, editing, dimmed, handle
           defaultValue={board().draftRef.current}
           onChange={(event) => {
             board().draftRef.current = event.target.value;
+            board().saveLater();
           }}
           onClick={(event) => event.stopPropagation()}
           onSelect={({ currentTarget }) => {
