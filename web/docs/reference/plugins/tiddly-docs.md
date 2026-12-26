@@ -20,6 +20,8 @@ Pass `tiddler` explicitly to both widgets. `<$tiddly-docs-preview tiddler="Repor
 
 A transclusion on a line of its own, such as `{{Results}}` or `{{Results||Summary}}`, separates sections. Inline transclusions stay in the surrounding text. Markdown, LaTeX, Typst and Org sections can pass through in source format. TiddlyWiki renders wikitext sections to HTML first.
 
+A note with task fields (`todo`, `priority`, `scheduled`, `deadline` or `closed`) gets one plain line with them above its text, also when another note transcludes it without a template. In Org notes, planning lines and `:LOGBOOK:` entries are exported as plain text. The notes and `.org` files do not change.
+
 ## Example
 
 ```text

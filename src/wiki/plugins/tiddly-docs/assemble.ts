@@ -1,5 +1,6 @@
 import type { DocRequest, DocSection } from "../../../lib/api";
 import { parseTwList } from "../shared-tags";
+import { orgTasksAsText, taskLine } from "./task-lines";
 
 /** The part of `$tw.wiki` that assembly needs. */
 export type DocWiki = {
@@ -121,7 +122,8 @@ const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
   const body = String(tiddler.fields.text ?? "");
   const format = sectionFormat(tiddler.fields.type);
   const pragmas = format === "html" ? leadingPragmas(body) : "";
-  return splitBlocks(body).flatMap((block): DocSection[] => {
+  const task = taskLine(tiddler.fields);
+  const sections = splitBlocks(body).flatMap((block): DocSection[] => {
     if (block.kind === "transclude") {
       if (block.template) return [renderWikitext(wiki, title, `{{${block.title}||${block.template}}}`)];
       if ([...path, title].includes(block.title)) {
@@ -130,13 +132,16 @@ const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
       return expand(wiki, block.title, [...path, title]);
     }
     if (format !== "html") {
-      const source = format === "markdown" ? writeBoards(wiki, title, block.text).trim() : block.text;
+      let source = block.text;
+      if (format === "markdown") source = writeBoards(wiki, title, source).trim();
+      if (format === "org") source = orgTasksAsText(source);
       return [{ title: null, format, source }];
     }
     if (block.text === pragmas) return [];
     const text = pragmas && !block.text.startsWith(pragmas) ? `${pragmas}\n${block.text}` : block.text;
     return [renderWikitext(wiki, title, text)];
   });
+  return task ? [{ title: null, format: "markdown", source: task }, ...sections] : sections;
 };
 
 /**
