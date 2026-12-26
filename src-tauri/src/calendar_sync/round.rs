@@ -6,7 +6,7 @@ use chrono::{DateTime, Duration, Utc};
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
-use super::event::{is_title_for, merge, note_title, EventData, MARK, SOURCE, UID};
+use super::event::{is_title_for, merge, note_title, EventData, MARK, SOURCE, STAMP, UID};
 use super::push;
 use super::sides::*;
 use super::store::{self, Calendar, Link};
@@ -14,6 +14,8 @@ use crate::app_core::AppResult;
 
 /// Changes handled in one hold of the core lock.
 const STEP: usize = 50;
+/// Earlier versions of an event kept for drafts that are still open.
+const TRAIL: usize = 10;
 /// A round that would delete this many events, and more than half of them, asks first. A wiki
 /// folder that is not mounted looks the same as every note deleted.
 const MANY_DELETES: usize = 5;
@@ -99,7 +101,9 @@ pub(super) fn shelve(calendar: &Calendar, notes: &dyn Notes, links: &[Link]) -> 
                 continue;
             }
             let found = others.iter().position(|note| {
-                field(note, UID) == link.uid && (!exact || note.title == link.title)
+                let uid = note_uid(note);
+                (uid == link.uid || uid == link.trail.first_uid)
+                    && (!exact || note.title == link.title)
             });
             if let Some(index) = found {
                 linked.insert(link.remote_id.clone(), others.remove(index));
@@ -153,12 +157,16 @@ pub(super) fn absorb(
     } else {
         &remote.uid
     };
+    let mut trail = base.map(|link| link.trail.clone()).unwrap_or_default();
+    let stamp = digest(&[&serde_json::to_string(&data).map_err(|error| error.to_string())?]);
     let (title, given) = match note {
         None => {
             let title = free_title(calendar, notes, &data.title, uid);
             let mut fields = data.new_note(uid, &calendar.name);
             fields.insert(MARK.into(), mark(calendar));
+            fields.insert(STAMP.into(), stamp.clone());
             notes.save(&title, fields)?;
+            trail.stamp = stamp;
             (title, true)
         }
         Some(note) => {
@@ -180,8 +188,23 @@ pub(super) fn absorb(
                 true => note.title.clone(),
                 false => free_title(calendar, notes, &merged.title, uid),
             };
+            let before = field(note, STAMP).to_string();
+            if base.is_none() {
+                trail.first_uid = note_uid(note);
+            }
             if title != note.title || fields != note.fields {
+                fields.insert(STAMP.into(), stamp.clone());
                 notes.save(&title, fields)?;
+                let agreed = base.map_or(local, |link| link.base.clone());
+                trail
+                    .earlier
+                    .retain(|(old, _)| *old != before && *old != stamp);
+                trail.earlier.push((before, agreed));
+                let extra = trail.earlier.len().saturating_sub(TRAIL);
+                trail.earlier.drain(..extra);
+                trail.stamp = stamp;
+            } else {
+                trail.stamp = before;
             }
             if title != note.title {
                 notes.delete(&note.title)?;
@@ -200,8 +223,44 @@ pub(super) fn absorb(
         title,
         etag: remote.etag,
         base: data,
+        trail,
     };
     store::put_link(connection, calendar.id, &link)
+}
+
+/// Joins each saved draft that was opened before sync last wrote its note with what sync wrote.
+/// Without this, the draft's old values would count as the user's edits.
+pub(super) fn refresh_old_copies(
+    calendar: &Calendar,
+    notes: &mut dyn Notes,
+    connection: &Connection,
+) -> AppResult<()> {
+    let links = store::links(connection, calendar.id)?;
+    let shelf = shelve(calendar, notes, &links);
+    for link in &links {
+        let Some(note) = shelf.linked.get(&link.remote_id) else {
+            continue;
+        };
+        let stamp = field(note, STAMP);
+        let mut earlier = link.trail.earlier.iter().rev();
+        let opened_on =
+            earlier.find(|(earlier, _)| earlier == stamp && *earlier != link.trail.stamp);
+        let (Some((_, opened_on)), Some(local)) = (opened_on, local_event(note, Some(link))) else {
+            continue;
+        };
+        // The title is not a value of the note: it is where the note is.
+        let opened_on = EventData {
+            title: link.base.title.clone(),
+            ..opened_on.clone()
+        };
+        let mut fields = note.fields.clone();
+        merge(&opened_on, &local, &link.base).write_to(&mut fields);
+        fields.insert(UID.into(), link.uid.clone());
+        fields.insert(MARK.into(), mark(calendar));
+        fields.insert(STAMP.into(), link.trail.stamp.clone());
+        notes.save(&note.title, fields)?;
+    }
+    Ok(())
 }
 
 fn pull_one(
@@ -344,6 +403,7 @@ pub(crate) fn run_round(
     }
     let mut gone = 0;
     local.step(&mut |notes, connection| {
+        refresh_old_copies(calendar, notes, connection)?;
         follow_moves(calendar, connection, &mut changes)?;
         let shelf = shelve(calendar, notes, &store::links(connection, calendar.id)?);
         // An event whose note is gone too is already deleted on both sides.
