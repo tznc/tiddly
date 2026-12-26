@@ -296,7 +296,7 @@ export interface TauriBridge {
   pick_bibliography_files: () => Promise<string[]>;
   /** Opens an `https://` URL in the system browser. */
   calendar_open_url: (url: string) => Promise<void>;
-  /** Opens a web page in the system browser (a new tab on the web). */
+  /** Opens a web or mail link outside the app (in a new tab on the web). */
   open_external: (url: string) => Promise<void>;
   /** False on tiddly.app, where a page cannot show another website. */
   has_browser: boolean;
