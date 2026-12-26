@@ -116,6 +116,21 @@ impl From<String> for RoundError {
     }
 }
 
+impl From<RemoteError> for String {
+    fn from(error: RemoteError) -> Self {
+        match RoundError::from(error) {
+            RoundError::Failed(message) => message,
+            _ => "Sign in to this account again.".into(),
+        }
+    }
+}
+
+impl From<String> for RemoteError {
+    fn from(message: String) -> Self {
+        Self::Failed(message)
+    }
+}
+
 impl From<RemoteError> for RoundError {
     fn from(error: RemoteError) -> Self {
         match error {

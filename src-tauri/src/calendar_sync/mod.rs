@@ -5,6 +5,7 @@
 
 mod api;
 mod caldav;
+mod connect;
 mod event;
 mod google;
 mod ics_edit;
@@ -25,6 +26,8 @@ mod zone;
 mod api_tests;
 #[cfg(test)]
 mod caldav_tests;
+#[cfg(test)]
+mod connect_tests;
 #[cfg(test)]
 mod event_tests;
 #[cfg(test)]
