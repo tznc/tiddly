@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { loadDueCards, saveReview } from "./wiki-cards";
+import { countDeckCards, loadDueCards, saveReview } from "./wiki-cards";
 
 type Fields = Record<string, unknown>;
 
@@ -57,5 +57,32 @@ describe("wiki-cards: grading a card whose note changed after the queue was load
     const before = structuredClone([...notes]);
     expect(saveReview(item!, "good", NOW)).toBe(false);
     expect([...notes]).toEqual(before);
+  });
+});
+
+describe("wiki-cards: reading the text of notes", () => {
+  it("reads a note again only after TiddlyWiki replaces its changed fields", () => {
+    const reads = new Set<string>();
+    const writeCounted = (title: string, text: string) =>
+      notes.set(title, {
+        title,
+        get text() {
+          reads.add(title);
+          return text;
+        },
+      });
+    writeCounted("Trip", "Hotel :: Ritz");
+    writeCounted("Diary", "No cards here");
+    expect(loadDueCards(NOW)).toHaveLength(1);
+    expect([...reads]).toEqual(["Trip", "Diary"]);
+
+    reads.clear();
+    expect(loadDueCards(NOW)).toHaveLength(1);
+    expect(countDeckCards("[all[tiddlers]]")).toEqual({ cards: 1, notes: 1 });
+    expect([...reads]).toEqual([]);
+
+    writeCounted("Diary", "Flight :: Friday");
+    expect(loadDueCards(NOW)).toHaveLength(2);
+    expect([...reads]).toEqual(["Diary"]);
   });
 });

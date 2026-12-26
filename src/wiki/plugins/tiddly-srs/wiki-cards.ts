@@ -2,6 +2,7 @@
 import { durableIdFor, newCardId, parseCards, withCardId } from "./cards";
 import {
   buildQueue,
+  cardsIn,
   DECK_TAG,
   deckSourceTitles,
   deckTitleForName,
@@ -59,7 +60,7 @@ export function loadDueCards(now = new Date(), filter?: string): QueueItem[] {
 /** How many cards and notes a filter would put in a deck (for the new-deck form). */
 export function countDeckCards(filter: string): { cards: number; notes: number } {
   const titles = sourceTitles(filter);
-  const withCards = titles.map((title) => parseCards(title, fieldsOf(title)).length).filter(Boolean);
+  const withCards = titles.map((title) => cardsIn(title, fieldsOf(title)).length).filter(Boolean);
   return { cards: withCards.reduce((a, b) => a + b, 0), notes: withCards.length };
 }
 

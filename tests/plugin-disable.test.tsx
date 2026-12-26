@@ -1,5 +1,5 @@
 import { render, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../src/App";
 import { TestWiki } from "./test-utils";
 
@@ -8,6 +8,7 @@ type BootedTw = {
     addTiddler: (fields: Record<string, string>) => void;
     getTiddler: (title: string) => { fields: Record<string, unknown> } | undefined;
     isShadowTiddler: (title: string) => boolean;
+    filterTiddlers: (filter: string) => string[];
   };
   modules: { titles: Record<string, unknown> };
 };
@@ -51,6 +52,27 @@ describe("disabled first-party plugins", () => {
     expect(iframeQueries.queryByText("Home", { selector: "button *" })).toBeNull();
     const tw = twOf(iframeWin);
     expect(tw.modules.titles["$:/plugins/tiddly-editor/widgets"]).toBeUndefined();
+  });
+
+  it.each([
+    ["off", ["$:/plugins/tiddly-srs"], false],
+    ["on", [], true],
+  ])("counts due cards for the sidebar only while Review is shown: %s", async (_name, disabled, counts) => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeWin, iframeQueries } = await wiki.open({
+      search: `?disabledPlugins=${encodeURIComponent(JSON.stringify(disabled))}`,
+    });
+    await iframeQueries.findByText("All", { selector: "button *" });
+    const tw = twOf(iframeWin);
+    const filters = vi.spyOn(tw.wiki, "filterTiddlers");
+
+    tw.wiki.addTiddler({ title: "$:/StoryList", list: "Trip" });
+    tw.wiki.addTiddler({ title: "Trip", text: "Hotel :: Ritz" });
+
+    const sidebarRender = "[list[$:/StoryList]]";
+    await waitFor(() => expect(filters).toHaveBeenCalledWith(sidebarRender));
+    expect(filters.mock.calls.some(([filter]) => filter.startsWith("[prefix[$:/srs/"))).toBe(counts);
   });
 
   it("registers every plugin and shows every entry when none are disabled", async () => {

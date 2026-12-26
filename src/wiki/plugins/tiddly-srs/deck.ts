@@ -14,6 +14,16 @@ export interface SourceTiddler {
   fields: Record<string, unknown>;
 }
 
+// TiddlyWiki replaces a tiddler's fields when it changes, so the same object holds the same cards.
+const parsed = new WeakMap<object, ParsedCard[]>();
+
+/** `parseCards`, run once for each version of a tiddler. */
+export function cardsIn(title: string, fields: Record<string, unknown>): ParsedCard[] {
+  let cards = parsed.get(fields);
+  if (!cards) parsed.set(fields, (cards = parseCards(title, fields)));
+  return cards;
+}
+
 export function buildQueue(
   tiddlers: SourceTiddler[],
   stateFields: Record<string, unknown>[],
@@ -27,7 +37,7 @@ export function buildQueue(
   }
   const items: QueueItem[] = [];
   for (const { title, fields } of tiddlers) {
-    for (const card of parseCards(title, fields)) {
+    for (const card of cardsIn(title, fields)) {
       items.push({ cardId: card.id, source: title, card, state: saved.get(card.id) ?? newCardState(now) });
     }
   }
