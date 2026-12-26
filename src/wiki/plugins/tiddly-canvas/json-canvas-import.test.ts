@@ -7,7 +7,10 @@ const canvasFile = (nodes: unknown[], edges: unknown[] = []): string => JSON.str
 
 const fileNode = (id: string, file: string, x = 0, y = 0) => ({ id, type: "file", file, x, y, width: 250, height: 60 });
 
-const noWiki = { getText: async (): Promise<string | undefined> => undefined };
+const noWiki = {
+  getText: async (): Promise<string | undefined> => undefined,
+  getType: async (): Promise<string | undefined> => undefined,
+};
 
 describe("importJsonCanvas", () => {
   it("creates a canvas tiddler placing file nodes by note name", async () => {
@@ -41,7 +44,7 @@ describe("importJsonCanvas", () => {
   });
 
   it("does not reuse the title of an existing tiddler for a text node", async () => {
-    const wiki = { getText: async (title: string) => (title === "Idea" ? "old" : undefined) };
+    const wiki = { ...noWiki, getText: async (title: string) => (title === "Idea" ? "old" : undefined) };
     const result = await importJsonCanvas(
       canvasFile([{ id: "t", type: "text", text: "Idea", x: 0, y: 0 }]),
       "Map",
@@ -60,7 +63,7 @@ describe("importJsonCanvas", () => {
   });
 
   it("writes edges as canvas links into the source tiddler", async () => {
-    const wiki = { getText: async (title: string) => (title === "A" ? "Body of A." : undefined) };
+    const wiki = { ...noWiki, getText: async (title: string) => (title === "A" ? "Body of A." : undefined) };
     const result = await importJsonCanvas(
       canvasFile(
         [fileNode("a", "A.md"), fileNode("b", "B.md"), { id: "t", type: "text", text: "C", x: 0, y: 0 }],
@@ -143,6 +146,30 @@ describe("importJsonCanvas", () => {
     expect(result.tiddlers.map((t) => t.title)).toEqual(["Plan (2)", "Plan (3)", "Plan (4)"]);
     const cards = Object.keys(parseLayout(result.canvas.text) ?? {});
     expect(cards).toEqual(["Plan (2)", "Plan (3)", "Plan (4)", "Plan (5)"]);
+  });
+
+  it("skips edges from drawings, and edges to titles that a link cannot hold", async () => {
+    const wiki = {
+      getText: async (title: string) => ({ Sketch: "{}", A: "Body of A." })[title],
+      getType: async (title: string) => (title === "Sketch" ? "application/vnd.excalidraw+json" : undefined),
+    };
+    const result = await importJsonCanvas(
+      canvasFile(
+        [
+          fileNode("s", "Sketch"),
+          fileNode("a", "A.md"),
+          { id: "l", type: "link", url: "u]]<$button>x</$button>", x: 0, y: 0 },
+        ],
+        [
+          { id: "e1", fromNode: "s", toNode: "a" },
+          { id: "e2", fromNode: "a", toNode: "l" },
+        ],
+      ),
+      "Map",
+      wiki,
+    );
+    expect(result.tiddlers.map((t) => t.title)).toEqual(["u]]<$button>x</$button>"]);
+    expect(result.skipped.edges).toBe(2);
   });
 
   it("rejects files that are not JSON Canvas", async () => {

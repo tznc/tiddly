@@ -32,7 +32,7 @@ const bridge = (overrides: Record<string, unknown> = {}) => {
     collab_add_accepted: vi.fn(async () => ({ added: 0, changed: [] })),
     collab_remove_member: vi.fn(async () => {}),
     sync_safety_number: vi.fn(async () => "12345 67890 12345 67890 12345 67890 12345 67890 12345 67890 12345 67890"),
-    sync_confirm_identity: vi.fn(async () => {}),
+    sync_confirm_identity: vi.fn(async () => null),
     ...overrides,
   };
   (window as BridgeHost).__TW_TAURI_BRIDGE__ = b;
@@ -62,6 +62,12 @@ describe("tiddly-collab share dialog", () => {
     const me = screen.getByText("Olive Owner").closest("li")!;
     expect(within(me).getByText("Owner")).toBeTruthy();
     expect(within(me).getByText("You")).toBeTruthy();
+  });
+
+  it("says who may edit and who may only read", async () => {
+    bridge();
+    await open();
+    expect(screen.getByText(/Editors can change it and viewers can only read it/)).toBeTruthy();
   });
 
   it("lets the owner invite by email with a role and cancel an open invite", async () => {
@@ -104,7 +110,31 @@ describe("tiddly-collab share dialog", () => {
     await user.click(within(gina).getByRole("button", { name: "Safety number" }));
     expect(await screen.findByText(/12345 67890 12345/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Mark as verified" }));
-    expect(b.sync_confirm_identity).toHaveBeenCalledWith("u-gina");
+    expect(b.sync_confirm_identity).toHaveBeenCalledWith(
+      "u-gina",
+      "12345 67890 12345 67890 12345 67890 12345 67890 12345 67890 12345 67890",
+    );
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Mark as verified" })).toBeNull());
+  });
+
+  it("shows the new number instead of verifying one that changed", async () => {
+    const b = bridge({
+      sync_safety_number: vi.fn(async () => "11111 22222 33333"),
+      sync_confirm_identity: vi.fn(async (_userId: string, shown: string) =>
+        shown === "44444 55555 66666" ? null : "44444 55555 66666",
+      ),
+    });
+    const user = await open();
+    const gina = screen.getByText("Gina Google").closest("li")!;
+    await user.click(within(gina).getByRole("button", { name: "Safety number" }));
+    await screen.findByText("11111 22222 33333");
+    await user.click(screen.getByRole("button", { name: "Mark as verified" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/changed since you opened it/);
+    expect(screen.getByText("44444 55555 66666")).toBeTruthy();
+    expect(screen.queryByText("11111 22222 33333")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Mark as verified" }));
+    expect(b.sync_confirm_identity).toHaveBeenLastCalledWith("u-gina", "44444 55555 66666");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Mark as verified" })).toBeNull());
   });
 
   it("gives other members no invite form or remove buttons", async () => {
@@ -157,6 +187,7 @@ describe("tiddly-collab share dialog", () => {
       })),
       sync_confirm_identity: vi.fn(async () => {
         verified = true;
+        return null;
       }),
     });
     const user = await open();
@@ -165,7 +196,10 @@ describe("tiddly-collab share dialog", () => {
     expect(await screen.findByText(/Compare this number with sam@example.com/)).toBeTruthy();
     await screen.findByText(/12345 67890 12345/);
     await user.click(screen.getByRole("button", { name: "Mark as verified" }));
-    expect(b.sync_confirm_identity).toHaveBeenCalledWith("u-sam");
+    expect(b.sync_confirm_identity).toHaveBeenCalledWith(
+      "u-sam",
+      "12345 67890 12345 67890 12345 67890 12345 67890 12345 67890 12345 67890",
+    );
     await waitFor(() => expect(b.collab_add_accepted).toHaveBeenCalledTimes(2));
     expect(screen.queryByText(/Not shared/)).toBeNull();
   });
