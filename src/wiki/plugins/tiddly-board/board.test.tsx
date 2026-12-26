@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRequire } from "node:module";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,7 +12,10 @@ type Fields = Record<string, unknown>;
 type Tw = {
   boot: { argv: string[]; boot(done: () => void): void };
   Tiddler: new (...parts: unknown[]) => unknown;
-  wiki: BoardWiki & { addTiddler(fields: unknown): void; deleteTiddler(title: string): void };
+  wiki: BoardWiki & {
+    addTiddler(fields: unknown): void;
+    deleteTiddler(title: string): void;
+  };
 };
 
 let tw: Tw;
@@ -44,7 +47,7 @@ const cards = (name: string) =>
     .map((card) => card.getAttribute("aria-label"));
 const pick = async (user: ReturnType<typeof userEvent.setup>, menu: string, item: string) => {
   await user.click(screen.getByRole("button", { name: menu }));
-  await user.click(await screen.findByRole("button", { name: item }));
+  await user.click(await screen.findByRole("menuitem", { name: item }));
 };
 
 const focused = () => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent;
@@ -101,7 +104,10 @@ describe("BoardView", () => {
     const user = await open();
     await pick(user, "Card actions for Call Ana", "Move to Doing");
     const undo = await screen.findByRole("button", { name: "Undo" });
-    await add({ ...tw.wiki.getTiddler("Plan")!.fields, text: `${text()}* [[Theirs]]\n` });
+    await add({
+      ...tw.wiki.getTiddler("Plan")!.fields,
+      text: `${text()}* [[Theirs]]\n`,
+    });
     await waitFor(() => expect((undo as HTMLButtonElement).disabled).toBe(true));
     expect(text()).toContain("Theirs");
   });
@@ -156,7 +162,11 @@ describe("BoardView", () => {
     await undo();
     expect(tw.wiki.tiddlerExists("Linked")).toBe(true);
     await addNew("Being edited");
-    await add({ title: "Draft of 'Being edited'", "draft.of": "Being edited", "draft.title": "Being edited" });
+    await add({
+      title: "Draft of 'Being edited'",
+      "draft.of": "Being edited",
+      "draft.title": "Being edited",
+    });
     await undo();
     expect(tw.wiki.tiddlerExists("Being edited")).toBe(true);
   });
@@ -224,5 +234,95 @@ describe("BoardView", () => {
       await user.click(dialog.getByRole("button", { name: "Cancel" }));
       await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     }
+  });
+
+  const field = () => screen.getByRole("textbox", { name: "Column name" }) as HTMLInputElement;
+
+  it.each([{ isComposing: true }, { keyCode: 229 }])("leaves Enter and Escape to an input method: %o", async (ime) => {
+    const user = await open();
+    await user.click(screen.getByRole("button", { name: "Add column" }));
+    await user.type(field(), "にほ");
+    fireEvent.keyDown(field(), { key: "Enter", ...ime });
+    fireEvent.keyDown(field(), { key: "Escape", ...ime });
+    expect(field().value).toBe("にほ");
+    expect(text()).toBe(START);
+    await user.keyboard("ん{Enter}");
+    await screen.findByRole("region", { name: "にほん" });
+  });
+
+  it("refuses the name of another column, says why and keeps what was typed", async () => {
+    const user = await open();
+    const said = "Another column is already called “Done”.";
+    await pick(user, "Column actions for Todo", "Rename");
+    await user.clear(field());
+    await user.type(field(), " Done {Enter}");
+    expect(screen.getByRole("alert").textContent).toBe(said);
+    expect(field().getAttribute("aria-invalid")).toBe("true");
+    await user.tab();
+    expect(field().value).toBe(" Done ");
+    expect(text()).toBe(START);
+    await user.type(field(), "!");
+    expect(screen.queryByRole("alert")).toBeNull();
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Add column" }));
+    await user.type(field(), "Done{Enter}");
+    expect(screen.getByRole("alert").textContent).toBe(said);
+    expect(text()).toBe(START);
+  });
+
+  it("moves a card to either of two same-named columns, and lets one keep its name", async () => {
+    const errors = vi.spyOn(console, "error");
+    const source = "! Todo\n* [[Buy paint]]\n\n! Done\n\n! Done\n";
+    const user = await open(source);
+    for (const [at, moved] of [
+      [0, "! Todo\n\n! Done\n* [[Buy paint]]\n\n! Done\n"],
+      [1, "! Todo\n\n! Done\n\n! Done\n* [[Buy paint]]\n"],
+    ] as const) {
+      await user.click(screen.getByRole("button", { name: "Card actions for Buy paint" }));
+      await user.click((await screen.findAllByRole("menuitem", { name: "Move to Done" }))[at]);
+      await waitFor(() => expect(text()).toBe(moved));
+      await user.click(screen.getByRole("button", { name: "Undo" }));
+      expect(text()).toBe(source);
+    }
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
+    await user.click(screen.getAllByRole("button", { name: "Column actions for Done" })[0]);
+    await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("walks a menu with the arrow keys, with the destructive entry set apart at the end", async () => {
+    const user = await open();
+    screen.getByRole("button", { name: "Column actions for Doing" }).focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(focused()).toBe("Rename"));
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    expect(focused()).toBe("Move right");
+    await user.keyboard("{ArrowDown}");
+    const last = document.activeElement!;
+    expect(last.textContent).toBe("Delete column");
+    expect(last.className).toContain("text-destructive");
+    expect(last.previousElementSibling?.getAttribute("role")).toBe("separator");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(focused()).toBe("Column actions for Doing"));
+  });
+
+  it("keeps the focus on the moved column's menu, where Ctrl+Z works at once", async () => {
+    const user = await open();
+    await pick(user, "Column actions for Doing", "Move left");
+    await waitFor(() => expect(focused()).toBe("Column actions for Doing"));
+    expect(text().startsWith("! Doing")).toBe(true);
+    await user.keyboard("{Control>}z{/Control}");
+    await waitFor(() => expect(text()).toBe(START));
+  });
+
+  it("says what to do on a board without columns", async () => {
+    const user = await open("");
+    const line = "No columns yet. Add a column, then add notes to it as cards.";
+    expect(screen.getByText(line)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Add column" }));
+    await user.type(field(), "Todo{Enter}");
+    await waitFor(() => expect(screen.queryByText(line)).toBeNull());
   });
 });

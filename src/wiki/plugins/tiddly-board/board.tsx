@@ -1,9 +1,26 @@
 import { Ellipsis, Plus, Undo2 } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
+import { flushSync } from "react-dom";
 
 import { Button } from "../components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu";
 import { Input } from "../components/ui/input";
-import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { confirmInWiki } from "../lib/confirm";
 import { cn } from "../lib/utils";
 import { AddCard } from "./add-card";
@@ -92,52 +109,97 @@ function BoardText({ text, type, render }: BoardTextProps): ReactElement | null 
   return text ? <div className="break-words px-1 text-xs text-muted-foreground" ref={ref} /> : null;
 }
 
+/** A menu whose last entry, the destructive one, is set apart. */
 function Menu({ label, items }: { label: string; items: [name: string, run: () => void][] }): ReactElement {
-  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const picked = useRef<(() => void) | null>(null);
   return (
-    <Popover onOpenChange={setOpen} open={open}>
-      <PopoverTrigger asChild>
-        <Button aria-label={label} size="icon" type="button" variant="ghost">
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button aria-label={label} ref={trigger} size="icon" type="button" variant="ghost">
           <Ellipsis aria-hidden />
         </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="max-h-72 w-48 overflow-y-auto p-1">
-        {items.map(([name, run]) => (
-          <Button
-            className="w-full justify-start break-words px-2 py-1 text-left text-xs"
-            key={name}
-            onClick={() => {
-              setOpen(false);
-              run();
-            }}
-            type="button"
-            variant="ghost"
-          >
-            {name}
-          </Button>
-        ))}
-      </PopoverContent>
-    </Popover>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        className="w-48"
+        collisionPadding={8}
+        // The entry runs after the menu has closed, so the menu cannot take the focus back from
+        // the field or dialog that the entry opens.
+        onCloseAutoFocus={(event) => {
+          const run = picked.current;
+          picked.current = null;
+          if (!run) return;
+          event.preventDefault();
+          trigger.current?.focus();
+          flushSync(run);
+        }}
+      >
+        {items.map(([name, run], index) => {
+          const last = index === items.length - 1;
+          return (
+            // Two columns of a hand-written board can have the same name.
+            <Fragment key={index}>
+              {last && index > 0 && <DropdownMenuPrimitive.Separator className="-mx-1 my-1 h-px bg-border" />}
+              <DropdownMenuItem
+                className={cn("break-words text-xs", last && "text-destructive focus:text-destructive")}
+                onSelect={() => (picked.current = run)}
+              >
+                {name}
+              </DropdownMenuItem>
+            </Fragment>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
-function ColumnName({ value, onDone }: { value: string; onDone: (name: string | null) => void }): ReactElement {
+interface ColumnNameProps {
+  value: string;
+  /** The names of the other columns. */
+  others: string[];
+  onDone: (name: string | null) => void;
+}
+
+function ColumnName({ value, others, onDone }: ColumnNameProps): ReactElement {
   const [name, setName] = useState(value);
+  const [problem, setProblem] = useState("");
+  const id = useId();
+  const save = () => {
+    const typed = name.replace(/\s+/g, " ").trim();
+    if (typed === value || !others.includes(typed)) onDone(name);
+    else setProblem(`Another column is already called “${typed}”.`);
+  };
   return (
-    <Input
-      aria-label="Column name"
-      autoFocus
-      className="h-7 text-xs"
-      onBlur={() => onDone(name)}
-      onChange={(event) => setName(event.target.value)}
-      onFocus={(event) => event.target.select()}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") onDone(name);
-        if (event.key === "Escape") onDone(null);
-      }}
-      placeholder="Column name"
-      value={name}
-    />
+    <div className="min-w-0 flex-1">
+      <Input
+        aria-describedby={problem ? id : undefined}
+        aria-invalid={Boolean(problem)}
+        aria-label="Column name"
+        autoFocus
+        className="h-7 text-xs"
+        onBlur={save}
+        onChange={(event) => {
+          setName(event.target.value);
+          setProblem("");
+        }}
+        onFocus={(event) => event.target.select()}
+        onKeyDown={(event) => {
+          // These keys belong to an input method while it converts what was typed.
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+          if (event.key === "Enter") save();
+          if (event.key === "Escape") onDone(null);
+        }}
+        placeholder="Column name"
+        value={name}
+      />
+      {problem && (
+        <p className="px-1 pt-1 text-xs text-destructive" id={id} role="alert">
+          {problem}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -199,6 +261,13 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
     rescueFocus(() => null);
   };
 
+  const columnMenuButton = (index: number) =>
+    root.current?.querySelectorAll<HTMLElement>('[aria-label^="Column actions for "]')[index];
+  const shiftColumn = (column: BoardColumn, to: number) => {
+    edit((current) => moveColumn(current, column.key, to));
+    requestAnimationFrame(() => columnMenuButton(to)?.focus());
+  };
+
   const add = (column: BoardColumn, name: string): string | null => {
     const now = parseBoard(readSource(wiki, title));
     if (now.columns.some((entry) => entry.cards.some((card) => card.title === name))) {
@@ -248,10 +317,7 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
     const index = naming ? board.columns.findIndex((column) => column.key === naming) : board.columns.length;
     if (name !== null) edit((current) => (naming ? renameColumn(current, naming, name) : addColumn(current, name)));
     setNaming(null);
-    rescueFocus(() => {
-      const menus = root.current?.querySelectorAll<HTMLElement>('[aria-label^="Column actions for "]');
-      return menus?.[index] ?? addColumnButton.current;
-    });
+    rescueFocus(() => columnMenuButton(index) ?? addColumnButton.current);
   };
   const askToDelete = async (column: BoardColumn, index: number) => {
     const { cards, key, name, text: own } = column;
@@ -261,17 +327,19 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
       cards.some((card) => card.note) && `Text written under its ${cards.length > 1 ? "cards" : "card"} is deleted.`,
       own && "The text in this column is deleted.",
     ];
-    const question = { title: `Delete “${name}”?`, text: lost.filter(Boolean).join(" "), action: "Delete column" };
+    const question = {
+      title: `Delete “${name}”?`,
+      text: lost.filter(Boolean).join(" "),
+      action: "Delete column",
+    };
     if (await confirmInWiki(question)) editAndOfferUndo((current) => deleteColumn(current, key));
-    else rescueFocus(() => root.current?.querySelectorAll<HTMLElement>('[aria-label^="Column actions for "]')[index]);
+    else rescueFocus(() => columnMenuButton(index));
   };
   const columnMenu = (column: BoardColumn, index: number): [string, () => void][] => [
     ["Rename", () => setNaming(column.key)],
-    ...(index > 0
-      ? [["Move left", () => edit((current) => moveColumn(current, column.key, index - 1))] as [string, () => void]]
-      : []),
+    ...(index > 0 ? [["Move left", () => shiftColumn(column, index - 1)] as [string, () => void]] : []),
     ...(index < board.columns.length - 1
-      ? [["Move right", () => edit((current) => moveColumn(current, column.key, index + 1))] as [string, () => void]]
+      ? [["Move right", () => shiftColumn(column, index + 1)] as [string, () => void]]
       : []),
     [
       "Delete column",
@@ -282,6 +350,9 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
     ],
   ];
 
+  const otherNames = (column?: BoardColumn) =>
+    board.columns.filter((entry) => entry !== column).map((entry) => entry.name);
+
   // Dragging redraws the columns under the pointer only, so their contents are built once per change.
   const columns = useMemo(
     () =>
@@ -290,7 +361,10 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
         part: column.name.toLowerCase().replace(/\s+/g, "-"),
         name: column.name,
         droppable: true,
-        title: naming === column.key ? <ColumnName onDone={nameColumn} value={column.name} /> : undefined,
+        title:
+          naming === column.key ? (
+            <ColumnName onDone={nameColumn} others={otherNames(column)} value={column.name} />
+          ) : undefined,
         actions: <Menu items={columnMenu(column, index)} label={`Column actions for ${column.name}`} />,
         intro: <BoardText render={renderText} text={column.text} type={type} />,
         footer: <AddCard board={title} onAdd={(name) => add(column, name)} wiki={wiki} />,
@@ -332,13 +406,18 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
           Undo
         </Button>
       </div>
+      {!board.columns.length && (
+        <p className="px-1 text-xs text-muted-foreground">
+          No columns yet. Add a column, then add notes to it as cards.
+        </p>
+      )}
       <Kanban
         columns={columns}
         onMove={(card, column, index) => edit((current) => moveCard(current, card, column, index))}
       >
         <div className={cn("w-48 shrink-0", !board.columns.length && "w-64")}>
           {naming === "" ? (
-            <ColumnName onDone={nameColumn} value="" />
+            <ColumnName onDone={nameColumn} others={otherNames()} value="" />
           ) : (
             <Button
               className="w-full justify-start gap-1 px-2 py-1.5 text-xs"
