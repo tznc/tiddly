@@ -2,7 +2,7 @@ import { useRef, useEffect, useState, type FocusEvent, type KeyboardEvent, type 
 import type { TiptapEditorHTMLElement } from "@tiptap/core";
 
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
-import { followCanvasRename } from "../tiddly-canvas/canvas-wiki";
+import { followRename } from "../lib/follow-rename";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
@@ -145,7 +145,7 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
       return;
     }
     $tw.wiki.addTiddler(new $tw.Tiddler(existing, { title: newTitle }));
-    followCanvasRename(tiddlerTitle, newTitle);
+    followRename(tiddlerTitle, newTitle);
     if (tiddlerTitle !== newTitle) {
       $tw.wiki.deleteTiddler(tiddlerTitle);
     }

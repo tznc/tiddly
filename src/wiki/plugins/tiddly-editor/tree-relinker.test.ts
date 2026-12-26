@@ -80,4 +80,18 @@ describe("tree cards of a renamed note", () => {
     expect(pointers("Elsewhere")).toEqual(["Other", "Book/1"]);
     expect(parseStore(tw.wiki.getTiddlerText(TRASH_STORE_TITLE)).items.Gone.fields["tree-parent"]).toBe("Point");
   });
+
+  it("writes each card once when a rename from the title box or an outline line also runs the relinker", async () => {
+    const { followRename } = await import("../lib/follow-rename");
+    tree("Plan");
+    const writes = vi.spyOn(tw.wiki, "addTiddler");
+    followRename("Plan", "Roadmap");
+    relink(tw.wiki, "Plan", "Roadmap");
+
+    expect(writes.mock.calls.map(([card]) => (card as unknown as { fields: { title: string } }).fields.title)).toEqual([
+      "Plan/1",
+      "Plan/1.1",
+    ]);
+    writes.mockRestore();
+  });
 });
