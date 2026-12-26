@@ -47,6 +47,20 @@ describe("zettelkasten integration", () => {
     await waitFor(() => expect(openTitles(iframeDoc)).toEqual([title]));
   });
 
+  it.each([
+    ["Zettelkasten", "New Permanent"],
+    ["Home", "New Zettel"],
+  ])("types into the title of the note that %s's %s opens", async (page, label) => {
+    const { iframeDoc, iframeQueries, user } = await openWithZettel("Slip Note");
+
+    await user.click(await iframeQueries.findByText(page, { selector: "button *" }));
+    await user.click(await iframeQueries.findByRole("button", { name: label }));
+    await waitFor(() => expect(iframeDoc.activeElement?.className).toContain("tc-title"));
+    await user.keyboard("Typed words{Enter}");
+
+    await waitFor(async () => expect((await twGetTiddler("Typed words"))?.tags).toContain("Zettel"));
+  });
+
   it("opens the Zettelkasten view and captures a new fleeting note", async () => {
     render(<App />);
     wiki = new TestWiki();
