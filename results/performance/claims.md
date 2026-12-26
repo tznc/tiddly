@@ -6,16 +6,16 @@ Finding ids are area plus position in `results.json`.
 | Job | Findings | Files | Order |
 |---|---|---|---|
 | graph | core1 | src-tauri/src/graph.rs | #910 |
-| search-binary, then search-write (stacked) | core2 core5 core7 type4 core6 | rag.rs, lib.rs (save and import commands), bench.rs, web.rs | search-binary #925, search-write in work |
-| load-guard, then load-batch (stacked) | start1 start7 start3 start2 | template-src/tauri-syncadaptor.ts, Journal | load-guard #909, load-batch in work; meets #817 |
-| flashcards | type3 start4 refresh3 | template-src/tiddly-shell.tsx (reviewCount), tiddly-srs/wiki-cards.ts | batch 1; meets claude/srs-* |
-| lazy-files (on load-batch) | core9 | tauri-syncadaptor.ts, PDF and picture readers | later |
-| launch (on search-write) | start6 | app_core/mod.rs open_record_for_window | later; meets #812, #814 |
-| watcher (on #814) | core3 | app_core/sync.rs | later |
-| history-size | core4 | history.rs | later |
+| search-binary, then search-write (stacked) | core2 core5 core7 type4 core6 | rag.rs, lib.rs (save and import commands), bench.rs, web.rs | search-binary #925, search-write #1098 |
+| load-guard, then load-batch (stacked) | start1 start7 start3 start2 | template-src/tauri-syncadaptor.ts, Journal | load-guard #909, load-batch #1097; meets #817 |
+| flashcards | type3 start4 refresh3 | template-src/tiddly-shell.tsx (reviewCount), tiddly-srs/wiki-cards.ts | #1078; meets claude/srs-* |
+| lazy-files (on load-batch) | core9 | tauri-syncadaptor.ts, PDF and picture readers | in work |
+| launch (on search-write) | start6 | app_core/mod.rs open_record_for_window | in work; meets #812, #814 |
+| watcher (on #814) | core3 | app_core/sync.rs | in work |
+| history-size | core4 | history.rs | in work |
 | web-saves | core10 | web.rs, src/web/core-host.ts, wiki-storage.ts | later; meets claude/fix-web-pdf-saves |
 | autosave-delay, editor-serialise, citations | type2 refresh5 type1 type7 type8 | tiddly-editor/Editor.tsx, citation-picker.ts, citation-chips.ts | later |
-| source-editor | type5 | SourceNote.tid | later |
+| source-editor | type5 | SourceNote.tid | in work |
 | shell-scans (on flashcards) | type6 refresh4 | tiddly-shell.tsx (sidebar, river header, inspector) | later |
 | all-rows | refresh1 views1 views5 views6 | tiddly-all/all-view.tsx, index.ts | later; meets #837, #838 |
 | inbox | refresh2 views3 views4 | tiddly-inbox/index.ts | later |
