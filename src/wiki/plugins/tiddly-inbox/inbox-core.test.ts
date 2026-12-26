@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { AGENT_TASK_TAG } from "../tiddly-ai/orchestrator";
 import { CANVAS_TAG } from "../tiddly-canvas/canvas-core";
 import { REFERENCE_TAG } from "../tiddly-cite/config";
-import { listInboxTitles, type InboxWiki, whenLabel } from "./inbox-core";
+import { addedLabel, listInboxTitles, type InboxWiki, whenLabel } from "./inbox-core";
 
 const wikiOf = (tiddlers: Record<string, Record<string, unknown>>): InboxWiki => ({
   getTiddler: (title) => (tiddlers[title] ? { fields: tiddlers[title] } : undefined),
@@ -54,5 +54,18 @@ describe("whenLabel", () => {
 
   it("shows a value that is no date as it is", () => {
     expect(whenLabel("later", now)).toBe("later");
+  });
+});
+
+describe("addedLabel", () => {
+  const now = new Date(2026, 11, 31, 23, 0);
+
+  it.each([
+    [new Date(2026, 11, 31, 13, 7), /^Today, 1:07\sPM$/],
+    [new Date(2026, 11, 23, 9, 0), /^Dec 23, 2026$/],
+    [undefined, /^$/],
+    [new Date("junk"), /^$/],
+  ])("dates a note created %s", (created, label) => {
+    expect(addedLabel(created, now)).toMatch(label);
   });
 });

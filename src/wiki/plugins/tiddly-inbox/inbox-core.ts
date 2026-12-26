@@ -74,16 +74,16 @@ export function isInboxCandidate(wiki: InboxWiki, title: string, nowIso: string)
   return tags.includes(INBOX_LABEL);
 }
 
+const NEWEST_FIRST = "[all[tiddlers]!is[system]!has[draft.of]sort[title]!sort[created]]";
+
 export function listInboxTitles(wiki: InboxWiki): string[] {
   const nowIso = new Date().toISOString();
-  return wiki
-    .filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]")
-    .filter((title) => isInboxCandidate(wiki, title, nowIso));
+  return wiki.filterTiddlers(NEWEST_FIRST).filter((title) => isInboxCandidate(wiki, title, nowIso));
 }
 
 export function listSnoozedTitles(wiki: InboxWiki): string[] {
   const nowIso = new Date().toISOString();
-  return wiki.filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]").filter((title) => {
+  return wiki.filterTiddlers(NEWEST_FIRST).filter((title) => {
     if (isProtectedTitle(title)) return false;
     const tiddler = wiki.getTiddler(title);
     if (!tiddler) return false;
@@ -105,4 +105,11 @@ export function whenLabel(iso: string, now = new Date()): string {
       ? "tomorrow"
       : date.toLocaleDateString("en-US", { month: "short", day: "numeric", year });
   return `${day}, ${date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+}
+
+/** `Today, 1:07 PM` or `Dec 23, 2026`. Empty for a note with no valid `created` date. */
+export function addedLabel(created: unknown, now = new Date()): string {
+  if (!(created instanceof Date) || Number.isNaN(created.getTime())) return "";
+  if (created.toDateString() === now.toDateString()) return whenLabel(created.toISOString(), now).replace("t", "T");
+  return created.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }

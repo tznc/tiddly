@@ -309,4 +309,40 @@ describe("inbox integration", () => {
       }
     }
   });
+  it("lists the newest note first and dates each line", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeWin, iframeBody, iframeQueries, user } = await wiki.open();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    const later = new Date(Date.now() + 86_400_000).toISOString();
+    const add = (title: string, created?: string, extra = {}) =>
+      $tw.wiki.addTiddler({ title, text: "body", tag: "inbox", created, ...extra });
+    add("Apple", "20200105120000000");
+    add("Mango", $tw.utils.stringifyDate(new Date()));
+    add("Banana");
+    add("Old nap", "20200105120000000", { "inbox-snooze-until": later });
+    add("Zed nap", "20210105120000000", { "inbox-snooze-until": later });
+
+    await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
+    const lines = () =>
+      Array.from(iframeBody.querySelectorAll<HTMLElement>(".tiddly-inbox-manager li")).map((item) => [
+        item.dataset.tiddlyTitle,
+        item.querySelector(".tiddly-inbox-date")?.textContent ?? "",
+      ]);
+    await waitFor(() =>
+      expect(lines().filter(([title]) => ["Apple", "Mango", "Banana"].includes(title!))).toEqual([
+        ["Mango", expect.stringMatching(/^Today, /)],
+        ["Apple", "Jan 5, 2020"],
+        ["Banana", ""],
+      ]),
+    );
+
+    await user.click(iframeQueries.getByRole("tab", { name: "Snoozed" }));
+    await waitFor(() =>
+      expect(lines()).toEqual([
+        ["Zed nap", ""],
+        ["Old nap", ""],
+      ]),
+    );
+  });
 });

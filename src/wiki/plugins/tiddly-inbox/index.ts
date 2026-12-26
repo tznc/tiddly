@@ -59,6 +59,7 @@ import { stashNotes } from "../lib/stash-notes";
 import { tileButton, tileGroup, tileText } from "../lib/tile-dom";
 import { isProtectedTitle } from "../shared-utils";
 import {
+  addedLabel,
   effectiveInboxTags,
   listInboxTitles,
   listSnoozedTitles,
@@ -625,6 +626,13 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     preview.className = "tiddly-inbox-preview";
     preview.textContent = notePreview(tiddler.fields ?? {}).slice(0, 220) || "(No text)";
     toggle.append(name, " ", preview);
+    const added = tab === "inbox" ? addedLabel(tiddler.fields?.created) : "";
+    if (added) {
+      const date = document.createElement("span");
+      date.className = "tiddly-inbox-date";
+      date.textContent = added;
+      toggle.append(" ", date);
+    }
     if (tab === "snoozed") {
       const back = document.createElement("span");
       back.className = "tiddly-inbox-back";
