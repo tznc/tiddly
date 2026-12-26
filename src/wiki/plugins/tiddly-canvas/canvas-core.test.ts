@@ -171,6 +171,40 @@ describe("canvas links in a Markdown note", () => {
     );
   });
 
+  it("keep words that the rich editor put into a link's label", () => {
+    const typed = "Canvas links (Board): [Budget Decided: book the hall.](<#Budget>)";
+    const both = "Canvas links (Board): [Budget Decided: book the hall.](<#Budget>) [Venue](<#Venue>)";
+    expect(link(typed, "Board", "Venue")).toBe(both);
+    expect(renameCanvasLinks(typed, "Board", "Plan", md)).toBe(typed.replace("Board", "Plan"));
+    expect(renameLinkTargets(typed, "Budget", "Costs", md)).toBe(typed.replace("#Budget", "#Costs"));
+    expect(removeCanvasLink(typed, "Board", "Budget", md)).toBe("Decided: book the hall.");
+    expect(removeCanvasLink(both, "Board", "Budget", md)).toBe(
+      "Canvas links (Board): [Venue](<#Venue>)\n\nDecided: book the hall.",
+    );
+    expect(renameLinkTargets(both, "Venue", "Budget", md)).toBe(typed);
+    const own = "Canvas links (Board): [the **money**](<#Budget>)";
+    expect(removeCanvasLink(own, "Board", "Budget", md)).toBe("the **money**");
+  });
+
+  it("keep a canvas name that holds the text of an entity", () => {
+    for (const name of ["x &lt; y", "&gt;", "a\\<b"]) {
+      const text = link(link("Body", name, "T"), name, "U");
+      expect(readCanvasLinks(text, name)).toEqual(["T", "U"]);
+      expect(removeCanvasLink(removeCanvasLink(text, name, "T", md), name, "U", md)).toBe("Body");
+    }
+  });
+
+  it("do not read a link inside a label", () => {
+    const text = link(link("Body", "x", "a](#b)"), "x", "Z");
+    expect(readCanvasLinks(text, "x")).toEqual(["a](#b)", "Z"]);
+  });
+
+  it("are read after the rich editor joins spaces or writes [[ ]] without backslashes", () => {
+    const saved = "Canvas links (my board): [a b](#a%20%20b) [[[w]]](#%5B%5Bw%5D%5D)";
+    expect(readCanvasLinks(saved, "my  board")).toEqual(["a  b", "[[w]]"]);
+    expect(removeCanvasLink(saved, "my  board", "a  b", md)).toBe("Canvas links (my  board): [\\[\\[w\\]\\]](<#[[w]]>)");
+  });
+
   it("replace a block in the old HTML form at the next write", () => {
     const old = 'Body\n\n<div class="tiddly-canvas-links" data-canvas="Map">[[A]] [[B]]</div>';
     expect(readCanvasLinks(old, "Map")).toEqual(["A", "B"]);
@@ -179,6 +213,14 @@ describe("canvas links in a Markdown note", () => {
     expect(removeCanvasLink(removeCanvasLink(old, "Map", "A", md), "Map", "B", md)).toBe("Body");
     expect(renameCanvasLinks(old, "Map", "Plan", md)).toBe("Body\n\nCanvas links (Plan): [A](<#A>) [B](<#B>)");
     expect(renameLinkTargets(old, "A", "Z", md)).toBe("Body\n\nCanvas links (Map): [Z](<#Z>) [B](<#B>)");
+  });
+
+  it("stand on their own lines when they replace an old block inside a line", () => {
+    const old = 'See <div class="tiddly-canvas-links" data-canvas="Map">[[A]]</div> tail';
+    const text = link(old, "Map", "B");
+    expect(text).toBe("See\n\nCanvas links (Map): [A](<#A>) [B](<#B>)\n\ntail");
+    expect(readCanvasLinks(text, "Map")).toEqual(["A", "B"]);
+    expect(renameLinkTargets(old, "A", "Z", md)).toBe("See\n\nCanvas links (Map): [Z](<#Z>)\n\ntail");
   });
 
   it("are left out of a card's excerpt", () => {

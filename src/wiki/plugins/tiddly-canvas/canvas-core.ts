@@ -10,6 +10,8 @@
  *   <div class="tiddly-canvas-links" data-canvas="Thesis map">[[A]] [[B]]</div>
  * In a Markdown note the block is a paragraph, so that the note stays plain Markdown:
  *   Canvas links (Thesis map): [A](<#A>) [B](<#B>)
+ * The rich editor puts what is typed after the last link into its label, so a label other than the
+ * title is kept as written, and stays in the note as text when its link goes.
  */
 
 import { notePreview } from "../lib/snippet";
@@ -97,8 +99,7 @@ export const renameNode = (layout: Layout, from: string, to: string): Layout => 
 };
 
 /** A Markdown link to a note: `<#A b>` as it is written here, or `#A%20b` as the rich editor saves it. */
-const MARKDOWN_LINK = String.raw`\[(?:\\.|[^\]\\\n])*\]\((?:<#(?:\\.|[^>\\\n])*>|#(?:\\.|[^()\\\s])*)\)`;
-const TARGET_RE = /\]\((?:<#((?:\\.|[^>\\\n])*)>|#((?:\\.|[^()\\\s])*))\)/g;
+const MARKDOWN_LINK = String.raw`\[((?:\\.|\[\[[^\]\n]*\]\]|[^\]\\\n])*)\]\((?:<#((?:\\.|[^>\\\n])*)>|#((?:\\.|[^()\\\s])*))\)`;
 /** The HTML block of a wikitext note, or the paragraph of a Markdown note. */
 const BLOCK_RE = new RegExp(
   [
@@ -111,8 +112,8 @@ const BLOCK_RE = new RegExp(
 const LINK_RE = /\[\[(.+?)\]\]|<\$link to=("""|")(.*?)\2\/>/g;
 /** What would end or split a `[[title]]` link, or stop the block from matching. */
 const UNLINKABLE_RE = /\[\[|\]\]|\]$|[|<\r\n]/;
-/** Note types whose text can take a link block; in any other (PDF, drawing) it corrupts the file. */
 const MARKDOWN_TYPES: unknown[] = ["text/x-markdown", "text/markdown"];
+/** Note types whose text can take a link block; in any other (PDF, drawing) it corrupts the file. */
 const LINKABLE_TYPES: unknown[] = [undefined, "", "text/vnd.tiddlywiki", ...MARKDOWN_TYPES];
 
 export const canHoldLinks = (type: unknown): boolean => LINKABLE_TYPES.includes(type);
@@ -120,76 +121,122 @@ export const canHoldLinks = (type: unknown): boolean => LINKABLE_TYPES.includes(
 export const canLinkTo = (title: string, type?: unknown): boolean =>
   MARKDOWN_TYPES.includes(type) ? !/[\r\n]/.test(title) : !UNLINKABLE_RE.test(title);
 
-type Block = { start: number; end: number; links: string[] };
+/** `label` is the Markdown source of a label that says something else than the title. */
+type Link = { title: string; label?: string };
+type Block = { start: number; end: number; html: boolean; links: Link[] };
 
 /** The canvas title as written in `data-canvas`: it cannot hold both kinds of quote, and the label shows it as is. */
 const attributeValue = (canvas: string): string =>
   canvas.includes('"') && canvas.includes("'") ? canvas.replaceAll('"', "”") : canvas;
 
-/** The canvas and the targets of a BLOCK_RE match. */
-const readBlock = ([, double, single, html, name, markdown]: string[]) => {
+/** The text of Markdown source. The rich editor writes "<" and ">" as entities. */
+const readMarkdown = (source: string): string =>
+  unescapeMarkdown(
+    source.replace(/(\\.)|&(lt|gt);/g, (_, escaped, entity) => escaped ?? (entity === "lt" ? "\\<" : "\\>")),
+  );
+
+/** The rich editor joins spaces, so names are compared with single ones. */
+const spaces = (text: string): string => text.replace(/\s+/g, " ");
+
+/** The canvas and the links of a BLOCK_RE match. */
+const readBlock = ([, double, single, html, name, markdown]: string[]): { canvas: string; links: Link[] } => {
   if (name === undefined) {
-    return { canvas: double ?? single, links: Array.from(html.matchAll(LINK_RE), (link) => link[1] ?? link[3]) };
+    const links = Array.from(html.matchAll(LINK_RE), (link) => ({ title: link[1] ?? link[3] }));
+    return { canvas: double ?? single, links };
   }
-  // The rich editor writes "<" and ">" as entities.
-  const canvas = unescapeMarkdown(name.replace(/&(lt|gt);/g, (_, entity) => (entity === "lt" ? "\\<" : "\\>")));
-  const links = Array.from(markdown.matchAll(TARGET_RE), (link) => decodeTitle(unescapeMarkdown(link[1] ?? link[2])));
-  return { canvas, links };
+  const links = Array.from(markdown.matchAll(new RegExp(MARKDOWN_LINK, "g")), ([, label, angled, bare]) => {
+    const title = decodeTitle(unescapeMarkdown(angled ?? bare));
+    return spaces(readMarkdown(label)) === spaces(title) ? { title } : { title, label };
+  });
+  return { canvas: readMarkdown(name), links };
 };
 
 const findBlock = (text: string, canvas: string): Block | undefined => {
   for (const match of text.matchAll(BLOCK_RE)) {
     const block = readBlock(match);
-    if (attributeValue(block.canvas) !== attributeValue(canvas)) continue;
-    return { start: match.index, end: match.index + match[0].length, links: block.links };
+    const written = (name: string) => (match[3] === undefined ? spaces(attributeValue(name)) : attributeValue(name));
+    if (written(block.canvas) !== written(canvas)) continue;
+    const end = match.index + match[0].length;
+    return { start: match.index, end, html: match[3] !== undefined, links: block.links };
   }
   return undefined;
 };
 
-const renderBlock = (canvas: string, links: string[], type: unknown): string => {
-  if (MARKDOWN_TYPES.includes(type)) {
-    const written = links.map((link) => MARKDOWN_SYNTAX.writeLink(link)).join(" ");
-    return `Canvas links (${escapeMarkdown(canvas)}): ${written}`;
-  }
-  const value = attributeValue(canvas);
-  const quoted = value.includes('"') ? `'${value}'` : `"${value}"`;
-  return `<div class="${CANVAS_LINKS_CLASS}" data-canvas=${quoted}>${links.map((link) => WIKITEXT_SYNTAX.writeLink(link)).join(" ")}</div>`;
+/** The words of a label that are not the title, for a link that leaves the block. */
+const wordsOf = ({ title, label = "" }: Link): string => {
+  const prefix = `${escapeMarkdown(title)} `;
+  return (label.startsWith(prefix) ? label.slice(prefix.length) : label).trim();
 };
 
-export const readCanvasLinks = (text: string, canvas: string): string[] => findBlock(text, canvas)?.links ?? [];
+/** The block with these links, and after it the words of the links that left it. */
+const renderBlock = (canvas: string, links: Link[], type: unknown, dropped: Link[] = []): string => {
+  if (MARKDOWN_TYPES.includes(type)) {
+    const written = links.map(({ title, label }) => {
+      const link = MARKDOWN_SYNTAX.writeLink(title);
+      return label === undefined ? link : `[${label}]${link.slice(link.indexOf("](<#") + 1)}`;
+    });
+    const block = written.length > 0 ? `Canvas links (${escapeMarkdown(canvas)}): ${written.join(" ")}` : "";
+    return [block, ...dropped.map(wordsOf)].filter(Boolean).join("\n\n");
+  }
+  if (links.length === 0) return "";
+  const value = attributeValue(canvas);
+  const quoted = value.includes('"') ? `'${value}'` : `"${value}"`;
+  return `<div class="${CANVAS_LINKS_CLASS}" data-canvas=${quoted}>${links.map(({ title }) => WIKITEXT_SYNTAX.writeLink(title)).join(" ")}</div>`;
+};
+
+/** The text with `rendered` in place of the block. A Markdown paragraph cannot share its lines, as HTML can. */
+const replaceBlock = (text: string, { start, end, html }: Block, rendered: string, type: unknown): string => {
+  const before = text.slice(0, start);
+  const after = text.slice(end);
+  if (!rendered) return (before.trimEnd() + after).trimEnd();
+  if (!html || !MARKDOWN_TYPES.includes(type)) return before + rendered + after;
+  return [before.trimEnd(), rendered, after.replace(/^\s*\n|^[ \t]+/, "")].filter(Boolean).join("\n\n");
+};
+
+export const readCanvasLinks = (text: string, canvas: string): string[] =>
+  findBlock(text, canvas)?.links.map((link) => link.title) ?? [];
 
 export const addCanvasLink = (text: string, canvas: string, target: string, type?: unknown): string => {
   if (!canLinkTo(target, type)) return text;
   const block = findBlock(text, canvas);
   if (!block) {
     const body = text.trimEnd();
-    return `${body}${body ? "\n\n" : ""}${renderBlock(canvas, [target], type)}`;
+    return `${body}${body ? "\n\n" : ""}${renderBlock(canvas, [{ title: target }], type)}`;
   }
-  if (block.links.includes(target)) return text;
-  return text.slice(0, block.start) + renderBlock(canvas, [...block.links, target], type) + text.slice(block.end);
+  if (block.links.some((link) => link.title === target)) return text;
+  return replaceBlock(text, block, renderBlock(canvas, [...block.links, { title: target }], type), type);
 };
 
 export const removeCanvasLink = (text: string, canvas: string, target: string, type?: unknown): string => {
   const block = findBlock(text, canvas);
-  if (!block?.links.includes(target)) return text;
-  const links = block.links.filter((link) => link !== target);
-  if (links.length > 0) return text.slice(0, block.start) + renderBlock(canvas, links, type) + text.slice(block.end);
-  return (text.slice(0, block.start).trimEnd() + text.slice(block.end)).trimEnd();
+  const dropped = block?.links.filter((link) => link.title === target) ?? [];
+  if (!block || dropped.length === 0) return text;
+  const links = block.links.filter((link) => link.title !== target);
+  return replaceBlock(text, block, renderBlock(canvas, links, type, dropped), type);
 };
 
 /** Names the canvas by its new title in the links drawn on it. */
 export const renameCanvasLinks = (text: string, from: string, to: string, type?: unknown): string => {
   const block = findBlock(text, from);
-  return block ? text.slice(0, block.start) + renderBlock(to, block.links, type) + text.slice(block.end) : text;
+  return block ? replaceBlock(text, block, renderBlock(to, block.links, type), type) : text;
 };
 
 /** Points the links that every canvas drew to a renamed note at its new title. */
-export const renameLinkTargets = (text: string, from: string, to: string, type?: unknown): string =>
-  text.replace(BLOCK_RE, (...match: string[]) => {
+export const renameLinkTargets = (text: string, from: string, to: string, type?: unknown): string => {
+  let next = text;
+  // From the last block to the first, so that the places of the others stay.
+  for (const match of [...text.matchAll(BLOCK_RE)].reverse()) {
     const { canvas, links } = readBlock(match);
-    if (!links.includes(from)) return match[0];
-    return renderBlock(canvas, [...new Set(links.map((link) => (link === from ? to : link)))], type);
-  });
+    if (!links.some((link) => link.title === from)) continue;
+    const renamed = links.map((link) => (link.title === from ? { ...link, title: to } : link));
+    // Two links to one note become one.
+    const kept = renamed.filter((link, i) => renamed.findIndex((other) => other.title === link.title) === i);
+    const rendered = renderBlock(canvas, kept, type, renamed.filter((link) => !kept.includes(link)));
+    const end = match.index + match[0].length;
+    next = replaceBlock(next, { start: match.index, end, html: match[3] !== undefined, links }, rendered, type);
+  }
+  return next;
+};
 
 /** Preview of a tiddler for a card: its words or its kind, without canvas link blocks. */
 export const cardExcerpt = (fields: { type?: unknown; text?: unknown }, max = 120): string => {
