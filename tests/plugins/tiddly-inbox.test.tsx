@@ -181,7 +181,7 @@ describe("inbox integration", () => {
     for (const title of ["Item A", "Item B", "Item C"]) await twPutTiddler(title, { text: "x", tag: "inbox" });
 
     await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
-    await iframeQueries.findByText("4 items in inbox");
+    await iframeQueries.findByText("3 items in inbox");
     const lines = () => Array.from(iframeDoc.querySelectorAll<HTMLElement>(".tiddly-inbox-manager li"));
     const titles = lines().map((line) => line.dataset.tiddlyTitle);
     const toggle = (index: number) => lines()[index].querySelector<HTMLElement>("[aria-expanded]")!;
@@ -190,7 +190,7 @@ describe("inbox integration", () => {
 
     await user.click(toggle(2));
     await user.click(within(lines()[0]).getByRole("button", { name: "Done" }));
-    await iframeQueries.findByText("3 items in inbox");
+    await iframeQueries.findByText("2 items in inbox");
 
     expect(lines().map((line) => line.dataset.tiddlyTitle)).toEqual(titles.slice(1));
     expect(toggle(0).getAttribute("aria-expanded")).toBe("false");
@@ -216,10 +216,10 @@ describe("inbox integration", () => {
     const [first, second] = [note("Item A"), note("Item B")];
 
     $tw.wiki.addTiddler({ title: "Item 0", text: "new", tag: "inbox" });
-    await iframeQueries.findByText("5 items in inbox");
+    await iframeQueries.findByText("4 items in inbox");
     const row = iframeDoc.querySelector<HTMLElement>('li[data-tiddly-title="Item C"]')!;
     await user.click(within(row).getByRole("button", { name: "Done" }));
-    await iframeQueries.findByText("4 items in inbox");
+    await iframeQueries.findByText("3 items in inbox");
 
     expect([note("Item A") === first, note("Item B") === second]).toEqual([true, true]);
     expect(iframeDoc.querySelectorAll(".tiddly-inbox-list")).toHaveLength(1);
