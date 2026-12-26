@@ -297,6 +297,8 @@ export interface TauriBridge {
   calendar_open_url: (url: string) => Promise<void>;
   /** False on tiddly.app, where a page cannot show another website. */
   has_browser: boolean;
+  /** False on tiddly.app, which has no coding agent and refuses the AI commands. */
+  has_ai: boolean;
   browser_open: typeof browserOpen;
   browser_place: typeof browserPlace;
   browser_go: typeof browserGo;
@@ -538,6 +540,7 @@ export const bridge: TauriBridge = {
   pick_bibliography_files: () => ipcPickBibliographyFiles(),
   calendar_open_url: (url) => ipcCalendarOpenUrl(url),
   has_browser: import.meta.env.MODE !== "web",
+  has_ai: import.meta.env.MODE !== "web",
   browser_open: browserOpen,
   browser_place: browserPlace,
   browser_go: browserGo,

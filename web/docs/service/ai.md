@@ -4,6 +4,8 @@ description: Use hosted Tiddly AI on the Sync or Pro plan, check model prices an
 
 # Choose an AI provider
 
+AI Agents needs the desktop app. On tiddly.app, the agent dock and the **AI** tab say so, the note AI menu is hidden, and task cards wait for the desktop app.
+
 Open **File → Settings...** and choose the **AI** tab. In the agent dock, **Agent settings → AI providers…** opens the same tab. The tab has three parts: your hosted AI spend, the model prices, and your own API keys.
 
 ## Hosted Tiddly AI
