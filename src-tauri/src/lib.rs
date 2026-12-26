@@ -1496,23 +1496,39 @@ fn import_tiddler_files(
         }
         store.wiki_root().display().to_string()
     };
-    for (title, fields) in &to_index {
-        let now = tw_timestamp_now();
-        let _ = rag::incremental_upsert(PathBuf::from(&wiki_root).as_path(), title, fields, &now);
-        if let Ok(connection) = core.connection() {
-            let _ = graph::incremental_upsert(&connection, &wiki_root, title, fields, &now);
+    let now = tw_timestamp_now();
+    let _ = rag::incremental_upsert_all(Path::new(&wiki_root), &to_index, &now);
+    if let Ok(connection) = core.connection() {
+        record_imported(&connection, &wiki_root, &to_index, &now);
+    }
+    Ok(ImportTiddlerFilesResult { imported, errors })
+}
+
+/// The graph, history and sync records of imported notes, in one database transaction.
+fn record_imported(
+    connection: &rusqlite::Connection,
+    wiki_root: &str,
+    notes: &[(String, TwFields)],
+    now: &str,
+) {
+    let recorded = sync::store::atomic(connection, |connection| {
+        for (title, fields) in notes {
+            let _ = graph::incremental_upsert(connection, wiki_root, title, fields, now);
             let _ = history::record_snapshot(
-                &connection,
-                &wiki_root,
+                connection,
+                wiki_root,
                 title,
                 fields,
                 history::CHANGE_TYPE_SAVE,
-                &now,
+                now,
             );
-            record_sync_save(&connection, &wiki_root, title, None, fields);
+            record_sync_save(connection, wiki_root, title, None, fields);
         }
+        Ok(())
+    });
+    if let Err(error) = recorded {
+        eprintln!("[tiddly] import: could not record the imported notes: {error}");
     }
-    Ok(ImportTiddlerFilesResult { imported, errors })
 }
 
 /// Lists plugin tiddlers in the wiki folder and the titles marked disabled. Shell-only
@@ -2330,7 +2346,7 @@ fn semantic_search(
 ) -> AppResult<SemanticSearchResponse> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let (wiki_root, notes) = core.notes_on_disk(label.as_str())?;
+    let (wiki_root, notes) = core.search_notes_on_disk(label.as_str())?;
     let (hits, debug_info) = rag::search(
         &wiki_root,
         &notes,
@@ -2371,7 +2387,7 @@ fn rag_index_status(
 ) -> AppResult<RagIndexStatus> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let (wiki_root, notes) = core.notes_on_disk(label.as_str())?;
+    let (wiki_root, notes) = core.search_notes_on_disk(label.as_str())?;
     let status = rag::status(&wiki_root, &notes, &tw_timestamp_now())?;
     Ok(RagIndexStatus {
         ready: status.ready,
@@ -2390,7 +2406,7 @@ fn rag_reindex(
 ) -> AppResult<RagReindexResponse> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let (wiki_root, notes) = core.notes_on_disk(label.as_str())?;
+    let (wiki_root, notes) = core.search_notes_on_disk(label.as_str())?;
     let mode = if full.unwrap_or(false) {
         "manual_full"
     } else {
@@ -2913,7 +2929,7 @@ pub fn run() {
                 };
                 let _ = core.reload_and_record_external_edits(&target);
                 if let Ok(store) = core.wiki_store_for_invocation(&target) {
-                    let notes = store.note_snapshot();
+                    let notes = store.search_snapshot();
                     let _ = rag::reindex(
                         store.wiki_root(),
                         &notes,
@@ -3379,6 +3395,33 @@ mod tests {
     use super::*;
     use crate::app_core::{btree_map, export_static_site_dir, ExportTheme};
     use tempfile::tempdir;
+
+    #[test]
+    fn an_import_records_all_its_notes_in_one_transaction() {
+        let dir = tempdir().expect("create temp dir");
+        let path = dir.path().join("tiddly.db");
+        let connection = rusqlite::Connection::open(&path).expect("open database");
+        graph::init_schema(&connection).expect("graph schema");
+        history::init_schema(&connection).expect("history schema");
+        sync::local::init_schema(&connection).expect("sync schema");
+        // SQLite's file change counter: one step for each committed write transaction.
+        let commits = || {
+            let header = fs::read(&path).expect("read database");
+            u32::from_be_bytes(header[24..28].try_into().expect("counter"))
+        };
+        let notes: Vec<(String, TwFields)> = ["A", "B", "C"]
+            .map(|title| (title.to_string(), btree_map([("text", "see [[A]]")])))
+            .into();
+        let before = commits();
+        record_imported(&connection, "wiki", &notes, "20260101000000000");
+        assert_eq!(commits() - before, 1);
+        for (title, _) in &notes {
+            let versions = history::list_versions(&connection, "wiki", title).expect("history");
+            assert_eq!(versions.len(), 1);
+        }
+        let network = graph::network(&connection, "wiki").expect("graph");
+        assert_eq!((network.nodes.len(), network.edges.len()), (3, 3));
+    }
 
     #[test]
     fn read_plugin_asset_reads_only_small_files_of_known_types() {

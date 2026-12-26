@@ -49,7 +49,7 @@ impl BenchWiki {
     /// `semantic_search`. Returns the number of hits.
     pub fn search(&mut self, query: &str) -> AppResult<usize> {
         self.store.reload_from_disk()?;
-        let notes = self.store.note_snapshot();
+        let notes = self.store.search_snapshot();
         let (hits, _) = rag::search(
             self.store.wiki_root(),
             &notes,

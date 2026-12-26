@@ -13,8 +13,9 @@ use crate::TwFields;
 
 const RAG_DIR: &str = ".tiddly";
 const RAG_INDEX_FILE: &str = "rag-index.json";
-/// Bumped when indexed text changes, so stored indexes rebuild (2: drawings index their labels, not JSON).
-const RAG_VERSION: u32 = 2;
+/// Bumped when indexed text changes, so stored indexes rebuild (2: drawings index their labels,
+/// not JSON; 3: images and PDFs index no text).
+const RAG_VERSION: u32 = 3;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RagDoc {
@@ -74,8 +75,11 @@ pub fn ensure_index(
     notes: &[(String, TwFields)],
     now: &str,
 ) -> Result<RagStatus, String> {
-    if let Ok(index) = read_index(root) {
-        return Ok(status_from_index(&index.index));
+    match read_index(root) {
+        Ok(index) if index.index.version == RAG_VERSION => {
+            return Ok(status_from_index(&index.index));
+        }
+        _ => {}
     }
     let index = build_index(notes, now, "startup");
     let index = write_index(root, index)?;
@@ -99,36 +103,57 @@ pub fn incremental_upsert(
     fields: &TwFields,
     now: &str,
 ) -> Result<RagStatus, String> {
-    let doc = doc_from_fields(title, fields);
-    let mut index = take_index(root).unwrap_or_else(|_| RagIndex {
-        version: RAG_VERSION,
-        mode: "incremental".to_string(),
-        last_indexed_at: now.to_string(),
-        docs: Vec::new(),
-    });
-    if doc.is_none() && !index.docs.iter().any(|doc| doc.title == title) {
-        let status = status_from_index(&index);
-        put_back_index(root, index);
-        return Ok(status);
-    }
-    index.docs.retain(|doc| doc.title != title);
-    if let Some(doc) = doc {
-        index.docs.push(doc);
-    }
-    index.last_indexed_at = now.to_string();
-    index.mode = "incremental".to_string();
-    let index = write_index(root, index)?;
-    Ok(status_from_index(&index.index))
+    update_docs(
+        root,
+        BTreeMap::from([(title, doc_from_fields(title, fields))]),
+        now,
+    )
+}
+
+/// `incremental_upsert` for many notes, with one write of the index file.
+pub fn incremental_upsert_all(
+    root: &Path,
+    notes: &[(String, TwFields)],
+    now: &str,
+) -> Result<RagStatus, String> {
+    let changes = notes
+        .iter()
+        .map(|(title, fields)| (title.as_str(), doc_from_fields(title, fields)))
+        .collect();
+    update_docs(root, changes, now)
 }
 
 pub fn incremental_delete(root: &Path, title: &str, now: &str) -> Result<RagStatus, String> {
-    let mut index = take_index(root).unwrap_or_else(|_| RagIndex {
+    update_docs(root, BTreeMap::from([(title, None)]), now)
+}
+
+/// Replaces each title's doc, or drops it for `None`. When no title has or had a doc (a state
+/// tiddler, a draft), the file and what searching prepared from it stay as they are.
+fn update_docs(
+    root: &Path,
+    changes: BTreeMap<&str, Option<RagDoc>>,
+    now: &str,
+) -> Result<RagStatus, String> {
+    let empty = || RagIndex {
         version: RAG_VERSION,
         mode: "incremental".to_string(),
         last_indexed_at: now.to_string(),
         docs: Vec::new(),
-    });
-    index.docs.retain(|doc| doc.title != title);
+    };
+    if changes.values().all(Option::is_none) {
+        let Ok(current) = read_index(root) else {
+            return Ok(status_from_index(&empty()));
+        };
+        let indexed = |doc: &RagDoc| changes.contains_key(doc.title.as_str());
+        if !current.index.docs.iter().any(indexed) {
+            return Ok(status_from_index(&current.index));
+        }
+    }
+    let mut index = take_index(root).unwrap_or_else(|_| empty());
+    index
+        .docs
+        .retain(|doc| !changes.contains_key(doc.title.as_str()));
+    index.docs.extend(changes.into_values().flatten());
     index.last_indexed_at = now.to_string();
     index.mode = "incremental".to_string();
     let index = write_index(root, index)?;
@@ -170,7 +195,12 @@ fn doc_from_fields(title: &str, fields: &TwFields) -> Option<RagDoc> {
     if !is_user_note(title, fields) {
         return None;
     }
-    let text = crate::app_core::indexable_text(fields);
+    // An image or PDF is found by its title and tags: its text is base64.
+    let text = if crate::app_core::is_binary(fields) {
+        String::new()
+    } else {
+        crate::app_core::indexable_text(fields)
+    };
     let modified = fields.get("modified").cloned().unwrap_or_default();
     let tags = parse_tag_list(fields.get("tags"));
     let links = extract_bracket_links(&text).into_iter().collect();
@@ -451,19 +481,13 @@ fn take_index(root: &Path) -> Result<RagIndex, String> {
     Ok(Arc::try_unwrap(index).map_or_else(|shared| shared.index.clone(), |owned| owned.index))
 }
 
-/// Caches an index taken with `take_index` again, unchanged.
-fn put_back_index(root: &Path, index: RagIndex) {
-    let path = index_path(root);
-    if let (Some(stamp), Ok(mut cache)) = (index_stamp(&path), index_cache().lock()) {
-        cache.insert(path, (stamp, Arc::new(Searchable::new(index))));
-    }
-}
-
 fn write_index(root: &Path, index: RagIndex) -> Result<Arc<Searchable>, String> {
     let path = index_path(root);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
+    #[cfg(test)]
+    tests::WRITES.with(|writes| writes.set(writes.get() + 1));
     let body = serde_json::to_string(&index).map_err(|error| error.to_string())?;
     fs::write(&path, format!("{body}\n")).map_err(|error| error.to_string())?;
     let index = Arc::new(Searchable::new(index));
@@ -680,6 +704,76 @@ mod tests {
     }
 
     const NOW: &str = "20260101000000000";
+
+    thread_local! {
+        /// How often this test wrote an index file.
+        pub(super) static WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    fn writes() -> usize {
+        WRITES.with(std::cell::Cell::get)
+    }
+
+    #[test]
+    fn an_image_or_pdf_is_found_by_its_title_and_its_base64_is_not_indexed() {
+        for type_ in ["image/png", "application/pdf"] {
+            let temp = tempdir().unwrap();
+            let binary = fields(&[("type", type_), ("text", "iVBORw0KGgo")]);
+            incremental_upsert(temp.path(), "Scan", &binary, NOW).unwrap();
+            let raw = fs::read_to_string(index_path(temp.path())).unwrap();
+            assert!(!raw.contains("iVBORw0KGgo"), "{raw}");
+            let (hits, _) = search(temp.path(), &[], "scan", 5, NOW).unwrap();
+            assert_eq!(hits.len(), 1);
+            assert_eq!(hits[0].snippet, "");
+        }
+    }
+
+    #[test]
+    fn opening_the_wiki_rebuilds_an_index_that_holds_base64() {
+        let temp = tempdir().unwrap();
+        let mut old = build_index(&[note("Scan", "iVBORw0KGgo")], NOW, "incremental");
+        old.version = 2;
+        write_index(temp.path(), old).unwrap();
+        let binary = fields(&[("type", "image/png"), ("text", "iVBORw0KGgo")]);
+        ensure_index(temp.path(), &[("Scan".to_string(), binary)], NOW).unwrap();
+        let raw = fs::read_to_string(index_path(temp.path())).unwrap();
+        assert!(!raw.contains("iVBORw0KGgo"), "{raw}");
+    }
+
+    #[test]
+    fn a_change_to_nothing_indexed_writes_nothing_and_keeps_what_search_prepared() {
+        let temp = tempdir().unwrap();
+        let draft = fields(&[("text", "typing"), ("draft.of", "Note")]);
+        incremental_delete(temp.path(), "Draft of 'Note'", NOW).unwrap();
+        assert!(!index_path(temp.path()).exists());
+        incremental_upsert(temp.path(), "Note", &fields(&[("text", "hello")]), NOW).unwrap();
+        search(temp.path(), &[], "hello", 5, NOW).unwrap();
+        let (cached, before) = (read_index(temp.path()).unwrap(), writes());
+        incremental_upsert(
+            temp.path(),
+            "$:/StoryList",
+            &fields(&[("list", "Note")]),
+            NOW,
+        )
+        .unwrap();
+        incremental_upsert(temp.path(), "Draft of 'Note'", &draft, NOW).unwrap();
+        incremental_delete(temp.path(), "Draft of 'Note'", NOW).unwrap();
+        assert_eq!(writes() - before, 0);
+        assert!(Arc::ptr_eq(&cached, &read_index(temp.path()).unwrap()));
+        assert!(cached.prepared.get().is_some());
+    }
+
+    #[test]
+    fn many_notes_are_indexed_with_one_write() {
+        let temp = tempdir().unwrap();
+        incremental_upsert(temp.path(), "A", &fields(&[("text", "old")]), NOW).unwrap();
+        let before = writes();
+        let notes = [note("A", "new"), note("B", "two"), note("$:/C", "system")];
+        let status = incremental_upsert_all(temp.path(), &notes, NOW).unwrap();
+        assert_eq!(writes() - before, 1);
+        assert_eq!(status.docs_indexed, 2);
+        assert_eq!(search(temp.path(), &[], "old", 5, NOW).unwrap().0.len(), 0);
+    }
 
     #[test]
     fn search_sees_an_index_file_replaced_on_disk() {

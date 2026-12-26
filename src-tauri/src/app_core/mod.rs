@@ -40,6 +40,13 @@ pub(crate) use vfs::{Fs as VfsFs, MemFs};
 use vfs::{Fs, StdFs};
 
 pub(crate) use excalidraw::indexable_text;
+
+/// Whether a tiddler's text is the base64 of an image or a PDF.
+pub(crate) fn is_binary(fields: &TwFields) -> bool {
+    fields
+        .get("type")
+        .is_some_and(|type_| obsidian::is_binary_type(type_))
+}
 #[cfg(test)]
 pub(crate) use exports::export_static_site_dir;
 pub(crate) use exports::{ExportMode, ExportSubwikiResponse, ExportTheme};
@@ -585,7 +592,11 @@ impl AppCore {
         }
         let store = self.wiki_store_by_id(&record.id)?;
         let notes_for_graph = store.note_snapshot();
-        let _ = rag::ensure_index(store.wiki_root(), &notes_for_graph, &tw_timestamp_now());
+        let _ = rag::ensure_index(
+            store.wiki_root(),
+            &store.search_snapshot(),
+            &tw_timestamp_now(),
+        );
         let wiki_root_for_graph = store.wiki_root().display().to_string();
         if let Ok(connection) = self.connection() {
             let _ = graph::full_reindex(
@@ -1841,14 +1852,25 @@ impl WikiStore {
     pub(crate) fn note_snapshot(&self) -> Vec<(String, TwFields)> {
         self.tiddlers
             .iter()
-            .filter(|(_, stored)| {
-                !stored
-                    .fields
-                    .get("type")
-                    .map(|type_| obsidian::is_binary_type(type_))
-                    .unwrap_or(false)
-            })
+            .filter(|(_, stored)| !is_binary(&stored.fields))
             .map(|(title, stored)| (title.clone(), stored.fields.clone()))
+            .collect()
+    }
+
+    /// Every tiddler for the search index, an image or PDF without its base64 text.
+    pub(crate) fn search_snapshot(&self) -> Vec<(String, TwFields)> {
+        self.tiddlers
+            .iter()
+            .map(|(title, stored)| {
+                let binary = is_binary(&stored.fields);
+                let fields = stored
+                    .fields
+                    .iter()
+                    .filter(|(name, _)| !(binary && name.as_str() == "text"))
+                    .map(|(name, value)| (name.clone(), value.clone()))
+                    .collect();
+                (title.clone(), fields)
+            })
             .collect()
     }
 
@@ -2558,6 +2580,18 @@ mod import_file_tests {
                 .expect("base64"),
             bytes
         );
+    }
+
+    #[test]
+    fn the_search_snapshot_lists_an_image_without_its_base64() {
+        let temp = tempdir().expect("create temp dir");
+        let mut store = WikiStore::new(temp.path().to_path_buf()).expect("open store");
+        let image = btree_map([("type", "image/png"), ("text", "iVBORw0KGgo=")]);
+        store.save_tiddler("Scan", image).expect("save image");
+        let listed = |notes: Vec<(String, TwFields)>| notes.into_iter().find(|(t, _)| t == "Scan");
+        assert!(listed(store.note_snapshot()).is_none());
+        let (_, fields) = listed(store.search_snapshot()).expect("listed for search");
+        assert!(!fields.contains_key("text"));
     }
 
     #[test]

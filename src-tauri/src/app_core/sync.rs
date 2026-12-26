@@ -86,6 +86,16 @@ impl AppCore {
         Ok((store.wiki_root().to_path_buf(), store.note_snapshot()))
     }
 
+    /// `notes_on_disk` for the search index, which also lists images and PDFs.
+    pub(crate) fn search_notes_on_disk(
+        &mut self,
+        webview_label: &str,
+    ) -> AppResult<(std::path::PathBuf, Vec<(String, TwFields)>)> {
+        self.reload_and_record_external_edits(webview_label)?;
+        let store = self.wiki_store_for_invocation(webview_label)?;
+        Ok((store.wiki_root().to_path_buf(), store.search_snapshot()))
+    }
+
     /// Runs a workflow in the window's wiki and queues the tiddlers it
     /// changed for sync.
     pub(crate) fn run_workflow_for_window(
