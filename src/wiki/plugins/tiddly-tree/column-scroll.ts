@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 const TOOLBAR_ROOM = 56;
 /** A 260px card plus the toolbar. A narrower board has no room on either side of a card. */
 export const MIN_BOARD_WIDTH = 320;
-/** Below this, the selected column goes to the left, so the next one shows beside it. */
+/** Below this, the selected column goes to the left, so the next one shows beside it. The parent line uses it too. */
 const SMALL_BOARD_WIDTH = 560;
 /** The board's left padding, in px. */
 const BOARD_PADDING = 20;
@@ -47,10 +47,7 @@ export function alignColumns(board: HTMLElement, lineUp: readonly (string | unde
       find(column, "card", lineUp[depth]) ??
       (depth === selectedDepth + 1 ? find(column, "group", lineUp[selectedDepth]) : undefined);
     if (!target) return;
-    column.scrollTo?.({
-      top: column.scrollTop + topOf(column, target) - line,
-      behavior,
-    });
+    column.scrollTo?.({ top: column.scrollTop + topOf(column, target) - line, behavior });
   });
 
   const view = board.getBoundingClientRect();
@@ -64,10 +61,7 @@ export function alignColumns(board: HTMLElement, lineUp: readonly (string | unde
 }
 
 /** Height for the board: the scrolling pane it is in, so the columns scroll and not the page. */
-export function usePaneHeight(): {
-  rootRef: RefObject<HTMLDivElement>;
-  height: number | undefined;
-} {
+export function usePaneHeight(): { rootRef: RefObject<HTMLDivElement>; height: number | undefined } {
   const rootRef = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState<number>();
   useLayoutEffect(() => {

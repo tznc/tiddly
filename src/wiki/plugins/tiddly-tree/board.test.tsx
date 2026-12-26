@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { installConfirmDialog } from "../components/confirm-dialog";
+import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { TRASH_STORE_TITLE, serializeStore } from "../tiddly-trash/trash-core";
 import { TREE_ORDER_FIELD, TREE_PARENT_FIELD, TREE_ROOT_FIELD } from "./tree-core";
 import { Board } from "./board";
@@ -138,10 +139,7 @@ describe("Board: every column shows every card", () => {
     });
     vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(1000);
     const scrollTo = vi.fn();
-    Object.defineProperty(Element.prototype, "scrollTo", {
-      value: scrollTo,
-      configurable: true,
-    });
+    Object.defineProperty(Element.prototype, "scrollTo", { value: scrollTo, configurable: true });
     const { user } = setup();
     await user.click(screen.getByText("Gamma"));
     const vertical = () => scrollTo.mock.calls.map(([options]) => options).filter((options) => "top" in options);
@@ -150,9 +148,7 @@ describe("Board: every column shows every card", () => {
       { top: 450, behavior: "smooth" },
     ]);
     scrollTo.mockClear();
-    vi.spyOn(window, "matchMedia").mockReturnValue({
-      matches: true,
-    } as MediaQueryList);
+    vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList);
     await user.click(screen.getByText("Alpha one"));
     expect(vertical()).toEqual([
       { top: -300, behavior: "auto" },
@@ -358,10 +354,7 @@ describe("Board: card toolbar", () => {
     const { user } = setup();
     await user.click(screen.getByText("Alpha"));
     const still = new MouseEvent("pointermove", { bubbles: true });
-    Object.defineProperties(still, {
-      movementX: { value: 0 },
-      movementY: { value: 0 },
-    });
+    Object.defineProperties(still, { movementX: { value: 0 }, movementY: { value: 0 } });
     fireEvent(screen.getByText("Beta"), still);
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(action("Indent").getAttribute("aria-disabled")).toBe("true");
@@ -442,10 +435,7 @@ describe("Board: card toolbar", () => {
     const { store, user } = setup();
     const pointTo = async (text: string) => {
       const move = new MouseEvent("pointermove", { bubbles: true });
-      Object.defineProperties(move, {
-        movementX: { value: 1 },
-        movementY: { value: 0 },
-      });
+      Object.defineProperties(move, { movementX: { value: 1 }, movementY: { value: 0 } });
       fireEvent(screen.getByText(text), move);
       await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
     };
@@ -456,6 +446,7 @@ describe("Board: card toolbar", () => {
     await pointTo("Gamma");
     action("Delete card").focus();
     await user.keyboard("{Enter}");
+    await user.click(await screen.findByRole("button", { name: "Delete card" }));
     expect([...store.keys()].filter((title) => /Card \d$/.test(title))).toEqual(["Root/Card 1", "Root/Card 3"]);
   });
 
@@ -494,11 +485,7 @@ describe("Board: typing", () => {
     const user = userEvent.setup();
     await user.dblClick(screen.getByText("Alpha"));
     const editor = screen.getByRole<HTMLTextAreaElement>("textbox");
-    const { wiki } = (
-      globalThis as unknown as {
-        $tw: { wiki: { filterTiddlers: () => string[] } };
-      }
-    ).$tw;
+    const { wiki } = (globalThis as unknown as { $tw: { wiki: { filterTiddlers: () => string[] } } }).$tw;
     const reads = vi.spyOn(wiki, "filterTiddlers");
     await user.keyboard(" one");
     expect(reads).not.toHaveBeenCalled();
@@ -735,6 +722,8 @@ describe("Board: leaving a card and the board", () => {
     const { board, texts } = await setup();
     fireEvent.keyDown(board, { key: "Backspace" });
     fireEvent.keyDown(board, { key: "Backspace", repeat: true });
+    fireEvent.click(await screen.findByRole("button", { name: "Delete card" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(texts()).toEqual(["Beta", "Gamma"]);
   });
 
@@ -761,26 +750,23 @@ describe("Board: deleting cards", () => {
     seedCard(store, "Root/Card 1a", "Alpha one", "Root/Card 1", 1000);
     seedCard(store, "Root/Card 2", "Beta", "Root", 2000);
     const trashed: string[] = [];
-    const { $tw } = globalThis as unknown as {
-      $tw: { wiki: object; rootWidget?: object };
-    };
+    const trashedText: unknown[] = [];
+    const { $tw } = globalThis as unknown as { $tw: { wiki: object; rootWidget?: object } };
     Object.assign($tw.wiki, { isShadowTiddler: () => hasTrash });
     $tw.rootWidget = {
       invokeActionString: (_actions: string, _widget: unknown, _event: unknown, { card }: { card: string }) => {
         trashed.push(card);
+        trashedText.push(store.get(card)?.fields.text);
         store.delete(card);
         const items = Object.fromEntries(trashed.map((title) => [title, { fields: { title }, trashedAt: "" }]));
         store.set(
           TRASH_STORE_TITLE,
-          new FakeTiddler({
-            title: TRASH_STORE_TITLE,
-            text: serializeStore({ version: 1, items }),
-          }),
+          new FakeTiddler({ title: TRASH_STORE_TITLE, text: serializeStore({ version: 1, items }) }),
         );
       },
     };
     render(<Board rootTitle="Root" />);
-    return { store, trashed, user: userEvent.setup() };
+    return { store, trashed, trashedText, user: userEvent.setup() };
   };
   const remove = async (user: ReturnType<typeof userEvent.setup>, text: string) => {
     await user.click(screen.getByText(text));
@@ -812,9 +798,7 @@ describe("Board: deleting cards", () => {
   it("uses the cards as they are after the answer, not as they were before the question", async () => {
     const { store, trashed, user } = setup(true);
     await remove(user, "Alpha");
-    const confirm = await screen.findByRole("button", {
-      name: "Move to Trash",
-    });
+    const confirm = await screen.findByRole("button", { name: "Move to Trash" });
     seedCard(store, "Root/Card 1a", "Alpha one", "Root/Card 2", 1000);
     await user.click(confirm);
     await waitFor(() => expect(trashed).toEqual(["Root/Card 1"]));
@@ -824,9 +808,7 @@ describe("Board: deleting cards", () => {
   it("deletes nothing when the card is gone by the time of the answer", async () => {
     const { store, trashed, user } = setup(true);
     await remove(user, "Alpha");
-    const confirm = await screen.findByRole("button", {
-      name: "Move to Trash",
-    });
+    const confirm = await screen.findByRole("button", { name: "Move to Trash" });
     store.delete("Root/Card 1");
     await user.click(confirm);
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
@@ -868,6 +850,33 @@ describe("Board: deleting cards", () => {
     ]);
   });
 
+  it("moves the typed text to Trash when the card is deleted during the edit", async () => {
+    const { trashed, trashedText, user } = setup(true);
+    await user.dblClick(screen.getByText("Beta"));
+    await user.keyboard(" typed");
+    await user.click(screen.getByRole("button", { name: "Delete card" }));
+    await waitFor(() => expect(trashed).toEqual(["Root/Card 2"]));
+    expect(trashedText).toEqual(["Beta typed"]);
+  });
+
+  it("asks before it deletes a card without nested cards when the Trash plugin is off", async () => {
+    const { store, user } = setup(false);
+    await user.click(screen.getByText("Beta"));
+    const board = screen.getByText("Beta").closest<HTMLElement>("[tabindex]") as HTMLElement;
+    board.focus();
+    await user.keyboard("{Backspace}");
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("Delete this card?");
+    expect(dialog.textContent).toContain("cannot be undone");
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(store.has("Root/Card 2")).toBe(true);
+    board.focus();
+    await user.keyboard("{Backspace}");
+    await user.click(await screen.findByRole("button", { name: "Delete card" }));
+    await waitFor(() => expect(store.has("Root/Card 2")).toBe(false));
+    await waitFor(() => expect(document.activeElement).toBe(board));
+  });
+
   it("deletes for good, and says so, when the Trash plugin is off", async () => {
     const { store, trashed, user } = setup(false);
     await remove(user, "Alpha");
@@ -877,6 +886,72 @@ describe("Board: deleting cards", () => {
     await waitFor(() => expect(store.has("Root/Card 1")).toBe(false));
     expect(trashed).toEqual([]);
     expect([...store.keys()]).toEqual(["Root/Card 2"]);
+  });
+});
+
+describe("Board: typed text is safe", () => {
+  beforeEach(() => stubLayout());
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  const setup = () => {
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
+    seedCard(store, "Root/Card 2", "- eggs\n- flour", "Root", 2000);
+    Object.assign(store.get("Root/Card 2")?.fields ?? {}, { type: "text/x-markdown" });
+    const view = render(<Board rootTitle="Root" />);
+    return { store, view, user: userEvent.setup() };
+  };
+  const type = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.dblClick(screen.getByText("Alpha"));
+    await user.keyboard(" typed");
+  };
+
+  it("is saved after a pause in typing", async () => {
+    const { store, user } = setup();
+    await type(user);
+    await waitFor(() => expect(store.get("Root/Card 1")?.fields.text).toBe("Alpha typed"), { timeout: 2000 });
+    expect(screen.getByRole("textbox")).toBe(document.activeElement);
+  });
+
+  it.each([SAVE_NOW_EVENT, "pagehide"])("is saved at once on %s", async (name) => {
+    const { store, user } = setup();
+    await type(user);
+    window.dispatchEvent(new Event(name));
+    expect(store.get("Root/Card 1")?.fields.text).toBe("Alpha typed");
+  });
+
+  it("is saved when the board goes away", async () => {
+    const { store, view, user } = setup();
+    await type(user);
+    view.unmount();
+    expect(store.get("Root/Card 1")?.fields.text).toBe("Alpha typed");
+  });
+
+  it("leaves no card when a new card is emptied after a save", async () => {
+    const { store, user } = setup();
+    await user.click(screen.getByRole("button", { name: "+ Add card" }));
+    await user.keyboard("x");
+    window.dispatchEvent(new Event(SAVE_NOW_EVENT));
+    await user.keyboard("{Backspace}{Escape}");
+    expect([...store.keys()]).toEqual(["Root/Card 1", "Root/Card 2"]);
+  });
+
+  it("keeps the type of a Markdown card when it moves, and in the copy of a text changed elsewhere", async () => {
+    const { store, user } = setup();
+    const card = () => store.get("Root/Card 2")?.fields;
+    await user.click(screen.getByText(/eggs/));
+    await user.click(screen.getByRole("button", { name: "Move up" }));
+    expect(card()).toMatchObject({ type: "text/x-markdown", text: "- eggs\n- flour" });
+    await user.dblClick(screen.getByText(/eggs/, { selector: "[data-card] *" }));
+    await user.keyboard("!");
+    Object.assign(card() ?? {}, { text: "- milk" });
+    await user.keyboard("{Escape}");
+    const copy = [...store.values()].find((tiddler) => tiddler.fields.text === "- milk");
+    expect(copy?.fields.type).toBe("text/x-markdown");
   });
 });
 
@@ -913,6 +988,14 @@ describe("Board: which cards belong to which", () => {
     await user.click(lines[0]);
     expect(selected()).toBe("Root/Card 2");
     expect(document.activeElement).toBe(document.querySelector("[data-column]")?.parentElement);
+  });
+
+  it("selects the parent from the keyboard, not the card clicked last", async () => {
+    const user = setup();
+    await user.click(screen.getByText("Walk"));
+    screen.getByRole("button", { name: "Parent card: Sunday" }).focus();
+    await user.keyboard("{Enter}");
+    expect(selected()).toBe("Root/Card 2");
   });
 
   it("puts the selected column at the left of a small board, so the next one shows", async () => {
