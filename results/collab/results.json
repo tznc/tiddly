@@ -1232,12 +1232,14 @@
   {
    "branch": "claude/collab-collab-presence-state",
    "pr": "https://github.com/tznc/tiddly/pull/824",
-   "state": "reviewed: pass"
+   "state": "reviewed: pass",
+   "gallery": "https://claude.ai/artifact/3DmEY51S1ABDFHsyMQnTvp"
   },
   {
    "branch": "claude/collab-collab-safety",
    "pr": "https://github.com/tznc/tiddly/pull/825",
-   "state": "reviewed: pass"
+   "state": "reviewed: pass",
+   "gallery": "https://claude.ai/artifact/ABWDdqrjUMXeTz8suvCj4V"
   },
   {
    "branch": "claude/collab-collab-presence-rekey",
