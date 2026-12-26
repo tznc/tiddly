@@ -23,6 +23,10 @@ Create review cards from inline pairs, definition lists, cloze deletions or whol
 
 Cards come only from wikitext, Markdown, Org and plain text notes. Other note types, such as drawings, JSON and code, have no cards.
 
+## Anki decks
+
+On desktop, select **Import Anki deck** in the review view, or drop an `.apkg` file on the window. Review progress from Anki is not imported: all cards start as new. The web app cannot import `.apkg` files yet.
+
 ## Identity and review
 
 `<$tiddly-srs-review/>` opens the review interface. `<$tiddly-srs-home/>` supplies the Home tile. Decks use `$:/tags/tiddly-srs/Deck`.

@@ -11,10 +11,12 @@ import {
 } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { cn } from "../lib/utils";
-import type { AnkiDeck } from "../../bridge";
+import type { AnkiDeck, TauriBridge } from "../../bridge";
 import { ANKI_DECK_PREFIX } from "./anki-review";
 import type { Deck } from "./deck";
 import { countDeckCards, loadDueCards, saveDeck } from "./wiki-cards";
+
+declare const window: Window & typeof globalThis & { __TW_TAURI_BRIDGE__?: Partial<TauriBridge> };
 
 interface DeckBarProps {
   decks: Deck[];
@@ -128,6 +130,7 @@ function NewDeckDialog({
 export function DeckBar({ decks, ankiDecks, selected, onSelect, onCreated }: DeckBarProps): ReactElement {
   const [creating, setCreating] = useState(false);
   const now = new Date();
+  const importAnki = window.__TW_TAURI_BRIDGE__?.import_anki_deck;
   return (
     <div className="tiddly-srs-decks flex flex-wrap items-center gap-2">
       <DeckChip
@@ -157,6 +160,11 @@ export function DeckBar({ decks, ankiDecks, selected, onSelect, onCreated }: Dec
       <Button variant="ghost" className="h-8 px-2 text-xs" onClick={() => setCreating(true)}>
         New deck
       </Button>
+      {importAnki && (
+        <Button variant="ghost" className="h-8 px-2 text-xs" onClick={importAnki}>
+          Import Anki deck
+        </Button>
+      )}
       <NewDeckDialog open={creating} onOpenChange={setCreating} onCreated={onCreated} />
     </div>
   );

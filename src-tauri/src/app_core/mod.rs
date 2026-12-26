@@ -175,6 +175,8 @@ pub(crate) struct WikiStore {
     disk_stamps: HashMap<OsString, DiskStamp>,
     /// What an import left out, to tell the user.
     pub(crate) import_notices: Vec<String>,
+    /// The flashcards that an Anki import made.
+    pub(crate) import_cards: usize,
 }
 
 /// Size and modification time of a file and of its `.meta` sidecar.
@@ -918,6 +920,7 @@ impl WikiStore {
             org_stamps: BTreeMap::new(),
             file_stamps: HashMap::new(),
             import_notices: Vec::new(),
+            import_cards: 0,
             disk_stamps: HashMap::new(),
         };
         store.reload()?;
@@ -1573,6 +1576,7 @@ impl WikiStore {
         }
         let file = path.file_name().unwrap_or_default().to_string_lossy();
         let skipped: usize = notes.iter().map(apkg::skipped_cards).sum();
+        self.import_cards += notes.iter().map(|note| note.ords.len()).sum::<usize>() - skipped;
         for (count, one, many) in [
             (skipped, "Anki card was", "Anki cards were"),
             (
@@ -2408,6 +2412,8 @@ mod import_file_tests {
             "; Capital of France <!--srs:ab-->\n: Paris\n: y\n\nParis :: Capital of France <!--srs:rb-->"
         );
         assert_eq!(text(&store, "a b"), "{{c1::a}} {{c2::b}} <!--srs:ad-->");
+        // Two each: the reverse cards and the two deletions count.
+        assert_eq!(store.import_cards, 8);
         // Only the third card type of "hello" has no card.
         assert_eq!(
             store.import_notices,

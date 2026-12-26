@@ -24,6 +24,7 @@ import { COLOR_SCHEME_TITLE, STYLE_CONFIG_TITLE, tiddlySlug } from "./themes/con
 import { THEME_CONFIG_TITLE } from "./themes/first-party";
 import { usePluginTools } from "./usePluginTools";
 import TiddlerImportDropzone from "./TiddlerImportDropzone";
+import { SRS_REVIEW_VIEW_TITLE } from "./wiki/plugins/tiddly-srs/srs-core";
 import { PublishHost } from "./publish/PublishHost";
 import { SaveToAccount } from "./sync/SaveToAccountBanner";
 import { BrowserWikisHost } from "./web/BrowserWikisHost";
@@ -368,6 +369,15 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
         <TiddlerImportDropzone
           onImported={reloadFromDisk}
           onReviewPlugins={() => openSettings()}
+          onReviewCards={
+            disabledPlugins?.includes("$:/plugins/tiddly-srs")
+              ? undefined
+              : () =>
+                  iframeRef.current?.contentWindow?.postMessage(
+                    { type: "tiddly:navigate-open-solo", title: SRS_REVIEW_VIEW_TITLE },
+                    "*",
+                  )
+          }
           getWorkshop={() => {
             const frame = iframeRef.current;
             return frame?.contentDocument?.querySelector(".tiddly-workshop") ? frame.contentWindow : null;

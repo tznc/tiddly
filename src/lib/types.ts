@@ -31,6 +31,8 @@ export interface ImportTiddlerFilesResult {
   errors: ImportedTiddlerFileError[];
   /** What a file held that was not imported, as sentences for the user. */
   notices?: string[];
+  /** Flashcards that an Anki package made. */
+  cards?: number;
 }
 
 export interface SemanticSearchResult {

@@ -142,6 +142,7 @@ import {
   type WorkflowRunRecord,
   type ZoteroStatus,
 } from "../lib/api";
+import { IMPORT_ANKI_EVENT } from "../wiki-import";
 import { listenInWindow } from "../lib/listen-in-window";
 import { supabase } from "../sync/auth";
 import type { AnnotSpec } from "./plugins/tiddly-pdf/writeback-core";
@@ -291,6 +292,8 @@ export interface TauriBridge {
   import_tiddler_files: (paths: string[]) => Promise<ImportTiddlerFilesResult>;
   /** Native multi-file picker filtered to `.ics`. Empty array if cancelled. */
   pick_ics_files: () => Promise<string[]>;
+  /** Picks Anki decks and asks to import them. Desktop only. */
+  import_anki_deck?: () => void;
   /** tiddly-cite: choose library files (BibTeX, BibLaTeX, RIS, CSL-JSON). */
   pick_bibliography_files: () => Promise<string[]>;
   /** Opens an `https://` URL in the system browser. */
@@ -535,6 +538,8 @@ export const bridge: TauriBridge = {
   open_directory: (path) => ipcOpenDirectory(path),
   import_tiddler_files: (paths) => ipcImportTiddlerFiles(paths),
   pick_ics_files: () => ipcPickIcsFiles(),
+  import_anki_deck:
+    import.meta.env.MODE === "web" ? undefined : () => void window.dispatchEvent(new Event(IMPORT_ANKI_EVENT)),
   pick_bibliography_files: () => ipcPickBibliographyFiles(),
   calendar_open_url: (url) => ipcCalendarOpenUrl(url),
   has_browser: import.meta.env.MODE !== "web",

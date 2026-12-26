@@ -10,7 +10,12 @@ import { DeckBar } from "./deck-bar";
 import { fieldsOf, listDecks, loadDueCards, saveReview, selectDeck, selectedDeckTitle } from "./wiki-cards";
 
 declare const $tw: {
-  wiki: { renderText(outputType: string, textType: string, text: string): string };
+  wiki: {
+    addEventListener(type: "change", listener: () => void): void;
+    removeEventListener(type: "change", listener: () => void): void;
+    filterTiddlers(filter: string): string[];
+    renderText(outputType: string, textType: string, text: string): string;
+  };
   utils: { htmlEncode(text: string): string };
 };
 
@@ -35,12 +40,21 @@ function renderCardText(source: string, text: string): string {
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
 
+const countAnkiNotes = () => $tw.wiki.filterTiddlers("[has[anki-note-id]count[]]")[0];
+
 export function ReviewPage({ navigate }: { navigate: (title: string) => void }): ReactElement {
   const [decks, setDecks] = useState(() => listDecks());
   const [deckTitle, setDeckTitle] = useState(() => selectedDeckTitle());
   const [ankiDecks, reloadAnkiDecks] = useAnkiDecks();
   const ankiDeck = deckTitle.startsWith(ANKI_DECK_PREFIX) ? deckTitle.slice(ANKI_DECK_PREFIX.length) : null;
   const deck = decks.find((d) => d.title === deckTitle);
+  // An Anki import can finish while this view is open: load its cards.
+  const [ankiNotes, setAnkiNotes] = useState(countAnkiNotes);
+  useEffect(() => {
+    const onChange = () => setAnkiNotes(countAnkiNotes());
+    $tw.wiki.addEventListener("change", onChange);
+    return () => $tw.wiki.removeEventListener("change", onChange);
+  }, []);
   const choose = (title: string) => {
     selectDeck(title);
     setDeckTitle(title);
@@ -60,7 +74,7 @@ export function ReviewPage({ navigate }: { navigate: (title: string) => void }):
       {ankiDeck ? (
         <AnkiReviewSession key={deckTitle} deck={ankiDeck} onAnswered={reloadAnkiDecks} />
       ) : (
-        <ReviewSession key={deck?.title ?? ""} filter={deck?.filter} navigate={navigate} />
+        <ReviewSession key={`${deck?.title ?? ""} ${ankiNotes}`} filter={deck?.filter} navigate={navigate} />
       )}
     </div>
   );

@@ -434,6 +434,8 @@ export const openDirectory = (path: string) => tauriInvoke<void>("open_directory
 /** Native multi-file picker filtered to `.ics`. Empty array if cancelled. */
 export const pickIcsFiles = () => tauriInvoke<string[]>("pick_ics_files");
 
+export const pickApkgFiles = () => tauriInvoke<string[]>("pick_apkg_files");
+
 /** Native file dialog for tiddly-cite library files; `[]` when cancelled. */
 export const pickBibliographyFiles = () => tauriInvoke<string[]>("pick_bibliography_files");
 

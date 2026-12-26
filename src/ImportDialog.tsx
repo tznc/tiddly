@@ -26,6 +26,11 @@ const ImportDialog = ({ paths, onClose, onImport }: ImportDialogProps) => (
         <AlertDialogDescription>
           This content comes from outside the app and hasn't been checked. It can replace notes with the same title and
           change how your wiki works. Plugins stay off until you review them. Only import files you trust.
+          {paths?.some((path) => /\.apkg$/i.test(path)) && (
+            <span className="mt-2 block font-medium text-foreground">
+              Review progress from Anki is not imported. All cards start as new.
+            </span>
+          )}
         </AlertDialogDescription>
       </AlertDialogHeader>
       {paths && (

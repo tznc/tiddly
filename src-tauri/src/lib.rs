@@ -614,14 +614,16 @@ fn open_directory(path: String, app: tauri::AppHandle) -> AppResult<()> {
         .map_err(|error| error.to_string())
 }
 
-/// Native multi-file picker filtered to `.ics`, for the calendar plugin's "Import
-/// calendar" button. Returns an empty list if the user cancels.
-#[tauri::command]
-async fn pick_ics_files(app: tauri::AppHandle) -> AppResult<Vec<String>> {
+/// Native multi-file picker for one file type. Returns an empty list if the user cancels.
+async fn pick_files(
+    app: tauri::AppHandle,
+    name: &str,
+    extensions: &[&str],
+) -> AppResult<Vec<String>> {
     let (sender, mut receiver) = channel(1);
     app.dialog()
         .file()
-        .add_filter("iCalendar", &["ics"])
+        .add_filter(name, extensions)
         .pick_files(move |files| {
             let _ = sender.try_send(files);
         });
@@ -638,27 +640,22 @@ async fn pick_ics_files(app: tauri::AppHandle) -> AppResult<Vec<String>> {
         .collect()
 }
 
+/// For the calendar plugin's "Import calendar" button.
+#[tauri::command]
+async fn pick_ics_files(app: tauri::AppHandle) -> AppResult<Vec<String>> {
+    pick_files(app, "iCalendar", &["ics"]).await
+}
+
+/// For the flashcards "Import Anki deck" button.
+#[tauri::command]
+async fn pick_apkg_files(app: tauri::AppHandle) -> AppResult<Vec<String>> {
+    pick_files(app, "Anki deck", &["apkg"]).await
+}
+
 /// Lets the user choose bibliography files for tiddly-cite (BibTeX, BibLaTeX, RIS or CSL-JSON).
 #[tauri::command]
 async fn pick_bibliography_files(app: tauri::AppHandle) -> AppResult<Vec<String>> {
-    let (sender, mut receiver) = channel(1);
-    app.dialog()
-        .file()
-        .add_filter("Bibliography", &["bib", "bibtex", "ris", "json"])
-        .pick_files(move |files| {
-            let _ = sender.try_send(files);
-        });
-    let Some(files) = receiver.recv().await.flatten() else {
-        return Ok(Vec::new());
-    };
-    files
-        .into_iter()
-        .map(|file| {
-            file.into_path()
-                .map(|path| path.display().to_string())
-                .map_err(|error| error.to_string())
-        })
-        .collect()
+    pick_files(app, "Bibliography", &["bib", "bibtex", "ris", "json"]).await
 }
 
 /// Saves a copy of a PDF tiddler with its annotations written in (`specs` from
@@ -1353,6 +1350,7 @@ struct ImportTiddlerFilesResult {
     imported: Vec<String>,
     errors: Vec<ImportedTiddlerFileError>,
     notices: Vec<String>,
+    cards: usize,
 }
 
 /// Reads a dropped Obsidian `.canvas` file. The shell converts it into canvas tiddlers in
@@ -1478,6 +1476,7 @@ fn import_tiddler_files(
     let mut errors: Vec<ImportedTiddlerFileError> = Vec::new();
     let mut to_index: Vec<(String, TwFields)> = Vec::new();
     let mut notices: Vec<String> = Vec::new();
+    let mut cards = 0;
     let wiki_root = {
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
         for path in &paths {
@@ -1497,6 +1496,7 @@ fn import_tiddler_files(
             }
         }
         notices.append(&mut store.import_notices);
+        cards += std::mem::take(&mut store.import_cards);
         store.wiki_root().display().to_string()
     };
     for (title, fields) in &to_index {
@@ -1519,6 +1519,7 @@ fn import_tiddler_files(
         imported,
         errors,
         notices,
+        cards,
     })
 }
 
@@ -3083,6 +3084,7 @@ pub fn run() {
         open_directory,
         pick_folder,
         pick_ics_files,
+        pick_apkg_files,
         pick_bibliography_files,
         browser::browser_open,
         browser::browser_place,
