@@ -271,6 +271,16 @@ export function tagChanges(before = "", after = ""): { added: string[]; removed:
 const unmarked = (line: string): string =>
   line.replace(/^\s*(?:[#*;:!>-]+|\+|\d{1,9}[.)])\s+(?:\[[ xX]\]\s+)?/, "").trim();
 
+/** The first line that `block` adds. A lone mark or letter says too little, so the changed line stands for it. */
+const addedWords = (block: ChangeBlock): string | undefined => {
+  const firstLine = (text: string) => text.split("\n").map(unmarked).find(Boolean);
+  if (block.kind === "added") return firstLine(block.text);
+  if (block.kind !== "modified") return undefined;
+  const inserted = block.chars.filter((token) => token.op === "insert").map((token) => token.text);
+  const words = firstLine(inserted.filter((text) => /[\p{L}\p{N}]{2}/u.test(text)).join("\n"));
+  return words ?? (inserted.some((text) => text.trim()) ? firstLine(block.after) : undefined);
+};
+
 /** One line on what a version changed, against the version before it. */
 export function summarizeChange(
   before: Record<string, string>,
@@ -290,13 +300,7 @@ export function summarizeChange(
   for (const block of leaves(buildChangeBlocks(was, is, markdown))) {
     if (block.kind === "removed") removedLines += block.text.split("\n").filter((line) => line.trim()).length;
     if (block.kind === "modified") removedWords ||= block.chars.some((t) => t.op === "delete" && t.text.trim());
-    const inserted =
-      block.kind === "added"
-        ? [block.text]
-        : block.kind === "modified"
-          ? block.chars.filter((token) => token.op === "insert").map((token) => token.text)
-          : [];
-    const first = inserted.join("\n").split("\n").map(unmarked).find(Boolean);
+    const first = addedWords(block);
     // A list row is one line: CSS cuts it, and this keeps a huge paragraph out of the page.
     if (first) return `+ ${first.slice(0, 200)}`;
   }

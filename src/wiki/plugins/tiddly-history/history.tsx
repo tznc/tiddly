@@ -452,7 +452,7 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
       )}
       <PreviewHost.Provider value={closingHost}>
         <div
-          key={selectedId}
+          key={`${selectedId} ${tab}`}
           ref={previewBox}
           className="min-h-0 flex-1 overflow-y-auto rounded-md border border-border bg-muted/20 p-3"
         >
@@ -470,7 +470,7 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
                 </p>
               )}
               {tags && (
-                <div className="mb-2 text-xs text-muted-foreground">
+                <div className="mb-2 text-xs wrap-break-word text-muted-foreground">
                   <p>No text changes from the version before.</p>
                   {tags.added.length > 0 && <p>Tags added: {tags.added.join(", ")}</p>}
                   {tags.removed.length > 0 && <p>Tags removed: {tags.removed.join(", ")}</p>}
