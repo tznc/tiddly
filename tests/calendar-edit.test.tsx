@@ -72,6 +72,19 @@ describe("calendar Edit event dialog", () => {
     expect(fields).toEqual(expected);
   });
 
+  it("updates links to an event that gets a new title, and leaves tags alone", async () => {
+    const { wiki, field, save, user } = await openEvent();
+    wiki.addTiddler({ title: "Wikitext note", text: "See [[Team sync]].", tags: ["Team sync"] });
+    wiki.addTiddler({ title: "Markdown note", type: "text/x-markdown", text: "See [notes](#Team%20sync)." });
+    await user.clear(await field("Title"));
+    await user.type(await field("Title"), "Planning");
+    await save();
+
+    await waitFor(() => expect(wiki.getTiddler("Wikitext note")!.fields.text).toBe("See [[Planning]]."));
+    expect(wiki.getTiddler("Markdown note")!.fields.text).toBe("See [notes](<#Planning>).");
+    expect(wiki.getTiddler("Wikitext note")!.fields.tags).toEqual(["Team sync"]);
+  });
+
   it("clears a location that the user empties", async () => {
     const { wiki, field, save, user } = await openEvent();
     await user.clear(await field("Location"));

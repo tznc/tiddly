@@ -49,6 +49,8 @@ export interface CalendarWikiAdapter {
   /** Writes `fields` over those of the note `from`, and saves the result as `title`. */
   saveTiddler(title: string, fields: Record<string, string>, from?: string): void;
   deleteTiddler(title: string): void;
+  /** Points links in other notes at a renamed event. */
+  relinkTiddler(from: string, to: string): void;
   navigate(title: string): void;
   /** True once after the New… menu asks for an event. */
   takeNewRequest(): boolean;
@@ -653,7 +655,10 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
     // A renamed event keeps the UID that its old title gave it.
     if (title !== from) fields["calendar-uid"] = event.uid;
     wiki.saveTiddler(title, fields, from);
-    if (title !== from) wiki.deleteTiddler(from);
+    if (title !== from) {
+      wiki.deleteTiddler(from);
+      wiki.relinkTiddler(from, title);
+    }
     return true;
   };
 
