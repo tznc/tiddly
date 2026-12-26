@@ -997,6 +997,16 @@ main:has(.tiddly-graph-page) {
   fill: currentColor;
 }
 
+.tiddly-note-menu-separator {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--color-line);
+}
+
+.tiddly-note-menu-separator + .tiddly-note-menu-row .tiddly-note-menu-entry button {
+  color: var(--color-danger);
+}
+
 /* A menu inside the menu, such as the export formats, opens in place. */
 .tiddly-note-menu .tc-popup:not([hidden]) {
   display: block;

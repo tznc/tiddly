@@ -63,10 +63,21 @@ describe("the More menu of a note", () => {
     expect(names()).not.toContain("Delete this tiddler");
   });
 
+  it("has Move to trash last, after a separator, and last for the arrow keys", async () => {
+    const { user, names, focused, iframeQueries } = await openMenu();
+    const entry = iframeQueries.getByRole("menuitem", { name: "Move to trash" });
+    expect(names().at(-1)).toBe("Move to trash");
+    expect(entry.closest(".tiddly-note-menu-row")?.previousElementSibling?.getAttribute("role")).toBe("separator");
+    await waitFor(() => expect(focused()).toBe(names()[0]));
+    await user.keyboard("{End}");
+    expect(focused()).toBe("Move to trash");
+  });
+
   it("has Delete when the Trash plugin is off", async () => {
-    const { names } = await openMenu(["$:/plugins/tiddly-trash"]);
+    const { names, iframeBody } = await openMenu(["$:/plugins/tiddly-trash"]);
     expect(names()).not.toContain("Move to trash");
     expect(names()).toContain("Delete this tiddler");
+    expect(iframeBody.querySelector('[role="menu"] [role="separator"]')).toBeNull();
   });
 
   it("shows starred entries in the toolbar of every note, and keeps them in the menu", async () => {
