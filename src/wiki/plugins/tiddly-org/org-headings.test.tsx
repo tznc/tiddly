@@ -116,3 +116,32 @@ describe("headings of .org notes", () => {
     await waitFor(() => expect(orgItems).toHaveBeenCalledTimes(2));
   });
 });
+
+describe("two quick changes of one heading", () => {
+  it("writes once, also from two views, until the list is loaded again", async () => {
+    let loaded!: (headings: OrgItem[]) => void;
+    render(
+      <>
+        <AgendaPage navigate={vi.fn()} />
+        <TodayTile navigate={vi.fn()} />
+      </>,
+    );
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "TODO" })).toHaveLength(2));
+    const [agenda, tile] = screen.getAllByRole("button", { name: "TODO" });
+    orgItems.mockImplementationOnce(() => new Promise<OrgItem[]>((resolve) => (loaded = resolve)));
+    fireEvent.click(agenda);
+    fireEvent.click(tile);
+    await waitFor(() => expect(orgItems).toHaveBeenCalledTimes(2));
+    // A change while the list loads starts a newer load; the first one must not end the wait.
+    let reloaded!: (headings: OrgItem[]) => void;
+    orgItems.mockImplementationOnce(() => new Promise<OrgItem[]>((resolve) => (reloaded = resolve)));
+    change("Home");
+    await waitFor(() => expect(orgItems).toHaveBeenCalledTimes(3));
+    await act(async () => loaded([heading("Pay the water")]));
+    await act(async () => fireEvent.click(agenda));
+    expect(update).toHaveBeenCalledTimes(1);
+    await act(async () => reloaded([heading("Pay the water")]));
+    fireEvent.click(agenda);
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+  });
+});

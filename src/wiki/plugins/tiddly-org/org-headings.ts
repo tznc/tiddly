@@ -58,13 +58,19 @@ const createStore = () => {
   let stale = true;
   let latest = 0;
   const views = new Set<() => void>();
+  /** Headings being changed, shared by all views, so two quick clicks do not complete a repeater twice. */
+  const busy = new Set<string>();
+  let loading = Promise.resolve();
 
   const publish = (next: typeof state) => {
     state = next;
     for (const view of views) view();
   };
 
-  const load = async () => {
+  /** Resolves when the newest list is published, also if a later load overtakes this one. */
+  const load = () => (loading = read());
+
+  const read = async (): Promise<void> => {
     const run = ++latest;
     stale = false;
     notes = new Set($tw.wiki.filterTiddlers(ORG_NOTES));
@@ -75,14 +81,16 @@ const createStore = () => {
       const bridge = window.__TW_TAURI_BRIDGE__;
       if (!bridge?.org_items) throw new Error("the app bridge is missing");
       const headings = await bridge.org_items();
-      if (run === latest) publish({ headings, loadError: "" });
+      if (run !== latest) return loading;
+      publish({ headings, loadError: "" });
     } catch (e) {
       stale = true;
       // The web core has no `org_items` yet; say so without the command's name.
       const loadError = String(e).includes("not available on the web")
         ? "Tasks inside .org notes show in the desktop app only."
         : `Tasks in .org notes could not be read: ${String(e)}`;
-      if (run === latest) publish({ ...state, loadError });
+      if (run !== latest) return loading;
+      publish({ ...state, loadError });
     }
   };
 
@@ -102,7 +110,7 @@ const createStore = () => {
     return () => void views.delete(view);
   };
 
-  return { get: () => state, load, subscribe };
+  return { get: () => state, load, subscribe, busy };
 };
 
 const stores = new WeakMap<object, ReturnType<typeof createStore>>();
@@ -120,26 +128,34 @@ export const useOrgHeadings = () => {
   /** Moves a heading to its file's next state and writes it to the file. */
   const cycle = useCallback(
     async (item: OrgItem) => {
+      // Until the list is loaded again, `item` still has the state it had before the first click.
+      const key = `${item.file}\n${item.start}`;
+      if (store.busy.has(key)) return;
+      store.busy.add(key);
       setWriteError("");
-      if ($tw.wiki.getTiddlerText("$:/status/IsReadOnly") === "yes") return;
-      // Saving an open draft would put the old state back.
-      if ($tw.wiki.findDraft(item.file)) return setWriteError(`Finish editing “${item.file}” first.`);
       try {
-        await saved();
-        const bridge = window.__TW_TAURI_BRIDGE__!;
-        const { text = "" } = await bridge.tw_get_tiddler(item.file);
-        await bridge.org_item_update({
-          file: item.file,
-          start: item.start,
-          heading: item.path[item.path.length - 1],
-          todo: cycleTodo(item.todo ?? "", fileTodoSequence(text)),
-          now: toFloating(new Date()),
-        });
-        $tw.syncer?.syncFromServer();
-      } catch (e) {
-        setWriteError(`The task was not changed: ${String(e)}`);
+        if ($tw.wiki.getTiddlerText("$:/status/IsReadOnly") === "yes") return;
+        // Saving an open draft would put the old state back.
+        if ($tw.wiki.findDraft(item.file)) return setWriteError(`Finish editing “${item.file}” first.`);
+        try {
+          await saved();
+          const bridge = window.__TW_TAURI_BRIDGE__!;
+          const { text = "" } = await bridge.tw_get_tiddler(item.file);
+          await bridge.org_item_update({
+            file: item.file,
+            start: item.start,
+            heading: item.path[item.path.length - 1],
+            todo: cycleTodo(item.todo ?? "", fileTodoSequence(text)),
+            now: toFloating(new Date()),
+          });
+          $tw.syncer?.syncFromServer();
+        } catch (e) {
+          setWriteError(`The task was not changed: ${String(e)}`);
+        }
+        await store.load();
+      } finally {
+        store.busy.delete(key);
       }
-      await store.load();
     },
     [store],
   );
