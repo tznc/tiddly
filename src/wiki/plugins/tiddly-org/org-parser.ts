@@ -79,7 +79,7 @@ const citation = (source: string, items: CiteItem[] | null): TwNode =>
       });
 
 // A bare or `<…>` web address.
-const WEB_ADDRESS = /<(https?:\/\/[^<>\n]+)>|(?<!\w)https?:\/\/[^\s<>[\]"]+/g;
+const WEB_ADDRESS = /<(https?:\/\/[^<>\n]+)>|(?<!\w)https?:\/\/[^\s<>[\]"“”„«»。，、；：！？（）【】「」『』]+/g;
 
 const externalLink = (href: string, children: TwNode[]) =>
   el("a", children, { class: "tc-tiddlylink-external", href, target: "_blank", rel: "noopener noreferrer" });
@@ -92,7 +92,7 @@ const trimAddress = (url: string): string => {
   for (; end; end--) {
     const char = url[end - 1];
     if (char === ")" && open > 0) open--;
-    else if (!".,;:!?'".includes(char)) break;
+    else if (!".,;:!?'’}".includes(char)) break;
   }
   return url.slice(0, end);
 };
@@ -123,13 +123,13 @@ const FILE_DRAWER =
 const LOOSE_INLINES = new Set(["link", "text", "newline", "footnote.reference"]);
 const IMAGE_FILE = /\.(?:png|jpe?g|gif|svg|webp|avif|bmp)$/i;
 
-/** Plain text, with `[cite:…]` and `{{{macro(…)}}}` turned into widgets where they exist. */
-const textWithSpecials = (value: string): TwNode[] => {
+/** Text, with `[cite:…]` and `{{{macro(…)}}}` turned into widgets where they exist. `plain` makes the rest. */
+const textWithSpecials = (value: string, plain = linkify): TwNode[] => {
   const out: TwNode[] = [];
   let last = 0;
   for (const match of value.matchAll(INLINE_SPECIALS)) {
     const index = match.index ?? 0;
-    if (index > last) out.push(...linkify(value.slice(last, index)));
+    if (index > last) out.push(...plain(value.slice(last, index)));
     last = index + match[0].length;
     if (match[1] !== undefined) out.push(citation(match[0], parseCitationGroup(match[1])));
     else if (hasWidget("org-macro"))
@@ -143,7 +143,7 @@ const textWithSpecials = (value: string): TwNode[] => {
       });
     else out.push(text(match[0]));
   }
-  if (last < value.length) out.push(...linkify(value.slice(last)));
+  if (last < value.length) out.push(...plain(value.slice(last)));
   return out;
 };
 
@@ -205,12 +205,12 @@ class Converter {
       value: string;
     };
     const web = protocol === "http" || protocol === "https";
-    // A label is shown as written: an address in it must not become a link inside the link.
+    // An address in the label must not become a link inside the link.
     const label = (node.children ?? []).flatMap((child) => {
       if (child.type !== "text") return this.inline(child);
       const tag = STYLE_TAGS[child.style as string];
-      const words = text(child.value as string);
-      return [tag ? el(tag, [words]) : words];
+      const words = child.value as string;
+      return tag ? [el(tag, [text(words)])] : textWithSpecials(words, (rest) => [text(rest)]);
     });
     // As in Org, a link to an image with no label shows the image.
     const image = !label.length && IMAGE_FILE.test(value);

@@ -320,6 +320,21 @@ describe("text/x-org parser", () => {
     expect(html).toContain("<strong>see https://example.invalid/m</strong>");
   });
 
+  it("expands macros and citations in a link label", () => {
+    const html = render(
+      tw,
+      "[[Other][{{{nosuch}}} and [cite:@a]]] [[https://example.invalid/l][*see* {{{nosuch}}}]]\n",
+    );
+    const plain = render(tw, "{{{nosuch}}} and [cite:@a]\n");
+    const inner = /<p>(.*?)\s*<\/p>/s.exec(plain)![1];
+    expect(inner).toContain("tiddly-org-cite");
+    expect(html).toContain(`href="#Other">${inner}</a>`);
+  });
+
+  it.each(["}", "”", "’", "。", "，然后", "»"])("ends a bare address before %s", (mark) => {
+    expect(render(tw, `https://example.invalid/a${mark}`)).toContain('href="https://example.invalid/a"');
+  });
+
   it("does not freeze on a long run of brackets after an address", () => {
     const start = performance.now();
     expect(render(tw, `https://example.invalid/${")".repeat(50_000)}`)).toContain('href="https://example.invalid/"');
