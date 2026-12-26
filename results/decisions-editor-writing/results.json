@@ -90,6 +90,8 @@
   "verdict": "needs_changes, reworked",
   "open": [
    "a pasted # comment line becomes a heading",
+   "a wikitext table or definition list pasted into a wikitext note is split by blank lines",
+   "wikitext notes drop a link title and a linked badge's outer address",
    "indented continuation lines lose indentation",
    "a single wikitext # item becomes a heading",
    "code block in a list item and list start number lost in wikitext notes",
