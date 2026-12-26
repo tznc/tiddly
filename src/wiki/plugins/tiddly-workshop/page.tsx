@@ -410,7 +410,7 @@ const Workspace = ({
   return (
     <section
       aria-label="Plugin workshop"
-      className="tiddly-workshop relative flex h-[calc(100dvh-11rem)] min-h-[480px] flex-col overflow-hidden rounded-lg border border-border bg-background text-foreground"
+      className="tiddly-workshop relative flex flex-col md:h-[calc(100dvh-11rem)] md:min-h-[480px] overflow-hidden rounded-lg border border-border bg-background text-foreground"
       onDragOver={(event) => {
         if (!event.dataTransfer.types.includes("Files")) return;
         event.preventDefault();
@@ -518,8 +518,9 @@ const Workspace = ({
           Another version of this plugin was installed after this draft. Which one do you want to edit?
         </Notice>
       )}
-      <div className="grid min-h-0 flex-1 grid-rows-2 md:grid-cols-2 md:grid-rows-1">
-        <div className="flex min-h-0 min-w-0 flex-col border-b border-border md:border-r md:border-b-0">
+      {/* Below md the panes keep their height and the page scrolls, so the preview does not shrink to a strip. */}
+      <div className="grid min-h-0 flex-1 md:grid-cols-2 md:grid-rows-1">
+        <div className="flex h-80 min-h-0 min-w-0 flex-col border-b border-border md:h-auto md:border-r md:border-b-0">
           <Tabs className="border-b border-border px-2 max-md:[&_button]:min-h-[44px]">
             {TABS.map(([id, label]) => (
               <TabsTrigger key={id} active={tab === id} aria-pressed={tab === id} onClick={() => setTab(id)}>
@@ -560,7 +561,7 @@ const Workspace = ({
           )}
         </div>
         <div className="flex min-h-0 min-w-0 flex-col max-md:[&_button]:min-h-[44px]">
-          <div className="relative min-h-0 flex-1">
+          <div className="relative h-80 md:h-auto md:min-h-0 md:flex-1">
             <iframe
               key={preview.session}
               ref={preview.frame}
