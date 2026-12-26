@@ -18,7 +18,7 @@ Create review cards from inline pairs, definition lists, cloze deletions or whol
 | --- | --- |
 | `Question :: Answer` | Inline pair. Include whitespace on both sides of `::`. |
 | A `; question` line followed by `: answer` lines. Blank lines between them are fine. After a blank line, a `: answer` line with a reviewed `::` or cloze card stays its own card. | Definition card |
-| `{{c1::hidden}}` | One card per distinct cloze number on a line |
+| `{{c1::hidden}}` | One card per distinct cloze number on a line. In a note from an Anki import, the answer also shows the lines below. |
 | `flashcard` field set to `yes` | Title as question and body as answer |
 | An outline line `Question :: Answer`, with no text on its page | Inline pair read from the title |
 
@@ -30,7 +30,7 @@ Code blocks, HTML comments, `<pre>`, `$$$` blocks and headings make no cards. A 
 
 `<$tiddly-srs-review/>` opens the review interface. `<$tiddly-srs-home/>` supplies the Home tile. Decks use `$:/tags/tiddly-srs/Deck`.
 
-The first review of a card in a note replaces the provisional identity of every card line there with a durable ID, in one change. An open draft of the note gets the same markers. The other cards stay new. Keep the `<!--srs:id-->` marker on the card's line, or the `srs-id` field of a whole-note or outline-line card, when editing; you can type after the marker. If a new card's question changes or goes away while it waits in the queue, its grade is not saved and the queue reloads. Copying the marker into a new card can conflate schedules.
+The first review of a card in a note replaces the provisional identity of every card line there with a durable ID, in one change. An open draft of the note gets the same markers. The other cards stay new. After you review a cloze card, the other cloze cards of that line wait until the next day. Keep the `<!--srs:id-->` marker on the card's line, or the `srs-id` field of a whole-note or outline-line card, when editing; you can type after the marker. If a new card's question changes or goes away while it waits in the queue, its grade is not saved and the queue reloads. Copying the marker into a new card can conflate schedules.
 
 ## Example
 

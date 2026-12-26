@@ -191,6 +191,23 @@ describe("cards: cloze deletions", () => {
     expect(durableIdFor(second!, "cell7")).toBe("cell7-c2");
   });
 
+  it.each(["text/vnd.tiddlywiki", "text/x-markdown"])(
+    "shows an Anki cloze's back extra with the answer (%s)",
+    (type) => {
+      const note = { type, text: `${text} <!--srs:a1-->\n\nBack extra\n\nSecond line`, "anki-note-id": "1" };
+      for (const card of parseCards("Cell", note)) {
+        expect(card.answer).toMatch(/makes .*for the cell\.\n\nBack extra\n\nSecond line$/);
+        expect(card.question).not.toContain("Back extra");
+      }
+      expect(parseCards("Cell", { ...note, "anki-note-id": undefined })[0]?.answer).not.toContain("Back extra");
+    },
+  );
+
+  it("stops an Anki cloze's back extra before another cloze line", () => {
+    const note = { text: "{{c1::A}}\n\nExtra <!--srs:x-->\n\n{{c1::B}}", "anki-note-id": "1" };
+    expect(parseCards("Note", note)[0]?.answer).toBe("@@.tiddly-cloze-answer A@@\n\nExtra");
+  });
+
   it("does not also read a cloze line as a question :: answer card", () => {
     expect(parseCards("Note", { text: "{{c1::A}} :: B" }).map((card) => card.kind)).toEqual(["cloze"]);
   });

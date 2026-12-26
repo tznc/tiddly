@@ -2,7 +2,8 @@
  * Finds flashcards in a tiddler:
  * - inline: a `question :: answer` line;
  * - definition: a `; question` line followed by `: answer` lines (a TiddlyWiki definition list);
- * - cloze: a line with `{{c1::hidden}}` deletions, one card per cloze number;
+ * - cloze: a line with `{{c1::hidden}}` deletions, one card per cloze number; in an Anki import the
+ *   answer also shows the lines after it;
  * - note: the whole tiddler (title asks, text answers) when its `flashcard` field is `yes`;
  * - outline: an outline line, which is a title with no text, that reads `question :: answer`.
  * Only prose notes hold cards, see `PROSE_TYPES`. Code blocks, comments and headings hold none,
@@ -265,9 +266,18 @@ export function parseCards(
 
     const numbers = clozeNumbers(shown);
     if (numbers.length) {
+      // An Anki import writes the note's other fields on the lines after its cloze line.
+      let extra = "";
+      if (fields["anki-note-id"]) {
+        let end = i + 1;
+        while (end < lines.length && !clozeNumbers(readable[end] ?? "").length) end += 1;
+        const after = lines.slice(i + 1, end).map((line) => splitMarker(line).content);
+        extra = after.join("\n").replace(/^\s*\n|\s+$/g, "");
+      }
       for (const n of numbers) {
+        const answer = revealCloze(content.trim(), n) + (extra && `\n\n${extra}`);
         cards.push({
-          ...card(title, "cloze", maskCloze(content.trim(), n), revealCloze(content.trim(), n), i, id && `${id}-c${n}`),
+          ...card(title, "cloze", maskCloze(content.trim(), n), answer, i, id && `${id}-c${n}`),
           ...(id ? {} : { id: provisionalId(title, `${stripCloze(content)}\u0000c${n}`) }),
           clozeNumber: n,
         });

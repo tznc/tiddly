@@ -33,6 +33,29 @@ describe("deck: building the review queue", () => {
   });
 });
 
+describe("deck: cloze cards of one line", () => {
+  const text = "The {{c1::Seine}} runs through {{c2::Paris}}. <!--srs:s1-->\n{{c1::Rome}} <!--srs:r1-->";
+  const notes = [{ title: "Geo", fields: { text } }];
+  const grade = (id: string, at = NOW) =>
+    toStateFields(id, "Geo", gradeCard(newCardState(at), "again", at, { fuzz: false }).state);
+  const later = new Date(NOW.getTime() + 5 * 60_000);
+  const ids = (states: Record<string, unknown>[], now = later, newLimit?: number) =>
+    buildQueue(notes, states, now, { newLimit }).map((item) => item.cardId);
+
+  it("holds back the others for the day once one was reviewed", () => {
+    expect(ids([grade("s1-c1")])).toEqual(["s1-c1", "r1-c1"]);
+    expect(ids([grade("s1-c1")], new Date(NOW.getTime() + 86_400_000))).toContain("s1-c2");
+  });
+
+  it("does not spend the new-card limit on a held back card", () => {
+    expect(ids([grade("s1-c1")], later, 1)).toEqual(["s1-c1", "r1-c1"]);
+  });
+
+  it("keeps cards that were both reviewed today", () => {
+    expect(ids([grade("s1-c1"), grade("s1-c2")])).toEqual(["s1-c1", "s1-c2", "r1-c1"]);
+  });
+});
+
 describe("deck: interval labels", () => {
   const at = (ms: number) => new Date(NOW.getTime() + ms);
 
