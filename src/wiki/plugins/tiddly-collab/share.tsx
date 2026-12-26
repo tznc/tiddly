@@ -144,8 +144,8 @@ function ShareDialogBody({
       <DialogHeader>
         <DialogTitle>Share this wiki</DialogTitle>
         <DialogDescription>
-          Members read and edit it end-to-end encrypted. Compare safety numbers to be sure you share with the right
-          person.
+          Editors can change it and viewers can only read it, end-to-end encrypted. Compare safety numbers to be sure
+          you share with the right person.
         </DialogDescription>
       </DialogHeader>
       <div role="tablist">

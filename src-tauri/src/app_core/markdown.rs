@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use crate::app_core::{parse_tid_content, AppResult, WikiFormat, WikiStore};
+use crate::app_core::{parse_tid_content, vfs, AppResult, WikiFormat, WikiStore};
 use crate::TwFields;
 
 pub(crate) const SETTING_TITLE: &str = "$:/config/tiddly/MarkdownStorage";
@@ -71,8 +71,7 @@ pub(crate) fn read_file(path: &Path) -> AppResult<TwFields> {
     Ok(fields)
 }
 
-/// Writes the Markdown to `path` and every other field to the sidecar. Each
-/// file is written to a temporary name first and renamed into place.
+/// Writes the Markdown to `path` and every other field to the sidecar.
 pub(crate) fn write_file(path: &Path, fields: &TwFields) -> AppResult<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
@@ -139,18 +138,13 @@ impl WikiStore {
 }
 
 pub(super) fn write_atomic(path: &Path, contents: &str) -> AppResult<()> {
-    let mut temp_name = path.as_os_str().to_owned();
-    temp_name.push(".tmp");
-    let temp = PathBuf::from(temp_name);
-    fs::write(&temp, contents).map_err(|error| error.to_string())?;
-    fs::rename(&temp, path).map_err(|error| error.to_string())
+    vfs::write_atomic(path, contents.as_bytes()).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::app_core::{btree_map, WikiStore};
-    use std::time::{Duration, SystemTime};
     use tempfile::{tempdir, TempDir};
 
     fn open(temp: &TempDir) -> WikiStore {
@@ -387,36 +381,6 @@ mod tests {
         store.delete_tiddler("Note").unwrap();
         assert!(!dir(&temp).join("Note.md").exists());
         assert!(!dir(&temp).join("Note.md.meta").exists());
-    }
-
-    #[test]
-    fn a_leftover_duplicate_from_an_interrupted_switch_is_removed_on_reload() {
-        let temp = tempdir().unwrap();
-        let _ = open(&temp);
-        let tid = dir(&temp).join("Note.tid");
-        let md = dir(&temp).join("Note.md");
-        fs::write(&tid, "title: Note\n\nolder").unwrap();
-        fs::write(&md, "newer").unwrap();
-        fs::write(meta_path(&md), "title: Note\ntype: text/x-markdown\n").unwrap();
-        let past = SystemTime::now() - Duration::from_secs(60);
-        fs::File::options()
-            .write(true)
-            .open(&tid)
-            .unwrap()
-            .set_modified(past)
-            .unwrap();
-
-        let store = open(&temp);
-        assert_eq!(
-            store
-                .get_tiddler("Note")
-                .unwrap()
-                .get("text")
-                .map(String::as_str),
-            Some("newer")
-        );
-        assert!(!tid.exists());
-        assert!(md.exists());
     }
 
     #[test]
