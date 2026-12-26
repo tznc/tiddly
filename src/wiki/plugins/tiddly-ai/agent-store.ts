@@ -23,6 +23,8 @@ export interface AgentChat {
   /** Provider-side conversation id, used to resume the next turn. */
   providerSessionId?: string;
   running: boolean;
+  /** Epoch ms; restored chats keep the order they were made in. */
+  created?: number;
   /** Shown as a window in the dock. */
   open: boolean;
   /** Window collapsed to its header. */
@@ -37,6 +39,9 @@ export interface NewChat {
   /** Restored history, e.g. the orchestrator's saved transcript. */
   messages?: ChatMessage[];
   providerSessionId?: string;
+  /** Set for a saved chat that is restored: it comes back closed. */
+  id?: string;
+  created?: number;
 }
 
 interface AgentStoreOptions {
@@ -44,8 +49,10 @@ interface AgentStoreOptions {
   systemPrompt?: (chat: AgentChat) => string;
   /** Called after every turn settles, with the chat's final state; `cancelled` when it was stopped. */
   onTurnComplete?: (chat: AgentChat, cancelled: boolean) => void;
-  /** Called when a chat's transcript changes: a turn starts or settles, it is cleared or its provider changes. */
+  /** Called when a chat changes in a way to save: a turn starts or settles, it is cleared or reconfigured. */
   onHistoryChange?: (chat: AgentChat) => void;
+  /** Called when the user deletes a chat. */
+  onDelete?: (id: string) => void;
   /** Called for each call to one of Tiddly's chat tools, by its bare name, e.g. to write the board. */
   onToolUse?: (chat: AgentChat, name: TiddlyTool, input: Record<string, unknown>) => void;
 }
@@ -98,7 +105,7 @@ export const openChatRequest = (
  */
 export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = {}) => {
   let chats: AgentChat[] = [];
-  let nextId = 0;
+  let chatCount = 0;
   const listeners = new Set<() => void>();
   const controllers = new Map<string, AbortController>();
   /** Messages waiting for a busy chat's turn to end. */
@@ -156,22 +163,35 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
       kind = "chat",
       messages = [],
       providerSessionId,
+      id: savedId,
+      created = Date.now(),
     }: NewChat): string => {
-      const id = kind === "orchestrator" ? "orchestrator" : `chat-${nextId++}`;
+      // Task cards keep their chat id across reloads, so an id is never reused.
+      const id = kind === "orchestrator" ? "orchestrator" : (savedId ?? crypto.randomUUID());
+      if (kind !== "orchestrator") chatCount++;
       const previous = find(id);
       const chat: AgentChat = {
         id,
         kind,
-        title: title ?? `Chat ${nextId}`,
+        title: title ?? `Chat ${chatCount}`,
         provider,
         ...(model ? { model } : {}),
         messages,
         providerSessionId,
         running: false,
-        open: previous?.open ?? kind === "chat",
+        created,
+        open: previous?.open ?? (kind === "chat" && !savedId),
         minimized: previous?.minimized ?? false,
       };
-      chats = kind === "orchestrator" ? [chat, ...chats.filter((entry) => entry.id !== id)] : [...chats, chat];
+      const later = savedId
+        ? chats.findIndex((entry) => entry.kind !== "orchestrator" && (entry.created ?? 0) > created)
+        : -1;
+      chats =
+        kind === "orchestrator"
+          ? [chat, ...chats.filter((entry) => entry.id !== id)]
+          : later < 0
+            ? [...chats, chat]
+            : [...chats.slice(0, later), chat, ...chats.slice(later)];
       listeners.forEach((listener) => listener());
       return id;
     },
@@ -180,6 +200,7 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
       store.stop(id);
       chats = chats.filter((chat) => chat.id !== id);
       listeners.forEach((listener) => listener());
+      options.onDelete?.(id);
     },
     /** Puts chat `id` where `targetId` is now. The orchestrator stays first and cannot be moved. */
     moveChat: (id: string, targetId: string) => {
@@ -213,7 +234,10 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
       historyChanged(id);
     },
     /** The next turn uses `model`; the conversation continues. */
-    setModel: (id: string, model: string) => update(id, (chat) => ({ ...chat, model, upgradeRequired: false })),
+    setModel: (id: string, model: string) => {
+      update(id, (chat) => ({ ...chat, model, upgradeRequired: false }));
+      historyChanged(id);
+    },
     clear: (id: string) => {
       store.stop(id);
       update(id, (chat) => ({ ...chat, messages: [], providerSessionId: undefined }));

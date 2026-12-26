@@ -82,6 +82,7 @@ import { AiActionsMenu } from "../plugins/tiddly-ai/actions-menu";
 import { AgentDock, PLUGIN_INSTRUCTIONS, WIKI_SYSTEM_PROMPT } from "../plugins/tiddly-ai/agent-dock";
 import { AgentBoard, BOARD_VIEW_TITLE } from "../plugins/tiddly-ai/board";
 import { createAgentStore, type AgentChat, type AgentStore } from "../plugins/tiddly-ai/agent-store";
+import { CHAT_PREFIX, restoreChats, saveChat } from "../plugins/tiddly-ai/chats";
 import { OPTIONS_INSTRUCTIONS } from "../plugins/tiddly-ai/options";
 import { LEASE_MS, boardPrompt, createCoordinator, readTasks, subagentPrompt } from "../plugins/tiddly-ai/coordinator";
 import {
@@ -1828,7 +1829,7 @@ const restoreOrchestrator = (store: AgentStore) => store.addChat(orchestratorCha
 
 /**
  * One store per page, so agent runs survive their windows closing. It starts with the
- * pinned orchestrator, restored from its saved history and saved again after every turn,
+ * pinned orchestrator, the chats saved in the wiki (each saved again after every turn),
  * and a coordinator that runs the board's task cards.
  */
 const getAgentStore = (api: TiddlyAiApi): AgentStore => {
@@ -1843,8 +1844,10 @@ const getAgentStore = (api: TiddlyAiApi): AgentStore => {
       return focused ? `${base}\nThe user is viewing the tiddler "${focused}".` : base;
     },
     onHistoryChange: (chat) => {
-      if (chat.kind === "orchestrator") saveOrchestrator($tw.wiki, $tw.Tiddler, chat);
+      const save = chat.kind === "orchestrator" ? saveOrchestrator : saveChat;
+      save($tw.wiki, $tw.Tiddler, chat);
     },
+    onDelete: (id) => $tw.wiki.deleteTiddler(CHAT_PREFIX + id),
     onTurnComplete: (chat, cancelled) => {
       // A card cancelled by a reload is not failed: it runs again when its lease lapses.
       if (!leaving) coordinator?.handleTurnComplete(chat, cancelled);
@@ -1852,6 +1855,7 @@ const getAgentStore = (api: TiddlyAiApi): AgentStore => {
     onToolUse: (chat, name, input) => coordinator?.applyTool(chat, name, input),
   });
   restoreOrchestrator(store);
+  restoreChats(store, $tw.wiki);
   coordinator = createCoordinator({ wiki: $tw.wiki, Tiddler: $tw.Tiddler, store });
   agentStore = store;
   // The CLI outlives the page, so a run left going would edit the wiki unseen.
@@ -1863,8 +1867,8 @@ const getAgentStore = (api: TiddlyAiApi): AgentStore => {
 };
 
 /**
- * Starts todo cards as they appear, restores the orchestrator once its history loads,
- * and moves it to the provider chosen in Settings.
+ * Starts todo cards as they appear, restores the saved chats once they load,
+ * and moves the orchestrator to the provider chosen in Settings.
  */
 const watchAgentBoard = (api: TiddlyAiApi) => {
   // No wiki when the bundle is evaluated outside a booted TiddlyWiki (e.g. the bundler test).
@@ -1874,6 +1878,9 @@ const watchAgentBoard = (api: TiddlyAiApi) => {
       const current = agentStore.getSnapshot().find((chat) => chat.kind === "orchestrator");
       if (current && !current.running && current.messages.length === 0) restoreOrchestrator(agentStore);
     }
+    const chatChanged = (title: string) =>
+      title.startsWith(CHAT_PREFIX) || $tw.wiki.getTiddler(title)?.fields["agent-chat"];
+    if (agentStore && Object.keys(changes).some(chatChanged)) restoreChats(agentStore, $tw.wiki);
     if (agentStore && changes[ORCHESTRATOR_PROVIDER_TITLE]) {
       followProvider(agentStore, $tw.wiki);
     }

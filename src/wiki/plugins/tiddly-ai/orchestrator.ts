@@ -42,7 +42,7 @@ export const orchestratorPrompt = () =>
   ].join("\n\n");
 
 /** Agents edit `.tid` files directly, so a saved message can be anything. */
-const readMessage = (value: unknown): ChatMessage[] => {
+export const readMessage = (value: unknown): ChatMessage[] => {
   const { role, text, tools, error } = (value ?? {}) as Record<string, unknown>;
   if ((role !== "user" && role !== "assistant") || typeof text !== "string") return [];
   const labels = Array.isArray(tools) ? tools.filter((tool): tool is string => typeof tool === "string") : [];
