@@ -60,5 +60,15 @@
    "TiddlyWiki own external links are blocked by the frame sandbox (separate bug)",
    "real desktop app and tiddly.app untested"
   ]
+ },
+ "missing-note-links": {
+  "pr": 961,
+  "html": "html/961-missing-note-links.html",
+  "verdict": "pass",
+  "open": [
+   "notes drawn by TiddlyWiki (editor fallback) are not marked",
+   "outline lines and rendered widget blocks not covered",
+   "WebKit, phones, dark theme untested"
+  ]
  }
 }
