@@ -43,6 +43,8 @@ On a disposable task with no priority, four clicks return the field to its origi
 
 In the desktop app, both also list the open headings of `.org` files that have a `SCHEDULED` or `DEADLINE` date. A heading row opens its note. Its state button moves to the next keyword of the file's `#+TODO:` lines (`TODO`, `DONE` without them) and writes it to the file. The task board does not read headings.
 
+The command palette has **Open agenda** and **Open task board**, which open these two views of the Calendar page.
+
 ## Coordinate with outlines
 
 For an item with `outline-parent` or an existing `outline-done` field, a task state change also updates the outline completion flag. Test a nonrepeating item in [Bullets](./tiddly-bullets.md) by switching to DONE and back to TODO. Check both the checkbox and the `todo` field.
