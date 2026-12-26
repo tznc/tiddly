@@ -13,8 +13,9 @@ use crate::TwFields;
 
 const RAG_DIR: &str = ".tiddly";
 const RAG_INDEX_FILE: &str = "rag-index.json";
-/// Bumped when indexed text changes, so stored indexes rebuild (2: drawings index their labels, not JSON).
-const RAG_VERSION: u32 = 2;
+/// Bumped when indexed text or tags change, so stored indexes rebuild
+/// (2: drawings index their labels, not JSON; 3: a tag with spaces is one tag).
+const RAG_VERSION: u32 = 3;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RagDoc {
@@ -196,14 +197,35 @@ fn is_user_note(title: &str, fields: &TwFields) -> bool {
 }
 
 fn parse_tag_list(value: Option<&String>) -> Vec<String> {
-    value
-        .map(|raw| {
-            raw.split_whitespace()
-                .filter(|tag| !tag.is_empty() && !tag.starts_with("$:/"))
-                .map(ToOwned::to_owned)
-                .collect()
-        })
-        .unwrap_or_default()
+    let mut tags = crate::app_core::parse_tw_tags_field(value.map_or("", String::as_str));
+    tags.retain(|tag| !tag.starts_with("$:/"));
+    tags
+}
+
+/// Whether every word of the query starts a word of the note, in any order:
+/// 3 in the title, 2 in the title and tags, 1 only with the text, 0 not all found.
+/// All arguments are lowercase. `matchRank` in search-entries.ts is the same rule;
+/// both run search-match.cases.json.
+fn match_rank(query: &str, title: &str, tags: &str, text: &str) -> u8 {
+    let starts_word = |haystack: &str, word: &str| {
+        haystack
+            .match_indices(word)
+            .any(|(at, _)| !haystack[..at].ends_with(char::is_alphanumeric))
+    };
+    let found = |haystacks: &[&str]| {
+        query
+            .split_whitespace()
+            .all(|word| haystacks.iter().any(|hay| starts_word(hay, word)))
+    };
+    if query.trim().is_empty() {
+        0
+    } else if found(&[title]) {
+        3
+    } else if found(&[title, tags]) {
+        2
+    } else {
+        u8::from(found(&[title, tags, text]))
+    }
 }
 
 fn search_index(
@@ -232,6 +254,8 @@ fn search_index(
         docs: prepared,
         graph,
     } = searchable.prepared();
+    // Notes with every word in their title (3) or title and tags (2) lead the results.
+    let mut leading: HashMap<&str, u8> = HashMap::new();
     let sparse_ranked: Vec<(String, f64, String, Vec<String>)> = index
         .docs
         .iter()
@@ -261,6 +285,14 @@ fn search_index(
             if overlap > 0 {
                 score += (overlap as f64) * 1.2;
                 kinds.push("token_overlap".to_string());
+            }
+            let rank = match_rank(&q, &lower.title, &lower.tags, &lower.text);
+            if rank > 0 {
+                score += 1.0;
+                kinds.push(["token_overlap", "tag", "title"][usize::from(rank - 1)].to_string());
+            }
+            if rank > 1 {
+                leading.insert(&doc.title, rank);
             }
             (score > 0.0).then(|| {
                 (
@@ -322,7 +354,12 @@ fn search_index(
             row.3.push("graph".to_string());
         }
     }
-    ranked.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(Ordering::Equal));
+    let lead = |title: &str| leading.get(title).copied().unwrap_or(0);
+    ranked.sort_by(|a, b| {
+        lead(&b.0)
+            .cmp(&lead(&a.0))
+            .then_with(|| b.1.partial_cmp(&a.1).unwrap_or(Ordering::Equal))
+    });
 
     let results = ranked
         .into_iter()
@@ -861,5 +898,57 @@ mod tests {
         assert_eq!(status.mode, "manual_full");
         assert_eq!(status.docs_indexed, 1);
         assert!(status.chunks_indexed >= 2);
+    }
+
+    #[test]
+    fn words_rank_by_where_they_are_found() {
+        #[derive(Deserialize)]
+        struct Case {
+            query: String,
+            title: String,
+            tags: Vec<String>,
+            text: String,
+            rank: u8,
+        }
+        let cases: Vec<Case> = serde_json::from_str(include_str!(
+            "../../src/wiki/plugins/tiddly-cmdk/search-match.cases.json"
+        ))
+        .unwrap();
+        for case in cases {
+            let rank = match_rank(
+                &case.query.to_lowercase(),
+                &case.title.to_lowercase(),
+                &case.tags.join(" ").to_lowercase(),
+                &case.text.to_lowercase(),
+            );
+            assert_eq!(rank, case.rank, "{:?} on {:?}", case.query, case.title);
+        }
+    }
+
+    #[test]
+    fn notes_with_every_word_in_title_or_tags_come_first() {
+        let tagged = |title: &str, tags: &str, text: &str| {
+            let (title, mut fields) = note(title, text);
+            fields.insert("tags".to_string(), tags.to_string());
+            (title, fields)
+        };
+        let notes = vec![
+            note("Shed", "The heavy shelf holds spice jars."),
+            note("Market", "He sells spice there."),
+            tagged("Hello", "spice $:/secret", "A greeting."),
+            tagged("Trip", "[[spice route]] [[heritage walk]]", "Ferry."),
+            note("Spice heap", "Compost."),
+        ];
+        let temp = tempdir().unwrap();
+        let titles = |query: &str| -> Vec<String> {
+            let hits = search(temp.path(), &notes, query, 10, NOW).unwrap().0;
+            hits.into_iter().map(|hit| hit.title).collect()
+        };
+        assert_eq!(titles("spice he")[0], "Spice heap");
+        let mut tagged_next = titles("spice he")[1..3].to_vec();
+        tagged_next.sort();
+        assert_eq!(tagged_next, ["Hello", "Trip"]);
+        assert_eq!(titles("route herit"), ["Trip"]);
+        assert!(titles("secret").is_empty());
     }
 }

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElemen
 import { createRoot, type Root } from "react-dom/client";
 import { Command } from "cmdk";
 import { Search } from "lucide-react";
-import { buildSearchEntries } from "./search-entries";
+import { buildSearchEntries, matchRank } from "./search-entries";
 import { toPlainSnippet } from "../lib/snippet";
 import { listPaletteCommands, type PaletteCommand } from "./commands";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
@@ -151,12 +151,21 @@ function Palette({ navigate }: PaletteProps): ReactElement {
   const lowered = query.trim().toLowerCase();
   const lexicalResults = lowered
     ? entries.filter((entry) => {
-        return entry.title.toLowerCase().includes(lowered) || entry.text.toLowerCase().includes(lowered);
+        return (
+          entry.title.toLowerCase().includes(lowered) ||
+          entry.text.toLowerCase().includes(lowered) ||
+          matchRank(lowered, entry) > 0
+        );
       })
     : entries;
 
   const inTitle = (note: { title: string }) => Number(note.title.toLowerCase().includes(lowered));
-  const titlesFirst = <T extends { title: string }>(notes: T[]) => [...notes].sort((a, b) => inTitle(b) - inTitle(a));
+  const tagsOf = useMemo(() => new Map(entries.map((entry) => [entry.title, entry.tags])), [entries]);
+  // Every word in the title, then in title and tags, then the rest; the rest keep title matches first.
+  const byWords = ({ title }: { title: string }) =>
+    Math.max(1, matchRank(lowered, { title, tags: tagsOf.get(title) ?? [], text: "" }));
+  const titlesFirst = <T extends { title: string }>(notes: T[]) =>
+    [...notes].sort((a, b) => byWords(b) - byWords(a) || inTitle(b) - inTitle(a));
   // Until the search for the typed text returns, list its title and text matches.
   const visibleSemantic = semanticQuery === query.trim() ? titlesFirst(semanticResults).slice(0, 25) : [];
   const visibleLexical = titlesFirst(lexicalResults).slice(0, 25);

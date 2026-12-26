@@ -292,7 +292,7 @@ fn tw_tags_field_to_yaml(field: &str) -> Option<Value> {
 /// Parses TW's space-separated tags field, honoring `[[tag with spaces]]`
 /// bracket groups (unlike `graph.rs`'s simpler `parse_tag_list`, which only
 /// needs a best-effort scan for link indexing).
-pub(super) fn parse_tw_tags_field(field: &str) -> Vec<String> {
+pub(crate) fn parse_tw_tags_field(field: &str) -> Vec<String> {
     let mut tags = Vec::new();
     let mut rest = field;
     loop {

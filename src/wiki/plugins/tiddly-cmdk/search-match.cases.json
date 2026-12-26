@@ -1,0 +1,13 @@
+[
+  { "query": "hello spice", "title": "Hello", "tags": ["spice"], "text": "", "rank": 2 },
+  { "query": "spice he", "title": "Hello", "tags": ["spice"], "text": "", "rank": 2 },
+  { "query": "HEL wor", "title": "Hello World", "tags": [], "text": "", "rank": 3 },
+  { "query": "route spi", "title": "Trip", "tags": ["spice route"], "text": "", "rank": 2 },
+  { "query": "hello cinna", "title": "Hello", "tags": ["spice"], "text": "Add cinnamon.", "rank": 1 },
+  { "query": "c++", "title": "Notes on C++", "tags": [], "text": "", "rank": 3 },
+  { "query": "café", "title": "Café", "tags": [], "text": "", "rank": 3 },
+  { "query": "cafe", "title": "Café", "tags": [], "text": "", "rank": 0 },
+  { "query": "ello spice", "title": "Hello", "tags": ["spice"], "text": "", "rank": 0 },
+  { "query": "spice mint", "title": "Hello", "tags": ["spice"], "text": "", "rank": 0 },
+  { "query": "  ", "title": "Hello", "tags": ["spice"], "text": "", "rank": 0 }
+]
