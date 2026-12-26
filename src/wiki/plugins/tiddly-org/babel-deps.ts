@@ -2,6 +2,8 @@
 // (babel.ts) and the editor's code block (tiddly-editor).
 import type { BabelLang, BabelRunRequest } from "../../../lib/api";
 import type { TauriBridge } from "../../bridge";
+import { showNotice } from "../lib/notice";
+import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { type RunnerDeps, runBlock } from "./babel-runner";
 import { confirmRun, showMessage } from "./babel-ui";
 
@@ -31,7 +33,11 @@ const bridge = (): TauriBridge => {
 };
 
 const deps: RunnerDeps = {
-  getText: (title) => $tw.wiki.getTiddlerText(title),
+  getText: (title) => {
+    // The editor holds the last typed words back for a moment.
+    window.dispatchEvent(new Event(SAVE_NOW_EVENT));
+    return $tw.wiki.getTiddlerText(title);
+  },
   getField: (title, field) => {
     const value = $tw.wiki.getTiddler(title)?.fields[field];
     return value === undefined ? undefined : String(value);
@@ -58,6 +64,8 @@ const OFF_MESSAGE =
 export const runAndReport = async (title: string, index: number) => {
   const outcome = await runBlock(title, index, deps);
   if (outcome.status === "disabled") await showMessage("Code blocks are off", OFF_MESSAGE);
+  // A notice, not a dialog: the user may still be typing in the block.
+  if (outcome.status === "changed") showNotice({ text: outcome.message });
   if (outcome.status === "error") await showMessage("Code block failed", outcome.message);
   return outcome;
 };

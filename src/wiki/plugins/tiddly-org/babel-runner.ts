@@ -51,6 +51,7 @@ export type RunOutcome =
   | { status: "disabled" }
   | { status: "cancelled" }
   | { status: "done"; output: string }
+  | { status: "changed"; message: string }
   | { status: "error"; message: string };
 
 /** Interpreter babel_run starts for each process language (mirrors babel.rs). */
@@ -115,7 +116,7 @@ export const runBlock = async (title: string, index: number, deps: RunnerDeps): 
       const current = blockAt(deps, title, index);
       if (!current || current.code !== block.code || current.headerArgs !== block.headerArgs) {
         return {
-          status: "error",
+          status: "changed",
           message: "The code block changed while it ran; results were not written.",
         };
       }
