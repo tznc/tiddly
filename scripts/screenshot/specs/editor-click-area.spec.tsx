@@ -97,8 +97,8 @@ for (const [name, screen] of Object.entries(SCREENS)) {
     await openNote(page, NOTES[0]);
     await pressInsideCard(page, "under the text", Boolean(screen.hasTouch));
     writeCapture(`editor-click-area-${name}`, await page.screenshot(), [
-      "The toolbar shows above the note's bordered card after a press below its one line of text.",
-      "The text sits inside the card's border with even padding.",
+      "The toolbar shows above the note's text after a press below its one line of text.",
+      "The note's text has no border of its own inside the card.",
     ]);
     await page.context().close();
   }, 240_000);

@@ -151,9 +151,9 @@ function OpenNote({ title, openNote }: { title: string; openNote: (title: string
 /** The editor's toolbar floats above the text. Here it goes below, in the gap before the next day, to keep the date in view. */
 const ENTRY =
   "[&_[class*='group/editor']]:mt-2 [&_.bottom-full]:top-full [&_.bottom-full]:bottom-auto [&_.bottom-full]:mt-1 [&_.bottom-full]:mb-0";
-/** Earlier days read as plain text, and get the editor's box while they are edited. */
+/** Earlier days read as plain text: no minimum height, and the editor's padding pulled out to align with the date. */
 const EARLIER_ENTRY =
-  "[&_[class*='group/editor']]:mt-0 [&_.min-h-32]:min-h-0 [&_.bg-card_.ProseMirror]:min-h-0 [&_[class*='group/editor']:not(:focus-within)>.bg-card]:border-transparent [&_[class*='group/editor']:not(:focus-within)>.bg-card]:bg-transparent [&_[class*='group/editor']>.bg-card]:-mx-4";
+  "[&_[class*='group/editor']]:mt-0 [&_.min-h-32]:min-h-0 [&_.tiddly-note-body_.ProseMirror]:min-h-0 [&_.tiddly-note-body]:-mx-4";
 
 interface EntryProps {
   title: string;
