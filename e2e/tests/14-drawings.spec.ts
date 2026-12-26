@@ -113,24 +113,24 @@ test("editing the drawing saves the scene back to the .excalidraw file", async (
     })
     .toBeGreaterThan(0);
   await capture(app.page, "drawings-03-editor", [
-    "The full-screen Excalidraw editor covers the wiki and shows the drawing, with a Save button at the top right.",
+    "The full-screen Excalidraw editor covers the wiki and shows the drawing, with Cancel and Save buttons at the top right.",
   ]);
 
   await ui.click({ css: '.tiddly-excalidraw-overlay [data-testid="main-menu-trigger"]' });
   await ui.click({ text: "Reset the canvas", in: ".tiddly-excalidraw-overlay" });
   await ui.click(button("Confirm"));
+  await ui.click(button("Save"));
+  await expect.poll(() => ui.count({ css: ".tiddly-excalidraw-overlay" }), POLL).toBe(0);
   const file = join(dir, "tiddlers", "Architecture.excalidraw");
   await expect
     .poll(() => JSON.parse(readFileSync(file, "utf8")).elements.length, {
-      message: "the autosave reaches disk",
+      message: "the saved drawing reaches disk",
       ...POLL,
     })
     .toBe(0);
   expect(existsSync(`${file}.meta`), "the other fields go to the .meta sidecar").toBe(true);
   expect(readFileSync(`${file}.meta`, "utf8")).toMatch(/^title: Architecture$/m);
 
-  await ui.click(button("Save"));
-  await expect.poll(() => ui.count({ css: ".tiddly-excalidraw-overlay" }), POLL).toBe(0);
   await expect
     .poll(() => ui.count({ css: `${frame("Architecture")} .tiddly-excalidraw-empty` }), {
       message: "the preview is empty",

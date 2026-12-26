@@ -1,30 +1,48 @@
-import { parseScene, type Scene, serializeScene } from "./excalidraw-core";
+import { type Scene, serializeScene } from "./excalidraw-core";
 
 export interface DrawingSessionOptions {
   read(): string;
   write(text: string): void;
-  delayMs: number;
 }
 
-/** Debounced autosave for one open editor: writes only when the saved scene text would change. */
-export const createDrawingSession = ({ read, write, delayMs }: DrawingSessionOptions) => {
-  let pending: Scene | null = null;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+/** What the user made of a scene: not the bookkeeping that moves on a load or an undo. */
+const content = (scene: Scene): string =>
+  JSON.stringify(JSON.parse(serializeScene(scene)), (key, value) =>
+    key === "version" || key === "versionNonce" || key === "updated" || (key === "boundElements" && !value?.length)
+      ? undefined
+      : value,
+  );
 
-  const flush = (): void => {
-    clearTimeout(timer);
-    timer = undefined;
-    if (!pending) return;
-    const text = serializeScene(pending);
-    pending = null;
-    if (text !== serializeScene(parseScene(read()))) write(text);
-  };
+/** One open editor. It writes the drawing only on `save`, and only when the user changed it. */
+export const createDrawingSession = ({ read, write }: DrawingSessionOptions) => {
+  const original = read();
+  let latest: Scene | null = null;
+  let start: string | null = null;
+  let written: string | null = null;
 
   const change = (scene: Scene): void => {
-    pending = scene;
-    clearTimeout(timer);
-    timer = setTimeout(flush, delayMs);
+    latest = scene;
   };
 
-  return { change, flush };
+  /** Call before each user input. The editor normalises a scene as it loads, so the start is taken here. */
+  const touch = (): void => {
+    if (latest) start ??= content(latest);
+  };
+
+  const changed = (): boolean => start !== null && latest !== null && content(latest) !== start;
+
+  const save = (): void => {
+    if (!latest || (written === null && !changed())) return;
+    const text = serializeScene(latest);
+    if (text === read()) return;
+    write(text);
+    written = text;
+  };
+
+  const discard = (): void => {
+    latest = null;
+    if (written !== null && read() === written) write(original);
+  };
+
+  return { change, touch, changed, save, discard };
 };

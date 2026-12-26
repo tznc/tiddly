@@ -55,7 +55,7 @@ type: text/css
 .tiddly-excalidraw-overlay {
   position: fixed;
   inset: 0;
-  z-index: 1000;
+  z-index: 998;
 }
 
 /* Under the macOS title bar, keep the editor's menu clear of the window buttons. */

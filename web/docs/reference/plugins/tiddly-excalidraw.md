@@ -26,7 +26,7 @@ The parser handles `application/vnd.excalidraw+json`. Preserve the full JSON sce
 <$excalidraw tiddler="Floor plan"/>
 ```
 
-Use the name of a drawing in this wiki. The preview shows the scene and offers Edit.
+Use the name of a drawing in this wiki. The preview shows the scene and offers Edit. In the editor, Save (Cmd+Enter, or Ctrl+Enter off macOS) keeps your changes and closes. Cancel (Esc) drops them, and asks first if you changed something.
 
 ## Check a scene round trip
 

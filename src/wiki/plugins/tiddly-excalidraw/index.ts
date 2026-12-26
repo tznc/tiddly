@@ -12,6 +12,7 @@ declare const exports: Record<string, unknown>;
 
 import type { TwWidget, TwWidgetClass } from "../lib/tw-widget";
 import { browserDownload, type ExportDrawingOptions, exportDrawing } from "./drawing-export";
+import { confirmInWiki } from "../lib/confirm";
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { createDrawingSession } from "./drawing-session";
 import type * as EditorLib from "./editor-lib";
@@ -37,7 +38,6 @@ interface TwWiki {
 
 const LIB_TITLE = "$:/plugins/tiddly-excalidraw/editor.js";
 const STORY_LIST_TITLE = "$:/StoryList";
-const SAVE_DELAY_MS = 800;
 
 const loadLib = () => require(LIB_TITLE) as typeof EditorLib;
 const isDark = (doc: Document) => doc.documentElement.classList.contains("dark");
@@ -45,7 +45,7 @@ const isDark = (doc: Document) => doc.documentElement.classList.contains("dark")
 const writeText = (title: string, text: string) =>
   $tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(title), { title, text }, $tw.wiki.getModificationFields()));
 
-// The overlay outlives the widget: each autosave re-renders the transclusion that owns it.
+// The overlay outlives the widget: a save re-renders the transclusion that owns it.
 const navigateFromOverlay = (title: string) => {
   const list = $tw.wiki.getTiddlerList(STORY_LIST_TITLE).filter((entry) => entry !== title);
   $tw.wiki.addTiddler(
@@ -79,15 +79,28 @@ const openEditor = (doc: Document, title: string): void => {
   const session = createDrawingSession({
     read: () => $tw.wiki.getTiddlerText(title, ""),
     write: (text) => writeText(title, text),
-    delayMs: SAVE_DELAY_MS,
   });
-  window.addEventListener(SAVE_NOW_EVENT, session.flush);
+  window.addEventListener(SAVE_NOW_EVENT, session.save);
+  // Every way out but Cancel keeps the changes.
   const close = () => {
-    window.removeEventListener(SAVE_NOW_EVENT, session.flush);
-    session.flush();
+    if (closeOpenEditor !== close) return;
+    window.removeEventListener(SAVE_NOW_EVENT, session.save);
+    session.save();
     unmount();
     overlay.remove();
     closeOpenEditor = null;
+  };
+  const cancel = async () => {
+    if (session.changed()) {
+      const discard = await confirmInWiki({
+        title: "Discard your changes?",
+        text: "The drawing goes back to how it was when you opened it.",
+        action: "Discard",
+      });
+      if (!discard || closeOpenEditor !== close) return;
+    }
+    session.discard();
+    close();
   };
   const unmount = loadLib().mountEditor(overlay, {
     scene: parseScene($tw.wiki.getTiddlerText(title, "")),
@@ -118,7 +131,9 @@ const openEditor = (doc: Document, title: string): void => {
       close();
       navigateFromOverlay(target);
     },
-    onClose: close,
+    onInteract: session.touch,
+    onSave: close,
+    onCancel: cancel,
   });
   closeOpenEditor = close;
 };

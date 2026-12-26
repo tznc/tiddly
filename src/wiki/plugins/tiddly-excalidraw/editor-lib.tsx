@@ -4,12 +4,11 @@
  */
 import { Excalidraw, exportToBlob, exportToSvg, MainMenu, restoreElements } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import { Save } from "lucide-react";
 import { useRef } from "react";
 import type { LibraryItems } from "@excalidraw/excalidraw/types";
 import { createRoot } from "react-dom/client";
 import excalidrawCss from "tiddly-excalidraw-css";
-import { Button } from "../components/ui/button";
+import { type DrawingActions, useDrawingActions } from "./drawing-actions";
 import { type LibraryItem, linkToTitle, type Scene } from "./excalidraw-core";
 
 const STYLE_ID = "tiddly-excalidraw-css";
@@ -48,7 +47,7 @@ export const renderPng = (scene: Scene, dark: boolean): Promise<Blob> => {
   });
 };
 
-export interface EditorProps {
+export interface EditorProps extends DrawingActions {
   scene: Scene;
   dark: boolean;
   libraryItems: LibraryItem[];
@@ -56,7 +55,6 @@ export interface EditorProps {
   onLibraryChange(items: LibraryItem[]): void;
   onOpenTiddler(title: string): void;
   onExport(format: "png" | "svg", scene: Scene): void;
-  onClose(): void;
 }
 
 const DrawingEditor = ({
@@ -67,9 +65,12 @@ const DrawingEditor = ({
   onLibraryChange,
   onOpenTiddler,
   onExport,
-  onClose,
+  onInteract,
+  onSave,
+  onCancel,
 }: EditorProps) => {
   const api = useRef<ExcalidrawImperativeAPI | null>(null);
+  const actions = useDrawingActions({ api, onInteract, onSave, onCancel });
   const exportCurrent = (format: "png" | "svg") => {
     if (!api.current) return;
     const current = {
@@ -82,6 +83,7 @@ const DrawingEditor = ({
   return (
     <div className="tiddly-excalidraw-editor">
       <Excalidraw
+        autoFocus
         excalidrawAPI={(instance) => {
           api.current = instance;
         }}
@@ -100,16 +102,7 @@ const DrawingEditor = ({
           onOpenTiddler(title);
         }}
         UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false } }}
-        renderTopRightUI={() => (
-          // Excalidraw's button:focus-visible style beats the ring without `!`, and the offset keeps it off the fill.
-          <Button
-            className="tiddly-excalidraw-done border-primary bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground focus-visible:ring-2! focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-            onClick={onClose}
-          >
-            <Save aria-hidden="true" />
-            Save
-          </Button>
-        )}
+        renderTopRightUI={() => actions}
       >
         {/* Excalidraw's own image export downloads via <a download>, which the app's webview ignores. */}
         <MainMenu>

@@ -1,57 +1,98 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createDrawingSession } from "./drawing-session";
-import { parseScene, serializeScene } from "./excalidraw-core";
+import { parseScene } from "./excalidraw-core";
 
 const scene = (...ids: string[]) => ({
   elements: ids.map((id) => ({ id, type: "rectangle" })),
   appState: {},
   files: {},
 });
+const ids = (text: string) => parseScene(text).elements.map((el) => el.id);
 
 describe("createDrawingSession", () => {
-  let stored = "";
+  const oldDrawing = JSON.stringify({ elements: [{ id: "a", type: "rectangle" }] });
+  const loaded = {
+    elements: [{ id: "a", type: "rectangle", version: 2, versionNonce: 7, updated: 1, boundElements: [] }],
+    appState: { viewBackgroundColor: "#ffffff" },
+    files: {},
+  };
+  let stored = oldDrawing;
   const write = vi.fn((text: string) => {
     stored = text;
   });
-  const make = () => createDrawingSession({ read: () => stored, write, delayMs: 500 });
+  const makeAfterFirstInput = () => {
+    const session = createDrawingSession({ read: () => stored, write });
+    session.change(loaded);
+    session.touch();
+    return session;
+  };
 
   beforeEach(() => {
-    vi.useFakeTimers();
-    stored = serializeScene(scene("a"));
+    stored = oldDrawing;
     write.mockClear();
   });
-  afterEach(() => vi.useRealTimers());
 
-  it("saves once, after the editor stops changing for the debounce delay", () => {
-    const session = make();
+  it("writes nothing until it is told to save", () => {
+    vi.useFakeTimers();
+    makeAfterFirstInput().change(scene("a", "b"));
+    vi.advanceTimersByTime(60_000);
+    vi.useRealTimers();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("save writes a changed drawing once", () => {
+    const session = makeAfterFirstInput();
     session.change(scene("a", "b"));
-    vi.advanceTimersByTime(300);
-    session.change(scene("a", "b", "c"));
-    vi.advanceTimersByTime(499);
-    expect(write).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1);
+    session.save();
+    session.save();
     expect(write).toHaveBeenCalledTimes(1);
-    expect(parseScene(stored).elements.map((el) => el.id)).toEqual(["a", "b", "c"]);
+    expect(ids(stored)).toEqual(["a", "b"]);
   });
 
-  it("does not save when only session state changed (scroll, zoom, selection)", () => {
-    const session = make();
-    session.change({ ...scene("a"), appState: { zoom: { value: 3 }, scrollX: 40 } });
-    vi.runAllTimers();
+  it("does not count how the editor loads an old drawing, or scroll, zoom and selection", () => {
+    const session = makeAfterFirstInput();
+    session.change({ ...loaded, appState: { ...loaded.appState, zoom: { value: 3 }, scrollX: 40 } });
+    expect(session.changed()).toBe(false);
+    session.save();
     expect(write).not.toHaveBeenCalled();
   });
 
-  it("flush writes a pending change at once and cancels the timer", () => {
-    const session = make();
+  it("takes the scene at the first input as the start, so later load fix-ups do not count", () => {
+    const session = createDrawingSession({ read: () => stored, write });
+    session.touch();
+    session.change(scene("a"));
+    session.change({ ...scene("a"), elements: [{ id: "a", type: "rectangle", width: 12 }] });
+    session.touch();
+    expect(session.changed()).toBe(false);
+  });
+
+  it("is unchanged after every edit is undone, although the element versions moved on", () => {
+    const session = makeAfterFirstInput();
     session.change(scene("a", "b"));
-    session.flush();
-    expect(write).toHaveBeenCalledTimes(1);
-    vi.runAllTimers();
-    expect(write).toHaveBeenCalledTimes(1);
+    expect(session.changed()).toBe(true);
+    session.change({
+      ...loaded,
+      elements: [
+        { ...loaded.elements[0], version: 9, versionNonce: 1, updated: 5, boundElements: null },
+        { id: "b", type: "rectangle", isDeleted: true },
+      ],
+    });
+    expect(session.changed()).toBe(false);
   });
 
-  it("flush with nothing pending writes nothing", () => {
-    make().flush();
+  it("discard writes nothing afterwards", () => {
+    const session = makeAfterFirstInput();
+    session.change(scene("a", "b"));
+    session.discard();
+    session.save();
     expect(write).not.toHaveBeenCalled();
+  });
+
+  it("discard puts the text back when a save happened while the editor was open", () => {
+    const session = makeAfterFirstInput();
+    session.change(scene("a", "b"));
+    session.save();
+    session.discard();
+    expect(stored).toBe(oldDrawing);
   });
 });
