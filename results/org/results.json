@@ -1716,6 +1716,20 @@
    "findings": [
     "There is no visible way to create an Org note"
    ]
+  },
+  {
+   "branch": "claude/org-pdf-quote",
+   "pullRequest": 1132,
+   "findings": [
+    "'Quote into note' from a PDF writes TiddlyWiki code into an Org note"
+   ]
+  },
+  {
+   "branch": "claude/org-commands",
+   "pullRequest": 1133,
+   "findings": [
+    "Searching 'todo', 'due' or 'agenda' finds nothing, and there is no command to open the Agenda"
+   ]
   }
  ],
  "pullRequests": [
@@ -1735,6 +1749,8 @@
   1107,
   1111,
   1129,
-  1130
+  1130,
+  1132,
+  1133
  ]
 }
