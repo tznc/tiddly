@@ -110,5 +110,15 @@
    "full unit suite not run"
   ],
   "merge_first": null
+ },
+ "all-short-tag-filters": {
+  "pr": 1167,
+  "html": "results/decisions-search-and-all/html/1167-all-short-tags.html",
+  "verdict": "pass",
+  "open": [
+   "un-choosing a tag outside the top 8 removes its button and drops keyboard focus",
+   "no WebKit/touch check"
+  ],
+  "merge_first": null
  }
 }
