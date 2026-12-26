@@ -73,7 +73,7 @@ const pictureView =
 
 /** The picture in a wikitext note, where `[img[...]]` names a note by its exact title. */
 export const WikitextImage = Image.extend({
-  addNodeView: () => pictureView((title) => ($tw.wiki.tiddlerExists(title) ? title : undefined)),
+  addNodeView: () => pictureView((src) => ($tw.wiki.tiddlerExists(src.trim()) ? src.trim() : undefined)),
 });
 
 /** The picture in a Markdown note. */

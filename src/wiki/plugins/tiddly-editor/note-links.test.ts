@@ -108,6 +108,7 @@ describe("a wikitext note in the editor", () => {
 
   it.each([
     ["[img[My Photo.png]]", `data:image/png;base64,${PNG}`],
+    ["[img[A photo| My Photo.png ]]", `data:image/png;base64,${PNG}`],
     ["[img[Drawn.svg]]", "data:image/svg+xml,%3Csvg%2F%3E"],
     ["[img[A photo|Stored elsewhere]]", "files/photo.png"],
   ])("shows the picture of %s and saves it as written", (text, src) => {
