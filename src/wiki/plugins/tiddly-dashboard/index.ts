@@ -32,6 +32,7 @@ import { __iconNode as chevronRightIcon } from "lucide-react/dist/esm/icons/chev
 import { __iconNode as pinOffIcon } from "lucide-react/dist/esm/icons/pin-off.js";
 import { __iconNode as pinIcon } from "lucide-react/dist/esm/icons/pin.js";
 import { lucideSvg } from "../lib/lucide-dom";
+import { notePreview } from "../lib/snippet";
 import { keepFocus, tileButton, tileGroup, tileText } from "../lib/tile-dom";
 import { isProtectedTitle } from "../shared-utils";
 import { parseTwList, stringifyTwList } from "../shared-tags";
@@ -127,16 +128,6 @@ function removeDashboardsFromStoryList(wiki: Wiki, storyTitle: string): void {
   wiki.addTiddler(new $tw.Tiddler({ title: storyTitle }, storyTiddler, { list: next }));
 }
 
-function excerpt(text: unknown): string {
-  const value = typeof text === "string" ? text : "";
-  const lines = value
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .slice(0, 3);
-  return lines.join(" ").slice(0, 200);
-}
-
 // ─── Notes widget: recent + pinned notes, Google-Keep style ───────────────────
 
 interface NotesHomeInstance extends WidgetInstance {}
@@ -226,7 +217,7 @@ NotesHomeWidget.prototype.renderNotes = function (this: NotesHomeInstance, conta
       this.redraw(container);
     };
 
-    card.append(openBtn, tileText(excerpt(wiki.getTiddler(title)?.fields.text) || "(No text)"), pinBtn);
+    card.append(openBtn, tileText(notePreview(fields).slice(0, 200) || "(No text)"), pinBtn);
     return card;
   };
 
