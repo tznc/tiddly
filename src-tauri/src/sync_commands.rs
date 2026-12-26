@@ -10,6 +10,7 @@ use uuid::Uuid;
 use crate::app_core::{CoreLocal, SYNC_BATCH_SIZE};
 use crate::sync::change::Change;
 use crate::sync::engine::{run_round, LocalSide, PushBatch, SyncError, SyncReport, WikiCrypto};
+use crate::sync::presence::PresencePeer;
 use crate::sync::session::{Auth, DeviceInfo, SharedKey};
 use crate::sync::supabase::{Member, MyInvite, WikiInvite};
 use crate::sync::{local, presence, store};
@@ -350,17 +351,6 @@ pub fn collab_accept_invite(id: Uuid, state: State<'_, AppHost>) -> CommandResul
         .map_err(SyncCommandError::from)?)
 }
 
-/// Another member's presence, opened and checked.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PresencePeer {
-    user_id: Uuid,
-    device_id: Uuid,
-    at_ms: i64,
-    /// The JSON the sender sealed.
-    state: String,
-}
-
 /// Seals this device's presence (JSON) for the open wiki's realtime channel.
 #[tauri::command]
 pub fn collab_seal_presence(
@@ -388,13 +378,7 @@ pub fn collab_open_presence(
     let peer = with_wiki_crypto(&state, &window_label_from_invoke(window_label), |crypto| {
         presence::open(crypto, &sealed, now_ms())
     })?;
-    Ok(PresencePeer {
-        user_id: peer.user_id,
-        device_id: peer.device_id,
-        at_ms: peer.at_ms,
-        state: String::from_utf8(peer.state)
-            .map_err(|e| SyncCommandError::from(SyncError::Corrupt(format!("presence: {e}"))))?,
-    })
+    Ok(PresencePeer::try_from(peer).map_err(SyncCommandError::from)?)
 }
 
 /// Runs a presence `step` with the open wiki's key; after a rotation or a newly

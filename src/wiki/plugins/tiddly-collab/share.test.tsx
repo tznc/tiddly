@@ -70,6 +70,20 @@ describe("tiddly-collab share dialog", () => {
     expect(screen.getByText(/Editors can change it and viewers can only read it/)).toBeTruthy();
   });
 
+  it("says that sharing is in the desktop app where the app cannot share", async () => {
+    const b = bridge({ can_share: false });
+    const user = userEvent.setup();
+    render(<ShareButton />);
+    await user.click(screen.getByRole("button", { name: "Share" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Sharing is available in the desktop app.")).toBeTruthy();
+    expect(within(dialog).queryByRole("tab")).toBeNull();
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: /Try again|Set up sync|Invite/ })).toBeNull();
+    expect(b.collab_members).not.toHaveBeenCalled();
+    expect(b.collab_wiki_invites).not.toHaveBeenCalled();
+  });
+
   it("lets the owner invite by email with a role and cancel an open invite", async () => {
     const b = bridge();
     const user = await open();

@@ -27,8 +27,9 @@ use crate::app_core::{
 };
 use crate::sync::command_error::SyncCommandError;
 use crate::sync::engine::SyncError;
-use crate::sync::engine::{run_round, SyncReport};
+use crate::sync::engine::{run_round, SyncReport, WikiCrypto};
 use crate::sync::local;
+use crate::sync::presence::{self, PresencePeer};
 use crate::sync::session::{stored_identities, Auth, SecretStore, SyncSession};
 use crate::sync::store as sync_store;
 use crate::{disabled_config_titles, SharedAppState, TwFields, WikiSummary, DEFAULT_RECIPE};
@@ -172,6 +173,16 @@ const NOT_LINKED: &str = "not_linked: Sync is not enabled for this wiki.";
 /// A sync failure as the shell expects it: `"<code>: <message>"`.
 fn sync_error(error: SyncError) -> String {
     SyncCommandError::from(error).to_string()
+}
+
+#[derive(Deserialize)]
+struct SealArgs {
+    presence: String,
+}
+
+#[derive(Deserialize)]
+struct OpenArgs {
+    sealed: String,
 }
 
 #[derive(Deserialize)]
@@ -386,6 +397,28 @@ impl WebCore {
         Ok(report)
     }
 
+    /// Runs a presence `step` with the linked wiki's key, fetched again once
+    /// if it is stale (at most once a minute), as on desktop.
+    fn with_wiki_crypto<T>(
+        &mut self,
+        step: impl Fn(&WikiCrypto) -> Result<T, SyncError>,
+    ) -> Result<T, String> {
+        let wiki_id = self.linked_wiki().map_err(sync_error)?.ok_or(NOT_LINKED)?;
+        let mut result = self
+            .sync
+            .wiki_crypto(&self.secrets, wiki_id)
+            .and_then(|crypto| step(&crypto));
+        if matches!(result, Err(SyncError::StaleKey)) {
+            let now = chrono::Utc::now().timestamp_millis();
+            self.sync.forget_wiki_key_for_presence(wiki_id, now);
+            result = self
+                .sync
+                .wiki_crypto(&self.secrets, wiki_id)
+                .and_then(|crypto| step(&crypto));
+        }
+        result.map_err(sync_error)
+    }
+
     fn site_title(&self) -> String {
         let title = self.store.get_tiddler(SITE_TITLE).ok();
         title
@@ -544,6 +577,27 @@ impl WebCore {
             "sync_sign_out" => {
                 self.sync.sign_out(&self.secrets).map_err(sync_error)?;
                 Ok(Value::Null)
+            }
+            "collab_members" => {
+                let wiki_id = self.linked_wiki().map_err(sync_error)?.ok_or(NOT_LINKED)?;
+                let remote = self.sync.remote().map_err(sync_error)?;
+                to_json(remote.fetch_member_directory(wiki_id).map_err(sync_error)?)
+            }
+            "collab_seal_presence" => {
+                let SealArgs { presence: state } = args(cmd, raw)?;
+                // chrono, not SystemTime, which panics on wasm32.
+                let now = chrono::Utc::now().timestamp_millis();
+                let sealed = self.with_wiki_crypto(|c| presence::seal(c, state.as_bytes(), now))?;
+                Ok(B64.encode(sealed).into())
+            }
+            "collab_open_presence" => {
+                let OpenArgs { sealed } = args(cmd, raw)?;
+                let sealed = B64
+                    .decode(sealed)
+                    .map_err(|e| sync_error(SyncError::Corrupt(format!("presence: {e}"))))?;
+                let now = chrono::Utc::now().timestamp_millis();
+                let peer = self.with_wiki_crypto(|c| presence::open(c, &sealed, now))?;
+                to_json(PresencePeer::try_from(peer).map_err(sync_error)?)
             }
             "tw_get_status" => Ok(json!({
                 "username": "local",

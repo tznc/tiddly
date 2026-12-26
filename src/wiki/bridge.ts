@@ -243,6 +243,8 @@ export interface TauriBridge {
   graph_node_detail: (title: string) => Promise<GraphNodeDetailResponse>;
   history_list_versions: (title: string) => Promise<HistoryVersionSummary[]>;
   history_recent_activity: (limit: number) => Promise<HistoryActivityEntry[]>;
+  /** False on tiddly.app, where only presence works. */
+  can_share: boolean;
   /** Members of this wiki and open invites; owner actions for the share dialog. */
   collab_members: () => Promise<CollabMember[]>;
   collab_wiki_invites: () => Promise<CollabWikiInvite[]>;
@@ -492,6 +494,7 @@ export const bridge: TauriBridge = {
   graph_node_detail: (title) => ipcGraphNodeDetail(title),
   history_list_versions: (title) => ipcHistoryListVersions(title),
   history_recent_activity: (limit) => ipcHistoryRecentActivity(limit),
+  can_share: import.meta.env.MODE !== "web",
   collab_members: () => ipcCollabMembers(),
   collab_wiki_invites: () => ipcCollabWikiInvites(),
   collab_invite: (email, role) => ipcCollabInvite(email, role),

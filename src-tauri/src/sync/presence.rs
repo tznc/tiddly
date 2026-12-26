@@ -4,6 +4,7 @@
 //! the sender's device (a member cannot speak for another).
 //!
 //! Wire format: `key_version (4) || seal(device_id || signature || at_ms (8) || state)`.
+use serde::Serialize;
 use uuid::Uuid;
 
 use super::engine::{SyncError, WikiCrypto};
@@ -21,6 +22,31 @@ pub struct Presence {
     pub device_id: Uuid,
     pub at_ms: i64,
     pub state: Vec<u8>,
+}
+
+/// Another member's presence, as `collab_open_presence` answers.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresencePeer {
+    user_id: Uuid,
+    device_id: Uuid,
+    at_ms: i64,
+    /// The JSON the sender sealed.
+    state: String,
+}
+
+impl TryFrom<Presence> for PresencePeer {
+    type Error = SyncError;
+
+    fn try_from(peer: Presence) -> Result<Self, SyncError> {
+        Ok(Self {
+            user_id: peer.user_id,
+            device_id: peer.device_id,
+            at_ms: peer.at_ms,
+            state: String::from_utf8(peer.state)
+                .map_err(|e| SyncError::Corrupt(format!("presence: {e}")))?,
+        })
+    }
 }
 
 pub fn seal(crypto: &WikiCrypto, state: &[u8], now_ms: i64) -> Result<Vec<u8>, SyncError> {
