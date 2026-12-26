@@ -204,6 +204,9 @@ function navigateTo(title: string): void {
   );
 }
 
+/** A new line's note is "Untitled" or "Untitled 2" until it is named; the line itself shows empty. */
+const UNNAMED = /^Untitled( \d+)?$/;
+
 type FocusRequest = { id: string; selectAll?: boolean };
 
 function CollapseToggle({
@@ -262,22 +265,24 @@ function BulletRow(props: BulletRowProps): ReactElement {
     onToggleDone,
     onOpen,
   } = props;
-  const [draft, setDraft] = useState(id);
+  const shown = UNNAMED.test(id) ? "" : id;
+  const [draft, setDraft] = useState(shown);
   const editingRef = useRef(false);
+  const typedRef = useRef(false);
 
   useEffect(() => {
-    if (!editingRef.current) setDraft(id);
-  }, [id]);
+    if (!editingRef.current) setDraft(shown);
+  }, [shown]);
 
   const commit = useCallback((): string => {
     editingRef.current = false;
     const trimmed = draft.trim();
     if (!trimmed || trimmed === id || !onCommitRename(id, trimmed)) {
-      setDraft(id);
+      setDraft(shown);
       return id;
     }
     return trimmed;
-  }, [draft, id, onCommitRename]);
+  }, [draft, id, shown, onCommitRename]);
 
   return (
     <div className="group flex items-start gap-1 py-[3px]" style={{ paddingLeft: depth * 22 }} data-bullet-row={id}>
@@ -311,10 +316,19 @@ function BulletRow(props: BulletRowProps): ReactElement {
         data-bullet-id={id}
         onFocus={() => {
           editingRef.current = true;
+          typedRef.current = false;
         }}
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => {
+          typedRef.current = true;
+          setDraft(event.target.value);
+        }}
         onBlur={commit}
-        onKeyDown={(event) => onKeyDown(id, draft, commit, event)}
+        onKeyDown={(event) => {
+          // With no input since focus, undo and redo would change text elsewhere in the note.
+          const undo = (event.metaKey || event.ctrlKey) && /^[zy]$/i.test(event.key);
+          if (undo && !typedRef.current) event.preventDefault();
+          else onKeyDown(id, draft, commit, event);
+        }}
         className={
           "min-w-0 flex-1 border-0 bg-transparent py-[2px] text-[13.5px] leading-[1.4] outline-none placeholder:text-muted-foreground/60" +
           (done ? " text-muted-foreground/70 line-through" : " text-foreground")
@@ -384,8 +398,8 @@ export function OutlineView({ rootTitle, autoFocus }: OutlineViewProps): ReactEl
     if (request.selectAll) el.select();
   }, [rows]);
 
-  const freshTitle = useCallback((): string => {
-    const existing = new Set($tw.wiki.filterTiddlers("[all[tiddlers]]"));
+  const freshTitle = useCallback((reserved = ""): string => {
+    const existing = new Set([...$tw.wiki.filterTiddlers("[all[tiddlers]]"), reserved]);
     return nextUntitledPageTitle(existing);
   }, []);
 
@@ -452,9 +466,11 @@ export function OutlineView({ rootTitle, autoFocus }: OutlineViewProps): ReactEl
         return;
       }
 
+      // Without Shift, the system uses these keys to delete a word or to the start of the line.
       if ((event.metaKey || event.ctrlKey) && event.key === "Backspace") {
+        if (!event.shiftKey) return;
         const node = treeRef.current[id];
-        if (!node || node.children.length > 0) return;
+        if (event.repeat || !node || node.children.length > 0) return;
         event.preventDefault();
         const fallbackId = rows[index - 1]?.id ?? rows[index + 1]?.id;
         applyMutation((t) => {
@@ -468,8 +484,10 @@ export function OutlineView({ rootTitle, autoFocus }: OutlineViewProps): ReactEl
 
       if (event.key === "Enter") {
         event.preventDefault();
+        // Picked before the rename frees this line's old title: rows are keyed by title, so a new
+        // line with that title would take over the old row and its words.
+        const newId = freshTitle(draft.trim());
         const committedId = commit();
-        const newId = freshTitle();
         applyMutation((t) => insertSiblingAfter(t, committedId, newId));
         focusRequestRef.current = { id: newId, selectAll: true };
         return;
@@ -489,7 +507,9 @@ export function OutlineView({ rootTitle, autoFocus }: OutlineViewProps): ReactEl
 
       if (event.key === "Backspace" && input.selectionStart === 0 && input.selectionEnd === 0 && draft === "") {
         const node = treeRef.current[id];
-        if (!node || node.children.length > 0) return;
+        if (event.repeat || !node || node.children.length > 0) return;
+        // An unnamed line shows empty even when its note is not, so nothing here was cleared.
+        if (UNNAMED.test(id) && holdsContent(id)) return;
         const previousId = rows[index - 1]?.id;
         event.preventDefault();
         if (holdsContent(id)) trashRemovedPages([id]);
