@@ -29,10 +29,12 @@ Open **Share → Safety number** for the other person. Compare the numbers in pe
 
 If an accepted invitee’s safety number changed since you last trusted it, their invite reads **Not shared: check the safety number**. Other accepted invitees still get access. Select **Safety number** on that invite, confirm the number with the person, then choose **Mark as verified** to share the wiki.
 
+An accepted invite that could not be shared reads **Not shared** with the reason; the others still get access. An invite for someone who is already a member changes nothing, including their role. To change a role, remove the member and invite them again.
+
 Presence indicators show connected peers. An editing notice means another member is working on the same note. Coordinate large changes even when text edits merge. The **Activity** tab helps identify recent edits.
 
 ## Withdraw access
 
-Use **Cancel** for a pending invite. For an existing member, choose **Remove** and confirm the name. The wiki gets a new key for subsequent changes. Previously downloaded data remains with that person. A public copy has its own [unpublish control](./publish.md#update-or-remove-a-site).
+Use **Cancel** for a pending invite. For an existing member, choose **Remove** and confirm the name. Invites to their address that they have not accepted are cancelled. The wiki gets a new key for subsequent changes. Previously downloaded data remains with that person. A public copy has its own [unpublish control](./publish.md#update-or-remove-a-site).
 
 [Resolve a missing invitation or access problem](./troubleshoot-sharing.md).

@@ -29,7 +29,7 @@ const bridge = (overrides: Record<string, unknown> = {}) => {
     collab_wiki_invites: vi.fn(async () => [{ id: "i-1", email: "sam@example.com", role: "viewer", accepted: false }]),
     collab_invite: vi.fn(async () => "i-2"),
     collab_cancel_invite: vi.fn(async () => {}),
-    collab_add_accepted: vi.fn(async () => ({ added: 0, changed: [] })),
+    collab_add_accepted: vi.fn(async () => ({ added: 0, changed: [], failed: [] })),
     collab_remove_member: vi.fn(async () => {}),
     sync_safety_number: vi.fn(async () => "12345 67890 12345 67890 12345 67890 12345 67890 12345 67890 12345 67890"),
     sync_confirm_identity: vi.fn(async () => null),
@@ -86,7 +86,7 @@ describe("tiddly-collab share dialog", () => {
   it("shares the key with invitees who accepted as soon as the owner opens it", async () => {
     const b = bridge({
       collab_wiki_invites: vi.fn(async () => [{ id: "i-1", email: "sam@example.com", role: "viewer", accepted: true }]),
-      collab_add_accepted: vi.fn(async () => ({ added: 1, changed: [] })),
+      collab_add_accepted: vi.fn(async () => ({ added: 1, changed: [], failed: [] })),
     });
     await open();
     await waitFor(() => expect(b.collab_add_accepted).toHaveBeenCalled());
@@ -184,6 +184,7 @@ describe("tiddly-collab share dialog", () => {
       collab_add_accepted: vi.fn(async () => ({
         added: 0,
         changed: verified ? [] : ["u-sam"],
+        failed: [],
       })),
       sync_confirm_identity: vi.fn(async () => {
         verified = true;
@@ -311,7 +312,7 @@ describe("tiddly-collab share dialog", () => {
     const add = vi
       .fn()
       .mockRejectedValueOnce("network: Could not reach the sync server.")
-      .mockImplementation(() => new Promise((done) => (finish = () => done({ added: 0, changed: [] }))));
+      .mockImplementation(() => new Promise((done) => (finish = () => done({ added: 0, changed: [], failed: [] }))));
     bridge({
       collab_wiki_invites: vi.fn(async () => [{ id: "i-1", email: "sam@example.com", role: "viewer", accepted: true }]),
       collab_add_accepted: add,
@@ -324,5 +325,50 @@ describe("tiddly-collab share dialog", () => {
     finish();
     await row.findByText(/Not added yet/);
     expect(add).toHaveBeenCalledTimes(2);
+  });
+
+  const accepted = (id: string, email: string, userId: string) => ({
+    id,
+    email,
+    role: "viewer",
+    accepted: true,
+    acceptedBy: userId,
+  });
+
+  it("says on a person's row why they were not added", async () => {
+    bridge({
+      collab_wiki_invites: vi.fn(async () => [accepted("i-1", "sam@example.com", "u-sam")]),
+      collab_add_accepted: vi.fn(async () => ({
+        added: 0,
+        changed: [],
+        failed: [{ userId: "u-sam", reason: "one of their devices could not be verified." }],
+      })),
+    });
+    await open();
+    const sam = screen.getByText("sam@example.com").closest("li")!;
+    expect(await within(sam).findByText("Not shared: one of their devices could not be verified.")).toBeTruthy();
+    expect(within(sam).getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("marks an invite for someone who is already a member", async () => {
+    bridge({ collab_wiki_invites: vi.fn(async () => [accepted("i-1", "gina@example.com", "u-gina")]) });
+    await open();
+    const invite = screen.getAllByText("gina@example.com")[1].closest("li")!;
+    expect(within(invite).getByText(/Already a member/)).toBeTruthy();
+    expect(within(invite).queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("cancels the member's leftover invite before removing them", async () => {
+    const b = bridge({
+      collab_wiki_invites: vi.fn(async () => [
+        { id: "i-1", email: "gina@example.com", role: "viewer", accepted: false },
+        { id: "i-2", email: "sam@example.com", role: "viewer", accepted: false },
+      ]),
+    });
+    const user = await open();
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    await user.click(screen.getByRole("button", { name: "Remove Gina Google" }));
+    await waitFor(() => expect(b.collab_remove_member).toHaveBeenCalledWith("u-gina"));
+    expect(b.collab_cancel_invite.mock.calls).toEqual([["i-1"]]);
   });
 });
