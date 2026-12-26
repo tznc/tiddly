@@ -31,7 +31,10 @@ use crate::sync::engine::{run_round, SyncReport};
 use crate::sync::local;
 use crate::sync::session::{stored_identities, Auth, SecretStore, SyncSession};
 use crate::sync::store as sync_store;
-use crate::{disabled_config_titles, SharedAppState, TwFields, WikiSummary, DEFAULT_RECIPE};
+use crate::{
+    disabled_config_titles, graph, tw_timestamp_now, SharedAppState, TwFields, WikiSummary,
+    DEFAULT_RECIPE,
+};
 
 const WIKI_ID: &str = "web";
 /// The browser-only wiki at /web/: kept in IndexedDB, never in an account or
@@ -244,7 +247,7 @@ impl WebCore {
         let store = WikiStore::with_fs(PathBuf::from(WIKI_ROOT), fs.clone())?;
         let db = Connection::open_in_memory().map_err(|e| e.to_string())?;
         local::init_schema(&db).map_err(|e| e.to_string())?;
-        crate::graph::init_schema(&db)?;
+        graph::init_schema(&db)?;
         crate::history::init_schema(&db)?;
         Ok(Self {
             store,
@@ -475,6 +478,17 @@ impl WebCore {
         Ok(())
     }
 
+    /// Indexes the notes as they are now, in a database of its own: `db` is saved to
+    /// IndexedDB with each edit, and the graph can always be rebuilt from the notes.
+    fn graph_index(&self) -> Result<(Connection, Vec<(String, TwFields)>), String> {
+        let index = Connection::open_in_memory().map_err(|e| e.to_string())?;
+        graph::init_schema(&index)?;
+        let notes = self.store.note_snapshot();
+        let now = tw_timestamp_now();
+        graph::full_reindex(&index, &self.wiki_root(), &notes, &now, "web")?;
+        Ok((index, notes))
+    }
+
     fn dispatch(&mut self, cmd: &str, raw: &Value) -> Result<Value, String> {
         match cmd {
             "get_shared_app_state" => to_json(self.shared_app_state()),
@@ -576,6 +590,20 @@ impl WebCore {
                 self.store.delete_tiddler(&title)?;
                 self.record_sync_change(&title, None, None);
                 Ok(Value::Null)
+            }
+            "graph_network" => {
+                let (index, _) = self.graph_index()?;
+                to_json(graph::network(&index, &self.wiki_root())?)
+            }
+            "graph_node_detail" => {
+                let TitleArgs { title } = args(cmd, raw)?;
+                let (index, notes) = self.graph_index()?;
+                to_json(graph::node_detail(
+                    &index,
+                    &self.wiki_root(),
+                    &title,
+                    &notes,
+                )?)
             }
             "list_plugins" => to_json(self.store.list_plugins()),
             "plugin_boot_state" => {

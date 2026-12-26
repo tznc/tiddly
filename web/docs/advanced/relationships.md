@@ -1,5 +1,5 @@
 ---
-description: Query incoming links, outgoing links and missing targets with TiddlyWiki filters, independently of the desktop Graph view.
+description: Query incoming links, outgoing links and missing targets with TiddlyWiki filters, independently of the Graph view.
 ---
 
 # Trace links and backlinks
