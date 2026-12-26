@@ -75,16 +75,22 @@ const citation = (source: string, items: CiteItem[] | null): TwNode =>
       });
 
 // A bare or `<…>` web address.
-const WEB_ADDRESS = /<(https?:\/\/[^<>\n]+)>|(?<!\w)https?:\/\/[^\s<>[\]"]+/g;
+const WEB_ADDRESS = /<(https?:\/\/[^<>\n]+)>|(?<!\w)https?:\/\/[^\s<>[\]"“”„«»。，、；：！？（）【】「」『』]+/g;
 
 const externalLink = (href: string, children: TwNode[]) =>
   el("a", children, { class: "tc-tiddlylink-external", href, target: "_blank", rel: "noopener noreferrer" });
 
 /** Sentence punctuation after a bare address is not part of it, nor is a ")" that closes nothing in it. */
 const trimAddress = (url: string): string => {
-  const count = (char: string) => url.split(char).length;
-  while (/[.,;:!?'*_~=+]$/.test(url) || (url.endsWith(")") && count(")") > count("("))) url = url.slice(0, -1);
-  return url;
+  let open = 0; // ")" without a "(". Counted once: an imported file can hold a very long run.
+  for (const char of url) open += char === ")" ? 1 : char === "(" ? -1 : 0;
+  let end = url.length;
+  for (; end; end--) {
+    const char = url[end - 1];
+    if (char === ")" && open > 0) open--;
+    else if (!".,;:!?'’}".includes(char)) break;
+  }
+  return url.slice(0, end);
 };
 
 const linkify = (value: string): TwNode[] => {
@@ -123,16 +129,20 @@ type Wiki = {
 /** The file's own macros, and how far expanding them has gone. */
 type FileMacros = { defs: Map<string, string>; depth: number; calls: number };
 // A macro can call itself, twice over or with ever longer arguments: these end it.
-const MAX_MACRO_CALLS = 1000;
+const MAX_MACRO_CALLS = 1000; // Calls inside other macros, in the whole note.
 const MAX_EXPANSION = 10_000;
 
-/** Plain text, with `[cite:…]` and `{{{macro(…)}}}` turned into widgets where they exist. */
-const textWithSpecials = (value: string, expand: (name: string, args: string[]) => TwNode[] | undefined): TwNode[] => {
+/** Text, with `[cite:…]` and `{{{macro(…)}}}` turned into widgets where they exist. `plain` makes the rest. */
+const textWithSpecials = (
+  value: string,
+  expand: (name: string, args: string[]) => TwNode[] | undefined,
+  plain = linkify,
+): TwNode[] => {
   const out: TwNode[] = [];
   let last = 0;
   for (const match of value.matchAll(INLINE_SPECIALS)) {
     const index = match.index ?? 0;
-    if (index > last) out.push(...linkify(value.slice(last, index)));
+    if (index > last) out.push(...plain(value.slice(last, index)));
     last = index + match[0].length;
     if (match[1] !== undefined) {
       out.push(citation(match[0], parseCitationGroup(match[1])));
@@ -151,7 +161,7 @@ const textWithSpecials = (value: string, expand: (name: string, args: string[]) 
       });
     else out.push(text(match[0]));
   }
-  if (last < value.length) out.push(...linkify(value.slice(last)));
+  if (last < value.length) out.push(...plain(value.slice(last)));
   return out;
 };
 
@@ -182,7 +192,7 @@ class Converter {
     const { depth, calls } = this.macros;
     if (depth >= MAX_MACRO_DEPTH || calls >= MAX_MACRO_CALLS || value.length > MAX_EXPANSION)
       return [text(`{{{${name}}}}`)];
-    this.macros.calls++;
+    if (depth) this.macros.calls++;
     this.macros.depth++;
     const out = this.line(value);
     this.macros.depth--;
@@ -255,16 +265,22 @@ class Converter {
       value: string;
     };
     const web = protocol === "http" || protocol === "https";
-    // A label is shown as written: an address in it must not become a link inside the link.
-    const label = (node.children ?? []).flatMap((child) =>
-      child.type === "text" && !STYLE_TAGS[child.style as string] ? [text(child.value as string)] : this.inline(child),
-    );
-    // As in Org, a link to an image with no label shows the image. A file shows once a note holds it.
-    if (!label.length && IMAGE_FILE.test(value)) {
-      const source = web ? value : fileTarget(value);
-      if (web || (protocol === "file" && this.wiki?.getTiddler?.(source)))
-        return { type: "image", attributes: attrs({ source }) };
-    }
+    // An address in the label must not become a link inside the link.
+    const label = (node.children ?? []).flatMap((child) => {
+      if (child.type !== "text") return this.inline(child);
+      const tag = STYLE_TAGS[child.style as string];
+      const words = child.value as string;
+      return tag
+        ? [el(tag, [text(words)])]
+        : textWithSpecials(
+            words,
+            (name, args) => this.expand(name, args),
+            (rest) => [text(rest)],
+          );
+    });
+    // As in Org, a link to an image with no label shows the image.
+    const image = !label.length && IMAGE_FILE.test(value);
+    if (image && web) return { type: "image", attributes: attrs({ source: value }) };
     const address = `${protocol}:${value}`;
     const bare = web || ["mailto", "internal", "file"].includes(protocol);
     const children = label.length ? label : [text(bare ? value : address)];
@@ -280,7 +296,17 @@ class Converter {
       };
     if (protocol === "internal" || protocol === "file") {
       const to = protocol === "file" ? fileTarget(value) : value;
-      return { type: "link", attributes: attrs({ to }), children };
+      const link = { type: "link", attributes: attrs({ to }), children };
+      if (!image || protocol !== "file") return link;
+      // Chosen as the note is drawn: the image shows once a note holds it. An Org link cannot contain "]".
+      return {
+        type: "list",
+        attributes: attrs({ filter: `[[${to}]has[title]]` }),
+        children: [
+          { type: "image", attributes: attrs({ source: to }) },
+          { type: "list-empty", children: [link] },
+        ],
+      };
     }
     if (protocol === "id" || protocol === "denote")
       return el("a", children, {
@@ -472,8 +498,9 @@ class Converter {
         .filter((cell) => cell.type === "table.cell")
         .map((cell) => {
           const content = this.inlines(cell.children);
-          for (const part of [content[0], content[content.length - 1]])
-            if (part?.type === "text") part.text = (part.text as string).trim();
+          const [first, last] = [content[0], content[content.length - 1]];
+          if (first?.type === "text") first.text = (first.text as string).trimStart();
+          if (last?.type === "text") last.text = (last.text as string).trimEnd();
           return el(tag, content);
         });
       (inBody ? body : head).push(el("tr", cells));
@@ -531,26 +558,26 @@ function OrgParser(
   this: { tree: TwNode[]; source: string; type: string },
   type: string,
   source: string,
-  options?: { wiki?: Wiki },
+  options?: { wiki?: { getTiddlerText(title: string): string | undefined } },
 ) {
   this.type = type;
   this.source = source;
   let body: TwNode[];
   try {
-    // orga 5.0.0 drops most of a CRLF note, and loses text or loops at a Unicode line separator, so the
-    // preview reads a copy with LF. The note keeps its bytes.
-    const lf = source.replace(/\r\n|[\u2028\u2029]/g, "\n");
+    // A byte-order mark would turn the first line into text. orga 5.0.0 drops most of a CRLF note, and loses
+    // text or loops at a Unicode line separator. So the preview reads a copy; the note keeps its bytes.
+    const org = source.replace(/^\uFEFF/, "").replace(/\r\n|[\u2028\u2029]/g, "\n");
     // orga reads keywords only from settings: the file's own #+TODO: lines, else the wiki's.
-    const settings = getSettings(lf);
+    const settings = getSettings(org);
     settings.todo ??= options?.wiki?.getTiddlerText(TODO_KEYWORDS_CONFIG) || "TODO | DONE";
-    const file = FILE_DRAWER.exec(lf);
-    const rest = lf.slice(file?.[0].length ?? 0);
+    const file = FILE_DRAWER.exec(org);
+    const rest = org.slice(file?.[0].length ?? 0);
     const document = parse(rest, { settings }) as unknown as OrgNode;
     const macros = { defs: fileMacros(document), depth: 0, calls: 0 };
     body = new Converter(rest, options?.wiki, macros).blocks(document.children);
     if (file) body.unshift(drawer("PROPERTIES", file[1]));
   } catch {
-    // orga 5.0.0 throws on some input, such as a heading holding only a keyword ("* TODO").
+    // orga 5.0.0 throws on some input, such as "#+TODO: ( | DONE".
     body = [el("pre", [text(source)], { class: "tiddly-org-raw" })];
   }
   this.tree = [el("div", body, { class: "tiddly-org-body" })];

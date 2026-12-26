@@ -18,13 +18,17 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use chrono::{DateTime, Utc};
 use serde_yaml::Value;
 
-use super::AppResult;
+use super::{
+    vfs::{created, write_atomic},
+    AppResult,
+};
 use crate::TwFields;
 
 const OBSIDIAN_MARKER_DIR: &str = ".obsidian";
 
 /// Tiddler fields that are TW-internal bookkeeping and must never leak into
-/// a note's visible YAML frontmatter block.
+/// a note's visible YAML frontmatter block. `title` is the exception when the
+/// path cannot give it back.
 const BOOKKEEPING_FIELDS: [&str; 7] = [
     "title", "text", "bag", "revision", "type", "created", "modified",
 ];
@@ -67,6 +71,21 @@ fn format_tw_timestamp(time: SystemTime) -> String {
 /// `.tid` sanitizer — same illegal-char/reserved-name/truncation rules).
 pub(crate) fn sanitize_note_filename(title: &str) -> String {
     super::sanitize_title_for_path(title)
+}
+
+/// Whether `path` has the name `allocate_md_path` gives `title`, so the front matter of that
+/// file may hold the title: a file renamed outside the app takes its new name instead.
+pub(crate) fn is_file_name_of(path: &Path, title: &str) -> bool {
+    let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) else {
+        return false;
+    };
+    stem.strip_prefix(&sanitize_note_filename(title))
+        .is_some_and(|suffix| {
+            suffix.is_empty()
+                || suffix
+                    .strip_prefix('_')
+                    .is_some_and(|n| n.parse::<u32>().is_ok())
+        })
 }
 
 /// Title for a note/attachment already on disk: basename by default (so
@@ -144,11 +163,6 @@ pub(crate) fn read_md_file(path: &Path) -> AppResult<TwFields> {
         if let Ok(Value::Mapping(map)) = serde_yaml::from_str::<Value>(raw_yaml) {
             for (key, value) in map {
                 let Value::String(key) = key else { continue };
-                if key == "title" {
-                    // Cosmetic in Obsidian; TW's `title` is load-bearing
-                    // (map key + filename source), so it isn't round-tripped.
-                    continue;
-                }
                 if key == "tags" {
                     if let Some(tags_field) = yaml_tags_to_tw_tags(&value) {
                         fields.insert("tags".to_string(), tags_field);
@@ -161,7 +175,7 @@ pub(crate) fn read_md_file(path: &Path) -> AppResult<TwFields> {
     }
 
     let metadata = fs::metadata(path).ok();
-    if let Some(created) = metadata.as_ref().and_then(|meta| meta.created().ok()) {
+    if let Some(created) = created(path) {
         fields
             .entry("created".to_string())
             .or_insert_with(|| format_tw_timestamp(created));
@@ -183,7 +197,9 @@ pub(crate) fn write_md_file(path: &Path, fields: &TwFields) -> AppResult<()> {
 
     let mut mapping = serde_yaml::Mapping::new();
     for (name, value) in fields {
-        if BOOKKEEPING_FIELDS.contains(&name.as_str()) {
+        // A title is kept only when the path cannot give it back (`Tree/Card 1`, `Trip: Japan`).
+        let keeps_title = name == "title" && !path.with_extension("").ends_with(value);
+        if !keeps_title && BOOKKEEPING_FIELDS.contains(&name.as_str()) {
             continue;
         }
         if value.is_empty() {
@@ -213,7 +229,7 @@ pub(crate) fn write_md_file(path: &Path, fields: &TwFields) -> AppResult<()> {
         format!("---\n{yaml}---\n{body}")
     };
 
-    fs::write(path, output).map_err(|error| error.to_string())
+    write_atomic(path, output.as_bytes()).map_err(|error| error.to_string())
 }
 
 fn split_frontmatter(normalized: &str) -> (Option<&str>, &str) {
@@ -326,7 +342,7 @@ pub(crate) fn read_attachment_file(path: &Path, mime: &str) -> AppResult<TwField
     fields.insert("text".to_string(), STANDARD.encode(bytes));
 
     let metadata = fs::metadata(path).ok();
-    if let Some(created) = metadata.as_ref().and_then(|meta| meta.created().ok()) {
+    if let Some(created) = created(path) {
         fields.insert("created".to_string(), format_tw_timestamp(created));
     }
     if let Some(modified) = metadata.as_ref().and_then(|meta| meta.modified().ok()) {
@@ -343,7 +359,7 @@ pub(crate) fn write_attachment_file(path: &Path, fields: &TwFields) -> AppResult
     let bytes = STANDARD
         .decode(encoded.as_bytes())
         .map_err(|error| error.to_string())?;
-    fs::write(path, bytes).map_err(|error| error.to_string())
+    write_atomic(path, &bytes).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
@@ -377,10 +393,10 @@ mod tests {
 
         let read = read_md_file(&path).unwrap();
         assert_eq!(read.get("status").map(String::as_str), Some("draft"));
+        // `reload_vault` decides whether it names the tiddler.
         assert_eq!(
-            read.get("title"),
-            None,
-            "frontmatter title must not become a field"
+            read.get("title").map(String::as_str),
+            Some("Ignored Cosmetic Title")
         );
         assert_eq!(
             read.get("text").map(String::as_str),

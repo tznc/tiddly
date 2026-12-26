@@ -8,11 +8,17 @@ import { orgaPatch } from "../../../build/orga-patch";
 const require = createRequire(import.meta.url);
 
 type Tw = {
+  fakeDocument: Document;
   boot: { argv: string[]; boot(callback: () => void): void };
   config: { fileExtensionInfo: Record<string, { type: string }> };
   wiki: {
     addTiddler(fields: Record<string, string>): void;
     renderTiddler(type: string, title: string, options?: object): string;
+    parseText(type: string, text: string): object;
+    makeWidget(parser: object): {
+      render(parent: Element, next: null): void;
+      refresh(changes: object, parent: Element, next: null): boolean;
+    };
   };
 };
 
@@ -139,6 +145,10 @@ describe("text/x-org parser", () => {
     it("hides #+ keywords", () => {
       expect(html).not.toContain("Project notes");
     });
+  });
+
+  it("does not show the #+TITLE line of a file with a byte-order mark", () => {
+    expect(render(tw, "\uFEFF#+TITLE: Windows plan\nBody.\n")).not.toContain("TITLE");
   });
 
   it("reads TODO keywords from the wiki config, and from #+TODO: lines first", () => {
@@ -281,7 +291,7 @@ describe("text/x-org parser", () => {
     );
   });
 
-  it.each(["", "# -*- mode: org -*-\n\n"])("folds the property drawer of the file, after %j", (before) => {
+  it.each(["", "\uFEFF", "# -*- mode: org -*-\n\n"])("folds the property drawer of the file, after %j", (before) => {
     const html = render(tw, `${before}:PROPERTIES:\n:ID: r1\n:END:\n#+TITLE: Roses\nBody.\n`);
     expect(html).toContain(
       '<details class="tiddly-org-drawer"><summary>PROPERTIES</summary><pre>:ID: r1</pre></details><p>Body.',
@@ -330,6 +340,56 @@ describe("text/x-org parser", () => {
     ]);
     expect(html).toContain("<code>https://example.invalid/code</code>");
     expect(html).not.toContain("&lt;http");
+  });
+
+  it("keeps the spaces around a link in a table cell", () => {
+    expect(render(tw, "|  see https://example.invalid/t now  |\n")).toMatch(/<td>see <a [^>]*>[^<]*<\/a> now<\/td>/);
+  });
+
+  it("keeps signs that can end an address, and puts no link inside a styled link label", () => {
+    const html = render(
+      tw,
+      "https://example.invalid/?sig=dGVzdA== https://example.invalid/a_ [[https://example.invalid/l][*see https://example.invalid/m*]]\n",
+    );
+    const hrefs = [...html.matchAll(/href="([^"]*)"/g)].map((match) => match[1]);
+    expect(hrefs).toEqual([
+      "https://example.invalid/?sig=dGVzdA==",
+      "https://example.invalid/a_",
+      "https://example.invalid/l",
+    ]);
+    expect(html).toContain("<strong>see https://example.invalid/m</strong>");
+  });
+
+  it("expands macros and citations in a link label", () => {
+    const html = render(
+      tw,
+      "[[Other][{{{nosuch}}} and [cite:@a]]] [[https://example.invalid/l][*see* {{{nosuch}}}]]\n",
+    );
+    const plain = render(tw, "{{{nosuch}}} and [cite:@a]\n");
+    const inner = /<p>(.*?)\s*<\/p>/s.exec(plain)![1];
+    expect(inner).toContain("tiddly-org-cite");
+    expect(html).toContain(`href="#Other">${inner}</a>`);
+  });
+
+  it.each(["}", "”", "’", "。", "，然后", "»"])("ends a bare address before %s", (mark) => {
+    expect(render(tw, `https://example.invalid/a${mark}`)).toContain('href="https://example.invalid/a"');
+  });
+
+  it("does not freeze on a long run of brackets after an address", () => {
+    const start = performance.now();
+    expect(render(tw, `https://example.invalid/${")".repeat(50_000)}`)).toContain('href="https://example.invalid/"');
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+
+  it("shows an image that is added after the note was read", () => {
+    const parser = tw.wiki.parseText("text/x-org", "[[file:late.png]]");
+    const widget = tw.wiki.makeWidget(parser);
+    const container = tw.fakeDocument.createElement("div");
+    widget.render(container, null);
+    expect(container.innerHTML).toMatch(/<a class="tc-tiddlylink[^"]*" href="#late.png">late.png<\/a>/);
+    tw.wiki.addTiddler({ title: "late.png", type: "image/png", text: "iVBORw0KGgo=" });
+    widget.refresh({ "late.png": { modified: true } }, container, null);
+    expect(container.innerHTML).toContain('src="data:image/png;base64,iVBORw0KGgo="');
   });
 
   it("keeps unknown elements as raw source", () => {
@@ -411,6 +471,12 @@ example text
         "<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>",
       );
     });
+  });
+
+  it("fills a file macro however often the note uses it, and in a link label", () => {
+    const html = render(tw, `#+MACRO: hi Hello $1\n${"{{{hi(Ana)}}}\n".repeat(1200)}\n[[Other][{{{hi(Ben)}}}]]\n`);
+    expect(html.match(/Hello Ana/g)).toHaveLength(1200);
+    expect(html).toContain('href="#Other">Hello Ben</a>');
   });
 
   it("fills the file's own #+MACRO and #+AUTHOR, leaving unknown and source-block ones as typed", () => {

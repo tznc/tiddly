@@ -1,9 +1,9 @@
-import { useSyncExternalStore } from "react";
+import { useContext, useSyncExternalStore } from "react";
 import { Node } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 
-import { WikitextPreview } from "../WikitextPreview";
-import { focusBlock, useBlockFocus } from "../useBlockFocus";
+import { PreviewHost, WikitextPreview } from "../WikitextPreview";
+import { fieldKeys, focusBlock, useBlockFocus } from "../useBlockFocus";
 import { cardSummary, showsAsCard, TransclusionCard } from "./transclusionCard";
 
 declare const $tw: {
@@ -20,8 +20,19 @@ const subscribeToWiki = (onChange: () => void) => {
 };
 
 /** A tiddler's fields, kept current. The wiki replaces the tiddler object on each change. */
-const useTiddlerFields = (title: string) =>
+export const useTiddlerFields = (title: string) =>
   useSyncExternalStore(subscribeToWiki, () => $tw.wiki.getTiddler(title))?.fields;
+
+/** Sends the story to a note, from the widget that draws the editor. */
+export const useOpenNote = (title: string) => {
+  const host = useContext(PreviewHost);
+  return () =>
+    host?.dispatchEvent({
+      type: "tm-navigate",
+      navigateTo: title,
+      navigateFromTitle: host.getVariable("storyTiddler"),
+    });
+};
 
 function transclusionSource(title: string, template: string): string {
   return template ? `{{${title}||${template}}}` : `{{${title}}}`;
@@ -32,15 +43,21 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
   const title = String(node.attrs.title ?? "");
   const template = String(node.attrs.template ?? "");
 
-  const fields = useTiddlerFields(title);
-  if (!focused && !showsAsCard({ title, template, type: fields?.type })) {
+  // `{{Title!!field}}` and `{{Title##index}}` show a part of the note they name. `{{!!field}}` names none.
+  // As TiddlyWiki reads it: `Wow!!`, with nothing after the marks, is a title.
+  const part = /^(.*?)(?:!!|##)(.+)$/.exec(title);
+  const noteTitle = (part?.[1] ?? title).trim();
+  const fields = useTiddlerFields(noteTitle);
+  const host = useContext(PreviewHost);
+  const openNote = useOpenNote(noteTitle);
+  if (!focused && ((part && !noteTitle) || !showsAsCard({ title, template, type: fields?.type }))) {
     return (
       <NodeViewWrapper
         data-block="transcludeBlock"
         onClick={() => focusBlock(editor, getPos)}
-        className="cursor-text rounded-[8px] outline-none [&:hover]:bg-foreground/2"
+        className="min-h-6 cursor-text rounded-[8px] outline-none [&:hover]:bg-foreground/2"
       >
-        <WikitextPreview text={transclusionSource(title, template)} />
+        <WikitextPreview text={transclusionSource(title, template)} title={host?.getVariable("storyTiddler")} />
       </NodeViewWrapper>
     );
   }
@@ -49,9 +66,10 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
     return (
       <NodeViewWrapper data-block="transcludeBlock" className="outline-none">
         <TransclusionCard
-          title={title}
-          summary={cardSummary(fields)}
+          title={title.trim()}
+          summary={{ ...cardSummary(fields), ...(part && { snippet: "" }) }}
           preview={<WikitextPreview text={transclusionSource(title, template)} />}
+          onOpen={openNote}
           onEdit={() => focusBlock(editor, getPos)}
         />
       </NodeViewWrapper>
@@ -61,6 +79,8 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
   return (
     <NodeViewWrapper
       data-block="transcludeBlock"
+      data-form=""
+      onKeyDown={fieldKeys(editor, getPos)}
       className="flex flex-col gap-1.5 rounded-[8px] border border-border bg-foreground/2 p-2 text-sm"
     >
       <label className="flex items-center gap-2">
