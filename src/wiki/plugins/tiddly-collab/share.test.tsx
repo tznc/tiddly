@@ -64,6 +64,12 @@ describe("tiddly-collab share dialog", () => {
     expect(within(me).getByText("You")).toBeTruthy();
   });
 
+  it("says who may edit and who may only read", async () => {
+    bridge();
+    await open();
+    expect(screen.getByText(/Editors can change it and viewers can only read it/)).toBeTruthy();
+  });
+
   it("lets the owner invite by email with a role and cancel an open invite", async () => {
     const b = bridge();
     const user = await open();
