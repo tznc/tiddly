@@ -1,5 +1,5 @@
 import { Node } from "@tiptap/core";
-import type { NodeType } from "@tiptap/pm/model";
+import { Fragment, type NodeType, Slice } from "@tiptap/pm/model";
 import { Plugin, type Transaction } from "@tiptap/pm/state";
 import { Mapping, ReplaceStep } from "@tiptap/pm/transform";
 
@@ -16,6 +16,17 @@ function removedInCode(transactions: readonly Transaction[], type: NodeType): nu
     const pos = new Mapping(steps.slice(i + 1).map((later) => later.step.getMap())).map(step.from);
     return doc.resolve(pos).parent.type.spec.code ? [pos] : [];
   });
+}
+
+/** `slice` with each break as text, as a code block holds it. */
+function asText(slice: Slice, type: NodeType): Slice {
+  const change = (content: Fragment): Fragment =>
+    Fragment.fromArray(
+      content.content.map((node) =>
+        node.type === type ? type.schema.text("\n") : node.isText ? node : node.copy(change(node.content)),
+      ),
+    );
+  return new Slice(change(slice.content), slice.openStart, slice.openEnd);
 }
 
 /**
@@ -40,6 +51,18 @@ export const SoftBreak = Node.create({
           // From the end, so that an insert does not move the places still to come.
           for (const pos of removedInCode(transactions, type).sort((a, b) => b - a)) tr.insertText("\n", pos);
           return tr.docChanged ? tr : null;
+        },
+        props: {
+          handleDOMEvents: {
+            // What is dragged into a code block is fitted into it, and the fit leaves out a break.
+            drop: (view, { clientX: left, clientY: top }) => {
+              const at = view.posAtCoords({ left, top });
+              if (view.dragging && at && view.state.doc.resolve(at.pos).parent.type.spec.code) {
+                view.dragging.slice = asText(view.dragging.slice, type);
+              }
+              return false;
+            },
+          },
         },
       }),
     ];
