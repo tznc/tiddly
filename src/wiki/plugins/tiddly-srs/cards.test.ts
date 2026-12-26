@@ -99,7 +99,10 @@ describe("cards: durable ids", () => {
     const [term] = parseCards("Bio", { text: "; What does <!--srs:atp1--> ATP do?\n: Stores energy" });
     expect(term).toMatchObject({ id: "atp1", question: "What does ATP do?" });
     const [cloze] = parseCards("Cell", { text: "{{c1::ATP}} <!--srs:cell7--> is made here" });
-    expect(cloze).toMatchObject({ id: "cell7-c1", answer: "@@.tiddly-cloze-answer ATP@@ is made here" });
+    expect(cloze).toMatchObject({
+      id: "cell7-c1",
+      answer: '<span class="tiddly-cloze-answer">ATP</span> is made here',
+    });
   });
 
   it("reads the marker at the end of a definition's answer, where an Anki import puts it", () => {
@@ -149,8 +152,8 @@ describe("cards: cloze deletions", () => {
       ["cloze", 1],
       ["cloze", 2],
     ]);
-    expect(cards[0]?.question).toBe("The @@.tiddly-cloze-blank [...]@@ makes ATP for the cell.");
-    expect(cards[0]?.answer).toBe("The @@.tiddly-cloze-answer mitochondria@@ makes ATP for the cell.");
+    expect(cards[0]?.question).toBe('The <span class="tiddly-cloze-blank">[...]</span> makes ATP for the cell.');
+    expect(cards[0]?.answer).toBe('The <span class="tiddly-cloze-answer">mitochondria</span> makes ATP for the cell.');
   });
 
   it("gives each cloze card on a marked line its own durable id", () => {

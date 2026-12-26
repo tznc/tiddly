@@ -5,3 +5,23 @@ type: text/css
 .tiddly-cloze { text-decoration: underline dotted; text-underline-offset: 3px; }
 .tiddly-cloze-blank { font-weight: 600; color: #2563eb; }
 .tiddly-cloze-answer { font-weight: 600; background: rgba(37, 99, 235, 0.12); border-radius: 3px; padding: 0 2px; }
+
+/* Tailwind's reset makes a card's headings, lists, tables and quotes look like plain text. */
+:is(.tiddly-srs-question, .tiddly-srs-answer) :is(p, pre, table, blockquote, ul, ol, dl) { margin: 0.5em 0; }
+:is(.tiddly-srs-question, .tiddly-srs-answer) :is(h1, h2, h3, h4, h5, h6) { margin: 0.75em 0 0.25em; font-weight: 700; line-height: 1.3; }
+:is(.tiddly-srs-question, .tiddly-srs-answer) h1 { font-size: 1.75em; }
+:is(.tiddly-srs-question, .tiddly-srs-answer) h2 { font-size: 1.4em; }
+:is(.tiddly-srs-question, .tiddly-srs-answer) h3 { font-size: 1.15em; }
+:is(.tiddly-srs-question, .tiddly-srs-answer) :is(ul, ol) { padding-left: 1.5rem; list-style: disc; }
+:is(.tiddly-srs-question, .tiddly-srs-answer) ol { list-style: decimal; }
+:is(.tiddly-srs-question, .tiddly-srs-answer) ul ul { list-style: circle; }
+:is(.tiddly-srs-question, .tiddly-srs-answer) :is(dt, th) { font-weight: 600; }
+:is(.tiddly-srs-question, .tiddly-srs-answer) dd { padding-left: 1.5rem; }
+:is(.tiddly-srs-question, .tiddly-srs-answer) table { border-collapse: collapse; }
+:is(.tiddly-srs-question, .tiddly-srs-answer) :is(td, th) { border: 1px solid var(--border); padding: 0.25rem 0.5rem; }
+:is(.tiddly-srs-question, .tiddly-srs-answer) blockquote { border-left: 2px solid var(--primary); padding-left: 0.75rem; color: var(--muted-foreground); }
+:is(.tiddly-srs-question, .tiddly-srs-answer) pre { overflow-x: auto; border-radius: 6px; background: color-mix(in srgb, var(--foreground) 8%, transparent); padding: 0.75rem; }
+:is(.tiddly-srs-question, .tiddly-srs-answer) a { color: var(--primary); text-decoration: underline; }
+:is(.tiddly-srs-question, .tiddly-srs-answer) img { max-width: 100%; }
+:is(.tiddly-srs-question, .tiddly-srs-answer) > :first-child, :is(.tiddly-srs-question, .tiddly-srs-answer) .markdown > :first-child { margin-top: 0; }
+:is(.tiddly-srs-question, .tiddly-srs-answer) > :last-child, :is(.tiddly-srs-question, .tiddly-srs-answer) .markdown > :last-child { margin-bottom: 0; }

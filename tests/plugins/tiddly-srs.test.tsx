@@ -112,47 +112,53 @@ describe("flashcard review", () => {
     30000,
   );
 
-  it("renders cloze deletions in the note and asks each one in review", async () => {
-    render(<App />);
-    wiki = new TestWiki();
-    const { iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
-    const tw = (
-      iframeWin as unknown as {
-        $tw: {
-          wiki: {
-            tiddlerExists(title: string): boolean;
-            renderText(output: string, type: string, text: string): string;
+  it.each(["text/vnd.tiddlywiki", "text/x-markdown"])(
+    "renders and asks cloze deletions in a %s note",
+    async (type) => {
+      render(<App />);
+      wiki = new TestWiki();
+      const { iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
+      const tw = (
+        iframeWin as unknown as {
+          $tw: {
+            wiki: {
+              tiddlerExists(title: string): boolean;
+              renderText(output: string, type: string, text: string): string;
+            };
           };
-        };
-      }
-    ).$tw;
-    await twPutTiddler("Cell", { text: "The {{c1::mitochondria}} makes {{c2::ATP::a molecule}}." });
-    await waitFor(() => expect(tw.wiki.tiddlerExists("Cell")).toBe(true));
+        }
+      ).$tw;
+      await twPutTiddler("Cell", { text: "{{c1::Mitochondria}} make {{c2::ATP::a molecule}}.", type } as never);
+      await waitFor(() => expect(tw.wiki.tiddlerExists("Cell")).toBe(true));
 
-    expect(
-      tw.wiki.renderText("text/html", "text/vnd.tiddlywiki", "The {{c1::mitochondria::organelle}} works"),
-    ).toContain('<span class="tiddly-cloze" title="organelle">mitochondria</span>');
-    expect(tw.wiki.renderText("text/html", "text/x-markdown", "The {{c1::cell}} works")).toContain("cell</span> works");
+      expect(
+        tw.wiki.renderText("text/html", "text/vnd.tiddlywiki", "The {{c1::mitochondria::organelle}} works"),
+      ).toContain('<span class="tiddly-cloze" title="organelle">mitochondria</span>');
+      expect(tw.wiki.renderText("text/html", "text/x-markdown", "The {{c1::cell}} works")).toContain(
+        "cell</span> works",
+      );
 
-    await user.click(await iframeQueries.findByRole("button", { name: "Review view" }));
-    await waitFor(() =>
-      expect(iframeBody.querySelector(".tiddly-srs-question")?.textContent).toBe("The [...] makes ATP."),
-    );
-    await user.keyboard(" ");
-    await waitFor(() =>
-      expect(iframeBody.querySelector(".tiddly-srs-answer .tiddly-cloze-answer")?.textContent).toBe("mitochondria"),
-    );
-    await user.keyboard("3");
-    await waitFor(() =>
-      expect(iframeBody.querySelector(".tiddly-srs-question")?.textContent).toBe(
-        "The mitochondria makes [a molecule].",
-      ),
-    );
+      await user.click(await iframeQueries.findByRole("button", { name: "Review view" }));
+      await waitFor(() =>
+        expect(iframeBody.querySelector(".tiddly-srs-question")?.textContent?.trim()).toBe("[...] make ATP."),
+      );
+      await user.keyboard(" ");
+      await waitFor(() =>
+        expect(iframeBody.querySelector(".tiddly-srs-answer .tiddly-cloze-answer")?.textContent).toBe("Mitochondria"),
+      );
+      await user.keyboard("3");
+      await waitFor(() =>
+        expect(iframeBody.querySelector(".tiddly-srs-question")?.textContent?.trim()).toBe(
+          "Mitochondria make [a molecule].",
+        ),
+      );
 
-    await waitFor(async () => {
-      expect(String((await twGetTiddler("Cell"))?.text ?? "")).toMatch(/<!--srs:[0-9a-z]+-->$/);
-    });
-  }, 30000);
+      await waitFor(async () => {
+        expect(String((await twGetTiddler("Cell"))?.text ?? "")).toMatch(/<!--srs:[0-9a-z]+-->$/);
+      });
+    },
+    30000,
+  );
 
   it("reviews one filter deck at a time and shows due cards on Home", async () => {
     render(<App />);
