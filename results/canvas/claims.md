@@ -17,12 +17,12 @@ All open high and medium findings of `results.json`. The numbers are positions i
 | `claude/canvas-undo` | 8 | keyboard, and `claude/decide-undo-notice` |
 | `claude/canvas-add-note` | 14 | undo |
 | `claude/canvas-layout` | 41, 52 | main |
-| `claude/canvas-html-block-focus` | 53 | main |
 
 ## Shared files
 
-- `tiddly-editor/wikitext/useBlockFocus.ts`, `nodes/htmlBlock.tsx`: html-block-focus.
 - `tiddly-docs/assemble.ts`: export, only notes tagged `$:/tags/Canvas`.
 - `src/canvas-import.ts`, `web/docs/reference/file-formats.md` (the `.canvas` row): import-safety, link-guard.
 - `$__plugins_tiddly-canvas_styles.tid`: layout. It also places the PDF beside an open canvas.
 - Not touched: the held editor files, `dialog.tsx`, `button.tsx`, `popover.tsx`. No second Undo notice.
+
+Finding 53 (typing replaces an HTML block) is `editor-22` of the design-a session, which claimed it first. Not built here.
