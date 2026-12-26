@@ -192,7 +192,7 @@ function ChatConfigDialog({
           <DialogTitle>Configure {chat.title}</DialogTitle>
           <DialogDescription>Switching the provider starts a new session; the transcript stays.</DialogDescription>
         </DialogHeader>
-        <label className="flex items-center gap-3 py-2 text-sm">
+        <label className="flex items-center gap-3 pb-2 text-sm">
           <span className="text-muted-foreground">Provider</span>
           <ProviderSelect onChange={(provider) => store.setProvider(chat.id, provider)} value={chat.provider} />
         </label>
