@@ -20,7 +20,7 @@ const subscribeToWiki = (onChange: () => void) => {
 };
 
 /** A tiddler's fields, kept current. The wiki replaces the tiddler object on each change. */
-const useTiddlerFields = (title: string) =>
+export const useTiddlerFields = (title: string) =>
   useSyncExternalStore(subscribeToWiki, () => $tw.wiki.getTiddler(title))?.fields;
 
 function transclusionSource(title: string, template: string): string {
