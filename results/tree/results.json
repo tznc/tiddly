@@ -1,0 +1,1133 @@
+{
+ "id": "tree",
+ "name": "Trees",
+ "stopped": "Stopped early at the coordinator's request. No fixes built, no PRs.",
+ "summaries": [
+  "Trees is not ready for release: in Chromium, text typed in an open card is lost on reload, moving a card in a Markdown-storage wiki damages its text, leaving a tree with the card toolbar showing raises TiddlyWiki's crash dialog, and exporting a tree gives only its title. Rename through Edit, Delete note and Clone also leave the cards behind, and the Trees page cannot be reached. Fix the first four before release and then the card-ownership actions; nothing was checked on WebKit, a real phone or the native app.",
+  "Trees is not ready for a release: in an Obsidian vault every nested card falls back to the first column after a reopen, and editing a card as a note joins its lines. Card order, restore, embedded boards, the first-card click and Trash rows also need fixes; together with what was already listed, the data paths should be fixed before the polish. My repeats ran in Chromium with the real shell and Rust core, so they say nothing about WebKit or real phones.",
+  "Trees is not ready for a release yet: two clicks on Move up without moving the pointer delete the card with no question (repeated here with one-line and two-line cards), and that should be fixed first. After that come a new card taking the title of a nested card in Trash, a vault tree losing its whole board after reopen when its name has a character such as ':', and the open items on the earlier list, which I did not re-check. The rest below is small; the move, scroll and tall-card cases were re-run in Chromium, the others settled in code with the walkers' screenshots, and nothing was tried on WebKit or a phone."
+ ],
+ "confirmed": [
+  {
+   "title": "Text typed in an open card is lost on reload, and the save-now flush skips it",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "A card is saved only on blur, Escape or Cmd/Ctrl+Enter. Text still in the textarea is not saved by a reload, and the board does not listen for tiddly:save-now, which the wiki switch and close paths use to flush editors.",
+   "proof": "Repeated: double-clicked a card, typed a paragraph, waited 3 s, dispatched tiddly:save-now; the wiki still held 'third'. After a reload it still read 'third'. In code, lib.rs CloseRequested goes to leaving::request and only Editor and Excalidraw listen for SAVE_NOW_EVENT. A native quit was not run.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx (saveDraft, the textarea onChange)",
+   "fix": "Call saveDraft from a debounce of about 800 ms, on SAVE_NOW_EVENT and on pagehide. Add a test that dispatches the event with a card open.",
+   "group": "tree-card-safety",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-typed-after-reload.png"
+  },
+  {
+   "title": "With Markdown storage on, moving a card after a restart damages its text",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "Every card write forces type text/vnd.tiddlywiki over the card's own text/x-markdown type, so the Markdown text is read and converted as wikitext. A list card loses its list with no text edit by the user.",
+   "proof": "Repeated with the tech md.mjs script: after reload both cards were text/x-markdown. After Move up only, Card 2 became a .tid typed wikitext, and Card 1's file changed from '- eggs\\n- flour' to '\\- eggs - flour'.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx (writeNodeFields)",
+   "fix": "Keep the card's own type: put the default type before prev, as in new $tw.Tiddler({type: 'text/vnd.tiddlywiki'}, prev, {title, ...fields}). Test that moving a Markdown card leaves its type and text unchanged.",
+   "group": "tree-card-safety",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-1-md-card1-note.png"
+  },
+  {
+   "title": "Leaving a tree with the card toolbar showing opens TiddlyWiki's 'Internal JavaScript Error' box",
+   "kind": "crash",
+   "severity": "high",
+   "problem": "Click a card, then go to Inbox or Home: the crash dialog reports 'ResizeObserver loop completed with undelivered notifications'. The toolbar's max-height follows the available height and it flips size during the transition.",
+   "proof": "Repeated at device scale factor 2: 2 of 2 as shipped showed the dialog, and 2 of 2 with max-height:none on the toolbar did not. Inbox and Home after a click showed it; with no card clicked it did not. At scale factor 1 it did not appear, and hover-only did not reproduce here. Chromium only.",
+   "where": "src/wiki/plugins/tiddly-tree/card-toolbar.tsx (Toolbar.Root className)",
+   "fix": "Remove max-h-(--radix-popper-available-height) overflow-y-auto and use the existing horizontal layout when the board is too short for the vertical toolbar. Verify at device scale factor 2.",
+   "group": "tree-toolbar",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-1-ro-error.png"
+  },
+  {
+   "title": "Exporting or previewing a tree gives only its title",
+   "kind": "markdown",
+   "severity": "high",
+   "problem": "The export reads the note's text, and the cards exist only in the widget. The app reports success and writes a document with none of the writing in it.",
+   "proof": "Repeated: exported a 3-card tree to Markdown; Thesis.md was exactly '---\\ntitle: Thesis\\n---\\n\\n'. The PDF and Preview screenshots show only the heading.",
+   "where": "src/wiki/plugins/tiddly-docs/assemble.ts (buildDocRequest, expand)",
+   "fix": "For a note tagged $:/tags/TreeRoot, add its cards depth-first in tree-order after its own text, each in its own format.",
+   "alternative": "Render the tree as a nested list instead of one section per card.",
+   "group": "tree-export",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/ux-1-export-empty.png"
+  },
+  {
+   "title": "In an Obsidian vault, every nested card falls back to the first column after the wiki is reopened",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "New cards are titled 'Tree/Card N'. The vault file is 'Tree_Card N.md' and the title is read back from the file name, while tree-parent still says 'Tree/Card N'. The hierarchy is flattened on the board after every reopen.",
+   "proof": "Repeated (sceptic-final/v.mjs). Before: columns [[Chapter 1, Chapter 2],[Scene under chapter 1]]. After opening another folder and then the vault again, the titles are 'Book plan_Card N', Card 3 still has tree-parent 'Book plan/Card 1', and there is one column of three cards.",
+   "where": "src/wiki/plugins/tiddly-tree/tree-core.ts nextCardTitle; src-tauri/src/app_core/obsidian.rs title_from_path",
+   "fix": "Name new cards without a slash (for example 'Book plan - Card 1') and replace the characters that sanitize_title_for_path changes. Update the Lean proof of nextCardTitle. No repair step is needed if there are no users yet. Add a vault round-trip test.",
+   "group": "tree-new-cards",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-2-vault-after.png"
+  },
+  {
+   "title": "A card's lines run together outside the board, and editing it as a note saves them as one line",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "The board shows card text as plain text with line breaks but stores it as wikitext. The note view and export show one line, and typing in the note editor saves one line. With Markdown storage on, such a card also stays a .tid wikitext file. The editor does the same to any wikitext note with single newlines; on a tree card the user has seen separate lines.",
+   "proof": "Repeated (s3.mjs). Stored 'C1\\nC2\\nC3' showed as 'C1 C2 C3' in the note view, and after typing ' X' the stored text was 'C1 C2 C3 X'. A plain wikitext note 'one\\ntwo\\nthree' did the same. The export result is from the finder's run; I did not repeat it.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx createCard and writeNodeFields (type text/vnd.tiddlywiki), pre-wrap card view; tiddly-editor save",
+   "fix": "Decide one format for card text in which a line break survives the note view, the editor and Markdown export, then write it from createCard and keep the card's own type in writeNodeFields. Add a three-line round-trip test. Plan it with the known Markdown storage and raw-symbol fixes.",
+   "group": "tree-card-text",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/chaos-2-lines-merged.png"
+  },
+  {
+   "title": "Clicking 'Move up' twice moves the card and then deletes it, without asking",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "The toolbar follows the moved card, so the Delete button lands under the still pointer. A second click, meant to move the card up again, deletes it with no question and no notice. With Trash off the same path deletes for good (read in code).",
+   "proof": "Re-run in Chromium with one-line and two-line cards: after the first click the element under the pointer was 'Delete card'; after the second click card 4 was gone, with 0 dialogs, in both trees. Script /tmp/qa-kit/out/tree/judge/a.mjs.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx:264 (placeCard), column-scroll.ts:38-44",
+   "fix": "For a toolbar move, keep the moved card at the same screen position: record its top before the move and add the difference to the column's scrollTop without animation, so the toolbar stays put. Failing test first.",
+   "group": "tree-scroll",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-3-moveup-deletes.png"
+  },
+  {
+   "title": "Backspace destroys a card without asking when Trash is off",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "The delete question is shown only for a card with children. With the Trash plugin off, a childless card is deleted for good, with no dialog and no undo.",
+   "proof": "Repeated: disabled tiddly-trash, clicked a leaf card, pressed Backspace. No alertdialog appeared and the card no longer existed.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx (deleteCard)",
+   "fix": "Ask with confirmInWiki when count > 0 or Trash is off ('Delete this card?', 'This cannot be undone.').",
+   "group": "tree-card-safety",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": ""
+  },
+  {
+   "title": "A note that embeds a tree cannot be exported",
+   "kind": "markdown",
+   "severity": "medium",
+   "problem": "The documented <$tiddly-tree-board> form fails export with 'Cannot set property parentNode of #<Node> which has only a getter'. The planned fake-DOM fix in known.md names cite, outline and drawing widgets but not trees.",
+   "proof": "Repeated: a note holding <$tiddly-tree-board tiddler=\"Thesis\"/>, Export: the dialog showed that error.",
+   "where": "src/wiki/plugins/tiddly-tree/index.tsx (ReactTreeWidget.render uses document.createElement)",
+   "fix": "Use this.document.createElement, and in a fake DOM write a link to the tree (or its cards) instead of mounting React.",
+   "group": "tree-export",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-1-export-embed-error.png"
+  },
+  {
+   "title": "Renaming a tree through Edit leaves it empty",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "Only the title-field rename repoints cards. A rename saved from edit mode leaves every card naming the old title, so the tree shows '+ Add first card' and no board shows the cards. They stay on disk.",
+   "proof": "Repeated: Edit this tiddler, changed draft.title to Dissertation, confirmed. 'Thesis' no longer existed and all 3 cards still had tree-root Thesis.",
+   "where": "src/wiki/plugins/tiddly-editor/title-editor.tsx (the only caller of repointCard for a rename)",
+   "fix": "Move card and trash repointing into one place that every rename runs, such as a relinker module or a th-saving-tiddler hook.",
+   "group": "tree-note-actions",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-core-edit-renamed.png"
+  },
+  {
+   "title": "'Delete note' in a tree's edit mode deletes the tree and strands its cards",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The core delete removes only the root, and the question does not mention cards. They stay as loose notes that no board shows, unlike Move to trash, which takes them along.",
+   "proof": "Repeated: Edit, delete button, dialog 'Delete \u201cThesis\u201d?', Delete note. The root was gone, Trash did not contain it, and all 3 cards remained with tree-root Thesis.",
+   "where": "src/wiki/template-src/core-confirm.ts (handleDeleteTiddlerEvent) and lib/tree-family.ts",
+   "fix": "For a tree, name the card count in the question and handle the cards with the root (to Trash when it is on).",
+   "group": "tree-note-actions",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/ux-1-edit-delete.png"
+  },
+  {
+   "title": "Clone on a tree makes an empty tree",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "Clone copies only the root note. The copy shows '+ Add first card' and nothing says that no card was copied.",
+   "proof": "Repeated: Clone this tiddler and confirm. Tree notes were Thesis and Thesis 1, and the number of cards stayed 3.",
+   "where": "Core tm-new-tiddler; no tree handling",
+   "fix": "Copy the cards with new titles and repointed tree-root and tree-parent when a tree is cloned.",
+   "alternative": "Hide Clone on tree notes.",
+   "group": "tree-note-actions",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/ux-1-clone-empty.png"
+  },
+  {
+   "title": "Moving a card whose parent is in Trash detaches it from that parent for good",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "loadNodes rewrites a missing parent to the root in memory, and Move up or Move down then saves that value. Restoring the parent no longer brings the card back under it.",
+   "proof": "Repeated: a card with tree-parent Thesis/Gone, Move down: the stored tree-parent became Thesis.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx (loadNodes, placeCard)",
+   "fix": "Keep the stored parent and do not write tree-parent for an orphan on move up or down.",
+   "group": "tree-structure",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": ""
+  },
+  {
+   "title": "Every card appears as a separate note in Inbox and All",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "A tree fills Inbox and its badge with 'Thesis/Card N' rows that have Done, Snooze and Trash buttons, and All lists them as bare rows. The planned Inbox exclusion (known #12) does not cover tree cards.",
+   "proof": "Screenshots opened: the Inbox badge was 24 with six 'Thesis/Card' rows, and All lists Thesis/Card 1-6. The Inbox exclusion code has no tree rule.",
+   "where": "src/wiki/plugins/tiddly-inbox (filter) and tiddly-all",
+   "fix": "Leave notes with a tree-root field out of Inbox and its badge; hide them or group them under their tree in All.",
+   "group": "tree-card-context",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/ux-1-inbox-cards.png"
+  },
+  {
+   "title": "A card opened from search, All or Trash does not say which tree it belongs to",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "It shows as a plain note titled 'Thesis/Card 4' with no link to its tree, and the old tree name stays in the title after a rename. Trash lists a deleted branch only as 'Thesis/Card 2'.",
+   "proof": "Screenshots opened: the card note has no breadcrumb, All shows 'Dissertation' beside 'Thesis/Card N', and Trash shows one 'Thesis/Card 2' row. Only tree roots get a special view in ViewTemplateBodyFilter.",
+   "where": "src/wiki/template/tiddlers ($__plugins_tiddly-tree_ui_*); tiddly-trash table rows",
+   "fix": "On a note with tree-root, show 'Card in <tree>' linking to the tree; in Trash, show the card's first line and tree name under the title.",
+   "group": "tree-card-context",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/ux-1-card-note-lost.png"
+  },
+  {
+   "title": "The Trees page cannot be opened",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The page with the list of trees, '+ New tree' and the only explanation is built, but no sidebar entry, command or link leads to it. The board's '< Trees' button is also never shown.",
+   "proof": "Settled in code: TREE_VIEW_TITLE is used only for a breadcrumb label and a close call in tiddly-shell.tsx, and no caller passes onBack. Ctrl+K 'tree' offers only 'New tree' (screenshot).",
+   "where": "src/wiki/template-src/tiddly-shell.tsx; tiddly-tree/index.tsx, board.tsx (onBack)",
+   "fix": "Add a Trees sidebar entry and command while the preview is on.",
+   "alternative": "Delete the page, its widget, onBack and the docs sentence.",
+   "group": "tree-entry",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/ux-1-no-trees-page.png"
+  },
+  {
+   "title": "Every tree shows '$:/tags/TreeRoot' under its title",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The internal tag is printed on every tree and is a removable chip in edit mode; removing it turns the tree into a plain note. The Info panel says 'No tags'.",
+   "proof": "Screenshots opened on desktop, phone and edit mode all show it.",
+   "where": "View template tag row and the tag editor chips; tag set by note-types/tree new-tags",
+   "fix": "Filter system tags out of the view tag row, and hide TreeRoot from the tag editor's chips without removing it on save.",
+   "group": "tree-entry",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-1-raw-tag.png"
+  },
+  {
+   "title": "After naming a new tree with Enter, keyboard focus is lost",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The title field looks for a body editor, finds none on a tree and only blurs, so the next keys go nowhere.",
+   "proof": "Repeated: New, Tree, typed a name, Enter: document.activeElement was BODY.",
+   "where": "src/wiki/plugins/tiddly-editor/title-editor.tsx (onKeyDown)",
+   "fix": "When there is no body editor, focus '+ Add first card' or the board.",
+   "group": "tree-entry",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-1-focus-lost.png"
+  },
+  {
+   "title": "Cards show wikitext and Markdown as raw symbols",
+   "kind": "markdown",
+   "severity": "medium",
+   "problem": "Text formatted in the note editor shows on the board as ''bold'', !! headings, [[links]] and {{embeds}}, and links cannot be followed. The owner requires note content to work in Markdown.",
+   "proof": "Screenshots opened; Card renders {text} as a plain string.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx (Card)",
+   "fix": "Render the card with the note renderer in read mode and keep the textarea for editing.",
+   "alternative": "Show plain words through the planned toPlainSnippet, which is smaller but keeps links unusable.",
+   "group": "tree-card-view",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/ux-1-card-markup.png"
+  },
+  {
+   "title": "Editing a long card shrinks it to four lines and the cards below jump",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The editor is a fixed rows={4} textarea, so a long card hides almost all its text while edited and a one-line card grows.",
+   "proof": "Screenshot shows only lines 39-40 of 40 while editing; rows={4} in the code.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx (textarea)",
+   "fix": "Size the textarea to its content in the layout effect and onChange.",
+   "group": "tree-card-view",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-1-long-edit.png"
+  },
+  {
+   "title": "Nothing shows that a card has child cards, and on a phone they are fully off screen",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "Cards have no child count or marker. At 390 px wide the next column starts past the board edge and the board does not scroll to it, so a tap on a parent appears to show nothing.",
+   "proof": "Phone screenshot shows one column after selecting 'Methods', which has children. Code arithmetic: 20 px padding + 260 px column + 56 px gap = 336 px, wider than the 330 px board. Not a real phone.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx (Card, board gap, column width)",
+   "fix": "Show a child count with a chevron on cards that have children, and narrow the columns on a small board so the next one peeks.",
+   "group": "tree-card-view",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/ux-1-phone-children.png"
+  },
+  {
+   "title": "After restoring a deleted card, two cards share one order number: 'Add card after' misplaces the new card and 'Move down' does nothing",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "A new card takes the order number of the card that is in Trash. After the restore, inserting and moving between equal numbers has no effect or lands in the wrong place.",
+   "proof": "Repeated (s2.mjs). Delete B, add D after A, restore B, add E after B: B, D and E all have tree-order 2000, the column reads A, B, D, E, C, and Move down on B is enabled and changes nothing.",
+   "where": "src/wiki/plugins/tiddly-tree/tree-core.ts orderBetween and nextOrderAtEnd; trash restore keeps the old order",
+   "fix": "When there is no number strictly between the two neighbours, renumber that sibling group in steps of 1000 and then place the card. This also covers the listed 50-swaps case.",
+   "group": "tree-order",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-2-same-order.png"
+  },
+  {
+   "title": "I name a new tree and click '+ Add first card', and the first click does nothing",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "With the new title still in the title box, the first press renames the tree but creates no card and opens no editor. Focus is on the page body, so typing goes nowhere.",
+   "proof": "Repeated (s4.mjs). After the first click: 0 new cards, activeElement BODY, 0 card text boxes. After the second click: 1 card and an open editor.",
+   "where": "src/wiki/plugins/tiddly-editor/title-editor.tsx (rename on blur); src/wiki/plugins/tiddly-tree/board.tsx '+ Add first card' (cause inferred from the code)",
+   "fix": "Keep the board mounted across the rename, or apply the rename after the click has landed. Add a test: type a title, click once, expect one card with an open editor.",
+   "group": "tree-first-card",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-2-name-then-add-first.png"
+  },
+  {
+   "title": "A board embedded in another note goes empty when the tree is renamed, and cards added there belong to no tree",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The widget keeps the old name and offers '+ Add first card'. The new card is saved under a tree that does not exist, so no tree shows it.",
+   "proof": "Repeated (s5.mjs). After renaming Trip to 'Lisbon trip', the embedding note had no columns and one 'Add first card' button. The typed card was saved with tree-root 'Trip' and the only tree was 'Lisbon trip'.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx empty state; index.tsx TreeBoardWidget",
+   "fix": "When the named note is not tagged $:/tags/TreeRoot, say 'No tree named \"Trip\"' and show no add button. This also covers a trashed tree.",
+   "group": "tree-embed",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-2-embed-after-rename.png"
+  },
+  {
+   "title": "A card restored from Trash can land in a different, newer tree with the same name",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "When a restored tree gets the name 'Trip (from trash)', cards that were trashed separately still point to 'Trip' and appear in the new tree.",
+   "proof": "Repeated (s4.mjs). Delete a card, trash its tree, make a new 'Trip', restore both: the old tree is 'Trip (from trash)' and 'OLD hotel' has tree-parent 'Trip', beside 'NEW list'.",
+   "where": "src/wiki/plugins/tiddly-trash/index.ts restoreTitles",
+   "fix": "Apply repointStash (lib/stash-notes.ts) with the renamed map to the remaining Trash entries before writing the store.",
+   "group": "tree-restore",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-2-restore-into-new-tree.png"
+  },
+  {
+   "title": "Restoring an older text of a card from Version history also moves the card back",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "Restore writes back all old fields, including tree-parent and tree-order. The dialog shows only text, type and tags.",
+   "proof": "Repeated (s5.mjs). Card under 'Hotel' with order 3000: after 'Restore this version' on the oldest version it had tree-parent 'Trip' and order 1000, with the older text.",
+   "where": "src-tauri/src/lib.rs history_restore_version",
+   "fix": "If the current note has tree-root, keep its current tree-root, tree-parent and tree-order on restore.",
+   "group": "tree-restore",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/chaos-2-history-restore-moved.png"
+  },
+  {
+   "title": "Trash lists deleted cards as 'Trip/Card 2', with no text and no count of nested cards",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "You cannot tell which row to restore, or that 'Delete forever' on one row removes a whole branch. 'Move to trash' on a card opened as a note takes its children with no question, and the row does not show it.",
+   "proof": "Repeated (s5.mjs). More > Move to trash on a card with two children: 0 dialogs, three cards gone, one Trash row 'Trip/Card 2'.",
+   "where": "src/wiki/plugins/tiddly-trash/index.ts row render",
+   "fix": "For an entry with tree-root, show the first line of its text and its tree, plus '+ N cards'. No new dialog: the house rule is Undo for actions that can be undone.",
+   "group": "tree-trash-rows",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-2-trash-row.png"
+  },
+  {
+   "title": "A new card takes the title of a nested card in Trash: old links and history go to the new card, and the restored card is renamed",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "createCard reserves only the top-level Trash keys, not the titles in each entry's cards[]. The new card gets the deleted nested card's title, so links to it open the new card, its Version history shows the deleted card's text, and restoring the old card renames it '(from trash)'.",
+   "proof": "Code: board.tsx:80 takes Object.keys(items) only, while stashNotes stores descendants in entry.cards. Both walkers' screenshots show it: a link opens 'Hotel' instead of the passport card, and the new card's history lists the deleted card's text.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx:80",
+   "fix": "Add the titles of every entry's fields and cards[] to the taken set, keeping the keys. Failing test: delete a card with a child, add a card, expect a title neither had. Cards deleted for good still keep history under their title; this does not cover that.",
+   "group": "tree-card-delete",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-3-link-to-wrong-card.png"
+  },
+  {
+   "title": "In an Obsidian vault, a tree named with a character such as ':' or '?' shows no cards after the wiki is reopened",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "The vault does not read a title back, so the tree is renamed to the sanitized file name while its cards still point to the old name. The board is empty, though the card files are on disk. It has the same root cause as the known finding about nested vault cards going to the first column, so fix both together.",
+   "proof": "Code: obsidian.rs:147 skips 'title' on read and BOOKKEEPING_FIELDS drops it on write; allocate_md_path sanitizes the file name. The walker's screenshot shows 'Trip_ Japan' with only '+ Add first card'.",
+   "where": "src-tauri/src/app_core/obsidian.rs:119-152",
+   "fix": "When the sanitized file name differs from the title, write the title to front matter and read it back in that case only.",
+   "group": "vault-titles",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-3-vault-colon-after.png"
+  },
+  {
+   "title": "'Delete forever' on a trashed tree does not say that its cards are destroyed too",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The question names only the tree and speaks of 'notes' in general. All its cards are destroyed with it, and no count appears. 'Empty trash' and bulk delete count rows, so they undercount too.",
+   "proof": "Code: trash index.ts confirmDelete uses a fixed text and countOf(picked) counts rows, never entry.cards. The walker's screenshot shows 'Delete \u201cTrip\u201d forever?' with no card count.",
+   "where": "src/wiki/plugins/tiddly-trash/index.ts:365-378",
+   "fix": "Sum entry.cards.length over the picked entries and, when above 0, start the text with 'This also deletes N cards.'",
+   "group": "trash-tree-count",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-3-forever-confirm.png"
+  },
+  {
+   "title": "At 200% zoom the Delete button is cut off the card toolbar",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "On a short board the vertical toolbar scrolls inside itself, so Delete card is hidden with nothing to show that it scrolls.",
+   "proof": "Screenshot at 640x400 CSS px ends the toolbar at Move down. The max-height and overflow-y-auto classes in the code explain it.",
+   "where": "src/wiki/plugins/tiddly-tree/card-toolbar.tsx",
+   "fix": "Same change as the crash fix: horizontal, wrapping toolbar under the card on a short board.",
+   "group": "tree-toolbar",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-1-zoom200-selected.png"
+  },
+  {
+   "title": "Cards that are each other's parent disappear from the tree",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "Columns are walked from the root only, so a parent loop (possible from imported or merged files) is never shown. The cards stay on disk with no notice.",
+   "proof": "Repeated: A's parent B, B's parent A, C under the root. Only C was drawn. A sync producing this was not run.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx (loadNodes)",
+   "fix": "Show any card whose parent chain never reaches the root in the first column.",
+   "group": "tree-structure",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-cycle.png"
+  },
+  {
+   "title": "A tree note that names itself as its own parent repeats every card and can freeze the app",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "If the root carries tree-root and tree-parent equal to its own title, the columns cycle through the root until the card count, so drawing grows with the square of the size.",
+   "proof": "Repeated: 5 cards drew 36 card elements. The reporter measured 35 s frozen at 1,000 cards (not rerun). It needs a crafted or damaged file.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx (loadNodes)",
+   "fix": "delete nodes[rootTitle] in loadNodes before re-homing lost parents.",
+   "group": "tree-structure",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-1-self-root.png"
+  },
+  {
+   "title": "After about 50 swaps in one place, Move up stops working",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "Each swap halves the gap between order keys and nothing renumbers, so the keys eventually become equal and the enabled button does nothing.",
+   "proof": "Settled in code: orderBetween returns (before+after)/2 with no collision check, and a double starting at a gap of 1000 runs out after about 53 halvings. The reporter saw it at press 55.",
+   "where": "src/wiki/plugins/tiddly-tree/tree-core.ts (orderBetween, computeMoveUp/Down)",
+   "fix": "When the midpoint equals a bound, renumber that sibling group in steps of 1000, then place the card.",
+   "group": "tree-structure",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": ""
+  },
+  {
+   "title": "An empty tree does not say what a card is",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "A new tree shows key hints and one button in a blank board. The house rule for empty states asks for what is here and how it gets here.",
+   "proof": "Screenshot opened; board.tsx renders only the button when there are no columns.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx (empty state)",
+   "fix": "Add one line above the button: 'Write your main points as cards. A card's child cards show in the next column.'",
+   "group": "tree-entry",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-1-first-sight.png"
+  },
+  {
+   "title": "The toolbar can act on a card that is not highlighted",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "On hover the toolbar moves to another card while the selection bar stays, so its trash button and the Delete key act on different cards, and the hovered card has no mark.",
+   "proof": "Screenshot opened; code gives the toolbar editing, then hovered, then selected, and Card gets no hovered prop.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx (toolbarTitle, Card)",
+   "fix": "Give the toolbar's target card a stronger border and full opacity.",
+   "group": "tree-card-view",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-1-hover-target.png"
+  },
+  {
+   "title": "Unselected cards look cut off on the left and barely stand out",
+   "kind": "design",
+   "severity": "low",
+   "problem": "A transparent 4 px left border removes the left edge and corners, and cards use the page ground colour where design/README says cards use the surface colour.",
+   "proof": "Screenshot shows the missing left edge; the code has border-l-transparent and bg-background.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx (Card className), card-toolbar.tsx",
+   "fix": "Use a 1 px border on all sides with an inset shadow for selection, and bg-card.",
+   "group": "tree-style",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-1-left-edge.png"
+  },
+  {
+   "title": "No focus ring when the board has keyboard focus",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The board is a tab stop that takes arrows, Enter, Delete and Tab, but it sets outline-none and draws nothing on focus.",
+   "proof": "Settled in code: the board class has outline-none and no focus-visible style; the focus screenshot is unchanged.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx (board container)",
+   "fix": "Add an inset focus-visible ring with ring-ring.",
+   "group": "tree-style",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-1-focus-board.png"
+  },
+  {
+   "title": "On touch, Add card is smaller than other controls and shows a Command shortcut",
+   "kind": "design",
+   "severity": "low",
+   "problem": "The button is about 35 px tall where the other touch controls are 44 px, and it shows '\u2318Enter' on a device with no keyboard.",
+   "proof": "Touch screenshot shows both; the button has no pointer-coarse classes.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx (Column add button)",
+   "fix": "Add pointer-coarse:min-h-11 to the button and pointer-coarse:hidden to the kbd.",
+   "group": "tree-style",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-1-touch.png"
+  },
+  {
+   "title": "A board widget with no tree name creates notes that no board shows",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "<$tiddly-tree-board/> without a tiddler attribute offers an add button, and the card it creates has an empty tree-root and a title like '/Card 2'.",
+   "proof": "Screenshot shows the empty board in a note; index.tsx passes getAttribute('tiddler', '') to Board and createCard uses it unchecked. The reporter saw the junk note.",
+   "where": "src/wiki/plugins/tiddly-tree/index.tsx (TreeBoardWidget)",
+   "fix": "Default to the currentTiddler variable.",
+   "group": "tree-style",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-board-no-attr.png"
+  },
+  {
+   "title": "The docs example lists cards in the wrong order",
+   "kind": "docs",
+   "severity": "low",
+   "problem": "The page uses sort[tree-order], which does not order negative or fractional keys numerically.",
+   "proof": "Repeated in the app: sort gave -1000,1000,1000.125,1000.25,10000,500; nsort gave -1000,500,1000,1000.125,1000.25,10000.",
+   "where": "web/docs/reference/plugins/tiddly-tree.md (Example)",
+   "fix": "Use nsort[tree-order].",
+   "group": "tree-docs",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": ""
+  },
+  {
+   "title": "The docs say to move branches between trees with the tree UI, which cannot",
+   "kind": "docs",
+   "severity": "low",
+   "problem": "The page tells users to use the tree UI to maintain root references across trees and has an 'Audit a moved branch' section, but the board has no move between trees.",
+   "proof": "Settled in code: the card actions are edit, add child, add after, outdent, indent, move up, move down and delete.",
+   "where": "web/docs/reference/plugins/tiddly-tree.md",
+   "fix": "Say that the tree view cannot move a card to another tree, give the field steps, and remove the audit section.",
+   "group": "tree-docs",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": ""
+  },
+  {
+   "title": "Settings describes Trees as 'Tree view of tiddler hierarchies'",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The house rule is to say 'note', never 'tiddler', and the words do not say what a tree is for.",
+   "proof": "Settled in code: the string is in feature-flags.ts and registry.ts.",
+   "where": "src/lib/feature-flags.ts and src/wiki/plugins/registry.ts",
+   "fix": "'Plan a long text as cards that branch out column by column.'",
+   "group": "tree-docs",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": ""
+  },
+  {
+   "title": "Delete or Ctrl+Backspace removes the selected card even with focus on '+ Add card' or with a modifier held",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The key handler checks neither the event target nor the modifiers for Backspace and Delete.",
+   "proof": "Repeated (s1.mjs). Delete with focus on '+ Add card' removed the selected card; Ctrl+Backspace removed another.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx handleKeyDown",
+   "fix": "Skip when event.target is not the board or when Ctrl, Meta or Alt is held. Keep Cmd+Backspace if it is wanted as a Mac delete key.",
+   "group": "tree-board-input",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "Space on a selected card scrolls the tree out of view",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The board does not handle Space, so the story pane scrolls by a page.",
+   "proof": "Repeated (s6.mjs) with two notes below the tree: pane scrollTop went from 0 to 575.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx handleKeyDown",
+   "fix": "On Space with the board as target, call preventDefault (or start editing the selected card).",
+   "group": "tree-board-input",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-2-space-scrolls-tree-away.png"
+  },
+  {
+   "title": "Scrolling a column with the wheel leaves it completely blank",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The bottom spacer is as tall as the column, so any column can scroll every card and its Add button out of view.",
+   "proof": "Repeated (s6.mjs), 4 cards: three wheel steps took scrollTop from 291 to its maximum 504 and 0 cards were visible.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx Column bottom spacer",
+   "fix": "Use h-[calc(100%-80px)] for the bottom spacer so the last card stays in view. Check that alignment still works.",
+   "group": "tree-board-input",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-2-wheel-blank-column.png"
+  },
+  {
+   "title": "A new card has no Created or Modified date until reload",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "createCard and writeNodeFields set no creation or modification fields, so the running wiki has none and moves or edits do not update Modified there.",
+   "proof": "Repeated (s1.mjs). Fields of a card made in the UI: title,type,text,tree-root,tree-parent,tree-order.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx createCard and writeNodeFields",
+   "fix": "Add $tw.wiki.getCreationFields() and getModificationFields() on create, and getModificationFields() on write.",
+   "group": "tree-new-cards",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-2-md-card-note.png"
+  },
+  {
+   "title": "On a phone the eight card buttons have no names",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The toolbar is icons only and touch shows no tooltip, so the only way to learn a button is to use it. The house rule asks for visible text where an icon is not universal.",
+   "proof": "Screenshot opened and card-toolbar.tsx read: eight icon buttons whose labels are only aria-label and tooltip. The finder's long press showed no tooltip and ran the action; I did not repeat the long press.",
+   "where": "src/wiki/plugins/tiddly-tree/card-toolbar.tsx",
+   "fix": "On coarse pointers, show text labels or a menu with named actions.",
+   "group": "tree-phone-toolbar",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/ux-2-phone-toolbar-icons.png"
+  },
+  {
+   "title": "The Graph shows every card of a tree as an unconnected dot named 'Tree/Card N'",
+   "kind": "design",
+   "severity": "low",
+   "problem": "A few trees fill the Graph with loose dots, with no line to the parent or the tree. The listed report covers only Inbox and All.",
+   "proof": "Screenshot opened: 15 card dots, all unlinked, among 37 notes. The graph indexer has no rule for tree fields (finder's code reference, graph.rs).",
+   "where": "src-tauri/src/graph.rs",
+   "fix": "Leave notes that have tree-root and tree-parent out of the graph, or draw the parent link. The owner picks which.",
+   "group": "tree-graph",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/design-2-graph-cards-loose.png"
+  },
+  {
+   "title": "The Trees help page does not say it is a preview, how to turn it on, or how to use the board",
+   "kind": "docs",
+   "severity": "low",
+   "problem": "The page is an API description. It has nothing on Settings, adding, editing or moving cards, or keys.",
+   "proof": "Read web/docs/reference/plugins/tiddly-tree.md in the built tree: none of these is there.",
+   "where": "web/docs/reference/plugins/tiddly-tree.md",
+   "fix": "Add the preview line used by other preview pages (Settings, Plugins, Trees) and a short 'Use a tree' list.",
+   "group": "tree-docs",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "The tree list widget inside a note has a stray bullet beside each tree",
+   "kind": "design",
+   "severity": "low",
+   "problem": "The <ul> in TreePage keeps the note body's list style. The docs offer this widget for use in notes.",
+   "proof": "Screenshot opened and tree-page.tsx read: the ul has no list-none class.",
+   "where": "src/wiki/plugins/tiddly-tree/tree-page.tsx",
+   "fix": "Add 'list-none pl-0' to the ul.",
+   "group": "tree-embed",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-2-trees-list-stray-bullet.png"
+  },
+  {
+   "title": "Card button tooltips still zoom and slide with reduced motion on",
+   "kind": "design",
+   "severity": "low",
+   "problem": "The shared tooltip animates regardless of the setting, against design/README rule 7. It affects every plugin that uses it.",
+   "proof": "Settled in code: src/components/tooltip.tsx has animate-in, zoom and slide classes and no motion-reduce class. The finder measured a 0.15s 'enter' animation under reduce.",
+   "where": "src/components/tooltip.tsx TooltipContent",
+   "fix": "Add motion-reduce:animate-none.",
+   "group": "tooltip-motion",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "A long card reached with the arrow keys is cut off at the bottom although it would fit",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The selected card is kept above 60% of the column even when its own height then pushes it out of view.",
+   "proof": "Re-run: 433 px card in a 498 px column stopped at top 264, 54% visible.",
+   "where": "src/wiki/plugins/tiddly-tree/column-scroll.ts:38",
+   "fix": "line = Math.max(EDGE, Math.min(top, own.clientHeight * LOWEST_LINE, own.clientHeight - selected.offsetHeight - EDGE)).",
+   "group": "tree-scroll",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-3-tall-card-cut.png"
+  },
+  {
+   "title": "Holding the down arrow loses the selected card off screen until the key is released",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Each key repeat restarts the smooth scroll, which never catches up, so the selection and its toolbar are out of sight while the key is held.",
+   "proof": "Re-run with 30 repeats in a 60-card column: visibility fell to 0% on 23 samples; 100% after release.",
+   "where": "src/wiki/plugins/tiddly-tree/column-scroll.ts:19",
+   "fix": "Scroll with behavior 'auto' for keyboard selection changes.",
+   "group": "tree-scroll",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-3-held-arrow-lost.png"
+  },
+  {
+   "title": "With nothing selected, child cards sit level with the wrong parent",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Columns start at the same height, so the children of the second card sit beside the first one and read as belonging to it. The known 'nothing shows that a card has children' does not cover this false pairing.",
+   "proof": "Code: alignColumns only skips the spacer when nothing is selected. The screenshot shows Lisbon and Porto, children of Hotels, level with Flights and Hotels.",
+   "where": "src/wiki/plugins/tiddly-tree/column-scroll.ts:26-33, board.tsx:501-508",
+   "fix": "Put a one-line muted heading with the parent's first line above each group in column 2 and later. It can ship with the known has-children marker.",
+   "group": "tree-column-layout",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/ux-3-wrong-parent.png"
+  },
+  {
+   "title": "Clearing a tree's intro text removes the text box, and what is typed next goes nowhere",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "The editor above the board is shown only while the stored text is not blank, so selecting all and deleting it to rewrite makes the box disappear while the user is in it.",
+   "proof": "Code: ViewTemplateBody.tid wraps the editor in a list filtered on {!!text}trim[]!is[blank]. The walker saw focus go to BODY and the typed text stored nowhere.",
+   "where": "src/wiki/template/tiddlers/$__plugins_tiddly-tree_ui_ViewTemplateBody.tid:3",
+   "fix": "Latch the choice while the note is open (a $:/temp flag), so blanking the text does not remove the editor.",
+   "group": "tree-intro",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-3-preamble-after.png"
+  },
+  {
+   "title": "The Info panel says a tree full of text has 0 words and 0m read time",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The panel counts only the tree note's own text, so a draft written in cards reads as empty.",
+   "proof": "Code: tiddly-shell.tsx:1956 counts the open note's text only. Two walkers' screenshots show 'Words 0' beside trees with cards.",
+   "where": "src/wiki/template-src/tiddly-shell.tsx:1956, 2005-2012",
+   "fix": "For a note tagged $:/tags/TreeRoot, hide the Words and Read time rows, or count the text of its cards.",
+   "group": "tree-info-words",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/ux-3-info-zero-words.png"
+  },
+  {
+   "title": "Deleting a card with very many nested cards freezes the app, growing with the square of the number",
+   "kind": "speed",
+   "severity": "low",
+   "problem": "With Trash on, the first action call already stashes the whole branch, yet the loop calls the action again for every descendant and parses the whole Trash store each time.",
+   "proof": "Code: deleteCardCascade loops over all descendants and stashNotes already carries cardsOf(title). Walker's measurements, not re-run: 261 ms at 500 nested cards, 2.8 s at 2000.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx:98-104",
+   "fix": "With Trash on, invoke action-movetotrash once for the top card; keep the loop only for the Trash-off path.",
+   "group": "tree-card-delete",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  }
+ ],
+ "unconfirmed": [
+  {
+   "title": "I restore a deleted card and get a lone note 'Trip/Card 1', with no tree and no explanation",
+   "kind": "ux",
+   "severity": "medium",
+   "steps": "1. New... > Tree, name it Trip, add the cards 'Pack the passports' and 'Sunday'. 2. Select the first card and press Delete. 3. On the tree note, More > Move to trash. 4. Open Trash and press Restore on the row 'Trip/Card 1'. The user asks: where did my card go, and where is its tree?",
+   "evidence": "After Restore the river opens a plain note 'Trip/Card 1' above Trash. tiddlerExists('Trip') is false, while the only card with tree-root is 'Trip/Card 1' (measured: [false, ['Trip/Card 1']]). The row 'Trip' is still in Trash. Nothing on screen says that the card belongs to a tree, or that 'Trip' must be restored too.",
+   "where": "src/wiki/plugins/tiddly-trash/index.ts:162-185 (restore path)",
+   "fix": "When the restored entry has a tree-root that is itself a key in the trash store, do not restore it silently. Say \"This card belongs to the tree 'Trip', which is in Trash. Restore 'Trip' first.\", or restore the tree with it.",
+   "screenshot": "shots/ux-4-restore-orphan.png",
+   "status": "UNCONFIRMED"
+  },
+  {
+   "title": "In a child column on a phone, nothing says which card these cards belong to",
+   "kind": "ux",
+   "severity": "medium",
+   "steps": "390 px wide with touch. New tree. Add 'Saturday', then 'Add card after' 'Sunday', then 'Add child card' 'Ferry at noon'. Look at the board. The user asks: where am I, and is this under Saturday or Sunday?",
+   "evidence": "Only 'Ferry at noon' is visible. Both parent cards are wholly off screen (left -272, right -12 px; the board starts at x=30). There is no parent name, path or back control. The card above the child could be either day. This is the reverse of the known 'child cards are off screen' point. Chromium emulation only, not a real phone.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx:396-413 and 507-509",
+   "fix": "On a board narrower than 560 px, show one line above a child group with the parent's first line, for example '< Sunday', and select the parent when it is tapped.",
+   "screenshot": "shots/ux-4-phone-child-column.png",
+   "status": "UNCONFIRMED"
+  },
+  {
+   "title": "Clicking or tapping the empty board does not let go of the selected card",
+   "kind": "ux",
+   "severity": "low",
+   "steps": "Open a tree with two cards, select one, then click (or tap) empty space on the board well above the cards. The user asks: how do I close these buttons and get the faded cards back?",
+   "evidence": "After the click, one card is still aria-current, the 'Card actions' toolbar is still shown and the other cards stay faded. Measured with the mouse at 1280 px (selected 1) and by touch at 390 px (selected 1, toolbar 1). The only way found to clear it is the Escape key or Left arrow from a first-column card, and a phone has neither.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx:426-431",
+   "fix": "In the board's click handler, when the target is not inside [data-card], a button or a textarea, call select(\"\").",
+   "screenshot": "shots/ux-4-blank-click.png",
+   "status": "UNCONFIRMED"
+  },
+  {
+   "title": "I typed over a card by mistake and cannot get the old text back from the board",
+   "kind": "ux",
+   "severity": "low",
+   "steps": "Double-click a card with text, press Ctrl+A, type 'oops', press Escape (the hint says 'Esc save'), then press Ctrl+Z. The user asks: how do I undo that?",
+   "evidence": "The card's stored text stays 'oops' after Ctrl+Z ('Trip/Card 1|...|oops'). The board has no Undo, no Cancel for an edit, and none of the eight card actions opens the card's Version history.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx:308-375 (no undo key); src/wiki/plugins/tiddly-tree/card-toolbar.tsx:25-39",
+   "fix": "Smallest: let Ctrl/Cmd+Z on the board put back the text from before the last edit (savedTextRef already holds it until the next edit).",
+   "screenshot": "none",
+   "status": "UNCONFIRMED"
+  },
+  {
+   "title": "I cannot put a note that I already wrote into a tree",
+   "kind": "design",
+   "severity": "low",
+   "steps": "With existing notes in the wiki, open a tree and look for a way to add one as a card: board buttons, the eight card actions, and the note's More menu. The user asks: how do I arrange my notes in this?",
+   "evidence": "The board offers only '+ Add first card', '+ Add card' and '+ Add child card', which all make new empty cards. The card actions are Edit, Add child, Add after, Outdent, Indent, Move up, Move down and Delete. Nothing picks an existing note. Tags and outlines in the same app do work with existing notes, and the name 'Tree' and the Settings line 'Tree view of tiddler hierarchies' suggest this does too.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx:434-440 and 520-533",
+   "fix": "For this release, say it in the help page and the empty board: 'Cards are new pieces of text written here. A tree does not arrange your existing notes.' Adding existing notes is an owner decision.",
+   "screenshot": "none",
+   "status": "UNCONFIRMED"
+  },
+  {
+   "title": "The buttons say 'Indent' and 'child card', the delete question says 'nested cards', and Indent moves the card to another column",
+   "kind": "ux",
+   "severity": "low",
+   "steps": "On a board, read the card button names, press Indent on a second card, then delete a card that has child cards. The user asks: is a nested card the same as a child card, and what does indent mean when nothing is indented?",
+   "evidence": "The names are 'Add child card', '+ Add child card', 'Indent' and 'Outdent'. The dialog reads 'Move this card and its 3 nested cards to Trash?'. 'Indent' and 'Outdent' are outline words. On the column board the card jumps one column right or left and nothing is indented.",
+   "where": "src/wiki/plugins/tiddly-tree/card-toolbar.tsx:28-33; src/wiki/plugins/tiddly-tree/board.tsx:273",
+   "fix": "Use 'child cards' in the dialog. Name the two buttons 'Make child of card above' and 'Move out one column'.",
+   "screenshot": "none",
+   "status": "UNCONFIRMED"
+  },
+  {
+   "title": "Delete card while I am typing in it throws away what I typed, and Trash holds only the old text",
+   "kind": "data_loss",
+   "severity": "high",
+   "steps": "1. Make a tree with a card 'Hotel'. 2. Double-click the card, select all and type 'Hotel Roma, booking ref 4471, check-in 15:00'. 3. Without leaving the card, click the trash-can button 'Delete card' on the toolbar beside it. 4. Restore the card from Trash. Variant: click 'Add card after', type a sentence, click 'Delete card'. Script: /tmp/qa-kit/out/tree/chaos-4/s11.mjs.",
+   "evidence": "No question was asked (0 alert dialogs). The Trash store held 'Trip/Card 2 text=\"Hotel\"', and after restore the card reads 'Hotel'. For the new card, Trash held 'Trip/Card 3 text=\"\"' and it came back as 'Empty card'. The typed text was in neither Trash nor the notes. Only cards without child cards were run. By reading the code, a card with children shows a question, and the blur to that dialog saves the draft first.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx:270 (deleteCard never calls saveDraft when there are no nested cards; line 285 trashes the stored text)",
+   "fix": "In deleteCard, call saveDraft() as its first line, so that the typed text is stored before action-movetotrash reads the card. Add a board test: edit a leaf card, type, click Delete card, and expect the typed text in the Trash entry.",
+   "screenshot": "shots/chaos-4-delete-while-typing-before.png",
+   "status": "UNCONFIRMED"
+  },
+  {
+   "title": "After I click a card, '+ Add card' and '+ Add child card' do nothing from the keyboard",
+   "kind": "broken",
+   "severity": "medium",
+   "steps": "1. Open a tree with two cards. 2. Click a card with the mouse. 3. Move keyboard focus to '+ Add child card' or '+ Add card' and press Enter or Space. Scripts: /tmp/qa-kit/out/tree/chaos-4/s1.mjs and s12.mjs.",
+   "evidence": "Before any card was clicked, Enter on '+ Add card' added a card (2 to 3). After a click on 'Flights', Enter and then Space on '+ Add card' left 3 cards, opened no text box and only selected 'Flights' again. Enter on '+ Add child card' left 2 cards and 0 text boxes. A screen reader activation sends the same kind of click (not tested with one).",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx:420-432 (pressedCardRef keeps the last pressed card; a keyboard click has no mousedown, so onClickCapture stops it and selects that card)",
+   "fix": "In onClickCapture, change the guard to 'if (event.detail === 0 || pressedCardRef.current === null) return;'.",
+   "screenshot": "shots/chaos-4-add-card-keyboard-dead.png",
+   "status": "UNCONFIRMED"
+  },
+  {
+   "title": "Edit or Clone on a card note puts a second copy of the card on the board at once",
+   "kind": "broken",
+   "severity": "medium",
+   "steps": "1. Open a card as a note (from search or All). 2. In its More menu choose Edit, or Clone. 3. Go back to the tree without confirming. 4. For Clone, confirm, then select the original card on the board and press 'Move down'. Scripts: /tmp/qa-kit/out/tree/chaos-4/s3.mjs and s12.mjs.",
+   "evidence": "In Edit mode the column read ['Flights','Flights','Hotel'], because \"Draft of 'Trip/Card 1' by local\" is listed as a card of the tree. Clone did the same before anything was confirmed. After Confirm, 'Trip/Card 1' and 'Trip/Card 1 1' both had tree-order=1000: 'Move down' was enabled, and clicking it changed nothing. 'Delete card' on the draft's copy closes the edit and puts the draft in Trash.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx:58-62 (loadNodes takes every tiddler with tree-root, drafts included)",
+   "fix": "In loadNodes, also skip drafts: add '&& t.fields[\"draft.of\"] === undefined' to the filter. The equal order that a confirmed Clone leaves needs the same renumbering as the known duplicate-order case.",
+   "screenshot": "shots/chaos-4-draft-shown-as-card.png",
+   "status": "UNCONFIRMED"
+  },
+  {
+   "title": "Every column of a tree shows a permanent scrollbar, even with one card, and the card buttons sit on top of it",
+   "kind": "design",
+   "severity": "medium",
+   "steps": "On Windows or Linux, or any system with always-visible scrollbars: open a tree with a few cards and click a card in the first column. To repeat in Chromium with Playwright, launch with ignoreDefaultArgs ['--hide-scrollbars'].",
+   "evidence": "All 3 columns have a 15 px vertical scrollbar. Column 3 holds 96 px of cards but scrolls 868 px in a 483 px view; column 1 holds 201 px and scrolls 973 px. The range is the empty alignment spacers (60% above, 100% below). Cards lose 15 px of width. The card toolbar is drawn over the first column's scrollbar, so that part cannot be dragged. Dark theme shows the same grey bars. Seen in headless Chromium only, not WebView2 or WebKit.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx:504",
+   "fix": "On the column div, change 'relative w-[260px] shrink-0 overflow-y-auto' to 'relative w-[260px] shrink-0 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'. The columns already follow the selected card.",
+   "screenshot": "shots/design-4-scrollbars.png",
+   "status": "UNCONFIRMED"
+  },
+  {
+   "title": "With a screen reader, the arrow keys move through the cards in silence",
+   "kind": "ux",
+   "severity": "medium",
+   "steps": "Open a tree, Tab to the board, press Down twice. Inspect document.activeElement and the accessibility tree.",
+   "evidence": "Focus stays on a plain DIV with no role and no aria-label; its only attribute is aria-description 'Press Escape, then Tab to leave the board.'. It has no aria-activedescendant, and the frame has no live region. The selection moved to the second card, shown only by aria-current on a div without a role. The accessibility snapshot reads a whole column as one run of text. No screen reader was run.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx:415-425",
+   "fix": "Give the board role=\"group\" and aria-label={`Cards of ${rootTitle}`}. Beside it add <div aria-live=\"polite\" className=\"sr-only\"> containing, for the selected card, `${text}, card ${i} of ${n}, ${k} child cards`.",
+   "screenshot": "none",
+   "status": "UNCONFIRMED"
+  },
+  {
+   "title": "In a high-contrast (forced colors) mode, the selected card looks the same as its child cards",
+   "kind": "design",
+   "severity": "low",
+   "steps": "Open a tree, click a card that has two child cards, then emulate forced colors (page.emulateMedia({forcedColors:'active'}), or Windows contrast themes).",
+   "evidence": "Every card gets a thick 4 px left edge, because the transparent border-left is painted, and the shadow is removed. The selected 'Travel' card and both child cards compute the same border colour rgb(0,0,0), background white, box-shadow none and opacity 1. Only the toolbar position tells which card Delete or Tab will act on. Seen with Chromium emulation only.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx:574-576",
+   "fix": "Add 'forced-colors:outline-2 forced-colors:outline forced-colors:outline-[Highlight]' to the selected or editing class, and 'forced-colors:border-l-[Canvas]' to the unselected class.",
+   "screenshot": "shots/design-4-forced-colors.png",
+   "status": "UNCONFIRMED"
+  },
+  {
+   "title": "Clicking the empty part of the board does not deselect the card; only the Esc key does",
+   "kind": "ux",
+   "severity": "low",
+   "steps": "Open a tree, click a card, then click empty space at the bottom right of the board.",
+   "evidence": "[aria-current] stays on the same card ('c2'), the other cards stay at opacity 0.7 and the 8-button toolbar stays open. A touch user has no Esc key. At 390 px wide the toolbar is 46 x 372 px and stays at the right edge of the board.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx:426-431",
+   "fix": "In the board's onClickCapture, when nothing is being edited, pressedCardRef is null and the target is not inside '[data-card], button, textarea', call select(\"\").",
+   "screenshot": "shots/design-4-empty-click.png",
+   "status": "UNCONFIRMED"
+  },
+  {
+   "title": "Cards give no sign that they can be clicked: text cursor and no hover state",
+   "kind": "design",
+   "severity": "low",
+   "steps": "Open a tree. With nothing selected, move the pointer over a card and compare computed styles before and during hover.",
+   "evidence": "The cursor is 'auto' (a text I-beam over the card text) although a click selects and a double click edits. Border colour, background and box-shadow are identical at rest and on hover. The only hover change is opacity 0.7 to 1, and only for dimmed cards, which exist only after a selection. The '+ Add card' buttons below do change on hover.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx:571-577",
+   "fix": "When not editing, add 'cursor-pointer hover:border-y-foreground/30 hover:border-r-foreground/30' to the card. The left edge stays for the selected state.",
+   "screenshot": "none",
+   "status": "UNCONFIRMED"
+  },
+  {
+   "title": "Every '+ Add card' button has the same name, so keyboard and screen reader users cannot tell which group it adds to",
+   "kind": "ux",
+   "severity": "low",
+   "steps": "Open a tree with child cards, press Esc on the board, then Tab repeatedly and read each focused button's name.",
+   "evidence": "Five buttons are named '+ Add card' (the selected one '+ Add card\u2318Enter'). Five Tab presses give five identical names, and nothing in the name or in an enclosing group says which parent card gets the new card.",
+   "where": "src/wiki/plugins/tiddly-tree/board.tsx:520-534",
+   "fix": "Add an aria-label that starts with the visible words: top level 'Add card', other groups 'Add card under \u201c<first 40 characters of the parent card>\u201d' ('Add child card under \u2026' for an empty group).",
+   "screenshot": "none",
+   "status": "UNCONFIRMED"
+  },
+  {
+   "title": "A long tree name is cut off in the tree list and cannot be read",
+   "kind": "ux",
+   "severity": "low",
+   "steps": "Make a tree with a 105-character name. Make a note with the text <$tiddly-tree-page/> and open it.",
+   "evidence": "The row ends in '\u2026with everyone who\u2026' (scrollWidth is larger than clientWidth) and the button has an empty title attribute. Two trees whose names differ only at the end look the same.",
+   "where": "src/wiki/plugins/tiddly-tree/tree-page.tsx:44-50",
+   "fix": "Replace 'truncate' with 'break-words' on the row button, so the whole name wraps.",
+   "screenshot": "shots/design-4-tree-list.png",
+   "status": "UNCONFIRMED"
+  },
+  {
+   "title": "The tree list explains Trees with jargon and sends the reader to another company's app",
+   "kind": "design",
+   "severity": "low",
+   "steps": "Open a note that contains <$tiddly-tree-page/> and read the text under the heading.",
+   "evidence": "It reads: 'Fan out an idea into cards: start a root, then branch children column by column \u2014 the way Gingko Writer organizes drafts and outlines.' with an external link to gingkowriter.com. 'Root' appears nowhere else in the board's controls, which say card, child card and nested card.",
+   "where": "src/wiki/plugins/tiddly-tree/tree-page.tsx:29-35",
+   "fix": "Replace the paragraph and link with: 'A tree is a board of cards. A card can have child cards, which show in the next column.'",
+   "screenshot": "shots/design-4-tree-list.png",
+   "status": "UNCONFIRMED"
+  }
+ ],
+ "dropped": [
+  {
+   "title": "Duplicate reports (export, clone, delete note, Inbox cards, Trees page, raw tag, card markup)",
+   "why": "Merged into one finding each."
+  },
+  {
+   "title": "I cannot type any text in a new tree note",
+   "why": "The editor is deliberately hidden while the text is blank; '...' > Edit gives an editor for introduction text."
+  },
+  {
+   "title": "Edit on a tree hides the cards and shows an empty box",
+   "why": "Edit mode edits the note's own text, as for any note; cards are edited on the board."
+  },
+  {
+   "title": "With Trees switched off, a tree looks like an empty note",
+   "why": "Intended result of switching a plugin off; the cards and fields stay, and the docs say so."
+  },
+  {
+   "title": "The first card scrolls the title and key help off screen",
+   "why": "Not reproduced: after '+ Add first card' with GettingStarted open below, the title stayed at the same position (96 px). Typing after that was not rerun."
+  },
+  {
+   "title": "Deleting a leaf card says nothing",
+   "why": "The card goes to Trash, and known #13 already plans the notice with Undo for Trash actions; that PR should include card deletion."
+  },
+  {
+   "title": "Key hints miss add child, Tab differs while typing, Mac key signs",
+   "why": "Tab leaving the text for the toolbar is a deliberate choice, the Mac signs are used app-wide (the search box too), and there is no add-child key to list."
+  },
+  {
+   "title": "Arabic or Hebrew cards are laid out left to right",
+   "why": "known.md release review already records that no dir=auto exists anywhere."
+  },
+  {
+   "title": "Very large trees lag at 10,000 cards",
+   "why": "Beyond realistic use; 1,000 cards took 171 ms per click by the reporter's numbers. Not rerun."
+  },
+  {
+   "title": "Move up does nothing after a Trash restore (tech report)",
+   "why": "Duplicate of the equal order number finding."
+  },
+  {
+   "title": "Lines run together when opened or exported; card not saved as Markdown (tech report)",
+   "why": "Merged into the card line breaks finding."
+  },
+  {
+   "title": "Trash rows named 'Trip/Card N' (ux report) and 'Move to trash' on a card note takes its children",
+   "why": "Merged into one Trash row finding. A confirm dialog is not wanted: the house rule is Undo for actions that can be undone."
+  },
+  {
+   "title": "Dragging a card only highlights text",
+   "why": "Drag and drop is a new feature. Moving works by keys and toolbar, and selecting text is normal browser behaviour."
+  },
+  {
+   "title": "Shift+Tab then Tab changes the order; no undo",
+   "why": "Indent appends as the last child, as in common outliners. Undo on the board is a new feature."
+  },
+  {
+   "title": "On a phone, Indent makes the other cards vanish",
+   "why": "A column board on a narrow screen. The listed finding about child cards being off screen on a phone covers it."
+  },
+  {
+   "title": "Toolbar tooltips open on top of cards",
+   "why": "A transient tooltip covers a card on either side of a toolbar that sits between two columns, so the proposed side change would not help."
+  },
+  {
+   "title": "An embedded tree has no name or link",
+   "why": "Deliberate: the board shows its title only on the Trees page. The author of the note can add a heading or link. Taste or a new feature."
+  },
+  {
+   "title": "No Done button while editing a card on a phone",
+   "why": "Tapping outside ends the edit and saves, which is normal inline editing. Nothing is lost. Not tried on a real phone."
+  },
+  {
+   "title": "A new card gets a deleted card's old version history (chaos) / A new card takes the name of a nested card in Trash (tech)",
+   "why": "Same cause and fix; merged into one finding."
+  },
+  {
+   "title": "The Info panel says 0 words (second report)",
+   "why": "Duplicate; merged."
+  },
+  {
+   "title": "After a tree rename, cards keep the old name in search",
+   "why": "Card titles are stable ids, so that links and history survive; renaming a note does not rename others. The visible generated titles are already on the list."
+  },
+  {
+   "title": "Version history of a tree says 'No saved versions yet'",
+   "why": "Correct: history is per note and the tree note did not change. A history button on cards would be a new feature."
+  },
+  {
+   "title": "'New here' on a tree makes an ordinary note",
+   "why": "Core TiddlyWiki action that tags a new note with this one, the same on every note. Tags and tree cards are different things by design."
+  },
+  {
+   "title": "Clicking a card low on the board makes it jump",
+   "why": "Intended: LOWEST_LINE keeps the selected card in the upper 60% so there is room for its children. The double-click case is already guarded by pressedCardRef."
+  },
+  {
+   "title": "Cannot see whether a card is selected or open for typing",
+   "why": "Taste: editing shows a caret, a taller card and a greyed pencil."
+  },
+  {
+   "title": "The delete question does not say which card",
+   "why": "Wording preference; the mismatch between toolbar card and highlighted card is already on the list."
+  },
+  {
+   "title": "A small embedded tree takes most of the window",
+   "why": "The 70vh height with a minimum is set on purpose in the widget, and the columns need a definite height."
+  }
+ ],
+ "notes": [
+  {
+   "good": "These held in Chromium. New > Tree and 'New tree' in Ctrl+K create a tree with the title selected. Mouse use is clear: click selects, the parent path stays lit, child columns line up, and the toolbar has named tooltips. Keyboard works once focus is on the board: arrows move, Ctrl+Enter adds a card, Esc saves, Alt+F10 reaches the toolbar, and focus stays in place after a delete. Deleting a card with children asks first, gives the count and names Trash. Move to trash on a tree took all its cards with it. Renaming a tree kept every card in it. All and search mark a tree with its icon and the word 'Tree'. With the preview off, New drops the Tree entry. No page errors or console errors appeared in the runs that completed.",
+   "unseen": "Native Tauri/WebKit app, macOS key behaviour, real touch devices and swipe scrolling, screen readers, dark theme, tiddly.app (web build). Restore of a trashed branch or tree through the Trash view was not run. Very deep or very wide trees, cycles, sync conflicts and <$tiddly-tree-board> embedded in another note were left to other angles. The exported PDF was produced but only the Markdown file was read. Keyboard use of the Trash and Settings pages was not tested. The full mouse, keyboard and phone job was walked with small trees of up to 6 cards."
+  },
+  {
+   "good": "Rename in the title field moved all cards, including to a title with quotes, [[ ]], <b>, umlauts and CJK, and survived a reload. Move to Trash and restore of a whole tree kept every card, parent and order, also with the preview switched off. A wide tree (1000 cards) and a deep one (150 levels) opened and responded to arrow keys in about 10 to 115 ms per key. No page errors or console errors appeared in the completed runs.",
+   "unseen": "Native Tauri/WebKit app, real quit, phones and touch, dark theme, tiddly.app web build, two windows or two tabs, real folder sync. A card changed on disk while its editor was open was not run in the browser. Version history restore, graph, calendar, reminders, journal, dashboard, PDF, drawings and Zettelkasten actions on cards were not exercised. Trashing a card's parent through a script while the card was being edited dropped the unsaved text, but I found no ordinary one-window user action that does this, so it is not listed separately. Scripts are in /tmp/qa-kit/out/tree/chaos-1."
+  },
+  {
+   "good": "Text contrast passes in both themes (selected card 15.1:1 light and 15.5:1 dark, dimmed cards 5.9:1 and 8.0:1, hint 5.6:1 and 6.9:1). The delete dialog for a card with children is clear: it gives the count, says it can be restored, focuses Cancel with a visible ring and uses one destructive button. The toolbar has labelled buttons with tooltips and shortcuts, keeps disabled actions focusable, and grows to 44x44 on a coarse pointer. Motion is restrained: 150 ms opacity, shadow and border on cards, a 150 ms tooltip from the trigger side, and column alignment that took about 117 ms after an arrow key and turns off under reduced motion. Selecting a card does not change card sizes. A long URL wraps inside its card, long tree names fit on the Trees page, and dark theme uses the shared tokens.",
+   "unseen": "The native Tauri/WebKit app and tiddly.app (the ResizeObserver error was seen in Chromium only), real touch devices and screen readers, the <$tiddly-tree-board> embed inside another note, very deep or very wide trees (only 3 to 4 levels and one 40-line card), Windows and Linux font rendering, and the busy or failed states of saving a card. The 200% zoom was emulated with a 640x400 viewport. The error-box fix was checked only by overriding the CSS at run time, not by rebuilding the plugin. The reference skills were read as text only; I read the main files of frontend-design and taste-skill and the review-animations and break-ui standards, not every listed file."
+  },
+  {
+   "good": "No leak: after 30 more open/close cycles of a 50-card tree (with and without a selected card), DOM nodes and event listeners stayed flat (738/1806 and 988/1838), and ResizeObservers were disconnected 10 of 10. No idle work: 0 note reads and 0 bridge calls in 5 s. A card move writes only that one card. Trashing a card with 1,000 under it makes one Trash entry (408 KB); the longest freeze was 631 ms, though all deletions took 16 s to reach disk (the slow bulk save already known). Hostile HTML, widget markup and a hostile card title showed as plain text on the board, with no script run. The plugin itself logs nothing and calls no network or bridge API of its own (read in code); its only outside link is the Gingko Writer link, which needs a click. With the preview off, the cost is static: a 608 KB unminified pack (123 KB gzipped, its own copy of React) inside the 25.8 MB desktop wiki; the site build minifies it.",
+   "unseen": "Native Tauri/WebKit app and phones (Chromium only). Obsidian or Logseq folders with trees. Word export. The web (tiddly.app) build. What the Gingko Writer link does on desktop. Markdown typed into a card with Markdown storage off was not run as its own case (the same stored state shows as nested bullets after the move in the first finding). Preview-off appearance of existing trees was not re-run. The 1,000-card delete and leak runs were not repeated for variance."
+  },
+  {
+   "good": "The delete dialog counts the nested cards, names Trash and focuses Cancel. Restoring a trashed card with children brings back one entry that holds them. A taken tree name is refused in plain words. Search and All mark trees with the Tree icon, and search shows each card's text. On a phone, New... > Tree is easy to find, and tapping empty board ends an edit and keeps the text. Switching Trees off and on left all card fields unchanged.",
+   "unseen": "The native Tauri/WebKit app, tiddly.app, real phones and on-screen keyboards, screen readers, dark theme, and very deep or wide trees. Chromium results say nothing about macOS or phones. Restoring a whole trashed tree was not tried in this round."
+  },
+  {
+   "good": "Renaming a tree by its title repoints every card's root and parent. Ctrl+N while typing in a card saves the card's text and opens the new note with focus in its title. Convert to Zettel on a card or a tree keeps the tree fields, text and nesting. A native wiki with an 80-character CJK tree title (file names cut at 200 bytes) kept all cards in separate files and read them back intact, as did a Logseq graph. Alt+Arrow on the board changed nothing. No page errors or console errors appeared in any run.",
+   "unseen": "Not reached: the native Tauri/WebKit app, macOS and phones, touch, the tiddly.app web build and two browser tabs, two real windows, sync between two devices (card titles are counters, so two offline devices could both make 'X/Card 3'; read in code only, not run), edits to card files on disk while the board is open, Org wikis, import of a backup over existing trees, very deep trees. In one run with the same tree on screen twice, double-clicking a card in the second board while editing in the first closed the editor without opening a new one; I did not confirm it, so it is not listed. All runs were headless Chromium with the real shell and Rust core. Scripts are in /tmp/qa-kit/out/tree/chaos-2."
+  },
+  {
+   "good": "Light and dark contrast of text holds. Light theme: card text 15.1:1, dimmed cards 5.9:1, Add card and the key hint 5.5:1. Dark theme: 15.5:1, 8.1:1, 7.1:1 and 6.9:1.\n\nKeyboard movement feels quick. Column scrolling after an arrow key settled in 80 to 150 ms in headless Chromium, and the toolbar followed its card within about 40 ms.\n\nThe delete dialog states the number of nested cards, says they can be restored, offers Cancel, and uses the destructive colour in both themes.\n\nThe New menu entry (icon, 'Cards that branch out column by column') matches the other note types and tells a tree apart from an outline. Add card buttons get a visible focus ring.",
+   "unseen": "Not tested: macOS WebKit, a real phone or real touch scrolling and swiping, a screen reader, 200% zoom (already known), trackpad momentum, very large trees, and a tree inside a dashboard tile.\n\nThe tooltip on the horizontal (very narrow board) toolbar was read in code only. The suggested spacer fix was tried only for how far the column scrolls, not for alignment after selecting a card.\n\nAlso noticed but too small to list: cards use the default cursor, the 'Add card' plus and 'Trees' back arrow are text characters rather than lucide icons, and the key hint is 11px, below the 12px app meta size."
+  },
+  {
+   "good": "Counts from the real shell and Rust core in Chromium.\n- No leak: 30 open/close cycles of a 100-card tree held DOM nodes and JS listeners flat (738/1806 before and after, and 1138/1838 with a card clicked). Window and document listener counts did not change. All ResizeObservers were disconnected and every widget was destroyed.\n- Idle: with a board open for 10 s there were 0 bridge calls, 0 setTimeout and 0 requestAnimationFrame calls.\n- Scale: 100 cards opened in 92 ms (+214 DOM nodes) and 1,000 cards in 138 ms (+2,014), with 0 bridge calls on open. An arrow key took 25 to 52 ms. A click at 1,000 cards had a 100 ms long task.\n- Deep chains of 100, 300 and 1,000 levels opened in 112, 138 and 325 ms. At 1,000 levels, 10 changes elsewhere cost about 720 ms of long tasks.\n- A board redraws once for each change anywhere in the wiki. With 10,000 other notes and 5 cards this stayed small (51 ms of long tasks over 10 changes).\n- Deleting a branch of 100, 300 or 1,000 cards wrote the Trash store once (142, 166, 667 ms).\n- Card text is rendered as plain React text, and earlier harness-independent reading of the code found no HTML, link, path, command or window-message path in the plugin. Delete passes titles to the Trash action as a variable, not by string building.\n- With the preview off, the plugin pack still ships in the wiki file (about 608 KB of 27 MB, 125 KB gzipped). This was read from the build output, not timed.",
+   "unseen": "Not reached: the native Tauri/WebKit app, phones and real touch, tiddly.app (web build), PDF and Word export of a card (only Markdown was rendered), real two-device sync, the Cmd+K and graph effects of many cards, and speed at 10,000 cards (already known). The 10,000-note run measured only a 5-card board. Hostile imported tree fields were judged from code, not run through an import dialog."
+  },
+  {
+   "good": "- \"Tree\" in the New menu has a plain description, \"Cards that branch out column by column\", and the command menu also offers \"New tree\".\n- A new tree whose name is taken is refused with a clear red message, \"\u201cTrip\u201d is already taken. Choose another title.\", and the old tree is left untouched.\n- Moving a tree to Trash takes all its cards with it (the workspace count went from 23 to 18).\n- At 390 px, \"Add child card\" by touch puts focus in the new card's text box, and typing works. The card toolbar stayed on screen.\n- Command-menu results mark the tree with its icon and the word \"Tree\", and show each card's text beside its machine name.",
+   "unseen": "- The native Tauri/WebKit app, a real phone, its on-screen keyboard, and screen readers. Touch was emulated in Chromium.\n- tiddly.app itself and the web build. I did not build or view the web/docs page; I read its markdown only.\n- Dark theme, trees in dashboard tiles, very deep or very wide trees, and sync conflicts.\n- Empty trash was read in code and not run.\n- After a card edit, Ctrl+K then Escape left focus on the page body and the next typed text was dropped. I did not compare this with the note editor, so I have not listed it.\n- Switching Trees off reloads the wiki and the open tree is no longer open. This looks general to plugin toggles, and I have not listed it."
+  },
+  {
+   "good": "These held in Chromium with the real shell and Rust core. Trees named with brackets, quotes, pipes, {{ }}, Hebrew, or 70 Japanese characters (210 bytes) kept all cards through a reload, and file name collisions got _1/_2 suffixes ('trip a/b' and 'trip a_b' stayed apart). Trash and restore of a whole tree kept its cards and their order. Adding a user tag through Edit kept the TreeRoot tag and the cards. A tree opened in a simulated note window showed its board, and a rename there repointed the cards. A Logseq graph kept tree titles, tree-root, tree-parent, tree-order and multi-line card text after reopen. One extra trigger of the known red error box: renaming a tree by its title while a card is selected also opens 'ResizeObserver loop completed with undelivered notifications'; this is probably the same cause as the known item, so it is not reported separately.",
+   "unseen": "Not reached: native Tauri/WebKit app and real multiple windows (the note window was a second Chromium page over the same Rust core, with sync called by hand), tiddly.app web build, sync between devices, sub-wikis, publishing, importing .tid/.json files with tree cards, Org files, touch devices. Most stable plugins (calendar, reminders, journal, PDF, drawings, graph, dashboard, outline, Zettelkasten) were not re-run against trees in this round. The Obsidian and Logseq checks used minimal folders made by the script, not a real Obsidian or Logseq vault."
+  },
+  {
+   "good": "With reduced motion the board scrolls instantly, and held arrows keep the selected card fully visible. The delete dialog for nested cards starts on Cancel, has a red verb button and says Trash can restore. Selecting an already visible card higher up does not move its column. The key-help line stayed on one line at board widths from 580 to 900 px and hides on a 390 px window. Dark theme card text and the selection bar read clearly. No console errors in the runs that printed them.",
+   "unseen": "Not run: the native Tauri window and WebKit (its smooth scroll timing may differ), real touch, screen readers, real key-repeat from an OS keyboard (held arrows were simulated at about 30 per second), the Trash-off variant of the Move up then Delete path (read in code only), Indent/Outdent sideways toolbar travel in the narrow layout, and the web build. Checked and left out: a fast zero-delay double-click on Delete removes two cards, but with a 150 ms pause only one, so it is not reported."
+  },
+  {
+   "good": "Measured or run in Chromium with the real Rust core:\n- A card holding <img onerror> and <script>, in a tree whose name holds quotes, brackets and <img onerror>, showed as plain text. No script ran and no element was injected.\n- With a board open and idle for 5 s there were 0 new timeouts, 0 intervals, 0 animation frames and 0 bridge calls.\n- Deleting a branch of up to 1,000 cards writes the Trash store once and keeps the whole branch as one Trash entry.\n- In a wiki with 10,000 other notes and a 5-card tree, the board's full-wiki scans stayed small: the longest task after an unrelated change was 60 ms, and hover, click and arrow keys caused none over 50 ms.\n- From code: the plugin makes no network calls and stores nothing outside tiddlers.\n\nNot reported because known.md item 142 (slow bulk saves, quit cuts saving short) already covers it: after a branch delete the file deletions drain slowly. The save-before-leaving step took 1.5 s for 200 nested cards and 5.5 s for 500, and timed out for 1,000. Rust closes the window after 5 s, so deleted tree cards can come back. A reload 5 s after deleting 1,000 left 810 card files on disk.",
+   "unseen": "- WebKit (macOS), phones and the tiddly.app web build.\n- The Tauri window-close path itself; the save-before-leaving step was called directly.\n- The cost for users with Trees off (bundle bytes, and the tree-card scan that trash and rename still run) was not measured in the app.\n- The 30-times open and close leak check was not repeated, as an earlier technical round had scripts for it.\n- Markdown, Word and PDF export were not re-run, since the known items cover the tree and card export problems.\n- Whether a new card that reuses a trashed title also shows the old card's Version history was not re-checked."
+  },
+  {
+   "good": "New..., then 'Tree' with the line 'Cards that branch out column by column', explains the feature at first sight. Ctrl+K also offers 'New tree'. The delete question counts the nested cards, and restoring that one Trash row brings the branch back. A second tree with a taken name is refused with a message. Switching Trees off and on in Settings applied with no console errors. Search marks a tree with its icon and 'Tree'. Note for the known 'Internal JavaScript Error' box (not counted as new): it also appears when a second tree is made from New... while a card is selected in the first. With nothing selected it did not appear.",
+   "unseen": "Real phones, the on-screen keyboard and macOS/WebKit (Chromium only; shrinking the viewport does not stand in for a keyboard). The tiddly.app web build and the docs site were not rendered; the docs page was only read as source. Dark theme, screen readers, very deep or very wide trees, and two trees that share notes were not run in this round. Restoring the orphan card and then deleting its tree forever was not tried."
+  },
+  {
+   "good": "These held in the runs. A round trip of trash a nested card, rename the tree, trash the tree, restore the card, then restore the tree kept every parent and order after reload. Renaming a linked note updated the [[link]] inside a card. Wild tree names (quotes, brackets, {{ }}, Arabic with 90 CJK characters, leading and trailing spaces, '100% #1 ?*:|') kept both cards and their nesting after reload with .tid storage. A board embedded in a wikitext note and in a Markdown note edited cards and left the host note's text unchanged. Text typed in a card was saved when I left it by opening another note or by Cmd/Ctrl+K. Editing a card updates 'modified' on disk.",
+   "unseen": "Not reached: macOS/WebKit, phones and real touch, a screen reader, two windows or two tabs, a file changed on disk by another program while a card is open, quitting in the middle of a write, the Trees preview switched off and on, dark theme, tiddly.app (web core). A file dropped on a card was tried only with a fake one and I did not check the outcome far enough to report it. Seen but not reported: after an edit, the open wiki keeps the old 'modified' value until reload (close to the known missing-date item)."
+  },
+  {
+   "good": "The card toolbar stays level with its card while a column is scrolled by wheel and while arrow keys walk the cards, and hides when the card leaves view. The selected card stays visible when the window narrows from 1280 to 800 px. The delete question is clear: it counts nested cards, focuses Cancel and uses the red button for the verb. On a phone the toolbar buttons are 44 x 44 px. Column alignment respects reduced motion and takes about 150 ms per arrow key. The New menu entry for Tree has its own icon and a plain description that matches the other entries.",
+   "unseen": "Not run: the Tauri app on WebKit or WebView2, real phones and real touch scrolling (the synthetic swipe moved nothing, so touch scrolling is untested), a real screen reader, Windows contrast themes (emulation only), tiddly.app in a browser. Printing and right-to-left layouts were not revisited."
+  }
+ ],
+ "pullRequests": [],
+ "unfinishedBranches": []
+}
