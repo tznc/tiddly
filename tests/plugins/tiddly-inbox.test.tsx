@@ -338,6 +338,31 @@ describe("inbox integration", () => {
     expect({ tags, tag }).toEqual({ tags: "herbs", tag: "archive" });
   });
 
+  it("keeps a tag the note gets elsewhere while the picker is open", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeWin, iframeQueries, user } = await wiki.open();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    const tags = () => $tw.wiki.getTiddler("Seeds").getFieldStrings().tags;
+    const openPicker = async () => {
+      const card = (await iframeQueries.findByText("Seeds")).closest("[data-tiddly-title]") as HTMLElement;
+      await user.click(within(card).getByRole("button", { name: "Tags" }));
+    };
+    $tw.wiki.addTiddler({ title: "Seeds", text: "basil", tags: "herbs dry", tag: "inbox" });
+    await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
+    await openPicker();
+    $tw.wiki.addTiddler({ title: "Seeds", text: "basil", tags: "herbs dry garden", tag: "inbox" });
+    await user.keyboard("{Escape}{Escape}");
+    await waitFor(() => expect(iframeQueries.queryByRole("combobox", { name: "Tags" })).toBeNull());
+    expect(tags()).toBe("herbs dry garden");
+
+    await openPicker();
+    $tw.wiki.addTiddler({ title: "Seeds", text: "basil", tags: "herbs dry garden shed", tag: "inbox" });
+    await user.click(iframeQueries.getByRole("button", { name: "Remove dry" }));
+    await user.keyboard("pots{Enter}{Escape}{Escape}");
+    await waitFor(() => expect(tags()).toBe("herbs garden shed pots"));
+  });
+
   it("saves the picked tags on a click outside", async () => {
     render(<App />);
     wiki = new TestWiki();

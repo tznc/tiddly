@@ -53,6 +53,7 @@ import {
   serializeStore,
 } from "../tiddly-trash/trash-core";
 import { AlarmClock, Check, createElement as createIcon, type IconNode, Tag, Trash2 } from "lucide";
+import { Tag as TagIcon } from "lucide-react";
 import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -189,7 +190,8 @@ function openTagPicker(wiki: Wiki, title: string, anchor: HTMLElement, onSaved: 
   closeTagPicker?.();
   const tiddler = wiki.getTiddler(title);
   if (!tiddler) return;
-  let selected = pickedTags(tiddler.fields ?? {});
+  const opened = pickedTags(tiddler.fields ?? {});
+  let selected = opened;
   const options = listSelectableTags(wiki, title).map((tag) => ({ value: tag, label: tag }));
   const manager = anchor.closest(".tiddly-inbox-manager");
   const cards = () => Array.from(manager?.querySelectorAll<HTMLElement>("[data-tiddly-title]") ?? []);
@@ -213,6 +215,7 @@ function openTagPicker(wiki: Wiki, title: string, anchor: HTMLElement, onSaved: 
           placeholder: "Search tags...",
           createLabel: "Create tag",
           emptyText: "No tags found.",
+          icon: createElement(TagIcon),
         }),
       ),
     );
@@ -221,7 +224,9 @@ function openTagPicker(wiki: Wiki, title: string, anchor: HTMLElement, onSaved: 
     const latest = wiki.getTiddler(title);
     if (!latest) return false;
     const fields = latest.fields ?? {};
-    const next = savePickedTags(fields, new Set(selected));
+    // Only what changed here is applied, so a tag that the note got elsewhere meanwhile stays.
+    const kept = pickedTags(fields).filter((tag) => selected.includes(tag) || !opened.includes(tag));
+    const next = savePickedTags(fields, new Set([...kept, ...selected.filter((tag) => !opened.includes(tag))]));
     const tags = stringifyTags(tagsToList(fields.tags)) || undefined;
     if (next.tags === tags && next.tag === (fields.tag || undefined)) return false;
     wiki.addTiddler(new $tw.Tiddler(latest, next));
