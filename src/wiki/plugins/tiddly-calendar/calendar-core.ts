@@ -229,7 +229,7 @@ export function relativeDayLabel(dayKey: string, today: Date): string {
   return `${WEEKDAY_LONG[date.getDay()].slice(0, 3)}, ${MONTH_SHORT[date.getMonth()]} ${date.getDate()}${year}`;
 }
 
-function formatClock(value: string): string {
+export function formatClock(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
   let hours = date.getHours();

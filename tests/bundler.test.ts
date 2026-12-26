@@ -163,7 +163,7 @@ const widgetBundleCases: WidgetBundleCase[] = [
   },
   {
     moduleTitle: "$:/plugins/tiddly-calendar/calendar.js",
-    browserExportKeys: ["tiddly-calendar-page"],
+    browserExportKeys: ["tiddly-calendar-page", "tiddly-calendar-event"],
   },
   {
     moduleTitle: "$:/plugins/tiddly-journal/journal.js",
