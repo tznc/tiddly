@@ -10,14 +10,12 @@ let editor: TiptapEditor;
 let unmount: () => void;
 
 const openBox = async (command: "Schedule" | "Deadline") => {
-  // The box opens from a focused editor, as when someone types the command.
   editor.chain().focus("end").run();
   await atCaret();
   editor.chain().splitBlock().insertContent(`/${command.toLowerCase()}`).run();
   await waitFor(() => expect(document.querySelector("body > div.fixed button")).not.toBeNull());
   fireEvent.keyDown(editor.view.dom, { key: "Enter" });
   await screen.findByRole("dialog", { name: command });
-  // It stays open. Radix starts to listen for outside clicks one tick after it opens.
   await new Promise((resolve) => setTimeout(resolve, 50));
   return screen.getByRole("dialog", { name: command });
 };
