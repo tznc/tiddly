@@ -189,27 +189,49 @@ test("home: the tour", async ({ page }, info) => {
   expect(scrolled, "the tour scrolls with the page").toBe(200);
 });
 
-test("home: agents, questions and the close", async ({ page }, info) => {
-  const show = (id: string) => page.evaluate((i) => document.getElementById(i)!.scrollIntoView(), id);
+test("home: AI native and the workshop", async ({ page }, info) => {
   await page.goto("/");
-
-  await show("agents");
-  const ag = page.locator("#agents");
-  await expect(ag.getByRole("heading", { level: 2 })).toHaveText("Agents in a dock, beside your notes");
-  await expect(ag.getByRole("list", { name: /^Agent command-line tools/ }).locator("code")).toHaveText([
-    "claude",
-    "codex",
+  const ai = page.locator("#ai");
+  await ai.evaluate((el) => el.scrollIntoView());
+  await expect(ai.getByRole("heading", { level: 2 })).toHaveText("AI native: agents work inside your wiki");
+  await expect(ai.locator("dt")).toHaveText([
+    "Actions on a note",
+    "Tasks that are notes",
+    "Plugins on request",
+    "Memory you can read",
   ]);
-  await expect(ag.getByRole("img", { name: /^The agent dock/ })).toBeVisible();
-  await expect(ag.getByText(/terminal|cursor/i)).toHaveCount(0);
+  await expect(ai).toContainText("AI Agents is a preview.");
+  await expect(ai.getByRole("img", { name: /^The agent dock/ })).toBeVisible();
+  await expect(ai.getByRole("link", { name: "Choose an AI provider" })).toHaveAttribute("href", "/docs/service/ai/");
   await capture(page, {
-    name: `home-05-agents-${info.project.name}`,
+    name: `home-05-ai-${info.project.name}`,
     expectations: [
-      "The figure shows a 'Week 50 summary' chat window beside the Agents dock, not a terminal.",
-      "The dock lists two chats above the Orchestrator, whose reply says it opened 'Week 50 summary', with its input at the bottom.",
-      "The copy says the orchestrator opens chats for you, and names Claude Code and Codex.",
+      "The figure shows the Agents dock with the Orchestrator, beside or below the copy.",
+      "Four integrations stand under it, or start below the fold on a phone, with no text clipped.",
     ],
   });
+
+  const workshop = page.locator("#workshop");
+  await workshop.evaluate((el) => el.scrollIntoView());
+  await expect(workshop.getByRole("heading", { level: 2 })).toHaveText("A workshop for TiddlyWiki plugin developers");
+  await expect(workshop).toContainText("Workshop is a preview");
+  await expect(workshop.getByRole("link", { name: "Port a TiddlyWiki plugin" })).toHaveAttribute(
+    "href",
+    "/docs/authoring/port-plugin/",
+  );
+  const shot = workshop.getByRole("img", { name: /^The workshop/ });
+  await expect.poll(() => shot.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1400);
+  await capture(page, {
+    name: `home-05-workshop-${info.project.name}`,
+    expectations: [
+      "The workshop copy with three facts and two links, and a screenshot of the code, preview and console.",
+    ],
+  });
+});
+
+test("home: questions and the close", async ({ page }, info) => {
+  const show = (id: string) => page.evaluate((i) => document.getElementById(i)!.scrollIntoView(), id);
+  await page.goto("/");
 
   await show("faq");
   await expect(page.locator("#faq dt")).toHaveCount(6);

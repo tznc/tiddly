@@ -1,4 +1,6 @@
 import Link from "@docusaurus/Link";
+import useBaseUrl from "@docusaurus/useBaseUrl";
+import ThemedImage from "@theme/ThemedImage";
 import type { ReactNode } from "react";
 import Section from "../Section";
 import { FileFigure } from "../Tour";
@@ -114,6 +116,54 @@ export function Hosted(): ReactNode {
             </div>
           ))}
         </figure>
+      </div>
+    </Section>
+  );
+}
+
+const WORKSHOP: Point[] = [
+  [
+    "See each change as you type",
+    "Write JSX with React and Tiddly's UI kit. The preview runs beside the code, and a console shows logs and the line of each error.",
+  ],
+  [
+    "Test without risk to your notes",
+    "The preview runs in a sandbox and sees only the sample notes you give it. A plugin runs in your wiki only after you approve it.",
+  ],
+  [
+    "Share it with other wikis",
+    <>
+      Export the plugin, or <Link to="/docs/service/registry/">publish it to the registry</Link> for the community to
+      install.
+    </>,
+  ],
+];
+
+export function Workshop(): ReactNode {
+  const image = useBaseUrl("/img/plugins/tiddly-workshop-");
+  return (
+    <Section id="workshop" className={styles.section}>
+      <div className={styles.split}>
+        <div>
+          <h2>A workshop for TiddlyWiki plugin developers</h2>
+          <p className={styles.lead}>
+            Write, preview and debug a plugin inside the app, with no build tools to set up. Workshop is a preview: turn
+            it on in Settings, under Plugins.
+          </p>
+          <Points points={WORKSHOP} />
+          <p className={styles.links}>
+            <Link to="/docs/reference/plugins/tiddly-workshop/">Use the workshop</Link>
+            <Link to="/docs/authoring/port-plugin/">Port a TiddlyWiki plugin</Link>
+          </p>
+        </div>
+        <ThemedImage
+          className={styles.shot}
+          alt="The workshop: a plugin's JSX on the left, its live preview and the console on the right"
+          width={1400}
+          height={880}
+          loading="lazy"
+          sources={{ light: `${image}light.webp`, dark: `${image}dark.webp` }}
+        />
       </div>
     </Section>
   );
