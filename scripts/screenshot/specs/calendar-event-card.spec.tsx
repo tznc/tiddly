@@ -23,7 +23,7 @@ it("captures a calendar event card", async () => {
   await captureDocument(iframeDoc, {
     name: "calendar-event-card-01",
     expectations: [
-      "The 'Standup' card's title, time, location and action buttons sit clear of its coloured left border, with visible space between.",
+      "The 'Standup' card's title, time, location and actions button sit clear of its coloured left border, with visible space between.",
     ],
   });
 

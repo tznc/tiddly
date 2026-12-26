@@ -1,4 +1,12 @@
-import { BellIcon, CalendarDaysIcon, MapPin, RepeatIcon } from "lucide-react";
+import {
+  BellIcon,
+  CalendarDaysIcon,
+  CalendarPlusIcon,
+  Ellipsis,
+  ExternalLinkIcon,
+  MapPin,
+  RepeatIcon,
+} from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
 
 import { Badge } from "../components/ui/badge";
@@ -6,6 +14,12 @@ import { DateField } from "../components/date-field";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu";
 import { Input } from "../components/ui/input";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { cn } from "../lib/utils";
@@ -432,7 +446,7 @@ function ImportConfirmDialog({ paths, onCancel, onConfirm }: ImportConfirmProps)
 
 /**
  * Event and reminder cards share one layout: a marker, then text on one margin. A narrow list stacks
- * the details and buttons under the title, with finger-sized targets; a wide one puts them on the right.
+ * the details under the title, with finger-sized targets; a wide one puts a reminder's on the right.
  * Those targets are in px because the app's rem is smaller than 16px.
  */
 const CARD_ROW = "flex items-start gap-4 px-3 pb-2 @lg:gap-2.5 @lg:py-2.5";
@@ -440,7 +454,6 @@ const CARD_MARKER = "flex h-[44px] w-4 shrink-0 items-center justify-center @lg:
 const CARD_BODY = "min-w-0 flex-1 @lg:flex @lg:items-start @lg:gap-3";
 const CARD_TITLE =
   "block max-w-full min-w-0 cursor-pointer py-[calc((44px-1lh)/2)] text-left text-sm wrap-anywhere text-foreground hover:underline @lg:truncate @lg:py-0";
-const CARD_ACTION = "h-[44px] px-2 py-0 text-xs @lg:h-7";
 
 function EventCard({ event, onEdit }: { event: CalendarEvent; onEdit: (event: CalendarEvent) => void }): ReactElement {
   const color = colorForSource(event.source);
@@ -462,14 +475,14 @@ function EventCard({ event, onEdit }: { event: CalendarEvent; onEdit: (event: Ca
   const exportIcs = async () => {
     const bridge = getBridge();
     if (!bridge?.calendar_export_ics_file) {
-      setStatus("Exporting .ics isn't available here.");
+      setStatus("Opening a calendar app isn't available here.");
       return;
     }
     try {
       await bridge.calendar_export_ics_file(icsFileNameForEvent(event), buildIcsForEvent(event));
       setStatus(null);
     } catch (error) {
-      setStatus(`Couldn't export .ics: ${String(error)}`);
+      setStatus(`Couldn't open the calendar app: ${String(error)}`);
     }
   };
 
@@ -478,40 +491,52 @@ function EventCard({ event, onEdit }: { event: CalendarEvent; onEdit: (event: Ca
       <span className={CARD_MARKER}>
         <CalendarDaysIcon aria-hidden style={{ color: color.dot }} />
       </span>
-      <div className={CARD_BODY}>
-        <div className="min-w-0 @lg:flex-1">
-          <button type="button" className={cn(CARD_TITLE, "font-semibold")} onClick={() => onEdit(event)}>
-            {event.title}
-          </button>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            <span>{formatEventTimeRange(event)}</span>
-            {event.location ? (
-              <span className="flex min-w-0 items-center gap-1">
-                <MapPin aria-hidden className="shrink-0" />
-                {event.location}
-              </span>
-            ) : null}
-            {event.source ? (
-              <span className="flex items-center gap-1">
-                <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ background: color.dot }} />
-                {event.source}
-              </span>
-            ) : null}
-          </div>
-          {event.description ? (
-            <div className="mt-1 line-clamp-2 text-xs text-muted-foreground">{event.description}</div>
+      <div className="min-w-0 flex-1">
+        <button type="button" className={cn(CARD_TITLE, "font-semibold")} onClick={() => onEdit(event)}>
+          {event.title}
+        </button>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          <span>{formatEventTimeRange(event)}</span>
+          {event.location ? (
+            <span className="flex min-w-0 items-center gap-1">
+              <MapPin aria-hidden className="shrink-0" />
+              {event.location}
+            </span>
           ) : null}
-          {status ? <div className="mt-1 text-xs text-destructive">{status}</div> : null}
+          {event.source ? (
+            <span className="flex items-center gap-1">
+              <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ background: color.dot }} />
+              {event.source}
+            </span>
+          ) : null}
         </div>
-        <div className="-ml-2 flex flex-wrap items-center gap-1.5 @lg:-my-1 @lg:ml-0 @lg:shrink-0">
-          <Button type="button" variant="ghost" className={CARD_ACTION} onClick={() => void pushToGoogle()}>
-            Google Calendar
-          </Button>
-          <Button type="button" variant="ghost" className={CARD_ACTION} onClick={() => void exportIcs()}>
-            Export .ics
-          </Button>
-        </div>
+        {event.description ? (
+          <div className="mt-1 line-clamp-2 text-xs text-muted-foreground">{event.description}</div>
+        ) : null}
+        {status ? <div className="mt-1 text-xs text-destructive">{status}</div> : null}
       </div>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={`Actions for ${event.title}`}
+            title={`Actions for ${event.title}`}
+            className="-mr-2 size-[44px] @lg:-my-1 @lg:mr-0 @lg:size-7"
+          >
+            <Ellipsis aria-hidden />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" collisionPadding={8}>
+          <DropdownMenuItem onSelect={() => void pushToGoogle()}>
+            <CalendarPlusIcon aria-hidden /> Add to Google Calendar
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void exportIcs()}>
+            <ExternalLinkIcon aria-hidden /> Open in calendar app
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </Card>
   );
 }
