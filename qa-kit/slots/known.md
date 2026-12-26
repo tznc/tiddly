@@ -1,0 +1,172 @@
+# Known already: do not report again
+
+## UX audit
+- 1. [ui, all] fix(shell): sorting or filtering never closes notes: In applyRiverView, sort and filter the list that is open now. Keep shadow view pages. Save the backup only while a filter is on and delete it when the filter returns to 'All'. Menu heading: 'Sort open notes'.
+- 2. [inbox, tag-editor] fix(inbox): tags chosen in Inbox become real tags: The picker reads and writes 'tags' and keeps existing ones. Choosing a tag still takes the note out of Inbox. Keep 'tag' only for inbox state. Move any other values already in 'tag' into 'tags'. The card shows the real tags.
+- 3. [cmdk] fix(cmdk): Enter opens the highlighted note: Use value={entry.title} on both row kinds. Control the selection and select the first row whenever the result titles change. List title matches first.
+- 4. [history] fix(history): restore a version on a phone: Below sm, stack the version list (max-h about 30%) above the preview. Put 'Restore this version' full width in the footer beside 'Close'. Add space under the title.
+- 5. [cmdk] fix(cmdk): show titles, not ranking labels: Remove the match-kind pills. Hide the preview below md so the title always fits. Change the heading 'This tiddler: X' (read in code) to 'This note: X'.
+- 6. [calendar, reminders] fix: ask before deleting an event or a reminder: Recommend confirmInWiki. Title: 'Delete "Project review"?'. Event text: 'You cannot get this event back.', button 'Delete event'. Reminder button 'Delete reminder'; for a repeating one the text is 'All future repeats are deleted too.' Close the event dialog first.
+- 7. [trash, zettelkasten, inbox, all] style: text actions look like buttons: Scoped CSS for .tc-btn inside these three widgets: bordered, like the default Button. Selected view filled and driven by aria-selected. 'Delete forever' and 'Empty trash' in the destructive colour. All page: chips use the default variant, the chosen one filled with aria-pressed, a 'Tags:' label and 'Clear filters'; 'Open' is a default Button. Rule to keep: ghost is for icon buttons only.
+- 8. [tag-editor] style(tags): show each tag under a title as a chip: In the base theme give .tc-tag-label padding, the secondary background, rounded corners, a 4 px gap and a pointer cursor.
+- 9. [bullets, editor, excalidraw] fix(editor): list every block in the slash menu: Remove the cap (the menu scrolls) and put 'Outline' after 'Task List'.
+- 10. [tag-editor, ui] fix(tag-editor): show every chosen tag, new ones included: Draw chips from the selected values and add missing ones to the options. Wrap all chips. Give each an x named 'Remove tag <name>', a sibling of the trigger rather than a button inside it.
+- 11. [dashboard, inbox, graph, cmdk, bullets, excalidraw] fix: previews show words, not code: Move toPlainSnippet to plugins/lib and extend it for headings, lists, Markdown links, widgets and transclusions. For a binary or drawing note show 'PDF', 'Drawing' or 'Image'; for an outline host show 'Outline'. Use it in the Home tile and Inbox. Strip the same marks in the Rust backlink snippet.
+- 12. [inbox, journal, calendar, bullets, pdf] fix(inbox): leave app-made notes out: Recommend excluding notes tagged Journal, CalendarEvent or pdf-annotation, outline lines (outline-parent) with no text, and GettingStarted. Empty text: 'Inbox is empty. New notes appear here until you sort them.'
+- 13. [trash, inbox] feat: say what happened, with Undo, after Trash and Inbox actions: Recommend one small notice (role=status, Button 'Undo', 8 s) in plugins/lib, no new library. Texts: 'Moved “Meeting notes” to Trash', 'Marked done', 'Snoozed until tomorrow, 10:52 AM'. Snoozed cards show 'Back tomorrow, 10:52 AM'. House rule: Undo when it can be undone, ask when it cannot.
+- 14. [bullets] feat(bullets): a row menu to indent, move and delete: Recommend a '...' DropdownMenu on the focused or hovered row, always shown on touch: 'Indent (Tab)', 'Outdent (Shift+Tab)', 'Move up', 'Move down', 'Delete'. Rows at least 32 px on coarse pointers.
+- 15. [editor] feat(editor): add a picture from your computer: Recommend a 'Choose file' button (accept image/*) above the field, relabelled 'Or paste a web address'. Store the file as an image note and insert [img[Title]]. Check that Markdown export writes it as an image. Paste and drop are left out: only synthetic events were tried.
+- 16. [zettelkasten] fix(zettelkasten): new zettels take the focus: In NewZettelWidget set NAME_NOTE_TITLE to the new title, as createFromType does for the New menu.
+- 17. [excalidraw, editor] fix(editor): a selected drawing stays a picture: For an Excalidraw embed without a template, render the preview when focused too, with a selection ring. A new drawing then shows 'Click to draw' at once. Backspace still removes it.
+- 18. [journal] feat(journal): write any past day: Recommend that 'before' days are clickable with no Written or Missed mark, opening the same in-place editor, with no start month limit.
+- 19. [calendar] fix(calendar): the End field fits the dialog: Grid row: one column for Date on narrow screens with Start and End side by side, three columns from sm, min-w-0 on each.
+- 20. [calendar] fix(calendar): an event cannot end before it starts: Recommend that changing Start moves End to keep the duration. If End is not after Start, show 'End must be after start' and keep the dialog open.
+- 21. [calendar] feat(calendar): the event list starts at today: Recommend showing today onwards, with a button 'Show past events' above the list.
+- 22. [editor, docs, calendar, zettelkasten, trash] copy: use the user's words: Button 'Embed a note'. Slash: 'Transclusion' merged into 'Embed a note'; 'Quoteblock' to 'Quote with source'; 'HTML Block', 'Widget Block', 'Macro Call' last under 'Advanced'. Export subtitle: 'Embedded notes are included.'; group: 'Backup (can be imported again)'. Calendar: 'Import calendar file'; 'Each event is saved as a note. A calendar file can contain code that runs after import. Only import files from people you trust.' Views: 'Untyped' to 'No stage'. Note menu: 'Collapse note', 'Collapse other notes'. Update the two tests that match old names.
+- 23. [editor, zettelkasten] feat(editor): the link dialog finds notes: Recommend label 'Note or web address', placeholder 'Type a note title or paste a link', and matching notes listed below with the Command list and ranking that 'Embed a note' uses.
+- 24. [inbox, editor] fix: say what icon buttons do: Inbox: visible 'Tag', 'Done', 'Snooze 1 day', 'Trash', wrapping on phones. Table bar: text buttons 'Delete row' and 'Delete column' in the destructive colour.
+- 25. [inbox] fix(inbox): keep the tag popover on screen: Align the popover's right edge to the button, clamp it to the window, close on Escape and return focus.
+- 26. [docs, pdf] fix(history,docs): the PDF export does not print base64: For application/pdf notes hide the Document formats, preselect nothing, and say 'This note is already a PDF. To save a copy, use Export on the PDF toolbar.' (match the new toolbar name if that lands).
+- 27. [docs] fix(docs): show the format choice and the end of an export: Keep multi-select, with a check mark and aria-pressed on chosen formats. Order PDF, Word, Markdown first. After success: 'Saved “Meeting notes.pdf”', 'Open folder', primary 'Done'. Before: 'Cancel'. Label the radio "This wiki's exports folder" with the path in a tooltip.
+- 28. [tag-editor] fix(tag-editor): offer only the user's tags: Build options from [!is[system]tags[]!prefix[$:/]]. Selected tags stay listed.
+- 29. [inbox] fix(inbox): open a note from the keyboard: Make each title a button with hover underline and a focus ring.
+- 30. [graph] fix(graph): tags with spaces are one tag: Use the existing parse_tw_tags_field (obsidian.rs:292, make it pub(crate)) in graph.rs and rag.rs. While there: build_backlink_snippet slices by byte index and can panic on non-ASCII text (read in code, not run); slice on char boundaries and add a test.
+- 31. [all, trash] fix: one local date format: One helper: 'Today, 1:07 PM', else 'Dec 23, 2026'. All: 'Changed Dec 23, 2026'. Trash column 'Deleted'.
+- 32. [graph, trash, inbox] fix: empty pages say what goes there: One form: what is here and how it gets here. Graph with no links: 'Lines appear when one note links to another. Type [[Note name]] in a note.' plus 'New note'. Trash: 'Trash is empty. Notes you delete are kept here until you delete them forever.' and remove the fixed paragraph. Inbox: 'Inbox is empty. New notes appear here until you sort them.'
+- 33. [trash] fix(trash): bulk buttons appear when rows are ticked: Show them only with a tick: 'Restore 2 notes', 'Delete 2 notes forever'. Add a select-all box and name each checkbox 'Select <title>'.
+- 34. [reminders] fix(reminders): say when, before and after: Button 'Save for later today'; placeholder 'Remind me to… (Enter saves for later today, or pick a time below)'. Repeating rows read 'Every day · next Sun, 11:52 AM'.
+- 35. [history] feat(history): mark the current version and compare with now: Recommend newest labelled 'Current version' with Restore disabled; rows grouped by day, no 'Saved' badge or 'Revision N'; tab 'Compared with now'; after restore 'Restored. Your previous text is saved in this list.'
+- 36. [history] feat(history): preview a version as the note looks: Recommend rendering wikitext with WikitextPreview, keeping raw text for code types, and removing the 'Type' line. Rendering runs widgets from the old version.
+- 37. [ui] fix(shell): remove the dead '...' button: Remove it and its selector in applyGraphLockedUi.
+- 38. [ui] fix(shell): filter and sort menus close with Escape: Rebuild both with the shadcn DropdownMenu, keeping the submenus.
+- 39. [pdf] fix(pdf): name the toolbar actions and confirm the save: 'Box highlight' with a dashed-square icon; while on, a hint 'Drag a box around a figure. Esc to stop.' 'Export' to 'Save copy with highlights', then 'Saved <file>' with 'Show in folder', or the error. The stubbed save dialog means the native flow is unseen.
+- 40. [pdf] feat(pdf): act on a highlight where it is: Recommend a Popover at the highlight: four colours, 'Comment', 'Open as note', 'Remove highlight' (to Trash).
+- 41. [cmdk, zettelkasten] feat(cmdk): an existing note comes before 'New': Recommend the Notes group above Actions when the query matches a title.
+- 42. [cmdk] feat(cmdk): go to any page from the menu: Recommend a 'Go to' group (Home, All, Inbox, Journal, Calendar, Zettelkasten, Graph, Trash, Settings) and 'Switch to dark/light'.
+- 43. [editor] fix(editor): reach every toolbar command on a phone: Recommend that below sm, link, image, table, embed, drawing and divider move into a 'More' DropdownMenu.
+- 44. [zettelkasten] feat(zettelkasten): show and set the stage on the note: Recommend a 'Stage:' NativeSelect under the title (Fleeting, Literature, Permanent) and remove the menu item.
+- 45. [pdf] feat: add a PDF or picture file from New: Recommend a New menu item 'PDF or picture…', 'Add a file from your computer', with a file input limited to PDF and images, creating one note per file. No .tid or .json, so no plugin code is imported.
+- 46. [tag-editor] feat(tag-editor): add a tag without entering Edit: Recommend the tag picker under the title in the normal view, labelled 'Add tag', writing to the note.
+- 47. [reminders] feat(reminders): snooze a due reminder: Recommend a 'Snooze' DropdownMenu on overdue and today rows: 'In 1 hour', 'This evening', 'Tomorrow morning', 'Next week'.
+- 48. [reminders, calendar] fix(reminders): one reminder form at a time: Recommend that on the Reminders tab the header 'New reminder' is hidden, 'More options…' opens the dialog with the typed text, and Enter saves the dialog.
+- 49. [reminders] feat(reminders): 'Reminder' in the New menu: Recommend a New item 'Reminder', 'Something to be reminded of', opening the New reminder dialog.
+- 50. [editor] fix(editor): show a picture that did not load: On image error show 'Image not found: holiday.jpg' with a 'Remove' button. Display only; the saved text is unchanged.
+- 51. [ui, all, inbox, journal, dashboard, zettelkasten] style(shell): a distinct icon per sidebar page: Lucide House, Inbox, BookOpen, List, StickyNote; Journal and Zettel match their New menu icons.
+- 52. [all] feat(all): sort the list on the All page: Recommend a NativeSelect 'Sort': 'Name (A to Z)', 'Last changed', 'Newest created'.
+
+## Dropped by the first audit
+- Calendar has no month grid: A new feature. The agenda list is clear and labelled by its tabs.
+- PDF has no list of highlights: A new feature. Revisit after the highlight popover.
+- Journal notes are headed '2026-12-22': The title is the note's name, used by links and rename. Showing another heading would confuse both.
+- Open the canvas as soon as a drawing is inserted: Click to draw is the chosen design on an open branch. The form that hid the prompt is fixed by the selected-drawing pull request.
+- A removed drawing stays as a note: Removing an embed rightly keeps the note. The raw JSON preview is fixed by the previews pull request.
+- Paste or drop of a picture does nothing: Only synthetic events were tried. Test in the desktop app first.
+- No note suggestions after typing [[: Separate new feature. The link dialog pull request covers the task.
+- Outline lines become notes: Intended design of the outline. Its bad effect on Inbox is in the app-made notes pull request.
+- Highlights add tags to the sidebar: The tags are how highlights are found. The Inbox half is covered.
+- Dashboard move handle shows only on hover: Deliberate: shown on hover, keyboard focus and touch, in edit mode. Minor.
+- Ctrl+K does nothing right after load: Seen only in headless Chromium with a faked shell. Check in the native window before changing focus.
+- Parse 'tomorrow at 6pm' in a reminder: A new feature. The wording pull request states what Enter does.
+- New event date may be a day off near midnight: Read in code only (toISOString at calendar.tsx:108), never seen on screen. Worth a separate bug check.
+
+## House rules that came out of it
+- Destructive and removing actions: Undo when it can be undone (Trash, Inbox); ask with confirmInWiki when it cannot (events, reminders). Never silent.
+- Buttons: every text action is a bordered default Button (or equivalent CSS), ghost only for icon buttons, destructive colour for destructive, at most one filled button per view (design/README rule 1). Unstyled tc-btn is the common cause.
+- Icons: add visible text where the meaning is not universal (Inbox cards, table bar, PDF box highlight). Each sidebar page has its own icon.
+- Words: note, embed, stage, code. Never tiddler, transclusion, wikitext, field names, match kinds or MIME types. One action has one name (Embed a note; 'Export' means making a document).
+- Previews: plain words everywhere; a non-text note shows its kind.
+- Dates: local time, 'Today, 1:07 PM' or 'Dec 23, 2026'.
+- Empty states: what is here, how it gets here, and one action where there is one.
+- Dialogs and popovers: a labelled way out (Cancel, Close or Done), the verb on the primary button, Enter submits, Escape closes, nothing needed to finish is off screen at 390 px.
+- Method and limits: I viewed every non-raw screenshot (on contact sheets) and checked the main causes in the code of the built tree chaos-all/src. I did not start the app or a browser, so behaviour claims rest on the walkers' runs plus the code. Not reached by anyone: the native Tauri/WebKit app, real touch, screen readers, real paste or drop. No product code changed; the only files I made (contact sheets in ux-audit/sceptic) are deleted.
+- From memory (note project_markdown_compatibility in the tznc/tiddly notes): all editor syntax and tiddler content must stay compatible with Markdown and export to it. Apply this to the picture, PDF and embed pull requests. Nothing new to save.
+
+## Markdown and export work already planned
+- 1. Lost saves: widgets must not crash a fake-DOM render: Cite, outline, drawing widgets use the widget's document; syncadaptor saves the note unchanged if a transform throws; convertExisting catches per note. Est. under 200 lines
+- 2. Lost text: Markdown editor writes only text that reads back the same: Bold/italic/strike in later quote paragraphs, line starts after a break, '1)', leading spaces, &, braces, ^^ __, punctuation emphasis, fences, empty task, empty parent, adjacent lists, heading break. Cap about 400
+- 3. Lost text: note links and images in Markdown notes: Link dialog writes <#Title> for existing tiddlers; <> or encoding for paths; image tiddlers with spaces resolve; alt brackets. Est. 200
+- 4. Lost text: tables the Markdown editor saves as [table] or breaks: Headerless, header column, alignment, spans (HTML table), then blocks in cells with their reader. Split in two PRs if over 450
+- 5. Lost text: the wikitext save keeps what it drops: Link title, image title/width/link, list start, cell alignment, brackets in alt, escape typed '#', '!', ';', '>' line starts. Structure in cells and list items as HTML. Cap 450
+- 6. Export writes GitHub Markdown: Use the gfm writer; strip link/image/header attributes and unwrap divs/spans; raw <ins>, ==; percent-encode parens; fix '===' and '**x:**y'; emit checkboxes and code language; read Markdown notes as gfm (keeps alerts, fence args; check citation escaping for PDF). Est. 300
+- 7. Export keeps all content: Code/data types as fences or tables, html reader, binaries and canonical_uri as linked files, fields in front matter and title escaping, global macros imported, iframe as a link, comments never exposed
+- 8. Export never refuses; shows results: Split only at transclusion nodes the parser finds (not lines); missing/field targets become source in code; Markdown notes with wikitext constructs are rendered by TiddlyWiki first. Est. 250
+- 9. Storage converts what is plain Markdown: Quotes, hard breaks, code contents, long fences, backticks, bare URLs, image alt, headerless tables, adjacent lists, mark order, line-start and = + ^ escapes, text/markdown type
+- 10. Editor reads and writes the new forms: <ins>, ==, <sup>, <sub>, colour, indent div, cite; atoms for {{ }}, <<>>, widgets; fix or remove the three slash snippets. Two PRs if needed
+- 11. Storage keeps what the plugin runs, and HTML forms: Transclusion, macro, widget, HTML, comments, ext links kept verbatim; styles as PR 10 forms; render-equality check stays
+- 12. Storage fallback for the rest (if question 1 is yes): Write .md holding wikitext, type kept in .md.meta; reload keeps the type
+- 13. Task checkboxes in the app and drawings as pictures in export: Add task-lists to the TiddlyWiki Markdown parser; export drawing SVG as an asset with text fallback
+
+## Drawing problems
+- Keys pressed right after a drawing opens edit the note behind it and can delete the drawing or the whole note
+- With the drawing editor open, Ctrl+N creates a note behind it and your typing renames that hidden note
+- A drawing file the app cannot read shows as empty, and opening and closing the editor erases it
+- One bad element blanks the whole drawing and the editor stays on 'Loading scene...'; new strokes are lost
+- One drawing with a bad element breaks Ctrl/Cmd+K search for the whole wiki
+- A frame with a non-text name crashes the editor and leaves an invisible layer that blocks all clicks
+- Opening and closing a drawing without editing rewrites it, deleting data from files made by other tools
+- A change that arrives while the editor is open is overwritten by a mere click or scroll
+- Deleting or renaming a drawing while it is open recreates it without a type, and the note shows raw JSON
+- Clicking a linked shape in a preview replaces the whole app with the linked page or a blank screen
+- A malformed library item makes opening any drawing wipe the whole shape library
+- A failed PNG or SVG export says nothing
+- Exported SVG will not open if the drawing's text has a non-breaking space
+- Inserting a drawing inside a Markdown table replaces the whole table with '[table]'
+- Document preview and export print the drawing's raw JSON instead of the picture
+- A note with <$excalidraw> makes document preview fail with a JavaScript error
+- ![[Drawing]] shows as '!' plus a link in a Markdown note's read view
+- A drawing link to a title with double quotes opens a missing '&quot;' note
+- A note linked from a drawing shows 0 backlinks, although the graph shows the link
+- Renaming a note leaves drawing links pointing at the old title
+- The grid is off again when a drawing is reopened
+- The open editor stays light when the app switches to dark
+
+## Open branches
+- Tab stays in the editor and indents any block; selected dividers stand out; the toolbar slides in clear of the details; dropdowns for text style and list type; a click on an empty drawing opens it; lists keep their indent; indented blocks; Enter in a title moves to the text without animation; Close button with autosave in the drawing editor; line breaks and formatting in table cells
+
+## Release review (planned already)
+- [data] Deleting a sub-wiki can erase the whole wiki: Adding or configuring a sub-wiki only checks that the folder starts with the wiki root, so the root itself (stored path empty) or tiddlers/ is accepted. Delete then calls remove_dir_all on it, with no trash and no history.
+- [data] Opening a wiki can permanently delete a note that has the same title as another file: If one .md file and one .tid or .org file share a title, load assumes an interrupted format switch and removes the older one without comparing content. Two .tid files with one title (cloud conflicted copies) silently load whichever the unsorted directory walk returns last.
+- [data] A crash or full disk during a save can leave a note empty or half written: .tid, PDF, drawing, vault and Logseq files are truncated and rewritten in place. Markdown and Org use temp-and-rename but never sync to disk.
+- [data] Renaming or unmounting the wiki folder looks like deleting every note, on all devices: The directory walk drops errors and returns nothing for a missing folder, so reload succeeds with fewer notes and each missing title is queued for sync as a delete. A .tid file with a BOM yields no title and counts the same way.
+- [data, start] One unreadable file makes the desktop app quit at every launch: Reload uses '?' on each .tid, .md and PDF read, initialize passes that error on, and the Tauri setup hook fails. A non-UTF-8 or permission-denied file in the last wiki therefore stops the app, without naming the file. A damaged tiddly.db takes a similar route.
+- [web] On tiddly.app, adding a PDF stops all further saving: The web wiki writes a PDF as raw bytes into its memory file system, but export_files reads every file as UTF-8 text. That call is outside the save try block, so no 'not saved' banner appears and every later save fails the same way.
+- [data] Saving a note from an Obsidian vault can destroy its properties: Frontmatter is parsed into strings and rebuilt on save. Invalid YAML drops the whole block; lists become multi-line strings, numbers and booleans become strings, and title, empty values, comments and order are lost. The welcome note promises full compatibility.
+- [data] A field with a line break is cut short or corrupts the note after restart: Field values are written unescaped as 'name: value' header lines, and parsing splits at the first blank line. Imported TiddlyWiki JSON with multi-line fields looks right until reload.
+- [security] Sending one AI message can run commands shipped inside a wiki folder: claude -p runs with the wiki folder as working directory, with acceptEdits and without --setting-sources or --strict-mcp-config, so a downloaded folder's .claude/settings.json hooks and .mcp.json servers apply. The AI preview is off by default but users can turn it on.
+- [security] A note can replace the desktop wiki view with a remote page: TiddlyWiki blocks only script elements, the shell has csp null and the wiki's injected policy limits only scripts and workers. A meta refresh in an imported or shared note can navigate the wiki frame, and the shell still trusts messages from it. The web app is covered by frame-src 'self'.
+- [ship] The Android download is a 627 MB debuggable build: Without keystore secrets the release job builds 'android build --debug --apk' and attaches it. The published v0.1.0 APK is 626,986,539 bytes and the install page tells users to use it.
+- [ship] macOS and Windows warn or refuse when opening the app: The workflow succeeds without Apple secrets and has no Windows signing step; the reviewer's job logs show the Apple values empty.
+- [data] A change made outside the app can be overwritten with no copy kept: save_tiddler never compares the file on disk with what it last read, so an edit from Dropbox, git or another editor in the debounce or poll window is lost.
+- [history] History only holds the last few seconds of typing, and does nothing on the web: Ten rows per note with one per autosave, only the state after a save, no size cap. The web core creates the table but has no history commands.
+- [trash] A damaged trash file empties the trash for good: The whole trash is one JSON tiddler; invalid JSON parses as empty and the next move overwrites it. It syncs last-writer-wins, so offline trashing on two devices keeps one device's entries.
+- [saving] Bulk changes save slowly, one bad note blocks all saves, and quit can cut saving short: Each save waits the 800 ms debounce and the syncer runs one task at a time (about a second per note). A note that always fails is chosen first on every retry, so later notes are not saved. Quit destroys the window after 5 s although the page allows 10 s.
+- [web] Web: notes can be lost on tab close or browser cleanup without any warning: The leave warning is added only after a failed save, files and database are reported saved in separate transactions, persist() is called and its answer ignored, and no text says the browser may delete the only copy.
+- [errors] The app can sit on 'Preparing your workspace' for ever, or go blank: startup() has no try/catch, the web worker has no error listener or timeout, and the shell has no error boundary.
+- [sync] Sync stops or drops a change without saying why: Unknown errors become 'Sync stopped (local).' with the message discarded and visible only in the panel; a failed Google sign-in only logs; a change that cannot be queued prints to stderr and the save reports success; web requests have no timeout and share the worker queue with saves.
+- [search] Search misses outside changes and gets slow to save on big wikis: ensure_index keeps any readable index without comparing notes. Each save rewrites the full index, with all note text, into the wiki folder, so imports and first sync write quadratically. Each search also copies every note.
+- [performance] The window freezes on large wikis: Note commands are synchronous Tauri commands on the main thread, every open fully reindexes the graph (before the window appears at launch), and loading prefetched notes one syncer task each grows worse than linearly.
+- [security] A note can run unapproved JavaScript in a preview frame: Preview mode takes packs from window.name for any sandboxed frame with ?preview=1, including a frame written inside a note. It gets no bridge or notes but has network access.
+- [security] The app ships a Tauri version with a published IPC advisory: Cargo.lock has tauri 2.10.3; GHSA-7gmj-67g7-phm9 (Windows and Android) affects up to 2.11.0.
+- [security] Unused terminal commands can start agent CLIs from the wiki frame: terminal_spawn and terminal_write are registered and on the wiki bridge but nothing calls them.
+- [security] Sync and plugin approval keys are plain files: They are stored under the app data folder while AI keys use the OS keychain, so any process of the same user, possibly an agent run, can read them.
+- [legal] Buyers get no terms or privacy policy, and analytics runs without consent: Pricing starts checkout with no terms, refund policy or contact; privacy.md is a data-flow explainer without controller, processors, retention or deletion; GA4 runs on non-app pages with no consent or mention, on the origin that holds the sign-in session.
+- [ship] Installed apps never learn that a new version exists: No updater or version check, so data-loss and security fixes do not reach users.
+- [ship] Old macOS, iOS and Android install the app and show broken screens: No macOS minimum is set, iOS allows 14.0 and Android SDK 24, while Tailwind 4 styles need Safari 16.4 or Chrome 111.
+- [ship] The app identifier ends in .app and is hard to change after release: com.tiddly.app conflicts with the macOS bundle extension; changing it later moves app data and secrets.
+- [desktop] Opening the app a second time does nothing: The single-instance callback is empty, so a minimised window is not brought forward on Windows or Linux.
+- [errors] No way to report a problem or find the logs: Help offers no report or log entry, there is no panic hook, many failures go to stderr, and every save prints note titles and paths.
+- [legal] Open-source licence notices are missing from the installers: No third-party notice file ships and the plugin build strips legal comments.
+- [ci] Broken code can reach tiddly.app, the database and release drafts: Web and Supabase deploys run on push to main and release builds from main without requiring test results; script and website unit tests never run.
+- [ci] Nothing tests the app as users get it, or on Mac and Windows: All test jobs run on Linux, e2e builds with every preview on, web QA is Chromium desktop only, and trash restore, export, import approval and wiki switching have no real-app spec.
+- [accessibility] Export and sub-wiki dialogs do not work with keyboard or screen reader: They are plain fixed divs with no dialog role, Escape or focus handling; the recent wikis picker has the same gap.
+- [accessibility] Tags, backlinks, focus and faded text are hard to use or see: Tag rows and backlinks are clickable divs, the tree chevron has no name, the focused menu and palette row is only a 5-6% tint, and light-theme muted text is faded below 4.5:1.
+- [web performance] Web: every save rewrites the whole wiki: Each write exports all files and the database into IndexedDB, including when only the open-note list changes.
+- [publish] Publishing can include private settings and drawing library items: All $:/config/ tiddlers count as support tiddlers, including the saved drawing library and plugin approval entries.
+- [publish security] Published interactive sites share one origin: Publishers' scripts run on one host, so one site can reach another's page and storage.
+- [security] An approved plugin can use every app command: The same-origin wiki frame can invoke any command, including approve_plugin, despite the 'Shell-only' comment.
+- [security] Other users of a shared computer can see the agent tool token: The token is passed in command-line arguments to claude and codex.
+- [privacy] Opening a shared note can reveal the reader's IP address: Remote images and stylesheets load automatically.
+- [mobile, accounts] Store apps would be rejected, and accounts cannot be deleted: Google sign-in only, no account deletion, in-app links to web checkout, no privacy manifest or export key. Stores are not live, so this blocks store submission, not this release.
+- [calendar] Dates and week start ignore the user's locale: English day and month names, AM/PM and Monday week start are hard-coded next to locale-formatted dates.
+- [docs] A new user gets little guidance, and release notes are unreadable: The first note is two sentences, stable plugins have API pages rather than user guides, shortcuts are not listed, and release notes are generated from every pull request.
+- [i18n] Right-to-left and non-English notes are treated as left-to-right English: No dir=auto anywhere and published pages declare lang=en.
