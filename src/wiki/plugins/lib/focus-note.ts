@@ -4,7 +4,8 @@ const TRIES = 60;
 const TEXT = ".ProseMirror[contenteditable=true], .cm-content[contenteditable=true]";
 
 const isTyping = (element: Element | null): boolean =>
-  element instanceof HTMLElement && element.matches("input, textarea, [contenteditable=true]");
+  element instanceof HTMLElement &&
+  element.matches("input, textarea, [contenteditable=true], [contenteditable=plaintext-only]");
 
 /**
  * Puts the cursor in an open note's text once its editor has rendered. Gives up when the

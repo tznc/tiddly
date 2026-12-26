@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { focusNoteText } from "../lib/focus-note";
 import { TitleEditor } from "./title-editor";
 
 const HINT = "Click to edit the title";
@@ -78,6 +79,60 @@ describe("title field", () => {
     expect(title.childNodes).toHaveLength(0);
     fireEvent.blur(title);
     expect(title.textContent).toBe("Shopping");
+  });
+
+  it("pastes two lines as one line of plain text", async () => {
+    const title = openNote("Shopping");
+    await user.click(title);
+    window.getSelection()?.selectAllChildren(title);
+    await user.paste("Quarterly plan \r\n\r\n  draft for review");
+    expect(title.textContent).toBe("Quarterly plan draft for review");
+    await user.keyboard(" 2{Enter}");
+    expect([...store.keys()]).toEqual(["Quarterly plan draft for review 2"]);
+  });
+
+  it("keeps the title when the clipboard has no text", async () => {
+    const title = openNote("Shopping");
+    await user.click(title);
+    window.getSelection()?.selectAllChildren(title);
+    expect(fireEvent.paste(title, { clipboardData: { getData: () => "" } })).toBe(false);
+    expect(title.textContent).toBe("Shopping");
+  });
+
+  // Text that is dropped on the field does not pass through the paste handler.
+  it("saves a title of two lines as one", () => {
+    const title = openNote("Shopping");
+    title.textContent = "Quarter one\nQuarter two";
+    fireEvent.blur(title);
+    expect([...store.keys()]).toEqual(["Quarter one Quarter two"]);
+  });
+
+  it("takes plain text only where the engine can, and stays editable where it cannot", () => {
+    expect(openNote("Shopping").getAttribute("contenteditable")).toBe("true");
+    cleanup();
+    // jsdom has no contentEditable property. An engine that knows the value reads it back.
+    Object.defineProperty(HTMLElement.prototype, "contentEditable", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.getAttribute("contenteditable");
+      },
+    });
+    const title = openNote("Shopping");
+    expect(title.getAttribute("contenteditable")).toBe("plaintext-only");
+    delete (HTMLElement.prototype as { contentEditable?: string }).contentEditable;
+
+    // A note's text that renders late must not take the cursor out of the title.
+    document.querySelector(".tc-tiddler-frame")?.setAttribute("data-tiddler-title", "Shopping");
+    const body = document.querySelector<HTMLElement>(".ProseMirror")!;
+    body.setAttribute("contenteditable", "true");
+    body.remove();
+    vi.useFakeTimers();
+    focusNoteText(document, "Shopping");
+    title.focus();
+    document.querySelector(".tc-tiddler-frame")?.append(body);
+    vi.runAllTimers();
+    vi.useRealTimers();
+    expect(document.activeElement).toBe(title);
   });
 
   for (const key of ["Enter", "Tab"]) {
