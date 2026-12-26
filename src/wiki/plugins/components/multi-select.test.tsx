@@ -1,8 +1,10 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { MultiSelect } from "./multi-select";
+
+Element.prototype.scrollIntoView = () => {};
 
 const options = ["books", "work"].map((value) => ({ value, label: value, group: "Topics" }));
 
@@ -22,9 +24,6 @@ const setup = (props: Partial<Parameters<typeof MultiSelect>[0]> = {}) => {
 };
 
 describe("MultiSelect", () => {
-  beforeAll(() => {
-    Element.prototype.scrollIntoView = () => {};
-  });
   afterEach(cleanup);
 
   it("shows a removable chip for every controlled value, known or not, and can be disabled", async () => {

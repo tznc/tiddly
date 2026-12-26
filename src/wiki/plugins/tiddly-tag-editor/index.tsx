@@ -1,3 +1,4 @@
+import { TagIcon } from "lucide-react";
 import { useMemo, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
@@ -12,10 +13,7 @@ declare const $tw: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     addTiddler(tiddler: unknown): void;
   };
-  utils: {
-    parseStringArray(value: unknown): string[] | null;
-    stringifyList(value: string[]): string;
-  };
+  utils: { parseStringArray(value: unknown): string[] | null; stringifyList(value: string[]): string };
 };
 
 declare const require: TwRequire;
@@ -23,7 +21,7 @@ declare const exports: Record<string, unknown>;
 const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 
 function buildTagOptions(): MultiSelectOption[] {
-  const tags = new Set($tw.wiki.filterTiddlers("[tags[]]"));
+  const tags = new Set($tw.wiki.filterTiddlers("[tags[]!is[system]]"));
   for (const tag of [...tags]) {
     for (let at = tag.indexOf("/", 1); at > 0; at = tag.indexOf("/", at + 1)) {
       if (tag[at - 1] !== "/") tags.add(tag.slice(0, at));
@@ -53,7 +51,7 @@ function TagEditor({ tiddlerTitle, onChange }: TagEditorProps): ReactElement {
       label="Tags"
       placeholder="Search tags..."
       createLabel="Create tag"
-      emptyText="No tags found."
+      icon={<TagIcon />}
     />
   );
 }
