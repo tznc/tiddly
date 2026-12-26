@@ -20,7 +20,7 @@ export function SrsHomeTile({ startReview }: { startReview: () => void }): React
   const review = () => {
     const chosen = selectedDeckTitle();
     if (due > 0) {
-      if (chosen.startsWith(ANKI_DECK_PREFIX)) selectDeck("");
+      selectDeck("");
     } else if (!ankiDue.some((deck) => ANKI_DECK_PREFIX + deck.name === chosen)) {
       selectDeck(ANKI_DECK_PREFIX + ankiDue[0]!.name);
     }
