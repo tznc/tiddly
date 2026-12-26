@@ -26,7 +26,7 @@ afterEach(() => {
   delete (window as { __TW_TAURI_BRIDGE__?: unknown }).__TW_TAURI_BRIDGE__;
 });
 
-const WARNING = "Review progress from Anki is not imported. All cards start as new.";
+const WARNING = "Review progress from Anki is not imported. New cards start as new.";
 const drop = (path: string) => act(async () => (webview.drop as Drop)({ payload: { type: "drop", paths: [path] } }));
 
 describe("importing an Anki deck", () => {
