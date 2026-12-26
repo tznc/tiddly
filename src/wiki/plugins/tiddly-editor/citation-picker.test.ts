@@ -478,6 +478,37 @@ describe("citation picker menu", () => {
     expect(editor.state.selection.from).toBe(1);
   });
 
+  it("keeps a source chosen while the Zotero picker was open", async () => {
+    await pickInZotero();
+    click(itemLabel(lee));
+    pick("[@smith2024]");
+    await settle();
+    expect(editor.getText()).toBe("Intro [@lee2020] [@smith2024]");
+  });
+
+  it.each([
+    ["Intro", " [@wri", "Intro [@writing [@smith2024]"],
+    ["As [@lee2020] here.", "; @wri", "As [@lee2020; @writing] [@smith2024] here."],
+  ])("never adds typed letters to the picked key: %s", async (before, query, saved) => {
+    open(before);
+    await caretAfter(before === "Intro" ? before : "[@lee2020");
+    await type(query);
+    click("Pick in Zotero…");
+    await type("ting");
+    pick("[@smith2024]");
+    await settle();
+    expect(editor.getText()).toBe(saved);
+  });
+
+  it("does not split a citation when the query is gone and the cursor is in one", async () => {
+    await pickInZotero();
+    editor.commands.setContent("<p>As [@lee2020] here.</p>");
+    editor.commands.setTextSelection(1 + "As [@lee".length);
+    pick("[@smith2024]");
+    await settle();
+    expect(editor.getText()).toBe("As [@lee2020] [@smith2024] here.");
+  });
+
   it("inserts at the cursor when the typed query is gone", async () => {
     await pickInZotero();
     editor.commands.setContent("<p>Other</p>");
