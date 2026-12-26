@@ -22,6 +22,7 @@ Put your own list in `results/<name>/claims.md` on your results branch and tell 
 | Canvas: 13 branches `claude/canvas-*` | Preview: Canvas | `results/canvas/claims.md` on `claude/qa-results-canvas` |
 | Citations: 16 branches `claude/cite-*` | Preview: Citations | `results/cite/claims.md` on `claude/qa-results-cite` |
 | Table cells, Markdown text that is saved damaged, Markdown links and pictures that name a note | main session | `claude/editor-table-line-breaks`, `claude/fix-markdown-editor-lost-text`, `claude/fix-markdown-note-links` |
+| A note cannot replace the wiki view (security), the app starts when one file cannot be read | Fixes for lost and damaged notes | `claude/fix-note-replaces-wiki-view`, `claude/fix-unreadable-file-startup` |
 | How notes open (focused, bottom, top); the lost first click on a Home tile | main session | `claude/note-viewing-style`, `claude/fix-home-tile-click` |
 
 ## Shared files where changes meet
