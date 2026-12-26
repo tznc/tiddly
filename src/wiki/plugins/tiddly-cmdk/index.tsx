@@ -43,6 +43,9 @@ const SEMANTIC_SEARCH_DELAY_MS = 150;
 
 /** A note's row value: the same after either search, and never an action's id. cmdk trims values. */
 const noteValue = (title: string): string => `note:${title}`.trim();
+// A recent note's row has its own value, so cmdk announces the new row when the note moves to "Notes".
+const recentValue = (title: string): string => `recent:${title}`.trim();
+const rowKey = (value: string): string => value.replace(/^recent:/, "note:");
 
 function Palette({ navigate }: PaletteProps): ReactElement {
   const [open, setOpen] = useState(false);
@@ -189,24 +192,35 @@ function Palette({ navigate }: PaletteProps): ReactElement {
     return () => cancelAnimationFrame(frame);
   }, [query, results]);
   const pendingOptions = pending?.options?.(target, query) ?? [];
+  // A note whose title matches comes before "New…", so Enter opens it.
+  const notesFirst = lowered !== "" && visibleNotes.some(inTitle);
 
   // Every row's value, in the order shown.
+  const actionValues = actions.map((action) => action.id);
+  const noteValues = visibleNotes.map((note) => noteValue(note.title));
   const rowValues = (
     pending
       ? pendingOptions.map((option) => option.label)
       : [
-          ...visibleRecent.map(noteValue),
+          ...visibleRecent.map(recentValue),
           ...(lowered
-            ? [...tiddlerCommands, ...appCommands, ...actions]
-            : [...tiddlerCommands, ...actions, ...appCommands]
-          ).map((row) => row.id),
-          ...visibleNotes.map((note) => noteValue(note.title)),
+            ? [
+                ...[...tiddlerCommands, ...appCommands].map((command) => command.id),
+                ...(notesFirst ? [...noteValues, ...actionValues] : [...actionValues, ...noteValues]),
+              ]
+            : [
+                ...tiddlerCommands.map((command) => command.id),
+                ...actionValues,
+                ...appCommands.map((c) => c.id),
+                ...noteValues,
+              ]),
         ]
   ).map((value) => value.trim());
 
   // Keep the user's row while it is listed, else highlight the first one.
   useLayoutEffect(() => {
-    if (!open || !rowValues.includes(chosen.current)) chosen.current = "";
+    const listed = open && chosen.current && rowValues.find((value) => rowKey(value) === rowKey(chosen.current));
+    chosen.current = listed || "";
     const next = chosen.current || (rowValues[0] ?? "");
     if (next !== selected) setSelected(next);
   }, [open, rowValues, selected]);
@@ -231,7 +245,7 @@ function Palette({ navigate }: PaletteProps): ReactElement {
     " select-none outline-none data-[selected=true]:bg-foreground/[0.06] data-[selected=true]:text-foreground";
 
   /** One line: title, then the note's words (or the excerpt that matched), then its tags. */
-  const noteRow = (title: string, excerpt?: string) => {
+  const noteRow = (title: string, excerpt?: string, value = noteValue(title)) => {
     const fields = $tw.wiki.getTiddler(title)?.fields ?? {};
     const kind = noteTypeOf(noteTypes, fields);
     // The text of such a note is data, not words.
@@ -243,7 +257,7 @@ function Palette({ navigate }: PaletteProps): ReactElement {
       <Command.Item
         key={title}
         className={itemCls}
-        value={noteValue(title)}
+        value={value}
         onSelect={() => {
           navigate(title);
           closeAndReset();
@@ -327,6 +341,16 @@ function Palette({ navigate }: PaletteProps): ReactElement {
     </Command.Group>
   );
 
+  const notesGroup = (lowered || visibleNotes.length > 0) && (
+    <Command.Group key="notes" heading="Notes" className={groupCls}>
+      {visibleNotes.map((entry) => noteRow(entry.title, entry.snippet))}
+    </Command.Group>
+  );
+  // A typed title that matches puts the notes before "New…"; with nothing typed, View stays below the actions.
+  const groups = !lowered
+    ? [noteGroup, actionGroup, viewGroup, notesGroup]
+    : [noteGroup, viewGroup, ...(notesFirst ? [notesGroup, actionGroup] : [actionGroup, notesGroup])];
+
   return (
     <Dialog
       open={open}
@@ -387,15 +411,10 @@ function Palette({ navigate }: PaletteProps): ReactElement {
               <>
                 {visibleRecent.length > 0 && (
                   <Command.Group heading="Recent" className={groupCls}>
-                    {visibleRecent.map((title) => noteRow(title))}
+                    {visibleRecent.map((title) => noteRow(title, undefined, recentValue(title)))}
                   </Command.Group>
                 )}
-                {lowered ? [noteGroup, viewGroup, actionGroup] : [noteGroup, actionGroup, viewGroup]}
-                {(lowered || visibleNotes.length > 0) && (
-                  <Command.Group heading="Notes" className={groupCls}>
-                    {visibleNotes.map((entry) => noteRow(entry.title, entry.snippet))}
-                  </Command.Group>
-                )}
+                {groups}
               </>
             )}
             {!pending && searching && (

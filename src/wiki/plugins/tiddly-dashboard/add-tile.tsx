@@ -1,12 +1,13 @@
 import { Command } from "cmdk";
-import { ArrowLeft, Check, FileText, Funnel, Link, Plus, Tag } from "lucide-react";
-import { useState, type ReactElement } from "react";
+import { ArrowLeft, Check, FileText, Funnel, Link, Plus, Tag, X } from "lucide-react";
+import { useRef, useState, type ReactElement } from "react";
 
 import { stringifyTwList } from "../shared-tags";
 import { Button } from "../components/ui/button";
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -49,6 +50,7 @@ interface PickerProps {
 function Picker({ kind, choices, add, picks, setPicks }: PickerProps) {
   const [query, setQuery] = useState("");
   const [match, setMatch] = useState<"all" | "any">("all");
+  const search = useRef<HTMLInputElement>(null);
   const isMany = kind === "links" || kind === "tag";
   const { hint } = KINDS[kind];
   const empty =
@@ -68,16 +70,41 @@ function Picker({ kind, choices, add, picks, setPicks }: PickerProps) {
 
   const toggle = (pick: string) =>
     setPicks(picks.includes(pick) ? picks.filter((other) => other !== pick) : [...picks, pick]);
+  // Picks that the search does not match stay in view.
+  const unmatched = picks.filter((pick) => !rows.some(({ label }) => label === pick));
   return (
     <>
       <Command shouldFilter={false} label={KINDS[kind].label} className="flex min-h-0 flex-1 flex-col">
         <Command.Input
+          ref={search}
           autoFocus
           value={query}
           onValueChange={setQuery}
           placeholder={hint}
           className="h-10 w-full shrink-0 rounded-md border border-input bg-transparent px-3 text-base text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring md:text-sm"
         />
+        {/* Not Command.Items: cmdk selects the first one after a search, and Enter would untick it. */}
+        {typed && unmatched.length > 0 && (
+          <div className="-mx-1 mt-1 max-h-[20vh] shrink-0 overflow-y-auto p-1">
+            {unmatched.map((pick) => (
+              <button
+                key={pick}
+                type="button"
+                aria-pressed
+                className={ROW}
+                // cmdk would take Enter for the highlighted match.
+                onKeyDown={(event) => event.key === "Enter" && event.stopPropagation()}
+                onClick={() => {
+                  toggle(pick);
+                  search.current?.focus();
+                }}
+              >
+                <Check aria-hidden />
+                <span className="truncate">{pick}</span>
+              </button>
+            ))}
+          </div>
+        )}
         <Command.List className="mt-2 max-h-[40vh] overflow-y-auto">
           {isAddress && !picks.includes(address) && (
             <Command.Item
@@ -160,6 +187,11 @@ function AddTileBody({ cards, choices, add }: AddTileProps): ReactElement {
           </Button>
         )}
         <DialogTitle>{kind ? KINDS[kind].label : "Add tile"}</DialogTitle>
+        <DialogClose asChild>
+          <Button variant="ghost" size="icon" aria-label="Close" title="Close" className="ml-auto">
+            <X aria-hidden />
+          </Button>
+        </DialogClose>
       </div>
       <DialogDescription className="sr-only">Choose what the tile shows.</DialogDescription>
       {kind ? (
@@ -173,8 +205,15 @@ function AddTileBody({ cards, choices, add }: AddTileProps): ReactElement {
         />
       ) : (
         <DialogBody>
-          {Object.entries(KINDS).map(([name, { icon: Icon, label }]) => (
-            <button key={name} type="button" className={ROW} onClick={() => setKind(name as Kind)}>
+          {Object.entries(KINDS).map(([name, { icon: Icon, label }], index) => (
+            // The first choice takes the focus, not the Close button before it.
+            <button
+              key={name}
+              autoFocus={index === 0}
+              type="button"
+              className={ROW}
+              onClick={() => setKind(name as Kind)}
+            >
               <Icon aria-hidden /> {label}
             </button>
           ))}
