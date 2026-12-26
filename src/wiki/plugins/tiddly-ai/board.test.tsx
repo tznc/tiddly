@@ -81,6 +81,20 @@ describe("AgentBoard", () => {
     });
   });
 
+  it.each(["Plain note", "$:/SiteTitle"])("does not write a task over %s", async (title) => {
+    const user = userEvent.setup();
+    const { wiki, tiddlers } = fakeWiki();
+    wiki.addTiddler(new FakeTiddler({ title: "Plain note", tags: "work", text: "Mine" }));
+    const before = tiddlers.get(title)?.fields;
+    render(<AgentBoard Tiddler={FakeTiddler} navigate={vi.fn()} wiki={wiki} />);
+    await user.type(screen.getByPlaceholderText("Task title"), title);
+    await user.click(screen.getByRole("button", { name: "Add task" }));
+    expect(screen.getByRole("alert").textContent).toBe("A note with this title already exists");
+    expect(tiddlers.get(title)?.fields).toEqual(before);
+    await user.type(screen.getByPlaceholderText("Task title"), " 2");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("retries a failed card and opens a card's tiddler", async () => {
     const user = userEvent.setup();
     const navigate = vi.fn();
