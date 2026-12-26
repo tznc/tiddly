@@ -99,15 +99,9 @@ export const CanvasSurface = ({
   const [connectFrom, setConnectFrom] = useState("");
   const [refused, setRefused] = useState("");
   const cardDrag = useRef<CardDrag | null>(null);
-  const [dragPos, setDragPos] = useState<{
-    title: string;
-    point: Point;
-  } | null>(null);
+  const [dragPos, setDragPos] = useState<{ title: string; point: Point } | null>(null);
 
-  const size = () => ({
-    width: surfaceRef.current?.clientWidth ?? 0,
-    height: surfaceRef.current?.clientHeight ?? 0,
-  });
+  const size = () => ({ width: surfaceRef.current?.clientWidth ?? 0, height: surfaceRef.current?.clientHeight ?? 0 });
   const centre = () => ({ x: size().width / 2, y: size().height / 2 });
   const fit = () => setView(fitView(layout, size()));
 
@@ -134,19 +128,12 @@ export const CanvasSurface = ({
     const from = panFrom.current;
     if (!from) return;
     panFrom.current = { x: event.clientX, y: event.clientY };
-    setView((v) => ({
-      ...v,
-      x: v.x + event.clientX - from.x,
-      y: v.y + event.clientY - from.y,
-    }));
+    setView((v) => ({ ...v, x: v.x + event.clientX - from.x, y: v.y + event.clientY - from.y }));
   };
   const onWheel = (event: WheelEvent<HTMLDivElement>) => {
     if (event.ctrlKey || event.metaKey) {
       const rect = event.currentTarget.getBoundingClientRect();
-      const cursor = {
-        x: event.clientX - rect.left,
-        y: event.clientY - rect.top,
-      };
+      const cursor = { x: event.clientX - rect.left, y: event.clientY - rect.top };
       setView((v) => zoomAt(v, cursor, event.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP));
     } else {
       setView((v) => ({ ...v, x: v.x - event.deltaX, y: v.y - event.deltaY }));
@@ -158,24 +145,13 @@ export const CanvasSurface = ({
     if (!title) return;
     event.preventDefault();
     const rect = event.currentTarget.getBoundingClientRect();
-    const world = screenToWorld(view, {
-      x: event.clientX - rect.left,
-      y: event.clientY - rect.top,
-    });
-    onPlace?.(title, {
-      x: world.x - CARD_WIDTH / 2,
-      y: world.y - CARD_HEIGHT / 2,
-    });
+    const world = screenToWorld(view, { x: event.clientX - rect.left, y: event.clientY - rect.top });
+    onPlace?.(title, { x: world.x - CARD_WIDTH / 2, y: world.y - CARD_HEIGHT / 2 });
   };
 
   const onCardPointerDown = (title: string, origin: Point) => (event: PointerEvent<HTMLButtonElement>) => {
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    cardDrag.current = {
-      title,
-      origin,
-      start: { x: event.clientX, y: event.clientY },
-      moved: false,
-    };
+    cardDrag.current = { title, origin, start: { x: event.clientX, y: event.clientY }, moved: false };
   };
   const onCardPointerMove = (event: PointerEvent<HTMLButtonElement>) => {
     const drag = cardDrag.current;
@@ -184,13 +160,7 @@ export const CanvasSurface = ({
     const dy = event.clientY - drag.start.y;
     if (!drag.moved && Math.hypot(dx, dy) < MOVE_THRESHOLD) return;
     drag.moved = true;
-    setDragPos({
-      title: drag.title,
-      point: {
-        x: drag.origin.x + dx / view.zoom,
-        y: drag.origin.y + dy / view.zoom,
-      },
-    });
+    setDragPos({ title: drag.title, point: { x: drag.origin.x + dx / view.zoom, y: drag.origin.y + dy / view.zoom } });
   };
   const onCardPointerUp = () => {
     const drag = cardDrag.current;
@@ -226,9 +196,7 @@ export const CanvasSurface = ({
       <div
         data-testid="canvas-world"
         className="pointer-events-none absolute top-0 left-0 origin-top-left"
-        style={{
-          transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`,
-        }}
+        style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}
       >
         <svg aria-hidden className="absolute top-0 left-0 overflow-visible" width="1" height="1">
           {edges.map(({ from, to, kind }) => {
@@ -295,12 +263,7 @@ export const CanvasSurface = ({
                 onOpen?.(title);
               }}
               className="pointer-events-auto absolute flex flex-col gap-1 rounded-xl border border-border bg-card p-3 text-left shadow-sm aria-pressed:ring-2 aria-pressed:ring-ring"
-              style={{
-                left: `${x}px`,
-                top: `${y}px`,
-                width: `${CARD_WIDTH}px`,
-                minHeight: `${CARD_HEIGHT}px`,
-              }}
+              style={{ left: `${x}px`, top: `${y}px`, width: `${CARD_WIDTH}px`, minHeight: `${CARD_HEIGHT}px` }}
             >
               <span className="font-display text-[15px] leading-tight font-medium">{title}</span>
               {!titleOnly && (
@@ -316,10 +279,7 @@ export const CanvasSurface = ({
                 aria-label={`Remove ${title} from canvas`}
                 size="icon"
                 className="pointer-events-auto absolute"
-                style={{
-                  left: `calc(${x + CARD_WIDTH - 4}px - var(--icon-button))`,
-                  top: `${y + 4}px`,
-                }}
+                style={{ left: `calc(${x + CARD_WIDTH - 4}px - var(--icon-button))`, top: `${y + 4}px` }}
                 onClick={() => {
                   setSelected("");
                   onRemove(title);
@@ -335,10 +295,7 @@ export const CanvasSurface = ({
                 aria-label={`Link ${title} to another card`}
                 size="icon"
                 className="pointer-events-auto absolute"
-                style={{
-                  left: `calc(${x + CARD_WIDTH - 8}px - 2 * var(--icon-button))`,
-                  top: `${y + 4}px`,
-                }}
+                style={{ left: `calc(${x + CARD_WIDTH - 8}px - 2 * var(--icon-button))`, top: `${y + 4}px` }}
                 onClick={() => setConnectFrom(title)}
               >
                 <LinkIcon aria-hidden />

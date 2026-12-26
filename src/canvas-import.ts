@@ -25,10 +25,7 @@ export const importCanvasFile = async (path: string): Promise<string[]> => {
   for (let n = 2; (await readFields(canvasTitle)) !== undefined; n++) canvasTitle = `${name} (${n})`;
 
   const getType = async (title: string) => (await readFields(title))?.type;
-  const result = await importJsonCanvas(source, canvasTitle, {
-    getText,
-    getType,
-  });
+  const result = await importJsonCanvas(source, canvasTitle, { getText, getType });
   const titles: string[] = [];
   for (const tiddler of [result.canvas, ...result.tiddlers]) {
     const existing = await readFields(tiddler.title);

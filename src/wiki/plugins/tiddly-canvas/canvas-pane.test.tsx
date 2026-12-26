@@ -13,15 +13,7 @@ import { CanvasPane } from "./canvas-pane";
 import { dropOn, FakeTiddler, installFakeWiki } from "./test-wiki";
 
 const seedCanvas = (store: Map<string, FakeTiddler>, title: string, text = "{}") =>
-  store.set(
-    title,
-    new FakeTiddler({
-      title,
-      tags: CANVAS_TAG,
-      type: "application/json",
-      text,
-    }),
-  );
+  store.set(title, new FakeTiddler({ title, tags: CANVAS_TAG, type: "application/json", text }));
 
 const openState = (store: Map<string, FakeTiddler>) => String(store.get(CANVAS_OPEN_STATE_TITLE)?.fields.text ?? "");
 
@@ -105,9 +97,7 @@ describe("CanvasPane", () => {
     store.set(CANVAS_OPEN_STATE_TITLE, new FakeTiddler({ title: CANVAS_OPEN_STATE_TITLE, text: "Alpha" }));
     render(<CanvasPane />);
     act(() => dropOn(screen.getByTestId("canvas-background"), { "text/plain": "Note" }, 110, 44));
-    expect(parseLayout(String(store.get("Alpha")?.fields.text))).toEqual({
-      Note: { x: 0, y: 0 },
-    });
+    expect(parseLayout(String(store.get("Alpha")?.fields.text))).toEqual({ Note: { x: 0, y: 0 } });
     expect(store.get("Alpha")?.fields.tags).toBe(CANVAS_TAG);
   });
 

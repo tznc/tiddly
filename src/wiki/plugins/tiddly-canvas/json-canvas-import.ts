@@ -20,12 +20,7 @@ import {
   serializeLayout,
 } from "./canvas-core";
 
-export type ImportedTiddler = {
-  title: string;
-  text: string;
-  type?: string;
-  tags?: string;
-};
+export type ImportedTiddler = { title: string; text: string; type?: string; tags?: string };
 
 export type JsonCanvasImport = {
   canvas: ImportedTiddler & { tags: string; type: string };
@@ -104,10 +99,7 @@ export const importJsonCanvas = async (
     }
     if (!title) continue;
     if (typeof node.id === "string") titleById.set(node.id, title);
-    layout = placeNode(layout, title, {
-      x: Number(node.x) || 0,
-      y: Number(node.y) || 0,
-    });
+    layout = placeNode(layout, title, { x: Number(node.x) || 0, y: Number(node.y) || 0 });
   }
 
   let skippedEdges = 0;
@@ -121,19 +113,11 @@ export const importJsonCanvas = async (
       continue;
     }
     const existing = out.get(from) ?? { title: from, text: fromText };
-    out.set(from, {
-      ...existing,
-      text: addCanvasLink(fromText, canvasTitle, to),
-    });
+    out.set(from, { ...existing, text: addCanvasLink(fromText, canvasTitle, to) });
   }
 
   return {
-    canvas: {
-      title: canvasTitle,
-      tags: CANVAS_TAG,
-      type: "application/json",
-      text: serializeLayout(layout),
-    },
+    canvas: { title: canvasTitle, tags: CANVAS_TAG, type: "application/json", text: serializeLayout(layout) },
     tiddlers: [...out.values()],
     skipped: { groups, edges: skippedEdges },
   };

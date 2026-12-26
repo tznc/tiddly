@@ -15,16 +15,11 @@ import {
 
 describe("canvas layout", () => {
   it("parses a JSON data tiddler of title to x,y", () => {
-    expect(parseLayout('{"A":"10,20","Note: B":"-5,0"}')).toEqual({
-      A: { x: 10, y: 20 },
-      "Note: B": { x: -5, y: 0 },
-    });
+    expect(parseLayout('{"A":"10,20","Note: B":"-5,0"}')).toEqual({ A: { x: 10, y: 20 }, "Note: B": { x: -5, y: 0 } });
   });
 
   it("skips malformed entries and bad JSON", () => {
-    expect(parseLayout('{"A":"10","B":"x,1","C":3,"D":"4,5"}')).toEqual({
-      D: { x: 4, y: 5 },
-    });
+    expect(parseLayout('{"A":"10","B":"x,1","C":3,"D":"4,5"}')).toEqual({ D: { x: 4, y: 5 } });
     expect(parseLayout("not json")).toEqual({});
     expect(parseLayout('["A"]')).toEqual({});
     expect(parseLayout("")).toEqual({});
@@ -33,10 +28,7 @@ describe("canvas layout", () => {
   it("serializes one entry per line and round-trips", () => {
     const text = serializeLayout({ A: { x: 10, y: 20 }, B: { x: 0, y: -4 } });
     expect(text).toBe('{\n  "A": "10,20",\n  "B": "0,-4"\n}');
-    expect(parseLayout(text)).toEqual({
-      A: { x: 10, y: 20 },
-      B: { x: 0, y: -4 },
-    });
+    expect(parseLayout(text)).toEqual({ A: { x: 10, y: 20 }, B: { x: 0, y: -4 } });
   });
 
   it("places, moves and rounds positions without mutating the input", () => {
@@ -44,18 +36,13 @@ describe("canvas layout", () => {
     const placed = placeNode(empty, "A", { x: 10.6, y: -3.2 });
     expect(placed).toEqual({ A: { x: 11, y: -3 } });
     expect(empty).toEqual({});
-    expect(placeNode(placed, "A", { x: 0, y: 0 })).toEqual({
-      A: { x: 0, y: 0 },
-    });
+    expect(placeNode(placed, "A", { x: 0, y: 0 })).toEqual({ A: { x: 0, y: 0 } });
   });
 
   it("removes and renames nodes", () => {
     const layout = { A: { x: 1, y: 2 }, B: { x: 3, y: 4 } };
     expect(removeNode(layout, "A")).toEqual({ B: { x: 3, y: 4 } });
-    expect(renameNode(layout, "A", "C")).toEqual({
-      C: { x: 1, y: 2 },
-      B: { x: 3, y: 4 },
-    });
+    expect(renameNode(layout, "A", "C")).toEqual({ C: { x: 1, y: 2 }, B: { x: 3, y: 4 } });
     expect(renameNode(layout, "Missing", "C")).toBe(layout);
   });
 });
