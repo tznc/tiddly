@@ -78,19 +78,51 @@ describe("buildDocRequest", () => {
     });
   });
 
-  it("draws a board in a Markdown note, and leaves one in a code sample as it is", () => {
-    const board = '<$tiddly-board tiddler="a > b"/>';
-    const sample = `\`\`\`\`\n\`\`\`\n${board}\n\`\`\`\`\n\n    ${board}\n\nInline ${board}`;
-    const wiki = fakeWiki({
-      Plan: { type: "text/x-markdown", text: `Before\n${board}\nBetween\n\n${sample}\n${board}\n\n    code\n` },
+  describe("a board in a Markdown note", () => {
+    const BOARD = '<$tiddly-board tiddler="a > b"/>';
+    const DRAWN = "### To \\*do\\*\n\n- Buy \\[paint\\]\n- Order wood\n\n### Done";
+    const source = (text: string) => {
+      const wiki = fakeWiki({ Plan: { type: "text/x-markdown", text } });
+      wiki.renderText = () => "<h3>To *do*</h3><ul><li>Buy [paint]</li><li>Order wood</li></ul><h3>Done</h3>";
+      const { sections } = buildDocRequest(wiki, "Plan");
+      expect(sections).toHaveLength(1);
+      expect(sections[0].format).toBe("markdown");
+      return sections[0].source;
+    };
+
+    it.each([
+      BOARD,
+      "<$tiddly-board/>",
+      "<$tiddly-board tiddler='x'/>  ",
+      "<$tiddly-board tiddler=<<currentTiddler>>/>",
+      '<$tiddly-board\n  tiddler="x"\n/>',
+      '<$tiddly-board tiddler="x"></$tiddly-board>',
+    ])("is written as Markdown: %j", (board) => {
+      expect(source(`Before [^1]\n${board}\nAfter\n\n[^1]: note`)).toBe(
+        `Before [^1]\n\n${DRAWN}\n\nAfter\n\n[^1]: note`,
+      );
+      expect(source(`Before\r\n\r\n${board}\r\n\r\nAfter`)).toContain(DRAWN);
     });
-    expect(buildDocRequest(wiki, "Plan").sections).toEqual([
-      { title: null, format: "markdown", source: "Before" },
-      { title: null, format: "html", source: `<html of="Plan">${board}\n</html>` },
-      { title: null, format: "markdown", source: `Between\n\n${sample}` },
-      { title: null, format: "html", source: `<html of="Plan">${board}\n</html>` },
-      { title: null, format: "markdown", source: "    code" },
-    ]);
+
+    it("stays in its list item, and does not take in the list or code after it", () => {
+      expect(source(`- a\n\n  ${BOARD}\n\n  b`)).toBe(`- a\n\n\n${DRAWN.replace(/^(?=.)/gm, "  ")}\n\n\n  b`);
+      expect(source(`${BOARD}\n\n- next`)).toBe(`${DRAWN}\n\n<!-- -->\n\n\n- next`);
+      expect(source(`${BOARD}\n\n    code`)).toBe(`${DRAWN}\n\n<!-- -->\n\n\n    code`);
+    });
+
+    it.each([
+      `\`\`\`\n${BOARD}\n\`\`\``,
+      `\`\`\`\r\n${BOARD}\r\n\`\`\`\r\n\r\nend`,
+      `\`\`\`\`\n\`\`\`\n${BOARD}\n\`\`\`\``,
+      `~~~ html\n${BOARD}\n~~~`,
+      `\`\`\`\n${BOARD}`,
+      `- \`\`\`\n  ${BOARD}\n  \`\`\``,
+      `a\n\n    ${BOARD}`,
+      `a\n\n<!--\n${BOARD}\n-->\n\nb`,
+      `Inline ${BOARD}`,
+    ])("is left as written in a sample, a comment or a sentence: %j", (text) => {
+      expect(source(text)).toBe(text);
+    });
   });
 
   it("renders wikitext blocks through TiddlyWiki with the body's pragmas and its own currentTiddler", () => {
