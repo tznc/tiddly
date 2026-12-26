@@ -74,6 +74,8 @@ export interface WorkflowDefinition {
   lastStatus?: "success" | "error";
   lastMessage?: string;
   actions: WorkflowAction[];
+  /** The note's text is not a step list the form can show, so saving the form would erase it. */
+  unreadable?: boolean;
 }
 
 export function emptyWorkflow(): WorkflowDefinition {
@@ -88,19 +90,18 @@ export function emptyWorkflow(): WorkflowDefinition {
   };
 }
 
-function parseActions(text: string | undefined): WorkflowAction[] {
+/** Returns null when some of the text would be lost by reading it into the form. */
+function parseActions(text: string | undefined): WorkflowAction[] | null {
   if (!text || !text.trim()) return [];
   try {
-    const parsed = JSON.parse(text) as { actions?: unknown };
-    if (!parsed || !Array.isArray(parsed.actions)) return [];
-    return parsed.actions.filter(
-      (action): action is WorkflowAction =>
-        !!action &&
-        typeof action === "object" &&
-        ACTION_TYPES.includes((action as { type?: string }).type as WorkflowActionType),
-    );
+    const parsed = JSON.parse(text) as { actions?: unknown } | null;
+    if (parsed && typeof parsed === "object" && Object.keys(parsed).length === 0) return [];
+    const actions = parsed?.actions;
+    const known = (action: unknown) =>
+      ACTION_TYPES.includes((action as { type?: string } | null)?.type as WorkflowActionType);
+    return Array.isArray(actions) && actions.every(known) ? (actions as WorkflowAction[]) : null;
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -109,6 +110,7 @@ function normalizeTrigger(value: string | undefined): TriggerType {
 }
 
 export function parseWorkflowTiddler(fields: Record<string, string>): WorkflowDefinition {
+  const actions = parseActions(fields.text);
   return {
     title: fields.title ?? "",
     enabled: fields[FIELD_ENABLED] === "yes",
@@ -120,14 +122,9 @@ export function parseWorkflowTiddler(fields: Record<string, string>): WorkflowDe
     lastStatus:
       fields[FIELD_LAST_STATUS] === "error" ? "error" : fields[FIELD_LAST_STATUS] === "success" ? "success" : undefined,
     lastMessage: fields[FIELD_LAST_MESSAGE] || undefined,
-    actions: parseActions(fields.text),
+    actions: actions ?? [],
+    unreadable: actions === null,
   };
-}
-
-function mergedWorkflowTags(existingTags: string | undefined): string {
-  const tags = new Set((existingTags ?? "").split(/\s+/).filter(Boolean));
-  tags.add(WORKFLOW_TAG);
-  return [...tags].join(" ");
 }
 
 /** Builds the tiddler fields to persist for `definition`, preserving any other existing fields. */
@@ -138,7 +135,8 @@ export function workflowToFields(
   return {
     ...existing,
     title: definition.title,
-    tags: mergedWorkflowTags(existing.tags),
+    // A listed note already has the tag, and its own tag list must stay as written.
+    tags: existing.tags ?? WORKFLOW_TAG,
     type: "application/json",
     [FIELD_ENABLED]: definition.enabled ? "yes" : "no",
     [FIELD_TRIGGER]: definition.trigger,
