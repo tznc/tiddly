@@ -59,6 +59,7 @@ import { createCitationChipsExtension } from "./citation-chips";
 import { EmbedChips } from "./embed-chips";
 import { createCitationExtension, keepCitations } from "./citation-picker";
 import { menuRowClass } from "./menu-row";
+import { SrsMarker } from "./srs-marker";
 import { createOrgShortcutExtension, ORG_SLASH_IDS, orgSlashItems } from "./org-commands";
 import { createDrawingTiddler, type DrawingTw, embedContent, hideDrawingWhenUnavailable } from "./drawing";
 import { askFor, InsertDialog } from "./insert-dialog";
@@ -599,6 +600,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         createCitationChipsExtension(),
         EmbedChips,
         KeepTab,
+        SrsMarker,
       ]
     : [
         StarterKit.configure({ codeBlock: false, code: false, link: { openOnClick: false, autolink: true } }),
@@ -621,6 +623,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         createCitationChipsExtension(),
         EmbedChips,
         KeepTab,
+        SrsMarker,
       ];
 
 /** The Markdown serializer escapes `[[Note]]`, which stops it being a link. Code is not escaped, so it stays as it is. */
