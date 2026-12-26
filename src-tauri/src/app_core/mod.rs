@@ -954,7 +954,7 @@ impl WikiStore {
     fn reload(&mut self) -> AppResult<Reloaded> {
         let mut plan = ReloadPlan::new(self);
         let mut loaded = BTreeMap::new();
-        self.unreadable.clear();
+        let known = std::mem::take(&mut self.unreadable);
         let result = match self.format {
             WikiFormat::Native => self.reload_native(&mut loaded, &mut plan),
             WikiFormat::ObsidianVault => self.reload_vault(&mut loaded, &mut plan),
@@ -968,6 +968,8 @@ impl WikiStore {
             ..
         } = plan;
         if let Err(error) = result {
+            // Still never to be written: this load may have stopped before it reached them.
+            self.unreadable.extend(known);
             loaded.retain(|_, stored| !fresh.contains(stored.path.as_os_str()));
             previous.append(&mut loaded);
             self.tiddlers = previous;
