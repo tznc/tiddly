@@ -136,27 +136,15 @@ fn a_save_from_the_app_is_not_reported_as_an_external_edit() {
 }
 
 #[test]
-fn a_failed_reload_keeps_the_tiddlers_and_reads_everything_next_time() {
-    let (fs, mut store) = store_with(&["A", "B"]);
-    fs.write(&note_path("Broken"), &[0xff, 0xfe]).unwrap();
-    assert!(store.reload_from_disk().is_err());
-    assert_eq!(store.get_tiddler("A").unwrap()["text"], "first");
-    fs.remove_file(&note_path("Broken")).unwrap();
-    fs.take_reads();
-    store.reload_from_disk().unwrap();
-    assert!(fs.take_reads() >= 2);
-}
-
-#[test]
-fn changes_beside_an_unreadable_file_are_reported_once_it_is_gone() {
-    let (fs, mut store) = store_with(&["A", "C"]);
+fn changes_beside_an_unreadable_file_are_reported_and_it_is_read_again() {
+    let (fs, mut store) = store_with(&["A"]);
     write_note(&fs, "A", "edited elsewhere");
     write_note(&fs, "Added", "hello");
     fs.write(&note_path("Broken"), &[0xff, 0xfe]).unwrap();
-    assert!(store.reload_with_external_edits().is_err());
-    assert_eq!(store.get_tiddler("C").unwrap()["text"], "first");
-    fs.remove_file(&note_path("Broken")).unwrap();
     assert_eq!(edited_titles(&mut store), vec!["A", "Added"]);
+    fs.take_reads();
+    store.reload_from_disk().unwrap();
+    assert_eq!(fs.take_reads(), 1);
 }
 
 #[test]

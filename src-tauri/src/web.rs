@@ -553,6 +553,7 @@ impl WebCore {
                 "wikiRootPath": WIKI_ROOT,
             })),
             "tw_get_skinny_tiddlers" => to_json(self.store.get_skinny_tiddlers()),
+            "wiki_file_warnings" => to_json(self.store.file_warnings()),
             "tw_reload_wiki_store" => self.store.reload_from_disk().map(|()| Value::Null),
             "tw_get_tiddler" => {
                 let TitleArgs { title } = args(cmd, raw)?;
@@ -610,6 +611,7 @@ impl WebCore {
             current_wiki: Some(wiki.clone()),
             recent_wikis: vec![wiki],
             mobile_wikis: Vec::new(),
+            startup_error: None,
         }
     }
 }

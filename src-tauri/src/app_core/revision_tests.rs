@@ -129,16 +129,3 @@ fn a_save_the_file_does_not_hold_as_sent_is_loaded_again() {
     let conflict = store.save_tiddler("Plan", sent).unwrap();
     assert_ne!(conflict.revision, synced(&mut store, "Plan"));
 }
-
-#[test]
-fn a_failed_reload_does_not_pass_off_the_old_text_as_new() {
-    let (dir, mut store) = wiki(None, &[("tiddlers/A.tid", "title: A\n\nold")]);
-    let first = synced(&mut store, "A");
-    write(dir.path(), "tiddlers/A.tid", "title: A\n\nnew");
-    fs::write(dir.path().join("tiddlers/Broken.tid"), [0xff, 0xfe]).unwrap();
-    assert!(store.reload_from_disk().is_err());
-    assert_eq!(store.window_tiddler("A").unwrap()["revision"], first);
-
-    fs::remove_file(dir.path().join("tiddlers/Broken.tid")).unwrap();
-    assert_ne!(synced(&mut store, "A"), first);
-}

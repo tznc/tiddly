@@ -4,6 +4,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     ffi::OsString,
     fs,
+    io::ErrorKind,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -34,6 +35,8 @@ mod reload_tests;
 mod revision_tests;
 mod subwikis;
 mod sync;
+#[cfg(test)]
+mod unreadable_tests;
 mod vfs;
 #[allow(unused_imports)] // The web core (web.rs) keeps its wiki in memory.
 pub(crate) use vfs::{Fs as VfsFs, MemFs};
@@ -130,6 +133,7 @@ pub struct SharedAppState {
     pub current_wiki: Option<WikiSummary>,
     pub recent_wikis: Vec<WikiSummary>,
     pub mobile_wikis: Vec<WikiSummary>,
+    pub startup_error: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -173,6 +177,10 @@ pub(crate) struct WikiStore {
     file_stamps: HashMap<OsString, DiskStamp>,
     /// Every file as of the last reload, so the next one reads only the changed ones.
     disk_stamps: HashMap<OsString, DiskStamp>,
+    /// Files the last reload could not read, with why. They are never written or removed.
+    unreadable: BTreeMap<PathBuf, String>,
+    /// Files the last reload did not show, because another file of another format has the title.
+    hidden: Vec<String>,
 }
 
 /// Size and modification time of a file and of its `.meta` sidecar.
@@ -268,6 +276,8 @@ pub struct AppCore {
     window_main_root: BTreeMap<String, PathBuf>,
     /// Window/session -> active subwiki id (if any).
     window_active_subwiki: BTreeMap<String, String>,
+    /// Why the app started at onboarding, until a wiki opens.
+    startup_error: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -290,8 +300,20 @@ impl AppCore {
             window_wiki: BTreeMap::new(),
             window_main_root: BTreeMap::new(),
             window_active_subwiki: BTreeMap::new(),
+            startup_error: None,
         };
-        core.initialize()?;
+        if let Err(error) = core.initialize() {
+            // Mobile has no onboarding to say what happened.
+            if platform != PlatformMode::Desktop || !database_is_damaged(&core.db_path) {
+                return Err(error);
+            }
+            let aside = set_database_aside(&core.db_path)?;
+            core.initialize()?;
+            core.startup_error = Some(format!(
+                "The app database was damaged and was moved to {}. Your wiki folders are not changed: open one again.",
+                aside.display()
+            ));
+        }
         Ok(core)
     }
 
@@ -338,6 +360,7 @@ impl AppCore {
             current_wiki,
             recent_wikis: self.recent_desktop_wikis()?,
             mobile_wikis: self.mobile_wiki_summaries()?,
+            startup_error: self.startup_error.clone(),
         })
     }
 
@@ -511,7 +534,16 @@ impl AppCore {
             PlatformMode::Desktop => {
                 if let Some(record) = self.last_selected_record(PlatformMode::Desktop)? {
                     if record.root_path.exists() {
-                        self.open_record_for_window(record, DEFAULT_DESKTOP_WINDOW_LABEL)?;
+                        let root = record.root_path.display().to_string();
+                        if let Err(error) =
+                            self.open_record_for_window(record, DEFAULT_DESKTOP_WINDOW_LABEL)
+                        {
+                            if database_is_damaged(&self.db_path) {
+                                return Err(error);
+                            }
+                            self.startup_error =
+                                Some(format!("Could not open the wiki at {root}: {error}"));
+                        }
                     }
                 }
             }
@@ -597,6 +629,7 @@ impl AppCore {
             );
         }
         self.window_wiki.insert(window, record.id);
+        self.startup_error = None;
         self.window_main_root.insert(
             self.wiki_window_key(webview_label).to_string(),
             record.root_path.clone(),
@@ -866,6 +899,39 @@ impl AppCore {
             .map(|records| records.into_iter().map(WikiRecord::into_summary).collect())
     }
 }
+
+/// Whether SQLite says the file is no sound database. A locked or unwritable one is not.
+fn database_is_damaged(path: &Path) -> bool {
+    let check = Connection::open(path).and_then(|connection| {
+        connection.query_row("PRAGMA quick_check", [], |row| row.get::<_, String>(0))
+    });
+    match check {
+        Ok(result) => result != "ok",
+        Err(rusqlite::Error::SqliteFailure(error, _)) => matches!(
+            error.code,
+            rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::DatabaseCorrupt
+        ),
+        Err(_) => false,
+    }
+}
+
+/// Renames the database and its journals, keeping them together. Returns the new path.
+fn set_database_aside(path: &Path) -> AppResult<PathBuf> {
+    let suffixed = |path: &Path, suffix: &str| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        PathBuf::from(name)
+    };
+    let aside = suffixed(path, &format!(".damaged-{}", tw_timestamp_now()));
+    for suffix in ["", "-journal", "-wal", "-shm"] {
+        let from = suffixed(path, suffix);
+        if from.exists() {
+            fs::rename(&from, suffixed(&aside, suffix)).map_err(|error| error.to_string())?;
+        }
+    }
+    Ok(aside)
+}
+
 impl WikiRecord {
     fn into_summary(self) -> WikiSummary {
         WikiSummary {
@@ -880,6 +946,26 @@ impl WikiRecord {
 impl WikiStore {
     pub(crate) fn wiki_root(&self) -> &Path {
         self.root_dir.as_path()
+    }
+
+    /// What the last load left out.
+    pub(crate) fn file_warnings(&self) -> Vec<String> {
+        self.unreadable
+            .iter()
+            .map(|(path, error)| {
+                format!(
+                    "Cannot read {}: {error}. The file is left as it is.",
+                    path.display()
+                )
+            })
+            .chain(self.hidden.iter().cloned())
+            .collect()
+    }
+
+    /// Lists a file that cannot be read, so that the load goes on without it.
+    fn readable<T>(&mut self, path: &Path, read: AppResult<T>) -> Option<T> {
+        read.map_err(|error| self.unreadable.insert(path.to_path_buf(), error))
+            .ok()
     }
 
     pub(crate) fn new(root_dir: PathBuf) -> AppResult<Self> {
@@ -916,12 +1002,17 @@ impl WikiStore {
             org_stamps: BTreeMap::new(),
             file_stamps: HashMap::new(),
             disk_stamps: HashMap::new(),
+            unreadable: BTreeMap::new(),
+            hidden: Vec::new(),
         };
         store.reload()?;
-        if store.tiddlers.is_empty() {
-            store.seed_defaults()?;
-        } else {
-            store.ensure_required_system_tiddlers()?;
+        // A file that cannot be read may hold one of the defaults.
+        if store.unreadable.is_empty() {
+            if store.tiddlers.is_empty() {
+                store.seed_defaults()?;
+            } else {
+                store.ensure_required_system_tiddlers()?;
+            }
         }
         Ok(store)
     }
@@ -932,6 +1023,8 @@ impl WikiStore {
     fn reload(&mut self) -> AppResult<Reloaded> {
         let mut plan = ReloadPlan::new(self);
         let mut loaded = BTreeMap::new();
+        self.unreadable.clear();
+        self.hidden.clear();
         let result = match self.format {
             WikiFormat::Native => self.reload_native(&mut loaded, &mut plan),
             WikiFormat::ObsidianVault => self.reload_vault(&mut loaded, &mut plan),
@@ -939,17 +1032,37 @@ impl WikiStore {
         };
         let ReloadPlan {
             mut previous,
-            stamps,
-            fresh,
+            mut stamps,
+            mut fresh,
+            title_by_path,
             ..
         } = plan;
-        let is_fresh = |stored: &StoredTiddler| fresh.contains(stored.path.as_os_str());
         if let Err(error) = result {
-            loaded.retain(|_, stored| !is_fresh(stored));
+            loaded.retain(|_, stored| !fresh.contains(stored.path.as_os_str()));
             previous.append(&mut loaded);
             self.tiddlers = previous;
             return Err(error);
         }
+        let mut file_stamps = stamps.clone();
+        // A note whose file can no longer be read is not deleted: it stays as last read.
+        for path in self.unreadable.keys() {
+            let key = path.as_os_str();
+            stamps.remove(key); // read it again next time
+            let Some(title) = title_by_path.get(key) else {
+                continue;
+            };
+            if loaded.contains_key(title) {
+                continue;
+            }
+            if let Some(stored) = previous.remove(title) {
+                fresh.remove(key); // unchanged, so not an edit
+                if let Some(stamp) = self.file_stamps.get(key) {
+                    file_stamps.insert(key.to_owned(), *stamp);
+                }
+                loaded.insert(title.clone(), stored);
+            }
+        }
+        let is_fresh = |stored: &StoredTiddler| fresh.contains(stored.path.as_os_str());
         let reread = loaded
             .iter()
             .filter(|(_, stored)| is_fresh(stored))
@@ -957,7 +1070,7 @@ impl WikiStore {
             .chain(previous.keys())
             .cloned()
             .collect();
-        self.file_stamps = stamps.clone();
+        self.file_stamps = file_stamps;
         self.disk_stamps = stamps;
         self.tiddlers = loaded;
         Ok(Reloaded { previous, reread })
@@ -1005,37 +1118,39 @@ impl WikiStore {
             if org::is_side_file(&path) {
                 continue;
             }
-            let fields = if let Some(fields) = cached {
-                fields
+            let read = if let Some(fields) = cached {
+                Ok(fields)
             } else if is_pdf_path(&path) {
-                read_pdf_with_meta(self.fs.as_ref(), &path)?
+                read_pdf_with_meta(self.fs.as_ref(), &path)
             } else if excalidraw::is_excalidraw_path(&path) {
-                excalidraw::read_file(&path)?
+                excalidraw::read_file(&path)
             } else if path.extension().and_then(|ext| ext.to_str()) == Some("tid") {
-                read_tid_file(self.fs.as_ref(), &path)?
+                read_tid_file(self.fs.as_ref(), &path)
             } else if markdown::is_markdown_path(&path) {
-                markdown::read_file(&path)?
+                markdown::read_file(&path)
             } else if org::is_org_path(&path) {
-                let Ok(fields) = self.read_org_file(&path) else {
-                    continue;
-                };
-                fields
+                self.read_org_file(&path)
             } else {
+                continue;
+            };
+            let Some(fields) = self.readable(&path, read) else {
                 continue;
             };
             let Some(title) = fields.get("title").cloned() else {
                 continue;
             };
+            let stored = StoredTiddler { fields, path };
             if let Some(previous) = loaded.get(&title) {
-                if let Some(keep_new) =
-                    resolve_format_switch_leftover(self.fs.as_ref(), &previous.path, &path)?
+                if let Some((keep_new, hidden)) =
+                    resolve_format_switch_leftover(self.fs.as_ref(), previous, &stored)?
                 {
+                    self.hidden.extend(hidden);
                     if !keep_new {
                         continue;
                     }
                 }
             }
-            loaded.insert(title, StoredTiddler { fields, path });
+            loaded.insert(title, stored);
         }
         Ok(())
     }
@@ -1060,9 +1175,9 @@ impl WikiStore {
             if path.extension().and_then(|ext| ext.to_str()) != Some("tid") {
                 continue;
             }
-            let fields = match cached {
-                Some(fields) => fields,
-                None => read_tid_file(self.fs.as_ref(), &path)?,
+            let read = cached.map_or_else(|| read_tid_file(self.fs.as_ref(), &path), Ok);
+            let Some(fields) = self.readable(&path, read) else {
+                continue;
             };
             let Some(title) = fields.get("title").cloned() else {
                 continue;
@@ -1089,15 +1204,16 @@ impl WikiStore {
                 continue;
             };
             if excalidraw::is_excalidraw_path(&path) {
-                let Ok(fields) = cached.map_or_else(|| excalidraw::read_file(&path), Ok) else {
+                let read = cached.map_or_else(|| excalidraw::read_file(&path), Ok);
+                let Some(fields) = self.readable(&path, read) else {
                     continue;
                 };
                 let title = fields["title"].clone();
                 titles.insert(title.clone());
                 loaded.insert(title, StoredTiddler { fields, path });
             } else if ext.eq_ignore_ascii_case("md") {
-                let Ok(mut fields) = cached.map_or_else(|| obsidian::read_md_file(&path), Ok)
-                else {
+                let read = cached.map_or_else(|| obsidian::read_md_file(&path), Ok);
+                let Some(mut fields) = self.readable(&path, read) else {
                     continue;
                 };
                 let title = obsidian::title_from_path(&self.root_dir, &path, &titles);
@@ -1115,9 +1231,8 @@ impl WikiStore {
                 titles.insert(title.clone());
                 loaded.insert(title, StoredTiddler { fields, path });
             } else if let Some(mime) = obsidian::is_attachment_extension(ext) {
-                let Ok(mut fields) =
-                    cached.map_or_else(|| obsidian::read_attachment_file(&path, mime), Ok)
-                else {
+                let read = cached.map_or_else(|| obsidian::read_attachment_file(&path, mime), Ok);
+                let Some(mut fields) = self.readable(&path, read) else {
                     continue;
                 };
                 let title = obsidian::title_from_path(&self.root_dir, &path, &titles);
@@ -1150,9 +1265,9 @@ impl WikiStore {
             if path.extension().and_then(|ext| ext.to_str()) != Some("tid") {
                 continue;
             }
-            let fields = match cached {
-                Some(fields) => fields,
-                None => read_tid_file(self.fs.as_ref(), &path)?,
+            let read = cached.map_or_else(|| read_tid_file(self.fs.as_ref(), &path), Ok);
+            let Some(fields) = self.readable(&path, read) else {
+                continue;
             };
             let Some(title) = fields.get("title").cloned() else {
                 continue;
@@ -1165,7 +1280,8 @@ impl WikiStore {
         let paths = vfs::shallow_first(self.fs.walk_files(&pages_dir, &|_| true));
         for (path, cached) in plan.pair(paths) {
             if excalidraw::is_excalidraw_path(&path) {
-                let Ok(fields) = cached.map_or_else(|| excalidraw::read_file(&path), Ok) else {
+                let read = cached.map_or_else(|| excalidraw::read_file(&path), Ok);
+                let Some(fields) = self.readable(&path, read) else {
                     continue;
                 };
                 let title = fields["title"].clone();
@@ -1181,7 +1297,8 @@ impl WikiStore {
             {
                 continue;
             }
-            let Ok(mut fields) = cached.map_or_else(|| logseq::read_page_file(&path), Ok) else {
+            let read = cached.map_or_else(|| logseq::read_page_file(&path), Ok);
+            let Some(mut fields) = self.readable(&path, read) else {
                 continue;
             };
             let title = logseq::title_from_page_path(&pages_dir, &path, &titles);
@@ -1205,7 +1322,8 @@ impl WikiStore {
             {
                 continue;
             }
-            let Ok(mut fields) = cached.map_or_else(|| logseq::read_page_file(&path), Ok) else {
+            let read = cached.map_or_else(|| logseq::read_page_file(&path), Ok);
+            let Some(mut fields) = self.readable(&path, read) else {
                 continue;
             };
             let stem = path
@@ -1231,9 +1349,8 @@ impl WikiStore {
             let Some(mime) = logseq::is_attachment_extension(ext) else {
                 continue;
             };
-            let Ok(mut fields) =
-                cached.map_or_else(|| logseq::read_attachment_file(&path, mime), Ok)
-            else {
+            let read = cached.map_or_else(|| logseq::read_attachment_file(&path, mime), Ok);
+            let Some(mut fields) = self.readable(&path, read) else {
                 continue;
             };
             let title = logseq::title_from_asset_path(&assets_dir, &path, &titles);
@@ -1717,6 +1834,9 @@ impl WikiStore {
         let Some(stored) = self.tiddlers.remove(title) else {
             return Ok(());
         };
+        if self.unreadable.contains_key(&stored.path) {
+            return Ok(());
+        }
         if self.fs.exists(&stored.path) {
             self.fs
                 .remove_file(&stored.path)
@@ -1774,6 +1894,10 @@ impl WikiStore {
         fields: &TwFields,
     ) -> (PathBuf, Option<PathBuf>) {
         match self.tiddlers.get(title).map(|stored| stored.path.clone()) {
+            // Keep both: what the unreadable file holds now is unknown.
+            Some(old) if self.unreadable.contains_key(&old) => {
+                (self.allocate_path_for_new_tiddler(title, fields), None)
+            }
             Some(old)
                 if self.format == WikiFormat::Native
                     && is_note_file(&old)
@@ -2027,7 +2151,8 @@ fn read_pdf_with_meta(fs: &dyn Fs, path: &Path) -> AppResult<TwFields> {
     let bytes = fs.read(path).map_err(|error| error.to_string())?;
     let mut fields = match fs.read_to_string(&meta_path(path)) {
         Ok(meta) => parse_tid_content(&meta),
-        Err(_) => TwFields::new(),
+        Err(error) if error.kind() == ErrorKind::NotFound => TwFields::new(),
+        Err(error) => return Err(format!("{}: {error}", meta_path(path).display())),
     };
     fields.entry("title".to_string()).or_insert_with(|| {
         path.file_name()
@@ -2068,23 +2193,43 @@ pub(in crate::app_core) fn remove_note_files(fs: &dyn Fs, path: &Path) -> AppRes
 }
 
 /// Two note files (one `.tid`, one `.md`) holding the same title are what an interrupted format
-/// switch leaves behind: keeps the newer file and removes the older. Returns `Some(true)` to keep
-/// `next`, `Some(false)` to keep `previous`, and `None` for any other pair.
+/// switch leaves behind: shows the newer file, and removes the older only if the newer holds all
+/// of it. Returns whether to show `next`, with a warning if both files stay, and `None` for any
+/// other pair.
 fn resolve_format_switch_leftover(
     fs: &dyn Fs,
-    previous: &Path,
-    next: &Path,
-) -> AppResult<Option<bool>> {
-    if !is_note_file(previous)
-        || !is_note_file(next)
-        || markdown::is_markdown_path(previous) == markdown::is_markdown_path(next)
+    previous: &StoredTiddler,
+    next: &StoredTiddler,
+) -> AppResult<Option<(bool, Option<String>)>> {
+    if !is_note_file(&previous.path)
+        || !is_note_file(&next.path)
+        || markdown::is_markdown_path(&previous.path) == markdown::is_markdown_path(&next.path)
     {
         return Ok(None);
     }
     let modified = |path: &Path| fs.metadata(path).ok().map(|meta| meta.modified);
-    let keep_next = modified(next) >= modified(previous);
-    remove_note_files(fs, if keep_next { previous } else { next })?;
-    Ok(Some(keep_next))
+    let keep_next = modified(&next.path) >= modified(&previous.path);
+    let (shown, other) = if keep_next {
+        (next, previous)
+    } else {
+        (previous, next)
+    };
+    // Every save sets these two, so they differ between the halves of a switch.
+    let holds_all = other.fields.iter().all(|(name, value)| {
+        name == "revision" || name == "modified" || shown.fields.get(name) == Some(value)
+    });
+    let warning = if holds_all {
+        remove_note_files(fs, &other.path)?;
+        None
+    } else {
+        Some(format!(
+            "Two files hold different versions of \"{}\". Tiddly shows {} and keeps {} as it is.",
+            shown.fields["title"],
+            shown.path.display(),
+            other.path.display()
+        ))
+    };
+    Ok(Some((keep_next, warning)))
 }
 
 fn write_tid_file(fs: &dyn Fs, path: &Path, fields: &TwFields) -> AppResult<()> {

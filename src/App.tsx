@@ -190,6 +190,11 @@ function App() {
               <p className="mt-4 leading-relaxed text-muted-foreground">
                 Choose an existing TiddlyWiki folder or any empty folder to provision a new wiki in place.
               </p>
+              {sharedAppState.startupError && (
+                <p role="alert" className="mt-4 text-sm leading-relaxed break-all text-destructive">
+                  {sharedAppState.startupError}
+                </p>
+              )}
               <Button
                 className="mt-6 rounded-full border-0 bg-primary px-6 py-3 text-sm text-primary-foreground shadow-lg transition-all duration-150 hover:-translate-y-0.5 disabled:translate-y-0 disabled:opacity-60"
                 disabled={isMutating}

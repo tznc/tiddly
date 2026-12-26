@@ -395,8 +395,8 @@ mod tests {
         let _ = open(&temp);
         let tid = dir(&temp).join("Note.tid");
         let md = dir(&temp).join("Note.md");
-        fs::write(&tid, "title: Note\n\nolder").unwrap();
-        fs::write(&md, "newer").unwrap();
+        fs::write(&tid, "title: Note\n\nsame text").unwrap();
+        fs::write(&md, "same text").unwrap();
         fs::write(meta_path(&md), "title: Note\ntype: text/x-markdown\n").unwrap();
         let past = SystemTime::now() - Duration::from_secs(60);
         fs::File::options()
@@ -413,7 +413,7 @@ mod tests {
                 .unwrap()
                 .get("text")
                 .map(String::as_str),
-            Some("newer")
+            Some("same text")
         );
         assert!(!tid.exists());
         assert!(md.exists());
