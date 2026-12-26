@@ -1,7 +1,7 @@
 {
  "id": "browser",
  "name": "Web browser",
- "status": "All 5 high and 20 medium findings have a fix in 13 draft pull requests. Nothing merged. 50 low findings not started.",
+ "status": "All 5 high and 20 medium findings have a fix in 14 draft pull requests. Nothing merged. 50 low findings not started.",
  "summaries": [
   "Not ready for a release: quoting can corrupt a drawing, a web page can write clips into a note without any click, and a reference in a Markdown note does nothing when selected. Behind these are medium faults in references (brackets in addresses, #/ routes, multi-line quotes), a share link that puts wikitext into notes, and cuts that split emoji; the rest is small polish. All of this was tested in Chromium with a stubbed web view, so the real native view on each platform, Android sharing, the real Tauri IPC and the tiddly.app build are still untested.",
   "Web browser is not ready for a release: I confirmed that web links in notes without a text reference are blocked by the wiki frame (all references on tiddly.app, and the source link of a picture clip in the app), and that ordinary page text or titles (\"\"\", &, !!) can break the note a quote or clip goes into. The list you already have also holds serious open items, such as quoting into a drawing and a page writing into the open note, which I did not re-test. All runs were in Chromium with a stubbed native view, so the native WebKit and WebView2 views, real phones and the live tiddly.app site remain untested.",
@@ -1221,6 +1221,16 @@
    "branch": "claude/browser-org-images",
    "pr": 1085,
    "url": "https://github.com/tznc/tiddly/pull/1085",
+   "gallery": "results/browser/html (artifact to follow)",
+   "status": "draft",
+   "titles": [
+    "In an Org note, 'Add image' and 'Clip' show raw code instead of the picture"
+   ]
+  },
+  {
+   "branch": "claude/browser-org-clips",
+   "pr": 1127,
+   "url": "https://github.com/tznc/tiddly/pull/1127",
    "gallery": "results/browser/html (artifact to follow)",
    "status": "draft",
    "titles": [

@@ -13,7 +13,8 @@ Session: Web browser preview (branch claude/qa-results-browser). Takes all 25 hi
 | claude/browser-address | user part; long host |
 | claude/browser-clips | pinch zoom; clip without text |
 | claude/browser-code-quotes | code indentation |
-| claude/browser-org-images | Org images |
+| claude/browser-org-images | Org images, export |
+| claude/browser-org-clips (on claude/org-view) | Org images, preview |
 | claude/browser-layout | landscape phone |
 | claude/browser-pdf-beside (on claude/canvas-layout) | PDF beside browser |
 | claude/browser-ref-click (on claude/browser-note-links) | dead reference click |
