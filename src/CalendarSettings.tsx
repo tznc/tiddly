@@ -42,11 +42,18 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 const state = (calendar: LinkedCalendar) => {
   if (calendar.signedOut) return "Signed out";
-  if (calendar.manyDeletes) return "Paused";
+  if (calendar.question) return "Waiting for your answer";
   if (calendar.error) return "Not synced";
   if (!calendar.lastSynced) return "Waiting for the first sync";
   const time = new Date(calendar.lastSynced);
   return `Synced ${time.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`;
+};
+
+/** What a sync asks before it goes on, before and after the count, and the button that says yes. */
+const QUESTIONS = {
+  deleteNotes: ["Events gone from the calendar", "Delete their notes in this wiki too?", "Delete event notes"],
+  deleteEvents: ["Event notes gone from this wiki", "Delete their events in the calendar too?", "Delete events"],
+  sendNotes: ["Event notes from before you linked the calendar", "Send them to the calendar?", "Send events"],
 };
 
 const Problem = ({ children }: { children: ReactNode }) => (
@@ -56,7 +63,8 @@ const Problem = ({ children }: { children: ReactNode }) => (
 );
 
 const CalendarRow = ({ calendar, account, run }: { calendar: LinkedCalendar; account?: Account; run: Run }) => {
-  const { id, name, manyDeletes, problems } = calendar;
+  const { id, name, question, problems } = calendar;
+  const [what, ask, yes] = question ? QUESTIONS[question.ask] : [];
   return (
     <div role="group" aria-label={name} className="space-y-2 rounded-lg border border-border p-3">
       <div className="flex items-center justify-between gap-2">
@@ -80,23 +88,21 @@ const CalendarRow = ({ calendar, account, run }: { calendar: LinkedCalendar; acc
       </div>
       {calendar.signedOut && account && <Problem>Sign in to {account.label} again to go on syncing.</Problem>}
       {calendar.error && <Problem>{calendar.error}</Problem>}
-      {manyDeletes && (
+      {question && (
         <div className="space-y-2 text-sm">
-          <p>
-            {manyDeletes.inWiki
-              ? `${manyDeletes.count} events are gone from the calendar. Delete their notes in this wiki too?`
-              : `${manyDeletes.count} event notes are gone from this wiki. Delete their events in the calendar too?`}
-          </p>
-          <Button size="sm" variant="destructive" onClick={() => void run(() => calendarSyncNow(id, manyDeletes))}>
-            {manyDeletes.inWiki
-              ? `Delete ${manyDeletes.count} event notes`
-              : `Delete ${manyDeletes.count} events from the calendar`}
+          <p>{`${what}: ${question.count}. ${ask}`}</p>
+          <Button
+            size="sm"
+            variant={question.ask === "sendNotes" ? "default" : "destructive"}
+            onClick={() => void run(() => calendarSyncNow(id, question))}
+          >
+            {yes}
           </Button>
         </div>
       )}
       {problems.length > 0 && (
         <div className="text-sm">
-          <p>The calendar did not accept these events:</p>
+          <p>These events were not sent:</p>
           <ul className="list-disc pl-5 text-muted-foreground">
             {problems.map((problem) => (
               <li key={problem}>{problem}</li>
@@ -108,17 +114,14 @@ const CalendarRow = ({ calendar, account, run }: { calendar: LinkedCalendar; acc
   );
 };
 
-const AccountRow = ({
-  account,
-  linked,
-  onLink,
-  run,
-}: {
+type AccountRowProps = {
   account: Account;
   linked: LinkedCalendar[];
   onLink: (calendar: AccountCalendar) => void;
   run: Run;
-}) => {
+};
+
+const AccountRow = ({ account, linked, onLink, run }: AccountRowProps) => {
   const [calendars, setCalendars] = useState<AccountCalendar[] | null>(null);
   const ids = new Set(linked.filter((c) => c.accountId === account.id).map((c) => c.remoteId));
   return (
@@ -228,14 +231,12 @@ export const CalendarSettings = () => {
     await load();
   };
   const signIn = async (provider: CalendarProvider, email?: string, password?: string) => {
-    let cancelled = false;
     setSigningIn(provider);
     await run(() =>
       calendarSyncSignIn(provider, email, password).then(
         () => setICloud(false),
         (err) => {
-          cancelled = message(err).includes("was cancelled");
-          if (!cancelled) throw err;
+          if (!message(err).includes("was cancelled")) throw err;
         },
       ),
     );
@@ -268,7 +269,7 @@ export const CalendarSettings = () => {
           ))}
           <p className="text-xs text-muted-foreground">
             To send an event to a calendar, enter the calendar's name in the event's Calendar field. Events sync while
-            Tiddly is open.
+            this wiki is open in Tiddly.
           </p>
         </section>
       )}
