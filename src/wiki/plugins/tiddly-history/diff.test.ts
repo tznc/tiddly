@@ -250,6 +250,12 @@ describe("summarizeChange", () => {
     expect(sum("Bring:", "Bring:\n- [ ] map")).toBe("+ map");
   });
 
+  it("quotes the line when the added part alone says nothing", () => {
+    expect(sum("We meet Tuesday at the gate", "We meet, Tuesday at the north gate")).toBe("+ north");
+    expect(sum("We meet Tuesday", "We meet, Tuesday")).toBe("+ We meet, Tuesday");
+    expect(sum("Bring it.\n\n- [ ] map", "Bring it.\n\n- [x] map")).toBe("+ map");
+  });
+
   it("counts removed lines when nothing is added", () => {
     expect(sum("a\n\nb\n\nc", "a")).toBe("2 lines removed");
     expect(sum("Meet at the north gate.", "Meet at the gate.")).toBe("Words removed");

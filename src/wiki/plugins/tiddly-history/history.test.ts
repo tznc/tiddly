@@ -464,7 +464,6 @@ describe("HistoryPanel", () => {
     await waitFor(() => expect(historyRestoreVersion).toHaveBeenCalledWith("Note", 2));
     await waitFor(() => expect(screen.getAllByText("Restored").length).toBeGreaterThanOrEqual(2));
 
-    // A second press would save the same text again and push an older version out.
     const restored = screen.getByRole<HTMLButtonElement>("button", { name: "Restored" });
     await waitFor(() => expect(restored.disabled).toBe(true));
     expect(restored.querySelector(".lucide-check")).not.toBeNull();
@@ -478,7 +477,6 @@ describe("HistoryPanel", () => {
     const list = vi.fn().mockResolvedValueOnce(ten(10)).mockResolvedValue(ten(11));
     setBridge({
       history_list_versions: list,
-      // The new save never answers: the pane must not wait for it.
       history_get_version: vi.fn((_title: string, id: number) =>
         id === 11 ? new Promise(() => {}) : Promise.resolve({ title: "Note", text: `body ${id}` }),
       ),
@@ -521,7 +519,7 @@ describe("HistoryPanel", () => {
     const select = screen.getByRole<HTMLSelectElement>("combobox", { name: "Version" });
     const labels = () => Array.from(select.options, (option) => option.textContent);
     const [saved, , deleted] = exampleVersions.map((version) => formatSnapshotTimestamp(version.snapshotAt));
-    expect(labels()[0]).toBe(`${saved} · + 3`);
+    expect(labels()[0]).toBe(`${saved} · + body 3`);
     expect(labels()[2]).toBe(`${deleted} · Deleted`);
     expect(screen.queryByRole("list", { name: "Versions" })).toBeNull();
 

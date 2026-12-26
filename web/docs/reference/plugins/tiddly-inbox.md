@@ -18,7 +18,7 @@ The action archives the supplied titles, in the Inbox or not, clears `inbox-snoo
 
 ## action-snoozeinbox
 
-Both actions combine `$filter` results with `$tiddler`, remove duplicate titles and skip protected titles. `story` defaults to `$:/StoryList`. Snooze sets `inbox-snooze-until` and closes the selected items. Its optional `until` takes an ISO timestamp. Omitting it advances the local clock by 24 hours.
+Both actions combine `$filter` results with `$tiddler`, remove duplicate titles and skip protected titles. `story` defaults to `$:/StoryList`. Snooze sets `inbox-snooze-until` and closes the selected items. Its optional `until` takes an ISO timestamp. Omitting it advances the local clock by 24 hours. Done and Snooze show a notice with **Undo** for 8 seconds.
 
 ## Views
 
@@ -34,7 +34,7 @@ Place on an Inbox test note. Clicking the button closes it and sets its snooze t
 
 ## Predict eligibility
 
-An absent or empty `tag` list defaults to Inbox. The separate `tags` list excludes agent tasks, canvases and references. The **Tags** button on a row reads and writes `tags`; in `tag` it keeps only the Inbox state, `inbox` or `archive`. The snooze check compares strings against the current ISO timestamp. Use UTC strings from `new Date().toISOString()` consistently to avoid sorting offsets incorrectly.
+An absent or empty `tag` list defaults to Inbox. The separate `tags` list excludes agent tasks, boards, canvases and references. The Inbox also leaves out notes that the app makes, unless `tag` holds `inbox`: notes tagged `Journal`, `CalendarEvent` or `pdf-annotation`, region snapshots (`pdf-annotation-of`), outline lines still named `Untitled` or `Untitled 2` with no text, and `GettingStarted`. The **Tags** button on a row reads and writes `tags`; in `tag` it keeps only the Inbox state, `inbox` or `archive`. The snooze check compares strings against the current ISO timestamp. Use UTC strings from `new Date().toISOString()` consistently to avoid sorting offsets incorrectly.
 
 Widget module in this build — `$:/plugins/tiddly-inbox/inbox.js`.
 

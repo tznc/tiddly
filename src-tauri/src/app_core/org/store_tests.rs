@@ -264,3 +264,47 @@ fn an_external_edit_is_detected_even_when_the_mtime_did_not_change() {
     assert_eq!(read(&path), again);
     assert_eq!(conflict_files(&dir).len(), 1);
 }
+
+#[test]
+fn a_second_field_save_with_the_original_text_keeps_the_first() {
+    let temp = tempdir().unwrap();
+    let (mut store, dir) = wiki(&temp, &[("Task.org", "* Heading\n")]);
+    let sent = store.get_tiddler("Task").unwrap();
+    let todo = with(sent, &[("todo", "TODO")]);
+    store.save_tiddler("Task", todo.clone()).unwrap();
+    store
+        .save_tiddler("Task", with(todo, &[("priority", "A")]))
+        .unwrap();
+    let text = read(&dir.join("Task.org"));
+    assert!(text.contains(":TODO: TODO\n"), "{text}");
+    assert!(text.contains(":PRIORITY: A\n"), "{text}");
+}
+
+#[test]
+fn a_save_that_patches_the_file_returns_it_and_a_later_undo_of_the_patch_is_an_edit() {
+    let temp = tempdir().unwrap();
+    let (mut store, dir) = wiki(&temp, &[("Task.org", "#+filetags: :home:\n")]);
+    let body = "#+filetags: :home:urgent:\n";
+    let fields = store.get_tiddler("Task").unwrap();
+    let saved = store
+        .save_tiddler("Task", with(fields, &[("text", body)]))
+        .unwrap()
+        .fields
+        .expect("the window's tags are stale");
+    assert_eq!(saved["tags"], "home urgent");
+
+    let original = saved["text"].clone();
+    let todo = with(saved, &[("todo", "TODO")]);
+    let saved = store
+        .save_tiddler("Task", todo)
+        .unwrap()
+        .fields
+        .expect("the window's text is stale");
+    assert_eq!(read(&dir.join("Task.org")), saved["text"]);
+
+    // The window has taken the saved version, so going back to the old text is the user's edit.
+    store
+        .save_tiddler("Task", with(saved, &[("text", &original)]))
+        .unwrap();
+    assert_eq!(read(&dir.join("Task.org")), original);
+}

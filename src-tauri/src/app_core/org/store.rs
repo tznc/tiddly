@@ -234,6 +234,35 @@ fn apply_fields(text: &str, fields: &TwFields, changed: &[String]) -> String {
 }
 
 impl WikiStore {
+    /// A window that has not taken the saved version sends what it sent before. What it did not
+    /// change since then is stale, not an edit: replaces it in `fields` by what was saved.
+    pub(crate) fn drop_unedited(
+        &self,
+        path: &Path,
+        sent: &TwFields,
+        fields: &mut TwFields,
+        saved: &TwFields,
+    ) {
+        let same = |last: &&TwFields, name: &str| last.get(name) == sent.get(name);
+        let Some(last) = self
+            .org_sent
+            .get(path)
+            .filter(|last| same(last, "text") && same(last, "revision"))
+        else {
+            return;
+        };
+        let names: BTreeSet<String> = fields.keys().chain(saved.keys()).cloned().collect();
+        for name in names {
+            if ["title", "revision", "modified"].contains(&name.as_str()) || !same(&last, &name) {
+                continue;
+            }
+            match saved.get(&name) {
+                Some(value) => fields.insert(name, value.clone()),
+                None => fields.remove(&name),
+            };
+        }
+    }
+
     /// Reads an Org file and remembers its stamp. Files without a date take their
     /// timestamps from the file system.
     pub(crate) fn read_org_file(&mut self, path: &Path) -> AppResult<TwFields> {
