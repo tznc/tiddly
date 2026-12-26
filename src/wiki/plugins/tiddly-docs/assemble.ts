@@ -185,11 +185,13 @@ export const buildDocRequest = (wiki: DocWiki, title: string): DocRequest => {
 /**
  * Every title a tiddler's export depends on: itself and, depth first, each tiddler
  * (and template) it transcludes at block level, and the cards of a canvas. No rendering, so cheap enough to
- * decide on each wiki change whether a preview needs refreshing.
+ * decide on each wiki change whether a preview needs refreshing. `walked` holds those whose own
+ * transclusions are in the list: a canvas's cards are not, until something transcludes them.
  */
-export const docTitles = (wiki: DocWiki, title: string, seen: string[] = []): string[] => {
-  if (seen.includes(title)) return seen;
-  seen.push(title);
+export const docTitles = (wiki: DocWiki, title: string, seen: string[] = [], walked = new Set<string>()): string[] => {
+  if (walked.has(title)) return seen;
+  walked.add(title);
+  if (!seen.includes(title)) seen.push(title);
   if (isCanvas(wiki, title)) {
     const cards = Object.keys(parseLayout(textOf(wiki, title)) ?? {});
     seen.push(...cards.filter((card) => !seen.includes(card)));
@@ -197,7 +199,7 @@ export const docTitles = (wiki: DocWiki, title: string, seen: string[] = []): st
   }
   for (const block of splitBlocks(String(wiki.getTiddler(title)?.fields.text ?? ""))) {
     if (block.kind !== "transclude") continue;
-    docTitles(wiki, block.title, seen);
+    docTitles(wiki, block.title, seen, walked);
     if (block.template && !seen.includes(block.template)) seen.push(block.template);
   }
   return seen;

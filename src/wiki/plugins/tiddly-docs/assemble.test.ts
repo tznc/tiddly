@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { CANVAS_TAG } from "../tiddly-canvas/canvas-core";
 import { buildDocRequest, docTitles, leadingPragmas, sectionFormat, splitBlocks, type DocWiki } from "./assemble";
 
 type Fields = Record<string, unknown>;
@@ -229,5 +230,15 @@ describe("docTitles", () => {
       Section: { text: "x" },
     });
     expect(docTitles(wiki, "Book")).toEqual(["Book", "Chapter", "Section", "Fig", "Tpl", "Gone"]);
+  });
+
+  it("walks a card that is embedded after the canvas that holds it", () => {
+    const wiki = fakeWiki({
+      Book: { text: "{{Map}}\n{{Card}}" },
+      Map: { tags: CANVAS_TAG, text: JSON.stringify({ Card: "0,0" }) },
+      Card: { text: "{{Inside}}" },
+      Inside: { text: "x" },
+    });
+    expect(docTitles(wiki, "Book")).toEqual(["Book", "Map", "Card", "Inside"]);
   });
 });
