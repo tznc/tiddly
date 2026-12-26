@@ -98,4 +98,13 @@ describe("fields of macro, widget, HTML and embed blocks", () => {
     await waitFor(() => expect(saved()).toContain("<<nowab cd>>"));
     expect(saved()).toContain("<div>one</div>!");
   });
+
+  it("goes back to the text above with Shift+Tab, so typing does not replace the block", async () => {
+    const { editor, user, field, saved } = await openNote("Back", "Top.\n\n<<now>>\n\nEnd.");
+    await user.click(editor.querySelector('[data-block="macroCallBlock"]')!);
+    const name = await field('input[placeholder="macro name"]');
+    expect(fireEvent.keyDown(name, { key: "Tab", shiftKey: true })).toBe(false);
+    await user.keyboard("More");
+    await waitFor(() => expect(saved()).toBe("Top.More\n\n<<now>>\n\nEnd."));
+  });
 });

@@ -28,9 +28,9 @@ function MacroCallBlockView({ node, updateAttributes, editor, getPos, extension 
   return (
     <NodeViewWrapper
       data-block="macroCallBlock"
+      className="flex items-center gap-2 rounded-[8px] border border-border bg-foreground/2 p-2 font-mono text-sm"
       data-form=""
       onKeyDown={fieldKeys(editor, getPos)}
-      className="flex items-center gap-2 rounded-[8px] border border-border bg-foreground/2 p-2 font-mono text-sm"
     >
       <span className="text-muted-foreground">{"<<"}</span>
       <input

@@ -121,14 +121,16 @@ export function focusBlock(editor: TiptapEditor, getPos: () => number | undefine
   }
 }
 
-/** Escape, or Enter in a one-line field, leaves a block's field for the text. */
+/** Escape, or Enter in a one-line field, leaves a block's field for the text. So does Shift+Tab in the
+ * first field: the browser would go to the editor with the block still selected, for typing to replace. */
 export const fieldKeys = (editor: TiptapEditor, getPos: () => number | undefined) => (event: ReactKeyboardEvent) => {
   const { key, target, nativeEvent } = event;
   const oneLine = target instanceof editor.view.dom.ownerDocument.defaultView!.HTMLInputElement;
   const field = oneLine || (target as Element).tagName === "TEXTAREA";
   // Enter and Escape that end an input method's composition belong to it.
   if (!field || nativeEvent.isComposing || nativeEvent.keyCode === 229) return;
-  if (key !== "Escape" && !(key === "Enter" && oneLine)) return;
+  const back = key === "Tab" && event.shiftKey && event.currentTarget.querySelector("input, textarea") === target;
+  if (key !== "Escape" && !(key === "Enter" && oneLine) && !back) return;
   const pos = getPos();
   const node = pos === undefined ? null : editor.state.doc.nodeAt(pos);
   if (pos === undefined || !node) return;
@@ -136,7 +138,9 @@ export const fieldKeys = (editor: TiptapEditor, getPos: () => number | undefined
   event.stopPropagation();
   // Enter goes on into a widget's content; otherwise the cursor goes after the block.
   const at = key === "Enter" && !node.isAtom ? pos + 1 : pos + node.nodeSize;
-  const next = Selection.findFrom(editor.state.doc.resolve(at), 1, true);
+  const next =
+    (back && Selection.findFrom(editor.state.doc.resolve(pos), -1, true)) ||
+    Selection.findFrom(editor.state.doc.resolve(at), 1, true);
   editor.view.focus();
   if (next) editor.view.dispatch(editor.state.tr.setSelection(next).scrollIntoView());
 };
