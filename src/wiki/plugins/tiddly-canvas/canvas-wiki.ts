@@ -51,11 +51,21 @@ export const updateLayout = (canvas: string, change: (layout: Layout) => Layout)
   $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title: canvas, text: serializeLayout(layout) }));
 };
 
-/** Rewrites a tiddler's text, keeping its other fields and stamping it as modified. */
+const draftsOf = (title: string): string[] =>
+  $tw.wiki
+    .filterTiddlers("[has[draft.of]]")
+    .filter((draft) => $tw.wiki.getTiddler(draft)?.fields["draft.of"] === title);
+
+/**
+ * Rewrites a tiddler's text, keeping its other fields and stamping it as modified. Its open drafts get the
+ * same change, or saving one would undo it.
+ */
 export const updateText = (title: string, change: (text: string) => string): void => {
-  const prev = $tw.wiki.getTiddler(title);
-  const text = change($tw.wiki.getTiddlerText(title, ""));
-  $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title, text }, $tw.wiki.getModificationFields?.()));
+  for (const each of [title, ...draftsOf(title)]) {
+    const prev = $tw.wiki.getTiddler(each);
+    const text = change($tw.wiki.getTiddlerText(each, ""));
+    $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title: each, text }, $tw.wiki.getModificationFields?.()));
+  }
 };
 
 /** Keeps a renamed canvas open, and the links drawn on it. Does nothing for a note that is no canvas. */
