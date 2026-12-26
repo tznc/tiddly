@@ -50,5 +50,15 @@
    "pictures taken before #867 changed the rows"
   ],
   "merge_first": null
+ },
+ "search-go-to-page": {
+  "pr": 1013,
+  "html": "results/decisions-search-and-all/html/1013-go-to-page.html",
+  "verdict": "pass",
+  "open": [
+   "substring match: a few letters can put a page above a note that only matches in its text",
+   "when a title matches, notes go above Go to (decided while merging #881)"
+  ],
+  "merge_first": null
  }
 }
