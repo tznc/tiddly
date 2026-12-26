@@ -6720,6 +6720,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-ui-kit",
  "portable-pty",
+ "quick-xml",
  "regex-lite",
  "rmcp",
  "rusqlite",

@@ -40,6 +40,8 @@ impl UreqHttp {
         let agent = ureq::Agent::config_builder()
             .http_status_as_error(false)
             .timeout_global(Some(Duration::from_secs(30)))
+            // PROPFIND and REPORT, for CalDAV.
+            .allow_non_standard_methods(true)
             .build()
             .into();
         Self { agent }
