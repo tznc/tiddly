@@ -72,11 +72,14 @@ function inline(nodes: WikiNodeJSON[] = []): string {
 const escapeLineStart = (text: string): string => text.replace(/^(#|>|[-+](?=\s)|\d+[.)](?=\s))/, "\\$1");
 
 function list(node: WikiNodeJSON, indent: string): string[] {
+  // The Markdown editor cannot hold tasks and bullets in one list, or a task with no text.
+  if (node.attrs?.joined) throw new Unsupported();
   const marker = node.type === "orderedList" ? "1. " : "- ";
   const lines: string[] = [];
   for (const item of node.content ?? []) {
     const [first, ...rest] = item.content ?? [];
     if (!["listItem", "taskItem"].includes(item.type) || first?.type !== "paragraph") throw new Unsupported();
+    if (item.type === "taskItem" && !first.content?.length) throw new Unsupported();
     const task = item.type === "taskItem" ? (item.attrs?.checked ? "[x] " : "[ ] ") : "";
     lines.push(`${indent}${marker}${task}${inline(first.content)}`);
     for (const child of rest) {
