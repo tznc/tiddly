@@ -342,4 +342,136 @@ describe("BoardView", () => {
     await user.pointer({ keys: "[/MouseLeft]" });
     expect(screen.getByRole("menu")).toBeTruthy();
   });
+
+  const openField = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+    await user.click(column(name).getByRole("button", { name: "Add card" }));
+    return column(name).getByRole("combobox");
+  };
+  const selected = (name: string) =>
+    column(name)
+      .queryAllByRole("option")
+      .find((option) => option.getAttribute("aria-selected") === "true")?.textContent;
+
+  it("preselects a note that starts with the typed text, else the Create row", async () => {
+    tw.wiki.addTiddler({ title: "Travel plan", text: "" });
+    const user = await open();
+    const input = await openField(user, "Doing");
+    await user.type(input, "wood");
+    expect(selected("Doing")).toBe("Create “wood”");
+    await user.clear(input);
+    await user.type(input, "order");
+    expect(selected("Doing")).toBe("Order wood");
+    await user.clear(input);
+    await user.type(input, "plan{Enter}");
+    expect(selected("Doing")).toBeUndefined();
+    expect(input.getAttribute("aria-activedescendant")).toBeNull();
+    expect(cards("Doing")).toEqual([]);
+    await user.keyboard("{ArrowUp}");
+    expect(selected("Doing")).toBe("Travel plan");
+    await user.clear(input);
+    await user.type(input, "wood{Enter}");
+    await waitFor(() => expect(cards("Doing")).toEqual(["wood"]));
+  });
+
+  it("prefers the title typed exactly over one that differs in case", async () => {
+    tw.wiki.addTiddler({ title: "Paint", text: "" });
+    tw.wiki.addTiddler({ title: "paint", text: "" });
+    const user = await open();
+    await user.type(await openField(user, "Doing"), "paint{Enter}");
+    await waitFor(() => expect(cards("Doing")).toEqual(["paint"]));
+  });
+
+  it("scrolls a new card into view without animation and says that it was added", async () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    const user = await open();
+    const input = await openField(user, "Doing");
+    await user.type(input, "Sand{Enter}");
+    await waitFor(() => expect(scrolled).toHaveBeenCalled());
+    expect(scrolled.mock.contexts[0]).toBe(column("Doing").getByRole("listitem", { name: "Sand" }));
+    expect(scrolled.mock.calls[0][0]).toEqual({ behavior: "instant", block: "nearest", inline: "nearest" });
+    expect(column("Doing").getByRole("status").textContent).toBe("“Sand” added.");
+    expect(document.activeElement).toBe(input);
+    await user.type(input, "x");
+    expect(column("Doing").getByRole("status").textContent).toBe("");
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  });
+
+  it.each([{ isComposing: true }, { keyCode: 229 }])("Add card leaves keys to an input method: %o", async (ime) => {
+    const user = await open();
+    const input = await openField(user, "Doing");
+    await user.type(input, "にほ");
+    fireEvent.keyDown(input, { key: "Enter", ...ime });
+    fireEvent.keyDown(input, { key: "Escape", ...ime });
+    expect(column("Doing").getByRole("combobox")).toBe(input);
+    expect((input as HTMLInputElement).value).toBe("にほ");
+    expect(text()).toBe(START);
+  });
+
+  const trash = (value: unknown) =>
+    add({
+      title: "$:/TiddlyTrash",
+      type: "application/json",
+      text: typeof value === "string" ? value : JSON.stringify(value),
+    });
+  const item = (title: string) => ({ fields: { title, text: "old" }, trashedAt: "2026-01-01" });
+
+  it("marks a card whose note is in Trash, and follows the Trash", async () => {
+    await open();
+    const done = column("Done");
+    expect(done.getByText("No note yet")).toBeTruthy();
+    await trash({ version: 1, items: { Gone: item("Gone") } });
+    await waitFor(() => expect(done.getByText("In Trash")).toBeTruthy());
+    expect(done.queryByText("No note yet")).toBeNull();
+    await add({ title: "Gone" });
+    await waitFor(() => expect(done.queryByText("In Trash")).toBeNull());
+    await act(async () => tw.wiki.deleteTiddler("Gone"));
+    await waitFor(() => expect(done.getByText("In Trash")).toBeTruthy());
+    await trash({ version: 1, items: {} });
+    await waitFor(() => expect(done.getByText("No note yet")).toBeTruthy());
+  });
+
+  it("refuses to add a title that is in Trash, also one kept under another key or as a tree card", async () => {
+    const user = await open();
+    await trash({
+      version: 1,
+      items: {
+        "Sand (from trash)": item("Sand"),
+        Tree: { ...item("Tree"), cards: [{ title: "Leaf" }] },
+      },
+    });
+    const input = await openField(user, "Doing");
+    for (const title of ["Sand", "Leaf"]) {
+      await user.clear(input);
+      await user.type(input, `${title}{Enter}`);
+      expect(column("Doing").getByRole("alert").textContent).toBe(`“${title}” is in Trash. Restore it first.`);
+      expect(tw.wiki.tiddlerExists(title)).toBe(false);
+    }
+    expect(text()).toBe(START);
+    await add({ title: "Sand" });
+    await user.clear(input);
+    await user.type(input, "Sand{Enter}");
+    await waitFor(() => expect(cards("Doing")).toEqual(["Sand"]));
+  });
+
+  it.each([
+    "{",
+    "[]",
+    '{"version":1,"items":{"Gone":null}}',
+    '{"version":1,"items":{"Gone":{}}}',
+    '{"version":1,"items":{"x":{"fields":{"title":"y"},"cards":{}}}}',
+  ])("takes damaged Trash data for no trashed note: %s", async (data) => {
+    await trash(data);
+    await open();
+    expect(column("Done").getByText("No note yet")).toBeTruthy();
+  });
+
+  it("ignores Trash while its plugin is off", async () => {
+    await trash({ version: 1, items: { Gone: item("Gone") } });
+    tw.wiki.addTiddler({ title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-trash", text: "yes" });
+    const user = await open();
+    expect(column("Done").getByText("No note yet")).toBeTruthy();
+    await user.type(await openField(user, "Doing"), "Gone{Enter}");
+    expect(column("Doing").getByRole("alert").textContent).toBe("“Gone” is already on this board.");
+  });
 });

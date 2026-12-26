@@ -23,6 +23,7 @@ import {
 import { Input } from "../components/ui/input";
 import { confirmInWiki } from "../lib/confirm";
 import { cn } from "../lib/utils";
+import { parseStore, TRASH_STORE_TITLE } from "../tiddly-trash/trash-core";
 import { AddCard } from "./add-card";
 import {
   addCard,
@@ -81,12 +82,27 @@ interface UndoStep {
 }
 
 const UNDO_MAX = 50;
+const TRASH_OFF = "$:/config/Plugins/Disabled/$:/plugins/tiddly-trash";
 /** Undo steps by board. Kept here because the view is built again each time the board opens. */
 const undoSteps = new Map<string, UndoStep[]>();
 
 const readSource = (wiki: BoardWiki, title: string): BoardSource => {
   const fields = wiki.getTiddler(title)?.fields ?? {};
   return { text: String(fields.text ?? ""), type: String(fields.type ?? "") };
+};
+
+/** The titles of the notes that Trash holds, tree cards included. None while the Trash plugin is off. */
+const trashedTitles = (wiki: BoardWiki): Set<unknown> => {
+  if (wiki.getTiddler(TRASH_OFF)?.fields.text === "yes") return new Set();
+  const { items } = parseStore(String(wiki.getTiddler(TRASH_STORE_TITLE)?.fields.text ?? ""));
+  return new Set(
+    Object.entries(items).flatMap(([key, item]) => {
+      // An entry without fields cannot be restored.
+      if (!item?.fields) return [];
+      const cards = Array.isArray(item.cards) ? item.cards : [];
+      return [item.fields.title || key, ...cards.map((card) => card?.title)];
+    }),
+  );
 };
 
 interface BoardTextProps extends BoardSource {
@@ -240,7 +256,9 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
   shown.current = new Set([title, ...board.columns.flatMap((column) => column.cards.map((card) => card.title))]);
   useEffect(() => {
     const onChange: Listener = (changes) => {
-      if (Object.keys(changes).some((changed) => shown.current.has(changed))) setVersion((count) => count + 1);
+      const redraws = (changed: string) =>
+        shown.current.has(changed) || changed === TRASH_STORE_TITLE || changed === TRASH_OFF;
+      if (Object.keys(changes).some(redraws)) setVersion((count) => count + 1);
     };
     wiki.addEventListener("change", onChange);
     return () => wiki.removeEventListener("change", onChange);
@@ -293,14 +311,27 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
       return `“${name}” is already on this board.`;
     }
     const isNew = !wiki.tiddlerExists(name) && !wiki.isShadowTiddler(name);
+    if (isNew && trashedTitles(wiki).has(name)) return `“${name}” is in Trash. Restore it first.`;
     if (isNew) {
       wiki.addTiddler(new Tiddler(wiki.getCreationFields(), { title: name, text: "" }, wiki.getModificationFields()));
     }
     edit((current) => addCard(current, column.key, name), isNew ? wiki.getTiddler(name) : undefined);
+    const cards = parseBoard(readSource(wiki, title)).columns.flatMap((entry) => entry.cards);
+    const key = cards.find((card) => card.title === name)?.key;
+    // "instant" also where a stylesheet asks for smooth scrolling, so nothing moves under reduced motion.
+    if (key) {
+      requestAnimationFrame(() =>
+        findCardElement(root.current, key)?.scrollIntoView?.({
+          behavior: "instant",
+          block: "nearest",
+          inline: "nearest",
+        }),
+      );
+    }
     return null;
   };
 
-  const cardContent = (card: BoardCard, column: BoardColumn): ReactNode => {
+  const cardContent = (card: BoardCard, column: BoardColumn, trashed: Set<unknown>): ReactNode => {
     const note = wiki.getTiddler(card.title);
     const tags = note?.fields.tags;
     return (
@@ -310,7 +341,9 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
             {card.title}
           </p>
           {card.note && <p className="whitespace-pre-wrap break-words text-muted-foreground">{card.note}</p>}
-          {!note && !wiki.isShadowTiddler(card.title) && <p className="text-muted-foreground">No note yet</p>}
+          {!note && !wiki.isShadowTiddler(card.title) && (
+            <p className="text-muted-foreground">{trashed.has(card.title) ? "In Trash" : "No note yet"}</p>
+          )}
           {Array.isArray(tags) && tags.includes(BOARD_TAG) && <p className="text-muted-foreground">Board</p>}
         </div>
         <Menu
@@ -373,29 +406,28 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
     board.columns.filter((entry) => entry !== column).map((entry) => entry.name);
 
   // Dragging redraws the columns under the pointer only, so their contents are built once per change.
-  const columns = useMemo(
-    () =>
-      board.columns.map((column, index) => ({
-        id: column.key,
-        part: column.name.toLowerCase().replace(/\s+/g, "-"),
-        name: column.name,
-        droppable: true,
-        title:
-          naming === column.key ? (
-            <ColumnName onDone={nameColumn} others={otherNames(column)} value={column.name} />
-          ) : undefined,
-        actions: <Menu items={columnMenu(column, index)} label={`Column actions for ${column.name}`} />,
-        intro: <BoardText render={renderText} text={column.text} type={type} />,
-        footer: <AddCard board={title} onAdd={(name) => add(column, name)} wiki={wiki} />,
-        cards: column.cards.map((card) => ({
-          id: card.key,
-          name: card.title,
-          content: cardContent(card, column),
-          onOpen: () => navigate(card.title),
-        })),
+  const columns = useMemo(() => {
+    const trashed = trashedTitles(wiki);
+    return board.columns.map((column, index) => ({
+      id: column.key,
+      part: column.name.toLowerCase().replace(/\s+/g, "-"),
+      name: column.name,
+      droppable: true,
+      title:
+        naming === column.key ? (
+          <ColumnName onDone={nameColumn} others={otherNames(column)} value={column.name} />
+        ) : undefined,
+      actions: <Menu items={columnMenu(column, index)} label={`Column actions for ${column.name}`} />,
+      intro: <BoardText render={renderText} text={column.text} type={type} />,
+      footer: <AddCard board={title} onAdd={(name) => add(column, name)} wiki={wiki} />,
+      cards: column.cards.map((card) => ({
+        id: card.key,
+        name: card.title,
+        content: cardContent(card, column, trashed),
+        onOpen: () => navigate(card.title),
       })),
-    [board, version, naming, title],
-  );
+    }));
+  }, [board, version, naming, title]);
 
   return (
     <div
