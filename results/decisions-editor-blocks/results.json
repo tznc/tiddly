@@ -18,8 +18,8 @@
   "empty-macro-block": {
    "pr": 859,
    "artifact": "https://claude.ai/artifact/PkV4Wp1ZWmqvGBKQ5ucgnk",
-   "state": "draft",
-   "verdict": "self-reviewed only (no separate reviewer)",
+   "state": "merged by owner",
+   "verdict": "second agent tried to break it; findings fixed",
    "open": []
   },
   "open-embed-by-name": {
@@ -32,23 +32,23 @@
   "embed-in-markdown": {
    "pr": 861,
    "artifact": "https://claude.ai/artifact/HvtJLiHkfxBwDCJyjekw8F",
-   "state": "draft; main merged in",
-   "verdict": "self-reviewed only (no separate reviewer)",
+   "state": "merged by owner",
+   "verdict": "second agent tried to break it; findings fixed",
    "open": []
   },
   "embed-in-list": {
    "pr": 868,
    "artifact": "https://claude.ai/artifact/BSqmfhkuVdYEmu22yRwkLR",
-   "state": "draft, stacked on #861",
-   "verdict": "self-reviewed only (no separate reviewer)",
+   "state": "merged by owner",
+   "verdict": "second agent tried to break it; findings fixed",
    "open": [
-    "A saved plain list, table or quote with {{…}} reopens in the code view (same on main), so the chip lasts only until reopening. Task lists stay rich."
+    "A saved plain list, table or quote with {{\u2026}} reopens in the code view (same on main), so the chip lasts only until reopening. Task lists stay rich."
    ]
   },
   "task-state-under-title": {
    "pr": 870,
    "artifact": "https://claude.ai/artifact/D4buwUu6ZdUdtXUCH8RJ3q",
-   "state": "draft",
+   "state": "merged by owner",
    "verdict": "self-reviewed only (no separate reviewer)",
    "open": [
     "On 390 px, touch-height chips make a wrapped row look widely spaced."
@@ -57,10 +57,20 @@
   "run-keeps-place": {
    "pr": 874,
    "artifact": "https://claude.ai/artifact/8s9aV6SGt7w33XGCDjK4Yn",
-   "state": "draft",
-   "verdict": "self-reviewed only (no separate reviewer)",
+   "state": "merged by owner",
+   "verdict": "second agent tried to break it; findings fixed",
    "open": [
-    "Undo can revert a change that came from disk and save the result: owner decision."
+    "One write changing text on both sides of unsaved typing (180 ms window) drops that typing."
+   ]
+  },
+  "embed-field-title": {
+   "pr": 932,
+   "artifact": null,
+   "state": "draft",
+   "verdict": "second agent tried to break it; findings fixed",
+   "open": [
+    "Options page waits for the daily artifact limit to reset (00:00 UTC).",
+    "A note that is only {{!!missing}} shows a blank, clickable block."
    ]
   }
  }
