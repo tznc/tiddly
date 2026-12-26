@@ -205,9 +205,20 @@ pub fn assemble(request: &DocRequest, target: &str) -> Result<Pandoc, String> {
             .map_err(|error| format!("{name}: {error}"))?;
         let mut blocks = part.blocks;
         if !section.images.is_empty() {
-            let mut images = section.images.clone();
-            images.retain(|_, data| holds_picture(target, data));
-            walk_inlines_mut(&mut blocks, |inline| show_image(inline, &images));
+            let (images, others): (HashMap<_, _>, HashMap<_, _>) = section
+                .images
+                .clone()
+                .into_iter()
+                .partition(|(_, data)| holds_picture(target, data));
+            walk_inlines_mut(&mut blocks, |inline| {
+                // No file lies beside the export, so a picture it cannot hold is its name in words.
+                if let Inline::Image(image) = inline {
+                    if others.contains_key(image.2.url.as_str()) {
+                        *inline = Inline::Emph(vec![Inline::Str(image.2.url.clone())]);
+                    }
+                }
+                show_image(inline, &images);
+            });
         }
         if let Some(title) = &section.title {
             shift_headings(&mut blocks);
@@ -474,6 +485,13 @@ mod tests {
         assert!(typst.contains("#emph[A clip]"), "{typst}");
         let typst = export("png", "typst");
         assert!(typst.contains("image(bytes("), "{typst}");
+        let mut note = section("org", "[[file:b.png]]");
+        note.images = [("b.png", "data:image/png;base64,QUJD")]
+            .map(|(name, url)| (name.to_string(), url.to_string()))
+            .into();
+        let latex = render_text(&request(vec![note]), "latex");
+        assert!(!latex.contains("\\includegraphics"), "{latex}");
+        assert!(latex.contains("\\emph{b.png}"), "{latex}");
         assert!(!holds_picture("pdf", "data:image/bmp;base64,QUJD"));
         assert!(holds_picture("pdf", "data:image/png;base64,QUJD"));
     }
