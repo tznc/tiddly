@@ -39,7 +39,7 @@ On a disposable task with no priority, four clicks return the field to its origi
 
 ## Other widgets
 
-`tiddly-org-agenda` and `tiddly-org-today` mount the agenda and Today card. The `text/x-org` parser and `org-source-editor` handle Org documents. See [Org macros](./tiddly-org-macros.md) for substitutions. Review executable source blocks before granting execution access.
+`tiddly-org-agenda` and `tiddly-org-today` mount the agenda and Today card. The `text/x-org` parser and `org-source-editor` handle Org documents. The source editor changes only a draft, so closing, reloading or switching wikis asks first while that draft differs from its note. See [Org macros](./tiddly-org-macros.md) for substitutions. Review executable source blocks before granting execution access.
 
 In the desktop app, both also list the open headings of `.org` files that have a `SCHEDULED` or `DEADLINE` date. A heading row opens its note. Its state button moves to the next keyword of the file's `#+TODO:` lines (`TODO`, `DONE` without them) and writes it to the file. The task board does not read headings.
 
