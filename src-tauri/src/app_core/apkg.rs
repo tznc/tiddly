@@ -321,7 +321,7 @@ pub(crate) fn note_title(note: &AnkiNote) -> String {
     .fold(plain, |text, (from, to)| text.replace(from, to));
     let plain = strip_cloze(&plain);
     let plain = plain.replace(['[', ']', '{', '}', '|'], "");
-    let plain = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    let plain = squash_spaces(&plain);
     // `$:/` titles are system tiddlers: they can replace the app's own UI.
     let mut plain = plain.as_str();
     while let Some(rest) = plain.strip_prefix("$:/") {
@@ -361,10 +361,20 @@ fn strip_cloze(text: &str) -> String {
     out
 }
 
+/// Rust's white space plus U+FEFF, so all that Rust or JavaScript's `\s` splits on.
+fn is_space(ch: char) -> bool {
+    ch.is_whitespace() || ch == '\u{feff}'
+}
+
+fn squash_spaces(text: &str) -> String {
+    let words = text.split(is_space).filter(|word| !word.is_empty());
+    words.collect::<Vec<_>>().join(" ")
+}
+
 fn tags_field(tags: &[String]) -> String {
     tags.iter()
         .map(|tag| {
-            if tag.contains(' ') {
+            if tag.contains(is_space) {
                 format!("[[{tag}]]")
             } else {
                 tag.clone()
@@ -372,6 +382,31 @@ fn tags_field(tags: &[String]) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// A tags field split as TiddlyWiki does (`$tw.utils.parseStringArray`): on JavaScript's `\s`
+/// without U+00A0, with `[[ ]]` around a tag that holds a space.
+fn tw_tags(field: &str) -> Vec<String> {
+    let space = |ch: char| is_space(ch) && ch != '\u{a0}' && ch != '\u{85}';
+    let mut tags = Vec::new();
+    let mut rest = field.trim_start_matches(space);
+    while !rest.is_empty() {
+        let bracketed = rest.strip_prefix("[[").and_then(|inner| {
+            let (end, _) = inner.char_indices().find(|&(at, _)| {
+                let after = inner[at..].strip_prefix("]]");
+                after.is_some_and(|after| after.is_empty() || after.starts_with(space))
+            })?;
+            let tag = &inner[..end];
+            (!tag.contains(['\n', '\r', '\u{2028}', '\u{2029}'])).then(|| (tag, &inner[end + 2..]))
+        });
+        let (tag, after) =
+            bracketed.unwrap_or_else(|| rest.split_at(rest.find(space).unwrap_or(rest.len())));
+        if !tag.is_empty() {
+            tags.push(tag.to_string());
+        }
+        rest = after.trim_start_matches(space);
+    }
+    tags
 }
 
 /// A hash of the text without its srs markers, line endings and trailing spaces: a review may
@@ -426,14 +461,17 @@ pub(crate) fn note_fields(note: &AnkiNote) -> TwFields {
         .iter()
         // No newline can add a field to the .tid file, and no `[[` or `]]` can start a new tag.
         .map(|tag| {
-            let mut tag = tag.split_whitespace().collect::<Vec<_>>().join(" ");
+            let mut tag = squash_spaces(tag);
             while tag.contains("[[") || tag.contains("]]") {
                 tag = tag.replace("[[", "").replace("]]", "");
             }
             tag
         })
-        .filter(|tag| !tag.is_empty() && !tag.starts_with("$:/"))
+        .filter(|tag| !tag.is_empty())
         .collect::<Vec<_>>();
+    // Checked on what TiddlyWiki will read: an import makes no system tag.
+    let mut tags = tw_tags(&tags_field(&tags));
+    tags.retain(|tag| !tag.starts_with("$:/"));
     let tags = tags_field(&tags);
     let mut fields = TwFields::new();
     let text = note_text(note);
@@ -619,6 +657,29 @@ pub(crate) mod tests {
         assert_eq!(
             note_fields(&n).get("tags").unwrap(),
             "Anki [[Anki/x $:/tags/Stylesheet title: $:/core]] a[1]"
+        );
+    }
+
+    #[test]
+    fn a_byte_order_mark_does_not_split_off_a_system_tag() {
+        let mut n = note(&["\u{feff}$:/core/ui/PageTemplate", "b"]);
+        n.deck = "x\u{feff}$:/tags/Stylesheet".into();
+        n.tags = vec![
+            "y\u{feff}$:/tags/ViewTemplate".into(),
+            "\u{feff}$:/tags/Macro".into(),
+        ];
+        assert_eq!(note_title(&n), "core/ui/PageTemplate");
+        assert_eq!(
+            note_fields(&n).get("tags").unwrap(),
+            "Anki [[Anki/x $:/tags/Stylesheet]] [[y $:/tags/ViewTemplate]]"
+        );
+    }
+
+    #[test]
+    fn tags_are_read_as_tiddlywiki_reads_them() {
+        assert_eq!(
+            tw_tags("a\u{feff}b [[c d]] e\u{a0}f [[g]]h]] [[]]"),
+            ["a", "b", "c d", "e\u{a0}f", "g]]h"]
         );
     }
 
