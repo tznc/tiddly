@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor, type JSONContent } from "@tiptap/react";
 import { closeHistory } from "@tiptap/pm/history";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
 import Code from "@tiptap/extension-code";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -680,29 +681,50 @@ declare module "@tiptap/core" {
   }
 }
 
+/** The range of `from` that `to` replaces, and where it ends in `to`. */
+function changedRange(from: ProseMirrorNode, to: ProseMirrorNode) {
+  const start = from.content.findDiffStart(to.content);
+  if (start === null) return undefined;
+  const { a, b } = from.content.findDiffEnd(to.content)!;
+  const overlap = Math.max(0, start - Math.min(a, b));
+  return { start, a: a + overlap, b: b + overlap };
+}
+
 /** Puts a note that changed outside into the live editor. Only the changed part is replaced, so the
- * cursor, the blocks around it and the older Undo steps stay. Undo reverts the change too. */
-function applyOutside(editor: TiptapEditor, content: JSONContent): void {
+ * cursor and the blocks around it stay, and Undo steps over it. `unsaved` is the document before the
+ * typing that is not saved yet. That typing stays where the change does not overlap it, and then the
+ * result is the document the note now holds. */
+function applyOutside(editor: TiptapEditor, content: JSONContent, unsaved: ProseMirrorNode | null) {
   const { doc, tr } = editor.state;
   const next = editor.schema.nodeFromJSON(content);
-  const start = doc.content.findDiffStart(next.content);
-  if (start === null) return;
-  let { a, b } = doc.content.findDiffEnd(next.content)!;
-  const overlap = start - Math.min(a, b);
-  if (overlap > 0) {
-    a += overlap;
-    b += overlap;
+  let change = changedRange(unsaved ?? doc, next);
+  const typed = unsaved && changedRange(unsaved, doc);
+  let shift = 0;
+  let keeps = false;
+  if (change && typed) {
+    if (change.a <= typed.start) keeps = true;
+    else if (change.start >= typed.a) {
+      shift = typed.b - typed.a;
+      keeps = true;
+    } else change = changedRange(doc, next);
   }
-  // Its own Undo step, apart from what was typed just before.
-  editor.view.dispatch(closeHistory(tr.replace(start, a, next.slice(start, b)).setMeta("preventUpdate", true)));
+  if (!change) return typed ? next : null;
+  tr.replace(change.start + shift, change.a + shift, next.slice(change.start, change.b));
+  // A cut through a list or a table can fit back another way.
+  if (!keeps && !tr.doc.eq(next)) tr.replaceWith(0, tr.doc.content.size, next.content);
+  editor.view.dispatch(closeHistory(tr.setMeta("addToHistory", false).setMeta("preventUpdate", true)));
+  return keeps ? next : null;
 }
 
 export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, onSave }: EditorProps) {
   const [unwritten] = useState(() => (tiddler ? undefined : readUnwrittenNote($tw.wiki, tiddlerTitle)));
   const markdown = isMarkdownTiddler(tiddler?.fields);
+  // The document before the typing that is not saved yet.
+  const unsaved = useRef<ProseMirrorNode | null>(null);
   const saver = useMemo(
     () =>
       createDebouncedSaver((text) => {
+        unsaved.current = null;
         onSave?.(text);
         saveText(tiddlerTitle, text, markdown, unwritten);
       }, 180),
@@ -719,13 +741,14 @@ export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, 
     autofocus: unwritten && !document.activeElement?.matches("input, textarea, [contenteditable]") ? "end" : false,
     extensions: noteExtensions(tiddlerTitle, markdown),
     content: opened.content,
-    onUpdate: ({ editor: nextEditor }) => {
+    onUpdate: ({ editor: nextEditor, transaction }) => {
       forceToolbarUpdate((n) => n + 1);
       if (readonly) return;
       const text = noteText(nextEditor, markdown);
       // A click can change the document (a last empty line) without changing the text.
       if (text === lastText.current) return;
       lastText.current = text;
+      unsaved.current ??= transaction.before;
       saver.schedule(text);
     },
     onSelectionUpdate: () => forceToolbarUpdate((n) => n + 1),
@@ -745,11 +768,15 @@ export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, 
     const show = (changed: RichNote) => {
       saver.clear();
       lastText.current = changed.text;
-      applyOutside(editor!, changed.content);
+      unsaved.current = applyOutside(editor!, changed.content, unsaved.current);
+      if (!unsaved.current) return;
+      // Saved again, so that the note holds both.
+      lastText.current = noteText(editor!, markdown);
+      saver.schedule(lastText.current);
     };
     editor?.on("outsideChange", show);
     return () => void editor?.off("outsideChange", show);
-  }, [editor, saver]);
+  }, [editor, saver, markdown]);
 
   if (!editor) return null;
 
