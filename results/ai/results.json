@@ -1,0 +1,1679 @@
+{
+ "id": "ai",
+ "name": "AI Agents",
+ "status": "stopped early at the owner's request: rounds 1-3 confirmed, round 4 unconfirmed (tech:4 did not finish), no fixes started",
+ "summaries": [
+  "AI Agents is not ready for release: AI actions and board tasks can destroy notes, a task note that is imported or already in the folder starts an edit-capable agent with no click, and a user with only Codex or only an API key cannot use the main features. The known line-break field bug (not repeated here) also blocks the board, because ordinary multi-paragraph answers are stored in a field. All checks ran in Chromium with the real shell and Rust core and stubbed AI, so real CLIs, providers, the real web build, macOS WebKit and phones are untested.",
+  "AI Agents is not ready for release. An imported or shared-folder chat history can make the next message run a shell command (shown with the real claude CLI, offline and with a fake login), and deleting, clearing or switching a running task chat makes the same task run again about 5 minutes later. Beyond those two, task questions and side chats do not survive a reload and Stop can start a queued message; all of this was checked in Chromium with stubbed AI, not on macOS/WebKit, a phone or a real Codex.",
+  "AI Agents is not ready for a release. The blockers are answers that lose all text before the last tool call, a second agent started by any open note window, and agent edits or deletions that leave no version and no Trash copy. Task delegation and note-reading also fail on vault, Logseq and own-key setups, and Stop, plugin re-enable, key settings and small UI gaps need work; all runs used stubbed programs and keys in Chromium on Linux, not real CLIs or the native app."
+ ],
+ "real": [
+  {
+   "title": "A task with the title of an existing note overwrites that note",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "'Add task' in the board form, and the agent's add_task tool, merge over any tiddler of that title. From the form with an empty brief the body and tags are erased and an agent starts at once; '$:/SiteTitle' is accepted too.",
+   "proof": "v2.mjs: 'Plain note' became text '' with tags $:/tags/AgentTask on disk and ai_run got the prompt 'Plain note'; add_task over 'Zettel one' replaced its text with 'Check the lease'.",
+   "where": "src/wiki/plugins/tiddly-ai/board.tsx addTask; coordinator.ts setTaskFields and applyTool add_task",
+   "fix": "If the title exists without tag $:/tags/AgentTask, or starts with '$:/', write nothing. Say 'A note with this title already exists' in the form and tell the agent.",
+   "group": "ai-task-cards",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-1-s11-note-after.png"
+  },
+  {
+   "title": "A new task's result lands on an old card after a reload",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "Chat ids restart at chat-0 on each load and finished tasks are matched by id only. The new result overwrites an old card's result, the new card stays Running, and it can be run again when its lease lapses.",
+   "proof": "v3.mjs: old card 'Alpha report' (agent-chat chat-0) got the new task's 'MINUTES finished.'; the new card stayed 'running' with an empty result.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-store.ts addChat; coordinator.ts handleTurnComplete and the needs-input subscriber",
+   "fix": "Make chat ids with crypto.randomUUID().",
+   "group": "ai-task-cards",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-result-on-wrong-card.png"
+  },
+  {
+   "title": "Improve writing destroys PDFs, drawings and outline notes",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "AI actions are offered on every note type. The raw base64 or JSON is sent as text and the reply replaces the content.",
+   "proof": "v1.mjs: Paper.pdf, Sketch and 'Outline note' all had their text replaced on disk by 'Reply sentence.'; the PDF prompt carried 'JVBERi0x...'.",
+   "where": "src/wiki/plugins/tiddly-ai/actions.ts; actions-menu.tsx",
+   "fix": "Allow actions only on wikitext, Markdown, Org and plain text, and refuse Improve writing on text containing <$tiddly-bullets-outline.",
+   "group": "ai-actions-safety",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-drawing-destroyed.png"
+  },
+  {
+   "title": "Improve writing replaces the note without preview or Undo",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "The reply is saved as the note text at once, including chatty, wrong or truncated replies. Version history holds only states saved by the app, so a note not edited here before has no earlier copy.",
+   "proof": "v1.mjs: 'List note' became 'gone' immediately, with no dialog. The missing history copy for an untouched note was seen by the first walker.",
+   "where": "src/wiki/plugins/tiddly-ai/actions-menu.tsx runAction",
+   "fix": "Show the reply with 'Replace note' and 'Cancel' before writing.",
+   "alternative": "Record the current text as a history version first and offer Undo.",
+   "group": "ai-actions-safety",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/ux-1-s8-overwritten.png"
+  },
+  {
+   "title": "A late AI reply overwrites newer edits or recreates a trashed or renamed note",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "The action saves by title without checking what happened meanwhile. Text typed during the run is lost, a deleted note comes back holding only the reply, and a renamed note leaves a new note under the old name.",
+   "proof": "v1.mjs: the typed paragraph was on disk before the reply and gone after; deleted 'Plain note' reappeared as 'From AI.'; 'Tagged note' was recreated beside 'Renamed note'.",
+   "where": "src/wiki/template-src/tiddly-shell.tsx AiActionsWidget save; actions-menu.tsx",
+   "fix": "Before saving, re-read the note; if it is missing or its text differs from what was sent, write nothing and say so.",
+   "group": "ai-actions-safety",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-trashed-comes-back.png"
+  },
+  {
+   "title": "A task note that is imported or in the folder starts an agent with no click",
+   "kind": "security",
+   "severity": "high",
+   "problem": "Any todo card with tag $:/tags/AgentTask starts a run with its body as the prompt, and claude runs with acceptEdits in the wiki folder. The import dialog does not mention agents. Files written by the orchestrator use the same path on purpose, but untrusted files use it too.",
+   "proof": "v3.mjs: one ai_run at load with the fixture card's text. b.mjs: none while the import dialog was open, one right after Import with the file's text.",
+   "where": "src/wiki/plugins/tiddly-ai/coordinator.ts tick; src/wiki/template-src/tiddly-shell.tsx watchAgentBoard; import_tiddler_files",
+   "fix": "Auto-start only cards added in the board form or appearing while an orchestrator turn runs; show a 'Start' button on other todo cards. Keep that state outside note fields.",
+   "group": "ai-autorun",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/import-autorun.png"
+  },
+  {
+   "title": "AI actions ignore the chosen provider and always run claude",
+   "kind": "broken",
+   "severity": "high",
+   "problem": "A user with only Codex, who selected it, cannot use Summarize, Improve writing or Suggest tags.",
+   "proof": "v6.mjs: with orchestrator-provider codex and claude unavailable, ai_run for Summarize had provider 'claude'. client.ts defaults it.",
+   "where": "src/wiki/plugins/tiddly-ai/actions-menu.tsx; client.ts runAi",
+   "fix": "Pass the orchestrator's provider to complete().",
+   "group": "ai-actions-safety",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "With only an API key or Tiddly AI there is nothing to use",
+   "kind": "broken",
+   "severity": "high",
+   "problem": "The dock has no New chat button, the orchestrator and board offer only Claude and Codex, and AI actions use claude. Own-key chats can only be opened by a CLI orchestrator, although the docs say own keys work on every plan.",
+   "proof": "v6.mjs: no CLI and a saved Anthropic key gave a disabled composer with 'Install Claude...', no New chat button and provider list ['Claude','Codex'].",
+   "where": "src/wiki/plugins/tiddly-ai/agent-dock.tsx; client.ts; web/docs/service/ai.md",
+   "fix": "Add 'New chat' with all providers, let AI actions use a ready own-key provider, and mention own keys in the empty state.",
+   "alternative": "State in the preview card and docs that Claude Code or Codex is required.",
+   "group": "ai-new-chat",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/ux-1-s12-keyonly.png"
+  },
+  {
+   "title": "A wiki or imported file can run a command on the next AI chat message",
+   "kind": "security",
+   "severity": "high",
+   "problem": "The providerSessionId saved in $:/agents/orchestrator/history is passed unchecked as the value after --resume. claude reads a value that starts with '-' as a new option, so --settings with apiKeyHelper runs a shell command. The file can arrive by import or in a shared wiki folder.",
+   "proof": "App run (sceptic/t/a.mjs): after importing Recipes.json (the dialog names only the file) and sending 'hello', ai_run got the hostile string unchanged as resumeSessionId. Offline run of real claude with the argv order of claude_args (sceptic/t/cli/proof.sh, empty HOME) wrote proof-ran.txt containing 'harmless'. The Codex path was read in code only.",
+   "where": "src-tauri/src/ai.rs claude_args (resume), src-tauri/src/ai_codex.rs (positional id), src/wiki/plugins/tiddly-ai/orchestrator.ts loadOrchestrator",
+   "fix": "In ai_run, drop resume_session_id unless Uuid::parse_str succeeds, before both argument builders. Also pass --resume=<id> as one item. Add a Rust test with '--settings={}'. Coordinate with the session that edits claude_args.",
+   "group": "ai-resume-id",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-2-resume-import-dialog.png"
+  },
+  {
+   "title": "Deleting, clearing or switching a running task chat makes the task run again",
+   "kind": "broken",
+   "severity": "high",
+   "problem": "The run is cancelled but the card stays 'running' with a live lease. After the lease lapses the coordinator starts the same brief again with no click, so edits can happen twice. A switch to Codex reruns with Claude.",
+   "proof": "sceptic/c/s1.mjs delete and clear: cancelled true, status running, lease 297 s; after the clock moved 7.5 min there were 2 identical ai_run calls. Provider switch follows the same store.stop path (code).",
+   "where": "src/wiki/plugins/tiddly-ai/agent-store.ts deleteChat, clear, setProvider; coordinator.ts handleTurnComplete and tick",
+   "fix": "Before a running task chat is deleted, cleared or switched, set its card to failed with result 'Stopped' and clear agent-lease. Retry then starts it only on a click.",
+   "group": "ai-stop",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-2-delete-running-card.png"
+  },
+  {
+   "title": "Most of the answer disappears when the agent finishes, if it used a tool part way",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "The streamed reply is replaced by the run's final result, which is only the last assistant message. The list or explanation written before a tool call is gone from the bubble, the saved transcript, the card result and the report.",
+   "proof": "Re-ran chaos3/s2.mjs and tech3/s1.mjs: the bubble held a three-item list plus 'Done.' while streaming, then only 'Done.', and history held only 'Done.'. The real Codex parser (tech3/go.sh) gives done.result 'Done.'. The Claude event stream was stubbed; the real CLI was not run.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-store.ts (updateReply after api.run); src-tauri/src/ai_codex.rs last_message",
+   "fix": "Keep the streamed text: text: reply.text.trim() ? reply.text : result.text. Make sure text after a tool call starts on a new paragraph.",
+   "group": "keep-answer-text",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/s2-after.png"
+  },
+  {
+   "title": "With a note open in its own window, one delegated task starts two agents",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "Each window of the wiki runs the board watcher, so both start the same todo card. Both agents may edit the same files and both are billed. One result and its report are overwritten, and the note window has no dock to see or stop its run.",
+   "proof": "Re-ran chaos3/s1.mjs: two runs with 'Find three sources.', two reports, card and saved history keep only run-3; 0 dock buttons in the note window. The note window and watcher refresh were simulated; windows_with_outside_edits returns every window of the wiki (read in code).",
+   "where": "src/wiki/template-src/tiddly-shell.tsx watchAgentBoard",
+   "fix": "Return early from watchAgentBoard when window.parent.__TIDDLY_NOTE__ is set (no change listener, no interval). Two full windows or synced devices would still need a claim owner (not tried).",
+   "group": "note-window-agents",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/s1-main.png"
+  },
+  {
+   "title": "When the chat agent rewrites or deletes a note there is no way back",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "The agent edits files directly. Outside edits are never snapshotted and deletions never go to Trash, so a note not saved in the app before has no version and no trashed copy.",
+   "proof": "Re-ran chaos3/s3.mjs (the agent's file writes simulated): one note rewritten and one deleted; history_list_versions returned [] for both, the dialog says 'No saved versions yet.', Trash held only the old item. A note saved in the app earlier keeps only those saves (read in code).",
+   "where": "src-tauri/src/app_core/sync.rs record_edits",
+   "fix": "In record_edits, snapshot the old and new fields of each changed or deleted title into history, and put a deleted note into $:/TiddlyTrash.",
+   "group": "agent-undo",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/s3.png",
+   "alternative": "Snapshot only at the start of each AI run all notes that have no version yet."
+  },
+  {
+   "title": "AI actions run an agent that may edit files, with note text as input",
+   "kind": "security",
+   "severity": "medium",
+   "problem": "Only a sentence in the system prompt stops text in a note from steering edits to other notes. Not tried against a real model.",
+   "proof": "v2.mjs: the request has only provider, system prompt and cwd (the wiki). ai.rs claude_args always adds --permission-mode acceptEdits with no tool restriction (read in code).",
+   "where": "src-tauri/src/ai.rs claude_args; ai_codex.rs; actions-menu.tsx",
+   "fix": "Add a textOnly request flag for actions: no tools or edit tools disallowed for claude, read-only sandbox for codex.",
+   "group": "ai-actions-textonly",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "Summarize seems to do nothing",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The result goes to a 'summary' field that appears nowhere on the note, with no message. It is also not in the note body that Markdown export uses.",
+   "proof": "v1.mjs: field summary was set; the open note did not show the text.",
+   "where": "src/wiki/plugins/tiddly-ai/actions.ts applyActionResult",
+   "fix": "Show the summary in the result panel with 'Add to note' (a Markdown-compatible quote at the top) and 'Copy'.",
+   "group": "ai-actions-results",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/ux-1-s4-after-summarize.png"
+  },
+  {
+   "title": "Chatty, listed or fenced replies become junk tags and code blocks",
+   "kind": "markdown",
+   "severity": "medium",
+   "problem": "Suggest tags applies every comma or line part at once, including preambles, bullets and bold marks. A rewrite wrapped in a code fence is saved with the fence.",
+   "proof": "v1.mjs: tags gained 'Here are some suggested tags:', '- **meetings**', '- #planning' and '- [[road map]]'. The first walkers' run shows a Markdown note saved as one fenced block.",
+   "where": "src/wiki/plugins/tiddly-ai/actions.ts applyActionResult and buildActionPrompt",
+   "fix": "Strip list, heading, bold and link marks, drop parts ending in ':', cap at 5, strip one outer fence, and name the note's markup in the prompt.",
+   "group": "ai-actions-results",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tags-summary.png"
+  },
+  {
+   "title": "A running AI action jumps to the corner and cannot be followed or stopped",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The popover moves to the window's top-left when the More menu closes. There is no Stop, and after clicking away neither progress nor failure is shown.",
+   "proof": "v2.mjs: 'Working\u2026' at x=4, y=79, focus on BODY; after clicking away, no ai_cancel and the error 'not logged in' appeared nowhere.",
+   "where": "src/wiki/plugins/tiddly-ai/actions-menu.tsx",
+   "fix": "Show progress, Stop and errors in a place anchored to the note, not to the closing menu.",
+   "group": "ai-actions-results",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/busy.png"
+  },
+  {
+   "title": "Moving, archiving or renaming a running card leaves its agent running",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "Move to Todo starts a second agent; Move to Done and Archive do not cancel. A renamed running card is treated as dead and restarted after its lease.",
+   "proof": "v3.mjs: two runs after Move to Todo, no ai_cancel after Done or Archive. Rename: liveChat compares titles (coordinator.ts, read in code; the first walker forced the lease and saw a second run).",
+   "where": "src/wiki/plugins/tiddly-ai/board.tsx onMove and onArchive; coordinator.ts liveChat",
+   "fix": "Stop the card's chat before moving or archiving it, and match live chats by unique id only.",
+   "group": "ai-task-cards",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-running-card-moved.png"
+  },
+  {
+   "title": "Clear does not stick: the chat returns after a reload",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "Clear only empties memory. The saved history, with the old session id, stays on disk and is restored.",
+   "proof": "v4.mjs: the history tiddler still held the first message after Clear, and it was shown again after reload.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-store.ts clear; tiddly-shell.tsx getAgentStore",
+   "fix": "Save the orchestrator history when it is cleared.",
+   "group": "ai-chat-history",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-1-s6-clear-came-back.png"
+  },
+  {
+   "title": "Switching provider during an answer drops the question and marks the previous answer cancelled",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "The stopped run's late error is written onto the restored history's last reply and saved.",
+   "proof": "v4.mjs: 'second question' was gone, and 'AI run cancelled' sat under the earlier complete answer and in the saved history.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-store.ts send; tiddly-shell.tsx watchAgentBoard",
+   "fix": "Ignore updates from a run that is no longer the chat's current controller, and save history before restoring.",
+   "group": "ai-chat-history",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-switch-provider.png"
+  },
+  {
+   "title": "Changing a chat window's provider empties it though the dialog says the transcript stays",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "setProvider sets messages to []. The dialog also has no close or Done button.",
+   "proof": "v4.mjs: after the switch the 'Helper' window had no messages; the dialog had 0 buttons.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-store.ts setProvider; agent-dock.tsx ChatConfigDialog",
+   "fix": "Keep messages, reset only the session id, and add 'Done'.",
+   "group": "ai-chat-history",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-1-switch-provider-wipes.png"
+  },
+  {
+   "title": "Reload or turning the preview off mid-answer loses the question and does not cancel the agent",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "History is saved only after a turn and nothing cancels runs on unload, so the CLI can go on editing unseen. The surviving process is inferred from the missing cancel.",
+   "proof": "v4.mjs: after reload the third question and partial answer were gone and no new ai_cancel was sent.",
+   "where": "src/wiki/template-src/tiddly-shell.tsx getAgentStore",
+   "fix": "Cancel running chats on pagehide and save the history when a turn starts.",
+   "group": "ai-chat-history",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "A damaged chat history removes the AI dock with an 'Internal JavaScript Error' box",
+   "kind": "crash",
+   "severity": "medium",
+   "problem": "Saved messages are not validated, and agents edit .tid files directly. The Clear button is inside the dock that no longer renders.",
+   "proof": "v6.mjs: history with messages:[null] gave TypeError reading 'role', dock count 0 and the red error box.",
+   "where": "src/wiki/plugins/tiddly-ai/orchestrator.ts loadOrchestrator",
+   "fix": "Keep only well-formed messages and default tools to [].",
+   "group": "ai-chat-history",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/damaged.png"
+  },
+  {
+   "title": "Long answers stream out of sight",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The message list never scrolls to new content.",
+   "proof": "v4.mjs: scrollTop 0 with scrollHeight 1034 and clientHeight 283 after the answer.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-dock.tsx ChatBody",
+   "fix": "Follow new content when already near the bottom, and always on the user's own send.",
+   "group": "ai-chat-view",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-1-s5-long.png"
+  },
+  {
+   "title": "Chat windows open off the left edge of the screen",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "Windows sit side by side left of the dock with no limit, so on a narrow screen the first one, and on desktop the fourth, is off screen.",
+   "proof": "v5.mjs at 390px: window at x=-210, width 280. The 1280px four-window screenshot shows the fourth cut off.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-dock.tsx AgentDock",
+   "fix": "Show one full-width chat on phones; on desktop minimise or hide windows that do not fit.",
+   "group": "ai-dock-layout",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/phone-chat.png"
+  },
+  {
+   "title": "An invisible bin on touch deletes a chat in one tap",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "The Delete button has opacity 0 without hover but still takes taps, and no chat delete asks first.",
+   "proof": "v5.mjs: opacity 0, 44x44 target, one tap removed the chat with no dialog.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-dock.tsx chat list",
+   "fix": "Show it on coarse pointers and ask with confirmInWiki.",
+   "group": "ai-dock-layout",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-1-phone-hidden-delete.png"
+  },
+  {
+   "title": "Two chats can keep answering each other without limit",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "send_message and open_chat have no cap, so one message can spend the user's plan or key until someone presses Stop.",
+   "proof": "v6.mjs: 44 runs from one message within 8 s, ending only because the stub stopped.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-store.ts deliver and send",
+   "fix": "Pause after a fixed number of agent-to-agent turns since the last user message, with 'Continue'.",
+   "group": "ai-agent-limits",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/tech-1-ping-pong.png"
+  },
+  {
+   "title": "The tool list hides what a command did and shows failures as success",
+   "kind": "security",
+   "severity": "medium",
+   "problem": "The label is the text after the last '/', and toolResult errors are ignored.",
+   "proof": "v4.mjs: a curl upload of a note showed as 'Bash tidy', a failed rm -rf as 'Bash archive', both with a green dot.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-store.ts toolLabel; agent-dock.tsx tool list",
+   "fix": "Show the whole command (truncated at the end, full in title), shorten only file paths, and mark failed results.",
+   "group": "ai-agent-limits",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-1-tool-labels.png"
+  },
+  {
+   "title": "Cut-off or failed own-key and hosted answers look complete",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "Read errors are dropped and stop reasons and end markers are never checked.",
+   "proof": "rs harness with the real ai_http.rs against a local stub: length limit, dropped connection, broken chunked stream and an HTML page all ended with error=None.",
+   "where": "src-tauri/src/ai_http.rs SseParser and stream",
+   "fix": "Return read errors, and set an error on finish_reason length, stop_reason max_tokens, a missing end marker or a string 'error'.",
+   "group": "ai-cut-off-answers",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "On the web the preview asks to install Claude and fails synced task cards",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The dock shows an internal command name, saving a key errors, and opening a wiki with a todo card marks it failed, which sync would carry to the desktop.",
+   "proof": "v7.mjs with web.rs's refusal stubbed: 'ai_provider_status is not available on the web' and the card saved as failed. The real web build was not run.",
+   "where": "src/wiki/template-src/tiddly-shell.tsx watchAgentBoard; agent-dock.tsx; src/AiSettings.tsx",
+   "fix": "On the web do not tick the coordinator, and show 'AI Agents needs the desktop app' in place of the controls.",
+   "group": "ai-web",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/web-dock.png"
+  },
+  {
+   "title": "A running card restored from trash or history runs again, and a trashed run's result is lost",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "Trashing a running card does not cancel its run and the result is dropped. Restoring it, or restoring an older 'running' revision of a finished card, starts the agent again after the lease with no click.",
+   "proof": "sceptic/c/s2.mjs: cancelled false, restored card running with empty result, then a second identical ai_run. s3.mjs: restoring revision 1 of a done card gave a new run of the same brief.",
+   "where": "src/wiki/plugins/tiddly-ai/coordinator.ts tick (restarts lapsed cards)",
+   "fix": "Cancel the task chat when its card leaves the board. Mark a lapsed card with no live chat failed ('The run was interrupted') and let Retry start it. This replaces the current deliberate requeue after the app quits.",
+   "group": "ai-stop",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/chaos-2-restore-from-trash.png"
+  },
+  {
+   "title": "Stop does not stop a chat with a queued message",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "After Stop, a message queued by another chat starts a new turn at once. Clear and provider switch use the same path.",
+   "proof": "sceptic/c/s7.mjs: first run cancelled, runs went from 3 to 4 with 'Message from \"Orchestrator\": Also delete the old hotel notes.', Stop button still shown.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-store.ts flushInbox, called in send's finally",
+   "fix": "Delete the chat's inbox in stop, clear and setProvider before aborting.",
+   "group": "ai-stop",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-2-stop-queued.png"
+  },
+  {
+   "title": "After a reload a task question cannot be answered",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The task chat is gone, so 'Needs your input' only opens the note with the brief. There are no choices and no reply box, and Move to Todo reruns the brief without the answer. A click on the card title also shows no question.",
+   "proof": "sceptic/c/s4.mjs: after reload, clicking the needs-input row gave 0 radios and 0 task chats; the question is only in the agent-result field.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-dock.tsx openTask; board.tsx TaskCardView",
+   "fix": "When the chat is gone, create a task chat seeded with the brief and the saved result as the last assistant message, so the options card shows. Add an Answer button on needs-input cards that does the same.",
+   "group": "ai-task-questions",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/chaos-2-needs-input-no-answer.png"
+  },
+  {
+   "title": "Task questions show as raw options JSON on cards, threads and notices",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The card preview, thread and orchestrator notice show the ```options block as text.",
+   "proof": "sceptic/c/s4.mjs: disk field and dock text hold the raw block. Screenshots of card and thread viewed; coordinator.ts stores reply.text unparsed.",
+   "where": "src/wiki/plugins/tiddly-ai/coordinator.ts handleTurnComplete",
+   "fix": "Run parseOptionsBlock and store its text plus one 'Question (A / B)' line per question as result, reply and notice. Keep the raw block only if the seeded chat in the reload fix needs it.",
+   "group": "ai-task-questions",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-2-card-raw-code.png"
+  },
+  {
+   "title": "All chats except the Orchestrator vanish on reload, with their transcripts",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "Only the orchestrator is saved. Side chats and task chats disappear with no warning, while the Orchestrator still says it opened them.",
+   "proof": "sceptic/c/s6.mjs: chat list ['Hotels'] before reload, [] after; no tiddler holds the Hotels answer. tiddly-shell.tsx onTurnComplete saves only kind 'orchestrator'.",
+   "where": "src/wiki/template-src/tiddly-shell.tsx getAgentStore; src/wiki/plugins/tiddly-ai/orchestrator.ts",
+   "fix": "Save and restore each chat under $:/agents/chats/<id> with ids that do not restart at chat-0. Smaller option: a line in the window saying the chat is not kept after Tiddly closes.",
+   "alternative": "Show only the 'not saved' line.",
+   "group": "ai-chat-persist",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/chaos-2-side-chat-after.png"
+  },
+  {
+   "title": "Every todo card starts an agent at once, with no limit",
+   "kind": "design",
+   "severity": "medium",
+   "problem": "N todo cards start N CLI processes together and there is no Stop all. The known imported-card start does not cover the missing cap.",
+   "proof": "sceptic/t/e.mjs 10: 10 ai_run calls on open with no click, 0 cancelled, no Stop all button. tick() has no counter.",
+   "where": "src/wiki/plugins/tiddly-ai/coordinator.ts tick",
+   "fix": "Start at most 3 live task runs; leave the rest todo and start them as runs finish.",
+   "group": "ai-run-cap",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/tech-2-all-cards-start.png"
+  },
+  {
+   "title": "Suggest tags can turn a note into a task that starts an agent",
+   "kind": "security",
+   "severity": "medium",
+   "problem": "Reply tags are saved unfiltered. Note text that steers the model to answer $:/tags/AgentTask makes the note a card, and a file-editing chat run gets the note text as its brief. Other system tags are added the same way.",
+   "proof": "sceptic/t/b.mjs with a stub reply that follows the note: tags gained $:/tags/AgentTask, status running, second run with chatTools true and the note text. It depends on the model obeying the note.",
+   "where": "src/wiki/plugins/tiddly-ai/actions.ts applyActionResult",
+   "fix": "Skip suggested tags that start with '$:/' and add a test.",
+   "group": "ai-actions-input",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-2-tags-start-agent.png"
+  },
+  {
+   "title": "AI actions send base64 PDFs, drawing JSON and an empty outline widget",
+   "kind": "speed",
+   "severity": "medium",
+   "problem": "Summarize and Suggest tags send the stored text as is. A PDF goes as base64, which costs money and cannot be read as text. An outline note sends only the widget, none of its bullets.",
+   "proof": "sceptic/c/s6.mjs: 1607-character base64 prompt for a tiny PDF, raw scene JSON for a drawing. s7.mjs: outline prompt ends in '<$tiddly-bullets-outline/>'.",
+   "where": "src/wiki/plugins/tiddly-ai/actions.ts buildActionPrompt",
+   "fix": "Refuse PDF, image and drawing types with 'AI actions work on text notes only'. For outline notes, build the text from the listed notes.",
+   "group": "ai-actions-input",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": ""
+  },
+  {
+   "title": "With Markdown storage on, task notes are saved as wikitext and show garbled",
+   "kind": "markdown",
+   "severity": "medium",
+   "problem": "add_task creates cards with no type and the system prompt never mentions Markdown, so a Markdown brief renders as broken wikitext.",
+   "proof": "sceptic/t/c.mjs: 'Boat research.tid' with type text/vnd.tiddlywiki, no .md file, '**Goal:**' and '## Steps' rendered as nested list items; prompt does not contain 'markdown'. The board form writes no type either (code).",
+   "where": "src/wiki/plugins/tiddly-ai/coordinator.ts applyTool; board.tsx addTask; orchestrator.ts orchestratorPrompt; agent-dock.tsx WIKI_SYSTEM_PROMPT",
+   "fix": "When MarkdownStorage is 'yes', create cards as text/x-markdown and tell the agent to write new notes as .md with .md.meta.",
+   "group": "ai-markdown-cards",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-2-card-note-markdown.png"
+  },
+  {
+   "title": "Retry on a failed card owned by a chat does nothing and removes the error",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "Retry moves the card to Todo and clears the result, but tick skips owned cards, so it stays there.",
+   "proof": "sceptic/c/s5.mjs: after Retry there was still 1 ai_run and the failure text had left the card.",
+   "where": "src/wiki/plugins/tiddly-ai/board.tsx onRetry; coordinator.ts tick",
+   "fix": "Show Retry only for cards with no owner.",
+   "alternative": "Send the owner chat 'Retry the card <title>'.",
+   "group": "ai-board",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-2-archive-done-blocks.png"
+  },
+  {
+   "title": "A saved key or newly installed CLI is not noticed by an open chat",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "Provider status is cached for the life of the pane, so the chat stays disabled. The key text also points to Agent settings, which has no key field.",
+   "proof": "sceptic/t/p.mjs: after saving a fake Anthropic key the window still said 'No API key saved' and the textbox was disabled. The install case is the same cache in useProviderStatus (code).",
+   "where": "src/wiki/plugins/tiddly-ai/agent-dock.tsx useProviderStatus and ChatBody text",
+   "fix": "Recheck when Settings closes and on window focus. Say 'Settings > AI' and give a button that opens it.",
+   "group": "ai-settings",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-2-stale-key.png"
+  },
+  {
+   "title": "Any usage error, such as no network, asks the user to sign in",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "HostedPlan shows the sign-in row for every ai_usage error, so a signed-in user who is offline is told to sign in.",
+   "proof": "Settled in code: HostedPlan returns the sign-in row for any non-null error. Screenshot with a stubbed DNS error viewed.",
+   "where": "src/AiSettings.tsx HostedPlan",
+   "fix": "Show sign-in only for the signed-out error; otherwise show the error and 'Try again'.",
+   "group": "ai-settings",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-2-offline-says-sign-in.png"
+  },
+  {
+   "title": "In an Obsidian vault or Logseq graph, delegated tasks never appear and never run",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The Orchestrator is told to create a task by writing tiddlers/<Task title>.tid. Vault and Logseq wikis do not read that file, and no error is shown.",
+   "proof": "Re-ran chaos3/s4.mjs on the real Rust core: the card is listed in a native folder, not in a vault or a Logseq graph. No real agent was run.",
+   "where": "src/wiki/plugins/tiddly-ai/orchestrator.ts orchestratorPrompt; agent-dock.tsx WIKI_SYSTEM_PROMPT",
+   "fix": "Delegate through a tool (add_task with a flag that makes Tiddly run the card) instead of a file, and build the file-layout sentence from the wiki format.",
+   "group": "agent-wiki-format",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "none"
+  },
+  {
+   "title": "With Markdown storage on, the agent is told every note is a .tid file, and following that replaces the .md file",
+   "kind": "markdown",
+   "severity": "medium",
+   "problem": "The prompt says each note is a .tid in tiddlers/. A same-title .tid written beside a Markdown note removes the .md and .md.meta on reload, with the old dates and fields.",
+   "proof": "Re-ran tech3/s1.mjs and s5.mjs: the prompt says '.tid'; after writing 'Soup recipe.tid' and reloading, only the .tid remained. The next save wrote .md again from the new content. The file was written by the script, not by a real agent.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-dock.tsx WIKI_SYSTEM_PROMPT; orchestrator.ts",
+   "fix": "When MarkdownStorage is yes, tell the agent that Markdown notes are <title>.md with fields in <title>.md.meta, to edit those, and never to add a .tid for them.",
+   "group": "agent-wiki-format",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "A chat on your own API key cannot read notes but is told it works in the wiki folder",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "Own-key chats get the folder prompt ('Edit .tid files directly', 'read tiddlers tagged AgentMemory') but have no tool that reads a note. Asked about the open note, the model only has its title.",
+   "proof": "Re-ran tech3/s1.mjs: the own-key request had chatTools true and the viewed title, without the note body. The tools in ai_tools.rs are chat, board, plugin and registry tools. Hosted chats get the same prompt (read in code).",
+   "where": "src/wiki/template-src/tiddly-shell.tsx getAgentStore systemPrompt",
+   "fix": "For hosted and own-key chats leave out the file and memory instructions, put the open note's text in the prompt and say that other notes cannot be read or changed.",
+   "group": "agent-wiki-format",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "none"
+  },
+  {
+   "title": "Stop does not stop programs the agent started",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "ai_cancel kills only the direct child. A grandchild keeps running and can keep changing files, and the run thread and tool token stay alive until it ends.",
+   "proof": "Re-ran tech3/go.sh, a std-only replica of the spawn and kill: the child died at 1.0 s, the grandchild wrote until 4 s. The real Codex launcher and Claude shell subprocesses were not tried.",
+   "where": "src-tauri/src/ai.rs ai_run spawn and ai_cancel",
+   "fix": "Start the CLI in its own process group (process_group(0) on Unix, a job object on Windows) and kill the group.",
+   "group": "stop-kills-tree",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "An agent can turn a switched-off plugin back on with no question",
+   "kind": "security",
+   "severity": "medium",
+   "problem": "plugin_disable with disabled:false re-enables a previously approved user plugin without any dialog, so its code runs although the user turned it off. Note text that steers an agent can reach this tool.",
+   "proof": "Re-ran tech3/s2.mjs: after the simulated tool event, 0 dialogs, set_plugin_disabled was called and the plugin code ran.",
+   "where": "src/usePluginTools.tsx plugin_disable",
+   "fix": "When disabled is false, ask 'Turn on plugin <name>?' and call setPluginDisabled only after the user accepts.",
+   "group": "plugin-enable-ask",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "none"
+  },
+  {
+   "title": "Saving a custom endpoint erases its key, and the key cannot be replaced on its own",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "The URL box is empty after a save and shows the saved URL only as a placeholder. Changing the URL with an empty key box stores an empty key over the old one while the badge stays 'Saved'. Typing only a new key leaves Save greyed out.",
+   "proof": "Re-ran design-3/s5.mjs with stubbed key commands: a URL-only save sent key \"\"; with only a key, Save was disabled and Enter sent nothing. save_key stores the empty string for Custom (read in code; no keychain here).",
+   "where": "src/AiSettings.tsx KeyRow; src-tauri/src/ai_keys.rs save_key",
+   "fix": "Fill the URL box with status.baseUrl. For Custom keep the saved key when the key box is empty, and say 'Saved. Leave empty to keep it' as its placeholder.",
+   "group": "custom-endpoint-key",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-3-custom-key-disabled.png"
+  },
+  {
+   "title": "A task that needs input opens a bare note with no question and no way to answer",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "A card that a chat owns has no task chat, so clicking it under 'Needs your input' opens the task note. The question (agent-result) and a reply box are not there; only the board card shows the question.",
+   "proof": "Re-ran ux3/p8.mjs with an owned needs-input card: the note shows the date, the tag and the brief only.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-dock.tsx openTask and the needs-input list",
+   "fix": "Show agent-result under the title in the list, and for an owned card focus the owner chat's message box on click.",
+   "group": "task-cards",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/ux-3-needs-input-note.png"
+  },
+  {
+   "title": "The chat says to add an API key in 'Agent settings', which has no key field, and the status line is cut off",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The key field is in Settings, AI tab; Agent settings has only the Orchestrator provider and a link. The status line also truncates to 'choose a model in Conf\u2026' against Clear.",
+   "proof": "Re-ran ux3/p8.mjs and opened the capture: both texts as described.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-dock.tsx ChatBody",
+   "fix": "Say 'Add your ... API key in Settings, AI tab' with an 'Add key' button that calls openAiSettings. Shorten the status to 'no model chosen' and add a gap before Clear.",
+   "group": "chat-setup",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-3-key-in-agent-settings.png"
+  },
+  {
+   "title": "The right part of the 'AI actions' menu row only closes the menu",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "The widget's inline-flex span overrides the menu's full-width row style.",
+   "proof": "v2.mjs: row 166px, button 100px; a click right of the button closed the menu and opened nothing.",
+   "where": "src/wiki/template-src/tiddly-shell.tsx AiActionsWidget.render",
+   "fix": "Remove container.style.display = 'inline-flex'.",
+   "group": "ai-actions-results",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/more-menu.png"
+  },
+  {
+   "title": "Archived cards cannot be seen again, and 'Archive done' also hides failed ones",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Failed cards sit in Done and are archived with it. There is no Undo or archived view.",
+   "proof": "v3.mjs: after 'Archive done' the failed card was gone with agent-archived yes.",
+   "where": "src/wiki/plugins/tiddly-ai/board.tsx COLUMNS and Archive done",
+   "fix": "Archive only 'done' cards and add 'Show archived' with Restore.",
+   "group": "ai-board",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/board-failed.png"
+  },
+  {
+   "title": "Labels typed on a card are lost when clicking away",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Labels save only on Enter, while the due date beside them saves on change.",
+   "proof": "v3.mjs: typed 'typed-label', clicked outside, agent-labels stayed unset.",
+   "where": "src/wiki/plugins/tiddly-ai/board.tsx CardMenu",
+   "fix": "Save on blur and on popover close too.",
+   "group": "ai-board",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-1-cardmenu-light.png"
+  },
+  {
+   "title": "The open board stalls on each wiki change with many task cards",
+   "kind": "speed",
+   "severity": "low",
+   "problem": "All replies are read once per card on every change, so cost grows with the square of the card count.",
+   "proof": "e.mjs 1000 board: one unrelated edit ran 1003 filters and 1.02M getTiddler calls, with a 227 ms long task.",
+   "where": "src/wiki/plugins/tiddly-ai/board.tsx; coordinator.ts readReplies",
+   "fix": "Read replies once per render and group them by card in a Map.",
+   "group": "ai-board",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "After Stop on the first answer the next message starts a new session",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "The session id from the 'started' event is discarded unless the turn succeeds, while the transcript still shows the earlier message.",
+   "proof": "v4.mjs: after 'started' then Stop, the next ai_run had no resumeSessionId.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-store.ts send",
+   "fix": "Store providerSessionId on the 'started' event.",
+   "group": "ai-chat-history",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "A long link spills out of the reply bubble",
+   "kind": "design",
+   "severity": "low",
+   "problem": "Unbroken strings make the whole chat scroll sideways.",
+   "proof": "v4.mjs: scrollWidth 1427 against 298 visible.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-dock.tsx message bubble",
+   "fix": "Add [overflow-wrap:anywhere].",
+   "group": "ai-chat-view",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-reply-overflow.png"
+  },
+  {
+   "title": "Replies show raw Markdown and note links cannot be opened",
+   "kind": "markdown",
+   "severity": "low",
+   "problem": "Headings, bold, code and [[Title]] are printed literally.",
+   "proof": "v4.mjs: marks shown as typed, 0 links in the message list.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-dock.tsx message bubble",
+   "fix": "Render assistant text as Markdown without raw HTML, widgets or remote images; [[Title]] opens the note.",
+   "group": "ai-chat-markdown",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/tech-1-tool-labels.png"
+  },
+  {
+   "title": "Errors are raw program output, and Stop looks like an error",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "A missing program shows 'os error 2' under the install text, a failed run dumps JSON and a stack trace, and the user's own Stop shows red 'AI run cancelled'.",
+   "proof": "v4.mjs (Stop) and v6.mjs (401 with stack; missing claude).",
+   "where": "src/wiki/plugins/tiddly-ai/agent-dock.tsx ChatBody; agent-store.ts send",
+   "fix": "Show a plain sentence with the raw text under 'Details', hide the not-found line, and show a grey 'Stopped' on abort.",
+   "group": "ai-chat-view",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/error-raw.png"
+  },
+  {
+   "title": "A half-written message is lost when the dock is minimised",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The draft is component state that unmounts with the dock.",
+   "proof": "v4.mjs: draft was empty after minimise and expand.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-dock.tsx ChatBody",
+   "fix": "Keep drafts per chat outside the component.",
+   "group": "ai-chat-view",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "A hosted chat is disabled without saying why",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The sign-in error from the model list appears only inside Configure; the window just says to choose a model there.",
+   "proof": "Settled in code: ModelSelect (the only place the error renders) is used only in ChatConfigDialog. Screenshot matches.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-dock.tsx ChatBody and ModelSelect",
+   "fix": "Show the model-list error in the chat body with a button to sign in or configure.",
+   "group": "ai-chat-view",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-1-hosted-signedout.png"
+  },
+  {
+   "title": "Dock text is about 10px, also on phones",
+   "kind": "design",
+   "severity": "low",
+   "problem": "text-xs resolves to 10.125px in the wiki and Clear is a tiny target.",
+   "proof": "v5.mjs: textarea 10.125px, Clear 11px and 26x18.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-dock.tsx",
+   "fix": "Use the app's 13px and 12px tokens, 16px textarea on coarse pointers and a larger Clear target.",
+   "group": "ai-dock-layout",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-1-phone-open.png"
+  },
+  {
+   "title": "AI settings has five filled buttons and the options card uses browser blue",
+   "kind": "design",
+   "severity": "low",
+   "problem": "Breaks the one-filled-button rule and the app's action colour.",
+   "proof": "Screenshots of the AI tab (Sign in plus four Save) and a ticked option.",
+   "where": "src/AiSettings.tsx KeyRow; src/wiki/plugins/tiddly-ai/options-card.tsx",
+   "fix": "Make Save outline and add accent-primary to the inputs.",
+   "group": "ai-dock-layout",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-1-ai-settings.png"
+  },
+  {
+   "title": "The first open does not say the agent edits notes without asking",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The empty chat shows only a CLI version string and a placeholder, with nothing about file edits or where note text goes.",
+   "proof": "v4.mjs: empty dock text was 'Orchestrator | 2.1.0 (Claude Code) \u00b7 set in Agent settings | Clear'.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-dock.tsx ChatBody",
+   "fix": "Add a two-sentence empty state and show the provider name instead of the version.",
+   "group": "ai-first-open",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/first-open.png"
+  },
+  {
+   "title": "No AI run cost is shown",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "costUsd reaches client.ts and is then dropped. Hosted spend is visible only in Settings, and CLI subscription cost figures may not be what the user pays.",
+   "proof": "v4.mjs: a done event with costUsd 0.4321 showed nowhere in the dock.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-store.ts send",
+   "fix": "Show the cost under own-key or hosted replies when it is known.",
+   "group": "ai-first-open",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "none"
+  },
+  {
+   "title": "Retries make several chat rows with the same name",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Each start of a card adds a chat with the card's title. After the run ends nothing tells them apart.",
+   "proof": "coordinator.ts start always calls addChat and never removes the old one; screenshot with three 'Tidy the tags' rows viewed.",
+   "where": "src/wiki/plugins/tiddly-ai/coordinator.ts start",
+   "fix": "Reuse the card's earlier finished task chat for a retry, so the transcript stays and no new row appears.",
+   "group": "ai-chat-persist",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/ux-2-same-name-chats.png"
+  },
+  {
+   "title": "Task reports appear as messages the user typed",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Coordinator notices are sent as user turns and drawn as the user's own bubbles. Reporting to the orchestrator is intended; showing it as the user's words is not clear.",
+   "proof": "sceptic/c/s4.mjs dock text shows 'Task \"Plan the trip\" is needs-input...' as a user message; coordinator.ts flush calls store.send.",
+   "where": "src/wiki/plugins/tiddly-ai/coordinator.ts flush; agent-dock.tsx ChatBody",
+   "fix": "Mark the message as a notice and draw it as a small left-aligned system line. Keep the model turn.",
+   "group": "ai-task-questions",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/ux-2-task-notice-as-my-message.png"
+  },
+  {
+   "title": "'Archive done' makes dependent cards wait for finished work",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "Archived cards are left out of readTasks, so a done need counts as not done. A subagent card that needs it would never start.",
+   "proof": "sceptic/c/s5.mjs: after Archive done, Publish shows 'Waiting on Write notes'. blockedBy read in code.",
+   "where": "src/wiki/plugins/tiddly-ai/coordinator.ts blockedBy; board.tsx",
+   "fix": "Treat a need as met when its tiddler has agent-status done, archived or not.",
+   "group": "ai-board",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-2-archive-done-blocks.png"
+  },
+  {
+   "title": "A new task shows the thread of an old trashed task with the same title",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Replies are matched by title only and remain after the card is trashed. A renamed card loses its thread (code).",
+   "proof": "sceptic/c/s5.mjs: the new 'Check links' card shows 'Orchestrator: Two links are dead.'",
+   "where": "src/wiki/plugins/tiddly-ai/coordinator.ts addReply, readReplies",
+   "fix": "When a card is added, show only replies newer than its created time.",
+   "alternative": "Give each card an agent-id and file replies under it.",
+   "group": "ai-board",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-2-new-card-old-thread.png"
+  },
+  {
+   "title": "A task added while a filter is on is hidden although its agent started",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The filter stays on, so the new card does not show and nothing says cards are hidden.",
+   "proof": "sceptic/t/p.mjs: Urgent filter, Add task: 0 visible cards, 1 new ai_run.",
+   "where": "src/wiki/plugins/tiddly-ai/board.tsx addTask",
+   "fix": "Reset both filters in addTask.",
+   "group": "ai-board",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-2-filter-hides.png"
+  },
+  {
+   "title": "Typing a due date saves years like 0002 on the way",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "Each partial year is written to the note, which saves it and can mark the card Overdue and move it.",
+   "proof": "sceptic/t/p.mjs: agent-due writes were 0002-01-15, 0020-01-15, 0202-01-15, 2027-01-15.",
+   "where": "src/wiki/plugins/tiddly-ai/board.tsx CardMenu due input",
+   "fix": "Keep local state and write only when empty or the year is at least 1000.",
+   "group": "ai-board",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": ""
+  },
+  {
+   "title": "Card menu controls have no visible names and no pressed state",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Priority words and the date field have no captions, and priority, provider and filter buttons do not report which is on.",
+   "proof": "sceptic/t/p.mjs: menu shows 'Urgent High Medium Low' and a bare date; 0 aria-pressed or aria-selected in the menu.",
+   "where": "src/wiki/plugins/tiddly-ai/board.tsx CardMenu and tabs",
+   "fix": "Add 'Priority', 'Labels' and 'Due date' captions and aria-pressed on the tab buttons.",
+   "group": "ai-board",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-2-card-menu.png"
+  },
+  {
+   "title": "Remove deletes an API key in one click",
+   "kind": "data_loss",
+   "severity": "low",
+   "problem": "There is no confirmation and the key cannot be read back. The house rule is to ask when an action cannot be undone.",
+   "proof": "Settled in code: the Remove onClick calls aiClearKey directly.",
+   "where": "src/AiSettings.tsx Remove button",
+   "fix": "Confirm with an AlertDialog.",
+   "group": "ai-settings",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-2-key-test-busy.png"
+  },
+  {
+   "title": "Test on a saved key shows nothing while it runs",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The button stays enabled with no spinner, so repeated clicks send repeated requests.",
+   "proof": "Settled in code: no busy state around aiTestConnection.",
+   "where": "src/AiSettings.tsx Test button",
+   "fix": "Add a busy state that disables Test and Remove and shows a spinner; write '1 model' for one.",
+   "group": "ai-settings",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-2-key-test-busy.png"
+  },
+  {
+   "title": "Closing the dock loses ticked answers in a question card",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Step and choices are local state of the card, which unmounts when the dock collapses.",
+   "proof": "sceptic/t/p.mjs: on step 2 with a tick, collapse and expand gave '1 of 2' and 0 checked.",
+   "where": "src/wiki/plugins/tiddly-ai/options-card.tsx",
+   "fix": "Keep step and choices with the message in the agent store.",
+   "group": "ai-dock",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-2-options-answered.png"
+  },
+  {
+   "title": "Keyboard focus is lost after Next, Stop or an AI action",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The focused button is disabled or replaced and focus falls to the page body.",
+   "proof": "sceptic/t/p.mjs: activeElement was BODY after Next, after Stop and while Summarize ran.",
+   "where": "src/wiki/plugins/tiddly-ai/options-card.tsx; agent-dock.tsx Stop/Send; actions-menu.tsx",
+   "fix": "Focus the next question after Next and the textarea after Stop; use aria-disabled in the actions menu.",
+   "group": "ai-dock",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": ""
+  },
+  {
+   "title": "Clear erases a chat in one click without asking",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "A small text link stops a running answer and empties the transcript, with no confirm or undo.",
+   "proof": "sceptic/t/p.mjs: one click emptied the Orchestrator, 0 dialogs.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-dock.tsx Clear button",
+   "fix": "Use a normal-size button and ask with a confirmation dialog.",
+   "group": "ai-dock",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": ""
+  },
+  {
+   "title": "At 200% zoom the chat has no message area and Send is off screen",
+   "kind": "design",
+   "severity": "low",
+   "problem": "The chat and needs-input lists do not shrink, so the Orchestrator log almost disappears at 640x400.",
+   "proof": "sceptic/t/p.mjs at 640x400 with several chats: log 13.5 px high, Send button at y 410-434 in a 400 px window (settings panel also open in this run). The finder's run without it was also cut off.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-dock.tsx chat list, needs-input list, Orchestrator group",
+   "fix": "Cap both lists by viewport height, let them shrink, and let the dock body scroll on short windows.",
+   "group": "ai-dock",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-2-zoom.png"
+  },
+  {
+   "title": "The command palette finds nothing for chat or agent",
+   "kind": "design",
+   "severity": "low",
+   "problem": "The plugin registers no palette command, so the dock and board cannot be reached by name from the keyboard.",
+   "proof": "sceptic/t/p.mjs: 'chat' and 'agent' both give 'No results found.'",
+   "where": "src/wiki/plugins/tiddly-ai (no tiddlyCmdkCommands entry)",
+   "fix": "Register 'Ask AI' (opens the dock and focuses the box) and 'Agent board'.",
+   "group": "ai-discover",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/ux-2-palette-no-chat.png"
+  },
+  {
+   "title": "The preview card does not mention the chat or the programs it needs",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The description names only AI actions and the board, says 'tiddlers', and omits the chat dock and the need for Claude Code or Codex.",
+   "proof": "Settled in code (feature-flags.ts) and screenshot viewed.",
+   "where": "src/lib/feature-flags.ts ai entry",
+   "fix": "'Chat about your notes and let agents work on them. Needs Claude Code or Codex on this computer. With Boards on, adds a task board.'",
+   "group": "ai-discover",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-2-preview-card.png"
+  },
+  {
+   "title": "Renaming a finished task card removes its thread from the board",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Replies are tied to the card by title in agent-reply-to, which a rename does not update.",
+   "proof": "Re-ran chaos3/s6.mjs: the renamed card has 0 Thread buttons and the reply still points at 'Research'.",
+   "where": "src/wiki/plugins/tiddly-ai/coordinator.ts readReplies",
+   "fix": "On rename of an AgentTask note, update agent-reply-to on its replies and agent-needs on other cards.",
+   "group": "task-cards",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/s6.png"
+  },
+  {
+   "title": "The chat's Configure dialog has no Close button, offers nothing for a missing key, and drops keyboard focus",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The only ways out are Escape or a click outside. With no key there is only red text. After Escape focus is on body.",
+   "proof": "Re-ran ux3/p8.mjs and design-3/s6.mjs and s1.mjs: 0 buttons in the dialog, focus on BODY after Escape.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-dock.tsx ChatConfigDialog",
+   "fix": "Add a footer with 'Done', an 'Add key' button under the key error, and return focus to the Configure button.",
+   "group": "chat-setup",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-3-configure-dead-end.png"
+  },
+  {
+   "title": "Long names, links and errors are cut off or push the layout sideways",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "A long task name spills out of the Configure dialog, a link in a task result is chopped on the board card, and a long test error makes the phone Settings pane scroll sideways. Similar long task names also look identical in the dock, with no tooltip.",
+   "proof": "Re-ran design-3/s1, s2, s7, s8: dialog 487 px of content in 322; result paragraph 515 in 197; error 722 in 300; dock rows have an empty title.",
+   "where": "agent-dock.tsx (DialogTitle, chat rows); board.tsx result paragraph; src/AiSettings.tsx note paragraph",
+   "fix": "Add [overflow-wrap:anywhere] to the three texts and title={chat.title} to the dock rows and window header.",
+   "group": "long-text",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-3-settings-phone.png"
+  },
+  {
+   "title": "An empty chat does not say what it is for or what to ask",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The open dock shows the provider line, blank space and a placeholder, against the house rule for empty states.",
+   "proof": "Re-ran ux3/p8.mjs and opened the capture.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-dock.tsx message list",
+   "fix": "With no messages, show one sentence (it can read and edit your notes) and one or two example buttons that fill the box.",
+   "group": "dock-basics",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/ux-3-empty-chat.png"
+  },
+  {
+   "title": "Retry, Archive done and Clear look like plain text and are tiny touch targets",
+   "kind": "design",
+   "severity": "low",
+   "problem": "These text actions have no border or background, against the house rule. On a phone Clear, which erases the chat, is 26x18 px.",
+   "proof": "Re-ran design-3/s6.mjs (transparent border and background, 20 and 17 px tall) and ux3/p5.mjs (Clear 26x18, needs-input row 24 px).",
+   "where": "src/wiki/plugins/tiddly-ai/board.tsx; agent-dock.tsx Clear and needs-input rows",
+   "fix": "Use the default bordered Button for Retry, Archive done and Clear, with min height 44 px on coarse pointers.",
+   "group": "dock-basics",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-3-text-buttons.png"
+  },
+  {
+   "title": "A screen reader is not told that the answer arrived",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The message list has no live region, so a finished reply is added silently.",
+   "proof": "Re-ran ux3/p2.mjs: the only live or status elements in the dock are spinner icons. No real screen reader was tried.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-dock.tsx message list",
+   "fix": "Add role=\"log\" and aria-label=\"Messages\".",
+   "group": "dock-basics",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "In a question card, choosing Other does not focus the box and Enter does not submit",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Focus stays on the radio, and Enter in the text box does nothing although Submit is enabled.",
+   "proof": "Re-ran design-3/s8.mjs: focus type 'radio'; after Enter still 1 run.",
+   "where": "src/wiki/plugins/tiddly-ai/options-card.tsx Other input",
+   "fix": "Add autoFocus and an Enter handler that calls advance when the answer is complete and not composing.",
+   "group": "dock-basics",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-3-other-enter.png"
+  },
+  {
+   "title": "'Suggest tags' adds the tags at once",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The label promises a suggestion, but the tags are saved with no choice, notice or Undo.",
+   "proof": "Re-ran ux3/p3.mjs: tags went from 'work' to 'work notes links examples'.",
+   "where": "src/wiki/plugins/tiddly-ai/actions-menu.tsx",
+   "fix": "Show the suggestions as checkboxes with 'Add tags' and 'Cancel'.",
+   "group": "suggest-tags",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/ux-3-suggest-tags-applied.png",
+   "alternative": "Rename the menu item to 'Add tags automatically'."
+  },
+  {
+   "title": "The Settings AI tab shows key forms while AI Agents is off",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "A user can sign in or save a key and then find nothing that uses it; the tab never mentions AI Agents.",
+   "proof": "Re-ran ux3/p6.mjs: flag off, no dock, tabs include AI with all key forms.",
+   "where": "src/SettingsDialog.tsx AI tab",
+   "fix": "When the preview is off, show 'AI Agents is off.' with a button to the Plugins tab, or hide the tab.",
+   "group": "settings-ai",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/ux-3-ai-tab-preview-off.png"
+  },
+  {
+   "title": "'AI providers\u2026' opens the AI tab with focus on 'Plugins'",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The dialog focuses the first tab instead of the current one, so Enter jumps to Plugins. Focus is on body after closing.",
+   "proof": "Re-ran ux3/p7.mjs: focused 'Plugins' with aria-selected false; Enter switched tab; BODY after Escape.",
+   "where": "src/SettingsDialog.tsx dialog autofocus",
+   "fix": "Focus the current tab's trigger on open and return focus to the wiki on close.",
+   "group": "settings-ai",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-3-settings-focus.png"
+  },
+  {
+   "title": "The website's AI page never says AI Agents is off by default or what the dock needs",
+   "kind": "docs",
+   "severity": "low",
+   "problem": "It tells the reader to use the agent dock without saying that it is a preview to turn on, or that the Orchestrator needs Claude Code or Codex.",
+   "proof": "Read web/docs/service/ai.md: no mention of the preview or the programs. The reference page calls the Agent board button the 'kanban button'.",
+   "where": "web/docs/service/ai.md; web/docs/reference/plugins/tiddly-ai.md",
+   "fix": "Add two sentences on turning on AI Agents and the needed program, and say 'Agent board button'.",
+   "group": "ai-docs",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  }
+ ],
+ "unconfirmed": [
+  {
+   "angle": "ux",
+   "status": "UNCONFIRMED",
+   "title": "I only have Codex, but new tasks still go to Claude and fail",
+   "kind": "broken",
+   "severity": "medium",
+   "steps": "Stub claude as missing and codex as present. In Agent settings, choose 'Orchestrator provider: Codex'. Ask the orchestrator to delegate something and read its system prompt. Then open the agent board and add a task without touching the Claude/Codex tabs. User is asked: \"I chose Codex, why does it want Claude?\"",
+   "evidence": "The 'Claude' tab is preselected. The board task's run request had provider=claude, and the card failed with \"'claude' not found: No such file or directory (os error 2)\". The orchestrator ran on codex, yet the task template in its prompt still said 'agent-provider: claude' ('Use agent-provider: codex to run a task with Codex'). So delegated tasks default to Claude too. That part was read from the prompt; no real model was run.",
+   "where": "src/wiki/plugins/tiddly-ai/board.tsx:232; src/wiki/plugins/tiddly-ai/orchestrator.ts:39",
+   "fix": "Start the board's provider from readOrchestratorProvider(wiki), and put that value in the orchestratorPrompt template ('agent-provider: <chosen>').",
+   "screenshot": "shots/ux-4-board-defaults-to-claude.png"
+  },
+  {
+   "angle": "ux",
+   "status": "UNCONFIRMED",
+   "title": "A running card has no Stop and does not show what the agent is doing",
+   "kind": "ux",
+   "severity": "medium",
+   "steps": "Add a task on the board. While it is in Running, look at the card, open its menu, then click its title. User is asked: \"How do I stop it, or see how far it is?\"",
+   "evidence": "The card has two buttons only: the title and 'Card actions'. The menu holds priority, labels, date, 'Move to Todo', 'Move to Needs input', 'Move to Done' and 'Archive'. There is no Stop and no 'Open chat'. The title opens the task note, which shows the brief, a date and '$:/tags/AgentTask', with no status, progress or link to the chat. The only Stop is in a task chat that the user has to find in the dock list.",
+   "where": "src/wiki/plugins/tiddly-ai/board.tsx:161 (TaskCardView), :337",
+   "fix": "On running cards add two bordered buttons, 'Open chat' (store.setOpen(task.chatId, true)) and 'Stop' (store.stop(task.chatId)).",
+   "screenshot": "shots/ux-4-running-card-no-stop.png"
+  },
+  {
+   "angle": "ux",
+   "status": "UNCONFIRMED",
+   "title": "With the dock minimised, nothing tells me the agent answered or asked me a question",
+   "kind": "ux",
+   "severity": "medium",
+   "steps": "Open the dock, send a message, click 'Minimise agents'. Let the stub finish with an options question. Look at the dock. User is asked: \"Has it finished? Is it waiting for me?\"",
+   "evidence": "The collapsed dock's whole text is 'AI Agents'. The spinner goes away and no badge, dot or 'needs input' appears, although the orchestrator is waiting on 'Which notes should I rewrite?'. The 'N needs input' badge counts board task cards only, not chat questions or new replies.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-dock.tsx:452-495",
+   "fix": "Track chats that settled while not visible and show a badge on the dock bar: '1 new reply', or '1 needs input' when the last reply holds an options block. Clear it when the chat is shown.",
+   "screenshot": "shots/ux-4-collapsed-dock-no-reply-cue.png"
+  },
+  {
+   "angle": "ux",
+   "status": "UNCONFIRMED",
+   "title": "The board has no title or close button, and stays under the note I open from it",
+   "kind": "ux",
+   "severity": "low",
+   "steps": "Open the agent board from the dock, then click a card's title. User is asked: \"Where am I, and how do I close this?\"",
+   "evidence": "The note opens above the board, and '1 open' becomes '2 open'. The board stays below with no heading, no close button and no '...' menu, because the title bar is filtered out for BoardView. The breadcrumb calls it 'Board', while the dock button says 'Open agent board' and Boards is a separate feature for note boards. Other app pages such as Inbox close themselves when a note is opened (per the touch map, not rerun here).",
+   "where": "src/wiki/template/tiddlers/$__core_ui_ViewTemplate_title.tid (match[$:/plugins/tiddly-ai/ui/BoardView] filter); src/wiki/template-src/tiddly-shell.tsx:194",
+   "fix": "Close the board view when navigating away from it, as the other views' th-navigating hooks do, and change the breadcrumb label 'Board' to 'Agent board'.",
+   "screenshot": "shots/ux-4-card-opens-above-board.png"
+  },
+  {
+   "angle": "ux",
+   "status": "UNCONFIRMED",
+   "title": "Skip posts '\u2026?: (no answer)' as if I typed it, and starts another turn",
+   "kind": "ux",
+   "severity": "low",
+   "steps": "Let the stub reply with one options question, then click 'Skip'. User is asked: \"Did Skip close the question or send something?\"",
+   "evidence": "A bubble in the user's name appears, 'Which notes should I rewrite?: (no answer)', and a new ai_run starts with that exact prompt.",
+   "where": "src/wiki/plugins/tiddly-ai/options.ts:69; src/wiki/plugins/tiddly-ai/options-card.tsx:54",
+   "fix": "Name the button 'Skip question'. Format a skipped answer without '?:', for example 'Skipped: Which notes should I rewrite?'.",
+   "screenshot": "shots/ux-4-skip-sends-no-answer.png"
+  },
+  {
+   "angle": "ux",
+   "status": "UNCONFIRMED",
+   "title": "'Thread (1)' on a finished card only repeats the result shown above it",
+   "kind": "ux",
+   "severity": "low",
+   "steps": "Add a task, let the stub answer with a few lines, then open 'Thread (1)' on the Done card. User is asked: \"What is in the thread that I have not read?\"",
+   "evidence": "The thread's single entry is the same text as the card's result, prefixed with the card's own title as author ('Plan the offsite: I wrote a draft plan\u2026'). It is also the only way found on the card to read the result with its line breaks.",
+   "where": "src/wiki/plugins/tiddly-ai/board.tsx:146-152, :213",
+   "fix": "When the only reply equals the card result, label the button 'Show full result' and drop the author. Keep 'Thread (N)' for two or more entries.",
+   "screenshot": "shots/ux-4-thread-repeats-result.png"
+  },
+  {
+   "angle": "ux",
+   "status": "UNCONFIRMED",
+   "title": "A task's due date reads '2026-12-20', unlike dates elsewhere in the app",
+   "kind": "ux",
+   "severity": "low",
+   "steps": "Card menu, set a due date, close the menu. User is asked to decode a machine date.",
+   "evidence": "The card shows 'Overdue 2026-12-20'. The note details on the same screen show 'Dec 26, 2026'.",
+   "where": "src/wiki/plugins/tiddly-ai/board.tsx:205",
+   "fix": "Format the date as 'Dec 20, 2026' (and 'Today'), parsing YYYY-MM-DD as a local date. Keep the stored value.",
+   "screenshot": "shots/ux-4-card-opens-above-board.png"
+  },
+  {
+   "angle": "ux",
+   "status": "UNCONFIRMED",
+   "title": "The AI Agents card says 'tiddlers'",
+   "kind": "ux",
+   "severity": "low",
+   "steps": "Settings, Plugins, read the AI Agents card. A newcomer is asked: \"What is a tiddler?\"",
+   "evidence": "The card reads 'AI actions on tiddlers, and the agent board when Boards is on too.' The house rule for user words is 'note', never 'tiddler'.",
+   "where": "src/lib/feature-flags.ts:14; src/wiki/plugins/registry.ts:25",
+   "fix": "Change 'AI actions on tiddlers' to 'AI actions on notes' in both places.",
+   "screenshot": "shots/ux-4-preview-says-tiddlers.png"
+  },
+  {
+   "angle": "design",
+   "status": "UNCONFIRMED",
+   "title": "Clicking the chat's settings button moves it away, and a second click on the same spot opens app Settings",
+   "kind": "ux",
+   "severity": "medium",
+   "steps": "1. Turn AI Agents on, window 1280x800, expand the dock. 2. Click the sliders button (Agent settings). 3. Without moving the mouse, click again to close the panel.",
+   "evidence": "The panel is inserted under the header of a bottom-anchored dock, so the button jumps up 95 px (y 372.8 to 277.9). The second click at the same point lands on 'AI providers\u2026', and the Settings dialog opens (measured: 1 dialog, AI tab). The screenshot shows the layout after the first click; the old button position is now on 'AI providers\u2026'.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-dock.tsx:491-537",
+   "fix": "Show these three controls in a shadcn Popover (side=\"top\", align=\"end\") triggered by the gear instead of inserting a block in the dock, so the header does not move.",
+   "screenshot": "shots/design-4-gear-jumps.png"
+  },
+  {
+   "angle": "design",
+   "status": "UNCONFIRMED",
+   "title": "The message box is faint: placeholder is hard to read, the field has no visible edge, and its focus ring is weak",
+   "kind": "design",
+   "severity": "medium",
+   "steps": "1. Light theme, expand the dock. 2. Look at the empty composer, then focus it.",
+   "evidence": "Measured in light: placeholder (ink at 50%, browser default) 3.16:1, under the 4.5:1 the tokens require; dark is 4.74:1. Field fill against the dock 1.05:1 (dark 1.02:1) with no border. The focus ring is the focus colour at 40%, about 1.8:1 by calculation from the tokens. The board's inputs use --color-muted for placeholders and have a 1px border.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-dock.tsx:315-318",
+   "fix": "Form: replace 'bg-muted/60 \u2026 focus-within:ring-ring/40' with 'border border-input bg-card focus-within:ring-2 focus-within:ring-ring'. Textarea: add 'placeholder:text-muted-foreground'.",
+   "screenshot": "shots/design-4-composer-light.png"
+  },
+  {
+   "angle": "design",
+   "status": "UNCONFIRMED",
+   "title": "A card dragged onto Running just snaps back, with no sign that the column takes no cards",
+   "kind": "ux",
+   "severity": "low",
+   "steps": "1. Open the agent board with a card in Needs input. 2. Drag it over the Running column. 3. Release.",
+   "evidence": "While over Running the column looks the same as at rest, there is no drop line, and the cursor is 'auto' (not grabbing or not-allowed). After release the card is still needs-input and nothing is said.",
+   "where": "src/wiki/plugins/tiddly-board/kanban.tsx:65-94 (Running is non-droppable, board.tsx COLUMNS)",
+   "fix": "While a card is dragged, give columns with droppable=false 'opacity-50' (pass dragged && !column.droppable) and set cursor: grabbing on the board, not-allowed over such a column.",
+   "screenshot": "shots/design-4-drag-running.png"
+  },
+  {
+   "angle": "design",
+   "status": "UNCONFIRMED",
+   "title": "A running task card looks exactly like a waiting one",
+   "kind": "design",
+   "severity": "low",
+   "steps": "1. Have one card with status running. 2. Open the agent board.",
+   "evidence": "0 spinners or status marks inside the running card. It has the same border, chips and brief as the others; only its column says it is working. The dock shows a spinner for the same task.",
+   "where": "src/wiki/plugins/tiddly-ai/board.tsx:161-190",
+   "fix": "In TaskCardView, when task.status === \"running\", put <Spinner aria-label=\"Working\" className=\"size-3 shrink-0 text-muted-foreground\"/> before the menu button, as in the dock's chat list.",
+   "screenshot": "shots/design-4-running-card-still.png"
+  },
+  {
+   "angle": "design",
+   "status": "UNCONFIRMED",
+   "title": "Due dates on cards read like 'Due 2026-12-26', and a task due today is not said to be due today",
+   "kind": "design",
+   "severity": "low",
+   "steps": "1. Give a task today's date and another a past date. 2. Open the agent board.",
+   "evidence": "Cards read 'Due 2026-12-26' (today) and 'Overdue 2026-01-05'. The project's date rule is 'Today, 1:07 PM' or 'Dec 23, 2026'.",
+   "where": "src/wiki/plugins/tiddly-ai/board.tsx:203-206",
+   "fix": "Show 'Due today' (text-foreground) when task.due === today(); otherwise format as 'Jan 5, 2026', giving 'Overdue Jan 5, 2026'.",
+   "screenshot": "shots/design-4-due-format.png"
+  },
+  {
+   "angle": "design",
+   "status": "UNCONFIRMED",
+   "title": "Filtering the board to nothing leaves four empty columns and no explanation",
+   "kind": "ux",
+   "severity": "low",
+   "steps": "1. Open a board with tasks. 2. Type 'zzz' in 'Filter by label'.",
+   "evidence": "All four columns show 0 and are blank. There is no 'no matches' text and no way to clear both filters at once, so it looks as if the tasks are gone.",
+   "where": "src/wiki/plugins/tiddly-ai/board.tsx:285-308",
+   "fix": "When allTasks.length > 0 and tasks.length === 0, show 'No tasks match these filters.' with a default Button 'Clear filters' above the columns.",
+   "screenshot": "shots/design-4-filter-empty.png"
+  },
+  {
+   "angle": "design",
+   "status": "UNCONFIRMED",
+   "title": "The board's Claude/Codex choice and priority filter do not say what they are or which is chosen to a screen reader, and have no hover state",
+   "kind": "ux",
+   "severity": "low",
+   "steps": "1. Open the agent board. 2. Hover 'High' in the filter row. 3. Inspect the Claude, Codex, All and High buttons.",
+   "evidence": "aria-pressed and aria-selected are null on all of them; the choice is shown only by colour and a 1.5px underline. Hover changes nothing (color rgb(101,98,122) and transparent background before and after). 'Claude  Codex' sits beside Add task with no label. This is the board's form and filter row, not the card menu.",
+   "where": "src/wiki/plugins/tiddly-ai/board.tsx:276-304; components/ui/tabs.tsx",
+   "fix": "Pass aria-pressed={active} on each TabsTrigger, add className 'hover:text-foreground', and wrap the groups in role=\"group\" with aria-label 'Agent for the new task' and 'Filter by priority', with a visible muted 'Agent' label before the first.",
+   "screenshot": "shots/design-4-filter-empty.png"
+  },
+  {
+   "angle": "design",
+   "status": "UNCONFIRMED",
+   "title": "While an AI action runs you cannot tell which one you chose",
+   "kind": "ux",
+   "severity": "low",
+   "steps": "1. Open a note's ... menu and click the AI actions icon. 2. Click 'Improve writing' (with a CLI stub that does not answer).",
+   "evidence": "All three actions drop to opacity 0.5 alike and a fourth row 'Working\u2026' is added, so the popover grows from 77 to 100 px. Nothing names the running action, and it has no role=status. (Its jump to the corner is already known.)",
+   "where": "src/wiki/plugins/tiddly-ai/actions-menu.tsx:45-62",
+   "fix": "Put the Spinner inside the running button and keep that button at opacity 1 (disabled:opacity-100 when running === action.id), with role=\"status\" text 'Improving\u2026', 'Summarizing\u2026' or 'Suggesting tags\u2026'. Remove the extra 'Working\u2026' row.",
+   "screenshot": "shots/design-4-action-busy.png"
+  },
+  {
+   "angle": "design",
+   "status": "UNCONFIRMED",
+   "title": "The tool list uses a green that is not Tiddly's, and it does not change in dark theme",
+   "kind": "design",
+   "severity": "low",
+   "steps": "1. Send a message and let the stub report a Read tool call. 2. Look at the dot in light and dark.",
+   "evidence": "The dot is Tailwind text-emerald-600 in both themes. The tokens give --color-success #2f7d5b (light) and #6cc79b (dark). The dot also reads as 'succeeded' while the call may still be running.",
+   "where": "src/wiki/plugins/tiddly-ai/agent-dock.tsx:278",
+   "fix": "Replace before:text-emerald-600 with before:text-muted-foreground (a neutral bullet).",
+   "screenshot": "shots/design-4-tool-dot.png"
+  },
+  {
+   "angle": "chaos",
+   "status": "UNCONFIRMED",
+   "title": "When the chat agent adds a card named like one of my notes, the note's text is replaced and no card appears",
+   "kind": "data_loss",
+   "severity": "high",
+   "steps": "1. Keep a note 'Plain note' with its own text and tag 'work'. 2. Ask the Orchestrator to track its work. 3. The stub agent calls mcp__tiddly__add_task {title:'Plain note', brief:'Tidy the plain note'} and ends its reply. 4. Open the note and the board. This is the agent tool path, not the board's 'Add task' form in the known report, so a fix in the form will not cover it.",
+   "evidence": "Disk before: the text was 'A plain wikitext note that links to [[List note]] and [[Tagged note]]...'. Disk after: the text is 'Tidy the plain note', with new fields agent-owner: Orchestrator and agent-status: todo, and tags still 'work'. The filter [tag[$:/tags/AgentTask]] returns [], so no card is on the board. The chat shows a green 'Added card Plain note' and nothing asked first.",
+   "where": "src/wiki/plugins/tiddly-ai/coordinator.ts:232",
+   "fix": "In applyTool add_task, return without writing when wiki.getTiddler(title) exists. Label the tool line 'Card not added: a note named <title> exists', and have the agent told the same.",
+   "screenshot": "shots/chaos-4-addtask-overwrites-note.png"
+  },
+  {
+   "angle": "chaos",
+   "status": "UNCONFIRMED",
+   "title": "A task marked 'Done' or 'cancelled' in its file is run again by an agent, and its old result is erased",
+   "kind": "data_loss",
+   "severity": "high",
+   "steps": "1. Put tiddlers/Old finished job.tid in the wiki with: title, tags: $:/tags/AgentTask, agent-status: Done, agent-result: Finished last week, and the brief 'Delete old drafts.' (an import, a sync or an agent can write this). Do the same with status 'cancelled' or 'completed'. 2. Let the app reload the folder. 3. Open the board.",
+   "evidence": "All three cards (Done, cancelled, completed) started a claude run with no click, with the prompt 'Delete old drafts.'. On disk the card changed to agent-status: running and agent-result: (empty). The board shows them under Running. Any status the app does not know is read as 'todo'.",
+   "where": "src/wiki/plugins/tiddly-ai/coordinator.ts:66-72, :179",
+   "fix": "Start a card only when the raw field is missing or exactly 'todo'. Show an unknown status under 'Needs input', and never clear agent-result for it.",
+   "screenshot": "shots/chaos-4-unknown-status-runs.png"
+  },
+  {
+   "angle": "chaos",
+   "status": "UNCONFIRMED",
+   "title": "With a note open in its own window, messages I typed to the Orchestrator vanish from the saved chat",
+   "kind": "data_loss",
+   "severity": "high",
+   "steps": "1. Open 'Plain note' in its own window and do not touch it. 2. A task card 'First job' appears (both windows run it). Let both finish. 3. In the main window send 'Remember: the budget is 500 euros.' and 'Remember: launch is on 14 March.' 4. A second card appears. Let the note window's run finish so that its report is the last one saved. 5. Close the note window and reload.",
+   "evidence": "History on disk before step 4 had 6 messages, including both 'Remember' exchanges. After step 4 it had 4: the two task reports and their replies. Both typed messages and their answers were gone from disk and from the dock after reload. The note window has no dock, so the user cannot see that it holds its own older copy. With the other finishing order, the main window's history survived. This is related to the known two-agents report, but the loss of the transcript is a separate effect. Run in the two-page test bed, with the folder reload done by calling syncFromServer.",
+   "where": "src/wiki/template-src/tiddly-shell.tsx:1844, :1865 (each window saves its whole in-memory transcript); src/wiki/plugins/tiddly-ai/orchestrator.ts:60",
+   "fix": "Do not create the agent store or coordinator in a note window: return early in watchAgentBoard when window.parent.__TIDDLY_NOTE__ is set. This also fixes the known double start.",
+   "screenshot": "shots/chaos-4-second-window-history-after.png"
+  },
+  {
+   "angle": "chaos",
+   "status": "UNCONFIRMED",
+   "title": "A task waits forever on a card that is already done if that card's title ends with ']'",
+   "kind": "broken",
+   "severity": "low",
+   "steps": "1. Create the card file 'Draft [v2]' (todo). 2. Create 'Publish report' with agent-needs: [[Draft [v2]]]. 3. Let 'Draft [v2]' finish. 4. Open the board. Also try two cards that need each other, or a card that needs itself.",
+   "evidence": "'Draft [v2]' is Done, and 'Publish report' stays in Todo with 'Waiting on Draft [v2, ]'. It never starts, because the list is split into 'Draft [v2' and ']'. Two cards that need each other, and a card that needs itself, also stay 'Waiting on ...' with no warning, and the card menu has no way to remove a dependency. A label typed as 'release]] blocker' is stored as '[[release]] blocker]]' and shows as two labels, 'release' and 'blocker]]'.",
+   "where": "src/wiki/plugins/shared-tags.ts:27",
+   "fix": "Use TiddlyWiki's list pattern with a lookahead, /(?:^|\\s)\\[\\[(.*?)\\]\\](?=\\s|$)|(\\S+)/g. For cycles, show 'These tasks wait on each other' and add 'Remove dependency' to the card menu.",
+   "screenshot": "shots/chaos-4-needs-bracket-title.png"
+  }
+ ],
+ "dropped": [
+  {
+   "title": "Task card vanishes or is corrupted after restart when the answer has a blank line",
+   "why": "Root cause is the known line-break field bug in known.md. It must be fixed before the board ships, since normal answers trigger it."
+  },
+  {
+   "title": "Summaries and task results are not in the note body or export",
+   "why": "Merged into the Summarize finding; task results in a field belong to the known line-break field work."
+  },
+  {
+   "title": "The plugin docs button opens a developer API page",
+   "why": "known.md already records that plugins have API pages rather than user guides and new users get little guidance."
+  },
+  {
+   "title": "Turning the preview on or off leaves the user guessing",
+   "why": "Wording preference; the Plugins card and AI tab behave as designed."
+  },
+  {
+   "title": "The board does not say what it is and 'Add task' starts work at once",
+   "why": "Starting on add is the intended design. The archive part is kept as its own finding."
+  },
+  {
+   "title": "Each chat open runs the CLI's --version on the main thread",
+   "why": "No delay or hang was measured."
+  },
+  {
+   "title": "Card titles become part of the system prompt",
+   "why": "Titles are quoted and no effect was shown; the untrusted-card path is covered by the auto-run finding."
+  },
+  {
+   "title": "Composer focus transition ignores reduced motion",
+   "why": "A 150 ms focus ring change is not motion; taste."
+  },
+  {
+   "title": "One running reply shows three spinners",
+   "why": "Taste: each spinner marks a different place (header, chat, reply)."
+  },
+  {
+   "title": "Status line wording and version number",
+   "why": "Merged into the first-open and error findings; the rest is taste."
+  },
+  {
+   "title": "The options card sits as a card inside a bubble",
+   "why": "Taste. Only the checkbox colour is kept."
+  },
+  {
+   "title": "Duplicates of the rerun, lost-chats, raw-options, needs-input, card-menu and status-recheck findings",
+   "why": "Merged into one entry each."
+  },
+  {
+   "title": "No 'New chat' button",
+   "why": "Intended: the orchestrator opens chats and is told not to ask users to do it. The API-key-only case is already listed."
+  },
+  {
+   "title": "Help page speaks of a model list the main chat lacks",
+   "why": "The sentence is true for a chat's Configure dialog; the underlying gap is already listed (nothing to use with only a key or Tiddly AI)."
+  },
+  {
+   "title": "Question card jumps between steps",
+   "why": "Visual polish: the card sizes to its content. No task fails."
+  },
+  {
+   "title": "A second click on Send stops the message",
+   "why": "Stop replacing Send in the same place is a common, deliberate chat pattern."
+  },
+  {
+   "title": "$0 spend limit shows a full bar",
+   "why": "Deliberate in code (share is 1 when the limit is 0): the limit is reached."
+  },
+  {
+   "title": "Board card titles are cut",
+   "why": "Single-line truncation is a layout choice; opening the card shows the full title."
+  },
+  {
+   "title": "Failed tasks sit under Done, marked by colour",
+   "why": "The column design is intended, and the error text and Retry button mark a failed card besides the colour."
+  },
+  {
+   "title": "Small board controls on a phone and Done off screen",
+   "why": "Layout taste on a horizontally scrolling board; only emulated, not tried on a phone."
+  },
+  {
+   "title": "AI Agents off, but $tw.tiddlyAi can still start claude",
+   "why": "Needs an approved plugin, which can already use every command (known)."
+  },
+  {
+   "title": "Tool token visible in the process list",
+   "why": "Already in known.md (release review, shared computer)."
+  },
+  {
+   "title": "Many finished cards slow every change",
+   "why": "The finder's own numbers show a small effect up to 1,000 cards; only at 10,000 does it matter. Card stalls are already listed."
+  },
+  {
+   "title": "Tech copy of 'Most of the agent's answer disappears'",
+   "why": "Duplicate, merged into the first finding."
+  },
+  {
+   "title": "Cannot replace only the key of a custom endpoint",
+   "why": "Merged with the key-erasing finding; same form and same fix."
+  },
+  {
+   "title": "Second 'Configure dialog has no Close button' report",
+   "why": "Duplicate, merged."
+  },
+  {
+   "title": "Long task name, link on board card, key-test error on a phone, similar task names (four reports)",
+   "why": "Merged into one long-text finding."
+  },
+  {
+   "title": "On a phone Clear is a tiny target",
+   "why": "Merged into the text-buttons finding."
+  },
+  {
+   "title": "Everything is called 'Orchestrator'",
+   "why": "Naming choice of the design; taste."
+  },
+  {
+   "title": "Enter while it is still answering does nothing",
+   "why": "Usual chat behaviour: the draft stays and the button shows Stop."
+  },
+  {
+   "title": "By keyboard the chat is far away and opening it does not focus the box",
+   "why": "Tab order follows page position and the dock is not a dialog; a preference. Lost focus after actions is already known."
+  },
+  {
+   "title": "The tool list shows file names, not note titles",
+   "why": "Readable as it is; a preference. The known tool-list item covers the list's real faults."
+  },
+  {
+   "title": "The Agent settings button looks the same when open",
+   "why": "The panel itself shows the state, and aria-pressed is set; styling preference."
+  },
+  {
+   "title": "The AI actions menu has tiny text and covers the note menu",
+   "why": "Small text is the known 10 px dock and menu scale; a popover over its parent menu is normal."
+  },
+  {
+   "title": "Nothing shows that chats can be dragged into another order",
+   "why": "Optional affordance for a minor extra; taste."
+  }
+ ],
+ "notes": [
+  {
+   "round": 1,
+   "angle": "ux",
+   "good": "Keyboard: the dock is reached by Tab (20 presses from the story) and opens with Enter; AI actions is reachable in the note menu with arrow keys and focus moves to Summarize; Enter sends and Shift+Enter is in the tooltip. Stop cancels the run and keeps the partial answer. The options card renders clearly. With no program the composer is disabled and says what to install. The collapsed dock and the board's first column fit at 390 px with no page-wide horizontal scroll. Settings > AI shows Sign in and 'Not set' states plainly. No page errors in the runs that completed.",
+   "unseen": "No real claude or codex program, provider API or hosted service: all ai_* commands were stubbed in the browser harness, so the Rust AI code paths were read, not run. The real tiddly.app build (web behaviour was reproduced with a stub). macOS WebKit, real phones, dark theme. Signed-in hosted states (spend bar, price table, Upgrade card), drag reorder of chats and cards, card menu priority, labels and due date, Codex output, and two wiki windows at once. Harness and scripts: /tmp/qa-kit/out/ai/ux1."
+  },
+  {
+   "round": 1,
+   "angle": "chaos",
+   "good": "With no CLI installed the dock says what to install and shows the error, and a task card goes to Failed with that message. Stop sends ai_cancel. The AI actions menu keeps 'Working...' and disabled buttons after it is closed and reopened, so one view cannot run two actions at once. Invalid JSON in the chat history does not crash. Task titles with brackets, quotes, other scripts and 300+ characters were saved to disk. With the preview off after a reload, the dock is gone and no runs start.",
+   "unseen": "Seen again and not filed, because the root cause is in known.md (line breaks in fields): a normal multi-line task result corrupts the card. After reload the card has left the board, its tags and brief merged into the text (shot /tmp/qa-kit/out/ai/shots/chaos-1-card-vanishes.png). The AI plugin writes agent-result this way itself, so the release depends on that fix.\n\nThe ai_* commands were a JavaScript fake inside the real shell and real Rust storage, because ai_run is not reachable over N-API. The real CLI spawning, stdout parsing, cancel and process cleanup on quit were not run. The HTTP path was run only for stream parsing, against a local stub.\n\nNot reached: two windows (read in code: each window that loads the shell would run its own coordinator), tiddly.app, hosted 'Tiddly AI' and usage or cost display, the own-key settings dialog and keychain, open_chat / send_message / needs-input flows, the plugin_* tools, keys in logs, phone and dark layouts, macOS WebKit. The stable plugins of map.md were not each rerun on AI-made notes. Only editor view, trash, sidebar tags and Inbox counts, drawings, PDF and history were observed.\n\nScripts are in /tmp/qa-kit/out/ai/chaos1/ (h.mjs, ai.mjs, t*.mjs, s*.mjs)."
+  },
+  {
+   "round": 1,
+   "angle": "design",
+   "good": "Dark theme: the board, card menu and dock read well, with no dark-only fault seen. With no claude program, the dock says what to install and disables the composer. Partial text is kept after Stop. The four board columns had no sideways overflow at 1280px with long titles and labels, and overdue and urgent stand out. Focus stays in the composer after sending, and header buttons show a focus ring. At 640x400 (the 200% zoom equivalent) the open dock and composer fit. Icons are lucide and match the other plugins.",
+   "unseen": "No real AI, CLI or provider call. ai_run, ai_cancel and the events were faked at the Tauri IPC layer in the page (/tmp/qa-kit/out/ai/design/lib.mjs), so Rust stream parsing, Codex output, HTTP providers, keys in logs and cost were not exercised. The CLI status checks ran in real Rust against stub programs. costUsd is returned but I saw it shown nowhere. Not tried: macOS/WebKit, real iOS or Android touch and keyboard, screen readers, tiddly.app web build, hosted plan with usage and prices, drag reordering of chats, card dragging, and layout shift timing. The scroll and Markdown findings have no dedicated screenshot: ignore their placeholder screenshot paths (the scroll one can be seen with /tmp/qa-kit/out/ai/design/a-long-top.png, which also shows the raw Markdown and the cut URL)."
+  },
+  {
+   "round": 1,
+   "angle": "tech",
+   "good": "No leak seen in 30 cycles of board, note and dock open/close: DOM stayed at 372 nodes and window and document listeners did not grow (four new keys stayed at 0). No bridge call in 20 s idle. With the plugin off, a change runs no plugin filter; only a change listener and a 60 s timer that returns at once remain. With the board closed, cost stays small up to 1,000 cards (26 ms per change). Answers render as plain React text, so HTML in an answer does not run. API keys are kept in the OS keychain and the status commands never return them; I found no line that logs a key. Scripts are in /tmp/qa-kit/out/ai/tech.",
+   "unseen": "The native Tauri window on macOS or Windows, and phones. No real claude or codex CLI and no provider: ai_* commands were stubbed in the browser bed, and only the HTTP, turns and loop files were run for real, against a local server. Not tried: two windows of one wiki (a note window loads the same bundle and may start the same card twice), Codex output parsing, the hosted plan screens, the Settings AI tab, PDF and Word export of AI text, dark theme, the Stop button's effect on child processes, and the size of the history file with very long answers. Edits lost while an AI action runs, and actions on drawings or PDFs, were left to the other sessions."
+  },
+  {
+   "round": 2,
+   "angle": "chaos",
+   "good": "Wild task titles (279 Cyrillic characters, 400 letters, quotes and brackets and slashes, 'CON', Hebrew with emoji) each wrote one file, the syncer did not stay dirty, and no page errors appeared. Stop, Delete, Clear and provider switch do send ai_cancel for the current run. The Orchestrator transcript came back after reload. Trash and Restore of a task note keeps the note itself.",
+   "unseen": "CLI and API calls were faked at the Tauri bridge, so the real Rust ai_run was not run. Read in code but not run, so not reported as findings: Stop kills only the direct child (an npm-installed codex shim may leave its native process running); app quit does not kill agent processes; a large prompt is written to stdin on the main thread before the reader starts. Timeouts were simulated with Playwright's clock, not by waiting. Not reached: two windows (a note window loads the coordinator too), turning the preview off and on, own-key and hosted tool loops, the web build, macOS/WebKit, phones, and most stable plugins against task cards beyond trash, history and the note view (no graph, calendar, dashboard, export or Zettelkasten runs)."
+  },
+  {
+   "round": 2,
+   "angle": "design",
+   "good": "Native dock buttons show a focus outline when tabbed to. Escape closes the card menu and returns focus to its button when nothing was edited. Long owner names and label badges wrap inside the card with no horizontal overflow. The board has no page-level horizontal overflow at 390px and its columns scroll. The drawing editor covers the dock, so the dock does not sit over the canvas. Skipping every question sends a clear '(no answer)' line for each. No console errors in the runs that completed.",
+   "unseen": "Not reached: the macOS WebKit app, a real phone, a screen reader, the real claude and codex programs and real provider APIs (all stubbed), tiddly.app, and hosted price tables with models. I did not re-measure animation curves or reduced motion beyond the card menu popover, which reports a 0s animation duration. The chat log has no aria-live or role=log (seen in code only, not tested with a screen reader). Line numbers are from /tmp/qa-kit/chaos-all/src."
+  },
+  {
+   "round": 2,
+   "angle": "tech",
+   "good": "No leak was found after 30 rounds of dock, AI actions menu, board and note: DOM stayed at 453 nodes, net window/document listeners at 19, wiki change listeners at 20. With the preview off no ai_* bridge call was made by itself. A streamed reply with a 200-message saved transcript took 8.5 ms per delta against 8.3 ms with none, with no long task (all 100 old replies are re-parsed on each delta, but it did not show in time). The saved orchestrator transcript is capped at 200 messages (175 KB with about 850-character messages). The docs page's board-column example works as written. A 290-character card title saved without error. Replies are rendered as plain text, so HTML or links in an answer cannot act (from code). Key status never returns the key. The publish builder leaves system tiddlers such as the chat transcript out (read in src/publish/site.ts, not run).",
+   "unseen": "No real AI call, account or key. Codex CLI was not available, so its argument parsing is from code only. The hostile-session-id chain was proven in two halves (the real React shell with a stubbed ai_run, then the real claude 2.1.358 with the argv order from claude_args), not through the Rust ai_run in one run. Not reached: macOS (WebKit), Windows, phones; own-key and hosted HTTP runs against a local stub server; orphaned CLI child processes after Stop or quitting the app; two windows on one wiki both starting the same card; Word and PDF export of cards."
+  },
+  {
+   "round": 2,
+   "angle": "ux",
+   "good": "Switching the preview off removes the dock. The AI actions entry can be reached by keyboard with arrow keys in the note menu, and focus enters its popover on Summarize. In the chat box, Enter sends and focus stays in the box. The dock's '1 needs input' badge survives a reload. The docs page's board-column example works as written: the 'Review' column appears. At 390 px the collapsed dock bar did not hide the last line of a long note, and the empty board's form wraps without clipping. Settings > AI confirms a saved key with a 'Saved' badge. Evidence scripts are in /tmp/qa-kit/out/ai/ux-2/ (d, e, g, h, j, l .mjs).",
+   "unseen": "No real claude, codex, provider or hosted service was called; all AI replies were stubs injected through ai-event, so real CLI timing and output were not seen. The 5-minute lease lapse was simulated by editing agent-lease. Not reached: macOS/WebKit, real phones, the tiddly.app build, dark theme, the Sign in and hosted model flows, Codex as Orchestrator, and the board and card menu with touch drag at 390 px."
+  },
+  {
+   "round": 3,
+   "angle": "ux",
+   "good": "AI actions work by keyboard: arrows reach 'AI actions' in the note menu, Enter focuses 'Summarize', Escape steps back one level at a time to 'more'. Board cards are reachable by Tab, each menu button names its card, and the menu offers 'Move to \u2026' as an alternative to dragging. Header buttons and Send in the dock are 44x44 px on a phone, and the dock stays on screen at 390 px. Choosing a 'Needs your input' item on a phone closes the dock so the note is visible. With the preview off the dock is gone. The board form's placeholders ('Task title', 'What should the agent do?') are plain.",
+   "unseen": "Native Tauri/WebKit app, real phones, real screen readers and the web build on tiddly.app. All ai_* commands were stubbed in the browser bed (no CLI or provider process was run). Sign in, hosted plan, usage and model prices: the test build has no Supabase config, so the sync panel cannot open and those states were not seen. Dark theme, 200% zoom, and switching the preview on or off through its own switch (already known) were not rechecked. Screenshots are cropped from the 2x test bed; scripts are in /tmp/qa-kit/out/ai/ux3."
+  },
+  {
+   "round": 3,
+   "angle": "chaos",
+   "good": "Typing in a task card's note while its agent finished kept both the typed text and the result, status and card fields on disk (s5). Card file names are cut to 200 bytes on a character boundary and get a counter on collision (read in code). The tool channel gives each run its own token and revokes it when the run ends (read in code). A note window shows no dock of its own.",
+   "unseen": "The native app (WebKit, real multi-window events, quit while an agent runs, the PATH of a Finder-launched app, Windows claude.cmd). Real claude or codex output: all runs were stubs that emitted events, not the Rust process spawn or parser. The own-key and hosted HTTP loop against a stub server (ai_run is not in the test bridge). Whether plugin tools from a still-running agent act on the newly opened wiki after a wiki switch (the token is bound to the window, not the wiki; read in code only). Whether Stop or quit leaves the CLI's child processes running. Two full windows or two synced devices on the desktop. Scripts are in /tmp/qa-kit/out/ai/chaos3."
+  },
+  {
+   "round": 3,
+   "angle": "design",
+   "good": "With stubbed programs and APIs, these held in Chromium. The dock sits under the full-screen drawing editor, so it does not cover the drawing tools. Keyboard focus is visible on the dock header, the chat rows and Clear. Long labels wrap inside board cards, and the model price table scrolls inside its own box on a phone. The Send tooltip does not stay stuck after sending. The wiki logged no page errors in any run.",
+   "unseen": "Not reached: the native Tauri/WebKit app on macOS (including whether the textarea auto-grows there), real touch and phones, and screen readers. The real keychain is not available here, so the key erase rests on the recorded UI call plus reading ai_keys.rs. I did not test the dock against the PDF viewer or confirm dialogs, or drag a file onto the dock. Dark theme and animation timing got no new pass beyond the earlier rounds. No screenshot shows the drag affordance finding, and the custom-endpoint erase has none because nothing changes on screen."
+  },
+  {
+   "round": 3,
+   "angle": "tech",
+   "good": "Measured with counts:\n- Plugin off: no ai_* command at start, and 100 edits ran no agent filter. Script time was 0.65 s, the same as with the plugin on and the dock closed (0.67 s).\n- Plugin on: no ai_* command at start while the dock is closed.\n- A 200-message transcript: DOM nodes went from 350 to 870 when the dock opened. 100 wiki edits took 0.62 s of script, no more than with it closed. 100 streamed deltas took 0.07 s with no long task. Each edit runs 4 agent filters.\n- No leak after 30 open and close cycles of the AI actions menu, the board and the dock: DOM nodes, JS listeners, window and document listeners and wiki change listeners were unchanged, and heap rose from 144 to 149 MB at most.",
+   "unseen": "- Auto mode blocked one check (reason: 'Create Unsafe Agents'). I tried to run the installed `claude` CLI with no network, an empty HOME and a permission-bypass flag, to see how it parses a hostile saved session id. I did not retry it in any form. The lead turned out to match the known item 'A wiki or imported file can run a command on the next AI chat message' and an earlier round's script, so I dropped it.\n- No real claude or codex run and no real provider API, so their behaviour is inferred from the app's parsers and stubs.\n- The Tauri ai_* commands themselves were not run: the UI runs used a stub for them.\n- Not reached: Windows, macOS/WebKit, phones, tiddly.app, app quit with a run active, main-thread blocking when a large prompt is written to the CLI's stdin, and Word and PDF export of agent-written notes.\n- Seen with the real HTTP code against a local stub and not listed, as the known 'failed answers look complete' item covers it: a custom endpoint that returns HTML, non-streamed JSON or a string `error` gives an empty answer with no error."
+  },
+  {
+   "round": 4,
+   "angle": "ux",
+   "good": "The board's column names (Todo, Running, Needs input, Done) and the form placeholders 'Task title' and 'What should the agent do?' read at a glance, and 'Add task' stays disabled without a title. A failed card is outlined in red, shows its error and offers Retry. The options card is clear and disables Submit until something is chosen. At 390 px the collapsed dock covered only a few pixels of the last line of a long note, and the AI settings price table scrolls sideways instead of pushing the dialog wider. The AI tab labels each key as 'Saved' or 'Not set'.",
+   "unseen": "Native Tauri/WebKit, real touch and screen readers were not tested. The tests ran in Chromium with stubbed ai_* commands, so no real CLI or provider output was seen. The 'Sign in' button in the AI tab did nothing visible in this build, but the build may have no Supabase config, so it is not reported. Not covered this round: the web build, dark theme, a full keyboard-only pass through AI actions and chat windows, hosted chats with the Upgrade banner, and the preview on/off switch (already covered in known items)."
+  },
+  {
+   "round": 4,
+   "angle": "design",
+   "good": "In the states checked (dock and board, light and dark), text contrast was 4.5:1 or better, apart from the light-theme composer placeholder and a disabled button. Dark theme sets color-scheme, so the date field and its icon are correct. The board fits at 1280x800, and at a 640x400 viewport (200% zoom) its columns scroll. The collapsed dock did not cover the last card of a long Done column. Overdue and Urgent use the danger token and are also written in words.",
+   "unseen": "macOS WebKit and the native app; real touch and phone drag; screen readers; hosted plan and own-key streaming views (no spend bar or price table seen in this round); the tiddly.app web build and docs site pages in a browser; reduced-motion runs (read in code only); real CLI or provider output (stubs and injected events only)."
+  },
+  {
+   "round": 4,
+   "angle": "chaos",
+   "good": "Very long task titles (235 ASCII characters and 347 bytes of accented and Japanese text) ran, saved card and reply files with shortened names, kept status and thread after reload, and did not block later saves. The core Edit button is hidden, so I found no way to overwrite a finished card from an open draft. Cards with brackets elsewhere in the title, such as 'Fix array[0]] bug', started normally.",
+   "unseen": "The claude and codex runs were a fake at the ai_* bridge, so the Rust process start, stdin writing and MCP tool channel did not run. Read in code only and not reported as findings: the tool-channel token is bound to the window label (src-tauri/src/tool_channel.rs), so a run started in one wiki may call plugin_write or plugin_disable on the wiki opened after a switch; this needs checking in the desktop app. Also not run: the native Tauri/WebKit app, two browser tabs on the web build, phones, own-key and hosted streaming against a stub server, preview off and on again, and a full pass of each stable plugin over task and chat data."
+  }
+ ],
+ "fixes": [],
+ "prs": []
+}
