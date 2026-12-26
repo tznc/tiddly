@@ -7,7 +7,7 @@ import { ANKI_DECK_PREFIX, AnkiReviewSession, useAnkiDecks } from "./anki-review
 import { formatInterval, SELECTED_DECK_STATE, type QueueItem } from "./deck";
 import { gradeCard, type SrsGrade } from "./srs-core";
 import { DeckBar } from "./deck-bar";
-import { inOtherNote, isReviewKey, pressedInReview, watchPointer } from "./review-keys";
+import { inOtherNote, isReviewKey, watchPresses } from "./review-keys";
 import { fieldsOf, listDecks, loadDueCards, saveReview, selectDeck, selectedDeckTitle } from "./wiki-cards";
 
 declare const window: Window &
@@ -97,10 +97,9 @@ export function ReviewPage({ navigate }: { navigate: (title: string) => void }):
     $tw.wiki.addEventListener("change", follow);
     return () => $tw.wiki.removeEventListener("change", follow);
   }, []);
-  useEffect(watchPointer, []);
+  useEffect(watchPresses, []);
   return (
-    // React events also come from portals, so presses in this view's dialogs and menus count.
-    <div className="flex flex-col gap-3" onPointerDownCapture={pressedInReview}>
+    <div className="flex flex-col gap-3">
       <DeckBar
         decks={decks}
         ankiDecks={ankiDecks}
