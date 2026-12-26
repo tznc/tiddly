@@ -9,12 +9,23 @@ import {
   RotateCwIcon,
   XIcon,
 } from "lucide-react";
-import { type FormEvent, type ReactElement, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type FormEvent,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
 import { TabsTrigger } from "../components/ui/tabs";
+import { useResizableWidth } from "../hooks/use-resizable-width";
 import { type BrowserState, closeBrowser, openBrowser } from "./browser-state";
 import { cropPng } from "./crop";
 import { type Asset, type FromPage, type PageMode, parsePageMessage, type ToPage } from "./messages";
@@ -51,8 +62,41 @@ const IconButton = ({ label, children, ...props }: { label: string; children: Re
 );
 type ButtonProps = Omit<React.ComponentProps<typeof Button>, "children">;
 
+const MIN_PAGE_WIDTH = 380;
+const MAX_NOTE_WIDTH = 900;
+
+/** Makes the notes a column beside the page. Returns the handle between the two. */
+const useNoteColumn = (pane: RefObject<Element | null>): ReactElement | null => {
+  const [max, setMax] = useState(MAX_NOTE_WIDTH);
+  const { width, handle } = useResizableWidth({
+    label: "Resize notes",
+    storageKey: "tiddly-browser-note-width",
+    initial: 360,
+    min: 280,
+    max,
+    edge: "left",
+    // In the margin of the notes: the page's own view would lie over it.
+    className: "left-full max-[1100px]:hidden",
+  });
+  useEffect(() => {
+    const row = pane.current?.closest(".tiddly-main");
+    if (!row || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setMax(Math.min(row.clientWidth - MIN_PAGE_WIDTH, MAX_NOTE_WIDTH)));
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [pane]);
+  useLayoutEffect(() => {
+    const row = pane.current?.closest<HTMLElement>(".tiddly-main");
+    row?.style.setProperty("--tiddly-note-width", `${width}px`);
+    return () => void row?.style.removeProperty("--tiddly-note-width");
+  }, [pane, width]);
+  return handle;
+};
+
 export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: Props): ReactElement => {
+  const pane = useRef<HTMLElement>(null);
   const place = useRef<HTMLDivElement>(null);
+  const noteHandle = useNoteColumn(pane);
   const [url, setUrl] = useState(state.href);
   /** Where our script last ran, or "" before it has. */
   const shownUrl = useRef("");
@@ -205,9 +249,10 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
 
   return (
     <section
+      ref={pane}
       aria-label="Web browser"
       data-view={view}
-      className="tiddly-browser flex h-full flex-col border-r border-border bg-background text-foreground"
+      className="tiddly-browser relative flex h-full flex-col border-r border-border bg-background text-foreground"
     >
       <header className="flex shrink-0 items-center gap-1 border-b border-border bg-card px-2 py-1">
         <IconButton label="Back" disabled={!isOpen} onClick={() => void bridge?.browser_go("back")}>
@@ -311,6 +356,7 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
           {status || (isOpen ? HINTS[mode] : "")}
         </p>
       </footer>
+      {noteHandle}
     </section>
   );
 };

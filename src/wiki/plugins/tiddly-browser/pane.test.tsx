@@ -121,6 +121,20 @@ describe("the native view", () => {
   });
 });
 
+it("gives the notes a thin column beside the page, of a width that can be changed", async () => {
+  openBrowser(PAGE);
+  const { container, unmount } = render(<div className="tiddly-main">{pane()}</div>);
+  const row = container.firstElementChild as HTMLElement;
+  const noteWidth = () => row.style.getPropertyValue("--tiddly-note-width");
+  expect(noteWidth()).toBe("360px");
+  screen.getByRole("separator", { name: "Resize notes" }).focus();
+  await userEvent.keyboard("{ArrowRight}");
+  expect(noteWidth()).toBe("344px");
+  unmount();
+  expect(noteWidth()).toBe("");
+  localStorage.clear();
+});
+
 describe("notes", () => {
   it("quotes a selection into a new note, opens it and marks the quote", async () => {
     openPage();

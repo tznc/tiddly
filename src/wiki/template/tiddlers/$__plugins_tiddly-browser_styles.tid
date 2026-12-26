@@ -2,11 +2,18 @@ title: $:/plugins/tiddly-browser/styles
 tags: $:/tags/Stylesheet
 type: text/css
 
-/* The page and the story river share the main area equally. */
+/* The page takes the room that the notes beside it leave. */
 .tiddly-browser-slot {
   flex: 1 1 0;
   min-width: 380px;
   height: 100%;
+}
+
+@media (min-width: 1101px) {
+  .tiddly-main:has(> .tiddly-browser-slot) > main {
+    flex: 0 1 var(--tiddly-note-width, 360px);
+    padding-inline: 16px;
+  }
 }
 
 .tiddly-browser-pane {

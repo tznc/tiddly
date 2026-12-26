@@ -126,6 +126,7 @@ import {
 } from "../../components/sidebar";
 import { openDetailsPanel } from "./details-panel";
 import { DetailsPanelFrame } from "./details-panel-frame";
+import { useResizableWidth } from "../plugins/hooks/use-resizable-width";
 import { focusNoteText } from "../plugins/lib/focus-note";
 import { createNote, listNoteTypes, NEW_NOTE_EVENT, type NoteType, type NoteTypeTw } from "../plugins/lib/note-types";
 import { DetailsPanelToggle, EdgeTab } from "./details-panel-toggle";
@@ -1506,6 +1507,14 @@ function Sidebar({
   const wiki = $tw.wiki;
   const trashed = trashedTitleSet(wiki);
   const showsReminders = hasView(REMINDERS_VIEW_TITLE) && remindersCount > 0;
+  const { width, isInitial, handle } = useResizableWidth({
+    label: "Resize sidebar",
+    storageKey: "tiddly-sidebar-width",
+    initial: 216,
+    min: 160,
+    max: 400,
+    edge: "right",
+  });
 
   const userTiddlers = wiki
     .filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]")
@@ -1515,7 +1524,10 @@ function Sidebar({
     : [];
 
   return (
-    <SidebarProvider className={cn("shrink-0", isCompact ? "w-0" : "w-(--sidebar-width)")}>
+    <SidebarProvider
+      className={cn("relative shrink-0", isCompact ? "w-0" : "w-(--sidebar-width)")}
+      style={isCompact || isInitial ? undefined : ({ "--sidebar-width": `${width}px` } as React.CSSProperties)}
+    >
       <SidebarDrawerListener />
       <ShadcnSidebar collapsible={isCompact ? "offcanvas" : "none"} className="border-r border-sidebar-border">
         <SidebarContent className="pt-1">
@@ -1697,6 +1709,7 @@ function Sidebar({
           </SidebarMenu>
         </SidebarFooter>
       </ShadcnSidebar>
+      {!isCompact && handle}
     </SidebarProvider>
   );
 }

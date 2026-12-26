@@ -26,6 +26,8 @@ The list beside the buttons sets the note that Tiddly adds to. It starts with a 
 
 Quotes in your notes are highlighted on the page. Delete the quote from the note to remove its highlight.
 
+To give the page more room, drag the edge between the page and your notes, or the edge of the sidebar. Double-click an edge to reset it. To hide the details panel, press **⌘\\** (**Ctrl+\\**). This device remembers the widths.
+
 On a phone, **Page** and **Note** change between the page and your note. On an upright tablet, the page is above the note.
 
 ## References

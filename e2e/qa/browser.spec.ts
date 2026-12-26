@@ -51,6 +51,18 @@ async function drag(from: [number, number], to: [number, number]): Promise<void>
 const click = async (x: number, y: number) =>
   xdo("mousemove", ...(await toScreenPoint(x, y)), "sleep", 0.1, "click", 1);
 
+async function dragHandleWithMouse(name: string, by: number): Promise<void> {
+  const handle = await ui().eval<{ x: number; y: number }>(
+    `const b = doc.querySelector('[role=separator][aria-label="${name}"]').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 };`,
+  );
+  const page = await ui().eval<{ x: number; y: number }>(
+    "const b = doc.querySelector('.tiddly-browser-page').getBoundingClientRect(); return { x: b.x, y: b.y };",
+  );
+  const [x, y] = [handle.x - page.x, handle.y - page.y];
+  await drag([x, y], [x + by, y]);
+}
+const widthOf = (css: string) => ui().eval<number>(`return doc.querySelector('${css}').offsetWidth;`);
+
 async function resize(width: number, height: number): Promise<void> {
   xdo("windowsize", windowId(), width, height);
   await expect.poll(() => app.page.evaluate<number>("window.innerWidth")).toBe(width);
@@ -84,6 +96,19 @@ test("opens a page from the sidebar, and quotes a selection into a new note", as
   await ui().click(button("Quote"));
   await expect.poll(() => note("Sea otters")).toMatch(/^<<<\nOtters hold[^\n]*\n\n\[ext\[Sea otters\|/);
   await captureScreen("browser-03-quote", ["The quote in its note, and highlighted on the page."], 1);
+});
+
+test("gives the page more room as the columns beside it are dragged", async () => {
+  const PAGE = ".tiddly-browser-page";
+  const [page, notes, sidebar] = [await widthOf(PAGE), await widthOf("main"), await widthOf("[data-slot=sidebar]")];
+  await dragHandleWithMouse("Resize sidebar", -40);
+  await expect.poll(() => widthOf("[data-slot=sidebar]")).toBe(sidebar - 40);
+  await dragHandleWithMouse("Resize notes", 50);
+  await expect.poll(() => widthOf("main")).toBe(notes - 50);
+  expect(await widthOf(PAGE)).toBe(page + 90);
+  await captureScreen("browser-04-columns", ["A wide page between a thin sidebar and thin notes."], 1);
+  await dragHandleWithMouse("Resize notes", -100);
+  await expect.poll(() => widthOf("main")).toBe(notes + 50);
 });
 
 test("adds a picture from the page", async () => {
