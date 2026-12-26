@@ -12,7 +12,7 @@ declare const require: (title: string) => unknown;
 declare const exports: Record<string, unknown>;
 
 import type { TwWidget, TwWidgetClass } from "../lib/tw-widget";
-import { browserDownload, type ExportDrawingOptions, exportDrawing } from "./drawing-export";
+import { browserDownload, type ExportDrawingOptions, exportDrawing, exportFailure } from "./drawing-export";
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { createDrawingSession } from "./drawing-session";
 import { takeKeyboard } from "./editor-keys";
@@ -135,7 +135,10 @@ const openEditor = (doc: Document, title: string): void => {
           },
           save: nativeSave(doc),
           download: browserDownload(doc),
-        }).catch((error: Error) => console.error("[tiddly-excalidraw] export failed:", error));
+        }).catch((error: unknown) => {
+          console.error("[tiddly-excalidraw] export failed:", error);
+          lib.showExportError(doc, exportFailure(format, error));
+        });
       },
       onOpenTiddler: (target) => {
         close();
