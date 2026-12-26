@@ -13,10 +13,12 @@ The owner asked this session to fix all high and medium findings of `results/kan
 | `claude/kanban-graph-card-links` | Markdown links and bracketed titles in the graph | `src-tauri/src/graph.rs`, link extraction only |
 | `claude/kanban-missing-note-hint` | "Missing tiddler" in plain words | one new language tiddler |
 | `claude/kanban-dashboard-board-tile` | a board in a dashboard tile is a board | a few lines of `tiddly-dashboard/index.ts` |
+| `claude/kanban-calendar-rename-links`, on `claude/collab-calendar-edit-merge` | links and cards follow a renamed event | one call in `tiddly-calendar/calendar.tsx` |
+
+`claude/kanban-graph-card-links` moves onto `claude/perf-graph` once that is pushed.
 
 ## Left to others
 
-- Renaming a calendar event leaves links to it dead: `calendar-2` (design-a) rewrites that save path.
-- New boards land in the Inbox: `inbox-no-app-notes` (Inbox and tags) changes that list.
+- New boards land in the Inbox: `inbox-no-app-notes` (Inbox and tags) changes that list, and has agreed to include it.
 - `link-relinker.ts` is not touched: `claude/fix-markdown-note-links` already follows titles with `( )`.
 - No notice of our own: `claude/decide-undo-notice`.
