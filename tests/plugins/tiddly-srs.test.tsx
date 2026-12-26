@@ -113,7 +113,6 @@ describe("flashcard review", () => {
       expect(iframeBody.querySelector(".tiddly-srs-answer .tiddly-cloze-answer")?.textContent).toBe("mitochondria"),
     );
     await user.keyboard("3");
-    // The line's other cloze card waits until the next day.
     await waitFor(() => expect(iframeBody.querySelector(".tiddly-srs-done")).not.toBeNull());
 
     await waitFor(async () => {
