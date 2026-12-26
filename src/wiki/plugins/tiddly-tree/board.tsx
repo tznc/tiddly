@@ -429,8 +429,9 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
 
   // The arrow keys move the selection, not the focus, so a screen reader hears the selected card from a live region.
   let announcement = "";
-  if (selected) {
-    const column = cardColumns[path.length - 1];
+  // A card in a `tree-parent` cycle, made by a change from outside, is in no column.
+  const column = cardColumns[path.length - 1];
+  if (column?.includes(selected)) {
     const count = childrenOf(nodes, selected).length;
     const text = $tw.wiki.getTiddlerText(selected, "") || "Empty card";
     announcement = `${text}, card ${column.indexOf(selected) + 1} of ${column.length}, ${count} child card${count === 1 ? "" : "s"}`;

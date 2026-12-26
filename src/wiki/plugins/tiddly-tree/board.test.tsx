@@ -139,6 +139,18 @@ describe("Board: every column shows every card", () => {
     expect(live?.textContent).toBe("");
   });
 
+  it("keeps the board, and announces nothing, when a change from outside puts the selected card in a cycle", async () => {
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
+    seedCard(store, "Root/Card 1a", "Alpha one", "Root/Card 1", 1000);
+    const view = render(<Board rootTitle="Root" />);
+    await userEvent.setup().click(screen.getByText("Alpha one"));
+    seedCard(store, "Root/Card 1", "Alpha", "Root/Card 1a", 1000);
+    view.rerender(<Board rootTitle="Root" />);
+    expect(screen.getByRole("group", { name: "Cards of Root" })).toBeTruthy();
+    expect(document.querySelector('[aria-live="polite"]')?.textContent).toBe("");
+  });
+
   it("moves up and down across groups, and left and right between parent and last visited child", async () => {
     const { user } = setup();
     await user.click(screen.getByText("Alpha two"));
@@ -970,7 +982,7 @@ describe("Board: typed text is safe", () => {
     await user.click(screen.getByText(/eggs/));
     await user.click(screen.getByRole("button", { name: "Move up" }));
     expect(card()).toMatchObject({ type: "text/x-markdown", text: "- eggs\n- flour" });
-    await user.dblClick(screen.getByText(/eggs/));
+    await user.dblClick(screen.getByText(/eggs/, { ignore: "[aria-live]" }));
     await user.keyboard("!");
     Object.assign(card() ?? {}, { text: "- milk" });
     await user.keyboard("{Escape}");
