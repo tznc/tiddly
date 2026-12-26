@@ -280,7 +280,7 @@ describe("flashcard review", () => {
     await user.click(await iframeQueries.findByRole("button", { name: "New deck" }));
     await user.type(await iframeQueries.findByLabelText("Deck name", { selector: "input" }), "Empty");
     await user.type(iframeQueries.getByLabelText("Filter", { selector: "input" }), "nothing{Enter}");
-    await user.click(await iframeQueries.findByRole("button", { name: /Empty/ }));
+    await user.click(await iframeQueries.findByRole("button", { name: /^Empty/ }));
     await iframeQueries.findByText("All caught up");
 
     tw.wiki.addTiddler({
