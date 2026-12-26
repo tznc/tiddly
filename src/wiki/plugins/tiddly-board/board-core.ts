@@ -360,7 +360,8 @@ export const addColumn = (source: BoardSource, name: string): string => {
 export const renameColumn = (source: BoardSource, key: string, name: string): string => {
   const title = oneLine(name);
   const column = findColumn(parseBoard(source), key);
-  if (!title || !column) return source.text;
+  // The shown name has lost the heading's markup, so writing it back unchanged would escape what was markup.
+  if (!title || !column || title === column.name) return source.text;
   const lines = linesOf(source);
   const syntax = syntaxOf(source);
   lines[column.start] = rewrite(

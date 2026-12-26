@@ -319,6 +319,13 @@ describe("a Markdown board as it is written", () => {
     expect(addColumn(wiki(""), name)).toBe(`! ${name}\n`);
   });
 
+  it("leaves a heading alone when its column is renamed to the name it shows", () => {
+    for (const source of [markdown("#  **Done** and [docs](#x) a\\_b\n"), wiki("!!  [[Project]] tasks\n")]) {
+      const [{ key, name }] = parseBoard(source).columns;
+      expect(renameColumn(source, key, name), source.type).toBe(source.text);
+    }
+  });
+
   it("reads cards in a list indented by up to 3 spaces, with deeper lines nested", () => {
     for (const pad of [" ", "  ", "   "]) {
       const source = markdown(`# A\n${pad}- [[x]]\n${pad}  - [[in x]]\n\n${pad}  more\n${pad}- [[y]]\n`);
