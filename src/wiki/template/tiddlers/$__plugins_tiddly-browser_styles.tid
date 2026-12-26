@@ -37,6 +37,49 @@ type: text/css
   }
 }
 
+/* With a PDF open too, the two panes go side by side above the notes. The canvas styles do the same for a canvas,
+   but their preview can be off. Not on a short screen, where the page has its switch. */
+@media (min-width: 769px) and (min-height: 501px) {
+  .tiddly-main:has(> .tiddly-browser-slot):has(> .tiddly-pdf-slot:not([hidden])):not(:has(> .tiddly-canvas-slot)) {
+    container: tiddly-browser / inline-size;
+    flex-flow: row wrap;
+  }
+
+  /* In a wrapping row, the notes would grow to the height of their text and not scroll. */
+  .tiddly-main:where(:has(> .tiddly-browser-slot):has(> .tiddly-pdf-slot:not([hidden])):not(:has(> .tiddly-canvas-slot))) > main {
+    height: 100%;
+  }
+}
+
+@container tiddly-browser (width < 1080px) {
+  .tiddly-main:has(> .tiddly-pdf-slot:not([hidden])) > .tiddly-browser-slot,
+  .tiddly-main:has(> .tiddly-browser-slot) > .tiddly-pdf-slot:not([hidden]) {
+    flex-grow: 1;
+    min-width: 0;
+    min-height: 0;
+    height: 50%;
+  }
+
+  .tiddly-main:has(> .tiddly-browser-slot):has(> .tiddly-pdf-slot:not([hidden])) > main {
+    flex-basis: 100%;
+    height: 50%;
+  }
+
+  /* The notes are below the panes, so there is no width to drag. */
+  .tiddly-main:has(> .tiddly-pdf-slot:not([hidden])) [aria-label="Resize notes"] {
+    display: none;
+  }
+}
+
+@container tiddly-browser (width < 720px) {
+  .tiddly-main:has(> .tiddly-pdf-slot:not([hidden])) > .tiddly-browser-slot,
+  .tiddly-main:has(> .tiddly-browser-slot) > .tiddly-pdf-slot:not([hidden]),
+  .tiddly-main:has(> .tiddly-browser-slot):has(> .tiddly-pdf-slot:not([hidden])) > main {
+    flex-basis: 100%;
+    height: calc(100% / 3);
+  }
+}
+
 /* Phones, also on their side: the page or the note, with a switch. */
 @media (max-width: 767px), (max-height: 500px) {
   .tiddly-browser-switch {
