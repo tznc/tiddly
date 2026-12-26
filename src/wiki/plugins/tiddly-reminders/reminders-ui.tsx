@@ -13,6 +13,7 @@ import {
 } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
+import { confirmInWiki } from "../lib/confirm";
 import { cn } from "../lib/utils";
 import {
   formatDoneSummary,
@@ -486,6 +487,20 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
     refresh();
   };
 
+  const handleDeleteCompleted = async () => {
+    const ids = groups.completed.map((reminder) => reminder.id);
+    const confirmed = await confirmInWiki({
+      title: `Delete ${ids.length} completed ${ids.length === 1 ? "reminder" : "reminders"}?`,
+      text: "You cannot get them back.",
+      action: "Delete reminders",
+    });
+    if (!confirmed) return;
+    // Read again: a reminder can be restored while the dialog is open.
+    const current = readStore();
+    writeStore(ids.reduce((next, id) => (next.items[id]?.done ? removeReminder(next, id) : next), current));
+    refresh();
+  };
+
   const handleSaveEdit = (text: string, schedule: ReminderSchedule) => {
     if (!editingReminder) return;
     writeStore(upsertReminder(readStore(), { ...editingReminder, text, schedule }));
@@ -614,6 +629,15 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
                 />
               ))}
             </Card>
+          )}
+          {showCompleted && (
+            <Button
+              type="button"
+              className="w-fit text-destructive hover:text-destructive"
+              onClick={handleDeleteCompleted}
+            >
+              Delete all completed
+            </Button>
           )}
         </div>
       )}
