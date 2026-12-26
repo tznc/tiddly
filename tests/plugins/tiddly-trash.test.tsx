@@ -313,6 +313,7 @@ describe("trash integration", () => {
       for (const body of ["first", "second"]) {
         add("Untitled", body);
         act('<$action-movetotrash $tiddler="Untitled"/>');
+        await new Promise((resolve) => setTimeout(resolve, 5));
       }
       await session.user.click(await session.iframeQueries.findByText("Trash", { selector: "button *" }));
       await waitFor(() => expect(session.iframeQueries.getAllByRole("button", { name: "Restore" }).length).toBe(2));
@@ -321,7 +322,7 @@ describe("trash integration", () => {
 
     it("restores each one without touching the other or a live note", async () => {
       const { iframeQueries, user, text, add } = await openWithTwoTrashed();
-      await user.click(iframeQueries.getAllByRole("button", { name: "Restore" })[1]);
+      await user.click(iframeQueries.getAllByRole("button", { name: "Restore" })[0]);
       expect(text("Untitled")).toBe("second");
       add("Untitled", "live");
       await user.click(await iframeQueries.findByRole("button", { name: "Restore" }));
