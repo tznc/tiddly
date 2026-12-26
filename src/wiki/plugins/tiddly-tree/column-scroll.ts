@@ -4,6 +4,8 @@ import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 const TOOLBAR_ROOM = 56;
 /** A 260px card plus the toolbar. A narrower board has no room on either side of a card. */
 export const MIN_BOARD_WIDTH = 320;
+/** What a column of toolbar buttons needs besides the buttons: 4 separators, the border and 4px off each edge. */
+const TOOLBAR_EXTRA = 30;
 const EDGE = 8;
 /** The selected card stays above this part of the column, so there is room for its children below. */
 const LOWEST_LINE = 0.6;
@@ -11,15 +13,37 @@ const LOWEST_LINE = 0.6;
 const PANE_MARGIN = 96;
 const MIN_HEIGHT = 320;
 
+/** True when the board has no room for a column of `buttons` beside a card, so the toolbar is a row below it. */
+export function toolbarGoesBelow(width: number, height: number, buttons: number, buttonSize: number): boolean {
+  return width < MIN_BOARD_WIDTH || height < buttons * buttonSize + TOOLBAR_EXTRA;
+}
+
+const topOf = (column: Element, element: Element) =>
+  element.getBoundingClientRect().top - column.getBoundingClientRect().top;
+
+/** Room that a move added above a column's cards, in px. */
+const roomAbove = (spacer: HTMLElement) => parseFloat(spacer.style.marginTop) || 0;
+
+/** How far below the top of its column a card shows. */
+export function cardTop(board: HTMLElement | null, title: string): number | undefined {
+  const card = [...(board?.querySelectorAll<HTMLElement>("[data-card]") ?? [])].find((el) => el.dataset.card === title);
+  const column = card?.closest("[data-column]");
+  return card && column ? topOf(column, card) : undefined;
+}
+
 /**
  * Scrolls every column so its card in `lineUp` is level with the selected card. The selected card's own column
- * moves only when the card is out of view.
+ * moves only when the card is out of view. With `keepTop`, the selected card instead stays that far down, so the
+ * toolbar stays under the pointer after a move.
  */
-export function alignColumns(board: HTMLElement, lineUp: readonly (string | undefined)[], selectedDepth: number): void {
+export function alignColumns(
+  board: HTMLElement,
+  lineUp: readonly (string | undefined)[],
+  selectedDepth: number,
+  keepTop?: number,
+): void {
   const behavior = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
   const columns = [...board.querySelectorAll<HTMLElement>("[data-column]")];
-  const topOf = (column: HTMLElement, element: Element) =>
-    element.getBoundingClientRect().top - column.getBoundingClientRect().top;
   const find = (column: HTMLElement, name: "card" | "group", title: string | undefined) =>
     [...column.querySelectorAll<HTMLElement>(`[data-${name}]`)].find((element) => element.dataset[name] === title);
 
@@ -35,8 +59,27 @@ export function alignColumns(board: HTMLElement, lineUp: readonly (string | unde
   }
 
   const top = topOf(own, selected);
-  const line = Math.min(Math.max(top, EDGE), own.clientHeight * LOWEST_LINE);
+  if (keepTop !== undefined) {
+    // At once, not smoothly: a second click can follow before an animation ends.
+    const to = own.scrollTop + top - keepTop;
+    own.scrollTop = to;
+    // A column at its start cannot scroll further up, so the rest becomes room above its cards.
+    const spacer = own.querySelector<HTMLElement>("[data-spacer]");
+    if (to < 0 && spacer) spacer.style.marginTop = `${roomAbove(spacer) - to}px`;
+  } else {
+    // Takes that room back, as far as nothing on screen moves.
+    for (const column of columns) {
+      const spacer = column.querySelector<HTMLElement>("[data-spacer]");
+      const from = column.scrollTop;
+      const back = spacer ? Math.min(roomAbove(spacer), from) : 0;
+      if (!spacer || !back) continue;
+      spacer.style.marginTop = `${roomAbove(spacer) - back}px`;
+      column.scrollTop = from - back;
+    }
+  }
+  const line = keepTop ?? Math.min(Math.max(top, EDGE), own.clientHeight * LOWEST_LINE);
   columns.forEach((column, depth) => {
+    if (column === own && keepTop !== undefined) return;
     const target =
       find(column, "card", lineUp[depth]) ??
       (depth === selectedDepth + 1 ? find(column, "group", lineUp[selectedDepth]) : undefined);

@@ -17,7 +17,7 @@ import { Button } from "../components/ui/button";
 import { confirmInWiki } from "../lib/confirm";
 import { TRASH_STORE_TITLE, TRASH_VIEW_TITLE, parseStore } from "../tiddly-trash/trash-core";
 import { CardToolbar } from "./card-toolbar";
-import { alignColumns, usePaneHeight } from "./column-scroll";
+import { alignColumns, cardTop, usePaneHeight } from "./column-scroll";
 import {
   TREE_ORDER_FIELD,
   TREE_PARENT_FIELD,
@@ -137,6 +137,10 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   // The card under the first press of a click or double-click. Closing an editor and selecting a card both move the
   // cards, so another card can be under the pointer by the release or the second click.
   const pressedCardRef = useRef<string | null>(null);
+  // Where a card was before a toolbar button moved it up or down.
+  const keepTopRef = useRef<number>();
+  // Counts those moves. Selecting the selected card again commits nothing, so the effect below would not run.
+  const [moves, setMoves] = useState(0);
 
   const nodes = loadNodes(rootTitle);
   // A card deleted elsewhere (or by another window) cannot stay selected.
@@ -153,10 +157,11 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   const position = selected ? `${path.join("\n")}\n${childrenOf(nodes, nodes[selected].parent).indexOf(selected)}` : "";
   useLayoutEffect(() => {
     for (const title of path) lastChildRef.current.set(nodes[title].parent, title);
-    if (container) alignColumns(container, lineUp, path.length - 1);
+    if (container) alignColumns(container, lineUp, path.length - 1, keepTopRef.current);
+    keepTopRef.current = undefined;
     // Runs when the selected card changes or moves, never while typing or when a sync changes other cards.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [container, height, position]);
+  }, [container, height, position, moves]);
 
   const focusBoard = (): void => {
     container?.focus();
@@ -267,6 +272,15 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     select(title);
   };
 
+  /** A move up or down keeps the card, and so the toolbar, in place: Delete must not slide under the pointer. */
+  const moveCard = (title: string, placement: Placement | null): void => {
+    if (placement) {
+      keepTopRef.current = cardTop(container, title);
+      setMoves((count) => count + 1);
+    }
+    placeCard(title, placement);
+  };
+
   const deleteCard = async (title: string): Promise<void> => {
     const count = descendantsOf(nodes, title).length;
     if (count > 0) {
@@ -300,8 +314,8 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     else if (action === "addAfter") addSiblingAfter(title);
     else if (action === "outdent") placeCard(title, computeOutdent(nodes, title));
     else if (action === "indent") placeCard(title, computeIndent(nodes, title));
-    else if (action === "moveUp") placeCard(title, computeMoveUp(nodes, title));
-    else if (action === "moveDown") placeCard(title, computeMoveDown(nodes, title));
+    else if (action === "moveUp") moveCard(title, computeMoveUp(nodes, title));
+    else if (action === "moveDown") moveCard(title, computeMoveDown(nodes, title));
     else void deleteCard(title);
   };
 
@@ -501,7 +515,10 @@ interface ColumnProps {
 function Column({ groups, selectedTitle, editingTitle, branch, handlersRef }: ColumnProps): ReactElement {
   // The spacers let any card, first or last, line up with the selected one.
   return (
-    <div data-column className="relative w-[260px] shrink-0 overflow-y-auto">
+    <div
+      data-column
+      className="relative w-[260px] shrink-0 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
       <div data-spacer aria-hidden className="h-[60%]" />
       <div className="flex flex-col gap-7">
         {groups.map(({ parent, cards }) => (

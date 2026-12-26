@@ -366,6 +366,56 @@ describe("Board: card toolbar", () => {
     expect(screen.getByRole("toolbar").getAttribute("aria-orientation")).toBe("horizontal");
   });
 
+  it("keeps a moved card, and so the buttons, where it was on the screen", async () => {
+    const scrolled = new WeakMap<Element, number>();
+    vi.spyOn(Element.prototype, "scrollTop", "get").mockImplementation(function (this: Element) {
+      return scrolled.get(this) ?? 200;
+    });
+    vi.spyOn(Element.prototype, "scrollTop", "set").mockImplementation(function (this: Element, top: number) {
+      scrolled.set(this, top);
+    });
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const column = this.closest("[data-column]");
+      if (!column || column === this) return new DOMRect(0, 0, 260, 600);
+      const index = [...column.querySelectorAll("[data-card]")].indexOf(this);
+      return new DOMRect(0, 300 + index * 50 - column.scrollTop, 260, 40);
+    });
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(600);
+    const store = installFakeWiki();
+    for (const n of [1, 2, 3]) seedCard(store, `Root/Card ${n}`, `Text ${n}`, "Root", n * 1000);
+    const view = render(<Board rootTitle="Root" />);
+    const user = userEvent.setup();
+    const top = () => screen.getByText("Text 3").closest("[data-card]")?.getBoundingClientRect().top;
+    await user.click(screen.getByText("Text 3"));
+    const before = top();
+    await user.click(action("Move up"));
+    const refreshAsTheWidgetDoes = () => view.rerender(<Board rootTitle="Root" />);
+    refreshAsTheWidgetDoes();
+    expect([...document.querySelectorAll("[data-card]")][1]?.textContent).toBe("Text 3");
+    expect(top()).toBe(before);
+    const restOnToolbarUntilTheBoardIsDrawnAgain = () => act(() => new Promise((resolve) => setTimeout(resolve, 250)));
+    await restOnToolbarUntilTheBoardIsDrawnAgain();
+    await user.click(action("Move up"));
+    refreshAsTheWidgetDoes();
+    expect([...document.querySelectorAll("[data-card]")][0]?.textContent).toBe("Text 3");
+    expect(top()).toBe(before);
+  });
+
+  it("is a row below the card on a short board, with a width that does not follow the room left", async () => {
+    const read = CSSStyleDeclaration.prototype.getPropertyValue;
+    const jsdomDoesNotInheritCustomProperties = vi.spyOn(CSSStyleDeclaration.prototype, "getPropertyValue");
+    jsdomDoesNotInheritCustomProperties.mockImplementation(function (this: CSSStyleDeclaration, name) {
+      return name === "--icon-button" ? "24px" : read.call(this, name);
+    });
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1000);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(200);
+    const { user } = setup();
+    await user.click(screen.getByText("Beta"));
+    const toolbar = screen.getByRole("toolbar", { name: "Card actions" });
+    expect(toolbar.getAttribute("aria-orientation")).toBe("horizontal");
+    expect(toolbar.className).not.toContain("--radix-popper-available");
+  });
+
   it("keeps the edit, the typed text and the cursor when an action moves the card", async () => {
     const { store, user } = setup();
     await user.dblClick(screen.getByText("Beta"));
