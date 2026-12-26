@@ -36,14 +36,30 @@ export const parseScene = (text: string): Scene => {
   };
 };
 
-/** Writes a scene in the `.excalidraw` file format, without deleted elements, session state or unused files. */
-export const serializeScene = (scene: Scene): string => {
-  const elements = scene.elements.filter((element) => !element.isDeleted);
-  const appState: Json = {};
+/** Element types Excalidraw loads. It drops any other, so a save carries those over from the file. */
+const ELEMENT_TYPES = new Set(
+  "selection rectangle diamond ellipse text arrow line freedraw image frame magicframe iframe embeddable".split(" "),
+);
+
+/**
+ * Writes a scene in the `.excalidraw` file format, without deleted elements, session state or unused files.
+ * `previous` is the text it replaces: keys and element types that this editor does not know stay.
+ */
+export const serializeScene = (scene: Scene, previous = ""): string => {
+  const parsed = parseJson(previous);
+  const kept = isObject(parsed) ? parsed : {};
+  const unknown = parseScene(previous).elements.filter((element) => !ELEMENT_TYPES.has(String(element.type)));
+  const live = scene.elements.filter((element) => !element.isDeleted);
+  const elements = [...live, ...unknown.filter((old) => !scene.elements.some((element) => element.id === old.id))];
+  const appState: Json = isObject(kept.appState) ? { ...kept.appState } : {};
   for (const key of PERSISTED_APP_STATE) if (key in scene.appState) appState[key] = scene.appState[key];
   const usedFiles = new Set(elements.map((element) => element.fileId).filter(Boolean));
   const files = Object.fromEntries(Object.entries(scene.files).filter(([id]) => usedFiles.has(id)));
-  return JSON.stringify({ type: "excalidraw", version: 2, source: "tiddly", elements, appState, files }, null, 2);
+  return JSON.stringify(
+    { ...kept, type: "excalidraw", version: 2, source: "tiddly", elements, appState, files },
+    null,
+    2,
+  );
 };
 
 /** `#Title` element links point at tiddlers; anything else is an external link. */
@@ -62,6 +78,14 @@ export const titleToLink = (title: string): string => `#${encodeURIComponent(tit
 export const newDrawingTitle = (exists: (title: string) => boolean): string => {
   let title = "Drawing";
   for (let n = 2; exists(title); n++) title = `Drawing ${n}`;
+  return title;
+};
+
+/** The title for the user's own version of a drawing that changed elsewhere while open. */
+export const copyTitle = (from: string, exists: (title: string) => boolean): string => {
+  const base = `${from.replace(/ \(your copy(?: \d+)?\)$/, "")} (your copy`;
+  let title = `${base})`;
+  for (let n = 2; exists(title); n++) title = `${base} ${n})`;
   return title;
 };
 
@@ -86,7 +110,7 @@ export const resolveSource = (
 ): { text: string; follows: boolean } => {
   if (attrText === undefined) return { text: liveText ?? "", follows: liveText !== null };
   const nowFollows = follows ?? (liveText !== null && attrText === liveText);
-  return nowFollows && liveText !== null ? { text: liveText, follows: true } : { text: attrText, follows: false };
+  return { text: nowFollows && liveText !== null ? liveText : attrText, follows: nowFollows };
 };
 
 /**

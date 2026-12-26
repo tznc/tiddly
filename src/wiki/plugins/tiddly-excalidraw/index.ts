@@ -32,6 +32,7 @@ interface TwWiki {
   addTiddler(tiddler: unknown): void;
   addEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
   removeEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
+  getCreationFields(): Record<string, unknown>;
   getModificationFields(): Record<string, unknown>;
 }
 
@@ -42,8 +43,9 @@ const SAVE_DELAY_MS = 800;
 const loadLib = () => require(LIB_TITLE) as typeof EditorLib;
 const isDark = (doc: Document) => doc.documentElement.classList.contains("dark");
 
-const writeText = (title: string, text: string) =>
-  $tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(title), { title, text }, $tw.wiki.getModificationFields()));
+// A drawing that was deleted while open, or a copy of one, is made again from its fields.
+const writeDrawing = (fields: Record<string, unknown>) =>
+  $tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getCreationFields(), fields, $tw.wiki.getModificationFields()));
 
 // The overlay outlives the widget: each autosave re-renders the transclusion that owns it.
 const navigateFromOverlay = (title: string) => {
@@ -77,49 +79,59 @@ const openEditor = (doc: Document, title: string): void => {
   overlay.className = "tiddly-excalidraw-overlay";
   doc.body.appendChild(overlay);
   const session = createDrawingSession({
-    read: () => $tw.wiki.getTiddlerText(title, ""),
-    write: (text) => writeText(title, text),
+    title,
+    read: (name) => $tw.wiki.getTiddler(name)?.fields,
+    write: writeDrawing,
+    load: (text) => {
+      unmount();
+      unmount = mount(text);
+    },
+    onCopy: (from, copy) => loadLib().showCopyNotice(doc, from, copy),
     delayMs: SAVE_DELAY_MS,
   });
   window.addEventListener(SAVE_NOW_EVENT, session.flush);
+  $tw.wiki.addEventListener("change", session.sync);
   const close = () => {
     window.removeEventListener(SAVE_NOW_EVENT, session.flush);
     session.flush();
+    $tw.wiki.removeEventListener("change", session.sync);
     unmount();
     overlay.remove();
     closeOpenEditor = null;
   };
-  const unmount = loadLib().mountEditor(overlay, {
-    scene: parseScene($tw.wiki.getTiddlerText(title, "")),
-    dark: isDark(doc),
-    libraryItems: parseLibrary($tw.wiki.getTiddlerText(LIBRARY_TITLE, "")),
-    onChange: session.change,
-    onLibraryChange: (items) => {
-      const text = serializeLibrary(items);
-      if (text !== $tw.wiki.getTiddlerText(LIBRARY_TITLE, "")) {
-        $tw.wiki.addTiddler(new $tw.Tiddler({ title: LIBRARY_TITLE, type: "application/json", text }));
-      }
-    },
-    onExport: (format, scene) => {
-      const lib = loadLib();
-      void exportDrawing({
-        title,
-        format,
-        scene,
-        renderers: {
-          png: (current) => lib.renderPng(current, false),
-          svg: async (current) => (await lib.renderSvg(current, false)).outerHTML,
-        },
-        save: nativeSave(doc),
-        download: browserDownload(doc),
-      }).catch((error: Error) => console.error("[tiddly-excalidraw] export failed:", error));
-    },
-    onOpenTiddler: (target) => {
-      close();
-      navigateFromOverlay(target);
-    },
-    onClose: close,
-  });
+  const mount = (text: string) =>
+    loadLib().mountEditor(overlay, {
+      scene: parseScene(text),
+      dark: isDark(doc),
+      libraryItems: parseLibrary($tw.wiki.getTiddlerText(LIBRARY_TITLE, "")),
+      onChange: session.change,
+      onLibraryChange: (items) => {
+        const text = serializeLibrary(items);
+        if (text !== $tw.wiki.getTiddlerText(LIBRARY_TITLE, "")) {
+          $tw.wiki.addTiddler(new $tw.Tiddler({ title: LIBRARY_TITLE, type: "application/json", text }));
+        }
+      },
+      onExport: (format, scene) => {
+        const lib = loadLib();
+        void exportDrawing({
+          title: session.title(),
+          format,
+          scene,
+          renderers: {
+            png: (current) => lib.renderPng(current, false),
+            svg: async (current) => (await lib.renderSvg(current, false)).outerHTML,
+          },
+          save: nativeSave(doc),
+          download: browserDownload(doc),
+        }).catch((error: Error) => console.error("[tiddly-excalidraw] export failed:", error));
+      },
+      onOpenTiddler: (target) => {
+        close();
+        navigateFromOverlay(target);
+      },
+      onClose: close,
+    });
+  let unmount = mount($tw.wiki.getTiddlerText(title, ""));
   closeOpenEditor = close;
 };
 
@@ -156,7 +168,7 @@ class ExcalidrawWidget extends BaseWidget {
 
   /** Only a drawing tiddler's own text is editable; other transclusions are preview-only. */
   private editable(): boolean {
-    return this.follows === true;
+    return this.follows === true && $tw.wiki.getTiddler(this.title)?.fields.type === EXCALIDRAW_TYPE;
   }
 
   render(parent: Element, nextSibling: Element | null): void {

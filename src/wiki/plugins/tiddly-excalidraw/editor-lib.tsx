@@ -11,6 +11,8 @@ import excalidrawCss from "tiddly-excalidraw-css";
 import { useCloseButton } from "./drawing-close";
 import { type LibraryItem, linkToTitle, type Scene } from "./excalidraw-core";
 
+export { showCopyNotice } from "./copy-notice";
+
 const STYLE_ID = "tiddly-excalidraw-css";
 
 const injectCss = (doc: Document): void => {

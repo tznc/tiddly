@@ -139,6 +139,11 @@ describe("resolveSource", () => {
     expect(resolveSource("v1", "v2", first.follows)).toEqual({ text: "v2", follows: true });
   });
 
+  it("follows a deleted drawing again when it comes back", () => {
+    const gone = resolveSource("old", null, true);
+    expect(resolveSource("old", "new", gone.follows)).toEqual({ text: "new", follows: true });
+  });
+
   it("shows the given text, read-only, when the current tiddler is not that drawing", () => {
     expect(resolveSource("other", null, undefined)).toEqual({ text: "other", follows: false });
     expect(resolveSource("other", "host drawing", undefined)).toEqual({ text: "other", follows: false });
@@ -163,5 +168,25 @@ describe("searchableText", () => {
   it("leaves other tiddlers' text as it is", () => {
     expect(searchableText({ type: "text/x-markdown", text: "rectangle notes" })).toBe("rectangle notes");
     expect(searchableText({})).toBe("");
+  });
+});
+
+describe("serializeScene over a stored drawing", () => {
+  const stored = JSON.stringify({
+    elements: [
+      { id: "u", type: "hexagon" },
+      { id: "r", type: "rectangle" },
+    ],
+    appState: { gridStep: 10, viewBackgroundColor: "#000000" },
+    other: "kept",
+  });
+
+  it("keeps unknown keys and element types, and not the elements the user removed", () => {
+    const scene = { elements: [], appState: { viewBackgroundColor: "#ffffff" }, files: {} };
+    expect(JSON.parse(serializeScene(scene, stored))).toMatchObject({
+      other: "kept",
+      appState: { gridStep: 10, viewBackgroundColor: "#ffffff" },
+      elements: [{ id: "u", type: "hexagon" }],
+    });
   });
 });
