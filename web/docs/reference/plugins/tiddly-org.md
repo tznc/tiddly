@@ -41,6 +41,10 @@ On a disposable task with no priority, four clicks return the field to its origi
 
 `tiddly-org-agenda` and `tiddly-org-today` mount the agenda and Today card. The `text/x-org` parser and `org-source-editor` handle Org documents. See [Org macros](./tiddly-org-macros.md) for substitutions. Review executable source blocks before granting execution access.
 
+## Creation date of `.org` files
+
+A note's creation date comes from `#+DATE:` or a `:CREATED:` property. A file with neither shows its modification time. Your first edit in Tiddly adds a `#+DATE:` line with that time, in UTC, so later edits do not move the note. Opening a file or syncing a note adds nothing.
+
 ## Coordinate with outlines
 
 For an item with `outline-parent` or an existing `outline-done` field, a task state change also updates the outline completion flag. Test a nonrepeating item in [Bullets](./tiddly-bullets.md) by switching to DONE and back to TODO. Check both the checkbox and the `todo` field.

@@ -28,6 +28,14 @@ fn read(path: &Path) -> String {
     fs::read_to_string(path).unwrap()
 }
 
+/// The file without the `#+DATE` line that a first edit adds.
+fn read_dated(path: &Path) -> String {
+    let text = read(path);
+    let start = text.to_uppercase().find("#+DATE: [").expect("a date line");
+    let end = start + text[start..].find('\n').unwrap() + 1;
+    format!("{}{}", &text[..start], &text[end..])
+}
+
 fn with(mut fields: TwFields, pairs: &[(&str, &str)]) -> TwFields {
     for (name, value) in pairs {
         fields.insert(name.to_string(), value.to_string());
@@ -161,7 +169,7 @@ fn new_org_tiddlers_become_org_files() {
     ]);
     store.save_tiddler("Fresh", fields).unwrap();
     assert_eq!(
-        read(&dir.join("Fresh.org")),
+        read_dated(&dir.join("Fresh.org")),
         "#+TITLE: Fresh\n#+FILETAGS: :a:b:\n* TODO x\n"
     );
     store.reload_from_disk().unwrap();
@@ -312,7 +320,7 @@ fn a_save_that_patches_the_file_returns_it_and_a_later_undo_of_the_patch_is_an_e
 #[test]
 fn the_window_s_creator_and_modifier_stay_out_of_the_file() {
     let temp = tempdir().unwrap();
-    let body = "#+TITLE: Minutes\n";
+    let body = "#+TITLE: Minutes\n#+DATE: 2026-03-14\n";
     let (mut store, dir) = wiki(&temp, &[("Minutes.org", body)]);
     let text = format!("{body}x\n");
     let fields = store.get_tiddler("Minutes").unwrap();
@@ -341,7 +349,7 @@ fn removing_the_last_tag_of_a_denote_note_keeps_it_removed() {
         let mut fields = store.get_tiddler("weekly review").unwrap();
         fields.remove("tags");
         store.save_tiddler("weekly review", fields).unwrap();
-        assert_eq!(read(&dir.join(name)), expected);
+        assert_eq!(read_dated(&dir.join(name)), expected);
         store.reload_from_disk().unwrap();
         assert_eq!(field(&store, "weekly review", "tags"), None);
     }
@@ -366,7 +374,7 @@ fn a_byte_order_mark_stays_first_and_hides_nothing() {
         .save_tiddler("Windows plan", with(fields, &[("category", "x")]))
         .unwrap();
     assert_eq!(
-        read(&dir.join("bom.org")),
+        read_dated(&dir.join("bom.org")),
         text.replace(":END:", ":CATEGORY: x\n:END:")
     );
 
@@ -376,7 +384,7 @@ fn a_byte_order_mark_stays_first_and_hides_nothing() {
         .save_tiddler("plain", with(fields, &[("tags", "a"), ("category", "x")]))
         .unwrap();
     assert_eq!(
-        read(&dir.join("plain.org")),
+        read_dated(&dir.join("plain.org")),
         "\u{feff}:PROPERTIES:\n:CATEGORY: x\n:END:\n#+FILETAGS: :a:\nBody.\n"
     );
 
@@ -395,7 +403,7 @@ fn a_field_name_with_a_space_survives_a_reload() {
         .save_tiddler("Task", with(fields, &[("due date", "friday")]))
         .unwrap();
     assert_eq!(
-        read(&dir.join("Task.org")),
+        read_dated(&dir.join("Task.org")),
         ":PROPERTIES:\n:DUE%20DATE: friday\n:END:\nBody.\n"
     );
     store.reload_from_disk().unwrap();
@@ -404,7 +412,10 @@ fn a_field_name_with_a_space_survives_a_reload() {
     let mut fields = store.get_tiddler("Task").unwrap();
     fields.remove("due date");
     store.save_tiddler("Task", fields).unwrap();
-    assert_eq!(read(&dir.join("Task.org")), ":PROPERTIES:\n:END:\nBody.\n");
+    assert_eq!(
+        read_dated(&dir.join("Task.org")),
+        ":PROPERTIES:\n:END:\nBody.\n"
+    );
 }
 
 #[test]
@@ -420,10 +431,77 @@ fn settings_inside_a_block_are_only_text() {
         .save_tiddler("Howto", with(fields, &[("tags", "work")]))
         .unwrap();
     assert_eq!(
-        read(&dir.join("Howto.org")),
+        read_dated(&dir.join("Howto.org")),
         format!("#+FILETAGS: :work:\n{text}")
     );
     // A block that never ends is plain text, as in Org.
     let open = super::super::parse("#+BEGIN_EXAMPLE\n#+TITLE: Real\n* H\n#+END_EXAMPLE\n");
     assert_eq!(open.keyword("title").unwrap().value, "Real");
+}
+
+#[test]
+fn the_creation_date_of_an_undated_file_is_written_before_the_first_edit() {
+    let temp = tempdir().unwrap();
+    let text = "#+title: Walk\n#+filetags: :out:\n\n#+RESULTS:\n: a heron\n";
+    let (mut store, dir) = wiki(&temp, &[("diary.org", text)]);
+    let path = dir.join("diary.org");
+    let march = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_773_482_400);
+    let file = fs::File::options().write(true).open(&path).unwrap();
+    file.set_modified(march).unwrap();
+    store.reload_from_disk().unwrap();
+
+    let fields = store.get_tiddler("Walk").unwrap();
+    store.save_tiddler("Walk", fields.clone()).unwrap();
+    assert_eq!(read(&path), text, "nothing changed, nothing is written");
+
+    let edited = format!("{text}Twice.\n");
+    store
+        .save_tiddler("Walk", with(fields, &[("text", &edited)]))
+        .unwrap();
+    let dated = edited.replacen('\n', "\n#+date: [2026-03-14 Sat 10:00]\n", 1);
+    assert_eq!(read(&path), dated);
+    store.reload_from_disk().unwrap();
+    assert_eq!(
+        field(&store, "Walk", "created").as_deref(),
+        Some("20260314100000000")
+    );
+}
+
+#[test]
+fn a_file_that_states_a_date_gets_no_other() {
+    let temp = tempdir().unwrap();
+    for text in [
+        "#+DATE: spring\nBody.\n",
+        ":PROPERTIES:\n:CREATED: [2026-03-14]\n:END:\nBody.\n",
+    ] {
+        let (mut store, dir) = wiki(&temp, &[("Note.org", text)]);
+        let fields = store.get_tiddler("Note").unwrap();
+        let edited = format!("{text}More.\n");
+        store
+            .save_tiddler("Note", with(fields, &[("text", &edited)]))
+            .unwrap();
+        assert_eq!(read(&dir.join("Note.org")), edited);
+    }
+}
+
+#[test]
+fn a_heading_update_dates_the_file_and_returns_the_moved_heading() {
+    let temp = tempdir().unwrap();
+    let text = "* TODO Pack\n";
+    let (mut store, dir) = wiki(&temp, &[("Trip.org", text)]);
+    let created = field(&store, "Trip", "created").unwrap();
+    let item = store
+        .org_item_update(&super::super::OrgItemUpdate {
+            file: "Trip".into(),
+            heading: "Pack".into(),
+            priority: Some("A".into()),
+            now: "2026-12-26T10:00".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    let saved = read(&dir.join("Trip.org"));
+    assert!(saved.starts_with("#+DATE: ["), "{saved}");
+    assert_eq!(item.start, saved.find('*').unwrap());
+    let now = field(&store, "Trip", "created").unwrap();
+    assert_eq!(now[..12], created[..12]);
 }

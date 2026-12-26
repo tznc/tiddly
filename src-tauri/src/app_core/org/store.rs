@@ -9,9 +9,9 @@ use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDateTime, Utc};
 
-use super::{parse, set_file_property, set_keyword, Timestamp};
+use super::{add_date, parse, set_file_property, set_keyword, Timestamp};
 use crate::app_core::{
     markdown::write_atomic, obsidian::parse_tw_tags_field, AppResult, WikiStore,
 };
@@ -103,6 +103,30 @@ fn tw_time_of(time: SystemTime) -> String {
     DateTime::<Utc>::from(time)
         .format("%Y%m%d%H%M%S%3f")
         .to_string()
+}
+
+/// Whether the file says when it was created, in a form Tiddly reads or not.
+fn states_date(text: &str) -> bool {
+    let doc = parse(text);
+    doc.keyword("date").is_some()
+        || doc
+            .drawer
+            .is_some_and(|drawer| drawer.get("created").is_some())
+}
+
+/// `text` with the `created` field as a `#+DATE` line, in UTC as [`derive_fields`] reads it.
+/// Without the line `created` is the file's modification time, which every edit moves.
+fn keep_created(text: String, created: Option<&String>) -> String {
+    let edit = created
+        .and_then(|created| NaiveDateTime::parse_from_str(created.get(..12)?, "%Y%m%d%H%M").ok())
+        .and_then(|at| {
+            let date = at.format("[%Y-%m-%d %a %H:%M]").to_string();
+            add_date(&text, &parse(&text), &date)
+        });
+    match edit {
+        Some(edit) => edit.apply(&text),
+        None => text,
+    }
 }
 
 /// Title and keywords from a denote file name, `20220610T043241--title-words__kw1_kw2`.
@@ -302,12 +326,14 @@ impl WikiStore {
     /// text as is; field edits patch their lines. When the file changed on disk since it was
     /// read, field patches are re-applied to the new contents, unless the same field (or the
     /// body) changed on both sides: then Tiddly's version goes to `<name>.conflict-<time>.org`
-    /// and the file on disk wins.
+    /// and the file on disk wins. `dated` is for the user's own edits, which may add a
+    /// `#+DATE` line; a synced note stays as the other device wrote it.
     pub(crate) fn write_org_tiddler(
         &mut self,
         path: &Path,
         fields: &TwFields,
         previous: Option<&TwFields>,
+        dated: bool,
     ) -> AppResult<TwFields> {
         let text_of = |fields: &TwFields| fields.get("text").cloned().unwrap_or_default();
         let changed = changed_fields(fields, previous);
@@ -339,10 +365,14 @@ impl WikiStore {
             }
             (_, disk) => disk,
         };
-        let text = match base {
-            Some(base) if !body_edited => apply_fields(path, &base, fields, &changed),
+        let mut text = match &base {
+            Some(base) if !body_edited => apply_fields(path, base, fields, &changed),
             _ => mine,
         };
+        if dated && base.as_ref() != Some(&text) && !states_date(&text) {
+            let created = previous.and_then(|old| old.get("created"));
+            text = keep_created(text, created.or_else(|| fields.get("created")));
+        }
         if previous.map(text_of).as_deref() != Some(text.as_str()) || !path.exists() {
             write_atomic(path, &text)?;
         }

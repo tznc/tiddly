@@ -1423,7 +1423,7 @@ impl WikiStore {
             if let Some(previous) = previous {
                 self.drop_unedited(&path, &sent, &mut incoming_fields, previous);
             }
-            let stored = self.write_org_tiddler(&path, &incoming_fields, previous)?;
+            let stored = self.write_org_tiddler(&path, &incoming_fields, previous, true)?;
             kept_as_sent = stored == asked;
             if kept_as_sent {
                 self.org_sent.remove(&path);

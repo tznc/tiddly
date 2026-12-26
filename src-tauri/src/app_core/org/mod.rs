@@ -14,7 +14,8 @@ mod timestamp;
 pub(crate) use ids::link_aliases;
 pub(crate) use items::{OrgItem, OrgItemUpdate};
 pub(crate) use patch::{
-    set_file_property, set_heading_property, set_keyword, set_planning, set_priority, set_todo,
+    add_date, set_file_property, set_heading_property, set_keyword, set_planning, set_priority,
+    set_todo,
 };
 pub(crate) use store::{is_org_path, is_side_file, wants_org_file, FileStamp, EXTENSION, ORG_TYPE};
 pub(crate) use timestamp::Timestamp;

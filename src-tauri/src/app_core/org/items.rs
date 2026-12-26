@@ -293,7 +293,7 @@ impl WikiStore {
             return Err(format!("Not an Org file: {}", update.file));
         }
         let mut fields = self.read_org_file(&path)?;
-        for name in ["title", "revision"] {
+        for name in ["title", "revision", "created"] {
             if let Some(value) = self.tiddlers[&update.file].fields.get(name) {
                 fields.insert(name.into(), value.clone());
             }
@@ -304,7 +304,9 @@ impl WikiStore {
         let text = update_text(fields.get("text").map_or("", String::as_str), update)?;
         fields.insert("text".into(), text.clone());
         self.save_tiddler(&update.file, fields)?;
-        let found = items(&update.file, &text)
+        // The save can add a `#+DATE` line above the heading.
+        let saved = self.tiddlers[&update.file].fields.get("text");
+        let found = items(&update.file, saved.map_or("", String::as_str))
             .into_iter()
             .find(|item| item.path.last() == Some(&update.heading));
         found.ok_or_else(|| format!("Heading not found: {}", update.heading))
