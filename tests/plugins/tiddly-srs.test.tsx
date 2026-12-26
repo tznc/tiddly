@@ -113,11 +113,8 @@ describe("flashcard review", () => {
       expect(iframeBody.querySelector(".tiddly-srs-answer .tiddly-cloze-answer")?.textContent).toBe("mitochondria"),
     );
     await user.keyboard("3");
-    await waitFor(() =>
-      expect(iframeBody.querySelector(".tiddly-srs-question")?.textContent).toBe(
-        "The mitochondria makes [a molecule].",
-      ),
-    );
+    // The line's other cloze card waits until the next day.
+    await waitFor(() => expect(iframeBody.querySelector(".tiddly-srs-done")).not.toBeNull());
 
     await waitFor(async () => {
       expect(String((await twGetTiddler("Cell"))?.text ?? "")).toMatch(/<!--srs:[0-9a-z]+-->$/);
