@@ -33,11 +33,11 @@ type: text/vnd.tiddlywiki
 | --- | --- |
 | `list` | A filter. The tile lists the first 10 notes that match, and a button shows the rest. |
 | `note` | Title of a note to show in full. |
-| `links` | Note titles and web addresses, as a TiddlyWiki list. |
+| `links` | Note titles and web addresses, as a TiddlyWiki list. A note that does not exist is shown in grey italics. |
 | `show` | Title of a card tiddler, such as one tagged `$:/tags/HomeWidget`. |
 | `title` | Tile title. A `note` or `show` tile has a title without it. |
 | `size` | `wide` for two columns, `full` for the whole row. |
-| `height` | Height in pixels, such as `240`. Longer content scrolls. Without it, the tile is as high as its content. |
+| `height` | Height in pixels, such as `240`. Longer content scrolls, and a shade shows that there is more below. Without it, the tile is as high as its content. |
 
 To make one in the app, choose **New…**, then **Dashboard**. **New dashboard** in the command palette does the same. The menu on a dashboard renames it, duplicates it, moves it to the Trash, or makes it the page that opens at start. That choice is saved in `$:/DefaultTiddlers`. Home cannot be renamed or deleted. **Reset Home** shows every card again.
 
