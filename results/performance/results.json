@@ -1,0 +1,653 @@
+{
+ "status": "UNCONFIRMED: stopped early on the coordinator's request. The sceptic pass never ran; no finding is repeated independently. No fixes built, no pull requests.",
+ "measuredAt": "origin/main e8fcca0",
+ "notTested": "heavy content and memory area (PDF, drawings, graph view, leaks): hunt stopped half way, no findings. macOS/WebKit and phones: not tested (Chromium and Linux only).",
+ "areas": {
+  "core": {
+   "findings": [
+    {
+     "title": "Opening the Graph view freezes the whole app: 0.7 s at 1,000 notes, 9 s at 3,000, 86 s at 10,000",
+     "plugin": "tiddly-graph (Rust: graph.rs)",
+     "measure": "graph_network CPU: 8 ms at 100 notes (496 edges), 712 ms at 1,000, 8,969 ms at 3,000, 86,208 ms at 10,000 (49,996 edges). Script: perf.rs `scale N` with /tmp/qa-kit/perf-swarm/rust-core/harness-bench.patch. /tmp/qa-kit/perf-swarm/rust-core/graph_query.py shows the plan and a same-result rewrite: 692 to 6 ms at 1,000 and 5,257 to 16 ms at 3,000.",
+     "growth": "Quadratic (notes x edges). 10 times the notes costs about 120 times the CPU.",
+     "effect": "freezes",
+     "cause": "The degree of each node is a correlated subquery with `source_title = n.title OR target_title = n.title`. SQLite can use only wiki_root from the primary key, so it scans every edge of the wiki for every node (EXPLAIN QUERY PLAN: SEARCH e USING COVERING INDEX (wiki_root=?)). graph_network is a synchronous command on the main thread and holds the core lock. A normal laptop is affected from about 500 notes.",
+     "where": "src-tauri/src/graph.rs:333-345 (called from src-tauri/src/lib.rs:2539)",
+     "fix": "Count degrees once: GROUP BY over UNION ALL of source_title and target_title (without self links), then LEFT JOIN to graph_nodes. About 20 lines of SQL, no schema change. Over 100 times faster: 16 ms instead of 5.3 s at 3,000 notes.",
+     "severity": "high"
+    },
+    {
+     "title": "After a PDF or image is added, every note save and every search gets slower, by the size of the file",
+     "plugin": "core search index (rag.rs), tiddly-pdf",
+     "measure": "500 notes, incompressible PDF. rag-index.json: 2.05 MB before, 4.71 / 15.38 / 55.38 MB after a 1 / 5 / 20 MB PDF. A save of an unrelated small note: 8 ms CPU and 2.1 MB written before, then 13.5 / 39 / 156 ms and 4.8 / 15.4 / 55.5 MB written. First search after it: 68 / 257 / 1,012 ms. Importing the 20 MB PDF: 1.34 s CPU, 911 MB allocated, 102 MB written. Script: perf.rs `pdf 1|5|20`.",
+     "growth": "Linear in total binary bytes, about 2.7 MB of index per MB of PDF, paid on every save. Several PDFs add up.",
+     "effect": "freezes",
+     "cause": "Full builds use note_snapshot, which leaves out binary types. The incremental path does not: tw_put_tiddler and import_tiddler_files call rag::incremental_upsert with the base64 text, and doc_from_fields indexes and chunks it (text is stored twice). The whole index is then rewritten on each save. ensure_index keeps it across restarts. Images saved through the app take the same path (read in code; the run used a PDF).",
+     "where": "src-tauri/src/rag.rs:196 (doc_from_fields) and rag.rs:103 (incremental_upsert); callers src-tauri/src/lib.rs:1022 and lib.rs:1494",
+     "fix": "Return no doc for obsidian::is_binary_type in doc_from_fields, and bump RAG_VERSION so existing indexes drop the base64. A few lines. A save after a 20 MB PDF goes from 156 ms and 55 MB back to about 9 ms and 2 MB.",
+     "severity": "high"
+    },
+    {
+     "title": "Every autosave is followed by a second stall while the file watcher copies the whole wiki",
+     "plugin": "core file watcher (app_core/sync.rs)",
+     "measure": "windows_with_outside_edits after the app's own save: 0.66 / 6.7 / 19.7 / 66.6 MB allocated and about 1 / 10 / 41 / 154 ms CPU at 100 / 1,000 / 3,000 / 10,000 notes. With one 20 MB PDF and 500 notes: 157 MB allocated and 55 ms, against 0.7 MB and 4 ms for a plain reload. Script: perf.rs `scale N`, `pdf 20`.",
+     "growth": "Linear in notes plus total text and attachment bytes, on every save, including $:/StoryList when a note is opened or closed.",
+     "effect": "lags",
+     "cause": "The watcher also fires for the app's own writes. windows_with_outside_edits takes store.snapshot() (clones every tiddler, PDF base64 included), reloads (stats every file), then edits_since clones and compares every tiddler again. It holds the core lock, so a key or click that needs a note command waits.",
+     "where": "src-tauri/src/app_core/sync.rs:159-190 (snapshot at :174), and snapshot/edits_since in the same file",
+     "fix": "reload_with_external_edits already returns exactly the changed tiddlers. Return those from reload_and_record_external_edits and drop snapshot() and edits_since here. Removes the full copy (most of the 157 MB in the PDF case, and about half or more of the 154 ms at 10,000 notes, estimated); the file stats remain.",
+     "severity": "high"
+    },
+    {
+     "title": "tiddly.db grows by about 13 MB per MB of PDF and never shrinks",
+     "plugin": "history (history.rs)",
+     "measure": "tiddly.db 0.68 MB at the start. After importing a 1 / 5 / 20 MB PDF and saving its note 9 more times (tag change): 14.0 / 67.4 / 267.6 MB. Deleting the PDF leaves the size unchanged. Script: perf.rs `pdf N`.",
+     "growth": "Each PDF or image saved through the app: 10 versions x 1.33 x file size. Kept after deletion, with no VACUUM.",
+     "effect": "battery_or_disk",
+     "cause": "record_snapshot stores all fields as JSON, base64 text included, for each save. The only limit is 10 rows per title. This adds numbers and the binary case to the known history item (no size cap). pdf_sync_annotations saves do not record history, but tag, rename and field saves do.",
+     "where": "src-tauri/src/history.rs:125-151; src-tauri/src/lib.rs:1032",
+     "fix": "Do not put the text of binary types into save snapshots (keep it once, for delete only, or keyed by content hash), and enable incremental auto_vacuum or VACUUM after large prunes. A 20 MB PDF then costs about 27 MB at most instead of 268 MB.",
+     "severity": "medium"
+    },
+    {
+     "title": "Search takes about 1 s after any note is opened or closed in a 10,000-note wiki",
+     "plugin": "tiddly-cmdk (rag.rs)",
+     "measure": "10,000 notes, CPU of semantic_search: 196-244 ms with the prepared data in memory, 985-989 ms right after one $:/StoryList save (318 MB allocated against 175 MB). Two runs. Script: perf.rs `extra 10000`.",
+     "growth": "Linear in total text. Happens on the first search after each navigation or save.",
+     "effect": "lags",
+     "cause": "$:/StoryList is synced to disk on each open or close. incremental_upsert takes the index out of the cache, finds nothing to index, and put_back_index wraps it in a new Searchable. This throws away the lowercased text, token sets and graph, which the next search builds again on the main thread. Real saves also discard them (write_index).",
+     "where": "src-tauri/src/rag.rs:103-119 and put_back_index (about rag.rs:500)",
+     "fix": "In incremental_upsert, check with read_index (the Arc) whether there is anything to change, and return without take or put_back if not. About 5 lines; the first search after opening a note is about 4 times faster.",
+     "severity": "medium"
+    },
+    {
+     "title": "Known item, measured: the window freezes on large wikis (save, search, launch)",
+     "plugin": "core (lib.rs commands, rag.rs, graph.rs)",
+     "measure": "CPU at 100 / 1,000 / 3,000 / 10,000 notes. Search index step of one save: 1 / 12 / 33 / 74 ms, writing 0.4 / 4.1 / 12.3 / 41 MB (232 MB allocated at 10,000); the .tid write itself is under 1 ms. Poll (tw_get_skinny_tiddlers): under 1 / 12 / 46 / 105 ms. Search just after a save: 6 / 56 / 242 / 637 ms. Launch at 10,000: store load 145-160 ms, note_snapshot 16-20 ms, graph full_reindex 470-620 ms (21 MB written), index parse 56-64 ms. Script: perf.rs `scale N`, `extra 10000`.",
+     "growth": "Linear in notes and text, per save and per command, all on the main thread.",
+     "effect": "freezes",
+     "cause": "Synchronous commands on the main thread. Each save serializes and rewrites the full rag-index.json (83% or more of save CPU from 1,000 notes up). Each open deletes and reinserts the whole graph. Search and reindex first stat every file and clone every note.",
+     "where": "src-tauri/src/lib.rs:1002-1049; src-tauri/src/rag.rs write_index (about :515); src-tauri/src/app_core/mod.rs open_record_for_window (graph::full_reindex)",
+     "fix": "Write the search index off the main thread and debounced (or per-note rows in SQLite): a save at 10,000 notes drops from about 80 ms to under 10 ms. Run full_reindex in the background or only for changed stamps: saves about 0.5 s of launch at 10,000.",
+     "severity": "medium"
+    },
+    {
+     "title": "Known item, measured: importing many notes writes gigabytes and hangs the window",
+     "plugin": "core import (import_tiddler_files)",
+     "measure": "Index, graph and history work for 500 imported notes: 1.2 / 5.5 / 15.8 s CPU and 0.26 / 2.1 / 6.2 GB written in wikis of 100 / 1,000 / 3,000 notes. At 10,000 notes, 50 imports cost 5.1 s and 2.05 GB (41 MB each, so about 20 GB for 500). Script: perf.rs `scale N`.",
+     "growth": "Imported notes x wiki text size.",
+     "effect": "freezes",
+     "cause": "import_tiddler_files calls rag::incremental_upsert once per note, and each call rewrites the whole index. It also opens a new SQLite connection and separate transactions per note. Part of the known search item (quadratic writes); these are the numbers.",
+     "where": "src-tauri/src/lib.rs:1492-1508",
+     "fix": "Add all docs to the index and write it once after the loop, and use one connection and one transaction. 2.1 GB written becomes about 5 MB at 1,000 notes.",
+     "severity": "medium"
+    },
+    {
+     "title": "Each new note in an import or Anki deck gets slower as the wiki grows",
+     "plugin": "core store (app_core/mod.rs)",
+     "measure": "store.import_file of 500 new notes, files only: 100 / 251 / 624 / 2,637 ms CPU and 22 / 72 / 170 / 576 MB allocated at 100 / 1,000 / 3,000 / 10,000 existing notes (about 5 ms per new note at 10,000). Script: perf.rs `scale N`.",
+     "growth": "New notes x existing notes.",
+     "effect": "lags",
+     "cause": "allocate_path_in clones the path of every tiddler into a HashSet for each new title. The Obsidian, Logseq and PDF allocators do the same (read in code).",
+     "where": "src-tauri/src/app_core/mod.rs allocate_path_in (about :1800) and allocate_path_for_new_tiddler",
+     "fix": "Test the candidate with fs.exists first, then tiddlers.values().any(path == candidate), with no set. Removes the per-note allocation; a path set kept in the store makes it constant.",
+     "severity": "low"
+    },
+    {
+     "title": "Launch sends every PDF to the window as base64, even when none is opened",
+     "plugin": "tauri-syncadaptor, tiddly-pdf",
+     "measure": "Read from code, not run. At boot every title is a 'modification', and prefetchTiddlers calls tw_get_tiddler for each, with its full text. Bytes per launch = 1.33 x total PDF size, plus images; twenty 5 MB PDFs give about 133 MB over IPC and into $tw.wiki.",
+     "growth": "Linear in total attachment bytes, on every launch.",
+     "effect": "slow_start",
+     "cause": "The prefetch ignores lazy loading. pdf-loader.ts states that PDF base64 never enters $tw.wiki, but the launch loads do put it there.",
+     "where": "src/wiki/template-src/tauri-syncadaptor.ts:524-556 (prefetch of all modifications); src/wiki/plugins/tiddly-pdf/pdf-loader.ts:4",
+     "fix": "Keep binary tiddlers skinny (leave them out of the prefetch and let lazy loading fetch on use). Launch IPC and window memory fall by the attachment size. Confirm with a launch run first, since images must still load when shown.",
+     "severity": "medium"
+    },
+    {
+     "title": "Known item, measured: on tiddly.app each save rewrites the whole wiki into browser storage",
+     "plugin": "web core (web.rs, core-host.ts)",
+     "measure": "Native build of WebCore, so wasm will be slower. export_files + export_db after one write: 1,000 notes 7 ms, 6.5 MB allocated, 2.04 MB string; 10,000 notes 56 ms, 90 MB allocated, 20.4 MB string to IndexedDB (database 0.12 MB). Script: perf.rs `web N`.",
+     "growth": "Linear in total wiki text, on every tw_put_tiddler and delete, including $:/StoryList on each note opened.",
+     "effect": "battery_or_disk",
+     "cause": "toSave calls exportFiles for every write command. It walks MemFs, reads every file and serializes one JSON map, which IndexedDB then stores as one record. It runs in a worker, so it does not block the page.",
+     "where": "src/web/core-host.ts:25-31; src-tauri/src/web.rs:303-315",
+     "fix": "Store one IndexedDB record per file and write only the paths that the command changed. A save at 10,000 notes goes from 20 MB to a few KB.",
+     "severity": "medium"
+    }
+   ],
+   "fine": "CPU times, release build. The .tid write in save_tiddler is under 1.5 ms at every size up to 10,000 notes. Graph upsert per save is 1-4 ms and the history insert under 1 ms; their lookups use primary keys or indexes. graph_node_detail is 0.5 / 4 / 11 / 52 ms at 100 / 1,000 / 3,000 / 10,000 notes. The skinny-tiddler payload is 0.02 / 0.17 / 0.5 / 1.7 MB per poll. tiddly.db is 10 MB at 10,000 text notes. The command palette already debounces search. The file watcher batches bursts (300 ms quiet, 2 s cap; read in code, no storm run). Workflows are behind a feature flag and off until the shell turns them on.",
+   "unchecked": "No run of the desktop app or a browser: command costs come from the core functions called as the commands call them, without IPC, WebKit or macOS fsync cost. The launch prefetch of PDFs is from code only. Not measured: wiki export (static or single HTML; it runs under the core lock, reloads the wiki from disk, and scans each note once per drawing), docs render and export (off the main thread), publish_tiddlers, sync rounds, workflow ticks, history_recent_activity on a large table, Obsidian, Logseq and Org folders, a storm of outside file changes, RSS or heap after GC, and wasm timings. To rerun: apply /tmp/qa-kit/perf-swarm/rust-core/harness-bench.patch to a worktree of origin/main, copy /tmp/qa-kit/perf-swarm/rust-core/perf.rs to src-tauri/web-core/examples/, then `cargo run --release -j 2 -p tiddly-web-core --example perf -- scale|extra|pdf|web N`. The worktree, my build directory and temporary wikis are removed."
+  },
+  "type": {
+   "findings": [
+    {
+     "title": "Every key in a long Markdown note freezes the editor for seconds",
+     "plugin": "tiddly-editor",
+     "severity": "high",
+     "effect": "freezes",
+     "where": "src/wiki/plugins/tiddly-editor/Editor.tsx:519 (noteText, getMarkdown on each onUpdate); tiptap-markdown serialize/state.js and prosemirror-markdown atBlank()",
+     "measure": "Script CPU per key: 1 kB 6 ms, 100 kB 26 ms, 1 MB 2,600 ms (getMarkdown is 79% of the profile). One getMarkdown call: 30 kB 2.5-3 ms, 100 kB 11 ms, 300 kB 140-160 ms (14x for 3x the text). After pasting 500 kB: 210 ms per key, undo 517 ms. Scripts e1.mjs md, e3.mjs, e10.mjs.",
+     "growth": "Roughly quadratic in note length above 100 kB. It hurts a normal laptop from about 200 kB, for example a long log, book notes or an imported article.",
+     "cause": "The whole note is serialised on every change. The serialiser tests a regex on the whole output string at each block (atBlank) and reads and slices it at each bold or italic span, so V8 flattens the growing string again and again.",
+     "fix": "Serialise per top-level block, cache each result in a WeakMap keyed by the immutable ProseMirror node, and join. Measured without the cache, block by block is linear: 217 ms against 124-150 ms at 300 kB. With the cache a key costs about one block (under 1 ms) plus the join. Check that the joined output equals the whole-document output. This cache is not built or measured."
+    },
+    {
+     "title": "Typing at a normal pace refreshes and saves the whole wiki after almost every key",
+     "plugin": "tiddly-editor",
+     "severity": "high",
+     "effect": "freezes",
+     "where": "src/wiki/plugins/tiddly-editor/Editor.tsx:564 (180 ms save debounce)",
+     "measure": "10 keys, 250 ms apart: 10 saveText, 50 shell renderReact, 10 loadDueCards. At 10,000 notes: 1,295,764 getTiddler and 100,190 parseCards calls, 2,315 ms script (about 230 ms per key). At 1,000 notes: 139,214 getTiddler calls, 498 ms. The same keys 100 ms apart give 1 save and 300 ms (10,000) or 96 ms (1,000). With the debounce at 1,000 ms: 0 refreshes while typing and 33 ms script for the 10 keys. Script e12.mjs.",
+     "growth": "Linear in notes, open notes and total text, paid on each key pause over 180 ms. Most people type with gaps of 150-300 ms.",
+     "cause": "The 180 ms debounce is shorter than the gap between keys, so saveText calls addTiddler and every listener, open note, sidebar and header refreshes between keystrokes.",
+     "fix": "Raise the debounce to about 800-1,000 ms. The editor already flushes on blur and on tiddly:save-now. Check the other paths that read note text while it is focused, such as babel Run (waits 500 ms at most in savedAs). Measured: per-key cost at 10,000 notes falls from about 230 ms to 3-4 ms. One full refresh still happens after the pause."
+    },
+    {
+     "title": "Each pause in typing stalls when the wiki holds much text, to count flashcards nobody sees",
+     "plugin": "shell (tiddly-srs count)",
+     "severity": "high",
+     "effect": "freezes",
+     "where": "src/wiki/template-src/tiddly-shell.tsx:2722 (reviewCount={loadDueCards().length}); src/wiki/plugins/tiddly-srs/wiki-cards.ts:53",
+     "measure": "Script per autosave, 1,000 notes of 20 kB (20 MB of text): 105-146 ms, of which loadDueCards/parseCards 106-109 ms. With the guard: 27-33 ms. 1,000 notes of 5 kB: parseCards 21 ms. Of 100 B: 1 ms. parseCards runs once per note on every change (10,020 calls at 10,000 notes). Scripts e7.mjs, e5.mjs.",
+     "growth": "Linear in the total text of the wiki, on every non-temp change. 10,000 notes of 2 kB is the same 20 MB.",
+     "cause": "SidebarWidget splits and regex-scans the text of every note for cards, even when the Flashcards view does not exist (preview off) and the badge is never shown.",
+     "fix": "reviewCount={hasView(SRS_REVIEW_VIEW_TITLE) ? loadDueCards().length : 0}. Measured 4x faster autosave at 20 MB. With the preview on, also cache parsed cards per tiddler object."
+    },
+    {
+     "title": "Every autosave stalls on a large wiki while the desktop core rewrites the whole search index",
+     "plugin": "core (Rust search index); known item [search] and [performance], numbers added",
+     "severity": "high",
+     "effect": "freezes",
+     "where": "src-tauri/src/rag.rs:96 and :462 (write_index), called from src-tauri/src/lib.rs:1021 in the synchronous tw_put_tiddler",
+     "measure": "Bytes written per tw_put_tiddler of a 2 kB note, with 2 kB notes: 100 notes 0.56 MB, 1,000 notes 4.8 MB, 10,000 notes 46.7 MB (index file 46.6 MB for 20 MB of text). CPU per save in the debug build: 32, 228, 2,696 ms. A release build will be several times faster; it was not measured. Script e13.mjs.",
+     "growth": "Linear in the total text of the wiki. Each autosave writes about 2.3x all note text to disk, which also costs battery and SSD wear.",
+     "cause": "incremental_upsert serialises every note's text and its chunks (the text twice) to JSON and rewrites .tiddly/rag-index.json, on the main thread, for each save. On the web the same file is inside the wiki that every save exports (known [web performance]; not measured here).",
+     "fix": "Do not write the index in the save path: update it in memory and write it on a debounced background thread, or store one row per note in SQLite. Expected: bytes per save fall from 46 MB to the size of one note at 10,000 notes."
+    },
+    {
+     "title": "In the plain source editor every key press lags on a big wiki",
+     "plugin": "tiddly-editor (SourceNote) and shell",
+     "severity": "medium",
+     "effect": "freezes",
+     "where": "src/wiki/plugins/tiddly-editor/tiddlers/SourceNote.tid ($edit-text); src/wiki/template-src/tiddly-shell.tsx:2268 (ReactWidget.refresh)",
+     "measure": "Script per key: 1,000 notes 25 ms (1 kB note) and 34 ms (100 kB note); 10,000 notes 145-154 ms. Per key at 10,000: 131,621 getTiddler, 10,020 parseCards, 5 React root renders, 1 whole-note put. With only the flashcard guard: 126-130 ms. Script e8.mjs.",
+     "growth": "Linear in notes, on every key. It hurts notes the rich editor refuses, for example one with a '!!.class' heading.",
+     "cause": "TiddlyWiki's edit-text writes the tiddler on each input, and the shell widgets re-render and rescan the wiki synchronously on every such change.",
+     "fix": "Coalesce ReactWidget.refresh in the shell (render at most once per 500 ms, or only when a title, tag or list field changed). That removes the shell's share, about 15-30% of the profile. The rest is TiddlyWiki's refresh and syncer; holding the textarea's value and writing it after a pause removes nearly all of it."
+    },
+    {
+     "title": "After each edit the sidebar and header rescan every note several times",
+     "plugin": "shell, tiddly-inbox",
+     "severity": "medium",
+     "effect": "lags",
+     "where": "src/wiki/template-src/tiddly-shell.tsx:1549-1556, 2268, 2686, 2708-2725; src/wiki/plugins/tiddly-inbox/inbox-core.ts:50",
+     "measure": "One autosave with a 1 kB note: script 26 ms (100 notes), 29 ms (1,000), 159 ms (10,000). getTiddler calls 4,091, 20,291, 162,016. At 10,000 the Sidebar filter, TagsGroup, inbox count and card count each walk all notes once, and [all[tiddlers]!is[system]!has[draft.of]sort[title]] costs about 70 ms over its runs. The profile also shows the TiddlyWiki syncer's full scans (17%). Scripts e5.mjs, e6.mjs.",
+     "growth": "Linear in notes. Over 100 ms at 10,000 notes, after every pause in typing and every outline, title or tag change.",
+     "cause": "Any change outside $:/temp and popup state re-renders several React roots, and each derives its counts from a fresh scan and sort of the whole wiki.",
+     "fix": "Compute the note list, inbox count and tag tree once per change in one cached helper, keyed by a global change count, and skip the recompute when only a note's text or modified changed (compare tags, title and the fields counted). Expected: most of the shell's 15-30% share of an autosave; not built."
+    },
+    {
+     "title": "The cursor and typing are heavier than needed in long notes: citation scan and editor options redone on every key and arrow",
+     "plugin": "tiddly-editor",
+     "severity": "medium",
+     "effect": "lags",
+     "where": "src/wiki/plugins/tiddly-editor/Editor.tsx:576, 579, 587; citation-chips.ts:26 and :82; src/wiki/plugins/tiddly-cite/citations.ts:48",
+     "measure": "Per key and per arrow key: citationRanges 4 times over the whole note (10,600 findCitations calls at 100 kB, though the note has no '@'), noteExtensions rebuilt once and editor.setOptions once. Median script per arrow key: 100 kB 7.5 to 4 ms, 1 MB 33-63 to 17-19 ms with the fix. Per typed key: 100 kB 10-11 to 7-9 ms, 1 MB 68-85 to 49-50 ms. Scripts e2.mjs, e4.mjs.",
+     "growth": "Linear in text nodes. A 1 MB note is over a 16 ms frame on every arrow key and near 100 ms per typed key.",
+     "cause": "forceToolbarUpdate re-renders Editor, whose new extensions array makes useEditor call setOptions and view.updateState. Each update rebuilds the citation decorations by scanning every text node with a new RegExp.",
+     "fix": "useMemo the extensions array, and add 'if (!text.includes(\"@\")) return []' in findCitations (measured above, 3 lines). Then cache citation ranges per block. The rest of the 1 MB key cost is getJSON plus serializeDocToWikitext of the whole note (about 17% of the profile), which the per-block cache of the Markdown finding also fixes."
+    },
+    {
+     "title": "The citation menu lags while you type when the wiki has a bibliography",
+     "plugin": "tiddly-editor (citation picker)",
+     "severity": "medium",
+     "effect": "lags",
+     "where": "src/wiki/plugins/tiddly-editor/citation-picker.ts:104-117",
+     "measure": "With a 3,000-entry .bib (with abstracts) and Zotero off: each key after '[@' calls cite_sources and cite_library, and cite_library returns 2.7 MB (16.5 MB over 6 keys). CPU per key in the menu: 227 ms task, 28 ms script, with 100 notes. Script e11c.mjs.",
+     "growth": "Linear in library size, per keystroke. Researchers with a few thousand references will notice it.",
+     "cause": "There is no cache and no debounce. The whole library crosses the bridge on each query, then is ranked in JavaScript.",
+     "fix": "Load the library once when the menu opens (onStart to onExit) and rank from that copy. Expected: one 2.7 MB transfer instead of one per key."
+    },
+    {
+     "title": "With Markdown storage on, saving a long wikitext note stalls",
+     "plugin": "tiddly-editor (markdown-storage)",
+     "severity": "low",
+     "effect": "lags",
+     "where": "src/wiki/plugins/tiddly-editor/wikitext/toMarkdown.ts:162-175",
+     "measure": "Save transform per autosave: 100 kB note 83 ms (renderText to HTML 53 ms), 300 kB note 302 ms (220 ms). Only with $:/config/tiddly/MarkdownStorage = yes. Script e14.mjs.",
+     "growth": "Linear in note length, once per save.",
+     "cause": "Each save converts the note and then renders both the wikitext and the Markdown version to HTML to compare them.",
+     "fix": "Cache the verdict per block, or compare only the blocks that changed since the last verified save. Expected: a few ms for a one-paragraph edit."
+    },
+    {
+     "title": "Autosave gets slower with many notes open",
+     "plugin": "tiddlywiki story river (view templates)",
+     "severity": "low",
+     "effect": "lags",
+     "where": "refresh of the story river through $:/core/ui/ViewTemplate cascades",
+     "measure": "1,000-note wiki, script per autosave with 1, 10, 50 open notes: 29, 61, 89 ms (task 42, 73, 102 ms). Widget refresh calls 11, 29, 109. At 10,000 notes: 159 ms with 1 open, 179 ms with 50. Script e5.mjs.",
+     "growth": "About 1.2 ms per open note, on each save.",
+     "cause": "Each open note re-evaluates its view template filters and cascades on any change.",
+     "fix": "The longer debounce removes the in-typing cost. Beyond that, lowering the per-note filters is a small gain; not tried."
+    },
+    {
+     "title": "Typing inside a 500-row table drops frames",
+     "plugin": "tiddly-editor",
+     "severity": "low",
+     "effect": "lags",
+     "where": "src/wiki/plugins/tiddly-editor/Editor.tsx (table CSS, auto layout) and onUpdate",
+     "measure": "Caret in a cell, per key: 50 rows x 5 columns 17 ms task (2 ms style and layout); 500 rows 50 ms task (17 ms script, 15 ms layout). Arrow key at 500 rows: 20 ms task. Script e10.mjs.",
+     "growth": "Linear in cells.",
+     "cause": "The browser lays the whole auto-width table out again on each edit, on top of the whole-note serialisation.",
+     "fix": "Try table-layout: fixed on the editor's table (not measured; expected to remove most of the 15 ms layout)."
+    }
+   ],
+   "fine": "Typing in the title: 0.6 ms script per key (commit is on blur). A rename costs 76 ms script at 1,000 notes and 191 ms at 10,000, once. Typing in an outline row, 300 rows: 1.2-1.4 ms per key. Enter in that outline: 59 ms script at 1,000 notes and 213 ms at 10,000, mostly the full-wiki refresh above. A note with 50 embeds: 13 ms script and 19 ms task per key. 50 pictures (one tiny image repeated): 4 ms script per key. Rich wikitext note of 1 kB: 3 ms script per key; 100 kB: 10 ms. Paste in the rich editor, 500 kB: 52 ms script (409 ms task) for wikitext, 137 ms (566 ms task) for Markdown, once. Embed-a-note dialog at 1,000 notes: opens in 49 ms script, 6.5 ms per key (10,000: 225 ms and 20 ms). One autosave sends one whole-note tw_put_tiddler (1 MB note: 1.01 MB over the bridge).",
+   "unchecked": "No release build of the Rust core, so Rust CPU times are from the debug build (bytes written are unaffected). Not measured: the history database size and the graph upsert on their own; web (tiddly.app) persistence; WebKit (macOS/iOS), only headless Chromium; phones; IME composition; heap or listener growth over long editing sessions; pictures of realistic size; Org source editor; drawings. Method: origin/main e8fcca07 in my own worktree (since removed), wiki bundle built unminified for readable profiles, so script times may differ slightly from release. 10,000-note UI runs injected 9,000 small notes into the loaded wiki, because booting 10,000 from disk exceeded the harness time limit (not investigated further). Scripts are in /tmp/qa-kit/perf-swarm/editing/ (h.mjs, e1-e14); to rerun, recreate the wt worktree, run vite build there, and link src and dist."
+  },
+  "start": {
+   "findings": [
+    {
+     "title": "Typing in today's Journal while notes are still loading replaces the entry already on disk (data loss)",
+     "plugin": "journal / syncadaptor (start)",
+     "measure": "Reproduced with 3,000 notes plus a today entry '26th December 2026' containing 'MORNING ENTRY: three things I must not forget.'. Opened Journal about 3 s into loading (2,298 notes still to load), typed 'evening note', waited for the load to finish. The .tid file then held only 'evening note' (revision 2). Script: perf-swarm/start/scripts/type5.mjs. In the control run, where the today title sorted early and was already loaded, the file stayed intact.",
+     "growth": "The unsafe window is the whole note load: about 1 s at 10 notes, 3.6 s at 1,000, 22 s at 3,000, and over 90 s at 10,000. These are harness timings. The window grows roughly with the square of the note count.",
+     "effect": "slow_start",
+     "cause": "Until a note has loaded it does not exist in the wiki, so the editor and Journal offer a blank note with that title. loadTiddler then drops the disk copy because the window's change count is higher ('an edit made here is newer'), and the typed text is saved over the file. Nothing in the editor or Journal checks isLoading(). The same path applies to any create under a not-yet-loaded title (New, rename, edit on a 'Missing tiddler'); only Journal was run. The original text was never saved by the app, so I expect History does not hold it (not checked).",
+     "where": "src/wiki/template-src/tauri-syncadaptor.ts:613 (loadTiddler), :651 (isLoading, unused by the editor)",
+     "fix": "Do not allow writes to a title until loading ends: keep the wiki behind a 'Loading notes...' state, or at least never save over a title that is in the skinny list but not yet loaded. In the latter case, keep both texts. Loading all notes in one batch (see the load finding) also shrinks the window to about a second.",
+     "severity": "high"
+    },
+    {
+     "title": "A note window shows 'Missing tiddler ... click edit to create' for seconds, for a note that exists",
+     "plugin": "note window",
+     "measure": "Opening the note window for 'Note 999' showed 'Missing tiddler \"Note 999\" - click edit to create' from about 2.1 s. The text arrived at 4.9 s with 1,000 notes and at 13.7 s with 3,000 (note.mjs). The window made 1,005 and 3,005 tw_get_tiddler calls to show one note.",
+     "growth": "Grows about quadratically with the note count, because each note window loads the whole wiki again.",
+     "effect": "slow_start",
+     "cause": "The note window boots the full wiki and loads every note in title order. The note it was opened for gets no priority. Clicking edit during that time leads to the overwrite above (inferred from the same code path, not run in a note window).",
+     "where": "src/wiki/template-src/tauri-syncadaptor.ts:508 (getUpdatedTiddlers); src-tauri/src/note_window.rs:31",
+     "fix": "Fetch window.__TIDDLY_NOTE__ and the $:/StoryList titles and store them before anything else, and show a loading state instead of 'Missing'. The note is then readable in about 2 s at any wiki size.",
+     "severity": "high"
+    },
+    {
+     "title": "Start gets quadratically slower with more notes: 25 s at 3,000, not finished after 90 s at 10,000 (numbers and cause for the known [performance] item)",
+     "plugin": "core start / syncadaptor",
+     "measure": "Renderer script CPU during boot: 10 notes 1.17 s, 100 1.36 s, 1,000 3.12 s, 3,000 18.5 s. At 10,000: 75 s of script, 920 long tasks, 55 s blocked, and only 6,195 of 10,000 loaded at 90 s. CPU profile at 3,000: chooseNextTask 22.8%, checkIsDirty 22.5%, refresh 21.4%. At 10,000 there were 14,480 tw_get_tiddler calls and 2 skinny polls (boot.mjs, prof.mjs).",
+     "growth": "O(N^2). Going from 1,000 to 3,000 notes (3x) makes the script time above the 1.2 s base about 9x.",
+     "effect": "freezes",
+     "cause": "Each note is its own LoadTiddlerTask. Every task runs getSyncedTiddlers (a filter over all tiddlers) plus full loops in chooseNextTask and again in isDirty. The 50 ms run limit also fires a change event per slice (183 at 3,000), and each one refreshes the whole UI. When loading passes 60 s, the poll runs again and prefetches every unloaded note a second time (4,474 extra reads at 10,000).",
+     "where": "node_modules/tiddlywiki/core/modules/syncer.js:204 (isDirty), :478 (chooseNextTask); src/wiki/template-src/tauri-syncadaptor.ts:198, :224, :613",
+     "fix": "In getUpdatedTiddlers, store all prefetched tiddlers directly (syncer.storeTiddler in one loop, one change event) and return no modifications for them. Estimated from the profile: 3,000 notes drop from about 18 s of script to about 2-3 s, and 10,000 become usable. A bulk 'get all tiddlers' command would also remove the N IPC calls.",
+     "severity": "high"
+    },
+    {
+     "title": "The sidebar parses every note for flashcards on every change, although Flashcards is off",
+     "plugin": "shell sidebar / srs",
+     "measure": "Boot profile at 3,000 notes: loadDueCards 1.97 s (12.9% of busy time), almost all parseCards. After load, 20 single-note changes spent 184 ms in loadDueCards at 1,000 notes and 470 ms at 3,000, about 9 and 23 ms per change (28% and 39% of the CPU for those changes) (edit.mjs, incl.mjs).",
+     "growth": "Linear in total note text on each change, about 80 ms per change at 10,000 notes (extrapolated). During load it multiplies with the number of change events.",
+     "effect": "lags",
+     "cause": "SidebarWidget.renderReact calls loadDueCards().length without a condition. The result is only shown when hasView(SRS_REVIEW_VIEW_TITLE), which is false while the preview is off.",
+     "where": "src/wiki/template-src/tiddly-shell.tsx:2722",
+     "fix": "Call it only when hasView(SRS_REVIEW_VIEW_TITLE). This is one line and removes that cost for every user without the preview. With the preview on, cache cards per note change count.",
+     "severity": "high"
+    },
+    {
+     "title": "The desktop app ships an unminified 25.8 MB wiki, with React development builds in All, Graph and Workflows",
+     "plugin": "wiki build",
+     "measure": "index.html is 27.06 MB unminified and 15.48 MB with TIDDLY_MINIFY_WIKI=1. Medians of 5 interleaved boots with 10 notes: heap after GC 137 vs 71 MB, first editor 2,492 vs 1,917 ms, fully loaded 3,486 vs 2,678 ms, task time 2.31 vs 1.97 s (med.sh). react-dom.development.js is inside all.js, graph.js and workflows.js. Opening All with 1,000 notes took a median of 524 vs 277 ms of script (3 noisy runs, allview.mjs).",
+     "growth": "Fixed per window: every main window, note window and wiki switch pays it.",
+     "effect": "memory",
+     "cause": "Minification is set only by the site build. Three esbuild calls also lack define process.env.NODE_ENV='production', so without minify they bundle development React.",
+     "where": "src/build/vite-plugin-tiddlywiki.ts:23-24; the all, graph and workflows builds at :865, :882, :956",
+     "fix": "Minify in release builds and add the NODE_ENV define to the three calls. Expected: about 66 MB less heap per window and about 0.6-0.8 s faster start.",
+     "severity": "medium"
+    },
+    {
+     "title": "The window appears late on big wikis: every launch reads all notes, parses a 41 MB search index and rebuilds the graph first",
+     "plugin": "Rust core start",
+     "measure": "open_desktop_path in a new process with an existing index, debug build: 100 notes 29 ms CPU (0.8 MB read); 1,000 notes 218 ms (6.7 MB read, 1 MB written); 10,000 notes 3.4 s (65 MB read, 20,091 read calls, 9.2 MB written). .tiddly/rag-index.json is 41.1 MB for 21.7 MB of notes. First open with no index at 10,000: 6.4 s CPU, 52 MB written. Opening again (note window, switching back) at 10,000: 2.0 s, 18.7 MB written (rust.mjs, rust2.mjs). A release build will be faster in time; the bytes stay the same.",
+     "growth": "Linear in notes and text.",
+     "effect": "slow_start",
+     "cause": "open_record_for_window runs synchronously in the setup hook. ensure_index reads and deserializes the whole index (note text plus chunks) only to see that it is readable. graph::full_reindex then deletes and reinserts every node and edge. This adds numbers to the known [performance] and [search] items.",
+     "where": "src-tauri/src/app_core/mod.rs:569-597",
+     "fix": "Build the search index on the first search, and reindex the graph in a background thread or only for files whose stamp changed. Launch then costs only the note read, which removes most of the 65 MB.",
+     "severity": "medium"
+    },
+    {
+     "title": "While notes load, the app shows TiddlyWiki's stock 'Welcome / Set up this TiddlyWiki' page and search finds nothing, with no loading sign",
+     "plugin": "core start",
+     "measure": "With 1,000 notes, at 3.4 s the story showed the core GettingStarted text ('make sure that you can reliably save changes') and '0 in workspace' (logs/first-1000.png), then switched to Home. With 3,000 notes, Ctrl+K for an existing note said 'No results found' during the load (logs/cmdk-3000.png).",
+     "growth": "Lasts as long as the load, so it grows with the note count.",
+     "effect": "slow_start",
+     "cause": "TiddlyWiki renders before any wiki tiddler, including $:/StoryList and $:/DefaultTiddlers, has arrived, so the core shadow defaults show.",
+     "where": "src/wiki/template-src/tauri-syncadaptor.ts:508",
+     "fix": "Show a 'Loading N notes' placeholder until isLoading() is false. This also closes the data loss window.",
+     "severity": "medium"
+    },
+    {
+     "title": "Every plugin UI is evaluated at boot, with its own copy of React and its libraries",
+     "plugin": "wiki build / all widgets",
+     "measure": "Widget bundles are 17 MB of the store unminified. 22 copies of react-dom production (4.8 MB), 3 development copies (2.7 MB) and 24 of tailwind-merge (2.3 MB). Module evaluation at boot is 357-373 ms (median of 5, mt.mjs, minified or not): editor 54-70, graph.js 38-49 (graph not open), shell 29, dashboard about 20, tag-editor about 19, collab.js 12-16 (preview off). $tw.utils.evalGlobal is the top self time at boot (23-29%).",
+     "growth": "Fixed per window, and grows with each new plugin.",
+     "effect": "slow_start",
+     "cause": "TiddlyWiki runs every widget module at startup, and each esbuild bundle includes React, Radix and tailwind-merge.",
+     "where": "src/build/vite-plugin-tiddlywiki.ts (one bundle per plugin); graph and collab headers are module-type: widget",
+     "fix": "Share React, Radix and tailwind-merge through one library module as ui/kit already is, and have graph, All, calendar, history and docs require their React app on first render (library module), as Excalidraw and pdf.js already do. Expected: more than 100 ms and several MB of heap per window (estimate).",
+     "severity": "medium"
+    },
+    {
+     "title": "Preview plugins that are off are still parsed and held in memory on every start",
+     "plugin": "wiki build (preview packs)",
+     "measure": "Disabled packs are 6.8 MB unminified and 3.5 MB minified. Removing them from the minified store, medians of 5 interleaved boots: heap 71 to 63 MB, first editor 1,714 to 1,645 ms, loaded 2,523 to 2,381 ms (strip.mjs, pv.sh). The workshop pack is 957 kB and does not shrink with minify.",
+     "growth": "Fixed per window.",
+     "effect": "memory",
+     "cause": "All packs are compiled into the single index.html; disabling only stops them being unpacked. collab.js is not a pack and still runs.",
+     "where": "src/build/vite-plugin-tiddlywiki.ts; src/lib/feature-flags.ts",
+     "fix": "Ship preview packs as files injected through __TIDDLY_BOOT_PLUGINS__ only when the preview is on. Saves about 8 MB of heap and about 0.1 s.",
+     "severity": "low"
+    },
+    {
+     "title": "tiddly.app first visit downloads about 5 MB for the wiki alone",
+     "plugin": "web",
+     "measure": "The minified index.html is 15.48 MB, 4.98 MB with gzip level 6, plus tiddlywikicore 2.3 MB and a shell chunk of 742 kB (221 kB gzip). The site's brotli size and the wasm core were not measured.",
+     "growth": "Fixed, grows with each plugin.",
+     "effect": "slow_start",
+     "cause": "Every plugin, including preview packs, Excalidraw (2 MB unminified) and PDF (2.3 MB unminified), is inlined in one HTML file. The web app uses the same load path, so the quadratic note load should apply there too (not run).",
+     "where": "web/plugins/app-shell.ts; src/build/vite-plugin-tiddlywiki.ts",
+     "fix": "Load the Excalidraw, PDF and preview packs as separate files on first use.",
+     "severity": "low"
+    }
+   ],
+   "fine": "Small wikis (10-100 notes): first editor at about 2.5 s unminified and 1.9 s minified in this shared 4-core container, fully loaded in 3.5 s or less. The longest single task is about 0.7-0.9 s, the initial parse and eval. Switching wikis 6 times does not leak: heap stays at 72 MB with 2 documents after GC (an earlier apparent leak was my mock not releasing listeners). The DOM at start is small (358-558 elements) and does not grow with the note count on Home; listeners stay at about 1,200. Excalidraw, pdf.js and pdf-lib are library modules and are not executed at boot. The shell bundle is a small share of boot (about 65 ms self time of 1.3-1.4 s busy). Renderer heap grows only mildly with notes (137 to 168 MB from 10 to 10,000, unminified).",
+   "unchecked": "Native WebKit, WKWebView or WebView2 and real Tauri IPC (IPC here goes through Playwright, so load wall times are inflated; script CPU is not affected in the same way). Release-build Rust CPU (only the debug N-API core was used). The tiddly.app wasm core, its boot and the brotli transfer. Fonts and CodeMirror were not measured separately. Vault, Logseq and Org folders, and wikis with many PDFs or drawings. The data loss path through New, rename or a note window (only Journal was reproduced, at 3,000 notes). The machine was shared and loaded. The core and the chaos-all build include six local branches; my wiki build was from origin/main e8fcca0. Scripts and logs are in /tmp/qa-kit/perf-swarm/start/ (scripts/, logs/); the worktree and built dist copies are removed, so rerunning needs a rebuild."
+  },
+  "refresh": {
+   "findings": [
+    {
+     "title": "The All page freezes on open and while typing in its title filter",
+     "plugin": "tiddly-all",
+     "measure": "Renderer CPU at 100 / 1,000 / 3,000 notes. Open: 0.41 / 1.26 / 3.3 s (longest task 161 / 811 / 2,381 ms). Type one character in the filter: 88 / 561 / 2,891 ms. Clear the filter: 170 / 931 / 3,290 ms (long task 73 / 830 / 2,920 ms). DOM 1,780 / 11,980 / 34,646 elements. With the page open, one changed note costs 69 / 506 ms (100 / 1,000). Scripts: /tmp/qa-kit/perf-swarm/refresh/m4.mjs and m2.mjs.",
+     "growth": "Linear in notes: one Radix collapsible row per note, about 11 elements each, with no windowing or paging.",
+     "effect": "freezes",
+     "cause": "AllListPage maps every filtered note to a mounted row. Each wiki change (any title outside $:/temp/ and $:/state/) bumps version. The page then rebuilds all summaries and re-renders every row, none of them memoized. The filter box filters synchronously on each key.",
+     "where": "src/wiki/plugins/tiddly-all/all-view.tsx:192 (also :144) and src/wiki/plugins/tiddly-all/index.ts:105",
+     "fix": "Render the first 100 rows with 'Show more' (or window the list), memo AllListRow, and wrap the query in useDeferredValue. With 100 rows the page should cost about what it does at 100 notes today (0.4 s to open, 90 ms per key) at any wiki size.",
+     "severity": "high"
+    },
+    {
+     "title": "The Inbox page freezes on open, on Done or Snooze, and on leaving it",
+     "plugin": "tiddly-inbox",
+     "measure": "100 / 1,000 / 3,000 notes (117 / 1,017 / 3,017 items). Open: 0.6 / 1.4 / 4.1 s. Done: 0.22 / 1.38 / 6.0 s. Snooze: 0.27 / 0.93 / 6.1 s (long tasks 2.7 + 1.4 s at 3,000). DOM 3,570 / 27,870 / 81,870 elements. One other note changing rebuilds the whole list (72 / 469 ms). Opening a note from the Inbox: 0.84 s at 1,000 and 3.1 s at 3,000. Scripts: m4.mjs, m5.mjs.",
+     "growth": "Linear in inbox items, about 27 elements each. Inbox currently counts every note without a `tag` field, so for most users items equal all notes.",
+     "effect": "freezes",
+     "cause": "InboxManagerWidget.refresh does replaceChildren() and builds every item again for any change outside $:/temp/. The Done, Snooze and Trash buttons also call rerender() themselves, so one click builds the list twice (confirmed: 464 items added for 116 shown).",
+     "where": "src/wiki/plugins/tiddly-inbox/index.ts:393 (refresh), :419 (rerender), :459 (loop)",
+     "fix": "Show at most 100 items with 'Show more', and drop the explicit rerender() where a wiki write already triggers refresh. A click would then cost roughly the 100-note figure, about 0.2 s, instead of 1.4 to 6 s.",
+     "severity": "high"
+    },
+    {
+     "title": "Every save re-reads the text of every note to count flashcards due, even with no flashcards",
+     "plugin": "tiddly-srs (called from the shell sidebar)",
+     "measure": "CPU profile of one changed note: loadDueCards takes 3% of busy time at 100 notes, 20% at 1,000 and 29% at 10,000 (parseCards alone 24%, about 50 ms of about 216 ms). With 10x longer notes (about 5 KB each) at 1,000 notes, one change goes from 32 to 59 ms, while a $:/temp change stays at 10 ms. Scripts: m.mjs + share.py, m3.mjs short|long.",
+     "growth": "Linear in total text bytes of the wiki, on every change (typing pause, navigation, state write).",
+     "effect": "lags",
+     "cause": "SidebarWidget.renderReact calls loadDueCards().length. That splits every non-system note's text into lines and scans it for cards. Nothing is cached, and it runs even when the badge is zero or the Review entry is hidden.",
+     "where": "src/wiki/template-src/tiddly-shell.tsx:2722; src/wiki/plugins/tiddly-srs/wiki-cards.ts:43-56",
+     "fix": "Cache parseCards per tiddler object in a WeakMap (the wiki replaces the object on change), and skip the call when hasView(SRS_REVIEW_VIEW_TITLE) is false. About 20% less CPU per change at 1,000 notes and 29% at 10,000, more with long notes.",
+     "severity": "high"
+    },
+    {
+     "title": "Typing and clicking get slower with wiki size: the sidebar and river header scan all notes on every change",
+     "plugin": "shell (tiddly-shell, with inbox and org)",
+     "measure": "Renderer CPU for one changed note that is not on screen, at 100 / 1,000 / 10,000 notes: 18 / 28 / 218 ms, against 8 / 11 / 41 ms for a $:/temp change, which the shell ignores. getTiddler calls: 2.5k / 13.3k / 125k. A StoryList change (navigation): 39 / 58 / 226 ms. A $:/state change: 15 / 28 / 183 ms. Shell React share at 10,000: sidebar renderReact 43.5% (includes the flashcard finding), sidebar list 10%, tag tree 8%, river header 7%; inbox badge alone 11%, deadline badge 3.5%. Script: m.mjs, share.py.",
+     "growth": "Linear in notes, with several full passes per change.",
+     "effect": "lags",
+     "cause": "Sidebar, RiverHeader and Inspector re-render on any change outside $:/temp/ and $:/state/popup/, without memo. Each time they filter and sort all titles (more than once), run listInboxTitles and loadDeadlineWarnings over all notes, rebuild the tag tree, parse the trash JSON, and build sets of all titles.",
+     "where": "src/wiki/template-src/tiddly-shell.tsx:2268 (refresh), :2708-2722 (badges), :1453 (TagsGroup), :1550 (userTiddlers), :2556 (RiverHeaderWidget)",
+     "fix": "Compute the note list, tag tree and badge counts once, cache them by a change counter that skips $:/state/ and drafts, and update per changed title. Skip re-render when the changes cannot affect them (StoryList only changes the active item). This removes most of the remaining shell share, roughly a third of each change at 1,000 notes and up to a further 35% at 10,000.",
+     "severity": "medium"
+    },
+    {
+     "title": "A slow or thinking typist triggers a full wiki refresh on nearly every key",
+     "plugin": "tiddly-editor",
+     "measure": "30 characters typed: 60 ms apart gives 1 wiki change event; 220 or 250 ms apart gives 30. Renderer CPU for the 30 keys at 250 ms: 1.0 s at 100 notes, 2.7 s at 3,000 (23 long tasks, median 61 ms, max 78 ms). At 1,000 notes and 220 ms: 1.34 s, against 0.30 s when typed fast. Scripts: m2.mjs, m6.mjs.",
+     "growth": "Events grow with typing pauses over 180 ms; the cost of each grows with notes (about 220 ms each at 10,000).",
+     "effect": "lags",
+     "cause": "The editor writes to the wiki 180 ms after the last key, shorter than a common gap between keys. Each write runs every change listener, the page refresh and the shell scans.",
+     "where": "src/wiki/plugins/tiddly-editor/Editor.tsx:564",
+     "fix": "Raise the idle delay to about 1 s with a maximum wait of a few seconds; blur already flushes. Slow typing would then produce a few passes instead of 30.",
+     "severity": "medium"
+    },
+    {
+     "title": "The Home dashboard redraws every tile after any change",
+     "plugin": "tiddly-dashboard",
+     "measure": "One note changed with Home open: 28 ms at 100 notes and 82 ms at 1,000, against 17 and 26 ms with a plain note open. 595 elements are rebuilt each time, although the changed note is on no tile. Script: m2.mjs.",
+     "growth": "With tiles and with notes (list and inbox tiles scan all notes). Rich tiles such as embedded drawings or long notes are rendered again too (not measured).",
+     "effect": "lags",
+     "cause": "HomeGridWidget.refresh calls redraw(), which destroys all child widgets and renders the grid from nothing, for every title outside $:/temp/ and $:/state/popup/.",
+     "where": "src/wiki/plugins/tiddly-dashboard/index.ts:296",
+     "fix": "Pass the changes to the child widgets' refresh and redraw a tile only when its filter result or source changed. Saves about 55 ms per change at 1,000 notes.",
+     "severity": "low"
+    },
+    {
+     "title": "At 10,000 notes each change also rebuilds TiddlyWiki's tag index",
+     "plugin": "TiddlyWiki core (keyboard manager and [tag[]] filters)",
+     "measure": "TagSubIndexer.rebuild takes 14.5% of busy time per change at 100 notes, 15.8% at 1,000 and 14.2% at 10,000 (about 30 ms there). Half of it at 10,000 comes from KeyboardManager.handleShortcutChanges on every change (6.6%). Script: m.mjs + callers.py.",
+     "growth": "Linear in notes and tags, on every change including ones that touch no tag.",
+     "effect": "lags",
+     "cause": "The core drops the whole tag index when any tiddler changes. The next byTag call rebuilds it, and the keyboard manager makes such a call on each change.",
+     "where": "$:/core/modules/keyboard.js (handleShortcutChanges); $:/core/modules/indexers/tag-indexer.js:55",
+     "fix": "Patch at startup so handleShortcutChanges returns early unless a changed title is a $:/config/ shortcut or a system tiddler. Saves about 7% per change.",
+     "severity": "low"
+    },
+    {
+     "title": "With many notes open, even temporary-state changes exceed a frame",
+     "plugin": "TiddlyWiki page template with note toolbars",
+     "measure": "1,000 notes. A $:/temp change costs about 9 ms with 1 note open, 15 ms with 5 and 31 ms with 20. A change to a hidden note goes 31 / 29 / 45 ms. 20 open notes hold 20 live editors and 3,550 elements. One open note already runs 26 toolbar-when filters per change. Script: m3.mjs open.",
+     "growth": "About 1 ms per open note per change.",
+     "effect": "lags",
+     "cause": "Every change walks the widget tree of each open note and re-evaluates toolbar button visibility and class filters for each.",
+     "where": "core ViewTemplate and ViewToolbar; observed with src/wiki/template-src story view (no single product line)",
+     "fix": "No small product fix identified. Reducing per-note toolbar filters (show buttons only for the focused or hovered note) would cut the per-note cost.",
+     "severity": "low"
+    }
+   ],
+   "fine": "Idle and visible, 20 s: 27 ms renderer CPU at 100 notes and 102 ms at 1,000, with 0 change events and 0 bridge calls. 60 mouse moves with scrolling: 0 change events, about 175 ms CPU at both sizes, so hover and scroll write no state. The 60 s sync poll costs 17 ms (100) and 52-67 ms (1,000) of page CPU and raises no change event. 20 live change listeners; the count does not rise after 4 rounds of opening 8 views, and window/document listeners stay the same. Heap settles at 157-158 MB after the first round (1,000 notes). DOM Nodes after GC rise by 79 per round of 8 views (959, 1059, 1138, 1217, 1296), too small to notice; not traced. Change listeners other than page refresh and shell: at 1,000 notes core load-modules 2.8 ms, keyboard 1.8 ms, style refresh 1.5 ms, syncer 0.9 ms; journal, dashboard (2), excalidraw, pdf snapshot GC, cite, agent board, note links, note window, share, anchors and workshop are each under 0.1 ms in the scenarios run. A 2 MB trash store (1,000 entries) adds little: 34 ms per change against 32. Trash, Zettelkasten and Calendar pages add no measurable per-change cost at 1,000 notes (27-29 ms against 26 for a plain note); Journal 40 ms. $:/HistoryList is not written to disk; addToHistory takes 2.8 ms at 1,000 entries and 17 ms at 10,000, which no real session reaches.",
+   "unchecked": "Native WebKit/WebView2 and phones (Chromium only, on a loaded 4-core VM, so compare the numbers with each other rather than read them as wall time). Graph, tree, canvas, board, agenda, review, workshop, workflows, PDF and AI views under change. The browser pane's 100 ms getBoundingClientRect poll (needs the native webview). The hidden-window case. Rust-side CPU of the 60 s poll (debug core only). Bullets outlines with many pages. tiddly.app web build. Boot at 10,000 notes took about 250 s in this bed; that is startup, not measured or analysed here. The worktree was removed; scripts and logs stay in /tmp/qa-kit/perf-swarm/refresh (they expect a built worktree at ./wt)."
+  },
+  "views": {
+   "findings": [
+    {
+     "title": "All view: opening one row (the chevron) freezes the window",
+     "plugin": "tiddly-all",
+     "measure": "CPU task time per expand, /tmp/qa-kit/perf-swarm/views/expand.cjs (bridge stubbed to return the note): 100 notes 130-145 ms, 1,000 notes 740-800 ms, 10,000 notes 7.9-9.1 s (script 4.8-5.3 s, style 2.2-3 s). Three runs each.",
+     "growth": "Linear or worse in the number of notes: every expand rebuilds all rows",
+     "effect": "freezes",
+     "cause": "loadNoteBody writes the fetched note back with $tw.wiki.addTiddler. That change makes AllManagerWidget.refresh bump the version, so the view lists, sorts and re-renders every row only to show one body. In the app the written note can also be picked up by the syncer (read in code, not measured).",
+     "where": "src/wiki/plugins/tiddly-all/all-view.tsx:47; src/wiki/plugins/tiddly-all/index.ts:105",
+     "fix": "Keep the fetched body in the row's state and do not call addTiddler (or memo AllListRow with stable props). Expected gain: an expand costs about one row, under 100 ms at 1,000 notes.",
+     "severity": "high"
+    },
+    {
+     "title": "All view ships React's development build",
+     "plugin": "tiddly-all (also tiddly-graph, tiddly-workflows)",
+     "measure": "dev.cjs finds jsxWithValidation and validateDOMNesting in all.js (1,181 KB), graph.js (2,278 KB) and workflows.js (1,258 KB), also in the chaos-all release dist. I added the NODE_ENV define in a scratch worktree and rebuilt. All view, CPU task per unrelated change: 1,000 notes about 490 ms to about 175 ms; 10,000 notes 2.9-4.1 s to 1.8-2.4 s. Open at 1,000: 826 to 463 ms; at 10,000: 9.1 to 5.5 s. Filter key: 1,000 notes about 240 to 75 ms; 10,000 about 2 s to about 1 s. Wiki index.html 27.1 to 24.5 MB. Heap at 10,000 lower (593 vs 883 MB after three changes).",
+     "growth": "Fixed 2-3x multiplier on every render of these three bundles; 2.6 MB of extra bytes parsed at every boot",
+     "effect": "lags",
+     "cause": "generateAllTiddler, generateGraphTiddler and generateWorkflowsTiddler have no define of process.env.NODE_ENV = production; the other React bundles have it",
+     "where": "src/build/vite-plugin-tiddlywiki.ts:863, :880, :954",
+     "fix": "Add define: { \"process.env.NODE_ENV\": '\"production\"' } to the three esbuild calls (three lines), and a bundler test that no bundle contains jsxWithValidation. Gains as measured.",
+     "severity": "high"
+    },
+    {
+     "title": "Inbox: each Done, Snooze or Trash click freezes for seconds",
+     "plugin": "tiddly-inbox",
+     "measure": "act.cjs, CPU task per Done click: 100 notes about 100 ms, 1,000 notes 0.8-1.4 s, 10,000 notes 11.3-11.6 s. The list is rebuilt twice per click (6 replaceChildren calls for 3 clicks).",
+     "growth": "Linear in inbox size, 27 DOM nodes per note, times two rebuilds. Every note without a `tag` field is in the inbox, so the inbox is normally the whole wiki.",
+     "effect": "freezes",
+     "cause": "The click handler calls rerender() at once, and the same addTiddler then fires InboxManagerWidget.refresh, which rebuilds the whole list again. There is no row limit.",
+     "where": "src/wiki/plugins/tiddly-inbox/index.ts:393-525",
+     "fix": "Remove the explicit rerender() (refresh already does it), which halves the time. Show the first 100 rows with a 'Show more' button, which makes a click about 100 ms at any size.",
+     "severity": "high"
+    },
+    {
+     "title": "Inbox with many notes is slow to open and rebuilds on every change",
+     "plugin": "tiddly-inbox",
+     "measure": "views.cjs. DOM nodes: 2,749 at 100 notes, 27,049 at 1,000, 270,049 at 10,000. Open: 110 ms, 1.1 s, 4.4 s. Each unrelated change while open: 70-150 ms, 0.5-0.7 s, 4.3-6.4 s (about 2/3 of it style and layout).",
+     "growth": "Linear in notes, with no limit or virtual rows",
+     "effect": "freezes",
+     "cause": "renderList builds every card with four inline-SVG buttons, and refresh replaces them all for any change outside $:/temp/ ($:/state/ changes included)",
+     "where": "src/wiki/plugins/tiddly-inbox/index.ts:393-560",
+     "fix": "Limit the rows (50-100 and 'Show more'); refresh only when a changed title is a user note. Gain: open and update stay near the 100-note figures.",
+     "severity": "high"
+    },
+    {
+     "title": "All view: every row is rendered, so opening it and any change freeze on a big wiki",
+     "plugin": "tiddly-all",
+     "measure": "views.cjs. Nodes 1,165 / 11,065 / 110,065 at 100 / 1,000 / 10,000 notes. Open: 207 ms / 826 ms / 9.1 s. Unrelated change while open: 90 ms / 490 ms / 2.9-4.1 s. JS heap after GC 488 MB at 10,000 (172 MB with Home open), 41,780 listeners.",
+     "growth": "Linear, about 11 nodes and 4 listeners per note",
+     "effect": "freezes",
+     "cause": "No limit or virtual rows; rows are not memoized and each gets a new object from listAllNoteSummaries on every change; one Radix Collapsible per row",
+     "where": "src/wiki/plugins/tiddly-all/all-view.tsx:192",
+     "fix": "Render 100 rows with 'Show more' (or virtual rows), and add the production define. Gain: under 200 ms to open at 10,000.",
+     "severity": "high"
+    },
+    {
+     "title": "All view: typing in 'Filter by title' lags",
+     "plugin": "tiddly-all",
+     "measure": "keys.cjs, CPU task per key: 100 notes 33-53 ms, 1,000 notes 220-270 ms, 10,000 notes 1.7-2.4 s (script about 95% of it)",
+     "growth": "Linear in notes",
+     "effect": "lags",
+     "cause": "Each key sets state in AllListPage and re-renders all matched rows, with noteTypeOf and getTiddler per row",
+     "where": "src/wiki/plugins/tiddly-all/all-view.tsx:152-199",
+     "fix": "Limit the rows, memo AllListRow, pass the query through useDeferredValue. Gain: under 50 ms per key at 10,000.",
+     "severity": "high"
+    },
+    {
+     "title": "All view and Home 'Recent' are not in date order (sorted by weekday name); the same code makes Home slow",
+     "plugin": "tiddly-all, tiddly-dashboard",
+     "measure": "order.cjs, four notes dated Wed 2024-01-03, Fri 2025-06-06, Mon 2026-12-21, Thu 2026-12-24: both All and Home list 'old Wednesday, newest Thursday, new Monday, middle Friday'. CPU profile of Home on an unrelated change at 10,000 notes (prof.cjs): asTimestamp is 40% of self time.",
+     "growth": "The order is wrong at any size. The cost is N log N comparisons, each formatting two or more Dates to text.",
+     "effect": "lags",
+     "cause": "fields.created and fields.modified are Date objects in $tw. String(date) gives 'Wed Dec 23 2026 ...', which localeCompare orders by weekday name. The All view also shows that raw string in the open row (the display format is already a known UX item; the order is not).",
+     "where": "src/wiki/template-src/shell-home.ts:36-73; src/wiki/plugins/tiddly-all/all-core.ts:47 and shared-utils.ts:15",
+     "fix": "Compare getTime() (or $tw.utils.stringifyDate once per note before sorting), and add a test with Date fields. This fixes the order and removes most of the 40%.",
+     "severity": "high"
+    },
+    {
+     "title": "Home or a dashboard open on a big wiki: every change stalls",
+     "plugin": "tiddly-dashboard",
+     "measure": "dash.cjs, CPU task per unrelated change. Home: 1,000 notes about 105 ms, 10,000 notes 600-790 ms. A 20-tile dashboard: 90 ms and 470-690 ms. With nothing open the same change costs about 190 ms at 10,000. 201,044 getTiddler calls and 4 sorted all-note filters for one change on Home.",
+     "growth": "Notes times tiles: each list tile filters and sorts all notes again, and each built-in card scans all notes",
+     "effect": "lags",
+     "cause": "refresh() redraws every tile for any change outside $:/temp/ and $:/state/popup/",
+     "where": "src/wiki/plugins/tiddly-dashboard/index.ts:296; listNoteCandidates at :178",
+     "fix": "Redraw only when a changed title can affect the tiles, or debounce the redraw by about 500 ms; fix asTimestamp. Gain: typing and saves no longer pay 0.5 s.",
+     "severity": "medium"
+    },
+    {
+     "title": "Calendar with a year or more of events is slow to open and rebuilds everything on each change",
+     "plugin": "tiddly-calendar",
+     "measure": "views.cjs. 365 events: 10,820 nodes, open 414 ms, change 80-150 ms. 2,000 events: 53,792 nodes (27 per event), open 1.36 s, change 320-345 ms with no visible difference.",
+     "growth": "Linear in all events, past ones included",
+     "effect": "lags",
+     "cause": "Every event from the first one ever is rendered; EventCard is not memoized; every wiki change dispatches tiddly-calendar:changed, which reloads and re-parses all events",
+     "where": "src/wiki/plugins/tiddly-calendar/calendar.tsx:744; calendar/index.tsx refresh",
+     "fix": "Start the list at today with 'Show past events' (already proposed for UX reasons) and limit future days; dispatch 'changed' only for event, reminder or deadline tiddlers. Gain: open under 200 ms for a year of events.",
+     "severity": "medium"
+    },
+    {
+     "title": "Typing in the New event dialog lags with many events",
+     "plugin": "tiddly-calendar",
+     "measure": "keys.cjs, CPU task per key in the Title field: 100 events 18 ms, 365 events 38 ms, 2,000 events 111 ms",
+     "growth": "Linear in events",
+     "effect": "lags",
+     "cause": "The form state lives in CalendarPage, so each key re-renders the whole agenda behind the dialog",
+     "where": "src/wiki/plugins/tiddly-calendar/calendar.tsx:509",
+     "fix": "Keep the form state inside EventDialog (as ScheduleEditorDialog does) or memo the agenda. Gain: a few ms per key.",
+     "severity": "medium"
+    },
+    {
+     "title": "Zettelkasten view with thousands of zettels is slow and rebuilds on every change",
+     "plugin": "tiddly-zettelkasten",
+     "measure": "views.cjs. 1,000 zettels: 3,027 nodes, open 222 ms, change about 115 ms. 5,000 zettels: 15,027 nodes, open 714 ms, change 560-680 ms.",
+     "growth": "Linear, 3 nodes per zettel, no limit",
+     "effect": "lags",
+     "cause": "The manager replaces the whole list for any change outside $:/temp/",
+     "where": "src/wiki/plugins/tiddly-zettelkasten/index.ts:316-440",
+     "fix": "Limit the rows with 'Show more' and refresh only for note changes. Gain: under 100 ms.",
+     "severity": "medium"
+    },
+    {
+     "title": "Outline with many lines: Enter, Tab and Mod+Enter lag",
+     "plugin": "tiddly-bullets",
+     "measure": "outline.cjs / outline2.cjs, CPU task for Enter: 100 lines 50-80 ms, 500 lines 100-170 ms, 2,000 lines 330-670 ms. Typing and arrow keys stay at 10-45 ms. Open at 2,000: 760 ms, 16,148 nodes.",
+     "growth": "Linear in visible lines",
+     "effect": "lags",
+     "cause": "Each structural change reloads the tree and re-renders every BulletRow (not memoized), calling rowCookie per row (which reads and parses the TODO keywords and the row text); freshTitle also builds a Set of all titles",
+     "where": "src/wiki/plugins/tiddly-bullets/OutlineView.tsx:477-488, :215, :351",
+     "fix": "React.memo BulletRow with the cookie computed inside it from stable props, and read the TODO sequence once per render. Expected: Enter under 100 ms at 2,000 lines (estimate).",
+     "severity": "medium"
+    },
+    {
+     "title": "Trash with 2,000 entries: each Restore takes about 1 s",
+     "plugin": "tiddly-trash",
+     "measure": "act.cjs, CPU task per Restore: 200 entries 250-330 ms, 2,000 entries about 1.0 s; store JSON 196 KB and 1,985 KB; table rebuilt twice per click. views.cjs: open 553 ms and 16,026 nodes at 2,000. The time includes opening the restored note.",
+     "growth": "Linear in entries and in the text they hold: the whole trash is one JSON tiddler, parsed, copied and pretty-printed (and saved to disk) on every trash action",
+     "effect": "lags",
+     "cause": "Explicit renderList() plus the refresh for the same store change; no row limit; 2-space JSON",
+     "where": "src/wiki/plugins/tiddly-trash/index.ts:316, :439",
+     "fix": "Drop the explicit renderList, show 100 rows, serialize without indentation. Gain: about half the click time and a smaller file.",
+     "severity": "medium"
+    },
+    {
+     "title": "History 'Changes' shows the whole of a long note as changed after a one-line edit",
+     "plugin": "tiddly-history",
+     "measure": "d.mjs on diff.ts: add one line at the top. At 300 and 700 lines: 1 added block. At 720 lines: 720 'modified' blocks and 3,648 character spans, 100 ms CPU. At 2,000 lines: 2,000 modified blocks, 10,117 spans, 211 ms CPU before any rendering.",
+     "growth": "A cliff at about 707 lines (lines x lines > 500,000), then linear",
+     "effect": "small",
+     "cause": "The size cap falls back to delete-all plus insert-all, and buildChangeBlocks then pairs unrelated lines one to one with a character diff each",
+     "where": "src/wiki/plugins/tiddly-history/diff.ts:18, :48",
+     "fix": "Strip the common first and last lines before the LCS table (a few lines of code). Single-place edits of any length then diff correctly and cheaply.",
+     "severity": "medium"
+    },
+    {
+     "title": "Sidebar Tags lists every tag and re-renders them all on each change",
+     "plugin": "tiddly-shell",
+     "measure": "tags.cjs, 100 notes: 280 sidebar nodes; with 3,000 distinct tags 15,280 nodes, and an unrelated change costs 55-90 ms against 13-15 ms.",
+     "growth": "Linear in distinct root tags, 5 nodes each",
+     "effect": "lags",
+     "cause": "TagsGroup is open by default, renders all root tags, and rebuilds the tag tree on each sidebar refresh",
+     "where": "src/wiki/template-src/tiddly-shell.tsx:1453-1490",
+     "fix": "Show the first 30 tags with 'Show all'. Gain: back to about 15 ms.",
+     "severity": "low"
+    },
+    {
+     "title": "Reminders quick-add typing lags with a few hundred reminders",
+     "plugin": "tiddly-reminders",
+     "measure": "keys.cjs, CPU task per key: 100 reminders 27 ms, 500 reminders 83 ms (layout and style 36 ms). Open at 500: 366 ms, 4,545 nodes.",
+     "growth": "Linear in reminders",
+     "effect": "lags",
+     "cause": "quickText is state of RemindersPage, so each key re-renders every row, and formatScheduleSummary calls toLocaleString per one-off row",
+     "where": "src/wiki/plugins/tiddly-reminders/reminders-ui.tsx:383, :421",
+     "fix": "Move the quick-add field into its own component. Gain: under 16 ms per key.",
+     "severity": "low"
+    },
+    {
+     "title": "Journal: each 'earlier days' load stalls and editors are never released",
+     "plugin": "tiddly-journal",
+     "measure": "scroll.cjs with 1,000 entries: 61 / 111 / 161 / 211 days shown = the same number of live editors and 8,490 / 15,140 / 21,790 / 28,440 DOM nodes. Five loads of 10 days cost 1.1 to 1.7 s of CPU (about 220-350 ms per load, rising). Heap 181 to 257 MB.",
+     "growth": "One editor (about 134 nodes) per day scrolled past",
+     "effect": "lags",
+     "cause": "Every loaded day mounts a full editor and stays mounted",
+     "where": "src/wiki/plugins/tiddly-journal/journal-page.tsx:39, :86",
+     "fix": "Mount the editor only for days near the viewport or on focus, and show the rendered text otherwise. Expected: load cost falls by most of the editor setup (estimate, not measured).",
+     "severity": "low"
+    }
+   ],
+   "fine": "Mod+K with title and text matching: opens in 71 ms at 100 and 1,000 notes, 86 ms at 10,000; 8-27 ms per key; arrows 3-13 ms (the list is capped at 25). A 20-tile dashboard up to 1,000 notes: about 90 ms per change. Journal page at 100 notes: 32-48 ms per change; at 10,000 notes with 1,000 entries: open 760 ms, 290-530 ms per change (about 190 ms of that is paid with nothing open). Outline typing and arrow keys at 2,000 lines: 10-45 ms. Scrolling: Calendar with 2,000 events costs about 20 ms per wheel step, and removing the sticky-header backdrop blur made no clear difference; All at 10,000 about 40 ms per step, mostly paint. Dashboard drag reads layout once per frame over a bounded number of tiles. Trash up to 200 entries: change 45-75 ms. History lists only about 10 versions. With no view open, an unrelated change costs about 15 ms at 100 notes and 180-210 ms at 10,000 (sidebar and header); that belongs to the refresh review.",
+   "unchecked": "All numbers are Chromium (headless, software paint) on the standalone wiki built from origin/main e8fcca0, without the Tauri syncer or Rust bridge; notes were added straight to the store, and 'change' means one addTiddler of an unrelated note. WebKit/WKWebView, a phone and real GPU scrolling were not tried. The Rust side of Mod+K search (semantic_search per key pause, index writes) was not measured. The Tag editor picker with thousands of tags, the dashboard tile drag, pictures at full size in notes and tiles, the Graph, Board, Canvas and PDF views, repeated-event expansion (the calendar does not expand rrule) and the Trash bulk 'Restore selected' were not measured. Scripts are in /tmp/qa-kit/perf-swarm/views (they need a wiki built into views/wt/public/wiki; I removed the worktree and the extra build afterwards)."
+  }
+ }
+}
