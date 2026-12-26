@@ -331,7 +331,10 @@ describe("a large installed plugin with hidden code", () => {
   it("does not read the hidden code again when the wiki repaints the page", async () => {
     const { paint } = await open(300_000, withoutTheReadsOfDraftsTs);
     const parse = vi.spyOn(JSON, "parse");
-    const digest = vi.spyOn((globalThis as unknown as { $tw: { utils: { sha256: () => string } } }).$tw.utils, "sha256");
+    const digest = vi.spyOn(
+      (globalThis as unknown as { $tw: { utils: { sha256: () => string } } }).$tw.utils,
+      "sha256",
+    );
     paint();
     paint();
     expect(screen.getByRole("alert").textContent).toContain("does not show: helper.js.");
