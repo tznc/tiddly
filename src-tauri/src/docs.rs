@@ -209,6 +209,10 @@ pub fn assemble(request: &DocRequest, target: &str) -> Result<Pandoc, String> {
             images.retain(|_, data| holds_picture(target, data));
             walk_inlines_mut(&mut blocks, |inline| show_image(inline, &images));
         }
+        // A PDF shows the words of a picture that it cannot read by itself.
+        if matches!(target, "latex" | "typst") {
+            walk_inlines_mut(&mut blocks, |inline| name_picture(target, inline));
+        }
         if let Some(title) = &section.title {
             shift_headings(&mut blocks);
             doc.blocks
@@ -242,6 +246,26 @@ fn holds_picture(target: &str, data: &str) -> bool {
             .any(|kind| data.starts_with(&format!("data:image/{kind}"))),
         _ => true,
     }
+}
+
+/// Writes the alt text or title of a picture in italics where the file cannot hold its data,
+/// which would stop the whole file from compiling.
+fn name_picture(target: &str, inline: &mut Inline) {
+    let Inline::Image(image) = inline else {
+        return;
+    };
+    let url = image.2.url.as_str();
+    if !url.starts_with("data:") || holds_picture(target, url) {
+        return;
+    }
+    let mut words = std::mem::take(&mut image.1);
+    if words.is_empty() {
+        words = inlines(&image.2.title);
+    }
+    if words.is_empty() {
+        words = inlines("[image]");
+    }
+    *inline = Inline::Emph(words);
 }
 
 /// Makes a link to an image tiddler a picture. The Org reader reads `[[Title]]` as a link that
@@ -534,6 +558,41 @@ mod tests {
         let tex = render_text(&request(vec![section("markdown", "Hello")]), "latex");
         assert!(tex.contains("\\documentclass"), "{tex}");
         assert!(tex.contains("Hello"), "{tex}");
+    }
+
+    #[test]
+    fn keeps_the_words_of_a_picture_that_latex_cannot_hold() {
+        let data = "data:image/png;base64,QUJD";
+        let html = format!(
+            r#"<p><img src="{data}"> <img alt="A cat" src="{data}"> <img title="My dog" src="{data}"></p>"#
+        );
+        for (format, source) in [
+            ("html", html),
+            (
+                "markdown",
+                format!("![]({data}) ![A cat]({data}) ![]({data} \"My dog\")"),
+            ),
+        ] {
+            let tex = render_text(&request(vec![section(format, &source)]), "latex");
+            assert!(!tex.contains("data:"), "{tex}");
+            assert!(tex.contains("\\emph{{[}image{]}}"), "{tex}");
+            assert!(tex.contains("\\emph{A cat}"), "{tex}");
+            assert!(tex.contains("\\emph{My dog}"), "{tex}");
+        }
+    }
+
+    #[test]
+    fn keeps_the_words_of_a_picture_that_typst_cannot_read() {
+        let export = |kind: &str| {
+            let source = format!("![A cat](data:image/{kind};base64,QUJD)");
+            render_text(&request(vec![section("markdown", &source)]), "typst")
+        };
+        for kind in ["bmp", "tiff", "avif"] {
+            let typst = export(kind);
+            assert!(typst.contains("#emph[A cat]"), "{typst}");
+            assert!(!typst.contains("image(bytes("), "{typst}");
+        }
+        assert!(export("png").contains("image(bytes("));
     }
 
     #[test]
