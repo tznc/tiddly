@@ -81,6 +81,16 @@ const citation = (source: string, items: CiteItem[] | null): TwNode =>
 // A bare or `<…>` web address.
 const WEB_ADDRESS = /<(https?:\/\/[^<>\n]+)>|(?<!\w)https?:\/\/[^\s<>[\]"“”„«»。，、；：！？（）【】「」『』]+/g;
 
+/** An image where the filter finds a tiddler, else `otherwise`. Chosen as the note is drawn, so it follows the wiki. */
+const imageIf = (filter: string, title: string, otherwise: TwNode): TwNode => ({
+  type: "list",
+  attributes: attrs({ filter }),
+  children: [
+    { type: "image", attributes: attrs({ source: title }) },
+    { type: "list-empty", children: [otherwise] },
+  ],
+});
+
 const externalLink = (href: string, children: TwNode[]) =>
   el("a", children, { class: "tc-tiddlylink-external", href, target: "_blank", rel: "noopener noreferrer" });
 
@@ -181,7 +191,7 @@ class Converter {
       case "newline":
         return [text("\n")];
       case "link":
-        return [this.link(node)];
+        return [this.clip(node)];
       case "footnote.reference":
         return [
           el("sup", [text(node.label as string)], {
@@ -199,6 +209,15 @@ class Converter {
     }
   }
 
+  /** A link with no description, as the Web browser's Clip writes, shows the image titled with its text. */
+  clip(node: OrgNode): TwNode {
+    const link = this.link(node);
+    // The text as written: orga reads "Tides: clip.png" as a protocol, and "TCP/IP clip.png" as a path. A title
+    // with "]" would end the filter operand, and a link with a description holds one.
+    const title = /^\[\[([^\]]+)\]\]$/.exec(this.raw(node))?.[1];
+    return title ? imageIf(`[[${title}]get[type]prefix[image/]]`, title, link) : link;
+  }
+
   link(node: OrgNode): TwNode {
     const { protocol, value } = node.path as {
       protocol: string;
@@ -213,7 +232,7 @@ class Converter {
       return tag ? [el(tag, [text(words)])] : textWithSpecials(words, (rest) => [text(rest)]);
     });
     // As in Org, a link to an image with no label shows the image.
-    const image = !label.length && IMAGE_FILE.test(value);
+    const image = !label.length && IMAGE_FILE.test(web ? value.split(/[?#]/)[0] : value);
     if (image && web) return { type: "image", attributes: attrs({ source: value }) };
     const address = `${protocol}:${value}`;
     const bare = web || ["mailto", "internal", "file"].includes(protocol);
@@ -222,15 +241,8 @@ class Converter {
       const to = protocol === "file" ? fileTarget(value) : value;
       const link = { type: "link", attributes: attrs({ to }), children };
       if (!image || protocol !== "file") return link;
-      // Chosen as the note is drawn: the image shows once a note holds it. An Org link cannot contain "]".
-      return {
-        type: "list",
-        attributes: attrs({ filter: `[[${to}]has[title]]` }),
-        children: [
-          { type: "image", attributes: attrs({ source: to }) },
-          { type: "list-empty", children: [link] },
-        ],
-      };
+      // An Org link cannot contain "]".
+      return imageIf(`[[${to}]has[title]]`, to, link);
     }
     if (protocol === "id" || protocol === "denote")
       return el("a", children, {
