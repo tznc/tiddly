@@ -23,6 +23,13 @@ type: text/css
   cursor: pointer;
 }
 
+button.tiddly-excalidraw-empty {
+  width: 100%;
+  padding: 0;
+  background: none;
+  font: inherit;
+}
+
 .tiddly-excalidraw-edit {
   position: absolute;
   top: 0.5rem;

@@ -10,6 +10,7 @@ import { TableKit } from "@tiptap/extension-table";
 import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
 import { Extension, Editor as TiptapEditor, type Extensions } from "@tiptap/core";
 import { Markdown } from "tiptap-markdown";
+import { Plugin } from "@tiptap/pm/state";
 
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { Toolbar } from "./Toolbar";
@@ -28,6 +29,7 @@ import { menuRowClass } from "./menu-row";
 import { createOrgShortcutExtension, ORG_SLASH_IDS, orgSlashItems } from "./org-commands";
 import { createDrawingTiddler, type DrawingTw, drawingEmbedContent, hideDrawingWhenUnavailable } from "./drawing";
 import { askFor, InsertDialog } from "./insert-dialog";
+import { ListNesting } from "./list-nesting";
 import { EmbedBlock } from "./markdown-embed";
 import { BabelCodeBlock } from "./babel-codeblock-view";
 import { selectTitle } from "./title-editor";
@@ -102,10 +104,10 @@ type SlashItem = {
 export const TEXT_STYLES = [
   "[&_.ProseMirror>:first-child]:mt-0 [&_h1]:mt-5 [&_h1]:mb-1.5 [&_h2]:mt-4 [&_h2]:mb-1 [&_h3]:mt-3 [&_h3]:mb-1",
   "[&_h1]:text-[1.75em] [&_h2]:text-[1.4em] [&_h3]:text-[1.15em] [&_:is(h1,h2,h3)]:font-bold [&_:is(h1,h2,h3)]:leading-[1.3] [&_:is(h4,h5,h6)]:font-semibold",
-  "[&_:is(ul,ol)]:my-1 [&_:is(ul,ol)]:pl-6 [&_ul]:list-disc [&_ul_ul]:list-[circle] [&_ol]:list-decimal [&_li]:marker:text-muted-foreground",
+  "[&_:is(ul,ol)]:my-1 [&_li_:is(ul,ol)]:my-0 [&_:is(ul,ol)]:pl-6 [&_ul]:list-disc [&_ul_ul]:list-[circle] [&_ol]:list-decimal [&_li]:marker:text-muted-foreground",
   "[&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:pl-0 [&_ul[data-type=taskList]>li]:flex [&_ul[data-type=taskList]>li]:gap-2 [&_ul[data-type=taskList]>li>div]:min-w-0 [&_ul[data-type=taskList]>li>div]:flex-1",
   "[&_:is(blockquote,.tiddly-quoteblock)]:my-2 [&_:is(blockquote,.tiddly-quoteblock)]:border-l-2 [&_:is(blockquote,.tiddly-quoteblock)]:border-primary [&_:is(blockquote,.tiddly-quoteblock)]:pl-3 [&_:is(blockquote,.tiddly-quoteblock)]:text-muted-foreground",
-  "[&_:not(pre)>code]:rounded-[4px] [&_:not(pre)>code]:bg-foreground/8 [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:py-0.5 [&_mark]:rounded-[3px] [&_mark]:bg-accent [&_mark]:px-0.5 [&_mark]:text-accent-foreground [&_hr]:my-4",
+  "[&_:not(pre)>code]:rounded-[4px] [&_:not(pre)>code]:bg-foreground/8 [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:py-0.5 [&_mark]:rounded-[3px] [&_mark]:bg-accent [&_mark]:px-0! [&_mark]:text-inherit [&_hr]:my-4",
 ].join(" ");
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -359,6 +361,35 @@ const TitleKey = Extension.create({
   },
 });
 
+/**
+ * A Tab that nothing else uses stays in the editor, or the browser moves the focus out of the note.
+ * The lowest priority gets the key last. A read-only editor gets no keys, so it does not trap the focus.
+ * A control inside the editor, such as a task checkbox, keeps the browser's Tab.
+ */
+const KeepTab = Extension.create({
+  name: "keepTab",
+  priority: 1,
+  addKeyboardShortcuts() {
+    return { Tab: () => this.editor.view.hasFocus() };
+  },
+  // A node view hides the keys of its text areas from ProseMirror, so the editor's element listens for them.
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        view: (view) => {
+          const keep = (event: KeyboardEvent) => {
+            const { key, shiftKey, ctrlKey, altKey, metaKey, target } = event;
+            if (key !== "Tab" || shiftKey || ctrlKey || altKey || metaKey || !view.editable) return;
+            if (target instanceof HTMLTextAreaElement && !target.readOnly) event.preventDefault();
+          };
+          view.dom.addEventListener("keydown", keep);
+          return { destroy: () => view.dom.removeEventListener("keydown", keep) };
+        },
+      }),
+    ];
+  },
+});
+
 export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
   return Extension.create({
     name: "slashCommands",
@@ -485,11 +516,13 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
         SoftBreaksAsSpaces,
         EmbedBlock,
+        ListNesting,
         TitleKey,
         createSlashExtension([...SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
         createOrgShortcutExtension(tiddlerTitle),
         createCitationExtension(),
         createCitationChipsExtension(),
+        KeepTab,
       ]
     : [
         StarterKit.configure({ codeBlock: false, code: false, link: { openOnClick: false, autolink: true } }),
@@ -503,11 +536,13 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         TableKit.configure({ table: { resizable: false } }),
         Placeholder.configure({ placeholder: "Type '/' for commands" }),
         ...wikitextExtensions(tiddlerTitle),
+        ListNesting,
         TitleKey,
         createSlashExtension([...WIKITEXT_SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
         createOrgShortcutExtension(tiddlerTitle),
         createCitationExtension(),
         createCitationChipsExtension(),
+        KeepTab,
       ];
 
 /** The Markdown serializer escapes `[[Note]]`, which stops it being a link. Code is not escaped, so it stays as it is. */
@@ -516,10 +551,12 @@ export const keepWikiLinks = (markdown: string): string =>
     link === undefined ? match : `[[${link.replace(/\\([\\*_`~])/g, "$1")}]]`,
   );
 
+const parseWiki = (source: string) => $tw.wiki.parseText("text/vnd.tiddlywiki", source).tree;
+
 const noteText = (editor: TiptapEditor, markdown: boolean): string =>
   markdown
     ? keepCitations(keepWikiLinks(serializeEditorContent(editor)))
-    : serializeDocToWikitext(editor.getJSON() as WikiDocJSON);
+    : serializeDocToWikitext(editor.getJSON() as WikiDocJSON, parseWiki);
 
 /** A note as the rich editor holds it, and the text it saves for that. */
 export type RichNote = { content: JSONContent; text: string };
@@ -527,11 +564,16 @@ export type RichNote = { content: JSONContent; text: string };
 const openNote = (title: string, fields: Record<string, unknown> | undefined): RichNote => {
   const text = String((fields ?? readUnwrittenNote($tw.wiki, title))?.text ?? "");
   const markdown = isMarkdownTiddler(fields);
-  const content = markdown ? text : (parseWikitextToDoc(text) as JSONContent);
-  const editor = new TiptapEditor({ element: null, extensions: noteExtensions(title, markdown), content });
-  const note = { content: editor.getJSON(), text: noteText(editor, markdown) };
-  editor.destroy();
-  return note;
+  const read = (indents: boolean): RichNote => {
+    const content = markdown ? text : (parseWikitextToDoc(text, indents) as JSONContent);
+    const editor = new TiptapEditor({ element: null, extensions: noteExtensions(title, markdown), content });
+    const note = { content: editor.getJSON(), text: noteText(editor, markdown) };
+    editor.destroy();
+    return note;
+  };
+  const note = read(true);
+  // A note whose wrappers TiddlyWiki reads otherwise saves without some of them. It opens with no indent at all.
+  return markdown || note.text === serializeDocToWikitext(note.content as WikiDocJSON) ? note : read(false);
 };
 
 /** Undefined when the rich editor would show plugin source, or its first key press would change what TiddlyWiki reads. */
