@@ -60,6 +60,7 @@ import { createOrgShortcutExtension, ORG_SLASH_IDS, orgSlashItems } from "./org-
 import { createDrawingTiddler, type DrawingTw, embedContent, hideDrawingWhenUnavailable } from "./drawing";
 import { askFor, InsertDialog } from "./insert-dialog";
 import { ListNesting } from "./list-nesting";
+import { createMissingLinks } from "./missing-links";
 import { EmbedBlock } from "./markdown-embed";
 import { BabelCodeBlock } from "./babel-codeblock-view";
 import { selectTitle } from "./title-editor";
@@ -600,6 +601,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         SoftBreaksAsSpaces,
         EmbedBlock,
         SelectedDividers,
+        createMissingLinks(true),
         ListNesting,
         TitleKey,
         createSlashExtension([...SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
@@ -621,6 +623,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         Placeholder.configure({ placeholder: "Type '/' for commands" }),
         ...wikitextExtensions(tiddlerTitle),
         SelectedDividers,
+        createMissingLinks(false),
         ListNesting,
         TitleKey,
         createSlashExtension([...WIKITEXT_SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
@@ -739,7 +742,7 @@ export default function Editor(props: EditorProps) {
         {!readonly ? <TableToolbar editor={editor} /> : null}
         <EditorContent
           editor={editor}
-          className={`[&>.ProseMirror]:min-h-39 [&>.ProseMirror]:py-3.5 [&_.ProseMirror]:outline-none [&_.ProseMirror]:text-base [&_.ProseMirror]:leading-[1.65] [&_.ProseMirror]:text-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-muted-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-foreground/3 [&_th]:px-2 [&_th]:py-1 [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-primary [&_a]:underline [&_.ProseMirror-focused_hr.tiddly-selected]:border-primary [&_.ProseMirror-focused_hr.tiddly-selected]:outline-2 [&_.ProseMirror-focused_hr.tiddly-selected]:outline-primary [&_.ProseMirror-focused_hr.tiddly-selected]:rounded-full [&_.ProseMirror-focused_hr.tiddly-selected]:outline-offset-[-0.5px] ${TEXT_STYLES}`}
+          className={`[&>.ProseMirror]:min-h-39 [&>.ProseMirror]:py-3.5 [&_.ProseMirror]:outline-none [&_.ProseMirror]:text-base [&_.ProseMirror]:leading-[1.65] [&_.ProseMirror]:text-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-muted-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-foreground/3 [&_th]:px-2 [&_th]:py-1 [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-primary [&_a]:underline [&_a:has(.tiddly-missing-link)]:italic [&_a:has(.tiddly-missing-link)]:decoration-dashed [&_.ProseMirror-focused_hr.tiddly-selected]:border-primary [&_.ProseMirror-focused_hr.tiddly-selected]:outline-2 [&_.ProseMirror-focused_hr.tiddly-selected]:outline-primary [&_.ProseMirror-focused_hr.tiddly-selected]:rounded-full [&_.ProseMirror-focused_hr.tiddly-selected]:outline-offset-[-0.5px] ${TEXT_STYLES}`}
         />
       </div>
     </div>

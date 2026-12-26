@@ -19,10 +19,17 @@ type Shell = { __TW_TAURI_BRIDGE__?: { open_url(url: string): void } };
 
 type OpenNote = ((title: string) => void) | undefined;
 
+/** The title of the note that `href` links to. Undefined for a web or mail address. */
+export function linkedTitle(href: string, markdown: boolean): string | undefined {
+  if ($tw.utils.isLinkExternal(href)) return undefined;
+  return markdown ? $tw.utils.decodeURIComponentSafe(href.replace(/^#/, "")) : href;
+}
+
 function followLink(href: string, markdown: boolean, onOpenNote: OpenNote): void {
   if (!href) return;
-  if (!$tw.utils.isLinkExternal(href)) {
-    onOpenNote?.(markdown ? $tw.utils.decodeURIComponentSafe(href.replace(/^#/, "")) : href);
+  const title = linkedTitle(href, markdown);
+  if (title !== undefined) {
+    onOpenNote?.(title);
     return;
   }
   // The wiki frame's sandbox blocks new windows, so the shell opens the page.
