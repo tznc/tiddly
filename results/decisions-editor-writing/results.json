@@ -70,5 +70,18 @@
    "outline lines and rendered widget blocks not covered",
    "WebKit, phones, dark theme untested"
   ]
+ },
+ "picture-from-computer": {
+  "pr": 974,
+  "html": "html/974-picture-from-computer.html",
+  "verdict": "pass",
+  "open": [
+   "export drops a picture after an escaped backtick; rewrites one in indented code",
+   "pictures over about 12 MB fail Typst export",
+   "undescribed picture loses alt attribute",
+   "each chosen picture is a new note and may show in Inbox",
+   "will conflict with #879/#929 in insert-dialog",
+   "native file picker, phones, tiddly.app untested"
+  ]
  }
 }
