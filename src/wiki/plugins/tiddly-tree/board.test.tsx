@@ -61,7 +61,10 @@ function seedCard(store: Map<string, FakeTiddler>, title: string, text: string, 
 beforeAll(installConfirmDialog);
 
 describe("Board: the named note is not a tree", () => {
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
 
   it("says so and offers no way to add a card, also when cards are left", async () => {
     const store = installFakeWiki();
@@ -81,6 +84,8 @@ describe("Board: the named note is not a tree", () => {
 
   it("keeps the editor and saves its text when the tree goes away mid-edit", async () => {
     const store = installFakeWiki();
+    window.HTMLElement.prototype.scrollIntoView = vi.fn();
+    stubLayout();
     seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
     const user = userEvent.setup();
     const view = render(<Board rootTitle="Root" />);
@@ -88,6 +93,12 @@ describe("Board: the named note is not a tree", () => {
     await user.keyboard(" more");
     trees.clear();
     view.rerender(<Board rootTitle="Root" />);
+    expect(screen.queryAllByRole("button", { name: /^\+ Add/ })).toEqual([]);
+    for (const name of ["Add child card", "Add card after"]) {
+      expect(action(name).getAttribute("aria-disabled")).toBe("true");
+    }
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    expect(store.size).toBe(1);
     await user.keyboard("{Escape}");
     expect(store.get("Root/Card 1")?.fields.text).toBe("Alpha more");
     expect(screen.getByText('No tree named "Root"')).toBeTruthy();
