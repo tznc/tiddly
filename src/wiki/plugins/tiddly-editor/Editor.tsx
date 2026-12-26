@@ -10,6 +10,7 @@ import { TableKit } from "@tiptap/extension-table";
 import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
 import { Extension, Editor as TiptapEditor, type Extensions } from "@tiptap/core";
 import { Markdown } from "tiptap-markdown";
+import { Plugin } from "@tiptap/pm/state";
 
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { Toolbar } from "./Toolbar";
@@ -359,6 +360,35 @@ const TitleKey = Extension.create({
   },
 });
 
+/**
+ * A Tab that nothing else uses stays in the editor, or the browser moves the focus out of the note.
+ * The lowest priority gets the key last. A read-only editor gets no keys, so it does not trap the focus.
+ * A control inside the editor, such as a task checkbox, keeps the browser's Tab.
+ */
+const KeepTab = Extension.create({
+  name: "keepTab",
+  priority: 1,
+  addKeyboardShortcuts() {
+    return { Tab: () => this.editor.view.hasFocus() };
+  },
+  // A node view hides the keys of its text areas from ProseMirror, so the editor's element listens for them.
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        view: (view) => {
+          const keep = (event: KeyboardEvent) => {
+            const { key, shiftKey, ctrlKey, altKey, metaKey, target } = event;
+            if (key !== "Tab" || shiftKey || ctrlKey || altKey || metaKey || !view.editable) return;
+            if (target instanceof HTMLTextAreaElement && !target.readOnly) event.preventDefault();
+          };
+          view.dom.addEventListener("keydown", keep);
+          return { destroy: () => view.dom.removeEventListener("keydown", keep) };
+        },
+      }),
+    ];
+  },
+});
+
 export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
   return Extension.create({
     name: "slashCommands",
@@ -490,6 +520,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         createOrgShortcutExtension(tiddlerTitle),
         createCitationExtension(),
         createCitationChipsExtension(),
+        KeepTab,
       ]
     : [
         StarterKit.configure({ codeBlock: false, code: false, link: { openOnClick: false, autolink: true } }),
@@ -508,6 +539,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         createOrgShortcutExtension(tiddlerTitle),
         createCitationExtension(),
         createCitationChipsExtension(),
+        KeepTab,
       ];
 
 /** The Markdown serializer escapes `[[Note]]`, which stops it being a link. Code is not escaped, so it stays as it is. */
