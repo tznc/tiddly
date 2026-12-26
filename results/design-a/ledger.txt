@@ -11,3 +11,4 @@ h-preview|968|html|keep-45
 e-embed|982|html|editor-12 13
 e-rename|985|html|keep-47
 u-button|986|html|keep-32 calendar-24
+d-sticky|987|html|calendar-60 41(pin)
