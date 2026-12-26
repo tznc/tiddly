@@ -1,4 +1,4 @@
-import type { AiEvent, AiProvider, TiddlyAiApi } from "./client";
+import type { AiEvent, AiProvider, AiRunError, TiddlyAiApi } from "./client";
 
 export interface ChatMessage {
   role: "user" | "assistant";
@@ -288,6 +288,9 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
         // The result holds only the last message of a run, so keep what was streamed.
         updateReply(id, (reply) => ({ ...reply, text: reply.text.trim() ? reply.text : result.text }));
       } catch (error) {
+        // A cut-off reply is in the provider's history, so the next turn must resume it.
+        const { providerSessionId } = error as AiRunError;
+        if (providerSessionId) update(id, (current) => ({ ...current, providerSessionId }));
         updateReply(id, (reply) => ({ ...reply, error: error instanceof Error ? error.message : String(error) }));
       } finally {
         controllers.delete(id);

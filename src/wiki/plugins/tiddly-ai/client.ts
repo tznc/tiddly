@@ -88,6 +88,9 @@ export interface AiRunResult {
   editedFiles: boolean;
 }
 
+/** A failed run, with the id that resumes its conversation when the provider gave one. */
+export type AiRunError = Error & { providerSessionId?: string | null };
+
 const FILE_WRITING_TOOLS = new Set(["Edit", "MultiEdit", "Write", "NotebookEdit"]);
 
 /** Starts one headless run and resolves with its final result. */
@@ -121,7 +124,9 @@ export const runAi = (bridge: AiBridge, options: AiRunOptions): Promise<AiRunRes
         settle(() => resolve({ text, providerSessionId, costUsd, editedFiles }));
       } else {
         const message = result?.result || error || `AI run exited with code ${exitCode ?? "unknown"}`;
-        settle(() => reject(new Error(message)));
+        const failure: AiRunError = new Error(message);
+        failure.providerSessionId = result?.providerSessionId;
+        settle(() => reject(failure));
       }
     };
     const whenKnown = (id: string, action: () => void) => {

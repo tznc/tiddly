@@ -14,6 +14,8 @@ use crate::ai_keys::{ByokProvider, ProviderCredentials};
 use crate::ai_turns::{self, CallCollector, ToolCall, ToolSpec, Turn};
 
 const MAX_TOKENS: u32 = 4096;
+pub const CUT_OFF: &str = "The answer was cut off at the model's length limit.";
+const INCOMPLETE: &str = "The answer is incomplete: the response ended early.";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct HttpCall {
@@ -110,8 +112,6 @@ pub fn parse_models(body: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Turns SSE `data:` lines into events; collects the reply text, token usage
-/// and any error the stream reports.
 #[derive(Default, PartialEq)]
 enum Wire {
     #[default]
@@ -121,6 +121,8 @@ enum Wire {
     Hosted,
 }
 
+/// Turns SSE `data:` lines into events; collects the reply text, token usage
+/// and any error the stream reports.
 #[derive(Default)]
 pub struct SseParser {
     wire: Wire,
@@ -128,6 +130,8 @@ pub struct SseParser {
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub error: Option<String>,
+    /// The stream said the reply is over.
+    ended: bool,
     /// Hosted only: remaining free-plan tokens after the call (`None` = no ceiling).
     pub remaining: Option<Option<u64>>,
     calls: CallCollector,
@@ -160,11 +164,33 @@ impl SseParser {
 
     pub fn line(&mut self, line: &str) -> Option<AiEvent> {
         let data = line.strip_prefix("data:")?.trim();
+        if data == "[DONE]" {
+            self.ended = true;
+        }
         let event: Value = serde_json::from_str(data).ok()?;
-        if let Some(message) = event.pointer("/error/message").and_then(Value::as_str) {
+        if let Some(message) = event
+            .pointer("/error/message")
+            .unwrap_or(&event["error"])
+            .as_str()
+        {
             self.error = Some(message.to_string());
             return None;
         }
+        let stop = match self.wire {
+            Wire::Hosted => None,
+            Wire::Anthropic => event.pointer("/delta/stop_reason"),
+            Wire::OpenAi => event.pointer("/choices/0/finish_reason"),
+        }
+        .and_then(Value::as_str);
+        if matches!(stop, Some("length" | "max_tokens")) {
+            self.error = Some(CUT_OFF.into());
+        }
+        self.ended |= stop.is_some()
+            || match self.wire {
+                Wire::Hosted => event["type"] == "done",
+                Wire::Anthropic => event["type"] == "message_stop",
+                Wire::OpenAi => false,
+            };
         match self.wire {
             Wire::Hosted => self.calls.hosted_event(&event),
             Wire::Anthropic => self.calls.anthropic_event(&event),
@@ -257,20 +283,35 @@ pub fn send(call: &HttpCall) -> Result<Box<dyn Read + Send>, String> {
     Ok(Box::new(reader))
 }
 
-/// Reads the event stream until EOF or cancellation.
+/// Reads the event stream until EOF or cancellation. A failed read, or an end before
+/// the reply said it was over, is the parser's error.
 pub fn stream(
     reader: impl Read,
     parser: &mut SseParser,
     cancelled: &AtomicBool,
     mut emit: impl FnMut(AiEvent),
 ) {
-    for line in BufReader::new(reader).lines().map_while(Result::ok) {
+    let mut failed = None;
+    for line in BufReader::new(reader).lines() {
         if cancelled.load(Ordering::Relaxed) {
-            break;
+            return;
         }
-        if let Some(event) = parser.line(&line) {
-            emit(event);
+        match line {
+            Ok(line) => {
+                if let Some(event) = parser.line(&line) {
+                    emit(event);
+                }
+            }
+            Err(error) => {
+                failed = Some(format!("The answer is incomplete: {error}"));
+                break;
+            }
         }
+    }
+    if !parser.ended {
+        parser
+            .error
+            .get_or_insert_with(|| failed.unwrap_or_else(|| INCOMPLETE.into()));
     }
 }
 
@@ -457,6 +498,60 @@ mod tests {
             vec!["a", "b"]
         );
         assert!(parse_models(&json!({})).is_empty());
+    }
+
+    /// Runs one stream through the parser and returns the error it ended with.
+    fn ends(provider: Option<ByokProvider>, reader: impl Read) -> Option<String> {
+        let mut parser = provider.map_or_else(SseParser::hosted, SseParser::new);
+        stream(reader, &mut parser, &AtomicBool::new(false), |_| {});
+        parser.error
+    }
+
+    #[test]
+    fn cut_off_or_failed_answers_end_with_an_error() {
+        const PIECE: &str = "data: {\"choices\":[{\"delta\":{\"content\":\"Hal\"}}]}\n\n";
+        let openai = Some(ByokProvider::Openai);
+        let anthropic = Some(ByokProvider::Anthropic);
+        for (provider, body, error) in [
+            (openai, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n", "length limit"),
+            (anthropic, "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"max_tokens\"}}\ndata: {\"type\":\"message_stop\"}\n", "length limit"),
+            (openai, PIECE, "ended early"),
+            (anthropic, "data: {\"type\":\"message_start\"}\n", "ended early"),
+            (None, "data: {\"type\":\"text\",\"text\":\"Hal\"}\n", "ended early"),
+            (openai, "<!doctype html><title>Sign in</title>", "ended early"),
+            (openai, "data: {\"error\":\"model ran out of memory\"}\ndata: [DONE]\n", "out of memory"),
+            (None, "data: {\"type\":\"error\",\"error\":\"upstream failed\"}\ndata: {\"type\":\"done\"}\n", "upstream failed"),
+        ] {
+            let got = ends(provider, body.as_bytes()).unwrap_or_default();
+            assert!(got.contains(error), "{body}: {got:?}");
+        }
+        for (provider, body) in [
+            (openai, "data: [DONE]\n"),
+            (
+                openai,
+                "data: {\"choices\":[{\"finish_reason\":\"stop\"}],\"error\":null}\n",
+            ),
+            (
+                anthropic,
+                "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n",
+            ),
+            (anthropic, "data: {\"type\":\"message_stop\"}\n"),
+            (None, "data: {\"type\":\"done\"}\n"),
+        ] {
+            assert_eq!(ends(provider, body.as_bytes()), None, "{body}");
+        }
+    }
+
+    #[test]
+    fn a_failed_read_ends_with_an_error() {
+        struct Dropped;
+        impl Read for Dropped {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("connection reset"))
+            }
+        }
+        let got = ends(Some(ByokProvider::Openai), Dropped).unwrap_or_default();
+        assert!(got.contains("connection reset"), "{got:?}");
     }
 
     /// One-shot local HTTP server returning `status` and `body`.

@@ -32,6 +32,13 @@ pub fn converse(
         if !round.text.is_empty() {
             reply.push(round.text.clone());
         }
+        if round.error.is_some() && !round.text.is_empty() {
+            // Its tool calls did not run, so they stay out of the history.
+            turns.push(Turn::Assistant {
+                text: round.text.clone(),
+                calls: Vec::new(),
+            });
+        }
         if round.error.is_some() || cancelled.load(Ordering::Relaxed) {
             return (reply.join("\n\n"), round.error);
         }
@@ -163,6 +170,29 @@ mod tests {
         );
         assert_eq!(error.as_deref(), Some("rate limited"));
         assert_eq!(turns.len(), 1);
+    }
+
+    #[test]
+    fn a_cut_off_reply_is_recorded_without_its_tool_calls() {
+        let mut turns = vec![Turn::User("hi".into())];
+        converse(
+            &mut turns,
+            &AtomicBool::new(false),
+            |_| Round {
+                text: "Hal".into(),
+                calls: vec![call("a")],
+                error: Some("cut off".into()),
+            },
+            |_| panic!("no tools run for a cut-off reply"),
+            |_| {},
+        );
+        assert_eq!(
+            turns[1..],
+            [Turn::Assistant {
+                text: "Hal".into(),
+                calls: vec![]
+            }]
+        );
     }
 
     #[test]

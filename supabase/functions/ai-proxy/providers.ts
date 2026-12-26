@@ -20,6 +20,8 @@ export type ChatRequest = {
 export type StreamEvent =
   | { type: "text"; text: string }
   | { type: "tool_call"; id: string; name: string; input: Record<string, unknown> }
+  /** The reply is cut off or the provider failed; sent in place of nothing, after the text. */
+  | { type: "error"; error: string }
   /** `input` excludes cached tokens, which are counted as cache writes or reads. */
   | { type: "usage"; input: number; output: number; cacheWrite: number; cacheRead: number };
 
@@ -154,53 +156,70 @@ export async function* parseStream(provider: Provider, body: ReadableStream<Uint
   let cacheWrite = 0;
   let cacheRead = 0;
   let sawUsage = false;
+  let ended = false;
+  let failure = "";
   // Tool calls arrive in pieces, by content block (Anthropic) or tool_calls index (OpenAI).
   const calls = new Map<number, { id: string; name: string; json: string }>();
   const call = (index: number) => {
     if (!calls.has(index)) calls.set(index, { id: "", name: "", json: "" });
     return calls.get(index)!;
   };
-  for await (const data of sseData(body)) {
-    if (data === "[DONE]") continue;
-    // deno-lint-ignore no-explicit-any
-    const e: any = JSON.parse(data);
-    if (provider === "anthropic") {
-      if (e.type === "message_start") {
-        const usage = e.message?.usage ?? {};
-        input = usage.input_tokens ?? 0;
-        output = usage.output_tokens ?? 0;
-        cacheWrite = usage.cache_creation_input_tokens ?? 0;
-        cacheRead = usage.cache_read_input_tokens ?? 0;
-        sawUsage = true;
-      } else if (e.type === "content_block_delta" && e.delta?.type === "text_delta") {
-        yield { type: "text", text: e.delta.text };
-      } else if (e.type === "content_block_start" && e.content_block?.type === "tool_use") {
-        Object.assign(call(e.index ?? 0), { id: e.content_block.id, name: e.content_block.name });
-      } else if (e.type === "content_block_delta" && e.delta?.type === "input_json_delta") {
-        call(e.index ?? 0).json += e.delta.partial_json ?? "";
-      } else if (e.type === "message_delta" && e.usage) {
-        output = e.usage.output_tokens ?? output;
+  try {
+    for await (const data of sseData(body)) {
+      if (data === "[DONE]") {
+        ended = true;
+        continue;
       }
-    } else {
-      const text = e.choices?.[0]?.delta?.content;
-      if (text) yield { type: "text", text };
-      for (const delta of e.choices?.[0]?.delta?.tool_calls ?? []) {
-        const entry = call(delta.index ?? 0);
-        if (delta.id) entry.id = delta.id;
-        if (delta.function?.name) entry.name += delta.function.name;
-        if (delta.function?.arguments) entry.json += delta.function.arguments;
-      }
-      if (e.usage) {
-        // OpenAI counts cached tokens inside prompt_tokens.
-        cacheRead = e.usage.prompt_tokens_details?.cached_tokens ?? 0;
-        input = (e.usage.prompt_tokens ?? 0) - cacheRead;
-        output = e.usage.completion_tokens ?? 0;
-        sawUsage = true;
+      // deno-lint-ignore no-explicit-any
+      const e: any = JSON.parse(data);
+      const stop = provider === "anthropic" ? e.delta?.stop_reason : e.choices?.[0]?.finish_reason;
+      if (stop === "length" || stop === "max_tokens") failure = "The answer was cut off at the model's length limit.";
+      ended ||= !!stop || e.type === "message_stop";
+      if (e.error) failure = String(e.error.message ?? e.error);
+      if (provider === "anthropic") {
+        if (e.type === "message_start") {
+          const usage = e.message?.usage ?? {};
+          input = usage.input_tokens ?? 0;
+          output = usage.output_tokens ?? 0;
+          cacheWrite = usage.cache_creation_input_tokens ?? 0;
+          cacheRead = usage.cache_read_input_tokens ?? 0;
+          sawUsage = true;
+        } else if (e.type === "content_block_delta" && e.delta?.type === "text_delta") {
+          yield { type: "text", text: e.delta.text };
+        } else if (e.type === "content_block_start" && e.content_block?.type === "tool_use") {
+          Object.assign(call(e.index ?? 0), { id: e.content_block.id, name: e.content_block.name });
+        } else if (e.type === "content_block_delta" && e.delta?.type === "input_json_delta") {
+          call(e.index ?? 0).json += e.delta.partial_json ?? "";
+        } else if (e.type === "message_delta" && e.usage) {
+          output = e.usage.output_tokens ?? output;
+        }
+      } else {
+        const text = e.choices?.[0]?.delta?.content;
+        if (text) yield { type: "text", text };
+        for (const delta of e.choices?.[0]?.delta?.tool_calls ?? []) {
+          const entry = call(delta.index ?? 0);
+          if (delta.id) entry.id = delta.id;
+          if (delta.function?.name) entry.name += delta.function.name;
+          if (delta.function?.arguments) entry.json += delta.function.arguments;
+        }
+        if (e.usage) {
+          // OpenAI counts cached tokens inside prompt_tokens.
+          cacheRead = e.usage.prompt_tokens_details?.cached_tokens ?? 0;
+          input = (e.usage.prompt_tokens ?? 0) - cacheRead;
+          output = e.usage.completion_tokens ?? 0;
+          sawUsage = true;
+        }
       }
     }
+  } catch {
+    // A dropped or garbled stream. Its usage is incomplete, so the call is settled as before: at zero.
+    yield { type: "error", error: "The answer is incomplete: the response ended early." };
+    return;
   }
   for (const [index, c] of [...calls.entries()].sort(([a], [b]) => a - b)) {
     if (c.name) yield { type: "tool_call", id: c.id || `call_${index}`, name: c.name, input: parseInput(c.json) };
   }
   if (sawUsage) yield { type: "usage", input, output, cacheWrite, cacheRead };
+  if (!ended) failure ||= "The answer is incomplete: the response ended early.";
+  if (failure) yield { type: "error", error: failure };
 }

@@ -50,6 +50,7 @@ Deno.test("parses anthropic cache writes and reads", async () => {
           },
         },
         { type: "message_delta", usage: { output_tokens: 7 } },
+        { type: "message_stop" },
       ),
     ),
   );
@@ -60,10 +61,13 @@ Deno.test("openai cached tokens are billed as cache reads, not input", async () 
   const events = await collect(
     parseStream(
       "openai",
-      sse({
-        choices: [],
-        usage: { prompt_tokens: 1000, completion_tokens: 3, prompt_tokens_details: { cached_tokens: 800 } },
-      }),
+      sse(
+        {
+          choices: [],
+          usage: { prompt_tokens: 1000, completion_tokens: 3, prompt_tokens_details: { cached_tokens: 800 } },
+        },
+        "[DONE]",
+      ),
     ),
   );
   assertEquals(events, [{ type: "usage", input: 200, output: 3, cacheWrite: 0, cacheRead: 800 }]);
@@ -95,6 +99,7 @@ Deno.test("parses anthropic text and usage", async () => {
         { type: "content_block_delta", delta: { type: "text_delta", text: "Hel" } },
         { type: "content_block_delta", delta: { type: "text_delta", text: "lo" } },
         { type: "message_delta", usage: { output_tokens: 7 } },
+        { type: "message_stop" },
         { type: "message_stop" },
       ),
     ),
@@ -128,7 +133,7 @@ Deno.test("handles events split across chunks", async () => {
   const body = new ReadableStream<Uint8Array>({
     start(c) {
       c.enqueue(enc.encode('data: {"choices":[{"delta":{"content":"a'));
-      c.enqueue(enc.encode('b"}}]}\n\n'));
+      c.enqueue(enc.encode('b"}}]}\n\ndata: [DONE]\n\n'));
       c.close();
     },
   });
@@ -192,6 +197,7 @@ Deno.test("parses anthropic tool calls streamed in pieces", async () => {
         { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '{"query":' } },
         { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '"x"}' } },
         { type: "message_delta", usage: { output_tokens: 4 } },
+        { type: "message_stop" },
       ),
     ),
   );
@@ -221,4 +227,21 @@ Deno.test("parses openai tool calls streamed in pieces", async () => {
     { type: "tool_call", id: "c1", name: "plugin_list", input: {} },
     { type: "usage", input: 5, output: 3, cacheWrite: 0, cacheRead: 0 },
   ]);
+});
+
+Deno.test("parseStream reports a cut-off or failed reply as an error", async () => {
+  const errorOf = async (provider: "anthropic" | "openai", ...events: unknown[]) =>
+    (await collect(parseStream(provider, sse(...events)))).find((e) => e.type === "error")?.error ?? "";
+  const piece = { choices: [{ delta: { content: "Hal" } }] };
+  for (const [got, want] of [
+    [await errorOf("openai", { choices: [{ delta: {}, finish_reason: "length" }] }, "[DONE]"), "length limit"],
+    [await errorOf("anthropic", { type: "message_delta", delta: { stop_reason: "max_tokens" } }), "length limit"],
+    [await errorOf("openai", piece), "ended early"],
+    [await errorOf("openai", { error: "model ran out of memory" }), "out of memory"],
+    [await errorOf("anthropic", { type: "error", error: { message: "Overloaded" } }), "Overloaded"],
+    [await errorOf("openai", piece, "not json"), "ended early"],
+  ]) {
+    assertEquals(got.includes(want), true, `${want}: ${got}`);
+  }
+  assertEquals(await errorOf("openai", piece, "[DONE]"), "");
 });

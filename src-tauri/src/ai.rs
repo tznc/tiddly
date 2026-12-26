@@ -400,6 +400,12 @@ fn next_messages(chats: &HashMap<String, Vec<Turn>>, session_id: &str, prompt: &
     turns
 }
 
+/// A failed run keeps what it added, such as tool calls that changed the wiki. A length cut-off
+/// keeps even the bare prompt, so that the user can ask for smaller parts.
+fn keeps_history(turns: &[Turn], error: Option<&str>) -> bool {
+    error == Some(ai_http::CUT_OFF) || !matches!(turns.last(), Some(Turn::User(_)))
+}
+
 /// How a direct-API or hosted run reaches its model.
 enum HttpTarget {
     Byok(ai_keys::ByokProvider, ai_keys::ProviderCredentials),
@@ -550,14 +556,15 @@ fn run_http(
             state.0.revoke_token(token);
         }
         let state = app.state::<AiState>();
-        if error.is_none() && !cancelled.load(Ordering::Relaxed) {
+        if keeps_history(&messages, error.as_deref()) && !cancelled.load(Ordering::Relaxed) {
             if let Ok(mut chats) = state.chats.lock() {
                 chats.insert(session_id.clone(), messages);
             }
         }
         emit(AiEvent::Done {
-            result: text,
+            // A failed run's result is what the chat shows as the reason.
             is_error: error.is_some(),
+            result: error.clone().unwrap_or(text),
             provider_session_id: Some(session_id),
             cost_usd: None,
         });
@@ -938,6 +945,17 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_failed_run_keeps_its_history_unless_it_added_nothing_but_the_prompt() {
+        let prompt = vec![Turn::User("write a long note".into())];
+        let worked = [prompt.clone(), vec![Turn::Tools(vec![])]].concat();
+        let cut_off = Some(ai_http::CUT_OFF);
+        assert!(keeps_history(&prompt, cut_off));
+        assert!(keeps_history(&worked, cut_off));
+        assert!(keeps_history(&worked, Some("connection reset")));
+        assert!(!keeps_history(&prompt, Some("invalid key")));
     }
 
     #[test]
