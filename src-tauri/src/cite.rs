@@ -88,10 +88,14 @@ fn add_ris_ids(text: &str) -> String {
                     &["PY", "Y1"],
                     &["TI", "T1"],
                     &["T2", "JO", "JF", "BT"],
+                    &["PB"],
+                    &["ET"],
                     &["VL"],
                     &["IS"],
                     &["SP"],
+                    &["EP"],
                     &["DO"],
+                    &["UR"],
                 ] {
                     for value in values(tags) {
                         hash.update(value);
@@ -130,14 +134,17 @@ fn add_ris_ids(text: &str) -> String {
 }
 
 /// Braces a capitalized word that touches maths, as in `$^{14}$C` or `$10^{-3}$\,K`, so that the
-/// BibTeX reader's sentence casing leaves a unit or an element symbol as it is.
+/// BibTeX reader's sentence casing leaves a unit or an element symbol as it is. A URL, DOI or file
+/// path is not text, so it stays as it is.
 fn keep_case_beside_maths(text: &str) -> Cow<'_, str> {
     static MATHS: OnceLock<Regex> = OnceLock::new();
     let word = "[A-Za-z]*[A-Z][A-Za-z]*";
     let maths = MATHS.get_or_init(|| {
-        // The first branch steps over TeX commands and `\$`.
+        let value = r#"(?:\{(?:[^{}]|\{[^{}]*\})*\}|"[^"]*")"#;
+        // The first branch steps over URL, DOI and file values, the second over TeX commands
+        // and `\$`.
         Regex::new(&format!(
-            r"\\(?:[A-Za-z]+|.)|({word})?(\$(?:\\.|[^$\\\n])+\$(?:\\[,;:! ]|~)?)({word})?"
+            r"(?i:\b(?:url|doi|file)\s*=\s*|\\url){value}|\\(?:[A-Za-z]+|.)|({word})?(\$(?:\\.|[^$\\\n])+\$(?:\\[,;:! ]|~)?)({word})?"
         ))
         .expect("a valid pattern")
     });
@@ -977,6 +984,31 @@ mod tests {
                 style.id
             );
         }
+    }
+
+    #[test]
+    fn ris_records_that_differ_in_one_field_have_keys_of_their_own() {
+        for tag in ["UR", "PB", "ET", "EP"] {
+            let record = |value| format!("TY  - ELEC\nTI  - Home\n{tag}  - {value}\nER  - \n");
+            let id = |text: String| parse_library(&text, BibFormat::Ris).unwrap()[0]["id"].clone();
+            let (one, two) = (record("1"), record("2"));
+            assert_ne!(id(one.clone()), id(two.clone()), "{tag}");
+            assert_eq!(id(two.clone() + &one), id(two), "{tag}");
+        }
+    }
+
+    #[test]
+    fn url_doi_and_file_values_are_left_as_they_are() {
+        let value = "https://e.org/A$b$C";
+        let bib = format!(
+            "@online{{u, title={{T}}, url={{{value}}}, DOI = \"{value}\", file={{{{A}}$b$C.pdf}},\n\
+             howpublished={{\\url{{{value}}}}}, note={{$x$C}}}}"
+        );
+        let kept = bib.replace("$x$C", "$x${C}");
+        assert_eq!(keep_case_beside_maths(&bib), kept);
+        let items = parse_library(&bib, BibFormat::BibLaTeX).unwrap();
+        assert_eq!(items[0]["URL"], value);
+        assert_eq!(items[0]["DOI"], value);
     }
 
     #[test]
