@@ -88,10 +88,9 @@ type ScheduleMode = "once" | "interval" | "weekly";
 type EditorState = {
   text: string;
   mode: ScheduleMode;
-  onceAt: string;
-  intervalAt: string;
+  /** `datetime-local` value shared by all modes; "Days of week" uses only its time. */
+  at: string;
   everyDays: number;
-  weeklyTime: string;
   weeklyDays: Set<number>;
 };
 
@@ -110,41 +109,46 @@ function DateError(): ReactElement {
   return <span className="text-destructive">Pick a date and time</span>;
 }
 
+function withTime(at: string, time: string): string {
+  const date = at.slice(0, 10) || toDatetimeLocalValue(new Date().toISOString()).slice(0, 10);
+  return `${date}T${time}`;
+}
+
+const timeOf = (at: string) => at.slice(11, 16);
+
 export function defaultEditorState(text = "", schedule?: ReminderSchedule): EditorState {
   const inOneHour = new Date(Date.now() + 60 * 60 * 1000).toISOString();
   const base: EditorState = {
     text,
     mode: "once",
-    onceAt: toDatetimeLocalValue(inOneHour),
-    intervalAt: toDatetimeLocalValue(inOneHour),
+    at: toDatetimeLocalValue(inOneHour),
     everyDays: 1,
-    weeklyTime: "09:00",
     weeklyDays: new Set([new Date().getDay()]),
   };
   if (!schedule) return base;
-  if (schedule.type === "once") return { ...base, mode: "once", onceAt: toDatetimeLocalValue(schedule.at) };
+  if (schedule.type === "once") return { ...base, mode: "once", at: toDatetimeLocalValue(schedule.at) };
   if (schedule.type === "interval") {
     return {
       ...base,
       mode: "interval",
-      intervalAt: toDatetimeLocalValue(schedule.anchorAt),
+      at: toDatetimeLocalValue(schedule.anchorAt),
       everyDays: schedule.everyDays,
     };
   }
-  return { ...base, mode: "weekly", weeklyTime: schedule.time, weeklyDays: new Set(schedule.daysOfWeek) };
+  return { ...base, mode: "weekly", at: withTime(base.at, schedule.time), weeklyDays: new Set(schedule.daysOfWeek) };
 }
 
 function editorStateToSchedule(state: EditorState): ReminderSchedule {
-  if (state.mode === "once") return { type: "once", at: fromDatetimeLocalValue(state.onceAt) };
+  if (state.mode === "once") return { type: "once", at: fromDatetimeLocalValue(state.at) };
   if (state.mode === "interval") {
     return {
       type: "interval",
-      anchorAt: fromDatetimeLocalValue(state.intervalAt),
+      anchorAt: fromDatetimeLocalValue(state.at),
       everyDays: Math.max(1, state.everyDays),
     };
   }
   const days = [...state.weeklyDays].sort((a, b) => a - b);
-  return { type: "weekly", time: state.weeklyTime || "09:00", daysOfWeek: days };
+  return { type: "weekly", time: timeOf(state.at) || "09:00", daysOfWeek: days };
 }
 
 const WEEKDAY_TOGGLES = [
@@ -173,7 +177,7 @@ export function ScheduleEditorDialog({
   onSave,
 }: ScheduleEditorDialogProps): ReactElement {
   const [state, setState] = useState<EditorState>(initial);
-  const dateValue = state.mode === "once" ? state.onceAt : state.mode === "interval" ? state.intervalAt : null;
+  const dateValue = state.mode === "weekly" ? null : state.at;
   const dateInvalid = dateValue !== null && Number.isNaN(new Date(dateValue).getTime());
   const noWeekday = state.mode === "weekly" && state.weeklyDays.size === 0;
 
@@ -230,9 +234,9 @@ export function ScheduleEditorDialog({
               Date &amp; time
               <Input
                 type="datetime-local"
-                value={state.onceAt}
+                value={state.at}
                 aria-invalid={dateInvalid}
-                onChange={(e) => setState((s) => ({ ...s, onceAt: e.target.value }))}
+                onChange={(e) => setState((s) => ({ ...s, at: e.target.value }))}
               />
               {dateInvalid && <DateError />}
             </label>
@@ -244,9 +248,9 @@ export function ScheduleEditorDialog({
                 Starting
                 <Input
                   type="datetime-local"
-                  value={state.intervalAt}
+                  value={state.at}
                   aria-invalid={dateInvalid}
-                  onChange={(e) => setState((s) => ({ ...s, intervalAt: e.target.value }))}
+                  onChange={(e) => setState((s) => ({ ...s, at: e.target.value }))}
                 />
                 {dateInvalid && <DateError />}
               </label>
@@ -300,8 +304,8 @@ export function ScheduleEditorDialog({
                 Time
                 <Input
                   type="time"
-                  value={state.weeklyTime}
-                  onChange={(e) => setState((s) => ({ ...s, weeklyTime: e.target.value }))}
+                  value={timeOf(state.at)}
+                  onChange={(e) => setState((s) => ({ ...s, at: withTime(s.at, e.target.value) }))}
                 />
               </label>
             </div>
