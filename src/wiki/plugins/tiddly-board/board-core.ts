@@ -41,6 +41,8 @@ export interface Board {
   /** Text above the first column. */
   intro: string;
   columns: BoardColumn[];
+  /** The marker that closes a code block which the text leaves open. */
+  openFence?: string;
 }
 
 interface Syntax {
@@ -49,6 +51,11 @@ interface Syntax {
   /** Groups: list marker, the rest of the line. */
   item: RegExp;
   nested: RegExp;
+  /** A line that stays in a list item also after a blank line. */
+  indented?: RegExp;
+  /** Groups: indent, the marker that opens a code block. */
+  fence: RegExp;
+  closes(line: string, marker: string): boolean;
   marker: string;
   bullet: string;
   readLink(text: string): CardLink | null;
@@ -76,6 +83,8 @@ export const WIKITEXT_SYNTAX: Syntax = {
   heading: /^(!{1,6}(?:\.[^\s.]+)*)\s*(.*)$/,
   item: /^(\*)(?![*#;:>])\s*(.*)$/,
   nested: /^\*[*#;:>]/,
+  fence: /^()(```)/,
+  closes: (line) => line.startsWith("```"),
   marker: "!",
   bullet: "*",
   readLink: (text) => {
@@ -91,7 +100,7 @@ export const WIKITEXT_SYNTAX: Syntax = {
   },
 };
 
-const escapeMarkdown = (text: string) => text.replace(/[\\`*_[\]<>~|]/g, "\\$&");
+const escapeMarkdown = (text: string) => text.replace(/[\\`*_[\]<>~|&]/g, "\\$&");
 const unescapeMarkdown = (text: string) => text.replace(/\\([!-/:-@[-`{-~])/g, "$1");
 const decodeTitle = (text: string) => {
   try {
@@ -105,16 +114,22 @@ export const MARKDOWN_SYNTAX: Syntax = {
   heading: /^(#{1,6})\s+(.*)$/,
   item: /^([-*+])\s+(.*)$/,
   nested: /^\s+\S/,
+  indented: /^(?: {2}|\t)\s*\S/,
+  // Backticks further along the line make it inline code, not a fence.
+  fence: /^( {0,3})(`{3,}(?!.*`)|~{3,})/,
+  closes: (line, marker) => /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line)?.[1].startsWith(marker) ?? false,
   marker: "#",
   bullet: "-",
   readLink: (text) => {
     const match = /^\[((?:\\.|[^\]\\])*)\]\((?:<#((?:\\.|[^>\\])*)>|#([^)\s]*))\)(.*)$/.exec(text);
     if (!match) return readBrackets(text);
-    const title = match[2] === undefined ? decodeTitle(match[3]) : unescapeMarkdown(match[2]);
+    // TiddlyWiki decodes %20 and the like in both forms of the destination.
+    const title = decodeTitle(match[2] === undefined ? match[3] : unescapeMarkdown(match[2]));
     const label = unescapeMarkdown(match[1]);
     return title ? { title, label: label === title ? undefined : label, rest: match[4] } : null;
   },
-  writeLink: (title, label = title) => `[${escapeMarkdown(label)}](<#${title.replace(/[\\<>]/g, "\\$&")}>)`,
+  writeLink: (title, label = title) =>
+    `[${escapeMarkdown(label)}](<#${title.replace(/%/g, "%25").replace(/[\\<>&]/g, "\\$&")}>)`,
 };
 
 const syntaxOf = (source: BoardSource) => (source.type === MARKDOWN ? MARKDOWN_SYNTAX : WIKITEXT_SYNTAX);
@@ -127,6 +142,13 @@ const withoutCR = (line: string) => line.replace(/\r$/, "");
 /** Rewrites a line and keeps its CRLF ending, if it has one. */
 const rewrite = (line: string, change: (line: string) => string) =>
   change(withoutCR(line)) + (line.endsWith("\r") ? "\r" : "");
+
+/** Whether an HTML comment is open after `text`. Marks in code spans or after a backslash are text. */
+const commentAfter = (text: string, open: boolean) =>
+  (text.match(/\\.|(`+).*?\1|<!--|-->/g) ?? []).reduce(
+    (inside, mark) => (inside ? !mark.includes("-->") : mark === "<!--"),
+    open,
+  );
 
 /** Numbers repeated names, so each one gets its own key. */
 const keyMaker = () => {
@@ -147,12 +169,21 @@ export const parseBoard = (source: BoardSource): Board => {
   const columnKey = keyMaker();
   const cardKey = keyMaker();
   let level = 0;
-  let inCode = false;
+  // A code block in a list item ends with the item, closed or not.
+  let code: { marker: string; inItem: boolean } | undefined;
+  let inItem = false;
+  let inComment = false;
+  // A comment that nothing closes is text, so it cannot hide the rest of the board.
+  const lastClose = lines.map((line) => line.includes("-->")).lastIndexOf(true);
 
   lines.forEach((line, index) => {
     const column = columns[columns.length - 1];
-    const fence = line.startsWith("```");
-    const heading = !inCode && !fence ? syntax.heading.exec(line) : null;
+    const indented = syntax.indented?.test(line) ?? false;
+    if (code?.inItem && !indented && !isBlank(line)) code = undefined;
+    const wasComment = inComment;
+    const literal = Boolean(code) || wasComment;
+    const fence = literal ? null : syntax.fence.exec(line);
+    const heading = literal || fence ? null : syntax.heading.exec(line);
     if (heading && (!level || levelOf(heading[1]) <= level)) {
       level ||= levelOf(heading[1]);
       if (column) column.end = index;
@@ -160,26 +191,41 @@ export const parseBoard = (source: BoardSource): Board => {
       const next = { key: columnKey(name), name, cards: [], text: "", start: index, end: lines.length };
       columns.push(next);
       text.set(next, []);
+      inItem = false;
       return;
     }
-    const link = inCode || !column ? null : syntax.readLink(syntax.item.exec(line)?.[2] ?? "");
-    if (fence) inCode = !inCode;
+    const link = literal || !column ? null : syntax.readLink(syntax.item.exec(line)?.[2] ?? "");
+    if (code) {
+      if (syntax.closes(line, code.marker)) code = undefined;
+    } else if (fence) {
+      code = { marker: fence[2], inItem: inItem && fence[1].length >= 2 };
+    } else {
+      inComment = commentAfter(link ? link.rest : line, inComment) && lastClose > index;
+    }
+    if (/^(?:[-*+]|\d+[.)])\s/.test(line)) inItem = true;
+    else if (!indented && !isBlank(line)) inItem = false;
     if (link) {
       const { title, rest } = link;
       column.cards.push({ key: cardKey(title), title, note: rest.trim(), start: index, end: index + 1 });
       return;
     }
     const card = column?.cards[column.cards.length - 1];
-    if (card?.end === index && !inCode && syntax.nested.test(line)) {
+    const belongs = () =>
+      wasComment ||
+      syntax.nested.test(line) ||
+      (isBlank(line) && syntax.indented?.test(lines.slice(index + 1).find((next) => !isBlank(next)) ?? ""));
+    if (card?.end === index && belongs()) {
       card.end = index + 1;
-      card.note = [card.note, line.replace(/^[\s*#;:>+-]+/, "")].filter(Boolean).join("\n");
+      const more = wasComment ? "" : line.replace(/^[\s*#;:>+-]+/, "");
+      card.note = [card.note, more].filter(Boolean).join("\n");
       return;
     }
     (column ? text.get(column)! : intro).push(line);
   });
 
   for (const column of columns) column.text = text.get(column)!.join("\n").trim();
-  return { intro: intro.join("\n").trim(), columns };
+  const openFence = code && !code.inItem ? code.marker : undefined;
+  return { intro: intro.join("\n").trim(), columns, openFence };
 };
 
 const findCard = (board: Board, key: string) =>
@@ -187,18 +233,27 @@ const findCard = (board: Board, key: string) =>
 const findColumn = (board: Board, key: string) => board.columns.find((column) => column.key === key);
 
 /** Puts `card`, a new line or a card of the board, in `column` before its card `index`, or after its last card. */
-const insertCard = (source: BoardSource, column: BoardColumn, index: number, card: string | BoardCard): string => {
+const insertCard = (
+  source: BoardSource,
+  board: Board,
+  column: BoardColumn,
+  index: number,
+  card: string | BoardCard,
+): string => {
   const moved = typeof card === "string" ? undefined : card;
   const lines = linesOf(source);
   const others = column.cards.filter((other) => other !== moved);
   let at = others[index]?.start ?? others[others.length - 1]?.end;
   let lead: string[] = [];
   if (at === undefined) {
+    if (moved && column.cards.includes(moved)) return source.text;
     const isMoved = (line: number) => moved !== undefined && line >= moved.start && line < moved.end;
     at = column.end;
     while (at > column.start + 1 && (isBlank(lines[at - 1]) || isMoved(at - 1))) at--;
     // A list line straight after a paragraph would be read as part of that paragraph.
     if (at > column.start + 1) lead = [""];
+    // Only the last column can end inside a code block that nothing closes.
+    if (board.openFence && column.end === lines.length) lead = [board.openFence, ""];
   }
   if (typeof card === "string") return [...lines.slice(0, at), ...lead, card, ...lines.slice(at)].join("\n");
   if (at >= card.start && at <= card.end) return source.text;
@@ -211,14 +266,15 @@ export const moveCard = (source: BoardSource, cardKey: string, columnKey: string
   const card = findCard(board, cardKey);
   const column = findColumn(board, columnKey);
   if (!card || !column) return source.text;
-  return insertCard(source, column, index, card);
+  return insertCard(source, board, column, index, card);
 };
 
 export const addCard = (source: BoardSource, columnKey: string, title: string): string => {
-  const column = findColumn(parseBoard(source), columnKey);
+  const board = parseBoard(source);
+  const column = findColumn(board, columnKey);
   const syntax = syntaxOf(source);
   if (!column) return source.text;
-  return insertCard(source, column, column.cards.length, `${syntax.bullet} ${syntax.writeLink(title)}`);
+  return insertCard(source, board, column, column.cards.length, `${syntax.bullet} ${syntax.writeLink(title)}`);
 };
 
 const withoutLines = (source: BoardSource, range: Lines | undefined): string =>
@@ -238,9 +294,10 @@ export const addColumn = (source: BoardSource, name: string): string => {
   const title = oneLine(name);
   if (!title) return source.text;
   const syntax = syntaxOf(source);
-  const first = parseBoard(source).columns[0];
+  const { columns, openFence } = parseBoard(source);
+  const first = columns[0];
   const level = first ? levelOf(linesOf(source)[first.start]) : 1;
-  const above = source.text.trimEnd();
+  const above = [source.text.trimEnd(), openFence].filter(Boolean).join("\n");
   return `${above ? `${above}\n\n` : ""}${syntax.marker.repeat(level)} ${title}\n`;
 };
 
@@ -259,10 +316,15 @@ export const moveColumn = (source: BoardSource, key: string, index: number): str
   const column = columns.find((entry) => entry.key === key);
   if (!column || columns.indexOf(column) === index) return source.text;
   const lines = linesOf(source);
-  const sections = columns
-    .filter((entry) => entry !== column)
-    .map((entry) => lines.slice(entry.start, entry.end).join("\n"));
-  sections.splice(index, 0, lines.slice(column.start, column.end).join("\n"));
+  // A deeper heading does not start a column behind a higher one, so all get the highest level.
+  const marker = syntaxOf(source).marker.repeat(Math.min(...columns.map((entry) => levelOf(lines[entry.start]))));
+  const section = (entry: BoardColumn) =>
+    [
+      rewrite(lines[entry.start], (line) => line.replace(/^[!#]+/, marker)),
+      ...lines.slice(entry.start + 1, entry.end),
+    ].join("\n");
+  const sections = columns.filter((entry) => entry !== column).map(section);
+  sections.splice(index, 0, section(column));
   const intro = columns[0].start ? `${lines.slice(0, columns[0].start).join("\n")}\n` : "";
   return `${intro}${sections.map((section) => section.trimEnd()).join("\n\n")}\n`;
 };
