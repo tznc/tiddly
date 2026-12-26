@@ -16,7 +16,9 @@ Read positions from a canvas data tiddler and trace links back to their source n
 
 Choose **New…**, then **Canvas** to make one. Search and All mark each canvas with its icon. A canvas has tag `$:/tags/Canvas` and type `application/json`. Its text maps member titles to coordinate strings, for example `{"Plan":"12,30","Draft":"-8,20"}`. The filter `[[Thesis map]getindex[Plan]]` returns `12,30` for that layout.
 
-Drawing an edge changes the source note's text. The links live in a `div` with class `tiddly-canvas-links` and a `data-canvas` attribute naming the canvas. Preserve these blocks when rewriting text so backlinks remain intact. An open draft of the source note gets the same change, so saving the draft keeps it. Renaming a canvas by its title updates the attribute.
+Drawing an edge changes the source note's text. The links live in a `div` with class `tiddly-canvas-links` and a `data-canvas` attribute naming the canvas. Preserve these blocks when rewriting text so backlinks remain intact. An open draft of the source note gets the same change, so saving the draft keeps it. The same applies to the draft of a canvas that you are editing when you add, move, or remove a card. The canvas list leaves out drafts. Renaming a canvas by its title updates the attribute.
+
+Only a note of type `text/vnd.tiddlywiki`, `text/x-markdown`, `text/markdown` or no type can be the source of a drawn link, so a PDF or drawing card has no link button. A link cannot point to a title that holds `[[`, `]]`, `|`, `<` or a line break, or that ends with `]`. Importing a `.canvas` file skips such edges. In a Markdown note the titles of a drawn link show as plain text, so they give no backlink.
 
 ## tiddly-canvas-pane
 
@@ -30,9 +32,9 @@ Drawing an edge changes the source note's text. The links live in a `div` with c
 
 Lists the members of Thesis map. Membership comes from the JSON keys, independently of drawn edges.
 
-## Recover a blank layout
+## Recover an unreadable canvas
 
-Malformed layout JSON can appear as an empty canvas. Copy the original text before making any changes. Check that each key names a note and each value contains both coordinates. Restoring only the layout cannot recover edges removed from the source notes.
+If the layout is not a JSON object, the pane says that the canvas could not be read and writes nothing to it. Choose **Edit note**, copy the original text, then repair it. A single entry without both coordinates has no card, but stays in the text. Restoring only the layout cannot recover edges removed from the source notes.
 
 Widget module in this build — `$:/plugins/tiddly-canvas/canvas.js`.
 

@@ -87,20 +87,30 @@ export function selectDeck(title: string): void {
   $tw.wiki.addTiddler(new $tw.Tiddler({ title: SELECTED_DECK_STATE, text: title }));
 }
 
-/** Stores a new durable id in the card's source tiddler and returns it. */
-function assignDurableId(item: QueueItem): string {
-  const id = newCardId();
+/**
+ * Stores a new durable id in the card's source tiddler and returns it. The note can have changed since
+ * the queue was loaded, so the card is looked up again: undefined, with nothing written, if it is gone.
+ */
+function assignDurableId(item: QueueItem): string | undefined {
   const source = $tw.wiki.getTiddler(item.source);
-  $tw.wiki.addTiddler(new $tw.Tiddler(source, withCardId(source?.fields ?? {}, item.card, id)));
-  return durableIdFor(item.card, id);
+  if (!source) return undefined;
+  const matches = parseCards(item.source, source.fields).filter((card) => card.id === item.card.id);
+  const card = matches.find((match) => match.line === item.card.line) ?? matches[0];
+  if (!card) return undefined;
+  const id = newCardId();
+  $tw.wiki.addTiddler(new $tw.Tiddler(source, withCardId(source.fields, card, id)));
+  return durableIdFor(card, id);
 }
 
-export function saveReview(item: QueueItem, grade: SrsGrade, now: Date): void {
+/** False when the card is no longer in its note, so nothing was saved. */
+export function saveReview(item: QueueItem, grade: SrsGrade, now: Date): boolean {
   const cardId = item.card.durable ? item.cardId : assignDurableId(item);
+  if (!cardId) return false;
   const { state, entry } = gradeCard(item.state, grade, now);
   $tw.wiki.addTiddler(new $tw.Tiddler(toStateFields(cardId, item.source, state)));
   const title = logTitle(now);
   const text = appendLogEntry($tw.wiki.getTiddlerText(title, ""), { ...entry, cardId });
   $tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(title), { title, type: "text/plain", text }));
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
+  return true;
 }

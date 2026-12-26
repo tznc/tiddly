@@ -26,7 +26,7 @@ These ship as a standalone module. Availability depends on the host session. The
 
 ## Limits
 
-The shell owns the channel and keys. An editing notice is advisory. Its absence cannot guarantee that the tiddler is safe to overwrite.
+The shell owns the channel and keys. It shares and shows presence only while Collaboration is on and you are signed in. It shows nobody while the connection is down. An editing notice is advisory. Its absence cannot guarantee that the tiddler is safe to overwrite.
 
 ## Example
 

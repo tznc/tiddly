@@ -10,11 +10,20 @@ import {
 } from "react";
 
 import { Button } from "../components/ui/button";
-import { cardExcerpt, type Layout, parseLayout, type Point, readCanvasLinks } from "./canvas-core";
+import {
+  canHoldLinks,
+  canLinkTo,
+  cardExcerpt,
+  type Layout,
+  parseLayout,
+  type Point,
+  readCanvasLinks,
+} from "./canvas-core";
 import { CARD_HEIGHT, CARD_WIDTH, centreOn, edgeEnds, fitView, screenToWorld, type View, zoomAt } from "./viewport";
 
 declare const $tw: {
   wiki: {
+    getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     getTiddlerText(title: string, defaultText?: string): string;
     tiddlerExists(title: string): boolean;
     getTiddlerLinks(title: string): string[];
@@ -82,12 +91,13 @@ export const CanvasSurface = ({
   onConnect,
   onDisconnect,
 }: CanvasSurfaceProps): ReactElement => {
-  const layout = parseLayout($tw.wiki.getTiddlerText(canvas, "{}"));
+  const layout = parseLayout($tw.wiki.getTiddlerText(canvas, "{}")) ?? {};
   const [view, setView] = useState<View>({ x: 0, y: 0, zoom: 1 });
   const surfaceRef = useRef<HTMLDivElement>(null);
   const panFrom = useRef<{ x: number; y: number } | null>(null);
   const [selected, setSelected] = useState("");
   const [connectFrom, setConnectFrom] = useState("");
+  const [refused, setRefused] = useState("");
   const cardDrag = useRef<CardDrag | null>(null);
   const [dragPos, setDragPos] = useState<{ title: string; point: Point } | null>(null);
 
@@ -243,20 +253,27 @@ export const CanvasSurface = ({
               onClick={() => {
                 if (cardDrag.current?.moved) return;
                 setSelected(title);
+                setRefused("");
                 if (connectFrom) {
-                  if (connectFrom !== title) onConnect?.(connectFrom, title);
+                  if (connectFrom !== title && !canLinkTo(title)) setRefused(title);
+                  else if (connectFrom !== title) onConnect?.(connectFrom, title);
                   setConnectFrom("");
                   return;
                 }
                 onOpen?.(title);
               }}
-              className="pointer-events-auto absolute flex flex-col gap-1 rounded-xl border border-border bg-card p-3 text-left shadow-sm aria-pressed:ring-2 aria-pressed:ring-ring"
+              className="pointer-events-auto absolute flex flex-col gap-1 rounded-xl border border-border bg-card p-3 text-left wrap-anywhere shadow-sm aria-pressed:ring-2 aria-pressed:ring-ring"
               style={{ left: `${x}px`, top: `${y}px`, width: `${CARD_WIDTH}px`, minHeight: `${CARD_HEIGHT}px` }}
             >
               <span className="font-display text-[15px] leading-tight font-medium">{title}</span>
               {!titleOnly && (
                 <span className="text-xs leading-snug text-muted-foreground">
-                  {exists ? cardExcerpt($tw.wiki.getTiddlerText(title, "")) : "Missing tiddler"}
+                  {exists
+                    ? cardExcerpt({
+                        type: $tw.wiki.getTiddler(title)?.fields.type,
+                        text: $tw.wiki.getTiddlerText(title, ""),
+                      })
+                    : "Missing tiddler"}
                 </span>
               )}
             </button>,
@@ -276,7 +293,7 @@ export const CanvasSurface = ({
                 <XIcon aria-hidden />
               </Button>
             ),
-            selected === title && onConnect && (
+            selected === title && onConnect && exists && canHoldLinks($tw.wiki.getTiddler(title)?.fields.type) && (
               <Button
                 key={`${title}-connect`}
                 variant="ghost"
@@ -284,7 +301,10 @@ export const CanvasSurface = ({
                 size="icon"
                 className="pointer-events-auto absolute"
                 style={{ left: `calc(${x + CARD_WIDTH - 8}px - 2 * var(--icon-button))`, top: `${y + 4}px` }}
-                onClick={() => setConnectFrom(title)}
+                onClick={() => {
+                  setRefused("");
+                  setConnectFrom(title);
+                }}
               >
                 <LinkIcon aria-hidden />
               </Button>
@@ -297,6 +317,19 @@ export const CanvasSurface = ({
           <span>Click a card to link {connectFrom} to it</span>
           <Button variant="ghost" className="h-6 px-2" onClick={() => setConnectFrom("")}>
             Cancel
+          </Button>
+        </div>
+      )}
+      {refused && (
+        <div
+          role="alert"
+          className="absolute top-3 left-1/2 flex w-max max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-2 rounded-xl border border-border bg-card px-3 py-1 text-xs shadow-sm"
+        >
+          <span className="min-w-0 break-words">
+            Cannot link to {refused}. Rename it first: it must not hold [[, ]], | or &lt;, or end with ].
+          </span>
+          <Button variant="ghost" className="h-6 px-2" onClick={() => setRefused("")}>
+            Dismiss
           </Button>
         </div>
       )}

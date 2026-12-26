@@ -25,6 +25,8 @@ If the recipient sees **Accepted** but the wiki is missing, the owner’s app ma
 
 Open **Share → Safety number** for the other person. Compare the numbers in person or on a trusted call. Choose **Mark as verified** only if both match. If they differ, pause sensitive work and confirm the account and device with the person.
 
+If an accepted invitee’s safety number changed since you last trusted it, their invite reads **Not shared: check the safety number**. Other accepted invitees still get access. Select **Safety number** on that invite, confirm the number with the person, then choose **Mark as verified** to share the wiki.
+
 Presence indicators show connected peers. An editing notice means another member is working on the same note. Coordinate large changes even when text edits merge. The **Activity** tab helps identify recent edits.
 
 ## Withdraw access

@@ -41,6 +41,12 @@ describe("importCanvasFile", () => {
     expect(readCanvasLinks(disk.get("A")?.text ?? "", "Thesis map")).toEqual(["B"]);
   });
 
+  it("leaves an existing PDF as it is when an edge starts at it", async () => {
+    disk.set("A", { title: "A", text: "JVBERi0=", type: "application/pdf" });
+    expect(await importCanvasFile("/vault/Thesis map.canvas")).toEqual(["Thesis map"]);
+    expect(disk.get("A")?.text).toBe("JVBERi0=");
+  });
+
   it("does not overwrite an existing tiddler with the canvas", async () => {
     disk.set("Thesis map", { title: "Thesis map", text: "My note" });
     const titles = await importCanvasFile("/vault/Thesis map.canvas");

@@ -1,13 +1,6 @@
 /** Canvas reads and writes against the live `$tw.wiki`. */
 
-import {
-  CANVAS_OPEN_STATE_TITLE,
-  CANVAS_TAG,
-  type Layout,
-  parseLayout,
-  renameCanvasLinks,
-  serializeLayout,
-} from "./canvas-core";
+import { CANVAS_OPEN_STATE_TITLE, CANVAS_TAG, type Layout, renameCanvasLinks, rewriteLayout } from "./canvas-core";
 
 declare const $tw: {
   wiki: {
@@ -22,10 +15,18 @@ declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
 };
 
+const draftOf = (title: string): unknown => $tw.wiki.getTiddler(title)?.fields["draft.of"];
+
+/** A note and its open drafts. A write must reach them all, or saving a draft would undo it. */
+const withDrafts = (title: string): string[] => [
+  title,
+  ...$tw.wiki.filterTiddlers("[has[draft.of]]").filter((draft) => draftOf(draft) === title),
+];
+
 export const listCanvases = (): string[] =>
   $tw.wiki
     .getTiddlersWithTag(CANVAS_TAG)
-    .slice()
+    .filter((title) => !draftOf(title))
     .sort((a, b) => a.localeCompare(b));
 
 export const readOpenCanvas = (): string => $tw.wiki.getTiddlerText(CANVAS_OPEN_STATE_TITLE, "").trim();
@@ -44,24 +45,22 @@ export const createCanvas = (): string => {
   return title;
 };
 
-/** Rewrites a canvas's layout, keeping its other fields. */
+/** Rewrites a canvas's layout and its drafts', keeping their other fields. Leaves one it cannot read as it is. */
 export const updateLayout = (canvas: string, change: (layout: Layout) => Layout): void => {
-  const prev = $tw.wiki.getTiddler(canvas);
-  const layout = change(parseLayout($tw.wiki.getTiddlerText(canvas, "{}")));
-  $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title: canvas, text: serializeLayout(layout) }));
+  for (const each of withDrafts(canvas)) {
+    const prev = $tw.wiki.getTiddler(each);
+    const text = rewriteLayout($tw.wiki.getTiddlerText(each, "{}"), change);
+    if (text !== null) $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title: each, text }));
+  }
 };
 
-const draftsOf = (title: string): string[] =>
-  $tw.wiki
-    .filterTiddlers("[has[draft.of]]")
-    .filter((draft) => $tw.wiki.getTiddler(draft)?.fields["draft.of"] === title);
-
 /**
- * Rewrites a tiddler's text, keeping its other fields and stamping it as modified. Its open drafts get the
- * same change, or saving one would undo it.
+ * Rewrites a tiddler's text, keeping its other fields and stamping it as modified, and gives its open
+ * drafts the same change. Never creates a tiddler.
  */
 export const updateText = (title: string, change: (text: string) => string): void => {
-  for (const each of [title, ...draftsOf(title)]) {
+  if (!$tw.wiki.tiddlerExists(title)) return;
+  for (const each of withDrafts(title)) {
     const prev = $tw.wiki.getTiddler(each);
     const text = change($tw.wiki.getTiddlerText(each, ""));
     $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title: each, text }, $tw.wiki.getModificationFields?.()));

@@ -16,12 +16,21 @@ import { FIRST_PARTY_THEMES, TIDDLYWIKI_PALETTE } from "../themes/first-party";
 import { FIRST_PARTY_PLUGINS } from "../wiki/plugins/registry";
 import { foldIntoPluginPacks } from "./first-party-packs";
 import { excalidrawBundlePlugin } from "./excalidraw-bundle";
+import { uniqueReactIds } from "./react-ids";
 import { inlineFontsourceCss } from "./font-faces";
 
 // TIDDLY_MINIFY_WIKI=1 minifies every bundle. The site build (web/plugins/app-shell.ts)
 // sets it: Cloudflare Pages serves files up to 25 MiB. The desktop build stays readable.
 const esbuildBuild = <T extends BuildOptions>(options: T) =>
-  esbuildRawBuild({ ...options, minify: options.minify || process.env.TIDDLY_MINIFY_WIKI === "1" });
+  esbuildRawBuild({
+    ...options,
+    minify: options.minify || process.env.TIDDLY_MINIFY_WIKI === "1",
+    plugins: [uniqueReactIds(idPrefix(options)), ...(options.plugins ?? [])],
+  });
+
+// The entry's path, which no other bundle has.
+const idPrefix = ({ entryPoints }: BuildOptions) =>
+  path.relative(process.cwd(), String(Array.isArray(entryPoints) ? entryPoints[0] : "")).replace(/\W+/g, "-");
 
 const execFileAsync = promisify(execFile);
 
