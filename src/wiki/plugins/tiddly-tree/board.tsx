@@ -200,7 +200,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     if (!editingTitle || !$tw.wiki.getTiddler(editingTitle)) return;
     const stored = $tw.wiki.getTiddlerText(editingTitle, "");
     const type = $tw.wiki.getTiddler(editingTitle)?.fields.type;
-    const text = fromBoard(draftRef.current, type, savedTextRef.current);
+    const text = fromBoard(draftRef.current, type);
     // Without typing, the card's text stays in whatever form it has.
     if (draftRef.current === toBoard(savedTextRef.current, type) || text === stored) return;
     if (stored !== savedTextRef.current) {

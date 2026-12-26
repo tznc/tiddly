@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import MarkdownIt from "markdown-it";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { installConfirmDialog } from "../components/confirm-dialog";
@@ -24,6 +25,7 @@ function installFakeWiki() {
   const store = new Map<string, FakeTiddler>();
   (globalThis as unknown as { $tw: unknown }).$tw = {
     Tiddler: FakeTiddler,
+    Wiki: { parsers: { "text/x-markdown": { prototype: { md: new MarkdownIt({ html: true }) } } } },
     wiki: {
       filterTiddlers: () => [...store.keys()],
       getTiddler: (title: string) => store.get(title),
@@ -964,7 +966,7 @@ describe("Board: typed text is safe", () => {
     expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("C1\nC2\nC3");
   });
 
-  it("rewrites a wikitext card only once it is edited, and keeps its type", async () => {
+  it("leaves a wikitext card as it is", async () => {
     const { store, user } = setup();
     const card = () => store.get("Root/Card 1")?.fields;
     Object.assign(card() ?? {}, { type: "text/vnd.tiddlywiki", text: "C1\nC2" });
@@ -973,6 +975,6 @@ describe("Board: typed text is safe", () => {
     expect(card()?.text).toBe("C1\nC2");
     await user.dblClick(screen.getByText(/C1/));
     await user.keyboard("{Enter}C3{Escape}");
-    expect(card()).toMatchObject({ type: "text/vnd.tiddlywiki", text: "C1<br>\nC2<br>\nC3" });
+    expect(card()).toMatchObject({ type: "text/vnd.tiddlywiki", text: "C1\nC2\nC3" });
   });
 });
