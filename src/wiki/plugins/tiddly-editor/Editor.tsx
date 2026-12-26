@@ -359,6 +359,16 @@ const TitleKey = Extension.create({
   },
 });
 
+/**
+ * A Tab that nothing else uses stays in the editor, or the browser moves the focus out of the note.
+ * The lowest priority gets the key last. A read-only editor gets no keys, so it does not trap the focus.
+ */
+const KeepTab = Extension.create({
+  name: "keepTab",
+  priority: 1,
+  addKeyboardShortcuts: () => ({ Tab: () => true }),
+});
+
 export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
   return Extension.create({
     name: "slashCommands",
@@ -490,6 +500,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         createOrgShortcutExtension(tiddlerTitle),
         createCitationExtension(),
         createCitationChipsExtension(),
+        KeepTab,
       ]
     : [
         StarterKit.configure({ codeBlock: false, code: false, link: { openOnClick: false, autolink: true } }),
@@ -508,6 +519,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         createOrgShortcutExtension(tiddlerTitle),
         createCitationExtension(),
         createCitationChipsExtension(),
+        KeepTab,
       ];
 
 /** The Markdown serializer escapes `[[Note]]`, which stops it being a link. Code is not escaped, so it stays as it is. */
