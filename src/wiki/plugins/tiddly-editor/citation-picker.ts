@@ -128,18 +128,33 @@ const groupEnd = (doc: PmNode, from: number, pos: number): number => {
   return closers > outer ? bracketAhead(doc, pos) : 0;
 };
 
+/** `pos`, or the spot after the citation that `pos` is in. */
+const outsideCitation = (doc: PmNode, pos: number): number => {
+  const open = /\[[^[\]]*@[^[\]]*$/.exec(doc.textBetween(doc.resolve(pos).start(), pos, undefined, "\ufffc"));
+  return open ? pos + groupEnd(doc, pos - open[0].length, pos) : pos;
+};
+
+/** `range` as text, with line breaks, so that one typed into a query counts as a change. */
+const queryText = (doc: PmNode, range: Range): string => doc.textBetween(range.from, range.to, "\n", "\ufffc");
+
 /**
  * Replaces the typed trigger and query with citation text, as plain text the savers keep as is.
  * In a group that already has a source or its `]`, only the part from the last `@` is replaced.
  * If the typed `[@` is gone, the citation goes to the cursor.
+ * `query` is what `range` held when Zotero's picker opened: if that changed, nothing is replaced.
  */
-export const insertCitation = (editor: TiptapEditor, range: Range, text: string): void => {
+export const insertCitation = (editor: TiptapEditor, range: Range, text: string, query?: string): void => {
   const { doc, selection } = editor.state;
   const typed = doc.textBetween(range.from, range.to);
   let target: Range = { from: selection.head, to: selection.head };
   let insert = text;
   let closed = false;
-  if (typed.startsWith("[@")) {
+  if (query !== undefined && queryText(doc, range) !== query) {
+    const kept = typed.startsWith("[@");
+    const pos = outsideCitation(doc, kept ? range.to : selection.head);
+    target = { from: pos, to: pos };
+    if ((kept || pos !== selection.head) && /\S$/.test(doc.textBetween(pos - 1, pos))) insert = ` ${text}`;
+  } else if (typed.startsWith("[@")) {
     const at = typed.lastIndexOf("@");
     closed = groupEnd(doc, range.from, range.to) > 0;
     target = range;
@@ -157,12 +172,15 @@ export const insertCitation = (editor: TiptapEditor, range: Range, text: string)
   }
 };
 
-/** Waits for `reply` and says where `range` is by then: the note can be edited meanwhile. */
+/**
+ * Waits for `reply` and says where `range` is by then: the note can be edited meanwhile. It grows
+ * with text typed at its end.
+ */
 const followRange = async <T>(editor: TiptapEditor, range: Range, reply: Promise<T>): Promise<[T, Range]> => {
   let { from, to } = range;
   const track = ({ transaction }: { transaction: Transaction }) => {
     from = transaction.mapping.map(from);
-    to = transaction.mapping.map(to, -1);
+    to = transaction.mapping.map(to);
   };
   editor.on("transaction", track);
   try {
@@ -218,9 +236,10 @@ const runEntry = async (api: CiteBridge, editor: TiptapEditor, range: Range, ent
   if (entry.kind === "settings") openCitationSettings();
   if (entry.kind === "item") insertCitation(editor, range, citationText([entry.item.id]));
   if (entry.kind === "zotero-pick" && api.zotero_cayw) {
+    const query = queryText(editor.state.doc, range);
     const [picked, now] = await followRange(editor, range, api.zotero_cayw());
     // An empty reply means the picker was cancelled: keep what was typed.
-    if (picked && !editor.isDestroyed) insertCitation(editor, now, picked);
+    if (picked && !editor.isDestroyed) insertCitation(editor, now, picked, query);
   }
   if (entry.kind === "enable-zotero") {
     // Leave the typed text alone: the next keystroke searches Zotero.
