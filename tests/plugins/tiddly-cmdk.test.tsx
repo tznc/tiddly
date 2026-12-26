@@ -118,6 +118,40 @@ describe("cmdk integration", () => {
     expect(row("Bare").textContent).toBe("BareAbout Bare");
   });
 
+  it("with nothing typed, lists the five last changed notes first, with the newest highlighted", async () => {
+    const { input, rows, highlightedAndAnnounced, opened, user, iframeBody, iframeQueries } =
+      await openPaletteWithStubbedSearch({
+        Birch: "x",
+        Elm: "x",
+        Ash: "x",
+        Oak: "x",
+        Fir: "x",
+        Cedar: "x",
+      });
+    const headings = (): string[] =>
+      [...iframeBody.ownerDocument.querySelectorAll("[cmdk-group-heading]")].map(
+        (heading) => (heading as Element).textContent ?? "",
+      );
+
+    await waitFor(() => expect(rows().slice(0, 5)).toEqual(["Cedar", "Fir", "Oak", "Ash", "Elm"]));
+    await waitFor(() => expect(highlightedAndAnnounced()).toBe("Cedar"));
+    expect(headings().filter((name) => !name.startsWith("This note"))).toEqual(["Recent", "Actions", "View", "Notes"]);
+    expect(rows().filter((title: string) => title === "Cedar")).toHaveLength(1);
+    expect(rows()).toContain("Birch");
+
+    const highlighted = () => iframeQueries.queryByRole("option", { selected: true })?.textContent;
+    await user.keyboard("{ArrowDown}");
+    await waitFor(() => expect(highlightedAndAnnounced()).toBe("Fir"));
+    await user.type(input, "fi");
+    await waitFor(() => expect(headings()).not.toContain("Recent"));
+    expect(highlighted()).toMatch(/^Fir/);
+    await user.clear(input);
+    await waitFor(() => expect(headings()).toContain("Recent"));
+    expect(highlighted()).toMatch(/^Fir/);
+    await user.keyboard("{Enter}");
+    await opened("Fir");
+  });
+
   it("calls the open note a note", async () => {
     render(<App />);
     wiki = new TestWiki();
