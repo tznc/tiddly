@@ -315,7 +315,10 @@ const SettingsDialog = ({
               conversion={conversion}
               onConvert={convertExisting}
             />
-            <BabelSettingsSection open={open} onError={setError} />
+            {/* Running code is part of Org-mode. */}
+            {isFeatureEnabled("org") && !disabled.has(pluginTitle("tiddly-org")) && (
+              <BabelSettingsSection open={open} onError={setError} />
+            )}
           </TabsContent>
           <TabsContent value="appearance" className={paneClass}>
             <PaneHeader title="Appearance" description="Choose the theme for this wiki and the app around it." />

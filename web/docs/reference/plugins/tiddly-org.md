@@ -33,6 +33,10 @@ An unset or unrecognized `priority` becomes A. Further clicks advance to B, then
 
 On a disposable task with no priority, four clicks return the field to its original state.
 
+## With the plugin off
+
+The editor shows plain code blocks with no Run button, and has no task slash commands or `Mod-Shift-T`. Calendar and Reminders show no deadline warnings, and Settings hides **Code blocks**. Note text and task fields stay as they are.
+
 ## org-cookie
 
 `<$org-cookie kind="%" empty="show"/>` renders progress. `tiddler` defaults to the current title. Use `kind="/"` for a fraction. Omit `kind` to infer it. Without `empty="show"` a zero total hides the cookie. `class` appends CSS classes.
