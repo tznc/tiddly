@@ -2,7 +2,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dragTile } from "./drag-tile";
 
-// jsdom lays nothing out, so this is the layout: four 100px tiles in two columns, in CSS `order`.
 let frames: FrameRequestCallback[] = [];
 let scrolled = 0;
 const nextFrame = () => {
@@ -44,7 +43,6 @@ const setUp = () => {
   let under: Element[] = [];
   document.elementsFromPoint = () => under;
   document.documentElement.scrollBy = () => {};
-  // The pointer goes down 10px into the first tile.
   dragTile(tiles[0], handle, new MouseEvent("pointerdown", { clientX: 10, clientY: 310 }) as PointerEvent, drop);
   return { tiles, point, drop, over: (...elements: Element[]) => (under = elements) };
 };
@@ -69,10 +67,8 @@ describe("dragging a tile", () => {
     scrolled = 25;
     nextFrame();
     expect(tiles[0].style.transform).toBe("translate(30px, 45px)");
-    // The dragged tile covers the pointer; the one below it counts.
     over(tiles[0], tiles[1]);
     nextFrame();
-    // Its slot is now 100px to the right, so the offset is that much smaller. The grid ends on the left.
     expect(tiles[0].style.order).toBe("1");
     expect(tiles[0].style.transform).toBe("translate(-70px, 45px)");
     point("pointermove", 900, 900);
