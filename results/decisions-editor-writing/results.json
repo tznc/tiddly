@@ -46,5 +46,19 @@
    "short text style name on phone was not asked for",
    "real phones and WebKit untested"
   ]
+ },
+ "follow-links": {
+  "pr": 929,
+  "artifact": null,
+  "pending": "galleries/follow-links",
+  "verdict": "pass",
+  "open": [
+   "popover has no keyboard route",
+   "one-character link never shows the popover",
+   "Open does nothing for obsidian:, ftp:, file: and other schemes",
+   "browser quote references open as plain web addresses until the browser-ref-click fix",
+   "TiddlyWiki own external links are blocked by the frame sandbox (separate bug)",
+   "real desktop app and tiddly.app untested"
+  ]
  }
 }
