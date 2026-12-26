@@ -272,7 +272,8 @@ type PendingSaveEntry = {
 
     if (!instance.hasPrefetched) {
       const note = windowNote();
-      let open = note === undefined ? instance.wiki.getTiddlerList(OPEN_NOTES_TITLES[0]) : [note];
+      const shown = note === undefined ? instance.wiki.getTiddlerList(OPEN_NOTES_TITLES[0]) : [note];
+      let open = shown;
       if (note === undefined && changeCounts.has(START_TITLE)) {
         await fetchAll([START_TITLE]);
         const named = $tw.utils.parseStringArray(prefetched.get(START_TITLE)?.fields.text ?? "") ?? [];
@@ -282,7 +283,7 @@ type PendingSaveEntry = {
       open = [...new Set(open)].filter((title) => changeCounts.has(title));
       await fetchAll(open.filter((title) => !prefetched.has(title)));
       store(open);
-      instance.openNotesLoaded = open.some((title) => stored.has(title));
+      instance.openNotesLoaded = shown.some((title) => stored.has(title));
     }
     await fetchAll(titles.filter((title) => !stored.has(title) && !prefetched.has(title)));
     store(prefetched.keys());

@@ -550,10 +550,18 @@ describe("syncadaptor getUpdatedTiddlers", () => {
   });
 
   it.each([
-    ["a note window its note", "Ana", "", ["Ana"]],
-    ["the main window its open notes and start page", undefined, "Page", ["Open", "$:/DefaultTiddlers", "Page"]],
-    ["nothing when the start page is a filter", undefined, "[tag[start]]", []],
-  ])("on the first load, stores ahead of the rest %s", async (_name, note, start, first) => {
+    ["a note window its note", "Ana", "", "Open", ["Ana"], true],
+    [
+      "the main window its open notes and start page",
+      undefined,
+      "Page",
+      "Open",
+      ["Open", "$:/DefaultTiddlers", "Page"],
+      true,
+    ],
+    ["nothing when the start page is a filter", undefined, "[tag[start]]", "Open", [], false],
+    ["no note to show when the open one is gone", undefined, "", "Gone", ["$:/DefaultTiddlers"], false],
+  ])("on the first load, stores ahead of the rest %s", async (_name, note, start, open, first, isShown) => {
     const titles = ["$:/DefaultTiddlers", "Ana", "Open", "Page", "Zed"];
     const events: string[] = [];
     const bridge = makeBridge({
@@ -565,7 +573,7 @@ describe("syncadaptor getUpdatedTiddlers", () => {
     });
     const windowStub = makeWindowStub(bridge);
     Object.assign(windowStub.parent, { __TIDDLY_NOTE__: note });
-    const wiki = { ...stubWiki, getTiddlerList: () => ["Open"] };
+    const wiki = { ...stubWiki, getTiddlerList: () => [open] };
     const adaptor = new (evalAdaptor(bridge, windowStub))({ wiki });
     const storeTiddler = (fields: Record<string, string>) => void events.push(`store ${fields.title}`);
 
@@ -573,7 +581,7 @@ describe("syncadaptor getUpdatedTiddlers", () => {
 
     const beforeZed = events.slice(0, events.indexOf("fetch Zed")).filter((event) => event.startsWith("store "));
     expect(beforeZed.sort()).toEqual(first.map((title) => `store ${title}`).sort());
-    expect(adaptor.openNotesLoaded).toBe(first.length > 0);
+    expect(adaptor.openNotesLoaded).toBe(isShown);
     expect(bridge.tw_get_tiddler).toHaveBeenCalledTimes(titles.length);
   });
 
