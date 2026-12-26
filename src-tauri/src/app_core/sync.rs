@@ -908,6 +908,34 @@ mod round_tests {
         }
     }
 
+    /// Runs as a user that permissions bind: root reads the folder all the same.
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_subfolder_neither_stops_the_launch_nor_deletes() {
+        use std::{fs, os::unix::fs::PermissionsExt};
+        let (temp, mut core, root, crypto) = setup();
+        core.link_wiki_for_window(LABEL, crypto.wiki_id).unwrap();
+        let conn = core.connection().unwrap();
+        store::ack(&conn, &root, i64::MAX).unwrap();
+        drop(core);
+        let private = std::path::Path::new(&root).join("tiddlers/private");
+        fs::create_dir(&private).unwrap();
+        let mode = |bits| fs::set_permissions(&private, fs::Permissions::from_mode(bits)).unwrap();
+        mode(0o000);
+        let locked = fs::read_dir(&private).is_err();
+
+        let launched = AppCore::new(temp.path().join("data"), PlatformMode::Desktop);
+        mode(0o755);
+        let core = launched.expect("the app starts");
+        if locked {
+            assert!(
+                core.wiki_store_for_invocation(LABEL).is_err(),
+                "no wiki open"
+            );
+            assert_eq!(store::outbox(&conn, &root, 10).unwrap().len(), 0);
+        }
+    }
+
     #[test]
     fn a_byte_order_mark_does_not_delete_a_note() {
         let (_temp, mut core, root, crypto) = setup();

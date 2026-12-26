@@ -511,7 +511,12 @@ impl AppCore {
             PlatformMode::Desktop => {
                 if let Some(record) = self.last_selected_record(PlatformMode::Desktop)? {
                     if record.root_path.exists() {
-                        self.open_record_for_window(record, DEFAULT_DESKTOP_WINDOW_LABEL)?;
+                        // A wiki that cannot be read in full stays closed; the app still starts.
+                        if let Err(error) =
+                            self.open_record_for_window(record, DEFAULT_DESKTOP_WINDOW_LABEL)
+                        {
+                            eprintln!("[tiddly] did not open the last wiki: {error}");
+                        }
                     }
                 }
             }
