@@ -109,7 +109,6 @@ describe.each(NOTES)("links in a %s note", (_kind, type, text) => {
         ],
       });
     });
-    // With no layout, every side collides and the popover flips.
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(300, 300, 40, 20));
     Object.defineProperty(document.documentElement, "clientWidth", { configurable: true, value: 1000 });
     Object.defineProperty(document.documentElement, "clientHeight", { configurable: true, value: 800 });
