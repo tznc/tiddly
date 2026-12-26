@@ -107,7 +107,17 @@ describe("buildDocRequest", () => {
     it("stays in its list item, and does not take in the list or code after it", () => {
       expect(source(`- a\n\n  ${BOARD}\n\n  b`)).toBe(`- a\n\n\n${DRAWN.replace(/^(?=.)/gm, "  ")}\n\n\n  b`);
       expect(source(`${BOARD}\n\n- next`)).toBe(`${DRAWN}\n\n<!-- -->\n\n\n- next`);
+      expect(source(`${BOARD}\n\n  text`)).toContain("<!-- -->");
+      expect(source(`1. a\n\n   ${BOARD}\n\n1. b`)).not.toContain("<!-- -->");
+      expect(source(`- a\n  - b\n\n  ${BOARD}\n\n    still b`)).not.toContain("<!-- -->");
       expect(source(`${BOARD}\n\n    code`)).toBe(`${DRAWN}\n\n<!-- -->\n\n\n    code`);
+    });
+
+    it("reads a long text of unfinished board tags quickly", () => {
+      const text = "<$tiddly-board <<\n".repeat(1000).trim();
+      const start = performance.now();
+      expect(source(text)).toBe(text);
+      expect(performance.now() - start).toBeLessThan(1000);
     });
 
     it.each([

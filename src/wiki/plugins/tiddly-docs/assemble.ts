@@ -87,10 +87,10 @@ const renderWikitext = (wiki: DocWiki, owner: string, text: string): DocSection 
 
 /** A code block or a comment, which are skipped, or a board that has its lines to itself. */
 const MARKDOWN_BOARDS =
-  /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)*(`{3,}(?![^\n]*`)|~{3,})[\s\S]*?(?:^[ \t]*\1[`~]*[ \t]*$|$(?![\s\S]))|<!--[\s\S]*?-->|^( {0,3})(<\$tiddly-board(?:\s(?:"[^"]*"|'[^']*'|<<[^>]*>>|[^'">])*)?(?:\/>|><\/\$tiddly-board>))[ \t]*$/gm;
+  /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)*(`{3,}(?![^\n]*`)|~{3,})[\s\S]*?(?:^[ \t]*\1[`~]*[ \t]*$|$(?![\s\S]))|<!--[\s\S]*?-->|^( {0,3})(<\$tiddly-board(?:\s(?:"[^"]*"|'[^']*'|<<[^<>]*>>|[^'"<>])*)?(?:\/>|><\/\$tiddly-board>))[ \t]*$/gm;
 
-/** Markdown would read this text after a list as a part of the list. */
-const JOINS_LIST = /^\s*\n(?: {4}|\t| {0,3}(?:[-*+]|\d+[.)])[ \t])/;
+/** Markdown would read this text after a list as a part of the list. In a list item, it can be the next item. */
+const JOINS_LIST = /^\s*\n(?: {2}|\t| ?(?:[-*+]|\d+[.)])[ \t])/;
 
 const escapeMarkdown = (text: string): string => text.replace(/[!-/:-@[-`{-~]/g, "\\$&");
 
@@ -108,7 +108,7 @@ const writeBoards = (wiki: DocWiki, owner: string, text: string): string =>
       .join("\n")
       .trim()
       .replace(/^(?=.)/gm, indent);
-    return `\n${drawn}\n${JOINS_LIST.test(text.slice(at + part.length)) ? "\n<!-- -->\n" : ""}`;
+    return `\n${drawn}\n${!indent && JOINS_LIST.test(text.slice(at + part.length)) ? "\n<!-- -->\n" : ""}`;
   });
 
 const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
