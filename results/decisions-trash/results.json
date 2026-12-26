@@ -74,7 +74,8 @@
   "verdict": "pass",
   "stackedOn": null,
   "openProblems": [
-   "Gallery waits for the daily artifact cap (resets 00:00 UTC)."
+   "Owner chose option B (grouped menu); built in b5cecfba.",
+   "Other first-party buttons (Change note stage, AI actions, Task state) sit in the group before Move to trash."
   ]
  },
  "_conflicts": [
