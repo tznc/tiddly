@@ -8,8 +8,8 @@ import { createRoot, type Root } from "react-dom/client";
 import type { TwRequire } from "../lib/tw-widget";
 import { findBridge } from "../tiddly-pdf/pdf-loader";
 import { openBrowser, readBrowser } from "./browser-state";
-import { parseRef } from "./page-ref";
 import { BrowserPane } from "./pane";
+import { installRefClicks } from "./ref-click";
 import { installShare } from "./share";
 import type { BrowserBridge } from "./use-native-view";
 
@@ -69,20 +69,7 @@ class BrowserPaneWidget extends BaseWidget {
 
 if ($tw.browser) {
   exports["tiddly-browser-pane"] = BrowserPaneWidget;
-  // A reference in a note opens at its place in the pane. Without the app, the link opens as any other.
-  document.addEventListener(
-    "click",
-    (event) => {
-      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      const link = (event.target as Element | null)?.closest?.<HTMLAnchorElement>("a[href]");
-      const href = link?.getAttribute("href") ?? "";
-      // In the editor a click places the caret.
-      if (!parseRef(href) || !nativeBridge() || link?.closest("[contenteditable=true]")) return;
-      event.preventDefault();
-      event.stopPropagation();
-      openBrowser(href);
-    },
-    true,
-  );
+  // Without the app, the link opens as any other.
+  installRefClicks(document, () => Boolean(nativeBridge()), openBrowser);
   installShare();
 }
