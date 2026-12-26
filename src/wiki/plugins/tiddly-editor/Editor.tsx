@@ -66,6 +66,7 @@ import { ListNesting } from "./list-nesting";
 import { EmbedBlock } from "./markdown-embed";
 import { BabelCodeBlock } from "./babel-codeblock-view";
 import { PasteMarkdown, readPasted, WIKITEXT_MARKS } from "./paste-markdown";
+import { MarkdownSoftBreak } from "./soft-break-markdown";
 import { selectTitle } from "./title-editor";
 
 declare const $tw: UnwrittenNoteTw & {
@@ -547,17 +548,6 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
   });
 }
 
-// tiptap-markdown drops a line break after formatting, which joins the words on both sides.
-// A paste turns `breaks` on: pasted lines stay lines.
-type SoftBreakRule = (tokens: unknown, index: number, options: { breaks: boolean }) => string;
-const softBreakAsSpace = (md: { renderer: { rules: Record<string, SoftBreakRule> } }) => {
-  md.renderer.rules.softbreak = (_tokens, _index, { breaks }) => (breaks ? "<br>" : " ");
-};
-const SoftBreaksAsSpaces = Extension.create({
-  name: "softBreaksAsSpaces",
-  addStorage: () => ({ markdown: { parse: { setup: softBreakAsSpace } } }),
-});
-
 // The browser paints nothing on a divider inside a text selection, so each selected divider gets a class.
 const SelectedDividers = Extension.create({
   name: "selectedDividers",
@@ -590,7 +580,7 @@ const markdownContent = (tiddlerTitle: string): Extensions => [
   TableKit.configure({ table: { resizable: false } }),
   Placeholder.configure({ placeholder: "Type '/' for commands" }),
   Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
-  SoftBreaksAsSpaces,
+  MarkdownSoftBreak,
 ];
 
 /** Reads Markdown pasted into a wikitext note. No embeds: `{{Title}}` stays as wikitext has it. */

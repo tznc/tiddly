@@ -1,0 +1,145 @@
+// @vitest-environment node
+import { createRequire } from "node:module";
+import { Editor } from "@tiptap/core";
+import { closeHistory } from "@tiptap/pm/history";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+
+import { keepCitations } from "./citation-picker";
+import { noteExtensions, readRichNote } from "./Editor";
+
+const require = createRequire(import.meta.url);
+
+type Tw = {
+  preloadTiddlers: Record<string, string>[];
+  boot: { argv: string[]; boot(callback: () => void): void };
+};
+
+beforeAll(async () => {
+  const tw = require("tiddlywiki").TiddlyWiki() as Tw;
+  tw.preloadTiddlers = [];
+  tw.boot.argv = ["+plugins/tiddlywiki/markdown", "--version"];
+  await new Promise<void>((resolve) => tw.boot.boot(resolve));
+  const { window } = new (require("jsdom").JSDOM)("");
+  Object.assign(globalThis, {
+    $tw: tw,
+    window,
+    document: window.document,
+    Node: window.Node,
+    DOMParser: window.DOMParser,
+    MutationObserver: window.MutationObserver,
+    KeyboardEvent: window.KeyboardEvent,
+    ClipboardEvent: window.Event,
+    getComputedStyle: window.getComputedStyle,
+  });
+});
+
+const CARDS = "a :: 1 <!--srs:aaa-->\nb :: 2 <!--srs:bbb-->\nc :: 3";
+const PLAIN = "a :: 1\nb :: 2\nc :: 3";
+const open = (text: string) => readRichNote("Note", { text, type: "text/x-markdown" });
+
+let editor: Editor;
+afterEach(() => editor?.destroy());
+
+const create = (content: string | object) =>
+  (editor = new Editor({
+    element: document.createElement("div"),
+    extensions: noteExtensions("Note", true),
+    content,
+  }));
+
+function load(text: string) {
+  const note = open(text);
+  expect(note?.text).toBe(text);
+  return create(note!.content);
+}
+
+const saved = (): string =>
+  (editor.storage as unknown as { markdown: { getMarkdown(): string } }).markdown.getMarkdown();
+
+const at = (word: string) => {
+  let found = -1;
+  editor.state.doc.descendants((node, pos) => {
+    const index = node.text?.indexOf(word) ?? -1;
+    if (found < 0 && index >= 0) found = pos + index;
+  });
+  expect(found).toBeGreaterThan(-1);
+  return found;
+};
+
+describe("the lines of a Markdown paragraph", () => {
+  it.each([
+    "a :: 1\nb :: 2",
+    PLAIN,
+    "one\ntwo\n\nthree",
+    "- one\n  two",
+    "> one\n> two",
+    "**a**\nb",
+    "see [@doe;\n@roe]",
+  ])("are saved as they are in %j", (text) => {
+    create(text);
+    expect(open(text)?.text ?? keepCitations(saved())).toBe(text);
+  });
+
+  it("stay when another paragraph is edited", () => {
+    load(`${PLAIN}\n\nother`);
+    editor.commands.insertContentAt(at("other") + 5, "!");
+    expect(saved()).toBe(`${PLAIN}\n\nother!`);
+  });
+
+  it("are read one by one with card markers, and such a note stays out of the rich editor", () => {
+    expect(open(CARDS)).toBeUndefined();
+    create(CARDS);
+    expect(saved()).toBe(CARDS.replaceAll("<", "&lt;").replaceAll(">", "&gt;"));
+  });
+
+  it("stay when typed in, split with Enter, joined again and undone", () => {
+    load("a :: 1\nb :: 2");
+    editor.commands.insertContentAt(at("1") + 1, "0");
+    expect(saved()).toBe("a :: 10\nb :: 2");
+    editor.view.dispatch(closeHistory(editor.state.tr));
+    editor.commands.setTextSelection(at("b") + 1);
+    editor.commands.keyboardShortcut("Enter");
+    expect(saved()).toBe("a :: 10\nb\n\n :: 2");
+    editor.commands.undo();
+    expect(saved()).toBe("a :: 10\nb :: 2");
+    const end = at("10") + 2;
+    editor.commands.deleteRange({ from: end, to: end + 1 });
+    expect(saved()).toBe("a :: 10b :: 2");
+  });
+
+  it("add no empty line for a break at an end of the paragraph", () => {
+    load("a\nb");
+    editor.commands.setTextSelection(at("b"));
+    editor.commands.keyboardShortcut("Enter");
+    expect(saved()).toBe("a\n\nb");
+  });
+
+  it("copy and paste as lines", () => {
+    load("a :: 1\nb :: 2\n\nx");
+    editor.commands.setTextSelection({ from: 1, to: at("2") + 1 });
+    const { dom, text } = editor.view.serializeForClipboard(editor.state.selection.content());
+    expect(text).toBe("a :: 1\nb :: 2");
+    editor.commands.setTextSelection(at("x") + 1);
+    editor.view.pasteHTML(dom.innerHTML);
+    expect(saved()).toBe("a :: 1\nb :: 2\n\nxa :: 1\nb :: 2");
+  });
+
+  it("stay under a mark that spans them", () => {
+    load("ab\ncd");
+    editor.commands.setTextSelection({ from: at("ab"), to: at("cd") + 2 });
+    editor.commands.toggleBold();
+    expect(saved()).toBe("**ab\ncd**");
+    expect(open("**ab\ncd**")?.text).toBe("**ab\ncd**");
+  });
+
+  it.each(["* x", "# x", "> x", "- x", "1. x", ": x", "---", "===", "|-|", "```"])(
+    "do not become another block when one reads %j",
+    (line) => {
+      load("a\nb");
+      editor.commands.insertContentAt({ from: at("b"), to: at("b") + 1 }, { type: "text", text: line });
+      create(saved());
+      expect(editor.getJSON().content?.map((node) => node.type)).toEqual(["paragraph"]);
+      expect(editor.getText().replace(/\s/g, "")).toBe(`a${line}`.replace(/\s/g, ""));
+    },
+  );
+});

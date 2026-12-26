@@ -79,7 +79,7 @@ export const rankItems = (items: PickerItem[], query: string): PickerItem[] => {
  */
 export const keepCitations = (markdown: string): string =>
   markdown.replace(
-    /\\\[([^\[\]\n]*?-?@[^\[\]\n]*?)\\\]/g,
+    /\\\[((?:[^\[\]\n]|\n(?!\n))*?-?@(?:[^\[\]\n]|\n(?!\n))*?)\\\]/g,
     (_match, inner: string) => `[${inner.replace(/\\_/g, "_")}]`,
   );
 
