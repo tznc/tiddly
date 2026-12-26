@@ -57,7 +57,6 @@ describe("fields of macro, widget, HTML and embed blocks", () => {
     await newLine("macro");
     const name = await field('input[placeholder="macro name"]');
     await user.keyboard("now");
-    // Enter that ends an input method's composition stays in the field.
     fireEvent.keyDown(name, { key: "Enter", isComposing: true });
     expect(win.document.activeElement).toBe(name);
     await user.click(editor.querySelector('input[placeholder="args"]')!);
