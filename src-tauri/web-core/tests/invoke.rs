@@ -68,6 +68,59 @@ fn saves_reads_and_deletes_a_tiddler() {
         .is_err());
 }
 
+fn save_note(core: &mut WebCore, title: &str, text: &str, tags: &str) {
+    let fields = json!({ "title": title, "text": text, "tags": tags });
+    let put = json!({ "title": title, "fields": fields });
+    call(core, "tw_put_tiddler", put);
+}
+
+#[test]
+fn graphs_the_notes_of_a_reopened_wiki() {
+    let mut core = WebCore::new().unwrap();
+    save_note(&mut core, "Beta", "Links to [[Alpha]].", "");
+    save_note(&mut core, "Alpha", "Links to [[Gamma]].", "project");
+    save_note(&mut core, "Gamma", "A leaf.", "");
+    let mut core = WebCore::from_files(&core.export_files().unwrap()).unwrap();
+
+    let graph = call(&mut core, "graph_network", json!({}));
+    let alpha = json!({ "id": "Alpha", "title": "Alpha", "nodeType": "note", "degree": 3 });
+    assert!(
+        graph["nodes"].as_array().unwrap().contains(&alpha),
+        "{graph}"
+    );
+    assert_eq!(
+        graph["edges"],
+        json!([
+            { "source": "Alpha", "target": "Gamma", "relation": "wikilink" },
+            { "source": "Alpha", "target": "project", "relation": "tag" },
+            { "source": "Beta", "target": "Alpha", "relation": "wikilink" },
+        ])
+    );
+    assert_eq!(graph["stats"], json!({ "nodeCount": 4, "edgeCount": 3 }));
+
+    let detail = call(&mut core, "graph_node_detail", json!({ "title": "Alpha" }));
+    assert_eq!(detail["tags"], json!(["project"]));
+    assert_eq!(detail["outgoing"], json!(["Gamma"]));
+    assert_eq!(detail["backlinks"][0]["title"], "Beta");
+    let snippet = detail["backlinks"][0]["snippet"].as_str().unwrap();
+    assert!(snippet.contains("Alpha"), "{snippet}");
+}
+
+#[test]
+fn graph_follows_edits_and_deletes() {
+    let mut core = WebCore::new().unwrap();
+    save_note(&mut core, "A", "[[B]]", "");
+    save_note(&mut core, "B", "", "");
+    let edges =
+        |core: &mut WebCore| call(core, "graph_network", json!({}))["stats"]["edgeCount"].clone();
+    assert_eq!(edges(&mut core), 1);
+    save_note(&mut core, "A", "no link", "");
+    assert_eq!(edges(&mut core), 0);
+    save_note(&mut core, "A", "[[B]]", "");
+    call(&mut core, "tw_delete_tiddler", json!({ "title": "B" }));
+    assert_eq!(edges(&mut core), 0);
+}
+
 #[test]
 fn shows_a_plugin_with_the_hash_that_approves_it() {
     let mut core = WebCore::new().unwrap();
