@@ -14,41 +14,71 @@ use crate::sync::http::{Http, HttpRequest, MAX_BODY_BYTES};
 /// Windows holds 2,560 bytes per keychain entry, in UTF-16. A Microsoft token can be longer.
 const PART: usize = 1200;
 
-fn part_name(account: &str, index: usize) -> String {
-    format!("calendar:{account}:{index}")
+/// The entry that says where the parts are: `<copy>:<number of parts>`.
+fn head_name(account: &str) -> String {
+    format!("calendar:{account}")
 }
 
-fn delete_parts(store: &dyn SecretStore, account: &str, from: usize) -> AppResult<()> {
-    let mut index = from;
-    while store.get(&part_name(account, index))?.is_some() {
-        store.delete(&part_name(account, index))?;
+fn part_name(account: &str, copy: &str, index: usize) -> String {
+    format!("calendar:{account}:{copy}:{index}")
+}
+
+fn load_head(store: &dyn SecretStore, account: &str) -> AppResult<Option<(String, usize)>> {
+    let head = store.get(&head_name(account))?;
+    Ok(head.and_then(|head| {
+        let (copy, count) = head.split_once(':')?;
+        Some((copy.to_string(), count.parse().ok()?))
+    }))
+}
+
+fn delete_parts(store: &dyn SecretStore, account: &str, copy: &str) -> AppResult<()> {
+    let mut index = 0;
+    while store.get(&part_name(account, copy, index))?.is_some() {
+        store.delete(&part_name(account, copy, index))?;
         index += 1;
     }
     Ok(())
 }
 
+/// Writes the secret beside the old one and then switches over, so a failure leaves the old one.
 pub(crate) fn save_secret(store: &dyn SecretStore, account: &str, secret: &str) -> AppResult<()> {
+    let old = load_head(store, account)?.map(|(copy, _)| copy);
+    let copy = if old.as_deref() == Some("a") {
+        "b"
+    } else {
+        "a"
+    };
     let characters: Vec<char> = secret.chars().collect();
     let parts = characters.chunks(PART);
-    let count = parts.len();
+    let head = format!("{copy}:{}", parts.len());
     for (index, part) in parts.enumerate() {
-        store.set(&part_name(account, index), &part.iter().collect::<String>())?;
+        let part: String = part.iter().collect();
+        store.set(&part_name(account, copy, index), &part)?;
     }
-    delete_parts(store, account, count)
+    store.set(&head_name(account), &head)?;
+    if let Some(old) = old {
+        // The new secret already counts. The next save overwrites what stays here.
+        let _ = delete_parts(store, account, &old);
+    }
+    Ok(())
 }
 
 pub(crate) fn load_secret(store: &dyn SecretStore, account: &str) -> AppResult<Option<String>> {
-    let mut secret = String::new();
-    let mut index = 0;
-    while let Some(part) = store.get(&part_name(account, index))? {
-        secret.push_str(&part);
-        index += 1;
-    }
-    Ok((index > 0).then_some(secret))
+    let Some((copy, count)) = load_head(store, account)? else {
+        return Ok(None);
+    };
+    let parts = (0..count).map(|index| store.get(&part_name(account, &copy, index)));
+    parts.collect()
 }
 
 pub(crate) fn delete_secret(store: &dyn SecretStore, account: &str) -> AppResult<()> {
-    delete_parts(store, account, 0)
+    for copy in ["a", "b"] {
+        delete_parts(store, account, copy)?;
+    }
+    match store.get(&head_name(account))? {
+        Some(_) => store.delete(&head_name(account)),
+        None => Ok(()),
+    }
 }
 
 /// Where the `Authorization` header of a request comes from.

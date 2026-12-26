@@ -11,7 +11,9 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::ai_keys::Keychain;
 use crate::app_core::{AppCore, AppResult};
-use crate::calendar_sync::{self as calendars, Account, CalendarState, CalendarSync, Provider};
+use crate::calendar_sync::{
+    self as calendars, Account, CalendarState, CalendarSync, ManyDeletes, Provider,
+};
 use crate::sync::http::UreqHttp;
 use crate::{window_label_from_invoke, AppHost};
 
@@ -81,20 +83,14 @@ async fn background<T: Send + 'static>(
 }
 
 /// One round of the wiki's calendars. Its windows reload the notes that changed.
-fn sync_wiki(app: &AppHandle, root: &str, only: Option<i64>, allow_many_deletes: bool) {
+fn sync_wiki(app: &AppHandle, root: &str, only: Option<i64>, agreed: Option<ManyDeletes>) {
     let host = app.state::<AppHost>();
     let sync = app.state::<CalendarSync>();
-    let changed = sync.sync_with(
-        &host.core,
-        root,
-        only,
-        allow_many_deletes,
-        &|calendar, round| {
-            let remote = sync.open(&connection(app)?, calendar)?;
-            round(remote.as_ref());
-            Ok(())
-        },
-    );
+    let changed = sync.sync_with(&host.core, root, only, agreed, &|calendar, round| {
+        let remote = sync.open(&connection(app)?, calendar)?;
+        round(remote.as_ref());
+        Ok(())
+    });
     let windows = match host.core.lock() {
         Ok(core) => core.windows_showing(root),
         Err(_) => return,
@@ -130,7 +126,7 @@ pub(crate) fn spawn_calendar_sync(app: AppHandle) {
             Ok(roots)
         };
         for root in linked().unwrap_or_default() {
-            sync_wiki(&app, &root, None, false);
+            sync_wiki(&app, &root, None, None);
         }
     });
 }
@@ -231,7 +227,7 @@ pub async fn calendar_sync_link(
         let root = wiki_root(app, window_label)?;
         let connection = connection(app)?;
         let id = calendars::link(&connection, &root, &account_id, &remote_id, &name, writable)?;
-        sync_wiki(app, &root, Some(id), false);
+        sync_wiki(app, &root, Some(id), None);
         Ok(())
     })
     .await
@@ -243,16 +239,17 @@ pub fn calendar_sync_unlink(id: i64, app: AppHandle) -> AppResult<()> {
     calendars::unlink(&connection(&app)?, id)
 }
 
-/// Syncs one calendar of the window's wiki, or all of them.
+/// Syncs one calendar of the window's wiki, or all of them. `agreed` holds the deletions that the
+/// user allowed.
 #[tauri::command]
 pub async fn calendar_sync_now(
     id: Option<i64>,
-    allow_many_deletes: bool,
+    agreed: Option<ManyDeletes>,
     app: AppHandle,
     window_label: Option<String>,
 ) -> AppResult<()> {
     background(app, move |app, _| {
-        sync_wiki(app, &wiki_root(app, window_label)?, id, allow_many_deletes);
+        sync_wiki(app, &wiki_root(app, window_label)?, id, agreed);
         Ok(())
     })
     .await

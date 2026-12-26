@@ -496,9 +496,9 @@ export const calendarSyncLink = (accountId: string, remoteId: string, name: stri
 
 export const calendarSyncUnlink = (id: number) => tauriInvoke<void>("calendar_sync_unlink", { id });
 
-/** Syncs one calendar, or all calendars of the open wiki when `id` is null. */
-export const calendarSyncNow = (id: number | null, allowManyDeletes: boolean) =>
-  tauriInvoke<void>("calendar_sync_now", withWindowLabel({ id, allowManyDeletes }));
+/** Syncs one calendar, or all of the open wiki when `id` is null. `agreed` is the deletion the user allowed. */
+export const calendarSyncNow = (id: number | null, agreed: LinkedCalendar["manyDeletes"]) =>
+  tauriInvoke<void>("calendar_sync_now", withWindowLabel({ id, agreed }));
 
 /** --- Web browser (tiddly-browser) --------------------------------------- */
 
