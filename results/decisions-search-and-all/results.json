@@ -1,0 +1,31 @@
+{
+ "search-rows": {
+  "pr": 867,
+  "artifact": "https://claude.ai/artifact/RTaGCoWYrga893W53mN5Fo",
+  "verdict": "pass",
+  "open": [
+   "'This note:' heading not seen in the running app"
+  ],
+  "merge_first": null
+ },
+ "search-notes-before-new": {
+  "pr": 881,
+  "artifact": "https://claude.ai/artifact/TrqQ5ZdMpo3HimrsxAUxXG",
+  "verdict": "needs_changes, reworked, scroll verified in Chromium",
+  "open": [
+   "conflicts with #867 in tiddly-cmdk/index.tsx"
+  ],
+  "merge_first": 867
+ },
+ "search-offer-new-note": {
+  "pr": 908,
+  "artifact": null,
+  "pending": "artifact daily cap, retry after 2026-12-27T00:00Z",
+  "verdict": "pass",
+  "open": [
+   "real search matches single words, so a name of common words often gets no offer",
+   "keys typed within ~300 ms of Enter are lost"
+  ],
+  "merge_first": 881
+ }
+}
