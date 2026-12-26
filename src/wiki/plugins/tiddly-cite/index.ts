@@ -38,16 +38,22 @@ const queueFor = (api: CiteBridge, style: string, field: FieldReader) => {
 };
 
 class CiteWidget extends BaseWidget {
+  declare document: Document & { isTiddlyWikiFakeDom?: boolean };
+
   render(parent: Element, nextSibling: Element | null): void {
     this.parentDomNode = parent;
     this.computeAttributes();
     this.execute();
     const source = this.getAttribute("source", "");
-    const span = document.createElement("span");
+    const span = this.document.createElement("span");
     span.className = "tiddly-cite";
     span.textContent = source;
+    // Exports read the items here (tiddly-docs/citations.ts).
+    span.setAttribute("data-items", this.getAttribute("items", "[]"));
     parent.insertBefore(span, nextSibling);
     this.domNodes.push(span);
+    // Rendering to a string (an export): the text and the items are all it needs.
+    if (this.document.isTiddlyWikiFakeDom) return;
 
     const api = citeBridge();
     let items: CiteItem[];

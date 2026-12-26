@@ -30,6 +30,7 @@ function stubWidgetRequire() {
     if (id === "$:/core/modules/widgets/widget.js") {
       function Widget(this: unknown) {}
       Widget.prototype = {
+        document: globalThis.document,
         initialise() {},
         computeAttributes: () => ({}),
         getAttribute: () => undefined,

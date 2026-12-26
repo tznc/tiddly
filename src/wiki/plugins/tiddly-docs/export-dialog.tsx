@@ -13,11 +13,12 @@ import {
   DialogTitle,
 } from "../components/ui/dialog";
 import { Progress } from "../components/ui/progress";
-import { buildDocRequest, type DocWiki } from "./assemble";
+import { buildDocRequest } from "./assemble";
+import { withCitations, type CiteBridge, type CiteWiki } from "./citations";
 import { defaultTargets, exportsFolder, targetLabel, toggleTarget } from "./export-core";
 import { DATA_TARGETS, tiddlerData } from "./tiddler-data";
 
-type DocsBridge = {
+type DocsBridge = CiteBridge & {
   docs_formats: () => Promise<DocTarget[]>;
   docs_export: (request: DocRequest, targets: string[], folder: string, fileStem: string) => Promise<DocExportResult[]>;
   docs_save_data: (target: string, data: string, folder: string, fileStem: string) => Promise<DocExportResult>;
@@ -26,9 +27,11 @@ type DocsBridge = {
   open_directory: (path: string) => Promise<void>;
 };
 
-type FieldStrings = { getFieldStrings(options: { exclude: string[] }): Record<string, string> };
+type FieldStrings = {
+  getFieldStrings(options: { exclude: string[] }): Record<string, string>;
+};
 
-declare const $tw: { wiki: DocWiki };
+declare const $tw: { wiki: CiteWiki };
 
 const bridge = (): DocsBridge => {
   const found = (window as Window & { __TW_TAURI_BRIDGE__?: Partial<DocsBridge> }).__TW_TAURI_BRIDGE__;
@@ -149,7 +152,12 @@ function ExportForm({ title }: { title: string }): ReactElement {
         done.push(
           ...(DATA_TARGETS.includes(id)
             ? [await saveData(id, target)]
-            : await bridge().docs_export(request, [id], target, request.title ?? title)),
+            : await bridge().docs_export(
+                await withCitations($tw.wiki, bridge(), request, id),
+                [id],
+                target,
+                request.title ?? title,
+              )),
         );
         setResults([...done]);
       }

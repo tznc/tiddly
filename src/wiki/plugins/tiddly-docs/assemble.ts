@@ -77,12 +77,20 @@ export const leadingPragmas = (text: string): string => {
   return kept.join("\n").trim();
 };
 
+const CITE_MACROS = "$:/plugins/tiddly-cite/macros";
+
 const renderWikitext = (wiki: DocWiki, owner: string, text: string): DocSection => ({
   title: null,
   format: "html",
-  source: wiki.renderText("text/html", "text/vnd.tiddlywiki", text, {
-    variables: { currentTiddler: owner },
-  }),
+  // Rendering to a string does not import global procedures, so `<<bibliography>>` would vanish.
+  source: wiki.renderText(
+    "text/html",
+    "text/vnd.tiddlywiki",
+    wiki.getTiddler(CITE_MACROS) ? `\\import ${CITE_MACROS}\n${text}` : text,
+    {
+      variables: { currentTiddler: owner },
+    },
+  ),
 });
 
 /** A code block or a comment, which are skipped, or a board that has its lines to itself. */

@@ -1,14 +1,15 @@
 import { createRoot, type Root } from "react-dom/client";
 
 import type { DocRequest } from "../../../lib/api";
-import { buildDocRequest, docTitles, type DocWiki } from "./assemble";
+import { buildDocRequest, docTitles } from "./assemble";
+import { withCitations, type CiteBridge, type CiteWiki } from "./citations";
 import { ExportButton } from "./export-dialog";
 import { Preview } from "./preview";
 import type { TwRequire } from "../lib/tw-widget";
 
 declare const $tw: {
   browser: boolean;
-  wiki: DocWiki;
+  wiki: CiteWiki;
 };
 
 declare const require: TwRequire;
@@ -40,7 +41,7 @@ class DocsExportButtonWidget extends BaseWidget {
   }
 }
 
-type RenderBridge = {
+type RenderBridge = CiteBridge & {
   docs_render: (request: DocRequest, target: string) => Promise<string>;
 };
 
@@ -49,7 +50,8 @@ const renderHtml = (request: DocRequest): Promise<string> => {
   if (typeof bridge?.docs_render !== "function") {
     return Promise.reject(new Error("Preview is unavailable: the docs bridge is missing."));
   }
-  return bridge.docs_render(request, "html");
+  const docsRender = bridge.docs_render;
+  return withCitations($tw.wiki, bridge, request, "html").then((cited) => docsRender(cited, "html"));
 };
 
 /** `<$tiddly-docs-preview tiddler=…/>`: live Weavon preview of a tiddler and its transclusions. */
