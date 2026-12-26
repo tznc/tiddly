@@ -41,9 +41,8 @@ enum Push {
         event: EventData,
     },
     Update {
+        /// With the title that the note had when it was read.
         link: Link,
-        /// The note's title when it was read.
-        title: String,
         event: EventData,
     },
     Delete(Link),
@@ -65,7 +64,8 @@ fn plan_pushes(
             Some(note) => {
                 if let Some(event) = local_event(&note, Some(&link)).filter(|e| *e != link.base) {
                     let title = note.title;
-                    pushes.push(Push::Update { link, title, event });
+                    let link = Link { title, ..link };
+                    pushes.push(Push::Update { link, event });
                 }
             }
         }
@@ -118,13 +118,12 @@ fn push_one(
             })?;
             return Ok(());
         }
-        Push::Update { link, title, event } => {
+        Push::Update { link, event } => {
             let saved = remote.update(&link.remote_id, &link.etag, &link.base, &event)?;
             (
                 saved,
                 Link {
                     base: event,
-                    title,
                     ..link
                 },
             )
