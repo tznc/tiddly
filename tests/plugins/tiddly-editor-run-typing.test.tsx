@@ -22,6 +22,7 @@ type Live = HTMLElement & {
       focus(at?: string): boolean;
       setTextSelection(at: number): boolean;
       splitBlock(): boolean;
+      exitCode(): boolean;
     };
   };
 };
@@ -42,6 +43,7 @@ describe("Typing while a code block runs", () => {
     stdout: string,
     whileRunning: (element: Live) => unknown,
     type: string | undefined = "text/x-markdown",
+    text = BEFORE,
   ) => {
     render(<App />);
     wiki = new TestWiki();
@@ -49,7 +51,7 @@ describe("Typing while a code block runs", () => {
     const tw = (iframeWin as unknown as { $tw: Tw }).$tw;
     tw.wiki.addTiddler({
       title: "Host",
-      text: BEFORE,
+      text,
       ...(type && { type }),
     });
     tw.wiki.addTiddler({ title: "$:/StoryList", list: "Host" });
@@ -132,6 +134,38 @@ describe("Typing while a code block runs", () => {
     expect(saved()).toContain("Tail line. hello world");
   });
 
+  const endOfCode = (live: Live) => {
+    let at = -1;
+    live.editor.state.doc.forEach((node, pos) => {
+      if (node.attrs.language === "sh") at = pos + 1 + node.textContent.length;
+    });
+    live.editor.commands.setTextSelection(at);
+  };
+
+  it.each([
+    ["an empty line under the code", (live: Live) => live.editor.commands.exitCode()],
+    ["a new line at the end of the code", (live: Live) => type(live, "\n")],
+  ])("keeps a typed space next to old results, with %s", async (_, under) => {
+    const old = BEFORE.replace("\n\nTail", "\n\n```results\nold\n```\n\nTail");
+    const { saved, element } = await runNote(
+      "done\n",
+      async (live) => {
+        endOfCode(live);
+        under(live);
+        live.editor.commands.focus("end");
+        type(live, " hello ");
+        await pastTheSaveDelay();
+      },
+      undefined,
+      old,
+    );
+    type(element, "world");
+    await pastTheSaveDelay();
+    expect(saved()).toContain("```results\ndone\n```");
+    expect(saved()).not.toContain("old");
+    expect(saved()).toContain("Tail line. hello world");
+  });
+
   it("keeps the last words when the output makes the note show its source", async () => {
     const { saved } = await runNote("a\n```\n# b\n", (element) => type(element, " w0"));
     expect(saved()).toContain("````results\na\n```\n# b\n````");
@@ -144,11 +178,7 @@ describe("Typing while a code block runs", () => {
       iframeBody,
       element: live,
     } = await runNote("done\n", (element) => {
-      let at = -1;
-      element.editor.state.doc.forEach((node, pos) => {
-        if (node.attrs.language === "sh") at = pos + 1 + node.textContent.length;
-      });
-      element.editor.commands.setTextSelection(at);
+      endOfCode(element);
       type(element, " more");
     });
     await within(iframeBody).findByText(/changed while it ran/);

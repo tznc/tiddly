@@ -699,9 +699,17 @@ function changedBlocks(base: ProseMirrorNode, doc: ProseMirrorNode, next: ProseM
   while (tail < Math.min(from.length, to.length) - first && from.at(-1 - tail)!.eq(to.at(-1 - tail)!)) tail++;
   // The same blocks in the live document, found by the block above them and which copy of it that is.
   let at = 0;
-  let copies = from.slice(0, first).filter((block) => block.eq(from[first - 1])).length;
-  while (copies && at < live.length) if (live[at++].eq(from[first - 1])) copies--;
+  const above = from[first - 1];
+  // The text does not hold an empty line at the end of code.
+  const isAbove = (block: ProseMirrorNode) =>
+    block.eq(above) ||
+    (above.type.spec.code && block.sameMarkup(above) && block.textContent.trimEnd() === above.textContent.trimEnd());
+  let copies = from.slice(0, first).filter(isAbove).length;
+  while (copies && at < live.length) if (isAbove(live[at++])) copies--;
   const old = from.slice(first, from.length - tail);
+  // Nor an empty paragraph.
+  const isEmpty = (block?: ProseMirrorNode) => block?.type.name === "paragraph" && !block.content.size;
+  while (old.length && isEmpty(live[at]) && !live[at].eq(old[0])) at++;
   if (copies || !old.every((block, i) => live[at + i]?.eq(block))) return undefined;
   const start = size(from.slice(0, first));
   const b = size(to.slice(0, to.length - tail));
