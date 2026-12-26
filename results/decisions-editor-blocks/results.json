@@ -60,7 +60,9 @@
    "state": "merged by owner",
    "verdict": "second agent tried to break it; findings fixed",
    "open": [
-    "One write changing text on both sides of unsaved typing (180 ms window) drops that typing."
+    "One write changing text on both sides of unsaved typing (180 ms window) drops that typing.",
+    "Data loss on main: Enter then typing, then an outside write before the save, glues the new paragraph to the next one. Being fixed by the coordinating session.",
+    "Data loss on main: text typed on the empty line below a list, table or code block is lost when something higher changes outside. Being fixed by the coordinating session."
    ]
   },
   "embed-field-title": {
