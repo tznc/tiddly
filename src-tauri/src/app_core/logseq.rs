@@ -220,11 +220,16 @@ const UNSAFE_FILENAME_CHARS: [char; 9] = ['/', '\\', ':', '*', '?', '"', '<', '>
 
 /// Percent-encodes filesystem-unsafe characters in a page title for use as
 /// a filename, matching Logseq's own convention of encoding a namespace
-/// separator as `Parent%2FChild.md`.
+/// separator as `Parent%2FChild.md`. The file name is either the title itself
+/// or fully encoded: a `%` that would read back as an escape becomes `%25`, as
+/// in Logseq.
 fn percent_encode_unsafe(title: &str) -> String {
+    if !title.contains(UNSAFE_FILENAME_CHARS) && percent_decode(title) == title {
+        return title.to_string();
+    }
     let mut out = String::with_capacity(title.len());
     for ch in title.chars() {
-        if UNSAFE_FILENAME_CHARS.contains(&ch) {
+        if ch == '%' || UNSAFE_FILENAME_CHARS.contains(&ch) {
             let mut buf = [0u8; 4];
             for byte in ch.encode_utf8(&mut buf).bytes() {
                 out.push('%');
@@ -245,12 +250,14 @@ fn percent_decode(input: &str) -> String {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
-                if let Ok(value) = u8::from_str_radix(hex, 16) {
-                    out.push(value);
-                    i += 3;
-                    continue;
-                }
+            // `from_str_radix` alone also takes a sign, as in `%+1`.
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3])
+                .ok()
+                .filter(|hex| hex.bytes().all(|byte| byte.is_ascii_hexdigit()));
+            if let Some(value) = hex.and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
+                out.push(value);
+                i += 3;
+                continue;
             }
         }
         out.push(bytes[i]);
@@ -578,6 +585,7 @@ pub(crate) fn write_attachment_file(path: &Path, fields: &TwFields) -> AppResult
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app_core::WikiStore;
 
     fn fields<const N: usize>(pairs: [(&str, &str); N]) -> TwFields {
         pairs
@@ -789,5 +797,112 @@ mod tests {
     fn is_state_title_matches_dollar_colon_prefix() {
         assert!(is_state_title("$:/StoryList"));
         assert!(!is_state_title("GettingStarted"));
+    }
+
+    /// Opens the graph as a restarted app does.
+    fn open_graph(root: &Path) -> WikiStore {
+        fs::create_dir_all(root.join("logseq")).unwrap();
+        WikiStore::new(root.to_path_buf()).unwrap()
+    }
+
+    fn page_names(root: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(root.join(PAGES_DIR))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn text_of(store: &WikiStore, title: &str) -> Option<String> {
+        store.get_tiddler(title).ok()?.get("text").cloned()
+    }
+
+    #[test]
+    fn new_pages_with_a_percent_sign_read_back_under_their_title() {
+        // Title and file name. Logseq shows the same title for each name.
+        let cases = [
+            ("100%", "100%.md"),
+            ("100%25", "100%2525.md"),
+            ("50% off", "50% off.md"),
+            ("%47ettingStarted", "%2547ettingStarted.md"),
+            (
+                "%24:/core/ui/PageTemplate",
+                "%2524%3A%2Fcore%2Fui%2FPageTemplate.md",
+            ),
+            ("a%2fb", "a%252fb.md"),
+            ("100%+1", "100%+1.md"),
+            ("%47 is 50%", "%2547 is 50%25.md"),
+            ("50%: done", "50%25%3A done.md"),
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = open_graph(dir.path());
+        for (title, _) in cases {
+            store
+                .save_tiddler(title, fields([("text", title)]))
+                .unwrap();
+        }
+
+        let store = open_graph(dir.path());
+        for (title, _) in cases {
+            assert_eq!(
+                text_of(&store, title).as_deref(),
+                Some(title),
+                "{title} must read back under its own title, files: {:?}",
+                page_names(dir.path())
+            );
+        }
+        let mut expected: Vec<&str> = cases.iter().map(|(_, name)| *name).collect();
+        expected.push("GettingStarted.md"); // seeded into a new graph
+        expected.sort();
+        assert_eq!(page_names(dir.path()), expected);
+        // No two titles share a file on a file system that ignores case.
+        let folded: HashSet<String> = expected.iter().map(|name| name.to_lowercase()).collect();
+        assert_eq!(folded.len(), expected.len());
+    }
+
+    #[test]
+    fn existing_percent_named_pages_keep_their_title_and_file() {
+        // File name and title, as made by Logseq or an older Tiddly. The last pair is an older
+        // Tiddly's "100%" and "100%25".
+        for files in [
+            [("100%.md", "100%"), ("50% off.md", "50% off")],
+            [("100%25.md", "100%"), ("50%25 off.md", "50% off")],
+            [("100%.md", "100%"), ("100%25.md", "100%25")],
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            fs::create_dir_all(dir.path().join(PAGES_DIR)).unwrap();
+            for (name, title) in files {
+                fs::write(dir.path().join(PAGES_DIR).join(name), title).unwrap();
+            }
+            let names = files.map(|(name, _)| name);
+
+            let mut store = open_graph(dir.path());
+            for (_, title) in files {
+                assert_eq!(text_of(&store, title).as_deref(), Some(title));
+                store
+                    .save_tiddler(title, fields([("text", "edited")]))
+                    .unwrap();
+            }
+            assert_eq!(page_names(dir.path()), names, "saving keeps the file");
+
+            // Rename as the app does it: save under the new title, delete the old.
+            let mut store = open_graph(dir.path());
+            let [(first_name, first), (second_name, second)] = files;
+            assert_eq!(text_of(&store, second).as_deref(), Some("edited"));
+            store
+                .save_tiddler("%41 renamed", fields([("text", "renamed")]))
+                .unwrap();
+            store.delete_tiddler(second).unwrap();
+            assert_eq!(page_names(dir.path()), ["%2541 renamed.md", first_name]);
+            assert!(!dir.path().join(PAGES_DIR).join(second_name).exists());
+
+            let mut store = open_graph(dir.path());
+            assert_eq!(text_of(&store, "%41 renamed").as_deref(), Some("renamed"));
+            assert_eq!(text_of(&store, second), None);
+            store.delete_tiddler(first).unwrap();
+            store.delete_tiddler("%41 renamed").unwrap();
+            assert_eq!(page_names(dir.path()), Vec::<String>::new());
+        }
     }
 }
