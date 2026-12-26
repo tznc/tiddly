@@ -196,4 +196,48 @@ describe("the date of an edited note", () => {
     await sleep(500);
     expect(find() === preview).toBe(true);
   }, 40000);
+
+  it("does not reload a PDF viewer when only the date of the PDF arrives", async () => {
+    const { win, iframeDoc, date } = await open(() => seed("Plain", OLD));
+    const { wiki: tw, Tiddler } = win.$tw;
+    const add = (fields: Fields) => tw.addTiddler(new Tiddler(tw.getTiddler(String(fields.title)), fields));
+    add({ title: "Paper.pdf", type: "application/pdf", text: btoa("%PDF-1.4 one") });
+    add({ title: "Holder", text: '<$tiddly-pdf-viewer tiddler="Paper.pdf"/>' });
+    openNote(win, "Holder");
+    const find = () => iframeDoc.querySelector('[data-tiddler-title="Holder"] .tiddly-pdf');
+    const viewer = await waitFor(() => {
+      expect(find()).toBeTruthy();
+      return find();
+    });
+    expect(date("Paper.pdf")).toBeUndefined();
+    await waitFor(() => expect(date("Paper.pdf")).toBeDefined(), { timeout: 8000 });
+    await sleep(500);
+    expect(find() === viewer).toBe(true);
+
+    add({ title: "Paper.pdf", text: btoa("%PDF-1.4 two") });
+    await waitFor(() => expect(find() === viewer).toBe(false));
+  }, 40000);
+
+  it("dates an Org note whether or not its file keeps what was sent, with one write for each edit", async () => {
+    const { win, puts, date } = await open(() =>
+      writeFileSync(join(wiki.tiddlersDir, "Task.org"), "#+TITLE: Task\n\nbody\n"),
+    );
+    const { wiki: tw, Tiddler } = win.$tw;
+    const note = () => tw.getTiddler("Task")!.fields;
+    const add = (fields: Fields) => tw.addTiddler(new Tiddler(tw.getTiddler("Task"), fields));
+    await waitFor(() => expect(note()).toBeTruthy());
+    const seeded = date("Task");
+    await sleep(1100);
+    add({ text: "#+TITLE: Task\n\nbody typed\n" });
+    await waitFor(() => expect(date("Task")).not.toBe(seeded), { timeout: 8000 });
+    await sleep(3000);
+    expect(puts).toEqual(["Task"]);
+
+    const kept = date("Task");
+    add({ tags: "[[two words]]" });
+    await waitFor(() => expect(String(note().tags)).toBe("two_words"), { timeout: 8000 });
+    expect(date("Task")).not.toBe(kept);
+    await sleep(3000);
+    expect(puts).toEqual(["Task", "Task"]);
+  }, 40000);
 });

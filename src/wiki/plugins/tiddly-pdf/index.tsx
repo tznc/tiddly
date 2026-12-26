@@ -53,6 +53,8 @@ class PdfViewerWidget extends BaseWidget {
   private ownStamps = new Set<string>();
   private pendingStamp = "";
   private note = "";
+  /** What the loaded document came from. Without its text (lazy loading), the revision shows a change. */
+  private source: unknown[] = [];
   private loadDocument: (() => ReturnType<Parameters<typeof PdfViewer>[0]["loadDocument"]>) | null = null;
 
   render(parent: Element, nextSibling: Element | null): void {
@@ -61,6 +63,7 @@ class PdfViewerWidget extends BaseWidget {
     this.execute();
     this.title = this.getAttribute("tiddler", this.getVariable("currentTiddler"));
     this.note = this.getAttribute("note", "");
+    this.source = this.storedSource();
     const container = document.createElement("div");
     container.className = "tiddly-pdf";
     parent.insertBefore(container, nextSibling);
@@ -95,6 +98,11 @@ class PdfViewerWidget extends BaseWidget {
         onSync={this.syncAnnotations}
       />,
     );
+  }
+
+  private storedSource(): unknown[] {
+    const fields = $tw.wiki.getTiddler(this.title)?.fields;
+    return [fields?.text, fields?.revision];
   }
 
   private storedStamp(): string {
@@ -169,9 +177,13 @@ class PdfViewerWidget extends BaseWidget {
 
   refresh(changedTiddlers: Record<string, boolean>): boolean {
     const changed = this.computeAttributes();
+    // A change to another field, such as the date of a save, keeps the document and the scroll position.
+    const source = this.storedSource();
+    const edited = source.some((value, i) => value !== this.source[i]);
+    this.source = source;
     // The stored PDF changing because of this viewer's own write-back needs no reload.
-    const ownWrite = changedTiddlers[this.title] && this.ownStamps.has(this.storedStamp());
-    if (changed.tiddler || changed.note || (changedTiddlers[this.title] && !ownWrite)) {
+    const ownWrite = edited && this.ownStamps.has(this.storedStamp());
+    if (changed.tiddler || changed.note || (edited && !ownWrite)) {
       this.refreshSelf();
       return true;
     }
