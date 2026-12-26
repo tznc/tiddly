@@ -1,0 +1,9 @@
+//! Two-way sync between `CalendarEvent` notes and an outside calendar.
+//!
+//! A round pulls, then pushes. Pulling merges each changed remote event into its note, field by
+//! field, against the copy both sides last agreed on. Pushing sends what still differs from it.
+
+mod event;
+
+#[cfg(test)]
+mod event_tests;
