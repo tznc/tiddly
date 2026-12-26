@@ -6,6 +6,7 @@
 mod api;
 mod event;
 mod google;
+mod ms_recurrence;
 mod oauth;
 mod push;
 mod round;
