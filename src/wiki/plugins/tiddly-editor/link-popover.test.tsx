@@ -1,6 +1,6 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import Editor from "./Editor";
 
@@ -85,6 +85,44 @@ describe.each(NOTES)("links in a %s note", (_kind, type, text) => {
     fireEvent.click(screen.getByRole("button", { name: "Remove link" }));
     expect(screen.queryByText("web", { selector: "a" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Open" })).toBeNull();
+  });
+
+  it("opens above a link in a table, clear of the table toolbar", async () => {
+    act(() => {
+      editor.commands.insertContentAt(editor.state.doc.content.size, {
+        type: "table",
+        content: [
+          {
+            type: "tableRow",
+            content: [
+              {
+                type: "tableCell",
+                content: [
+                  {
+                    type: "paragraph",
+                    content: [{ type: "text", text: "cell", marks: [{ type: "link", attrs: { href: "Cell" } }] }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+    });
+    // With no layout, every side collides and the popover flips.
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(300, 300, 40, 20));
+    Object.defineProperty(document.documentElement, "clientWidth", { configurable: true, value: 1000 });
+    Object.defineProperty(document.documentElement, "clientHeight", { configurable: true, value: 800 });
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+      Reflect.deleteProperty(document.documentElement, "clientWidth");
+      Reflect.deleteProperty(document.documentElement, "clientHeight");
+    });
+    const side = () => screen.getByRole("dialog", { name: "Link" }).getAttribute("data-side");
+    caretIn("cell");
+    await waitFor(() => expect(side()).toBe("top"));
+    caretIn("web");
+    await waitFor(() => expect(side()).toBe("bottom"));
   });
 
   it("closes on Escape until the caret moves", () => {

@@ -66,7 +66,13 @@ export function removeLink(editor: TiptapEditor): void {
 }
 
 function insertEmbed(editor: TiptapEditor, title: string): void {
-  chain(editor).focus().insertContentAt(editor.state.selection.to, embedContent(editor, title)).run();
+  const { doc, selection } = editor.state;
+  const content = embedContent(editor, title);
+  // As text, the braces must not stick to the word before them.
+  if (content.type === "text" && /\S$/.test(doc.textBetween(selection.$to.start(), selection.to))) {
+    content.text = ` ${content.text}`;
+  }
+  chain(editor).focus().insertContentAt(selection.to, content).run();
 }
 
 /** The address as the note can save it: `example.com` is a website, unless a note has that name. */

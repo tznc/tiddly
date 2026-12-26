@@ -114,6 +114,8 @@ export function LinkPopover({
         // A press on a button must leave the caret, and a phone's keyboard, where they are.
         onMouseDown={(event) => event.preventDefault()}
         onOpenAutoFocus={(event) => event.preventDefault()}
+        // The table toolbar is below its table.
+        side={link.closest("table") ? "top" : "bottom"}
       >
         <Button
           className={action}

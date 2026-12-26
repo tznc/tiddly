@@ -182,7 +182,7 @@ describe.each([
     editor.commands.setTextSelection(editor.state.selection.from + 3);
     press(EMBED);
     await user.click(await screen.findByRole("option", { name: "Shopping list" }));
-    await waitFor(() => expect(saved()).toMatch(/one\s*\{\{Shopping list\}\}[^]*two/));
+    await waitFor(() => expect(saved()).toMatch(/one( |\n\n +)\{\{Shopping list\}\}[^]*two/));
   });
 });
 
