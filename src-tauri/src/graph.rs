@@ -1,5 +1,7 @@
 use std::collections::{BTreeMap, HashSet};
+use std::sync::LazyLock;
 
+use regex_lite::Regex;
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::app_core::{indexable_text, org_link_aliases};
@@ -585,17 +587,68 @@ fn extract_hashtag_links(text: &str) -> HashSet<String> {
     links
 }
 
+/// The words of wikitext or Markdown on one line, without the marks. The same marks as
+/// `toPlainSnippet` in `src/wiki/plugins/lib/snippet.ts`.
+fn plain_words(text: &str) -> String {
+    static RULES: LazyLock<Vec<(Regex, &str)>> = LazyLock::new(|| {
+        [
+            (r"\\([\[\]])", "$1"),
+            (
+                r"(?s)<!--.*?-->|\{\{\{.*?\}\}\}|\{\{[^}]*\}\}|<<[^<>]*>>",
+                " ",
+            ),
+            (r"\[img[^\[\]]*\[[^\]]*\]\]", " "),
+            (
+                r#"!?\[((?:\\.|[^\[\]])*)\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"]*")?\)"#,
+                "$1",
+            ),
+            (r"\[ext\[([^|\]]*)(?:\|[^\]]*)?\]\]", "$1"),
+            (r"\[\[([^\[\]|]+)(?:\|[^\[\]]*)?\]\]", "$1"),
+            (
+                r#"</?\$?[A-Za-z][\w.$-]*(?:[\s/](?:"[^"]*"|'[^']*'|[^<>"'])*)?>"#,
+                " ",
+            ),
+            (
+                r"(?m)^[ \t]*(?:\\\w.*|```.*|(?:-{3,}|\*{3,}|_{3,})[ \t]*|<<<.*)$",
+                " ",
+            ),
+            (
+                r"(?m)^[ \t]*(?:(?:!+|>+|;|:)[ \t]*|(?:#+|\*+|-|\+|\d+[.)])[ \t]+)?(?:\[[ xX]\][ \t]+)?",
+                "",
+            ),
+            (r"(^|[^\w*])\*{1,3}([^\s*](?:.*?[^\s*])?)\*{1,3}", "$1$2"),
+            (r"(^|\W)_{1,3}([^\s_](?:.*?[^\s_])?)_{1,3}\b", "$1$2"),
+            (r"(^|[^:])//+", "$1"),
+            (r"''|`|__+|~~+", ""),
+        ]
+        .into_iter()
+        .map(|(pattern, to)| (Regex::new(pattern).expect("valid pattern"), to))
+        .collect()
+    });
+    let mut plain = text.to_string();
+    for (rule, to) in RULES.iter() {
+        plain = rule.replace_all(&plain, *to).into_owned();
+    }
+    plain.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn build_backlink_snippet(text: &str, focused_title: &str) -> String {
-    let compact = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let compact = plain_words(text);
     if compact.is_empty() {
         return "No preview available.".to_string();
     }
-    let idx = compact
-        .to_lowercase()
+    // A `[[label|title]]` link to the note shows its label, so look for that too.
+    let label = text.split("[[").find_map(|part| {
+        let (label, target) = part.split_once("]]")?.0.split_once('|')?;
+        (target == focused_title).then_some(label)
+    });
+    let lower = compact.to_lowercase();
+    let idx = lower
         .find(&focused_title.to_lowercase())
+        .or_else(|| lower.find(&label?.to_lowercase()))
         .unwrap_or(0);
-    let start = idx.saturating_sub(48);
-    let end = (idx + focused_title.len() + 48).min(compact.len());
+    let start = compact.floor_char_boundary(idx.saturating_sub(48));
+    let end = compact.floor_char_boundary(idx + focused_title.len() + 48);
     let excerpt = compact[start..end].trim();
     format!(
         "{}{}{}",
@@ -837,5 +890,29 @@ mod tests {
         let detail = node_detail(&conn, "wiki-a", "B", &notes_a).unwrap();
         assert_eq!(detail.backlinks.len(), 1);
         assert_eq!(detail.backlinks[0].title, "A");
+    }
+
+    #[test]
+    fn backlink_snippet_shows_words_not_marks() {
+        assert_eq!(
+            build_backlink_snippet(
+                "! Plan\n* ''Idea:'' see [[Plain note]] for the <<now>> plan.\n{{Other}}<br/>",
+                "Plain note"
+            ),
+            "Plan Idea: see Plain note for the plan."
+        );
+        assert_eq!(
+            build_backlink_snippet(
+                "## **Read** [this](#x) then [[that one|Plain note]]",
+                "Plain note"
+            ),
+            "Read this then that one"
+        );
+        // Cutting around the link must not split a character.
+        let long = format!("{}x[[Plain note]]{}", "é".repeat(60), "é".repeat(60));
+        assert!(build_backlink_snippet(&long, "Plain note").contains("Plain note"));
+        // A link with a label shows the label, and the excerpt stays around it.
+        let labelled = format!("{} [[the zettel|Zettel one]] end", "word ".repeat(40));
+        assert!(build_backlink_snippet(&labelled, "Zettel one").ends_with("the zettel end"));
     }
 }

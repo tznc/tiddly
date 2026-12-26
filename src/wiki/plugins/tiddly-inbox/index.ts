@@ -47,6 +47,7 @@ import {
   serializeStore,
 } from "../tiddly-trash/trash-core";
 import { AlarmClock, Check, createElement as createIcon, type IconNode, Tag, Trash2 } from "lucide";
+import { notePreview } from "../lib/snippet";
 import { stashNotes } from "../lib/stash-notes";
 import { tileButton, tileGroup, tileText } from "../lib/tile-dom";
 import { isProtectedTitle } from "../shared-utils";
@@ -139,16 +140,6 @@ function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[]): vo
     wiki.deleteTiddler(title);
   }
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
-}
-
-function excerpt(text: unknown): string {
-  const value = typeof text === "string" ? text : "";
-  const lines = value
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .slice(0, 3);
-  return lines.join(" ").slice(0, 220);
 }
 
 function listSelectableTags(wiki: Wiki, currentTitle: string): string[] {
@@ -533,7 +524,7 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     item.appendChild(head);
 
     const body = document.createElement("div");
-    body.textContent = excerpt(fields.text) || "(No text)";
+    body.textContent = notePreview(fields).slice(0, 220) || "(No text)";
     body.style.cssText = "margin-top:8px;color:var(--foreground);";
     item.appendChild(body);
 

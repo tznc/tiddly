@@ -33,6 +33,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 log = "0.4"
+regex-lite = "0.1"
 chrono = { version = "0.4", features = ["clock"] }
 rusqlite = { version = "0.39", features = ["bundled", "fallible_uint"] }
 tauri = { version = "2", features = [] }
