@@ -4,6 +4,7 @@ import { Command } from "cmdk";
 import { Search } from "lucide-react";
 import { buildSearchEntries } from "./search-entries";
 import { notePreview } from "../lib/snippet";
+import { treeOf } from "../lib/tree-family";
 import { parseTwList } from "../shared-tags";
 import { listPaletteCommands, type PaletteCommand } from "./commands";
 import { Badge } from "../components/ui/badge";
@@ -221,7 +222,7 @@ function Palette({ navigate }: PaletteProps): ReactElement {
     "cmdk-item flex items-center gap-2 h-8 max-md:h-[44px] px-2 rounded-md text-[13px] text-foreground/85 cursor-pointer" +
     " select-none outline-none data-[selected=true]:bg-foreground/[0.06] data-[selected=true]:text-foreground";
 
-  /** One line: title, then the note's words (or the excerpt that matched), then its tags. */
+  /** One line: title, then a card's tree and the note's words (or the excerpt that matched), then its tags. */
   const noteRow = (title: string, excerpt?: string) => {
     const fields = $tw.wiki.getTiddler(title)?.fields ?? {};
     const kind = noteTypeOf(noteTypes, fields);
@@ -229,6 +230,7 @@ function Palette({ navigate }: PaletteProps): ReactElement {
     const preview = /^(application|image|audio|video)\//.test(String(fields.type ?? ""))
       ? ""
       : notePreview({ type: fields.type, text: excerpt || fields.text });
+    const tree = treeOf($tw.wiki, title);
     const tags = parseTwList(fields.tags).filter((tag) => !tag.startsWith("$:/"));
     return (
       <Command.Item
@@ -242,9 +244,18 @@ function Palette({ navigate }: PaletteProps): ReactElement {
       >
         <span className="lbl min-w-0 truncate">{title}</span>
         {kind && <NoteKind type={kind} />}
-        {preview && (
-          <span className="min-w-0 flex-1 basis-0 truncate text-[11.5px] text-muted-foreground max-md:hidden">
-            {preview}
+        {(tree || preview) && (
+          // A phone has room for a card's tree only.
+          <span
+            className={`min-w-0 flex-1 basis-0 truncate text-[11.5px] text-muted-foreground${tree ? "" : " max-md:hidden"}`}
+          >
+            {tree && `in ${tree}`}
+            {preview && (
+              <span className="max-md:hidden">
+                {tree && " · "}
+                {preview}
+              </span>
+            )}
           </span>
         )}
         {tags.length > 0 && (
