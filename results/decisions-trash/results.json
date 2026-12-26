@@ -1,0 +1,85 @@
+{
+ "undo-notice": {
+  "pr": 863,
+  "artifact": "https://claude.ai/artifact/EL2ATdpLcBkVY7JV3vKCoz",
+  "verdict": "pass",
+  "stackedOn": null,
+  "openProblems": [
+   "Merged.",
+   "Undo is slow to reach by Tab.",
+   "Undo of a trashed dashboard reopens it above Home and does not restore the start page (reset on main already)."
+  ]
+ },
+ "trash-newest-first": {
+  "pr": 864,
+  "artifact": "https://claude.ai/artifact/3MRHb8fNwBHHBff5WnvFxv",
+  "verdict": "pass",
+  "stackedOn": null,
+  "openProblems": [
+   "Merged.",
+   "Restoring two same-title copies together gives the newer one the plain title."
+  ]
+ },
+ "trash-search": {
+  "pr": 871,
+  "artifact": "https://claude.ai/artifact/XBmsZQcSnpMSzZRNSgENYG",
+  "verdict": "pass",
+  "stackedOn": null,
+  "openProblems": [
+   "Does not search a trashed tree's cards.",
+   "Field is 11.8px; iOS may zoom on focus (not tested)."
+  ]
+ },
+ "trash-restore-stays": {
+  "pr": 873,
+  "artifact": "https://claude.ai/artifact/PGoskiKDda8oC4u5ZdsNw6",
+  "verdict": "pass",
+  "stackedOn": null,
+  "openProblems": [
+   "Open is slow to reach by Tab."
+  ]
+ },
+ "trash-renamed-restore": {
+  "pr": 882,
+  "artifact": "https://claude.ai/artifact/4S9KAcnu43bd8cXZSqtajk",
+  "verdict": "pass",
+  "stackedOn": 873,
+  "openProblems": [
+   "A very long title makes a tall notice."
+  ]
+ },
+ "trash-preview-line": {
+  "pr": 890,
+  "artifact": "https://claude.ai/artifact/KmeE3ZXTXURUa2UA7UqK11",
+  "verdict": "pass",
+  "stackedOn": null,
+  "openProblems": [
+   "Second tag can show as '...' at 390px.",
+   "Reworked after review; the rework was not reviewed again."
+  ]
+ },
+ "trash-from-edit-mode": {
+  "pr": 901,
+  "artifact": null,
+  "verdict": "pass",
+  "stackedOn": null,
+  "openProblems": [
+   "Unsaved text is lost once the 8s notice goes.",
+   "Gallery waits for the daily artifact cap (resets 00:00 UTC)."
+  ]
+ },
+ "trash-menu-item-apart": {
+  "pr": 902,
+  "artifact": null,
+  "verdict": "pass",
+  "stackedOn": null,
+  "openProblems": [
+   "Gallery waits for the daily artifact cap (resets 00:00 UTC)."
+  ]
+ },
+ "_conflicts": [
+  "871 x 882/873 (index.ts, docs)",
+  "871 x 890 (base.css, docs)",
+  "890 x 882 (test, docs)"
+ ]
+}
