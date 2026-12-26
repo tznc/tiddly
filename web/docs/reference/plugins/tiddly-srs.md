@@ -43,7 +43,7 @@ After reviewing an inline card once, edit its answer while keeping the marker. C
 
 Widget module in this build — `$:/plugins/tiddly-srs/review.js`.
 
-Additional bundled modules for inspection — `$:/plugins/tiddly-srs/cloze-rule.js` (wikirule).
+Additional bundled modules for inspection — `$:/plugins/tauri-shim/cloze-rule.js` (wikirule). It stays on while Flashcards is off and goes into published interactive wikis, so notes keep their cloze words.
 
 [Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-srs/cards.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-srs/cards.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 

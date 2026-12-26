@@ -82,6 +82,22 @@ describe("flashcard review", () => {
     expect(iframeBody.querySelector(".tiddly-srs-review")?.textContent).toContain("1 due");
   }, 30000);
 
+  it("keeps the words of cloze deletions while Flashcards is off", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const off = encodeURIComponent('["$:/plugins/tiddly-srs"]');
+    const { iframeWin } = await wiki.open({ search: `?disabledPlugins=${off}` });
+    const tw = (iframeWin as unknown as { $tw: { wiki: { renderText(...args: string[]): string } } }).$tw;
+
+    for (const type of ["text/vnd.tiddlywiki", "text/x-markdown"]) {
+      expect(tw.wiki.renderText("text/html", type, "The {{c1::Nile}} is long")).toContain(
+        '<span class="tiddly-cloze">Nile</span> is long',
+      );
+      for (const text of ["{{c1::Paris}}", "Capital?\n\n{{c1::Paris}}\n\nDone", "{{c1::Paris}}\r\nDone"])
+        expect(tw.wiki.renderText("text/html", type, text)).toContain('<p><span class="tiddly-cloze">Paris</span></p>');
+    }
+  }, 30000);
+
   it("renders cloze deletions in the note and asks each one in review", async () => {
     render(<App />);
     wiki = new TestWiki();

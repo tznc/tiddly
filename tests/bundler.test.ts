@@ -460,13 +460,18 @@ describe("bundler: Tiddly palette", () => {
 
 describe("bundler: tiddly-srs cloze wikirule", () => {
   it("renders {{c1::text}} as a span holding the text", async () => {
-    const source = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-srs/cloze-rule.js");
+    const source = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tauri-shim/cloze-rule.js");
     const rule: Record<string, unknown> = {};
     new Function("exports", source)(rule);
     expect(rule.name).toBe("tiddlycloze");
-    expect(rule.types).toEqual({ inline: true });
+    expect(rule.types).toEqual({ inline: true, block: true });
 
-    const self = { parser: { pos: 0 }, matchRegExp: /x/, match: [] as unknown as RegExpExecArray };
+    const self = {
+      is: { inline: true },
+      parser: { pos: 0 },
+      matchRegExp: /x/,
+      match: [] as unknown as RegExpExecArray,
+    };
     (rule.init as (parser: { pos: number }) => void).call(self, self.parser);
     self.matchRegExp.lastIndex = 0;
     self.match = self.matchRegExp.exec("The {{c1::mitochondria::organelle}} works")!;

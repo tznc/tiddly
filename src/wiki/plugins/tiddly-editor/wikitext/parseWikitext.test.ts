@@ -344,3 +344,10 @@ describe("marks inside a line of text", () => {
     expect(serializeDocToWikitext(parseWikitextToDoc(source))).toBe(source);
   });
 });
+
+it("keeps a cloze alone on its line as text, not a transclusion card", () => {
+  const source = "Capital?\n\n{{c1::Paris::a city}}";
+  const doc = parseWikitextToDoc(source);
+  expect(doc.content.map((node) => node.type)).toEqual(["paragraph", "paragraph"]);
+  expect(serializeDocToWikitext(doc)).toBe(source);
+});

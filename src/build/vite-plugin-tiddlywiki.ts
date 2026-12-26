@@ -167,8 +167,9 @@ const SRS_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+// Outside the tiddly-srs pack: notes keep their cloze words while the Flashcards preview is off.
 const SRS_CLOZE_RULE_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-srs/cloze-rule.js",
+  title: "$:/plugins/tauri-shim/cloze-rule.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "wikirule",
   ...TiddlerBuilder,

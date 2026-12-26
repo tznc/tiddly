@@ -370,6 +370,25 @@ describe("buildInteractiveSite", () => {
   });
 });
 
+describe("cloze deletions", () => {
+  it("brings what an interactive wiki needs to show their words, in Markdown too", () => {
+    const own = [
+      { title: "$:/plugins/tauri-shim/cloze-rule.js", text: "exports.name = 'tiddlycloze';" },
+      { title: "$:/plugins/tauri-shim/cloze-styles", text: ".tiddly-cloze {}", tags: "$:/tags/Stylesheet" },
+      { title: "$:/config/markdown/renderWikiTextPragma", text: "\\rules only tiddlycloze" },
+    ];
+    const app = tw.wiki as unknown as { addTiddler(t: object): void; deleteTiddler(title: string): void };
+    for (const t of own) app.addTiddler(t);
+    try {
+      const home = [{ title: "Home", text: "The {{c1::Nile}}." }];
+      const { files } = buildInteractiveSite(tw, home, { ...OPTIONS, mode: "interactive" });
+      for (const { title } of own) expect(files["index.html"]).toContain(title);
+    } finally {
+      for (const { title } of own) app.deleteTiddler(title);
+    }
+  });
+});
+
 describe("the home page", () => {
   const welcome = { title: "GettingStarted", text: WELCOME_TEXTS[0] };
   const opens = (text: string) => ({ title: "$:/DefaultTiddlers", text });

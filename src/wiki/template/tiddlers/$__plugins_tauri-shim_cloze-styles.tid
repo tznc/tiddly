@@ -1,0 +1,5 @@
+title: $:/plugins/tauri-shim/cloze-styles
+tags: $:/tags/Stylesheet
+type: text/css
+
+.tiddly-cloze { text-decoration: underline dotted; text-underline-offset: 3px; }

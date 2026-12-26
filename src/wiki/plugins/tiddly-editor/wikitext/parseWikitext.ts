@@ -301,8 +301,8 @@ function macroCallCandidate(trimmed: string): WikiNodeJSON | null {
 function transcludeCandidate(trimmed: string): WikiNodeJSON | null {
   if (!trimmed.startsWith("{{") || !trimmed.endsWith("}}")) return null;
   const inner = trimmed.slice(2, -2);
-  // Braces inside: a {{{ filter }}}, or several transclusions on one line.
-  if (!inner || /[{}]/.test(inner)) return null;
+  // Braces inside: a {{{ filter }}}, or several transclusions on one line. {{c1::...}} is a cloze deletion.
+  if (!inner || /[{}]/.test(inner) || /^c\d+::/.test(inner)) return null;
   const parts = inner.split("||");
   return { type: "transcludeBlock", attrs: { title: parts[0] ?? "", template: parts[1] ?? null } };
 }
