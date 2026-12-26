@@ -617,6 +617,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
   );
   const groups = useMemo(() => groupAgendaByDay(visibleEvents, reminderItems), [visibleEvents, reminderItems]);
   const reminderCount = reminderItems.filter((item) => item.kind === "reminder" && !item.done).length;
+  const deadlineCount = reminderItems.filter((item) => item.kind === "deadline").length;
 
   const toggleReminderDone = (id: string) => {
     const store = wiki.readReminders();
@@ -757,6 +758,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
           <div className="text-sm text-muted-foreground">
             {visibleEvents.length} event{visibleEvents.length === 1 ? "" : "s"}
             {reminderCount > 0 ? ` · ${reminderCount} reminder${reminderCount === 1 ? "" : "s"}` : ""}
+            {deadlineCount > 0 ? ` · ${deadlineCount} deadline${deadlineCount === 1 ? "" : "s"}` : ""}
           </div>
         </div>
         <div className="flex flex-wrap gap-2">

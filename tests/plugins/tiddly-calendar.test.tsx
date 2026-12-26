@@ -377,7 +377,7 @@ describe("reminders inside the calendar", () => {
       return el;
     });
     await waitFor(() => expect(calendarItem.textContent).toBe("Calendar1"));
-    expect(calendarItem.querySelector("button")?.title).toBe("1 reminder due");
+    expect(calendarItem.querySelector("button")?.title).toBe("1 due");
     expect(iframeDoc.querySelector('[data-tiddly-part="sidebar:reminders"]')).toBeNull();
 
     await user.click(await iframeQueries.findByLabelText("Calendar view"));
@@ -451,6 +451,33 @@ describe("reminders inside the calendar", () => {
     const view = iframeDoc.querySelector('[data-tiddly-part="calendar:view"]')!;
     await waitFor(() => expect(view.textContent).toContain("Book dentist"));
     expect(box.value).toBe("");
+  }, 30000);
+
+  it("counts only what is due beside Calendar, and names the deadlines in the header", async () => {
+    const { iframeDoc, iframeQueries, iframeWin, user } = await openWithOverdueReminder();
+    const day = (offset: number) => {
+      const date = new Date();
+      date.setDate(date.getDate() + offset);
+      return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+    };
+    await twPutTiddler("File taxes", { deadline: day(-1) });
+    await twPutTiddler("Renew passport", { deadline: day(0) });
+    await twPutTiddler("Send report", { deadline: day(3) });
+    await waitForTiddlerSynced(iframeWin, "Send report");
+
+    const button = await iframeQueries.findByLabelText("Calendar view");
+    await waitFor(() => expect(button.title).toBe("3 due"));
+    expect(iframeDoc.querySelector('[data-tiddly-part="sidebar:calendar"]')?.textContent).toBe("Calendar3");
+
+    await user.click(button);
+    await iframeQueries.findByText("0 events · 1 reminder · 3 deadlines");
+    await user.click(
+      await iframeQueries.findByText("Reminders", { selector: '[data-tiddly-part="calendar:tabs"] button' }),
+    );
+    await iframeQueries.findByText("3 due");
+    expect(
+      iframeQueries.getByText("Send report", { selector: '[data-tiddly-part="reminders:deadlines"] button' }),
+    ).toBeTruthy();
   }, 30000);
 
   it("keeps the Reminders sidebar entry and its badge while the Calendar plugin is off", async () => {
