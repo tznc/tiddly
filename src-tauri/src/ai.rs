@@ -125,6 +125,15 @@ pub struct AiRunRequest {
     pub tool_env: Vec<(String, String)>,
 }
 
+impl AiRunRequest {
+    /// The CLIs name a session by a UUID. The id comes from a note in the wiki, and
+    /// text such as `--settings=...` would reach the CLI as an option of its own.
+    fn drop_bad_resume_id(&mut self) {
+        let id = self.resume_session_id.take();
+        self.resume_session_id = id.filter(|id| Uuid::parse_str(id).is_ok());
+    }
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(
     tag = "kind",
@@ -199,8 +208,11 @@ fn claude_args(request: &AiRunRequest) -> Vec<String> {
         args.push(format!("--mcp-config={config}"));
         args.push(format!("--allowedTools=mcp__{SERVER_NAME}"));
     }
+    // One item: a separate value that starts with `-` would be read as an option.
+    if let Some(id) = &request.resume_session_id {
+        args.push(format!("--resume={id}"));
+    }
     let optional = [
-        ("--resume", &request.resume_session_id),
         ("--model", &request.model),
         ("--append-system-prompt", &request.system_prompt),
     ];
@@ -524,6 +536,7 @@ pub fn ai_run(
     if !request.provider.is_cli() {
         return run_http(app, &ai_state, request, hosted_auth(&host)?, window_label);
     }
+    request.drop_bad_resume_id();
     let mut tool_token = None;
     if request.chat_tools {
         request.tool_server = std::env::current_exe()
@@ -801,6 +814,33 @@ mod tests {
     }
 
     #[test]
+    fn only_a_uuid_resumes_a_cli_session() {
+        let id = "0199aabb-ccdd-7eef-8011-223344556677";
+        for (resume, kept) in [
+            ("--settings={}", false),
+            ("-c", false),
+            ("", false),
+            (id, true),
+        ] {
+            for provider in [AiProvider::Claude, AiProvider::Codex] {
+                let mut request = AiRunRequest {
+                    provider,
+                    resume_session_id: Some(resume.into()),
+                    ..request()
+                };
+                request.drop_bad_resume_id();
+                assert_eq!(request.resume_session_id.is_some(), kept, "{resume}");
+                let args = provider.args(&request);
+                assert_eq!(
+                    args.iter().any(|arg| arg.contains("resume")),
+                    kept,
+                    "{args:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn claude_args_offer_the_chat_tools_from_the_tool_server() {
         let args = claude_args(&AiRunRequest {
             chat_tools: true,
@@ -870,8 +910,7 @@ mod tests {
         assert_eq!(
             args[7..],
             [
-                "--resume",
-                "s1",
+                "--resume=s1",
                 "--model",
                 "sonnet",
                 "--append-system-prompt",
