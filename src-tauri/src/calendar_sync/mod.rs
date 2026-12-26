@@ -4,6 +4,10 @@
 //! field, against the copy both sides last agreed on. Pushing sends what still differs from it.
 
 mod event;
+mod sides;
+mod store;
 
 #[cfg(test)]
 mod event_tests;
+#[cfg(test)]
+mod store_tests;
