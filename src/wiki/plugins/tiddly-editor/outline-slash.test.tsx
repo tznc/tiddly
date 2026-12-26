@@ -38,6 +38,7 @@ describe("typing after /outline", () => {
         getTiddlerList: (title: string) =>
           store.get(title)?.fields.list ? String(store.get(title)!.fields.list).split(" ") : [],
         getTiddlerText: () => "",
+        tiddlerExists: (title: string) => store.has(title),
         filterTiddlers: () => [...store.keys()],
         addTiddler: (tiddler: { fields: Fields }) => store.set(tiddler.fields.title, tiddler),
         addEventListener: () => {},
