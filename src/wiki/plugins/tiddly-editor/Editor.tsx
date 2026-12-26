@@ -9,8 +9,9 @@ import Image from "@tiptap/extension-image";
 import { TableKit } from "@tiptap/extension-table";
 import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
 import { Extension, Editor as TiptapEditor, type Extensions } from "@tiptap/core";
-import { Markdown } from "tiptap-markdown";
 import { Plugin } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { Markdown } from "tiptap-markdown";
 
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { Toolbar } from "./Toolbar";
@@ -501,6 +502,26 @@ const SoftBreaksAsSpaces = Extension.create({
   addStorage: () => ({ markdown: { parse: { setup: softBreakAsSpace } } }),
 });
 
+// The browser paints nothing on a divider inside a text selection, so each selected divider gets a class.
+const SelectedDividers = Extension.create({
+  name: "selectedDividers",
+  addProseMirrorPlugins: () => [
+    new Plugin({
+      props: {
+        decorations: ({ doc, selection: { from, to } }) => {
+          const marks: Decoration[] = [];
+          doc.nodesBetween(from, to, (node, pos) => {
+            if (node.type.name === "horizontalRule" && pos >= from && pos < to) {
+              marks.push(Decoration.node(pos, pos + node.nodeSize, { class: "tiddly-selected" }));
+            }
+          });
+          return DecorationSet.create(doc, marks);
+        },
+      },
+    }),
+  ],
+});
+
 export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensions =>
   markdown
     ? [
@@ -516,6 +537,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
         SoftBreaksAsSpaces,
         EmbedBlock,
+        SelectedDividers,
         ListNesting,
         TitleKey,
         createSlashExtension([...SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
@@ -536,6 +558,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         TableKit.configure({ table: { resizable: false } }),
         Placeholder.configure({ placeholder: "Type '/' for commands" }),
         ...wikitextExtensions(tiddlerTitle),
+        SelectedDividers,
         ListNesting,
         TitleKey,
         createSlashExtension([...WIKITEXT_SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
@@ -649,7 +672,7 @@ export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, 
         {!readonly ? <TableToolbar editor={editor} /> : null}
         <EditorContent
           editor={editor}
-          className={`[&>.ProseMirror]:min-h-39 [&>.ProseMirror]:px-4 [&>.ProseMirror]:py-3.5 [&_.ProseMirror]:outline-none [&_.ProseMirror]:text-base [&_.ProseMirror]:leading-[1.65] [&_.ProseMirror]:text-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-muted-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-foreground/3 [&_th]:px-2 [&_th]:py-1 [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-primary [&_a]:underline ${TEXT_STYLES}`}
+          className={`[&>.ProseMirror]:min-h-39 [&>.ProseMirror]:px-4 [&>.ProseMirror]:py-3.5 [&_.ProseMirror]:outline-none [&_.ProseMirror]:text-base [&_.ProseMirror]:leading-[1.65] [&_.ProseMirror]:text-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-muted-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-foreground/3 [&_th]:px-2 [&_th]:py-1 [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-primary [&_a]:underline [&_.ProseMirror-focused_hr.tiddly-selected]:border-primary [&_.ProseMirror-focused_hr.tiddly-selected]:outline-2 [&_.ProseMirror-focused_hr.tiddly-selected]:outline-primary [&_.ProseMirror-focused_hr.tiddly-selected]:rounded-full [&_.ProseMirror-focused_hr.tiddly-selected]:outline-offset-[-0.5px] ${TEXT_STYLES}`}
         />
       </div>
     </div>
