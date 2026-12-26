@@ -890,7 +890,7 @@ describe("Board: deleting cards", () => {
   });
 });
 
-/** A tree note as the wiki draws it: the title and the board in roots of their own, drawn again after a rename. */
+/** A note as the wiki draws it: title, body editor and board in roots of their own, all drawn again on a rename. */
 describe("Board: the first card of a tree that is being named", () => {
   const roots: Array<ReturnType<typeof render>> = [];
   afterEach(() => {
@@ -899,7 +899,7 @@ describe("Board: the first card of a tree that is being named", () => {
     document.body.replaceChildren();
   });
 
-  const openNewTree = () => {
+  const openNote = ({ note = "Untitled", tree = "", body = false, redrawn = true, atOnce = false } = {}) => {
     const store = installFakeWiki();
     const { wiki } = (globalThis as unknown as { $tw: { wiki: Record<string, unknown> } }).$tw;
     Object.assign(wiki, {
@@ -907,27 +907,38 @@ describe("Board: the first card of a tree that is being named", () => {
       relinkTiddler: () => {},
       getTiddlersWithTag: () => [],
     });
-    const draw = (title: string) => {
+    const draw = (title: string, shown: string, toBody = false) => {
       store.set(title, store.get(title) ?? new FakeTiddler({ title }));
+      store.set(shown, store.get(shown) ?? new FakeTiddler({ title: shown }));
       const frame = document.body.appendChild(document.createElement("div"));
       frame.className = "tc-tiddler-frame";
-      const [titleRoot, boardRoot] = [0, 1].map(() => frame.appendChild(document.createElement("div")));
-      const redraw = (_: string, newTitle: string) =>
-        void setTimeout(() => {
-          roots.splice(0).forEach((root) => root.unmount());
+      frame.dataset.tiddlerTitle = title;
+      const [titleRoot, bodyRoot, boardRoot] = [0, 1, 2].map(() => frame.appendChild(document.createElement("div")));
+      if (body) {
+        bodyRoot.className = "ProseMirror";
+        bodyRoot.tabIndex = 0;
+      }
+      const redraw = (oldTitle: string, newTitle: string, toBody: boolean) => {
+        if (!redrawn) return;
+        const swap = () => {
+          if (!atOnce) roots.splice(0).forEach((root) => root.unmount());
           frame.remove();
-          draw(newTitle);
-        });
-      roots.push(
-        render(<TitleEditor tiddlerTitle={title} onRenamed={redraw} />, {
-          container: titleRoot,
-        }),
-      );
-      roots.push(render(<Board rootTitle={title} />, { container: boardRoot }));
+          draw(newTitle, shown === oldTitle ? newTitle : shown, toBody);
+        };
+        if (atOnce) swap();
+        else setTimeout(swap);
+      };
+      roots.push(render(<TitleEditor tiddlerTitle={title} onRenamed={redraw} />, { container: titleRoot }));
+      if (body && toBody) bodyRoot.focus();
+      roots.push(render(<Board rootTitle={shown} />, { container: boardRoot }));
     };
-    draw("Untitled");
+    draw(note, tree || note);
     return { store, user: userEvent.setup() };
   };
+  const openNewTree = () => openNote();
+  const bodyEditor = () => document.querySelector<HTMLElement>(".ProseMirror");
+  const cardText = () => screen.getByRole("textbox", { name: "Card text" });
+  const later = (ms = 50) => act(() => new Promise<void>((done) => setTimeout(done, ms)));
   const titleField = () => screen.getByRole("textbox", { name: "Title" });
   const firstCard = () => screen.getByRole("button", { name: "+ Add first card" });
   const cardsIn = (store: Map<string, FakeTiddler>, root: string) =>
@@ -975,6 +986,88 @@ describe("Board: the first card of a tree that is being named", () => {
       expect(cardsIn(store, typed || "Untitled")).toHaveLength(0);
     });
   }
+
+  for (const [name, options, typed] of [
+    ["a tree note with text, not renamed", { note: "Trip", body: true }, ""],
+    ["a tree note with text, renamed", { note: "Trip", body: true }, " two"],
+    ["a note that embeds a tree, not renamed", { note: "Plan", tree: "Trip", body: true }, ""],
+    ["a note that embeds a tree, renamed", { note: "Plan", tree: "Trip", body: true }, " two"],
+  ] as const) {
+    it(`leaves the cursor in the body on Enter in ${name}`, async () => {
+      const { user } = openNote(options);
+      await user.click(titleField());
+      await user.keyboard(`${typed}{Enter}`);
+      await later();
+      expect(document.activeElement).toBe(bodyEditor());
+    });
+  }
+
+  for (const [name, options] of [
+    ["later", {}],
+    ["during the blur", { atOnce: true }],
+    ["later, beside a body editor", { body: true }],
+  ] as const) {
+    it(`adds one card with an open editor when a note that embeds a tree is renamed and drawn ${name}`, async () => {
+      const { store, user } = openNote({ note: "Plan", tree: "Trip", ...options });
+      await user.click(titleField());
+      await user.keyboard(" two");
+      await user.click(firstCard());
+      await later();
+      expect(document.activeElement).toBe(cardText());
+      expect(cardsIn(store, "Trip")).toHaveLength(1);
+    });
+  }
+
+  it("adds one card on a double-click in a renamed note that embeds a tree", async () => {
+    const { store } = openNote({ note: "Plan", tree: "Trip" });
+    const user = userEvent.setup({ delay: null });
+    await user.click(titleField());
+    await user.keyboard(" two");
+    await user.dblClick(firstCard());
+    await later();
+    expect(document.activeElement).toBe(cardText());
+    expect(cardsIn(store, "Trip")).toHaveLength(1);
+  });
+
+  it("keeps the click from the editor's embed block around the board", async () => {
+    const { user } = openNote({ note: "Plan", tree: "Trip", redrawn: false });
+    const clicked = vi.fn();
+    document.querySelector(".tc-tiddler-frame")?.addEventListener("click", clicked);
+    await user.click(titleField());
+    clicked.mockClear();
+    await user.keyboard(" two");
+    await user.click(firstCard());
+    expect(clicked).not.toHaveBeenCalled();
+  });
+
+  it("adds one card when the new name of the note is taken", async () => {
+    const { store, user } = openNote({ note: "Plan", tree: "Trip" });
+    store.set("Taken", new FakeTiddler({ title: "Taken" }));
+    await user.click(titleField());
+    await user.clear(titleField());
+    await user.keyboard("Taken");
+    await user.click(firstCard());
+    expect(document.activeElement).toBe(cardText());
+    expect(cardsIn(store, "Trip")).toHaveLength(1);
+  });
+
+  it("does not add the card in a board of the same tree in another frame, or in one opened much later", async () => {
+    const { store, user } = openNote({ note: "Plan", tree: "Trip", redrawn: false });
+    await user.click(titleField());
+    await user.keyboard(" two");
+    await user.click(firstCard());
+    const openBoard = (note: string) => {
+      const frame = document.body.appendChild(document.createElement("div"));
+      frame.className = "tc-tiddler-frame";
+      frame.dataset.tiddlerTitle = note;
+      roots.push(render(<Board rootTitle="Trip" />, { container: frame.appendChild(document.createElement("div")) }));
+    };
+    openBoard("Other note");
+    await later(2100);
+    openBoard("Plan two");
+    await later();
+    expect(cardsIn(store, "Trip")).toHaveLength(0);
+  });
 });
 
 describe("Board: typed text is safe", () => {

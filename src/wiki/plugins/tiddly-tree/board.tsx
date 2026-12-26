@@ -127,8 +127,21 @@ type NewCard = { title: string; from: string };
 
 export type CardAction = "edit" | "addChild" | "addAfter" | "outdent" | "indent" | "moveUp" | "moveDown" | "delete";
 
-// A new name in the note's title box draws a new board. What the user asked for waits here for that board.
-let handOff: { title: string; addCard: boolean } | undefined;
+// A new name in the title box draws the note and its board again. What the user asked for waits here for the new
+// board of this tree in the note with this title.
+type HandOff = { tree: string; note: string; addCard: boolean };
+let handOff: HandOff | undefined;
+
+const handOver = (next: HandOff): void => {
+  handOff = next;
+  // A board opened much later must not take it.
+  setTimeout(() => {
+    if (handOff === next) handOff = undefined;
+  }, 2000);
+};
+
+const noteTitleOf = (board: Element | null): string =>
+  board?.closest<HTMLElement>(".tc-tiddler-frame")?.dataset.tiddlerTitle ?? "";
 
 const titleBoxOf = (board: Element | null): HTMLElement | null =>
   board?.closest(".tc-tiddler-frame")?.querySelector<HTMLElement>(".tc-title[contenteditable]") ?? null;
@@ -163,6 +176,8 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   // The card under the first press of a click or double-click. Closing an editor and selecting a card both move the
   // cards, so another card can be under the pointer by the release or the second click.
   const pressedCardRef = useRef<string | null>(null);
+  // This board asked a new one to add the card.
+  const handedOverRef = useRef(false);
 
   const nodes = loadNodes(rootTitle);
   // A card deleted elsewhere (or by another window) cannot stay selected.
@@ -311,37 +326,47 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
 
   /** A click while the title box has the cursor: the name is saved first, and the card goes under that name. */
   const clickFirstCard = (): void => {
+    // The second click of a double-click can reach this board before the new one is drawn.
+    if (handedOverRef.current) return;
     const box = titleBoxOf(container);
-    // The second click of a double-click can reach this board after the rename, before the new one is drawn.
-    if (box && !$tw.wiki.getTiddler(rootTitle)) return;
     if (box && box === document.activeElement) {
+      const note = noteTitleOf(container);
       const title = box.textContent?.trim() ?? "";
-      box.blur();
-      if (!$tw.wiki.getTiddler(rootTitle)) {
-        handOff = { title, addCard: true };
-        return;
-      }
+      if (title && title !== note) {
+        const next = { tree: rootTitle === note ? title : rootTitle, note: title, addCard: true };
+        // Set before the blur, for a new board that is drawn during it.
+        handOver(next);
+        box.blur();
+        // A name that is taken goes back in the box, and nothing is drawn again.
+        handedOverRef.current = handOff !== next || box.textContent?.trim() === title;
+        if (handedOverRef.current) return;
+        handOff = undefined;
+      } else box.blur();
     }
     addFirstCard();
   };
 
   useEffect(() => {
     if (!container) return;
-    if (handOff?.title === rootTitle) {
+    // False when a body editor, or anything else, has the cursor.
+    const focusIsNowhere = (): boolean => !document.activeElement || document.activeElement === document.body;
+    if (handOff?.tree === rootTitle && handOff.note === noteTitleOf(container)) {
       const { addCard } = handOff;
       handOff = undefined;
       if (addCard) addFirstCard();
-      else focusStart(container);
+      else if (focusIsNowhere()) focusStart(container);
     }
-    // A tree note has no body editor, so Enter in the title box leaves the cursor nowhere. This runs after the box
-    // saved the name. It keeps the cursor if the name is taken.
+    // Without a body editor, Enter in the title box leaves the cursor nowhere. This runs after the box saved the
+    // name. A name that is taken keeps the cursor in the box.
     const frame = container.closest(".tc-tiddler-frame");
     const onEnter = (event: Event): void => {
       const { key, target, defaultPrevented } = event as KeyboardEvent;
       const box = titleBoxOf(container);
-      if (key !== "Enter" || !defaultPrevented || target !== box || document.activeElement === box) return;
-      if ($tw.wiki.getTiddler(rootTitle)) focusStart(container);
-      else handOff = { title: box?.textContent?.trim() ?? "", addCard: false };
+      if (key !== "Enter" || !defaultPrevented || target !== box || !focusIsNowhere()) return;
+      const note = noteTitleOf(container);
+      const title = box?.textContent?.trim() ?? "";
+      if (!title || title === note) focusStart(container);
+      else handOver({ tree: rootTitle === note ? title : rootTitle, note: title, addCard: false });
     };
     frame?.addEventListener("keydown", onEnter);
     return () => frame?.removeEventListener("keydown", onEnter);
@@ -536,7 +561,15 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
         {columns.length === 0 ? (
           <div className="flex w-full items-center justify-center">
             {/* The press leaves the cursor in the title box: saving the name there would draw the board again. */}
-            <Button type="button" onMouseDown={(event) => event.preventDefault()} onClick={clickFirstCard}>
+            <Button
+              type="button"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={(event) => {
+                // In a note's embed, the editor takes this click as one on the block, and opens its form.
+                event.stopPropagation();
+                clickFirstCard();
+              }}
+            >
               + Add first card
             </Button>
           </div>
