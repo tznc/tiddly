@@ -51,6 +51,10 @@ impl LocalSide for Device {
 pub(super) struct Cloud {
     pub log: RefCell<Vec<Change>>,
     pub refuse: Cell<bool>,
+    /// Stores text in a form of its own, as Outlook can.
+    pub rewords: Cell<bool>,
+    /// Stores what it is sent, but the reply does not arrive.
+    pub loses_replies: Cell<bool>,
 }
 
 impl Cloud {
@@ -85,6 +89,16 @@ impl Cloud {
     pub fn remove(&self, id: &str) {
         self.log.borrow_mut().push(Change::Gone(id.into()));
     }
+    fn store(&self, id: &str, mut data: EventData) -> Result<RemoteEvent, RemoteError> {
+        if self.rewords.get() && !data.description.starts_with("<p>") {
+            data.description = format!("<p>{}</p>", data.description);
+        }
+        let saved = self.put(id, data);
+        match self.loses_replies.get() {
+            true => Err(RemoteError::Failed("offline".into())),
+            false => Ok(saved),
+        }
+    }
     fn check(&self, id: &str, etag: &str) -> Result<(), RemoteError> {
         match self.events().get(id) {
             None => Err(RemoteError::Gone),
@@ -102,8 +116,20 @@ impl Remote for Cloud {
     ) -> Result<Changes, RemoteError> {
         let log = self.log.borrow();
         let from = cursor.map_or(0, |cursor| cursor.parse().unwrap());
+        // As a service does, this lists only the last change of each event.
+        let id = |change: &Change| match change {
+            Change::Saved(event) => event.id.clone(),
+            Change::Gone(id) => id.clone(),
+        };
+        let last = |(at, change): &(usize, &Change)| {
+            !log[from..][at + 1..]
+                .iter()
+                .any(|later| id(later) == id(change))
+        };
+        let listed = log[from..].iter().enumerate().filter(last);
+        let changes = listed.map(|(_, change)| change.clone()).collect();
         Ok(Changes {
-            changes: log[from..].to_vec(),
+            changes,
             cursor: Some(log.len().to_string()),
             all_ids: None,
         })
@@ -115,10 +141,10 @@ impl Remote for Cloud {
         if self.refuse.get() {
             return Err(RemoteError::Rejected("no".into()));
         }
-        Ok(self
-            .events()
-            .remove(key)
-            .unwrap_or_else(|| self.put(key, event.clone())))
+        match self.events().remove(key) {
+            Some(first) => Ok(first),
+            None => self.store(key, event.clone()),
+        }
     }
     fn update(
         &self,
@@ -128,7 +154,7 @@ impl Remote for Cloud {
         after: &EventData,
     ) -> Result<RemoteEvent, RemoteError> {
         self.check(id, etag)?;
-        Ok(self.put(id, after.clone()))
+        self.store(id, after.clone())
     }
     fn delete(&self, id: &str, etag: &str) -> Result<(), RemoteError> {
         self.check(id, etag)?;

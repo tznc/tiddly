@@ -224,3 +224,17 @@ pub(crate) fn merge(base: &EventData, local: &EventData, remote: &EventData) -> 
         status: pick(&base.status, &local.status, &remote.status),
     }
 }
+
+/// `base` with each value of `sent` that `now` shows has arrived.
+pub(crate) fn arrived(base: &EventData, sent: &EventData, now: &EventData) -> EventData {
+    fn one<T: PartialEq + Clone>(base: &T, sent: &T, now: &T) -> T {
+        if sent == now { sent } else { base }.clone()
+    }
+    EventData {
+        title: one(&base.title, &sent.title, &now.title),
+        when: one(&base.when, &sent.when, &now.when),
+        location: one(&base.location, &sent.location, &now.location),
+        description: one(&base.description, &sent.description, &now.description),
+        status: one(&base.status, &sent.status, &now.status),
+    }
+}

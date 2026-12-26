@@ -30,6 +30,8 @@ pub(crate) use store::{
 };
 
 #[cfg(test)]
+mod account_tests;
+#[cfg(test)]
 mod api_tests;
 #[cfg(test)]
 mod caldav_tests;
@@ -59,6 +61,8 @@ mod ms_event_tests;
 mod oauth_tests;
 #[cfg(test)]
 mod push_tests;
+#[cfg(test)]
+mod reply_tests;
 #[cfg(test)]
 mod round_tests;
 #[cfg(test)]
