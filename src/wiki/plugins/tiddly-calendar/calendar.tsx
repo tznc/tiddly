@@ -662,10 +662,12 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
     if (!event) return false;
     const current = formFromEvent(event);
     const draft = formToDraft(applyEdits(openedForm, form, current), event);
-    // An untouched calendar stays, and the edited event's own spelling must not undo a change of capitals.
-    if (draft.source !== event.source) {
-      const others = events.filter((e) => e.title !== from).map((e) => e.source);
-      draft.source = existingSpelling(draft.source ?? "", others);
+    // An untouched calendar stays, and a change of this event's own capitals is deliberate.
+    if (draft.source?.toLowerCase() !== event.source.toLowerCase()) {
+      draft.source = existingSpelling(
+        draft.source ?? "",
+        events.map((e) => e.source),
+      );
     }
     const title =
       form.title === openedForm.title ? from : uniqueEventTitle(draft.title, new Set(wiki.listTitles()), from);

@@ -385,6 +385,22 @@ describe("calendar field", () => {
     await waitFor(() => expect(sourceOf("Standup")).toBe("Work"));
   }, 30000);
 
+  it("changes the capitals while another event keeps the old spelling", async () => {
+    const { user, press, calendarField, sourceOf } = await openCalendarWithEvents({
+      Standup: "work",
+      Dentist: "work",
+    });
+
+    await press("Standup");
+    const field = await calendarField();
+    await user.clear(field);
+    await user.type(field, "Work");
+    await press("Save");
+
+    await waitFor(() => expect(sourceOf("Standup")).toBe("Work"));
+    expect(sourceOf("Dentist")).toBe("work");
+  }, 30000);
+
   it("starts a new event in the filtered calendar", async () => {
     const { press, calendarField } = await openCalendarWithEvents({
       Standup: "Work",
