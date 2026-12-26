@@ -164,8 +164,9 @@ pub(crate) fn html_lines(html: &str, cloze: bool) -> Vec<String> {
 }
 
 /// Encodes what wikitext would run, as entities that show the same. Every `{` goes, not only `{{`,
-/// because a card drops the cloze wrappers and could join two halves. In a cloze field `|` goes
-/// too, so no deletion can name a template.
+/// because a card drops the cloze wrappers and could join two halves. No `((` stays, which runs
+/// as a filter or a variable. In a cloze field every `(` goes, and `|`, so no deletion can name a
+/// template.
 fn neutralise(line: &str, cloze: bool) -> String {
     let mut out = String::with_capacity(line.len());
     let mut index = 0;
@@ -177,7 +178,17 @@ fn neutralise(line: &str, cloze: bool) -> String {
             if !part.contains("{{") && !(cloze && part.contains('|')) {
                 // A lone `{` could join another once a card drops the cloze wrappers. An entity
                 // would show as typed here, so it is percent encoded.
-                let safe = part.replace("&amp;", "&").replace('{', "%7B");
+                let mut safe = part.replace("&amp;", "&").replace('{', "%7B");
+                // An attribute such as `title=((x))` reads a variable. A space keeps a style such
+                // as `calc((1px) * 2)` valid, and a web address needs the percent encoding.
+                let open = if part.starts_with('<') { "( (" } else { "(%28" };
+                while safe.contains("((") {
+                    safe = safe.replace("((", open);
+                }
+                // A card drops the `}}` of a cloze wrapper, which could join two halves.
+                if cloze && safe.contains("}}") {
+                    safe = safe.replace('(', "%28");
+                }
                 out.push_str(&safe.replace('`', "&#96;"));
                 index += part.len();
                 continue;
@@ -198,6 +209,7 @@ fn neutralise(line: &str, cloze: bool) -> String {
                 out.push_str("&lt;")
             }
             '{' => out.push_str("&#123;"),
+            '(' if cloze || line[..index - 1].ends_with('(') => out.push_str("&#40;"),
             '|' if cloze => out.push_str("&#124;"),
             '`' => out.push_str("&#96;"),
             _ => out.push(ch),
@@ -310,6 +322,7 @@ pub(crate) fn note_title(note: &AnkiNote) -> String {
         ("&#96;", "`"),
         ("&#123;", "{"),
         ("&#124;", "|"),
+        ("&#40;", "("),
         ("&lt;", "<"),
         ("&gt;", ">"),
         ("&amp;", "&"),
@@ -647,6 +660,31 @@ pub(crate) mod tests {
             tw_tags("a\u{feff}b [[c d]] e\u{a0}f [[g]]h]] [[]]"),
             ["a", "b", "c d", "e\u{a0}f", "g]]h"]
         );
+    }
+
+    #[test]
+    fn no_double_parenthesis_survives() {
+        assert_eq!(
+            html_lines("((( [[Secret]get[text]] ))) f(x) &#40;(( x )))", false),
+            ["(&#40;&#40; [[Secret]get[text]] ))) f(x) &#40;(&#40; x )))"]
+        );
+        assert_eq!(
+            html_lines("<b title=((x)) a='((( f )))'>http://x.test/((y))", false),
+            ["<b title=( (x)) a='( ( ( f )))'>http://x.test/(%28y))"]
+        );
+        // A card drops the cloze wrappers, so no half may keep a `(` or a wrapper in a tag.
+        for field in [
+            "({{c1::(x)}}",
+            "{{c1::a(}}{{c2::(b}}",
+            "{{c1::<b a='(}}('>}}",
+        ] {
+            let text = note_text(&note(&[field]));
+            let card = text
+                .replace("{{c1::", "")
+                .replace("{{c2::", "")
+                .replace("}}", "");
+            assert!(!card.contains("(("), "{card}");
+        }
     }
 
     #[test]
