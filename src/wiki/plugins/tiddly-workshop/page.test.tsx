@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type Draft, draftFields, listDrafts, newDraft, packMark } from "./drafts";
@@ -38,6 +38,16 @@ describe("WorkshopPage", () => {
     expect(row("Diary 2").getByText("Needs update")).toBeTruthy();
     expect(row("Maps").getByText("Needs review")).toBeTruthy();
     expect(row("Quotes").getByText("Draft")).toBeTruthy();
+  });
+
+  it("lets a file drag pass over the preview, which would keep the drop", async () => {
+    const { user } = setup();
+    await user.click(screen.getByRole("button", { name: "Edit Quotes" }));
+    const preview = screen.getByLabelText("Plugin preview");
+    expect(preview.classList).not.toContain("pointer-events-none");
+    fireEvent.dragOver(document.body, { dataTransfer: { types: ["Files"] } });
+    expect(preview.classList).toContain("pointer-events-none");
+    await waitFor(() => expect(preview.classList).not.toContain("pointer-events-none"));
   });
 
   it("warns that a plugin is on before it deletes it, and only then", async () => {

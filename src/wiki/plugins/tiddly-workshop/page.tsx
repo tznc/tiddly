@@ -291,6 +291,30 @@ const blockedReason = ({ failure, state }: ReturnType<typeof useLivePreview>, ha
   return null;
 };
 
+/**
+ * Whether files are being dragged anywhere over this page: a drag can reach the preview without
+ * touching the rest of the workshop, and a frame under it takes the drop.
+ */
+const useFileDrag = () => {
+  const [dragging, setDragging] = useState(false);
+  useEffect(() => {
+    let timer: number | undefined;
+    const onDragOver = (event: DragEvent) => {
+      if (!event.dataTransfer?.types.includes("Files")) return;
+      window.clearTimeout(timer);
+      // While the user drags, `dragover` keeps firing, at least every 350 ms.
+      timer = window.setTimeout(() => setDragging(false), 500);
+      setDragging(true);
+    };
+    document.addEventListener("dragover", onDragOver, true);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("dragover", onDragOver, true);
+    };
+  }, []);
+  return dragging;
+};
+
 const Workspace = ({
   initial,
   isTurnedOn,
@@ -310,6 +334,7 @@ const Workspace = ({
   const other = found?.mark === replaced.current ? null : found;
   const [tab, setTab] = useState<(typeof TABS)[number][0]>("code");
   const [dropping, setDropping] = useState(false);
+  const fileDrag = useFileDrag();
   const [fileErrors, setFileErrors] = useState<string[]>([]);
   const preview = useLivePreview(draft);
   const { problem, state } = preview;
@@ -497,7 +522,7 @@ const Workspace = ({
               onLoad={state === "paused" ? undefined : preview.onLoad}
               sandbox="allow-scripts"
               aria-label="Plugin preview"
-              className="block size-full border-0"
+              className={fileDrag ? "pointer-events-none block size-full border-0" : "block size-full border-0"}
             />
             {state !== "ready" && (
               <div className="absolute inset-0 grid place-items-center bg-background p-4 text-center text-sm text-muted-foreground">
