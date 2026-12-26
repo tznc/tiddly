@@ -1,1 +1,1014 @@
-{"id": "kanban", "stopped": "early, at the coordinator's request", "summaries": ["Boards is not ready for a release yet: a board that shows itself, or two that show each other, crashes the renderer about a second after opening (repeated in Chromium; WebKit not tested). Next in line are a trashed card note that reads \"No note yet\" and can be replaced by an empty duplicate, a Markdown card move that leaves the card's second paragraph behind, Ctrl+Z doing nothing after a drag, and very small text and touch targets. The rest are small parser, Add card, menu and docs fixes; in what I repeated, the text left the board only through Remove from board or Delete column.", "Boards is not ready for release yet: I found no crash and no lost card text, but embedding a board breaks Preview and Export of the host note, and a missing or wrong embed target gets written into. With Markdown in play, board text fills with backslashes and the graph drops cards or draws a wrong line. The rest are smaller input, layout and app-fit faults; all of this comes on top of the findings you already had, and nothing was tried with a real input method, on WebKit or on a phone.", "Boards is not ready for a release yet, mainly because of problems already on the list, such as the crash when a board shows itself and the cases where hand-written text is lost or misplaced. Of the new findings the worst is that editing a Markdown board (or an ordinary Markdown note) in the editor breaks links to titles with parentheses, so cards say 'No note yet' and stop following renames. The rest are small, separate fixes; all was repeated in Chromium or settled in code, so WebKit, real touch and screen readers are untested.", "Boards is not ready for a release yet: the earlier list still holds a crash (a board that shows itself) and several ways a board loses or misreads hand-written text, which I took as given and did not repeat. This pass confirmed no new high-severity problem; what it adds is a Markdown list-parsing gap, blank lines that pile up in the board note, two drag feedback and keyboard bugs, and a few smaller display issues. Everything was checked in headless Chromium or on the board functions only, so macOS WebKit, real touch and screen readers are untested."], "real": [{"title": "A board that shows itself, or two boards that show each other, crash the app", "kind": "crash", "severity": "high", "problem": "<$tiddly-board/> in a board's own text, or two boards that embed each other, recurse without a guard. The renderer dies as soon as the note opens. An imported note can carry this.", "proof": "Run in the app for both cases: TranscludeRecursionError, then the page 'crash' event after 0.8 s.", "where": "src/wiki/plugins/tiddly-board/index.tsx render() and renderText", "fix": "In render(), walk parentWidget. If an ancestor is a BoardWidget for the same title, show 'This board is already shown above.' instead of mounting React. Add tests for the self and the two-board case.", "group": "board-recursion", "effort": "S", "needsDecision": false, "screenshot": "none"}, {"title": "A card for a trashed note says 'No note yet', and Add card creates an empty duplicate of it", "kind": "ux", "severity": "medium", "problem": "The board ignores $:/TiddlyTrash. The card looks as if the note never existed. Add card offers 'Create X' for a trashed title, and after Restore the card points at the empty note while the real text is in 'X (from trash)'.", "proof": "App: trashed Gamma through More > Move to trash; the card read 'No note yet'. Remove, then Add card 'Gamma' offered only 'Create “Gamma”' and made an empty Gamma. Restore gave Gamma='' and 'Gamma (from trash)'='g'.", "where": "src/wiki/plugins/tiddly-board/board.tsx add() and cardContent", "fix": "Read the titles in $:/TiddlyTrash and watch that tiddler. Show 'In Trash' on such a card. In add(), refuse with '“X” is in Trash. Restore it first.' instead of creating a note.", "group": "board-trash", "effort": "S", "needsDecision": true, "screenshot": "shots/ux-1-trashed-card.png", "alternative": "Keep creation possible but label the option 'Create “X” (an older one is in Trash)'."}, {"title": "Moving a card in a Markdown board leaves its second paragraph behind", "kind": "markdown", "severity": "medium", "problem": "A Markdown card ends at the first blank line, so an indented paragraph that belongs to the list item stays in the old column as loose text.", "proof": "Ran moveCard from board-core on '- [[Alpha]]\\n\\n  Alpha needs the blue folder.': Alpha moved to Done and the paragraph stayed under To do.", "where": "src/wiki/plugins/tiddly-board/board-core.ts parseBoard, the card.end rule", "fix": "For Markdown, extend card.end over blank lines when the next non-blank line is indented.", "group": "board-parser", "effort": "S", "needsDecision": false, "screenshot": "shots/chaos-1-loose-after.png"}, {"title": "An unclosed code block in a column swallows new cards and columns", "kind": "broken", "severity": "low", "problem": "Add card and Add column append inside the open fence. Nothing appears, but the note is created and each retry adds another hidden line.", "proof": "Ran addCard and addColumn on '! Notes\\n```\\npasted log'. Both lines landed inside the fence.", "where": "src/wiki/plugins/tiddly-board/board-core.ts insertCard and addColumn", "fix": "If the insert point is inside an open fence, write the closing fence first.", "group": "board-parser", "effort": "S", "needsDecision": false, "screenshot": "shots/chaos-1-open-fence.png"}, {"title": "'##' inside a ~~~ or indented code block becomes a column", "kind": "markdown", "severity": "low", "problem": "Only a ``` at the start of a line counts as a fence. A heading inside other fences becomes a column, and moving it would split the code block.", "proof": "parseBoard on a ~~~ block gave columns To do, 'a shell comment' (with the card), Done. An indented ``` block gave a column 'c'.", "where": "src/wiki/plugins/tiddly-board/board-core.ts parseBoard", "fix": "For Markdown, match /^ {0,3}(```|~~~)/ and close only on the same marker. Leave the wikitext rule as it is.", "group": "board-parser", "effort": "S", "needsDecision": false, "screenshot": "shots/chaos-1-tilde.png"}, {"title": "Headings and links inside an HTML comment show as columns and cards", "kind": "markdown", "severity": "low", "problem": "Commented-out text becomes a real column, which also takes the cards that follow the comment. Moves then write into or across the comment.", "proof": "parseBoard: 'Old ideas' column with Alpha and Beta; 'To do' shows '<!--' and has no cards.", "where": "src/wiki/plugins/tiddly-board/board-core.ts parseBoard", "fix": "Track <!-- and --> like inCode and parse no headings or links between them.", "group": "board-parser", "effort": "S", "needsDecision": false, "screenshot": "shots/chaos-1-comment-before.png"}, {"title": "'Move left' on a hand-written board with two heading levels makes a column disappear", "kind": "broken", "severity": "low", "problem": "If a deeper heading comes first and a higher one is moved before it, the deeper one no longer counts as a column and turns into plain text.", "proof": "moveColumn on '!! Backlog ... ! Sprint ...' gave a board with the single column Sprint.", "where": "src/wiki/plugins/tiddly-board/board-core.ts moveColumn", "fix": "In moveColumn, give every column heading the same marker level before joining the sections.", "group": "board-parser", "effort": "S", "needsDecision": false, "screenshot": "shots/chaos-1-levels-after.png"}, {"title": "Markdown cards for titles with %20 or &amp; link to a different note", "kind": "markdown", "severity": "low", "problem": "The link destination is not escaped for % and &, so TiddlyWiki reads another title. Backlinks, the graph and the view with Boards off point at the wrong note.", "proof": "App: added card 'a%20b' on a Markdown board; getTiddlerLinks gave ['a b'] and backlinks of 'a%20b' were empty.", "where": "src/wiki/plugins/tiddly-board/board-core.ts MARKDOWN_SYNTAX writeLink and readLink", "fix": "Write % as %25 and & as \\& in the destination, decode them in readLink, and test with TiddlyWiki's parser.", "group": "board-parser", "effort": "S", "needsDecision": false, "screenshot": "shots/tech-1-markdown-card-link.png"}, {"title": "Ctrl+Z / Cmd+Z does nothing right after dragging a card", "kind": "ux", "severity": "medium", "problem": "After a mouse drop, focus is on BODY, outside the board's key handler. The docs promise the shortcut.", "proof": "App: dragged a card to Doing, activeElement was BODY, Ctrl+Z left the text unchanged. Not tested on macOS.", "where": "src/wiki/plugins/tiddly-board/kanban.tsx move / useCardDrag drop path; board.tsx onKeyDown", "fix": "In the drag drop path set refocus.current = id before move(), as the keyboard path does.", "group": "board-interaction", "effort": "S", "needsDecision": false, "screenshot": "shots/ux-1-drag-then-ctrlz.png"}, {"title": "Delete column does not say that the text written under its cards is deleted", "kind": "ux", "severity": "low", "problem": "The dialog says the cards leave the board and the notes stay. The text after each link and the nested lines are deleted too, and Undo is gone after a reload. Remove from board drops the same lines; it has Undo, so it needs no question.", "proof": "Ran removeCard: the card line and its nested lines were gone. App: the Delete column dialog read only 'Its cards leave the board. The notes stay in your wiki.' while a card had hand-written text.", "where": "src/wiki/plugins/tiddly-board/board.tsx askToDelete; web/docs/reference/plugins/tiddly-board.md", "fix": "Add 'Text written under its cards is deleted.' when any card has a note, and say in the docs that Remove from board also removes that text.", "group": "board-interaction", "effort": "S", "needsDecision": false, "screenshot": "shots/chaos-1-delete-column-dialog.png"}, {"title": "Two columns with the same name give identical 'Move to' entries", "kind": "ux", "severity": "low", "problem": "Add column and Rename accept an existing name. The card menu then shows the same entry twice, with a duplicate React key.", "proof": "App: with two 'Done' columns the menu read Move to Done, Move to Done, Remove from board.", "where": "src/wiki/plugins/tiddly-board/board.tsx nameColumn and Menu", "fix": "Refuse a name that another column has and say why. Key menu items by column key for hand-written boards.", "group": "board-interaction", "effort": "S", "needsDecision": true, "screenshot": "shots/ux-1-twin-columns.png"}, {"title": "Card and column menus ignore arrow keys, and Delete column looks like Rename", "kind": "ux", "severity": "low", "problem": "The menus are Popovers of buttons, not menus. Arrow keys do nothing and the destructive entry has no separator or colour, although the kit has DropdownMenu.", "proof": "App: ArrowDown in the card menu left focus on 'Move to Doing'. Screenshot of the column menu.", "where": "src/wiki/plugins/tiddly-board/board.tsx Menu", "fix": "Build Menu from components/ui/dropdown-menu, with a separator and text-destructive on the last destructive entry.", "group": "board-interaction", "effort": "S", "needsDecision": true, "screenshot": "shots/design-1-colmenu.png"}, {"title": "Enter in Add card adds an existing note that only contains the typed text", "kind": "ux", "severity": "medium", "problem": "The first suggestion is preselected even when it is a substring match, so typing a new title such as 'Paint' adds 'Buy paint'. If that note is already on the board, 'Paint' cannot be created with Enter at all.", "proof": "App: with note 'Buy paint', typing 'Paint' highlighted 'Buy paint' above 'Create “Paint”'. With it on the board, Enter only showed 'is already on this board'.", "where": "src/wiki/plugins/tiddly-board/add-card.tsx active index", "fix": "Preselect a note only if its title starts with the typed text; otherwise preselect the Create row.", "group": "board-add-card", "effort": "S", "needsDecision": true, "screenshot": "shots/design-1-enter-before.png"}, {"title": "Add card suggests notes that are already on the board", "kind": "ux", "severity": "low", "problem": "Cards already on the board take suggestion places and can only produce an error. An exact title with no note yet is offered as 'Create' and then refused.", "proof": "App screenshots: 'Plain note' and 'Markdown note' offered while on the board; 'Create “Buy paint”' above 'already on this board'.", "where": "src/wiki/plugins/tiddly-board/add-card.tsx findOptions", "fix": "Pass the board's card titles to AddCard, filter them out before slicing, offer no Create for them, and keep the message for an exact match.", "group": "board-add-card", "effort": "S", "needsDecision": false, "screenshot": "shots/design-1-addcard.png"}, {"title": "The Add card placeholder is cut off in the middle of a word", "kind": "design", "severity": "low", "problem": "On a three-column board at 1280x800 the field reads 'Find a note or type a new ti'.", "proof": "Repeated in the app at 1280x800; screenshot opened.", "where": "src/wiki/plugins/tiddly-board/add-card.tsx placeholder", "fix": "Use 'Find or create a note'.", "group": "board-add-card", "effort": "S", "needsDecision": false, "screenshot": "shots/ux-1-placeholder-cut.png"}, {"title": "Board text is about 10 px", "kind": "design", "severity": "medium", "problem": "Card titles, column names, counts and buttons use text-xs, which is 10.125 px in the wiki (root 13.5 px). The design tokens use 12 to 13 px for meta and small text.", "proof": "Measured in the app: card title and h3 10.125px, root 13.5px.", "where": "src/wiki/plugins/tiddly-board/kanban.tsx, board.tsx, add-card.tsx", "fix": "Use text-sm for titles and column names and 12px for card notes and counts.", "group": "board-style", "effort": "S", "needsDecision": false, "screenshot": "shots/design-1-kitchen.png"}, {"title": "On touch screens Add card, Undo and menu rows are about 26 px high", "kind": "design", "severity": "low", "problem": "The py-1 and py-1.5 overrides defeat the Button's --control-h padding, which is 44 px on coarse pointers. The icon buttons are 44 px.", "proof": "Reviewer's touch run measured Add card 162x26 and Undo 59x26; I settled it in button.tsx and design/tokens.css and opened the screenshot. Menu rows use the same override (not measured on touch).", "where": "src/wiki/plugins/tiddly-board/board.tsx Menu, Undo, Add column; add-card.tsx Add card", "fix": "Drop the py overrides or add pointer-coarse:min-h-(--control-h).", "group": "board-style", "effort": "S", "needsDecision": false, "screenshot": "shots/design-1-touch.png"}, {"title": "A bullet list written in a column loses its bullets", "kind": "markdown", "severity": "low", "problem": "Board text renders lists with no markers or indent, although the same list in an ordinary note has them.", "proof": "App: ul in the board had list-style none and padding 0; ul in a plain note had disc and 20.25px.", "where": "src/wiki/plugins/tiddly-board/board.tsx BoardText", "fix": "Add [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4 to the BoardText class.", "group": "board-style", "effort": "S", "needsDecision": false, "screenshot": "shots/design-1-text.png"}, {"title": "Text after a card's link shows as raw markup", "kind": "ux", "severity": "low", "problem": "Card notes print ''bold'', [[links]] and Markdown links literally.", "proof": "App screenshot: by ''Friday'' with [[Beta|Beta]] and [site](https://x.invalid).", "where": "src/wiki/plugins/tiddly-board/board.tsx cardContent", "fix": "Pass card.note through a plain-text snippet function (the shared toPlainSnippet once known item 11 moves it to plugins/lib).", "group": "board-style", "effort": "S", "needsDecision": false, "screenshot": "shots/chaos-1-card-markup.png"}, {"title": "Every board shows the internal tag $:/tags/Board under its title", "kind": "design", "severity": "low", "problem": "The note header prints the system tag, while the Info panel says 'No tags'. A user reads it as code they did not type.", "proof": "App: the tags wrapper text was '$:/tags/Board'; screenshots opened.", "where": "note header tag row (.tc-tags-wrapper); src/wiki/template-src/layout/tiddlers/app.css", "fix": "Hide this tag pill in the note header with a CSS rule.", "group": "board-style", "effort": "S", "needsDecision": true, "screenshot": "shots/ux-1-system-tag.png", "alternative": "Show it as 'Board', as the edit view does."}, {"title": "The Boards help page does not say how to make a board or edit its text", "kind": "docs", "severity": "low", "problem": "The page starts at 'Click a card'. It does not mention New > Board, the column and card menus, or that board text is edited through the note's edit command.", "proof": "Read web/docs/reference/plugins/tiddly-board.md; the New > Board note type is in tiddlers/note-type-board.tid.", "where": "web/docs/reference/plugins/tiddly-board.md 'Use a board'", "fix": "Add bullets for New > Board, the column and card '...' menus, and editing the board text from the note's menu.", "group": "board-docs", "effort": "S", "needsDecision": false, "screenshot": "none"}, {"title": "A note that embeds a board cannot be previewed or exported", "kind": "broken", "severity": "medium", "problem": "The board widget creates its container with the page's document, not the widget's. Any render of the host note into TiddlyWiki's fake DOM throws, so live Preview and Export show 'Cannot set property parentNode of #<Node> which has only a getter' and make nothing. The embed form is the one the docs give. The known item about fake-DOM crashes names the cite, outline and drawing widgets, not Boards.", "proof": "Repeated: $tw.wiki.renderText of <$tiddly-board tiddler='Sprint'/> and renderTiddler of the host note both throw that error. Screenshots of the Export dialog and the live preview show it.", "where": "src/wiki/plugins/tiddly-board/index.tsx:22-34", "fix": "Use this.document.createElement. When this.document !== document, do not mount React; append the board title or the board's plain text. Test that renderText of an embedding note does not throw.", "group": "board-widget-render", "effort": "S", "needsDecision": false, "screenshot": "shots/tech-2-export-embed.png"}, {"title": "Text on a board never updates while the board is open", "kind": "broken", "severity": "low", "problem": "Intro and column text are rendered once into a separate widget tree that is never refreshed. Transclusions and counts stay stale, and reveal buttons do nothing until the board's own text changes or it is reopened.", "proof": "Repeated: after changing the transcluded note Info from OLD to NEW and selecting 'Show more', the board still read 'Intro: OLD Show more', although $:/temp/x was 'yes'.", "where": "src/wiki/plugins/tiddly-board/board.tsx:75-91, index.tsx:42-47", "fix": "In renderText, add a wiki change listener that calls widget.refresh(changes), and remove it in the returned cleanup.", "group": "board-widget-render", "effort": "S", "needsDecision": false, "screenshot": "shots/tech-2-stale-text.png"}, {"title": "An embedded board with a missing or non-text target looks empty and writes into it", "kind": "broken", "severity": "medium", "problem": "After a board is renamed, or with a mistyped title, the embed shows only Undo and Add column with no explanation. Add column then creates a stray note under the old name with no Board tag. If the target is a drawing, the heading is appended to its JSON and the drawing shows as empty.", "proof": "Repeated: after renameTiddler('Sprint','Sprint 12') the embed read 'Undo / Add column'; adding 'Blocked' created a note 'Sprint' with text '! Blocked'. Adding a column to an embed of Sketch left its JSON ending in '\\n\\n! Oops\\n'.", "where": "src/wiki/plugins/tiddly-board/board.tsx (BoardView), relinker.ts:14-20", "fix": "In BoardView, if the target does not exist, show 'There is no note called <title>'; if its type is not wikitext or Markdown, show 'This note is not a board'. Render no edit controls in either case.", "alternative": "Also have relinker.ts rewrite <$tiddly-board tiddler=\"old\"> in other notes, so embeds follow a rename.", "group": "board-embed-target", "effort": "S", "needsDecision": false, "screenshot": "shots/ux-2-embed-after-rename.png"}, {"title": "Markdown boards show backslashes in column names and card text", "kind": "markdown", "severity": "medium", "problem": "Markdown storage escapes characters such as _ [ ] *. The board shows column names, card notes and nested lines without undoing the escapes, so after a reload 'To_do' reads 'To\\_do'.", "proof": "Repeated with Markdown storage on: moved a card, reloaded. The board read 'To\\_do', 'Ideas \\[2026\\]', 'ask\\_sam (v2) \\*soon\\*', 'file\\_name.txt'.", "where": "src/wiki/plugins/tiddly-board/board-core.ts (parseBoard: column name, card note, nested lines)", "fix": "For Markdown sources, pass these through unescapeMarkdown, and escape names with escapeMarkdown in addColumn and renameColumn.", "group": "board-markdown-text", "effort": "S", "needsDecision": false, "screenshot": "shots/chaos-2-md-storage-after.png"}, {"title": "A card for a title with | keeps the whole board out of Markdown", "kind": "markdown", "severity": "low", "problem": "Such a card is written as a <$link> widget. Markdown storage refuses any text with a widget, so the whole board, including all other cards and text, stays in wikitext.", "proof": "Repeated: after adding 'Report | Q3' the board stayed Pipe .tid with '* <$link to=\"Report | Q3\"/>', while a control board with 'Paint' was saved as Ctl.md.", "where": "src/wiki/plugins/tiddly-board/board-core.ts (WIKITEXT_SYNTAX.writeLink)", "fix": "For a title with | and no ]], write a labelled link [[Report - Q3|Report | Q3]]. Test it through markdownStorageFields.", "group": "board-markdown-text", "effort": "S", "needsDecision": false, "screenshot": ""}, {"title": "The graph drops or misdirects links from Markdown boards and to bracketed titles", "kind": "markdown", "severity": "medium", "problem": "Rust link extraction reads only [[...]] and #hashtags. A Markdown card (<#Wall tiles>) counts as hashtag 'Wall', so the graph links to the wrong note and misses the right one. A card written as <$link to=\"Beta [v2]\"/> has no edge either. The docs say the graph includes cards. This also affects ordinary Markdown note links.", "proof": "Repeated with graph_node_detail: the Markdown board's outgoing was ['Wall'] only, a note not on it; 'Wall tiles' had no backlinks. The wikitext board's outgoing was ['Alpha'] without 'Beta [v2]'.", "where": "src-tauri/src/graph.rs:512-580; second copy of extract_bracket_links in rag.rs", "fix": "Also read ](<#Title>), ](#percent-encoded) and <$link to=...> targets, undo escapes, and remove the Markdown link spans before hashtag extraction. Add Rust tests.", "group": "graph-card-links", "effort": "M", "needsDecision": false, "screenshot": "shots/tech-2-graph-markdown.png"}, {"title": "Renaming a calendar event leaves its card saying 'No note yet'", "kind": "broken", "severity": "medium", "problem": "The calendar saves the event under the new title and deletes the old one without relinking. Cards, and ordinary links, still point at the old title. The Boards docs say cards follow a title change made in Tiddly.", "proof": "Settled in code: handleSubmit calls saveTiddler then deleteTiddler with no relinkTiddler. The finder's screenshot shows the card 'Dentist' with 'No note yet' after the rename.", "where": "src/wiki/plugins/tiddly-calendar/calendar.tsx:609-610", "fix": "Call wiki.relinkTiddler(editingTitle, title, {dontRenameInTags: true, dontRenameInLists: true}) as title-editor.tsx:167 does.", "group": "calendar-rename-links", "effort": "S", "needsDecision": false, "screenshot": "shots/chaos-2-calendar-rename.png"}, {"title": "A card added to a long column is out of view", "kind": "ux", "severity": "medium", "problem": "The list does not scroll to the new card and nothing announces the add. Only the count in the header changes, so the user may think it failed and type it again.", "proof": "Repeated at 1280x800 with 30 cards: after Enter the new card's top was y=1768, the list ended at y=721 and scrollTop was 0.", "where": "src/wiki/plugins/tiddly-board/board.tsx (add)", "fix": "After edit(), in requestAnimationFrame, scroll the new card into view with block 'nearest', and announce it in a role=status line.", "group": "board-add-card", "effort": "S", "needsDecision": false, "screenshot": "shots/design-2-added-card-hidden.png"}, {"title": "Arrow keys in Add card move the highlight out of sight", "kind": "ux", "severity": "low", "problem": "The suggestion list does not scroll with the active option. With long titles, Enter can create or add something the user cannot see.", "proof": "Repeated with six long titles in a three-column board: after six Down presses the active 'Create \"quarterly\"' was 283px down a 162px list with scrollTop 0.", "where": "src/wiki/plugins/tiddly-board/add-card.tsx", "fix": "Add an effect on the active index that calls scrollIntoView({block:'nearest'}) on the active option.", "group": "board-add-card", "effort": "S", "needsDecision": false, "screenshot": "shots/design-2-option-offscreen.png"}, {"title": "Add card suggestions do not follow the mouse", "kind": "ux", "severity": "low", "problem": "Pointing at a suggestion gives no feedback, and the highlight stays on the first row, which is what Enter adds.", "proof": "Repeated: hovering the third option left its background transparent and the first one aria-selected=true.", "where": "src/wiki/plugins/tiddly-board/add-card.tsx (role=option)", "fix": "Add onPointerMove={() => setActive(index)}.", "group": "board-add-card", "effort": "S", "needsDecision": false, "screenshot": "shots/design-2-option-hover.png"}, {"title": "The Enter that accepts an input-method conversion saves a half-typed column name", "kind": "broken", "severity": "medium", "problem": "The column name field does not check isComposing, so for Japanese or Chinese input Enter commits early and Escape closes the field. Add card checks it for Enter.", "proof": "Repeated with a synthetic keydown (isComposing=true): the field closed and '! にほ' was written. Not tried with a real input method or WebKit.", "where": "src/wiki/plugins/tiddly-board/board.tsx:134-137; add-card.tsx Escape branch", "fix": "Return early in both onKeyDown handlers when event.nativeEvent.isComposing or keyCode is 229.", "group": "board-column-controls", "effort": "S", "needsDecision": false, "screenshot": "shots/chaos-2-ime-enter.png"}, {"title": "A default three-column board overflows at 1280px and Add column scrolls the first column away", "kind": "design", "severity": "low", "problem": "With both sidebars open, the row is wider than the board. Using Add column scrolls it, cuts off 'To do', and it stays cut off after Escape.", "proof": "Repeated: clientWidth 660, scrollWidth 722; after Add column then Escape, scrollLeft was 60.", "where": "src/wiki/plugins/tiddly-board/board.tsx (Add column wrapper), kanban.tsx (column min width)", "fix": "Give the Add column wrapper w-48 only while typing a name, and reduce the column min width from min-w-52 to min-w-48.", "group": "board-column-controls", "effort": "S", "needsDecision": false, "screenshot": "shots/design-2-addcolumn.png"}, {"title": "Every new board lands in the Inbox as unsorted", "kind": "ux", "severity": "medium", "problem": "Dashboards and canvases are left out of the Inbox, boards are not. Each new board raises the count and shows as '! To do ! Doing ! Done'. The known Inbox item about app-made notes does not list boards.", "proof": "Settled in code (isInboxCandidate excludes agent task, canvas, dashboard and reference tags only) and checked that a new board has only the Board tag. The screenshot shows 'Garden plan' in the Inbox.", "where": "src/wiki/plugins/tiddly-inbox/inbox-core.ts:44", "fix": "Add BOARD_TAG to the excluded tags.", "group": "board-app-fit", "effort": "S", "needsDecision": true, "screenshot": "shots/ux-2-inbox-board.png"}, {"title": "By keyboard, a new board takes 45 Tabs to reach 'Add card'", "kind": "ux", "severity": "low", "problem": "After Enter on the title, focus drops to the page body because a board has no text editor, so Tab walks the rest of the app first.", "proof": "Repeated with GettingStarted open: New, Board, type 'Trip', Enter; focus was on BODY and the 45th Tab reached 'Add card'.", "where": "src/wiki/plugins/tiddly-editor/title-editor.tsx:178", "fix": "When there is no body editor, focus the first button in the note body instead of only blurring the title.", "group": "board-app-fit", "effort": "S", "needsDecision": false, "screenshot": ""}, {"title": "Opening a 'No note yet' card shows 'Missing tiddler'", "kind": "ux", "severity": "low", "problem": "Boards make opening a note that does not exist a normal step, and the app answers with TiddlyWiki wording: 'Missing tiddler \"Order wood\" - click edit to create'. The house rule is never to say tiddler. The string is shared by every missing link.", "proof": "Opened the finder's screenshot, which shows that text after clicking the card. The string is the core language tiddler; not clicked again by me.", "where": "core $:/language/MissingTiddler/Hint; override in src/wiki/template/tiddlers", "fix": "Override the hint with 'No note called <title> yet' and an edit button.", "group": "board-app-fit", "effort": "S", "needsDecision": true, "screenshot": "shots/ux-2-missing-note.png"}, {"title": "After a Markdown board is edited in the editor, cards for titles with ( ) say 'No note yet' and stop following renames", "kind": "broken", "severity": "medium", "problem": "On Confirm the editor rewrites the card link as [Meeting (Mon)](#Meeting%20\\(Mon\\)). The board's link pattern stops at the first ')', so the card shows 'Meeting \\(Mon\\' and 'No note yet'. Renaming the note leaves the link on the old title. TiddlyWiki itself still reads the link correctly. The same pattern in the editor's relinker means ordinary Markdown notes miss the rename too (settled in code). Markdown boards occur in Markdown, Obsidian and Logseq wikis. A wikitext board stays wikitext after an edit and is not affected.", "proof": "Text/x-markdown board with [Meeting (Mon)](<#Meeting (Mon)>): More > Edit this tiddler, added ' now' to a heading, confirmed. Stored link became (#Meeting%20\\(Mon\\)), card title 'Meeting \\(Mon\\'. getTiddlerLinks still gave 'Meeting (Mon)'. renameTiddler to 'Standup' left the board text unchanged.", "where": "src/wiki/plugins/tiddly-board/board-core.ts:107-115; src/wiki/plugins/tiddly-editor/link-relinker.ts:57", "fix": "Let the #destination accept backslash escapes and one level of balanced parentheses, '#((?:\\\\.|\\([^()\\s]*\\)|[^()\\s\\\\])*)', and unescape before decoding. Use the same pattern in MARKDOWN_PARTS. Add parseBoard and relink tests.", "group": "markdown-link-parens", "effort": "S", "needsDecision": false, "screenshot": "shots/chaos-3-md-paren-after.png"}, {"title": "When a note is listed twice on a board, keyboard moves switch to the other card", "kind": "broken", "severity": "low", "problem": "Card keys are numbered by order, and focus returns to the key from before the move. After Alt+Arrow the focus can sit on the other copy, so the next Alt+Arrow moves that one and the two lines trade columns. Only hand-written boards can hold duplicates. No text is lost.", "proof": "Board with '* [[Report]] draft for Ann' in To do and '* [[Report]] sent copy' in Done. Focused 'sent copy', Alt+Left: focus was on 'draft for Ann'. Alt+Right: the two lines ended in each other's columns.", "where": "src/wiki/plugins/tiddly-board/kanban.tsx:185; board-core.ts:122-135 (keyMaker)", "fix": "After a move, refocus the key the card has in its new place (count the same-titled cards before the drop position).", "group": "board-card-moves", "effort": "S", "needsDecision": false, "screenshot": "shots/chaos-3-twice-listed-wrong-card.png"}, {"title": "A small slip on a card's '...' button drags the card and the menu does not open", "kind": "ux", "severity": "low", "problem": "A drag starts after 5 px from anywhere on the card, the 24 px menu button included, and the click that follows is swallowed.", "proof": "Pressed on the card's '...' button, moved 6 px, released: no menu opened.", "where": "src/wiki/plugins/tiddly-board/card-drag.ts:88", "fix": "Return early for buttons and links too: target.closest('input, textarea, select, button, a').", "group": "board-card-moves", "effort": "S", "needsDecision": false, "screenshot": "none"}, {"title": "Moving a card from its menu, removing it and Undo are not announced to screen readers", "kind": "ux", "severity": "low", "problem": "Only drag and Alt+Arrow set the board's role=status line. Menu moves, Remove from board, Delete column and Undo call edit() directly and say nothing. (Two reports merged.)", "proof": "The status text was empty after 'Move to Done' from the menu and after Undo. The other two paths were read in code. No screen reader was run.", "where": "src/wiki/plugins/tiddly-board/board.tsx:232-239; kanban.tsx:131-138", "fix": "Let BoardView set a status message, for example 'Buy paint moved to Done', 'Buy paint removed from the board', 'Change undone'.", "group": "board-card-moves", "effort": "S", "needsDecision": false, "screenshot": "none"}, {"title": "Add card does not find a note whose title has a full-width or double space, and creates a look-alike", "kind": "broken", "severity": "low", "problem": "The typed text has its whitespace collapsed to single ASCII spaces but titles do not, so the existing note never matches and only Create is offered. This gives a second, empty note.", "proof": "With notes '東京　メモ' and 'two  spaces' present, typing either exact title offered only 'Create “東京 メモ”' and 'Create “two spaces”'.", "where": "src/wiki/plugins/tiddly-board/add-card.tsx:27-44", "fix": "Normalise both sides the same way (replace whitespace runs with one space, trim, lower-case) for match, rank and the 'taken' check, and keep the real title for the card.", "group": "board-add-card-match", "effort": "S", "needsDecision": false, "screenshot": "shots/chaos-3-ideographic-space.png"}, {"title": "A long code line in a column's text runs across the next columns, behind their cards", "kind": "ux", "severity": "low", "problem": "Column text has no overflow handling, so a pre block (or a wide SVG) spills out of its column.", "proof": "Fenced block in the first column: the pre was 155 px wide with scrollWidth 425 and overflow-x visible. The screenshot shows the line behind two cards.", "where": "src/wiki/plugins/tiddly-board/board.tsx:92", "fix": "Add 'overflow-x-auto [&_pre]:overflow-x-auto [&_svg]:max-w-full' to the BoardText div.", "group": "board-text-style", "effort": "S", "needsDecision": false, "screenshot": "shots/design-3-column-code.png"}, {"title": "Text written on a board is faded and its links are not underlined", "kind": "design", "severity": "low", "problem": "The board intro, column text and card notes use the muted colour, which design/README rule 3 reserves for labels, dates and meta. Links inside have no underline and differ little from the text around them.", "proof": "Computed styles: text rgb(101,98,122), links rgb(81,66,113) with text-decoration none. Checked design/README.md lines 30 and 44.", "where": "src/wiki/plugins/tiddly-board/board.tsx:92 and :129", "fix": "Use text-foreground on the BoardText div and the card.note paragraph and add '[&_a]:underline'. Keep muted for 'No note yet' and 'Board'.", "group": "board-text-style", "effort": "S", "needsDecision": false, "screenshot": "shots/design-3-muted-board-text.png"}, {"title": "A column name typed with <..> or <<..>> changes or swallows text in export", "kind": "markdown", "severity": "low", "problem": "Add column and Rename write the typed name raw into the heading. The board shows it as typed, but TiddlyWiki, which export renders from, treats '<later>' as an HTML element that nests the following columns and evaluates '<<now>>'.", "proof": "renderText of a board with '! Ideas <later>' and '! Week <<now>>' gave an h1 wrapping the rest of the note inside <later>, and 'Week 16:09, 26th December 2026'. The board showed both names literally. PDF and Word output were not produced.", "where": "src/wiki/plugins/tiddly-board/board-core.ts addColumn and renameColumn", "fix": "Write '<' and '{' in typed names as entities and decode them in parseBoard. Check that export and the editor keep them, for both wikitext and Markdown.", "group": "board-column-names", "effort": "S", "needsDecision": false, "screenshot": "shots/tech-3-column-name-board.png"}, {"title": "A board with no columns shows only a greyed Undo and 'Add column'", "kind": "design", "severity": "low", "problem": "Nothing says what a board is or what to do first, against the house rule for empty states. (Two reports merged.)", "proof": "Opened a board with empty text: only a disabled Undo and '+ Add column'.", "where": "src/wiki/plugins/tiddly-board/board.tsx:315-355", "fix": "When there are no columns, show one line: 'No columns yet. Add a column, then add notes to it as cards.'", "group": "board-guidance", "effort": "S", "needsDecision": true, "screenshot": "shots/design-3-empty-board.png"}, {"title": "The Boards help page leaves out the column and card menus and does not say Undo ends with a reload", "kind": "docs", "severity": "low", "problem": "The page does not say how to add, rename or move a column or how to remove a card. It offers Undo for 'a change to the board', but the steps live in memory only. Fix it together with the listed 'help page does not say how to make a board' item.", "proof": "Read web/docs/reference/plugins/tiddly-board.md and board.tsx: undoSteps is an in-memory Map, and no step for adding, renaming or moving a column is described.", "where": "web/docs/reference/plugins/tiddly-board.md:15-24", "fix": "Add one line each for Add column, the column '...' menu and the card '...' menu, and say Undo covers changes made on the board since the app was opened.", "group": "board-guidance", "effort": "S", "needsDecision": false, "screenshot": "none"}, {"title": "A Markdown board with a list indented 1 to 3 spaces shows no cards, and Add card lists the same note twice", "kind": "markdown", "severity": "medium", "problem": "A list such as '  - [Plain note](<#Plain note>)' is valid Markdown, but the board shows count 0 and the links only as faded column text. Add card then accepts a note that is already listed and writes it a second time.", "proof": "In the app: a text/x-markdown board with a 2-space list had 0 cards. Add card, 'Plain note', Enter left the note linked twice in the text. On board-core, indents of 1, 2 and 3 spaces all gave 0 cards.", "where": "src/wiki/plugins/tiddly-board/board-core.ts:106 (MARKDOWN_SYNTAX.item and nested)", "fix": "Allow up to 3 leading spaces in the item pattern. Count a line as nested only when it is indented deeper than the card's own bullet, and keep the indent in relinkCards. Add a failing test first.", "group": "markdown-board-parsing", "effort": "S", "needsDecision": false, "screenshot": "shots/indented.png"}, {"title": "A Markdown heading written '## To do ##' shows the closing # signs in the column name", "kind": "markdown", "severity": "low", "problem": "Closing hashes are standard Markdown, but they appear in the column header, menu labels and 'Move to' entries.", "proof": "parseBoard returned the names 'To do ##' and 'Done ##'. The finder's screenshot shows the same in the app.", "where": "src/wiki/plugins/tiddly-board/board-core.ts:105 (MARKDOWN_SYNTAX.heading)", "fix": "Use /^(#{1,6})\\s+(.*?)(?:\\s+#+\\s*)?$/ and add a test.", "group": "markdown-board-parsing", "effort": "S", "needsDecision": false, "screenshot": "shots/chaos-4-closing-hashes.png"}, {"title": "Each time a card passes through a column that has text, the board note gets another empty line", "kind": "broken", "severity": "low", "problem": "Arriving adds a blank line and leaving does not remove it, so the stored file grows without limit and diffs and sync carry the change.", "proof": "Ran moveCard on a board with text under two columns, 5 rounds of 4 moves. 'Buy brushes first.' ended with 6 empty lines and 'Checked by Sam.' with 11, from 1 each. Columns with no text do not grow.", "where": "src/wiki/plugins/tiddly-board/board-core.ts:196-202 (insertCard)", "fix": "In a column with text and no cards, when a blank line already follows the insert point, insert after that line instead of adding one. Add a test that moving in and out returns the original text.", "group": "board-move-blank-lines", "effort": "S", "needsDecision": false, "screenshot": "none"}, {"title": "No drop line shows when a card is dragged to the top of a column or into an empty column", "kind": "ux", "severity": "medium", "problem": "The 2px line is drawn just above the scrolling card list and is clipped. Only the column tint shows, so the landing place at the top cannot be seen.", "proof": "In the app during a drag, both cases: line from y 241.16 to 242.84, list top at 242.84, overflow-y auto.", "where": "src/wiki/plugins/tiddly-board/kanban.tsx:95 (list class) and :69-73 (DropLine)", "fix": "Change p-0.5 on the list to px-0.5 py-1 so the line falls inside it. The fix itself was not run.", "group": "board-drag-and-menu", "effort": "S", "needsDecision": false, "screenshot": "shots/design-4-no-drop-line-empty.png"}, {"title": "After a mouse drag to another column, the next button pressed with the keyboard does nothing", "kind": "broken", "severity": "low", "problem": "The drag sets skipClick and no click follows the drop, so the next keyboard click is swallowed.", "proof": "In the app: dragged a card to Doing, focused 'Column actions for To do', pressed Enter twice. 0 popovers after the first press, 1 after the second.", "where": "src/wiki/plugins/tiddly-board/kanban.tsx:144 (onClick), card-drag.ts:139", "fix": "Swallow only pointer clicks: skip when takeClick() is true and event.detail is not 0. Add a test.", "group": "board-drag-and-menu", "effort": "S", "needsDecision": false, "screenshot": "shots/chaos-4-enter-ignored-after-drag.png"}, {"title": "In a small window or at 200% zoom, the card menu opens partly above the screen", "kind": "ux", "severity": "low", "problem": "The menu keeps its 18rem maximum when less room is available, so the first 'Move to' row is cut off. Scrolling the page cannot bring it back.", "proof": "At 640x400 with 9 columns and the button at y 209: menu top -11, height 214.6, available height reported as 203.5.", "where": "src/wiki/plugins/tiddly-board/board.tsx:102 (PopoverContent)", "fix": "Use max-h-[min(18rem,var(--radix-popover-content-available-height))].", "group": "board-drag-and-menu", "effort": "S", "needsDecision": false, "screenshot": "shots/nine-menu.png"}, {"title": "The All page does not call a board a Board: it shows the internal tag $:/tags/Board", "kind": "ux", "severity": "low", "problem": "The board's row and the tag filter button read '$:/tags/Board', while events and drawings show their kind.", "proof": "In the app the Kitchen row read 'Kitchen $:/tags/Board' and the filter button '$:/tags/Board'. In code, the Board note type is the only one of its sort without new-tags (Dashboard, Tree and Event have it), so noteTypeOf never matches.", "where": "src/wiki/plugins/tiddly-board/tiddlers/note-type-board.tid", "fix": "Add the header line 'new-tags: $:/tags/Board'. Creation does not change because the type has its own actions. Add a noteTypeOf test.", "group": "board-note-type-kind", "effort": "S", "needsDecision": false, "screenshot": "shots/all.png"}, {"title": "A board on a dashboard shows as a plain list, not as a board", "kind": "ux", "severity": "low", "problem": "A note tile transcludes the board's text, so there are no columns, menus, Add card or drag. The same note opened by itself is a board.", "proof": "In the app, a dashboard with <$tile note=\"Kitchen\"/> had 0 .tiddly-board elements and showed headings and links.", "where": "src/wiki/plugins/tiddly-dashboard/index.ts (renderTile, renderTransclusion)", "fix": "For a note tile whose note is tagged $:/tags/Board, render the tiddly-board widget when it exists.", "alternative": "Keep the list and add one sentence to web/docs/reference/plugins/tiddly-board.md: a dashboard tile shows a board as a list; open the note to move cards.", "group": "dashboard-board-tile", "effort": "S", "needsDecision": true, "screenshot": "shots/ux-4-tile-not-a-board.png"}], "dropped": [{"title": "A large board is slow", "why": "At 100 cards a move takes 56 ms. The bad numbers need 1,000 to 10,000 cards on one board, which is not a plausible load for this release. Taken from the reviewer's figures, not re-run."}, {"title": "Card menu cannot move a card up or down", "why": "Feature request. Drag, touch hold and Alt+arrows all reorder, and the docs say so."}, {"title": "Text written on a board cannot be changed where it is shown", "why": "By design: a board is an ordinary note edited with the note's edit command. The docs gap is merged into the help page finding."}, {"title": "Cards do not react on hover", "why": "Taste. The cursor already shows that the card can be grabbed."}, {"title": "Drag cursor becomes an arrow and the lifted card looks flat", "why": "Polish preference. The drop line, column highlight and dimmed source already show the drag."}, {"title": "Add card is below the window with many cards", "why": "One page scroll reaches it, and no fixed height constant fits every header."}, {"title": "Card title, Add column and long headers are a few pixels off", "why": "Taste; a 4 px offset."}, {"title": "'No note yet' looks like hand-written text", "why": "Taste."}, {"title": "Ask before Remove from board", "why": "The house rule in known.md is Undo when it can be undone, and Remove has Undo. Only the Delete column wording and the docs are kept."}, {"title": "A note that shows a board inside it cannot be exported or previewed (tech) / A board embedded in a note breaks the live preview (chaos)", "why": "Duplicates, merged into one finding."}, {"title": "An embedded board whose target is a drawing writes a heading into the drawing", "why": "Merged into the missing or non-text target finding. Severity lowered from data loss: it needs a board widget aimed at a drawing, and the text is appended, not overwritten."}, {"title": "After I rename a board the embed is empty (chaos) / A board placed inside another note goes blank (ux)", "why": "Duplicates, merged into the missing or non-text target finding."}, {"title": "Text on a board that counts or includes other notes does not update (chaos)", "why": "Duplicate of the stale board text finding; severity set to low."}, {"title": "Cards for notes with [ ] in the title are missing from the graph", "why": "Merged into the graph link finding (same function, same pull request)."}, {"title": "I add a card to a long column and it does not appear (ux)", "why": "Duplicate of the design finding on the same behaviour."}, {"title": "Pressing Enter to confirm Japanese or Chinese input creates the column (design)", "why": "Duplicate of the chaos input-method finding."}, {"title": "Undo after 'Create' deletes the new note even when a reminder, tile or transclusion uses it", "why": "Undo removes the empty note it made, which is the intent; no text is lost and linked notes are already kept. The remaining cases are far-fetched."}, {"title": "Boards are not listed in the sidebar like dashboards", "why": "Not a defect. Dashboards are listed as views under Home by design; listing boards is a new feature."}, {"title": "Typing in Add card stretches every column and pushes the page down", "why": "Taste. An inline list that grows the column works as built."}, {"title": "Typed new card is gone after clicking elsewhere", "why": "Confirmed, but clear intention: add-card.tsx closes and clears the picker on blur on purpose. Saving on blur would create notes by accident, and only a typed title is lost."}, {"title": "No Redo after pressing Undo once too often", "why": "Confirmed that there is none, but this is a new feature, not a defect. Undo works as designed."}, {"title": "Keyboard 'Remove from board' moves focus to Undo", "why": "Clear intention: editAndOfferUndo deliberately puts focus on Undo after a removal."}, {"title": "On a phone 'Move to Done' scrolls the board", "why": "Confirmed (scrollLeft 0 to 296), but it is the intended focus following the moved card, which shows where it went. Taste."}, {"title": "Embedding a board makes the whole note wider", "why": "Intended: the board asks for full width with tiddly-wide so that its columns fit, as other wide views do."}, {"title": "While dragging, Add card jumps and a drop line shows at the card's own place", "why": "Measured a 7 px shift and the line. Ordinary drag feedback, cosmetic."}, {"title": "'Remove from board' looks like another move target", "why": "Taste. The label says what it does and the action can be undone."}, {"title": "Markdown task list or numbered list shows no cards", "why": "Documented design: a card is a list line that starts with a link. Reading checkboxes is new support, and the lines are not lost."}, {"title": "A text/markdown board opens as a plain note", "why": "The app never writes that type, and known.md planned Markdown item 9 covers the text/markdown type."}, {"title": "Empty board has no explanation (second report)", "why": "Duplicate, merged into the empty-board finding."}, {"title": "Screen reader hears nothing on menu move, removal and Undo (second report)", "why": "Duplicate, merged into the announcement finding."}, {"title": "A board put on a dashboard shows as a plain list (ux angle)", "why": "Duplicate of the chaos finding about dashboard tiles; merged."}, {"title": "Moving cards keeps adding empty lines to the board note (tech angle)", "why": "Duplicate of the chaos finding about empty lines; merged."}, {"title": "A Markdown board with underlined headings shows no columns or cards", "why": "The help page states that Markdown boards use # headings and - lists. Nothing is lost, and the text still shows."}, {"title": "With many columns, 'Remove from board' is below the fold of the card menu", "why": "Normal behaviour for a height-limited menu that scrolls, seen only with 10 or more columns; the half row at the edge shows there is more. Taste."}, {"title": "One long remark after a card's link makes the card fill the column", "why": "The help page says text after the link shows on the card, and the column scrolls. Clamping it would hide the user's text; this is a design preference."}, {"title": "With Boards off, every wiki carries about 600 KB of Boards code", "why": "The file size is right (596,671 bytes), but it comes from the build pattern that all widget plugins share. No user-visible effect was measured, and the finder advises against a Boards-only change."}], "notes": [{"good": "New..., then Board, is easy to find, has a plain description, and gives To do, Doing and Done with 'Add card' in each. Deleting a column that holds cards asks first, in clear words. Mouse drag highlights the target column. Arrow keys and Alt+arrows move between and move cards, focus stays on the card, and a status line says where it went. Menus and the rename field take the keyboard, and Escape returns focus. At 390 px the menu buttons are 44x44 and the Add card box with its suggestions fits. With the preview off, the board reads as an ordinary note with headings and links, and 'Board' leaves the New menu.", "unseen": "WebKit (macOS) and real phones: all tests ran in Chromium, and touch was emulated. The tiddly.app build and dark theme. A successful touch drag into a visible column: my one touch drag ran to the screen edge, where it scrolled to the end and nothing moved, and I did not pursue it. Renaming a card note or the board through the UI. Restoring from Trash after creating a same-named note. The agent board with AI Agents on. Switching the preview on from off (only on to off)."}, {"good": "The board follows the tokens in both themes (the dark theme and focus ring read clearly). Columns, cards and counts have a calm, consistent hierarchy. Long titles clamp to four lines and unbroken URLs wrap. The drop column highlights and the source card fades. Renaming a column causes no layout shift (header 24 px before and during). The delete dialog states what is kept and lost. The duplicate message is clear. New > Board gives three columns with the title ready to edit. The board adds no animations of its own (only the shared buttons' 150 ms colour transition), so reduced motion has nothing to stop. No console errors in the runs that completed.", "unseen": "All the optional design skills were missing from this machine (frontend-design, taste-skill with its subskills and references, emil-design-eng, review-animations and STANDARDS, break-ui and CATALOG, fix-layout-shift, mobile-native), so the project rules were used. Not checked: real touch dragging and scrolling, WebKit/macOS and real phones, the dark theme for popovers, drag and dialog, Markdown board rendering, the tiddly.app build, numeric contrast ratios, busy or failed-save states, and the widget embedded in another note. 200% zoom was emulated as a 640x400 viewport."}, {"good": "These held in real-app runs. Keyboard moves, mouse drag, Escape during a drag and release outside the board did not lose or double a card. Undo back to the start restored the exact text. Escape on a column name did not save. A column rename still applied after the board changed underneath it. Undo of a new card removed the unused note from disk. Renaming card notes through the title box updated wikitext and Markdown boards, including a title with quotes, | and ]. Of 24 wild titles (other scripts, brackets, 300 characters), all appeared as cards on both board types and survived reload. The same board open twice stayed in step, with shared Undo. A move followed at once by reload was saved. Opening the editor on a board left hand-written text byte for byte unchanged (I did not manage to type in the source editor). With the plugin disabled, the board rendered without errors. A 1000-card board opened in about 0.4 s and a keyboard move took about 0.3 s. No page errors apart from the recursion crash.", "unseen": "Not reached: two browser windows or tabs, tiddly.app/web core, native Tauri/WebKit and real phones (touch was emulated; the touch hold-drag did not end in a move in my run because I released outside the board, so a successful touch drop is unproven), screen readers, history restore of a board, docs export, journal, calendar, reminders, graph, PDF, drawings, Zettelkasten and Inbox actions on board notes (inbox behaviour only read in code), dashboard tiles added through the UI (my test tile syntax was wrong), toggling the preview from the Settings page (I disabled the plugin tiddler directly and did not re-enable it), and editing text in the board's source editor."}, {"good": "No leaks over 60 open and close cycles: wiki change listeners, window and document listeners, DOM node count (743) and JS listener count (1,939) stayed the same, and heap went from 143 to 147 MB and then stayed there. An idle open board starts no timers (one rAF in 5 s, not from the board). An unrelated note change does not redraw the board. Cost with the preview off is small: the plugin is 596 KB of the 27 MB wiki (about 2%), JSON parse about 1.5 ms; with it on, evaluating its module takes about 15 ms. The board code makes no network requests and logs nothing; card titles and card notes are drawn as plain text (a title of `<img src=x>` or `javascript:alert(1)` stays text). With Markdown storage on, a new board with a card is saved as a plain `.md` file with `#` headings and `- [title](<#title>)` links, plus a `.meta` file. A wikitext board with nested lines stayed a .tid and parsed the same after reload. Markdown, Word and PDF export of a wikitext and a Markdown board finished without errors.", "unseen": "Not run: macOS WebKit, Windows, phones, the tiddly.app build, real touch hardware, and a restart after the crash. 10,000 cards were measured with only 10 existing card notes (10,000 note files did not load within the harness's 30 s wait). I did not open the exported Word and PDF files to check their layout. Export of a wikitext board shows Pandoc link attributes such as {.tc-tiddlylink} and, where hand-written text sits directly above a list with no blank line, literal asterisks; the first is already covered by planned export work in known.md and the second is standard wikitext behaviour, so neither is a finding. Card-loss cases during moves, hand-written text and drag and drop were left to the other reviewers' angles."}, {"good": "With the preview on, New… > Board creates a ready board with To do, Doing and Done, with the title selected. In the Add card field, Escape returns focus to the button. Adding a note that is already on the board gives a clear message. Rename from the column menu works by keyboard, and an empty name keeps the old one. Delete and Backspace on a card change nothing. At 390 px the second column is partly visible, so sideways scrolling is visible, and Move to follows the card. With the preview off, a board reads as an ordinary note with headings and links, as the docs say. No console or page errors were logged in the runs that finished.", "unseen": "No real touch or phone device, no macOS WebKit, no screen reader, and tiddly.app's web build was not run. Dark theme was not checked. Touch drag, Markdown boards and undo after reload were not tested in this round. Turning the preview back on after switching it off was not tested. Scripts and screenshots are in /tmp/qa-kit/out/kanban/ux-2 and /tmp/qa-kit/out/kanban/shots."}, {"good": "All on Chromium with the real shell and Rust core. 300 random Alt+Arrow and arrow key presses lost and doubled no card, kept intro and column text, and the file on disk matched the wiki. Writing and relabelling card links for about 45 awkward titles (brackets, pipes, quotes, other scripts, markup, trailing backslash) parsed back to the same title in both syntaxes. TiddlyWiki's own parser agreed, except for the %20 and &amp; cases that are already known. Undo keeps a newly created note when a Markdown board links to it.", "unseen": "No macOS/WebKit, real phone, real input method or tiddly.app web build. No real second window or two tabs. The Export button itself was not clicked (only the live preview and renderText). Undo of the full 50 steps after the key stress was not finished, because the script stopped on an unrendered dashboard tile. A stuck drag after a native right-click menu or lost pointerup could not be produced in headless Chromium. PDF quotes into a board, history restore of a board, and zettel or inbox actions on a board were not run."}, {"good": "These held up in Chromium:\n- Escape on a card menu returns focus to its button.\n- Card focus has a clear 2px ring.\n- A drag shows a drop line, tints the target column and fades the source card. Releasing outside the board moves nothing.\n- The board scrolls by itself when a card is held at its edge.\n- The Delete column dialog is clear, with a named red action.\n- Both themes follow the tokens. In dark, the card edge is faint (card against column 1.06:1, border 1.3:1), but it is the shared hairline token, so I did not report it.\n- Long unbroken titles and URLs wrap inside their cards, and long 'Move to' entries stay readable.\n- Add card already ignores Enter during IME composition.\n- The board menus add no animation of their own. The only motion seen was the 150ms colour transition on shared buttons.", "unseen": "- Not tested: macOS WebKit, a real phone or real touch drag (phone was Chromium emulation, screenshots only), a real IME, and a screen reader.\n- Reduced motion was not emulated.\n- Markdown boards were not looked at visually.\n- Headless Chromium draws no scrollbars, so I made no claim about the horizontal-scroll cue.\n- Design skills: I read only the first 200 lines of emil-design-eng and the start of the break-ui CATALOG. I did not read the other listed skill files and did not check that each one exists.\n- Scripts and extra screenshots are in /tmp/qa-kit/out/kanban/design-2 and /tmp/qa-kit/out/kanban/shots."}, {"good": "Speed, with 3 columns at 100 / 1,000 / 10,000 cards (the 10,000 run had cards without notes):\n- Board DOM nodes were 1,056 / 10,056 / 110,056. Open took 0.1 / 0.3 / 3.0 s, and a keyboard move 85 / 327 / 3,411 ms.\n- A move made exactly one bridge call (tw_put_tiddler).\n- 3 s idle made no timers, animation frames, layout reads or bridge calls.\n- A drag held still still measures cards every frame (5,640 / 41,640 layout reads in 2 s). I counted this as part of the already dropped large-board slowness.\n- After 30 more open/close cycles (100 cards), the wiki change listeners stayed at 21 and no window or document listener grew.\n\nWith the plugin off: board.js (564 KB, with its own React copy, like other plugin bundles) still ships inside the 25.8 MB wiki HTML. I saw this in the built files and did not time it.\n\nSecurity: a hostile board with onerror handlers, a script element, a javascript: link, an iframe srcdoc and markup in a column name ran nothing (window.__pwn stayed null; the CSP blocked the attempts). The widget itself sends nothing and stores only undo steps in memory.\n\nMarkdown: a board with simple titles became clean Markdown under Markdown storage, and all cards, card notes and TiddlyWiki backlinks survived a reload. Wikitext and Markdown board notes exported to Markdown, Word and PDF with all columns and cards.", "unseen": "Not reached: the native Tauri/WebKit app, tiddly.app, real touch devices and screen readers. The 10,000-notes case did not load within the test bed's 30 s limit, so Add card suggestions were not measured against 10,000 real notes. I did not measure plugin-off start time, memory held by undo steps, publishing a note with an embedded board, or dark theme. Export was run through the real dialog only for the embedded-board failure; the successful board exports called docs_export with a request I built the same way the app does."}, {"good": "In Chromium, these held. 'Board' is in the New menu with a clear description, and Ctrl+K offers 'New board'. A new board takes its typed title on Enter and starts with To do, Doing and Done. A card click opens the note above the board, which stays open. Titles with [x], [[x]], a pipe or {{x}} were added as cards. Escape on a column rename kept the old name, and an empty name did not erase it. Keyboard 'Move right' on a column kept focus on that column's menu. Saving a hand-written board in the note editor without changes left its text byte for byte the same. A [[link]] typed into a bullet there became a card, with the intro, column text and text after a link kept. With the preview off, the board reads as plain headings and links, and 'Board' leaves the New menu. At 390 px the Add card field and suggestions fit.", "unseen": "Not reached: the native Tauri/WebKit app and real phones; a real screen reader; touch drag with edge scrolling; dark theme (earlier rounds took shots of it); tiddly.app or the web build; a Markdown board in this round. Whether switching to another OS window closes the Add card field and drops the typed text could not be tested headless."}, {"good": "Each of these was run in Chromium with the real shell and Rust core.\n- Cards on a wikitext and a Markdown board, with and without a link label, followed 15 renames in a row to hostile titles (]], |, quotes, \"\"\", %20, URL-like, backslash, #, !, a leading dash, Japanese).\n- Escape cancels a column rename, Enter adds a new column only once, and clicking Add column while renaming saves the name.\n- Touch hold-and-drag (emulated through CDP) moved a card. A long press left no stray ghost and did not open the note.\n- Titles of 120 Japanese characters and 349 Latin characters were saved, with the file name shortened.\n- Version history recorded a revision for each card move.\n- Opening Edit on a wikitext board and confirming without a change left the text identical.", "unseen": "- macOS WebKit and real phones: all runs were in Chromium.\n- Two windows, and edits to the files on disk while a board is open (the test bed does not deliver file events).\n- Switching the preview off and on again, and quitting in the middle of a save.\n- History 'Restore this version': I saw the list but did not press the button.\n- Trash and restore of a board, export of a board, and a pass with each of the 18 stable plugins. I did not repeat those that earlier rounds or known.md appear to cover."}, {"good": "Images written in column text shrink to fit the column (155 px in a 175.5 px column). The delete-column dialog reads well in dark theme: a clear question, Cancel, and a single red verb. Add card's highlighted suggestion and the input focus ring are visible in both themes. The board has no animations of its own (the popover appears at once), so there is no motion or reduced-motion problem. Keyboard focus stays on a card after Alt+Right out of a 30-card column. An empty column rename is discarded without changing the text. The New menu entry 'Board' creates a three-column board with the title ready to name. Seven 'Move to' entries plus 'Remove' fit in the menu without scrolling.", "unseen": "The native Tauri/WebKit window, real touch hardware, real screen readers and tiddly.app were not reached. Phone, 200 % zoom and touch sizes were left to the earlier rounds. All the named skill files exist, but apart from parts of break-ui/CATALOG.md and taste-skill references/interactions.md I did not read them; findings are judged by design/README.md and the project rules. Export, print and RTL layout were not looked at."}, {"good": "All numbers come from headless Chromium with the real shell and Rust core, unless noted.\nLeaks: after 30 open/close cycles of a 30-card board, DOM nodes went 336 -> 682 when open and back to 336 when closed. Window and document listener counts did not grow, and wiki change listeners did not grow (21 -> 20). Heap was 139.4 MB before, 143.5 MB after 5 cycles and 143.9 MB after 30.\nIdle: 0 bridge calls in 10 s with a board open.\nWrites: moving a card makes 1 tw_put_tiddler; adding a new card makes 2 (note and board).\nAdd card at scale: each keystroke took 2-4 ms with 100 and 1,000 notes and 7-8 ms with 10,000. It runs one title filter per render.\nparseBoard alone, in Node: 10,000 cards took 8 ms. A pathological 78 KB line of '|' after '[[' took 3.1 s. I did not report it, since it needs a contrived file and TiddlyWiki's own link pattern looks alike (not measured).\nMarkdown storage: three wikitext boards converted to .md files with the same columns and cards. A board made from the Board note type was saved as .md with its empty headings. A board with '<later>' in a heading was safely left as .tid.\nExport of ordinary boards kept headings, cards, nested notes and empty columns.\nWith Boards off, the board is a normal note. Editing a heading in the rich editor and turning Boards on again kept every card, on wikitext and Markdown boards. A board with a <$link> card opens as source text there.\nSecurity, from reading the code: card titles and column names are drawn as React text. The plugin has no message listener, network call, storage or logging of its own. Undo keeps up to 50 copies per board, in memory only.\nCost with Boards off: board.js is 564 KB of the 27 MB wiki page and is still downloaded. It carries its own React copy, as other React plugin packs appear to, so it is not specific to Boards.", "unseen": "Native Tauri/WebKit, tiddly.app, real touch devices and screen readers. PDF and Word export files (only Markdown output was produced), and the in-app document Preview, which I could not open. Start-up time cost of evaluating board.js. Speed with many cards on one board, which was already reported and dropped. The plugin approval gate against an imported override of a board module. Sync or two-window edits of one board."}, {"good": "New board starts with To do, Doing and Done, with the cursor in the title. A title that is already taken is refused with a clear message. The command palette offers 'New board'. A card's note lists the board under Backlinks. A trashed board appears in Trash with Restore. Opening the rich editor on a wikitext board and confirming with no change left the text byte for byte the same. A [[link]] bullet typed by hand in the editor became a card. Settings lists Boards under Plugins with a Preview badge, as the docs page says. With the preview off, the board reads as ordinary headings and links.", "unseen": "Restoring a trashed board from Trash was not clicked. No new passes at 390 px, touch, dark theme or full keyboard use: this round relied on earlier rounds for those and went to the All list, backlinks, command palette, editor, dashboard tile, trash and title clash. The Markdown board was not opened in the editor. The dashboard tile was written into the note text rather than added through the Add tile dialog. The docs book icon in Settings, the web app build, macOS WebKit and real phones were not tested."}, {"good": "- Dark theme: the column menu, the delete-column dialog (filled danger button with dark text, Cancel focused), the card focus ring and the drag tint all read clearly in the captures.\n- Escape in Add card returns focus to the button with a visible 2px ring.\n- Opening Add card, closing it and starting a rename move the header and first card by 0px. The Add card control changes height by only 1.4px (25.6 to 27).\n- Rename selects the whole column name.\n- The lifted card has the same size, font, line height and colours as the card in place.\n- New > Board has an icon and wording that match the other New menu rows, and creates three columns with the title ready to edit.\n- The card menu has no open or close animation, which suits a frequent control.", "unseen": "- The native Tauri/WebKit app, real touch hardware, screen readers, and phone widths (earlier rounds covered those widths).\n- Drag auto-scroll near the edges, which I only read in code.\n- prefers-reduced-motion was not emulated.\n- The drop-line and menu fixes were not applied or run.\n- Design skills: I read break-ui/SKILL.md, the start of emil-design-eng/SKILL.md and the first 80 lines of review-animations/STANDARDS.md. I did not open frontend-design, taste-skill (and its subskills and references), review-animations/SKILL.md, CATALOG.md, fix-layout-shift or mobile-native, and judged by the project rules instead. I saw no sign that any of them is missing, but did not check each file."}, {"good": "These held in the runs. Add card with 20 hostile titles (300 characters, CJK, Hebrew, emoji, quotes, brackets, pipes, slashes, a system-like title): 19 had a note file on disk and all 20 cards survived a reload. The one exception was the title '__proto__', which was never written to disk; I did not list it as a finding because it is contrived. Undo after 'Create' kept the new note when another Markdown or wikitext board linked to it. Cards followed 22 chained renames to hostile titles on a wikitext and a Markdown board. Convert to Zettel, Mark done, and Move to trash followed by Restore left the board text unchanged. Version history restore kept the tag and the board redrew. Escape cancelled both a column rename and Add column. Rapid repeated Alt+Arrow moves lost and doubled no card. The source editor showed the board text exactly, and one rich-editor round trip of a simple board kept its cards. Markdown storage converted a simple board to .md, and it reloaded with the same cards.", "unseen": "Not reached: two windows and note windows (the harness stubs Tauri events, so sync between windows cannot be tested faithfully), changes made on disk while a board is open, real touch devices, macOS WebKit, and the web build. Export and Preview of a standalone board, PDF, drawings, outline, reminders and calendar were not run again against boards in this round. Search was not exercised. A quit in the middle was tried only once, as a reload right after Add card. The app asked before leaving, the harness accepted, and the card note was saved but the board line was not. This is general save timing, so I did not list it."}, {"good": "Measured, no problem found:\n- Leaks: after 31 open and close cycles (card menu open while closing), wiki change listeners stayed at 20, window and document listeners were identical, and the DOM stayed at 336 nodes. The heap went from 141.9 to 144.6 MB.\n- Idle: no bridge calls in 8 s with a board open.\n- Writes: one tw_put_tiddler for a card move, two for Add card with a new note.\n- Add card keystrokes: 9 to 15 ms with 100 and 1,000 notes. The title filter runs once per keystroke or arrow key, about 1 ms at 1,000 notes.\n- Parsing: 10,000 cards in 9 ms. A rename with 1,000 closed boards of 30 cards took 14 ms.\n- Two contrived slow cases, not reported as findings: 10,000 sub-items under one card take 490 ms to parse. One card line of '[[' plus 60,000 '|' makes each rename take about 1 s, but TiddlyWiki's own renderer takes as long on that line.\n- Security: card titles and card notes render as React text. From code, the plugin has no message listeners, network calls or logging, and its only storage is in-memory undo steps and the board note.\n- Export: a wikitext board exported to Markdown and Word without error, and the PDF export of one returned a file. The Markdown export kept headings, lists, sub-items and text; the '{.tc-tiddlylink}' attributes on links are already covered by planned export work.\n- With Markdown storage on, a new board with two cards was saved as a plain .md file with '# To do' and '- [..](<#..>)' lines.", "unseen": "- Add card timing with 10,000 notes: the wiki did not load within the harness's 30 s limit.\n- macOS/WebKit and real phones: all runs were Chromium on Linux.\n- The PDF and Word outputs were not opened.\n- Export of a Markdown-typed board after a reload.\n- A Markdown export with the Boards preview off, and the tiddly.app web build.\n- Cost at app start was judged from file sizes, not from a timed boot with the preview on and off."}], "fixes": [{"branch": "claude/kanban-board-recursion", "group": "board-recursion", "pr": 815, "state": "merged"}, {"branch": "claude/kanban-board-parser", "group": "board-parser", "pr": 816, "state": "merged"}, {"branch": "claude/kanban-calendar-rename-links", "group": "calendar-rename-links", "pr": 913, "state": "draft PR", "pictures": "results/kanban/html/913-calendar-rename.html"}, {"branch": "claude/kanban-board-embed", "group": "board-embed", "pr": 923, "state": "merged", "pictures": "results/kanban/html/923-board-embed.html"}, {"branch": "claude/kanban-markdown-boards", "group": "markdown-boards", "pr": 934, "state": "draft PR", "pictures": "results/kanban/html/934-markdown-boards.html"}, {"branch": "claude/kanban-board-interaction", "group": "board-interaction", "pr": 938, "state": "draft PR", "pictures": "results/kanban/html/938-board-interaction.html"}, {"branch": "claude/kanban-board-controls", "group": "board-controls", "pr": 940, "state": "draft PR", "pictures": "results/kanban/html/940-board-controls.html"}, {"branch": "claude/kanban-hide-board-tag", "group": "hide-board-tag", "pr": 962, "state": "draft PR", "pictures": "results/kanban/html/962-hide-board-tag.html"}, {"branch": "claude/kanban-missing-note-hint", "group": "missing-note-hint", "pr": 969, "state": "draft PR", "pictures": "results/kanban/html/969-missing-note.html"}, {"branch": "claude/kanban-board-add-card", "group": "board-add-card", "pr": 1030, "state": "draft PR", "pictures": "results/kanban/html/1030-board-add-card.html"}, {"branch": "claude/kanban-graph-card-links", "group": "graph-card-links", "pr": 1083, "state": "draft PR", "pictures": "results/kanban/html/1083-graph-links.html"}, {"branch": "claude/kanban-board-style", "group": "board-style", "pr": 1086, "state": "draft PR", "pictures": "results/kanban/html/1086-board-text-size.html"}]}
+{
+ "id": "kanban",
+ "stopped": "early, at the coordinator's request",
+ "summaries": [
+  "Boards is not ready for a release yet: a board that shows itself, or two that show each other, crashes the renderer about a second after opening (repeated in Chromium; WebKit not tested). Next in line are a trashed card note that reads \"No note yet\" and can be replaced by an empty duplicate, a Markdown card move that leaves the card's second paragraph behind, Ctrl+Z doing nothing after a drag, and very small text and touch targets. The rest are small parser, Add card, menu and docs fixes; in what I repeated, the text left the board only through Remove from board or Delete column.",
+  "Boards is not ready for release yet: I found no crash and no lost card text, but embedding a board breaks Preview and Export of the host note, and a missing or wrong embed target gets written into. With Markdown in play, board text fills with backslashes and the graph drops cards or draws a wrong line. The rest are smaller input, layout and app-fit faults; all of this comes on top of the findings you already had, and nothing was tried with a real input method, on WebKit or on a phone.",
+  "Boards is not ready for a release yet, mainly because of problems already on the list, such as the crash when a board shows itself and the cases where hand-written text is lost or misplaced. Of the new findings the worst is that editing a Markdown board (or an ordinary Markdown note) in the editor breaks links to titles with parentheses, so cards say 'No note yet' and stop following renames. The rest are small, separate fixes; all was repeated in Chromium or settled in code, so WebKit, real touch and screen readers are untested.",
+  "Boards is not ready for a release yet: the earlier list still holds a crash (a board that shows itself) and several ways a board loses or misreads hand-written text, which I took as given and did not repeat. This pass confirmed no new high-severity problem; what it adds is a Markdown list-parsing gap, blank lines that pile up in the board note, two drag feedback and keyboard bugs, and a few smaller display issues. Everything was checked in headless Chromium or on the board functions only, so macOS WebKit, real touch and screen readers are untested."
+ ],
+ "real": [
+  {
+   "title": "A board that shows itself, or two boards that show each other, crash the app",
+   "kind": "crash",
+   "severity": "high",
+   "problem": "<$tiddly-board/> in a board's own text, or two boards that embed each other, recurse without a guard. The renderer dies as soon as the note opens. An imported note can carry this.",
+   "proof": "Run in the app for both cases: TranscludeRecursionError, then the page 'crash' event after 0.8 s.",
+   "where": "src/wiki/plugins/tiddly-board/index.tsx render() and renderText",
+   "fix": "In render(), walk parentWidget. If an ancestor is a BoardWidget for the same title, show 'This board is already shown above.' instead of mounting React. Add tests for the self and the two-board case.",
+   "group": "board-recursion",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "A card for a trashed note says 'No note yet', and Add card creates an empty duplicate of it",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The board ignores $:/TiddlyTrash. The card looks as if the note never existed. Add card offers 'Create X' for a trashed title, and after Restore the card points at the empty note while the real text is in 'X (from trash)'.",
+   "proof": "App: trashed Gamma through More > Move to trash; the card read 'No note yet'. Remove, then Add card 'Gamma' offered only 'Create \u201cGamma\u201d' and made an empty Gamma. Restore gave Gamma='' and 'Gamma (from trash)'='g'.",
+   "where": "src/wiki/plugins/tiddly-board/board.tsx add() and cardContent",
+   "fix": "Read the titles in $:/TiddlyTrash and watch that tiddler. Show 'In Trash' on such a card. In add(), refuse with '\u201cX\u201d is in Trash. Restore it first.' instead of creating a note.",
+   "group": "board-trash",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/ux-1-trashed-card.png",
+   "alternative": "Keep creation possible but label the option 'Create \u201cX\u201d (an older one is in Trash)'."
+  },
+  {
+   "title": "Moving a card in a Markdown board leaves its second paragraph behind",
+   "kind": "markdown",
+   "severity": "medium",
+   "problem": "A Markdown card ends at the first blank line, so an indented paragraph that belongs to the list item stays in the old column as loose text.",
+   "proof": "Ran moveCard from board-core on '- [[Alpha]]\\n\\n  Alpha needs the blue folder.': Alpha moved to Done and the paragraph stayed under To do.",
+   "where": "src/wiki/plugins/tiddly-board/board-core.ts parseBoard, the card.end rule",
+   "fix": "For Markdown, extend card.end over blank lines when the next non-blank line is indented.",
+   "group": "board-parser",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-loose-after.png"
+  },
+  {
+   "title": "An unclosed code block in a column swallows new cards and columns",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "Add card and Add column append inside the open fence. Nothing appears, but the note is created and each retry adds another hidden line.",
+   "proof": "Ran addCard and addColumn on '! Notes\\n```\\npasted log'. Both lines landed inside the fence.",
+   "where": "src/wiki/plugins/tiddly-board/board-core.ts insertCard and addColumn",
+   "fix": "If the insert point is inside an open fence, write the closing fence first.",
+   "group": "board-parser",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-open-fence.png"
+  },
+  {
+   "title": "'##' inside a ~~~ or indented code block becomes a column",
+   "kind": "markdown",
+   "severity": "low",
+   "problem": "Only a ``` at the start of a line counts as a fence. A heading inside other fences becomes a column, and moving it would split the code block.",
+   "proof": "parseBoard on a ~~~ block gave columns To do, 'a shell comment' (with the card), Done. An indented ``` block gave a column 'c'.",
+   "where": "src/wiki/plugins/tiddly-board/board-core.ts parseBoard",
+   "fix": "For Markdown, match /^ {0,3}(```|~~~)/ and close only on the same marker. Leave the wikitext rule as it is.",
+   "group": "board-parser",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-tilde.png"
+  },
+  {
+   "title": "Headings and links inside an HTML comment show as columns and cards",
+   "kind": "markdown",
+   "severity": "low",
+   "problem": "Commented-out text becomes a real column, which also takes the cards that follow the comment. Moves then write into or across the comment.",
+   "proof": "parseBoard: 'Old ideas' column with Alpha and Beta; 'To do' shows '<!--' and has no cards.",
+   "where": "src/wiki/plugins/tiddly-board/board-core.ts parseBoard",
+   "fix": "Track <!-- and --> like inCode and parse no headings or links between them.",
+   "group": "board-parser",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-comment-before.png"
+  },
+  {
+   "title": "'Move left' on a hand-written board with two heading levels makes a column disappear",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "If a deeper heading comes first and a higher one is moved before it, the deeper one no longer counts as a column and turns into plain text.",
+   "proof": "moveColumn on '!! Backlog ... ! Sprint ...' gave a board with the single column Sprint.",
+   "where": "src/wiki/plugins/tiddly-board/board-core.ts moveColumn",
+   "fix": "In moveColumn, give every column heading the same marker level before joining the sections.",
+   "group": "board-parser",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-levels-after.png"
+  },
+  {
+   "title": "Markdown cards for titles with %20 or &amp; link to a different note",
+   "kind": "markdown",
+   "severity": "low",
+   "problem": "The link destination is not escaped for % and &, so TiddlyWiki reads another title. Backlinks, the graph and the view with Boards off point at the wrong note.",
+   "proof": "App: added card 'a%20b' on a Markdown board; getTiddlerLinks gave ['a b'] and backlinks of 'a%20b' were empty.",
+   "where": "src/wiki/plugins/tiddly-board/board-core.ts MARKDOWN_SYNTAX writeLink and readLink",
+   "fix": "Write % as %25 and & as \\& in the destination, decode them in readLink, and test with TiddlyWiki's parser.",
+   "group": "board-parser",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-1-markdown-card-link.png"
+  },
+  {
+   "title": "Ctrl+Z / Cmd+Z does nothing right after dragging a card",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "After a mouse drop, focus is on BODY, outside the board's key handler. The docs promise the shortcut.",
+   "proof": "App: dragged a card to Doing, activeElement was BODY, Ctrl+Z left the text unchanged. Not tested on macOS.",
+   "where": "src/wiki/plugins/tiddly-board/kanban.tsx move / useCardDrag drop path; board.tsx onKeyDown",
+   "fix": "In the drag drop path set refocus.current = id before move(), as the keyboard path does.",
+   "group": "board-interaction",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-1-drag-then-ctrlz.png"
+  },
+  {
+   "title": "Delete column does not say that the text written under its cards is deleted",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The dialog says the cards leave the board and the notes stay. The text after each link and the nested lines are deleted too, and Undo is gone after a reload. Remove from board drops the same lines; it has Undo, so it needs no question.",
+   "proof": "Ran removeCard: the card line and its nested lines were gone. App: the Delete column dialog read only 'Its cards leave the board. The notes stay in your wiki.' while a card had hand-written text.",
+   "where": "src/wiki/plugins/tiddly-board/board.tsx askToDelete; web/docs/reference/plugins/tiddly-board.md",
+   "fix": "Add 'Text written under its cards is deleted.' when any card has a note, and say in the docs that Remove from board also removes that text.",
+   "group": "board-interaction",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-delete-column-dialog.png"
+  },
+  {
+   "title": "Two columns with the same name give identical 'Move to' entries",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Add column and Rename accept an existing name. The card menu then shows the same entry twice, with a duplicate React key.",
+   "proof": "App: with two 'Done' columns the menu read Move to Done, Move to Done, Remove from board.",
+   "where": "src/wiki/plugins/tiddly-board/board.tsx nameColumn and Menu",
+   "fix": "Refuse a name that another column has and say why. Key menu items by column key for hand-written boards.",
+   "group": "board-interaction",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/ux-1-twin-columns.png"
+  },
+  {
+   "title": "Card and column menus ignore arrow keys, and Delete column looks like Rename",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The menus are Popovers of buttons, not menus. Arrow keys do nothing and the destructive entry has no separator or colour, although the kit has DropdownMenu.",
+   "proof": "App: ArrowDown in the card menu left focus on 'Move to Doing'. Screenshot of the column menu.",
+   "where": "src/wiki/plugins/tiddly-board/board.tsx Menu",
+   "fix": "Build Menu from components/ui/dropdown-menu, with a separator and text-destructive on the last destructive entry.",
+   "group": "board-interaction",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/design-1-colmenu.png"
+  },
+  {
+   "title": "Enter in Add card adds an existing note that only contains the typed text",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The first suggestion is preselected even when it is a substring match, so typing a new title such as 'Paint' adds 'Buy paint'. If that note is already on the board, 'Paint' cannot be created with Enter at all.",
+   "proof": "App: with note 'Buy paint', typing 'Paint' highlighted 'Buy paint' above 'Create \u201cPaint\u201d'. With it on the board, Enter only showed 'is already on this board'.",
+   "where": "src/wiki/plugins/tiddly-board/add-card.tsx active index",
+   "fix": "Preselect a note only if its title starts with the typed text; otherwise preselect the Create row.",
+   "group": "board-add-card",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/design-1-enter-before.png"
+  },
+  {
+   "title": "Add card suggests notes that are already on the board",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Cards already on the board take suggestion places and can only produce an error. An exact title with no note yet is offered as 'Create' and then refused.",
+   "proof": "App screenshots: 'Plain note' and 'Markdown note' offered while on the board; 'Create \u201cBuy paint\u201d' above 'already on this board'.",
+   "where": "src/wiki/plugins/tiddly-board/add-card.tsx findOptions",
+   "fix": "Pass the board's card titles to AddCard, filter them out before slicing, offer no Create for them, and keep the message for an exact match.",
+   "group": "board-add-card",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-1-addcard.png"
+  },
+  {
+   "title": "The Add card placeholder is cut off in the middle of a word",
+   "kind": "design",
+   "severity": "low",
+   "problem": "On a three-column board at 1280x800 the field reads 'Find a note or type a new ti'.",
+   "proof": "Repeated in the app at 1280x800; screenshot opened.",
+   "where": "src/wiki/plugins/tiddly-board/add-card.tsx placeholder",
+   "fix": "Use 'Find or create a note'.",
+   "group": "board-add-card",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-1-placeholder-cut.png"
+  },
+  {
+   "title": "Board text is about 10 px",
+   "kind": "design",
+   "severity": "medium",
+   "problem": "Card titles, column names, counts and buttons use text-xs, which is 10.125 px in the wiki (root 13.5 px). The design tokens use 12 to 13 px for meta and small text.",
+   "proof": "Measured in the app: card title and h3 10.125px, root 13.5px.",
+   "where": "src/wiki/plugins/tiddly-board/kanban.tsx, board.tsx, add-card.tsx",
+   "fix": "Use text-sm for titles and column names and 12px for card notes and counts.",
+   "group": "board-style",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-1-kitchen.png"
+  },
+  {
+   "title": "On touch screens Add card, Undo and menu rows are about 26 px high",
+   "kind": "design",
+   "severity": "low",
+   "problem": "The py-1 and py-1.5 overrides defeat the Button's --control-h padding, which is 44 px on coarse pointers. The icon buttons are 44 px.",
+   "proof": "Reviewer's touch run measured Add card 162x26 and Undo 59x26; I settled it in button.tsx and design/tokens.css and opened the screenshot. Menu rows use the same override (not measured on touch).",
+   "where": "src/wiki/plugins/tiddly-board/board.tsx Menu, Undo, Add column; add-card.tsx Add card",
+   "fix": "Drop the py overrides or add pointer-coarse:min-h-(--control-h).",
+   "group": "board-style",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-1-touch.png"
+  },
+  {
+   "title": "A bullet list written in a column loses its bullets",
+   "kind": "markdown",
+   "severity": "low",
+   "problem": "Board text renders lists with no markers or indent, although the same list in an ordinary note has them.",
+   "proof": "App: ul in the board had list-style none and padding 0; ul in a plain note had disc and 20.25px.",
+   "where": "src/wiki/plugins/tiddly-board/board.tsx BoardText",
+   "fix": "Add [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4 to the BoardText class.",
+   "group": "board-style",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-1-text.png"
+  },
+  {
+   "title": "Text after a card's link shows as raw markup",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Card notes print ''bold'', [[links]] and Markdown links literally.",
+   "proof": "App screenshot: by ''Friday'' with [[Beta|Beta]] and [site](https://x.invalid).",
+   "where": "src/wiki/plugins/tiddly-board/board.tsx cardContent",
+   "fix": "Pass card.note through a plain-text snippet function (the shared toPlainSnippet once known item 11 moves it to plugins/lib).",
+   "group": "board-style",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-card-markup.png"
+  },
+  {
+   "title": "Every board shows the internal tag $:/tags/Board under its title",
+   "kind": "design",
+   "severity": "low",
+   "problem": "The note header prints the system tag, while the Info panel says 'No tags'. A user reads it as code they did not type.",
+   "proof": "App: the tags wrapper text was '$:/tags/Board'; screenshots opened.",
+   "where": "note header tag row (.tc-tags-wrapper); src/wiki/template-src/layout/tiddlers/app.css",
+   "fix": "Hide this tag pill in the note header with a CSS rule.",
+   "group": "board-style",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/ux-1-system-tag.png",
+   "alternative": "Show it as 'Board', as the edit view does."
+  },
+  {
+   "title": "The Boards help page does not say how to make a board or edit its text",
+   "kind": "docs",
+   "severity": "low",
+   "problem": "The page starts at 'Click a card'. It does not mention New > Board, the column and card menus, or that board text is edited through the note's edit command.",
+   "proof": "Read web/docs/reference/plugins/tiddly-board.md; the New > Board note type is in tiddlers/note-type-board.tid.",
+   "where": "web/docs/reference/plugins/tiddly-board.md 'Use a board'",
+   "fix": "Add bullets for New > Board, the column and card '...' menus, and editing the board text from the note's menu.",
+   "group": "board-docs",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "A note that embeds a board cannot be previewed or exported",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The board widget creates its container with the page's document, not the widget's. Any render of the host note into TiddlyWiki's fake DOM throws, so live Preview and Export show 'Cannot set property parentNode of #<Node> which has only a getter' and make nothing. The embed form is the one the docs give. The known item about fake-DOM crashes names the cite, outline and drawing widgets, not Boards.",
+   "proof": "Repeated: $tw.wiki.renderText of <$tiddly-board tiddler='Sprint'/> and renderTiddler of the host note both throw that error. Screenshots of the Export dialog and the live preview show it.",
+   "where": "src/wiki/plugins/tiddly-board/index.tsx:22-34",
+   "fix": "Use this.document.createElement. When this.document !== document, do not mount React; append the board title or the board's plain text. Test that renderText of an embedding note does not throw.",
+   "group": "board-widget-render",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-2-export-embed.png"
+  },
+  {
+   "title": "Text on a board never updates while the board is open",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "Intro and column text are rendered once into a separate widget tree that is never refreshed. Transclusions and counts stay stale, and reveal buttons do nothing until the board's own text changes or it is reopened.",
+   "proof": "Repeated: after changing the transcluded note Info from OLD to NEW and selecting 'Show more', the board still read 'Intro: OLD Show more', although $:/temp/x was 'yes'.",
+   "where": "src/wiki/plugins/tiddly-board/board.tsx:75-91, index.tsx:42-47",
+   "fix": "In renderText, add a wiki change listener that calls widget.refresh(changes), and remove it in the returned cleanup.",
+   "group": "board-widget-render",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-2-stale-text.png"
+  },
+  {
+   "title": "An embedded board with a missing or non-text target looks empty and writes into it",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "After a board is renamed, or with a mistyped title, the embed shows only Undo and Add column with no explanation. Add column then creates a stray note under the old name with no Board tag. If the target is a drawing, the heading is appended to its JSON and the drawing shows as empty.",
+   "proof": "Repeated: after renameTiddler('Sprint','Sprint 12') the embed read 'Undo / Add column'; adding 'Blocked' created a note 'Sprint' with text '! Blocked'. Adding a column to an embed of Sketch left its JSON ending in '\\n\\n! Oops\\n'.",
+   "where": "src/wiki/plugins/tiddly-board/board.tsx (BoardView), relinker.ts:14-20",
+   "fix": "In BoardView, if the target does not exist, show 'There is no note called <title>'; if its type is not wikitext or Markdown, show 'This note is not a board'. Render no edit controls in either case.",
+   "alternative": "Also have relinker.ts rewrite <$tiddly-board tiddler=\"old\"> in other notes, so embeds follow a rename.",
+   "group": "board-embed-target",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-2-embed-after-rename.png"
+  },
+  {
+   "title": "Markdown boards show backslashes in column names and card text",
+   "kind": "markdown",
+   "severity": "medium",
+   "problem": "Markdown storage escapes characters such as _ [ ] *. The board shows column names, card notes and nested lines without undoing the escapes, so after a reload 'To_do' reads 'To\\_do'.",
+   "proof": "Repeated with Markdown storage on: moved a card, reloaded. The board read 'To\\_do', 'Ideas \\[2026\\]', 'ask\\_sam (v2) \\*soon\\*', 'file\\_name.txt'.",
+   "where": "src/wiki/plugins/tiddly-board/board-core.ts (parseBoard: column name, card note, nested lines)",
+   "fix": "For Markdown sources, pass these through unescapeMarkdown, and escape names with escapeMarkdown in addColumn and renameColumn.",
+   "group": "board-markdown-text",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-2-md-storage-after.png"
+  },
+  {
+   "title": "A card for a title with | keeps the whole board out of Markdown",
+   "kind": "markdown",
+   "severity": "low",
+   "problem": "Such a card is written as a <$link> widget. Markdown storage refuses any text with a widget, so the whole board, including all other cards and text, stays in wikitext.",
+   "proof": "Repeated: after adding 'Report | Q3' the board stayed Pipe .tid with '* <$link to=\"Report | Q3\"/>', while a control board with 'Paint' was saved as Ctl.md.",
+   "where": "src/wiki/plugins/tiddly-board/board-core.ts (WIKITEXT_SYNTAX.writeLink)",
+   "fix": "For a title with | and no ]], write a labelled link [[Report - Q3|Report | Q3]]. Test it through markdownStorageFields.",
+   "group": "board-markdown-text",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": ""
+  },
+  {
+   "title": "The graph drops or misdirects links from Markdown boards and to bracketed titles",
+   "kind": "markdown",
+   "severity": "medium",
+   "problem": "Rust link extraction reads only [[...]] and #hashtags. A Markdown card (<#Wall tiles>) counts as hashtag 'Wall', so the graph links to the wrong note and misses the right one. A card written as <$link to=\"Beta [v2]\"/> has no edge either. The docs say the graph includes cards. This also affects ordinary Markdown note links.",
+   "proof": "Repeated with graph_node_detail: the Markdown board's outgoing was ['Wall'] only, a note not on it; 'Wall tiles' had no backlinks. The wikitext board's outgoing was ['Alpha'] without 'Beta [v2]'.",
+   "where": "src-tauri/src/graph.rs:512-580; second copy of extract_bracket_links in rag.rs",
+   "fix": "Also read ](<#Title>), ](#percent-encoded) and <$link to=...> targets, undo escapes, and remove the Markdown link spans before hashtag extraction. Add Rust tests.",
+   "group": "graph-card-links",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "shots/tech-2-graph-markdown.png"
+  },
+  {
+   "title": "Renaming a calendar event leaves its card saying 'No note yet'",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The calendar saves the event under the new title and deletes the old one without relinking. Cards, and ordinary links, still point at the old title. The Boards docs say cards follow a title change made in Tiddly.",
+   "proof": "Settled in code: handleSubmit calls saveTiddler then deleteTiddler with no relinkTiddler. The finder's screenshot shows the card 'Dentist' with 'No note yet' after the rename.",
+   "where": "src/wiki/plugins/tiddly-calendar/calendar.tsx:609-610",
+   "fix": "Call wiki.relinkTiddler(editingTitle, title, {dontRenameInTags: true, dontRenameInLists: true}) as title-editor.tsx:167 does.",
+   "group": "calendar-rename-links",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-2-calendar-rename.png"
+  },
+  {
+   "title": "A card added to a long column is out of view",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The list does not scroll to the new card and nothing announces the add. Only the count in the header changes, so the user may think it failed and type it again.",
+   "proof": "Repeated at 1280x800 with 30 cards: after Enter the new card's top was y=1768, the list ended at y=721 and scrollTop was 0.",
+   "where": "src/wiki/plugins/tiddly-board/board.tsx (add)",
+   "fix": "After edit(), in requestAnimationFrame, scroll the new card into view with block 'nearest', and announce it in a role=status line.",
+   "group": "board-add-card",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-2-added-card-hidden.png"
+  },
+  {
+   "title": "Arrow keys in Add card move the highlight out of sight",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The suggestion list does not scroll with the active option. With long titles, Enter can create or add something the user cannot see.",
+   "proof": "Repeated with six long titles in a three-column board: after six Down presses the active 'Create \"quarterly\"' was 283px down a 162px list with scrollTop 0.",
+   "where": "src/wiki/plugins/tiddly-board/add-card.tsx",
+   "fix": "Add an effect on the active index that calls scrollIntoView({block:'nearest'}) on the active option.",
+   "group": "board-add-card",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-2-option-offscreen.png"
+  },
+  {
+   "title": "Add card suggestions do not follow the mouse",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Pointing at a suggestion gives no feedback, and the highlight stays on the first row, which is what Enter adds.",
+   "proof": "Repeated: hovering the third option left its background transparent and the first one aria-selected=true.",
+   "where": "src/wiki/plugins/tiddly-board/add-card.tsx (role=option)",
+   "fix": "Add onPointerMove={() => setActive(index)}.",
+   "group": "board-add-card",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-2-option-hover.png"
+  },
+  {
+   "title": "The Enter that accepts an input-method conversion saves a half-typed column name",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The column name field does not check isComposing, so for Japanese or Chinese input Enter commits early and Escape closes the field. Add card checks it for Enter.",
+   "proof": "Repeated with a synthetic keydown (isComposing=true): the field closed and '! \u306b\u307b' was written. Not tried with a real input method or WebKit.",
+   "where": "src/wiki/plugins/tiddly-board/board.tsx:134-137; add-card.tsx Escape branch",
+   "fix": "Return early in both onKeyDown handlers when event.nativeEvent.isComposing or keyCode is 229.",
+   "group": "board-column-controls",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-2-ime-enter.png"
+  },
+  {
+   "title": "A default three-column board overflows at 1280px and Add column scrolls the first column away",
+   "kind": "design",
+   "severity": "low",
+   "problem": "With both sidebars open, the row is wider than the board. Using Add column scrolls it, cuts off 'To do', and it stays cut off after Escape.",
+   "proof": "Repeated: clientWidth 660, scrollWidth 722; after Add column then Escape, scrollLeft was 60.",
+   "where": "src/wiki/plugins/tiddly-board/board.tsx (Add column wrapper), kanban.tsx (column min width)",
+   "fix": "Give the Add column wrapper w-48 only while typing a name, and reduce the column min width from min-w-52 to min-w-48.",
+   "group": "board-column-controls",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-2-addcolumn.png"
+  },
+  {
+   "title": "Every new board lands in the Inbox as unsorted",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "Dashboards and canvases are left out of the Inbox, boards are not. Each new board raises the count and shows as '! To do ! Doing ! Done'. The known Inbox item about app-made notes does not list boards.",
+   "proof": "Settled in code (isInboxCandidate excludes agent task, canvas, dashboard and reference tags only) and checked that a new board has only the Board tag. The screenshot shows 'Garden plan' in the Inbox.",
+   "where": "src/wiki/plugins/tiddly-inbox/inbox-core.ts:44",
+   "fix": "Add BOARD_TAG to the excluded tags.",
+   "group": "board-app-fit",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/ux-2-inbox-board.png"
+  },
+  {
+   "title": "By keyboard, a new board takes 45 Tabs to reach 'Add card'",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "After Enter on the title, focus drops to the page body because a board has no text editor, so Tab walks the rest of the app first.",
+   "proof": "Repeated with GettingStarted open: New, Board, type 'Trip', Enter; focus was on BODY and the 45th Tab reached 'Add card'.",
+   "where": "src/wiki/plugins/tiddly-editor/title-editor.tsx:178",
+   "fix": "When there is no body editor, focus the first button in the note body instead of only blurring the title.",
+   "group": "board-app-fit",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": ""
+  },
+  {
+   "title": "Opening a 'No note yet' card shows 'Missing tiddler'",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Boards make opening a note that does not exist a normal step, and the app answers with TiddlyWiki wording: 'Missing tiddler \"Order wood\" - click edit to create'. The house rule is never to say tiddler. The string is shared by every missing link.",
+   "proof": "Opened the finder's screenshot, which shows that text after clicking the card. The string is the core language tiddler; not clicked again by me.",
+   "where": "core $:/language/MissingTiddler/Hint; override in src/wiki/template/tiddlers",
+   "fix": "Override the hint with 'No note called <title> yet' and an edit button.",
+   "group": "board-app-fit",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/ux-2-missing-note.png"
+  },
+  {
+   "title": "After a Markdown board is edited in the editor, cards for titles with ( ) say 'No note yet' and stop following renames",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "On Confirm the editor rewrites the card link as [Meeting (Mon)](#Meeting%20\\(Mon\\)). The board's link pattern stops at the first ')', so the card shows 'Meeting \\(Mon\\' and 'No note yet'. Renaming the note leaves the link on the old title. TiddlyWiki itself still reads the link correctly. The same pattern in the editor's relinker means ordinary Markdown notes miss the rename too (settled in code). Markdown boards occur in Markdown, Obsidian and Logseq wikis. A wikitext board stays wikitext after an edit and is not affected.",
+   "proof": "Text/x-markdown board with [Meeting (Mon)](<#Meeting (Mon)>): More > Edit this tiddler, added ' now' to a heading, confirmed. Stored link became (#Meeting%20\\(Mon\\)), card title 'Meeting \\(Mon\\'. getTiddlerLinks still gave 'Meeting (Mon)'. renameTiddler to 'Standup' left the board text unchanged.",
+   "where": "src/wiki/plugins/tiddly-board/board-core.ts:107-115; src/wiki/plugins/tiddly-editor/link-relinker.ts:57",
+   "fix": "Let the #destination accept backslash escapes and one level of balanced parentheses, '#((?:\\\\.|\\([^()\\s]*\\)|[^()\\s\\\\])*)', and unescape before decoding. Use the same pattern in MARKDOWN_PARTS. Add parseBoard and relink tests.",
+   "group": "markdown-link-parens",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-3-md-paren-after.png"
+  },
+  {
+   "title": "When a note is listed twice on a board, keyboard moves switch to the other card",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "Card keys are numbered by order, and focus returns to the key from before the move. After Alt+Arrow the focus can sit on the other copy, so the next Alt+Arrow moves that one and the two lines trade columns. Only hand-written boards can hold duplicates. No text is lost.",
+   "proof": "Board with '* [[Report]] draft for Ann' in To do and '* [[Report]] sent copy' in Done. Focused 'sent copy', Alt+Left: focus was on 'draft for Ann'. Alt+Right: the two lines ended in each other's columns.",
+   "where": "src/wiki/plugins/tiddly-board/kanban.tsx:185; board-core.ts:122-135 (keyMaker)",
+   "fix": "After a move, refocus the key the card has in its new place (count the same-titled cards before the drop position).",
+   "group": "board-card-moves",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-3-twice-listed-wrong-card.png"
+  },
+  {
+   "title": "A small slip on a card's '...' button drags the card and the menu does not open",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "A drag starts after 5 px from anywhere on the card, the 24 px menu button included, and the click that follows is swallowed.",
+   "proof": "Pressed on the card's '...' button, moved 6 px, released: no menu opened.",
+   "where": "src/wiki/plugins/tiddly-board/card-drag.ts:88",
+   "fix": "Return early for buttons and links too: target.closest('input, textarea, select, button, a').",
+   "group": "board-card-moves",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "Moving a card from its menu, removing it and Undo are not announced to screen readers",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Only drag and Alt+Arrow set the board's role=status line. Menu moves, Remove from board, Delete column and Undo call edit() directly and say nothing. (Two reports merged.)",
+   "proof": "The status text was empty after 'Move to Done' from the menu and after Undo. The other two paths were read in code. No screen reader was run.",
+   "where": "src/wiki/plugins/tiddly-board/board.tsx:232-239; kanban.tsx:131-138",
+   "fix": "Let BoardView set a status message, for example 'Buy paint moved to Done', 'Buy paint removed from the board', 'Change undone'.",
+   "group": "board-card-moves",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "Add card does not find a note whose title has a full-width or double space, and creates a look-alike",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "The typed text has its whitespace collapsed to single ASCII spaces but titles do not, so the existing note never matches and only Create is offered. This gives a second, empty note.",
+   "proof": "With notes '\u6771\u4eac\u3000\u30e1\u30e2' and 'two  spaces' present, typing either exact title offered only 'Create \u201c\u6771\u4eac \u30e1\u30e2\u201d' and 'Create \u201ctwo spaces\u201d'.",
+   "where": "src/wiki/plugins/tiddly-board/add-card.tsx:27-44",
+   "fix": "Normalise both sides the same way (replace whitespace runs with one space, trim, lower-case) for match, rank and the 'taken' check, and keep the real title for the card.",
+   "group": "board-add-card-match",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-3-ideographic-space.png"
+  },
+  {
+   "title": "A long code line in a column's text runs across the next columns, behind their cards",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Column text has no overflow handling, so a pre block (or a wide SVG) spills out of its column.",
+   "proof": "Fenced block in the first column: the pre was 155 px wide with scrollWidth 425 and overflow-x visible. The screenshot shows the line behind two cards.",
+   "where": "src/wiki/plugins/tiddly-board/board.tsx:92",
+   "fix": "Add 'overflow-x-auto [&_pre]:overflow-x-auto [&_svg]:max-w-full' to the BoardText div.",
+   "group": "board-text-style",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-3-column-code.png"
+  },
+  {
+   "title": "Text written on a board is faded and its links are not underlined",
+   "kind": "design",
+   "severity": "low",
+   "problem": "The board intro, column text and card notes use the muted colour, which design/README rule 3 reserves for labels, dates and meta. Links inside have no underline and differ little from the text around them.",
+   "proof": "Computed styles: text rgb(101,98,122), links rgb(81,66,113) with text-decoration none. Checked design/README.md lines 30 and 44.",
+   "where": "src/wiki/plugins/tiddly-board/board.tsx:92 and :129",
+   "fix": "Use text-foreground on the BoardText div and the card.note paragraph and add '[&_a]:underline'. Keep muted for 'No note yet' and 'Board'.",
+   "group": "board-text-style",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-3-muted-board-text.png"
+  },
+  {
+   "title": "A column name typed with <..> or <<..>> changes or swallows text in export",
+   "kind": "markdown",
+   "severity": "low",
+   "problem": "Add column and Rename write the typed name raw into the heading. The board shows it as typed, but TiddlyWiki, which export renders from, treats '<later>' as an HTML element that nests the following columns and evaluates '<<now>>'.",
+   "proof": "renderText of a board with '! Ideas <later>' and '! Week <<now>>' gave an h1 wrapping the rest of the note inside <later>, and 'Week 16:09, 26th December 2026'. The board showed both names literally. PDF and Word output were not produced.",
+   "where": "src/wiki/plugins/tiddly-board/board-core.ts addColumn and renameColumn",
+   "fix": "Write '<' and '{' in typed names as entities and decode them in parseBoard. Check that export and the editor keep them, for both wikitext and Markdown.",
+   "group": "board-column-names",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-3-column-name-board.png"
+  },
+  {
+   "title": "A board with no columns shows only a greyed Undo and 'Add column'",
+   "kind": "design",
+   "severity": "low",
+   "problem": "Nothing says what a board is or what to do first, against the house rule for empty states. (Two reports merged.)",
+   "proof": "Opened a board with empty text: only a disabled Undo and '+ Add column'.",
+   "where": "src/wiki/plugins/tiddly-board/board.tsx:315-355",
+   "fix": "When there are no columns, show one line: 'No columns yet. Add a column, then add notes to it as cards.'",
+   "group": "board-guidance",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/design-3-empty-board.png"
+  },
+  {
+   "title": "The Boards help page leaves out the column and card menus and does not say Undo ends with a reload",
+   "kind": "docs",
+   "severity": "low",
+   "problem": "The page does not say how to add, rename or move a column or how to remove a card. It offers Undo for 'a change to the board', but the steps live in memory only. Fix it together with the listed 'help page does not say how to make a board' item.",
+   "proof": "Read web/docs/reference/plugins/tiddly-board.md and board.tsx: undoSteps is an in-memory Map, and no step for adding, renaming or moving a column is described.",
+   "where": "web/docs/reference/plugins/tiddly-board.md:15-24",
+   "fix": "Add one line each for Add column, the column '...' menu and the card '...' menu, and say Undo covers changes made on the board since the app was opened.",
+   "group": "board-guidance",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "A Markdown board with a list indented 1 to 3 spaces shows no cards, and Add card lists the same note twice",
+   "kind": "markdown",
+   "severity": "medium",
+   "problem": "A list such as '  - [Plain note](<#Plain note>)' is valid Markdown, but the board shows count 0 and the links only as faded column text. Add card then accepts a note that is already listed and writes it a second time.",
+   "proof": "In the app: a text/x-markdown board with a 2-space list had 0 cards. Add card, 'Plain note', Enter left the note linked twice in the text. On board-core, indents of 1, 2 and 3 spaces all gave 0 cards.",
+   "where": "src/wiki/plugins/tiddly-board/board-core.ts:106 (MARKDOWN_SYNTAX.item and nested)",
+   "fix": "Allow up to 3 leading spaces in the item pattern. Count a line as nested only when it is indented deeper than the card's own bullet, and keep the indent in relinkCards. Add a failing test first.",
+   "group": "markdown-board-parsing",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/indented.png"
+  },
+  {
+   "title": "A Markdown heading written '## To do ##' shows the closing # signs in the column name",
+   "kind": "markdown",
+   "severity": "low",
+   "problem": "Closing hashes are standard Markdown, but they appear in the column header, menu labels and 'Move to' entries.",
+   "proof": "parseBoard returned the names 'To do ##' and 'Done ##'. The finder's screenshot shows the same in the app.",
+   "where": "src/wiki/plugins/tiddly-board/board-core.ts:105 (MARKDOWN_SYNTAX.heading)",
+   "fix": "Use /^(#{1,6})\\s+(.*?)(?:\\s+#+\\s*)?$/ and add a test.",
+   "group": "markdown-board-parsing",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-4-closing-hashes.png"
+  },
+  {
+   "title": "Each time a card passes through a column that has text, the board note gets another empty line",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "Arriving adds a blank line and leaving does not remove it, so the stored file grows without limit and diffs and sync carry the change.",
+   "proof": "Ran moveCard on a board with text under two columns, 5 rounds of 4 moves. 'Buy brushes first.' ended with 6 empty lines and 'Checked by Sam.' with 11, from 1 each. Columns with no text do not grow.",
+   "where": "src/wiki/plugins/tiddly-board/board-core.ts:196-202 (insertCard)",
+   "fix": "In a column with text and no cards, when a blank line already follows the insert point, insert after that line instead of adding one. Add a test that moving in and out returns the original text.",
+   "group": "board-move-blank-lines",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "No drop line shows when a card is dragged to the top of a column or into an empty column",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The 2px line is drawn just above the scrolling card list and is clipped. Only the column tint shows, so the landing place at the top cannot be seen.",
+   "proof": "In the app during a drag, both cases: line from y 241.16 to 242.84, list top at 242.84, overflow-y auto.",
+   "where": "src/wiki/plugins/tiddly-board/kanban.tsx:95 (list class) and :69-73 (DropLine)",
+   "fix": "Change p-0.5 on the list to px-0.5 py-1 so the line falls inside it. The fix itself was not run.",
+   "group": "board-drag-and-menu",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-4-no-drop-line-empty.png"
+  },
+  {
+   "title": "After a mouse drag to another column, the next button pressed with the keyboard does nothing",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "The drag sets skipClick and no click follows the drop, so the next keyboard click is swallowed.",
+   "proof": "In the app: dragged a card to Doing, focused 'Column actions for To do', pressed Enter twice. 0 popovers after the first press, 1 after the second.",
+   "where": "src/wiki/plugins/tiddly-board/kanban.tsx:144 (onClick), card-drag.ts:139",
+   "fix": "Swallow only pointer clicks: skip when takeClick() is true and event.detail is not 0. Add a test.",
+   "group": "board-drag-and-menu",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-4-enter-ignored-after-drag.png"
+  },
+  {
+   "title": "In a small window or at 200% zoom, the card menu opens partly above the screen",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The menu keeps its 18rem maximum when less room is available, so the first 'Move to' row is cut off. Scrolling the page cannot bring it back.",
+   "proof": "At 640x400 with 9 columns and the button at y 209: menu top -11, height 214.6, available height reported as 203.5.",
+   "where": "src/wiki/plugins/tiddly-board/board.tsx:102 (PopoverContent)",
+   "fix": "Use max-h-[min(18rem,var(--radix-popover-content-available-height))].",
+   "group": "board-drag-and-menu",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/nine-menu.png"
+  },
+  {
+   "title": "The All page does not call a board a Board: it shows the internal tag $:/tags/Board",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The board's row and the tag filter button read '$:/tags/Board', while events and drawings show their kind.",
+   "proof": "In the app the Kitchen row read 'Kitchen $:/tags/Board' and the filter button '$:/tags/Board'. In code, the Board note type is the only one of its sort without new-tags (Dashboard, Tree and Event have it), so noteTypeOf never matches.",
+   "where": "src/wiki/plugins/tiddly-board/tiddlers/note-type-board.tid",
+   "fix": "Add the header line 'new-tags: $:/tags/Board'. Creation does not change because the type has its own actions. Add a noteTypeOf test.",
+   "group": "board-note-type-kind",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/all.png"
+  },
+  {
+   "title": "A board on a dashboard shows as a plain list, not as a board",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "A note tile transcludes the board's text, so there are no columns, menus, Add card or drag. The same note opened by itself is a board.",
+   "proof": "In the app, a dashboard with <$tile note=\"Kitchen\"/> had 0 .tiddly-board elements and showed headings and links.",
+   "where": "src/wiki/plugins/tiddly-dashboard/index.ts (renderTile, renderTransclusion)",
+   "fix": "For a note tile whose note is tagged $:/tags/Board, render the tiddly-board widget when it exists.",
+   "alternative": "Keep the list and add one sentence to web/docs/reference/plugins/tiddly-board.md: a dashboard tile shows a board as a list; open the note to move cards.",
+   "group": "dashboard-board-tile",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/ux-4-tile-not-a-board.png"
+  }
+ ],
+ "dropped": [
+  {
+   "title": "A large board is slow",
+   "why": "At 100 cards a move takes 56 ms. The bad numbers need 1,000 to 10,000 cards on one board, which is not a plausible load for this release. Taken from the reviewer's figures, not re-run."
+  },
+  {
+   "title": "Card menu cannot move a card up or down",
+   "why": "Feature request. Drag, touch hold and Alt+arrows all reorder, and the docs say so."
+  },
+  {
+   "title": "Text written on a board cannot be changed where it is shown",
+   "why": "By design: a board is an ordinary note edited with the note's edit command. The docs gap is merged into the help page finding."
+  },
+  {
+   "title": "Cards do not react on hover",
+   "why": "Taste. The cursor already shows that the card can be grabbed."
+  },
+  {
+   "title": "Drag cursor becomes an arrow and the lifted card looks flat",
+   "why": "Polish preference. The drop line, column highlight and dimmed source already show the drag."
+  },
+  {
+   "title": "Add card is below the window with many cards",
+   "why": "One page scroll reaches it, and no fixed height constant fits every header."
+  },
+  {
+   "title": "Card title, Add column and long headers are a few pixels off",
+   "why": "Taste; a 4 px offset."
+  },
+  {
+   "title": "'No note yet' looks like hand-written text",
+   "why": "Taste."
+  },
+  {
+   "title": "Ask before Remove from board",
+   "why": "The house rule in known.md is Undo when it can be undone, and Remove has Undo. Only the Delete column wording and the docs are kept."
+  },
+  {
+   "title": "A note that shows a board inside it cannot be exported or previewed (tech) / A board embedded in a note breaks the live preview (chaos)",
+   "why": "Duplicates, merged into one finding."
+  },
+  {
+   "title": "An embedded board whose target is a drawing writes a heading into the drawing",
+   "why": "Merged into the missing or non-text target finding. Severity lowered from data loss: it needs a board widget aimed at a drawing, and the text is appended, not overwritten."
+  },
+  {
+   "title": "After I rename a board the embed is empty (chaos) / A board placed inside another note goes blank (ux)",
+   "why": "Duplicates, merged into the missing or non-text target finding."
+  },
+  {
+   "title": "Text on a board that counts or includes other notes does not update (chaos)",
+   "why": "Duplicate of the stale board text finding; severity set to low."
+  },
+  {
+   "title": "Cards for notes with [ ] in the title are missing from the graph",
+   "why": "Merged into the graph link finding (same function, same pull request)."
+  },
+  {
+   "title": "I add a card to a long column and it does not appear (ux)",
+   "why": "Duplicate of the design finding on the same behaviour."
+  },
+  {
+   "title": "Pressing Enter to confirm Japanese or Chinese input creates the column (design)",
+   "why": "Duplicate of the chaos input-method finding."
+  },
+  {
+   "title": "Undo after 'Create' deletes the new note even when a reminder, tile or transclusion uses it",
+   "why": "Undo removes the empty note it made, which is the intent; no text is lost and linked notes are already kept. The remaining cases are far-fetched."
+  },
+  {
+   "title": "Boards are not listed in the sidebar like dashboards",
+   "why": "Not a defect. Dashboards are listed as views under Home by design; listing boards is a new feature."
+  },
+  {
+   "title": "Typing in Add card stretches every column and pushes the page down",
+   "why": "Taste. An inline list that grows the column works as built."
+  },
+  {
+   "title": "Typed new card is gone after clicking elsewhere",
+   "why": "Confirmed, but clear intention: add-card.tsx closes and clears the picker on blur on purpose. Saving on blur would create notes by accident, and only a typed title is lost."
+  },
+  {
+   "title": "No Redo after pressing Undo once too often",
+   "why": "Confirmed that there is none, but this is a new feature, not a defect. Undo works as designed."
+  },
+  {
+   "title": "Keyboard 'Remove from board' moves focus to Undo",
+   "why": "Clear intention: editAndOfferUndo deliberately puts focus on Undo after a removal."
+  },
+  {
+   "title": "On a phone 'Move to Done' scrolls the board",
+   "why": "Confirmed (scrollLeft 0 to 296), but it is the intended focus following the moved card, which shows where it went. Taste."
+  },
+  {
+   "title": "Embedding a board makes the whole note wider",
+   "why": "Intended: the board asks for full width with tiddly-wide so that its columns fit, as other wide views do."
+  },
+  {
+   "title": "While dragging, Add card jumps and a drop line shows at the card's own place",
+   "why": "Measured a 7 px shift and the line. Ordinary drag feedback, cosmetic."
+  },
+  {
+   "title": "'Remove from board' looks like another move target",
+   "why": "Taste. The label says what it does and the action can be undone."
+  },
+  {
+   "title": "Markdown task list or numbered list shows no cards",
+   "why": "Documented design: a card is a list line that starts with a link. Reading checkboxes is new support, and the lines are not lost."
+  },
+  {
+   "title": "A text/markdown board opens as a plain note",
+   "why": "The app never writes that type, and known.md planned Markdown item 9 covers the text/markdown type."
+  },
+  {
+   "title": "Empty board has no explanation (second report)",
+   "why": "Duplicate, merged into the empty-board finding."
+  },
+  {
+   "title": "Screen reader hears nothing on menu move, removal and Undo (second report)",
+   "why": "Duplicate, merged into the announcement finding."
+  },
+  {
+   "title": "A board put on a dashboard shows as a plain list (ux angle)",
+   "why": "Duplicate of the chaos finding about dashboard tiles; merged."
+  },
+  {
+   "title": "Moving cards keeps adding empty lines to the board note (tech angle)",
+   "why": "Duplicate of the chaos finding about empty lines; merged."
+  },
+  {
+   "title": "A Markdown board with underlined headings shows no columns or cards",
+   "why": "The help page states that Markdown boards use # headings and - lists. Nothing is lost, and the text still shows."
+  },
+  {
+   "title": "With many columns, 'Remove from board' is below the fold of the card menu",
+   "why": "Normal behaviour for a height-limited menu that scrolls, seen only with 10 or more columns; the half row at the edge shows there is more. Taste."
+  },
+  {
+   "title": "One long remark after a card's link makes the card fill the column",
+   "why": "The help page says text after the link shows on the card, and the column scrolls. Clamping it would hide the user's text; this is a design preference."
+  },
+  {
+   "title": "With Boards off, every wiki carries about 600 KB of Boards code",
+   "why": "The file size is right (596,671 bytes), but it comes from the build pattern that all widget plugins share. No user-visible effect was measured, and the finder advises against a Boards-only change."
+  }
+ ],
+ "notes": [
+  {
+   "good": "New..., then Board, is easy to find, has a plain description, and gives To do, Doing and Done with 'Add card' in each. Deleting a column that holds cards asks first, in clear words. Mouse drag highlights the target column. Arrow keys and Alt+arrows move between and move cards, focus stays on the card, and a status line says where it went. Menus and the rename field take the keyboard, and Escape returns focus. At 390 px the menu buttons are 44x44 and the Add card box with its suggestions fits. With the preview off, the board reads as an ordinary note with headings and links, and 'Board' leaves the New menu.",
+   "unseen": "WebKit (macOS) and real phones: all tests ran in Chromium, and touch was emulated. The tiddly.app build and dark theme. A successful touch drag into a visible column: my one touch drag ran to the screen edge, where it scrolled to the end and nothing moved, and I did not pursue it. Renaming a card note or the board through the UI. Restoring from Trash after creating a same-named note. The agent board with AI Agents on. Switching the preview on from off (only on to off)."
+  },
+  {
+   "good": "The board follows the tokens in both themes (the dark theme and focus ring read clearly). Columns, cards and counts have a calm, consistent hierarchy. Long titles clamp to four lines and unbroken URLs wrap. The drop column highlights and the source card fades. Renaming a column causes no layout shift (header 24 px before and during). The delete dialog states what is kept and lost. The duplicate message is clear. New > Board gives three columns with the title ready to edit. The board adds no animations of its own (only the shared buttons' 150 ms colour transition), so reduced motion has nothing to stop. No console errors in the runs that completed.",
+   "unseen": "All the optional design skills were missing from this machine (frontend-design, taste-skill with its subskills and references, emil-design-eng, review-animations and STANDARDS, break-ui and CATALOG, fix-layout-shift, mobile-native), so the project rules were used. Not checked: real touch dragging and scrolling, WebKit/macOS and real phones, the dark theme for popovers, drag and dialog, Markdown board rendering, the tiddly.app build, numeric contrast ratios, busy or failed-save states, and the widget embedded in another note. 200% zoom was emulated as a 640x400 viewport."
+  },
+  {
+   "good": "These held in real-app runs. Keyboard moves, mouse drag, Escape during a drag and release outside the board did not lose or double a card. Undo back to the start restored the exact text. Escape on a column name did not save. A column rename still applied after the board changed underneath it. Undo of a new card removed the unused note from disk. Renaming card notes through the title box updated wikitext and Markdown boards, including a title with quotes, | and ]. Of 24 wild titles (other scripts, brackets, 300 characters), all appeared as cards on both board types and survived reload. The same board open twice stayed in step, with shared Undo. A move followed at once by reload was saved. Opening the editor on a board left hand-written text byte for byte unchanged (I did not manage to type in the source editor). With the plugin disabled, the board rendered without errors. A 1000-card board opened in about 0.4 s and a keyboard move took about 0.3 s. No page errors apart from the recursion crash.",
+   "unseen": "Not reached: two browser windows or tabs, tiddly.app/web core, native Tauri/WebKit and real phones (touch was emulated; the touch hold-drag did not end in a move in my run because I released outside the board, so a successful touch drop is unproven), screen readers, history restore of a board, docs export, journal, calendar, reminders, graph, PDF, drawings, Zettelkasten and Inbox actions on board notes (inbox behaviour only read in code), dashboard tiles added through the UI (my test tile syntax was wrong), toggling the preview from the Settings page (I disabled the plugin tiddler directly and did not re-enable it), and editing text in the board's source editor."
+  },
+  {
+   "good": "No leaks over 60 open and close cycles: wiki change listeners, window and document listeners, DOM node count (743) and JS listener count (1,939) stayed the same, and heap went from 143 to 147 MB and then stayed there. An idle open board starts no timers (one rAF in 5 s, not from the board). An unrelated note change does not redraw the board. Cost with the preview off is small: the plugin is 596 KB of the 27 MB wiki (about 2%), JSON parse about 1.5 ms; with it on, evaluating its module takes about 15 ms. The board code makes no network requests and logs nothing; card titles and card notes are drawn as plain text (a title of `<img src=x>` or `javascript:alert(1)` stays text). With Markdown storage on, a new board with a card is saved as a plain `.md` file with `#` headings and `- [title](<#title>)` links, plus a `.meta` file. A wikitext board with nested lines stayed a .tid and parsed the same after reload. Markdown, Word and PDF export of a wikitext and a Markdown board finished without errors.",
+   "unseen": "Not run: macOS WebKit, Windows, phones, the tiddly.app build, real touch hardware, and a restart after the crash. 10,000 cards were measured with only 10 existing card notes (10,000 note files did not load within the harness's 30 s wait). I did not open the exported Word and PDF files to check their layout. Export of a wikitext board shows Pandoc link attributes such as {.tc-tiddlylink} and, where hand-written text sits directly above a list with no blank line, literal asterisks; the first is already covered by planned export work in known.md and the second is standard wikitext behaviour, so neither is a finding. Card-loss cases during moves, hand-written text and drag and drop were left to the other reviewers' angles."
+  },
+  {
+   "good": "With the preview on, New\u2026 > Board creates a ready board with To do, Doing and Done, with the title selected. In the Add card field, Escape returns focus to the button. Adding a note that is already on the board gives a clear message. Rename from the column menu works by keyboard, and an empty name keeps the old one. Delete and Backspace on a card change nothing. At 390 px the second column is partly visible, so sideways scrolling is visible, and Move to follows the card. With the preview off, a board reads as an ordinary note with headings and links, as the docs say. No console or page errors were logged in the runs that finished.",
+   "unseen": "No real touch or phone device, no macOS WebKit, no screen reader, and tiddly.app's web build was not run. Dark theme was not checked. Touch drag, Markdown boards and undo after reload were not tested in this round. Turning the preview back on after switching it off was not tested. Scripts and screenshots are in /tmp/qa-kit/out/kanban/ux-2 and /tmp/qa-kit/out/kanban/shots."
+  },
+  {
+   "good": "All on Chromium with the real shell and Rust core. 300 random Alt+Arrow and arrow key presses lost and doubled no card, kept intro and column text, and the file on disk matched the wiki. Writing and relabelling card links for about 45 awkward titles (brackets, pipes, quotes, other scripts, markup, trailing backslash) parsed back to the same title in both syntaxes. TiddlyWiki's own parser agreed, except for the %20 and &amp; cases that are already known. Undo keeps a newly created note when a Markdown board links to it.",
+   "unseen": "No macOS/WebKit, real phone, real input method or tiddly.app web build. No real second window or two tabs. The Export button itself was not clicked (only the live preview and renderText). Undo of the full 50 steps after the key stress was not finished, because the script stopped on an unrendered dashboard tile. A stuck drag after a native right-click menu or lost pointerup could not be produced in headless Chromium. PDF quotes into a board, history restore of a board, and zettel or inbox actions on a board were not run."
+  },
+  {
+   "good": "These held up in Chromium:\n- Escape on a card menu returns focus to its button.\n- Card focus has a clear 2px ring.\n- A drag shows a drop line, tints the target column and fades the source card. Releasing outside the board moves nothing.\n- The board scrolls by itself when a card is held at its edge.\n- The Delete column dialog is clear, with a named red action.\n- Both themes follow the tokens. In dark, the card edge is faint (card against column 1.06:1, border 1.3:1), but it is the shared hairline token, so I did not report it.\n- Long unbroken titles and URLs wrap inside their cards, and long 'Move to' entries stay readable.\n- Add card already ignores Enter during IME composition.\n- The board menus add no animation of their own. The only motion seen was the 150ms colour transition on shared buttons.",
+   "unseen": "- Not tested: macOS WebKit, a real phone or real touch drag (phone was Chromium emulation, screenshots only), a real IME, and a screen reader.\n- Reduced motion was not emulated.\n- Markdown boards were not looked at visually.\n- Headless Chromium draws no scrollbars, so I made no claim about the horizontal-scroll cue.\n- Design skills: I read only the first 200 lines of emil-design-eng and the start of the break-ui CATALOG. I did not read the other listed skill files and did not check that each one exists.\n- Scripts and extra screenshots are in /tmp/qa-kit/out/kanban/design-2 and /tmp/qa-kit/out/kanban/shots."
+  },
+  {
+   "good": "Speed, with 3 columns at 100 / 1,000 / 10,000 cards (the 10,000 run had cards without notes):\n- Board DOM nodes were 1,056 / 10,056 / 110,056. Open took 0.1 / 0.3 / 3.0 s, and a keyboard move 85 / 327 / 3,411 ms.\n- A move made exactly one bridge call (tw_put_tiddler).\n- 3 s idle made no timers, animation frames, layout reads or bridge calls.\n- A drag held still still measures cards every frame (5,640 / 41,640 layout reads in 2 s). I counted this as part of the already dropped large-board slowness.\n- After 30 more open/close cycles (100 cards), the wiki change listeners stayed at 21 and no window or document listener grew.\n\nWith the plugin off: board.js (564 KB, with its own React copy, like other plugin bundles) still ships inside the 25.8 MB wiki HTML. I saw this in the built files and did not time it.\n\nSecurity: a hostile board with onerror handlers, a script element, a javascript: link, an iframe srcdoc and markup in a column name ran nothing (window.__pwn stayed null; the CSP blocked the attempts). The widget itself sends nothing and stores only undo steps in memory.\n\nMarkdown: a board with simple titles became clean Markdown under Markdown storage, and all cards, card notes and TiddlyWiki backlinks survived a reload. Wikitext and Markdown board notes exported to Markdown, Word and PDF with all columns and cards.",
+   "unseen": "Not reached: the native Tauri/WebKit app, tiddly.app, real touch devices and screen readers. The 10,000-notes case did not load within the test bed's 30 s limit, so Add card suggestions were not measured against 10,000 real notes. I did not measure plugin-off start time, memory held by undo steps, publishing a note with an embedded board, or dark theme. Export was run through the real dialog only for the embedded-board failure; the successful board exports called docs_export with a request I built the same way the app does."
+  },
+  {
+   "good": "In Chromium, these held. 'Board' is in the New menu with a clear description, and Ctrl+K offers 'New board'. A new board takes its typed title on Enter and starts with To do, Doing and Done. A card click opens the note above the board, which stays open. Titles with [x], [[x]], a pipe or {{x}} were added as cards. Escape on a column rename kept the old name, and an empty name did not erase it. Keyboard 'Move right' on a column kept focus on that column's menu. Saving a hand-written board in the note editor without changes left its text byte for byte the same. A [[link]] typed into a bullet there became a card, with the intro, column text and text after a link kept. With the preview off, the board reads as plain headings and links, and 'Board' leaves the New menu. At 390 px the Add card field and suggestions fit.",
+   "unseen": "Not reached: the native Tauri/WebKit app and real phones; a real screen reader; touch drag with edge scrolling; dark theme (earlier rounds took shots of it); tiddly.app or the web build; a Markdown board in this round. Whether switching to another OS window closes the Add card field and drops the typed text could not be tested headless."
+  },
+  {
+   "good": "Each of these was run in Chromium with the real shell and Rust core.\n- Cards on a wikitext and a Markdown board, with and without a link label, followed 15 renames in a row to hostile titles (]], |, quotes, \"\"\", %20, URL-like, backslash, #, !, a leading dash, Japanese).\n- Escape cancels a column rename, Enter adds a new column only once, and clicking Add column while renaming saves the name.\n- Touch hold-and-drag (emulated through CDP) moved a card. A long press left no stray ghost and did not open the note.\n- Titles of 120 Japanese characters and 349 Latin characters were saved, with the file name shortened.\n- Version history recorded a revision for each card move.\n- Opening Edit on a wikitext board and confirming without a change left the text identical.",
+   "unseen": "- macOS WebKit and real phones: all runs were in Chromium.\n- Two windows, and edits to the files on disk while a board is open (the test bed does not deliver file events).\n- Switching the preview off and on again, and quitting in the middle of a save.\n- History 'Restore this version': I saw the list but did not press the button.\n- Trash and restore of a board, export of a board, and a pass with each of the 18 stable plugins. I did not repeat those that earlier rounds or known.md appear to cover."
+  },
+  {
+   "good": "Images written in column text shrink to fit the column (155 px in a 175.5 px column). The delete-column dialog reads well in dark theme: a clear question, Cancel, and a single red verb. Add card's highlighted suggestion and the input focus ring are visible in both themes. The board has no animations of its own (the popover appears at once), so there is no motion or reduced-motion problem. Keyboard focus stays on a card after Alt+Right out of a 30-card column. An empty column rename is discarded without changing the text. The New menu entry 'Board' creates a three-column board with the title ready to name. Seven 'Move to' entries plus 'Remove' fit in the menu without scrolling.",
+   "unseen": "The native Tauri/WebKit window, real touch hardware, real screen readers and tiddly.app were not reached. Phone, 200 % zoom and touch sizes were left to the earlier rounds. All the named skill files exist, but apart from parts of break-ui/CATALOG.md and taste-skill references/interactions.md I did not read them; findings are judged by design/README.md and the project rules. Export, print and RTL layout were not looked at."
+  },
+  {
+   "good": "All numbers come from headless Chromium with the real shell and Rust core, unless noted.\nLeaks: after 30 open/close cycles of a 30-card board, DOM nodes went 336 -> 682 when open and back to 336 when closed. Window and document listener counts did not grow, and wiki change listeners did not grow (21 -> 20). Heap was 139.4 MB before, 143.5 MB after 5 cycles and 143.9 MB after 30.\nIdle: 0 bridge calls in 10 s with a board open.\nWrites: moving a card makes 1 tw_put_tiddler; adding a new card makes 2 (note and board).\nAdd card at scale: each keystroke took 2-4 ms with 100 and 1,000 notes and 7-8 ms with 10,000. It runs one title filter per render.\nparseBoard alone, in Node: 10,000 cards took 8 ms. A pathological 78 KB line of '|' after '[[' took 3.1 s. I did not report it, since it needs a contrived file and TiddlyWiki's own link pattern looks alike (not measured).\nMarkdown storage: three wikitext boards converted to .md files with the same columns and cards. A board made from the Board note type was saved as .md with its empty headings. A board with '<later>' in a heading was safely left as .tid.\nExport of ordinary boards kept headings, cards, nested notes and empty columns.\nWith Boards off, the board is a normal note. Editing a heading in the rich editor and turning Boards on again kept every card, on wikitext and Markdown boards. A board with a <$link> card opens as source text there.\nSecurity, from reading the code: card titles and column names are drawn as React text. The plugin has no message listener, network call, storage or logging of its own. Undo keeps up to 50 copies per board, in memory only.\nCost with Boards off: board.js is 564 KB of the 27 MB wiki page and is still downloaded. It carries its own React copy, as other React plugin packs appear to, so it is not specific to Boards.",
+   "unseen": "Native Tauri/WebKit, tiddly.app, real touch devices and screen readers. PDF and Word export files (only Markdown output was produced), and the in-app document Preview, which I could not open. Start-up time cost of evaluating board.js. Speed with many cards on one board, which was already reported and dropped. The plugin approval gate against an imported override of a board module. Sync or two-window edits of one board."
+  },
+  {
+   "good": "New board starts with To do, Doing and Done, with the cursor in the title. A title that is already taken is refused with a clear message. The command palette offers 'New board'. A card's note lists the board under Backlinks. A trashed board appears in Trash with Restore. Opening the rich editor on a wikitext board and confirming with no change left the text byte for byte the same. A [[link]] bullet typed by hand in the editor became a card. Settings lists Boards under Plugins with a Preview badge, as the docs page says. With the preview off, the board reads as ordinary headings and links.",
+   "unseen": "Restoring a trashed board from Trash was not clicked. No new passes at 390 px, touch, dark theme or full keyboard use: this round relied on earlier rounds for those and went to the All list, backlinks, command palette, editor, dashboard tile, trash and title clash. The Markdown board was not opened in the editor. The dashboard tile was written into the note text rather than added through the Add tile dialog. The docs book icon in Settings, the web app build, macOS WebKit and real phones were not tested."
+  },
+  {
+   "good": "- Dark theme: the column menu, the delete-column dialog (filled danger button with dark text, Cancel focused), the card focus ring and the drag tint all read clearly in the captures.\n- Escape in Add card returns focus to the button with a visible 2px ring.\n- Opening Add card, closing it and starting a rename move the header and first card by 0px. The Add card control changes height by only 1.4px (25.6 to 27).\n- Rename selects the whole column name.\n- The lifted card has the same size, font, line height and colours as the card in place.\n- New > Board has an icon and wording that match the other New menu rows, and creates three columns with the title ready to edit.\n- The card menu has no open or close animation, which suits a frequent control.",
+   "unseen": "- The native Tauri/WebKit app, real touch hardware, screen readers, and phone widths (earlier rounds covered those widths).\n- Drag auto-scroll near the edges, which I only read in code.\n- prefers-reduced-motion was not emulated.\n- The drop-line and menu fixes were not applied or run.\n- Design skills: I read break-ui/SKILL.md, the start of emil-design-eng/SKILL.md and the first 80 lines of review-animations/STANDARDS.md. I did not open frontend-design, taste-skill (and its subskills and references), review-animations/SKILL.md, CATALOG.md, fix-layout-shift or mobile-native, and judged by the project rules instead. I saw no sign that any of them is missing, but did not check each file."
+  },
+  {
+   "good": "These held in the runs. Add card with 20 hostile titles (300 characters, CJK, Hebrew, emoji, quotes, brackets, pipes, slashes, a system-like title): 19 had a note file on disk and all 20 cards survived a reload. The one exception was the title '__proto__', which was never written to disk; I did not list it as a finding because it is contrived. Undo after 'Create' kept the new note when another Markdown or wikitext board linked to it. Cards followed 22 chained renames to hostile titles on a wikitext and a Markdown board. Convert to Zettel, Mark done, and Move to trash followed by Restore left the board text unchanged. Version history restore kept the tag and the board redrew. Escape cancelled both a column rename and Add column. Rapid repeated Alt+Arrow moves lost and doubled no card. The source editor showed the board text exactly, and one rich-editor round trip of a simple board kept its cards. Markdown storage converted a simple board to .md, and it reloaded with the same cards.",
+   "unseen": "Not reached: two windows and note windows (the harness stubs Tauri events, so sync between windows cannot be tested faithfully), changes made on disk while a board is open, real touch devices, macOS WebKit, and the web build. Export and Preview of a standalone board, PDF, drawings, outline, reminders and calendar were not run again against boards in this round. Search was not exercised. A quit in the middle was tried only once, as a reload right after Add card. The app asked before leaving, the harness accepted, and the card note was saved but the board line was not. This is general save timing, so I did not list it."
+  },
+  {
+   "good": "Measured, no problem found:\n- Leaks: after 31 open and close cycles (card menu open while closing), wiki change listeners stayed at 20, window and document listeners were identical, and the DOM stayed at 336 nodes. The heap went from 141.9 to 144.6 MB.\n- Idle: no bridge calls in 8 s with a board open.\n- Writes: one tw_put_tiddler for a card move, two for Add card with a new note.\n- Add card keystrokes: 9 to 15 ms with 100 and 1,000 notes. The title filter runs once per keystroke or arrow key, about 1 ms at 1,000 notes.\n- Parsing: 10,000 cards in 9 ms. A rename with 1,000 closed boards of 30 cards took 14 ms.\n- Two contrived slow cases, not reported as findings: 10,000 sub-items under one card take 490 ms to parse. One card line of '[[' plus 60,000 '|' makes each rename take about 1 s, but TiddlyWiki's own renderer takes as long on that line.\n- Security: card titles and card notes render as React text. From code, the plugin has no message listeners, network calls or logging, and its only storage is in-memory undo steps and the board note.\n- Export: a wikitext board exported to Markdown and Word without error, and the PDF export of one returned a file. The Markdown export kept headings, lists, sub-items and text; the '{.tc-tiddlylink}' attributes on links are already covered by planned export work.\n- With Markdown storage on, a new board with two cards was saved as a plain .md file with '# To do' and '- [..](<#..>)' lines.",
+   "unseen": "- Add card timing with 10,000 notes: the wiki did not load within the harness's 30 s limit.\n- macOS/WebKit and real phones: all runs were Chromium on Linux.\n- The PDF and Word outputs were not opened.\n- Export of a Markdown-typed board after a reload.\n- A Markdown export with the Boards preview off, and the tiddly.app web build.\n- Cost at app start was judged from file sizes, not from a timed boot with the preview on and off."
+  }
+ ],
+ "fixes": [
+  {
+   "branch": "claude/kanban-board-recursion",
+   "group": "board-recursion",
+   "pr": 815,
+   "state": "merged"
+  },
+  {
+   "branch": "claude/kanban-board-parser",
+   "group": "board-parser",
+   "pr": 816,
+   "state": "merged"
+  },
+  {
+   "branch": "claude/kanban-calendar-rename-links",
+   "group": "calendar-rename-links",
+   "pr": 913,
+   "state": "draft PR",
+   "pictures": "results/kanban/html/913-calendar-rename.html"
+  },
+  {
+   "branch": "claude/kanban-board-embed",
+   "group": "board-embed",
+   "pr": 923,
+   "state": "merged",
+   "pictures": "results/kanban/html/923-board-embed.html"
+  },
+  {
+   "branch": "claude/kanban-markdown-boards",
+   "group": "markdown-boards",
+   "pr": 934,
+   "state": "draft PR",
+   "pictures": "results/kanban/html/934-markdown-boards.html"
+  },
+  {
+   "branch": "claude/kanban-board-interaction",
+   "group": "board-interaction",
+   "pr": 938,
+   "state": "draft PR",
+   "pictures": "results/kanban/html/938-board-interaction.html"
+  },
+  {
+   "branch": "claude/kanban-board-controls",
+   "group": "board-controls",
+   "pr": 940,
+   "state": "draft PR",
+   "pictures": "results/kanban/html/940-board-controls.html"
+  },
+  {
+   "branch": "claude/kanban-hide-board-tag",
+   "group": "hide-board-tag",
+   "pr": 962,
+   "state": "draft PR",
+   "pictures": "results/kanban/html/962-hide-board-tag.html"
+  },
+  {
+   "branch": "claude/kanban-missing-note-hint",
+   "group": "missing-note-hint",
+   "pr": 969,
+   "state": "draft PR",
+   "pictures": "results/kanban/html/969-missing-note.html"
+  },
+  {
+   "branch": "claude/kanban-board-add-card",
+   "group": "board-add-card",
+   "pr": 1030,
+   "state": "draft PR",
+   "pictures": "results/kanban/html/1030-board-add-card.html"
+  },
+  {
+   "branch": "claude/kanban-graph-card-links",
+   "group": "graph-card-links",
+   "pr": 1083,
+   "state": "draft PR",
+   "pictures": "results/kanban/html/1083-graph-links.html"
+  },
+  {
+   "branch": "claude/kanban-board-style",
+   "group": "board-style",
+   "pr": 1086,
+   "state": "draft PR",
+   "pictures": "results/kanban/html/1086-board-text-size.html"
+  }
+ ]
+}
