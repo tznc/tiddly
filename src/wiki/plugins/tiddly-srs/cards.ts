@@ -4,6 +4,7 @@
  * - definition: a `; question` line followed by `: answer` lines (a TiddlyWiki definition list);
  * - cloze: a line with `{{c1::hidden}}` deletions, one card per cloze number;
  * - note: the whole tiddler (title asks, text answers) when its `flashcard` field is `yes`.
+ * Only prose notes hold cards, see `PROSE_TYPES`.
  *
  * A card's id is durable: once a card is first reviewed it gets a random id, kept in a hidden
  * `<!--srs:id-->` marker at the end of its line (or the `srs-id` field for a whole-tiddler card).
@@ -33,6 +34,15 @@ export interface ParsedCard {
 const MARKER = /\s*<!--srs:([0-9a-z]+)-->\s*$/;
 const INLINE = /^(.*\S)\s+::\s+(\S.*)$/;
 const FENCE = /^\s*(```|~~~)/;
+/** Note types that hold prose. An id marker would break data such as JSON or a drawing. */
+const PROSE_TYPES = new Set([
+  "",
+  "text/vnd.tiddlywiki",
+  "text/x-markdown",
+  "text/markdown",
+  "text/plain",
+  "text/x-org",
+]);
 
 /** FNV-1a (32-bit), in base 36. */
 function hash(input: string): string {
@@ -72,6 +82,7 @@ function card(
 }
 
 export function parseCards(title: string, fields: Record<string, unknown>): ParsedCard[] {
+  if (!PROSE_TYPES.has(String(fields.type ?? ""))) return [];
   const text = typeof fields.text === "string" ? fields.text : "";
   if (
     String(fields[FLASHCARD_FIELD] ?? "")
