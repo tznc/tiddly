@@ -232,3 +232,43 @@ describe("WorkshopPage with work from elsewhere", () => {
     expect(screen.getByText("<$user-reading/>")).toBeTruthy();
   });
 });
+
+describe("typing with large files", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  const countLargeJson = () => {
+    const isLarge = (text: unknown) => String(text).length > 100_000;
+    const parse = vi.spyOn(JSON, "parse");
+    const stringify = vi.spyOn(JSON, "stringify");
+    return () => ({
+      parses: parse.mock.calls.filter(([text]) => isLarge(text)).length,
+      stringifies: stringify.mock.results.filter(({ value }) => isLarge(value)).length,
+    });
+  };
+
+  it("does not read or write the files again for a keystroke", async () => {
+    const { wiki } = wikiOf();
+    const assets = [{ name: "a.txt", type: "text/plain", text: "a".repeat(200_000) }];
+    const draft = { ...newDraft(wiki, "Diary"), assets };
+    const pack = buildWorkshopPack(draft);
+    wiki.addTiddler(pack);
+    wiki.addTiddler(draftFields({ ...draft, installed: packMark(pack) }));
+    render(<WorkshopPage store={wikiStore(wiki, {}, () => {})} />);
+    const user = userEvent.setup();
+
+    let counted = countLargeJson();
+    await user.type(screen.getByLabelText("New plugin"), "Maps");
+    expect(counted()).toEqual({ parses: 0, stringifies: 0 });
+    vi.restoreAllMocks();
+
+    await user.click(screen.getByRole("button", { name: "Edit Diary" }));
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    counted = countLargeJson();
+    await user.type(screen.getByLabelText("Description"), "Mine");
+    expect(counted()).toEqual({ parses: 0, stringifies: 0 });
+    expect(screen.getByRole("button", { name: "Update" })).toBeTruthy();
+  });
+});
