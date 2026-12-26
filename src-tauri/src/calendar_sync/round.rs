@@ -141,7 +141,6 @@ fn pull_one(
     calendar: &Calendar,
     notes: &mut dyn Notes,
     connection: &Connection,
-    remote_side: &dyn Remote,
     change: Change,
 ) -> AppResult<bool> {
     let links = store::links(connection, calendar.id)?;
@@ -155,8 +154,7 @@ fn pull_one(
                 shelf.others.iter().find(|note| {
                     link.is_none()
                         && (field(note, UID) == remote.uid
-                            || remote_side.id_for_key(&create_key(calendar, note)).as_ref()
-                                == Some(&remote.id))
+                            || remote.key.as_ref() == Some(&create_key(calendar, note)))
                 })
             });
             if let (Some(link), true) = (link, same) {
@@ -234,7 +232,7 @@ pub(crate) fn run_round(
     for step in changes.chunks(STEP) {
         local.step(&mut |notes, connection| {
             for change in step {
-                let changed = pull_one(calendar, notes, connection, remote, change.clone())?;
+                let changed = pull_one(calendar, notes, connection, change.clone())?;
                 report.pulled += usize::from(changed);
             }
             Ok(())
