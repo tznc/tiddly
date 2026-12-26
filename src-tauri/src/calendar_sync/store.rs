@@ -222,6 +222,26 @@ pub(crate) fn remove_account(connection: &Connection, id: &str) -> AppResult<()>
     Ok(())
 }
 
+/// The ids of the account's links, in every wiki.
+pub(crate) fn calendars_of(connection: &Connection, account_id: &str) -> AppResult<Vec<i64>> {
+    connection
+        .prepare("SELECT id FROM calendar_links WHERE account_id = ?1")
+        .and_then(|mut query| query.query_map([account_id], |row| row.get(0))?.collect())
+        .map_err(error)
+}
+
+/// Whether the account may write to one of its calendars, in every wiki that links it.
+pub(crate) fn set_writable(
+    connection: &Connection,
+    account_id: &str,
+    remote_id: &str,
+    writable: bool,
+) -> AppResult<()> {
+    let sql = "UPDATE calendar_links SET writable = ?3 WHERE account_id = ?1 AND remote_id = ?2";
+    let done = connection.execute(sql, params![account_id, remote_id, writable]);
+    done.map(|_| ()).map_err(error)
+}
+
 pub(crate) fn cursor(connection: &Connection, id: i64) -> AppResult<Option<String>> {
     connection
         .query_row(

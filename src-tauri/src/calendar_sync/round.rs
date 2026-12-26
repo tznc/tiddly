@@ -525,6 +525,20 @@ pub(crate) fn run_round(
     })?;
     if calendar.writable {
         push::push(local, remote, calendar, known.len(), agreed, &mut report)?;
+    } else {
+        local.step(&mut |notes, connection| {
+            let links = store::links(connection, calendar.id)?;
+            let shelf = shelve(calendar, notes, &links);
+            for link in &links {
+                let note = shelf.linked.get(&link.remote_id);
+                let event = note.and_then(|note| local_event(note, Some(link)));
+                if event.is_some_and(|event| event != link.base) {
+                    let problem = "this calendar is read only, so the change stays in the wiki.";
+                    report.problems.push(format!("{}: {problem}", link.title));
+                }
+            }
+            Ok(())
+        })?;
     }
     Ok(report)
 }

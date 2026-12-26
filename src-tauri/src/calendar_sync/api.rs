@@ -1,5 +1,6 @@
 //! Authorised JSON requests to a calendar service, and the secret that authorises them.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -85,6 +86,9 @@ pub(crate) fn delete_secret(store: &dyn SecretStore, account: &str) -> AppResult
 pub(crate) trait Access: Send + Sync {
     /// `refused` is the header that the service just turned down, if any.
     fn header(&self, refused: Option<&str>) -> Result<String, RemoteError>;
+
+    /// Refuses every later request. A secret that is being replaced is saved before this returns.
+    fn end(&self) {}
 }
 
 /// An account signed in through [`super::oauth`]. The access token stays in memory.
@@ -94,6 +98,7 @@ pub(crate) struct OAuthSession {
     store: Arc<dyn SecretStore>,
     http: Arc<dyn Http>,
     current: Mutex<Option<(String, Instant)>>,
+    ended: AtomicBool,
 }
 
 impl OAuthSession {
@@ -109,6 +114,7 @@ impl OAuthSession {
             store,
             http,
             current: Mutex::default(),
+            ended: AtomicBool::default(),
         }
     }
 }
@@ -120,6 +126,9 @@ impl Access for OAuthSession {
             .current
             .lock()
             .map_err(|error| RemoteError::Failed(error.to_string()))?;
+        if self.ended.load(Ordering::Relaxed) {
+            return Err(RemoteError::SignedOut);
+        }
         if let Some((header, until)) = current.as_ref() {
             if Instant::now() < *until && refused != Some(header.as_str()) {
                 return Ok(header.clone());
@@ -137,6 +146,12 @@ impl Access for OAuthSession {
         let lifetime = tokens.expires_in.saturating_sub(Duration::from_secs(60));
         *current = Some((header.clone(), Instant::now() + lifetime));
         Ok(header)
+    }
+
+    fn end(&self) {
+        // Set before the wait, so that no later refresh starts.
+        self.ended.store(true, Ordering::Relaxed);
+        drop(self.current.lock());
     }
 }
 
