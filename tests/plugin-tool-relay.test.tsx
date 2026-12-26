@@ -1,7 +1,15 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../src/App";
-import { listPlugins, pluginBootState, setPluginDisabled, twPutTiddler } from "../src/lib/api";
+import {
+  approvePlugin,
+  listPlugins,
+  pluginBootState,
+  pluginReview,
+  setPluginDisabled,
+  twGetTiddler,
+  twPutTiddler,
+} from "../src/lib/api";
 import userEvent from "@testing-library/user-event";
 import { runPluginTool, toolWiki } from "../src/wiki/template-src/plugin-tools";
 import { emitEvent, resetTauriMocks, setCommandHandler } from "./setup";
@@ -208,6 +216,49 @@ describe("plugin tool relay", () => {
     await user.click(await within(review).findByRole("button", { name: "Approve and reload" }));
     await waitFor(async () => expect(await pluginBootState()).toMatchObject({ pending: [], disabled: [] }));
     expect((await pluginBootState()).approved.map((pack) => pack.title)).toEqual([title]);
+  }, 30000);
+
+  it("puts the running version back on a declined update, unless something else wrote the pack meanwhile", async () => {
+    const user = userEvent.setup();
+    const title = "$:/plugins/user/today";
+    const version = (text: string) => ({
+      type: "application/json",
+      "plugin-type": "plugin",
+      name: "Today",
+      text,
+    });
+    const [one, two, three] = ["one", "two", "three"].map((text) => JSON.stringify({ tiddlers: { [text]: {} } }));
+    render(<App />);
+    wiki = new TestWiki();
+    await wiki.open();
+    await twPutTiddler(title, version(one));
+    await approvePlugin(title, (await pluginReview(title)).hash);
+    window.__TIDDLY_BOOT_PLUGINS__ = (await pluginBootState()).approved as Record<string, string>[];
+    const source = (screen.getAllByLabelText("TiddlyWiki").at(-1) as HTMLIFrameElement).contentWindow as Window;
+    const decline = async (during?: () => Promise<unknown>) => {
+      await twPutTiddler(title, version(two));
+      await act(async () => {
+        const data = { type: "tiddly:review-plugin", title, keep: true };
+        window.dispatchEvent(new MessageEvent("message", { data, source }));
+      });
+      const review = await screen.findByRole("alertdialog", {
+        name: "Review Today",
+      });
+      await within(review).findByText("Details");
+      await during?.();
+      await user.click(within(review).getByRole("button", { name: "Not now" }));
+    };
+
+    await decline();
+    await waitFor(async () => expect((await pluginBootState()).approved.map(({ text }) => text)).toEqual([one]));
+    expect((await pluginBootState()).pending).toEqual([]);
+
+    const post = vi.spyOn(source, "postMessage");
+    await decline(() => twPutTiddler(title, version(three)));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    expect((await twGetTiddler(title))?.text).toBe(three);
+    expect((await pluginBootState()).pending).toEqual([title]);
+    expect(post).not.toHaveBeenCalledWith({ type: "tiddly:files-changed" }, "*");
   }, 30000);
 
   it("reports a declined review to the agent", async () => {
