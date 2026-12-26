@@ -52,6 +52,11 @@ describe("importCanvasFile", () => {
     const { titles } = await importCanvasFile("/vault/ Map \ntags: x.canvas");
     expect(titles[0]).toBe("Map");
   });
+
+  it("names a canvas Untitled when the file name is only white space", async () => {
+    const { titles } = await importCanvasFile("/vault/ .canvas");
+    expect(titles[0]).toBe("Untitled");
+  });
 });
 
 describe("isCanvasPath", () => {

@@ -619,6 +619,9 @@ const statusTitle = (state: SyncDriverState) => {
 };
 
 const statusText = (state: SyncDriverState) => {
+  if (state.lastReport?.viewOnly && (!state.lastError || state.lastError === "network")) {
+    return "View only: your changes stay on this device.";
+  }
   if (state.lastError === "network") return "Offline. Changes upload when the connection is back.";
   if (state.lastError) return `Sync stopped (${state.lastError.replace("_", " ")}).`;
   const pending = state.status?.pending ?? 0;

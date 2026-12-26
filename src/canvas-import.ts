@@ -20,11 +20,12 @@ const readFields = async (title: string): Promise<Record<string, string> | undef
 export const importCanvasFile = async (path: string): Promise<{ titles: string[]; skipped: number }> => {
   const source = await readCanvasFile(path);
   const getText = async (title: string) => (await readFields(title))?.text;
-  const name = importTitle(basenameForDisplay(path).replace(/\.canvas$/i, ""));
+  const name = importTitle(basenameForDisplay(path).replace(/\.canvas$/i, "")) || "Untitled";
   let canvasTitle = name;
   for (let n = 2; (await readFields(canvasTitle)) !== undefined; n++) canvasTitle = `${name} (${n})`;
 
-  const result = await importJsonCanvas(source, canvasTitle, { getText });
+  const getType = async (title: string) => (await readFields(title))?.type;
+  const result = await importJsonCanvas(source, canvasTitle, { getText, getType });
   const titles: string[] = [];
   for (const tiddler of [result.canvas, ...result.tiddlers]) {
     const existing = await readFields(tiddler.title);

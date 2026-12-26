@@ -48,6 +48,10 @@ Cards are ordinary links, so backlinks and the graph include them. When you chan
 
 `<$tiddly-board tiddler="Kitchen"/>` draws a board inside another tiddler. Without the attribute, it draws the current tiddler. A board does not draw itself again inside its own text, also not through another board. It shows **This board is already shown above.** instead.
 
+In a preview or an export, an embedded board is plain text: a heading for each column and a list of its card titles.
+
+If there is no note with that title, it shows **There is no note called “…”.** with the title in place of the dots. If the note is not wikitext or Markdown, it shows **This note is not a board.**
+
 Each column has `data-tiddly-part="board:column:<name>"` for styling, with the name in lower case and hyphens for spaces.
 
 Widget module in this build — `$:/plugins/tiddly-board/board.js`. The module `$:/plugins/tiddly-board/relinker.js` updates cards when a note's title changes.
