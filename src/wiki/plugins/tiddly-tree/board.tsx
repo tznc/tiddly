@@ -60,7 +60,8 @@ function loadNodes(rootTitle: string): TreeNodeMap {
   const titles = $tw.wiki.filterTiddlers("[all[tiddlers]]");
   const tiddlers = titles
     .map((title) => ({ title, fields: $tw.wiki.getTiddler(title)?.fields ?? {} }))
-    .filter((t) => String(t.fields[TREE_ROOT_FIELD] ?? "") === rootTitle);
+    // A draft of a card has the card's tree fields, but it is not a second card.
+    .filter((t) => String(t.fields[TREE_ROOT_FIELD] ?? "") === rootTitle && t.fields["draft.of"] === undefined);
   const nodes = buildNodeMap(tiddlers);
   // The parent can still be in Trash. Until it is back, the card shows in the first column instead of nowhere.
   for (const node of Object.values(nodes)) if (!nodes[node.parent]) node.parent = rootTitle;
@@ -77,10 +78,21 @@ function writeNodeFields(title: string, changes: Partial<{ text: string; parent:
   $tw.wiki.addTiddler(new $tw.Tiddler({ type: "text/vnd.tiddlywiki" }, prev, { title, ...fields }));
 }
 
+/** Writes only the order, so a sibling keeps its parent (which can be in Trash) and its type. */
+function renumberSiblings({ renumber = [] }: Placement): void {
+  for (const { title, order } of renumber) {
+    $tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(title), { [TREE_ORDER_FIELD]: String(order) }));
+  }
+}
+
 function createCard(rootTitle: string, placement: Placement, text = "", type?: unknown): string {
   // Trash keeps one entry for each title, so a new card must not take the title of a card in there.
-  const trashed = Object.keys(parseStore($tw.wiki.getTiddlerText(TRASH_STORE_TITLE, "")).items);
+  // That includes the nested cards of an entry: they come back under their titles too.
+  const trashed = Object.entries(parseStore($tw.wiki.getTiddlerText(TRASH_STORE_TITLE, "")).items).flatMap(
+    ([key, { fields, cards = [] }]) => [key, ...[fields, ...cards].map((card) => String(card.title))],
+  );
   const title = nextCardTitle(rootTitle, new Set([...$tw.wiki.filterTiddlers("[all[tiddlers]]"), ...trashed]));
+  renumberSiblings(placement);
   $tw.wiki.addTiddler(
     new $tw.Tiddler({
       title,
@@ -289,7 +301,11 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
 
   const placeCard = (title: string, placement: Placement | null): void => {
     if (!placement) return;
-    writeNodeFields(title, placement);
+    renumberSiblings(placement);
+    // The parent is written only when the card moves to another one. The first column also shows cards whose
+    // parent is in Trash, and moving one of them up or down must not take it from that parent.
+    const parent = placement.parent === nodes[title].parent ? undefined : placement.parent;
+    writeNodeFields(title, { parent, order: placement.order });
     select(title);
   };
 
