@@ -5,6 +5,7 @@
 
 mod api;
 mod event;
+mod google;
 mod oauth;
 mod push;
 mod round;
@@ -16,6 +17,8 @@ mod zone;
 mod api_tests;
 #[cfg(test)]
 mod event_tests;
+#[cfg(test)]
+mod google_tests;
 #[cfg(test)]
 mod oauth_tests;
 #[cfg(test)]
