@@ -166,6 +166,34 @@
      "gallery": "https://claude.ai/artifact/6U8c4rrTSxBk63sMtXmn9Y"
     }
    ]
+  },
+  {
+   "wave": 2,
+   "stopped": "coordinator wrap-up",
+   "unfinished": {
+    "ux17": "branch claude/ux-a-selected-drawing-stays-a-picture pushed (6f575fc); built, review not finished",
+    "ux19": "branch claude/ux-the-end-field-fits-the-dialog pushed (72748c9); review found clipping at 640-767px, fix committed, its checks and screenshots not confirmed"
+   },
+   "not_started": [
+    "ux22",
+    "ux24",
+    "ux25",
+    "ux26",
+    "ux27"
+   ]
   }
+ ],
+ "not_started": [
+  "ux28",
+  "ux30",
+  "ux31",
+  "ux32",
+  "ux33",
+  "ux34",
+  "ux37",
+  "ux38",
+  "ux39",
+  "ux50",
+  "ux51"
  ]
 }
