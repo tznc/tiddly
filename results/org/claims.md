@@ -20,7 +20,9 @@ Left alone: the two date box items (editor-27, design-a session; please also tak
 
 ## Draft pull requests
 
-- #914 > #915 > #916: `.org` saving, drawers, creation date. #914 conflicts with #909 in `tauri-syncadaptor.ts`; this session resolves it after #909 merges.
+- #914 (merged) > #915 > #916: `.org` saving, drawers, creation date
 - #919 > #920 > #921: tasks of `.org` files in the Agenda, Today tile and Board
-- #917: date values. #918: source editor keys.
-- `claude/org-run-typing` waits: it will be rebuilt on #874, which already keeps the editor after a Run.
+- #917: date values (merged). #918: source editor keys (merged).
+- #966: repeats in the Agenda. #967: import of dropped `.org` files.
+- `claude/org-tag-during-save`: a tag lost when the text changes during a save, being fixed.
+- `claude/org-run-typing` will be rebuilt on `main`, now that #874 is merged.

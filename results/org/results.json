@@ -1645,6 +1645,21 @@
    "findings": [
     "Task actions on an .org note write a top drawer that Emacs does not treat as a task"
    ]
+  },
+  {
+   "branch": "claude/org-agenda-repeats",
+   "pullRequest": 966,
+   "findings": [
+    "Repeats on the 29th to 31st drift to other days in the Agenda for good",
+    "A repeating task I missed does not look overdue on the days it repeats"
+   ]
+  },
+  {
+   "branch": "claude/org-import",
+   "pullRequest": 967,
+   "findings": [
+    "Existing .org files cannot be imported"
+   ]
   }
  ],
  "pullRequests": [
@@ -1655,6 +1670,8 @@
   918,
   919,
   920,
-  921
+  921,
+  966,
+  967
  ]
 }
