@@ -85,7 +85,6 @@ describe("note toolbar", () => {
       }
       if (!("todo" in fields)) return;
 
-      // A task set on the note before can still be removed, and the command goes with it.
       await user.clear(input);
       await user.type(input, "clear task");
       await user.click(await iframeQueries.findByRole("option", { name: "Clear task" }));
