@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
 import { twPutTiddler, twReloadWikiStore } from "../../src/lib/api";
 import { ZETTELKASTEN_VIEW_TITLE } from "../../src/wiki/plugins/tiddly-zettelkasten/zettel-core";
-import { INBOX_VIEW_TITLE } from "../../src/wiki/plugins/tiddly-trash/trash-core";
+import { INBOX_VIEW_TITLE, TRASH_STORE_TITLE } from "../../src/wiki/plugins/tiddly-trash/trash-core";
 import { HOME_VIEW_TITLE } from "../../src/wiki/template-src/shell-home";
 import { openTitles, TestWiki, waitForTiddlerSynced } from "../test-utils";
 
@@ -108,6 +108,23 @@ describe("home integration", () => {
     await user.click(await iframeQueries.findByRole("button", { name: "Add tile" }));
     await user.click(await iframeQueries.findByRole("button", { name: "Notes" }));
     await waitFor(() => expect(iframeDoc.querySelector(".home-notes-widget")).toBeTruthy());
+    expect(iframeQueries.queryByRole("button", { name: /^Undo/ })).toBeNull();
+  });
+
+  it("drops the Undo when Reset Home brings every card back", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, user } = await wiki.open();
+    const button = (name: string | RegExp) => iframeQueries.findByRole("button", { name });
+    await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
+    await user.click(await button("Edit tiles"));
+    await user.click(await button("Remove Notes"));
+    await button("Undo: put back Notes");
+    await user.click(await button("Dashboard menu"));
+    await user.click(await iframeQueries.findByRole("menuitem", { name: "Reset Home…" }));
+    await user.click(await button("Reset Home"));
+    await button("Remove Notes");
+    expect(iframeQueries.queryByRole("button", { name: /^Undo/ })).toBeNull();
   });
 
   const storyList = (iframeWin: Window): string[] =>
@@ -434,7 +451,7 @@ describe("home integration", () => {
 
     await user.click(await control("button", /^Remove Today$/));
     await waitFor(() => expect(names()).not.toContain("Today"));
-    await user.click(await control("button", /^Undo$/));
+    await user.click(await control("button", /^Undo/));
     await waitFor(() => expect(names().slice(0, 2)).toEqual(["Notes", "Today"]));
     expect(iframeDoc.activeElement).toBe(await control("button", /^Move Today/));
     await user.click(await control("button", /^Done$/));
@@ -458,6 +475,60 @@ describe("home integration", () => {
     await session.user.click(await button("Edit tiles"));
     return { ...session, button, headings };
   };
+
+  it("removes a tile whose note is gone from the tile itself", async () => {
+    const session = await openHome({
+      Reading: { ...DASHBOARD_FIELDS, text: dashboardText('<$tile note="Never"/>', '<$tile note="Binned"/>') },
+      [TRASH_STORE_TITLE]: {
+        type: "application/json",
+        text: JSON.stringify({
+          version: 1,
+          items: { Binned: { trashedAt: "20260101000000000", fields: { title: "Binned", text: "old" } } },
+        }),
+      },
+    });
+    const { iframeDoc, iframeQueries, user } = session;
+    await user.click(await iframeQueries.findByRole("button", { name: "Reading" }));
+    await iframeQueries.findByText("This note is in Trash.");
+    await iframeQueries.findByText("This note does not exist.");
+
+    await user.click((await iframeQueries.findAllByRole("button", { name: "Remove tile" }))[0]);
+    await waitFor(() => expect(iframeQueries.queryByText("This note does not exist.")).toBeNull());
+    await iframeQueries.findByRole("button", { name: "Done" });
+    expect(iframeQueries.queryByRole("button", { name: "Remove tile" })).toBeNull();
+    const next = await iframeQueries.findByRole("button", { name: "Remove Binned" });
+    await waitFor(() => expect(iframeDoc.activeElement).toBe(next));
+    await user.click(await iframeQueries.findByRole("button", { name: "Undo: put back Never" }));
+    await iframeQueries.findByText("This note does not exist.");
+  });
+
+  it("keeps an Undo for each removed tile until Done, through other changes", async () => {
+    const { iframeQueries, user, button, headings } = await openTiles(
+      '<$tile note="Dune"/>',
+      '<$tile note="One"/>',
+      '<$tile note="Two"/>',
+    );
+    await user.click(await button("Remove One"));
+    await user.click(await button("Remove Two"));
+    await waitFor(() => expect(headings()).toEqual(["Dune"]));
+    await user.click(await button("Rename Dune"));
+    await user.keyboard("Sand{Enter}");
+    await waitFor(() => expect(headings()).toEqual(["Sand"]));
+
+    const undo = await button("Undo: put back Two");
+    expect([undo.textContent, undo.title]).toEqual(["Undo", "Undo: put back Two"]);
+    await user.click(undo);
+    await waitFor(() => expect(headings()).toEqual(["Sand", "Two"]));
+    await user.click(await button("Undo: put back One"));
+    await waitFor(() => expect(headings()).toEqual(["Sand", "One", "Two"]));
+    expect(iframeQueries.queryByRole("button", { name: /^Undo/ })).toBeNull();
+
+    await user.click(await button("Remove One"));
+    await user.click(await button("Done"));
+    await user.click(await button("Edit tiles"));
+    await button("Done");
+    expect(iframeQueries.queryByRole("button", { name: /^Undo/ })).toBeNull();
+  });
 
   it("renames a tile in place, and an empty name brings back its own", async () => {
     const { iframeDoc, iframeQueries, iframeWin, user, button, headings } = await openTiles('<$tile note="Dune"/>');
@@ -686,7 +757,7 @@ describe("home integration", () => {
 
     addTiddler(iframeWin, { ...DASHBOARD_FIELDS, title: "Reading", text: dashboardText('<$tile note="B"/>') });
     await button(/^Move B/);
-    await user.click(await button(/^Undo$/));
+    await user.click(await button(/^Undo/));
     const moveA = await button(/^Move A/);
     await button(/^Move B/);
     await waitFor(() => expect(iframeDoc.activeElement).toBe(moveA));

@@ -43,7 +43,7 @@ To make one in the app, choose **New…**, then **Dashboard**. **New dashboard**
 
 **Add tile** offers lists by tag, common lists, single notes, links and plugin cards. Your own tiddlers tagged `$:/tags/Filter` appear with the common lists. A list by tag shows the notes that have all of the tags you pick, or any of them.
 
-**Edit tiles** moves, renames, resizes and removes tiles. Choose a tile's name to change it. An empty name brings back the tile's own name. To change the width and height of a tile, drag its bottom right corner, or focus the corner and press the arrow keys. Double-click the corner to fit the content again. Drag a tile by its handle, or focus the handle and press the arrow keys. Only the tiles you change are rewritten. Other text in the note stays as you wrote it.
+**Edit tiles** moves, renames, resizes and removes tiles. Choose a tile's name to change it. An empty name brings back the tile's own name. To change the width and height of a tile, drag its bottom right corner, or focus the corner and press the arrow keys. Double-click the corner to fit the content again. Drag a tile by its handle, or focus the handle and press the arrow keys. **Undo** puts back removed tiles, the last one first, until you choose **Done**. A tile whose note is gone or in Trash also has **Remove tile**. Only the tiles you change are rewritten. Other text in the note stays as you wrote it.
 
 Home is a dashboard that also shows every card tagged `$:/tags/HomeWidget`. Tiles that it lists come first. It is part of the app, so each wiki has it, and opening a wiki writes nothing. An older version of the app shows "Undefined widget" on the other dashboards.
 
