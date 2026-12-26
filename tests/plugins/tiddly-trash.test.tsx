@@ -242,6 +242,33 @@ describe("trash integration", () => {
     return { ...session, $tw, items, setTrash, trashed };
   };
 
+  it("restores from the list without opening the note, and the notice offers to open it", async () => {
+    const { iframeDoc, iframeQueries, user, $tw, trashed } = await openTrashWith(["Draft", "Plan"]);
+    const story = $tw.wiki.getTiddlerList("$:/StoryList");
+    const open = openTitles(iframeDoc);
+    await user.click(iframeQueries.getAllByRole("button", { name: "Restore" })[0]);
+
+    expect(trashed()).toEqual(["Plan"]);
+    expect($tw.wiki.getTiddlerText("Draft")).toBe("body of Draft");
+    expect($tw.wiki.getTiddlerList("$:/StoryList")).toEqual(story);
+    expect(openTitles(iframeDoc)).toEqual(open);
+
+    const notice = (await iframeQueries.findByText("Restored “Draft”")).closest("[role=status]");
+    await user.click(within(notice as HTMLElement).getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(openTitles(iframeDoc)).toContain("Draft"));
+  });
+
+  it("opens all the notes restored together from one notice", async () => {
+    const { iframeDoc, iframeQueries, user } = await openTrashWith(["Draft", "Plan"]);
+    for (const box of iframeQueries.getAllByRole("checkbox")) await user.click(box);
+    await user.click(iframeQueries.getByRole("button", { name: "Restore selected" }));
+
+    expect(openTitles(iframeDoc)).not.toContain("Draft");
+    const notice = (await iframeQueries.findByText("Restored 2 notes")).closest("[role=status]");
+    await user.click(within(notice as HTMLElement).getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(openTitles(iframeDoc)).toEqual(expect.arrayContaining(["Draft", "Plan"])));
+  });
+
   it("empties trash from the Trash view", async () => {
     const { iframeQueries, user } = await openTrashWith(["Plan", "Draft"]);
     await waitFor(() => expect(Verifier.tiddlerContains(trashTidPath(), "body of Plan")).toBeTruthy());
