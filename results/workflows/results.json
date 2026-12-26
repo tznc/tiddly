@@ -1,0 +1,1266 @@
+{
+ "id": "workflows",
+ "name": "Workflows",
+ "stopped": "Hunt and fixes stopped early on the owner's request",
+ "unconfirmed": [],
+ "summaries": [
+  "The Workflows preview is not ready for a release: a workflow cannot be made or changed in the form, because typing a title or changing a setting crashes the page. It can also lose data or act without consent: an imported note runs enabled and deletes notes with no question, Enable erases steps it cannot read, Create and Delete destroy notes, and typing after a run erases what the run wrote. Daily times use UTC, a trigger switched to Manual can still fire, and tiddly.app offers the preview although nothing can run there.",
+  "Workflows is not ready for a release, apart from the already listed blockers (the typing crash, form data loss, imported workflows that run unasked). New here: scheduled runs never reach sync and their lines can be lost after an edit on another device, and a crafted note can run while the Workflows page shows none. The rest is medium and low work on run records, silent wrong targets, what the card and errors tell the user, keyboard use and phone layout; nothing was tried on macOS, on a real phone or with the real scheduler thread.",
+  "Workflows is not ready for a release, mainly because of findings already on the list: typing a title crashes the page, and there are several data-loss and consent problems that I did not re-test. What is new and holds up is smaller: two medium issues (a Logseq graph gets a second page for today, and the card does not say when a run happened or which notes it changed) and a set of low ones in the run engine, the dialog and the docs. All tests ran in Chromium on Linux with the real Rust core; macOS (WebKit), phones and the live scheduler thread were not tested.",
+  "Workflows is not ready for a release: besides the already listed blockers, this pass confirmed one high problem, where Ctrl+K then Esc over the form leaves the whole app ignoring clicks (the cause is shared, and a calendar dialog showed the same stuck state). The other confirmed items are medium or low: run steps can switch on other workflows or empty the Trash, tags and Obsidian workflow notes get damaged, and a few form and card details mislead. I tested only in Chromium with a debug Rust core and no scheduler thread, so WebKit, the packaged desktop app, phones and screen readers are not covered."
+ ],
+ "real": [
+  {
+   "title": "The page crashes when you type a title or change a setting, so no workflow can be made",
+   "kind": "crash",
+   "severity": "high",
+   "problem": "In New or Edit workflow, typing in Title, ticking Enabled or changing Trigger (and, by code, the interval, time and filter) shows TiddlyWiki's Internal JavaScript Error. The dialog is gone and the draft is lost.",
+   "proof": "Re-ran sceptic/t7.mjs: all four variants showed 'Cannot read properties of null (reading value/checked)' and no file was written. All six handlers read event.currentTarget inside the setDraft updater.",
+   "where": "src/wiki/plugins/tiddly-workflows/workflows.tsx (the six onChange handlers in WorkflowEditorDialog)",
+   "fix": "Read value or checked into a const before setDraft in all six handlers. Add a test that types two characters, ticks Enabled and changes Trigger.",
+   "group": "workflow-form-crash",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-1-crash-typing-title.png"
+  },
+  {
+   "title": "Retyping the interval turns 30 into 130",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "Once the crash is fixed, clearing 'Interval (minutes)' puts 1 back at once, so typing 30 gives 130 and the workflow runs at the wrong interval.",
+   "proof": "Code: onChange stores Number(value) || 1. The finder saw '130' with a patched build (screenshot opened). I did not rebuild to repeat it.",
+   "where": "workflows.tsx, interval Input",
+   "fix": "Keep the text as a string while editing, allow empty, and validate and convert on Save.",
+   "group": "workflow-form-crash",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-1-interval-retype.png"
+  },
+  {
+   "title": "Changing a step's type wipes the note name and text already typed",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Switching for example Create to Append replaces the step with an empty default.",
+   "proof": "Code: setType calls onChange(defaultActionFor(type)). The finder saw empty title and text after the switch.",
+   "where": "workflows.tsx, ActionRow setType",
+   "fix": "Carry title, and text where the new type has it, into the new default.",
+   "group": "workflow-form-crash",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "An imported note can bring an enabled workflow that deletes notes without asking",
+   "kind": "security",
+   "severity": "high",
+   "problem": "With the preview on, an imported .tid tagged $:/tags/Workflow with workflow-enabled: yes runs on the next matching save. The import dialog says nothing about workflows. By code, synced or downloaded folders take the same path.",
+   "proof": "Re-ran sceptic/t8.mjs: import_tiddler_files, then one edit of an unrelated 'work' note. List note, Zettel one and Team sync went from on disk to deleted.",
+   "where": "src-tauri/src/workflows.rs (matches_onsave, dispatch_due_jobs); src-tauri/src/app_core/mod.rs import_file",
+   "fix": "Keep the user's yes outside the note, as plugin approval does: a device-local hash of the trigger and actions, written when the user clicks Enable, checked before any automatic run.",
+   "alternative": "Smaller first step: import sets workflow-enabled to 'no' on workflow notes. This does not cover synced or downloaded folders.",
+   "group": "workflow-consent",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/tech-1-imported-ran.png"
+  },
+  {
+   "title": "Enable or Save erases steps the form cannot read",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "With a JSON error such as a trailing comma, the card says '0 action(s)' with no warning, and one click on Enable writes an empty list over the steps. Actions of an unknown type are dropped the same way. Edit then Save does the same by code.",
+   "proof": "Re-ran sceptic/t1.mjs: the hand-typed two-step text became {\"actions\": []} and the card read 'enabled'. The 'sendMail' action was removed from a second workflow.",
+   "where": "src/wiki/plugins/tiddly-workflows/shared.ts parseActions and workflowToFields; workflows.tsx toggleEnabled",
+   "fix": "Enable and Disable change only workflow-enabled. parseActions reports bad JSON or unknown types; the card then says the steps cannot be read and Edit and Save are blocked.",
+   "group": "workflow-keep-note",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-json-after.png"
+  },
+  {
+   "title": "Enable removes the workflow note's own tags and breaks its created date",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "Clicking Enable (Disable and Save share the code) on a workflow note with extra tags keeps only the workflow tag and writes created as NaN.",
+   "proof": "Re-ran sceptic/t1.mjs: tags '$:/tags/Workflow [[my stuff]] keep' became '$:/tags/Workflow', and created became NaNNaNNaNNaNNaNNaNNaN.",
+   "where": "workflows.tsx stringField and listWorkflows (array and Date fields become empty strings); shared.ts mergedWorkflowTags",
+   "fix": "Read fields with getFieldStrings(). Merge tags with TiddlyWiki's list parser, not split on spaces, or '[[..]]' tags get mangled.",
+   "group": "workflow-keep-note",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "'Create tiddler' replaces an existing note",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "If the target title exists, its text, tags and custom fields are replaced and the run reports success. No history version is written for the replaced state.",
+   "proof": "Re-ran sceptic/t3.mjs: 'Tagged note' lost its text, tags 'work [[two words]] a/b/c' and my-field. history_list_versions returned [] for this never-saved note.",
+   "where": "src-tauri/src/workflows.rs apply_action CreateTiddler",
+   "fix": "If the note exists, leave it alone and fail the step with 'a note named X already exists'.",
+   "group": "workflow-safe-actions",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/chaos-1-overwritten.png"
+  },
+  {
+   "title": "Notes a workflow deletes do not go to Trash",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "'Delete tiddler' removes the file for good, with no question, no undo and a log that does not name the note. The reference page only says not to assume it uses Trash.",
+   "proof": "Re-ran sceptic/t3.mjs: List note and Zettel one were gone from disk and $:/TiddlyTrash still held only 'Old draft'.",
+   "where": "src-tauri/src/workflows.rs apply_action DeleteTiddler",
+   "fix": "Write the note into $:/TiddlyTrash before delete_tiddler, refuse to write over an unreadable trash store, and name deleted notes in the run message.",
+   "alternative": "Ask with confirmInWiki before Run now and Enable when a step deletes.",
+   "group": "workflow-safe-actions",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "none"
+  },
+  {
+   "title": "Appending to a drawing or PDF note corrupts it",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "appendText adds characters to drawing JSON or PDF base64 and reports success.",
+   "proof": "Re-ran sceptic/t8.mjs: the Sketch text ends '\"files\":{}}\\nhello' and the PDF note got 'hello' after its base64; history says 2 actions completed. The finder's screenshot shows the drawing as empty. The PDF viewer was not opened.",
+   "where": "src-tauri/src/workflows.rs apply_action AppendText",
+   "fix": "Fail appendText unless the target type is wikitext, Markdown or plain text.",
+   "group": "workflow-safe-actions",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-drawing.png"
+  },
+  {
+   "title": "After a run the app shows the old notes, and typing erases what the workflow wrote",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "The wiki frame learns of a run only at the 60 s poll. The card says 'never run', new notes are missing, and editing a touched note writes the old text back. An on-save workflow that writes to the note being edited is overwritten by the next keystroke save.",
+   "proof": "Re-ran sceptic/t2.mjs: after 8 s disk had the append and the wiki did not; both appeared by 70 s. t3.mjs: typing after Run now removed 'ADDED-BY-WORKFLOW' from disk. t4.mjs: the open note never showed '[footer]'.",
+   "where": "workflows.tsx runNow; src-tauri/src/lib.rs workflow_run_now, run_due_onsave_workflows, run_workflow_tick",
+   "fix": "After every run, manual, on-save or scheduled, emit the files-changed path (or call $tw.syncer.syncFromServer()) at once, and save pending edits before a manual run.",
+   "group": "workflow-refresh",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-stale-card.png"
+  },
+  {
+   "title": "Run now right after Save says 'Tiddler not found'",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The Rust core has not received the autosave yet, so a new workflow fails to run. By code, running right after an edit would run the old steps.",
+   "proof": "The finder's screenshot shows the banner with a patched build. Code: save() only calls wiki.addTiddler and runNow calls Rust directly. I did not repeat the timing.",
+   "where": "workflows.tsx save and runNow",
+   "fix": "Flush the syncer for the workflow note before workflow_run_now.",
+   "group": "workflow-refresh",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-1-run-error.png"
+  },
+  {
+   "title": "Daily times and {{date}}/{{time}} use UTC, not local time",
+   "kind": "broken",
+   "severity": "high",
+   "problem": "'Daily at 09:00' fires at 09:00 UTC, and placeholders give the UTC date, which can be yesterday.",
+   "proof": "Re-ran sceptic/t9.mjs with TZ=Pacific/Auckland: local 27 Dec 04:19, the workflow created '2026-12-26' with 'made at 15:19'. The scheduler part is from code: run_workflow_tick passes Utc::now().naive_utc().",
+   "where": "src-tauri/src/lib.rs run_workflow_tick; src-tauri/src/workflows.rs next_occurrence, apply_placeholders",
+   "fix": "Keep stored stamps in UTC, and convert to chrono::Local for the daily comparison and placeholders.",
+   "group": "workflow-schedule",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "A workflow switched to Manual or On save, or un-tagged, still runs once from the old queue",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "A queued daily or interval job is never removed when the trigger or tag changes; only disabling or deleting stops it.",
+   "proof": "Settled in code: populate_jobs only upserts when next_occurrence is Some, and dispatch_due_jobs checks only workflow-enabled. The finder's harness over the real workflows.rs ran it once in each of the three cases.",
+   "where": "src-tauri/src/workflows.rs populate_jobs and dispatch_due_jobs",
+   "fix": "In dispatch, check the workflow tag and that next_occurrence(fields, now) <= now, else drop the job.",
+   "group": "workflow-schedule",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "A clock set back stops runs, and enabling a daily workflow after its time runs it at once",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "A last run later than now blocks interval runs until the clock catches up. Enabling a daily 09:00 workflow at 15:00 runs it within 30 s with no notice. A manual run before 09:00 also uses up that day's run.",
+   "proof": "Settled in code (next_occurrence compares last-run dates only); matches the finder's scheduler harness results.",
+   "where": "src-tauri/src/workflows.rs next_occurrence",
+   "fix": "Ignore a last-run in the future. Decide whether a slot that passed before Enable, and a manual run, count.",
+   "group": "workflow-schedule",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "none"
+  },
+  {
+   "title": "Tags with spaces: Add tag stacks duplicates and tag:two words never fires",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The engine splits the tags field on spaces, so '[[two words]]' is never matched.",
+   "proof": "Re-ran sceptic/t4.mjs: three runs gave 'work [[to do]] [[to do]] [[to do]]', and saving a note tagged [[two words]] did not fire the 'tag:two words' workflow.",
+   "where": "src-tauri/src/workflows.rs has_tag, AddTag, onsave_filter_matches",
+   "fix": "Use the existing parse_tw_tags_field parser in all three places.",
+   "group": "workflow-tags",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "With Markdown storage, a note a workflow creates is wikitext and shows Markdown as raw characters",
+   "kind": "markdown",
+   "severity": "medium",
+   "problem": "createTiddler, and append or set field on a missing note, set no type, so the note is saved as text/vnd.tiddlywiki.",
+   "proof": "Code: save_tiddler defaults to wikitext except in Obsidian or Logseq folders. The finder's screenshot shows the heading as a doubled numbered list and the task and link as raw text; the file was .tid.",
+   "where": "src-tauri/src/workflows.rs apply_action; src-tauri/src/app_core/mod.rs default type",
+   "fix": "When the target is new and $:/config/tiddly/MarkdownStorage is yes, set type text/x-markdown for non-system titles.",
+   "group": "workflow-markdown",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-1-md-wikitext.png"
+  },
+  {
+   "title": "Appended lines run together into one paragraph",
+   "kind": "markdown",
+   "severity": "low",
+   "problem": "The default separator is one newline, which Markdown and wikitext join, so a daily log becomes one line. The separator box is single-line, so a blank line cannot be typed there.",
+   "proof": "The finder's screenshot shows 'Monday standup done 2026-12-26 standup done' as one paragraph; code sets the default to \\n.",
+   "where": "src-tauri/src/workflows.rs AppendText; workflows.tsx separator Input",
+   "fix": "Default to a blank line, keeping one newline between list items, and update the placeholder.",
+   "group": "workflow-markdown",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/tech-1-md-append.png"
+  },
+  {
+   "title": "Double-clicking Delete removes a workflow for good, and 'Confirm?' stays armed",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "The confirm button is in the same place as Delete, never disarms, has no cancel, and deletion does not use Trash.",
+   "proof": "Settled in code (remove() deletes on the second click and nothing else resets the state). The finder deleted by double click; screenshot opened.",
+   "where": "workflows.tsx remove()",
+   "fix": "Use confirmInWiki with 'Delete the workflow X? This cannot be undone.'",
+   "alternative": "Move the workflow to Trash.",
+   "group": "workflow-delete-confirm",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-1-delete-confirm.png"
+  },
+  {
+   "title": "Run history shows a raw UTC number instead of a time",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "Each row is headed by a stamp such as 20261226145455019 and does not say which notes changed.",
+   "proof": "sceptic/t2.mjs printed 'Run history \u00b7 Log it | 20261226152009210 | 1 action(s) completed'.",
+   "where": "workflows.tsx HistoryPanel",
+   "fix": "Parse as UTC and format as local time, as in the house date rule.",
+   "group": "workflow-history-view",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-1-history.png"
+  },
+  {
+   "title": "The run log is hidden behind the title and does not refresh after a run",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Only clicking the workflow's name opens the history, with no cue on touch, and an open history keeps saying 'No runs recorded yet.' after Run now.",
+   "proof": "Code: HistoryPanel's effect depends only on title, and the title button only underlines on hover. The stale-history screenshot was opened.",
+   "where": "workflows.tsx HistoryPanel and card header",
+   "fix": "Add a History button with aria-expanded and reload the panel after each run.",
+   "group": "workflow-history-view",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/design-1-stale-after-run.png"
+  },
+  {
+   "title": "A long title or a narrow window pushes the card buttons off screen",
+   "kind": "design",
+   "severity": "medium",
+   "problem": "One long unbroken title or filter widens every card, so buttons leave the card at desktop width, 390 px and 200% zoom. At 390 px the details also stack one word per line beside the buttons.",
+   "proof": "Opened the finder's screenshots at 1280, 390 and 200% zoom; code has no min-w-0 or wrapping on the card row. Chromium only.",
+   "where": "workflows.tsx card list and header",
+   "fix": "grid-cols-[minmax(0,1fr)] on the list, min-w-0 and overflow-wrap on the text, and let the buttons wrap below on narrow widths.",
+   "group": "workflow-layout",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-1-zoom200-list.png"
+  },
+  {
+   "title": "Save accepts a workflow that can never work, and its refusal message can be out of view",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "An empty note name, tag or field, or an empty on-save filter, saves and shows as enabled. The duplicate-title error sits at the top of a scrolled dialog, so Save seems to do nothing.",
+   "proof": "Code: save() checks only the title. Opened both screenshots: an enabled card reading 'On save (no filter set)', and the dialog scrolled past the title.",
+   "where": "workflows.tsx save()",
+   "fix": "Validate step fields and the filter with a message beside each, and focus the first bad field.",
+   "group": "workflow-form-checks",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/design-1-invalid-saved.png"
+  },
+  {
+   "title": "The form says 'tiddler', has unlabelled step fields and raw browser controls",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "This breaks the house words rule (note, not tiddler) and the shadcn rule in AGENTS.md. Step inputs have only placeholders, and the hint reads as equations with a fixed date.",
+   "proof": "Code: placeholders 'Tiddler title', raw select, textarea and checkbox, no label association. Dialog screenshots opened.",
+   "where": "workflows.tsx ActionRow and dialog; shared.ts labels",
+   "fix": "Use 'note' wording, labels with htmlFor, NativeSelect, the shadcn textarea and switch, and a plain sentence for the placeholder hint.",
+   "group": "workflow-words",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "shots/ux-1-one-action.png"
+  },
+  {
+   "title": "tiddly.app offers Workflows, but nothing can run there",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The web build lists the preview and says automations run in the background. It has no scheduler or workflow commands, and the docs do not say it is desktop only or needs the app open.",
+   "proof": "Settled in code, not run: web.rs answers '<cmd> is not available on the web', Wiki.tsx notes the web has no scheduler, and SettingsDialog does not filter previews on web.",
+   "where": "src/SettingsDialog.tsx; src-tauri/src/web.rs; web/docs/reference/plugins/tiddly-workflows.md; web/docs/tutorials/build-a-workflow.md",
+   "fix": "Hide the preview when MODE is web, and state 'Desktop app only; runs while the app is open' on the page and in the docs.",
+   "group": "workflow-web",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "none"
+  },
+  {
+   "title": "The desktop build ships a development React for Workflows",
+   "kind": "speed",
+   "severity": "low",
+   "problem": "The plugin bundle contains react-dom.development, even when the preview is off.",
+   "proof": "The generated tiddly-workflows.plugin.tid is 1,331,811 bytes and contains react-dom.development; generateWorkflowsTiddler has no NODE_ENV define, unlike its neighbours. The finder measured 1.29 MB against 0.48 MB with the define.",
+   "where": "src/build/vite-plugin-tiddlywiki.ts generateWorkflowsTiddler",
+   "fix": "Add define process.env.NODE_ENV production.",
+   "group": "workflow-bundle",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "Scheduled runs are never queued for sync, and their changes can be lost",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "With sync on, what an interval or daily workflow creates, changes or deletes never reaches other devices. When the same note is later edited on another device, the line the schedule added disappears from this device.",
+   "proof": "Re-ran the Rust test (real AppCore, MemoryRemote, same calls as run_workflow_tick): outbox after a scheduled run [] and after Run now [Log, Made, WF]. After the other device edited Log and both synced, the desktop Log was 'typed on desktop\\ntyped on phone' and 'ADDED BY SCHEDULE' was gone. Code: run_workflow_tick calls dispatch_due_jobs, which skips record_edits. The scheduler thread itself was not run. Repeat: in /tmp/qa-kit/out/workflows/chaos-2/rs run cargo test --offline -p tiddly-web-core --lib chaos2::s -- --nocapture --test-threads=1.",
+   "where": "src-tauri/src/lib.rs run_workflow_tick; src-tauri/src/app_core/sync.rs:91",
+   "fix": "Take store.snapshot() before dispatch_due_jobs and record store.edits_since(before) through record_edits, as run_workflow_for_window does. Add a scheduler version of the sync test.",
+   "group": "workflow-run-records",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "A workflow can run and delete notes while the page says 'No workflows yet'",
+   "kind": "security",
+   "severity": "high",
+   "problem": "Rust splits tags on spaces, so a note tagged [[x $:/tags/Workflow y]] is a workflow to the engine but not to the page. A file with draft.of also runs although the page hides drafts. The user cannot see, disable or delete what runs.",
+   "proof": "Re-ran against the Rust core: saving 'Shopping' deleted 'Precious' through the hidden-tag file; the draft.of workflow ran on save ('start\\nran-from-draft\\nran'). The screenshot shows the empty page with the tag 'x $:' in the sidebar. The files must come from outside (import, sync, folder).",
+   "where": "src-tauri/src/workflows.rs:152 (has_tag) and matches_onsave, populate_jobs, dispatch_due_jobs; workflows.tsx:104",
+   "fix": "Parse tags with the TiddlyWiki list parser in has_tag, and skip notes with draft.of everywhere the engine picks or runs a workflow. One test each.",
+   "group": "workflow-run-guards",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-2-hidden-workflow.png"
+  },
+  {
+   "title": "A note deleted by a workflow still comes up in search, with its text, after restart",
+   "kind": "security",
+   "severity": "medium",
+   "problem": "Workflow deletes do not update the search or graph index. The deleted text stays in Ctrl+K and in .tiddly/rag-index.json inside the wiki folder. The graph is stale until the next start.",
+   "proof": "Re-ran: after the run semantic_search returned the deleted note with its text, only rag-index.json held it on disk, and a new process still returned it. graph_network listed it before the restart and not after.",
+   "where": "src-tauri/src/workflows.rs:432; src-tauri/src/lib.rs (on-save, Run now and tick loops)",
+   "fix": "Return deleted titles in WorkflowRunOutcome and call rag and graph incremental_delete for each at the three call sites.",
+   "group": "workflow-run-records",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-2-deleted-still-found.png"
+  },
+  {
+   "title": "What a workflow overwrites or deletes is not recorded in History",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "No run path records a snapshot. A note that came from a file and was never saved in the app cannot be brought back after Set field replaces its text, and the result of a run is never a version.",
+   "proof": "Re-ran: after a run that overwrote one note and deleted another, History held only the one earlier in-app save of each. The earlier chaos run got 0 versions for a file-origin note. Code: none of the three run paths calls record_snapshot. Checked through bridge commands, not the History dialog.",
+   "where": "src-tauri/src/lib.rs run_due_onsave_workflows, workflow_run_now, run_workflow_tick",
+   "fix": "Call history::record_snapshot with the fields from before the run for each changed or deleted note, and again with the result.",
+   "group": "workflow-run-records",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "A new workflow shows the run history of a deleted one with the same name",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "The run log is keyed by title and is never cleared when a workflow is deleted.",
+   "proof": "Code: workflow_runs is selected by wiki_root and workflow_title, and the only DELETE is the 100-row pruning in record_run. The finder saw the old run returned for a new 'Report'.",
+   "where": "src-tauri/src/workflows.rs record_run/history; lib.rs tw_delete_tiddler",
+   "fix": "When a deleted note is a workflow, delete its rows in workflow_runs and workflow_jobs.",
+   "group": "workflow-run-records",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "A step with no note name reports success and the text is gone after a restart",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "Append text, Set field and Add tag accept an empty note name. The text goes to tiddlers/.tid, which does not load again.",
+   "proof": "Rust test log: success, a note with title \"\" written to .tid, and 'Tiddler not found' after restart. Code: only createTiddler checks for a blank title. The screenshot shows the success card.",
+   "where": "src-tauri/src/workflows.rs:380-431",
+   "fix": "Return '<step>: no note name' for a blank resolved title in every step type, and refuse Save in the dialog.",
+   "group": "workflow-run-guards",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-2-empty-name-success.png"
+  },
+  {
+   "title": "Set field with ': ' or a trailing space in the field name makes a different or junk field",
+   "kind": "data_loss",
+   "severity": "low",
+   "problem": "A field 'Status: now' reads back after restart as field 'Status' with value 'now: ...'. 'title ' is accepted as a new field. Both report success.",
+   "proof": "Rust test log shows both accepted with success; the .tid header format 'name: value' splits at the first colon (the restart result was reported by the finder's run of the same test).",
+   "where": "src-tauri/src/workflows.rs:402-417",
+   "fix": "Trim the field name and refuse it if empty or containing ':' or a line break.",
+   "group": "workflow-run-guards",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "A huge interval runs every tick, or panics and stops all schedules",
+   "kind": "crash",
+   "severity": "low",
+   "problem": "An absurd workflow-interval-minutes in a hand-edited or imported note overflows. One value panics the tick, and the bare scheduler thread would then end.",
+   "proof": "Rust test log: 999999999999999 panics with 'TimeDelta::minutes out of bounds' and the other workflow does not run; 6000000000 keeps running. The end of the thread is read from code.",
+   "where": "src-tauri/src/workflows.rs:184-193",
+   "fix": "Clamp minutes to 1..=525600.",
+   "group": "workflow-run-guards",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "A renamed or mistyped target gets a new note and the run says success",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "Append text and Set field create a missing note, so after a rename or a typo the intended note is untouched and nothing says so. Add tag fails instead.",
+   "proof": "Code: store.get_tiddler(&title).unwrap_or_default() at workflows.rs:386 and 411. The screenshots show 'success' and a new 'Shopping' note after the rename.",
+   "where": "src-tauri/src/workflows.rs:380-416; workflows.tsx ActionRow",
+   "fix": "Fail with 'No note named X' unless the title holds a date or time placeholder, and suggest note titles in the target field. The owner may prefer to keep create-if-missing and say 'Created X' in the run message.",
+   "alternative": "Have rename update workflow targets and on-save filters.",
+   "group": "workflow-run-errors",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/chaos-2-rename-recreates.png"
+  },
+  {
+   "title": "A failed run does not say which step failed or what was already done, and repeats the earlier steps",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "Steps before the failing one stay done and run again on every later run. The card shows only 'Tiddler not found: X', with no step number and no time.",
+   "proof": "Rust test log: two runs both end in error after step 1 wrote its line. The screenshots show three appended lines and a card with no step or time. Code: actions_run is recorded but never shown.",
+   "where": "src-tauri/src/workflows.rs:464-485; workflows.tsx:467 and :592",
+   "fix": "Message 'Stopped at step 2 of 2 (step 1 was done): no note named X'. Show the last run time on the card.",
+   "alternative": "Check all addTag targets before the first write.",
+   "group": "workflow-run-errors",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-2-failed-which-step.png"
+  },
+  {
+   "title": "A failed automatic run is silent unless the Workflows page is open",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "On-save and scheduled failures show no notice and no mark anywhere else.",
+   "proof": "Code: the on-save path only records the run, and only the Workflows page subscribes to the run event.",
+   "where": "src-tauri/src/lib.rs run_due_onsave_workflows, run_workflow_tick",
+   "fix": "Show a notice with a 'Show' button when an automatic run fails, or an error dot on the sidebar item.",
+   "group": "workflow-failure-notice",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "none"
+  },
+  {
+   "title": "The card never says what a workflow does, and Run now deletes in one click",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The card shows only '1 action(s)'. A delete step runs at once with no question, so an imported workflow can only be checked by opening Edit.",
+   "proof": "Screenshot of the card, and code: runNow calls the bridge directly and line 589 prints only the count. House rule: ask before what cannot be undone.",
+   "where": "src/wiki/plugins/tiddly-workflows/workflows.tsx:511-522, :589",
+   "fix": "List one line per step ('Delete \"Bank details\"'). If a step deletes, ask with confirmInWiki before Run now.",
+   "group": "workflow-card",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/tech-2-run-now-no-steps.png"
+  },
+  {
+   "title": "A new scheduled workflow is saved off without saying it will not run; manual ones offer Enable for nothing",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "'Enabled' is clear by default and the only sign is a grey 'disabled' chip. Manual workflows run while disabled but still show Enable and Disable.",
+   "proof": "Code: emptyWorkflow has enabled false; workflow_run_now does not check enabled. The screenshot shows the card.",
+   "where": "shared.ts:82; workflows.tsx:320-327, :581-599",
+   "fix": "Hide Enabled for manual triggers. Label it 'Run automatically' and show 'Off: it will not run by itself' on the card.",
+   "group": "workflow-card",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/ux-2-saved-but-off.png"
+  },
+  {
+   "title": "Page and card text misleads or reads like code",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Nothing says Tiddly must be open for a schedule to run. The hint '{{date}} = 2026-08-15' looks like a current value. The card says '1 action(s)', 'Every 1m', 'Daily @ 18:00'.",
+   "proof": "Screenshots and code: the scheduler is a thread in the app process; PLACEHOLDER_HINT is a fixed string.",
+   "where": "workflows.tsx:545, :589; shared.ts:49, :152-164; web/docs/reference/plugins/tiddly-workflows.md",
+   "fix": "'Workflows run while Tiddly is open with this wiki.' (also in the docs). 'Type {{date}}, {{time}} or {{datetime}} to insert when it runs.' Use '1 step', 'Every minute', 'Daily at 6:00 PM'.",
+   "group": "workflow-card",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-2-date-hint.png"
+  },
+  {
+   "title": "Workflows appear in Inbox as raw JSON to be sorted",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "Each workflow note is an Inbox card of JSON with Done, Snooze and Trash, and counts in the badge. One tap on Trash removes the workflow.",
+   "proof": "Screenshot; code: isInboxCandidate excludes four system tags and not the workflow tag. Known item 12 does not list workflows.",
+   "where": "src/wiki/plugins/tiddly-inbox/inbox-core.ts:44",
+   "fix": "Add $:/tags/Workflow to the excluded tags.",
+   "group": "workflow-as-note",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-2-inbox-workflows.png"
+  },
+  {
+   "title": "Opening a workflow from search or All shows only JSON, with no way to the editor",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The note body is the raw action list, cut off when long, with no link to Workflows.",
+   "proof": "Screenshots; no view template exists for the tag.",
+   "where": "src/wiki (no ViewTemplate for $:/tags/Workflow)",
+   "fix": "Show 'This note is a workflow' with an 'Open Workflows' button in place of the JSON.",
+   "group": "workflow-as-note",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/chaos-2-workflow-as-note.png"
+  },
+  {
+   "title": "The keyboard loses its place after closing the dialog, running, deleting or moving a step",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "Focus falls to the page body. 'Move up' pressed twice undoes itself because rows are keyed by index. The title button has no aria-expanded.",
+   "proof": "Re-ran in Chromium: activeElement was BODY after Escape, after Run now and after deleting. Move up: key={index} at line 391, and the screenshot shows focus staying on the row position.",
+   "where": "workflows.tsx:391, :573-579, :604, :630",
+   "fix": "Return focus to the opener on close, keep Run now focusable while running, focus the next card after delete, give steps stable ids.",
+   "group": "workflow-keyboard",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "shots/ux-2-move-up-focus.png"
+  },
+  {
+   "title": "Title and Trigger have no linked label, and Enter does not save",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "A screen reader reads the Title field as its placeholder example and the Trigger list has no name. The dialog has no form, against the rule that Enter submits.",
+   "proof": "Re-ran: input.labels is 0 for Title and Trigger, the textbox is named 'Daily Standup Reminder', and the dialog has 0 form elements.",
+   "where": "workflows.tsx:302-412",
+   "fix": "Add htmlFor and ids, wrap body and footer in a form, make Save a submit button.",
+   "group": "workflow-keyboard",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "Typing in the separator box and clearing it glues appended lines together",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "An emptied separator is saved as \"\", which replaces the default newline although the box still says the default is a newline.",
+   "proof": "Code: workflows.tsx:224 stores the empty string and workflows.rs:394 defaults only when the value is absent. Rust test log shows 'step1glued' with separator \"\".",
+   "where": "workflows.tsx:224",
+   "fix": "Store event.currentTarget.value || undefined.",
+   "group": "workflow-keyboard",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "On a phone the buttons are small, Save and Cancel text sits left, and '+ New workflow' wraps",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Card and step buttons are about 27 px high against a 44 px control height, the footer buttons are left-aligned, and the header button breaks into two lines.",
+   "proof": "Screenshots at 390 px in Chromium emulation; code sets h-7 and h-6, and the shared Button uses justify-between. No real phone.",
+   "where": "workflows.tsx:188, :382, :541-551, :597-621; components/ui/button.tsx:10",
+   "fix": "Use h-(--control-h), justify-center on the footer buttons, shrink-0 whitespace-nowrap on the header button, and let card buttons wrap below the text.",
+   "group": "workflow-style",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-2-phone-dialog-controls.png"
+  },
+  {
+   "title": "Status pills and failure text are hard to read, and card buttons look like plain text",
+   "kind": "design",
+   "severity": "low",
+   "problem": "The 'enabled' pill is under 4.5:1 in the light theme, a failure message is small grey text like a success note, and the text buttons are ghost, against the bordered-button house rule.",
+   "proof": "Re-measured in Chromium: 'enabled' 3.95:1 at 10.1 px. Screenshots show the grey error line and borderless buttons. The 4.39:1 for 'error' is the finder's figure.",
+   "where": "workflows.tsx:133-137, :471-473, :581-621",
+   "fix": "Foreground text on the tinted pill with a state icon, destructive colour for failure text, default (bordered) Button with destructive Delete.",
+   "group": "workflow-style",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-2-error-card.png"
+  },
+  {
+   "title": "In a Logseq folder, {{date}} as a note name writes a second page for today instead of today's journal",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "{{date}} is always YYYY-MM-DD, but a Logseq journal note is titled with the graph's page-title format (default 'Dec 26th, 2026'). The run says success, the journal is unchanged, and Journal shows today twice.",
+   "proof": "Repeated with a stub Logseq graph (sceptic3/lq.mjs). Append to '{{date}}' returned success, journals/2026_12_26.md stayed as it was, a new pages/2026-12-26.md appeared, and Journal showed both entries. A custom TiddlyWiki $:/config/NewJournal/Title was not tested.",
+   "where": "src-tauri/src/workflows.rs apply_placeholders and the AppendText/SetField/AddTag targets; formats in src-tauri/src/app_core/logseq.rs",
+   "fix": "When a step's note name contains {{date}} in a Logseq graph, format it with read_journal_formats().page_title_format. Text and values keep YYYY-MM-DD.",
+   "alternative": "Say in the dialog hint and the docs that {{date}} does not name a Logseq journal page.",
+   "group": "workflow-step-values",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/chaos-3-logseq-journal.png"
+  },
+  {
+   "title": "After a run, the card does not say when it ran or which notes changed",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The only result is 'N action(s) completed'. A second run leaves the card identical, and no note is named or linked. The card parses lastRun but never shows it.",
+   "proof": "Ran a one-step workflow twice with a reload after each. The card text was the same both times. In code, workflows.tsx renders lastStatus and lastMessage but not lastRun.",
+   "where": "src/wiki/plugins/tiddly-workflows/workflows.tsx (card meta line); src-tauri/src/workflows.rs run_workflow message",
+   "fix": "Show 'Last run <local time>' on the card. Build the message from the steps, for example 'Created \"Log 2026-12-26\"; tagged \"Plain note\"'.",
+   "alternative": "Add only the last-run time.",
+   "group": "workflow-run-feedback",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/design-3-run-again-after.png"
+  },
+  {
+   "title": "A workflow that deletes itself comes back and can run again",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "After the steps, run_workflow writes the last-run fields with the old fields as a fallback, so it recreates the workflow that its own step just deleted. A scheduled one-time cleanup then repeats. Lowered from medium because a self-deleting workflow is unusual.",
+   "proof": "Repeated: steps 'append to Log' and 'delete Clean up once', Run now twice with a reload. The workflow note was still on disk and Log held two 'cleaned up' lines. The code line is `store.get_tiddler(title).unwrap_or(fields)`.",
+   "where": "src-tauri/src/workflows.rs run_workflow (status write at the end)",
+   "fix": "Write the status fields only if get_tiddler(title) succeeds; remove unwrap_or(fields).",
+   "group": "workflow-run-status",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "If the workflow note cannot be written, the steps still run, no history is recorded and a schedule retries every tick",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "The actions are applied before the status is saved. When that save fails, the run returns an error: the card says 'never run', and the scheduler drops the result and re-queues from the old last-run time.",
+   "proof": "Repeated Run now with chattr +i on the workflow file: banner 'Operation not permitted', Log still got the line, card 'never run'. The scheduler part is settled in code (job deleted, `let Ok(outcome) ... else { continue }`, populate_jobs re-queues); not run live. The trigger condition is rare.",
+   "where": "src-tauri/src/workflows.rs dispatch_due_jobs and run_workflow",
+   "fix": "Save workflow-last-run before the first action and run nothing if that save fails. Record an error run in dispatch_due_jobs on Err.",
+   "group": "workflow-run-status",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "{{date}} in a tag is saved as the letters {{date}}",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "Title, text and value fill in the placeholder, but Create tiddler tags and the Add tag tag do not. The run says success and a literal '{{date}}' tag appears in the sidebar.",
+   "proof": "Repeated: the created note had 'tags: Journal {{date}}' and Plain note got 'seen-{{date}}', both listed in the sidebar.",
+   "where": "src-tauri/src/workflows.rs apply_action, CreateTiddler tags and AddTag tag",
+   "fix": "Pass both through apply_placeholders, with one Rust test.",
+   "group": "workflow-step-values",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "A step that changes nothing still marks the note as just edited",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "Add tag (tag already there) saves the note anyway, and by code so does Set field with the same value. Each scheduled run then changes 'modified' and rewrites the file.",
+   "proof": "Repeated: Add tag 'work' to a note already tagged 'work' left the tags the same and moved modified from 20261223120000000 to 20261226160850966. Set field is read in code.",
+   "where": "src-tauri/src/workflows.rs apply_action, SetField and AddTag",
+   "fix": "Return Ok(None) without saving when the result equals what is stored; test that modified does not change.",
+   "group": "workflow-step-values",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-3-noop-modified.png"
+  },
+  {
+   "title": "A delete step aimed at a note that does not exist reports success",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "A mistyped name (for example 'plain note' for 'Plain note') deletes nothing, and the card says success with 1 action completed.",
+   "proof": "Repeated: status success and Plain note still on disk.",
+   "where": "src-tauri/src/workflows.rs apply_action, DeleteTiddler",
+   "fix": "Keep the run successful but say 'No note named \"<title>\"' in the run message, so a repeating cleanup does not turn red.",
+   "alternative": "Fail the step, as Add tag does for a missing note.",
+   "group": "workflow-step-values",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/ux-3-delete-nothing-success.png"
+  },
+  {
+   "title": "Cloning an enabled workflow makes a second live one, so each save acts twice",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "More > Clone copies workflow-enabled=yes, and nothing says the copy is active.",
+   "proof": "Repeated: cloned an on-save workflow and confirmed. 'Count saves 1' was saved enabled, and one edit of Plain note added two lines to Log.",
+   "where": "TiddlyWiki clone of a $:/tags/Workflow note; src-tauri/src/workflows.rs matches_onsave runs both",
+   "fix": "Set workflow-enabled to 'no' on a clone of a workflow note. The planned approval for imported workflows may cover this if it treats a new title as unapproved.",
+   "group": "workflow-clone-off",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/ux-3-clone-is-live.png"
+  },
+  {
+   "title": "A workflow cannot be renamed, and the greyed Title box does not say so",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The dialog disables Title with no explanation. Other notes rename by clicking their title, but a workflow note opened as a note has no editable title.",
+   "proof": "Repeated: the Title input is disabled in Edit. A plain note has a contenteditable .tc-title and the workflow note has none; its More > Clone edit view also has no title field.",
+   "where": "src/wiki/plugins/tiddly-workflows/workflows.tsx WorkflowEditorDialog (disabled={!isNew})",
+   "fix": "In Edit, replace the disabled box with a muted line: 'A workflow cannot be renamed here.'",
+   "alternative": "Allow renaming in the dialog and move the run history with the new title.",
+   "group": "workflow-editor-polish",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "none"
+  },
+  {
+   "title": "'Remove' on a step discards the typed text with no Undo",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "One click removes the step and its text. Cancel cannot restore unsaved text and drops every other edit. The house rule is Undo for removing actions.",
+   "proof": "Repeated: after Remove the step was gone and the dialog had no Undo button.",
+   "where": "src/wiki/plugins/tiddly-workflows/workflows.tsx ActionRow and removeAction",
+   "fix": "Keep the last removed step and show 'Step removed' with an Undo button.",
+   "group": "workflow-editor-polish",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/design-3-remove-step-after.png"
+  },
+  {
+   "title": "Scrolling over the focused Interval box changes the interval",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "One wheel notch over the focused number box changes 60 to 59 with no message, and Save keeps it. Lowered from medium: it needs a focused box and is browser default behaviour. WebKit not tested.",
+   "proof": "Repeated in Chromium: the box read 59 after one notch.",
+   "where": "src/wiki/plugins/tiddly-workflows/workflows.tsx interval Input",
+   "fix": "Add onWheel={(e) => e.currentTarget.blur()}. It can go in the PR that fixes retyping the interval.",
+   "group": "workflow-editor-polish",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "'Title is required' stays under a title that has been typed",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The error is cleared only on the next Save or when the dialog target changes.",
+   "proof": "Settled in code: setTitleError is not called in the Title onChange. The original screenshot shows 'Weekly review' with the error under it. My own attempt with real typing hit the known crash first.",
+   "where": "src/wiki/plugins/tiddly-workflows/workflows.tsx Title onChange",
+   "fix": "Call setTitleError(null) in onChange.",
+   "group": "workflow-editor-polish",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-3-title-error-stays.png"
+  },
+  {
+   "title": "The focus ring in the dialog is cut off at the sides",
+   "kind": "design",
+   "severity": "low",
+   "problem": "The inputs touch the edges of the scrolling dialog body, which clips the side parts of the focus ring.",
+   "proof": "Repeated: 0 px between input and body on both sides, overflow auto, padding 0. A zoomed crop shows a flat-cut left edge.",
+   "where": "src/wiki/plugins/tiddly-workflows/workflows.tsx DialogBody",
+   "fix": "className=\"-mx-1 grid gap-3 px-1 py-1\".",
+   "group": "workflow-editor-polish",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "The page title is not a heading and does not follow the heading font rule",
+   "kind": "design",
+   "severity": "low",
+   "problem": "'Workflows' is a div in Figtree 600, so there is no heading to jump to with a screen reader. design/README.md rule 4 says Gabarito at 500.",
+   "proof": "Repeated: tag DIV, Figtree, weight 600, and no h1 or h2 in the section.",
+   "where": "src/wiki/plugins/tiddly-workflows/workflows.tsx WorkflowsPage header",
+   "fix": "Use an h2 with the heading font class and weight 500.",
+   "group": "workflow-editor-polish",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-3-header-workflows.png"
+  },
+  {
+   "title": "The docs do not say what happens to schedules while Tiddly is closed",
+   "kind": "docs",
+   "severity": "low",
+   "problem": "A user cannot learn whether a 9:00 workflow runs if the app is not open, or what happens to a missed run.",
+   "proof": "Read the reference page and searched it and the tutorial: nothing on closed, missed or sleep. In code the scheduler is an in-app thread over open wikis, and an overdue interval run or today's missed daily run is due at the next tick.",
+   "where": "web/docs/reference/plugins/tiddly-workflows.md",
+   "fix": "Add: scheduled workflows run only while Tiddly is open with that wiki; on the next open, an overdue interval workflow and today's missed daily workflow run once.",
+   "group": "workflow-docs",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "Ctrl+K over the workflow form, then Esc, leaves the whole app ignoring clicks",
+   "kind": "broken",
+   "severity": "high",
+   "problem": "The command palette opens over an open dialog. After Esc both close, the form draft is lost and the wiki body keeps pointer-events: none, so no button or sidebar item responds to the mouse. While both are open, typing still goes into the form, and clicking the palette's search box throws the form away. The calendar New event dialog ends in the same stuck state, so this is app-wide.",
+   "proof": "Repeated on the unpatched build with no typing (sceptic4/v.mjs, x.mjs): open + New workflow, Ctrl+K, Esc: pointerEvents='none', 0 dialogs; a real click on '+ New workflow' opens nothing and a click on Home leaves $:/StoryList unchanged. A plain Esc without Ctrl+K resets it to ''. Opening and closing the palette again does not clear it. The calendar dialog gave the same 'none' after Ctrl+K, Esc (w.mjs). The typing-goes-to-form part is from the finder's run and screenshot.",
+   "where": "src/wiki/plugins/tiddly-cmdk/index.tsx:66",
+   "fix": "In onKey, do not open the palette on Mod+K while another modal is open (document.querySelector('[role=\"dialog\"]')); still let Mod+K close an open palette.",
+   "group": "cmdk-modal-keys",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "Ctrl/Cmd+N while filling in a workflow makes an Untitled note behind the form",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The global new-note key acts while a dialog is open, and nothing in the form shows it. The user later finds a stray note. The known report covers only the drawing editor.",
+   "proof": "sceptic4/v.mjs: with the form open, Ctrl+N changed StoryList to ['Untitled', WorkflowsView] and the dialog stayed open.",
+   "where": "src/wiki/plugins/tiddly-cmdk/index.tsx:71",
+   "fix": "Same guard: ignore Mod+N while a modal dialog is open.",
+   "group": "cmdk-modal-keys",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-4-mod-n-dialog.png"
+  },
+  {
+   "title": "One Run now on a disabled manual workflow can create another workflow that is switched on and deletes a note on the next save",
+   "kind": "security",
+   "severity": "medium",
+   "problem": "setField can write any field, including workflow-enabled, workflow-trigger, tags and text, on any note. Running one workflow once can plant or re-enable another that then runs without any yes. If the known import-approval fix stores approval per workflow content outside the note, it may cover this.",
+   "proof": "sceptic4/u.mjs: after Run now and reload, a new card 'Nightly helper' is enabled, 'On save: Shopping', never run. The later delete on saving Shopping is from the finder's host run.",
+   "where": "src-tauri/src/workflows.rs apply_action (setField, createTiddler, addTag, appendText arms)",
+   "fix": "Refuse a step that sets workflow-enabled, or that creates or changes a note tagged $:/tags/Workflow, with the text 'A workflow cannot change workflows.'",
+   "alternative": "Allow such steps but always leave the changed workflow disabled.",
+   "group": "workflow-step-guards",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "none"
+  },
+  {
+   "title": "A workflow step can delete the Trash itself, losing every trashed note",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "Steps accept system titles. A delete step on $:/TiddlyTrash removes the whole store with nothing to restore from, and the card shows only '1 action(s)'. It needs a step that names the store, typed or imported, and then run.",
+   "proof": "sceptic4/u.mjs: Trash listed 'Old draft'; after Run now and reload it reads 'Trash is empty.'",
+   "where": "src-tauri/src/workflows.rs apply_action (deleteTiddler and the writing arms)",
+   "fix": "After placeholders are applied, refuse target titles that start with '$:/': 'A workflow cannot change system notes.'",
+   "alternative": "Refuse only the stores that hold user data ($:/TiddlyTrash and the reminders store).",
+   "group": "workflow-step-guards",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "none"
+  },
+  {
+   "title": "In an Obsidian folder, a workflow note is editable after a restart and one keystroke breaks its steps",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "A vault .md workflow note reads back as text/x-markdown, so the Markdown editor opens it. Saving from that editor escapes the JSON brackets and the workflow no longer runs. Lowered from high because the step text is still there and can be repaired by hand. A Logseq graph also loads it as Markdown (finder's measurement; editing there was not run).",
+   "proof": "sceptic4/u.mjs: type text/x-markdown, 1 editor; after typing a character and deleting it, Flow.md holds '\\[ {' and '} \\]'; Run now gives 'Invalid workflow JSON: expected value at line 1 column 14'. Opening alone left the file unchanged.",
+   "where": "src-tauri/src/app_core/mod.rs:1370 (default type for vault and graph notes) and the .md load path",
+   "fix": "When loading a vault or graph .md note tagged $:/tags/Workflow, give it type application/json so it stays read-only as in a native wiki. Add a save-and-reload test.",
+   "group": "vault-workflow-type",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-4-vault-broken.png"
+  },
+  {
+   "title": "'Add tag' with [[to read]] makes a tag with the brackets in its name",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The usual TiddlyWiki way to write a tag with a space is wrapped a second time. The run says success and the sidebar gains a tag '[[to read]]'.",
+   "proof": "sceptic4/v.mjs: after Run now and reload, Plain note's tags are ['work','[[to read]]'].",
+   "where": "src-tauri/src/workflows.rs:159 (format_tag), AddTag arm",
+   "fix": "In the AddTag arm, trim the tag and strip one surrounding [[ ]] before has_tag and format_tag.",
+   "group": "workflow-tags",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-4-bracket-tag.png"
+  },
+  {
+   "title": "'Add tag' splits an existing tag that has a non-breaking space into two tags",
+   "kind": "data_loss",
+   "severity": "low",
+   "problem": "Rust split_whitespace splits on U+00A0, TiddlyWiki does not, and the AddTag arm rewrites the whole tags field. A tag such as '\u00e0 lire' is lost and the run says success.",
+   "proof": "sceptic4/v.mjs: tags '[[two words]] \u00e0<U+00A0>lire' became ['two words','\u00e0','lire','done'].",
+   "where": "src-tauri/src/workflows.rs:155 (has_tag) and the AddTag arm",
+   "fix": "Split on whitespace other than U+00A0 in has_tag and AddTag, and treat U+00A0 the same way in format_tag.",
+   "group": "workflow-tags",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-4-nbsp-tag.png"
+  },
+  {
+   "title": "Clearing part of the time saves a daily workflow for 09:00 without saying so",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "An incomplete time field has an empty value, and Save silently writes 09:00. The workflow then runs at a time the user did not choose.",
+   "proof": "sceptic4/w.mjs (wiki patched only for the known typing crash): one Backspace on 07:45 gave value '', Save closed the dialog, and the note and card show 09:00.",
+   "where": "src/wiki/plugins/tiddly-workflows/shared.ts (definition.dailyTime || \"09:00\"); workflows.tsx save()",
+   "fix": "In save(), if the trigger is daily and the time is empty, keep the dialog open, show 'Enter a time of day.' under the field and focus it.",
+   "group": "workflow-form",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-4-time-cleared-after.png"
+  },
+  {
+   "title": "After the steps are changed, the card still says 'success' for steps that never ran",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Save keeps the old status and message, so a newly added delete step looks as if it already ran. Lowered from medium: nothing runs or is lost, and showing the run time (known item) would also help.",
+   "proof": "Settled in code: workflowToFields spreads the existing fields, so workflow-last-status and -message survive a change of actions. The finder's screenshot shows 'success' after the step was replaced.",
+   "where": "src/wiki/plugins/tiddly-workflows/workflows.tsx save()",
+   "fix": "When the actions change, delete workflow-last-status and workflow-last-message (keep workflow-last-run for the scheduler) and label the state 'changed since last run'.",
+   "group": "workflow-form",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/ux-4-old-success-on-new-steps.png"
+  },
+  {
+   "title": "A refused title is not marked on the field and is not announced",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The Title input gets no aria-invalid or description, the message has no role, and focus stays on Save, so a screen reader user is not told why nothing happened.",
+   "proof": "Settled in code: the Input has no aria attributes and the <p> and runError div have no role. The finder's screenshot shows the unmarked field.",
+   "where": "src/wiki/plugins/tiddly-workflows/workflows.tsx:317",
+   "fix": "Set aria-invalid and aria-describedby on the Input, role=\"alert\" on the message and the run error banner, and focus the input when save() refuses.",
+   "group": "workflow-form",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-4-error-field-not-marked.png"
+  },
+  {
+   "title": "Each step of a run rewrites the whole search index, even for the same note",
+   "kind": "speed",
+   "severity": "low",
+   "problem": "Run now upserts every touched entry in turn and writes the full index each time, so ten steps on one note cost about ten times one step. The per-save rewrite is known; the per-step multiplier is specific to workflows. Run now is a synchronous command, so the desktop window would likely block for that time (read in code).",
+   "proof": "sceptic4/b.mjs 1000 notes, debug core: 1 step 95 ms and 2.4 MB written; 10 steps 879 ms and 23.1 MB. The finder measured 7.9 s and 229 MB at 10,000 notes (not rerun).",
+   "where": "src-tauri/src/lib.rs workflow_run_now, run_due_onsave_workflows, run_workflow_tick",
+   "fix": "Keep only the last entry per title in outcome.touched at the end of run_workflow.",
+   "group": "workflow-index-writes",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "The Workflows docs page hides the tutorial link in a table cell and has an unclear 'Host service' line",
+   "kind": "docs",
+   "severity": "low",
+   "problem": "The Settings book button leads to an API page. The only link to 'Build a workflow' sits inside the onSave row, and the 'Host service' sentence does not say when workflows run.",
+   "proof": "Read web/docs/reference/plugins/tiddly-workflows.md: the link is in the onSave table row, and web/docs/tutorials/build-a-workflow.md exists. The page was not rendered.",
+   "where": "web/docs/reference/plugins/tiddly-workflows.md",
+   "fix": "Move the tutorial link under the first sentence and replace the 'Host service' line with 'Workflows run only while the desktop app is open.'",
+   "group": "workflow-docs",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  }
+ ],
+ "dropped": [
+  {
+   "title": "An on-save workflow runs at every typing pause",
+   "why": "Repeated (5 lines from 5 pauses), but the trigger is 'when saved' and the tutorial already accounts for repeated saves. A debounce is a design change for the owner, not a defect."
+  },
+  {
+   "title": "A workflow recreates a note that is in Trash",
+   "why": "Repeated, but append and set field create a missing note by design, and the trashed copy is kept."
+  },
+  {
+   "title": "Saving an open Edit dialog brings back a deleted or changed workflow",
+   "why": "It needs the note to change underneath a modal dialog; rare edge with low effect."
+  },
+  {
+   "title": "Esc or a click beside the dialog discards the draft",
+   "why": "Standard dialog behaviour, and the house rule is that Escape closes."
+  },
+  {
+   "title": "'+ Add action' adds the step below the fold",
+   "why": "Ordinary scrolling dialog; taste."
+  },
+  {
+   "title": "Run now on a second workflow re-enables the first one's button",
+   "why": "Only seen with an artificial 3 s delay; a real run returns far sooner."
+  },
+  {
+   "title": "Failed-run banner shows the raw message and stays",
+   "why": "Taste; the message is visible and clears on the next run."
+  },
+  {
+   "title": "The empty page has no example",
+   "why": "A new feature or taste; the 'only while open' part is in the web and docs entry."
+  },
+  {
+   "title": "Docs tutorial cannot be followed",
+   "why": "Caused by the crash; the missing notes about desktop only are merged into the web entry."
+  },
+  {
+   "title": "One save with many on-save workflows is slow on a big wiki",
+   "why": "Debug-build ratios with 10 matching workflows; the cost is mostly the per-save index rewrite already in known.md."
+  },
+  {
+   "title": "In an Obsidian vault a workflow is bare JSON in a .md file",
+   "why": "General storage behaviour for JSON notes; runs still work, and the harm in Obsidian was only inferred."
+  },
+  {
+   "title": "A run before the daily time counts for the day (separate item)",
+   "why": "Plausibly intended once-a-day behaviour; kept only as a decision inside the low clock and enable entry."
+  },
+  {
+   "title": "Other duplicate reports of the crash, broken JSON, UTC, history stamp, delete, tags, stale card and dev build",
+   "why": "Merged into one entry each."
+  },
+  {
+   "title": "Disable then Enable after a run says 'never run' and runs the daily workflow again",
+   "why": "Same root cause as the listed stale card after a run (the app writes old fields back). The fix for that one must cover Enable and Save; note the doubled run in that pull request."
+  },
+  {
+   "title": "Buttons jump sideways on 'Confirm?' and 'Running\u2026', and the list moves after a run",
+   "why": "Cosmetic shifts of 4 to 21 px; the pointer stays on the armed Delete."
+  },
+  {
+   "title": "Dialog heading sits on the first label and wraps tightly",
+   "why": "Spacing taste in the shared dialog, which Calendar has too; not a Workflows fault."
+  },
+  {
+   "title": "Run history is a card inside a card with the result far from its line",
+   "why": "Layout taste. The missing aria-expanded is kept in the keyboard finding."
+  },
+  {
+   "title": "Press feedback is missing on buttons",
+   "why": "It belongs to the shared Button across the app, not to this plugin; the ghost styling part is kept."
+  },
+  {
+   "title": "Duplicate reports (renamed target, Inbox JSON, workflow as note, phone buttons, focus loss, card without steps)",
+   "why": "Merged into one finding each; the renamed target was lowered from high to medium, and deleted-note search from high to medium."
+  },
+  {
+   "title": "A note that a workflow deleted stays in the Graph",
+   "why": "Real (graph_network still returned the deleted note), but it has the same root cause as the listed search finding: deleted titles are not reindexed. That fix must call graph::incremental_delete as well as rag::incremental_delete."
+  },
+  {
+   "title": "Running a workflow again changes nothing on the card (design)",
+   "why": "Merged with 'a number of actions, not which notes changed' into the run feedback finding."
+  },
+  {
+   "title": "{{date}} typed in a tag stays as text (tech)",
+   "why": "Duplicate of the ux finding; merged. A literal placeholder in a field name is reasonable."
+  },
+  {
+   "title": "In Edit, the name is a greyed box (design)",
+   "why": "Merged with 'I cannot rename a workflow'."
+  },
+  {
+   "title": "One click on 'Remove' throws away a step (design)",
+   "why": "Duplicate of the ux finding; merged. The button spacing point is taste."
+  },
+  {
+   "title": "With many workflows, the saved one is off screen",
+   "why": "Normal behaviour of a list sorted by name; needs 25 or more workflows, and the save works."
+  },
+  {
+   "title": "09:30 PM shows as 21:30 on the card",
+   "why": "Taste: 24-hour time is clear. The listed UTC and raw-time findings cover the real time problems."
+  },
+  {
+   "title": "The search box over the workflow form cannot be typed in, and clicking it throws the form away",
+   "why": "Merged into the Ctrl+K freeze: same cause and same fix."
+  },
+  {
+   "title": "Ctrl+N makes an Untitled note behind the form (second report)",
+   "why": "Duplicate of the other Ctrl+N finding; merged."
+  },
+  {
+   "title": "A scheduled workflow never says when it will run next",
+   "why": "A new feature, not a defect. The surprising cases are already listed (enabling runs at once; the card does not say when it ran)."
+  },
+  {
+   "title": "Opening a second history makes the clicked card jump up",
+   "why": "One open panel at a time is a normal accordion choice; the history panel's real faults are already listed."
+  },
+  {
+   "title": "Steps have no numbers",
+   "why": "Design preference. Step numbers belong with the fix for the listed 'a failed run does not say which step failed'."
+  },
+  {
+   "title": "Run history stops at 20 runs without saying so",
+   "why": "Minor preference: nothing is lost (100 are kept) and the panel shows the latest runs."
+  },
+  {
+   "title": "Space after opening Edit ticks Enabled",
+   "why": "Normal initial focus in a dialog. The tick is visible and nothing changes until Save."
+  }
+ ],
+ "notes": [
+  {
+   "agent": "a2a0904064925a349",
+   "good": "The empty state has one clear button, and the sidebar and breadcrumb show where you are. New... > Workflow is there with a plain description ('Steps that run on a schedule or on save') and opens the same dialog. A new workflow starts not enabled. A title that is already taken is refused with a clear message. The dialog opens with focus in Title, Tab cycles inside it, and at 390 px it fits with a full-width Save. Turning the preview off in Settings removes the sidebar entry. A single-word tag filter fires on save.",
+   "unseen": "The editor past the typing crash was checked only with a local copy of the built wiki in which the six handlers read event.target; nothing in chaos-all or the repo was changed. Not run: the web build (that finding is from code), macOS or WebKit, a real phone, dark theme, screen readers, interval and daily runs firing on the timer (the test host has no scheduler thread), sleep or clock changes, two windows, import or sync of enabled workflows (left to other angles). The 60 s delay was measured in the test host, where no desktop events arrive; that the watcher would not fire for the core's own writes is from code. Scripts are in /tmp/qa-kit/out/workflows/ux/."
+  },
+  {
+   "agent": "a8a27cc1dfb7ae327",
+   "good": "Run now with titles holding quotes, brackets, pipes, Arabic and Japanese wrote the right notes. A 'null' body and a missing addTag target are recorded as errors in the history (actions before the failing one stay applied). Escape or a click outside closes the dialog without writing. Scripts, their scratch wiki and copies are in /tmp/qa-kit/out/workflows/chaos-1 (the Rust build output was deleted). Tests ran in Chromium with the real Rust core, so they say nothing about macOS WebKit or phones.",
+   "unseen": "The real desktop scheduler thread was not run: the test host has none, so scheduling was checked with workflows.rs compiled against a stub store. Not tried: quit or crash in the middle of a run (from code, last-run is written after the actions, so they would repeat); two windows; sleep and resume; switching the preview off and on; the web build (from code, there is no scheduler or workflow command there although the page says runs happen in the background); renaming a workflow or target note; opening a workflow note twice; the drop dialog itself (the import command was called directly); search, inbox, calendar, reminders, dashboard, graph, outline, export and Zettelkasten against workflow notes."
+  },
+  {
+   "agent": "ade393c88e249863b",
+   "good": "Dark theme follows the tokens and reads well in both the list and the dialog. Long titles wrap cleanly at desktop width. A new workflow starts disabled. The dialog focuses Title on open, scrolls its body and keeps Cancel and Save in view, also at 640x400. 'Running\u2026' disables the button that started the run (for one run at a time). The page's title, spacing and button style match the Calendar view. The plugin adds no animation of its own, which suits a settings-like page. All steps can be chosen in a form, so no JSON is needed once the typing crash is fixed. Scripts are in /tmp/qa-kit/out/workflows/design-1 (lib.mjs copy, h.mjs, b.mjs, g.mjs, j.mjs, k.mjs, l.mjs; build.mjs and patch.py make the crash-fixed test wiki).",
+   "unseen": "Most dialog tests after the crash used a test copy of the built wiki in which only the six state handlers were changed (wiki-fixed.html); the findings marked '(Needs the crash fix.)' cannot be reached by typing in the shipped build. Not run: the scheduler and on-save triggers (the test harness has no Tauri app, so no file watcher or background thread), two windows, sleep or clock changes, import of an enabled workflow, macOS/WebKit, real touch devices, the web build on tiddly.app, a screen reader, reduced motion, and frame-by-frame timing of the dialog or button transitions (these come from the shared components)."
+  },
+  {
+   "agent": "a1978d38434b37d47",
+   "good": "No leak seen: after 3 and after 33 opens and closes of the Workflows page, DOM nodes (767) and listeners (1,926) were unchanged, and heap went from 143.8 to 146.0 MB.\n\nWith 100 workflows the page has 1,506 elements, and a change to an unrelated note costs 18 ms. With 1,000 (unlikely in real use) it has 15,006 elements, takes 2.2 s to open, and costs 94 ms per change, because every workflow's JSON is parsed again. Changes to $:/temp notes parse nothing.\n\nA loose JavaScript module written by a workflow did not run after a reload.\n\nWorkflow text is drawn through React, so no HTML injection path was found in the page code. The plugin's code makes no network request. Run history (title, status, message) stays in the local database.\n\nWith the preview not reported on, saves do not trigger workflows, and the scheduler tick returns early (code).",
+   "unseen": "The interval and daily scheduler was not run: the test host has no scheduler thread, so those claims come from the code.\n\nNot run: the real desktop drag-and-drop dialog (the import was called directly), a synced or second-device note, two windows, the tiddly.app web build, Word, PDF and Markdown export of a workflow note (export of JSON notes is already in known.md), Obsidian itself, macOS/WebKit and phones, and release-build timings."
+  },
+  {
+   "agent": "aeec22228a04f32f8",
+   "good": "Tab order in the New workflow dialog is logical (title, Enabled, trigger, add action, Cancel, Save) with a visible focus ring, and focus starts in the title field. New > Workflow opens the dialog, also a second time while already on the page. Cmd+K offers 'New workflow'. At 390 px the dialog fits the screen with no sideways scroll, and the sidebar closes after you pick Workflows. Switching the preview off removes the sidebar item. No console or page errors in these runs.",
+   "unseen": "The form was tested on a patched copy of the built wiki that fixes only the known typing crash (6 handlers, in my out folder), because without it no workflow can be made. Not run: the timed scheduler (interval and daily ticks), dark theme, macOS WebKit, a real phone, a screen reader, tiddly.app, switching the preview back on with overdue jobs, and the docs site build. The rename was done through $tw.wiki.renameTiddler, not the editor's title field."
+  },
+  {
+   "agent": "a362fcdcfb8ea4617",
+   "good": "In the Rust tests these held after a restart: titles that differ only in case (Meeting and meeting) and a/b against a_b got separate files; a 300-character accented title and a title with quotes, brackets, CJK characters, '|' and '../../' stayed inside tiddlers/; a field name with a space was kept. An append to a missing note reports the note's name in the error. Run now queues its changes for sync. A daily workflow does not run twice on ordinary consecutive ticks. No page errors in the browser runs. /home/user/tiddly was not edited.",
+   "unseen": "The desktop scheduler thread and native window (the tick was reproduced call for call against the real AppCore); macOS, Windows and phones; two windows on one wiki; switching the preview off and on; quitting in the middle of a run; History restore or Trash restore of a workflow note; very many steps or workflows. Of the stable plugins I exercised only editor rename, Inbox and history, not outline, calendar, reminders, dashboard, graph, PDF, drawings, export or Zettelkasten. The Rust test build downloaded crates from crates.io; its copy and tests are in /tmp/qa-kit/out/workflows/chaos-2/rs (target directory deleted)."
+  },
+  {
+   "agent": "a4b5a5766d34b6f53",
+   "good": "The keyboard focus ring on the card buttons is clear (2 px plum, after a 150 ms fade). Dark theme text contrast passes on every card string measured (5.19:1 or more), and the dialog inputs, time picker and selects take the dark colour scheme. The dialog appears and closes at once, with opacity 1 from the first sampled frame, so there is no motion to slow the user or to reduce. The zap icon is the same in the sidebar and the New menu, the Workflow entry there matches its neighbours, and Cmd+K offers 'New workflow'. The page header matches the Calendar page. No console errors in the runs.",
+   "unseen": "Typing and keyboard runs used the design-1 build with the known typing crash patched and production React; styles are unchanged. Not reached: macOS WebKit, a real phone or real touch, a real screen reader (only the accessibility tree), 200% zoom (not repeated from round 1), tiddly.app, the tutorial pages, and right-to-left text. The history 'Loading\u2026' shift was not timed frame by frame. Harness and scripts are in /tmp/qa-kit/out/workflows/design-2."
+  },
+  {
+   "agent": "a3e1ef70cdaf618d7",
+   "good": "Measured. Open and close 30 times with 5 workflows: DOM nodes 690 and JS listeners 1369 both before and after, heap 143.1 to 145.3 MB, window/document listeners 33 to 33. No bridge calls in 20 s of idle on the page; one Run now made one bridge call. Page DOM grows linearly: 21, 1,506 and 15,006 elements for 1, 100 and 1,000 workflows, opening in 97, 188 and 659 ms. Each unrelated save with the page open re-reads each workflow 15 times; 1,000 workflows took about 80 ms beyond the fixed 100 ms wait. Save time with the preview off and with it on but no workflows is the same (13/14, 81/86, 783/825 ms at 100, 1,000 and 10,000 notes, debug Rust build). One matching on-save workflow about doubles each save (26, 174, 1,673 ms), close to the already dropped slow-save item. Run now with no actions took 3, 8 and 52 ms. Read in code: with the preview off the scheduler returns at a flag check. Titles used for new files are sanitised against path separators. After a workflow overwrote a saved note, History still held the version saved before the run.",
+   "unseen": "No native Tauri or WebKit run and no release-build timings. Scheduled (interval or daily) runs were not triggered by the real 30 s timer; for hidden workflows and index cleanup on that path I read the code only. Import through the drag-and-drop dialog was not run: files were placed in the wiki folder. Sync between two devices, two windows, sleep and clock changes, Obsidian and Logseq wikis, and Markdown, Word and PDF export of a workflow note were not tested. I did not test whether AI chat context includes the stale index entries."
+  },
+  {
+   "agent": "a15202e79f00ab602",
+   "good": "Ctrl+K offers 'New workflow', and New... > Workflow opens the dialog from any note. The empty, never-run and success states can be told apart on the card. At 390 px the dialog keeps Save and Cancel on screen with four steps added, and the steps scroll inside it. Opening a workflow note with More > Edit did not create a second running copy (one save added one line). Turning the preview off removes the sidebar entry and the New... item. A missing note in Add tag is reported as an error.",
+   "unseen": "All runs used Chromium on Linux with the wiki build patched in /tmp/qa-kit/out/workflows/ux-3/patched-wiki.html so that the known typing crash does not block the dialog; macOS WebKit, real phones and screen readers were not tried. The background scheduler thread does not run in this harness, so first-run timing of interval workflows and missed runs after sleep were not measured. Dark theme, two windows, tiddly.app and the loading and failed states of run history were not revisited. Keyboard-only use was not walked again, because earlier rounds covered it. Scripts are in /tmp/qa-kit/out/workflows/ux-3."
+  },
+  {
+   "agent": "a6e77d1eacca820df",
+   "good": "- Opening, and clicking into and out of, Plain, Markdown, Tagged, event, Zettel, outline and drawing notes did not fire an on-save workflow.\n- An open draft of a workflow is not written to disk, so it does not run as a second copy. After one save of the target there was one append and one history row.\n- Add tag and Set field left a PDF byte for byte the same (the fields went to .meta). Add tag left drawing text intact.\n- In Obsidian and Logseq folders, workflows kept their tags and fields after a restart of the core and still ran.\n- A workflow-made calendar event with `calendar-start` = {{datetime}} showed on the Calendar page without errors.\n- Setting `type` to PDF, drawing or PNG on a text note kept its text in the running core.",
+   "unseen": "- The real Tauri window, macOS (WebKit), Windows and phones: all runs were Linux Chromium or the Rust core.\n- The live scheduler thread. The N-API test host does not start it, so I drove populate_jobs and dispatch_due_jobs from a Rust test in a copy of the source.\n- Two windows.\n- Sync between two devices, including the same enabled workflow running on both.\n- The set of creating and editing through the dialog, blocked by the known crash.\n- Dashboard tiles, export and Zettelkasten on workflow-made notes were not exercised.\n- The retype test (PDF, drawing, PNG) was not checked after a restart.\n\nScripts are in /tmp/qa-kit/out/workflows/chaos-3/."
+  },
+  {
+   "agent": "ad59cd78cca4409ed",
+   "good": "Dark theme sets color-scheme dark, so the time picker icon and caret stay visible. The dialog footer stays in view at 640x400 and 844x390 while the body scrolls. Opening Run history caused no horizontal shift (section x stayed 298 px). Tab moves through the dialog in reading order and skips disabled arrows. The plugin adds no animation of its own: only the shared 150 ms button colour transition, and the dialog ran no animation when opened.",
+   "unseen": "Native macOS (WebKit) and Windows desktop windows, real phones and touch, screen readers, live scheduler events (the bed stubs events, so cards were checked after reload), and the New menu entry point. Dialog paths that need typing or changing a select end in the known crash, so validation messages after typing were not checked. The wheel behaviour was measured in Chromium only. At 200% zoom the dialog body is 186 px for 367 px of content; this was not reported separately because it overlaps the known below-the-fold item."
+  },
+  {
+   "agent": "adda8e8687b4bf76e",
+   "good": "- Opening and closing the Workflows page does not leak. After 2, 32 and 62 cycles the counts stayed at 690 DOM nodes and 1,369 listeners, with heap 143.1, 145.3 and 145.7 MB.\n- New... then Workflow opens exactly one dialog, the first time, with the page already open, and from a note. The temp request note is removed.\n- Hostile step titles ('../', '..\\\\', an absolute path, '.hidden', 'CON') did not write outside the wiki folder in a native wiki, an Obsidian vault or a Logseq graph. All 7 steps ran.\n- A workflow that writes a $:/ JS tiddler does not get round the plugin gate by setting plugin-type, because an unapproved pack stays pending (from code, plugin_approvals.rs). A loose module tiddler arrives only after boot (from code, not run).\n- Speed with notes: on a 10,000-note wiki, a save took 1,045 ms with workflows off and 1,038 ms with them on (one disabled workflow). That cost is not from this plugin. Run now with no steps took 6, 13 and 75 ms at 100, 1,000 and 10,000 notes. These times come from the test host's native build.\n- Speed with workflows: the page opened in 205 ms with 100 workflows (1,506 nodes) and 740 ms with 1,000 (15,006 nodes). One unrelated change then took 33 and 151 ms. The page made no workflow bridge calls while idle and the plugin has no timer in the window.\n- Switching the preview off reloads the wiki and sends set_workflows_enabled(false) (from code).",
+   "unseen": "- The 30 s scheduler thread itself: the test host does not start it, so timed runs, sleep and missed daily runs were not exercised.\n- Two devices with sync both running the same scheduled workflow, and a real app quit during a run.\n- Word, PDF and Markdown export of workflow notes, because general export and vault behaviour is already in known.md.\n- Also seen but not reported because known.md has them: a multi-line value from a step corrupts a .tid note, and a step on an Obsidian note flattens its frontmatter.\n- macOS WebKit, phones and tiddly.app."
+  },
+  {
+   "agent": "a7a59cd3d4eea6e40",
+   "good": "Measured, and these held: (1) An on-save workflow that appends to the very note being saved (wikitext and Markdown) ran once per typing session and did not start itself again in 25 s of idle. (2) Opening notes of 8 kinds without editing (journal, outline, Markdown, drawing, tagged, event, zettel, list) triggered no on-save workflow. (3) Turning the preview off in Settings stops on-save workflows at once, and turning it on again resumes them. (4) Titles of 90 CJK characters or 400 letters from a create step were saved with shortened file names. (5) A create step titled '../../escaped' stayed inside the folder in Obsidian and Logseq wikis. (6) No page or console errors in the browser runs that finished.\n\nAlso seen but not listed because it is already known ('A field with a line break is cut short or corrupts the note'): a Set field step whose value holds \\n\\n (hand-written JSON) is a new way to reach it. After reload the note lost its tags and type, and its text began with 'Sent to team. tags: work type: text/vnd.tiddlywiki'. The fix for that known bug should cover workflow writes.",
+   "unseen": "Not reached: the real 30-second scheduler (the test bed does not start it), so nothing about interval or daily runs was measured here; sleep and clock changes; two windows; quitting during a run; sync pulls and file imports as on-save triggers; Org notes and their drafts; trash and restore or History restore of a workflow note; PDF, drawing and export interplay beyond what earlier rounds covered; a preview toggle while a scheduled run is queued. Chromium only, so nothing here says anything about macOS WebKit or phones."
+  },
+  {
+   "agent": "ac4d36c0aa02ebb4b",
+   "good": "With a mouse and no other keys, the way in is clear: a 'Workflows' item in the sidebar with its own icon, one '+ New workflow' button and an empty state that says what to make. The command palette also offers 'New workflow', and the form opened from there closes cleanly. On a 390 px viewport the sidebar drawer closes after a tap on Workflows, the page has no sideways scroll, and the form with a time field and one step fits with Save and Cancel in view. Switching the preview off in Settings removes the sidebar item and reloads the wiki to GettingStarted with no broken page; switching it on brings the item back.",
+   "unseen": "The scheduler thread does not run in this test bed, so timed runs, the first run after Enable and what an open page shows during an automatic run were not observed. Not reached: the native Tauri/WebKit app, real touch and on-screen keyboard, screen readers, dark theme, tiddly.app, and whether Ctrl+K freezes other dialogs in the app. All runs used a copy of the built wiki patched only to get past the known typing crash. The Settings book link was read in code, not followed."
+  },
+  {
+   "agent": "aaf21f4c6e90ed7da",
+   "good": "With the dark theme, the dialog, the time field, the select and the page's color-scheme all switch to dark and stay readable. An Arabic workflow title and run message render in order. New\u2026 > Workflow from the Calendar page opens the dialog with focus in the Title field. The textarea resizes only vertically, so it cannot widen the dialog. Card buttons show a clear 2 px focus ring. The page header's size and layout are close to the Calendar page. The plugin adds no decorative motion.",
+   "unseen": "All runs used Chromium against a copy of the built wiki with the known typing crash patched out (design-4/patch.mjs). Not tested: macOS WebKit, real phones and touch, tiddly.app, screen reader output (only ARIA attributes were read). Seen but not filed because they sit in shared parts, not this plugin: the shared dialog uses 'transition: all 0.2s', and it and the shared buttons (0.15s) ignore the reduced-motion duration tokens. Save and '+ New workflow' are not the filled action button of design rule 1, and the Calendar page's 'New event' is not filled either."
+  },
+  {
+   "agent": "af89d14e9f5cefba2",
+   "good": "Measured with a.mjs: createTiddler titles such as ../../../escape, ..\\..\\escape2, /abs/escape3, a/../../../../escape4 and a 400-character title stayed inside the wiki folder in native, Obsidian and Logseq folders. A saved on-save workflow kept its tag and trigger fields after a restart in Obsidian and Logseq folders and still ran. In a native wiki the workflow note opens read-only. Opening the vault workflow note without typing left the file unchanged. Read in code, not run: plugin approvals are HMAC-signed, so a workflow cannot approve a plugin pack by writing a note; switching the preview off calls set_workflows_enabled(false) through the plugin reload; the scheduler dedupes wiki ids, so two windows on one wiki do not run a schedule twice.",
+   "unseen": "Native Tauri/WebKit app, macOS, phones and tiddly.app. The 30-second scheduler tick (not reachable through the test bridge), so its idle cost at 10,000 notes and real scheduled runs were not measured. Release-build timings. Leaks and render counts were not re-measured (earlier rounds covered them). Editing a workflow note in a Logseq graph. Word, PDF and Markdown export of workflow notes. Publishing a wiki that holds workflows. Scripts are in /tmp/qa-kit/out/workflows/tech-4; their temporary wikis were removed."
+  }
+ ],
+ "fixes": [
+  {
+   "group": "workflow-form-crash",
+   "status": "draft PR",
+   "pr": "https://github.com/tznc/tiddly/pull/822",
+   "gallery": "https://claude.ai/artifact/Y3jhyneEH1ZEyswvLRZtKD",
+   "report": "All three findings in group workflow-form-crash are fixed in one commit on branch claude/workflows-workflow-form-crash (worktree /tmp/qa-kit/wt/workflow-form-crash, base origin/main 7e3e9f9). Nothing was pushed and no PR was opened. The commit is \"fix(workflows): keep the editor open while you fill it in\", 2 files, +125 -14.\n\n**Changes**\n- `src/wiki/plugins/tiddly-workflows/workflows.tsx`, crash: all six onChange handlers now read value or checked before `setDraft`.\n- Same file, interval: it stays a string while you edit, so it can be empty. Save converts it and, for the interval trigger, refuses anything that is not a whole number of 1 or more (\"Enter a whole number of minutes, 1 or more.\").\n- Same file, step type: the title carries over, and so does the text when both types have it.\n- `tests/workflows-editor.test.tsx` (new): 3 tests.\n- web/docs is unchanged. The reference already says \"positive whole minutes, default 60\".\n\n**Commands and results** (heavy ones through slots/run.sh)\n- `npx vitest run tests/workflows-editor.test.tsx` before the fix: 3 failed, with \"Cannot read properties of null (reading 'value')\".\n- Same, after the crash fix only: 1 passed, 2 failed. The interval test saved \"1\" from an empty field, and the step test got an empty title and text.\n- `vitest run` on workflows-editor, workflows-preview and bundler: 69 passed. A first preview run failed (2 tests) because `public/wiki` was not built yet; it passed after `build:wiki`.\n- `npx tsc --noEmit`: exit 0.\n- `npm run lint` (ast-grep): first run had 1 error, a comment in my test. I removed it and the rerun was clean; the editor tests still passed 3/3.\n- oxlint on the plugin folder and the new test: no findings.\n- eslint on the same paths: 0 errors, 1 warning (`useMemo` dependency `version` in workflows.tsx, a line I did not change).\n- `npm run format:check`: clean.\n- `npm run build:wiki`: ok.\n- `vitest run --shard=1/2`: 154 files, 1620 tests passed. `--shard=2/2`: 154 files, 1571 tests passed.\n\n**Screenshots** (2560x1600, scale 2, both opened)\n- /tmp/qa-kit/qa/workflow-form-crash-before.png: after typing the title, the Internal JavaScript Error shows. It comes from the chaos-all build (e8fcca0); the diff to 7e3e9f9 does not touch this plugin.\n- /tmp/qa-kit/qa/workflow-form-crash-after.png: the filled dialog with interval 30 and a step switched to Append that kept its title and text. It comes from a branch build with the preview flag turned on only for that build; `package.json` was restored. The two states differ because the old build cannot get past the title.\n- In the real shell and Rust core, Save stored enabled \"yes\", trigger \"interval\", interval \"30\" and the appendText step, with no page errors.\n\n**Not run**\n- Rust checks (no Rust changed).\n- `npm test`'s cargo pretest: I used the existing library in the shared `src-tauri/target`.\n- The full `oxlint .` and `eslint .`.\n- LemmaScript verification.\n- macOS (WebKit) and phones: the tests in Chromium say nothing about them.\n\nThe `src-tauri/target` link shows as untracked in the worktree and is not committed.\n",
+   "review": {
+    "verdict": "pass",
+    "findings": [],
+    "checked": "I reviewed commit d8f62e8 (git diff origin/main...claude/workflows-workflow-form-crash, 2 files) and found nothing that blocks the merge. I edited no tracked file and committed nothing. My work is in /tmp/qa-kit/out/workflows/review-form-crash/: a copy of the branch in tree/, and the app bed with script t1.mjs in bed/.\n\nTests, run in the copy through slots/run.sh:\n- `npx vitest run tests/workflows-editor.test.tsx` with workflows.tsx taken from origin/main: failed with \"Cannot read properties of null (reading 'value')\". The output was cut by head, so it showed only two of the failing test names.\n- The same with the branch file: 3/3 passed.\n- workflows-editor and bundler tests together: 67 passed.\n- In the worktree: `npx tsc --noEmit` exit 0, `npm run lint` (ast-grep) reported nothing, `npm run format:check` clean.\n\nIn the app: I built the branch with the workflows preview turned on in the copy only (`npm run build:wiki`, `npx vite build`, both exit 0) and drove it in Chromium with the real shell and the chaos-all Rust core. No page errors or TiddlyWiki error box appeared.\n- Typing a title with spaces and the characters j, n, / and ? kept the text.\n- Ticking Enabled and choosing each tried trigger worked.\n- Interval values empty, 0, -5 and 1.5 each kept the dialog open and showed the message. Clearing the field and typing 30 showed 30.\n- I added all five step types, typed in every field, moved one step up and removed one. The saved .tid file matched.\n- With 4 steps at 1280x800, the interval message was still on screen after Save.\n- Editing the saved workflow pre-filled 30. Changes to interval (45), Enabled, filter and daily time were written to disk.\n- Run now recorded status and message. The error \"Tiddler not found: v3\" was expected, because the add-tag step named a note that does not exist.\n\nScreenshots: I opened both. The before image shows the error box. The after image shows the filled dialog with interval 30 and an Append step that kept its title and text. The before image comes from the e8fcca0 build, not from 7e3e9f9. `git diff e8fcca0 origin/main` for the plugin folder is empty.\n\nCommit: conventional message, no model names. The only untracked item is the src-tauri/target link.\n\nNot run: the whole unit suite (I did not repeat the author's 2 shards), Rust checks (no Rust changed), oxlint, eslint, `npm run build:wiki` in the worktree itself, LemmaScript, phone-size viewports, macOS (WebKit) and phones. Chromium results say nothing about the last two."
+   }
+  },
+  {
+   "group": "workflow-keep-note",
+   "status": "draft PR",
+   "pr": "https://github.com/tznc/tiddly/pull/823",
+   "gallery": "https://claude.ai/artifact/21zRDUfkmENoJ1V7ToBu5B",
+   "report": "Both items are fixed in one commit, 0e88b64 `fix(workflows): keep the note's steps, tags and dates on Enable and Save`, on branch `claude/workflows-workflow-keep-note` (worktree `/tmp/qa-kit/wt/workflow-keep-note`). It is not pushed and has no pull request. 4 files, +111 -33.\n\n**What changed**\n- Enable and Disable now change only `workflow-enabled`.\n- Fields are read with `getFieldStrings()`, so Save keeps tags such as `[[my stuff]]` and the `created` date.\n- Tags are no longer merged at all, instead of using TiddlyWiki's list parser as the item suggested. A listed note already has the workflow tag, so its tag string is left as written; a new one gets `$:/tags/Workflow`.\n- A note with bad JSON, an unknown action type or no `actions` list (for example misspelled `action`) is now reported as unreadable. The card drops the action count, shows \"The steps cannot be read, so Edit is off. Fix the JSON in the note.\" and disables Edit, so Save cannot be reached.\n- One sentence added to `web/docs/reference/plugins/tiddly-workflows.md`.\n\n**Screenshots** (real shell and Rust core, same state, scale 2, both opened)\n- `/tmp/qa-kit/qa/workflow-keep-note-before.png`: after Enable on broken JSON the card says \"0 action(s)\", and the note's text had become `{\"actions\": []}`.\n- `/tmp/qa-kit/qa/workflow-keep-note-after.png`: the card shows the message, and the text is unchanged.\n\n**Commands and results** (browser, build and test runs went through `slots/run.sh`)\n- `npm run pretest`, `npm run build:wiki`: built.\n- `vitest run tests/workflows-preview.test.tsx` before the fix: 4 new tests failed, 2 old passed. The tags test got `created: NaNNaN...` and tags `$:/tags/Workflow`; the other three found no \"steps cannot be read\" text.\n- `vitest run` on `workflows-preview`, `bundler` and `first-party-views` after the fix: 76 passed.\n- `tsc --noEmit -p .`: first failed with one type error in my test (line 84); after the fix, exit 0.\n- `npm run lint` (ast-grep): exit 0.\n- `oxlint .`: exit 0, warnings only in files I did not touch.\n- `eslint` on the plugin folder and the test file: 0 errors, 1 warning (`useMemo` dependency `version`, on a line I did not change).\n- `npm run format:check`: clean.\n- Whole unit suite: shard 1/2 passed 1624 tests in 154 files; shard 2/2 passed 1568 tests in 153 files.\n- `node shot.mjs` for both screenshots (`/tmp/qa-kit/out/workflows/workflow-keep-note/shot.mjs`): no page errors. I removed the `dist` copy and `src` link afterwards, so recreate them before running it again.\n\n**Not run:** Rust checks (no Rust changed), Playwright e2e, the web docs build, and the macOS/WebKit or phone app.\n\n**Still open, outside this group (read in code, not run):** the Edit dialog holds a copy of the note taken when it opened. Save writes that copy back, so it can overwrite a change that arrives meanwhile, such as a sync, an external edit or a run's `workflow-last-*` fields.\n",
+   "review": {
+    "verdict": "pass",
+    "findings": [
+     {
+      "file": "src/wiki/plugins/tiddly-workflows/shared.ts",
+      "severity": "minor",
+      "problem": "A note with an extra top-level key beside `actions` (for example a hand-written \"description\") counts as readable, and Edit then Save drops that key. The new comment on parseActions says it returns null when some of the text would be lost. Unknown keys inside an action are kept. The old code also dropped the top-level key.",
+      "evidence": "Node with --experimental-strip-types on the branch's shared.ts: parseWorkflowTiddler of {\"description\":\"why this exists\",\"actions\":[{\"type\":\"addTag\",...}]} gives unreadable=false, and workflowToFields writes text that holds only `actions`. I did not repeat this in the app."
+     },
+     {
+      "file": "src/wiki/plugins/tiddly-workflows/workflows.tsx",
+      "severity": "minor",
+      "problem": "The new card message says 'Fix the JSON in the note', but the card gives no way to open that note: clicking the title only shows or hides run history, and Edit is now disabled. The user has to find the note through search.",
+      "evidence": "Read in code: the title button calls setSelectedTitle and renders HistoryPanel. The after screenshot shows no link to the note. I did not try the search route."
+     }
+    ],
+    "checked": "Reviewed commit 0e88b64 (diff against origin/main) and found nothing that blocks the merge. Both items are fixed.\n\nTests, run in a copy of the branch under /tmp/qa-kit/out/workflows/review-keep-note/tree:\n- `vitest run tests/workflows-preview.test.tsx` on the branch: 6 passed.\n- Same tests with shared.ts and workflows.tsx put back to origin/main, wiki rebuilt: the 4 new tests failed. The diff shows created=NaNNaN... and the `[[my stuff]] keep` tags lost.\n- Branch restored: `vitest run tests/workflows-preview bundler first-party-views` 76 passed; `tsc --noEmit -p .` exit 0; `npm run format:check` (biome) clean. A stray `prettier --check` of mine warned on 5 files, but the repo does not use Prettier.\n\nIn the app (real shell and Rust core in Chromium, preview on; probe.mjs beside the copy), no page or console errors:\n- A workflow note loaded at boot and one added later and synced both had their full text.\n- Enable, Disable and Edit then Save kept the `[[my stuff]] keep` tags, `created` and the steps in the .tid file on disk. Enable also stamps `modified`.\n- A note with broken JSON showed the message.\n\nScreenshots: I opened both before and after PNGs. They match the claim.\n\nNot run: the whole unit suite (I rely on the author's 2 shards), `npm run lint`, oxlint, eslint, Rust checks (no Rust changed), Playwright e2e, the web docs build, macOS/WebKit and phones. I did not check the dark theme.\n\nNot a finding: in my harness, the wiki copy did not get `workflow-last-*` after Run now, and a later Disable wrote the copy without them. The harness delivers no Tauri events, so this says nothing about the real app.\n\nThe worktree has only the author's untracked `src-tauri/target` link; I edited no tracked file there."
+   }
+  },
+  {
+   "group": "workflow-refresh",
+   "status": "unfinished",
+   "branch": "claude/workflows-workflow-refresh",
+   "lacks": "WIP commit only: tests not run, no full suite, no Rust checks, no review, no screenshots, not merged with present main"
+  },
+  {
+   "group": "workflow-schedule",
+   "status": "not started (no code changes)"
+  }
+ ],
+ "left": [
+  "cmdk-modal-keys",
+  "vault-workflow-type",
+  "workflow-as-note",
+  "workflow-bundle",
+  "workflow-card",
+  "workflow-delete-confirm",
+  "workflow-docs",
+  "workflow-editor-polish",
+  "workflow-form",
+  "workflow-history-view",
+  "workflow-index-writes",
+  "workflow-keyboard",
+  "workflow-layout",
+  "workflow-markdown",
+  "workflow-refresh",
+  "workflow-run-errors",
+  "workflow-run-guards",
+  "workflow-run-records",
+  "workflow-run-status",
+  "workflow-safe-actions",
+  "workflow-schedule",
+  "workflow-step-values",
+  "workflow-style",
+  "workflow-tags",
+  "workflow-words"
+ ]
+}
