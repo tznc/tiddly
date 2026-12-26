@@ -454,7 +454,7 @@ export function AgentDock({
   const orchestratorProvider = orchestrator?.provider;
   const others = chats.filter((chat) => chat.kind !== "orchestrator");
 
-  // Chats end with the page and ids start again, so the title has to match too.
+  // Chats end with the page, and a copied card keeps its chat id, so the id and title both have to match.
   const openTask = ({ title, chatId }: { title: string; chatId: string }) => {
     if (others.some((chat) => chat.id === chatId && chat.kind === "task" && chat.title === title)) {
       store.setOpen(chatId, true);

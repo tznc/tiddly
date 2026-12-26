@@ -96,7 +96,7 @@ export const openChatRequest = (
  */
 export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = {}) => {
   let chats: AgentChat[] = [];
-  let nextId = 0;
+  let chatCount = 0;
   const listeners = new Set<() => void>();
   const controllers = new Map<string, AbortController>();
   /** Messages waiting for a busy chat's turn to end. */
@@ -151,12 +151,14 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
       messages = [],
       providerSessionId,
     }: NewChat): string => {
-      const id = kind === "orchestrator" ? "orchestrator" : `chat-${nextId++}`;
+      // Task cards keep their chat id across reloads, so an id is never reused.
+      const id = kind === "orchestrator" ? "orchestrator" : crypto.randomUUID();
+      if (kind !== "orchestrator") chatCount++;
       const previous = find(id);
       const chat: AgentChat = {
         id,
         kind,
-        title: title ?? `Chat ${nextId}`,
+        title: title ?? `Chat ${chatCount}`,
         provider,
         ...(model ? { model } : {}),
         messages,
