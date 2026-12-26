@@ -457,9 +457,9 @@ export interface LinkedCalendar {
   lastSynced: string | null;
   error: string | null;
   signedOut: boolean;
-  /** Set when a sync waits for the user because it would delete this many events. */
-  manyDeletes: { count: number; inWiki: boolean } | null;
-  /** Events that the calendar service refused, with its reason. */
+  /** Set when a sync waits for the user, with the number of notes or events it is about. */
+  question: { ask: "deleteNotes" | "deleteEvents" | "sendNotes"; count: number } | null;
+  /** Events that were not sent, with the reason. */
   problems: string[];
 }
 
@@ -496,8 +496,8 @@ export const calendarSyncLink = (accountId: string, remoteId: string, name: stri
 
 export const calendarSyncUnlink = (id: number) => tauriInvoke<void>("calendar_sync_unlink", { id });
 
-/** Syncs one calendar, or all of the open wiki when `id` is null. `agreed` is the deletion the user allowed. */
-export const calendarSyncNow = (id: number | null, agreed: LinkedCalendar["manyDeletes"]) =>
+/** Syncs one calendar, or all of the open wiki when `id` is null. `agreed` is the question the user said yes to. */
+export const calendarSyncNow = (id: number | null, agreed: LinkedCalendar["question"]) =>
   tauriInvoke<void>("calendar_sync_now", withWindowLabel({ id, agreed }));
 
 /** --- Web browser (tiddly-browser) --------------------------------------- */
