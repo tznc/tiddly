@@ -12,19 +12,12 @@ use sha2::{Digest, Sha256};
 use super::api::{delete_secret, save_secret, Access};
 use super::local::WikiSide;
 use super::round::run_round;
-use super::sides::{Remote, RemoteError, RoundError};
+use super::sides::{ManyDeletes, Remote, RemoteError, RoundError};
 use super::store::{self, Account, Calendar, Provider};
 use crate::ai_keys::SecretStore;
 use crate::app_core::AppResult;
 use crate::sync::http::Http;
 use crate::CoreLock;
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ManyDeletes {
-    pub count: usize,
-    pub in_wiki: bool,
-}
 
 /// How the last round of a calendar went. Kept until the app closes.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -149,7 +142,7 @@ impl CalendarSync {
         core: &CoreLock,
         wiki_root: &str,
         only: Option<i64>,
-        allow_many_deletes: bool,
+        agreed: Option<ManyDeletes>,
         open: &Open<'_>,
     ) -> bool {
         let _round = lock(&self.round);
@@ -172,7 +165,7 @@ impl CalendarSync {
             };
             let mut result = Err(RoundError::Failed("The calendar did not open.".into()));
             let opened = open(&calendar, &mut |remote| {
-                result = run_round(&side, remote, &calendar, allow_many_deletes);
+                result = run_round(&side, remote, &calendar, agreed);
             });
             if let Err(error) = opened {
                 result = Err(error.into());
@@ -189,9 +182,7 @@ impl CalendarSync {
                     state.problems = report.problems;
                 }
                 Err(RoundError::SignedOut) => state.signed_out = true,
-                Err(RoundError::ManyDeletes { count, in_wiki }) => {
-                    state.many_deletes = Some(ManyDeletes { count, in_wiki });
-                }
+                Err(RoundError::ManyDeletes(deletes)) => state.many_deletes = Some(deletes),
                 Err(RoundError::Failed(message)) => state.error = Some(message),
             }
             lock(&self.states).insert(calendar.id, state);

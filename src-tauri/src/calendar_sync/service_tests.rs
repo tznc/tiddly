@@ -5,7 +5,7 @@ use super::api_tests::Script;
 use super::local_tests::{app, App};
 use super::round_tests::{event, Cloud};
 use super::service::*;
-use super::sides::{Remote, RemoteError};
+use super::sides::{ManyDeletes, Remote, RemoteError};
 use super::store::{self, Account, Provider};
 use crate::ai_keys::MemoryStore;
 
@@ -13,12 +13,12 @@ fn service() -> CalendarSync {
     CalendarSync::new(Script::new(&[]), Arc::new(MemoryStore::default()))
 }
 
-fn sync(service: &CalendarSync, app: &App, cloud: &Cloud, allow: bool) -> bool {
+fn sync(service: &CalendarSync, app: &App, cloud: &Cloud, agreed: Option<ManyDeletes>) -> bool {
     let open = |_: &_, round: &mut dyn FnMut(&dyn Remote)| {
         round(cloud);
         Ok(())
     };
-    service.sync_with(&app.core, &app.calendar.wiki_root, None, allow, &open)
+    service.sync_with(&app.core, &app.calendar.wiki_root, None, agreed, &open)
 }
 
 #[test]
@@ -28,25 +28,25 @@ fn a_round_is_remembered_with_what_it_could_not_do() {
     assert_eq!(state(app.calendar.id), CalendarState::default());
 
     cloud.put("1", event("Tea"));
-    assert!(sync(&service, &app, &cloud, false));
-    assert!(!sync(&service, &app, &cloud, false));
+    assert!(sync(&service, &app, &cloud, None));
+    assert!(!sync(&service, &app, &cloud, None));
     let after = state(app.calendar.id);
     assert!(after.last_synced.is_some() && after.error.is_none());
 
     cloud.refuse.set(true);
     app.add("Lunch");
-    sync(&service, &app, &cloud, false);
+    sync(&service, &app, &cloud, None);
     assert_eq!(state(app.calendar.id).problems, ["Lunch: no"]);
 }
 
 #[test]
 fn a_failed_round_keeps_the_time_of_the_last_good_one() {
     let (service, app, cloud) = (service(), app(None), Cloud::default());
-    sync(&service, &app, &cloud, false);
+    sync(&service, &app, &cloud, None);
     let good = service.state(app.calendar.id).last_synced;
     let round = |error: RemoteError| {
         let open = |_: &_, _: &mut dyn FnMut(&dyn Remote)| Err(error.clone());
-        service.sync_with(&app.core, &app.calendar.wiki_root, None, false, &open);
+        service.sync_with(&app.core, &app.calendar.wiki_root, None, None, &open);
         service.state(app.calendar.id)
     };
     let failed = round(RemoteError::Failed("offline".into()));
@@ -62,16 +62,16 @@ fn many_deletions_wait_for_an_answer_that_counts_once() {
     for number in 0..6 {
         cloud.put(&number.to_string(), event(&format!("Tea {number}")));
     }
-    sync(&service, &app, &cloud, false);
+    sync(&service, &app, &cloud, None);
     for number in 0..6 {
         cloud.remove(&number.to_string());
     }
-    sync(&service, &app, &cloud, false);
+    sync(&service, &app, &cloud, None);
     let waiting = service.state(app.calendar.id).many_deletes.unwrap();
     assert_eq!((waiting.count, waiting.in_wiki), (6, true));
     assert!(app.note("Tea 1").is_some());
 
-    assert!(sync(&service, &app, &cloud, true));
+    assert!(sync(&service, &app, &cloud, Some(waiting)));
     assert!(app.note("Tea 1").is_none());
     assert!(service.state(app.calendar.id).many_deletes.is_none());
 }
@@ -109,7 +109,7 @@ fn signing_out_forgets_the_secret_and_the_links_but_keeps_the_notes() {
     );
     let service = CalendarSync::new(Script::new(&[]), secrets.clone());
     cloud.put("1", event("Tea"));
-    sync(&service, &app, &cloud, false);
+    sync(&service, &app, &cloud, None);
     let connection = app.core.lock().unwrap().connection().unwrap();
     let account = Account {
         id: app.calendar.account_id.clone(),

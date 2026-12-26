@@ -16,8 +16,13 @@ const RRULE: &str = "calendar-rrule";
 const LOCATION: &str = "calendar-location";
 const STATUS: &str = "calendar-status";
 
+/// The calendar that made the note's event, so that a computer without a link to it can tell a
+/// deleted event from one that was never sent.
+pub(crate) const MARK: &str = "calendar-link";
+
 /// When an event is. It merges as one value: half of two edits is a time nobody chose.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub(crate) struct When {
     /// `YYYY-MM-DD` for an all-day event, else UTC as `YYYY-MM-DDTHH:MM:SSZ`.
     pub start: String,
@@ -31,6 +36,7 @@ pub(crate) struct When {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub(crate) struct EventData {
     pub title: String,
     pub when: When,
@@ -125,8 +131,15 @@ impl EventData {
     }
 
     /// Writes what differs from the note, so an untouched value keeps the form it was stored in.
+    /// A time without a zone becomes UTC: another computer's zone would move it. New text comes
+    /// from the calendar, where others can write, so it is plain text.
     pub(crate) fn write_to(&self, fields: &mut TwFields) {
         let before = Self::from_note(&self.title, fields).unwrap_or_default();
+        let floats = |name: &str| {
+            let value = fields.get(name).filter(|value| !value.is_empty());
+            value.is_some_and(|value| DateTime::parse_from_rfc3339(value).is_err())
+        };
+        let floats = !self.when.all_day && (floats(START) || floats(END));
         let mut set = |name: &str, value: &str| {
             if value.is_empty() {
                 fields.remove(name);
@@ -134,7 +147,7 @@ impl EventData {
                 fields.insert(name.to_string(), value.to_string());
             }
         };
-        if self.when != before.when {
+        if self.when != before.when || floats {
             set(START, &self.when.start);
             set(END, &self.when.end);
             set(ALL_DAY, if self.when.all_day { "yes" } else { "no" });
@@ -149,6 +162,7 @@ impl EventData {
         }
         if self.description != before.description {
             fields.insert("text".to_string(), self.description.clone());
+            fields.insert("type".to_string(), "text/plain".to_string());
         }
     }
 
@@ -179,6 +193,16 @@ pub(crate) fn note_title(summary: &str) -> String {
     } else {
         title.to_string()
     }
+}
+
+/// Whether a note called `title` can be the note of an event called `summary`: `Standup (2)` is
+/// the second note for a `Standup`.
+pub(crate) fn is_title_for(title: &str, summary: &str) -> bool {
+    let number = title.strip_prefix(&note_title(summary));
+    number.is_some_and(|rest| {
+        let digits = rest.strip_prefix(" (").and_then(|r| r.strip_suffix(')'));
+        rest.is_empty() || digits.is_some_and(|d| d.parse::<u32>().is_ok())
+    })
 }
 
 fn pick<T: PartialEq + Clone>(base: &T, local: &T, remote: &T) -> T {

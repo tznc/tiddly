@@ -1,7 +1,8 @@
 //! OAuth sign-in for a desktop app (RFC 8252): the browser opens the provider's page, which sends
 //! the code back to a port on this computer. PKCE proves that the code came to who asked for it.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::ErrorKind::{Interrupted, TimedOut, WouldBlock};
+use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -18,7 +19,10 @@ use crate::app_core::AppResult;
 use crate::sync::http::{Http, HttpRequest};
 
 const MAX_TOKEN_REPLY: u64 = 64 * 1024;
-const MAX_REQUEST_LINE: u64 = 16 * 1024;
+const MAX_REQUEST_LINE: usize = 16 * 1024;
+/// How long one request can keep the browser's waiting.
+const REQUEST_LIMIT: Duration = Duration::from_secs(2);
+const REQUEST_POLL: Duration = Duration::from_millis(100);
 
 /// Tiddly's registration at a provider.
 #[derive(Debug, Clone)]
@@ -125,6 +129,31 @@ pub(crate) fn refresh(http: &dyn Http, app: &OAuthApp, token: &str) -> Result<To
     ask(http, app, &pairs).map(Tokens::from)
 }
 
+/// The first line of a request, or `None` when it does not come in time.
+fn request_line(
+    stream: &mut TcpStream,
+    deadline: Instant,
+    cancelled: &AtomicBool,
+) -> Option<String> {
+    stream.set_nonblocking(false).ok()?;
+    stream.set_read_timeout(Some(REQUEST_POLL)).ok()?;
+    let (mut line, mut buffer) = (Vec::new(), [0; 1024]);
+    while !line.contains(&b'\n') {
+        if cancelled.load(Ordering::Relaxed) || Instant::now() >= deadline {
+            return None;
+        }
+        match stream.read(&mut buffer) {
+            Ok(0) => return None,
+            Ok(count) if line.len() + count > MAX_REQUEST_LINE => return None,
+            Ok(count) => line.extend_from_slice(&buffer[..count]),
+            Err(error) if matches!(error.kind(), WouldBlock | TimedOut | Interrupted) => {}
+            Err(_) => return None,
+        }
+    }
+    let end = line.iter().position(|byte| *byte == b'\n')?;
+    String::from_utf8(line[..end].to_vec()).ok()
+}
+
 pub(crate) struct SignIn {
     app: OAuthApp,
     listener: TcpListener,
@@ -218,7 +247,7 @@ impl SignIn {
             }
             match self.listener.accept() {
                 Ok((stream, _)) => {
-                    if let Some(result) = self.answer(stream) {
+                    if let Some(result) = self.answer(stream, deadline, cancelled) {
                         return result;
                     }
                 }
@@ -229,13 +258,14 @@ impl SignIn {
 
     /// `None` for a request that is not the provider's redirect. Any page can send one here, so
     /// only the state tells them apart.
-    fn answer(&self, mut stream: TcpStream) -> Option<AppResult<String>> {
-        stream.set_nonblocking(false).ok()?;
-        stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
-        let mut line = String::new();
-        BufReader::new((&stream).take(MAX_REQUEST_LINE))
-            .read_line(&mut line)
-            .ok()?;
+    fn answer(
+        &self,
+        mut stream: TcpStream,
+        deadline: Instant,
+        cancelled: &AtomicBool,
+    ) -> Option<AppResult<String>> {
+        let deadline = deadline.min(Instant::now() + REQUEST_LIMIT);
+        let line = request_line(&mut stream, deadline, cancelled)?;
         let url = line
             .strip_prefix("GET ")
             .and_then(|rest| rest.split(' ').next())
