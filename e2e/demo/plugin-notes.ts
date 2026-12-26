@@ -104,7 +104,25 @@ const arrow = (id: string, x: number, y: number) =>
     endArrowhead: "arrow",
   });
 
+const SENTENCE = "The settlers named each thing again, so that no word could belong to an owner.";
+/** The web page in the Web browser shot, and the quote from it. */
+export const WEB_PAGE = {
+  url: "http://moon-almanac.example/anarres",
+  html: `<!doctype html><title>How Anarres got its words</title><style>
+    body{margin:0;padding:28px 40px;font:17px/1.6 Georgia,serif;background:#f3f7fb;color:#1b2a3a}
+    h1{margin:0 0 12px;font-size:28px;line-height:1.2} p{margin:0 0 12px;max-width:34em}
+  </style><h1>How Anarres got its words</h1>
+  <p>Pravic was made in a hurry, by people on a ship. ${SENTENCE}</p>
+  <p>A child on Anarres says “the mother”, not “my mother”.</p>`,
+  ref: `http://moon-almanac.example/anarres#:~:text=${encodeURIComponent(SENTENCE)}&lines=2`,
+};
+
 export const PLUGIN_NOTES: Fields[] = [
+  {
+    title: "Words without owners",
+    tags: "books",
+    text: `<<<\n${SENTENCE}\n\n[ext[How Anarres got its words, line 2|${WEB_PAGE.ref}]]\n<<<\n`,
+  },
   {
     title: "Le Guin's worlds",
     tags: "books",

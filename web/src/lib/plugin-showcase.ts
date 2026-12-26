@@ -89,6 +89,17 @@ export const SHOWCASE: ShowcasePlugin[] = [
     preview: true,
   },
   {
+    slug: "tiddly-browser",
+    name: "Web browser",
+    lead: "Take notes on a web page without leaving the app.",
+    features: [
+      "Quotes that link back to the exact place",
+      "Highlights on the page for what you quoted",
+      "Clip part of a page as a picture",
+    ],
+    preview: true,
+  },
+  {
     slug: "tiddly-pdf",
     name: "PDF",
     lead: "Read and annotate PDFs in the wiki.",

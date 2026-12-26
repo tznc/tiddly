@@ -4,6 +4,8 @@
 // web/static/img/plugins/<slug>-<theme>.webp. `SHOTS_ONLY=slug,slug` takes only those.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect as baseExpect } from "@playwright/test";
@@ -13,7 +15,7 @@ import { wikiReady } from "../flows.ts";
 import { type App, launch, type Running, stop } from "../harness.ts";
 import { openWikiFromMenu } from "../native.ts";
 import { textPdf } from "../pdf-fixture.ts";
-import { BIB, writePluginNotes } from "./plugin-notes.ts";
+import { BIB, WEB_PAGE, writePluginNotes } from "./plugin-notes.ts";
 import { ASK } from "./fake-agent.ts";
 import { seed } from "./seed.ts";
 
@@ -48,6 +50,13 @@ const SHOTS: Record<string, (ui: Surface) => Promise<void>> = {
   "tiddly-editor": note("Le Guin's worlds"),
   "tiddly-all": view("tiddly-all", "All"),
   "tiddly-board": note("Book club"),
+  "tiddly-browser": async (ui) => {
+    await open(ui, "Words without owners");
+    await ui.click({ css: 'a[href*=":~:text="]' });
+    await expect.poll(() => ui.count({ css: '[aria-label="Web address"]' })).toBe(1);
+    await ui.eval(`doc.querySelector('a[href*=":~:text="]').scrollIntoView({ block: "center" }); return null;`);
+    await sleep(3000); // the page is not in the app's document, so nothing there says that it is painted
+  },
   "tiddly-bullets": note("Talk plan"),
   "tiddly-canvas": async (ui) => {
     await open(ui, "Le Guin", "Talk map");
@@ -136,10 +145,21 @@ const SHOTS: Record<string, (ui: Surface) => Promise<void>> = {
   },
 };
 
+/** The web page is a view of its own over the app's, so only the screen shows both. */
+async function captureScreen(running: Running, win: string, png: string): Promise<void> {
+  const place = xdo("getwindowgeometry", "--shell", win);
+  const [x, y, width, height] = ["X", "Y", "WIDTH", "HEIGHT"].map((key) =>
+    Number(place.match(new RegExp(`^${key}=(\\d+)`, "m"))?.[1]),
+  ) as [number, number, number, number];
+  const page = await running.page.evaluate<number>("window.innerHeight * window.devicePixelRatio");
+  execFileSync("import", ["-window", "root", "-crop", `${width}x${page}+${x}+${y + height - page}`, "+repage", png]);
+}
+
 /** Closes what a shot left open over the page. */
 async function reset(ui: Surface): Promise<void> {
   await ui.press("Escape");
-  await ui.eval(`doc.querySelector('button[aria-label="Close canvas"]')?.click(); return null;`);
+  await ui.eval(`doc.querySelector('button[aria-label="Close canvas"]')?.click();
+    doc.querySelector('button[aria-label="Close web browser"]')?.click(); return null;`);
   await expect.poll(() => ui.count({ role: "dialog" })).toBe(0);
 }
 
@@ -147,6 +167,12 @@ mkdirSync(outDir, { recursive: true });
 process.env.GDK_SCALE = "2";
 // The app runs `claude` from PATH: the scripted agent goes first.
 process.env.PATH = `${join(import.meta.dirname, "bin")}:${process.env.PATH}`;
+// Every plain http address leads here, so the web page has an address without a network.
+const site = createServer((_, response) =>
+  response.setHeader("content-type", "text/html; charset=utf-8").end(WEB_PAGE.html),
+);
+await new Promise<void>((resolve) => site.listen(0, "127.0.0.1", resolve));
+process.env.http_proxy = `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
 let running: Running | undefined;
 const failed: string[] = [];
 try {
@@ -188,6 +214,7 @@ try {
           return null;`);
         await sleep(1200);
         const png = await capture(running.page, `${slug}-${theme}`, [`${slug} in ${theme}`]);
+        if (slug === "tiddly-browser") await captureScreen(running, win, png);
         const webp = join(outDir, `${slug}-${theme}.webp`);
         execFileSync("ffmpeg", ["-v", "error", "-y", "-i", png, "-vf", "scale=1400:-1", "-quality", "82", webp]);
       }
