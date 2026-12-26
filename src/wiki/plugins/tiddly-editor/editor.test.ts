@@ -49,6 +49,11 @@ describe("tiddly-editor slash helpers", () => {
     expect(outline?.title).toBe("Outline");
   });
 
+  it("lists Outline right after Task List", () => {
+    const titles = WIKITEXT_SLASH_ITEMS.map((item) => item.title);
+    expect(titles[titles.indexOf("Task List") + 1]).toBe("Outline");
+  });
+
   it("Outline command inserts a real outlineBlock node into the document", () => {
     const editor = new TiptapEditor({
       extensions: [StarterKit, ...wikitextExtensions("My Page")],
