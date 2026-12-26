@@ -55,7 +55,7 @@ export function writeStore(store: ReturnType<typeof readStore>): void {
 }
 
 /** Creates a reminder in the store (used both by the page and the "Remind me" toolbar button). */
-export function createReminder(text: string, schedule: ReminderSchedule, linkedTiddler?: string): void {
+export function createReminder(text: string, schedule: ReminderSchedule, linkedTiddler?: string): string {
   const store = readStore();
   const reminder: ReminderV1 = {
     id: generateReminderId(),
@@ -66,6 +66,7 @@ export function createReminder(text: string, schedule: ReminderSchedule, linkedT
     done: false,
   };
   writeStore(upsertReminder(store, reminder));
+  return reminder.id;
 }
 
 /** Non-empty, trimmed lines from quick-add input text. */

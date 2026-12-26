@@ -21,8 +21,9 @@ declare const $tw: {
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 
-import { QUICK_PRESETS, REMINDERS_STORE_TITLE, REMINDERS_VIEW_TITLE } from "./reminders-core";
-import { createReminder, REMINDERS_CHANGED_EVENT, RemindersPage } from "./reminders-ui";
+import { showNotice } from "../lib/notice";
+import { QUICK_PRESETS, REMINDERS_STORE_TITLE, REMINDERS_VIEW_TITLE, removeReminder } from "./reminders-core";
+import { createReminder, readStore, REMINDERS_CHANGED_EVENT, RemindersPage, writeStore } from "./reminders-ui";
 
 const Widget = require("$:/core/modules/widgets/widget.js").widget;
 
@@ -107,7 +108,11 @@ CreateReminderWidget.prototype.invokeAction = function (this: WidgetInstance & C
   const title = this.actionTiddler;
   if (!title) return true;
   const tomorrowMorning = QUICK_PRESETS.find((preset) => preset.id === "tomorrow")!;
-  createReminder(`Follow up: ${title}`, tomorrowMorning.build(new Date()), title);
+  const schedule = tomorrowMorning.build(new Date());
+  const id = createReminder(`Follow up: ${title}`, schedule, title);
+  const time = new Date(schedule.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const undo = () => writeStore(removeReminder(readStore(), id));
+  showNotice({ text: `Reminder set for tomorrow, ${time}`, action: { label: "Undo", run: undo } });
   return true;
 };
 
