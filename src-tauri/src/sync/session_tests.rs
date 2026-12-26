@@ -1,8 +1,16 @@
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::sync::{Arc, Mutex};
+
+use serde_json::json;
 use tempfile::tempdir;
 
+use super::crypto::WikiKey;
 use super::engine::SyncError;
-use super::identity::{DeviceKeys, IdentityKey};
+use super::identity::{wrap_for_device, DeviceKeys, IdentityKey};
+use super::keylog::leaf;
 use super::session::*;
+use super::supabase::bytea;
 
 #[test]
 fn file_secret_store_round_trips_and_is_owner_only() {
@@ -158,4 +166,111 @@ fn wiki_metadata_is_json_with_the_name() {
         super::session::wiki_metadata_json("Thesis"),
         br#"{"name":"Thesis"}"#.to_vec()
     );
+}
+
+/// A server with one wiki of this account and two accepted invites; the first
+/// invitee's identity can be swapped. Returns its URL and the bodies of
+/// `add_wiki_member`.
+fn invite_server(replies: Arc<Mutex<Vec<(String, String)>>>) -> (String, Arc<Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let added = Arc::new(Mutex::new(Vec::new()));
+    let log = added.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let (mut request, mut length) = (String::new(), 0);
+            reader.read_line(&mut request).unwrap();
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if let Some((name, value)) = line.split_once(':') {
+                    if name.eq_ignore_ascii_case("content-length") {
+                        length = value.trim().parse().unwrap();
+                    }
+                }
+                if line.trim().is_empty() {
+                    break;
+                }
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            if request.contains("rpc/add_wiki_member") {
+                log.lock().unwrap().push(String::from_utf8(body).unwrap());
+            }
+            let reply = replies
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|(part, _)| request.contains(part))
+                .map_or_else(|| "[]".to_string(), |(_, reply)| reply.clone());
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}",
+                reply.len()
+            )
+            .unwrap();
+        }
+    });
+    (url, added)
+}
+
+#[test]
+fn a_changed_safety_number_holds_back_only_that_invitee() {
+    let dir = tempdir().unwrap();
+    let secrets = FileSecretStore::new(dir.path().to_path_buf());
+    let [me, changed, other, wiki] = [1, 2, 3, 4].map(uuid::Uuid::from_u128);
+    let keys = local_keys();
+    let wrap = wrap_for_device(
+        &keys.device.public(),
+        wiki.as_bytes(),
+        1,
+        &WikiKey::generate(),
+    )
+    .unwrap();
+    let identity = |user: uuid::Uuid, key: &[u8; 32]| {
+        (
+            format!("account_identities?select=identity_key&user_id=eq.{user}"),
+            json!([{ "identity_key": bytea(key) }]).to_string(),
+        )
+    };
+    let replies = Arc::new(Mutex::new(vec![
+        (
+            "wiki_invites?".into(),
+            json!([
+                { "accepted_by": changed, "role": "editor" },
+                { "accepted_by": other, "role": "viewer" },
+            ])
+            .to_string(),
+        ),
+        (
+            "wiki_device_keys?".into(),
+            json!([{ "wrapped_key": bytea(&wrap), "key_version": 1 }]).to_string(),
+        ),
+        (
+            "key_log?".into(),
+            json!([{
+                "seq": 1,
+                "user_id": me,
+                "leaf": bytea(&leaf(me, &keys.identity.public(), &[])),
+            }])
+            .to_string(),
+        ),
+        identity(changed, &[1; 32]),
+        identity(other, &[2; 32]),
+    ]));
+    let (url, added) = invite_server(replies.clone());
+    let mut session = SyncSession::default();
+    session.set_auth(Some(Auth::new(&url, "anon", &fake_token(me))));
+    store_local_keys(&secrets, me, &keys).unwrap();
+    session.trusted_identity(&secrets, changed).unwrap();
+    replies.lock().unwrap()[3] = identity(changed, &[9; 32]);
+
+    let shared = session.add_accepted_members(&secrets, wiki).unwrap();
+
+    assert_eq!((shared.added, shared.changed), (1, vec![changed]));
+    let added = added.lock().unwrap();
+    assert_eq!(added.len(), 1);
+    assert!(added[0].contains(&other.to_string()));
 }
