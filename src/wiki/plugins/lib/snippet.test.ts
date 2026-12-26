@@ -67,6 +67,10 @@ describe("notePreview", () => {
     expect(notePreview({ text: "Trip ideas\n\n<$tiddly-bullets-outline/>" })).toBe("Trip ideas");
   });
 
+  it.each(["text/x-markdown", "text/markdown"])("shows the words of a %s note", (type) => {
+    expect(notePreview({ type, text: "# Plan\n\n**bold** [link](#there)" })).toBe("Plan bold link");
+  });
+
   it("leaves code as it is", () => {
     expect(notePreview({ type: "application/javascript", text: "// note\nx = a ** 2;" })).toBe("// note x = a ** 2;");
   });

@@ -26,7 +26,7 @@ export function toPlainSnippet(input: string): string {
 }
 
 const DRAWING_TYPE = "application/vnd.excalidraw+json";
-const MARKUP_TYPES = ["", "text/vnd.tiddlywiki", "text/x-markdown", "text/html"];
+const MARKUP_TYPES = ["", "text/vnd.tiddlywiki", "text/x-markdown", "text/markdown", "text/html"];
 
 /** What a preview of a note shows: its words, or its kind when its text is data. */
 export function notePreview(fields: { type?: unknown; text?: unknown }): string {
