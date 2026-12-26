@@ -9,9 +9,10 @@ import { citationRanges } from "./citation-chips";
 import { noteExtensions, readRichNote } from "./Editor";
 import { parseWikitextToDoc } from "./wikitext/parseWikitext";
 import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
-import { wikitextToMarkdown } from "./wikitext/toMarkdown";
+import { markdownStorageFields, wikitextToMarkdown } from "./wikitext/toMarkdown";
 import type { WikiDocJSON } from "./wikitext/types";
 
+declare const $tw: { wiki: { renderText(output: string, type: string, text: string): string } };
 const require = createRequire(import.meta.url);
 
 type Tw = {
@@ -173,6 +174,16 @@ describe("the lines of a wikitext paragraph", () => {
 
   it.each(["$$\na\nb\n$$", "a <!-- one\ntwo --> b"])("leave %j out of the rich editor, as before", (text) => {
     expect(open(text)).toBeUndefined();
+  });
+
+  it.each([
+    ["Steps\n2. boil", "Steps\n2\\. boil"],
+    ["Steps\n2) boil", "Steps\n2\\) boil"],
+    ["2. boil", "2\\. boil"],
+    ["a\n- b\nc", "a\n\\- b\nc"],
+  ])("are converted to Markdown that reads like %j", (text, markdown) => {
+    const render = (source: string, type: string) => $tw.wiki.renderText("text/html", type, source);
+    expect(markdownStorageFields("Note", { title: "Note", text }, render)?.text).toBe(markdown);
   });
 
   it("are kept when the note is stored as Markdown", () => {

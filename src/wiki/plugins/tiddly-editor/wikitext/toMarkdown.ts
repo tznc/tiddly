@@ -70,7 +70,8 @@ function inline(nodes: WikiNodeJSON[] = []): string {
 }
 
 // A line that would otherwise start a Markdown block (heading, quote, list) is escaped.
-const escapeLineStart = (text: string): string => text.replace(/^(#|>|[-+](?=\s)|\d+[.)](?=\s))/gm, "\\$1");
+// The backslash of a numbered line goes after the number: one before a digit is no escape.
+const escapeLineStart = (text: string): string => text.replace(/^(\d+(?=[.)]\s)|(?=#|>|[-+]\s))/gm, "$1\\");
 
 function list(node: WikiNodeJSON, indent: string): string[] {
   // The Markdown editor cannot hold tasks and bullets in one list, or a task with no text.
