@@ -25,7 +25,7 @@ Cards come only from wikitext, Markdown, Org and plain text notes. Other note ty
 
 ## Anki decks
 
-On desktop, select **Import Anki deck** in the review view, or drop an `.apkg` file on the window. Review progress from Anki is not imported: new cards start as new. The web app cannot import `.apkg` files yet.
+On desktop, select **Import Anki deck** in the review view, or drop an `.apkg` file on the window. Review progress from Anki is not imported. Cards already in this wiki keep their schedule. The web app cannot import `.apkg` files yet.
 
 ## Identity and review
 

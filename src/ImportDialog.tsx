@@ -28,7 +28,7 @@ const ImportDialog = ({ paths, onClose, onImport }: ImportDialogProps) => (
           change how your wiki works. Plugins stay off until you review them. Only import files you trust.
           {paths?.some((path) => /\.apkg$/i.test(path)) && (
             <span className="mt-2 block font-medium text-foreground">
-              Review progress from Anki is not imported. New cards start as new.
+              Review progress from Anki is not imported. Cards already in this wiki keep their schedule.
             </span>
           )}
         </AlertDialogDescription>

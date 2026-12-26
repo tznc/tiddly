@@ -26,7 +26,7 @@ afterEach(() => {
   delete (window as { __TW_TAURI_BRIDGE__?: unknown }).__TW_TAURI_BRIDGE__;
 });
 
-const WARNING = "Review progress from Anki is not imported. New cards start as new.";
+const WARNING = "Review progress from Anki is not imported. Cards already in this wiki keep their schedule.";
 const drop = (path: string) => act(async () => (webview.drop as Drop)({ payload: { type: "drop", paths: [path] } }));
 
 describe("importing an Anki deck", () => {
@@ -44,12 +44,7 @@ describe("importing an Anki deck", () => {
 
   const importDeck = async (onReviewCards?: () => void, result?: ImportTiddlerFilesResult) => {
     vi.spyOn(api, "importTiddlerFiles").mockResolvedValue(
-      result ?? {
-        imported: ["perro"],
-        counted: ["perro"],
-        errors: [],
-        cards: 2,
-      },
+      result ?? { imported: ["perro"], counted: ["perro"], errors: [], cards: 2 },
     );
     const success = vi.spyOn(toast, "success");
     const onImported = vi.fn();
@@ -75,25 +70,14 @@ describe("importing an Anki deck", () => {
   it("claims no import when every note was kept as the user edited it", async () => {
     const notice = "Spanish.apkg: 1 edited note was kept as it is.";
     const warning = vi.spyOn(toast, "warning");
-    const result = {
-      imported: ["perro"],
-      counted: ["perro"],
-      errors: [],
-      cards: 0,
-      notices: [notice],
-    };
+    const result = { imported: ["perro"], counted: ["perro"], errors: [], cards: 0, notices: [notice] };
     const success = await importDeck(undefined, result);
     expect(warning).toHaveBeenCalledWith(notice, { duration: 10000 });
     expect(success).not.toHaveBeenCalled();
   });
 
   it("names the other files next to the cards in one message", async () => {
-    const result = {
-      imported: ["perro", "ideas"],
-      counted: ["perro"],
-      errors: [],
-      cards: 1,
-    };
+    const result = { imported: ["perro", "ideas"], counted: ["perro"], errors: [], cards: 1 };
     const success = await importDeck(undefined, result);
     expect(success).toHaveBeenCalledOnce();
     expect(success.mock.calls[0][0]).toBe('Imported 1 card and "ideas"');
@@ -156,11 +140,7 @@ describe("the review view", () => {
     const add = stubWiki();
     render(<ReviewPage navigate={() => {}} />);
     expect(screen.getByText("All caught up")).toBeTruthy();
-    await add("perro", {
-      title: "perro",
-      text: "perro :: dog",
-      "anki-note-id": "1",
-    });
+    await add("perro", { title: "perro", text: "perro :: dog", "anki-note-id": "1" });
     expect(screen.getByText("1 due")).toBeTruthy();
     expect(screen.getByRole("button", { name: /All cards/ }).textContent).toBe("All cards1");
 

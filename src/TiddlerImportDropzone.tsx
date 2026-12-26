@@ -32,12 +32,7 @@ async function addToWorkshop(workshop: Window, paths: string[]) {
   const files = await Promise.all(
     paths.map(async (path) => {
       try {
-        return [
-          {
-            name: basenameForDisplay(path),
-            base64: await readPluginAssetFile(path),
-          },
-        ];
+        return [{ name: basenameForDisplay(path), base64: await readPluginAssetFile(path) }];
       } catch (error) {
         toast.error(String(error));
         return [];
@@ -90,9 +85,7 @@ async function runImport(
         duration: 10000,
         ...(onReviewCards
           ? { action: { label: "Review", onClick: onReviewCards } }
-          : {
-              description: "Turn on Flashcards in Settings > Plugins to review them.",
-            }),
+          : { description: "Turn on Flashcards in Settings > Plugins to review them." }),
       });
     }
     // Last, so no other message covers its Review button.
@@ -144,10 +137,7 @@ function TiddlerImportDropzone({
     const pick = () =>
       void pickApkgFiles().then(
         (paths) => paths.length > 0 && setPending(paths),
-        (error) =>
-          toast.error("Could not open the file picker", {
-            description: String(error),
-          }),
+        (error) => toast.error("Could not open the file picker", { description: String(error) }),
       );
     window.addEventListener(IMPORT_ANKI_EVENT, pick);
     return () => window.removeEventListener(IMPORT_ANKI_EVENT, pick);
