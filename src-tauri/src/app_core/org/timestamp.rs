@@ -117,7 +117,9 @@ impl Timestamp {
         let kind = [".+", "++", "+"]
             .into_iter()
             .find(|kind| token.starts_with(kind))?;
-        let (value, unit) = amount(&token[kind.len()..])?;
+        // Like `REPEATER_RE`: a step of zero never reaches the future.
+        let (value, unit) =
+            amount(&token[kind.len()..]).filter(|(value, _)| (1..=9999).contains(value))?;
         Some(Repeater {
             kind: kind.to_string(),
             value,

@@ -47,6 +47,39 @@ describe("inbox integration", () => {
     });
   });
 
+  it.each(["Inbox", "Home"])("says on %s that the inbox of a new wiki is empty", async (page) => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, user } = await wiki.open();
+
+    await user.click(await iframeQueries.findByText(page, { selector: "button *" }));
+
+    await iframeQueries.findByText("Inbox is empty. New notes appear here until you sort them.");
+  });
+
+  it("lists the lines typed in an outline and not its empty lines", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeWin, iframeQueries, user } = await wiki.open();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    $tw.wiki.addTiddler({ title: "Plan", text: "<$tiddly-bullets-outline/>" });
+    $tw.wiki.addTiddler({ title: "$:/StoryList", list: ["Plan"] });
+
+    await user.click(await iframeQueries.findByText("+ Add your first bullet"));
+    await user.keyboard("call the bank{Enter}");
+    await waitFor(() => expect(wiki!.listTidBasenames()).toContain("Untitled 2.tid"));
+    await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
+
+    await waitFor(() =>
+      expect(
+        Array.from(iframeBody.querySelectorAll<HTMLElement>('[data-tiddly-part="inbox:item"]'), (card) => {
+          return card.dataset.tiddlyTitle;
+        }),
+      ).toEqual(["call the bank", "Plan"]),
+    );
+    expect((await twGetTiddler("Untitled 2"))?.["outline-parent"]).toBe("");
+  });
+
   it("shows archived items in All after triage", async () => {
     render(<App />);
     wiki = new TestWiki();
@@ -148,7 +181,7 @@ describe("inbox integration", () => {
     for (const title of ["Item A", "Item B", "Item C"]) await twPutTiddler(title, { text: "x", tag: "inbox" });
 
     await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
-    await iframeQueries.findByText("4 items in inbox");
+    await iframeQueries.findByText("3 items in inbox");
     const lines = () => Array.from(iframeDoc.querySelectorAll<HTMLElement>(".tiddly-inbox-manager li"));
     const titles = lines().map((line) => line.dataset.tiddlyTitle);
     const toggle = (index: number) => lines()[index].querySelector<HTMLElement>("[aria-expanded]")!;
@@ -157,7 +190,7 @@ describe("inbox integration", () => {
 
     await user.click(toggle(2));
     await user.click(within(lines()[0]).getByRole("button", { name: "Done" }));
-    await iframeQueries.findByText("3 items in inbox");
+    await iframeQueries.findByText("2 items in inbox");
 
     expect(lines().map((line) => line.dataset.tiddlyTitle)).toEqual(titles.slice(1));
     expect(toggle(0).getAttribute("aria-expanded")).toBe("false");
@@ -183,10 +216,10 @@ describe("inbox integration", () => {
     const [first, second] = [note("Item A"), note("Item B")];
 
     $tw.wiki.addTiddler({ title: "Item 0", text: "new", tag: "inbox" });
-    await iframeQueries.findByText("5 items in inbox");
+    await iframeQueries.findByText("4 items in inbox");
     const row = iframeDoc.querySelector<HTMLElement>('li[data-tiddly-title="Item C"]')!;
     await user.click(within(row).getByRole("button", { name: "Done" }));
-    await iframeQueries.findByText("4 items in inbox");
+    await iframeQueries.findByText("3 items in inbox");
 
     expect([note("Item A") === first, note("Item B") === second]).toEqual([true, true]);
     expect(iframeDoc.querySelectorAll(".tiddly-inbox-list")).toHaveLength(1);
@@ -357,7 +390,7 @@ describe("inbox integration", () => {
     const dispatch = vi.spyOn($tw.rootWidget, "dispatchEvent");
     await user.click(iframeQueries.getByRole("button", { name: "Mark all done" }));
 
-    await iframeQueries.findByText("0 items in inbox");
+    await iframeQueries.findByText(/^Inbox is empty/);
     const saves = dispatch.mock.calls.filter(([event]: any[]) => event.type === "tm-auto-save-wiki");
     expect(saves).toHaveLength(1);
     expect(titles.map((title) => fields(title).tag).filter((tag) => !tag.includes("archive"))).toEqual([]);
@@ -382,7 +415,7 @@ describe("inbox integration", () => {
     }
     await show();
     await user.click(await iframeQueries.findByRole("button", { name: "Mark all done" }));
-    await iframeQueries.findByText("0 items in inbox");
+    await iframeQueries.findByText(/^Inbox is empty/);
 
     $tw.wiki.addTiddler({ ...fields("Edited"), text: "new", tags: "garden" });
     $tw.wiki.addTiddler({ ...fields("Refiled"), tag: "someday" });

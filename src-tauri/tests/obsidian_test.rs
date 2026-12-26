@@ -266,3 +266,63 @@ fn editing_a_vault_note_writes_frontmatter_back_to_the_md_file() {
     .unwrap();
     assert!(vault_root.join("Brand New Note.md").exists());
 }
+
+#[test]
+fn titles_a_file_name_cannot_hold_survive_a_reopen() {
+    let temp = tempdir().unwrap();
+    let vault_root = temp.path().join("MyVault");
+    fs::create_dir_all(vault_root.join(".obsidian")).unwrap();
+    fs::write(
+        vault_root.join("Post.md"),
+        "---\ntitle: My Great Post\n---\nx",
+    )
+    .unwrap();
+    fs::write(vault_root.join("Sys.md"), "---\ntitle: $:/Sys\n---\nx").unwrap();
+    let open = |data: &str| {
+        let mut app = AppCore::new(temp.path().join(data), PlatformMode::Desktop).unwrap();
+        app.open_desktop_path(vault_root.clone()).unwrap();
+        app
+    };
+    let titles = |app: &AppCore| {
+        let mut titles: Vec<String> = app
+            .get_skinny_tiddlers()
+            .unwrap()
+            .into_iter()
+            .filter_map(|fields| fields.get("title").cloned())
+            .filter(|title| !title.starts_with("$:/") && title != "GettingStarted")
+            .collect();
+        titles.sort();
+        titles
+    };
+
+    let mut app = open("first");
+    // The last two share a file name, so the second file gets a `_1` suffix.
+    let made = ["Book: plan/Card 1", "Trip: Japan", "Trip? Japan"];
+    for title in made {
+        let fields = [("text".to_string(), "x".to_string())];
+        app.put_tiddler(title, fields.into_iter().collect())
+            .unwrap();
+    }
+    let expected = [made[0], "Post", "Sys", made[1], made[2]];
+    // Once reading each file again, once carrying the unchanged ones over.
+    let mut reopened = open("second");
+    assert_eq!(titles(&reopened), expected);
+    reopened.reload_active_wiki_from_disk().unwrap();
+    assert_eq!(titles(&reopened), expected);
+
+    // A file renamed outside the app takes its new name, also on the next save.
+    fs::rename(
+        vault_root.join("Trip_ Japan.md"),
+        vault_root.join("Kyoto.md"),
+    )
+    .unwrap();
+    reopened.reload_active_wiki_from_disk().unwrap();
+    assert_eq!(
+        titles(&reopened),
+        [made[0], "Kyoto", "Post", "Sys", made[2]]
+    );
+    let fields = reopened.get_tiddler("Kyoto").unwrap();
+    reopened.put_tiddler("Kyoto", fields).unwrap();
+    let kyoto = fs::read_to_string(vault_root.join("Kyoto.md")).unwrap();
+    assert!(!kyoto.contains("title:"), "{kyoto}");
+}
