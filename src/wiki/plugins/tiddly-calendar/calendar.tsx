@@ -208,7 +208,7 @@ function EventDialog({
         <DialogHeader>
           <DialogTitle>{isEditing ? "Edit event" : "New event"}</DialogTitle>
         </DialogHeader>
-        <form onSubmit={onSubmit}>
+        <form className="flex min-h-0 flex-col" onSubmit={onSubmit}>
           <DialogBody className="space-y-3">
             <div>
               <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-title">

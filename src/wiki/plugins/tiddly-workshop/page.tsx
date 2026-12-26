@@ -1,6 +1,7 @@
 import { type FormEvent, type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
 import { Badge } from "../components/ui/badge";
 import { onShellMessage } from "../lib/messages";
+import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { Button } from "../components/ui/button";
 import {
   Dialog,
@@ -198,8 +199,9 @@ const TABS = [
 ] as const;
 
 /**
- * Keeps the draft in state and saves it once typing pauses, and when the workspace closes. Another
- * window can save or delete the same draft, so nothing is saved over a change this editor has not seen.
+ * Keeps the draft in state and saves it once typing pauses, when the app is about to leave and when the
+ * workspace closes. Another window can save or delete the same draft, so nothing is saved over a change
+ * this editor has not seen. Leaving before the user has chosen keeps what they typed as a second draft.
  */
 const useAutosave = (initial: Draft, store: WorkshopStore) => {
   const [draft, setDraft] = useState(initial);
@@ -248,15 +250,36 @@ const useAutosave = (initial: Draft, store: WorkshopStore) => {
     const timer = window.setTimeout(() => flush.current(), SAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [draft]);
+  /** The unsaved draft that is already kept as a second one, so that leaving twice keeps it once. */
+  const copied = useRef<Draft | null>(null);
+  /** Saves what is unsaved. Returns the second draft when a conflict made one. */
+  const leave = () => {
+    flush.current();
+    const mine = unsaved.current;
+    if (!mine || mine === copied.current) return null;
+    copied.current = mine;
+    const name = `${nameOf(mine)} (your version)`;
+    const copy = { ...mine, slug: store.create(name).slug, name };
+    store.save(copy);
+    return copy;
+  };
   useEffect(() => {
-    const onHide = () => {
-      flush.current();
-      if (isTouched.current && !unsaved.current) store.write(latest.current).catch(() => {});
+    // The app writes the saved drafts and then opens another wiki or closes. Nothing may be written after that.
+    const onSaveNow = () => {
+      leave();
+      if (!unsaved.current) isTouched.current = false;
     };
+    const onHide = () => {
+      const copy = leave();
+      const last = copy ?? (isTouched.current && !unsaved.current ? latest.current : null);
+      if (last) store.write(last).catch(() => {});
+    };
+    window.addEventListener(SAVE_NOW_EVENT, onSaveNow);
     window.addEventListener("pagehide", onHide);
     return () => {
+      window.removeEventListener(SAVE_NOW_EVENT, onSaveNow);
       window.removeEventListener("pagehide", onHide);
-      flush.current();
+      leave();
     };
   }, []);
   return {
@@ -273,6 +296,10 @@ const useAutosave = (initial: Draft, store: WorkshopStore) => {
     },
     /** Puts another version in the editor. */
     replace,
+    /** Drops the unsaved work, because the user chose to. */
+    discard: () => {
+      unsaved.current = null;
+    },
   };
 };
 
@@ -305,6 +332,30 @@ const blockedReason = ({ failure, state }: ReturnType<typeof useLivePreview>, ha
   return null;
 };
 
+/**
+ * Whether files are being dragged anywhere over this page: a drag can reach the preview without
+ * touching the rest of the workshop, and a frame under it takes the drop.
+ */
+const useFileDrag = () => {
+  const [dragging, setDragging] = useState(false);
+  useEffect(() => {
+    let timer: number | undefined;
+    const onDragOver = (event: DragEvent) => {
+      if (!event.dataTransfer?.types.includes("Files")) return;
+      window.clearTimeout(timer);
+      // While the user drags, `dragover` keeps firing, at least every 350 ms.
+      timer = window.setTimeout(() => setDragging(false), 500);
+      setDragging(true);
+    };
+    document.addEventListener("dragover", onDragOver, true);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("dragover", onDragOver, true);
+    };
+  }, []);
+  return dragging;
+};
+
 const Workspace = ({
   initial,
   isTurnedOn,
@@ -317,13 +368,14 @@ const Workspace = ({
   store: WorkshopStore;
   onClose: () => void;
 }): ReactElement => {
-  const { draft, change, latest, revision, conflict, flush, keep, replace } = useAutosave(initial, store);
+  const { draft, change, latest, revision, conflict, flush, keep, replace, discard } = useAutosave(initial, store);
   /** The pack that an update from here replaces. The wiki reads the new one a moment later. */
   const replaced = useRef<string | null>(null);
   const found = store.other(draft);
   const other = found?.mark === replaced.current ? null : found;
   const [tab, setTab] = useState<(typeof TABS)[number][0]>("code");
   const [dropping, setDropping] = useState(false);
+  const fileDrag = useFileDrag();
   const [fileErrors, setFileErrors] = useState<string[]>([]);
   const preview = useLivePreview(draft);
   const { problem, state } = preview;
@@ -359,7 +411,7 @@ const Workspace = ({
   return (
     <section
       aria-label="Plugin workshop"
-      className="tiddly-workshop relative flex h-[calc(100dvh-11rem)] min-h-[480px] flex-col overflow-hidden rounded-lg border border-border bg-background text-foreground"
+      className="tiddly-workshop relative flex flex-col md:h-[calc(100dvh-11rem)] md:min-h-[480px] overflow-hidden rounded-lg border border-border bg-background text-foreground"
       onDragOver={(event) => {
         if (!event.dataTransfer.types.includes("Files")) return;
         event.preventDefault();
@@ -437,7 +489,13 @@ const Workspace = ({
       {conflict === "deleted" && (
         <Notice
           actions={[
-            ["Close", onClose],
+            [
+              "Close",
+              () => {
+                discard();
+                onClose();
+              },
+            ],
             ["Keep my version", keep],
           ]}
         >
@@ -461,8 +519,9 @@ const Workspace = ({
           Another version of this plugin was installed after this draft. Which one do you want to edit?
         </Notice>
       )}
-      <div className="grid min-h-0 flex-1 grid-rows-2 md:grid-cols-2 md:grid-rows-1">
-        <div className="flex min-h-0 min-w-0 flex-col border-b border-border md:border-r md:border-b-0">
+      {/* Below md the panes keep their height and the page scrolls, so the preview does not shrink to a strip. */}
+      <div className="grid min-h-0 flex-1 md:grid-cols-2 md:grid-rows-1">
+        <div className="flex h-80 min-h-0 min-w-0 flex-col border-b border-border md:h-auto md:border-r md:border-b-0">
           <Tabs className="border-b border-border px-2 max-md:[&_button]:min-h-[44px]">
             {TABS.map(([id, label]) => (
               <TabsTrigger key={id} active={tab === id} aria-pressed={tab === id} onClick={() => setTab(id)}>
@@ -503,7 +562,7 @@ const Workspace = ({
           )}
         </div>
         <div className="flex min-h-0 min-w-0 flex-col max-md:[&_button]:min-h-[44px]">
-          <div className="relative min-h-0 flex-1">
+          <div className="relative h-80 md:h-auto md:min-h-0 md:flex-1">
             <iframe
               key={preview.session}
               ref={preview.frame}
@@ -511,7 +570,7 @@ const Workspace = ({
               onLoad={state === "paused" ? undefined : preview.onLoad}
               sandbox="allow-scripts"
               aria-label="Plugin preview"
-              className="block size-full border-0"
+              className={fileDrag ? "pointer-events-none block size-full border-0" : "block size-full border-0"}
             />
             {state !== "ready" && (
               <div className="absolute inset-0 grid place-items-center bg-background p-4 text-center text-sm text-muted-foreground">

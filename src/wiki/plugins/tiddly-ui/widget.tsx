@@ -1,5 +1,6 @@
 import { Component, type ComponentType, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { WebLinks } from "./links";
 import { explainError } from "./react-errors";
 import type { TwWidget, TwWidgetClass } from "../lib/tw-widget";
 
@@ -71,6 +72,8 @@ const assetValue = ({ type, text }: Fields) =>
 export const widget = (Base: TwWidgetClass, View: ComponentType<PluginProps>, assetPrefix = ""): TwWidgetClass =>
   class extends Base {
     root: Root | null = null;
+    /** The plugin's element in the wiki. */
+    node: Element | null = null;
 
     get host() {
       return this as unknown as Host;
@@ -98,10 +101,13 @@ export const widget = (Base: TwWidgetClass, View: ComponentType<PluginProps>, as
     }
 
     paint() {
+      if (!this.node) return;
       this.root?.render(
-        <ErrorBoundary>
-          <View wiki={this.api} attributes={{ ...this.host.attributes }} assets={this.assets} />
-        </ErrorBoundary>,
+        <WebLinks into={this.node}>
+          <ErrorBoundary>
+            <View wiki={this.api} attributes={{ ...this.host.attributes }} assets={this.assets} />
+          </ErrorBoundary>
+        </WebLinks>,
       );
     }
 
@@ -122,7 +128,9 @@ export const widget = (Base: TwWidgetClass, View: ComponentType<PluginProps>, as
       }
       // The workshop's stylesheets apply only below this.
       if (assetPrefix) node.dataset.pluginAssets = assetPrefix;
-      this.root = createRoot(node);
+      this.node = node;
+      // The root is outside the page: WebLinks renders into the element.
+      this.root = createRoot(page.createElement("div"));
       this.readAssets();
       this.paint();
     }

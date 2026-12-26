@@ -39,6 +39,7 @@ type FrameWindow = Window & {
   Node: typeof Node;
   __TIDDLY_HOST__?: Window;
   __TIDDLY_COMPILE__?: Compile;
+  __TIDDLY_OPEN_LINK__?: (url: string) => void;
   __workshopTick?: () => void;
   /** Called by the UI kit's error boundary, which keeps a render error from reaching the listeners here. */
   __workshopCrashed?: () => void;
@@ -132,6 +133,8 @@ export const startFrame = (win: FrameWindow, tw: FrameTw) => {
   win.addEventListener("error", (event) => log("error", event.error ?? event.message));
   win.addEventListener("unhandledrejection", (event) => log("error", event.reason));
   win.reportError = (error) => log("error", error);
+  // The sandbox cannot reach the system browser, and the link must not replace the preview.
+  win.__TIDDLY_OPEN_LINK__ = (url) => log("info", `Opens ${url} in your browser. The preview stays on this plugin.`);
   win.__workshopTick = createTick(undefined, undefined, () => {
     send({ type: "tiddly:workshop-failed", run, reason: "loop" });
   });
