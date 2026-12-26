@@ -193,6 +193,64 @@ describe("createCoordinator", () => {
     expect(field("Ask", "agent-status")).toBe("running");
   });
 
+  const QUESTION = 'Which name?\n```options\n{"question":"Pick a name","options":["Ada","Bo"]}\n```';
+
+  it("writes a task question as one readable line on the card, not as the options block", async () => {
+    const { wiki, addTask, runs, coordinator, field } = setup();
+    addTask("Ask");
+    coordinator.tick();
+    runs[0].resolve(ok(QUESTION));
+    await settle();
+    const readable = "Which name?\nPick a name (Ada / Bo)";
+    expect(field("Ask", "agent-result")).toBe("Which name? Pick a name (Ada / Bo)");
+    expect(field("Ask", "agent-question")).not.toContain("\n");
+    expect(readReplies(wiki, "Ask")[0].text).toBe(readable);
+    expect(runs[1].options.prompt).toBe(`Task "Ask" is needs-input.\nResult: ${readable}`);
+  });
+
+  it("asks a question again in a new chat when the card's chat is gone", async () => {
+    const { addTask, store, runs, coordinator, field } = setup();
+    addTask("Ask");
+    coordinator.tick();
+    runs[0].resolve(ok(QUESTION));
+    await settle();
+    store.deleteChat(String(field("Ask", "agent-chat")));
+
+    expect(coordinator.answer("Ask")).toBe(true);
+    expect(coordinator.answer("Ask")).toBe(true);
+    const chats = store.getSnapshot().filter((chat) => chat.kind === "task");
+    expect(chats).toHaveLength(1);
+    expect(chats[0]).toMatchObject({ title: "Ask", open: true, focus: true });
+    expect(chats[0].messages.map((message) => message.text)).toEqual(["Brief for Ask", QUESTION]);
+    expect(field("Ask", "agent-chat")).toBe(chats[0].id);
+    expect(runs).toHaveLength(2);
+
+    void store.send(chats[0].id, "Pick a name: Ada");
+    expect(field("Ask", "agent-status")).toBe("running");
+    expect(runs[2].options.prompt).toContain("Brief for Ask");
+    expect(runs[2].options.prompt).toContain(QUESTION);
+    expect(runs[2].options.prompt).toMatch(/Pick a name: Ada$/);
+    runs[2].resolve(ok("Named it Ada."));
+    await settle();
+    expect(field("Ask", "agent-status")).toBe("done");
+    void store.send(chats[0].id, "thanks");
+    expect(runs.at(-1)!.options.prompt).toBe("thanks");
+  });
+
+  it("opens the chat that owns a waiting card, and nothing when no chat can take the answer", () => {
+    const { importTask, store, runs, coordinator } = setup();
+    const owner = store.addChat({ title: "Reading list" });
+    store.setOpen(owner, false);
+    importTask("Mine", { "agent-status": "needs-input", "agent-owner": "Reading list" });
+    importTask("Orphan", { "agent-status": "needs-input", "agent-owner": "Gone chat" });
+    importTask("Silent", { "agent-status": "needs-input" });
+    expect(coordinator.answer("Mine")).toBe(true);
+    expect(store.getSnapshot().find((chat) => chat.id === owner)).toMatchObject({ open: true, focus: true });
+    expect(coordinator.answer("Orphan")).toBe(false);
+    expect(coordinator.answer("Silent")).toBe(false);
+    expect(runs).toHaveLength(0);
+  });
+
   it("queues notices while the orchestrator is busy and sends them together", async () => {
     const { addTask, store, runs, coordinator } = setup();
     void store.send("orchestrator", "plan");

@@ -44,6 +44,7 @@ const today = () => new Date().toLocaleDateString("en-CA");
 
 interface CardActions {
   onOpen: () => void;
+  onAnswer?: () => void;
   onRetry: () => void;
   onStart: () => void;
   onMove: (status: TaskStatus) => void;
@@ -133,6 +134,8 @@ interface AgentBoardProps {
   wiki: BoardWiki;
   Tiddler: TiddlerConstructor;
   navigate: (title: string) => void;
+  /** Shows the chat that can take a card's answer. False when there is none, and the note opens instead. */
+  onAnswer?: (title: string) => boolean;
 }
 
 function CardThread({ task, replies }: { task: TaskCard; replies: CardReply[] }): ReactElement | null {
@@ -168,6 +171,7 @@ function TaskCardView({
   queued,
   replies,
   onOpen,
+  onAnswer,
   onRetry,
   onStart,
   onMove,
@@ -224,6 +228,11 @@ function TaskCardView({
         </p>
       )}
       <CardThread replies={replies} task={task} />
+      {task.status === "needs-input" && onAnswer && (
+        <Button className="px-2 py-0.5 text-[11px]" onClick={onAnswer} type="button" variant="default">
+          Answer
+        </Button>
+      )}
       {task.status === "failed" && (
         <Button className="px-2 py-0.5 text-[11px]" onClick={onRetry} type="button" variant="ghost">
           Retry
@@ -239,7 +248,7 @@ function TaskCardView({
 }
 
 /** The agents' board: their task cards by status. Adding a card hands it to a subagent. */
-export function AgentBoard({ wiki, Tiddler, navigate }: AgentBoardProps): ReactElement {
+export function AgentBoard({ wiki, Tiddler, navigate, onAnswer }: AgentBoardProps): ReactElement {
   const [, setVersion] = useState(0);
   const [title, setTitle] = useState("");
   const [brief, setBrief] = useState("");
@@ -367,6 +376,7 @@ export function AgentBoard({ wiki, Tiddler, navigate }: AgentBoardProps): ReactE
                   queued={mayRun(wiki, task)}
                   replies={readReplies(wiki, task.title)}
                   onOpen={() => navigate(task.title)}
+                  onAnswer={onAnswer && (() => onAnswer(task.title) || navigate(task.title))}
                   onArchive={() => write(task.title, { [ARCHIVED_FIELD]: "yes" })}
                   onFields={(fields) => write(task.title, fields)}
                   onMove={(status) => write(task.title, { "agent-status": status })}

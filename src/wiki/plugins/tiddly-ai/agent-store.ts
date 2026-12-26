@@ -27,6 +27,10 @@ export interface AgentChat {
   open: boolean;
   /** Window collapsed to its header. */
   minimized: boolean;
+  /** The message box asks for the keyboard; the dock clears this once it has it. */
+  focus?: boolean;
+  /** What the first turn of a chat without a provider session must also be told. */
+  context?: string;
 }
 
 export interface NewChat {
@@ -37,6 +41,7 @@ export interface NewChat {
   /** Restored history, e.g. the orchestrator's saved transcript. */
   messages?: ChatMessage[];
   providerSessionId?: string;
+  context?: string;
 }
 
 interface AgentStoreOptions {
@@ -153,6 +158,7 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
       kind = "chat",
       messages = [],
       providerSessionId,
+      context,
     }: NewChat): string => {
       const id = kind === "orchestrator" ? "orchestrator" : `chat-${nextId++}`;
       const previous = find(id);
@@ -164,6 +170,7 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
         ...(model ? { model } : {}),
         messages,
         providerSessionId,
+        context,
         running: false,
         open: previous?.open ?? kind === "chat",
         minimized: previous?.minimized ?? false,
@@ -197,6 +204,9 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
     setOpen: (id: string, open: boolean) =>
       update(id, (chat) => ({ ...chat, open, minimized: open ? false : chat.minimized })),
     setMinimized: (id: string, minimized: boolean) => update(id, (chat) => ({ ...chat, minimized })),
+    /** Shows the chat and puts the keyboard in its message box. */
+    focus: (id: string) => update(id, (chat) => ({ ...chat, open: true, minimized: false, focus: true })),
+    focused: (id: string) => update(id, (chat) => ({ ...chat, focus: false })),
     /** Sessions belong to one provider, so switching starts a new conversation. */
     setProvider: (id: string, provider: AiProvider, model?: string) => {
       store.stop(id);
@@ -207,13 +217,14 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
         upgradeRequired: false,
         messages: [],
         providerSessionId: undefined,
+        context: undefined,
       }));
     },
     /** The next turn uses `model`; the conversation continues. */
     setModel: (id: string, model: string) => update(id, (chat) => ({ ...chat, model, upgradeRequired: false })),
     clear: (id: string) => {
       store.stop(id);
-      update(id, (chat) => ({ ...chat, messages: [], providerSessionId: undefined }));
+      update(id, (chat) => ({ ...chat, messages: [], providerSessionId: undefined, context: undefined }));
     },
     stop: (id: string) => controllers.get(id)?.abort(),
     send: async (id: string, prompt: string): Promise<void> => {
@@ -232,7 +243,7 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
       }));
       try {
         const result = await api.run({
-          prompt,
+          prompt: chat.context ? `${chat.context}\n\n${prompt}` : prompt,
           provider: chat.provider,
           model: chat.model,
           resumeSessionId: chat.providerSessionId,
@@ -270,6 +281,7 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
         update(id, (current) => ({
           ...current,
           upgradeRequired: false,
+          context: undefined,
           providerSessionId: result.providerSessionId ?? current.providerSessionId,
         }));
         updateReply(id, (reply) => ({ ...reply, text: result.text }));

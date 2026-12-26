@@ -2,6 +2,7 @@ import { ChevronUp, Minus, SendHorizontal, Settings2, Square, SquareKanban, Tras
 import {
   Fragment,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type DragEvent,
@@ -210,6 +211,12 @@ function ChatBody({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; c
   const unavailable = status !== null && !status.available;
   const blocked = unavailable || (needsModel(chat.provider) && !chat.model);
   const pinned = chat.kind === "orchestrator";
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!chat.focus) return;
+    box.current?.focus();
+    store.focused(chat.id);
+  }, [chat.focus, chat.id, store]);
 
   const send = (event: FormEvent) => {
     event.preventDefault();
@@ -316,6 +323,7 @@ function ChatBody({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; c
         onSubmit={send}
       >
         <textarea
+          ref={box}
           className="max-h-32 min-h-[2lh] w-full resize-none border-0 bg-transparent px-2.5 pt-2 pb-0 text-xs leading-[1.5] shadow-none outline-none [field-sizing:content] disabled:opacity-50"
           disabled={blocked}
           onChange={(event) => setDraft(event.target.value)}
@@ -431,6 +439,7 @@ export function AgentDock({
   api,
   store,
   needsInput = [],
+  onAnswer,
   onOpenNote,
   onOpenBoard,
   onOrchestratorProvider,
@@ -438,7 +447,9 @@ export function AgentDock({
   api: TiddlyAiApi;
   store: AgentStore;
   /** Tasks that wait for the user. The dock lists them because the board can be off. */
-  needsInput?: { title: string; chatId: string }[];
+  needsInput?: { title: string; result?: string }[];
+  /** Shows the chat that can take a task's answer. False when there is none, and the note opens instead. */
+  onAnswer?: (title: string) => boolean;
   onOpenNote?: (title: string) => void;
   /** Opens the agents' board. Without it the dock has no board button. */
   onOpenBoard?: () => void;
@@ -454,12 +465,14 @@ export function AgentDock({
   const orchestratorProvider = orchestrator?.provider;
   const others = chats.filter((chat) => chat.kind !== "orchestrator");
 
-  // Chats end with the page and ids start again, so the title has to match too.
-  const openTask = ({ title, chatId }: { title: string; chatId: string }) => {
-    if (others.some((chat) => chat.id === chatId && chat.kind === "task" && chat.title === title)) {
-      store.setOpen(chatId, true);
-      return;
-    }
+  // The orchestrator's message box is inside the dock.
+  const orchestratorFocus = orchestrator?.focus;
+  useEffect(() => {
+    if (orchestratorFocus) setExpanded(true);
+  }, [orchestratorFocus]);
+
+  const openTask = (title: string) => {
+    if (onAnswer?.(title)) return;
     // On a phone the open dock would cover the note.
     if (isMobile) setExpanded(false);
     onOpenNote?.(title);
@@ -565,11 +578,14 @@ export function AgentDock({
                   {needsInput.map((task) => (
                     <li className="px-1.5 hover:bg-muted/60" key={task.title}>
                       <button
-                        className="w-full truncate py-1.5 pl-1.5 text-left font-medium"
-                        onClick={() => openTask(task)}
+                        className="w-full py-1.5 pl-1.5 text-left"
+                        onClick={() => openTask(task.title)}
                         type="button"
                       >
-                        {task.title}
+                        <span className="block truncate font-medium">{task.title}</span>
+                        {task.result && (
+                          <span className="line-clamp-2 whitespace-pre-line text-muted-foreground">{task.result}</span>
+                        )}
                       </button>
                     </li>
                   ))}

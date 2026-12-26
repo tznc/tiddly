@@ -38,6 +38,20 @@ const fakeWiki = () => {
 afterEach(() => cleanup());
 
 describe("AgentBoard", () => {
+  it("offers Answer on a card that waits for input, and opens its note when no chat can take it", async () => {
+    const { wiki, add } = fakeWiki();
+    add("Plan", "todo");
+    add("Pick name", "needs-input");
+    const onAnswer = vi.fn(() => false);
+    const navigate = vi.fn();
+    render(<AgentBoard Tiddler={FakeTiddler} navigate={navigate} onAnswer={onAnswer} wiki={wiki} />);
+    const answers = screen.getAllByRole("button", { name: "Answer" });
+    expect(answers).toHaveLength(1);
+    await userEvent.click(answers[0]);
+    expect(onAnswer).toHaveBeenCalledWith("Pick name");
+    expect(navigate).toHaveBeenCalledWith("Pick name");
+  });
+
   it("groups task cards into Todo, Running, Needs input and Done columns", () => {
     const { wiki, add } = fakeWiki();
     add("Plan", "todo");

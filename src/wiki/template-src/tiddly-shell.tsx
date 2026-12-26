@@ -1853,6 +1853,13 @@ const getAgentStore = (api: TiddlyAiApi): AgentStore => {
   return store;
 };
 
+/** Shows the chat that can take a card's answer; false when there is none. */
+const answerTask = (title: string): boolean => {
+  if (!$tw.tiddlyAi) return false;
+  getAgentStore($tw.tiddlyAi);
+  return coordinator?.answer(title) ?? false;
+};
+
 /**
  * Starts todo cards as they appear, restores the orchestrator once its history loads,
  * and moves it to the provider chosen in Settings.
@@ -2753,6 +2760,7 @@ class AgentDockWidget extends ReactWidget {
       <AgentDock
         api={api}
         needsInput={readTasks($tw.wiki).filter((task) => task.status === "needs-input")}
+        onAnswer={answerTask}
         onOpenBoard={hasAgentBoard() ? () => this.navigateOpenSolo(BOARD_VIEW_TITLE) : undefined}
         onOpenNote={this.navigate}
         onOrchestratorProvider={saveProvider}
@@ -2765,7 +2773,7 @@ class AgentDockWidget extends ReactWidget {
 /** `<$tiddly-agent-board/>`: the agents' board, re-rendered as task cards change. */
 class AgentBoardWidget extends ReactWidget {
   protected renderReact(): ReactElement {
-    return <AgentBoard Tiddler={$tw.Tiddler} navigate={this.navigate} wiki={$tw.wiki} />;
+    return <AgentBoard Tiddler={$tw.Tiddler} navigate={this.navigate} onAnswer={answerTask} wiki={$tw.wiki} />;
   }
 }
 

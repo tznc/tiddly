@@ -1,5 +1,5 @@
 import { parseTwList, stringifyTwList } from "../shared-tags";
-import type { AgentChat, AgentStore, TiddlyTool } from "./agent-store";
+import type { AgentChat, AgentStore, NewChat, TiddlyTool } from "./agent-store";
 import type { AiProvider } from "./client";
 import { parseOptionsBlock } from "./options";
 import { AGENT_TASK_TAG, type TiddlerConstructor, type WikiLike } from "./orchestrator";
@@ -53,6 +53,25 @@ const REPLY_FILTER = `[all[tiddlers]tag[${REPLY_TAG}]]`;
 export const subagentPrompt = (title: string) =>
   `You are a subagent working on the task card "${title}". Do only that task. Do not create task cards. ` +
   "Your final reply is recorded on the card as its result, so end with a short summary of what you did or found.";
+
+/** A reply for people: its options block becomes one `Question (A / B)` line per question. */
+const readable = (reply: string) => {
+  const { text, questions } = parseOptionsBlock(reply);
+  const lines = questions.map(({ question, options }) =>
+    options.length ? `${question} (${options.map((option) => option.label).join(" / ")})` : question,
+  );
+  return [text, ...lines].filter(Boolean).join("\n");
+};
+
+/** The reply saved on a waiting card, or "" for none. It is JSON: a `.tid` field cannot hold a line break. */
+const savedReply = (field: unknown): string => {
+  try {
+    const reply: unknown = JSON.parse(String(field));
+    return typeof reply === "string" ? reply : "";
+  } catch {
+    return "";
+  }
+};
 
 /** Field set to `yes` on a card that is hidden from the board. */
 export const ARCHIVED_FIELD = "agent-archived";
@@ -198,25 +217,54 @@ export const createCoordinator = ({ wiki, Tiddler, store, now = Date.now }: Coor
     void store.send(target.id, notices.splice(0).join("\n\n"));
   };
 
-  const start = (task: TaskCard) => {
-    asked.get(wiki)?.delete(task.title);
-    const chatId = store.addChat({
-      kind: "task",
-      title: task.title,
-      provider: task.provider,
-    });
+  /** A new task chat that the card names. */
+  const claim = (task: TaskCard, restored: Pick<NewChat, "messages" | "context"> = {}) => {
+    const chatId = store.addChat({ kind: "task", title: task.title, provider: task.provider, ...restored });
     // Chat ids start over on each load: an older card must not keep the one this run takes.
     for (const title of wiki.filterTiddlers(TASK_FILTER)) {
       if (wiki.getTiddler(title)?.fields["agent-chat"] === chatId)
         setTaskFields(wiki, Tiddler, title, { "agent-chat": "" });
     }
+    setTaskFields(wiki, Tiddler, task.title, { "agent-chat": chatId });
+    return chatId;
+  };
+
+  const start = (task: TaskCard) => {
+    asked.get(wiki)?.delete(task.title);
+    const chatId = claim(task);
     setTaskFields(wiki, Tiddler, task.title, {
       "agent-status": "running",
-      "agent-chat": chatId,
       "agent-result": "",
+      "agent-question": "",
       "agent-lease": lease(),
     });
     void store.send(chatId, task.brief || task.title);
+  };
+
+  /**
+   * Shows the chat that can take the answer to a waiting card: its owner, its task chat, or, when that one is gone,
+   * a new task chat that asks the saved question again. False when there is none.
+   */
+  const answer = (title: string) => {
+    const task = readTasks(wiki).find((entry) => entry.title === title);
+    if (task?.status !== "needs-input") return false;
+    const chats = store.getSnapshot();
+    let id = task.owner
+      ? chats.find((chat) => chat.kind !== "task" && chat.title === task.owner)?.id
+      : chats.find((chat) => chat.kind === "task" && cardOf(chat, [task]))?.id;
+    const question = savedReply(wiki.getTiddler(title)?.fields["agent-question"]) || task.result;
+    if (!id && !task.owner && question) {
+      const brief = task.brief || title;
+      id = claim(task, {
+        messages: [
+          { role: "user", text: brief, tools: [] },
+          { role: "assistant", text: question, tools: [] },
+        ],
+        context: `An earlier session of this task stopped to ask the user.\nThe task: ${brief}\nYour reply then: ${question}\nThe user's answer:`,
+      });
+    }
+    if (id) store.focus(id);
+    return Boolean(id);
   };
 
   /**
@@ -259,15 +307,15 @@ export const createCoordinator = ({ wiki, Tiddler, store, now = Date.now }: Coor
       const task = cardOf(chat);
       const reply = chat.messages[chat.messages.length - 1];
       if (task && reply?.role === "assistant") {
-        const status: TaskStatus = reply.error
-          ? "failed"
-          : parseOptionsBlock(reply.text).questions.length > 0
-            ? "needs-input"
-            : "done";
-        const result = reply.error ?? reply.text;
+        const asks = !reply.error && parseOptionsBlock(reply.text).questions.length > 0;
+        const status: TaskStatus = reply.error ? "failed" : asks ? "needs-input" : "done";
+        const result = reply.error ?? readable(reply.text);
         setTaskFields(wiki, Tiddler, task.title, {
           "agent-status": status,
-          "agent-result": result,
+          // One line for a question, so a restart does not cut it off.
+          "agent-result": asks ? result.replace(/\s*\n\s*/g, " ") : result,
+          // The reply as sent, to ask again with the same choices once the chat is gone.
+          "agent-question": asks ? JSON.stringify(reply.text) : "",
           "agent-lease": "",
         });
         addReply(wiki, Tiddler, {
@@ -371,7 +419,7 @@ export const createCoordinator = ({ wiki, Tiddler, store, now = Date.now }: Coor
     }
   };
 
-  return { tick, renew, handleTurnComplete, applyTool };
+  return { tick, renew, handleTurnComplete, applyTool, answer };
 };
 
 const priorityRank = (task: TaskCard) =>

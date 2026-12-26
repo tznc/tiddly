@@ -329,50 +329,56 @@ describe("AgentDock", () => {
   });
 
   describe("tasks that wait for the user", () => {
-    const waiting = (tasks: { title: string; chatId: string }[]) => {
+    const waiting = (tasks: { title: string; result?: string }[], onAnswer?: (title: string) => boolean) => {
       const { api } = fakeApi();
       const store = createAgentStore(api);
       store.addChat({ kind: "orchestrator", title: "Orchestrator" });
-      const chatId = store.addChat({ kind: "task", title: "Pick name" });
-      store.setOpen(chatId, false);
       const onOpenNote = vi.fn();
       render(
         <AgentDock
           api={api}
-          needsInput={[{ title: "Pick name", chatId }, ...tasks]}
+          needsInput={tasks}
+          onAnswer={onAnswer}
           onOpenNote={onOpenNote}
           onOrchestratorProvider={vi.fn()}
           store={store}
         />,
       );
-      return { chatId, onOpenNote, user: userEvent.setup() };
+      return { store, onOpenNote, user: userEvent.setup() };
     };
 
-    it("counts them in the collapsed bar and opens a task's chat from the list", async () => {
-      const { user } = waiting([]);
+    it("counts them in the collapsed bar and shows each question in the list", async () => {
+      const onAnswer = vi.fn(() => true);
+      const { onOpenNote, user } = waiting([{ title: "Pick name", result: "Pick a name (Ada / Bo)" }], onAnswer);
       expect(screen.getByRole("button", { name: /^AI Agents/ }).textContent).toContain("1 needs input");
       await expandDock(user);
       const tasks = within(screen.getByRole("list", { name: "Needs your input" }));
-      await user.click(tasks.getByRole("button", { name: "Pick name" }));
-      expect(screen.getByRole("region", { name: "Pick name" })).toBeTruthy();
+      expect(tasks.getByText("Pick a name (Ada / Bo)")).toBeTruthy();
+      await user.click(tasks.getByRole("button", { name: /^Pick name/ }));
+      expect(onAnswer).toHaveBeenCalledWith("Pick name");
+      expect(onOpenNote).not.toHaveBeenCalled();
     });
 
-    it("opens the note of a task whose chat is gone, even if another chat has its id", async () => {
-      const { chatId, onOpenNote, user } = waiting([
-        { title: "Old task", chatId: "gone" },
-        { title: "Other task", chatId: "chat-0" },
-      ]);
-      expect(chatId).toBe("chat-0");
+    it("opens the note of a task that no chat can take an answer for", async () => {
+      const { onOpenNote, user } = waiting([{ title: "Old task" }], () => false);
       await expandDock(user);
       await user.click(screen.getByRole("button", { name: "Old task" }));
-      await user.click(screen.getByRole("button", { name: "Other task" }));
-      expect(onOpenNote.mock.calls).toEqual([["Old task"], ["Other task"]]);
-      expect(windows()).toHaveLength(0);
+      expect(onOpenNote).toHaveBeenCalledWith("Old task");
+    });
+
+    it("expands to focus the message box of the chat asked for", async () => {
+      const { store } = waiting([]);
+      act(() => store.focus("orchestrator"));
+      expect(document.activeElement).toBe(screen.getByRole("textbox"));
     });
 
     it("collapses on a phone when a note opens, because the dock would cover the note", async () => {
-      vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
-      const { onOpenNote, user } = waiting([{ title: "Old task", chatId: "gone" }]);
+      vi.stubGlobal("matchMedia", () => ({
+        matches: true,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }));
+      const { onOpenNote, user } = waiting([{ title: "Old task" }]);
       await expandDock(user);
       await user.click(screen.getByRole("button", { name: "Old task" }));
       expect(onOpenNote).toHaveBeenCalledWith("Old task");
