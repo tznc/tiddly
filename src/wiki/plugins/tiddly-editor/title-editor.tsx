@@ -42,9 +42,10 @@ interface TitleEditorProps {
   tiddlerTitle: string;
   /** Called after the tiddler is saved under its new title. `toBody`: the cursor belongs in the note's body next. */
   onRenamed: (oldTitle: string, newTitle: string, toBody: boolean) => void;
+  readOnly?: boolean;
 }
 
-export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
+export function TitleEditor({ tiddlerTitle, onRenamed, readOnly }: TitleEditorProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [takenTitle, setTakenTitle] = useState("");
 
@@ -82,6 +83,7 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
   const [tooltipOpen, setTooltipOpen] = useState(false);
   const tooltipTimer = useRef(0);
   const showTooltip = () => {
+    if (readOnly) return;
     window.clearTimeout(tooltipTimer.current);
     tooltipTimer.current = window.setTimeout(() => setTooltipOpen(true), TOOLTIP_DELAY_MS);
   };
@@ -205,7 +207,8 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
           <div
             ref={ref}
             className="tc-title w-full cursor-text whitespace-pre-wrap break-words border-none pb-1 text-[2.25rem] leading-[1.2] font-bold text-foreground outline-none empty:before:pointer-events-none empty:before:text-muted-foreground empty:before:content-[attr(aria-placeholder)]"
-            contentEditable
+            contentEditable={!readOnly || undefined}
+            aria-readonly={readOnly}
             suppressContentEditableWarning
             role="textbox"
             aria-label="Title"

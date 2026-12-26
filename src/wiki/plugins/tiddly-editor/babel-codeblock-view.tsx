@@ -4,10 +4,14 @@ import { useState } from "react";
 import { findCodeBlocks } from "../tiddly-org/babel-core";
 import { runAndReport } from "../tiddly-org/babel-deps";
 import { showMessage } from "../tiddly-org/babel-ui";
+import { isViewOnly } from "../lib/view-only";
 import { BabelCodeBlockBase, babelIndexAt, isMobileUserAgent, joinInfo, splitInfo } from "./babel-codeblock";
 
 declare const $tw: {
-  wiki: { getTiddlerText(title: string): string | undefined };
+  wiki: {
+    getTiddlerText(title: string): string | undefined;
+    getTiddler(title: string): unknown;
+  };
 };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -31,7 +35,12 @@ const BabelCodeBlockView = ({ node, updateAttributes, editor, getPos, extension 
   const org = extension.options.org !== false;
   const pos = typeof getPos === "function" ? getPos() : undefined;
   const index = pos === undefined ? -1 : babelIndexAt(editor.state.doc, pos);
-  const canRun = org && index >= 0 && title && (lang === "filter" || !isMobileUserAgent(navigator.userAgent));
+  const canRun =
+    !isViewOnly($tw.wiki) &&
+    org &&
+    index >= 0 &&
+    title &&
+    (lang === "filter" || !isMobileUserAgent(navigator.userAgent));
 
   const run = async () => {
     setRunning(true);

@@ -6,6 +6,7 @@
  */
 import { BABEL_LANGUAGES, findCodeBlocks } from "./babel-core";
 import { runAndReport } from "./babel-deps";
+import { isViewOnly } from "../lib/view-only";
 
 type CodeBlockWidget = {
   language: string;
@@ -35,7 +36,8 @@ const run = async (button: HTMLButtonElement, title: string, index: number) => {
 
 const addRunButton = (widget: CodeBlockWidget) => {
   const lang = widget.language;
-  if (!(BABEL_LANGUAGES as readonly string[]).includes(lang)) return;
+  // A run writes its results into the note.
+  if (isViewOnly($tw.wiki) || !(BABEL_LANGUAGES as readonly string[]).includes(lang)) return;
   const title = widget.getVariable("currentTiddler");
   const tiddler = $tw.wiki.getTiddler(title);
   if (!tiddler || tiddler.fields["draft.of"]) return;

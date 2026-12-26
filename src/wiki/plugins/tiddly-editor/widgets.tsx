@@ -11,6 +11,7 @@ import { PreviewHost } from "./wikitext/WikitextPreview";
 import type { TwRequire } from "../lib/tw-widget";
 import { NAME_NOTE_TITLE } from "../shared-utils";
 import { readUnwrittenNote, type UnwrittenNoteTw } from "../unwritten-note";
+import { isViewOnly, VIEW_ONLY_TITLE } from "../lib/view-only";
 
 declare const require: TwRequire;
 
@@ -179,7 +180,9 @@ class TiddlyEditorWidget extends BaseWidget {
     this.domNodes.push(container);
 
     const title = String(this.getAttribute("tiddler") ?? this.getVariable?.("currentTiddler") ?? "").trim();
-    const readonly = this.getAttribute("readonly") === "yes";
+    const viewOnly = isViewOnly($tw.wiki);
+    const readonly = viewOnly || this.getAttribute("readonly") === "yes";
+    if (viewOnly) this.sourceOpen = false;
     const tiddler = title ? $tw.wiki.getTiddler(title) : undefined;
     this.title = title;
     this.editorText = this.noteText();
@@ -250,7 +253,8 @@ class TiddlyEditorWidget extends BaseWidget {
     // Re-render when the text changes from outside the editor: a sync from
     // disk, or the shadow tiddler that the file on disk replaces.
     const changedOutside = changedTiddlers[this.title] && this.noteText() !== this.editorText;
-    if (Object.keys(changedAttributes).length > 0 || (changedOutside && !this.showOutside())) {
+    const roleChanged = changedTiddlers[VIEW_ONLY_TITLE];
+    if (Object.keys(changedAttributes).length > 0 || roleChanged || (changedOutside && !this.showOutside())) {
       this.refreshSelf();
       return true;
     }
@@ -279,6 +283,8 @@ class TiddlyTitleEditorWidget extends BaseWidget {
   title = "";
 
   render(parent: Element, nextSibling: Element | null): void {
+    // refreshSelf() renders again into parentDomNode.
+    this.parentDomNode = parent;
     this.computeAttributes();
 
     const container = document.createElement("div");
@@ -294,7 +300,13 @@ class TiddlyTitleEditorWidget extends BaseWidget {
   }
 
   editor(): ReactElement {
-    return <TitleEditor tiddlerTitle={this.title} onRenamed={(...change) => this.renamed(...change)} />;
+    return (
+      <TitleEditor
+        tiddlerTitle={this.title}
+        readOnly={isViewOnly($tw.wiki)}
+        onRenamed={(...change) => this.renamed(...change)}
+      />
+    );
   }
 
   // New note asks for the cursor in the title, with the text selected so that typing replaces it.
@@ -339,7 +351,7 @@ class TiddlyTitleEditorWidget extends BaseWidget {
 
   refresh(changedTiddlers: Record<string, boolean>) {
     const changedAttributes = this.computeAttributes();
-    if (Object.keys(changedAttributes).length > 0) {
+    if (Object.keys(changedAttributes).length > 0 || changedTiddlers[VIEW_ONLY_TITLE]) {
       this.refreshSelf();
       return true;
     }

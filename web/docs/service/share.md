@@ -10,7 +10,7 @@ Start with a [synced wiki](./sync.md). Share grants access to the collection. If
 | --- | --- |
 | Owner | Manage invitations and members, read and edit |
 | Editor | Read and contribute changes |
-| Viewer | Read the shared wiki. Their changes stay on their device |
+| Viewer | Read the shared wiki. Notes are view-only |
 
 ## Invite and join
 

@@ -14,6 +14,7 @@ declare const exports: Record<string, unknown>;
 import type { TwWidget, TwWidgetClass } from "../lib/tw-widget";
 import { browserDownload, type ExportDrawingOptions, exportDrawing } from "./drawing-export";
 import { SAVE_NOW_EVENT } from "../lib/save-now";
+import { isViewOnly, VIEW_ONLY_TITLE } from "../lib/view-only";
 import { createDrawingSession } from "./drawing-session";
 import { takeKeyboard } from "./editor-keys";
 import type * as EditorLib from "./editor-lib";
@@ -185,6 +186,7 @@ class ExcalidrawWidget extends BaseWidget {
 
   /** Only a drawing tiddler's own text is editable; other transclusions are preview-only. */
   private editable(): boolean {
+    if (isViewOnly($tw.wiki)) return false;
     return this.follows === true && $tw.wiki.getTiddler(this.title)?.fields.type === EXCALIDRAW_TYPE;
   }
 
@@ -268,9 +270,9 @@ class ExcalidrawWidget extends BaseWidget {
     }
   }
 
-  refresh(_changedTiddlers: Record<string, boolean>): boolean {
+  refresh(changedTiddlers: Record<string, boolean>): boolean {
     const changed = this.computeAttributes();
-    if (Object.keys(changed).length > 0) {
+    if (Object.keys(changed).length > 0 || changedTiddlers[VIEW_ONLY_TITLE]) {
       this.execute();
       this.renderPreview();
     }

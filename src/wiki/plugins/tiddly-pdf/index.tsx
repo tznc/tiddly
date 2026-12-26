@@ -34,6 +34,7 @@ import { bytesToBase64 } from "./writeback";
 import { type AnnotSpec, WRITE_BACK_TITLE, WRITTEN_FIELD, writeBackMode } from "./writeback-core";
 import { PDFLIB_MODULE_TITLE, writeAnnotations } from "./writeback-pdflib";
 import { type AnnotateMode, PdfViewer } from "./viewer";
+import { isViewOnly, VIEW_ONLY_TITLE } from "../lib/view-only";
 
 const PANE_STATE_TITLE = "$:/state/tiddly-pdf/pane";
 
@@ -84,7 +85,9 @@ class PdfViewerWidget extends BaseWidget {
         title={title}
         loadDocument={this.loadDocument as NonNullable<typeof this.loadDocument>}
         annotations={listAnnotations($tw.wiki, title)}
-        onCreate={(selection, color, mode) => this.createAnnotation(selection, color, mode)}
+        onCreate={
+          isViewOnly($tw.wiki) ? undefined : (selection, color, mode) => this.createAnnotation(selection, color, mode)
+        }
         canQuote={Boolean(this.note)}
         onOpenAnnotation={(annotation) => this.dispatchEvent({ type: "tm-navigate", navigateTo: annotation })}
         target={$tw.wiki.getTiddlerText(stateTitle, "") || undefined}
@@ -181,6 +184,7 @@ class PdfViewerWidget extends BaseWidget {
         t === stateTitle ||
         t === this.title ||
         t === WRITE_BACK_TITLE ||
+        t === VIEW_ONLY_TITLE ||
         t.startsWith(`${this.title}/annotation/`) ||
         $tw.wiki.getTiddler(t)?.fields["pdf-source"] === this.title,
     );
@@ -210,12 +214,12 @@ class OpenBesideWidget extends BaseWidget {
   invokeAction(): boolean {
     const pdf = this.getAttribute("tiddler", this.getVariable("currentTiddler"));
     const note = literatureNoteTitle(pdf);
-    if (!$tw.wiki.tiddlerExists(note)) {
+    if (!$tw.wiki.tiddlerExists(note) && !isViewOnly($tw.wiki)) {
       $tw.wiki.addTiddler(new $tw.Tiddler(literatureNoteFields(pdf, $tw.utils.stringifyDate(new Date()))));
     }
     $tw.wiki.addTiddler(new $tw.Tiddler({ title: PANE_STATE_TITLE, text: pdf, note }));
     this.dispatchEvent({ type: "tm-close-tiddler", tiddlerTitle: pdf, param: pdf });
-    this.dispatchEvent({ type: "tm-navigate", navigateTo: note });
+    if ($tw.wiki.tiddlerExists(note)) this.dispatchEvent({ type: "tm-navigate", navigateTo: note });
     return true;
   }
 }
