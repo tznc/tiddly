@@ -4,6 +4,7 @@ import { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
+import { citationRanges } from "./citation-chips";
 import { noteExtensions, readRichNote } from "./Editor";
 import { parseWikitextToDoc } from "./wikitext/parseWikitext";
 import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
@@ -226,5 +227,14 @@ describe("a paragraph of several lines that goes into a code block", () => {
     load(LINES);
     editor.commands.setHeading({ level: 2 });
     expect(saved()).toBe("!! a :: 1 b :: 2");
+  });
+});
+
+describe("a citation over two lines", () => {
+  it("is found as one", () => {
+    load("[@doe;\n@roe]");
+    expect(citationRanges(editor.state.doc).map((range) => range.items.map((item) => item.key))).toEqual([
+      ["doe", "roe"],
+    ]);
   });
 });
