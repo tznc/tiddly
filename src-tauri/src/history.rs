@@ -126,6 +126,51 @@ fn insert_snapshot(
     prune_old_versions(connection, wiki_root, title)
 }
 
+/// Moves the versions of a renamed note to its new title. Run it after the old title is
+/// deleted: the version that this delete wrote is dropped. Versions that the new title
+/// already has stay, and ids put both in the order they were made.
+pub fn rename(
+    connection: &Connection,
+    wiki_root: &str,
+    from: &str,
+    to: &str,
+) -> Result<(), String> {
+    if from == to {
+        return Ok(());
+    }
+    connection
+        .execute(
+            "
+            DELETE FROM tiddler_history
+            WHERE change_type = ?3 AND id = (
+                SELECT max(id) FROM tiddler_history WHERE wiki_root = ?1 AND title = ?2
+            )
+            ",
+            params![wiki_root, from, CHANGE_TYPE_DELETE],
+        )
+        .map_err(|error| error.to_string())?;
+    // Each new note reuses an "Untitled" title, so what came before a delete is another note's.
+    let unnamed = from.strip_prefix("Untitled").is_some_and(|rest| {
+        rest.is_empty()
+            || rest
+                .strip_prefix(' ')
+                .is_some_and(|n| n.parse::<u32>().is_ok())
+    });
+    connection
+        .execute(
+            "
+            UPDATE tiddler_history SET title = ?3
+            WHERE wiki_root = ?1 AND title = ?2 AND id > coalesce((
+                SELECT max(id) FROM tiddler_history
+                WHERE ?4 AND wiki_root = ?1 AND title = ?2 AND change_type = ?5
+            ), 0)
+            ",
+            params![wiki_root, from, to, unnamed, CHANGE_TYPE_DELETE],
+        )
+        .map_err(|error| error.to_string())?;
+    prune_old_versions(connection, wiki_root, to)
+}
+
 fn prune_old_versions(connection: &Connection, wiki_root: &str, title: &str) -> Result<(), String> {
     connection
         .execute(
@@ -423,6 +468,92 @@ mod tests {
         assert!(list_versions(&connection, "/wiki-b", "Note")
             .unwrap()
             .is_empty());
+    }
+
+    fn record(connection: &Connection, title: &str, text: &str, change_type: &str) {
+        let fields = btree_map([("title", title), ("text", text)]);
+        record_snapshot(
+            connection,
+            "/wiki",
+            title,
+            &fields,
+            change_type,
+            "2026-01-01",
+        )
+        .unwrap();
+    }
+
+    /// Newest first; a delete is marked with `-`.
+    fn texts(connection: &Connection, title: &str) -> Vec<String> {
+        list_versions(connection, "/wiki", title)
+            .unwrap()
+            .into_iter()
+            .map(|version| {
+                let fields = get_version(connection, "/wiki", title, version.id).unwrap();
+                let mark = if version.change_type == CHANGE_TYPE_DELETE {
+                    "-"
+                } else {
+                    ""
+                };
+                format!("{mark}{}", fields["text"])
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_rename_takes_the_versions_along_and_drops_its_delete_of_the_old_title() {
+        let connection = memory_connection();
+        record(&connection, "soup", "older note", CHANGE_TYPE_SAVE);
+        record(&connection, "soup", "older note", CHANGE_TYPE_DELETE);
+        record(&connection, "Recipe", "v1", CHANGE_TYPE_SAVE);
+        record(&connection, "soup", "v2", CHANGE_TYPE_SAVE);
+        record(&connection, "Recipe", "v1", CHANGE_TYPE_DELETE);
+
+        rename(&connection, "/wiki", "Recipe", "soup").unwrap();
+        assert!(texts(&connection, "Recipe").is_empty());
+        assert_eq!(
+            texts(&connection, "soup"),
+            ["v2", "v1", "-older note", "older note"]
+        );
+
+        // Only the letter case differs, then back again. The live note's save is not dropped.
+        rename(&connection, "/wiki", "soup", "Soup").unwrap();
+        assert!(texts(&connection, "soup").is_empty());
+        rename(&connection, "/wiki", "Soup", "soup").unwrap();
+        rename(&connection, "/wiki", "soup", "soup").unwrap();
+        assert_eq!(
+            texts(&connection, "soup"),
+            ["v2", "v1", "-older note", "older note"]
+        );
+    }
+
+    #[test]
+    fn a_rename_keeps_the_ten_newest_versions() {
+        let connection = memory_connection();
+        for n in 0..6 {
+            record(&connection, "New", &format!("a{n}"), CHANGE_TYPE_SAVE);
+            record(&connection, "Old", &format!("b{n}"), CHANGE_TYPE_SAVE);
+        }
+        rename(&connection, "/wiki", "Old", "New").unwrap();
+        assert_eq!(
+            texts(&connection, "New"),
+            ["b5", "a5", "b4", "a4", "b3", "a3", "b2", "a2", "b1", "a1"]
+        );
+    }
+
+    #[test]
+    fn naming_an_untitled_note_leaves_the_versions_of_earlier_untitled_notes() {
+        let connection = memory_connection();
+        record(&connection, "Untitled 2", "discarded", CHANGE_TYPE_SAVE);
+        record(&connection, "Untitled 2", "discarded", CHANGE_TYPE_DELETE);
+        record(&connection, "Untitled 2", "mine", CHANGE_TYPE_SAVE);
+        record(&connection, "Untitled 2", "mine", CHANGE_TYPE_DELETE);
+        rename(&connection, "/wiki", "Untitled 2", "Named").unwrap();
+        assert_eq!(texts(&connection, "Named"), ["mine"]);
+        assert_eq!(
+            texts(&connection, "Untitled 2"),
+            ["-discarded", "discarded"]
+        );
     }
 
     #[test]

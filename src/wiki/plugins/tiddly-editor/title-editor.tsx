@@ -6,6 +6,7 @@ import { followRename } from "../lib/follow-rename";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
+  hooks: { invokeHook(name: string, value: unknown, old: unknown): unknown };
   wiki: {
     filterTiddlers(filter: string): string[];
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
@@ -144,7 +145,9 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
       $tw.wiki.addTiddler(new $tw.Tiddler(existing, { "draft.title": newTitle }));
       return;
     }
-    $tw.wiki.addTiddler(new $tw.Tiddler(existing, { title: newTitle }));
+    // The hook that wiki.renameTiddler runs, so the note's version history follows.
+    const renamed = new $tw.Tiddler(existing, { title: newTitle });
+    $tw.wiki.addTiddler($tw.hooks.invokeHook("th-renaming-tiddler", renamed, existing));
     followRename(tiddlerTitle, newTitle);
     if (tiddlerTitle !== newTitle) {
       $tw.wiki.deleteTiddler(tiddlerTitle);

@@ -66,6 +66,7 @@ import {
   historyGetVersion as ipcHistoryGetVersion,
   historyListVersions as ipcHistoryListVersions,
   historyRecentActivity as ipcHistoryRecentActivity,
+  historyRename as ipcHistoryRename,
   historyRestoreVersion as ipcHistoryRestoreVersion,
   ragIndexStatus as ipcRagIndexStatus,
   ragReindex as ipcRagReindex,
@@ -255,6 +256,7 @@ export interface TauriBridge {
   sync_confirm_identity: (userId: string) => Promise<void>;
   history_get_version: (title: string, versionId: number) => Promise<TwFields>;
   history_restore_version: (title: string, versionId: number) => Promise<TwPutTiddlerResult>;
+  history_rename: (from: string, to: string) => Promise<void>;
   /** Runs a workflow tiddler's action list immediately and records the result to history. */
   workflow_run_now: (title: string) => Promise<WorkflowRunRecord>;
   /** Rust/SQLite-owned run history; omit `title` for every workflow's recent runs. */
@@ -501,6 +503,7 @@ export const bridge: TauriBridge = {
   sync_safety_number: (userId) => ipcSyncSafetyNumber(userId),
   sync_confirm_identity: (userId) => ipcSyncConfirmIdentity(userId),
   history_get_version: (title, versionId) => ipcHistoryGetVersion(title, versionId),
+  history_rename: (from, to) => ipcHistoryRename(from, to),
   history_restore_version: async (title, versionId) => {
     console.info("[tiddly] history_restore_version →", { title, versionId });
     try {

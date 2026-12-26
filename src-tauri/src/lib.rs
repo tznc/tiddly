@@ -2704,6 +2704,24 @@ fn history_get_version(
     history::get_version(&connection, &wiki_root, &title, version_id)
 }
 
+/// Keeps a renamed note's versions with it. The wiki calls this once `from` is deleted.
+#[tauri::command]
+fn history_rename(
+    from: String,
+    to: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<()> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let wiki_root = core
+        .wiki_store_for_invocation_mut(label.as_str())?
+        .wiki_root()
+        .display()
+        .to_string();
+    history::rename(&core.connection()?, &wiki_root, &from, &to)
+}
+
 /// Restores tiddler `title` to the fields captured in history row `version_id`. The restore
 /// itself is written through the normal save path, so it becomes a new `save` history entry
 /// rather than mutating or removing the row it restored from -- a restore is always undoable.
@@ -3178,6 +3196,7 @@ pub fn run() {
         history_recent_activity,
         history_get_version,
         history_restore_version,
+        history_rename,
         set_workflows_enabled,
         workflow_run_now,
         workflow_history,

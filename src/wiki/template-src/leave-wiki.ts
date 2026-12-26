@@ -1,4 +1,5 @@
 import { SAVE_NOW_EVENT } from "../plugins/lib/save-now";
+import { historyMoved } from "./history-rename";
 
 const SAVE_TIMEOUT_MS = 10_000;
 
@@ -50,6 +51,8 @@ export const installLeaveWiki = (win: Window, getSyncer: () => LeavingSyncer | u
       const reason = error instanceof Error ? error.message : String(error);
       throw new Error(`Your last changes are not saved, so this wiki stays open. ${reason}`);
     });
+    // A renamed note's versions move in the wiki that is open now.
+    await historyMoved();
     // The syncer starts no task while its adaptor is not ready.
     syncer.syncadaptor.hasStatus = false;
     try {
