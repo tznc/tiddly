@@ -71,10 +71,27 @@ describe("new event times", () => {
   it("follows the date until the times are changed", () => {
     vi.useFakeTimers({ now: new Date("2026-08-14T14:30:00") });
     const tomorrow = withDate(blankForm(), "2026-08-15");
-    expect(tomorrow).toMatchObject({ date: "2026-08-15", startTime: "09:00", endTime: "10:00" });
+    expect(tomorrow).toMatchObject({
+      date: "2026-08-15",
+      endDate: "2026-08-15",
+      startTime: "09:00",
+      endTime: "10:00",
+    });
     expect(withDate(tomorrow, "2026-08-14")).toMatchObject({ startTime: "15:00", endTime: "16:00" });
     const typed = { ...blankForm(), endTime: "17:30" };
-    expect(withDate(typed, "2026-08-15")).toMatchObject({ date: "2026-08-15", startTime: "15:00", endTime: "17:30" });
+    expect(withDate(typed, "2026-08-15")).toMatchObject({
+      date: "2026-08-15",
+      endDate: "2026-08-15",
+      startTime: "15:00",
+      endTime: "17:30",
+    });
+  });
+
+  it("follows the date after the hour turns", () => {
+    vi.useFakeTimers({ now: new Date("2026-08-14T14:59:00") });
+    const opened = blankForm();
+    vi.setSystemTime(new Date("2026-08-14T15:01:00"));
+    expect(withDate(opened, "2026-08-15")).toMatchObject({ startTime: "09:00", endTime: "10:00" });
   });
 });
 

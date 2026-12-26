@@ -113,6 +113,8 @@ interface EventFormState {
   location: string;
   description: string;
   source: string;
+  /** The times the dialog last filled in on its own, to tell them from the user's. */
+  filled?: Pick<EventFormState, "startTime" | "endTime">;
 }
 
 const DAY_MS = 86_400_000;
@@ -140,17 +142,20 @@ function defaultTimes(date: string): Pick<EventFormState, "startTime" | "endTime
 
 /** Sets the date of a new event. Times the user has not changed follow it. */
 export function withDate(form: EventFormState, date: string): EventFormState {
-  const before = defaultTimes(form.date);
-  const untouched = form.startTime === before.startTime && form.endTime === before.endTime;
-  return { ...moveStart(form, date), ...(untouched ? defaultTimes(date) : {}) };
+  const untouched = form.startTime === form.filled?.startTime && form.endTime === form.filled.endTime;
+  if (!untouched) return moveStart(form, date);
+  const filled = defaultTimes(date);
+  return { ...moveStart(form, date), ...filled, filled };
 }
 
 export function blankForm(dayKey = formatDayKeyLocal(new Date())): EventFormState {
+  const filled = defaultTimes(dayKey);
   return {
     title: "",
     date: dayKey,
     endDate: dayKey,
-    ...defaultTimes(dayKey),
+    ...filled,
+    filled,
     allDay: false,
     location: "",
     description: "",
