@@ -304,6 +304,8 @@ export interface TauriBridge {
   calendar_open_url: (url: string) => Promise<void>;
   /** False on tiddly.app, where a page cannot show another website. */
   has_browser: boolean;
+  /** False on tiddly.app, which has no coding agent and refuses the AI commands. */
+  has_ai: boolean;
   /** Opens a web or mail address in the system browser or a new tab. The wiki frame's sandbox cannot. */
   open_url: (url: string) => void;
   browser_open: typeof browserOpen;
@@ -553,6 +555,7 @@ export const bridge: TauriBridge = {
   pick_bibliography_files: () => ipcPickBibliographyFiles(),
   calendar_open_url: (url) => ipcCalendarOpenUrl(url),
   has_browser: import.meta.env.MODE !== "web",
+  has_ai: import.meta.env.MODE !== "web",
   // Runs in the shell, inside the click, so tiddly.app's pop-up blocker lets the tab open.
   open_url: (url) => {
     if (!/^(https?|mailto):/i.test(url)) return;
