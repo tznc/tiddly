@@ -17,7 +17,7 @@ Start on the device with the complete wiki. [Make a backup](../guides/back-up-wi
 
 1. Open a new, dedicated folder in Tiddly. Avoid using a folder of unrelated notes.
 2. Open Sync, sign in with the same account and [link this device](./devices.md).
-3. Select **Synced wiki created** with the matching creation date and time. **Upload as a new synced wiki** would create another collection.
+3. Select **Synced wiki created** with the matching creation date and time. **Upload as a new synced wiki** would create another collection. If the folder already holds notes, Tiddly asks before it links the folder: notes you change there are added to the synced wiki.
 4. When sync finishes, search for a distinctive note from the first computer. Add a line to a disposable note on the second computer, then confirm the change arrives on the first.
 
 If the list is unexpectedly empty, check the account and connection before uploading anything. For a pending change, see [sync status](./status.md). Signing in and linking a device establish access. Each open folder still needs its own wiki selection.
