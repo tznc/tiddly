@@ -3,6 +3,7 @@
  * days, following Org agenda rules. Overdue items and deadline warnings show
  * on today only; repeating dates show on every occurrence in the range.
  */
+import type { OrgItem } from "../../../lib/types";
 import {
   DEADLINE_FIELD,
   effectiveTodo,
@@ -26,6 +27,8 @@ export type AgendaEntry = {
   time?: string;
   /** Days from the planning date to today (negative = overdue); 0 for on-date entries. */
   daysDelta: number;
+  /** Set for a heading of an `.org` note; `title` is then the note. */
+  heading?: OrgItem;
 };
 
 export type AgendaDay = { date: string; entries: AgendaEntry[] };
@@ -62,16 +65,23 @@ const occurrences = (ts: Timestamp, from: string, to: string): string[] => {
 
 const str = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
 
-export const buildAgenda = (items: { title: string; fields: Fields }[], opts: AgendaOptions): AgendaDay[] => {
+type AgendaItem = { title: string; fields: Fields; heading?: OrgItem };
+
+export const buildAgenda = (items: AgendaItem[], opts: AgendaOptions): AgendaDay[] => {
   const dates = Array.from({ length: opts.days }, (_, i) => shiftDate(opts.start, i, "d"));
   const end = dates[dates.length - 1] ?? opts.start;
   const buckets = new Map<string, AgendaEntry[]>(dates.map((d) => [d, []]));
   const todayInRange = buckets.has(opts.today);
 
-  for (const { title, fields } of items) {
+  for (const { title, fields, heading } of items) {
     const todo = effectiveTodo(fields);
     if (isDoneKeyword(todo, opts.seq)) continue;
-    const base = { title, todo, priority: str(fields[PRIORITY_FIELD]) };
+    const base = {
+      title,
+      heading,
+      todo,
+      priority: str(fields[PRIORITY_FIELD]),
+    };
     const add = (date: string, entry: Omit<AgendaEntry, keyof typeof base>) =>
       buckets.get(date)?.push({ ...base, ...entry });
 
