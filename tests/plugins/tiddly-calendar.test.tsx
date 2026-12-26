@@ -1,7 +1,7 @@
 import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
-import { twPutTiddler } from "../../src/lib/api";
+import { historyListVersions, twPutTiddler } from "../../src/lib/api";
 import { anchorTag } from "../../src/wiki/plugins/anchors";
 import { TestWiki, waitForTiddlerSynced } from "../test-utils";
 
@@ -559,5 +559,130 @@ describe("calendar event names", () => {
     await iframeQueries.findByText("Plain note (2)", { selector: "button" });
     expect(fields("Plain note")).toMatchObject({ text: "Keep me", tags: ["work"] });
     expect(fields("Standup")).toBeUndefined();
+  }, 30000);
+});
+
+describe("deleting from the calendar", () => {
+  let wiki: TestWiki | undefined;
+
+  afterEach(() => {
+    wiki?.disposeWikiShellIframe();
+    wiki = undefined;
+  });
+
+  const STORE = "$:/plugins/tiddly-reminders/Store";
+  type Tw = {
+    wiki: {
+      tiddlerExists(t: string): boolean;
+      getTiddlerText(t: string): string;
+    };
+  };
+
+  const openCalendar = async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const session = await wiki.open();
+    const tw = (session.iframeWin as unknown as { $tw: Tw }).$tw;
+    const click = async (text: string, within = "") =>
+      session.user.click(
+        await session.iframeQueries.findByText(text, {
+          selector: `${within} button`,
+        }),
+      );
+    const question = () => session.iframeQueries.findByRole("alertdialog");
+    return { ...session, tw, click, question };
+  };
+
+  const addEvent = async (iframeWin: Window, fields: Record<string, string> = {}) => {
+    await twPutTiddler("Project review", {
+      tags: "CalendarEvent",
+      "calendar-start": "2030-01-02T10:00:00",
+      "calendar-end": "2030-01-02T11:00:00",
+      ...fields,
+    });
+    await waitForTiddlerSynced(iframeWin, "Project review");
+  };
+
+  it("asks before it deletes an event, and Cancel returns to the unsaved changes", async () => {
+    const { iframeDoc, iframeQueries, iframeWin, tw, user, click, question } = await openCalendar();
+    await addEvent(iframeWin);
+    await user.click(await iframeQueries.findByLabelText("Calendar view"));
+    await click("Project review");
+    await user.type(await iframeQueries.findByLabelText("Location"), "Room 4");
+    await click("Delete");
+
+    const dialog = await question();
+    expect(dialog.textContent).toContain("Delete “Project review”?");
+    expect(dialog.textContent).toContain("To restore it, open a link to its title and use Version history.");
+    expect(dialog.textContent).not.toContain("repeats");
+    expect(iframeDoc.querySelector('[role="dialog"]')).toBeNull();
+    await waitFor(() => expect(iframeDoc.activeElement?.textContent).toBe("Cancel"));
+
+    await click("Cancel", '[role="alertdialog"]');
+    expect(((await iframeQueries.findByLabelText("Location")) as HTMLInputElement).value).toBe("Room 4");
+    expect(tw.wiki.tiddlerExists("Project review")).toBe(true);
+
+    await click("Delete");
+    await click("Delete event", '[role="alertdialog"]');
+    await waitFor(() => expect(tw.wiki.tiddlerExists("Project review")).toBe(false));
+    expect(iframeDoc.querySelector('[role="dialog"]')).toBeNull();
+    await waitFor(async () => expect((await historyListVersions("Project review"))[0]?.changeType).toBe("delete"));
+  }, 30000);
+
+  it("says that all repeats go, and that nothing brings the event back without history", async () => {
+    const { iframeQueries, iframeWin, user, click, question } = await openCalendar();
+    await addEvent(iframeWin, { "calendar-rrule": "FREQ=WEEKLY" });
+    (iframeWin as unknown as { __TW_TAURI_BRIDGE__: { has_history: boolean } }).__TW_TAURI_BRIDGE__.has_history = false;
+    await user.click(await iframeQueries.findByLabelText("Calendar view"));
+    await click("Project review");
+    await click("Delete");
+    expect((await question()).textContent).toContain(
+      "All its repeats are deleted too. You cannot get this event back.",
+    );
+  }, 30000);
+
+  it("asks before it deletes a reminder, and warns about a repeating one", async () => {
+    const { iframeQueries, iframeWin, tw, user, click, question } = await openCalendar();
+    const reminder = (id: string, text: string, schedule: object) => ({
+      id,
+      text,
+      schedule,
+      createdAt: new Date().toISOString(),
+      done: false,
+    });
+    const items = {
+      once: reminder("once", "Pay invoice", {
+        type: "once",
+        at: "2030-01-02T10:00:00.000Z",
+      }),
+      often: reminder("often", "Gym", {
+        type: "weekly",
+        time: "09:00",
+        daysOfWeek: [1],
+      }),
+    };
+    await twPutTiddler(STORE, {
+      type: "application/json",
+      text: JSON.stringify({ version: 1, items }),
+    });
+    await waitForTiddlerSynced(iframeWin, STORE);
+    const stored = () => Object.keys(JSON.parse(tw.wiki.getTiddlerText(STORE)).items).sort();
+    const remove = async (text: string) => {
+      const label = await iframeQueries.findByText(text, { selector: "div" });
+      const row = label.parentElement!.parentElement!;
+      await user.click([...row.querySelectorAll("button")].find((b) => b.textContent === "Delete")!);
+      return (await question()).textContent;
+    };
+
+    await user.click(await iframeQueries.findByLabelText("Calendar view"));
+    await click("Reminders", '[data-tiddly-part="calendar:tabs"]');
+
+    expect(await remove("Gym")).toContain("Delete “Gym”?All future repeats are deleted too.");
+    await click("Cancel", '[role="alertdialog"]');
+    expect(stored()).toEqual(["often", "once"]);
+
+    expect(await remove("Pay invoice")).toContain("Delete “Pay invoice”?You cannot get this reminder back.");
+    await click("Delete reminder", '[role="alertdialog"]');
+    await waitFor(() => expect(stored()).toEqual(["often"]));
   }, 30000);
 });

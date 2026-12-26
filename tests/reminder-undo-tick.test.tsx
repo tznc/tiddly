@@ -63,7 +63,7 @@ describe("ticking a reminder", () => {
     };
     await waitFor(() => row(reminders[0].text));
     const notice = () => within(within(iframeBody).getByRole("status"));
-    return { iframeDoc, items, row, notice, user };
+    return { iframeBody, iframeDoc, items, row, notice, user };
   };
 
   it("says when a repeating one is next, and Undo puts the whole reminder back", async () => {
@@ -81,10 +81,11 @@ describe("ticking a reminder", () => {
   });
 
   it("does not bring back a reminder deleted before Undo", async () => {
-    const { items, row, notice, user } = await openPage(everyOtherDay);
+    const { iframeBody, items, row, notice, user } = await openPage(everyOtherDay);
 
     await user.click(row("Stretch").getByRole("checkbox"));
     await user.click(row("Stretch").getByRole("button", { name: "Delete" }));
+    await user.click(await within(iframeBody).findByRole("button", { name: "Delete reminder" }));
     await user.click(notice().getByRole("button", { name: "Undo" }));
 
     expect(items()).toEqual({});
