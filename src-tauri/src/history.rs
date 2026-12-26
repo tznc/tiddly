@@ -2,9 +2,16 @@
 //! `tiddler_history` (SQLite), keyed by `(wiki_root, title)`. Restoring a
 //! version re-saves its fields through the normal save path, so a restore
 //! itself becomes a new history entry rather than mutating past rows.
+//!
+//! The base64 body of an image or PDF is in `history_texts`, once for all the
+//! versions that have it. Rows from before that keep it in `fields_json`.
 
 use rusqlite::{params, Connection};
 
+use sha2::{Digest, Sha256};
+
+use crate::app_core::is_binary_type;
+use crate::sync::store::atomic;
 use crate::TwFields;
 
 /// Oldest snapshots beyond this count (per wiki/title) are pruned on insert,
@@ -39,23 +46,39 @@ pub fn init_schema(connection: &Connection) -> Result<(), String> {
             );
             CREATE INDEX IF NOT EXISTS idx_tiddler_history_lookup
                 ON tiddler_history (wiki_root, title, id DESC);
+            CREATE TABLE IF NOT EXISTS history_texts (
+                hash TEXT PRIMARY KEY,
+                text TEXT NOT NULL
+            );
             ",
         )
         .map_err(|error| error.to_string())?;
-    add_author_column(connection)
+    add_column(connection, "author")?;
+    add_column(connection, "text_hash")?;
+    connection
+        .execute(
+            "CREATE INDEX IF NOT EXISTS idx_tiddler_history_text
+                 ON tiddler_history (text_hash) WHERE text_hash IS NOT NULL",
+            [],
+        )
+        .map(|_| ())
+        .map_err(|error| error.to_string())
 }
 
-/// Tables from before attribution lack `author`.
-fn add_author_column(connection: &Connection) -> Result<(), String> {
-    let has_author = connection
-        .prepare("SELECT 1 FROM pragma_table_info('tiddler_history') WHERE name = 'author'")
-        .and_then(|mut statement| statement.exists([]))
+/// Older tables lack `author` or `text_hash`.
+fn add_column(connection: &Connection, name: &str) -> Result<(), String> {
+    let has_column = connection
+        .prepare("SELECT 1 FROM pragma_table_info('tiddler_history') WHERE name = ?1")
+        .and_then(|mut statement| statement.exists([name]))
         .map_err(|error| error.to_string())?;
-    if has_author {
+    if has_column {
         return Ok(());
     }
     connection
-        .execute("ALTER TABLE tiddler_history ADD COLUMN author TEXT", [])
+        .execute(
+            &format!("ALTER TABLE tiddler_history ADD COLUMN {name} TEXT"),
+            [],
+        )
         .map(|_| ())
         .map_err(|error| error.to_string())
 }
@@ -113,21 +136,45 @@ fn insert_snapshot(
     author: Option<&str>,
 ) -> Result<(), String> {
     let revision = fields.get("revision").cloned();
-    let fields_json = serde_json::to_string(fields).map_err(|error| error.to_string())?;
-    connection
-        .execute(
-            "
-            INSERT INTO tiddler_history (wiki_root, title, revision, change_type, snapshot_at, fields_json, author)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-            ",
-            params![wiki_root, title, revision, change_type, timestamp, fields_json, author],
-        )
-        .map_err(|error| error.to_string())?;
-    prune_old_versions(connection, wiki_root, title)
+    let binary = fields
+        .get("type")
+        .is_some_and(|type_| is_binary_type(type_));
+    let body = fields.get("text").filter(|_| binary);
+    let text_hash = body.map(|text| format!("{:x}", Sha256::digest(text)));
+    let fields_json = match body {
+        Some(_) => {
+            let mut rest = fields.clone();
+            rest.remove("text");
+            serde_json::to_string(&rest)
+        }
+        None => serde_json::to_string(fields),
+    }
+    .map_err(|error| error.to_string())?;
+    // Together, so no row is ever left without its body.
+    atomic(connection, |connection| {
+        if let Some(text) = body {
+            connection
+                .execute(
+                    "INSERT OR IGNORE INTO history_texts (hash, text) VALUES (?1, ?2)",
+                    params![text_hash, text],
+                )
+                .map_err(|error| error.to_string())?;
+        }
+        connection
+            .execute(
+                "
+                INSERT INTO tiddler_history (wiki_root, title, revision, change_type, snapshot_at, fields_json, author, text_hash)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                ",
+                params![wiki_root, title, revision, change_type, timestamp, fields_json, author, text_hash],
+            )
+            .map_err(|error| error.to_string())?;
+        prune_old_versions(connection, wiki_root, title)
+    })
 }
 
 fn prune_old_versions(connection: &Connection, wiki_root: &str, title: &str) -> Result<(), String> {
-    connection
+    let pruned = connection
         .execute(
             "
             DELETE FROM tiddler_history
@@ -140,8 +187,17 @@ fn prune_old_versions(connection: &Connection, wiki_root: &str, title: &str) -> 
             ",
             params![wiki_root, title, MAX_VERSIONS_PER_TITLE],
         )
-        .map(|_| ())
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    if pruned > 0 {
+        connection
+            .execute(
+                "DELETE FROM history_texts WHERE NOT EXISTS
+                     (SELECT 1 FROM tiddler_history WHERE text_hash = history_texts.hash)",
+                [],
+            )
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
 }
 
 pub fn list_versions(
@@ -223,17 +279,25 @@ pub fn get_version(
     title: &str,
     version_id: i64,
 ) -> Result<TwFields, String> {
-    let fields_json: String = connection
+    let (fields_json, has_body, body): (String, bool, Option<String>) = connection
         .query_row(
             "
-            SELECT fields_json FROM tiddler_history
+            SELECT fields_json, text_hash IS NOT NULL, history_texts.text
+            FROM tiddler_history LEFT JOIN history_texts ON hash = text_hash
             WHERE wiki_root = ?1 AND title = ?2 AND id = ?3
             ",
             params![wiki_root, title, version_id],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .map_err(|error| error.to_string())?;
-    serde_json::from_str::<TwFields>(&fields_json).map_err(|error| error.to_string())
+    let mut fields: TwFields =
+        serde_json::from_str(&fields_json).map_err(|error| error.to_string())?;
+    if has_body {
+        // Restoring without it would empty the file.
+        let text = body.ok_or("The file content of this version is missing.")?;
+        fields.insert("text".to_string(), text);
+    }
+    Ok(fields)
 }
 
 #[cfg(test)]
@@ -377,15 +441,15 @@ mod tests {
                  title TEXT NOT NULL, revision TEXT, change_type TEXT NOT NULL, snapshot_at TEXT NOT NULL,
                  fields_json TEXT NOT NULL);
                  INSERT INTO tiddler_history (wiki_root, title, change_type, snapshot_at, fields_json)
-                 VALUES ('/wiki', 'Old', 'save', '2025-01-01', '{}');",
+                 VALUES ('/wiki', 'Old', 'save', '2025-01-01', '{\"type\":\"image/png\",\"text\":\"iVBORw0KGgo=\"}');",
             )
             .unwrap();
         init_schema(&connection).unwrap();
         init_schema(&connection).unwrap();
-        assert_eq!(
-            list_versions(&connection, "/wiki", "Old").unwrap()[0].author,
-            None
-        );
+        let old = &list_versions(&connection, "/wiki", "Old").unwrap()[0];
+        assert_eq!(old.author, None);
+        let fields = get_version(&connection, "/wiki", "Old", old.id).unwrap();
+        assert_eq!(fields["text"], "iVBORw0KGgo=");
     }
 
     #[test]
@@ -423,6 +487,70 @@ mod tests {
         assert!(list_versions(&connection, "/wiki-b", "Note")
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn a_binary_body_is_stored_once_and_comes_back_in_every_version() {
+        let connection = memory_connection();
+        let body = "QUJD".repeat(64 * 1024);
+        let save = |title: &str, tags: &str, change_type: &str| {
+            let fields = btree_map([
+                ("title", title),
+                ("type", "application/pdf"),
+                ("text", &body),
+                ("tags", tags),
+            ]);
+            record_snapshot(&connection, "/wiki", title, &fields, change_type, "2026").unwrap();
+        };
+        for n in 0..10 {
+            save("Paper.pdf", &n.to_string(), CHANGE_TYPE_SAVE);
+        }
+        save("Paper.pdf", "gone", CHANGE_TYPE_DELETE);
+        save("Copy.pdf", "", CHANGE_TYPE_SAVE);
+
+        let size = |pragma: &str| -> usize {
+            connection
+                .query_row(&format!("PRAGMA {pragma}"), [], |row| row.get(0))
+                .unwrap()
+        };
+        let db_bytes = size("page_count") * size("page_size");
+        assert!(db_bytes < 2 * body.len(), "{db_bytes} bytes");
+        for version in list_versions(&connection, "/wiki", "Paper.pdf").unwrap() {
+            let fields = get_version(&connection, "/wiki", "Paper.pdf", version.id).unwrap();
+            assert_eq!(fields["text"], body);
+        }
+    }
+
+    #[test]
+    fn a_body_goes_with_the_last_version_that_has_it() {
+        let connection = memory_connection();
+        let save = |title: &str, text: &str| {
+            let fields = btree_map([("title", title), ("type", "image/png"), ("text", text)]);
+            record_snapshot(
+                &connection,
+                "/wiki",
+                title,
+                &fields,
+                CHANGE_TYPE_SAVE,
+                "2026",
+            )
+            .unwrap();
+        };
+        let bodies = || -> i64 {
+            connection
+                .query_row("SELECT count(*) FROM history_texts", [], |row| row.get(0))
+                .unwrap()
+        };
+        save("Other", "old");
+        save("Pic", "old");
+        for _ in 0..MAX_VERSIONS_PER_TITLE {
+            save("Pic", "new");
+        }
+        assert_eq!(bodies(), 2);
+        for _ in 0..MAX_VERSIONS_PER_TITLE {
+            save("Other", "new");
+        }
+        assert_eq!(bodies(), 1);
     }
 
     #[test]
