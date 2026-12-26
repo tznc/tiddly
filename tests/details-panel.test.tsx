@@ -145,3 +145,23 @@ it("opens on its Info tab for the note whose menu has Details", async () => {
   await waitFor(() => expect(panel().queryByText("Soup")).toBeNull());
   expect(panel().getAllByText("GettingStarted").length).toBeGreaterThan(0);
 }, 30000);
+
+it("lists a drawing that links to the note, and quotes its words, not its file", async () => {
+  const { iframeDoc, iframeWin, show, user } = await open();
+  const { wiki: tw } = (iframeWin as unknown as TwWindow).$tw;
+  const elements = [
+    { id: "r", type: "rectangle", link: "#Soup" },
+    { id: "t", type: "text", text: "Stock first" },
+  ];
+  tw.addTiddler({ title: "Soup", text: "leek" });
+  tw.addTiddler({
+    title: "Plan",
+    type: "application/vnd.excalidraw+json",
+    text: JSON.stringify({ type: "excalidraw", version: 2, elements }),
+  });
+  show("Soup");
+  const panel = () => within(iframeDoc.querySelector<HTMLElement>(".insp-tabs")!.closest("aside")!);
+  await user.click(panel().getByRole("button", { name: /Backlinks/ }));
+  await waitFor(() => expect(iframeDoc.querySelector(".bl-item-ctx")?.textContent).toBe("Soup Stock first"));
+  expect(panel().getByText("Plan")).toBeTruthy();
+}, 30000);
