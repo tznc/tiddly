@@ -64,6 +64,7 @@ async function runImport(dropped: Dropped[], onImported: () => void, onReviewPlu
     if (notes.length > 0) {
       toast.success(notes.length === 1 ? `Imported "${notes[0]}"` : `Imported ${notes.length} tiddlers`);
     }
+    for (const notice of result.notices ?? []) toast.warning(notice, { duration: 10000 });
     // Last, so no other message covers its Review button.
     if (plugins.length > 0) {
       toast.info(plugins.length === 1 ? "Plugin imported" : `${plugins.length} plugins imported`, {

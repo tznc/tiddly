@@ -21,8 +21,8 @@ afterEach(() => vi.restoreAllMocks());
 
 /* The newest message covers the older ones, so the one with the Review button comes last. */
 describe("messages after a dropped file is imported", () => {
-  const importing = async (...imported: string[]) => {
-    vi.spyOn(api, "importTiddlerFiles").mockResolvedValue({ imported, errors: [] });
+  const importing = async (imported: string[], notices: string[] = []) => {
+    vi.spyOn(api, "importTiddlerFiles").mockResolvedValue({ imported, errors: [], notices });
     const shown: string[] = [];
     vi.spyOn(toast, "info").mockImplementation((text) => shown.push(`info: ${String(text)}`));
     vi.spyOn(toast, "success").mockImplementation((text) => shown.push(`success: ${String(text)}`));
@@ -35,17 +35,23 @@ describe("messages after a dropped file is imported", () => {
   };
 
   it("asks for a review of a plugin, and says no more", async () => {
-    expect(await importing("$:/plugins/acme/hello")).toEqual(["info: Plugin imported"]);
+    expect(await importing(["$:/plugins/acme/hello"])).toEqual(["info: Plugin imported"]);
   });
 
   it("asks for the review last when notes came with the plugin", async () => {
-    expect(await importing("A", "$:/plugins/acme/hello")).toEqual(['success: Imported "A"', "info: Plugin imported"]);
+    expect(await importing(["A", "$:/plugins/acme/hello"])).toEqual(['success: Imported "A"', "info: Plugin imported"]);
+  });
+
+  it("says what the file held that was not imported", async () => {
+    const warning = vi.spyOn(toast, "warning");
+    await importing(["A"], ["deck.apkg: 2 Anki cards were not imported."]);
+    expect(warning).toHaveBeenCalledWith("deck.apkg: 2 Anki cards were not imported.", { duration: 10000 });
   });
 
   it("says that the import is running, until it ends", async () => {
     const loading = vi.spyOn(toast, "loading").mockReturnValue(7);
     const dismiss = vi.spyOn(toast, "dismiss");
-    await importing("A", "B");
+    await importing(["A", "B"]);
     expect(loading).toHaveBeenCalledWith("Importing…");
     await vi.waitFor(() => expect(dismiss).toHaveBeenCalledWith(7));
   });

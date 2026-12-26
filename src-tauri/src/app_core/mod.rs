@@ -173,6 +173,8 @@ pub(crate) struct WikiStore {
     file_stamps: HashMap<OsString, DiskStamp>,
     /// Every file as of the last reload, so the next one reads only the changed ones.
     disk_stamps: HashMap<OsString, DiskStamp>,
+    /// What an import left out, to tell the user.
+    pub(crate) import_notices: Vec<String>,
 }
 
 /// Size and modification time of a file and of its `.meta` sidecar.
@@ -915,6 +917,7 @@ impl WikiStore {
             format,
             org_stamps: BTreeMap::new(),
             file_stamps: HashMap::new(),
+            import_notices: Vec::new(),
             disk_stamps: HashMap::new(),
         };
         store.reload()?;
@@ -1529,6 +1532,7 @@ impl WikiStore {
     /// wiki.
     fn import_apkg(&mut self, path: &Path) -> AppResult<Vec<String>> {
         let notes = apkg::read_notes(path)?;
+        let media = apkg::media_count(path)?;
         let mut existing: std::collections::HashMap<String, String> = self
             .tiddlers
             .iter()
@@ -1566,6 +1570,22 @@ impl WikiStore {
             fields.insert("title".to_string(), title.clone());
             self.save_tiddler(&title, fields)?;
             titles.push(title);
+        }
+        let file = path.file_name().unwrap_or_default().to_string_lossy();
+        let skipped: usize = notes.iter().map(apkg::skipped_cards).sum();
+        for (count, one, many) in [
+            (skipped, "Anki card was", "Anki cards were"),
+            (
+                media,
+                "picture or sound file was",
+                "picture or sound files were",
+            ),
+        ] {
+            if count > 0 {
+                let what = if count == 1 { one } else { many };
+                self.import_notices
+                    .push(format!("{file}: {count} {what} not imported."));
+            }
         }
         Ok(titles)
     }
@@ -2354,6 +2374,67 @@ mod import_file_tests {
         assert_eq!(
             fields.get("text").map(String::as_str),
             Some("perro :: dog (animal) <!--srs:aa-->")
+        );
+    }
+
+    #[test]
+    fn anki_import_adds_reverse_cards_and_names_what_it_left_out() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let pkg = temp.path().join("deck.apkg");
+        apkg::tests::write_package(
+            &pkg,
+            false,
+            &[
+                (10, 2, &["el perro [sound:perro.mp3]", "the dog"], ""),
+                (11, 2, &["Capital of France", "Paris", "y"], ""),
+                (12, 2, &["hello", "hola"], ""),
+                (13, 2, &["{{c1::a}} {{c2::b}}"], ""),
+            ],
+            &[(10, 1), (11, 1), (12, 1), (12, 2), (13, 1)],
+            2,
+        );
+
+        store.import_file(&pkg).expect("import succeeds");
+        let text =
+            |store: &WikiStore, title: &str| store.get_tiddler(title).unwrap()["text"].clone();
+        assert_eq!(
+            text(&store, "el perro"),
+            "el perro (sound left out) :: the dog <!--srs:aa-->\n\nthe dog :: el perro (sound left out) <!--srs:ra-->"
+        );
+        // The reverse card asks the second field alone, not the "add reverse" one.
+        assert_eq!(
+            text(&store, "Capital of France"),
+            "; Capital of France <!--srs:ab-->\n: Paris\n: y\n\nParis :: Capital of France <!--srs:rb-->"
+        );
+        assert_eq!(text(&store, "a b"), "{{c1::a}} {{c2::b}} <!--srs:ad-->");
+        // Only the third card type of "hello" has no card.
+        assert_eq!(
+            store.import_notices,
+            [
+                "deck.apkg: 1 Anki card was not imported.",
+                "deck.apkg: 2 picture or sound files were not imported."
+            ]
+        );
+    }
+
+    #[test]
+    fn anki_reimport_adds_the_reverse_card_and_keeps_the_reviewed_id() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let pkg = temp.path().join("deck.apkg");
+        let notes: &[(i64, i64, &[&str], &str)] = &[(10, 1, &["perro", "dog"], "")];
+        apkg::tests::write_apkg(&pkg, false, notes);
+        store.import_file(&pkg).unwrap();
+        let mut fields = store.get_tiddler("perro").unwrap();
+        fields.insert("text".into(), "perro :: dog <!--srs:reviewed-->".into());
+        store.save_tiddler("perro", fields).unwrap();
+
+        apkg::tests::write_package(&pkg, false, notes, &[(10, 1)], 0);
+        store.import_file(&pkg).unwrap();
+        assert_eq!(
+            store.get_tiddler("perro").unwrap()["text"],
+            "perro :: dog <!--srs:reviewed-->\n\ndog :: perro <!--srs:ra-->"
         );
     }
 

@@ -1352,6 +1352,7 @@ struct ImportedTiddlerFileError {
 struct ImportTiddlerFilesResult {
     imported: Vec<String>,
     errors: Vec<ImportedTiddlerFileError>,
+    notices: Vec<String>,
 }
 
 /// Reads a dropped Obsidian `.canvas` file. The shell converts it into canvas tiddlers in
@@ -1476,6 +1477,7 @@ fn import_tiddler_files(
     let mut imported: Vec<String> = Vec::new();
     let mut errors: Vec<ImportedTiddlerFileError> = Vec::new();
     let mut to_index: Vec<(String, TwFields)> = Vec::new();
+    let mut notices: Vec<String> = Vec::new();
     let wiki_root = {
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
         for path in &paths {
@@ -1494,6 +1496,7 @@ fn import_tiddler_files(
                 }),
             }
         }
+        notices.append(&mut store.import_notices);
         store.wiki_root().display().to_string()
     };
     for (title, fields) in &to_index {
@@ -1512,7 +1515,11 @@ fn import_tiddler_files(
             record_sync_save(&connection, &wiki_root, title, None, fields);
         }
     }
-    Ok(ImportTiddlerFilesResult { imported, errors })
+    Ok(ImportTiddlerFilesResult {
+        imported,
+        errors,
+        notices,
+    })
 }
 
 /// Lists plugin tiddlers in the wiki folder and the titles marked disabled. Shell-only

@@ -27,6 +27,8 @@ pub(crate) const NOTE_ID_FIELD: &str = "anki-note-id";
 /// Field that holds a hash of the imported text, so a second import can tell if the user edited it.
 const TEXT_HASH_FIELD: &str = "anki-text-hash";
 const MAX_TITLE_CHARS: usize = 60;
+/// What a card shows where Anki plays a sound: media files are not imported.
+const SOUND_NOTE: &str = "(sound left out)";
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct AnkiNote {
@@ -34,6 +36,19 @@ pub(crate) struct AnkiNote {
     pub deck: String,
     pub fields: Vec<String>,
     pub tags: Vec<String>,
+    /// The template number of each of the note's Anki cards.
+    pub ords: Vec<i64>,
+}
+
+/// The number of media files in the package: its entries named by a number.
+pub(crate) fn media_count(path: &Path) -> AppResult<usize> {
+    let file = fs::File::open(path).map_err(|error| error.to_string())?;
+    let archive = zip::ZipArchive::new(file).map_err(|error| error.to_string())?;
+    let count = archive
+        .file_names()
+        .filter(|name| name.bytes().all(|byte| byte.is_ascii_digit()))
+        .count();
+    Ok(count)
 }
 
 /// Reads every note in the package at `path`.
@@ -78,9 +93,11 @@ pub(crate) fn read_notes(path: &Path) -> AppResult<Vec<AnkiNote>> {
 
 fn query_notes(conn: &Connection) -> AppResult<Vec<AnkiNote>> {
     let decks = deck_names(conn)?;
+    let sound = regex_lite::Regex::new(r"\[sound:[^\]]*\]").expect("valid regex");
     let mut statement = conn
         .prepare(
-            "SELECT n.id, n.flds, n.tags, (SELECT c.did FROM cards c WHERE c.nid = n.id ORDER BY c.ord LIMIT 1) \
+            "SELECT n.id, n.flds, n.tags, (SELECT c.did FROM cards c WHERE c.nid = n.id ORDER BY c.ord LIMIT 1), \
+             (SELECT group_concat(c.ord) FROM cards c WHERE c.nid = n.id) \
              FROM notes n ORDER BY n.id",
         )
         .map_err(|error| error.to_string())?;
@@ -89,13 +106,22 @@ fn query_notes(conn: &Connection) -> AppResult<Vec<AnkiNote>> {
             let flds: String = row.get(1)?;
             let tags: String = row.get(2)?;
             let did: Option<i64> = row.get(3)?;
+            let ords: Option<String> = row.get(4)?;
             Ok(AnkiNote {
                 id: row.get(0)?,
                 deck: did
                     .and_then(|did| decks.get(&did).cloned())
                     .unwrap_or_else(|| "Default".to_string()),
-                fields: flds.split(FIELD_SEPARATOR).map(str::to_string).collect(),
+                fields: flds
+                    .split(FIELD_SEPARATOR)
+                    .map(|field| sound.replace_all(field, SOUND_NOTE).into_owned())
+                    .collect(),
                 tags: tags.split_whitespace().map(str::to_string).collect(),
+                ords: ords
+                    .iter()
+                    .flat_map(|ords| ords.split(','))
+                    .filter_map(|ord| ord.parse().ok())
+                    .collect(),
             })
         })
         .map_err(|error| error.to_string())?
@@ -309,8 +335,8 @@ fn has_cloze(text: &str) -> bool {
     text.contains("{{c") && text.contains("::")
 }
 
-/// The tiddler text for a note, with the card's srs id (`a` + the note id in base 36) already
-/// in its marker, so the card keeps one id across imports.
+/// The tiddler text for a note, with each card's srs id already in its marker, so a card keeps
+/// one id across imports.
 pub(crate) fn note_text(note: &AnkiNote) -> String {
     let marker = format!("<!--srs:{}-->", card_id(note.id));
     let first = note.fields.first().map(String::as_str).unwrap_or_default();
@@ -333,19 +359,60 @@ pub(crate) fn note_text(note: &AnkiNote) -> String {
         .skip(1)
         .flat_map(|field| html_lines(field, false))
         .collect();
-    match answer.as_slice() {
-        [] => no_card(&question),
+    let mut text = card_text(&question, &answer, &marker);
+    if let Some((question, answer)) = reverse_card(note) {
+        // `r` instead of `a`: the reverse card has its own schedule.
+        let marker = format!("<!--srs:r{}-->", &card_id(note.id)[1..]);
+        text.push_str(&format!("\n\n{}", card_text(&question, &answer, &marker)));
+    }
+    text
+}
+
+fn card_text(question: &str, answer: &[String], marker: &str) -> String {
+    match answer {
+        [] => no_card(question),
         [single] if !question.contains("::") && !single.contains("::") => {
             format!("{question} :: {single} {marker}")
         }
         _ => {
             let mut text = format!("; {question} {marker}");
-            for line in &answer {
+            for line in answer {
                 text.push_str(&format!("\n: {line}"));
             }
             text
         }
     }
+}
+
+/// The question and answer of the second card of an Anki "Basic (and reversed card)" note, or
+/// its "optional reversed" kind: the second field asks, the first answers.
+fn reverse_card(note: &AnkiNote) -> Option<(String, Vec<String>)> {
+    let cloze = |field: &String| {
+        field
+            .match_indices("{{c")
+            .any(|(at, _)| cloze_opener(&field[at..]).is_some())
+    };
+    if !note.ords.contains(&0) || !note.ords.contains(&1) || note.fields.iter().any(cloze) {
+        return None;
+    }
+    let question = html_lines(note.fields.get(1)?, false).join(" ");
+    let answer = html_lines(note.fields.first()?, false);
+    (!question.is_empty() && !answer.is_empty()).then_some((question, answer))
+}
+
+/// How many of the note's Anki cards `note_text` has no card for. A cloze note has one card per
+/// deletion, so none are left out.
+pub(crate) fn skipped_cards(note: &AnkiNote) -> usize {
+    if note.fields.first().is_some_and(|first| has_cloze(first)) {
+        return 0;
+    }
+    let has_answer = note
+        .fields
+        .iter()
+        .skip(1)
+        .any(|field| !html_lines(field, false).is_empty());
+    let made = usize::from(has_answer) + usize::from(reverse_card(note).is_some());
+    note.ords.len().saturating_sub(made)
 }
 
 /// The srs id of a note's card: `a` + the note id in base 36.
@@ -390,7 +457,7 @@ pub(crate) fn note_title(note: &AnkiNote) -> String {
         .fold(plain.into_owned(), |text, (from, to)| {
             text.replace(from, to)
         });
-    let plain = strip_cloze(&plain);
+    let plain = strip_cloze(&plain).replace(SOUND_NOTE, "");
     let plain = plain.replace(['[', ']', '{', '}', '|'], "");
     let plain = plain.split_whitespace().collect::<Vec<_>>().join(" ");
     // `$:/` titles are system tiddlers: they can replace the app's own UI.
@@ -524,6 +591,17 @@ pub(crate) mod tests {
     /// collection. `notes` are (id, deck id, fields, tags); decks are 1 "Default" and
     /// 2 "Lang::Spanish".
     pub(crate) fn write_apkg(path: &Path, modern: bool, notes: &[(i64, i64, &[&str], &str)]) {
+        write_package(path, modern, notes, &[], 0);
+    }
+
+    /// `write_apkg` with more cards, as (note id, card ord), and `media` media files.
+    pub(crate) fn write_package(
+        path: &Path,
+        modern: bool,
+        notes: &[(i64, i64, &[&str], &str)],
+        more_cards: &[(i64, i64)],
+        media: usize,
+    ) {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("c.sqlite");
         let conn = Connection::open(&db).unwrap();
@@ -559,6 +637,13 @@ pub(crate) mod tests {
             )
             .unwrap();
         }
+        for (nid, ord) in more_cards {
+            conn.execute(
+                "INSERT INTO cards (nid, did, ord) VALUES (?1, 1, ?2)",
+                [nid, ord],
+            )
+            .unwrap();
+        }
         drop(conn);
         let mut bytes = fs::read(&db).unwrap();
         let mut zip = zip::ZipWriter::new(fs::File::create(path).unwrap());
@@ -572,6 +657,9 @@ pub(crate) mod tests {
             zip.start_file("collection.anki2", options).unwrap();
         }
         zip.write_all(&bytes).unwrap();
+        for index in 0..media {
+            zip.start_file(index.to_string(), options).unwrap();
+        }
         zip.finish().unwrap();
     }
 
@@ -581,6 +669,7 @@ pub(crate) mod tests {
             deck: "Default".into(),
             fields: fields.iter().map(|f| f.to_string()).collect(),
             tags: vec![],
+            ords: vec![0],
         }
     }
 
@@ -597,7 +686,8 @@ pub(crate) mod tests {
                     id: 10,
                     deck: "Lang::Spanish".into(),
                     fields: vec!["perro".into(), "dog".into()],
-                    tags: vec!["verb".into(), "noun".into()]
+                    tags: vec!["verb".into(), "noun".into()],
+                    ords: vec![0]
                 }]
             );
         }
