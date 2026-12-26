@@ -612,6 +612,7 @@ impl WebCore {
             current_wiki: Some(wiki.clone()),
             recent_wikis: vec![wiki],
             mobile_wikis: Vec::new(),
+            startup_error: None,
         }
     }
 }
