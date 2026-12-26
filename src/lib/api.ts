@@ -363,6 +363,9 @@ export const historyRestoreVersion = (title: string, versionId: number) =>
 
 /** --- Workflow engine (run history is Rust/SQLite-owned; definitions are ordinary tiddlers) --- */
 
+/** Lets interval, daily and on-save workflows run, or stops them. Off until the shell calls this. */
+export const setWorkflowsEnabled = (enabled: boolean) => tauriInvoke<void>("set_workflows_enabled", { enabled });
+
 export const workflowRunNow = (title: string) =>
   tauriInvoke<WorkflowRunRecord>("workflow_run_now", withWindowLabel({ title }));
 
