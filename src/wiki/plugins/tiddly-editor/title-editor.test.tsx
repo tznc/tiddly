@@ -71,7 +71,6 @@ describe("title field", () => {
     await user.keyboard("Groceries{Enter}");
     expect([...store.keys()]).toEqual(["Groceries"]);
     expect(store.get("Groceries")?.fields.text).toBe("milk");
-    // As wiki.renameTiddler does, so the note's version history can follow.
     expect(invokeHook).toHaveBeenCalledWith("th-renaming-tiddler", store.get("Groceries"), expect.any(FakeTiddler));
   });
 
