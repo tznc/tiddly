@@ -144,7 +144,7 @@
    "kind": "broken",
    "severity": "medium",
    "problem": "The core delete removes only the root, and the question does not mention cards. They stay as loose notes that no board shows, unlike Move to trash, which takes them along.",
-   "proof": "Repeated: Edit, delete button, dialog 'Delete \u201cThesis\u201d?', Delete note. The root was gone, Trash did not contain it, and all 3 cards remained with tree-root Thesis.",
+   "proof": "Repeated: Edit, delete button, dialog 'Delete “Thesis”?', Delete note. The root was gone, Trash did not contain it, and all 3 cards remained with tree-root Thesis.",
    "where": "src/wiki/template-src/core-confirm.ts (handleDeleteTiddlerEvent) and lib/tree-family.ts",
    "fix": "For a tree, name the card count in the question and handle the cards with the root (to Trash when it is on).",
    "group": "tree-note-actions",
@@ -394,7 +394,7 @@
    "kind": "ux",
    "severity": "medium",
    "problem": "The question names only the tree and speaks of 'notes' in general. All its cards are destroyed with it, and no count appears. 'Empty trash' and bulk delete count rows, so they undercount too.",
-   "proof": "Code: trash index.ts confirmDelete uses a fixed text and countOf(picked) counts rows, never entry.cards. The walker's screenshot shows 'Delete \u201cTrip\u201d forever?' with no card count.",
+   "proof": "Code: trash index.ts confirmDelete uses a fixed text and countOf(picked) counts rows, never entry.cards. The walker's screenshot shows 'Delete “Trip” forever?' with no card count.",
    "where": "src/wiki/plugins/tiddly-trash/index.ts:365-378",
    "fix": "Sum entry.cards.length over the picked entries and, when above 0, start the text with 'This also deletes N cards.'",
    "group": "trash-tree-count",
@@ -510,7 +510,7 @@
    "title": "On touch, Add card is smaller than other controls and shows a Command shortcut",
    "kind": "design",
    "severity": "low",
-   "problem": "The button is about 35 px tall where the other touch controls are 44 px, and it shows '\u2318Enter' on a device with no keyboard.",
+   "problem": "The button is about 35 px tall where the other touch controls are 44 px, and it shows '⌘Enter' on a device with no keyboard.",
    "proof": "Touch screenshot shows both; the button has no pointer-coarse classes.",
    "where": "src/wiki/plugins/tiddly-tree/board.tsx (Column add button)",
    "fix": "Add pointer-coarse:min-h-11 to the button and pointer-coarse:hidden to the kbd.",
@@ -927,9 +927,9 @@
    "kind": "ux",
    "severity": "low",
    "steps": "Open a tree with child cards, press Esc on the board, then Tab repeatedly and read each focused button's name.",
-   "evidence": "Five buttons are named '+ Add card' (the selected one '+ Add card\u2318Enter'). Five Tab presses give five identical names, and nothing in the name or in an enclosing group says which parent card gets the new card.",
+   "evidence": "Five buttons are named '+ Add card' (the selected one '+ Add card⌘Enter'). Five Tab presses give five identical names, and nothing in the name or in an enclosing group says which parent card gets the new card.",
    "where": "src/wiki/plugins/tiddly-tree/board.tsx:520-534",
-   "fix": "Add an aria-label that starts with the visible words: top level 'Add card', other groups 'Add card under \u201c<first 40 characters of the parent card>\u201d' ('Add child card under \u2026' for an empty group).",
+   "fix": "Add an aria-label that starts with the visible words: top level 'Add card', other groups 'Add card under “<first 40 characters of the parent card>”' ('Add child card under …' for an empty group).",
    "screenshot": "none",
    "status": "UNCONFIRMED"
   },
@@ -938,7 +938,7 @@
    "kind": "ux",
    "severity": "low",
    "steps": "Make a tree with a 105-character name. Make a note with the text <$tiddly-tree-page/> and open it.",
-   "evidence": "The row ends in '\u2026with everyone who\u2026' (scrollWidth is larger than clientWidth) and the button has an empty title attribute. Two trees whose names differ only at the end look the same.",
+   "evidence": "The row ends in '…with everyone who…' (scrollWidth is larger than clientWidth) and the button has an empty title attribute. Two trees whose names differ only at the end look the same.",
    "where": "src/wiki/plugins/tiddly-tree/tree-page.tsx:44-50",
    "fix": "Replace 'truncate' with 'break-words' on the row button, so the whole name wraps.",
    "screenshot": "shots/design-4-tree-list.png",
@@ -949,7 +949,7 @@
    "kind": "design",
    "severity": "low",
    "steps": "Open a note that contains <$tiddly-tree-page/> and read the text under the heading.",
-   "evidence": "It reads: 'Fan out an idea into cards: start a root, then branch children column by column \u2014 the way Gingko Writer organizes drafts and outlines.' with an external link to gingkowriter.com. 'Root' appears nowhere else in the board's controls, which say card, child card and nested card.",
+   "evidence": "It reads: 'Fan out an idea into cards: start a root, then branch children column by column — the way Gingko Writer organizes drafts and outlines.' with an external link to gingkowriter.com. 'Root' appears nowhere else in the board's controls, which say card, child card and nested card.",
    "where": "src/wiki/plugins/tiddly-tree/tree-page.tsx:29-35",
    "fix": "Replace the paragraph and link with: 'A tree is a board of cards. A card can have child cards, which show in the next column.'",
    "screenshot": "shots/design-4-tree-list.png",
@@ -1100,7 +1100,7 @@
    "unseen": "Not reached: the native Tauri/WebKit app, phones and real touch, tiddly.app (web build), PDF and Word export of a card (only Markdown was rendered), real two-device sync, the Cmd+K and graph effects of many cards, and speed at 10,000 cards (already known). The 10,000-note run measured only a 5-card board. Hostile imported tree fields were judged from code, not run through an import dialog."
   },
   {
-   "good": "- \"Tree\" in the New menu has a plain description, \"Cards that branch out column by column\", and the command menu also offers \"New tree\".\n- A new tree whose name is taken is refused with a clear red message, \"\u201cTrip\u201d is already taken. Choose another title.\", and the old tree is left untouched.\n- Moving a tree to Trash takes all its cards with it (the workspace count went from 23 to 18).\n- At 390 px, \"Add child card\" by touch puts focus in the new card's text box, and typing works. The card toolbar stayed on screen.\n- Command-menu results mark the tree with its icon and the word \"Tree\", and show each card's text beside its machine name.",
+   "good": "- \"Tree\" in the New menu has a plain description, \"Cards that branch out column by column\", and the command menu also offers \"New tree\".\n- A new tree whose name is taken is refused with a clear red message, \"“Trip” is already taken. Choose another title.\", and the old tree is left untouched.\n- Moving a tree to Trash takes all its cards with it (the workspace count went from 23 to 18).\n- At 390 px, \"Add child card\" by touch puts focus in the new card's text box, and typing works. The card toolbar stayed on screen.\n- Command-menu results mark the tree with its icon and the word \"Tree\", and show each card's text beside its machine name.",
    "unseen": "- The native Tauri/WebKit app, a real phone, its on-screen keyboard, and screen readers. Touch was emulated in Chromium.\n- tiddly.app itself and the web build. I did not build or view the web/docs page; I read its markdown only.\n- Dark theme, trees in dashboard tiles, very deep or very wide trees, and sync conflicts.\n- Empty trash was read in code and not run.\n- After a card edit, Ctrl+K then Escape left focus on the page body and the next typed text was dropped. I did not compare this with the note editor, so I have not listed it.\n- Switching Trees off reloads the wiki and the open tree is no longer open. This looks general to plugin toggles, and I have not listed it."
   },
   {
@@ -1128,6 +1128,107 @@
    "unseen": "Not run: the Tauri app on WebKit or WebView2, real phones and real touch scrolling (the synthetic swipe moved nothing, so touch scrolling is untested), a real screen reader, Windows contrast themes (emulation only), tiddly.app in a browser. Printing and right-to-left layouts were not revisited."
   }
  ],
- "pullRequests": [],
- "unfinishedBranches": []
+ "pullRequests": [
+  {
+   "number": 875,
+   "state": "merged",
+   "url": "https://github.com/tznc/tiddly/pull/875"
+  },
+  {
+   "number": 876,
+   "state": "merged",
+   "url": "https://github.com/tznc/tiddly/pull/876"
+  },
+  {
+   "number": 877,
+   "state": "merged",
+   "url": "https://github.com/tznc/tiddly/pull/877",
+   "pictures": "results/tree/html/877-tree-export.html"
+  },
+  {
+   "number": 907,
+   "state": "merged",
+   "url": "https://github.com/tznc/tiddly/pull/907"
+  },
+  {
+   "number": 977,
+   "state": "merged",
+   "url": "https://github.com/tznc/tiddly/pull/977",
+   "pictures": "results/tree/html/977-tree-tag-chips.html"
+  },
+  {
+   "number": 1010,
+   "state": "draft",
+   "url": "https://github.com/tznc/tiddly/pull/1010",
+   "pictures": "results/tree/html/1010-tree-scroll-toolbar.html"
+  },
+  {
+   "number": 1011,
+   "state": "draft",
+   "url": "https://github.com/tznc/tiddly/pull/1011"
+  },
+  {
+   "number": 1012,
+   "state": "draft",
+   "url": "https://github.com/tznc/tiddly/pull/1012",
+   "pictures": "results/tree/html/1012-tree-history-restore.html"
+  },
+  {
+   "number": 1048,
+   "state": "draft",
+   "url": "https://github.com/tznc/tiddly/pull/1048",
+   "pictures": "results/tree/html/1048-tree-delete-clone.html"
+  },
+  {
+   "number": 1049,
+   "state": "draft",
+   "url": "https://github.com/tznc/tiddly/pull/1049",
+   "pictures": "results/tree/html/1049-tree-card-context-search.html"
+  },
+  {
+   "number": 1152,
+   "state": "draft",
+   "url": "https://github.com/tznc/tiddly/pull/1152",
+   "pictures": "results/tree/html/1152-tree-rename.html"
+  },
+  {
+   "number": 1153,
+   "state": "draft",
+   "url": "https://github.com/tznc/tiddly/pull/1153",
+   "pictures": "results/tree/html/1153-tree-first-card.html"
+  },
+  {
+   "number": 1154,
+   "state": "draft",
+   "url": "https://github.com/tznc/tiddly/pull/1154"
+  },
+  {
+   "number": 1155,
+   "state": "draft",
+   "url": "https://github.com/tznc/tiddly/pull/1155",
+   "pictures": "results/tree/html/1155-tree-embed-missing.html"
+  },
+  {
+   "number": 1156,
+   "state": "draft",
+   "url": "https://github.com/tznc/tiddly/pull/1156",
+   "pictures": "results/tree/html/1156-tree-card-text.html"
+  },
+  {
+   "number": 1157,
+   "state": "draft",
+   "url": "https://github.com/tznc/tiddly/pull/1157",
+   "pictures": "results/tree/html/1157-tree-card-render.html"
+  },
+  {
+   "number": 1158,
+   "state": "draft",
+   "url": "https://github.com/tznc/tiddly/pull/1158",
+   "pictures": "results/tree/html/1158-tree-child-hint.html"
+  }
+ ],
+ "unfinishedBranches": [
+  "Trash: rows, counts and restore of tree cards: not started, waits for other sessions' Trash work (#882, #890).",
+  "Inbox and All: rows that name a card's tree: not started, waits for other sessions' Inbox and All work."
+ ]
 }
