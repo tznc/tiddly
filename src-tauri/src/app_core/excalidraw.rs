@@ -8,7 +8,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::app_core::{parse_tid_content, AppResult};
+use crate::app_core::{markdown::write_atomic, parse_tid_content, AppResult};
 use crate::TwFields;
 
 pub(crate) const EXCALIDRAW_TYPE: &str = "application/vnd.excalidraw+json";
@@ -93,12 +93,11 @@ pub(crate) fn write_file(path: &Path, fields: &TwFields) -> AppResult<()> {
             lines.push(format!("{name}: {value}"));
         }
     }
-    fs::write(meta_path(path), lines.join("\n")).map_err(|error| error.to_string())?;
-    fs::write(
+    write_atomic(&meta_path(path), &lines.join("\n"))?;
+    write_atomic(
         path,
         fields.get("text").map(String::as_str).unwrap_or_default(),
     )
-    .map_err(|error| error.to_string())
 }
 
 /// The text search and the link graph see for a tiddler. A drawing's `text` is scene JSON,
