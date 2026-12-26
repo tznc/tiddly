@@ -211,6 +211,19 @@ describe("canvas links in tiddler text", () => {
     expect(cardExcerpt({ text: `Body ${block}` })).toBe("Body");
   });
 
+  it("reads a block that does not end, full of '<' inside [[ ]], in little time", () => {
+    const opener = '<div class="tiddly-canvas-links" data-canvas="C">';
+    const start = performance.now();
+    for (const inner of [`${"[[x < y]] ".repeat(30)}<div>`, `[[${"<b ".repeat(30)}]]`]) {
+      expect(readCanvasLinks(opener + inner, "C")).toEqual([]);
+      expect(cardExcerpt({ text: opener + inner })).not.toBe("");
+    }
+    expect(readCanvasLinks(`${opener}${"[[x < y]] ".repeat(30)}</div>`, "C")).toEqual(["x < y"]);
+    // An opener inside [[ ]] is no title's tag: each would read on to the end of the text.
+    expect(readCanvasLinks(`[[${`]][[${opener}`.repeat(2000)}]]`, "C")).toEqual([]);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
   it("removes a link, and the block when it is empty", () => {
     const text = addCanvasLink(addCanvasLink("Body", "Map", "A"), "Map", "B");
     const one = removeCanvasLink(text, "Map", "A");
