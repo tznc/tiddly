@@ -46,7 +46,7 @@ Cards are ordinary links, so backlinks and the graph include them. When you chan
 
 ## tiddly-board widget
 
-`<$tiddly-board tiddler="Kitchen"/>` draws a board inside another tiddler. Without the attribute, it draws the current tiddler.
+`<$tiddly-board tiddler="Kitchen"/>` draws a board inside another tiddler. Without the attribute, it draws the current tiddler. A board does not draw itself again inside its own text, also not through another board. It shows **This board is already shown above.** instead.
 
 Each column has `data-tiddly-part="board:column:<name>"` for styling, with the name in lower case and hyphens for spaces.
 
