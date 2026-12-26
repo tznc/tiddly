@@ -4,9 +4,10 @@ import { createRoot, type Root } from "react-dom/client";
 import type { JSONContent, Editor as TiptapEditor, TiptapEditorHTMLElement } from "@tiptap/core";
 import { Selection } from "@tiptap/pm/state";
 
-import Editor, { readRichNote, TEXT_STYLES } from "./Editor";
+import Editor, { readRichNote } from "./Editor";
 import { TitleEditor } from "./title-editor";
 import { PreviewHost } from "./wikitext/WikitextPreview";
+import { TEXT_STYLES } from "../lib/text-styles";
 import type { TwRequire } from "../lib/tw-widget";
 import { NAME_NOTE_TITLE } from "../shared-utils";
 
