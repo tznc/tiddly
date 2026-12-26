@@ -67,7 +67,16 @@ const select = (node: Node) => {
 it("says that it runs, and what is selected", () => {
   expect(last("ready")).toEqual({ type: "ready", url: url() });
   select(document.querySelectorAll("p")[1]);
-  expect(last("selection")).toMatchObject({ place: { text: "two words", lines: [2, 2] } });
+  expect(last("selection")).toMatchObject({ place: { text: "two words" } });
+});
+
+it("reads the page as it is when text is selected", () => {
+  const [first, second] = document.querySelectorAll("p");
+  first.style.display = "none";
+  select(second);
+  first.style.display = "";
+  select(first);
+  expect(last("selection")).toMatchObject({ place: { text: "one" } });
 });
 
 it("marks the quotes it is given, and again after the page changes, without touching its elements", async () => {

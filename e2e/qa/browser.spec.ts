@@ -82,22 +82,8 @@ test("opens a page from the sidebar, and quotes a selection into a new note", as
   await ui().eval(`const list = doc.querySelector('[aria-label="Add to note"]');
     list.value = ""; list.dispatchEvent(new win.Event("change", { bubbles: true })); return null;`);
   await ui().click(button("Quote"));
-  await expect.poll(() => note("Sea otters")).toMatch(/^<<<\nOtters hold[^\n]*\n\n\[ext\[Sea otters, line 2\|/);
+  await expect.poll(() => note("Sea otters")).toMatch(/^<<<\nOtters hold[^\n]*\n\n\[ext\[Sea otters\|/);
   await captureScreen("browser-03-quote", ["The quote in its note, and highlighted on the page."], 1);
-});
-
-test("numbers lines and links a range of them", async () => {
-  await ui().click(button("Lines"));
-  await captureScreen("browser-04-lines", ["A number beside each line of the page."], 1);
-  await click(28, 168);
-  await expect.poll(() => ui().count(button("Link"))).toBe(1);
-  xdo("keydown", "shift");
-  await click(28, 258);
-  xdo("keyup", "shift");
-  await expect.poll(() => ui().text({ css: ".tiddly-browser-bar" })).toContain("stone");
-  await ui().click(button("Link"));
-  await expect.poll(() => note("Sea otters")).toContain("[ext[Sea otters, lines 3–4|");
-  await ui().click(button("Lines"));
 });
 
 test("adds a picture from the page", async () => {
@@ -126,7 +112,7 @@ test("goes from a reference back to its place", async () => {
   await ui().click(button("Close web browser"));
   await expect.poll(() => ui().count({ css: ".tiddly-browser" })).toBe(0);
   await captureScreen("browser-07-closed", ["The page is gone and the note is whole."], 1);
-  await ui().click({ css: 'main a[href*="lines=2"]' });
+  await ui().click({ css: 'main a[href*="text=Otters"]' });
   await expect.poll(() => ui().count({ css: ".tiddly-browser" })).toBe(1);
   await captureScreen("browser-08-reference", ["The page is back, with the quote in orange."], 1);
 });

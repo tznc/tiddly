@@ -2,8 +2,8 @@
 import { pageUrl, type Quote } from "./page-ref";
 import type { Place } from "./page-text";
 
-/** `lines` shows line numbers; `pick` takes the next image or link; `clip` draws a box. */
-export type PageMode = "read" | "lines" | "pick" | "clip";
+/** `pick` takes the next image or link; `clip` draws a box. */
+export type PageMode = "read" | "pick" | "clip";
 
 export type Asset = { src: string; name: string; kind: "image" | "media" | "link" };
 /** In the page's CSS pixels, from the top left of what is on screen. */
@@ -33,13 +33,7 @@ const isQuote = (value: unknown): value is Quote =>
   value.start !== "" &&
   [value.end, value.prefix, value.suffix].every(isOptionalText);
 
-const isPlace = (value: unknown): value is Place =>
-  isObject(value) &&
-  isText(value.text) &&
-  isQuote(value.quote) &&
-  Array.isArray(value.lines) &&
-  value.lines.length === 2 &&
-  value.lines.every((line) => Number.isSafeInteger(line) && line > 0);
+const isPlace = (value: unknown): value is Place => isObject(value) && isText(value.text) && isQuote(value.quote);
 
 const isAsset = (value: unknown): value is Asset =>
   isObject(value) &&

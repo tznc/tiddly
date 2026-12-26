@@ -3,7 +3,7 @@ import { parsePageMessage } from "./messages";
 
 const page = "https://example.com/a";
 const parse = (message: object, at = page) => parsePageMessage(JSON.stringify(message), at);
-const place = { text: "a b", quote: { start: "a b" }, lines: [1, 2] };
+const place = { text: "a b", quote: { start: "a b" } };
 
 describe("messages from a page", () => {
   it("passes what the page script sends", () => {
@@ -24,7 +24,7 @@ describe("messages from a page", () => {
     expect(parsePageMessage("null", page)).toBeNull();
     expect(parse({ type: "run", url: page })).toBeNull();
     expect(parse({ type: "selection", url: page, place: { text: 1 } })).toBeNull();
-    expect(parse({ type: "selection", url: page, place: { ...place, lines: ["1", 2] } })).toBeNull();
+    expect(parse({ type: "selection", url: page, place: { ...place, quote: { start: "" } } })).toBeNull();
     expect(parse({ type: "asset", url: page, asset: { src: "javascript:x", name: "", kind: "image" } })).toBeNull();
     expect(parse({ type: "clip", url: page, rect: { x: 0, y: 0, width: 1e9 }, place: null })).toBeNull();
   });

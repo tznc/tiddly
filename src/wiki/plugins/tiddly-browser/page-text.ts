@@ -1,4 +1,4 @@
-/** The text of a page as numbered lines, and the way from a selection to a reference and back. */
+/** The text of a page, one line per block, and the way from a selection to a reference and back. */
 import type { PageRef, Quote } from "./page-ref";
 
 /** Marks our own elements on a page. */
@@ -22,9 +22,6 @@ export type PageIndex = {
   range: (start: number, end: number) => Range;
   /** The offset of the first character at or after a point, or `text.length`. */
   offsetOf: (node: Node, offset: number) => number;
-  /** Start and end of a line in `text`, from 1. */
-  line: (number: number) => [number, number] | null;
-  lineAt: (offset: number) => number;
 };
 
 const isHidden = (element: Element): boolean =>
@@ -52,8 +49,11 @@ export const indexPage = (root: Element): PageIndex => {
   };
 
   const walk = (element: Element, isCode: boolean) => {
+    // Something inside an invisible element can be visible, so only its own text is left out.
+    const isVisible = getComputedStyle(element).visibility === "visible";
     for (const child of element.childNodes) {
       if (child.nodeType === Node.TEXT_NODE) {
+        if (!isVisible) continue;
         const data = (child as Text).data;
         const node = nodes.push(child as Text) - 1;
         for (let i = 0; i < data.length; i++) {
@@ -73,25 +73,8 @@ export const indexPage = (root: Element): PageIndex => {
   };
   walk(root, false);
 
-  const starts = [0];
-  for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) starts.push(i + 1);
-  const lineAt = (offset: number): number => {
-    let [low, high] = [0, starts.length - 1];
-    while (low < high) {
-      const middle = Math.ceil((low + high) / 2);
-      if (starts[middle] <= offset) low = middle;
-      else high = middle - 1;
-    }
-    return low + 1;
-  };
-
   return {
     text,
-    lineAt,
-    line: (number) =>
-      text && number >= 1 && number <= starts.length
-        ? [starts[number - 1], number < starts.length ? starts[number] - 1 : text.length]
-        : null,
     range: (start, end) => {
       const range = doc.createRange();
       range.setStart(nodes[nodeOf[start]], offsetIn[start]);
@@ -115,39 +98,40 @@ export const indexPage = (root: Element): PageIndex => {
 
 const flat = (text: string): string => text.replace(/\n/g, " ");
 
-/** Of equal passages, the one nearest to `line`. */
-const findQuote = (index: PageIndex, { start, end, prefix, suffix }: Quote, line = 1): [number, number] | null => {
+const findQuote = (index: PageIndex, { start, end, prefix, suffix }: Quote): [number, number] | null => {
   const text = flat(index.text);
-  const distance = (offset: number) => Math.abs(index.lineAt(offset) - line);
-  let best: [number, number] | null = null;
   for (let from = text.indexOf(start); from >= 0; from = text.indexOf(start, from + 1)) {
     if (prefix && !text.slice(0, from).trimEnd().endsWith(prefix)) continue;
     let to = from + start.length;
     if (end) {
       const last = text.indexOf(end, to);
-      if (last < 0) break;
+      if (last < 0) return null;
       to = last + end.length;
     }
-    if (
-      suffix &&
-      !text
-        .slice(to, to + suffix.length + 1)
-        .trimStart()
-        .startsWith(suffix)
-    )
-      continue;
-    if (best && distance(from) >= distance(best[0])) break;
-    best = [from, to];
+    if (!suffix || text.slice(to).trimStart().startsWith(suffix)) return [from, to];
   }
-  return best;
+  return null;
 };
 
-/** Where a reference points on this page: its text, or its lines when the text is gone. */
-export const locate = (index: PageIndex, { quote, lines }: Omit<PageRef, "url"> & { url?: string }): Range | null => {
-  const found = quote && findQuote(index, quote, lines?.[0]);
-  if (found) return index.range(...found);
-  const [first, last] = [lines && index.line(lines[0]), lines && index.line(lines[1])];
-  return first && last ? index.range(first[0], last[1]) : null;
+/** Where a reference points on this page. */
+export const locate = (index: PageIndex, { quote }: Pick<PageRef, "quote">): Range | null => {
+  const found = quote && findQuote(index, quote);
+  return found ? index.range(...found) : null;
+};
+
+/** The start and end of the line that holds a character. */
+const lineAround = (text: string, offset: number): [number, number] => {
+  const end = text.indexOf("\n", offset);
+  return [text.lastIndexOf("\n", offset) + 1, end < 0 ? text.length : end];
+};
+
+/** The word that holds a character, or that character. Browsers do not follow a link to a part of a word. */
+const wordAround = (text: string, offset: number): [number, number] => {
+  const [lineStart, lineEnd] = lineAround(text, offset);
+  const words = new Intl.Segmenter(undefined, { granularity: "word" }).segment(text.slice(lineStart, lineEnd));
+  const word = words.containing(offset - lineStart);
+  if (!word?.isWordLike) return [offset, offset + 1];
+  return [lineStart + word.index, lineStart + word.index + word.segment.length];
 };
 
 /** The first words of a line, up to `max` characters. A longer word is cut. */
@@ -162,7 +146,7 @@ const tail = (text: string, max: number): string => {
   return cut >= 0 ? text.slice(cut + 1) : text.slice(-max);
 };
 
-export type Place = { text: string; quote: Quote; lines: [number, number] };
+export type Place = { text: string; quote: Quote };
 
 export const describeRange = (index: PageIndex, range: Range): Place | null => {
   let start = index.offsetOf(range.startContainer, range.startOffset);
@@ -170,6 +154,8 @@ export const describeRange = (index: PageIndex, range: Range): Place | null => {
   while (start < end && /\s/.test(index.text[start])) start++;
   while (end > start && /\s/.test(index.text[end - 1])) end--;
   if (start >= end) return null;
+  [start] = wordAround(index.text, start);
+  [, end] = wordAround(index.text, end - 1);
   const text = index.text.slice(start, end);
   const parts = text.split("\n");
   const quote: Quote = { start: parts[0] };
@@ -177,15 +163,15 @@ export const describeRange = (index: PageIndex, range: Range): Place | null => {
     quote.start = head(parts[0], PART);
     quote.end = tail(parts[parts.length - 1], PART);
   }
-  const lines: [number, number] = [index.lineAt(start), index.lineAt(end - 1)];
   const found = findQuote(index, quote);
   if (found?.[0] !== start || found[1] !== end) {
-    const [lineStart] = index.line(lines[0]) as [number, number];
-    const [, lineEnd] = index.line(lines[1]) as [number, number];
-    const prefix = tail(index.text.slice(lineStart, start).trim(), CONTEXT);
-    const suffix = head(index.text.slice(end, lineEnd).trim(), CONTEXT);
+    // A passage that fills its line is told apart by the line before and the line after.
+    const before = index.text.slice(0, start).trimEnd();
+    const after = index.text.slice(end).trimStart();
+    const prefix = tail(before.slice(before.lastIndexOf("\n") + 1), CONTEXT);
+    const suffix = head(after.split("\n", 1)[0], CONTEXT);
     if (prefix) quote.prefix = prefix;
     if (suffix) quote.suffix = suffix;
   }
-  return { text, quote, lines };
+  return { text, quote };
 };

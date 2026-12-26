@@ -47,6 +47,7 @@ export const notesToOffer = (url: string): string[] => {
 
 const noteTitle = (pageTitle: string): string =>
   pageTitle
+    .replace(/\s+\|\s+/g, " - ")
     .replace(/[[\]{}|<>]/g, " ")
     .replace(/\s+/g, " ")
     .trim()

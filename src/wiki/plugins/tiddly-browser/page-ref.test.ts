@@ -8,19 +8,19 @@ describe("page references", () => {
     expect(buildRef({ url: URL_, quote: { start: "a cat, a dog", end: "the end" } })).toBe(
       `${URL_}#:~:text=a%20cat%2C%20a%20dog,the%20end`,
     );
-    expect(buildRef({ url: URL_, quote: { prefix: "no", start: "x-y", suffix: "go" }, lines: [3, 5] })).toBe(
-      `${URL_}#:~:text=no-,x%2Dy,-go&lines=3-5`,
+    expect(buildRef({ url: URL_, quote: { prefix: "no", start: "x-y", suffix: "go" } })).toBe(
+      `${URL_}#:~:text=no-,x%2Dy,-go`,
     );
   });
 
   it("keeps the page's own anchor and drops an earlier reference", () => {
-    expect(buildRef({ url: `${URL_}#intro:~:text=old`, lines: [2, 2] })).toBe(`${URL_}#intro:~:lines=2`);
+    expect(buildRef({ url: `${URL_}#intro:~:text=old`, quote: { start: "new" } })).toBe(`${URL_}#intro:~:text=new`);
   });
 
   it.each<PageRef>([
     { url: URL_, quote: { start: "100% [sure] | (yes) & 'ok', really-" } },
-    { url: URL_, quote: { prefix: "a, b", start: "c-", end: "-d", suffix: "e&f" }, lines: [1, 9] },
-    { url: `${URL_}#part`, lines: [4, 4] },
+    { url: URL_, quote: { prefix: "a, b", start: "c-", end: "-d", suffix: "e&f" } },
+    { url: `${URL_}#part`, quote: { start: "a" } },
     { url: URL_, asset: "https://cdn.example.com/i(1).png?x=[1]&y=2" },
   ])("reads back what it wrote: %j", (ref) => {
     expect(parseRef(buildRef(ref))).toEqual(ref);
@@ -41,7 +41,6 @@ describe("page references", () => {
     expect(parseRef("javascript:alert(1)#:~:text=x")).toBeNull();
     expect(parseRef("not a url#:~:text=x")).toBeNull();
     expect(parseRef(`${URL_}#:~:text=%E0%A4%A`)).toEqual({ url: URL_ });
-    expect(parseRef(`${URL_}#:~:lines=9-2`)).toEqual({ url: URL_ });
   });
 
   it("compares pages without their anchors", () => {

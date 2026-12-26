@@ -38,10 +38,15 @@ describe("indexPage", () => {
     expect(page(`<p>a</p><script>x</script><style>y</style><div data-tiddly-browser>z</div>`).text).toBe("a");
   });
 
+  it("leaves out text that is there but not shown, such as a closed menu", () => {
+    const menu = `<nav style="visibility:hidden">menu <b style="visibility:visible">open</b></nav>`;
+    expect(page(`${menu}<p>a</p>`).text).toBe("open\na");
+  });
+
   it("is empty for an empty page", () => {
     const index = page("");
     expect(index.text).toBe("");
-    expect(locate(index, { url: "https://e.com", lines: [1, 1] })).toBeNull();
+    expect(locate(index, { quote: { start: "a" } })).toBeNull();
   });
 });
 
@@ -49,14 +54,14 @@ describe("a selection becomes a reference and back", () => {
   const roundTrip = (index: ReturnType<typeof indexPage>, range: Range) => {
     const place = describeRange(index, range);
     if (!place) throw new Error("no place");
-    const ref = parseRef(buildRef({ url: "https://e.com/", quote: place.quote, lines: place.lines }));
+    const ref = parseRef(buildRef({ url: "https://e.com/", quote: place.quote }));
     return { place, found: locate(index, ref!)?.toString() };
   };
 
   it("across inline markup", () => {
     const index = page("<p>One <b>bold</b> word</p><p>two</p>");
     const { place, found } = roundTrip(index, at(index, "bold word"));
-    expect(place).toEqual({ text: "bold word", quote: { start: "bold word" }, lines: [1, 1] });
+    expect(place).toEqual({ text: "bold word", quote: { start: "bold word" } });
     expect(found).toBe("bold word");
   });
 
@@ -64,17 +69,26 @@ describe("a selection becomes a reference and back", () => {
     const index = page("<p>the red fox ran</p><p>the blue fox sat</p>");
     const range = at(index, "fox", 1);
     const { place } = roundTrip(index, range);
-    expect(place.lines).toEqual([2, 2]);
     expect(place.quote.prefix).toBe("the blue");
-    const found = locate(index, { url: "", quote: place.quote });
+    const found = locate(index, { quote: place.quote });
     expect(found?.startContainer).toBe(range.startContainer);
   });
 
-  it("tells equal lines apart by their number", () => {
-    const index = page("<p>Yes</p><p>No</p><p>Yes</p>");
+  it("tells equal lines apart by the lines around them", () => {
+    const index = page("<p>First</p><p>Yes</p><p>Second</p><p>Yes</p>");
     const range = at(index, "Yes", 1);
-    const { quote, lines } = describeRange(index, range)!;
-    expect(locate(index, { quote, lines })?.startContainer).toBe(range.startContainer);
+    const { place } = roundTrip(index, range);
+    expect(place.quote).toEqual({ prefix: "Second", start: "Yes" });
+    expect(locate(index, { quote: place.quote })?.startContainer).toBe(range.startContainer);
+  });
+
+  it("takes whole words, since browsers do not follow a link to a part of one", () => {
+    const index = page("<p>I'm on GitHub. I lead observability.</p>");
+    expect(roundTrip(index, at(index, "'m on GitHub. I lead observab"))).toMatchObject({
+      place: { text: "I'm on GitHub. I lead observability" },
+      found: "I'm on GitHub. I lead observability",
+    });
+    expect(describeRange(index, at(index, "GitHub"))?.text).toBe("GitHub");
   });
 
   it("names a long passage by its first and last words", () => {
@@ -84,31 +98,22 @@ describe("a selection becomes a reference and back", () => {
     range.setStart(document.querySelectorAll("p")[1].firstChild!, 0);
     range.setEnd(document.querySelectorAll("p")[2].firstChild!, 12);
     const { place, found } = roundTrip(index, range);
-    expect(place.lines).toEqual([2, 3]);
     expect(place.quote.start.length).toBeLessThanOrEqual(60);
     expect(place.quote.end).toBe("closing line");
     expect(found).toBe(`${long}closing line`);
   });
 
-  it("follows the text when the page got new lines above it", () => {
-    const before = page("<p>first</p><p>the quote</p>");
-    const { quote, lines } = describeRange(before, at(before, "the quote"))!;
-    const after = page("<p>new</p><p>new too</p><p>first</p><p>the quote</p>");
-    expect(locate(after, { url: "", quote, lines })?.toString()).toBe("the quote");
-  });
-
-  it("falls back to the lines when the text is gone, and to nothing when they are too", () => {
+  it("finds nothing when the text is gone", () => {
     const index = page("<p>a</p><p>b</p>");
-    expect(locate(index, { url: "", quote: { start: "gone" }, lines: [2, 2] })?.toString()).toBe("b");
-    expect(locate(index, { url: "", quote: { start: "gone" }, lines: [8, 9] })).toBeNull();
-    expect(locate(index, { url: "", quote: { start: "gone" } })).toBeNull();
+    expect(locate(index, { quote: { start: "gone" } })).toBeNull();
+    expect(locate(index, {})).toBeNull();
   });
 
   it("takes a selection that starts and ends in elements, not in text", () => {
     const index = page("<div><p>a b</p><p>c d</p></div><p>e</p>");
     const range = document.createRange();
     range.selectNodeContents(document.querySelector("div")!);
-    expect(describeRange(index, range)).toMatchObject({ text: "a b\nc d", lines: [1, 2] });
+    expect(describeRange(index, range)).toMatchObject({ text: "a b\nc d" });
   });
 
   it("ignores a selection without text", () => {

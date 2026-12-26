@@ -27,18 +27,13 @@ const escapeLine = (format: Format, line: string): string => {
 
 const cleanLabel = (text: string): string =>
   text
+    .replace(/\s+\|\s+/g, " - ")
     .replace(/[[\]{}<>|`*_~\\\s]+/g, " ")
     .trim()
     .slice(0, 120) || "Web page";
 
-const labelOf = (title: string, ref: string): string => {
-  const { lines } = parseRef(ref) ?? {};
-  if (!lines) return cleanLabel(title);
-  return `${cleanLabel(title)}, ${lines[0] === lines[1] ? `line ${lines[0]}` : `lines ${lines[0]}–${lines[1]}`}`;
-};
-
 const link = (format: Format, title: string, ref: string): string => {
-  const label = labelOf(title, ref);
+  const label = cleanLabel(title);
   if (format === "org") return `[[${ref}][${label}]]`;
   return format === "markdown" ? `[${label}](${ref})` : `[ext[${label}|${ref}]]`;
 };

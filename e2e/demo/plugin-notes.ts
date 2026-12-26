@@ -114,14 +114,14 @@ export const WEB_PAGE = {
   </style><h1>How Anarres got its words</h1>
   <p>Pravic was made in a hurry, by people on a ship. ${SENTENCE}</p>
   <p>A child on Anarres says “the mother”, not “my mother”.</p>`,
-  ref: `http://moon-almanac.example/anarres#:~:text=${encodeURIComponent(SENTENCE)}&lines=2`,
+  ref: `http://moon-almanac.example/anarres#:~:text=${encodeURIComponent(SENTENCE)}`,
 };
 
 export const PLUGIN_NOTES: Fields[] = [
   {
     title: "Words without owners",
     tags: "books",
-    text: `<<<\n${SENTENCE}\n\n[ext[How Anarres got its words, line 2|${WEB_PAGE.ref}]]\n<<<\n`,
+    text: `<<<\n${SENTENCE}\n\n[ext[How Anarres got its words|${WEB_PAGE.ref}]]\n<<<\n`,
   },
   {
     title: "Le Guin's worlds",

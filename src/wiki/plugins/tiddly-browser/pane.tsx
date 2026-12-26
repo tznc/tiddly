@@ -5,7 +5,6 @@ import {
   ExternalLinkIcon,
   ImageIcon,
   LinkIcon,
-  ListOrderedIcon,
   QuoteIcon,
   RotateCwIcon,
   XIcon,
@@ -31,7 +30,6 @@ const NEW_NOTE = "";
 
 const HINTS: Record<PageMode, string> = {
   read: "Select text on the page to quote it.",
-  lines: "Select a line number, then another one for a range.",
   pick: "Select an image or a link on the page.",
   clip: "Drag a box over the part of the page to clip.",
 };
@@ -78,6 +76,8 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
   const send = useCallback((message: ToPage) => void bridge?.browser_send(message).catch(() => {}), [bridge]);
   const choose = (next: PageMode) => {
     setMode(next);
+    setAsset(null);
+    setStatus("");
     send({ type: "mode", mode: next });
   };
 
@@ -104,6 +104,7 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
   const onPage = async (message: FromPage) => {
     if (message.type === "ready") {
       setUrl(message.url);
+      setStatus("");
       setSelection(null);
       setMode("read");
       send({ type: "marks", refs: notesCiting(message.url).flatMap(({ refs }) => refs) });
@@ -124,8 +125,8 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
       try {
         const picture = await bridge.browser_snapshot().finally(() => choose("read"));
         const png = await cropPng(picture, message.rect);
-        const { quote, lines } = message.place ?? {};
-        added("Clip", addClip(note, pageName, png, buildRef({ url: message.url, quote, lines })));
+        const ref = buildRef({ url: message.url, quote: message.place?.quote });
+        added("Clip", addClip(note, pageName, png, ref));
       } catch (reason) {
         setStatus(`Could not clip the page: ${String(reason)}`);
       }
@@ -159,7 +160,7 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
   const marks = JSON.stringify(notesCiting(url).flatMap(({ refs }) => refs));
   useEffect(() => send({ type: "marks", refs: JSON.parse(marks) }), [send, marks, wikiVersion]);
 
-  const quoteRef = () => buildRef({ url, quote: selection?.quote, lines: selection?.lines });
+  const quoteRef = () => buildRef({ url, quote: selection?.quote });
   const addQuote = () =>
     added(
       "Quote",
@@ -289,7 +290,6 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
           </div>
         )}
         <div className="flex flex-wrap items-center gap-1">
-          {tool("lines", "Lines", <ListOrderedIcon aria-hidden />)}
           {tool("pick", "Image or link", <ImageIcon aria-hidden />)}
           {tool("clip", "Clip", <CropIcon aria-hidden />)}
           <NativeSelect

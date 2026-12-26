@@ -23,7 +23,7 @@ beforeAll(async () => {
   tw.wiki.addTiddler({ title, text: file.slice(file.indexOf("\n\n") + 2).trim() });
 });
 
-const REF = "https://example.com/a#:~:text=a%20b&lines=3-4";
+const REF = "https://example.com/a#:~:text=a%20b";
 const render = (text: string, type: string) =>
   new JSDOM(tw.wiki.renderText("text/html", type, text)).window.document.body;
 
@@ -45,7 +45,7 @@ describe.each(["text/vnd.tiddlywiki", "text/x-markdown"])("in a %s note", (type)
     const quote = box.querySelector("blockquote")!;
     const link = quote.querySelector("a")!;
     expect(link.getAttribute("href")).toBe(REF);
-    expect(link.textContent).toBe("Page, lines 3–4");
+    expect(link.textContent).toBe("Page");
     link.remove();
     expect(quote.textContent?.trim().replace(/\s+/g, " ")).toBe(text);
     expect(quote.querySelector("button,script,img,ul,ol,h1,table,code,strong,em,a")).toBeNull();
@@ -65,6 +65,11 @@ describe.each(["text/vnd.tiddlywiki", "text/x-markdown"])("in a %s note", (type)
     expect(box.querySelector("a")?.getAttribute("href")).toBe(REF);
   });
 
+  it("keeps the parts of a page title apart", () => {
+    const box = render(linkMarkup(type, "Home | Tze Yiing", REF), type);
+    expect(box.querySelector("a")?.textContent).toBe("Home - Tze Yiing");
+  });
+
   it("shows a picture from the page with a link to it", () => {
     const box = render(imageMarkup(type, "https://e.com/i(1).png", "Cat", "Page", REF), type);
     expect(box.querySelector("img")?.getAttribute("src")).toBe("https://e.com/i%281%29.png");
@@ -72,8 +77,8 @@ describe.each(["text/vnd.tiddlywiki", "text/x-markdown"])("in a %s note", (type)
   });
 
   it("finds its references again", () => {
-    const text = `${quoteMarkup(type, "a", "P", REF)}\n${linkMarkup(type, "Q", "https://other.test/#:~:lines=1")}`;
-    expect(findRefs(text)).toEqual([REF, "https://other.test/#:~:lines=1"]);
+    const text = `${quoteMarkup(type, "a", "P", REF)}\n${linkMarkup(type, "Q", "https://other.test/#:~:text=c")}`;
+    expect(findRefs(text)).toEqual([REF, "https://other.test/#:~:text=c"]);
   });
 });
 
@@ -81,7 +86,7 @@ describe.each(["text/vnd.tiddlywiki", "text/x-markdown"])("in a %s note", (type)
 describe("in other formats", () => {
   it("writes Org quotes and links", () => {
     expect(quoteMarkup("text/x-org", "* a\n[[b]]", "Page", REF)).toBe(
-      `#+begin_quote\n\u200b* a\n\n[\u200b[b]]\n\n[[${REF}][Page, lines 3–4]]\n#+end_quote`,
+      `#+begin_quote\n\u200b* a\n\n[\u200b[b]]\n\n[[${REF}][Page]]\n#+end_quote`,
     );
     expect(findRefs(`[[${REF}][Page]]`)).toEqual([REF]);
   });

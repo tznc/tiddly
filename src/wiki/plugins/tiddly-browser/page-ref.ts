@@ -1,7 +1,7 @@
 /**
  * Links from a note to a place on a web page. They are ordinary URLs with a fragment directive:
- * `text=` is the standard one, so any browser scrolls to the quote. `lines=` and `asset=` are ours,
- * and browsers skip directives they do not know.
+ * `text=` is the standard one, so any browser scrolls to the quote. `asset=` is ours, and
+ * browsers skip directives they do not know.
  */
 
 /** The quoted text, or its first and last words. `prefix` and `suffix` tell equal passages apart. */
@@ -11,8 +11,6 @@ export type PageRef = {
   /** The page, with its own anchor if it has one. */
   url: string;
   quote?: Quote;
-  /** First and last line, from 1. */
-  lines?: [number, number];
   /** Address of an image or a file on the page. */
   asset?: string;
 };
@@ -50,7 +48,7 @@ export const pageUrl = (href: string): string => {
   return url.href;
 };
 
-export const buildRef = ({ url, quote, lines, asset }: PageRef): string => {
+export const buildRef = ({ url, quote, asset }: PageRef): string => {
   const directives: string[] = [];
   if (quote) {
     const { prefix, start, end, suffix } = quote;
@@ -62,7 +60,6 @@ export const buildRef = ({ url, quote, lines, asset }: PageRef): string => {
     ];
     directives.push(`text=${parts.join(",")}`);
   }
-  if (lines) directives.push(`lines=${lines[0] === lines[1] ? lines[0] : lines.join("-")}`);
   if (asset) directives.push(`asset=${encode(asset)}`);
   const base = withoutDirective(url).replace(/[[\]()|<>"\s]/g, (char) =>
     /[()]/.test(char) ? encode(char) : encodeURIComponent(char),
@@ -80,13 +77,6 @@ const parseQuote = (value: string): Quote | undefined => {
   return { start, ...(end && { end }), ...(prefix && { prefix }), ...(suffix && { suffix }) };
 };
 
-const parseLines = (value: string): [number, number] | undefined => {
-  const match = /^(\d{1,7})(?:-(\d{1,7}))?$/.exec(value);
-  if (!match) return undefined;
-  const [from, to] = [Number(match[1]), Number(match[2] ?? match[1])];
-  return from >= 1 && to >= from ? [from, to] : undefined;
-};
-
 /** The place a link names, or null for a link that names none. */
 export const parseRef = (href: string): PageRef | null => {
   const at = href.indexOf(DIRECTIVE);
@@ -94,15 +84,13 @@ export const parseRef = (href: string): PageRef | null => {
   const directives = href
     .slice(at + DIRECTIVE.length)
     .split("&")
-    .map((part) => /^(text|lines|asset)=(.*)$/s.exec(part));
+    .map((part) => /^(text|asset)=(.*)$/s.exec(part));
   const value = (name: string) => directives.find((part) => part?.[1] === name)?.[2] ?? "";
   const quote = parseQuote(value("text"));
-  const lines = parseLines(value("lines"));
   const asset = decode(value("asset"));
   return {
     url: withoutDirective(href),
     ...(quote && { quote }),
-    ...(lines && { lines }),
     ...(asset && { asset }),
   };
 };

@@ -18,10 +18,9 @@ Web pages open in the desktop, iOS and Android apps. On tiddly.app, a website ca
 
 Enter an address. Then select what to add:
 
-- **Quote or link**: select text on the page, then **Quote** or **Link**.
-- **Lines**: select **Lines** to number the lines of the page. Select a number, then Shift-select another one for a range. On a touch screen, tap the second number.
-- **Images and other files**: select **Image or link**, then select an image, audio, video or link on the page.
-- **Clip**: select **Clip**, then drag a box over the page. Tiddly saves the picture as an image tiddler.
+- **Quote or link**: select text on the page, then **Quote** or **Link**. Tiddly takes whole words.
+- **Images and other files**: select **Image or link**, then select an image, audio, video or link on the page. **Add image** shows the image in your note from its web address. **Link** adds a link to its place on the page.
+- **Clip**: select **Clip**, then drag a box over the page. Tiddly saves the picture as an image tiddler, so you keep it if the page changes.
 
 The list beside the buttons sets the note that Tiddly adds to. It starts with a note about this page, or the first open note. **New note** starts one with the name of the page.
 
@@ -34,16 +33,15 @@ On a phone, **Page** and **Note** change between the page and your note. On an u
 A reference is a usual web address with the place at its end. Other browsers open the page too, and most also show the text.
 
 ```text
-https://example.com/page#:~:text=first%20words,last%20words&lines=12-14
+https://example.com/page#:~:text=first%20words,last%20words
 ```
 
 | Part | Place on the page |
 | --- | --- |
 | `text=` | A text range, as in the [text fragment](https://developer.mozilla.org/en-US/docs/Web/URI/Reference/Fragment/Text_fragments) format of web browsers |
-| `lines=` | A line, or a range of lines. A line is one paragraph, heading, list item, table row or line of code |
 | `asset=` | The address of an image, audio, video or linked file |
 
-Select a reference in a note to open the page at that place. Tiddly looks for the text first. If the text is gone, it uses the lines.
+Select a reference in a note to open the page at that place. If the text is no longer there, Tiddly tells you.
 
 A clip keeps its reference in the `web-source` field of the image tiddler.
 

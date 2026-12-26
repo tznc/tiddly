@@ -14,8 +14,8 @@ import type { BrowserBridge } from "./use-native-view";
 vi.mock("./crop", () => ({ cropPng: vi.fn(async (png: string) => `${png}-cut`) }));
 
 const PAGE = "https://example.com/a";
-const PLACE = { text: "two words", quote: { start: "two words" }, lines: [3, 3] as [number, number] };
-const REF = buildRef({ url: PAGE, quote: PLACE.quote, lines: PLACE.lines });
+const PLACE = { text: "two words", quote: { start: "two words" } };
+const REF = buildRef({ url: PAGE, quote: PLACE.quote });
 
 let store: Map<string, FakeTiddler>;
 let emit: (event: BrowserEvent) => void;
@@ -126,7 +126,7 @@ describe("notes", () => {
     openPage();
     say({ type: "selection", place: PLACE });
     await userEvent.click(button("Quote"));
-    expect(textOf("A page")).toBe(`<<<\ntwo words\n\n[ext[A page, line 3|${REF}]]\n<<<\n`);
+    expect(textOf("A page")).toBe(`<<<\ntwo words\n\n[ext[A page|${REF}]]\n<<<\n`);
     expect(onOpenNote).toHaveBeenCalledWith("A page");
     expect(bridge.browser_send).toHaveBeenLastCalledWith({ type: "marks", refs: [REF] });
     expect(screen.getByRole("combobox", { name: "Add to note" })).toHaveProperty("value", "A page");
@@ -141,7 +141,7 @@ describe("notes", () => {
     openPage();
     say({ type: "selection", place: PLACE });
     await userEvent.click(button("Link"));
-    expect(textOf("Draft")).toBe(`new words\n\n[A page, line 3](${REF})\n`);
+    expect(textOf("Draft")).toBe(`new words\n\n[A page](${REF})\n`);
     expect(textOf("Mine")).toBe("old");
     expect(store.get("Draft")?.fields.tags).toBe("x");
     expect(onOpenNote).not.toHaveBeenCalled();
@@ -157,7 +157,7 @@ describe("notes", () => {
     expect(textOf("A page")).toContain("asset=https%3A%2F%2Fcdn.test%2Fcat.png");
   });
 
-  it("saves a clip as an image that links back to its lines", async () => {
+  it("saves a clip as an image that links back to its place", async () => {
     openPage();
     const rect = { x: 0, y: 0, width: 50, height: 40, viewWidth: 300 };
     say({ type: "clip", rect, place: PLACE });
@@ -168,6 +168,25 @@ describe("notes", () => {
     const restored = calls.invocationCallOrder[calls.calls.findIndex(isRead)] ?? 0;
     expect(restored).toBeGreaterThan(bridge.browser_snapshot.mock.invocationCallOrder[0]!);
     expect(fields).toMatchObject({ type: "image/png", text: "shot-cut", "web-source": REF });
+  });
+
+  it("offers only what was picked last, and says how to use the tool that is on", async () => {
+    openPage();
+    say({ type: "selection", place: PLACE });
+    await userEvent.click(button("Quote"));
+    say({ type: "asset", asset: { src: "https://cdn.test/cat.png", name: "Cat", kind: "image" } });
+    await userEvent.click(button("Clip"));
+    expect(screen.queryByRole("button", { name: "Add image" })).toBeNull();
+    expect(screen.getByRole("status").textContent).toContain("Drag a box");
+  });
+
+  it("does not carry what it said over to the next page", async () => {
+    openPage();
+    say({ type: "selection", place: PLACE });
+    await userEvent.click(button("Quote"));
+    expect(screen.getByRole("status").textContent).toContain("Quote added");
+    say({ type: "ready", url: "https://example.com/b" });
+    expect(screen.getByRole("status").textContent).toContain("Select text");
   });
 
   it("ignores messages from another site than the page they name", () => {

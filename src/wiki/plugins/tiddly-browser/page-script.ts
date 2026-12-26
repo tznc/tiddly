@@ -21,12 +21,7 @@ const MARK_CSS = `::highlight(${MARK}){background:#fde047;color:#1c1917}::highli
 const LAYER_CSS = `
   :host{all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none}
   .clip{position:absolute;inset:0;pointer-events:auto;touch-action:none;cursor:crosshair;background:rgb(0 0 0/.12)}
-  .box{position:absolute;border:2px solid #ea580c;background:rgb(251 146 60/.15);box-sizing:border-box}
-  button{all:unset;position:absolute;pointer-events:auto;cursor:pointer;
-    box-sizing:border-box;min-width:28px;padding:1px 5px;border-radius:4px;background:#1c1917;color:#fafaf9;
-    font:11px/16px ui-monospace,monospace;text-align:right;opacity:.75}
-  button:hover,button:focus-visible{opacity:1;background:#ea580c}
-  @media (pointer:coarse){button{min-width:36px;padding:7px 6px}}`;
+  .box{position:absolute;border:2px solid #ea580c;background:rgb(251 146 60/.15);box-sizing:border-box}`;
 
 const debounce = (run: () => void, ms: number) => {
   let timer = 0;
@@ -40,7 +35,6 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
   let mode: PageMode = "read";
   let refs: string[] = [];
   let index: PageIndex | null = null;
-  let anchorLine = 0;
   let finding = 0;
   let sentUrl = "";
   let layer: ShadowRoot | null = null;
@@ -107,7 +101,7 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
     const ref = parseRef(href);
     clearTimeout(finding);
     highlight(FOUND, []);
-    if (!ref || !(ref.quote || ref.lines || ref.asset)) return;
+    if (!ref || !(ref.quote || ref.asset)) return;
     let tries = 0;
     const look = () => {
       index = null;
@@ -125,48 +119,28 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
   const selected = (): Place | null => {
     const selection = document.getSelection();
     if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
+    // A menu that opened since changes what the page shows, without a change to its elements.
+    index = null;
     return describeRange(page(), selection.getRangeAt(0));
   };
 
-  const selectLines = (from: number, to: number) => {
-    const [first, last] = [page().line(Math.min(from, to)), page().line(Math.max(from, to))];
-    if (!first || !last) return;
-    const selection = document.getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(page().range(first[0], last[1]));
-  };
-
-  const linesIn = (top: number, bottom: number) => {
-    const found: { number: number; box: DOMRect }[] = [];
-    for (let number = 1; ; number++) {
-      const line = page().line(number);
-      if (!line) return found;
-      if (line[0] === line[1]) continue;
-      const box = page()
-        .range(line[0], line[0] + 1)
-        .getBoundingClientRect();
-      if (box.height > 0 && box.bottom > top && box.top < bottom) found.push({ number, box });
+  /** The text whose lines start in a box on the screen. */
+  const placeIn = ({ x, y, width, height }: { x: number; y: number; width: number; height: number }): Place | null => {
+    index = null;
+    const { text, range } = page();
+    let [first, last] = [-1, -1];
+    let start = 0;
+    for (const line of text.split("\n")) {
+      if (line) {
+        const box = range(start, start + 1).getBoundingClientRect();
+        if (box.height > 0 && box.top >= y - 1 && box.top < y + height && box.left < x + width) {
+          if (first < 0) first = start;
+          last = start + line.length;
+        }
+      }
+      start += line.length + 1;
     }
-  };
-
-  const drawLines = () => {
-    if (mode !== "lines") return;
-    const buttons = linesIn(0, innerHeight).map(({ number, box }) => {
-      const button = document.createElement("button");
-      button.textContent = String(number);
-      button.setAttribute("aria-label", `Line ${number}`);
-      button.style.top = `${box.top}px`;
-      button.style.left = `${Math.max(2, box.left - 44)}px`;
-      // Keeps the selection until the click replaces it.
-      button.addEventListener("pointerdown", (event) => event.preventDefault());
-      button.addEventListener("click", (event) => {
-        const extends_ = anchorLine > 0 && (event.shiftKey || (event as PointerEvent).pointerType === "touch");
-        if (!extends_ || number === anchorLine) anchorLine = number;
-        selectLines(anchorLine, number);
-      });
-      return button;
-    });
-    layerRoot().replaceChildren(...buttons);
+    return first < 0 ? null : describeRange(page(), range(first, last));
   };
 
   const startClip = () => {
@@ -205,11 +179,7 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
       box.remove();
       if (rect.width < MIN_CLIP || rect.height < MIN_CLIP) return;
       setMode("read");
-      const lines = linesIn(rect.y, rect.y + rect.height).filter(
-        ({ box: at }) => at.left < rect.x + rect.width && at.top >= rect.y - 1,
-      );
-      const [first, last] = [lines[0], lines[lines.length - 1]].map((line) => line && page().line(line.number));
-      const place = first && last ? describeRange(page(), page().range(first[0], last[1])) : null;
+      const place = placeIn(rect);
       // The picture is taken of the screen, so the box has to be gone from it first.
       requestAnimationFrame(() =>
         requestAnimationFrame(() => send({ type: "clip", rect: { ...rect, viewWidth: innerWidth }, place })),
@@ -220,9 +190,7 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
 
   const setMode = (next: PageMode) => {
     mode = next;
-    anchorLine = 0;
-    if (mode === "lines") drawLines();
-    else if (mode === "clip") startClip();
+    if (mode === "clip") startClip();
     else layer?.replaceChildren();
   };
 
@@ -252,18 +220,12 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
   const begin = () => {
     styleMarks();
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-    const redraw = debounce(() => {
-      showMarks();
-      drawLines();
-    }, WAIT_MS * 2);
+    const redraw = debounce(showMarks, WAIT_MS * 2);
     new MutationObserver((changes) => {
       if (changes.every(({ addedNodes, removedNodes }) => [...addedNodes, ...removedNodes].every(isOwn))) return;
       index = null;
       redraw();
     }).observe(document.documentElement, { childList: true, characterData: true, subtree: true });
-    const drawSoon = debounce(drawLines, 30);
-    addEventListener("scroll", drawSoon, { capture: true, passive: true });
-    addEventListener("resize", drawSoon);
     document.addEventListener(
       "selectionchange",
       debounce(() => send({ type: "selection", place: selected() }), WAIT_MS),
