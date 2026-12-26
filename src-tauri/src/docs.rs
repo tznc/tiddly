@@ -236,8 +236,8 @@ fn holds_picture(target: &str, data: &str) -> bool {
     match target {
         // LaTeX reads the URI as a file name.
         "latex" => false,
-        // Typst does not compile with a picture format that it does not know.
-        "typst" => ["png", "jpeg", "jpg", "gif", "webp", "svg+xml"]
+        // Typst, which also makes the PDF, does not take every picture format.
+        "typst" | "pdf" => ["png", "jpeg", "jpg", "gif", "webp", "svg+xml"]
             .iter()
             .any(|kind| data.starts_with(&format!("data:image/{kind}"))),
         _ => true,
@@ -474,6 +474,8 @@ mod tests {
         assert!(typst.contains("#emph[A clip]"), "{typst}");
         let typst = export("png", "typst");
         assert!(typst.contains("image(bytes("), "{typst}");
+        assert!(!holds_picture("pdf", "data:image/bmp;base64,QUJD"));
+        assert!(holds_picture("pdf", "data:image/png;base64,QUJD"));
     }
 
     #[test]
