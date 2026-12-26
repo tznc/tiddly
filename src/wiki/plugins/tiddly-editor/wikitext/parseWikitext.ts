@@ -4,10 +4,11 @@ import { paragraph, type WikiDocJSON, type WikiNodeJSON } from "./types";
 
 const PRAGMA_START_RE = /^\\(rules|import|define|function|procedure|widget)(\s|$)/;
 const LIST_ITEM_RE = /^([*#;:>]+)\s?(.*)$/;
-const TASK_RE = /^\[([ x])\]\s(.*)$/;
+const TASK_RE = /^\[([ x])\](?:\s(.*))?$/;
 const HEADING_RE = /^(!{1,6})\s?(.*)$/;
 const HR_RE = /^-{3,}$/;
 const TABLE_ROW_RE = /^\|.*\|([fhck]?)$/;
+const INDENT_RE = /^@@margin-left:(2|4|6|8|10|12)rem;$/;
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -203,23 +204,37 @@ function itemTypeFor(char: string): string | null {
 function buildSiblingsAtDepth(items: ListLine[], depth: number): WikiNodeJSON[] {
   const result: WikiNodeJSON[] = [];
   let idx = 0;
+  let joined = false;
   while (idx < items.length) {
     // Group by container type, not raw marker char: ';' (term) and ':' (item) both
     // belong to the same definitionList and must land in one container.
     const containerType = containerTypeFor(items[idx].markers[depth]);
+    // `* [ ] text` is how a task is saved. Tasks and plain bullets next to each other make separate lists.
+    let isTask: boolean | undefined;
+    let split = false;
     let j = idx;
-    while (j < items.length && containerTypeFor(items[j].markers[depth]) === containerType) j++;
-    result.push(buildGroup(items.slice(idx, j), depth, containerType));
+    for (; j < items.length && containerTypeFor(items[j].markers[depth]) === containerType; j++) {
+      // A deeper line belongs to the item above it.
+      if (containerType !== "bulletList" || items[j].markers.length > depth + 1) continue;
+      const task = TASK_RE.test(items[j].text);
+      split = isTask !== undefined && task !== isTask;
+      if (split) break;
+      isTask = task;
+    }
+    const type = containerType === "bulletList" && isTask !== false ? "taskList" : containerType;
+    const list = buildGroup(items.slice(idx, j), depth, containerType, type);
+    // No blank line was between them, so the save adds none.
+    if (joined) list.attrs = { joined };
+    result.push(list);
+    joined = split;
     idx = j;
   }
   return result;
 }
 
-function buildGroup(items: ListLine[], depth: number, containerType: string): WikiNodeJSON {
-  // `* [ ] text` is how a task list is saved. One plain item in the list keeps the whole list a plain one.
-  const isTaskList =
-    containerType === "bulletList" && items.every((i) => i.markers.length > depth + 1 || TASK_RE.test(i.text));
-  const container: WikiNodeJSON = { type: isTaskList ? "taskList" : containerType, content: [] };
+function buildGroup(items: ListLine[], depth: number, containerType: string, type: string): WikiNodeJSON {
+  const isTaskList = type === "taskList";
+  const container: WikiNodeJSON = { type, content: [] };
   const isDefinitionList = containerType === "definitionList";
   let idx = 0;
   while (idx < items.length) {
@@ -235,7 +250,7 @@ function buildGroup(items: ListLine[], depth: number, containerType: string): Wi
     }
 
     const task = isTaskList ? item.text.match(TASK_RE) : null;
-    const leafChildren: WikiNodeJSON[] = [paragraph(parseInline(task ? task[2] : item.text))];
+    const leafChildren: WikiNodeJSON[] = [paragraph(parseInline(task ? (task[2] ?? "") : item.text))];
     const nestedRun: ListLine[] = [];
     while (
       idx < items.length &&
@@ -313,11 +328,26 @@ function reading(source: string): string {
     .join("\n");
 }
 
-export function parseBlocks(lines: string[]): WikiNodeJSON[] {
+/** The blocks of an indent wrapper, only in the lines that the editor writes. Anything else stays as typed. */
+function parseIndented(lines: string[], startIdx: number) {
+  const level = Number(INDENT_RE.exec(lines[startIdx])?.[1] ?? 0) / 2;
+  if (!level) return null;
+  // Not `indexOf("@@")`: many openers with one far end would parse the same lines again and again.
+  let endIdx = startIdx + 1;
+  while (endIdx < lines.length && !lines[endIdx].startsWith("@@")) endIdx++;
+  if (lines[endIdx] !== "@@") return null;
+  const inner = lines.slice(startIdx + 1, endIdx).map((line) => line.replace(/^<!---->(?=@@)/, ""));
+  const nodes = parseBlocks(inner).map((node) => ({ ...node, attrs: { ...node.attrs, indent: level } }));
+  const same = serializeDocToWikitext({ content: nodes }) === lines.slice(startIdx, endIdx + 1).join("\n");
+  return same ? { nodes, level, endIdx } : null;
+}
+
+export function parseBlocks(lines: string[], topLevel = false): WikiNodeJSON[] {
   const nodes: WikiNodeJSON[] = [];
   let i = 0;
   let start = 0;
   let checked = 0;
+  let wrapper = { level: 0, endIdx: 0 };
   // The editor saves only what its nodes hold. A block that would not come back whole stays a block of its source.
   const keepWhole = () => {
     const added = nodes.slice(checked);
@@ -336,6 +366,19 @@ export function parseBlocks(lines: string[]): WikiNodeJSON[] {
 
     if (trimmed === "") {
       i++;
+      continue;
+    }
+
+    const indented = topLevel ? parseIndented(lines, i) : null;
+    // The editor writes neighbours of one level in one wrapper.
+    const twin = indented?.level === wrapper.level && lines.slice(wrapper.endIdx + 1, i).every((l) => l === "");
+    if (indented && !twin) {
+      nodes.push(...indented.nodes);
+      wrapper = indented;
+      i = indented.endIdx + 1;
+      // Its blocks were checked one by one.
+      checked = nodes.length;
+      start = i;
       continue;
     }
 
@@ -428,11 +471,12 @@ function isBlockStart(line: string): boolean {
   );
 }
 
-export function parseWikitextToDoc(text: string): WikiDocJSON {
+/** Without `indents`, an indent wrapper stays as typed. */
+export function parseWikitextToDoc(text: string, indents = true): WikiDocJSON {
   const lines = (text ?? "").split(/\r?\n/);
   const { source: pragmaSource, rest } = extractLeadingPragma(lines);
   const content: WikiNodeJSON[] = [];
   if (pragmaSource) content.push({ type: "pragmaBlock", attrs: { source: pragmaSource } });
-  content.push(...parseBlocks(rest));
+  content.push(...parseBlocks(rest, indents));
   return { type: "doc", content: content.length > 0 ? content : [paragraph()] };
 }

@@ -1,5 +1,7 @@
 import { serializeInline } from "./inline";
-import type { WikiDocJSON, WikiNodeJSON } from "./types";
+import { parseBlocks } from "./parseWikitext";
+import { meaning, type ParseNode } from "./roundTrip";
+import { INDENT_TYPES, indentOf, type WikiDocJSON, type WikiNodeJSON } from "./types";
 
 function trimTrailingBlank(lines: string[]): string[] {
   const out = [...lines];
@@ -8,6 +10,7 @@ function trimTrailingBlank(lines: string[]): string[] {
 }
 
 const LISTS = new Set(["bulletList", "orderedList", "taskList", "definitionList", "blockquote"]);
+const STAR_LISTS = new Set(["bulletList", "taskList"]);
 
 /**
  * TiddlyWiki list items, `>` quotes and table cells hold one line of inline text. Any other block in
@@ -87,7 +90,9 @@ function nodeText(node: WikiNodeJSON): string {
 
 function blocksToLines(nodes: WikiNodeJSON[]): string[] {
   const lines: string[] = [];
-  for (const node of nodes) {
+  for (const [i, node] of nodes.entries()) {
+    // A blank line ends the list above. Drop it between a task list and bullets that had none.
+    if (node.attrs?.joined && STAR_LISTS.has(node.type) && STAR_LISTS.has(nodes[i - 1]?.type)) lines.pop();
     switch (node.type) {
       case "paragraph":
         lines.push(serializeInline(node.content), "");
@@ -161,7 +166,123 @@ function blocksToLines(nodes: WikiNodeJSON[]): string[] {
   return lines;
 }
 
-export function serializeDocToWikitext(doc: WikiDocJSON | { content?: WikiNodeJSON[] }): string {
-  const lines = trimTrailingBlank(blocksToLines(doc.content ?? []));
+/** TiddlyWiki's parser: `$tw.wiki.parseText(…).tree`. */
+export type Parse = (text: string) => ParseNode[];
+
+const marginOf = (level: number) => `margin-left:${level * 2}rem;`;
+
+/** A top-level block as saved plain, and as it goes inside an indent wrapper. Level 0 when it cannot go in one. */
+function topBlock(node: WikiNodeJSON) {
+  // Without the empty line that goes between blocks.
+  let lines = blocksToLines([node]).slice(0, -1);
+  // An empty line would split a wrapper in two, so an indented note drops paragraphs of only spaces and hard breaks.
+  const words = node.content?.filter(({ type }) => type !== "hardBreak"); // In the saved line, typed `<br>` looks like one.
+  const empty = node.type === "paragraph" && /^[ \t\r\n]*$/.test(serializeInline(words));
+  if (empty) lines = [""];
+  const plain = { level: 0, empty, lines, inner: lines };
+  const level = INDENT_TYPES.includes(node.type) ? indentOf(node) : 0;
+  if (level === 0) return plain;
+  let inner = node.type === "paragraph" ? [lines.join("\n").replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "")] : lines;
+  // The editor must open the block again.
+  const back = parseBlocks(inner.join("\n").split("\n"));
+  if (back.length !== 1 || !INDENT_TYPES.includes(back[0].type)) return plain;
+  if (blocksToLines(back).slice(0, -1).join("\n") !== inner.join("\n")) return plain;
+  // TiddlyWiki ends the wrapper at a line that starts with `@@`. A comment in front of a highlight stops that.
+  if (node.type === "paragraph" && inner[0].startsWith("@@")) inner = [`<!---->${inner[0]}`];
+  return /^@@/m.test(inner.join("\n")) ? plain : { level, empty, lines, inner };
+}
+
+function wrapperLines(blocks: ReturnType<typeof topBlock>[], levels: number[]): string[] {
+  const shown = blocks.map((block, i) => ({ ...block, level: levels[i] })).filter(({ empty }) => !empty);
+  return trimTrailingBlank(
+    shown.flatMap(({ level, lines, inner }, i) => {
+      if (!level) return [...lines, ""];
+      const open = level === shown[i - 1]?.level ? [] : [`@@${marginOf(level)}`];
+      return [...open, ...inner, ...(level === shown[i + 1]?.level ? [] : ["@@"]), ""];
+    }),
+  );
+}
+
+const PRAGMAS = new Set(["macrodef", "fnprocdef", "import", "parameters"]);
+
+/** Each block TiddlyWiki reads in `tree`, with its style apart. */
+function shownBlocks(tree: ParseNode[]) {
+  // TiddlyWiki puts all that follows a definition inside it, and the blocks of a `@@` style block inside a void.
+  while (tree.length === 1 && PRAGMAS.has(String(tree[0].rule))) tree = tree[0].children ?? [];
+  const flat = (node: ParseNode): ParseNode[] => (node.rule === "styleblock" ? node.children!.flatMap(flat) : [node]);
+  // Without the comment that a wrapper may put in front of a highlight.
+  const uncommented = (_key: string, value: unknown) =>
+    Array.isArray(value) ? value.filter((child) => child?.text !== "<!---->") : value;
+  return (uncommented("", tree.flatMap(flat)) as ParseNode[]).map((node) => {
+    const { style, ...attributes } = (node.attributes ?? {}) as Record<string, { value?: string }>;
+    const ordered = (node.orderedAttributes ?? []) as { name: string }[];
+    const rest = { ...node, attributes, orderedAttributes: ordered.filter(({ name }) => name !== "style") };
+    const body = JSON.stringify(meaning(rest), uncommented);
+    return { start: node.start as number, element: node.type === "element", style: style?.value, body };
+  });
+}
+
+function levelsReadAsMeant(blocks: ReturnType<typeof topBlock>[], parse: Parse): number[] {
+  const starts: number[] = [];
+  let source = "";
+  for (const { lines } of blocks) {
+    starts.push(source.length);
+    source += `${lines.join("\n")}\n\n`;
+  }
+  const meant = shownBlocks(parse(source.replace(/\n+$/, ""))); // Ends like the saved text: `<br>` reads by what follows.
+  let at = 0;
+  const owners = meant.map(({ start }) => {
+    while (starts[at + 1] <= start) at++;
+    return at;
+  });
+  // Only an element shows a margin. A block that TiddlyWiki shows nothing for may also open a style block.
+  const owned = new Set(owners.filter((_block, i) => meant[i].element));
+  const levels = blocks.map(({ level }, i) => (owned.has(i) ? level : 0));
+  /** The first block that TiddlyWiki reads otherwise than meant, or -1. */
+  const misread = () => {
+    const read = shownBlocks(parse(wrapperLines(blocks, levels).join("\n")));
+    for (let i = 0; i < Math.max(meant.length, read.length); i++) {
+      const block = owners[i] ?? owners[owners.length - 1] ?? 0;
+      const style = levels[block] ? marginOf(levels[block]) : meant[i]?.style;
+      if (read[i]?.body !== meant[i]?.body || read[i]?.style !== style) return block;
+    }
+    return -1;
+  };
+  for (let tries = 0; tries < 6 && levels.some(Boolean); tries++) {
+    const bad = misread();
+    if (bad < 0) return levels;
+    // First the wrapper of that block. Else a sign left open there takes in the wrappers after it.
+    if (levels[bad] && tries < 4) levels[bad] = 0;
+    else levels.fill(0, levels.slice(bad).some(Boolean) ? bad : 0);
+  }
+  return levels.map(() => 0);
+}
+
+/** The top-level blocks, and the level each one is saved with. */
+function indentation(content: WikiNodeJSON[], parse?: Parse) {
+  if (!content.some((node) => indentOf(node) && INDENT_TYPES.includes(node.type))) return { blocks: [], levels: [] };
+  const blocks = content.map(topBlock);
+  if (!parse) return { blocks, levels: blocks.map(({ level }) => level) };
+  try {
+    return { blocks, levels: levelsReadAsMeant(blocks, parse) };
+  } catch {
+    // TiddlyWiki's parser throws on some texts.
+    return { blocks, levels: [] };
+  }
+}
+
+/**
+ * The indent each top-level block is saved with. With `parse`, a wrapper is kept only when TiddlyWiki reads the whole
+ * note as it reads it without wrappers, plus the margins. It parses the note a few times at most.
+ */
+export function keptIndents(content: WikiNodeJSON[] = [], parse?: Parse): number[] {
+  const { levels } = indentation(content, parse);
+  return content.map((_node, i) => levels[i] ?? 0);
+}
+
+export function serializeDocToWikitext(doc: WikiDocJSON | { content?: WikiNodeJSON[] }, parse?: Parse): string {
+  const content = doc.content ?? [];
+  const { blocks, levels } = indentation(content, parse);
+  const lines = levels.some(Boolean) ? wrapperLines(blocks, levels) : trimTrailingBlank(blocksToLines(content));
   return lines.join("\n");
 }

@@ -95,8 +95,9 @@ describe("serializeDocToWikitext", () => {
     expect(roundTrip(wikitext)).toBe(wikitext);
   });
 
-  it("leaves a bullet list plain when only some items start with a checkbox", () => {
-    expect(parseWikitextToDoc("* [ ] open\n* plain").content[0].type).toBe("bulletList");
+  it("splits a list where its items change between task and bullet", () => {
+    const { content } = parseWikitextToDoc("* [ ] open\n* plain");
+    expect(content.map((node) => node.type)).toEqual(["taskList", "bulletList"]);
     expect(roundTrip("* [ ] open\n* plain")).toBe("* [ ] open\n* plain");
   });
 
