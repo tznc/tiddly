@@ -5,8 +5,8 @@
 //! `TIDDLY_ZOTERO_URL` overrides the base URL (tests point it at a fake server).
 
 use std::{
-    io::{Read, Write},
-    net::TcpStream,
+    io::{ErrorKind, Read, Write},
+    net::{TcpStream, ToSocketAddrs},
     time::Duration,
 };
 
@@ -18,6 +18,8 @@ use crate::AppResult;
 const DEFAULT_URL: &str = "http://127.0.0.1:23119";
 const URL_ENV: &str = "TIDDLY_ZOTERO_URL";
 const TIMEOUT: Duration = Duration::from_secs(10);
+/// Connecting, and the status probes, answer at once when Zotero is well.
+const SHORT_TIMEOUT: Duration = Duration::from_secs(2);
 /// CAYW waits while the person picks references in Zotero's own dialog.
 const PICK_TIMEOUT: Duration = Duration::from_secs(300);
 
@@ -52,8 +54,13 @@ fn request(
         "{method} {path} HTTP/1.1\r\nHost: {authority}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
-    let mut stream = TcpStream::connect(authority)
-        .map_err(|_| format!("Zotero is not running (nothing at {base})"))?;
+    let mut stream = authority
+        .to_socket_addrs()
+        .ok()
+        .and_then(|mut addresses| {
+            addresses.find_map(|address| TcpStream::connect_timeout(&address, SHORT_TIMEOUT).ok())
+        })
+        .ok_or_else(|| format!("Zotero is not running (nothing at {base})"))?;
     stream
         .set_read_timeout(Some(timeout))
         .map_err(|error| error.to_string())?;
@@ -63,7 +70,12 @@ fn request(
     let mut raw = Vec::new();
     stream
         .read_to_end(&mut raw)
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| match error.kind() {
+            ErrorKind::WouldBlock | ErrorKind::TimedOut => {
+                format!("Zotero did not answer (at {base})")
+            }
+            _ => error.to_string(),
+        })?;
 
     let split = raw
         .windows(4)
@@ -83,7 +95,13 @@ fn request(
 }
 
 pub(crate) fn status(base: &str) -> ZoteroStatus {
-    let local = request(base, "GET", "/api/users/0/items?limit=1", None, TIMEOUT);
+    let local = request(
+        base,
+        "GET",
+        "/api/users/0/items?limit=1",
+        None,
+        SHORT_TIMEOUT,
+    );
     if let Err(error) = local {
         return ZoteroStatus {
             local_api: false,
@@ -92,10 +110,19 @@ pub(crate) fn status(base: &str) -> ZoteroStatus {
         };
     }
     let local_api = matches!(local, Ok((200, _)));
-    let probe = request(base, "GET", "/better-bibtex/cayw?probe=true", None, TIMEOUT);
+    let probe = request(
+        base,
+        "GET",
+        "/better-bibtex/cayw?probe=true",
+        None,
+        SHORT_TIMEOUT,
+    );
     let better_bibtex = matches!(&probe, Ok((200, body)) if body.trim() == "ready");
     let error = match (local_api, better_bibtex) {
         (true, true) => None,
+        (true, false) if probe.is_err() => Some(
+            "Better BibTeX did not answer, so search and the Zotero picker are off".into(),
+        ),
         (false, _) => Some(
             "Zotero's local API is off: turn on \"Allow other applications on this computer to communicate with Zotero\" in Zotero's Advanced settings".into(),
         ),
@@ -180,8 +207,9 @@ pub(crate) fn pick(base: &str) -> AppResult<String> {
 }
 
 /// CSL-JSON items for citation keys, from Better BibTeX's "Better CSL JSON" export.
-/// Keys that Better BibTeX cannot find are left out.
-pub(crate) fn export(base: &str, keys: &[String]) -> AppResult<Vec<Value>> {
+/// Keys that Better BibTeX cannot find are left out. The second list holds the keys whose export
+/// failed for any other reason, so nothing is known about them.
+pub(crate) fn export(base: &str, keys: &[String]) -> AppResult<(Vec<Value>, Vec<String>)> {
     let export_some = |keys: &[String]| -> AppResult<Result<Vec<Value>, String>> {
         Ok(
             match rpc(base, "item.export", json!([keys, "Better CSL JSON"]))? {
@@ -193,22 +221,26 @@ pub(crate) fn export(base: &str, keys: &[String]) -> AppResult<Vec<Value>> {
             },
         )
     };
+    let (mut items, mut failed) = (Vec::new(), Vec::new());
     if keys.is_empty() {
-        return Ok(Vec::new());
+        return Ok((items, failed));
     }
-    if let Ok(items) = export_some(keys)? {
-        return Ok(items);
-    }
+    let mut replies = vec![(keys, export_some(keys)?)];
     // One unknown key fails the whole export, so fall back to one key at a time.
-    let mut items = Vec::new();
-    if keys.len() > 1 {
-        for key in keys {
-            if let Ok(found) = export_some(std::slice::from_ref(key))? {
-                items.extend(found);
-            }
+    if keys.len() > 1 && replies[0].1.is_err() {
+        replies.clear();
+        for key in keys.chunks(1) {
+            replies.push((key, export_some(key)?));
         }
     }
-    Ok(items)
+    for (asked, reply) in replies {
+        match reply {
+            Ok(found) => items.extend(found),
+            Err(message) if !message.contains("not found") => failed.extend_from_slice(asked),
+            Err(_) => {}
+        }
+    }
+    Ok((items, failed))
 }
 
 #[cfg(test)]
@@ -313,6 +345,38 @@ mod tests {
     }
 
     #[test]
+    fn status_gives_up_quickly_on_a_hung_zotero() {
+        // Connections are accepted by the system, and nothing ever answers.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let start = std::time::Instant::now();
+        let status = status(&base);
+        assert!(start.elapsed() < Duration::from_secs(5), "{status:?}");
+        assert!(status.error.unwrap().contains("did not answer"));
+    }
+
+    #[test]
+    fn status_does_not_call_a_slow_better_bibtex_missing() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        thread::spawn(move || {
+            let (mut local, _) = listener.accept().unwrap();
+            assert!(local.read(&mut [0; 4096]).unwrap() > 0);
+            local
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n[]")
+                .unwrap();
+            drop(local);
+            // The probe is accepted, and nothing answers it before the client gives up.
+            let (mut probe, _) = listener.accept().unwrap();
+            let _ = probe.read_to_end(&mut Vec::new());
+        });
+        let status = status(&base);
+        assert!(status.local_api && !status.better_bibtex);
+        let error = status.error.unwrap();
+        assert!(error.contains("Better BibTeX did not answer"), "{error}");
+    }
+
+    #[test]
     fn search_calls_better_bibtex_and_keys_items_by_citekey() {
         let reply = r#"{"jsonrpc":"2.0","id":1,"result":[
             {"id":"http://zotero.org/users/local/x/items/ABCD1234","citekey":"smith2024","type":"article-journal","title":"Spaced"},
@@ -374,7 +438,7 @@ mod tests {
     fn export_returns_csl_items_keyed_by_citekey() {
         let reply = rpc_result(r#"[{"id":"smith2024","type":"article-journal","title":"Spaced"}]"#);
         let (base, requests) = fake_zotero(vec![(200, Box::leak(reply.into_boxed_str()))]);
-        let items = export(&base, &["smith2024".to_string()]).unwrap();
+        let (items, _) = export(&base, &["smith2024".to_string()]).unwrap();
         assert_eq!(items[0]["id"], "smith2024");
         assert_eq!(items[0]["title"], "Spaced");
         let (line, body) = requests.recv().unwrap();
@@ -390,7 +454,7 @@ mod tests {
             r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"nope not found"}}"#;
         let found = Box::leak(rpc_result(r#"[{"id":"lee2020","type":"book"}]"#).into_boxed_str());
         let (base, _) = fake_zotero(vec![(200, error), (200, found), (200, error)]);
-        let items = export(&base, &["lee2020".to_string(), "nope".to_string()]).unwrap();
+        let (items, _) = export(&base, &["lee2020".to_string(), "nope".to_string()]).unwrap();
         let ids: Vec<&str> = items
             .iter()
             .filter_map(|item| item["id"].as_str())
@@ -399,8 +463,36 @@ mod tests {
     }
 
     #[test]
+    fn only_a_key_better_bibtex_did_not_find_is_not_asked_again() {
+        let error = |message: &str| -> &'static str {
+            let reply = json!({ "jsonrpc": "2.0", "id": 1, "error": { "message": message } });
+            Box::leak(reply.to_string().into_boxed_str())
+        };
+        let found = Box::leak(rpc_result(r#"[{"id":"busy","type":"book"}]"#).into_boxed_str());
+        let (base, requests) = fake_zotero(vec![
+            (200, error("friend not found")),
+            (200, error("friend not found")),
+            (200, error("database is locked")),
+            (200, found),
+        ]);
+        let cache = std::sync::Mutex::default();
+        let paths = [crate::cite_sources::ZOTERO_SOURCE.to_string()];
+        let ask = |keys: &[&str]| {
+            let keys: Vec<String> = keys.iter().map(|key| key.to_string()).collect();
+            crate::cite_sources::references(&cache, &paths, &keys, &[], |missing| {
+                export(&base, missing)
+            })
+            .unwrap()
+        };
+        assert!(ask(&["friend", "busy"]).items.is_empty());
+        assert_eq!(ask(&["friend", "busy"]).items.len(), 1);
+        let last: Value = serde_json::from_str(&requests.try_iter().last().unwrap().1).unwrap();
+        assert_eq!(last["params"][0], json!(["busy"]));
+    }
+
+    #[test]
     fn export_of_no_keys_asks_nothing() {
-        assert_eq!(export(&closed_port(), &[]).unwrap(), Vec::<Value>::new());
+        assert_eq!(export(&closed_port(), &[]).unwrap(), (vec![], vec![]));
     }
 
     #[test]

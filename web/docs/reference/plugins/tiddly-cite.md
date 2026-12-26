@@ -46,6 +46,8 @@ A date that is not a number, such as `year={in press}` or `Spring 2018`, prints 
 
 When Zotero is closed, Tiddly formats citations from saved copies. A citation formatted this way gets the `tiddly-cite-saved` class and a tooltip that says why. The source list belongs to each wiki.
 
+If Zotero does not have a key, Tiddly asks for that key again only after you return to the Tiddly window from another app.
+
 ## Reference tiddlers
 
 The first time a note cites a key, Tiddly creates a reference tiddler with the title `@key` and the tag `$:/tags/Reference`. Its fields:

@@ -2161,28 +2161,24 @@ fn cite_wiki(
 async fn cite_blocking<T: Send + 'static>(
     state: State<'_, AppHost>,
     window_label: Option<String>,
-    work: impl FnOnce(&rusqlite::Connection, &str, &mut cite_sources::LibraryCache) -> AppResult<T>
-        + Send
-        + 'static,
+    work: impl FnOnce(&rusqlite::Connection, &str) -> AppResult<T> + Send + 'static,
 ) -> AppResult<T> {
     let (connection, root) = cite_wiki(&state, window_label)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut cache = cite_sources::shared_cache()
-            .lock()
-            .map_err(|error| error.to_string())?;
-        work(&connection, &root, &mut cache)
-    })
-    .await
-    .map_err(|error| error.to_string())?
+    tauri::async_runtime::spawn_blocking(move || work(&connection, &root))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 fn cite_status(
     connection: &rusqlite::Connection,
     root: &str,
-    cache: &mut cite_sources::LibraryCache,
 ) -> AppResult<Vec<cite_sources::CiteSourceStatus>> {
     let paths = cite_sources::source_paths(connection, root)?;
-    let mut files = cache.library(&paths).1.into_iter();
+    // The cache is unlocked again before Zotero, which can be slow, is asked.
+    let mut files = cite_sources::lock(cite_sources::shared_cache())?
+        .library(&paths)
+        .1
+        .into_iter();
     // Keep the order the sources were added in; Zotero reports its own connection state.
     Ok(paths
         .iter()
@@ -2215,9 +2211,9 @@ async fn cite_add_source(
     state: State<'_, AppHost>,
     window_label: Option<String>,
 ) -> AppResult<Vec<cite_sources::CiteSourceStatus>> {
-    cite_blocking(state, window_label, move |connection, root, cache| {
+    cite_blocking(state, window_label, move |connection, root| {
         cite_sources::add_source(connection, root, &path)?;
-        cite_status(connection, root, cache)
+        cite_status(connection, root)
     })
     .await
 }
@@ -2228,9 +2224,9 @@ async fn cite_remove_source(
     state: State<'_, AppHost>,
     window_label: Option<String>,
 ) -> AppResult<Vec<cite_sources::CiteSourceStatus>> {
-    cite_blocking(state, window_label, move |connection, root, cache| {
+    cite_blocking(state, window_label, move |connection, root| {
         cite_sources::remove_source(connection, root, &path)?;
-        cite_status(connection, root, cache)
+        cite_status(connection, root)
     })
     .await
 }
@@ -2240,8 +2236,8 @@ async fn cite_library(
     state: State<'_, AppHost>,
     window_label: Option<String>,
 ) -> AppResult<Vec<serde_json::Value>> {
-    cite_blocking(state, window_label, |connection, root, cache| {
-        Ok(cache
+    cite_blocking(state, window_label, |connection, root| {
+        Ok(cite_sources::lock(cite_sources::shared_cache())?
             .library(&cite_sources::source_paths(connection, root)?)
             .0)
     })
@@ -2262,7 +2258,7 @@ async fn cite_render(
     state: State<'_, AppHost>,
     window_label: Option<String>,
 ) -> AppResult<cite::Rendered> {
-    cite_blocking(state, window_label, move |connection, root, cache| {
+    cite_blocking(state, window_label, move |connection, root| {
         let style = cite::resolve_style(style.as_deref())?;
         let paths = cite_sources::source_paths(connection, root)?;
         let mut keys: Vec<String> = Vec::new();
@@ -2272,9 +2268,10 @@ async fn cite_render(
             }
         }
         let saved = saved.unwrap_or_default();
-        let found = cache.references(&paths, &keys, &saved, |missing| {
+        let cache = cite_sources::shared_cache();
+        let found = cite_sources::references(cache, &paths, &keys, &saved, |missing| {
             zotero::export(&zotero::base_url(), missing)
-        });
+        })?;
         let mut rendered = cite::render(&groups, &found.items, Some(&style))?;
         rendered.warning = found.warning;
         Ok(rendered)
@@ -2289,11 +2286,12 @@ async fn cite_references(
     state: State<'_, AppHost>,
     window_label: Option<String>,
 ) -> AppResult<cite_sources::Found> {
-    cite_blocking(state, window_label, move |connection, root, cache| {
+    cite_blocking(state, window_label, move |connection, root| {
         let paths = cite_sources::source_paths(connection, root)?;
-        Ok(cache.references(&paths, &keys, &[], |missing| {
+        let cache = cite_sources::shared_cache();
+        cite_sources::references(cache, &paths, &keys, &[], |missing| {
             zotero::export(&zotero::base_url(), missing)
-        }))
+        })
     })
     .await
 }
@@ -2847,6 +2845,10 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(browser::init())
         .on_window_event(|window, event| {
+            // The person may have added sources in Zotero while away.
+            if matches!(event, tauri::WindowEvent::Focused(true)) {
+                cite_sources::zotero_may_have_changed();
+            }
             #[cfg(desktop)]
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
