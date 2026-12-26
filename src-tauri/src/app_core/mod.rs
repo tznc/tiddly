@@ -303,7 +303,7 @@ impl AppCore {
         };
         if let Err(error) = core.initialize() {
             // Mobile has no onboarding to say what happened.
-            if platform != PlatformMode::Desktop || !database_is_damaged(&core.db_path) {
+            if platform != PlatformMode::Desktop || !database_is_damaged(&core.db_path, &error) {
                 return Err(error);
             }
             let aside = set_database_aside(&core.db_path)?;
@@ -538,7 +538,7 @@ impl AppCore {
                         if let Err(error) =
                             self.open_record_for_window(record, DEFAULT_DESKTOP_WINDOW_LABEL)
                         {
-                            if database_is_damaged(&self.db_path) {
+                            if database_is_damaged(&self.db_path, &error) {
                                 return Err(error);
                             }
                             self.startup_error =
@@ -899,19 +899,33 @@ impl AppCore {
             .map(|records| records.into_iter().map(WikiRecord::into_summary).collect())
     }
 }
-/// Whether SQLite says the file is no sound database. A locked or unwritable one is not.
-fn database_is_damaged(path: &Path) -> bool {
-    let check = Connection::open(path).and_then(|connection| {
-        connection.query_row("PRAGMA quick_check", [], |row| row.get::<_, String>(0))
-    });
-    match check {
-        Ok(result) => result != "ok",
-        Err(rusqlite::Error::SqliteFailure(error, _)) => matches!(
-            error.code,
-            rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::DatabaseCorrupt
-        ),
-        Err(_) => false,
+/// Whether `error`, or reading the registry, says the file is no sound database. A fault
+/// elsewhere in it, or a locked or unwritable one, is not a reason to set it aside.
+fn database_is_damaged(path: &Path, error: &str) -> bool {
+    // What SQLite calls `NotADatabase` and `DatabaseCorrupt`; the errors arrive here as text.
+    let reported = [
+        "file is not a database",
+        "database disk image is malformed",
+        "malformed database schema",
+    ];
+    if reported.iter().any(|message| error.contains(message)) {
+        return true;
     }
+    let registry = Connection::open(path).and_then(|connection| {
+        for table in ["wikis", "app_settings"] {
+            let mut statement = connection.prepare(&format!("SELECT * FROM {table}"))?;
+            let mut rows = statement.query([])?;
+            while rows.next()?.is_some() {}
+        }
+        Ok(())
+    });
+    matches!(
+        registry,
+        Err(rusqlite::Error::SqliteFailure(failure, _)) if matches!(
+            failure.code,
+            rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::DatabaseCorrupt
+        )
+    )
 }
 
 /// Renames the database and its journals, keeping them together. Returns the new path.

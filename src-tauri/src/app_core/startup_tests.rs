@@ -52,3 +52,36 @@ fn a_damaged_database_is_set_aside() {
         .unwrap()
         .contains("tiddly.db.damaged-"));
 }
+
+#[test]
+fn a_database_with_a_fault_that_stops_nothing_is_left_in_place() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let dir = temp.path().join("wiki/tiddlers");
+    let state = restart(&temp, || {
+        // A zeroed page at the end that nothing uses, counted in the header: only a full
+        // check finds it.
+        let path = data.join("tiddly.db");
+        let mut bytes = fs::read(&path).unwrap();
+        let page = u32::from(u16::from_be_bytes([bytes[16], bytes[17]]));
+        let pages = u32::from_be_bytes(bytes[28..32].try_into().unwrap());
+        bytes[28..32].copy_from_slice(&(pages + 1).to_be_bytes());
+        bytes.resize(bytes.len() + page as usize, 0);
+        fs::write(&path, bytes).unwrap();
+        let check: String = rusqlite::Connection::open(&path)
+            .unwrap()
+            .query_row("PRAGMA quick_check", [], |row| row.get(0))
+            .unwrap();
+        assert_ne!(check, "ok");
+
+        fs::remove_dir_all(&dir).unwrap();
+        fs::write(&dir, "not a folder").unwrap();
+    });
+    let error = state["startupError"].as_str().unwrap();
+    assert!(error.starts_with("Could not open the wiki at"), "{error}");
+    assert!(!fs::read_dir(&data).unwrap().any(|entry| entry
+        .unwrap()
+        .file_name()
+        .to_string_lossy()
+        .contains(".damaged-")));
+}
