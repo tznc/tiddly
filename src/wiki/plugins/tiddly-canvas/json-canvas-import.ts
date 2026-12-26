@@ -3,13 +3,14 @@
  * tiddly-canvas tiddlers. Pure: the caller writes the result.
  *
  * - file nodes place the note named by the file (`Notes/Idea.md` → `Idea`).
- * - text nodes become new markdown tiddlers titled by their first line.
+ * - text nodes become new markdown tiddlers titled by the words of their first line.
  * - link nodes become tiddlers titled by their URL.
  * - edges become canvas links in the source tiddler's text.
  * - nodes titled `$:/…` are skipped: they could replace parts of the app.
  * - groups are skipped: tiddly-canvas has no frames yet.
  */
 
+import { toPlainSnippet } from "../lib/snippet";
 import { addCanvasLink, CANVAS_TAG, type Layout, placeNode, serializeLayout } from "./canvas-core";
 
 export type ImportedTiddler = { title: string; text: string; type?: string; tags?: string };
@@ -49,11 +50,22 @@ const noteTitleFromFile = (file: string): string => {
   return name.toLowerCase().endsWith(".md") ? name.slice(0, -3) : name;
 };
 
-const firstLineTitle = (text: string): string =>
-  (text.split("\n").find((line) => line.trim()) ?? "Untitled")
-    .replace(/^#+\s*/, "")
-    .trim()
-    .slice(0, 60) || "Untitled";
+// The words of the first line that has any, without its Markdown marks: the title is also a file name.
+const firstLineTitle = (text: string): string => {
+  for (const line of text.split(/[\r\n]/)) {
+    const words = toPlainSnippet(
+      line
+        .slice(0, 500)
+        // Obsidian syntax: quote and callout marks, `[[Note|shown text]]` and `==highlight==`.
+        .replace(/^[\s>]*(?:\[![\w-]+\][+-]?)?/, "")
+        .replace(/!?\[\[(?:[^[\]|]*\|)?([^[\]|]+)\]\]/g, "$1")
+        .replace(/(?<![\w=])==(?=\S)(.*?\S)==(?![\w=])/g, "$1"),
+    );
+    // A line of nothing but marks, such as `**`, is no title.
+    if (/[\p{L}\p{N}\p{S}]/u.test(words)) return words.slice(0, 60);
+  }
+  return "Untitled";
+};
 
 export const importJsonCanvas = async (
   source: string,

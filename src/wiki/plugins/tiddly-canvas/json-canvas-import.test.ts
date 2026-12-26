@@ -40,6 +40,22 @@ describe("importJsonCanvas", () => {
     expect(Object.keys(parseLayout(result.canvas.text) ?? {})).toEqual(["Do naps count?", "Do naps count? (2)"]);
   });
 
+  it.each([
+    ["**Goals** for _Q1_", "Goals for Q1"],
+    ["- [ ] Call the `printer`", "Call the printer"],
+    ["> - [x] ==Send== it", "Send it"],
+    ["> [!tip]- Read [the spec](https://example.com/spec)", "Read the spec"],
+    ["> [!note]\n> Naps count", "Naps count"],
+    ["![[Plan 2027|The plan]] and [[Budget]]", "The plan and Budget"],
+    ["---\n\n#  \n## Later", "Later"],
+    ["**\n> [!note]", "Untitled"],
+    ["#idea if a==b and c==d", "#idea if a==b and c==d"],
+    ["**$:/SiteTitle**", undefined],
+  ])("titles a text card %j without its Markdown marks", async (text, title) => {
+    const result = await importJsonCanvas(canvasFile([{ type: "text", text }]), "Map", noWiki);
+    expect(result.tiddlers).toEqual(title ? [{ title, type: "text/x-markdown", text }] : []);
+  });
+
   it("does not reuse the title of an existing tiddler for a text node", async () => {
     const wiki = { getText: async (title: string) => (title === "Idea" ? "old" : undefined) };
     const result = await importJsonCanvas(
