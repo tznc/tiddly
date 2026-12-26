@@ -59,7 +59,7 @@ a {
   color: var(--accent-foreground);
 }
 
-/* The text buttons of Trash, Zettelkasten and the Inbox tag picker look like the default Button. */
+/* The text buttons of Trash and Zettelkasten look like the default Button. */
 :is(.tiddly-trash-manager, .tiddly-zettelkasten-manager, .tiddly-inbox-tag-popover) .tc-btn {
   padding: calc((var(--control-h) - 1.25rem) / 2 - 1px) 0.75rem;
   font-size: 0.875rem;
