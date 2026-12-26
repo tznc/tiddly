@@ -165,6 +165,54 @@ describe("text/x-org parser", () => {
     expect(html).toContain('<pre class="tiddly-org-raw">#+BEGIN_FOO\nsome *raw* text\n#+END_FOO</pre>');
   });
 
+  describe("pictures", () => {
+    const sources = (html: string) => [...html.matchAll(/<img[^>]* src="([^"]*)"/g)].map((m) => m[1]);
+
+    it("shows the pictures that the Web browser writes, each link alone on its line", () => {
+      tw.wiki.addTiddler({ title: "Tide clip.png", type: "image/png", text: "QUJD" });
+      const html = render(
+        tw,
+        "Notes.\n\n[[Tide clip.png]]\n\n[[https://e.com/p][Page]]\n\n[[https://e.com/i%281%29.PNG?w=2]]\n\n[[https://e.com/p][Page]]\n",
+      );
+      expect(sources(html)).toEqual(["data:image/png;base64,QUJD", "https://e.com/i%281%29.PNG?w=2"]);
+      expect(html).not.toContain("tiddly-org-raw");
+      expect(html).toContain(">Page</a>");
+    });
+
+    it.each([
+      "Tides: a guide clip.png",
+      "Tides:guide clip.png",
+      "File: a clip.png",
+      "file: a clip.png",
+      "https: the story clip.png",
+      "TCP/IP - Wikipedia clip.png",
+      "A::B clip.png",
+    ])("shows the clip titled %s", (title) => {
+      tw.wiki.addTiddler({ title, type: "image/png", text: "QUJD" });
+      const html = render(tw, `[[${title}]]\n\n- [[${title}]]\n`);
+      expect(sources(html)).toEqual(["data:image/png;base64,QUJD", "data:image/png;base64,QUJD"]);
+    });
+
+    it("shows pictures inside a line, a list, a table and a quote", () => {
+      const link = "[[https://e.com/a.jpg]]";
+      const html = render(tw, `see ${link} here\n\n| ${link} |\n\n#+begin_quote\n${link}\n#+end_quote\n- ${link}\n`);
+      expect(sources(html)).toHaveLength(4);
+      expect(html).not.toContain("tiddly-org-raw");
+    });
+
+    it("keeps one paragraph for a line that starts with a link and the lines after it", () => {
+      expect(render(tw, "[[Note]] and *this*\nnext line\n")).toMatch(
+        /<div class="tiddly-org-body"><p><a[^>]*>Note<\/a> and <strong>this<\/strong>\nnext line\n?<\/p><\/div>/,
+      );
+    });
+
+    it("keeps a link with a description, or to another page or note, as a link", () => {
+      const html = render(tw, "[[https://e.com/a.png][cat]]\n\n[[https://e.com/page]]\n\n[[Note.png]]\n");
+      expect(sources(html)).toEqual([]);
+      expect(html.match(/<a /g)).toHaveLength(3);
+    });
+  });
+
   describe("blocks and widgets", () => {
     let withWidgets: Tw;
     let html: string;

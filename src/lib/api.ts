@@ -488,7 +488,13 @@ export const pdfSyncAnnotations = (title: string, specs: AnnotSpec[], stamp: str
 /** --- Documents (tiddly-docs) ------------------------------------------- */
 
 /** One section of a document; `format` is a Weavon reader (`json` = Pandoc AST). */
-export type DocSection = { title?: string | null; format: string; source: string };
+export type DocSection = {
+  title?: string | null;
+  format: string;
+  source: string;
+  /** For `org`: a data URI for each link target that names an image tiddler. */
+  images?: Record<string, string>;
+};
 export type DocRequest = { title?: string | null; authors?: string[]; sections: DocSection[] };
 export type DocTarget = { id: string; extension: string };
 export type DocExportResult = { target: string; path: string | null; error: string | null };

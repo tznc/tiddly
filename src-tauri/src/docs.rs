@@ -1,12 +1,14 @@
 //! tiddly-docs: assembles a document from section sources and renders it
 //! with Weavon (a Pandoc-compatible converter).
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use weavon::formats::{format_spec_with_mode, text_reader_with_mode, writer_with_mode};
 use weavon::{CompatMode, Context, ConversionLimits, ReaderOptions, Sources, WriterOptions};
-use weavon_ast::{Attr, Block, Inline, MetaValue, Pandoc};
+use weavon_ast::walk::walk_inlines_mut;
+use weavon_ast::{Attr, Block, Inline, MetaValue, Pandoc, Target};
 use weavon_templates::{Template, Val};
 
 /// One section of a document: the source text of one tiddler.
@@ -20,6 +22,9 @@ pub struct DocSection {
     /// `html` (wikitext rendered by TiddlyWiki, so transclusions resolve).
     pub format: String,
     pub source: String,
+    /// For `org`: a data URI for each link target that names an image tiddler.
+    #[serde(default)]
+    pub images: HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -199,6 +204,9 @@ pub fn assemble(request: &DocRequest) -> Result<Pandoc, String> {
             )
             .map_err(|error| format!("{name}: {error}"))?;
         let mut blocks = part.blocks;
+        if !section.images.is_empty() {
+            walk_inlines_mut(&mut blocks, |inline| show_image(inline, &section.images));
+        }
         if let Some(title) = &section.title {
             shift_headings(&mut blocks);
             doc.blocks
@@ -219,6 +227,42 @@ pub fn assemble(request: &DocRequest) -> Result<Pandoc, String> {
         doc.meta.insert("author", MetaValue::MetaList(authors));
     }
     Ok(doc)
+}
+
+/// Makes a link to an image tiddler a picture. The Org reader reads `[[Title]]` as a link that
+/// leads nowhere (`spurious-link`), and `[[file:Title]]` as an image with no data.
+fn show_image(inline: &mut Inline, images: &HashMap<String, String>) {
+    match inline {
+        Inline::Image(image) => {
+            if let Some(data) = images.get(image.2.url.as_str()) {
+                image.2.url = data.as_str().into();
+            }
+        }
+        // A title such as "#1 tip" reads as a link to an anchor. With a description, it stays.
+        Inline::Link(link) if matches!(&link.1[..], [Inline::Str(s)] if s.as_str() == link.2.url.as_str()) => {
+            if let Some(data) = images.get(link.2.url.as_str()) {
+                *inline = Inline::image(Attr::default(), vec![], Target::new(data.as_str(), ""));
+            }
+        }
+        // With no description the text is the target. Words that the user wrote stay.
+        Inline::Span(span) if span.0.classes.iter().any(|c| c.as_str() == "spurious-link") => {
+            let target = span
+                .0
+                .attributes
+                .iter()
+                .find(|(k, _)| k.as_str() == "target");
+            let (Some((_, target)), [Inline::Emph(text)]) = (target, &span.1[..]) else {
+                return;
+            };
+            if !matches!(&text[..], [Inline::Str(s)] if s == target) {
+                return;
+            }
+            if let Some(data) = images.get(target.as_str()) {
+                *inline = Inline::image(Attr::default(), vec![], Target::new(data.as_str(), ""));
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Renders the document as a standalone file for one of [`TARGETS`].
@@ -306,6 +350,7 @@ mod tests {
             title: None,
             format: format.into(),
             source: source.into(),
+            images: Default::default(),
         }
     }
 
@@ -343,6 +388,60 @@ mod tests {
         );
         assert!(html.contains("<h1 id=\"intro\">Intro</h1>"), "{html}");
         assert!(html.contains("<em>world</em>"), "{html}");
+    }
+
+    #[test]
+    fn exports_the_image_tiddlers_of_an_org_section_as_pictures() {
+        let data = "data:image/png;base64,QUJD";
+        let mut note = section(
+            "org",
+            "[[A clip.png]]\n\n[[file:b.png]] [[file:/c.png]] and [[Other]]",
+        );
+        note.images = [
+            ("A clip.png", data),
+            ("b.png", data),
+            ("file:///c.png", data),
+        ]
+        .map(|(name, url)| (name.to_string(), url.to_string()))
+        .into();
+        let markdown = render_text(&request(vec![note]), "markdown");
+        assert_eq!(
+            markdown.matches(&format!("![]({data})")).count(),
+            3,
+            "{markdown}"
+        );
+        assert!(markdown.contains("[*Other*]"), "{markdown}");
+    }
+
+    #[test]
+    fn exports_an_org_image_link_that_reads_as_an_address() {
+        let data = "data:image/png;base64,QUJD";
+        let mut note = section("org", "[[#1 tip clip.png]] and [[#1 tip clip.png][words]]");
+        note.images = [("#1 tip clip.png".to_string(), data.to_string())].into();
+        let markdown = render_text(&request(vec![note]), "markdown");
+        assert!(markdown.contains(&format!("![]({data})")), "{markdown}");
+        assert!(markdown.contains("[words]"), "{markdown}");
+    }
+
+    #[test]
+    fn keeps_the_words_of_a_link_to_an_org_image_tiddler() {
+        let data = "data:image/png;base64,QUJD";
+        let mut note = section(
+            "org",
+            "[[A.png]] and [[A.png][words]], [[A clip.png]] and [[A clip.png][more words]]",
+        );
+        note.images = [("A.png", data), ("A clip.png", data)]
+            .map(|(name, url)| (name.to_string(), url.to_string()))
+            .into();
+        let markdown = render_text(&request(vec![note]), "markdown");
+        assert_eq!(
+            markdown.matches(&format!("![]({data})")).count(),
+            2,
+            "{markdown}"
+        );
+        let words = markdown.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(words.contains("[*words*]"), "{markdown}");
+        assert!(words.contains("[*more words*]"), "{markdown}");
     }
 
     #[test]

@@ -52,6 +52,16 @@ const hasWidget = (name: string): boolean => {
   return !!classes && name in classes;
 };
 
+type Wiki = {
+  getTiddler(title: string): { fields: { type?: string } } | undefined;
+  getTiddlerText(title: string): string | undefined;
+};
+
+/** What Org may hold outside a paragraph: a line that starts with a link has no paragraph of its own. */
+const LOOSE_INLINES = new Set(["link", "text", "footnote.reference"]);
+/** The extensions that the exporter also reads as a picture (`.pdf` aside). */
+const IMAGE_URL = /\.(png|jpe?g|gif|svg|webp|avif)$/i;
+
 const DONE_KEYWORDS = new Set(["DONE", "CANCELLED", "CANCELED"]);
 const INLINE_SPECIALS = /\[cite(?:\/[\w/-]*)?:([^\]]*)\]|\{\{\{([A-Za-z][\w-]*)(?:\(([\s\S]*?)\))?\}\}\}/g;
 const STYLE_TAGS: Record<string, string> = {
@@ -110,7 +120,19 @@ const fileTarget = (path: string) =>
     .replace(/\.org$/i, "");
 
 class Converter {
-  constructor(private source: string) {}
+  constructor(
+    private source: string,
+    private wiki?: Wiki,
+  ) {}
+
+  /** The image that a link with no description shows: an image address, or an image tiddler. */
+  picture(protocol: string, value: string, written: string): string | undefined {
+    const isImage = (title: string) => this.wiki?.getTiddler(title)?.fields.type?.startsWith("image/");
+    // The link as written may be a title: orga reads "Tides: a guide" as the protocol "tides".
+    if (isImage(written)) return written;
+    if (protocol === "http" || protocol === "https") return IMAGE_URL.test(value.split(/[?#]/)[0]) ? value : undefined;
+    return protocol === "file" && isImage(fileTarget(value)) ? fileTarget(value) : undefined;
+  }
 
   raw(node: OrgNode): string {
     const pos = node.position;
@@ -134,6 +156,8 @@ class Converter {
       }
       case "newline":
         return [text("\n")];
+      case "emptyLine":
+        return [];
       case "link":
         return [this.link(node)];
       case "footnote.reference":
@@ -158,6 +182,8 @@ class Converter {
       value: string;
     };
     const label = this.inlines(node.children);
+    const source = label.length ? undefined : this.picture(protocol, value, this.raw(node).slice(2, -2));
+    if (source) return { type: "image", attributes: attrs({ source }), children: [] };
     const children = label.length
       ? label
       : [text(protocol === "id" || protocol === "denote" ? `${protocol}:${value}` : value)];
@@ -182,7 +208,25 @@ class Converter {
   blocks(nodes: OrgNode[] = []): TwNode[] {
     const out: TwNode[] = [];
     let planning: TwNode | undefined;
+    // The children of the paragraph being built from loose inlines.
+    let loose: TwNode[] | undefined;
     for (const node of nodes) {
+      if (node.type === "emptyLine") loose = undefined;
+      else if (node.type === "newline") loose?.push(text("\n"));
+      if (node.type === "emptyLine" || node.type === "newline") continue;
+      if (LOOSE_INLINES.has(node.type)) {
+        if (!loose) out.push(el("p", (loose = [])));
+        loose.push(...this.inline(node));
+        planning = undefined;
+        continue;
+      }
+      // orga starts a new paragraph at the next line, but Org reads it as the same one.
+      const open = loose;
+      loose = undefined;
+      if (open && node.type === "paragraph") {
+        open.push(...this.inlines(node.children));
+        continue;
+      }
       if (node.type === "planning") {
         if (!planning) out.push((planning = el("div", [], { class: "tiddly-org-planning-line" })));
         (planning.children as TwNode[]).push(this.planning(node));
@@ -358,7 +402,7 @@ class Converter {
       case "EXAMPLE":
         return [el("pre", [text(value)], { class: "tiddly-org-example" })];
       case "QUOTE":
-        return [el("blockquote", new Converter(value).blocks(parse(value).children as OrgNode[]))];
+        return [el("blockquote", new Converter(value, this.wiki).blocks(parse(value).children as OrgNode[]))];
       default:
         return [this.rawBlock(node)];
     }
@@ -371,7 +415,7 @@ function OrgParser(
   this: { tree: TwNode[]; source: string; type: string },
   type: string,
   source: string,
-  options?: { wiki?: { getTiddlerText(title: string): string | undefined } },
+  options?: { wiki?: Wiki },
 ) {
   this.type = type;
   this.source = source;
@@ -383,7 +427,7 @@ function OrgParser(
     const settings = getSettings(org);
     settings.todo ??= options?.wiki?.getTiddlerText(TODO_KEYWORDS_CONFIG) || "TODO | DONE";
     const document = parse(org, { settings }) as unknown as OrgNode;
-    body = new Converter(org).blocks(document.children);
+    body = new Converter(org, options?.wiki).blocks(document.children);
   } catch {
     // orga 5.0.0 throws on some input, such as a heading holding only a keyword ("* TODO").
     body = [el("pre", [text(source)], { class: "tiddly-org-raw" })];
