@@ -4,8 +4,21 @@
  * Card sides are returned as wikitext, using `@@.class text@@` styled spans.
  */
 
+/** A `[[...]]` or Markdown note link. A `::` or `}}` inside one, as in `std::vector`, does not end the cloze. */
+const LINK = String.raw`\[\[(?:(?!\[\[|\]\]).)*\]\]|(?<!\\)\[(?:\\.|[^[\]\\\n])*\]\((?:<#(?:\\.|[^<>\\\n])*>|#[^)\s[]*)\)`;
+/**
+ * Text up to the first `}}` (or `::`, with `colon`), taking each link whole. Runs of plain characters
+ * alternate with one special item, so there is only one way to match. A hint also stops at the next
+ * cloze opening, or a line of unclosed clozes would be scanned once from each of them.
+ */
+const upTo = (colon: "" | ":") => {
+  const plain = String.raw`[^[{}${colon}\n\r\u2028\u2029]*`;
+  const special = String.raw`\}(?!\})|${LINK}|(?!${LINK})\[|${colon ? String.raw`\{|:(?!:)` : String.raw`\{(?!\{c\d+::)`}`;
+  return `(${plain}(?:(?:${special})${plain})*)`;
+};
+
 /** Matches one deletion: group 1 is the number, 2 the text, 3 the optional hint. */
-export const CLOZE_PATTERN = /\{\{c(\d+)::((?:(?!::|\}\}).)*?)(?:::((?:(?!\}\}).)*?))?\}\}/g;
+export const CLOZE_PATTERN = new RegExp(String.raw`\{\{c(\d+)::${upTo(":")}(?:::${upTo("")})?\}\}`, "g");
 
 const each = (line: string) => [...line.matchAll(new RegExp(CLOZE_PATTERN.source, "g"))];
 

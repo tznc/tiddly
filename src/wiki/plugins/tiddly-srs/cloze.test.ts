@@ -34,3 +34,38 @@ describe("cloze: question and answer sides", () => {
     expect(revealCloze(line, 2)).toBe("The mitochondria makes @@.tiddly-cloze-answer ATP@@ for the cell.");
   });
 });
+
+describe("cloze: links with :: or }} in their target", () => {
+  const links = [
+    "[[std::vector]]",
+    "[[a}}b]]",
+    "[[std::vector|a}}b]]",
+    "[std::vector](<#std::vector>)",
+    "[a}}b](<#a}}b>)",
+    "[it](#std::vector)",
+  ];
+
+  it("keeps a link whole on both card sides", () => {
+    for (const link of links) {
+      const text = `See {{c1::${link}::${link}}} now`;
+      expect(stripCloze(text)).toBe(`See ${link} now`);
+      expect(maskCloze(text, 1)).toBe(`See @@.tiddly-cloze-blank [${link}]@@ now`);
+      expect(revealCloze(text, 1)).toBe(`See @@.tiddly-cloze-answer ${link}@@ now`);
+    }
+  });
+
+  it("reads an unclosed link as plain text", () => {
+    expect(stripCloze("{{c1::[[a}} and [[b]]")).toBe("[[a and [[b]]");
+    expect(stripCloze("{{c1::[[a::hint}} ]")).toBe("[[a ]");
+    expect(stripCloze("{{c1::[a](<#b}} c")).toBe("[a](<#b c");
+  });
+
+  it("stays fast on a long line", () => {
+    for (const part of ["{{c1::[[", "{{c1::[a](<#", "{{c1::[a](#", "[[", "\\[", "["]) {
+      const text = `{{c1::${part.repeat(Math.ceil(50000 / part.length))}`;
+      const start = performance.now();
+      hasCloze(text);
+      expect(performance.now() - start).toBeLessThan(1000);
+    }
+  });
+});

@@ -20,10 +20,16 @@ describe("flashcard review", () => {
     render(<App />);
     wiki = new TestWiki();
     const { iframeQueries, iframeWin, user } = await wiki.open();
-    const tw = (iframeWin as unknown as { $tw: { wiki: { getTiddlerText(title: string): string | undefined } } }).$tw;
+    const tw = (
+      iframeWin as unknown as {
+        $tw: { wiki: { getTiddlerText(title: string): string | undefined } };
+      }
+    ).$tw;
     await twPutTiddler("Geography", { text: "Capital of France :: Paris" });
 
-    const reviewButton = await iframeQueries.findByRole("button", { name: "Review view" });
+    const reviewButton = await iframeQueries.findByRole("button", {
+      name: "Review view",
+    });
     await waitFor(() => expect(reviewButton.parentElement?.textContent).toContain("1"));
     await user.click(reviewButton);
     await iframeQueries.findByText("Capital of France");
@@ -48,7 +54,9 @@ describe("flashcard review", () => {
     const logName = wiki.listTidBasenames().find((name) => name.startsWith("$__srs_log_"));
     expect(readFileSync(join(wiki.tiddlersDir, logName ?? "missing"), "utf8")).toContain(`"cardId":"${id}"`);
 
-    await twPutTiddler("Geography", { text: `What is the capital of France? :: Paris <!--srs:${id}-->` });
+    await twPutTiddler("Geography", {
+      text: `What is the capital of France? :: Paris <!--srs:${id}-->`,
+    });
     iframeWin.postMessage({ type: "tiddly:window-focused" }, "*");
     await waitFor(() => expect(tw.wiki.getTiddlerText("Geography")).toContain("What is the capital"), {
       timeout: 10000,
@@ -64,11 +72,19 @@ describe("flashcard review", () => {
     const { iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
     const tw = (
       iframeWin as unknown as {
-        $tw: { wiki: { tiddlerExists(title: string): boolean; renderText(...args: string[]): string } };
+        $tw: {
+          wiki: {
+            tiddlerExists(title: string): boolean;
+            renderText(...args: string[]): string;
+          };
+        };
       }
     ).$tw;
     const drawing = '{"elements":[{"type":"text","text":"input :: output"}]}';
-    await twPutTiddler("Sketch", { text: drawing, type: "application/vnd.excalidraw+json" } as never);
+    await twPutTiddler("Sketch", {
+      text: drawing,
+      type: "application/vnd.excalidraw+json",
+    } as never);
     await twPutTiddler("Geography", { text: "Capital of <France> :: Paris" });
     await waitFor(() => expect(tw.wiki.tiddlerExists("Sketch") && tw.wiki.tiddlerExists("Geography")).toBe(true));
     tw.wiki.renderText = () => {
@@ -86,8 +102,14 @@ describe("flashcard review", () => {
     render(<App />);
     wiki = new TestWiki();
     const off = encodeURIComponent('["$:/plugins/tiddly-srs"]');
-    const { iframeWin } = await wiki.open({ search: `?disabledPlugins=${off}` });
-    const tw = (iframeWin as unknown as { $tw: { wiki: { renderText(...args: string[]): string } } }).$tw;
+    const { iframeWin } = await wiki.open({
+      search: `?disabledPlugins=${off}`,
+    });
+    const tw = (
+      iframeWin as unknown as {
+        $tw: { wiki: { renderText(...args: string[]): string } };
+      }
+    ).$tw;
 
     for (const type of ["text/vnd.tiddlywiki", "text/x-markdown"]) {
       expect(tw.wiki.renderText("text/html", type, "The {{c1::Nile}} is long")).toContain(
@@ -132,12 +154,45 @@ describe("flashcard review", () => {
     );
 
     tw.wiki.addTiddler({ title: "Paris", text: "" });
-    tw.wiki.addTiddler({ title: "Wiki", text: "See {{c1::[[Paris]]}}, {{c2::[[the city|Paris]]}}." });
-    tw.wiki.addTiddler({ title: "Md", type: "text/x-markdown", text: "{{c1::[[Paris]]}} {{c2::[city](#Paris)}}" });
+    tw.wiki.addTiddler({
+      title: "Wiki",
+      text: "See {{c1::[[Paris]]}}, {{c2::[[the city|Paris]]}}.",
+    });
+    tw.wiki.addTiddler({
+      title: "Md",
+      type: "text/x-markdown",
+      text: "{{c1::[[Paris]]}} {{c2::[city](#Paris)}}",
+    });
     expect(tw.wiki.getTiddlerBacklinks("Paris").sort()).toEqual(["Md", "Wiki"]);
     tw.wiki.relinkTiddler("Paris", "Lyon");
     expect(tw.wiki.getTiddlerText("Wiki")).toBe("See {{c1::[[Lyon]]}}, {{c2::[[the city|Lyon]]}}.");
     expect(tw.wiki.getTiddlerText("Md")).toBe("{{c1::[[Lyon]]}} {{c2::[city](<#Lyon>)}}");
+
+    let from = "Lyon";
+    tw.wiki.addTiddler({
+      title: "Wiki",
+      text: "[[Lyon]] and {{c1::[[Lyon]]::a city}}",
+    });
+    tw.wiki.addTiddler({
+      title: "Md",
+      type: "text/x-markdown",
+      text: "[[Lyon]] {{c1::[[Lyon]]}} {{c2::[city](#Lyon)}}",
+    });
+    for (const to of ["std::vector", "a}}b", "Nice"]) {
+      tw.wiki.addTiddler({ title: from, text: "" });
+      tw.wiki.relinkTiddler(from, to);
+      expect(tw.wiki.getTiddlerText("Wiki")).toBe(`[[${to}]] and {{c1::[[${to}]]::a city}}`);
+      expect(tw.wiki.getTiddlerText("Md")).toBe(`[[${to}]] {{c1::[[${to}]]}} {{c2::[city](<#${to}>)}}`);
+      expect(tw.wiki.getTiddlerBacklinks(to).sort()).toEqual(["Md", "Wiki"]);
+      for (const title of ["Wiki", "Md"]) {
+        const type = title === "Md" ? "text/x-markdown" : "text/vnd.tiddlywiki";
+        const html = tw.wiki.renderText("text/html", type, tw.wiki.getTiddlerText(title));
+        expect(html.match(/<span class="tiddly-cloze"[^>]*><a [^>]*>[^<]*<\/a><\/span>/g)).toHaveLength(
+          title === "Md" ? 2 : 1,
+        );
+      }
+      from = to;
+    }
   }, 30000);
 
   it("renders cloze deletions in the note and asks each one in review", async () => {
@@ -154,7 +209,9 @@ describe("flashcard review", () => {
         };
       }
     ).$tw;
-    await twPutTiddler("Cell", { text: "The {{c1::mitochondria}} makes {{c2::ATP::a molecule}}." });
+    await twPutTiddler("Cell", {
+      text: "The {{c1::mitochondria}} makes {{c2::ATP::a molecule}}.",
+    });
     await waitFor(() => expect(tw.wiki.tiddlerExists("Cell")).toBe(true));
 
     expect(
@@ -186,8 +243,15 @@ describe("flashcard review", () => {
     render(<App />);
     wiki = new TestWiki();
     const { iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
-    const tw = (iframeWin as unknown as { $tw: { wiki: { tiddlerExists(title: string): boolean } } }).$tw;
-    await twPutTiddler("Spanish", { text: "perro :: dog\ngato :: cat", tags: "Language" } as never);
+    const tw = (
+      iframeWin as unknown as {
+        $tw: { wiki: { tiddlerExists(title: string): boolean } };
+      }
+    ).$tw;
+    await twPutTiddler("Spanish", {
+      text: "perro :: dog\ngato :: cat",
+      tags: "Language",
+    } as never);
     await twPutTiddler("Geography", { text: "Capital of France :: Paris" });
     await waitFor(() => expect(tw.wiki.tiddlerExists("Spanish") && tw.wiki.tiddlerExists("Geography")).toBe(true));
 
@@ -239,7 +303,13 @@ describe("flashcard review", () => {
         answer: "dog",
         queue: "review",
       },
-      { id: "11", deck: "Spanish", question: "gato", answer: "cat", queue: "new" },
+      {
+        id: "11",
+        deck: "Spanish",
+        question: "gato",
+        answer: "cat",
+        queue: "new",
+      },
     ]);
     process.env.TIDDLY_ANKICONNECT_URL = anki.url;
     try {
