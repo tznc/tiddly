@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -10,7 +10,7 @@ const fakeApi = () => {
   let fail: (error: Error) => void = () => {};
   const api: TiddlyAiApi = {
     run: vi.fn(),
-    status: vi.fn(),
+    status: vi.fn(async () => ({ available: true, version: "1", error: null })),
     complete: vi.fn(
       () =>
         new Promise<string>((resolve, reject) => {
@@ -31,6 +31,7 @@ const setup = (action: string, note: Record<string, unknown> | undefined = { tit
   const ai = fakeApi();
   const host = {
     note: note as Record<string, unknown> | undefined,
+    config: {} as Record<string, Record<string, unknown>>,
     save: vi.fn(),
     recordVersion: vi.fn(async () => {}),
     notify: vi.fn(),
@@ -38,7 +39,10 @@ const setup = (action: string, note: Record<string, unknown> | undefined = { tit
   const menu = render(
     <AiActionsMenu
       api={ai.api}
-      getFields={() => host.note && { ...host.note }}
+      getFields={(of) => {
+        if (of?.startsWith("$:/config/")) return host.config[of];
+        return host.note && { ...host.note };
+      }}
       notify={host.notify}
       recordVersion={host.recordVersion}
       save={host.save}
@@ -50,7 +54,13 @@ const setup = (action: string, note: Record<string, unknown> | undefined = { tit
     await user.click(await screen.findByRole("button", { name: action }));
   };
   const click = (name: string) => user.click(screen.getByRole("button", { name }));
-  return { user, ai, host, menu, start, click };
+  const sent = async () => {
+    await start();
+    await waitFor(() => expect(ai.api.complete).toHaveBeenCalled());
+    const [, options] = vi.mocked(ai.api.complete).mock.calls[0];
+    return { provider: options?.provider, model: options?.model, textOnly: options?.textOnly };
+  };
+  return { user, ai, host, menu, start, click, sent };
 };
 
 afterEach(() => {
@@ -58,7 +68,64 @@ afterEach(() => {
   cleanup();
 });
 
+const missing = async () => ({ available: false, version: null, error: "not found" });
+const useCodex = { "$:/config/tiddly-ai/orchestrator-provider": { text: "codex" } };
+
 describe("AI actions", () => {
+  it("run on the orchestrator's provider, without tools", async () => {
+    const { host, sent, ai } = setup("Summarize");
+    host.config = useCodex;
+    expect(await sent()).toEqual({ provider: "codex", model: undefined, textOnly: true });
+    expect(ai.api.status).toHaveBeenCalledWith("codex");
+  });
+
+  it.each([
+    ["an own key", "openai", "gpt-9", { openai: true }],
+    ["another own key", "anthropic", "text-b", { anthropic: true }],
+    ["the hosted service", "hosted", "open", {}],
+  ])("use %s when the orchestrator's program is missing", async (_case, provider, model, saved) => {
+    const { ai, sent } = setup("Summarize");
+    ai.api.status = vi.fn(missing);
+    ai.api.keys = {
+      status: async () =>
+        (["anthropic", "openai"] as const).map((id) => ({
+          provider: id,
+          configured: id in saved,
+          baseUrl: null,
+        })),
+      set: vi.fn(),
+      clear: vi.fn(),
+    };
+    ai.api.listModels = async (of) =>
+      of === "openai" ? ["whisper-9", "gpt-9-tts", "gpt-9-instruct", "gpt-9"] : ["a-embed", "text-b"];
+    ai.api.hostedModels = async () =>
+      [
+        { id: "paid", locked: true },
+        { id: "open", locked: false },
+      ] as Awaited<ReturnType<NonNullable<TiddlyAiApi["hostedModels"]>>>;
+    expect(await sent()).toEqual({ provider, model, textOnly: true });
+  });
+
+  it("use a custom server's instruct model, which chats", async () => {
+    const { ai, sent } = setup("Summarize");
+    ai.api.status = vi.fn(missing);
+    ai.api.keys = {
+      status: async () => [{ provider: "custom", configured: true, baseUrl: "http://localhost:11434/v1" }],
+      set: vi.fn(),
+      clear: vi.fn(),
+    };
+    ai.api.listModels = async () => ["nomic-embed-text", "qwen2.5-7b-instruct"];
+    expect(await sent()).toEqual({ provider: "custom", model: "qwen2.5-7b-instruct", textOnly: true });
+  });
+
+  it("keep the orchestrator's program, and its error, when nothing else is ready", async () => {
+    const { ai, host, sent } = setup("Summarize");
+    host.config = useCodex;
+    ai.api.status = vi.fn(missing);
+    ai.api.hostedModels = async () => Promise.reject(new Error("Sign in"));
+    expect(await sent()).toEqual({ provider: "codex", model: undefined, textOnly: true });
+  });
+
   it("shows a rewrite before it replaces the note, and records the present text first", async () => {
     render(<AiActionPanel title="Note" />);
     const { ai, host, start, click } = setup("Improve writing");

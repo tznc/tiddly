@@ -20,6 +20,8 @@ export type ChatRequest = {
 export type StreamEvent =
   | { type: "text"; text: string }
   | { type: "tool_call"; id: string; name: string; input: Record<string, unknown> }
+  /** The reply is cut off; sent after the text. */
+  | { type: "error"; error: string }
   /** `input` excludes cached tokens, which are counted as cache writes or reads. */
   | { type: "usage"; input: number; output: number; cacheWrite: number; cacheRead: number };
 
@@ -154,6 +156,7 @@ export async function* parseStream(provider: Provider, body: ReadableStream<Uint
   let cacheWrite = 0;
   let cacheRead = 0;
   let sawUsage = false;
+  let cutOff = false;
   // Tool calls arrive in pieces, by content block (Anthropic) or tool_calls index (OpenAI).
   const calls = new Map<number, { id: string; name: string; json: string }>();
   const call = (index: number) => {
@@ -164,6 +167,8 @@ export async function* parseStream(provider: Provider, body: ReadableStream<Uint
     if (data === "[DONE]") continue;
     // deno-lint-ignore no-explicit-any
     const e: any = JSON.parse(data);
+    const stop = provider === "anthropic" ? e.delta?.stop_reason : e.choices?.[0]?.finish_reason;
+    cutOff ||= stop === "length" || stop === "max_tokens";
     if (provider === "anthropic") {
       if (e.type === "message_start") {
         const usage = e.message?.usage ?? {};
@@ -203,4 +208,6 @@ export async function* parseStream(provider: Provider, body: ReadableStream<Uint
     if (c.name) yield { type: "tool_call", id: c.id || `call_${index}`, name: c.name, input: parseInput(c.json) };
   }
   if (sawUsage) yield { type: "usage", input, output, cacheWrite, cacheRead };
+  // The desktop app matches this text (`CUT_OFF` in `ai_http.rs`).
+  if (cutOff) yield { type: "error", error: "The answer was cut off at the model's length limit." };
 }

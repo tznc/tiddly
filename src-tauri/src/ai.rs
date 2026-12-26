@@ -117,6 +117,9 @@ pub struct AiRunRequest {
     /// Offer the chat and board tools through Tiddly's own MCP server.
     #[serde(default)]
     pub chat_tools: bool,
+    /// The run only answers: no tools for Claude, a read-only sandbox for Codex.
+    #[serde(default)]
+    pub text_only: bool,
     /// Path of the program that serves the chat tools, set by [`ai_run`] when `chat_tools` is on.
     #[serde(skip)]
     pub tool_server: Option<String>,
@@ -209,6 +212,10 @@ fn claude_args(request: &AiRunRequest) -> Vec<String> {
             args.push(flag.to_string());
             args.push(value.to_string());
         }
+    }
+    if request.text_only {
+        // `--tools ""` removes the built-in tools; the strict flag leaves no MCP servers.
+        args.extend(["--tools", "", "--strict-mcp-config"].map(String::from));
     }
     args
 }
@@ -402,6 +409,7 @@ fn run_http(
         .insert(run_id.clone(), cancelled.clone());
 
     let thread_run_id = run_id.clone();
+    let text_only = request.text_only;
     std::thread::spawn(move || {
         let emit = |event| {
             let _ = app.emit(
@@ -430,7 +438,7 @@ fn run_http(
                     ai_loop::Round {
                         text: parser.text.clone(),
                         calls: parser.tool_calls(),
-                        error: parser.error.clone(),
+                        error: parser.failure(text_only),
                     }
                 }
                 Err(error) if is_hosted => {
@@ -471,7 +479,8 @@ fn run_http(
             }
         }
         emit(AiEvent::Done {
-            result: text,
+            // A failed run's result is what its caller shows as the reason.
+            result: error.clone().unwrap_or(text),
             is_error: error.is_some(),
             provider_session_id: Some(session_id),
             cost_usd: None,
@@ -521,6 +530,7 @@ pub fn ai_run(
     mut request: AiRunRequest,
     window_label: Option<String>,
 ) -> AppResult<AiRunInfo> {
+    request.chat_tools &= !request.text_only;
     if !request.provider.is_cli() {
         return run_http(app, &ai_state, request, hosted_auth(&host)?, window_label);
     }
@@ -763,6 +773,7 @@ mod tests {
             model: None,
             system_prompt: None,
             chat_tools: false,
+            text_only: false,
             tool_server: None,
             tool_env: Vec::new(),
         }
@@ -1006,5 +1017,18 @@ mod tests {
             serde_json::to_string(&AiProvider::Hosted).unwrap(),
             "\"hosted\""
         );
+    }
+
+    #[test]
+    fn text_only_runs_get_no_tools() {
+        let args = claude_args(&AiRunRequest {
+            text_only: true,
+            ..request()
+        });
+        assert_eq!(
+            args[args.len() - 3..],
+            ["--tools", "", "--strict-mcp-config"]
+        );
+        assert!(!claude_args(&request()).contains(&"--tools".to_string()));
     }
 }

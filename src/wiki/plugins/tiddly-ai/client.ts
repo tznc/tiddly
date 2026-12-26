@@ -76,6 +76,8 @@ export interface AiRunOptions {
   systemPrompt?: string;
   /** Offer Tiddly's chat tools (`open_chat`) to the agent. */
   chatTools?: boolean;
+  /** The run only answers: no tools, and no changes to files. */
+  textOnly?: boolean;
   onEvent?: (event: AiEvent) => void;
   signal?: AbortSignal;
 }

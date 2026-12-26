@@ -72,7 +72,7 @@ export const saveOrchestrator = (wiki: WikiLike, Tiddler: TiddlerConstructor, ch
   );
 };
 
-export const readOrchestratorProvider = (wiki: WikiLike): AiProvider =>
+export const readOrchestratorProvider = (wiki: Pick<WikiLike, "getTiddler">): AiProvider =>
   String(wiki.getTiddler(ORCHESTRATOR_PROVIDER_TITLE)?.fields.text ?? "").trim() === "codex" ? "codex" : "claude";
 
 /** The orchestrator as configured in Settings, with its saved transcript. A session only resumes on its own provider. */

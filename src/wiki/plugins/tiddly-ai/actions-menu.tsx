@@ -14,7 +14,8 @@ import {
   cleanReply,
   type AiActionId,
 } from "./actions";
-import type { TiddlyAiApi } from "./client";
+import type { AiProvider, TiddlyAiApi } from "./client";
+import { readOrchestratorProvider } from "./orchestrator";
 
 type Fields = Record<string, unknown>;
 
@@ -75,6 +76,36 @@ const readNote = (host: ActionHost) => {
   return host.getFields();
 };
 
+/** Own-key model lists also name models that do not write text. */
+const NOT_TEXT = /embed|tts|audio|image|realtime|transcri|moderation|search/i;
+
+/** What runs an action: the orchestrator's program, or if it is missing, a ready own key or the hosted service. */
+const actionTarget = async (host: ActionHost): Promise<{ provider: AiProvider; model?: string }> => {
+  const chosen = readOrchestratorProvider({
+    getTiddler: (title) => {
+      const fields = host.getFields(title);
+      return fields && { fields };
+    },
+  });
+  const { api } = host;
+  if ((await api.status(chosen)).available) return { provider: chosen };
+  const keys = (await api.keys?.status().catch(() => [])) ?? [];
+  for (const { provider } of keys.filter((key) => key.configured)) {
+    const ids = (await api.listModels?.(provider).catch(() => [])) ?? [];
+    // OpenAI lists its models in no useful order, so take one of its chat family.
+    // Its instruct model does not chat; a local server's instruct models do.
+    const model = ids.find(
+      (id) => !NOT_TEXT.test(id) && (provider !== "openai" || (id.startsWith("gpt-") && !id.includes("instruct"))),
+    );
+    if (model) return { provider, model };
+  }
+  // Signed out, the list fails; on the free plan every model is locked.
+  const hosted = (await api.hostedModels?.().catch(() => [])) ?? [];
+  const model = hosted.find((entry) => !entry.locked)?.id;
+  // With nothing ready, the program's own error says what is missing.
+  return model ? { provider: "hosted", model } : { provider: chosen };
+};
+
 const messageOf = (caught: unknown) => (caught instanceof Error ? caught.message : String(caught));
 
 const GONE = "The note was removed or renamed while the AI worked. Nothing was saved.";
@@ -91,7 +122,15 @@ const startAction = async (title: string, id: AiActionId, host: ActionHost): Pro
     const sent = readNote(host);
     if (!sent) throw new Error("There is no note to work on.");
     const prompt = buildActionPrompt(id, sent, host.getFields);
-    const reply = await host.api.complete(prompt, { systemPrompt: ACTION_SYSTEM_PROMPT, signal: abort.signal });
+    const target = await actionTarget(host);
+    if (abort.signal.aborted) return;
+    const reply = await host.api.complete(prompt, {
+      ...target,
+      // Text in the note must not be able to make an agent edit files.
+      textOnly: true,
+      systemPrompt: ACTION_SYSTEM_PROMPT,
+      signal: abort.signal,
+    });
     if (abort.signal.aborted) return;
     const now = readNote(host);
     if (!now) throw new Error(GONE);

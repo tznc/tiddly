@@ -43,6 +43,14 @@ pub(crate) fn codex_args(request: &AiRunRequest) -> Vec<String> {
             ));
         }
     }
+    if request.text_only {
+        // A run that only answers gets no write access.
+        for arg in &mut args {
+            if arg == "workspace-write" || arg.starts_with("sandbox_mode=") {
+                *arg = arg.replace("workspace-write", "read-only");
+            }
+        }
+    }
     if let Some(id) = resume {
         args.push(id.to_string());
     }
@@ -196,6 +204,7 @@ mod tests {
             model: None,
             system_prompt: None,
             chat_tools: false,
+            text_only: false,
             tool_server: None,
             tool_env: Vec::new(),
         }
@@ -246,6 +255,23 @@ mod tests {
             args.join(" "),
             r#"exec resume --json --skip-git-repo-check -c sandbox_mode="workspace-write" --model gpt-5 t1 -"#
         );
+    }
+
+    #[test]
+    fn text_only_runs_are_read_only() {
+        for (resume_session_id, sandbox) in [
+            (None, "--sandbox read-only"),
+            (Some("t1".to_string()), "-c sandbox_mode=\"read-only\""),
+        ] {
+            let args = codex_args(&AiRunRequest {
+                text_only: true,
+                resume_session_id,
+                ..request()
+            })
+            .join(" ");
+            assert!(args.contains(sandbox), "{args}");
+            assert!(!args.contains("workspace-write"), "{args}");
+        }
     }
 
     #[test]

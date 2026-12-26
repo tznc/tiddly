@@ -56,6 +56,17 @@ Deno.test("parses anthropic cache writes and reads", async () => {
   assertEquals(events, [{ type: "usage", input: 12, output: 7, cacheWrite: 300, cacheRead: 900 }]);
 });
 
+Deno.test("reports a reply cut off at the length limit", async () => {
+  const error = { type: "error", error: "The answer was cut off at the model's length limit." };
+  for (const [provider, event] of [
+    ["anthropic", { type: "message_delta", delta: { stop_reason: "max_tokens" } }],
+    ["openai", { choices: [{ finish_reason: "length" }] }],
+  ] as const) {
+    assertEquals(await collect(parseStream(provider, sse(event))), [error]);
+  }
+  assertEquals(await collect(parseStream("openai", sse({ choices: [{ finish_reason: "stop" }] }))), []);
+});
+
 Deno.test("openai cached tokens are billed as cache reads, not input", async () => {
   const events = await collect(
     parseStream(

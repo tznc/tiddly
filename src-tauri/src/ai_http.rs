@@ -14,6 +14,7 @@ use crate::ai_keys::{ByokProvider, ProviderCredentials};
 use crate::ai_turns::{self, CallCollector, ToolCall, ToolSpec, Turn};
 
 const MAX_TOKENS: u32 = 4096;
+pub const CUT_OFF: &str = "The answer was cut off at the model's length limit.";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct HttpCall {
@@ -128,6 +129,8 @@ pub struct SseParser {
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub error: Option<String>,
+    /// The reply stopped at the model's length limit.
+    cut_off: bool,
     /// Hosted only: remaining free-plan tokens after the call (`None` = no ceiling).
     pub remaining: Option<Option<u64>>,
     calls: CallCollector,
@@ -153,6 +156,15 @@ impl SseParser {
         }
     }
 
+    /// The error that ends the run. Only for a run that just answers is a cut-off reply one:
+    /// its caller offers the reply as complete.
+    pub fn failure(&self, answer_only: bool) -> Option<String> {
+        let cut_off = answer_only && self.cut_off;
+        self.error
+            .clone()
+            .or_else(|| cut_off.then(|| CUT_OFF.into()))
+    }
+
     /// The tool calls the reply asked for.
     pub fn tool_calls(&self) -> Vec<ToolCall> {
         self.calls.finish()
@@ -165,6 +177,14 @@ impl SseParser {
             self.error = Some(message.to_string());
             return None;
         }
+        let stop = match self.wire {
+            // `ai-proxy` says it in an error event.
+            Wire::Hosted => event.get("error"),
+            Wire::Anthropic => event.pointer("/delta/stop_reason"),
+            Wire::OpenAi => event.pointer("/choices/0/finish_reason"),
+        };
+        let stop = stop.and_then(Value::as_str);
+        self.cut_off |= matches!(stop, Some("length" | "max_tokens" | CUT_OFF));
         match self.wire {
             Wire::Hosted => self.calls.hosted_event(&event),
             Wire::Anthropic => self.calls.anthropic_event(&event),
@@ -457,6 +477,52 @@ mod tests {
             vec!["a", "b"]
         );
         assert!(parse_models(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn a_length_stop_fails_a_run_that_only_answers() {
+        let openai = Some(ByokProvider::Openai);
+        let anthropic = Some(ByokProvider::Anthropic);
+        let hosted = format!("data: {{\"type\":\"error\",\"error\":\"{CUT_OFF}\"}}\n");
+        for (provider, body, cut) in [
+            (
+                openai,
+                "data: {\"choices\":[{\"finish_reason\":\"length\"}]}\n",
+                true,
+            ),
+            (
+                anthropic,
+                "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"max_tokens\"}}\n",
+                true,
+            ),
+            (None, hosted.as_str(), true),
+            (
+                openai,
+                "data: {\"choices\":[{\"finish_reason\":\"stop\"}]}\n",
+                false,
+            ),
+            (
+                anthropic,
+                "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n",
+                false,
+            ),
+            (None, "data: {\"type\":\"done\"}\n", false),
+        ] {
+            let mut parser = provider.map_or_else(SseParser::hosted, SseParser::new);
+            stream(
+                body.as_bytes(),
+                &mut parser,
+                &AtomicBool::new(false),
+                |_| {},
+            );
+            assert_eq!(
+                parser.failure(true),
+                cut.then(|| CUT_OFF.to_string()),
+                "{body}"
+            );
+            // The chat keeps the partial reply and its history.
+            assert_eq!(parser.failure(false), None, "{body}");
+        }
     }
 
     /// One-shot local HTTP server returning `status` and `body`.

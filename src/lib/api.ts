@@ -545,6 +545,8 @@ export interface AiRunRequest {
   model?: string;
   systemPrompt?: string;
   chatTools?: boolean;
+  /** The run only answers: no tools, and no changes to files. */
+  textOnly?: boolean;
 }
 
 export type AiEvent =
