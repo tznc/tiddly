@@ -30,12 +30,12 @@ describe("A change to the open note from outside the editor", () => {
     wiki = undefined;
   });
 
-  const openHost = async (type?: string) => {
+  const openHost = async (type?: string, text = "First\n\nSecond") => {
     render(<App />);
     wiki = new TestWiki();
     const { iframeBody, iframeWin, user } = await wiki.open();
     const tw = (iframeWin as unknown as { $tw: Tw }).$tw;
-    tw.wiki.addTiddler({ title: "Host", text: "First\n\nSecond", ...(type && { type }) });
+    tw.wiki.addTiddler({ title: "Host", text, ...(type && { type }) });
     tw.wiki.addTiddler({ title: "$:/StoryList", list: "Host" });
     const find = () => iframeBody.querySelector<Live>('[data-tiddler-title="Host"] .ProseMirror');
     const element = await waitFor(
@@ -46,7 +46,8 @@ describe("A change to the open note from outside the editor", () => {
       { timeout: 15000 },
     );
     const saved = () => tw.wiki.getTiddler("Host")!.fields.text.trim();
-    const outside = (text: string) => tw.wiki.addTiddler({ ...tw.wiki.getTiddler("Host")!.fields, text });
+    const outside = (text: string, fields?: Record<string, string>) =>
+      tw.wiki.addTiddler({ ...tw.wiki.getTiddler("Host")!.fields, ...fields, text });
     await user.click(element);
     element.editor.commands.focus();
     element.editor.commands.setTextSelection(6);
@@ -98,6 +99,18 @@ describe("A change to the open note from outside the editor", () => {
     outside(incoming);
     await pastTheSaveDelay();
     expect(saved()).toBe(result);
+  });
+
+  it.each([
+    ["wikitext", undefined, "* item"],
+    ["Markdown", "text/x-markdown", "- item"],
+  ])("keeps unsaved typing in a %s note that ends in a list", async (_kind, type, list) => {
+    const { element, saved, outside } = await openHost(type, `First\n\nSecond\n\n${list}`);
+    element.editor.commands.setTextSelection(14);
+    element.editor.commands.insertContent("X");
+    outside(`Other\n\nSecond\n\n${list}`);
+    await pastTheSaveDelay();
+    expect(saved()).toBe(`Other\n\nSecondX\n\n${list}`);
   });
 
   it("shows changes at the edge of a list, a table and a macro block as saved", async () => {

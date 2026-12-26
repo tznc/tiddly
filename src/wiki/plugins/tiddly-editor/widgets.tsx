@@ -254,10 +254,9 @@ class TiddlyEditorWidget extends BaseWidget {
     const fields = $tw.wiki.getTiddler(this.title)?.fields;
     const editor = this.root && textEditorIn(this.findFirstDomNode());
     const note = editor && fields?.type === this.type ? readRichNote(this.title, fields) : undefined;
-    if (!editor || !note) return false;
-    this.editorText = String(fields?.text ?? "");
-    editor.emit("outsideChange", note);
-    return true;
+    if (note) this.editorText = String(fields?.text ?? "");
+    if (editor) editor.emit("outsideChange", note);
+    return note !== undefined;
   }
 
   // The base destroy() calls this, then removes the container.

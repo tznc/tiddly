@@ -680,7 +680,7 @@ export const readRichNote = (title: string, fields: Record<string, unknown> | un
 
 declare module "@tiptap/core" {
   interface EditorEvents {
-    outsideChange: RichNote;
+    outsideChange: RichNote | undefined;
   }
 }
 
@@ -699,7 +699,12 @@ function changedRange(from: ProseMirrorNode, to: ProseMirrorNode) {
  * result is the document the note now holds. */
 function applyOutside(editor: TiptapEditor, content: JSONContent, unsaved: ProseMirrorNode | null) {
   const { doc, tr } = editor.state;
-  const next = editor.schema.nodeFromJSON(content);
+  let next = editor.schema.nodeFromJSON(content);
+  // The live editor ends a list or a table with an empty line that a freshly read note lacks.
+  const last = doc.lastChild!;
+  if (last.type.name === "paragraph" && !last.content.size && next.lastChild!.type !== last.type) {
+    next = next.copy(next.content.addToEnd(last));
+  }
   let change = changedRange(unsaved ?? doc, next);
   const typed = unsaved && changedRange(unsaved, doc);
   let shift = 0;
@@ -773,8 +778,10 @@ export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, 
   }, [saver]);
 
   useEffect(() => {
-    const show = (changed: RichNote) => {
+    const show = (changed: RichNote | undefined) => {
       saver.clear();
+      // A new editor takes over: this one must not save its old text on the way out.
+      if (!changed) return;
       lastText.current = changed.text;
       unsaved.current = applyOutside(editor!, changed.content, unsaved.current);
       if (!unsaved.current) return;
