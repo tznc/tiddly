@@ -1,5 +1,7 @@
 //@ lean-module history-diff
 
+import { isWholeBlock, markdownUnits, MIN_SHARED, words } from "./diff-units";
+
 export type DiffOp = "equal" | "insert" | "delete";
 
 export interface DiffToken {
@@ -129,27 +131,82 @@ function mergeAdjacentTokens(tokens: DiffToken[]): DiffToken[] {
   return merged;
 }
 
-/** Character-based LCS diff for highlighting exactly which characters changed within a line
- * -- a typo fix or a one-word swap stays a tight highlight instead of the whole line/word. */
+/** Word-based LCS diff for highlighting what changed within a line or a paragraph. Spaces and
+ * punctuation are tokens too, and text written without spaces is split as well. */
 export function diffChars(before: string, after: string): CharDiffToken[] {
-  return mergeAdjacentTokens(diffTokens(Array.from(before), Array.from(after)));
+  const a = words(before);
+  const b = words(after);
+  if (a.length * b.length > MAX_DIFF_CELLS) {
+    // Each line keeps its newline, so the tokens still add up to the two texts.
+    const [was, is] = [before, after].map((text) => text.split(/(?<=\n)/));
+    // A single line has nothing smaller to match, and would come back here for ever.
+    if (was.length > 1 || is.length > 1) return mergeAdjacentTokens(diffByLine(was, is));
+  }
+  return mergeAdjacentTokens(diffTokens(a, b));
+}
+
+/** For a paragraph too large for one word table: matches its lines, then compares the words of
+ * each changed line with the line that took its place. */
+function diffByLine(before: string[], after: string[]): DiffToken[] {
+  const lines = diffTokens(before, after);
+  const tokens: DiffToken[] = [];
+  let deletes: string[] = [];
+  let inserts: string[] = [];
+  const flush = (): void => {
+    for (let i = 0; i < Math.max(deletes.length, inserts.length); i += 1) {
+      tokens.push(...diffChars(deletes[i] ?? "", inserts[i] ?? ""));
+    }
+    deletes = [];
+    inserts = [];
+  };
+  for (const line of lines) {
+    if (line.op === "delete") deletes.push(line.text);
+    else if (line.op === "insert") inserts.push(line.text);
+    else {
+      flush();
+      tokens.push(line);
+    }
+  }
+  flush();
+  return tokens;
 }
 
 export type ChangeBlock =
   | { kind: "context"; text: string }
   | { kind: "added"; text: string }
   | { kind: "removed"; text: string }
-  | { kind: "modified"; before: string; after: string; chars: CharDiffToken[] };
+  /** `lines` is set for a Markdown code block, list or table, which is compared line by line. */
+  | { kind: "modified"; before: string; after: string; chars: CharDiffToken[]; lines?: ChangeBlock[] };
+
+/** The change between a removed line (or unit) and the added one that took its place. */
+function pairBlocks(before: string, after: string, markdown: boolean): ChangeBlock[] {
+  if (before === after) return [{ kind: "context", text: before }];
+  const apart: ChangeBlock[] = [
+    { kind: "removed", text: before },
+    { kind: "added", text: after },
+  ];
+  if (markdown && (isWholeBlock(before) || isWholeBlock(after))) {
+    if (!isWholeBlock(before) || !isWholeBlock(after)) return apart;
+    return [{ kind: "modified", before, after, chars: [], lines: buildChangeBlocks(before, after) }];
+  }
+  const chars = diffChars(before, after);
+  const shared = chars.reduce((sum, token) => sum + (token.op === "equal" ? token.text.length : 0), 0);
+  if ((2 * shared) / (before.length + after.length) < MIN_SHARED) return apart;
+  return [{ kind: "modified", before, after, chars }];
+}
 
 /**
  * Builds a full-document change list: every line of `after` is represented (nothing is
- * omitted), with unchanged runs kept as `context`, whole added/removed lines/paragraphs
- * kept as `added`/`removed`, and a line replaced by another line (a delete immediately
- * followed by an insert) paired into a single `modified` entry carrying a character-level
- * diff so the specific changed characters can be highlighted, not just the whole line.
+ * omitted), with unchanged runs kept as `context` and whole added/removed runs kept as
+ * `added`/`removed`. A line replaced by another line (a delete followed by an insert) is paired:
+ * one `modified` entry with a word diff when the two are alike, else the old one and the new one.
+ * For Markdown the unit is not a line but a paragraph, code block, list or table.
  */
-export function buildChangeBlocks(before: string, after: string): ChangeBlock[] {
-  const lines = diffLines(before, after);
+export function buildChangeBlocks(before: string, after: string, markdown = false): ChangeBlock[] {
+  // An empty text has no lines: without this, the first version starts with a removed blank one.
+  const split = (text: string): string[] => (markdown ? markdownUnits(text) : text ? text.split("\n") : []);
+  const separator = markdown ? "\n\n" : "\n";
+  const lines = diffTokens(split(before), split(after));
   const blocks: ChangeBlock[] = [];
   let i = 0;
   while (i < lines.length) {
@@ -160,7 +217,7 @@ export function buildChangeBlocks(before: string, after: string): ChangeBlock[] 
         collected.push(lines[i].text);
         i += 1;
       }
-      blocks.push({ kind: "context", text: collected.join("\n") });
+      blocks.push({ kind: "context", text: collected.join(separator) });
       continue;
     }
     if (op === "insert") {
@@ -169,7 +226,7 @@ export function buildChangeBlocks(before: string, after: string): ChangeBlock[] 
         collected.push(lines[i].text);
         i += 1;
       }
-      blocks.push({ kind: "added", text: collected.join("\n") });
+      blocks.push({ kind: "added", text: collected.join(separator) });
       continue;
     }
     // A run of deletes, possibly immediately followed by a run of inserts -- pair them
@@ -186,18 +243,13 @@ export function buildChangeBlocks(before: string, after: string): ChangeBlock[] 
     }
     const pairCount = Math.min(deletes.length, inserts.length);
     for (let p = 0; p < pairCount; p += 1) {
-      blocks.push({
-        kind: "modified",
-        before: deletes[p],
-        after: inserts[p],
-        chars: diffChars(deletes[p], inserts[p]),
-      });
+      blocks.push(...pairBlocks(deletes[p], inserts[p], markdown));
     }
     if (deletes.length > pairCount) {
-      blocks.push({ kind: "removed", text: deletes.slice(pairCount).join("\n") });
+      blocks.push({ kind: "removed", text: deletes.slice(pairCount).join(separator) });
     }
     if (inserts.length > pairCount) {
-      blocks.push({ kind: "added", text: inserts.slice(pairCount).join("\n") });
+      blocks.push({ kind: "added", text: inserts.slice(pairCount).join(separator) });
     }
   }
   return blocks;
