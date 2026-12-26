@@ -24,3 +24,4 @@ t-names|1082|html|keep-8
 s-sidebar|1099|html|keep-31
 u-stopped|1108|html|keep-33
 c-menus|1112|html|editor-25 26 32 47
+h-load|1128|html|keep-24 28 10(History)
