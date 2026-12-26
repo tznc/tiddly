@@ -452,6 +452,8 @@ const KeepTab = Extension.create({
 });
 
 export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
+  const matches = (query: string) =>
+    filterSlashItems(query, hideDrawingWhenUnavailable(items, $tw as unknown as DrawingTw));
   return Extension.create({
     name: "slashCommands",
     addProseMirrorPlugins() {
@@ -459,8 +461,14 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
         Suggestion({
           editor: this.editor,
           char: "/",
-          allow: ({ state, range }) => canOpenSlashCommand(state, range),
-          items: ({ query }) => filterSlashItems(query, hideDrawingWhenUnavailable(items, $tw as unknown as DrawingTw)),
+          allowSpaces: true,
+          // Command names have spaces. After a space, "/ b" or a name that matches nothing is just text.
+          allow: ({ state, range }) => {
+            const query = state.doc.textBetween(range.from + 1, range.to);
+            const isName = !/\s/.test(query) || (!/^\s/.test(query) && matches(query).length > 0);
+            return canOpenSlashCommand(state, range) && isName;
+          },
+          items: ({ query }) => matches(query),
           command: ({ editor, range, props }) => props.run(editor, range),
           render: () => {
             let root: HTMLDivElement | null = null;
@@ -478,6 +486,8 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
               root.style.left = `${rect.left + window.scrollX}px`;
             };
 
+            const rowClass = (index: number) => `${menuRowClass(index === selectedIndex)} flex items-center gap-2`;
+
             const renderItems = () => {
               if (!root || !propsRef) return;
               const items = propsRef.items as SlashItem[];
@@ -492,11 +502,16 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
               items.forEach((item, index) => {
                 const button = document.createElement("button");
                 button.type = "button";
-                button.className = `${menuRowClass(index === selectedIndex)} flex items-center gap-2`;
+                button.className = rowClass(index);
                 button.append(createIcon(item.icon, { width: 16, height: 16, "aria-hidden": "true" }), item.title);
                 button.addEventListener("mousedown", (event) => {
                   event.preventDefault();
                   propsRef?.command(item);
+                });
+                // The mouse and the keys share one highlight. A redraw here would scroll the list under the mouse.
+                button.addEventListener("pointermove", () => {
+                  selectedIndex = index;
+                  container.querySelectorAll("button").forEach((row, i) => (row.className = rowClass(i)));
                 });
                 container.appendChild(button);
                 if (index === selectedIndex) button.scrollIntoView({ block: "nearest" });

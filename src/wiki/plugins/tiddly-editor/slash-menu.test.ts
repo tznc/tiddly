@@ -8,14 +8,20 @@ import { orgSlashItems } from "./org-commands";
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 const rows = () => [...document.querySelectorAll<HTMLButtonElement>("body > div.fixed button")];
-const selected = () => rows().filter((row) => row.classList.contains("bg-foreground/10"));
+const selected = () => rows().filter((row) => row.classList.contains("bg-accent"));
 
 describe("slash menu", () => {
   let editor: TiptapEditor;
   const press = (key: string) => {
     const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
-    editor.view.someProp("handleKeyDown", (handle) => handle(editor.view, event));
+    return editor.view.someProp("handleKeyDown", (handle) => handle(editor.view, event)) ?? false;
   };
+  // As typed: `insertContent` would read the text as HTML and drop spaces.
+  const type = (text: string) =>
+    editor.commands.command(({ tr }) => {
+      tr.insertText(text);
+      return true;
+    });
 
   beforeEach(() => {
     vi.stubGlobal("$tw", { Wiki: { parsers: {} } });
@@ -73,5 +79,48 @@ describe("slash menu", () => {
     editor.commands.insertContent("/tee");
     await flush();
     expect(document.querySelector("body > div.fixed")?.textContent).toBe("No matching commands");
+  });
+
+  it("moves the highlight to the row under the mouse without redrawing the list", async () => {
+    type("/");
+    await flush();
+    const before = rows();
+    const heading = before.find((row) => row.textContent === "Heading 3");
+    vi.mocked(Element.prototype.scrollIntoView).mockClear();
+    heading?.dispatchEvent(new Event("pointermove"));
+    expect(selected()).toEqual([heading]);
+    expect(rows().every((row, index) => row === before[index])).toBe(true);
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+    press("Enter");
+    expect(editor.getJSON().content?.[0]).toMatchObject({ type: "heading", attrs: { level: 3 } });
+  });
+
+  it("takes a command's full name, spaces included", async () => {
+    type("/heading 1");
+    await flush();
+    expect(rows().map((row) => row.textContent)).toEqual(["Heading 1"]);
+    press("Enter");
+    expect(editor.getJSON().content?.[0]).toMatchObject({ type: "heading", attrs: { level: 1 } });
+    expect(editor.state.doc.textContent).toBe("");
+  });
+
+  it.each(["/ ", "/ b", "/heading x"])("leaves %j as text and gives the keys back", async (text) => {
+    type("/");
+    await flush();
+    type(text.slice(1));
+    await flush();
+    expect(document.querySelector("body > div.fixed")).toBeNull();
+    expect(press("Tab")).toBe(false);
+    press("Enter");
+    expect(editor.getJSON().content).toHaveLength(2);
+    expect(editor.getText()).toContain(text);
+  });
+
+  it("opens again when the name is corrected", async () => {
+    type("/heading x");
+    await flush();
+    editor.commands.deleteRange({ from: editor.state.selection.from - 1, to: editor.state.selection.from });
+    await flush();
+    expect(rows()).toHaveLength(3);
   });
 });
