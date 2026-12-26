@@ -54,7 +54,7 @@ Drop files on the workshop, or select **Add files**. It takes PNG, JPG, GIF, Web
 - After a mistake, the preview keeps the last version that worked.
 - Tiddly stops loops that do not end. Code that builds such a loop from text can still freeze the app. Your draft stays, and its preview is paused when you open it again.
 
-The preview is a sandboxed frame. It cannot read or change your notes.
+The preview is a sandboxed frame. It cannot read or change your notes. A web link does not open there: the console shows its address. When the plugin is on, a web link opens in your system browser.
 
 ## Turn it on
 
