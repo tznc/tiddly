@@ -21,3 +21,5 @@ Later, on top of others: editor-25 26 32 43 47 50 (after claude/cite-picker-*), 
 22:14 UTC: working on Trash names (keep-8, on #1018) and the slash and citation menus (editor-25 26 32 47 43, on #1046). editor-50 waits for claude/cite-off-and-refresh and claude/cite-problem-messages.
 
 22:42 UTC: took the double history version on restore (claude/fix-history-one-version-per-restore).
+
+23:20 UTC: started editor-4 10 38 on top of #927, and calendar-27 28 from main (no line of the open calendar pull requests).
