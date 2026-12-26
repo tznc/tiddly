@@ -28,6 +28,8 @@ const everyOtherDay: ReminderV1 = {
   lastCompletedAt: "2020-01-02T00:00:00.000Z",
 };
 
+const snoozed = { ...everyOtherDay, snoozedUntil: daysFromNow(0) };
+
 const once = (id: string, text: string, days: number): ReminderV1 => ({
   id,
   text,
@@ -64,17 +66,17 @@ describe("ticking a reminder", () => {
     return { iframeDoc, items, row, notice, user };
   };
 
-  it("says when a repeating one is next, and Undo puts back the earlier completion", async () => {
-    const { iframeDoc, items, row, notice, user } = await openPage(everyOtherDay, once("rent", "Pay rent", 3));
+  it("says when a repeating one is next, and Undo puts the whole reminder back", async () => {
+    const { iframeDoc, items, row, notice, user } = await openPage(snoozed, once("rent", "Pay rent", 3));
 
     await user.click(row("Stretch").getByRole("checkbox"));
 
-    await waitFor(() => notice().getByText(/^Done\. Next: tomorrow, 12:00\sPM$/));
+    await waitFor(() => notice().getByText(/^Done: Stretch\. Next: tomorrow, 12:00\sPM$/));
     await waitFor(() => expect(iframeDoc.activeElement).toBe(row("Pay rent").getByRole("checkbox")));
 
     await user.click(notice().getByRole("button", { name: "Undo" }));
 
-    expect(items().stretch.lastCompletedAt).toBe(everyOtherDay.lastCompletedAt);
+    expect(items().stretch).toEqual(snoozed);
     await waitFor(() => expect(iframeDoc.activeElement).toBe(row("Stretch").getByRole("checkbox")));
   });
 
@@ -89,11 +91,40 @@ describe("ticking a reminder", () => {
   });
 
   it("moves the focus to the next row when a one-off reminder leaves the list", async () => {
-    const { iframeDoc, row, notice, user } = await openPage(once("rent", "Pay rent", 2), once("tax", "File tax", 3));
+    const { iframeDoc, row, user } = await openPage(once("rent", "Pay rent", 2), once("tax", "File tax", 3));
 
     await user.click(row("Pay rent").getByRole("checkbox"));
 
     await waitFor(() => expect(iframeDoc.activeElement).toBe(row("File tax").getByRole("checkbox")));
-    expect(notice().queryByRole("button")).toBeNull();
+  });
+
+  it("replaces the notice on a one-off tick, and its Undo reverts only that one", async () => {
+    const rent = once("rent", "Pay rent", 3);
+    const { items, row, notice, user } = await openPage(everyOtherDay, rent);
+
+    await user.click(row("Stretch").getByRole("checkbox"));
+    const ticked = items().stretch;
+    await user.click(row("Pay rent").getByRole("checkbox"));
+
+    await waitFor(() => notice().getByText("Done: Pay rent"));
+    await user.click(notice().getByRole("button", { name: "Undo" }));
+
+    expect(items()).toEqual({ stretch: ticked, rent });
+  });
+
+  it("does not overwrite a reminder edited before Undo", async () => {
+    const { iframeDoc, items, row, notice, user } = await openPage(everyOtherDay);
+
+    await user.click(row("Stretch").getByRole("checkbox"));
+    await user.click(row("Stretch").getByRole("button", { name: "Edit" }));
+    const dialog = within(within(iframeDoc.body).getByRole("dialog"));
+    await user.type(dialog.getByDisplayValue("Stretch"), " legs");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    const edited = items().stretch;
+    expect(edited.text).toBe("Stretch legs");
+
+    await user.click(notice().getByRole("button", { name: "Undo" }));
+
+    expect(items().stretch).toEqual(edited);
   });
 });

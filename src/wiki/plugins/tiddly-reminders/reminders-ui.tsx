@@ -511,16 +511,15 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
     const next = markReminderDone(reminder, now);
     writeStore(upsertReminder(readStore(), next));
     refresh();
-    if (!isRecurring(reminder.schedule)) return;
     const undo = () => {
-      const current = readStore().items[reminder.id];
-      if (!current) return;
+      // An edit, a deletion or another tick since this one wins over Undo.
+      if (JSON.stringify(readStore().items[reminder.id]) !== JSON.stringify(next)) return;
       focusId.current = reminder.id;
-      writeStore(upsertReminder(readStore(), { ...current, lastCompletedAt: reminder.lastCompletedAt }));
+      writeStore(upsertReminder(readStore(), reminder));
       refresh();
     };
-    const text = `Done. Next: ${formatNextDue(computeDueDate(next, now), now)}`;
-    showNotice({ text, action: { label: "Undo", run: undo } });
+    const due = isRecurring(reminder.schedule) ? `. Next: ${formatNextDue(computeDueDate(next, now), now)}` : "";
+    showNotice({ text: `Done: ${reminder.text}${due}`, action: { label: "Undo", run: undo } });
   };
 
   const handleDelete = (reminder: ReminderV1) => {
