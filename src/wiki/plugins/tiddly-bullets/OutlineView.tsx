@@ -112,14 +112,7 @@ function loadTree(rootTitle: string): BulletTree {
   const reachable = collectReachableTitles(rootChildren, (title) => wiki.getTiddlerList(title, "list"));
   const snapshots = reachable
     .map((title) => ({ title, tiddler: wiki.getTiddler(title) }))
-    .filter(
-      (
-        entry,
-      ): entry is {
-        title: string;
-        tiddler: { fields: Record<string, unknown> };
-      } => !!entry.tiddler,
-    )
+    .filter((entry): entry is { title: string; tiddler: { fields: Record<string, unknown> } } => !!entry.tiddler)
     .map(({ title, tiddler }) => ({ ...tiddler.fields, title }));
   return buildTreeFromTiddlers(rootChildren, snapshots);
 }
@@ -133,12 +126,7 @@ function persist(rootTitle: string, prevTree: BulletTree, nextTree: BulletTree):
   const changedSet = new Set(diff.changed);
   for (const patch of nodes) {
     if (!changedSet.has(patch.title)) continue;
-    wiki.addTiddler(
-      new $tw.Tiddler(wiki.getTiddler(patch.title), {
-        title: patch.title,
-        ...patch.fields,
-      }),
-    );
+    wiki.addTiddler(new $tw.Tiddler(wiki.getTiddler(patch.title), { title: patch.title, ...patch.fields }));
   }
   // A vanished id is a rename's old title (its content moved to the new title, so this is a
   // plain hard delete, never a trash entry) or a leftover from a caller that detached a node
@@ -148,12 +136,7 @@ function persist(rootTitle: string, prevTree: BulletTree, nextTree: BulletTree):
     if (wiki.getTiddler(id)) wiki.deleteTiddler(id);
   }
   if (diff.rootChanged) {
-    wiki.addTiddler(
-      new $tw.Tiddler(wiki.getTiddler(rootTitle), {
-        title: rootTitle,
-        list: stringifyTwList(rootList),
-      }),
-    );
+    wiki.addTiddler(new $tw.Tiddler(wiki.getTiddler(rootTitle), { title: rootTitle, list: stringifyTwList(rootList) }));
   }
 }
 
@@ -187,10 +170,7 @@ function navigateTo(title: string): void {
   const wiki = $tw.wiki;
   const list = wiki.getTiddlerList(STORY_LIST_TITLE).filter((t) => t !== title);
   wiki.addTiddler(
-    new $tw.Tiddler(wiki.getTiddler(STORY_LIST_TITLE), {
-      title: STORY_LIST_TITLE,
-      list: [title, ...list],
-    }),
+    new $tw.Tiddler(wiki.getTiddler(STORY_LIST_TITLE), { title: STORY_LIST_TITLE, list: [title, ...list] }),
   );
 }
 
