@@ -343,7 +343,7 @@ function BulletRow(props: BulletRowProps): ReactElement {
 
 export interface OutlineViewProps {
   rootTitle: string;
-  /** Focus the first line when drawn, after adding one to an empty outline. */
+  /** When drawn, add a first line to an empty outline and focus it. An outline with lines takes no focus. */
   autoFocus?: boolean;
 }
 
@@ -415,9 +415,8 @@ export function OutlineView({ rootTitle, autoFocus }: OutlineViewProps): ReactEl
     const timer = setTimeout(() => {
       // A note not yet saved must be written first, or the first line creates it without its template.
       window.dispatchEvent(new Event(SAVE_NOW_EVENT));
-      const first = treeRef.current[ROOT_ID]?.children[0];
-      if (first) inputsRef.current.get(first)?.focus();
-      else addFirstBullet();
+      // Never an existing line: the next words would rename its note.
+      if (!treeRef.current[ROOT_ID]?.children.length) addFirstBullet();
     });
     return () => clearTimeout(timer);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps

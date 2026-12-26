@@ -1,4 +1,5 @@
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
+import { TextSelection } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
@@ -62,13 +63,19 @@ describe("typing after /outline", () => {
     expect(editor.getJSON().content?.[0]?.type).toBe("outlineBlock");
   });
 
-  it("focuses the first line the outline already has", async () => {
+  it("types after an outline that has lines, not into a line", async () => {
     store.set("Host", { fields: { title: "Host", list: "one two" } });
     store.set("one", { fields: { title: "one" } });
     store.set("two", { fields: { title: "two" } });
     await slashOutline();
+    await waitFor(() => screen.getByDisplayValue("one"));
+    await new Promise((resolve) => setTimeout(resolve, 50));
 
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByDisplayValue("one")));
+    expect(document.activeElement).toBe(editor.view.dom);
+    const { selection } = editor.state;
+    expect(selection).toBeInstanceOf(TextSelection);
+    expect(selection.from).toBeGreaterThan(0);
+    expect(editor.getJSON().content?.map((node) => node.type)).toEqual(["outlineBlock", "paragraph"]);
     expect(store.get("Host")!.fields.list).toBe("one two");
   });
 });

@@ -9,7 +9,7 @@ import Image from "@tiptap/extension-image";
 import { TableKit } from "@tiptap/extension-table";
 import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
 import { Extension, Editor as TiptapEditor, type Extensions } from "@tiptap/core";
-import { Plugin } from "@tiptap/pm/state";
+import { NodeSelection, Plugin, Selection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { Markdown } from "tiptap-markdown";
 import {
@@ -257,6 +257,10 @@ const OUTLINE_ITEM: SlashItem = {
   run: (editor, range) => {
     (editor.storage as unknown as { outlineBlock: { focusNext: boolean } }).outlineBlock.focusNext = true;
     chain(editor).focus().deleteRange(range).insertContent({ type: "outlineBlock" }).run();
+    // With nothing after it, the insert selects the block, and the next key would replace it.
+    const { selection, doc, tr } = editor.state;
+    const after = selection instanceof NodeSelection && Selection.findFrom(doc.resolve(selection.to), 1, true);
+    if (after) editor.view.dispatch(tr.setSelection(after));
   },
 };
 
