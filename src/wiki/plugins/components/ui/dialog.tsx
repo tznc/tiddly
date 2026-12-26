@@ -33,7 +33,8 @@ const DialogContent = forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed inset-x-0 top-[12vh] z-[1000] mx-auto flex w-full max-w-[calc(100%-2rem)] max-h-[76vh] flex-col overflow-hidden rounded-lg border bg-background p-6 shadow-lg duration-200 sm:max-w-3xl data-[state=closed]:-mt-[6px] data-[state=closed]:opacity-0 data-[state=open]:mt-0 data-[state=open]:opacity-100",
+        // The scroll padding keeps a field reached with Tab above the sticky footer.
+        "scroll-pb-[140px] fixed inset-x-0 top-[12vh] z-[1000] mx-auto flex w-full max-w-[calc(100%-2rem)] max-h-[76vh] flex-col overflow-y-auto rounded-lg border bg-background p-6 shadow-lg duration-200 sm:max-w-3xl data-[state=closed]:-mt-[6px] data-[state=closed]:opacity-0 data-[state=open]:mt-0 data-[state=open]:opacity-100",
         className,
       )}
       {...props}
@@ -43,19 +44,27 @@ const DialogContent = forwardRef<
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 
 const DialogHeader = ({ className, ...props }: HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("shrink-0 space-y-1.5 text-center sm:text-left", className)} {...props} />
+  <div
+    // A footer directly below the header brings its own space.
+    className={cn("shrink-0 space-y-1.5 pb-3 text-center sm:text-left [&:has(+[data-dialog-footer])]:pb-0", className)}
+    {...props}
+  />
 );
 DialogHeader.displayName = "DialogHeader";
 
 const DialogBody = ({ className, ...props }: HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("min-h-0 flex-1 overflow-y-auto", className)} {...props} />
+  <div className={cn("-m-1 min-h-0 flex-1 overflow-y-auto p-1", className)} {...props} />
 );
 DialogBody.displayName = "DialogBody";
 
 const DialogFooter = ({ className, ...props }: HTMLAttributes<HTMLDivElement>) => (
   <div
+    data-dialog-footer=""
     className={cn(
-      "sticky bottom-0 mt-4 flex shrink-0 flex-col-reverse gap-2 border-t bg-background pt-4 sm:flex-row sm:justify-end",
+      "sticky bottom-0 mt-4 flex shrink-0 flex-col-reverse gap-2 border-t bg-background pt-4 sm:flex-row sm:justify-end [&>button]:justify-center",
+      // Covers the dialog's bottom padding, where scrolled content would show. A dialog with p-4 passes after:h-4.
+      // -z-10 keeps the cover under the buttons, so their focus ring stays whole.
+      "after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:-z-10 after:h-6 after:bg-background",
       className,
     )}
     {...props}
@@ -67,7 +76,7 @@ const DialogTitle = forwardRef<
   ElementRef<typeof DialogPrimitive.Title>,
   ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
 >(({ className, ...props }, ref) => (
-  <DialogPrimitive.Title ref={ref} className={cn("text-lg leading-none font-semibold", className)} {...props} />
+  <DialogPrimitive.Title ref={ref} className={cn("text-lg leading-snug font-semibold", className)} {...props} />
 ));
 DialogTitle.displayName = DialogPrimitive.Title.displayName;
 
