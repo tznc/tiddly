@@ -1,5 +1,6 @@
 import { act, cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Profiler } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { addCanvasLink, CANVAS_TAG } from "./canvas-core";
@@ -379,6 +380,32 @@ describe("CanvasSurface", () => {
     expect(wheel({ deltaY: -10, ctrlKey: true })).toBe(true);
   });
 
+  it("renders once per pan or zoom, and settles when the bar's height follows the buttons", () => {
+    let barHeight = () => 40;
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(() => barHeight());
+    seed({ A: "0,0" }, { A: "" });
+    const onRender = vi.fn();
+    render(
+      <Profiler id="surface" onRender={onRender}>
+        <CanvasSurface canvas="Map" onRemove={vi.fn()} />
+      </Profiler>,
+    );
+    const commits = (init: WheelEventInit) => {
+      onRender.mockClear();
+      fireEvent.wheel(screen.getByTestId("canvas-background"), init);
+      return onRender.mock.calls.length;
+    };
+    fireEvent.click(screen.getByRole("button", { name: /^A/ }));
+    expect(commits({ deltaX: 1 })).toBe(1);
+    expect(commits({ deltaY: -10, ctrlKey: true })).toBe(1);
+    const tallWhileTheButtonIsBesideTheCard = () => (inWorld("Remove A from canvas") ? 400 : 40);
+    barHeight = tallWhileTheButtonIsBesideTheCard;
+    expect(commits({ deltaY: 100 })).toBeLessThan(4);
+    expect(commits({ deltaY: 1 })).toBeLessThan(4);
+  });
+
   it("does not stack a link's button and the card buttons on each other", async () => {
     seed({ C: "0,0", A: "0,178" }, { C: "", A: addCanvasLink("", "Map", "C") });
     render(<CanvasSurface canvas="Map" onRemove={vi.fn()} onConnect={vi.fn()} onDisconnect={vi.fn()} />);
@@ -401,6 +428,8 @@ describe("CanvasSurface", () => {
     let resized = () => {};
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    const oneRowOfTheBar = 40;
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(oneRowOfTheBar);
     vi.stubGlobal(
       "ResizeObserver",
       class {
@@ -427,7 +456,7 @@ describe("CanvasSurface", () => {
     act(() => resized());
     expect(left() + 600).toBe(900 - 24);
     fireEvent.wheel(screen.getByTestId("canvas-background"), { deltaY: -330 });
-    expect(parseFloat(screen.getByRole("button", { name: "Remove A from canvas" }).style.top) + 586).toBe(536);
+    expect(parseFloat(screen.getByRole("button", { name: "Remove A from canvas" }).style.top) + 586).toBe(528);
   });
 
   it("draws canvas links solid and other links between cards dashed", () => {
