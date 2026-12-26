@@ -656,6 +656,8 @@ export interface SyncReport {
   skipped: number;
   /** Local changes too large to upload, kept on this device. */
   rejected: number;
+  /** The member is a viewer: nothing was pushed. */
+  viewOnly?: boolean;
 }
 
 export type SyncErrorCode =
