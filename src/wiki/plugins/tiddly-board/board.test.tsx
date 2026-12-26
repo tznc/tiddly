@@ -325,4 +325,21 @@ describe("BoardView", () => {
     await user.type(field(), "Todo{Enter}");
     await waitFor(() => expect(screen.queryByText(line)).toBeNull());
   });
+
+  it("opens a menu on a finger tap, not when the finger only goes down to scroll", async () => {
+    const user = await open();
+    const trigger = screen.getByRole("button", {
+      name: "Card actions for Call Ana",
+    });
+    await user.pointer({ keys: "[TouchA>]", target: trigger });
+    expect(screen.queryByRole("menu")).toBeNull();
+    await user.pointer({ keys: "[/TouchA]" });
+    expect(await screen.findByRole("menu")).toBeTruthy();
+    await user.pointer({ keys: "[TouchA]", target: trigger });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await user.pointer({ keys: "[MouseLeft>]", target: trigger });
+    expect(await screen.findByRole("menu")).toBeTruthy();
+    await user.pointer({ keys: "[/MouseLeft]" });
+    expect(screen.getByRole("menu")).toBeTruthy();
+  });
 });

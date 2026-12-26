@@ -113,10 +113,29 @@ function BoardText({ text, type, render }: BoardTextProps): ReactElement | null 
 function Menu({ label, items }: { label: string; items: [name: string, run: () => void][] }): ReactElement {
   const trigger = useRef<HTMLButtonElement>(null);
   const picked = useRef<(() => void) | null>(null);
+  const [open, setOpen] = useState(false);
+  // Whether the menu was open when a finger or pen went down on the trigger; null for a mouse.
+  const openAtTouch = useRef<boolean | null>(null);
   return (
-    <DropdownMenu modal={false}>
+    <DropdownMenu modal={false} onOpenChange={setOpen} open={open}>
       <DropdownMenuTrigger asChild>
-        <Button aria-label={label} ref={trigger} size="icon" type="button" variant="ghost">
+        <Button
+          aria-label={label}
+          // The trigger opens on pointerdown, which a finger also sends when it starts to scroll.
+          // A finger or pen opens on click instead, which a scroll never sends.
+          onClick={() => {
+            if (openAtTouch.current !== null) setOpen(!openAtTouch.current);
+            openAtTouch.current = null;
+          }}
+          onPointerDown={(event) => {
+            openAtTouch.current = event.pointerType === "mouse" ? null : open;
+            if (event.pointerType !== "mouse") event.preventDefault();
+          }}
+          ref={trigger}
+          size="icon"
+          type="button"
+          variant="ghost"
+        >
           <Ellipsis aria-hidden />
         </Button>
       </DropdownMenuTrigger>
