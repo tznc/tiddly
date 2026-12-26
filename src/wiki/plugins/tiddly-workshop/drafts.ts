@@ -8,6 +8,8 @@ export interface Draft extends WorkshopDraft {
   notes: SampleNote[];
   /** Marks the installed pack this draft was made from or saved to. */
   installed?: string;
+  /** Marks the pack that ran at the last update. The app puts it back when the user declines the update. */
+  previous?: string;
   /** Attributes the preview gives the widget, as in a note. */
   attributes?: string;
 }
@@ -73,6 +75,7 @@ export const parseDraft = (slug: string, text: unknown): Draft | null => {
       assets: list(value.assets, ["name", "type", "text"]),
       notes: list(value.notes, ["title", "tags", "text"]),
       ...(isText(value.installed) && { installed: value.installed }),
+      ...(isText(value.previous) && { previous: value.previous }),
       ...(isText(value.attributes) && { attributes: value.attributes }),
     };
   } catch {
@@ -163,7 +166,7 @@ export const draftStatus = (
  * agent. The draft must not replace it before the user has chosen.
  */
 export const otherVersion = (draft: Draft, pack: Fields | undefined): WorkshopDraft | null => {
-  if (!pack || draft.installed === packMark(pack)) return null;
+  if (!pack || draft.installed === packMark(pack) || draft.previous === packMark(pack)) return null;
   const packed = readWorkshopPack(pack);
   return packed && pluginKey(packed) !== pluginKey(draft) ? packed : null;
 };

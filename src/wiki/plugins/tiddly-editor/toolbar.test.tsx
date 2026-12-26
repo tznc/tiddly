@@ -280,3 +280,60 @@ describe.each([
     expect(screen.getByRole("toolbar").classList.contains("hidden")).toBe(false);
   });
 });
+
+describe("the toolbar stuck over a long note", () => {
+  let editor: TiptapEditor;
+  let toolbar: HTMLElement;
+  let caretTop: number;
+
+  beforeEach(() => {
+    vi.stubGlobal("$tw", { Wiki: { parsers: {} }, wiki: { getTiddler: () => undefined, addTiddler: vi.fn() } });
+    const { container } = render(<Editor tiddler={{ fields: { title: "Note", text: TEXT } }} tiddlerTitle="Note" />);
+    ({ editor } = container.querySelector(".ProseMirror") as unknown as { editor: TiptapEditor });
+    toolbar = screen.getByRole("toolbar", { name: "Formatting" });
+    Object.defineProperty(toolbar, "offsetHeight", { value: 36 });
+    vi.spyOn(toolbar.parentElement!, "getBoundingClientRect").mockReturnValue({ top: 80 } as DOMRect);
+    vi.spyOn(editor.view, "coordsAtPos").mockImplementation(() => ({
+      top: caretTop,
+      bottom: caretTop + 24,
+      left: 0,
+      right: 0,
+    }));
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  const takesThePointer = () => toolbar.className.includes("group-focus-within/editor:pointer-events-auto");
+
+  it("lets the pointer through while the caret is under it, until the story scrolls", () => {
+    caretTop = 50;
+    act(() => editor.view.dom.focus());
+    act(() => void editor.commands.setTextSelection(3));
+    expect(takesThePointer()).toBe(false);
+    caretTop = 200;
+    fireEvent.scroll(document.body);
+    expect(takesThePointer()).toBe(true);
+  });
+
+  it("lets the pointer through from the press, before the caret has moved there", () => {
+    caretTop = 200;
+    fireEvent.mouseDown(editor.view.dom, { clientY: 60 });
+    act(() => editor.view.dom.focus());
+    expect(takesThePointer()).toBe(false);
+    fireEvent.mouseUp(window);
+    act(() => void editor.commands.setTextSelection(3));
+    expect(takesThePointer()).toBe(true);
+  });
+
+  it("can still take the focus from the keyboard while the caret is under it", () => {
+    caretTop = 50;
+    act(() => editor.view.dom.focus());
+    act(() => void editor.commands.setTextSelection(3));
+    expect(toolbar.classList.contains("invisible")).toBe(false);
+    act(() => screen.getByRole("button", { name: "Bold" }).focus());
+    expect(takesThePointer()).toBe(true);
+  });
+});

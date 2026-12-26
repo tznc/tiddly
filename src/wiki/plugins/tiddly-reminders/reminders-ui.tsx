@@ -103,8 +103,11 @@ function toDatetimeLocalValue(iso: string): string {
 }
 
 function fromDatetimeLocalValue(value: string): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString();
+  return new Date(value).toISOString();
+}
+
+function DateError(): ReactElement {
+  return <span className="text-destructive">Pick a date and time</span>;
 }
 
 export function defaultEditorState(text = "", schedule?: ReminderSchedule): EditorState {
@@ -170,6 +173,8 @@ export function ScheduleEditorDialog({
   onSave,
 }: ScheduleEditorDialogProps): ReactElement {
   const [state, setState] = useState<EditorState>(initial);
+  const dateValue = state.mode === "once" ? state.onceAt : state.mode === "interval" ? state.intervalAt : null;
+  const dateInvalid = dateValue !== null && Number.isNaN(new Date(dateValue).getTime());
 
   return (
     <Dialog
@@ -225,8 +230,10 @@ export function ScheduleEditorDialog({
               <Input
                 type="datetime-local"
                 value={state.onceAt}
+                aria-invalid={dateInvalid}
                 onChange={(e) => setState((s) => ({ ...s, onceAt: e.target.value }))}
               />
+              {dateInvalid && <DateError />}
             </label>
           )}
 
@@ -237,8 +244,10 @@ export function ScheduleEditorDialog({
                 <Input
                   type="datetime-local"
                   value={state.intervalAt}
+                  aria-invalid={dateInvalid}
                   onChange={(e) => setState((s) => ({ ...s, intervalAt: e.target.value }))}
                 />
+                {dateInvalid && <DateError />}
               </label>
               <label className="flex items-center gap-2 text-xs text-muted-foreground">
                 Every
@@ -302,7 +311,7 @@ export function ScheduleEditorDialog({
           </Button>
           <Button
             type="button"
-            disabled={!state.text.trim()}
+            disabled={!state.text.trim() || dateInvalid}
             onClick={() => onSave(state.text.trim(), editorStateToSchedule(state))}
           >
             Save
@@ -496,6 +505,8 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
           value={quickText}
           onChange={(e) => setQuickText(e.target.value)}
           onKeyDown={(e) => {
+            // The Enter that picks an input-method candidate. WebKit reports it as keyCode 229 only.
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               trySubmit(QUICK_PRESETS[0].build);
