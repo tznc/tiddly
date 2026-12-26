@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
@@ -7,6 +8,7 @@ use super::api::*;
 use super::oauth::OAuthApp;
 use super::sides::RemoteError;
 use crate::ai_keys::{MemoryStore, SecretStore};
+use crate::app_core::AppResult;
 use crate::sync::http::{Http, HttpRequest, HttpResponse};
 
 /// Gives its replies in order and keeps what was sent.
@@ -80,15 +82,16 @@ fn a_long_secret_is_stored_in_parts_and_a_shorter_one_leaves_none_behind() {
     let long = "é".repeat(1500) + &"x".repeat(2000);
     save_secret(&store, "a", &long).unwrap();
     assert_eq!(load_secret(&store, "a").unwrap(), Some(long));
-    assert!(store.get("calendar:a:1").unwrap().unwrap().chars().count() <= 1200);
+    let part = store.get("calendar:a:a:1").unwrap().unwrap();
+    assert!(part.chars().count() <= 1200);
 
     save_secret(&store, "a", "short").unwrap();
     assert_eq!(load_secret(&store, "a").unwrap().as_deref(), Some("short"));
-    assert_eq!(store.get("calendar:a:1").unwrap(), None);
+    assert_eq!(store.get("calendar:a:a:0").unwrap(), None);
 
     delete_secret(&store, "a").unwrap();
     assert_eq!(load_secret(&store, "a").unwrap(), None);
-    assert_eq!(store.get("calendar:a:0").unwrap(), None);
+    assert_eq!(store.get("calendar:a:b:0").unwrap(), None);
 }
 
 #[test]
@@ -194,4 +197,37 @@ fn a_body_is_sent_as_json_and_an_empty_reply_is_null() {
         http.sent.lock().unwrap()[1].body,
         body.to_string().into_bytes()
     );
+}
+
+/// A keychain that stops working after some writes.
+struct Failing(MemoryStore, AtomicUsize);
+
+impl SecretStore for Failing {
+    fn get(&self, account: &str) -> AppResult<Option<String>> {
+        self.0.get(account)
+    }
+    fn set(&self, account: &str, value: &str) -> AppResult<()> {
+        let left = self.1.load(Ordering::Relaxed);
+        if left == 0 {
+            return Err("locked".into());
+        }
+        self.1.store(left - 1, Ordering::Relaxed);
+        self.0.set(account, value)
+    }
+    fn delete(&self, account: &str) -> AppResult<()> {
+        self.0.delete(account)
+    }
+}
+
+#[test]
+fn a_secret_that_cannot_be_replaced_whole_stays_as_it_was() {
+    let (old, new) = ("a".repeat(3000), "b".repeat(3000));
+    for writes in 0..4 {
+        let store = Failing(MemoryStore::default(), usize::MAX.into());
+        save_secret(&store, "a", &old).unwrap();
+        store.1.store(writes, Ordering::Relaxed);
+        if save_secret(&store, "a", &new).is_err() {
+            assert_eq!(load_secret(&store, "a").unwrap(), Some(old.clone()));
+        }
+    }
 }
