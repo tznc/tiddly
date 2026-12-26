@@ -1,0 +1,1446 @@
+{
+ "id": "srs",
+ "name": "Flashcards",
+ "note": "All findings passed the sceptic (4 rounds). Fix wave stopped early on the coordinator's wrap-up request.",
+ "summaries": [
+  "Flashcards is not ready for release: a drawing with \"::\" blanks the Review page, reviewing writes markers into JSON, tables and code, ordinary edits lose schedules, and an Anki deck can overwrite system notes and blank the app. Cloze cards in Markdown notes and definition cards typed in the app editor do not work, so fix the parser, marker and .apkg groups first. Checks ran in Chromium on Linux or were settled in code; nothing was tried on macOS, phones, tiddly.app or a real Anki.",
+  "Flashcards is not ready for release. The worst new fault is that any small edit in the app editor joins adjacent card lines into one card and orphans their schedules; quick reviews can also be lost on reload, confirming an open edit undoes a review, and the items on your existing list (not re-checked here) stand as well. One more needs your attention although I dropped it as already planned: with Markdown storage, a review turns the .md note into a .tid file, so make sure planned Markdown item 11 keeps the srs comment (all tests ran in Chromium on Linux, not the native app or a phone).",
+  "Flashcards is not ready for a release: an ordinary card that embeds a drawing or an outline still blanks the whole Review page, and the data-loss and corruption faults already on the earlier list also stand in the way. Of the new findings, the important ones are that crash, a card link that can replace the app with a remote page, and Anki imports that silently lose reverse cards, study history and Back Extra text and have no visible way to start. The rest is smaller work on cloze notes, outlines, the Home tile and layout.",
+  "Flashcards is not ready for a release on these findings: a published interactive wiki silently loses cloze words, review shows blank cards for notes that use their title or fields, and Anki import strips code indentation. Sibling cloze cards also give away each other's answers, and three smaller problems remain (version restore, empty deck, high contrast focus). This pass covers only the 11 findings given here, not the known list you supplied."
+ ],
+ "real": [
+  {
+   "title": "Drawings, JSON and code notes are read as cards: Review goes blank and reviewing corrupts the file",
+   "kind": "crash",
+   "severity": "high",
+   "problem": "Every non-system note is scanned whatever its type. A drawing label with '::' is rendered through ExcalidrawWidget and throws, which empties the Review page. Grading a JSON line appends <!--srs:...--> and JSON.parse then fails.",
+   "proof": "Sceptic run: a drawing with the label 'input :: output' plus a normal card gave 'Internal JavaScript Error ... createElement' at ExcalidrawWidget.render. JSON corruption seen in the screenshot and confirmed in code (sourceTitles and parseCards have no type check).",
+   "where": "src/wiki/plugins/tiddly-srs/cards.ts parseCards; wiki-cards.ts sourceTitles; review-ui.tsx renderCardText",
+   "fix": "Return no cards unless type is empty, text/vnd.tiddlywiki, text/x-markdown, text/markdown or text/plain (plus Org if wanted). Wrap renderCardText in try/catch.",
+   "group": "srs-text-types",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/chaos-1-drawing-crash.png",
+   "shot": "shots/chaos-1-drawing-crash.png"
+  },
+  {
+   "title": "Typing after the hidden marker resets the card's schedule",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "MARKER is only matched at the end of a line. Text typed after it makes the card new, puts the comment and text into the answer, and the next grade adds a second marker and orphans the old state.",
+   "proof": "Sceptic run: typed ', on the Seine' at End in the app editor. Saved 'Capital of France :: Paris <!--srs:abc1234567-->, on the Seine'; the card was due with answer 'Paris , on the Seine'.",
+   "where": "src/wiki/plugins/tiddly-srs/cards.ts:33 (MARKER, splitMarker, withCardId)",
+   "fix": "Match the marker anywhere on the line, remove it from question and answer, and write it back once at the end.",
+   "group": "srs-marker",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/chaos-1-text-after-marker.png",
+   "shot": "shots/chaos-1-text-after-marker.png"
+  },
+  {
+   "title": "Grading after the note changed marks the wrong line and loses the review",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "The queue keeps the line number from when it was loaded. If the note is edited, shortened or renamed before grading (for example after pressing O), the marker goes on another line or nowhere, and the card is new again.",
+   "proof": "Settled in code: assignDurableId writes item.card.line into the current text, and a renamed source gives an empty fields object. The screenshot shows the marker on 'Flight is on Friday'. The sceptic run confirmed that Review stays open and takes grades after O.",
+   "where": "src/wiki/plugins/tiddly-srs/wiki-cards.ts assignDurableId/saveReview",
+   "fix": "Parse the current note again, find the card by its provisional id and use that line. If it is gone, save nothing and reload the queue.",
+   "group": "srs-marker",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/chaos-1-marker-wrong-line.png",
+   "shot": "shots/chaos-1-marker-wrong-line.png"
+  },
+  {
+   "title": "The first review of a card in a table breaks the table",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "The marker is appended after the last pipe, so wikitext no longer reads the line as a table row and the note shows raw pipes. Markdown table headers break the same way.",
+   "proof": "Opened the before and after screenshots; confirmed in code (withCardId appends at the end of the line).",
+   "where": "src/wiki/plugins/tiddly-srs/cards.ts withCardId and MARKER",
+   "fix": "When the line ends with '|', put the marker inside the last cell and let the parser read it there.",
+   "group": "srs-parser",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/tech-1-table-after-review.png",
+   "shot": "shots/tech-1-table-after-review.png"
+  },
+  {
+   "title": "Cloze cards in Markdown notes show '@@.tiddly-cloze-blank [...]@@'",
+   "kind": "markdown",
+   "severity": "high",
+   "problem": "maskCloze and revealCloze emit wikitext style spans, and the card is rendered with the note's Markdown type, so the raw syntax shows on both sides.",
+   "proof": "Sceptic run: Markdown note 'The {{c1::Seine}} runs.' showed 'The @@.tiddly-cloze-blank [...]@@ runs.'",
+   "where": "src/wiki/plugins/tiddly-srs/cloze.ts maskCloze/revealCloze; review-ui.tsx renderCardText",
+   "fix": "Emit HTML spans with the two classes (both parsers render them), or pass the note type and emit Markdown.",
+   "group": "srs-markdown-cloze",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/tech-1-md-cloze-raw.png",
+   "shot": "shots/tech-1-md-cloze-raw.png"
+  },
+  {
+   "title": "An Anki deck can replace system notes and blank the app through titles and tags",
+   "kind": "security",
+   "severity": "high",
+   "problem": "An imported note can be titled $:/core/ui/PageTemplate or tagged $:/tags/Stylesheet or $:/tags/ViewTemplate. It can replace or hide the whole UI, so the user cannot delete it from the app. The import dialog does not list titles.",
+   "proof": "Sceptic run: import returned '$:/core/ui/PageTemplate'; after reload the whole wiki view was '$:/core/ui/PageTemplate :: gone'. Tag case seen in the screenshot and confirmed in note_fields.",
+   "where": "src-tauri/src/app_core/apkg.rs note_title, note_fields; app_core/mod.rs import_apkg",
+   "fix": "Strip leading '$:/' from titles (repeat while present) and drop tags that start with '$:/'.",
+   "group": "apkg-safety",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/chaos-1-apkg-system-titles.png",
+   "shot": "shots/chaos-1-apkg-system-titles.png"
+  },
+  {
+   "title": "Importing a deck again resets cards with multi-line answers",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "Import writes the marker after the last answer line, but the parser reads it only from the '; question' line. The first review adds a second marker there, and the next import removes it, so the card is new again.",
+   "proof": "Sceptic run: after review '; Primary colours <!--srs:k793955zuf-->' ... ': blue <!--srs:ars-->'; after reimport the first marker was gone and the card was due again.",
+   "where": "src-tauri/src/app_core/apkg.rs note_text",
+   "fix": "Put the marker on the question line. Also take over a marker already stored on that line when updating an existing note.",
+   "group": "apkg-reimport",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "",
+   "shot": null
+  },
+  {
+   "title": "Any edit in the app editor joins adjacent card lines into one card and loses their schedules",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "Card lines written directly under each other become one line after the note is edited anywhere in the app editor. Three cards become one whose question holds the other two, and the earlier schedules are orphaned. The read view looks unchanged, so the user does not notice. It happens to unreviewed cards too.",
+   "proof": "Repeated in the app (sceptic2/a.mjs). Three reviewed lines, then '!' typed in another paragraph: the three lines and their markers were saved as one line. 'a :: 1\\nb :: 2' with no review was saved as 'a :: 1 b :: 2'.",
+   "where": "src/wiki/plugins/tiddly-editor/wikitext/parseWikitext.ts, parseBlocks: paragraph(parseInline(paragraphLines.join(\" \").trim()))",
+   "fix": "Keep the single line breaks of a paragraph through parse and serialize (a soft-break node, or at least keep a paragraph holding '::', cloze or an srs marker line by line). Add a round-trip test for 'a :: 1\\nb :: 2'.",
+   "group": "editor-keep-lines",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/chaos-2-lines-merged.png",
+   "shot": "shots/chaos-2-lines-merged.png"
+  },
+  {
+   "title": "A card that embeds a drawing, outline or Flashcards widget blanks the whole Review page",
+   "kind": "crash",
+   "severity": "high",
+   "problem": "A text note line such as 'Label this diagram :: {{Sketch}}' makes Show answer throw, and the card, deck bar and grade buttons vanish. The same card comes back first on the next visit, so the cards behind it cannot be reviewed.",
+   "proof": "Repeated in the app: after Show answer .tiddly-srs-manager was empty with a TypeError (createElement) at ExcalidrawWidget.render; reopening showed the same card again. renderText also throws for {{Outline note}} and <$tiddly-srs-home/>.",
+   "where": "src/wiki/plugins/tiddly-srs/review-ui.tsx:25 (renderCardText)",
+   "fix": "Wrap renderText in try/catch and show 'This card cannot be shown here. Press O to open the note.' so the deck bar and grades stay. The already planned 'widgets must not crash a fake-DOM render' work covers the widgets, but Review still needs this guard.",
+   "group": "srs-review-render",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/sceptic3/shots/draw.png",
+   "shot": "shots/draw.png"
+  },
+  {
+   "title": "Code, comments, headings and link text with '::' become cards and get markers",
+   "kind": "markdown",
+   "severity": "medium",
+   "problem": "Only ``` and ~~~ fences are skipped. Inline code, indented code, <pre>, $$$ blocks, longer fences, HTML comments, headings and [[a :: b]] links are all parsed. The marker then shows inside code, or closes a comment early and leaves a stray '-->'.",
+   "proof": "Screenshots of the notes before and after review show markers inside code blocks and a stray '-->'; confirmed in code (FENCE and INLINE are the only rules).",
+   "where": "src/wiki/plugins/tiddly-srs/cards.ts parseCards",
+   "fix": "Skip HTML comments, <pre>, $$$, indented non-list code, longer fences and headings, and ignore '::' inside backticks and [[ ]] / [ext[ ]] when matching.",
+   "group": "srs-parser",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/chaos-1-lookalikes-note.png",
+   "shot": "shots/chaos-1-lookalikes-note.png"
+  },
+  {
+   "title": "A '; question / : answer' card typed in the app editor makes no card",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The editor saves a blank line between the two lines, and the parser needs the answer on the very next line. This is one of the card forms that the Review page teaches.",
+   "proof": "Sceptic run in a wikitext note and a Markdown note: typed '; Capital of Japan', Enter, ': Tokyo'. Saved '; Capital of Japan\\n\\n: Tokyo' and Review showed 'All cards 0'. An existing definition survived an unrelated edit.",
+   "where": "src/wiki/plugins/tiddly-srs/cards.ts definition branch",
+   "fix": "Skip blank lines between the ';' line and its ':' lines, and treat <br> as a line break.",
+   "group": "srs-parser",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/ux-1-typed-Typed.png",
+   "shot": "shots/ux-1-typed-Typed.png"
+  },
+  {
+   "title": "With Flashcards off, cloze words disappear from notes and exports",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The cloze wikirule ships inside the preview's plugin. With the preview off (the default), core reads {{c1::Nile}} as a missing transclusion, also in notes imported from .apkg, which is not gated by the preview. The source text is kept.",
+   "proof": "Screenshots read 'The is long.' and 'The runs through .'; confirmed in code (cloze-rule.js is a tiddler of the tiddly-srs pack).",
+   "where": "src/build/vite-plugin-tiddlywiki.ts:162; src/wiki/plugins/tiddly-srs/cloze-rule.ts",
+   "fix": "Ship the cloze rule and its style outside the previewed plugin.",
+   "alternative": "Keep it in the pack, and say in Settings and the docs what turning it off does.",
+   "group": "cloze-rule-always-on",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/ux-1-off-note.png",
+   "shot": "shots/ux-1-off-note.png"
+  },
+  {
+   "title": "Anki field text runs as wikitext, including escaped code and buttons",
+   "kind": "security",
+   "severity": "medium",
+   "problem": "Imported fields are rendered as wikitext: <$button> with delete actions and {{Other note}} are live, and html_lines decodes &lt; and &gt;, so text that Anki shows as code becomes a widget. A '::' in a cloze note's extra field also makes a card that Anki does not have.",
+   "proof": "Sceptic run: '&lt;$button&gt;Press me&lt;/$button&gt;' gave one live button on the card, and 'see {{Plain note}}' showed the full text of the user's note.",
+   "where": "src-tauri/src/app_core/apkg.rs html_lines, note_text",
+   "fix": "Keep &lt;, &gt; and &amp; encoded, neutralise '<$', '{{' (not cloze), '<<' and '::' in extra fields, and keep plain HTML formatting.",
+   "group": "apkg-safety",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/tech-1-apkg-escaped-html-live.png",
+   "shot": "shots/tech-1-apkg-escaped-html-live.png"
+  },
+  {
+   "title": "Importing a deck again throws away the user's edits and tags",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "An update matched by anki-note-id replaces text and tags, also on renamed notes. Only other fields are kept. No copy is made.",
+   "proof": "Finder's run lost added text and a tag; confirmed in code (import_apkg only or_inserts fields missing from the new import).",
+   "where": "src-tauri/src/app_core/mod.rs import_apkg",
+   "fix": "Keep the union of stored and new tags. Store a hash of the imported text and replace the text only when the note still matches it.",
+   "group": "apkg-reimport",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "",
+   "shot": null
+  },
+  {
+   "title": "Pictures and sounds from an .apkg are dropped without a word",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "Only the collection database is read. Cards show broken images and literal [sound:...], and the import reports success.",
+   "proof": "Screenshot of the imported card; confirmed in code (read_notes opens only collection.*).",
+   "where": "src-tauri/src/app_core/apkg.rs read_notes",
+   "fix": "Report after import how many media files were left out and replace [sound:...] with a short note.",
+   "alternative": "Import the media as notes and rewrite src and sound references (larger).",
+   "group": "apkg-media",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/ux-1-anki-card.png",
+   "shot": "shots/ux-1-anki-card.png"
+  },
+  {
+   "title": "Review keys act while a dialog, a button or the opened note has the focus",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The window keydown handler ignores only text fields. Space on 'New deck' reveals the answer instead of opening it, number keys grade the hidden card from the New deck dialog, and they still grade after O opened the note above.",
+   "proof": "Sceptic run: Space on 'New deck' opened 0 dialogs and revealed; '3' on Cancel took states from 0 to 1; '3' after O took them from 1 to 2.",
+   "where": "src/wiki/plugins/tiddly-srs/review-ui.tsx onKey; anki-review.tsx onKey",
+   "fix": "Return when defaultPrevented, when a dialog is open, when Space targets a button or link, and when the focus is in another note.",
+   "group": "srs-review-keys",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/ux-1-grade-behind-dialog.png",
+   "shot": "shots/ux-1-grade-behind-dialog.png"
+  },
+  {
+   "title": "The review marker shows as text in the note editor",
+   "kind": "markdown",
+   "severity": "medium",
+   "problem": "After one review, notes show <!--srs:...--> in the editor, and nothing says what it is or that deleting it resets the card. Markdown notes also drop to read view plus 'Edit'; keeping comments in the editor round trip is already planned work.",
+   "proof": "Opened the screenshots of wikitext and Markdown notes; sceptic run showed the marker in the note text.",
+   "where": "src/wiki/plugins/tiddly-srs/cards.ts withCardId; the tiddly-editor display of comments",
+   "fix": "Hide srs comments in the editor while keeping them in the source.",
+   "alternative": "Until then, one line on the Review page: 'Reviewing adds a hidden code to each card line. Keep it, or the card starts over.'",
+   "group": "editor-srs-marker",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/ux-1-note-view.png",
+   "shot": "shots/ux-1-note-view.png"
+  },
+  {
+   "title": "The 20 new cards a day limit resets at UTC midnight",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The review log title uses the UTC date, so the limit resets at 4 pm in Los Angeles (40 new cards in one local day) and at 9 am in Tokyo.",
+   "proof": "Settled in code: logTitle uses now.toISOString().slice(0,10).",
+   "where": "src/wiki/plugins/tiddly-srs/srs-core.ts logTitle",
+   "fix": "Build the date from local getFullYear, getMonth and getDate.",
+   "group": "srs-local-day",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "",
+   "shot": null
+  },
+  {
+   "title": "'All caught up' hides cards due in a minute and cards held by the daily limit",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "After grading Again, or after the 20th new card, the page says the user is done. The 20 a day limit appears nowhere.",
+   "proof": "Screenshots after six 'Again' grades and after 20 cards; confirmed in code (the empty state looks only at the due queue).",
+   "where": "src/wiki/plugins/tiddly-srs/review-ui.tsx empty state; wiki-cards.ts",
+   "fix": "Say what is pending ('6 cards come back in 1 min', '16 new cards wait for tomorrow') and load them when due.",
+   "group": "srs-review-states",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/ux-1-all-again.png",
+   "shot": "shots/ux-1-all-again.png"
+  },
+  {
+   "title": "A deck cannot be renamed, changed or deleted",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "A mistyped or duplicate deck stays in the bar and on Home for good, because it is a system note with no UI. Duplicate names are accepted.",
+   "proof": "Screenshot with two 'Spanish' chips; confirmed in code (only saveDeck exists).",
+   "where": "src/wiki/plugins/tiddly-srs/deck-bar.tsx; wiki-cards.ts saveDeck",
+   "fix": "Add a deck menu with Edit (same dialog) and Delete (confirmInWiki), and refuse duplicate names.",
+   "group": "srs-decks",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/ux-1-decks-twins.png",
+   "shot": "shots/ux-1-decks-twins.png"
+  },
+  {
+   "title": "Cards lose list numbers, bullets, table borders, quote bars and heading sizes",
+   "kind": "markdown",
+   "severity": "medium",
+   "problem": "Card content renders without the note body styles, so numbered steps and tables read as loose lines ('GearSpeed').",
+   "proof": "Compared the card and note screenshots of the same note.",
+   "where": "src/wiki/template/tiddlers/$__plugins_tiddly-srs_styles.tid; review-ui.tsx",
+   "fix": "Add list, table, quote and heading styles scoped to .tiddly-srs-question and .tiddly-srs-answer.",
+   "group": "srs-card-style",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/design-1-lists-in-card.png",
+   "shot": "shots/design-1-lists-in-card.png"
+  },
+  {
+   "title": "Every shell render scans all notes for cards, even with Flashcards off",
+   "kind": "speed",
+   "severity": "medium",
+   "problem": "reviewCount calls loadDueCards() unconditionally, so users who never enabled the preview pay a full scan on every change.",
+   "proof": "Settled in code (tiddly-shell.tsx:2722). Finder measured about 2x refresh time at 1,000 and 10,000 notes.",
+   "where": "src/wiki/template-src/tiddly-shell.tsx:2722",
+   "fix": "reviewCount={hasView(SRS_REVIEW_VIEW_TITLE) ? loadDueCards().length : 0}",
+   "group": "srs-scan-cost",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "",
+   "shot": null
+  },
+  {
+   "title": "A fast review session is lost if the app is reloaded or closed within seconds",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "Each first grade writes one marker into the same note, so the note is re-dirtied and saved after everything else. After quick grading, reload leaves no markers: the cards come back as new, the state files are orphans, and today's new-card count is already used up. The same one-save-per-card writes also push the user's earlier versions out of the 10-row History.",
+   "proof": "Repeated (sceptic2/b.mjs), 18 cards at 0.5 s each. At the last grade the disk had 6 states and 0 markers. Reload 3 s later, after accepting the leave prompt: 9 states, 0 markers, 18 log lines, q0 offered as new with '2 due'. Desktop quit was not tested. History eviction was taken from the finder's run and screenshot, not rerun.",
+   "where": "src/wiki/plugins/tiddly-srs/wiki-cards.ts, assignDurableId and saveReview",
+   "fix": "On the first grade from a note, write ids for all of its card lines in one change, so the note changes once and is saved early. Known save-queue slowness stays a separate matter.",
+   "group": "srs-marker-write",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/chaos-2-reviews-lost-on-reload.png",
+   "shot": "shots/chaos-2-reviews-lost-on-reload.png"
+  },
+  {
+   "title": "Confirming an open edit after a review removes the card's marker",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "A grade writes the marker into the note but not into its open draft. Confirm then overwrites the note, the schedule is orphaned and the card is due again.",
+   "proof": "Repeated (sceptic2/a.mjs): after grading the note was 'alpha :: one <!--srs:ktrtivslun-->'; after Confirm it was 'alpha :: one'.",
+   "where": "src/wiki/plugins/tiddly-srs/wiki-cards.ts, assignDurableId",
+   "fix": "When a draft of the source note exists, add the same marker to the draft's matching line too. Add a test.",
+   "group": "srs-marker-write",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/chaos-2-edit-then-confirm.png",
+   "shot": "shots/chaos-2-edit-then-confirm.png"
+  },
+  {
+   "title": "The first review removes Markdown hard line breaks",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "In a Markdown note, adding the marker trims the two trailing spaces that make a line break, and puts the marker after a trailing backslash. Separate lines then run together, and a literal backslash appears.",
+   "proof": "Repeated (sceptic2/d.mjs): the rendered HTML had three <br> before review and none after; 'slash :: one\\' became 'slash :: one\\ <!--srs:...-->'.",
+   "where": "src/wiki/plugins/tiddly-srs/cards.ts, withCardId (trimEnd) and MARKER",
+   "fix": "Insert the marker before a trailing hard break (two or more spaces, or a backslash) and let MARKER accept that tail. Add tests for both forms.",
+   "group": "srs-marker-parse",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/sceptic2/shots/md.png",
+   "shot": "shots/md.png"
+  },
+  {
+   "title": "Home says cards are due, 'Start review' opens 'All caught up'",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The tile counts all cards, but the button opens the last selected deck. With an empty or finished deck selected, the user sees nothing to review.",
+   "proof": "Repeated (sceptic2/c.mjs): tile '1 due | Geo 0'; after Start review the page had Geo selected, 'All cards 1' and 'All caught up'.",
+   "where": "src/wiki/plugins/tiddly-srs/index.tsx, startReview",
+   "fix": "Call selectDeck(\"\") in startReview before navigating.",
+   "group": "srs-review-flow",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/sceptic2/shots/start.png",
+   "shot": "shots/start.png"
+  },
+  {
+   "title": "After an Anki import nothing says where the cards are",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "With Flashcards off (the default), an .apkg import ends with 'Imported 3 tiddlers', no Review entry and no mention of Flashcards.",
+   "proof": "Settled in code: TiddlerImportDropzone.runImport has only the generic success toast. The finder's screenshot, which I opened, shows it with no Review entry.",
+   "where": "src/TiddlerImportDropzone.tsx, runImport",
+   "fix": "For .apkg imports say 'Imported N cards' with a 'Review' action, or 'Turn on Flashcards in Settings > Plugins to review them.'",
+   "group": "import-anki-toast",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/ux-2-apkg-off-toast.png",
+   "shot": "shots/ux-2-apkg-off-toast.png"
+  },
+  {
+   "title": "A web link on a card replaces the whole app with that website",
+   "kind": "security",
+   "severity": "medium",
+   "problem": "A raw <a href=\"http://...\"> in a card navigates the wiki frame, which is the whole window, to the remote page. The same link in the note view does not navigate, so an imported note can show a page that imitates the app. It needs a click. The no-click meta refresh variant is already on the known list.",
+   "proof": "Repeated with a local stub: clicking the link on the card left the frame at http://evil.invalid/login; clicking it in the note view did nothing. A [[internal link]] on a card opened the note correctly. tiddly.app's frame-src policy should block the remote load (not run).",
+   "where": "src/wiki/plugins/tiddly-srs/review-ui.tsx:132-142 (dangerouslySetInnerHTML)",
+   "fix": "One onClick on the card: for any <a> whose href does not start with '#', preventDefault and open http/https in the system browser. Leave '#Title' links as they are.",
+   "group": "srs-review-render",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/sceptic3/shots/link-ext.png",
+   "shot": "shots/link-ext.png"
+  },
+  {
+   "title": "Anki import drops reverse cards without a word",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "A 'Basic (and reversed card)' note imports as one forward card only. Nothing says the other direction was left out.",
+   "proof": "Settled in code: query_notes reads one card (only its deck id) per note and note_text writes one card. The finder's run of a package with 3 Anki cards gave 2.",
+   "where": "src-tauri/src/app_core/apkg.rs:145 and note_text",
+   "fix": "Read each note's card ords; for a non-cloze note with ords 0 and 1 write a second '<answer> :: <question>' card with its own id. Report any other skipped templates in the import result.",
+   "alternative": "Only report '<n> Anki cards were not imported'.",
+   "group": "srs-anki-import",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/chaos-3-anki-reversed-missing.png",
+   "shot": "shots/chaos-3-anki-reversed-missing.png"
+  },
+  {
+   "title": "Anki import resets all study progress and does not say so",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "Cards with months of Anki history arrive as new and return at 20 a day. Neither the dialog nor the result mentions it.",
+   "proof": "Settled in code: read_notes selects no ivl, due, reps or lapses, and import_apkg writes no srs state. The finder saw new-card intervals on a card Anki had at 365 days.",
+   "where": "src-tauri/src/app_core/apkg.rs:141-165; src/TiddlerImportDropzone.tsx (ImportDialog)",
+   "fix": "Say in the import dialog for an .apkg: 'Review progress from Anki is not imported. All cards start as new.'",
+   "alternative": "Write $:/srs/state/<id> from cards.ivl, due, reps and lapses (larger).",
+   "group": "srs-anki-import",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "none",
+   "shot": null
+  },
+  {
+   "title": "Anki cloze 'Back Extra' text never shows in review",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The extra field is written below the cloze line, but the revealed card shows only that line.",
+   "proof": "Settled in code: the cloze answer is revealCloze of the one line (cards.ts), and apkg.rs puts extras on later lines. The screenshot shows the revealed card without the 'Back extra' text.",
+   "where": "src/wiki/plugins/tiddly-srs/cards.ts:105-113; src-tauri/src/app_core/apkg.rs:240-249",
+   "fix": "When the note has anki-note-id, append the lines after the cloze line to the cloze card's answer.",
+   "group": "srs-anki-import",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/chaos-3-anki-back-extra.png",
+   "shot": "shots/chaos-3-anki-back-extra.png"
+  },
+  {
+   "title": "No button imports an Anki deck, and tiddly.app cannot import one at all",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The only way in is a desktop drag and drop, which the Flashcards docs page does not mention. In the browser the drop handler keeps only .tid and .json files, and 'Add from file' accepts only those too.",
+   "proof": "Settled in code: useFileDrop.ts filters /\\.(tid|json)$/ in web mode, import_tiddler_files is reached only from the native drop, and the docs page has no 'anki' or 'apkg'. Not run on the web build.",
+   "where": "src/useFileDrop.ts; src/TiddlerImportDropzone.tsx; src/wiki/plugins/tiddly-srs/deck-bar.tsx:157; web/docs/reference/plugins/tiddly-srs.md",
+   "fix": "Add 'Import Anki deck' beside 'New deck' on desktop, using the same confirm dialog, and a docs line. Say in the docs that the web app cannot import .apkg yet.",
+   "alternative": "Also wire .apkg import for the web app.",
+   "group": "srs-anki-entry",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "none",
+   "shot": null
+  },
+  {
+   "title": "A link inside a cloze is invisible to backlinks and rename",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The cloze rule keeps the hidden text as one raw string. Renaming a note leaves {{c1::[[Old]]}} pointing at the old name, and rendered clozes print [[..]] and ''..'' as text.",
+   "proof": "Repeated in the app: getTiddlerBacklinks('Paris') was [] for a cloze-only link, and renderTiddler gave <span class=\"tiddly-cloze\">[[Paris]]</span> and ''wet''. The finder's rename left [[Paris]] inside the cloze on disk.",
+   "where": "src/wiki/plugins/tiddly-srs/cloze-rule.ts:38",
+   "fix": "Parse the hidden text as inline wikitext with real source positions and use that tree as the span's children.",
+   "group": "srs-cloze",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/chaos-3-cloze-link-rename.png",
+   "shot": "shots/chaos-3-cloze-link-rename.png"
+  },
+  {
+   "title": "A 'question :: answer' line typed in an outline never becomes a card",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The outline stores each line as a note title with empty text, and cards are read from text only. Review says to add such a line although the user just did.",
+   "proof": "Repeated in the app: an outline child titled 'Capital of Chile :: Santiago' added no card to the due count. parseCards reads fields.text only.",
+   "where": "src/wiki/plugins/tiddly-srs/cards.ts:70-90",
+   "fix": "For an outline line (outline-parent, empty text) whose title matches the inline pattern, make a card from the title and keep its id in srs-id.",
+   "alternative": "Say in the Review hint and docs that outline lines make no cards.",
+   "group": "srs-outline-cards",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/chaos-3-outline-no-cards.png",
+   "shot": "shots/chaos-3-outline-no-cards.png"
+  },
+  {
+   "title": "Home says 'All caught up' while Anki decks have cards due",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The Home tile and 'All cards' count only local cards, so someone who reviews Anki decks here is told nothing is due and gets no 'Start review'.",
+   "proof": "Settled in code: home-tile.tsx and the 'All cards' chip use loadDueCards only and never ask AnkiConnect. The screenshot from the finder's local stub shows 'All caught up'.",
+   "where": "src/wiki/plugins/tiddly-srs/home-tile.tsx:8; deck-bar.tsx:135",
+   "fix": "Show 'N due in Anki' with 'Start review' on the tile when only Anki cards are due, and rename the chip to 'All notes'.",
+   "group": "srs-home-tile",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/design-3-home-caught-up-anki-due.png",
+   "shot": "shots/design-3-home-caught-up-anki-due.png"
+  },
+  {
+   "title": "In a published interactive wiki, the hidden words of cloze cards are missing from the note",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "A note with 'The {{c1::Seine}} runs through {{c2::Paris}}.' reads 'The runs through .' on an interactive published site. Nothing warns, and appOnly does not list the note. The source note is not changed, so this is medium and not high.",
+   "proof": "Repeated: ran buildInteractiveSite in the running app's $tw with Flashcards on and opened the output with all other requests blocked. Body text was 'The runs through .', appOnly was [], and index.html did not contain tiddly-srs/cloze-rule.",
+   "where": "src/publish/site.ts renderWiki / PORTABLE_PLUGIN (only TiddlyWiki's own plugins are copied); rule registered in src/build/vite-plugin-tiddlywiki.ts (SRS_CLOZE_RULE_TIDDLER)",
+   "fix": "In buildInteractiveSite, add $:/plugins/tiddly-srs/cloze-rule.js to the published wiki when tw.wiki.getTiddler returns it. Add a site.test.ts case that asserts the words are kept.",
+   "group": "publish-cloze",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/chaos-4-publish-cloze.png",
+   "shot": "shots/chaos-4-publish-cloze.png"
+  },
+  {
+   "title": "A card that uses the note's title or a field is blank in review",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "'Capital of <<currentTiddler>>? :: {{!!capital}}' in a note with field capital=Paris reads correctly in the note. Review shows 'Capital of ?' and an empty answer, and grading still writes a schedule.",
+   "proof": "Repeated: the question HTML was '<p>Capital of ?</p>' and the answer HTML was empty. The same renderText call with variables {currentTiddler:'France'} gave '<p>Capital of France? Paris</p>'.",
+   "where": "src/wiki/plugins/tiddly-srs/review-ui.tsx renderCardText",
+   "fix": "Pass { variables: { currentTiddler: source } } to renderText and add options to the declared type.",
+   "group": "srs-review-page",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/tech-4-current-tiddler-blank.png",
+   "shot": "shots/tech-4-current-tiddler-blank.png"
+  },
+  {
+   "title": "Importing an Anki deck removes the indentation from code on its cards",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "Code inside <pre> loses all leading spaces in the written note, so imported Python is wrong. Lines also show with a blank line between each.",
+   "proof": "Settled in code: html_lines runs split_whitespace and join on every line, with no <pre> exception, and drops empty lines. note_text then writes each code line as its own ': ' line. The finder's screenshot shows the flattened function.",
+   "where": "src-tauri/src/app_core/apkg.rs html_lines and note_text",
+   "fix": "Keep <pre> blocks as written (entities handled, no whitespace collapse), and emit a side that contains <pre> in a form that keeps its newlines, not one ': ' line per code line. Add a Rust test.",
+   "group": "apkg-keep-code",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/tech-4-apkg-card0.png",
+   "shot": "shots/tech-4-apkg-card0.png"
+  },
+  {
+   "title": "One cloze card shows the answer to the next one from the same line",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "Cards from one line are reviewed back to back. The first question shows the word the second one asks for, and the second shows the first answer.",
+   "proof": "Repeated: the queue was 'alpha', then 'The [...] runs through Paris.', then 'The Seine runs through [...].'.",
+   "where": "src/wiki/plugins/tiddly-srs/deck.ts buildQueue",
+   "fix": "After dueQueue, hold back the other cloze cards of a line once one of them was reviewed today (bury siblings).",
+   "alternative": "Only reorder the queue so that the first card of each line comes before any second card. This does not help when only one line is due.",
+   "group": "srs-bury-siblings",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/design-4-sibling-cloze-1.png",
+   "shot": "shots/design-4-sibling-cloze-1.png"
+  },
+  {
+   "title": "Markdown-note cloze braces are exported literally",
+   "kind": "markdown",
+   "severity": "low",
+   "problem": "Word, PDF and Markdown exports of a Markdown note contain {{c1::Seine}} instead of the word. The export of the marker comments is already planned work and is not counted here.",
+   "proof": "Finder's export run, accepted: assemble passes Markdown source through unchanged. Not repeated by me.",
+   "where": "src/wiki/plugins/tiddly-docs/assemble.ts",
+   "fix": "Replace cloze syntax with its text before building a Markdown section.",
+   "group": "srs-markdown-cloze",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "",
+   "shot": null
+  },
+  {
+   "title": "A small crafted .apkg can exhaust memory or hang the import",
+   "kind": "security",
+   "severity": "low",
+   "problem": "The zip entry and the zstd stream are unpacked with no size limit, and the SQL query has no step limit, so a VIEW with an endless recursive query never returns.",
+   "proof": "Finder measured a 611 KB file raising peak memory to 723 MB, and a 497-byte file still running after 20 s. Confirmed in code (read_to_end, decode_all, no progress handler); not repeated.",
+   "where": "src-tauri/src/app_core/apkg.rs read_notes, query_notes",
+   "fix": "Cap both readers with .take(), require notes and cards to be tables, and set a rusqlite progress handler.",
+   "group": "apkg-safety",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "",
+   "shot": null
+  },
+  {
+   "title": "A wrong grade cannot be undone",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The next card shows at once, and one slip on 4 sends a new card days away. There is no undo.",
+   "proof": "Settled in code: grade saves and reloads the queue with no stored previous state.",
+   "where": "src/wiki/plugins/tiddly-srs/review-ui.tsx grade",
+   "fix": "Keep the last card's previous state and log text and offer 'Undo' (key U).",
+   "group": "srs-undo",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "",
+   "shot": null
+  },
+  {
+   "title": "Deck counts do not change while reviewing",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "The chips keep the old number, so 'All cards 20' stands above 'All caught up'.",
+   "proof": "Screenshots show the stale chip; confirmed in code (ReviewSession never re-renders DeckBar).",
+   "where": "src/wiki/plugins/tiddly-srs/review-ui.tsx ReviewPage/ReviewSession",
+   "fix": "Add an onGraded callback that re-renders ReviewPage, as the Anki path does.",
+   "group": "srs-review-states",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/ux-1-limit-done.png",
+   "shot": "shots/ux-1-limit-done.png"
+  },
+  {
+   "title": "With no cards at all the page says 'All caught up' and never mentions cloze",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "A first visit says the user is caught up, and so does the Home tile. Neither the intro nor the empty state mentions {{c1::...}}.",
+   "proof": "Opened the empty-wiki screenshots; confirmed in review-ui.tsx, home-tile.tsx and the Review view text.",
+   "where": "src/wiki/plugins/tiddly-srs/review-ui.tsx, home-tile.tsx; ReviewView.tid",
+   "fix": "With zero cards show 'No cards yet' with one :: and one cloze example, on the page and the tile.",
+   "group": "srs-review-states",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/ux-1-empty.png",
+   "shot": "shots/ux-1-empty.png"
+  },
+  {
+   "title": "The feature is called 'Flashcards' in Settings and Home but 'Review' in the sidebar",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "A user who turns on Flashcards finds no item of that name in the sidebar, against the rule of one name per thing.",
+   "proof": "Opened the Home screenshot; confirmed in tiddly-shell.tsx.",
+   "where": "src/wiki/template-src/tiddly-shell.tsx:1606-1617; ReviewView.tid",
+   "fix": "Name the sidebar item and page 'Flashcards' and keep 'Start review' for the button.",
+   "group": "srs-review-states",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/ux-1-names.png",
+   "shot": "shots/ux-1-names.png"
+  },
+  {
+   "title": "Focus and screen readers get nothing when the answer or next card appears",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The focused button is removed, so focus falls to the body, and there is no live region.",
+   "proof": "Settled in code: the buttons are swapped with no aria-live, role=status or focus move. No screen reader was run.",
+   "where": "src/wiki/plugins/tiddly-srs/review-ui.tsx",
+   "fix": "Add aria-live=polite to the card content and move focus to the next action button.",
+   "group": "srs-review-keys",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "",
+   "shot": null
+  },
+  {
+   "title": "A broken deck filter is saved with no warning",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "'[tag[Spanish]' only says 'Matches 0 cards', Save stays enabled, and the deck then says 'All caught up'.",
+   "proof": "Opened the dialog screenshots; confirmed in code (no filter error check).",
+   "where": "src/wiki/plugins/tiddly-srs/deck-bar.tsx NewDeckDialog; wiki-cards.ts sourceTitles",
+   "fix": "Show 'This filter has a mistake' and disable Save; for an empty deck say 'No cards in this deck'.",
+   "alternative": "Offer a tag picker as the default and keep the filter as an advanced field.",
+   "group": "srs-decks",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/ux-1-deck-bad-filter.png",
+   "shot": "shots/ux-1-deck-bad-filter.png"
+  },
+  {
+   "title": "'New deck' looks like plain text",
+   "kind": "design",
+   "severity": "low",
+   "problem": "It uses the ghost variant, which the house rule keeps for icon buttons.",
+   "proof": "Opened the screenshots; confirmed variant=ghost in code.",
+   "where": "src/wiki/plugins/tiddly-srs/deck-bar.tsx",
+   "fix": "Use the default Button with a Plus icon.",
+   "group": "srs-decks",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/design-1-many-decks.png",
+   "shot": "shots/design-1-many-decks.png"
+  },
+  {
+   "title": "A long code line runs out of the card and off the window",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "pre blocks on a card do not scroll, so the end of the line is cut off.",
+   "proof": "Opened the screenshot; the plugin stylesheet has no pre rule.",
+   "where": "$__plugins_tiddly-srs_styles.tid",
+   "fix": "overflow-x:auto and max-width:100% on card pre.",
+   "group": "srs-card-style",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/design-1-block.png",
+   "shot": "shots/design-1-block.png"
+  },
+  {
+   "title": "The cloze blank is hard to read in the dark theme",
+   "kind": "design",
+   "severity": "low",
+   "problem": "The hard-coded #2563eb on the dark card is about 3.2:1, below 4.5:1, and is not a brand token.",
+   "proof": "Opened the dark screenshot; checked the colour in the stylesheet.",
+   "where": "$__plugins_tiddly-srs_styles.tid",
+   "fix": "Use var(--color-action) and var(--color-accent-soft).",
+   "group": "srs-card-style",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/design-1-answer-dark.png",
+   "shot": "shots/design-1-answer-dark.png"
+  },
+  {
+   "title": "On a phone width the grade buttons wrap '1m · 1' across lines",
+   "kind": "design",
+   "severity": "low",
+   "problem": "At 390 px the four buttons break the time and show keyboard hints a phone does not have.",
+   "proof": "Opened both 390 px screenshots (Chromium viewport, not a real phone).",
+   "where": "src/wiki/plugins/tiddly-srs/review-ui.tsx and anki-review.tsx grade buttons",
+   "fix": "Stack label over interval and hide key hints below sm.",
+   "group": "srs-card-style",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/ux-1-390-grades.png",
+   "shot": "shots/ux-1-390-grades.png"
+  },
+  {
+   "title": "Space and 1-4 stop working after a click on an Anki card",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The click moves focus into the sandboxed iframe, and its key events never reach the window listener.",
+   "proof": "Settled in code: iframe with sandbox='' and a listener on the parent window only. Finder saw it with a stubbed AnkiConnect.",
+   "where": "src/wiki/plugins/tiddly-srs/anki-review.tsx",
+   "fix": "Use sandbox='allow-same-origin' (still no scripts) and attach the key handler to the frame document.",
+   "group": "srs-anki-view",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/design-1-anki-light.png",
+   "shot": "shots/design-1-anki-light.png"
+  },
+  {
+   "title": "A long Anki answer sits in a small fixed box",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The frame is h-64 at any window size, so a long answer shows a few lines and a sliced last one.",
+   "proof": "Opened the screenshot; confirmed the class in code.",
+   "where": "src/wiki/plugins/tiddly-srs/anki-review.tsx",
+   "fix": "Use h-[max(16rem,60vh)].",
+   "group": "srs-anki-view",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/design-1-anki-long.png",
+   "shot": "shots/design-1-anki-long.png"
+  },
+  {
+   "title": "An Anki card is a white block in the dark theme",
+   "kind": "design",
+   "severity": "low",
+   "problem": "cardDocument passes no theme, so the frame paints white when the deck CSS sets no background.",
+   "proof": "Opened the dark screenshot (stub card); confirmed in anki-html.ts.",
+   "where": "src/wiki/plugins/tiddly-srs/anki-html.ts cardDocument",
+   "fix": "When dark, add class nightMode and a dark color-scheme before the deck CSS.",
+   "group": "srs-anki-view",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/design-1-anki-dark.png",
+   "shot": "shots/design-1-anki-dark.png"
+  },
+  {
+   "title": "Anki review says '0 due' and collapses while loading",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The badge shows 0 before the queue arrives, and the card area shrinks between cards, so the buttons jump.",
+   "proof": "Loading screenshot; confirmed queue?.length ?? 0 in code.",
+   "where": "src/wiki/plugins/tiddly-srs/anki-review.tsx",
+   "fix": "Hide the badge while the queue is null and give the loading text the frame height.",
+   "group": "srs-anki-view",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/design-1-anki-loading-queue.png",
+   "shot": "shots/design-1-anki-loading-queue.png"
+  },
+  {
+   "title": "Home and Review rescan every note once per deck",
+   "kind": "speed",
+   "severity": "low",
+   "problem": "The Home tile and the deck bar call loadDueCards for each deck, on top of the total and sidebar scans.",
+   "proof": "Settled in code (home-tile.tsx, deck-bar.tsx). Finder counted 7 scans per change with 5 decks.",
+   "where": "src/wiki/plugins/tiddly-srs/home-tile.tsx, deck-bar.tsx, wiki-cards.ts",
+   "fix": "Cache parseCards per tiddler with getCacheForTiddler and compute all deck counts from one pass.",
+   "group": "srs-scan-cost",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "",
+   "shot": null
+  },
+  {
+   "title": "A first review on two synced devices leaves two markers and drops one schedule",
+   "kind": "data_loss",
+   "severity": "low",
+   "problem": "If both devices first review the same card before syncing, the merged line holds both markers. Only the last id is read; the other state is orphaned and the extra marker becomes part of the answer text.",
+   "proof": "Re-ran the harness with an unchanged copy of sync/text.rs: both devices got 'Lima <!--srs:aaaaaaaaaa--> <!--srs:k7q2m9x4zp-->'. MARKER in cards.ts is anchored to the last marker only.",
+   "where": "src/wiki/plugins/tiddly-srs/cards.ts, MARKER and splitMarker",
+   "fix": "Match all trailing markers, pick one id by a fixed rule (most reps, else first) and write back only that one.",
+   "group": "srs-marker-parse",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none",
+   "shot": null
+  },
+  {
+   "title": "'Check again' gives no sign that it did anything",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "When nothing is due the button changes nothing on screen, and nothing says when a card graded 'Again' will return.",
+   "proof": "Repeated: the review area's innerHTML was identical before and after the click.",
+   "where": "src/wiki/plugins/tiddly-srs/review-ui.tsx, the 'All caught up' card",
+   "fix": "Show the time until the next due card (or 'No more cards today') in a role=status line.",
+   "group": "srs-review-flow",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/ux-2-check-again.png",
+   "shot": "shots/ux-2-check-again.png"
+  },
+  {
+   "title": "'You reviewed 2 cards' with only one card",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The counter counts grades, not cards.",
+   "proof": "Repeated: one card graded Again and later Easy gave 'All cards 1' and 'You reviewed 2 cards.'",
+   "where": "src/wiki/plugins/tiddly-srs/review-ui.tsx, setReviewed",
+   "fix": "Count distinct card ids.",
+   "group": "srs-review-flow",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/ux-2-reviewed-count.png",
+   "shot": "shots/ux-2-reviewed-count.png"
+  },
+  {
+   "title": "The '(O)' shortcut does not work with a capital O",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The label shows 'O', but Shift+O or Caps Lock does nothing.",
+   "proof": "Repeated: Shift+O left the story list unchanged; 'o' opened the note.",
+   "where": "src/wiki/plugins/tiddly-srs/review-ui.tsx, onKey",
+   "fix": "Compare event.key.toLowerCase() with 'o'.",
+   "group": "srs-review-flow",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none",
+   "shot": null
+  },
+  {
+   "title": "A cloze ending in a brace leaks a brace into the question",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "The deletion ends at the first '}}', so code such as {{c1::{ a: {} }}} leaves a stray '}' on the card.",
+   "proof": "Repeated: the question read 'An empty object in JS is [...]}'.",
+   "where": "src/wiki/plugins/tiddly-srs/cloze.ts, CLOZE_PATTERN",
+   "fix": "End the match with '\\}\\}(?!\\})' and add a test.",
+   "group": "srs-card-render",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none",
+   "shot": null
+  },
+  {
+   "title": "A whole-note card's title is rendered as formatting",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "The title is parsed as wikitext or Markdown, so 'Python __init__ vs __new__' loses its underscores.",
+   "proof": "Repeated: the question read 'Python init vs new – which first?' with underlining.",
+   "where": "src/wiki/plugins/tiddly-srs/review-ui.tsx, renderCardText of current.card.question",
+   "fix": "For card.kind 'note' render the question as plain text.",
+   "group": "srs-card-render",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/chaos-2-title-question.png",
+   "shot": "shots/chaos-2-title-question.png"
+  },
+  {
+   "title": "One damaged schedule file blanks the whole Review page",
+   "kind": "crash",
+   "severity": "low",
+   "problem": "A negative stability or difficulty makes ts-fsrs throw during render, and no card can be reviewed. It needs damaged or hand-edited data.",
+   "proof": "Repeated with srs-stability -1: empty review area and 'FSRSValidationError: Invalid memory state'.",
+   "where": "src/wiki/plugins/tiddly-srs/srs-core.ts, fromStateFields",
+   "fix": "Return null for a negative stability or difficulty so the card starts again as new.",
+   "group": "srs-card-render",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none",
+   "shot": null
+  },
+  {
+   "title": "'New deck' asks for a 'filter' and gives no hint of the syntax",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "A user who types a tag name gets 'Matches 0 cards in 0 notes' and nothing says to write [tag[name]]. Saving an empty deck without a warning is already known; this is only the wording.",
+   "proof": "Code and screenshot: the description is 'A deck is a filter...' and the only example is a placeholder.",
+   "where": "src/wiki/plugins/tiddly-srs/deck-bar.tsx, DialogDescription",
+   "fix": "Say 'A deck reviews the cards in the notes you choose. For all notes with a tag, type [tag[your tag]].'",
+   "group": "srs-deck-dialog",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/ux-2-newdeck-tagname.png",
+   "shot": "shots/ux-2-newdeck-tagname.png"
+  },
+  {
+   "title": "Two decks can have the same name",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Identical chips and tile rows cannot be told apart, and decks cannot be removed (known). The Home tile also uses the name as its React key.",
+   "proof": "Repeated: the bar showed 'Geo 0' and 'Geo 1' with no warning.",
+   "where": "src/wiki/plugins/tiddly-srs/deck-bar.tsx, NewDeckDialog; home-tile.tsx key",
+   "fix": "Disable Save with 'You already have a deck with this name', and key the tile rows by deck title.",
+   "group": "srs-deck-dialog",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/design-2-same-names.png",
+   "shot": "shots/design-2-same-names.png"
+  },
+  {
+   "title": "Cancel in 'New deck' keeps what was typed",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "A cancelled name and filter come back the next time the dialog opens.",
+   "proof": "Repeated: the name field still read 'Abandoned' after Cancel and reopen.",
+   "where": "src/wiki/plugins/tiddly-srs/deck-bar.tsx, NewDeckDialog",
+   "fix": "Clear name and filter whenever the dialog closes.",
+   "group": "srs-deck-dialog",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/design-2-cancel-keeps-text.png",
+   "shot": "shots/design-2-cancel-keeps-text.png"
+  },
+  {
+   "title": "Closing 'New deck' drops keyboard focus to the page",
+   "kind": "accessibility",
+   "severity": "low",
+   "problem": "The dialog is opened by state with no trigger, so focus does not return to the button.",
+   "proof": "Repeated: activeElement was BODY after Cancel and after Escape.",
+   "where": "src/wiki/plugins/tiddly-srs/deck-bar.tsx, DeckBar",
+   "fix": "Make the 'New deck' button the DialogTrigger.",
+   "group": "srs-deck-dialog",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none",
+   "shot": null
+  },
+  {
+   "title": "In a very short window the dialog footer covers the Filter field",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "At 640x300 the dialog is clipped and does not scroll, so the Filter field cannot be seen.",
+   "proof": "Repeated: scrollHeight 310, clientHeight 226, overflow hidden; my screenshot shows the buttons over the field.",
+   "where": "src/wiki/plugins/tiddly-srs/deck-bar.tsx, NewDeckDialog form",
+   "fix": "Put the fields in DialogBody (scrolling) and keep DialogFooter outside it.",
+   "group": "srs-deck-dialog",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/sceptic2/shots/short.png",
+   "shot": "shots/short.png"
+  },
+  {
+   "title": "On touch screens the chips and source link are small and the page shows keyboard keys",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Deck chips and New deck are 27 px high and the 'From ...' link about 14 px, while the app uses 44 px elsewhere. Phones are also told to press Space, O and 1-4.",
+   "proof": "Code: h-8 and text-xs override the control height, and the key labels are unconditional. The finder's 390 px screenshots, which I opened, show it. Emulated Chromium only.",
+   "where": "src/wiki/plugins/tiddly-srs/deck-bar.tsx, review-ui.tsx, anki-review.tsx",
+   "fix": "Use h-(--control-h) on chips, New deck and the source link, and hide the key hints on coarse pointers.",
+   "group": "srs-touch-style",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/design-2-touch-review.png",
+   "shot": "shots/design-2-touch-review.png"
+  },
+  {
+   "title": "Review labels are 10 px text",
+   "kind": "design",
+   "severity": "low",
+   "problem": "text-xs resolves to 10.125 px in the wiki, below the smallest app text token of 12 px.",
+   "proof": "Repeated: the computed chip font size was 10.125px.",
+   "where": "src/wiki/plugins/tiddly-srs/deck-bar.tsx and review-ui.tsx, text-xs",
+   "fix": "Use text-[length:var(--app-t-meta)].",
+   "group": "srs-touch-style",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/design-2-touch-review.png",
+   "shot": "shots/design-2-touch-review.png"
+  },
+  {
+   "title": "The deck chips touch the text above them",
+   "kind": "design",
+   "severity": "low",
+   "problem": "There is no space between the instruction paragraph and the deck bar.",
+   "proof": "Repeated: measured gap 0 px.",
+   "where": "src/wiki/plugins/tiddly-srs/review-ui.tsx, ReviewPage root",
+   "fix": "Add mt-3 to the root.",
+   "group": "srs-touch-style",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/sceptic2/shots/answer.png",
+   "shot": "shots/answer.png"
+  },
+  {
+   "title": "A double press on an Anki grade answers twice and skips a card",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "Nothing blocks a second answer while the first is in flight, so the queue is sliced twice.",
+   "proof": "Settled in code: answer() has no in-flight guard, and each resolved call runs setQueue(ids.slice(1)). The finder saw two scheduling.answer calls against a slow stub; I did not rerun it.",
+   "where": "src/wiki/plugins/tiddly-srs/anki-review.tsx, answer",
+   "fix": "Hold an 'answering' ref and ignore input until anki_answer settles.",
+   "group": "srs-anki-guards",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none",
+   "shot": null
+  },
+  {
+   "title": "A link on an Anki card loads a remote page inside the card",
+   "kind": "security",
+   "severity": "low",
+   "problem": "The sandboxed frame may still navigate itself, so a shared deck can show its own page under the app's review header and see the reader's IP address.",
+   "proof": "Settled in code: cardDocument sets no base target, and sandbox=\"\" allows self-navigation. The finder's screenshot against a local stub, which I opened, shows the remote page in the card.",
+   "where": "src/wiki/plugins/tiddly-srs/anki-html.ts, cardDocument",
+   "fix": "Add <base target=\"_blank\"> and strip target attributes from the card HTML; the sandbox then blocks the popup.",
+   "group": "srs-anki-guards",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/tech-2-anki-link.png",
+   "shot": "shots/tech-2-anki-link.png"
+  },
+  {
+   "title": "After a sync one device's review log for the day is dropped",
+   "kind": "data_loss",
+   "severity": "low",
+   "problem": "Two devices that each create the day's log do not merge it, so reviews disappear from the log and more than 20 new cards can be offered. Card schedules are not affected.",
+   "proof": "Re-ran the harness with sync/text.rs: after the merge both devices held only the laptop line.",
+   "where": "src/wiki/plugins/tiddly-srs/srs-core.ts, logTitle; src-tauri/src/sync/text.rs",
+   "fix": "Give the log title a per-device suffix and read the logs by prefix.",
+   "group": "srs-log-merge",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "none",
+   "shot": null
+  },
+  {
+   "title": "Review keeps asking a card after its note is fixed or trashed",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The queue is read once when Review mounts. With Review open beside the note (the O shortcut leads there), an old typo stays on the card, and a card from a trashed note can still be graded.",
+   "proof": "Repeated in the app: after deleting the note the card stayed; grading it wrote $:/srs/state/... with srs-source 'Typo note' plus a log entry and said 'You reviewed 1 card'. The typo screenshot and the code (refresh returns false) agree. Same root cause as the known 'Grading after the note changed', so fix both together.",
+   "where": "src/wiki/plugins/tiddly-srs/review-ui.tsx:63; index.tsx:49",
+   "fix": "On a change to a normal note, reload the queue with loadDueCards; keep the answer shown only if the head card's id and text are unchanged.",
+   "group": "srs-stale-queue",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/ux-3-fixed-typo-still-asked.png",
+   "shot": "shots/ux-3-fixed-typo-still-asked.png"
+  },
+  {
+   "title": "An opened note shows raw {{c1::...}} instead of underlined text",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The plugin means to show cloze text underlined in notes, but the note editor draws the note and ignores the rule.",
+   "proof": "Repeated in the app: the note view read 'The {{c1::Seine}} runs.'",
+   "where": "src/wiki/plugins/tiddly-editor; src/wiki/plugins/tiddly-srs/cloze-rule.ts",
+   "fix": "Add an inline editor decoration for the cloze pattern (underline the hidden text, fade the braces) without changing the stored text.",
+   "group": "srs-cloze",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/chaos-3-cloze-simple.png",
+   "shot": "shots/chaos-3-cloze-simple.png"
+  },
+  {
+   "title": "One line with thousands of cloze numbers stalls the whole app",
+   "kind": "speed",
+   "severity": "low",
+   "problem": "Each cloze number builds two full copies of the line, on every card scan. An odd or hostile shared note of a few tens of KB makes opening any note take seconds.",
+   "proof": "Settled in code: parseCards calls maskCloze and revealCloze once per number with no limit. The finder measured about 2.9 s per note open at 3000 numbers (not re-timed by me).",
+   "where": "src/wiki/plugins/tiddly-srs/cards.ts:105-113",
+   "fix": "Take at most 100 cloze numbers per line.",
+   "group": "srs-cloze",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none",
+   "shot": null
+  },
+  {
+   "title": "With many decks the Home tile pushes 'Start review' off the screen",
+   "kind": "design",
+   "severity": "low",
+   "problem": "The tile lists every deck above the button.",
+   "proof": "Repeated in the app: with 24 decks the tile was 708 px tall from y=199 in an 800 px window.",
+   "where": "src/wiki/plugins/tiddly-srs/home-tile.tsx:13-33",
+   "fix": "Put 'Start review' above the list, show at most 5 decks (due first), then '+N more decks'.",
+   "group": "srs-home-tile",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/design-3-home-tile-24-decks.png",
+   "shot": "shots/design-3-home-tile-24-decks.png"
+  },
+  {
+   "title": "Long deck names spill out of their chips and long source titles centre under the card",
+   "kind": "design",
+   "severity": "low",
+   "problem": "At phone width a long deck name wraps over the border of its fixed-height chip, and a long 'From ...' line is centred while the card is left aligned.",
+   "proof": "Opened both finders' 390 px screenshots and checked the classes: the chip is fixed h-8 and the source button has no text-left.",
+   "where": "src/wiki/plugins/tiddly-srs/deck-bar.tsx:45; review-ui.tsx:145",
+   "fix": "Chip: max-w-full and a truncated label with title. Source button: text-left max-w-full break-words.",
+   "group": "srs-card-layout",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/design-3-narrow-long-names.png",
+   "shot": "shots/design-3-narrow-long-names.png"
+  },
+  {
+   "title": "Links on a card are marked by colour only",
+   "kind": "design",
+   "severity": "low",
+   "problem": "Links in notes are underlined; the same links on a card are not.",
+   "proof": "Opened the screenshot: the three card links have colour but no underline, while note screenshots show underlined links.",
+   "where": "src/wiki/template/tiddlers/$__plugins_tiddly-srs_styles.tid",
+   "fix": ".tiddly-srs-question a, .tiddly-srs-answer a { text-decoration: underline; text-underline-offset: 2px; }",
+   "group": "srs-card-layout",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/design-3-card-links.png",
+   "shot": "shots/design-3-card-links.png"
+  },
+  {
+   "title": "A whole-note card can only be made by adding a raw field",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The user must open Edit, type the field name 'flashcard' and the value 'yes', and confirm. The note menu offers nothing, and the hint uses the word 'field'.",
+   "proof": "Settled in code (only the flashcard field is read and no UI sets it); the screenshot shows the raw 'Add a new field' row.",
+   "where": "src/wiki/plugins/tiddly-srs/cards.ts:76-83; $__plugins_tiddly-srs_ui_ReviewView.tid",
+   "fix": "Add 'Make flashcard' / 'Stop flashcard' to the note menu and name it in the hint.",
+   "group": "srs-note-card-action",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/ux-3-whole-note-card-needs-field.png",
+   "shot": "shots/ux-3-whole-note-card-needs-field.png"
+  },
+  {
+   "title": "Restoring a version from before the first review resets the card's schedule",
+   "kind": "data_loss",
+   "severity": "low",
+   "problem": "The restored text has no identity marker, so the card returns as new although its text is the same. The old schedule file is left orphaned. Only versions older than the first review do this, and restoring the newer version brings the marker back, so this is low.",
+   "proof": "Repeated: graded Easy (9 days), then restored the earlier version. The line lost <!--srs:kzq5rs1mes-->, Review showed '1 due' with new-card intervals, and grading wrote a second state file, 4tsszqgjyv.",
+   "where": "src-tauri/src/lib.rs history_restore_version; identity lives only in the note text",
+   "fix": "When a restore saves over a note, carry each srs marker (and the srs-id field) from the current text onto restored lines that are otherwise identical and have no marker.",
+   "group": "history-keep-srs-markers",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/chaos-4-history-resets.png",
+   "shot": "shots/chaos-4-history-resets.png"
+  },
+  {
+   "title": "A deck with no cards says 'All caught up' and tells the user to add cards to any note",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "A deck whose filter matches no cards claims there is nothing left to review. Its advice is wrong, because a card in just any note does not enter the deck. It differs from the known case of a wiki with no cards.",
+   "proof": "Repeated: the 'Chemistry 0' chip showed 'All caught up | Add cards to any note with a question :: answer line. | Check again'.",
+   "where": "src/wiki/plugins/tiddly-srs/review-ui.tsx ReviewSession empty state",
+   "fix": "When a deck filter is set and it has no cards at all, show 'No cards in this deck' and 'Cards in notes that match <filter> appear here.' Handle it in the same change as the known no-cards empty state.",
+   "group": "srs-review-page",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/design-4-empty-deck-caught-up.png",
+   "shot": "shots/design-4-empty-deck-caught-up.png"
+  },
+  {
+   "title": "In forced colours (Windows high contrast), keyboard focus on Review buttons is invisible",
+   "kind": "design",
+   "severity": "low",
+   "problem": "The focus ring is a box-shadow, which forced colours remove, and the outline is turned off. The shared plugin Button has the same classes, so other plugins are affected too.",
+   "proof": "Repeated in Chromium emulation: with 'New deck' focused by Tab, :focus-visible was true, outline-style was none and box-shadow was none. Not tried on real Windows.",
+   "where": "src/wiki/plugins/components/ui/button.tsx; src/wiki/plugins/tiddly-srs/deck-bar.tsx chips",
+   "fix": "Replace focus-visible:outline-none with focus-visible:outline-hidden, which keeps a transparent outline that forced colours paint. Give the active chip forced-colors:border-2.",
+   "group": "ui-forced-colors-focus",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "/tmp/qa-kit/out/srs/shots/design-4-forced-colors.png",
+   "shot": "shots/design-4-forced-colors.png"
+  }
+ ],
+ "dropped": [
+  {
+   "title": "Review goes blank after the clock goes back one day",
+   "why": "Wrong reading. FSRS always sets due at or after the last review, and only due cards are graded, so a clock set back makes the card not due. The proof needed a due date edited into the past. The other variants need a hand-corrupted state note."
+  },
+  {
+   "title": "When Anki stops answering, a raw network error shows",
+   "why": "The error string came from the finder's stub. anki.rs maps a failed connection to 'Anki is not running (no AnkiConnect at ...)'."
+  },
+  {
+   "title": "Show answer is not filled and its label is at the left",
+   "why": "Taste. The design rule says at most one filled button, and the alignment is the shared Button's."
+  },
+  {
+   "title": "A long instruction paragraph pushes the grade buttons off screen at 200% zoom",
+   "why": "Taste. The page scrolls. The missing cloze syntax is kept in the empty-state finding."
+  },
+  {
+   "title": "Review has the same icon as other sidebar entries",
+   "why": "Covered by known item 51 (a distinct icon per sidebar page). The naming half is kept."
+  },
+  {
+   "title": "A Markdown note can no longer be edited in place after review",
+   "why": "Keeping comments in the Markdown editor is planned work (known Markdown items 2 and 11). Merged into the visible-marker finding."
+  },
+  {
+   "title": "Org note exports show the marker as text",
+   "why": "Export of comments is planned work (known item 7, comments never exposed)."
+  },
+  {
+   "title": "The help page does not tell a user how to use Flashcards",
+   "why": "Known release-review item: a new user gets little guidance and plugins have API pages rather than user guides. The owner may still want a user section before release."
+  },
+  {
+   "title": "Duplicate reports of marker typing, type scanning, system titles and tags, media, deck counts, deck editing, filter warnings, phone buttons, empty state, keyboard handling, code as cards and apkg memory",
+   "why": "Merged into the matching entries above."
+  },
+  {
+   "title": "Reviewing removes earlier History versions",
+   "why": "The 10-row, seconds-long History is already known. The part a marker change adds is merged into the lost-review finding, and the same batch write fixes it."
+  },
+  {
+   "title": "Markdown storage: a review turns the .md note into a .tid file",
+   "why": "Covered by planned Markdown item 11 (comments kept verbatim) and item 12. No text is lost. The owner should check that item 11 covers the srs marker; not rerun here."
+  },
+  {
+   "title": "Copied card line or cloned note shares one schedule",
+   "why": "The plugin reference states that copying a marker conflates schedules and says how to copy. An exact clone is the same question. I repeated the clone case."
+  },
+  {
+   "title": "Markers and cloze braces in Inbox cards and Ctrl+K previews",
+   "why": "Covered by known item 11 (previews show words, not code). That pull request should also strip comments in toPlainSnippet."
+  },
+  {
+   "title": "Grade buttons move down after 'Show answer'",
+   "why": "Layout preference: the answer is added to the card, so the row moves."
+  },
+  {
+   "title": "Grade interval and key sit at the far edge of the button",
+   "why": "Taste; it is the kit's default button layout and was dropped in round 1."
+  },
+  {
+   "title": "Hovering a deck chip looks like selection",
+   "why": "Cosmetic: the selected chip keeps a solid border and bold text. I did measure the same fill."
+  },
+  {
+   "title": "Cloze blank uses a blue outside the palette",
+   "why": "Colour taste in light theme; the contrast problem in dark is already known and its fix will touch the same two rules."
+  },
+  {
+   "title": "Flashcards switch description is too brief",
+   "why": "Copy preference; nothing is wrong or broken."
+  },
+  {
+   "title": "Deck rows in the Home tile cannot be clicked",
+   "why": "A new feature; the rows are a plain count list."
+  },
+  {
+   "title": "About one request per Anki deck after each answer",
+   "why": "Local loopback with 100 decks, and no delay or other user-visible effect was measured."
+  },
+  {
+   "title": "Duplicate reports: 'Start review' (ux and design), 'Check again', same deck names, touch targets and key hints",
+   "why": "Merged into one entry each."
+  },
+  {
+   "title": "Space and Enter do nothing after the answer shows",
+   "why": "The page hint states the design: Space shows the answer, 1-4 grade, and the buttons show the numbers. Space as 'Good' is a preference, and the claimed scroll is minor and not visible in the screenshot."
+  },
+  {
+   "title": "Making a note a whole-note card removes its line cards",
+   "why": "Clear intention: a flashcard note is one card, and the parser returns early by design."
+  },
+  {
+   "title": "Long deck name spills on a phone (second report)",
+   "why": "Duplicate; merged into the long names layout finding."
+  },
+  {
+   "title": "Flashcards sits out of alphabetical place in Settings",
+   "why": "Taste; a shell list ordering that does not affect the plugin's working."
+  },
+  {
+   "title": "Anki chips arrive late and shift the card",
+   "why": "A one-time 34 px shift measured with an artificial 1.5 s delay; a local AnkiConnect answers quickly."
+  },
+  {
+   "title": "Anki sub-decks show as '::' paths",
+   "why": "Taste; this is Anki's own notation for sub-decks."
+  },
+  {
+   "title": "'Save deck' moves when the match count appears",
+   "why": "Taste; a 24 px move while the user is typing in another control."
+  },
+  {
+   "title": "Large Anki import takes quadratic time",
+   "why": "known.md (search finding) already says imports write quadratically. The share of the path allocation was not profiled, the timings are from a debug build, and the window freeze was not run."
+  },
+  {
+   "title": "Imported Anki notes are not Markdown with Markdown storage on",
+   "why": "Not specific to Flashcards: imported TiddlyWiki-format notes stay .tid, and the planned Markdown storage work in known.md covers it."
+  },
+  {
+   "title": "Markdown export shows the card marker as code",
+   "why": "Settled by the planned export work in known.md ('comments never exposed')."
+  },
+  {
+   "title": "Markdown export writes cloze as a Pandoc span",
+   "why": "Settled by the planned export work in known.md (GitHub Markdown writer that unwraps spans)."
+  },
+  {
+   "title": "Titles of deleted notes stay in schedule files",
+   "why": "A deliberate provenance field with negligible exposure; state is kept on purpose so that a restored note keeps its schedule."
+  },
+  {
+   "title": "After I finish, the chips say 'All cards 0' and 'French 0'",
+   "why": "Taste. The chip number is the due count, like the sidebar badges, and the page under it says 'All caught up'."
+  },
+  {
+   "title": "Nothing shows which grade I gave, and grade buttons do not react to a press",
+   "why": "Taste and a shared Button style choice. The part that costs the user something, a wrong grade that cannot be undone, is already on the list."
+  },
+  {
+   "title": "'From <note> (O)' looks like a caption, and the pointer stays an arrow",
+   "why": "The computed styles are as reported, but underline on hover is a deliberate link style. The small text and small source link are already listed."
+  },
+  {
+   "title": "Formulas from an Anki deck show as raw LaTeX code",
+   "why": "The app has no math renderer anywhere (no KaTeX or MathJax in the build), so this is a missing feature and not a Flashcards defect. An owner who wants to say so can add one line to the docs."
+  }
+ ],
+ "notes": [
+  {
+   "agent": "hunt:ux:1",
+   "good": "The review loop is simple: one card, one 'Show answer' button, four plain grades with the next interval on each. Space and 1-4 work from the sidebar click without extra steps, and 'From <note>' leads back to the source. No sideways scroll at 390 px. The Home tile shows the due count with a 'Start review' button. A .apkg of basic, cloze and multi-line notes imported without errors, with deck tags, and reviewed correctly apart from media. The New deck dialog counts matching cards as you type. No page errors in the flows run, apart from the two 404s for Anki media.",
+   "unseen": "Not reached: AnkiConnect decks and the Anki error state (no stub run), the real drag-and-drop import dialog (the import command was called directly), tiddly.app web build, WebKit/macOS and real phones, dark theme, screen reader, loading states with a large wiki, 5,000 cards, clock and time-zone changes, hostile .apkg files (other angles). Switching the preview back on after off was not checked. Scripts are in /tmp/qa-kit/out/srs/ux-1."
+  },
+  {
+   "agent": "hunt:design:1",
+   "good": "Keyboard review works: Space then 1-4 grade without the mouse. Tab focus shows a 2 px ring in --color-focus. Long words and a long URL wrap inside the card, and a long note title wraps in the 'From' link. The New deck dialog has a title, description, Cancel, a disabled Save until valid, and a live match count. 12 decks and a very long deck name wrap cleanly in the bar and the Home tile. There is no horizontal page scroll at 390 px or at 640x400. The plugin adds no animation of its own, which is right for a keyboard loop; hover colour uses the shared 150 ms transition. No press (:active) style, but that comes from the shared Button, the same as in the stable plugins. No console errors in the runs that finished.",
+   "unseen": "The .apkg import dialog and toasts: my synthetic drag-drop did not open the dialog, so they are not judged. macOS or WebKit, real phones and touch, and screen readers were not tried. Anki was a bridge-level stub, not real AnkiConnect, and media (images, sound) on Anki cards was not rendered. Images, RTL and CJK text on note cards, and 5,000 cards, were not measured. The website docs page was read but not rendered."
+  },
+  {
+   "agent": "hunt:chaos:1",
+   "good": "Edits to a card line that leave the marker last keep the id. With a note open in the wikitext editor during review, the editor took up the new marker, and later typing and undo kept it. Opening Review with 5,000 cards was quick: 137 ms with 5,000 saved states, grade to next card about 45 ms, one note change 68 ms; no long tasks while typing with 5,000 unreviewed cards. After a reload, new-card counts and the log carried on once saves had finished. At a pace of 1.8 s a card, all 20 reviews were on disk within 5 s. Reviewing in a Markdown note keeps the marker hidden in its read view. Inline Anki cards kept their schedule across a reimport. A huge srs-stability value was capped rather than crashing.",
+   "unseen": "Not run: the native Tauri/WebKit app and phones (Chromium only); the web build on tiddly.app; two windows on one wiki; turning the preview off and on again; AnkiConnect review (no stub made); history restore and trash/restore of reviewed notes; the import dialog by real drag and drop (import was called through the command); clicking the imported action button; cards in outline rows, journal, PDF annotation notes; dashboard, graph, reminders, calendar and zettelkasten against card notes. Rapid grading (one card per 0.3 s) followed by a reload lost unsaved reviews; I left it out because slow bulk saving is already in known.md. Scripts are in /tmp/qa-kit/out/srs/chaos-1."
+  },
+  {
+   "agent": "hunt:tech:1",
+   "good": "A hostile card from a local AnkiConnect stub (script, onerror, remote img, meta refresh, iframe, a </style> breakout in the CSS) made no request to the stub: the empty sandbox and the CSP held. No leak after 30 open and close rounds of Review and Home, and no idle timer work. A Markdown note keeps its markers when text is appended in the source editor after other lines, and its read view hides them. A wikitext note's existing marker survived an edit on a different line. The bomb file failed cleanly with an error message and left no imported note.",
+   "unseen": "The native Tauri/WebKit app, so the drop dialog, window freeze and drag and drop are untested (import was called through the real Rust command). The web build (ruzstd path, web export). A real Anki or AnkiWeb package (all packages were hand-made with the legacy collection.anki2 layout). Publishing a wiki with $:/srs state and log tiddlers. Time zones and clock changes (not my angle; newCardsLeftToday counts by UTC day, read in code only). 5,000 real cards in a review session. Markdown storage setting on for wikitext notes. All runs are Chromium only. The speed numbers are single runs on a shared machine."
+  },
+  {
+   "agent": "hunt:ux:2",
+   "good": "The Review entry and its badge appear in the sidebar, and the Home tile shows the due count with a Start review button. The review loop by keyboard (Space, then 1-4) works from the sidebar with no extra click. 'o' opens the source note above Review. The New deck dialog shows a live card and note count, and it keeps the typed text after Cancel. Turning Flashcards off reloads the wiki and removes the Review entry, view and shadow tiddlers, with no console errors. An .apkg import asks before it writes. A field such as flashcard=yes can be added with 'Add a new field' in the editor. No page errors were recorded in the runs.",
+   "unseen": "Not reached: the AnkiConnect review (no stub run for this angle); the web build on tiddly.app; macOS WebKit and real phones; dark theme (covered in round 1); a full Tab-order pass through the Review page and deck bar; turning Flashcards back on with saved schedules; the 5,000-card loading state. Command palette searches for 'review', 'flash' and 'deck' give 'No results found', but 'home' does too, so I treated it as app-wide and did not report it. The .apkg drop was simulated by calling the app's own Tauri drag-drop listener."
+  },
+  {
+   "agent": "hunt:design:2",
+   "good": "The reveal and the next card appear at once, with no animation on keyboard actions, which is right for a tool used hundreds of times a day. The only motion is the shared 150 ms button hover transition. The source link shows a visible focus ring. Text inputs in the New deck dialog have a clear focus ring, and the dialog gives a live count of matching cards. At 640x400 (200% of 1280x800) and on a 390 px touch screen the Save and Cancel buttons stay visible and 'Show answer' is 44 px on touch. No console or page errors in any run.",
+   "unseen": "Not tested: the Anki review states (no stub was run in this pass; round 1 has shots of them), real phones and WebKit/macOS, screen readers, dark theme beyond what round 1 covered, whether the tile and Review counts refresh as time passes without an edit, and 5,000-card layout. Coarse pointer was emulated in Chromium with a Blink setting."
+  },
+  {
+   "agent": "hunt:chaos:2",
+   "good": "Held in these runs:\n- A definition list and two clozes survived an edit in the app editor byte for byte.\n- A note open above Review picked up the new marker, and typing elsewhere in it kept the marker.\n- Trashing the source note while its card was on screen, then grading, created no junk note and did not recreate the trashed note.\n- A card in an outline bullet's note reviews normally, and the outline shows only titles.\n- Turning Flashcards off with Review open falls back to GettingStarted.\n- Decks with quotes, brackets and non-Latin names, and the same name twice, survive a reload with separate titles.\n- With 5,000 cards in 100 notes, a Good click reached the next frame in 46 ms, and an unrelated note change took 15 ms.",
+   "unseen": "- Two windows or two tabs, the web build, macOS/WebKit, phones and the desktop quit path.\n- Live Anki review and .apkg import (round 1 covered import).\n- Calendar, reminders, graph, PDF, drawings, journal, dashboard and Zettelkasten actions on card notes beyond what is listed.\n- Time-zone changes.\n- History restore of a card note.\n- Scripts are in /tmp/qa-kit/out/srs/chaos-2/ (t1 to t12)."
+  },
+  {
+   "agent": "hunt:tech:2",
+   "good": "No leak: after 30 opens and closes of Review, the window keydown listener count and DOM node count were unchanged (2 listeners, 449 nodes) and no React root stayed mounted. No srs timers in the code.\nGrading stays fast: 12-18 ms at 100 notes, 21-24 ms at 1,000, 74-82 ms at 5,000 (every card reviewed before), with 2 tw_put_tiddler calls per grade for a card that already has a marker. Opening Review at 5,000 took 148 ms.\nDisk growth is bounded: history keeps 10 versions per title, and 20 new-card grades made 21 srs files.\nWith the preview off the plugin code is not loaded and there is no tile or sidebar entry; its 596 KB pack stays in the wiki file, as other plugins' React bundles do.\nThe Anki card frame blocked scripts and meta refresh. The publish code leaves out $:/ tiddlers, so review state and logs are not published (from code).\nIn a Markdown note that is already .md on disk, review keeps it .md, and the marker is an HTML comment that other Markdown apps hide.",
+   "unseen": "10,000 notes (5,000 notes plus 5,000 state files already took about 100 s to load in the harness, and I did not separate the plugin's share of that). Word, PDF and Markdown export of reviewed notes. tiddly.app web build and the desktop webviews (macOS WKWebView, Windows). A real Anki or AnkiConnect, so I did not check that the '/api/v1' method names match what AnkiConnect serves. The two-device merge was run through the real sync/text.rs module, not through two running apps. Import time of large .apkg files."
+  },
+  {
+   "agent": "hunt:ux:3",
+   "good": "Switching Flashcards off reloads the wiki cleanly: the Review entry and its count go away, and it stays off after a reload, with no console errors. Links inside a question or answer open the linked note and Review stays open below it. Opening the source note from 'From <note>' keeps the card in place. At 390 px the single card and 'Show answer' fit without sideways scrolling.",
+   "unseen": "Not reached: the web app on tiddly.app (by the code in src/useFileDrop.ts it takes only .tid and .json drops, so .apkg import there was not tested), Anki review with a stub AnkiConnect, the native file drop and macOS/WebKit, real touch devices, a screen reader, dark theme (covered by earlier rounds), and 5,000-card timing. Turning the preview on from the off state was not walked separately. Command-palette search for 'flashcard' and 'review' finds nothing; it is left out because known item 42 already covers page navigation there."
+  },
+  {
+   "agent": "hunt:chaos:3",
+   "good": "- In an Obsidian vault and in a Logseq graph, inline, cloze and whole-note cards could be reviewed. State and log files were saved under .tiddly/tiddlers, and after the folder was opened again nothing was due, as expected.\n- Importing the same .apkg again into a vault or a graph, after reopening it, updated the same two notes and made no copies.\n- A whole-note card can be set up through the note menu: Edit shows the fields. The first review writes srs-id to the file.\n- The Obsidian review did rewrite frontmatter (a comment was lost and a list changed form). This is the vault properties problem already in known.md, so it is not listed again.\n- No page errors or console errors in the runs that printed them.",
+   "unseen": "- Not reached: the native Tauri/WebKit app, phones, the web build on tiddly.app, two windows or tabs, real Anki or AnkiConnect, Google Drive or GitHub sync, and non-US keyboard layouts.\n- History restore and rename or trash of a note while Review is open were only read in code, not run.\n- The 5,000-card timing, time zone changes, damaged stored data, the preview switched off and on, and hostile .apkg files were not repeated; earlier rounds covered them.\n- Most stable plugins were not exercised again. This round used the outline, editor rename, note menu, graph backlinks, and vault and Logseq folders.\n- I did not check what the import dialog says for an .apkg beyond the import result.\n- Scripts are in /tmp/qa-kit/out/srs/chaos-3 (t1 to t11.mjs, mk.py)."
+  },
+  {
+   "agent": "hunt:design:3",
+   "good": "Measured in Chromium:\n- Links on a card open the note above the Review page, and Review stays open.\n- A wide picture in an answer is held inside the card (max-width 100%).\n- After a long whole-note answer is graded, the next question comes into view (scroll returns to 0).\n- A long source title does not cause horizontal scroll at 390 px.\n- The page title is the same size as on Inbox, Trash and Zettelkasten.\n- The new-deck dialog focuses 'Deck name' on open.\n- The deck chips expose their pressed state to assistive technology.\n- Card changes have no animation, which suits keyboard review.\n- No console or page errors in any run.",
+   "unseen": "- macOS WebKit, real phones and touch.\n- A real Anki or AnkiConnect (only a local stub), so parent and child deck counts and real card CSS were not checked.\n- The web build on tiddly.app.\n- .apkg import screens.\n- 200% zoom as a separate pass (only 390 px width).\n- Press feedback, reduced motion and dialog enter/exit motion come from the shared Button and Dialog, which the stable plugins also use; they are not reported here.\n- The 5,000-card case was not re-run."
+  },
+  {
+   "agent": "hunt:tech:3",
+   "good": "Measured and held: after 30 open/close cycles of Review the window keydown listeners fell back to 1 and no .tiddly-srs-manager node was left; Space and 3 pressed on Home afterwards wrote nothing. With 100, 1,000 and 5,000 one-card notes, opening a note ran one card scan, opening Review four, one grade made 3 tw_put_tiddler calls, and long tasks stayed under 90 ms. The plugin has no timers. Review-log history did not grow per review (2 versions after 20 reviews). DOCX, PDF and LaTeX exports contained no srs marker. From code: .apkg import extracts no zip paths, only the collection entry by fixed name; Anki card HTML is shown in an empty-sandbox iframe with a default-src 'none' CSP.",
+   "unseen": "Real Tauri windows (macOS WebKit, Windows), release-build import times, and tiddly.app itself. The 10,000-note wiki did not load within the bed's limit, so 5,000 is the largest UI run. The marker regex in cards.ts (/\\s*<!--srs:...-->\\s*$/) is quadratic in Node 22 (100,000 spaces in one line = 3.3 s per call) but not in this Chromium (0 ms), so I did not report it; it is worth a check in WebKit. The size cost for users with the plugin off (a 596 KB plugin tiddler with its own React) was read but not timed. Live AnkiConnect was not used. Scripts are in /tmp/qa-kit/out/srs/tech-3; I removed my tmp and pkg folders there."
+  },
+  {
+   "agent": "hunt:ux:4",
+   "good": "These held in the real shell with the Rust core. Going to the source note with O keeps the review session (answer shown, '1 reviewed') below the note, and the sidebar Review entry brings it back. A wiki link on a card opens that note next to the review and leaves the app running. Turning the Flashcards switch off removes the sidebar entry, and turning it on restores it with its badge. The keyboard focus ring on 'Show answer' is clear, and Tab reaches the four grade buttons in order after the answer shows. At 390 px the sidebar closes after you choose Review, and the page fits.\n\nSeen, but not reported as Flashcards findings. The command palette finds nothing for 'review', 'flashcard' or 'deck', but it also finds no Home, Trash or Settings entry, so this is app-wide. The Flashcards docs page (web/docs/reference/plugins/tiddly-srs.md) does not say that it is a preview, off by default, or where to turn it on and open it, although other preview pages such as tiddly-workflows.md do. This overlaps the known, dropped 'help page does not tell a user how to use Flashcards'. After one grade and then an off/on toggle a few seconds later, the sidebar badge was back to 5. This looks like the known 'fast review session is lost on reload', and I did not isolate it.",
+   "unseen": "I did not reach Anki decks through AnkiConnect (no stub), .apkg drop and import, a 5,000-card wiki, dark theme, the tiddly.app web build, the New deck dialog at 390 px, or Markdown storage. Earlier rounds and known.md cover most of these."
+  },
+  {
+   "agent": "hunt:chaos:4",
+   "good": "These held in the runs:\n- In Obsidian and Logseq vaults, three reviews saved their state under .tiddly/tiddlers. State and markers survived reopening, and nothing came due again. The Logseq page kept its nesting and block property.\n- The Obsidian run rewrote the YAML front matter and line endings. The front matter damage is the known vault-save problem, so it is not reported.\n- Decks with quotes, angle brackets, Japanese or '../../evil' names were written as safe file names and survived a reload.\n- A double click on 'Save deck' made one deck.\n- Renaming a linked note kept the card lines separate and kept an existing marker.\n- No page errors appeared in the runs that recorded them.",
+   "unseen": "- The real Publish dialog and upload. Only the site builders were run, inside the app's $tw.\n- Grading a card whose note was trashed while Review was open was run. It saves a state for the missing note, which the known list already covers.\n- Turning Flashcards off and on again: only the off step ran, so re-enabling was not checked.\n- Two windows or two tabs, the tiddly.app web build, and timing with 5,000 cards.\n- New hostile .apkg variants and time zone changes. These were not exercised in this round."
+  },
+  {
+   "agent": "hunt:tech:4",
+   "good": "Three checks held. A [[link]] on a card opens the note in the story and keeps the Review page. After a note was renamed during a review, grading created no junk or untitled tiddler (the lost review is already known). From reading the code, Anki card HTML goes into an iframe with sandbox=\"\" and a default-src 'none' CSP, and the zip is never extracted to paths from the archive. Very long marker ids are safe for file names, because sanitize_title_for_path cuts the name.",
+   "unseen": "I did not repeat the speed and leak measurements (scale up to 5,000 cards, 30 open/close cycles, preview off), because earlier tech runs had already covered them; I did not check their results. I did not run Word or PDF export, publish, the tiddly.app web build or a stub AnkiConnect. I did not test on macOS or Windows."
+  },
+  {
+   "agent": "hunt:design:4",
+   "good": "With a 400 ms wait, chips, 'New deck' and 'Show answer' show a clear 2px plum focus ring in the light theme, in a sensible Tab order. Selecting a chip moves its neighbours by 0.5px or less. A 2000px picture on a card scales to the card width. After grading a very long whole-note card, the next question starts in view (scroll returns to 0 in Chromium). The Home tile matches the other tiles in type, radius and button style. The dark theme keeps text and the chosen chip readable, apart from the known cloze blue. Cards change with no animation, which suits keyboard review. The 150ms colour-only transitions need no reduced-motion change.",
+   "unseen": "The Anki review UI (already covered by earlier rounds, not rerun), 200% zoom and phone widths (covered before), real WebKit/macOS, real touch devices, a real Windows contrast theme, screen readers, the tiddly.app build, 5,000 cards, and right-to-left card text. The skill files were read in part as reference; long sections were truncated. Scripts are in /tmp/qa-kit/out/srs/design-4."
+  }
+ ],
+ "fixes": [
+  {
+   "branch": "claude/srs-srs-text-types",
+   "status": "built, pushed, review pending",
+   "pr": null,
+   "gallery": null,
+   "report": "Fixed, one commit `a1e9e33` \"fix(srs): make cards only from prose notes\" on `claude/srs-srs-text-types` in `/tmp/qa-kit/wt/srs-text-types` (5 files, +60/-1). Not pushed, no pull request.\n\n**Change**\n- `cards.ts`: `parseCards` returns no cards unless the type is empty, `text/vnd.tiddlywiki`, `text/x-markdown`, `text/markdown`, `text/plain` or `text/x-org`. This covers the queue, the badge and the deck count.\n- `review-ui.tsx`: if `renderText` throws, the card shows its escaped source text and the error goes to the console.\n- `web/docs/reference/plugins/tiddly-srs.md`: one sentence on which note types hold cards. Tests are in `cards.test.ts` and `tests/plugins/tiddly-srs.test.tsx`.\n\n**Choices to check**\n- Org is included. It worked before, and the built wiki's Org renderer hides `<!--srs:abc-->` (measured on a paragraph, list line, heading and cloze line).\n- The type rule also applies to `flashcard: yes`. A picture or other binary note marked that way no longer makes a card.\n- Any other type, including the old `text/x-tiddlywiki`, has no cards.\n- Files already damaged by an earlier grade are not repaired.\n\n**Failing first**\n- `vitest run cards.test.ts tiddly-srs.test.tsx`: 11 failed, 25 passed. 5 of the failures were the new type cases, for the right reason. The other 6 were UI tests failing only because the wiki was not built yet.\n- After `build:wiki`, still without the fix, `-t \"data notes\"`: 1 failed (no question rendered).\n\n**Results on the final code**\n| Command | Result |\n| --- | --- |\n| `vitest run src/wiki/plugins/tiddly-srs tests/plugins/tiddly-srs.test.tsx` (after the last format fix) | 74 passed |\n| same plus `tests/bundler.test.ts` (before the format fix) | 138 passed |\n| `tsc --noEmit` | exit 0 |\n| `npm run build:wiki` | exit 0 |\n| `lint`, `lint:oxlint`, `lint:eslint` | exit 0 (warnings only; eslint 36 warnings, 0 errors) |\n| `biome format` | failed once on `cards.ts`, fixed with `--write`, then exit 0 |\n| `vitest run --shard=1/2` | 154 files, 1631 tests passed |\n| `vitest run --shard=2/2` | 153 files, 1568 tests passed |\n\n**Real app in Chromium (real shell and Rust core)**\n- Wiki: a drawing labelled `input :: output`, a JSON note with the same text, and one normal card.\n- Before (the `chaos-all` build): \"Internal JavaScript Error ... createElement\" and an empty Review page.\n- After: 1 due, the normal card reviewed with Easy, both data `.tid` files have the same hashes as before, no console errors.\n- Screenshots, both opened: `/tmp/qa-kit/qa/srs-text-types-before.png` and `/tmp/qa-kit/qa/srs-text-types-after.png`.\n- For the after build I turned the `srs` flag on in `package.json` for the build only, then restored it.\n\n**Not run**\n- Rust checks (no Rust changed), `npm run pretest` (used the existing shared `src-tauri/target`), the web docs site build, LemmaScript verify (`srs-core.ts` unchanged).\n- No macOS (WebKit) or phone test.\n- The render fallback is covered only by the UI test with a stubbed `renderText`, not in Chromium.\n\nThe `node_modules` and `src-tauri/target` links are still in the worktree and are not committed (`src-tauri/target` shows as untracked). Scripts and logs are in `/tmp/qa-kit/out/srs/srs-text-types/`."
+  },
+  {
+   "branch": "claude/srs-srs-marker",
+   "status": "built, pushed, review pending",
+   "pr": null,
+   "gallery": null,
+   "report": "Both bugs in group srs-marker are fixed. There is one commit, `e109825 fix(srs): keep a card's schedule when its note is edited`, on `claude/srs-srs-marker` in `/tmp/qa-kit/wt/srs-marker` (6 files, +119 -17). Nothing was pushed and no PR was opened.\n\n**Fix**\n1. Text typed after the marker (`src/wiki/plugins/tiddly-srs/cards.ts`):\n   - The `<!--srs:id-->` marker is now read anywhere on the line and removed from question and answer. When a marker is written, it goes once, at the end of the line.\n   - A marker directly before a backtick is left alone, so a marker quoted as code is not taken as an id.\n   - If a line already has two markers (damage from this bug), the first, original id wins.\n   - A definition card also reads the marker from its answer lines, where the Anki import puts it. Before, such a card was not seen as marked.\n2. Grading after the note changed (`wiki-cards.ts`, `review-ui.tsx`):\n   - A not-yet-marked card is looked up again in the current note by its provisional id before the marker is written.\n   - If it is gone (rewritten, removed, or note renamed), nothing is saved, the queue reloads and the review is not counted. There is no message to the user.\n   - An already marked card is saved by its id as before, even if its note was renamed.\n\n`web/docs/reference/plugins/tiddly-srs.md` is updated to match.\n\n**Tests failing first**\n- `npx vitest run src/wiki/plugins/tiddly-srs` before the fix: 7 failed, 59 passed.\n- I also ran the new `wiki-cards.test.ts` with its return-value asserts removed: 4 of 4 failed. The marker landed on \"Flight is on Friday\", and state was saved for rewritten, removed and renamed cards.\n\n**Real app (Chromium, real shell and Rust core)**, with `node drive.mjs before|after` in `/tmp/qa-kit/out/srs/srs-marker` through `slots/run.sh`:\n\n| Case | origin/main | Branch |\n|---|---|---|\n| Text typed after the marker | answer \"Paris , on the Seine\", card new (10m for Good), second marker added, 2 states | \"Paris, on the Seine\", schedule kept (9d for Good), 1 marker, 1 state |\n| Line added above, then graded | marker on \"Flight is on Friday\" | marker on \"Hotel :: Ritz\" |\n| Note renamed, then graded | 1 state saved, no marker | 0 states saved, card stays due |\n\n- No page or console errors in either run.\n- My first two runs of this script were invalid for the branch: the copied `lib.mjs` still served the `chaos-all` dist. I fixed the path and reran both sides. The table is from the rerun.\n- The \"before\" build is `chaos-all` (e8fcca0). Its `tiddly-srs` sources are identical to the branch base 477a6b9.\n\n**Checks**\n\n| Command | Result |\n|---|---|\n| `npx vitest run src/wiki/plugins/tiddly-srs` | 66 passed |\n| `npx vitest run tests/bundler.test.ts` | 64 passed |\n| `npx tsc --noEmit -p .` | exit 0 |\n| `npm run build:wiki` (preview flag off) | exit 0 |\n| `npm run lint` | exit 0 |\n| `npm run lint:oxlint` | only the tail was read; the warnings shown are in other files |\n| `npm run lint:eslint` | 0 errors, 36 warnings (the ones shown are in other files) |\n| `npm run format:check` | no fixes needed |\n| `npx vitest run --shard=1/2` | 154 files, 1624 passed |\n| `npx vitest run --shard=2/2` | 154 files, 1572 passed |\n\nAfter the shards I only re-wrapped a header comment in `cards.ts`. The format check passed again after that.\n\n**Not run:** Rust checks (no Rust change), `npm run verify` (`srs-core.ts` unchanged), a build of the `web/` site, and anything on macOS/WebKit or phones. I did not retype the text in the app's editor; the script changed the note through `$tw.wiki`.\n\n**Screenshots** (same state and size, device scale 2, both opened):\n- `/tmp/qa-kit/qa/srs-marker-before.png`\n- `/tmp/qa-kit/qa/srs-marker-after.png`\n\nThe worktree has the untracked `src-tauri/target` link, which is not committed."
+  }
+ ]
+}
