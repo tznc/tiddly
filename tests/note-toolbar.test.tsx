@@ -72,7 +72,8 @@ describe("note toolbar", () => {
       const rows = () => iframeQueries.queryAllByRole("option").map((row: HTMLElement) => row.textContent);
       await user.type(input, "task");
       await waitFor(() => expect(input).toHaveProperty("value", "task"));
-      expect(rows().join()).not.toMatch(/Set task state|Clear task/);
+      expect(rows().join()).not.toContain("Set task state");
+      expect(rows().includes("Clear task")).toBe("todo" in fields);
       for (const [query, label] of [
         ["priority", "Cycle priority"],
         ["schedule", "Schedule…"],
@@ -82,6 +83,19 @@ describe("note toolbar", () => {
         await user.type(input, query);
         expect(rows().join()).not.toContain(label);
       }
+      if (!("todo" in fields)) return;
+
+      // A task set on the note before can still be removed, and the command goes with it.
+      await user.clear(input);
+      await user.type(input, "clear task");
+      await user.click(await iframeQueries.findByRole("option", { name: "Clear task" }));
+      const todo = () =>
+        (iframeWin as unknown as { $tw: { wiki: { getTiddler(t: string): { fields: { todo?: string } } } } }).$tw.wiki
+          .getTiddler("Plan").fields.todo;
+      await waitFor(() => expect(todo()).toBeUndefined());
+      await user.keyboard("{Meta>}k{/Meta}");
+      await user.type(await iframeQueries.findByPlaceholderText("Search, jump, or run a command…"), "clear task");
+      expect(rows()).not.toContain("Clear task");
     },
   );
 });
