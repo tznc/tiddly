@@ -1,0 +1,14 @@
+export * from '../drive.mjs';
+import {writeFileSync,readFileSync} from 'node:fs'; import {join} from 'node:path';
+import {sleep,TYPE} from '../drive.mjs';
+export const rect=(o={})=>({id:'r1',type:'rectangle',x:0,y:0,width:200,height:120,angle:0,strokeColor:'#1e1e1e',backgroundColor:'#a5d8ff',fillStyle:'solid',strokeWidth:2,strokeStyle:'solid',roughness:1,opacity:100,groupIds:[],frameId:null,roundness:null,seed:1,version:1,versionNonce:1,isDeleted:false,boundElements:null,updated:1,link:null,locked:false,...o});
+export const sc=(elements,appState={},files={},extra={})=>JSON.stringify({type:'excalidraw',version:2,source:'x',elements,appState,files,...extra},null,2);
+export const path=(d,n)=>join(d.wikiDir,'tiddlers',n);
+export const file=(d,n)=>path(d,n+'.excalidraw');
+export const put=(d,n,t)=>writeFileSync(file(d,n),t);
+export const read=(d,n)=>{try{return readFileSync(file(d,n),'utf8')}catch{return null}};
+export const errs=(d,n=160)=>[...new Set(d.errors.map(e=>e.kind+': '+e.text.slice(0,n).replace(/\s+/g,' ')))];
+export const SHOTS='/tmp/qa-kit/chaos/shots';
+export const shot=(d,n,clip)=>d.page.screenshot({path:`${SHOTS}/${n}-before.png`,clip});
+export const step=async(name,fn)=>{try{await fn()}catch(e){console.log('FAIL',name,e.message.slice(0,300))}};
+export const drawing=(d,title,els,extra={})=>d.add({title,type:TYPE,text:sc(els),...extra});
