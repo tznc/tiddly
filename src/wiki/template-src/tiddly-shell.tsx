@@ -2702,7 +2702,7 @@ class SidebarWidget extends ReactWidget {
         activeTiddler={activeTiddler}
         inboxCount={inboxCount}
         remindersCount={remindersCount}
-        reviewCount={hasView(SRS_REVIEW_VIEW_TITLE) ? loadDueCards().length : 0}
+        reviewCount={loadDueCards().length}
         navigate={closingDrawer(this.navigate)}
         navigateOpenSolo={closingDrawer(this.navigateOpenSolo)}
         navigateHome={closingDrawer(this.navigateHome)}

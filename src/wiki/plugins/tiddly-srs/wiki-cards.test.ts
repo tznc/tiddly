@@ -71,7 +71,7 @@ describe("wiki-cards: the daily limit on new cards", () => {
     vi.stubEnv("TZ", zone);
     write("Words", Array.from({ length: 21 }, (_, i) => `word ${i} :: meaning`).join("\n"));
     const newCards = (at: string) => loadDueCards(new Date(at)).filter((item) => item.state.phase === "new");
-    for (const item of newCards(first)) saveReview(item, "easy", new Date(first));
+    for (let next = newCards(first)[0]; next; next = newCards(first)[0]) saveReview(next, "easy", new Date(first));
     expect(newCards(later)).toEqual([]);
     expect(newCards("2026-12-02T00:30")).toHaveLength(1);
   });
