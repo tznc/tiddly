@@ -669,7 +669,7 @@ describe("bundler: tiddly-excalidraw parser and templates", () => {
     const exports: Record<string, new (type: string, text: string) => { tree: unknown }> = {};
     new Function("exports", parser.text)(exports);
     expect(new exports[type](type, '{"elements":[]}').tree).toEqual([
-      { type: "excalidraw", attributes: { text: { type: "string", value: '{"elements":[]}' } } },
+      { type: "excalidraw", attributes: { text: { type: "string", value: '{"elements":[]}' } }, children: [] },
     ]);
   });
 
@@ -711,11 +711,71 @@ describe("bundler: tiddly-cite settings", () => {
   });
 });
 
+describe("bundler: tiddly-cite text from a library", () => {
+  const entry =
+    'Writing {{Secret}} of //slashes// [img[x.png]] <span class="smallcaps">lee</span> ' +
+    '<a href="http://example.test/lee">web</a> <a href="javascript:alert(1)">script</a>' +
+    '<img src="x.png" onerror="alert(1)">';
+  const clean =
+    'Writing {{Secret}} of //slashes// [img[x.png]] <span class="smallcaps">lee</span> ' +
+    '<a href="http://example.test/lee" target="_blank" rel="noopener noreferrer">web</a> script';
+
+  const render = async (module: string, name: string, attributes: Record<string, string>, bridge?: unknown) => {
+    const exports: Record<string, unknown> = {};
+    const win = window as unknown as { __TW_TAURI_BRIDGE__?: unknown };
+    win.__TW_TAURI_BRIDGE__ = bridge;
+    new Function("exports", "require", "$tw", await readGeneratedModuleFromLooseTidOrPack(module))(
+      exports,
+      stubWidgetRequire(),
+      { browser: true },
+    );
+    const Widget = exports[name] as { prototype: object };
+    const parent = document.createElement("div");
+    const widget = Object.assign(Object.create(Widget.prototype), {
+      domNodes: [],
+      getAttribute: (key: string, fallback?: string) => attributes[key] ?? fallback,
+      getVariable: () => "Note",
+      wiki: {
+        filterTiddlers: () => [],
+        getTiddlerText: (title: string) => (title === "Note" ? "[@lee]" : ""),
+        getTiddler: (title: string) => (title === "@lee" ? { fields: { "cite-entry": entry } } : undefined),
+        parseText: () => ({ tree: [] }),
+      },
+      makeChildWidgets() {},
+      renderChildren() {},
+    }) as { render(parent: Element, next: null): void };
+    widget.render(parent, null);
+    await new Promise((resolve) => setTimeout(resolve));
+    delete win.__TW_TAURI_BRIDGE__;
+    return parent;
+  };
+  const bibliography = "$:/plugins/tiddly-cite/bibliography.js";
+
+  it.each([
+    ["offline reference list", {}],
+    ["Source panel of an @key tiddler", { entry: "@lee" }],
+  ])("shows the cached entry as plain HTML in the %s", async (_, attributes) => {
+    const parent = await render(bibliography, "tiddly-bibliography", attributes);
+    expect(parent.querySelector(".tiddly-bibliography-entry")?.innerHTML).toBe(clean);
+  });
+
+  it("opens links of a formatted reference list and citation outside the wiki frame", async () => {
+    const rendered = { citations: [entry], bibliography: [{ key: "lee", html: entry }], missing: [], warning: null };
+    const bridge = { cite_render: async () => rendered };
+    const list = await render(bibliography, "tiddly-bibliography", {}, bridge);
+    expect(list.querySelector(".tiddly-bibliography-entry")?.innerHTML).toBe(clean);
+    const attributes = { items: JSON.stringify([{ key: "lee" }]) };
+    const citation = await render("$:/plugins/tiddly-cite/cite.js", "tiddly-cite", attributes, bridge);
+    expect(citation.querySelector(".tiddly-cite")?.innerHTML).toBe(clean);
+  });
+});
+
 describe("bundler: tiddly-cite source panel", () => {
   it("ships the @key Source panel as a view template segment inside the plugin", async () => {
     const panel = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-cite/ViewTemplate/source");
     expect(panel).toContain("[all[current]tag[$:/tags/Reference]]");
     expect(panel).toContain("<$action-pdf-open-beside tiddler=<<pdf>>/>");
+    expect(panel).toContain("<$tiddly-bibliography entry=<<reference>>/>");
   });
 });
 
