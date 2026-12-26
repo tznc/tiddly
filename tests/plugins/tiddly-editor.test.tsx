@@ -5,7 +5,12 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import App from "../../src/App";
 import { twPutTiddler, twRenameTiddler } from "../../src/lib/api";
-import { clickNewNote, openNote, TestWiki, waitForTiddlerSynced } from "../test-utils";
+import {
+  clickNewNote,
+  openNote,
+  TestWiki,
+  waitForTiddlerSynced,
+} from "../test-utils";
 
 const findTidFileByTitle = (wiki: TestWiki, title: string): string | null => {
   for (const basename of wiki.listTidBasenames()) {
@@ -19,7 +24,9 @@ const findTidFileByTitle = (wiki: TestWiki, title: string): string | null => {
 const readTid = (tidPath: string): string => readFileSync(tidPath, "utf8");
 
 const assertNoDraftFiles = (wiki: TestWiki): void => {
-  const draftBasenames = wiki.listTidBasenames().filter((name) => name.includes("Draft of"));
+  const draftBasenames = wiki
+    .listTidBasenames()
+    .filter((name) => name.includes("Draft of"));
   expect(draftBasenames).toEqual([]);
 };
 
@@ -61,7 +68,12 @@ const openTiddler = (iframeWin: Window, title: string): void => {
   const tw = (
     iframeWin as unknown as {
       $tw: {
-        wiki: { getTiddler(t: string): { fields: Record<string, unknown> } | undefined; addTiddler(t: unknown): void };
+        wiki: {
+          getTiddler(
+            t: string,
+          ): { fields: Record<string, unknown> } | undefined;
+          addTiddler(t: unknown): void;
+        };
         Tiddler: new (...parts: unknown[]) => unknown;
       };
     }
@@ -70,12 +82,22 @@ const openTiddler = (iframeWin: Window, title: string): void => {
   tw.wiki.addTiddler(new tw.Tiddler(existing, { list: `[[${title}]]` }));
 };
 
-const waitForSyncedText = async (iframeWin: Window, title: string, expectedText: string): Promise<void> => {
+const waitForSyncedText = async (
+  iframeWin: Window,
+  title: string,
+  expectedText: string,
+): Promise<void> => {
   await waitFor(
     () => {
       const tw = (
         iframeWin as unknown as {
-          $tw: { wiki: { getTiddler(t: string): { fields?: Record<string, unknown> } | undefined } };
+          $tw: {
+            wiki: {
+              getTiddler(
+                t: string,
+              ): { fields?: Record<string, unknown> } | undefined;
+            };
+          };
         }
       ).$tw;
       expect(tw.wiki.getTiddler(title)?.fields?.text).toBe(expectedText);
@@ -98,7 +120,9 @@ describe("tiddly-editor integration", () => {
     const { iframeQueries, iframeBody, user } = await wiki.open();
 
     await user.keyboard("{Meta>}k{/Meta}");
-    const newNoteItem = await iframeQueries.findByText("New note", { selector: ".cmdk-item .lbl" });
+    const newNoteItem = await iframeQueries.findByText("New note", {
+      selector: ".cmdk-item .lbl",
+    });
     await user.click(newNoteItem);
 
     await waitFor(() => {
@@ -107,7 +131,13 @@ describe("tiddly-editor integration", () => {
       assertNoDraftFiles(wiki!);
     });
 
-    await typeBodyAndWait(wiki, iframeBody, user, "Untitled", "cmdk-created-body");
+    await typeBodyAndWait(
+      wiki,
+      iframeBody,
+      user,
+      "Untitled",
+      "cmdk-created-body",
+    );
 
     await waitFor(() => {
       const untitledPath = findTidFileByTitle(wiki!, "Untitled");
@@ -125,7 +155,9 @@ describe("tiddly-editor integration", () => {
     const { iframeQueries, user } = await wiki.open();
 
     await clickNewNote(iframeQueries, user);
-    await waitFor(() => expect(findTidFileByTitle(wiki!, "Untitled")).toBeTruthy());
+    await waitFor(() =>
+      expect(findTidFileByTitle(wiki!, "Untitled")).toBeTruthy(),
+    );
 
     await twRenameTiddler("Untitled", "Renamed Note Live");
 
@@ -145,7 +177,13 @@ describe("tiddly-editor integration", () => {
     const { iframeQueries, iframeBody, user } = await wiki.open();
 
     await clickNewNote(iframeQueries, user);
-    await typeBodyAndWait(wiki, iframeBody, user, "Untitled", "river-button-created-body");
+    await typeBodyAndWait(
+      wiki,
+      iframeBody,
+      user,
+      "Untitled",
+      "river-button-created-body",
+    );
 
     await waitFor(() => {
       const untitledPath = findTidFileByTitle(wiki!, "Untitled");
@@ -163,11 +201,17 @@ describe("tiddly-editor integration", () => {
     await waitForTiddlerSynced(iframeWin, "Untitled");
     openNote(iframeWin, "Untitled");
     const body = await waitFor(() => {
-      const element = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Untitled"] .ProseMirror');
+      const element = iframeBody.querySelector(
+        '.tc-tiddler-frame[data-tiddler-title="Untitled"] .ProseMirror',
+      );
       if (!element) throw new Error("the editor is not open");
-      return element as HTMLElement & { editor: { commands: { insertContent(text: string): void } } };
+      return element as HTMLElement & {
+        editor: { commands: { insertContent(text: string): void } };
+      };
     });
-    const { $tw } = iframeWin as unknown as { $tw: { wiki: { getTiddlerText(title: string): string } } };
+    const { $tw } = iframeWin as unknown as {
+      $tw: { wiki: { getTiddlerText(title: string): string } };
+    };
 
     body.focus();
     body.editor.commands.insertContent("Buy oat milk");
@@ -189,10 +233,18 @@ describe("tiddly-editor integration", () => {
     await waitFor(() => {
       const tw = (
         iframeWin as unknown as {
-          $tw: { wiki: { getTiddler(t: string): { fields?: Record<string, unknown> } | undefined } };
+          $tw: {
+            wiki: {
+              getTiddler(
+                t: string,
+              ): { fields?: Record<string, unknown> } | undefined;
+            };
+          };
         }
       ).$tw;
-      expect(tw.wiki.getTiddler("Untitled")?.fields?.["editor.readonly"]).toBe("yes");
+      expect(tw.wiki.getTiddler("Untitled")?.fields?.["editor.readonly"]).toBe(
+        "yes",
+      );
     });
 
     openNote(iframeWin, "Untitled");
@@ -252,11 +304,20 @@ describe("tiddly-editor integration", () => {
     wiki = new TestWiki();
     const { iframeBody, iframeWin, user } = await wiki.open();
 
-    await twPutTiddler("Legacy Markdown Note", { text: "", type: "text/x-markdown" });
+    await twPutTiddler("Legacy Markdown Note", {
+      text: "",
+      type: "text/x-markdown",
+    });
     await waitForSyncedText(iframeWin, "Legacy Markdown Note", "");
     openTiddler(iframeWin, "Legacy Markdown Note");
 
-    await typeBodyAndWait(wiki, iframeBody, user, "Legacy Markdown Note", "# Heading One");
+    await typeBodyAndWait(
+      wiki,
+      iframeBody,
+      user,
+      "Legacy Markdown Note",
+      "# Heading One",
+    );
 
     await waitFor(() => {
       const tidPath = findTidFileByTitle(wiki!, "Legacy Markdown Note");
@@ -273,7 +334,10 @@ describe("tiddly-editor integration", () => {
     const { iframeBody, iframeWin } = await wiki.open();
 
     const htmlSource = '<div class="callout">Hello from raw HTML</div>';
-    await twPutTiddler("Html Block Note", { text: htmlSource, type: "text/vnd.tiddlywiki" });
+    await twPutTiddler("Html Block Note", {
+      text: htmlSource,
+      type: "text/vnd.tiddlywiki",
+    });
     await waitForSyncedText(iframeWin, "Html Block Note", htmlSource);
     openTiddler(iframeWin, "Html Block Note");
 
@@ -297,7 +361,10 @@ describe("tiddly-editor integration", () => {
     const { iframeBody, iframeWin, user } = await wiki.open();
 
     const tableText = "|!Name|!Age|\n|Alice|30|\n";
-    await twPutTiddler("Table Note", { text: tableText, type: "text/vnd.tiddlywiki" });
+    await twPutTiddler("Table Note", {
+      text: tableText,
+      type: "text/vnd.tiddlywiki",
+    });
     await waitForSyncedText(iframeWin, "Table Note", tableText);
     openTiddler(iframeWin, "Table Note");
 
@@ -313,11 +380,15 @@ describe("tiddly-editor integration", () => {
       { timeout: 15000 },
     );
 
-    expect(iframeBody.querySelector('button[aria-label="Insert row below"]')).toBeNull();
+    expect(
+      iframeBody.querySelector('button[aria-label="Insert row below"]'),
+    ).toBeNull();
 
     const addRowBelow = await waitFor(async () => {
       await user.click(cell);
-      const button = iframeBody.querySelector('button[aria-label="Insert row below"]') as HTMLButtonElement | null;
+      const button = iframeBody.querySelector(
+        'button[aria-label="Insert row below"]',
+      ) as HTMLButtonElement | null;
       expect(button).toBeTruthy();
       return button as HTMLButtonElement;
     });
@@ -327,7 +398,9 @@ describe("tiddly-editor integration", () => {
       const tidPath = findTidFileByTitle(wiki!, "Table Note");
       expect(tidPath).toBeTruthy();
       const tid = readTid(tidPath!);
-      const rowLines = tid.split("\n").filter((line) => line.trim().startsWith("|"));
+      const rowLines = tid
+        .split("\n")
+        .filter((line) => line.trim().startsWith("|"));
       expect(rowLines).toHaveLength(3);
       expect(tid).toContain("|Alice|30|");
     });
@@ -337,16 +410,27 @@ describe("tiddly-editor integration", () => {
     render(<App />);
     wiki = new TestWiki();
     const { iframeBody, iframeDoc, iframeWin, user } = await wiki.open();
-    await twPutTiddler("Org Slash Note", { text: "", type: "text/vnd.tiddlywiki" });
+    await twPutTiddler("Org Slash Note", {
+      text: "",
+      type: "text/vnd.tiddlywiki",
+    });
     await waitForSyncedText(iframeWin, "Org Slash Note", "");
     openTiddler(iframeWin, "Org Slash Note");
     const fields = () =>
       (
-        iframeWin as unknown as { $tw: { wiki: { getTiddler(t: string): { fields: Record<string, unknown> } } } }
+        iframeWin as unknown as {
+          $tw: {
+            wiki: {
+              getTiddler(t: string): { fields: Record<string, unknown> };
+            };
+          };
+        }
       ).$tw.wiki.getTiddler("Org Slash Note").fields;
     const editor = await waitFor(
       () => {
-        const el = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Org Slash Note"] .ProseMirror');
+        const el = iframeBody.querySelector(
+          '.tc-tiddler-frame[data-tiddler-title="Org Slash Note"] .ProseMirror',
+        );
         expect(el).toBeTruthy();
         return el as HTMLElement;
       },
@@ -363,13 +447,19 @@ describe("tiddly-editor integration", () => {
     await user.keyboard("/deadline");
     await user.keyboard("{Enter}");
     const dateInput = await waitFor(() => {
-      const el = iframeDoc.querySelector<HTMLInputElement>('input[aria-label="Deadline date"]');
+      const el = iframeDoc.querySelector<HTMLInputElement>(
+        'input[aria-label="Deadline date"]',
+      );
       expect(el).toBeTruthy();
       return el as HTMLInputElement;
     });
     await user.clear(dateInput);
     await user.type(dateInput, "2026-12-20");
-    await user.click(iframeDoc.querySelector('.tiddly-org-date-picker button[type="submit"]') as HTMLElement);
+    await user.click(
+      iframeDoc.querySelector(
+        '.tiddly-org-date-picker button[type="submit"]',
+      ) as HTMLElement,
+    );
     await waitFor(() => expect(fields().deadline).toBe("2026-12-20"));
     expect(iframeDoc.querySelector(".tiddly-org-date-picker")).toBeNull();
     await user.keyboard("{Control>}{Shift>}t{/Shift}{/Control}");
@@ -383,7 +473,13 @@ describe("tiddly-editor integration", () => {
     const { iframeQueries, iframeBody, user } = await wiki.open();
 
     await clickNewNote(iframeQueries, user);
-    await typeBodyAndWait(wiki, iframeBody, user, "Untitled", '<<now "YYYY">> custom-macro');
+    await typeBodyAndWait(
+      wiki,
+      iframeBody,
+      user,
+      "Untitled",
+      '<<now "YYYY">> custom-macro',
+    );
 
     await waitFor(() => {
       const untitledPath = findTidFileByTitle(wiki!, "Untitled");
@@ -398,19 +494,32 @@ describe("tiddly-editor integration", () => {
     addTiddler(fields: Record<string, string>): void;
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
   };
-  const wikiOf = (iframeWin: Window) => (iframeWin as unknown as { $tw: { wiki: NoteWiki } }).$tw.wiki;
-  const textOf = (iframeWin: Window, title: string) => wikiOf(iframeWin).getTiddler(title)?.fields.text;
-  const showNote = async (iframeBody: HTMLElement, iframeWin: Window, title: string, text: string) => {
+  const wikiOf = (iframeWin: Window) =>
+    (iframeWin as unknown as { $tw: { wiki: NoteWiki } }).$tw.wiki;
+  const textOf = (iframeWin: Window, title: string) =>
+    wikiOf(iframeWin).getTiddler(title)?.fields.text;
+  const showNote = async (
+    iframeBody: HTMLElement,
+    iframeWin: Window,
+    title: string,
+    text: string,
+  ) => {
     wikiOf(iframeWin).addTiddler({ title, text, type: "text/vnd.tiddlywiki" });
     openTiddler(iframeWin, title);
     const frameSelector = `.tc-tiddler-frame[data-tiddler-title="${title}"]`;
     await waitFor(
-      () => expect(iframeBody.querySelector(`${frameSelector} :is(.ProseMirror, .tiddly-source-note)`)).toBeTruthy(),
+      () =>
+        expect(
+          iframeBody.querySelector(
+            `${frameSelector} :is(.ProseMirror, .tiddly-source-note)`,
+          ),
+        ).toBeTruthy(),
       { timeout: 15000 },
     );
     return iframeBody.querySelector<HTMLElement>(frameSelector)!;
   };
-  const waitForEditorSave = () => new Promise((resolve) => setTimeout(resolve, 400));
+  const waitForEditorSave = () =>
+    new Promise((resolve) => setTimeout(resolve, 400));
 
   it("never drops text from a note that the rich editor cannot write back", async () => {
     render(<App />);
@@ -418,8 +527,10 @@ describe("tiddly-editor integration", () => {
     const { iframeBody, iframeWin, user } = await wiki.open();
 
     const lossy = {
-      Buttons: "Start\n\n<$button>One</$button> and <$button>Two</$button> KEEP-ME\n\nLast words",
-      "List widget": "<$list filter='[tag[x]]'><$link/></$list> trailing words\n\nLast words",
+      Buttons:
+        "Start\n\n<$button>One</$button> and <$button>Two</$button> KEEP-ME\n\nLast words",
+      "List widget":
+        "<$list filter='[tag[x]]'><$link/></$list> trailing words\n\nLast words",
       "Quote author": "<<<\nQuoted\n<<< Author",
       "Hard line breaks": '"""\nOne\nTwo\n"""',
       Formula: "$$\na\nb\n$$",
@@ -428,11 +539,15 @@ describe("tiddly-editor integration", () => {
     const afterOneKey: Record<string, unknown> = {};
     for (const [title, text] of Object.entries(lossy)) {
       const frame = await showNote(iframeBody, iframeWin, title, text);
-      const target = frame.querySelector(".ProseMirror p") ?? frame.querySelector(".tiddly-source-note")!;
+      const target =
+        frame.querySelector(".ProseMirror p") ??
+        frame.querySelector(".tiddly-source-note")!;
       await user.click(target);
       await user.keyboard("z");
       await waitForEditorSave();
-      afterOneKey[title] = String(textOf(iframeWin, title)).replace("z", "").trim();
+      afterOneKey[title] = String(textOf(iframeWin, title))
+        .replace("z", "")
+        .trim();
     }
     expect(afterOneKey).toEqual(lossy);
   });
@@ -444,10 +559,14 @@ describe("tiddly-editor integration", () => {
     const text = '"""\nOne\nTwo\n"""\n\n$$\na\nb\n$$\n\n\n  <$link/>   ';
     const frame = await showNote(iframeBody, iframeWin, "Poem", text);
     const button = (name: string) =>
-      Array.from(frame.querySelectorAll("button")).find((element) => element.textContent?.trim() === name);
+      Array.from(frame.querySelectorAll("button")).find(
+        (element) => element.textContent?.trim() === name,
+      );
 
     expect(frame.querySelectorAll("br")).toHaveLength(2);
-    expect(frame.textContent).toContain("This note has formatting the editor cannot show. Edit it as code.");
+    expect(frame.textContent).toContain(
+      "This note has formatting the editor cannot show. Edit it as code.",
+    );
     await user.click(button("Edit code")!);
     const source = await waitFor(() => {
       const element = frame.querySelector("textarea");
@@ -466,13 +585,21 @@ describe("tiddly-editor integration", () => {
     await user.click(button("Done")!);
     await waitFor(() => expect(frame.querySelector("textarea")).toBeNull());
     expect(frame.querySelectorAll("br")).toHaveLength(2);
-    await waitFor(() => expect(readTid(findTidFileByTitle(wiki!, "Poem")!)).toContain(`${text}more  words`));
+    await waitFor(() =>
+      expect(readTid(findTidFileByTitle(wiki!, "Poem")!)).toContain(
+        `${text}more  words`,
+      ),
+    );
 
     await user.click(button("Edit code")!);
     await user.clear(await waitFor(() => frame.querySelector("textarea")!));
     await user.keyboard("Plain words");
     await user.click(button("Done")!);
-    await waitFor(() => expect(frame.querySelector(".ProseMirror")?.textContent).toBe("Plain words"));
+    await waitFor(() =>
+      expect(frame.querySelector(".ProseMirror")?.textContent).toBe(
+        "Plain words",
+      ),
+    );
   });
 
   it("opens ordinary notes in the rich editor and writes nothing until the text changes", async () => {
@@ -481,7 +608,8 @@ describe("tiddly-editor integration", () => {
     const { iframeBody, iframeWin, user } = await wiki.open();
 
     const ordinary = {
-      Prose: "! Title\nOne line\nand the next with ''bold'' words\n\n\nLast   words\n",
+      Prose:
+        "! Title\nOne line\nand the next with ''bold'' words\n\n\nLast   words\n",
       Lists: "* a\n** b\n\n* c\n  \n# one\n# two",
       Table: "|!Name | Age|\n|Alice| 30 |",
       Code: "```js\nlet a = 1;\n```",
@@ -495,7 +623,8 @@ describe("tiddly-editor integration", () => {
       await user.click(frame.querySelector(".ProseMirror")!);
       await user.keyboard("{ArrowRight}{ArrowDown}");
       await waitForEditorSave();
-      afterClick[title] = frame.querySelector(".ProseMirror") && textOf(iframeWin, title);
+      afterClick[title] =
+        frame.querySelector(".ProseMirror") && textOf(iframeWin, title);
     }
     expect(afterClick).toEqual(ordinary);
   });
@@ -510,11 +639,19 @@ describe("tiddly-editor integration", () => {
     const frame = await showNote(iframeBody, iframeWin, "Reading", text);
 
     const shown = frame.querySelector(".tiddly-source-note")?.textContent;
-    expect(shown).toMatch(/Read 412 pages, printed in \d{4}, and press Enter\./);
+    expect(shown).toMatch(
+      /Read 412 pages, printed in \d{4}, and press Enter\./,
+    );
     expect(shown).toContain("412 in a list");
     expect(frame.querySelector("kbd")?.textContent).toBe("Enter");
 
-    await user.click(Array.from(frame.querySelectorAll("button")).find((b) => b.textContent?.trim() === "Edit code")!);
-    expect((await waitFor(() => frame.querySelector("textarea")!)).value).toBe(text);
+    await user.click(
+      Array.from(frame.querySelectorAll("button")).find(
+        (b) => b.textContent?.trim() === "Edit code",
+      )!,
+    );
+    expect((await waitFor(() => frame.querySelector("textarea")!)).value).toBe(
+      text,
+    );
   });
 });
