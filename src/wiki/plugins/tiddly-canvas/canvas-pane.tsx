@@ -92,9 +92,13 @@ export const CanvasPane = ({
   };
   const disconnect = (from: string, to: string) => {
     updateText(from, (text) => removeCanvasLink(text, open, to));
-    notify(`Removed the link from “${from}” to “${to}”.`, () =>
-      updateText(from, (text) => addCanvasLink(text, open, to)),
-    );
+    const had = $tw.wiki.tiddlerExists(to);
+    notify(`Removed the link from “${from}” to “${to}”.`, () => {
+      // The notice keeps the titles of then: after a rename, the link would name a note that is not there.
+      if (had && !$tw.wiki.tiddlerExists(to))
+        showNotice({ text: `“${to}” was renamed or deleted, so the link was not restored.` });
+      else updateText(from, (text) => addCanvasLink(text, open, to));
+    });
   };
   const layout = parseLayout($tw.wiki.getTiddlerText(open, "{}"));
   const cardCount = layout && Object.keys(layout).length;

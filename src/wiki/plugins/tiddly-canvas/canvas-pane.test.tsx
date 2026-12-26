@@ -231,6 +231,21 @@ describe("CanvasPane", () => {
     expect(store.get("A")?.fields.text).toBe(`Body, rewritten\n\n${link}`);
   });
 
+  it("says so, instead of linking to a title that is gone, when the linked note was renamed", async () => {
+    const link = '<div class="tiddly-canvas-links" data-canvas="Alpha">[[B]]</div>';
+    const store = openAlpha('{"A":"0,0","B":"300,0"}', [
+      { title: "A", text: `Body\n\n${link}` },
+      { title: "B", text: "" },
+    ]);
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove link from A to B" }));
+    store.set("C", new FakeTiddler({ title: "C", text: "" }));
+    store.delete("B");
+    undo();
+    expect(store.get("A")?.fields.text).toBe("Body");
+    expect(notices.at(-1)).toEqual({ text: "“B” was renamed or deleted, so the link was not restored." });
+  });
+
   it.each([
     ["above a zoom bar at the window's bottom", 42, 50],
     ["where it always is under a zoom bar higher up", 400, undefined],

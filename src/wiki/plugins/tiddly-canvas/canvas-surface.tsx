@@ -368,6 +368,7 @@ export const CanvasSurface = ({
       .find((at) => clear(at, group));
     if (buttons) taken.push({ ...buttons, width: group });
   }
+  /** Link and Remove for the selected card: beside it, or without a place in the bottom bar. */
   const actions = (at?: Point) => [
     linkable && (
       <Button
