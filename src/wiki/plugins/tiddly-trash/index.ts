@@ -155,7 +155,9 @@ function addTitleToStoryTop(wiki: Wiki, storyTitle: string, title: string): void
   wiki.addTiddler(new $tw.Tiddler({ title: storyTitle }, storyTiddler, { list: next }));
 }
 
-function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[]): void {
+type Draft = NonNullable<ReturnType<Wiki["getTiddler"]>>;
+
+function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[], draft?: Draft): void {
   const before = readStore(wiki);
   const story = wiki.getTiddlerList(storyTitle);
   const { store, removed } = stashNotes(before, wiki, titles, tiddlerFieldsToSerializable);
@@ -163,13 +165,20 @@ function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[]): vo
   // A page without a tiddler has nothing to keep, so trashing it only closes it.
   for (const title of new Set([...titles, ...removed])) removeTitleFromStoryList(wiki, storyTitle, title);
   for (const title of removed) wiki.deleteTiddler(title);
+  if (draft) {
+    removeTitleFromStoryList(wiki, storyTitle, String(draft.fields.title));
+    wiki.deleteTiddler(String(draft.fields.title));
+  }
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
   const keys = Object.keys(store.items).filter((key) => !Object.keys(before.items).includes(key));
   if (!keys.length) return;
   const what = keys.length === 1 ? `“${store.items[keys[0]].fields.title}”` : `${keys.length} notes`;
   const undo = () => {
+    // A new note may have taken the title since: the draft would then save over it.
+    const back = draft && !wiki.getTiddler(String(draft.fields["draft.of"])) ? draft : undefined;
     restoreTitles(wiki, storyTitle, keys, false);
-    reopen(wiki, storyTitle, story, removed);
+    if (back) wiki.addTiddler(back);
+    reopen(wiki, storyTitle, story, back ? [...removed, String(back.fields.title)] : removed);
   };
   showNotice({ text: `Moved ${what} to Trash`, action: { label: "Undo", run: undo } });
 }
@@ -231,8 +240,17 @@ MoveToTrashWidget.prototype.refresh = function (this: WidgetInstance, changedTid
 
 MoveToTrashWidget.prototype.invokeAction = function (this: WidgetInstance & MoveAttrs) {
   const requested = [...new Set(collectActionTitles(this.wiki, this, this.actionFilter, this.actionTiddler))];
-  const titles = requested.filter((title) => !isProtectedTitle(title));
-  if (titles.length) moveTitlesToTrash(this.wiki, this.storyTitle, titles);
+  // The draft of a saved note stands for that note, and goes with it.
+  let draft: Draft | undefined;
+  const notes = requested.map((title) => {
+    const tiddler = this.wiki.getTiddler(title);
+    const original = tiddler?.fields["draft.of"];
+    if (typeof original !== "string" || isProtectedTitle(original) || !this.wiki.getTiddler(original)) return title;
+    draft = tiddler;
+    return original;
+  });
+  const titles = notes.filter((title) => !isProtectedTitle(title));
+  if (titles.length) moveTitlesToTrash(this.wiki, this.storyTitle, titles, draft);
   return true;
 };
 
