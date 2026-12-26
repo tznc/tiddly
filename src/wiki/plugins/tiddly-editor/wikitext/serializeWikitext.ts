@@ -168,6 +168,8 @@ function blocksToLines(nodes: WikiNodeJSON[]): string[] {
 
 /** TiddlyWiki's parser: `$tw.wiki.parseText(…).tree`. */
 export type Parse = (text: string) => ParseNode[];
+declare const $tw: { wiki: { parseText(type: string, text: string): { tree: ParseNode[] } } };
+export const parseWiki: Parse = (source) => $tw.wiki.parseText("text/vnd.tiddlywiki", source).tree;
 
 const marginOf = (level: number) => `margin-left:${level * 2}rem;`;
 
@@ -258,13 +260,18 @@ function levelsReadAsMeant(blocks: ReturnType<typeof topBlock>[], parse: Parse):
   return levels.map(() => 0);
 }
 
+// A key press saves the note and then draws it, so the levels of one note are read once.
+let last: { parse?: Parse; key?: string; levels?: number[] } = {};
+
 /** The top-level blocks, and the level each one is saved with. */
 function indentation(content: WikiNodeJSON[], parse?: Parse) {
   if (!content.some((node) => indentOf(node) && INDENT_TYPES.includes(node.type))) return { blocks: [], levels: [] };
   const blocks = content.map(topBlock);
   if (!parse) return { blocks, levels: blocks.map(({ level }) => level) };
   try {
-    return { blocks, levels: levelsReadAsMeant(blocks, parse) };
+    const key = JSON.stringify(blocks);
+    if (last.parse !== parse || last.key !== key) last = { parse, key, levels: levelsReadAsMeant(blocks, parse) };
+    return { blocks, levels: last.levels! };
   } catch {
     // TiddlyWiki's parser throws on some texts.
     return { blocks, levels: [] };
