@@ -10,7 +10,7 @@ use uuid::Uuid;
 use crate::app_core::{CoreLocal, SYNC_BATCH_SIZE};
 use crate::sync::change::Change;
 use crate::sync::engine::{run_round, LocalSide, PushBatch, SyncError, SyncReport, WikiCrypto};
-use crate::sync::session::{Auth, DeviceInfo};
+use crate::sync::session::{Auth, DeviceInfo, SharedKey};
 use crate::sync::supabase::{Member, MyInvite, WikiInvite};
 use crate::sync::{local, presence, store};
 use crate::{window_label_from_invoke, AppHost};
@@ -300,12 +300,12 @@ pub fn collab_cancel_invite(id: Uuid, state: State<'_, AppHost>) -> CommandResul
 }
 
 /// Owner: adds everyone who accepted an invite to the open wiki, wrapping
-/// the key to their devices. Returns how many were added.
+/// the key to their devices. Reports who was left out.
 #[tauri::command]
 pub fn collab_add_accepted(
     state: State<'_, AppHost>,
     window_label: Option<String>,
-) -> CommandResult<usize> {
+) -> CommandResult<SharedKey> {
     let wiki_id = linked_wiki_id(&state, &window_label_from_invoke(window_label))?;
     let mut session = lock(&state.sync)?;
     Ok(session
