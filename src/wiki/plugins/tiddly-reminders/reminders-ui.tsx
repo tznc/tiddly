@@ -39,6 +39,8 @@ declare const $tw: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     getTiddlerText(title: string, defaultText?: string): string;
     addTiddler(tiddler: unknown): void;
+    tiddlerExists(title: string): boolean;
+    isShadowTiddler(title: string): boolean;
   };
   rootWidget: { dispatchEvent: (e: Record<string, unknown>) => void };
 };
@@ -372,6 +374,8 @@ interface ReminderRowProps {
 
 function ReminderRow({ reminder, bucket, navigate, onEdit, onToggleDone, onDelete }: ReminderRowProps): ReactElement {
   const isCompleted = bucket === "completed";
+  const linked = reminder.linkedTiddler;
+  const linkFound = !!linked && ($tw.wiki.tiddlerExists(linked) || $tw.wiki.isShadowTiddler(linked));
   return (
     <div className="flex items-start gap-2.5 border-b border-border/70 px-3 py-2.5 last:border-b-0">
       <input
@@ -391,15 +395,18 @@ function ReminderRow({ reminder, bucket, navigate, onEdit, onToggleDone, onDelet
           <Badge className={cn(bucket === "overdue" && "bg-destructive/15 text-destructive")}>
             {formatScheduleSummary(reminder.schedule)}
           </Badge>
-          {reminder.linkedTiddler && (
-            <button
-              type="button"
-              className="cursor-pointer text-[11px] text-muted-foreground underline-offset-2 hover:underline"
-              onClick={() => navigate(reminder.linkedTiddler!)}
-            >
-              {reminder.linkedTiddler}
-            </button>
-          )}
+          {linked &&
+            (linkFound ? (
+              <button
+                type="button"
+                className="cursor-pointer text-[11px] text-muted-foreground underline-offset-2 hover:underline"
+                onClick={() => navigate(linked)}
+              >
+                {linked}
+              </button>
+            ) : (
+              <span className="text-[11px] text-muted-foreground">{linked} (not found)</span>
+            ))}
         </div>
       </div>
       <div className="flex shrink-0 gap-1">
