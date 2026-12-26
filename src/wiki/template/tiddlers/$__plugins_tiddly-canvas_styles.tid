@@ -23,6 +23,67 @@ type: text/css
     min-width: 0;
     min-height: 0;
   }
+
+  /* With a PDF open too, the three share the height. Without this the PDF takes all of it. */
+  .tiddly-main:has(> .tiddly-canvas-slot) > .tiddly-pdf-slot {
+    min-height: 0;
+  }
+}
+
+/* Above that, the sidebar and the details panel can still leave too little room, so the row's own width decides.
+   The row wraps to stack. The browser pane stacks its own row. */
+@media (min-width: 1101px) {
+  .tiddly-main:has(> .tiddly-canvas-slot):not(:has(> .tiddly-browser-slot)) {
+    container: tiddly-main / inline-size;
+    flex-wrap: wrap;
+  }
+
+  /* In a wrapping row, the notes would grow to the height of their text and not scroll. */
+  .tiddly-main:where(:has(> .tiddly-canvas-slot)) > main {
+    height: 100%;
+  }
+}
+
+@container tiddly-main (width < 720px) {
+  .tiddly-main > .tiddly-canvas-slot,
+  .tiddly-main:has(> .tiddly-canvas-slot) > main {
+    flex-basis: 100%;
+    min-width: 0;
+    min-height: 0;
+    height: 50%;
+  }
+}
+
+/* A canvas and a PDF: the two go side by side above the river. */
+@container tiddly-main (width < 1080px) {
+  .tiddly-main:has(> .tiddly-pdf-slot:not([hidden])) > .tiddly-canvas-slot,
+  .tiddly-main:has(> .tiddly-canvas-slot) > .tiddly-pdf-slot:not([hidden]) {
+    min-width: 0;
+    min-height: 0;
+    height: 50%;
+  }
+
+  .tiddly-main:has(> .tiddly-canvas-slot):has(> .tiddly-pdf-slot:not([hidden])) > main {
+    flex-basis: 100%;
+    height: 50%;
+  }
+}
+
+/* Too narrow even for those two: all three are stacked. */
+@container tiddly-main (width < 720px) {
+  .tiddly-main:has(> .tiddly-pdf-slot:not([hidden])) > .tiddly-canvas-slot,
+  .tiddly-main:has(> .tiddly-canvas-slot) > .tiddly-pdf-slot:not([hidden]),
+  .tiddly-main:has(> .tiddly-canvas-slot):has(> .tiddly-pdf-slot:not([hidden])) > main {
+    flex-basis: 100%;
+    height: calc(100% / 3);
+  }
+}
+
+/* Phones: the PDF is a sheet over the bottom of the screen. The canvas and the river share the room above it. */
+@media (max-width: 768px) {
+  .tiddly-main:has(> .tiddly-canvas-slot):has(> .tiddly-pdf-slot:not([hidden])) {
+    padding-bottom: 55vh;
+  }
 }
 
 /* Canvas links written into a tiddler's text: marked so they read as canvas links, not prose. */
