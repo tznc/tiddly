@@ -24,7 +24,6 @@ describe("cardSummary", () => {
     expect(cardSummary({ text: "a", type: "text/vnd.tiddlywiki" }).format).toBe("");
     expect(cardSummary({ text: "a", type: "application/json" }).format).toBe("");
     expect(cardSummary({ text: "a", type: "text/x-typst" }).format).toBe("Typst");
-    // The words of a file are data: the kind says it once.
     expect(cardSummary({ text: "JVBERi0=", type: "application/pdf" })).toMatchObject({ format: "PDF", snippet: "" });
     expect(cardSummary({ text: "iVBORw0=", type: "image/png" })).toMatchObject({ format: "Image", snippet: "" });
     expect(cardSummary(undefined)).toEqual({ snippet: "", format: "", missing: true });
