@@ -37,6 +37,8 @@ describe("questions that TiddlyWiki core asks", () => {
       findNavigator($tw.rootWidget)?.dispatchEvent({ type, tiddlerTitle, navigateTo: tiddlerTitle });
     const answer = async (name: string, button: string) => {
       const dialog = await iframeQueries.findByRole("alertdialog", { name });
+      // It takes clicks one render after it appears: Radix turns them off for the page, then on for the dialog.
+      await waitFor(() => expect(dialog.style.pointerEvents).toBe("auto"));
       await user.click(within(dialog).getByRole("button", { name: button }));
       await waitFor(() => expect(iframeQueries.queryByRole("alertdialog")).toBeNull());
     };
