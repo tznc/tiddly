@@ -49,7 +49,7 @@ impl LocalSide for Device {
 /// A calendar in memory. Its cursor is the number of changes so far.
 #[derive(Default)]
 pub(super) struct Cloud {
-    log: RefCell<Vec<Change>>,
+    pub log: RefCell<Vec<Change>>,
     pub refuse: Cell<bool>,
 }
 
@@ -155,7 +155,7 @@ pub(super) fn device() -> Device {
 
 impl Device {
     pub fn sync(&self, cloud: &Cloud) -> Report {
-        run_round(self, cloud, &self.calendar, false).unwrap()
+        run_round(self, cloud, &self.calendar, None).unwrap()
     }
     pub fn edit(&self, title: &str, name: &str, value: &str) {
         let mut wiki = self.wiki.borrow_mut();
@@ -242,13 +242,21 @@ pub(super) fn events_that_all_vanish_wait_for_the_user() {
     (0..6).for_each(|id: i32| cloud.remove(&id.to_string()));
     let round = |allow| run_round(&device, &cloud, &device.calendar, allow);
     assert_eq!(
-        round(false),
-        Err(RoundError::ManyDeletes {
+        round(None),
+        Err(RoundError::ManyDeletes(ManyDeletes {
             count: 6,
             in_wiki: true
-        })
+        }))
     );
     assert_eq!(device.titles().len(), 6);
-    assert_eq!(round(true).unwrap().pulled, 6);
+    assert_eq!(
+        round(Some(ManyDeletes {
+            count: 6,
+            in_wiki: true
+        }))
+        .unwrap()
+        .pulled,
+        6
+    );
     assert!(device.titles().is_empty());
 }

@@ -3,7 +3,7 @@
 use rusqlite::Connection;
 
 use super::event::{EventData, UID};
-use super::round::{absorb, create_key, field, is_past, local_event, shelve};
+use super::round::{absorb, ask_first, create_key, field, is_past, local_event, shelve};
 use super::sides::*;
 use super::store::{self, Calendar, Link};
 use crate::app_core::AppResult;
@@ -139,13 +139,21 @@ pub(super) fn push(
     local: &dyn LocalSide,
     remote: &dyn Remote,
     calendar: &Calendar,
+    agreed: Option<ManyDeletes>,
     report: &mut Report,
 ) -> Result<(), RoundError> {
-    let mut pushes = Vec::new();
+    let (mut pushes, mut linked) = (Vec::new(), 0);
     local.step(&mut |notes, connection| {
+        linked = store::links(connection, calendar.id)?.len();
         pushes = plan_pushes(calendar, notes, connection)?;
         Ok(())
     })?;
+    let deletes = pushes.iter().filter(|p| matches!(p, Push::Delete(_)));
+    let deletes = ManyDeletes {
+        count: deletes.count(),
+        in_wiki: false,
+    };
+    ask_first(deletes, linked, agreed)?;
     for push in pushes {
         let title = match &push {
             Push::Create { event, .. } | Push::Update { event, .. } => event.title.clone(),
