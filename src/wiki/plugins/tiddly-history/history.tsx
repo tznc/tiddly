@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { History as HistoryIcon, RotateCcw } from "lucide-react";
+import { Check, History as HistoryIcon, RotateCcw } from "lucide-react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -301,6 +301,7 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
   // Every listed version, at most 10: each row says how it differs from the one before it.
   const [loaded, setLoaded] = useState<Record<number, HistoryTiddlerFields | Error>>({});
   const previewBox = useRef<HTMLDivElement>(null);
+  const versionList = useRef<HTMLUListElement>(null);
 
   const refresh = useCallback(async () => {
     setLoadError(null);
@@ -400,7 +401,15 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
       await restoreHistoryVersion(title, versionId);
       setRestoredId(versionId);
       onRestored?.();
-      await refresh();
+      const latest = await refresh();
+      const newest = latest?.[0]?.id;
+      // Only 10 versions are kept: restoring the oldest drops it, so show the new save that holds its text.
+      if (newest !== undefined && !latest?.some((version) => version.id === versionId)) {
+        setLoaded((all) => ({ ...all, [newest]: all[versionId] }));
+        setSelectedId(newest);
+        setRestoredId(newest);
+        if (versionList.current) versionList.current.scrollTop = 0;
+      }
     } catch (error) {
       setRestoreError(historyErrorMessage("Failed to restore version", error));
     } finally {
@@ -413,10 +422,10 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
       type="button"
       variant="ghost"
       className={phone ? "flex-1 justify-center" : undefined}
-      disabled={restoringId === selectedVersion.id}
+      disabled={restoringId === selectedVersion.id || restoredId === selectedVersion.id}
       onClick={() => handleRestore(selectedVersion.id)}
     >
-      <RotateCcw aria-hidden="true" />
+      {restoredId === selectedVersion.id ? <Check aria-hidden="true" /> : <RotateCcw aria-hidden="true" />}
       {restoredId === selectedVersion.id
         ? "Restored"
         : restoringId === selectedVersion.id
@@ -546,7 +555,11 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
           )}
           {!phone && versions !== null && versions.length > 0 && (
             <div className="flex h-[55vh] min-h-0 gap-4">
-              <ul className="flex w-56 shrink-0 flex-col gap-1.5 overflow-y-auto pr-1" aria-label="Versions">
+              <ul
+                ref={versionList}
+                className="flex w-56 shrink-0 flex-col gap-1.5 overflow-y-auto pr-1"
+                aria-label="Versions"
+              >
                 {versions.map((version, index) => (
                   <li key={version.id}>
                     <button

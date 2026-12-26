@@ -463,6 +463,43 @@ describe("HistoryPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: /Restore this version/i }));
     await waitFor(() => expect(historyRestoreVersion).toHaveBeenCalledWith("Note", 2));
     await waitFor(() => expect(screen.getAllByText("Restored").length).toBeGreaterThanOrEqual(2));
+
+    // A second press would save the same text again and push an older version out.
+    const restored = screen.getByRole<HTMLButtonElement>("button", { name: "Restored" });
+    await waitFor(() => expect(restored.disabled).toBe(true));
+    expect(restored.querySelector(".lucide-check")).not.toBeNull();
+    fireEvent.click(within(screen.getByRole("list", { name: "Versions" })).getAllByRole("button")[0]);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Restore this version" }).disabled).toBe(false);
+  });
+
+  it("selects the new save when restoring drops the oldest version from the list", async () => {
+    const ten = (first: number) =>
+      Array.from({ length: 10 }, (_, i) => version(first - i, `202608170530${String(first - i).padStart(2, "0")}000`));
+    const list = vi.fn().mockResolvedValueOnce(ten(10)).mockResolvedValue(ten(11));
+    setBridge({
+      history_list_versions: list,
+      // The new save never answers: the pane must not wait for it.
+      history_get_version: vi.fn((_title: string, id: number) =>
+        id === 11 ? new Promise(() => {}) : Promise.resolve({ title: "Note", text: `body ${id}` }),
+      ),
+      history_restore_version: vi.fn().mockResolvedValue({ revision: "11" }),
+      tw_get_tiddler: vi.fn().mockResolvedValue({ title: "Note", text: "body 1" }),
+    });
+    setTw(makeTw());
+    render(React.createElement(HistoryPanel, { title: "Note" }));
+    fireEvent.click(screen.getByRole("button", { name: "Version history" }));
+    await screen.findByText("body 10");
+    const rows = () => within(screen.getByRole("list", { name: "Versions" })).getAllByRole("button");
+    fireEvent.click(rows()[9]);
+    await screen.findByText("body 1");
+
+    const scrolled = vi.spyOn(Element.prototype, "scrollTop", "set");
+    fireEvent.click(screen.getByRole("button", { name: "Restore this version" }));
+    await waitFor(() => expect(rows()[0].textContent).toContain("Restored"));
+    expect(rows()[0].getAttribute("aria-current")).toBe("true");
+    expect(scrolled).toHaveBeenCalledWith(0);
+    expect(screen.getByText("body 1")).not.toBeNull();
+    expect(screen.queryByText("Select a version to preview it.")).toBeNull();
   });
 
   it("on a phone, chooses a version from a select and restores it", async () => {
