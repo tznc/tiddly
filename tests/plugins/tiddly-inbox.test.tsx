@@ -136,7 +136,55 @@ describe("inbox integration", () => {
     await user.click(await note.findByTitle("Mark done"));
 
     await waitFor(() => expect($tw.wiki.getTiddler("Soup").fields.tag).toBe("cooking archive"));
+    expect($tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["$:/plugins/tiddly-inbox/ui/InboxView"]);
     expect($tw.wiki.getTiddler("Call the bank").fields.tag).toBe("inbox");
+  });
+
+  it("stays with the other open notes after Mark done", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeDoc, iframeWin, user } = await wiki.open();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    $tw.wiki.addTiddler({ title: "Seeds", text: "basil", tag: "inbox" });
+    $tw.wiki.addTiddler({ title: "Soup", text: "a recipe" });
+    $tw.wiki.addTiddler({ title: "$:/StoryList", list: ["Seeds", "Soup"] });
+    const note = await waitFor(() => {
+      const frame = iframeBody.querySelector<HTMLElement>('[data-tiddler-title="Seeds"]');
+      expect(frame).toBeTruthy();
+      return within(frame!);
+    });
+
+    await user.click(await note.findByTitle("More actions"));
+    await user.click(await note.findByTitle("Mark done"));
+
+    await waitFor(() => expect(openTitles(iframeDoc)).toEqual(["Soup"]));
+  });
+
+  it.each([
+    ["Mark done", "Mark done", /^Marked done$/],
+    ["Snooze", "Snooze note", /^Snoozed until /],
+  ])("%s on the only open note opens Inbox, and Undo goes back to the note", async (_name, button, message) => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeDoc, iframeWin, iframeQueries, user } = await wiki.open();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    $tw.wiki.addTiddler({ title: "Seeds", text: "basil", tag: "inbox" });
+    $tw.wiki.addTiddler({ title: "$:/StoryList", list: ["Seeds"] });
+    const note = await waitFor(() => {
+      const frame = iframeBody.querySelector<HTMLElement>('[data-tiddler-title="Seeds"]');
+      expect(frame).toBeTruthy();
+      return within(frame!);
+    });
+
+    await user.click(await note.findByTitle("More actions"));
+    await user.click(await note.findByTitle(new RegExp(`^${button}`)));
+
+    await waitFor(() => expect(openTitles(iframeDoc)).toEqual(["$:/plugins/tiddly-inbox/ui/InboxView"]));
+    const notice = (await iframeQueries.findByText(message)).closest("[role=status]");
+    await user.click(within(notice as HTMLElement).getByRole("button", { name: "Undo" }));
+
+    await waitFor(() => expect(openTitles(iframeDoc)).toEqual(["Seeds"]));
+    expect($tw.wiki.getTiddler("Seeds").fields.tag).toBe("inbox");
   });
 
   it.each([
