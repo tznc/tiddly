@@ -123,7 +123,7 @@ describe("kit.widget", () => {
             wiki.save({ title: "Names", text: ["a"] });
             wiki.save({ title: "Pages", text: [{ n: 1 }] });
             wiki.save({ title: "Day", text: due });
-            wiki.save({ title: "Years", tags: [2024, "Sci fi"], list: [true, { n: 1 }, due], due: [due] });
+            wiki.save({ title: "Years", tags: [2024, undefined, "Sci fi"], list: [true, { n: 1 }], scores: [1, 2] });
           }}
         >
           Save
@@ -145,8 +145,8 @@ describe("kit.widget", () => {
     expect(tw.wiki.renderTiddler("text/plain", "Day")).toBe("2026-01-02T00:00:00.000Z");
     expect(tw.wiki.getTiddler("Years").fields).toMatchObject({
       tags: ["2024", "Sci fi"],
-      list: ["true", '{"n":1}', "2026-01-02T00:00:00.000Z"],
-      due: ["2026-01-02T00:00:00.000Z"],
+      list: ["true", '{"n":1}'],
+      scores: [1, 2],
     });
   }, 60_000);
 

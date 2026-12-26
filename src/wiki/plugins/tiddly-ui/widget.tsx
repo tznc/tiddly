@@ -42,7 +42,7 @@ interface Host extends TwWidget {
 
 const isObject = (value: unknown) => Object.prototype.toString.call(value) === "[object Object]";
 
-// TiddlyWiki parses `text` and `title` as strings, the members of a list too, and saves an object as
+// TiddlyWiki parses `text` and `title` as strings, the members of `tags` and `list` too, and saves an object as
 // "[object Object]". Other numbers and booleans keep their type: as strings, `!false` and `count + 1` go wrong.
 const fieldValue = (name: string, value: unknown) => {
   if ((name === "text" || name === "title") && (typeof value === "number" || typeof value === "boolean"))
@@ -50,13 +50,8 @@ const fieldValue = (name: string, value: unknown) => {
   if (name === "text" && value instanceof Date) return value.toISOString();
   if (isObject(value) || (name === "text" && Array.isArray(value))) return JSON.stringify(value);
   if (!Array.isArray(value)) return value;
-  return value.map((member) =>
-    typeof member === "string"
-      ? member
-      : member instanceof Date
-        ? member.toISOString()
-        : String(JSON.stringify(member)),
-  );
+  const members = value.map((member) => (isObject(member) ? JSON.stringify(member) : member));
+  return name === "tags" || name === "list" ? members.filter((member) => member != null).map(String) : members;
 };
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
