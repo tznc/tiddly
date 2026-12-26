@@ -175,14 +175,19 @@ function Palette({ navigate }: PaletteProps): ReactElement {
     return kind && <NoteKind type={kind} />;
   };
   const pendingOptions = pending?.options?.(target, query) ?? [];
+  const notes = visibleSemantic.length > 0 ? visibleSemantic : visibleLexical;
+  // A note whose title matches comes before "New…", so Enter opens it.
+  const notesFirst = lowered !== "" && notes.some(inTitle);
 
   // Every row's value, in the order shown.
+  const actionValues = actions.map((action) => action.id);
+  const noteValues = notes.map((note) => noteValue(note.title));
   const rowValues = (
     pending
       ? pendingOptions.map((option) => option.label)
       : [
-          ...[...tiddlerCommands, ...appCommands, ...actions].map((row) => row.id),
-          ...(visibleSemantic.length > 0 ? visibleSemantic : visibleLexical).map((note) => noteValue(note.title)),
+          ...[...tiddlerCommands, ...appCommands].map((command) => command.id),
+          ...(notesFirst ? [...noteValues, ...actionValues] : [...actionValues, ...noteValues]),
         ]
   ).map((value) => value.trim());
 
@@ -192,6 +197,18 @@ function Palette({ navigate }: PaletteProps): ReactElement {
     const next = chosen.current || (rowValues[0] ?? "");
     if (next !== selected) setSelected(next);
   }, [open, rowValues, selected]);
+
+  // cmdk does not follow rows that move under the highlight: start at the top, then scroll only as far as it needs.
+  const list = useRef<HTMLDivElement>(null);
+  const order = rowValues.join("\n");
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      if (!list.current) return;
+      list.current.scrollTop = 0;
+      list.current.querySelector("[cmdk-item][aria-selected=true]")?.scrollIntoView({ block: "nearest" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open, query, order]);
 
   const closeAndReset = () => {
     setOpen(false);
@@ -211,6 +228,24 @@ function Palette({ navigate }: PaletteProps): ReactElement {
   const itemCls =
     "cmdk-item flex items-center gap-2 h-8 max-md:h-[44px] px-2 rounded-md text-[13px] text-foreground/85 cursor-pointer" +
     " select-none outline-none data-[selected=true]:bg-foreground/[0.06] data-[selected=true]:text-foreground";
+
+  const actionsGroup = actions.length > 0 && (
+    <Command.Group heading="Actions" className={groupCls}>
+      {actions.map((action) => (
+        <Command.Item
+          key={action.id}
+          className={itemCls}
+          value={action.id}
+          onSelect={() => {
+            action.run();
+            closeAndReset();
+          }}
+        >
+          <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">{action.label}</span>
+        </Command.Item>
+      ))}
+    </Command.Group>
+  );
 
   return (
     <Dialog
@@ -251,7 +286,7 @@ function Palette({ navigate }: PaletteProps): ReactElement {
               placeholder={pending ? (pending.placeholder ?? pending.label) : "Search, jump, or run a command…"}
             />
           </div>
-          <Command.List className="flex-1 overflow-y-auto p-1.5 [scrollbar-width:thin]">
+          <Command.List ref={list} className="flex-1 overflow-y-auto p-1.5 [scrollbar-width:thin]">
             {pending ? (
               <Command.Group heading={`${pending.label.replace(/…$/, "")}: ${target}`} className={groupCls}>
                 {pendingOptions.map((option) => (
@@ -313,25 +348,7 @@ function Palette({ navigate }: PaletteProps): ReactElement {
                     ))}
                   </Command.Group>
                 )}
-                {actions.length > 0 && (
-                  <Command.Group heading="Actions" className={groupCls}>
-                    {actions.map((action) => (
-                      <Command.Item
-                        key={action.id}
-                        className={itemCls}
-                        value={action.id}
-                        onSelect={() => {
-                          action.run();
-                          closeAndReset();
-                        }}
-                      >
-                        <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
-                          {action.label}
-                        </span>
-                      </Command.Item>
-                    ))}
-                  </Command.Group>
-                )}
+                {!notesFirst && actionsGroup}
                 <Command.Group heading="Notes" className={groupCls}>
                   {visibleSemantic.length > 0
                     ? visibleSemantic.map((entry) => (
@@ -386,6 +403,7 @@ function Palette({ navigate }: PaletteProps): ReactElement {
                         </Command.Item>
                       ))}
                 </Command.Group>
+                {notesFirst && actionsGroup}
               </>
             )}
             {!pending && searching && (

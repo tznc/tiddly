@@ -48,6 +48,41 @@ describe("cmdk integration", () => {
     return { ...session, input, answer, rows, highlightedAndAnnounced, opened };
   };
 
+  it("puts notes above the actions only when a title matches what is typed", async () => {
+    const { input, answer, rows, highlightedAndAnnounced, opened, user } = await openPaletteWithStubbedSearch({
+      "Zettel one": "An idea.",
+      "Spring jobs": "Sort the zettel box.",
+    });
+    await user.type(input, "zettel box");
+    await waitFor(() => expect(rows()).toEqual(["Spring jobs"]));
+    await user.clear(input);
+    await user.type(input, "new zettel");
+    await waitFor(() => expect(highlightedAndAnnounced()).toBe("New zettel"));
+    await answer("new zettel", ["Zettel one"]);
+    expect(rows()).toEqual(["New zettel", "Zettel one"]);
+    await user.clear(input);
+
+    await user.type(input, "zettel");
+    await waitFor(() => expect(rows()).toEqual(["Zettel one", "Spring jobs", "New zettel"]));
+    await waitFor(() => expect(highlightedAndAnnounced()).toBe("Zettel one"));
+    await answer("zettel", ["Spring jobs", "Zettel one"]);
+    expect(rows()).toEqual(["Zettel one", "Spring jobs", "New zettel"]);
+    await user.keyboard("{Enter}");
+    await opened("Zettel one");
+  });
+
+  it("scrolls back to the highlighted note when the notes move above the actions", async () => {
+    const { input, rows, user } = await openPaletteWithStubbedSearch({ "Zettel one": "An idea." });
+    const list = input.ownerDocument.querySelector("[cmdk-list]")!;
+    await user.type(input, "new zettel");
+    await waitFor(() => expect(rows()).toEqual(["New zettel"]));
+    await user.clear(input);
+    list.scrollTop = 300;
+    await user.type(input, "zettel");
+    await waitFor(() => expect(rows()).toEqual(["Zettel one", "New zettel"]));
+    await waitFor(() => expect(list.scrollTop).toBe(0));
+  });
+
   it("Enter opens the highlighted note before and after the semantic search returns", async () => {
     const { input, answer, rows, highlightedAndAnnounced, opened, user } = await openPaletteWithStubbedSearch({
       "Roof repair": "Call about the roof.",
