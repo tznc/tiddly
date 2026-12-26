@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import type { AgentChat } from "./agent-store";
 import {
   AGENT_MEMORY_TAG,
-  AGENT_TASK_TAG,
   HISTORY_LIMIT,
   ORCHESTRATOR_HISTORY_TITLE,
   ORCHESTRATOR_PROVIDER_TITLE,
@@ -106,8 +105,9 @@ describe("orchestratorPrompt", () => {
   it("explains memory tiddlers and task cards", () => {
     const prompt = orchestratorPrompt();
     expect(prompt).toContain(AGENT_MEMORY_TAG);
-    expect(prompt).toContain(AGENT_TASK_TAG);
-    expect(prompt).toContain("agent-status: todo");
+    expect(prompt).toContain("add_task");
+    expect(prompt).toContain("delegate");
+    expect(prompt).not.toContain(".tid");
   });
 
   it("tells the orchestrator to open chats with the open_chat tool", () => {

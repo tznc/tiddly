@@ -87,6 +87,26 @@ export const titleTaken = (wiki: BoardWiki, title: string) => {
   return title.startsWith("$:/") || (Boolean(fields) && !parseTwList(fields?.tags).includes(AGENT_TASK_TAG));
 };
 
+/** Task runs that may be live at once; the other cards wait in Todo. */
+const MAX_RUNS = 3;
+
+/**
+ * Cards the user or a chat asked to run since this page loaded, with what was asked. Only in memory: a note can
+ * set any field, so an imported, synced or older card must never carry its own permission.
+ */
+const asked = new WeakMap<BoardWiki, Map<string, string>>();
+const runKey = (task: TaskCard) => JSON.stringify([task.provider, task.brief]);
+
+/** Lets the coordinator start the card as it is now, once. */
+export const allowRun = (wiki: BoardWiki, title: string) => {
+  const task = readTasks(wiki).find((entry) => entry.title === title);
+  if (!task) return;
+  const runs = asked.get(wiki) ?? new Map<string, string>();
+  asked.set(wiki, runs.set(title, runKey(task)));
+};
+
+export const mayRun = (wiki: BoardWiki, task: TaskCard) => asked.get(wiki)?.get(task.title) === runKey(task);
+
 /** The cards `task` needs that are not done yet, including ones missing from the board. */
 export const blockedBy = (task: TaskCard, tasks: TaskCard[]): string[] =>
   task.needs.filter((need) => tasks.find((entry) => entry.title === need)?.status !== "done");
@@ -151,7 +171,7 @@ interface CoordinatorOptions {
 }
 
 /**
- * Runs the board: each `todo` card gets a task chat, and each finished task updates its
+ * Runs the board: each `todo` card that `allowRun` let through gets a task chat, and each finished task updates its
  * card and is reported to the orchestrator. Call `tick` when tiddlers change and
  * `handleTurnComplete` from the store's `onTurnComplete`.
  */
@@ -179,6 +199,7 @@ export const createCoordinator = ({ wiki, Tiddler, store, now = Date.now }: Coor
   };
 
   const start = (task: TaskCard) => {
+    asked.get(wiki)?.delete(task.title);
     const chatId = store.addChat({
       kind: "task",
       title: task.title,
@@ -199,8 +220,8 @@ export const createCoordinator = ({ wiki, Tiddler, store, now = Date.now }: Coor
   };
 
   /**
-   * Stops runs whose card was moved, archived or trashed, starts ready subagent cards, and fails running ones
-   * whose lease lapsed with no live chat: only Retry runs those again.
+   * Stops runs whose card was moved, archived or trashed, starts ready subagent cards that were asked for, up to
+   * `MAX_RUNS` at once, and fails running ones whose lease lapsed with no live chat: only Retry runs those again.
    */
   const tick = () => {
     for (const [id, chat] of cardRuns) {
@@ -213,8 +234,8 @@ export const createCoordinator = ({ wiki, Tiddler, store, now = Date.now }: Coor
     for (const task of tasks) {
       if (task.owner) continue;
       const lapsed = task.status === "running" && task.lease < now() && !liveChat(task);
-      const ready = task.status === "todo" && blockedBy(task, tasks).length === 0;
-      if (ready) start(task);
+      const ready = task.status === "todo" && mayRun(wiki, task) && blockedBy(task, tasks).length === 0;
+      if (ready && cardRuns.size < MAX_RUNS) start(task);
       if (lapsed) {
         setTaskFields(wiki, Tiddler, task.title, {
           "agent-status": "failed",
@@ -312,10 +333,13 @@ export const createCoordinator = ({ wiki, Tiddler, store, now = Date.now }: Coor
         : [];
       setTaskFields(wiki, Tiddler, title, {
         text: text(input, "brief"),
-        "agent-owner": chat.title,
+        ...(input.delegate === true
+          ? { "agent-provider": input.provider === "codex" ? "codex" : "claude" }
+          : { "agent-owner": chat.title }),
         "agent-status": "todo",
         "agent-needs": stringifyTwList(needs),
       });
+      if (input.delegate === true) allowRun(wiki, title);
     }
     if (name === "update_task") {
       const card = readTasks(wiki).find((task) => task.title === title);
@@ -374,7 +398,8 @@ export const boardPrompt = (
   return [
     `You are the chat "${chat.title}". Other chats you can reach with send_message: ${others.join(", ") || "none"}. ` +
       "Messages to you arrive as turns that start with 'Message from'; answer them with send_message, not in your reply.",
-    "Track your own open tasks on the board with add_task and update_task; Tiddly does not run them for you.",
+    "Track your own open tasks on the board with add_task and update_task; Tiddly does not run them for you. " +
+      "Only add_task with delegate set to true hands a card to a subagent.",
     own.length ? `Your open cards:\n${own.join("\n")}` : "You have no open cards.",
   ].join("\n");
 };

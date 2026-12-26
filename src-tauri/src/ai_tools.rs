@@ -192,6 +192,10 @@ pub struct AddTask {
     pub brief: String,
     /// Titles of cards that must be done before this one can start.
     pub needs: Option<Vec<String>>,
+    /// True to have a subagent run the card; otherwise you own it and work it yourself.
+    pub delegate: Option<bool>,
+    /// The subagent's agent, with delegate; defaults to claude.
+    pub provider: Option<ChatProvider>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, schemars::JsonSchema)]
@@ -299,7 +303,7 @@ impl ChatTools {
     }
 
     #[tool(
-        description = "Add a card you own to the board, to track one of your open tasks. Tiddly does not start a subagent for it: you work it and keep it current with update_task."
+        description = "Add a card to the board. By default you own it, to track one of your open tasks: you work it and keep it current with update_task. With delegate true, Tiddly runs it with a subagent instead."
     )]
     fn add_task(&self, Parameters(request): Parameters<AddTask>) -> CallToolResult {
         let title = request.title.trim();
@@ -641,6 +645,7 @@ mod tests {
             schema(ADD_TASK).await["required"],
             json!(["title", "brief"])
         );
+        assert!(schema(ADD_TASK).await["properties"]["delegate"].is_object());
         assert_eq!(
             schema(UPDATE_TASK).await["required"],
             json!(["title", "status"])

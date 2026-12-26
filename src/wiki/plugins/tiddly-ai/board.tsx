@@ -11,9 +11,11 @@ import { stringifyTwList } from "../shared-tags";
 import { Kanban } from "../tiddly-board/kanban";
 import type { AiProvider } from "./client";
 import {
+  allowRun,
   ARCHIVED_FIELD,
   blockedBy,
   compareTasks,
+  mayRun,
   readReplies,
   readTasks,
   setTaskFields,
@@ -43,6 +45,7 @@ const today = () => new Date().toLocaleDateString("en-CA");
 interface CardActions {
   onOpen: () => void;
   onRetry: () => void;
+  onStart: () => void;
   onMove: (status: TaskStatus) => void;
   onArchive: () => void;
   onFields: (fields: Record<string, unknown>) => void;
@@ -162,13 +165,15 @@ function CardThread({ task, replies }: { task: TaskCard; replies: CardReply[] })
 function TaskCardView({
   task,
   blocked,
+  queued,
   replies,
   onOpen,
   onRetry,
+  onStart,
   onMove,
   onArchive,
   onFields,
-}: { task: TaskCard; blocked: string[]; replies: CardReply[] } & CardActions): ReactElement {
+}: { task: TaskCard; blocked: string[]; queued: boolean; replies: CardReply[] } & CardActions): ReactElement {
   const detail = task.result || task.brief;
   const overdue = Boolean(task.due) && task.due < today() && task.status !== "done";
   return (
@@ -210,6 +215,9 @@ function TaskCardView({
       {task.status === "todo" && blocked.length > 0 && (
         <p className="text-[11px] text-muted-foreground">Waiting on {blocked.join(", ")}</p>
       )}
+      {task.status === "todo" && blocked.length === 0 && queued && (
+        <p className="text-[11px] text-muted-foreground">Queued</p>
+      )}
       {detail && (
         <p className={cn("line-clamp-3 text-muted-foreground", task.status === "failed" && "text-destructive")}>
           {detail}
@@ -219,6 +227,11 @@ function TaskCardView({
       {task.status === "failed" && (
         <Button className="px-2 py-0.5 text-[11px]" onClick={onRetry} type="button" variant="ghost">
           Retry
+        </Button>
+      )}
+      {task.status === "todo" && !task.owner && !queued && (
+        <Button className="px-2 py-0.5 text-[11px]" onClick={onStart} type="button" variant="default">
+          Start
         </Button>
       )}
     </div>
@@ -251,12 +264,18 @@ export function AgentBoard({ wiki, Tiddler, navigate }: AgentBoardProps): ReactE
     setVersion((version) => version + 1);
   };
 
+  /** Writes the card after a click that asks a subagent to run it. */
+  const run = (taskTitle: string, fields: Record<string, unknown>) => {
+    write(taskTitle, fields);
+    allowRun(wiki, taskTitle);
+  };
+
   const addTask = (event: FormEvent) => {
     event.preventDefault();
     const name = title.trim();
     if (!name) return;
     if (titleTaken(wiki, name)) return setTaken(true);
-    write(name, { tags: AGENT_TASK_TAG, "agent-status": "todo", "agent-provider": provider, text: brief.trim() });
+    run(name, { tags: AGENT_TASK_TAG, "agent-status": "todo", "agent-provider": provider, text: brief.trim() });
     setTitle("");
     setBrief("");
   };
@@ -345,12 +364,14 @@ export function AgentBoard({ wiki, Tiddler, navigate }: AgentBoardProps): ReactE
               content: (
                 <TaskCardView
                   blocked={blockedBy(task, allTasks)}
+                  queued={mayRun(wiki, task)}
                   replies={readReplies(wiki, task.title)}
                   onOpen={() => navigate(task.title)}
                   onArchive={() => write(task.title, { [ARCHIVED_FIELD]: "yes" })}
                   onFields={(fields) => write(task.title, fields)}
                   onMove={(status) => write(task.title, { "agent-status": status })}
-                  onRetry={() => write(task.title, { "agent-status": "todo", "agent-result": "" })}
+                  onRetry={() => run(task.title, { "agent-status": "todo", "agent-result": "" })}
+                  onStart={() => run(task.title, {})}
                   task={task}
                 />
               ),

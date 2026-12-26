@@ -95,6 +95,20 @@ describe("AgentBoard", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("offers Start only on a subagent card that this session has not asked to run", async () => {
+    const user = userEvent.setup();
+    const { wiki, add } = fakeWiki();
+    add("Imported", "todo");
+    add("Mine", "todo", { "agent-owner": "Reading list" });
+    render(<AgentBoard Tiddler={FakeTiddler} navigate={vi.fn()} wiki={wiki} />);
+    await user.type(screen.getByPlaceholderText("Task title"), "Typed here");
+    await user.click(screen.getByRole("button", { name: "Add task" }));
+    expect(screen.getAllByRole("button", { name: "Start" })).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Start" }));
+    expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
+    expect(screen.getAllByText("Queued")).toHaveLength(2);
+  });
+
   it("retries a failed card and opens a card's tiddler", async () => {
     const user = userEvent.setup();
     const navigate = vi.fn();

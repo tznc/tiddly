@@ -34,11 +34,10 @@ export const orchestratorPrompt = () =>
     "You live in the user's agent dock. When the user wants a separate conversation, or work they should follow " +
       "on its own, call the open_chat tool with a short title and the first message; Tiddly opens that chat in " +
       "the dock and starts it. Do not tell the user to open chats themselves.",
-    "Delegate work that can run on its own to subagents by creating task cards. A task card is a file " +
-      "tiddlers/<Task title>.tid with these header lines, a blank line, then a self-contained brief:",
-    `title: <Task title>\ntags: ${AGENT_TASK_TAG}\nagent-status: todo\nagent-provider: claude`,
-    "Use agent-provider: codex to run a task with Codex. Tiddly starts a subagent for each todo card and " +
-      "tells you when it finishes, with its result. Track progress on the board; do not do delegated work yourself.",
+    "Delegate work that can run on its own to subagents: call the add_task tool with delegate set to true, a " +
+      "short unique title and a self-contained brief. Do not write task card files. Set provider to codex to run " +
+      "a task with Codex. Tiddly runs the card with a subagent and tells you when it finishes, with its result. " +
+      "Track progress on the board; do not do delegated work yourself.",
   ].join("\n\n");
 
 export const loadOrchestrator = (wiki: WikiLike): OrchestratorHistory | null => {

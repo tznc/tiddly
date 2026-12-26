@@ -6,6 +6,7 @@ import {
   LEASE_MS,
   REPLY_TAG,
   addReply,
+  allowRun,
   blockedBy,
   boardPrompt,
   createCoordinator,
@@ -80,7 +81,11 @@ const setup = (clock = { now: 1_000_000 }) => {
     store,
     now: () => clock.now,
   });
-  return { ...board, store, runs, coordinator, clock };
+  const addTask = (title: string, fields?: Record<string, unknown>) => {
+    board.addTask(title, fields);
+    allowRun(board.wiki, title);
+  };
+  return { ...board, addTask, importTask: board.addTask, store, runs, coordinator, clock };
 };
 
 const ok = (text: string): AiRunResult => ({
@@ -148,6 +153,28 @@ describe("createCoordinator", () => {
     expect(field("Research", "agent-status")).toBe("done");
     expect(field("Research", "agent-result")).toBe("Found three sources.");
     expect(runs[1].options.prompt).toBe('Task "Research" is done.\nResult: Found three sources.');
+  });
+
+  it("does not start a card that this session did not make: an import, a sync, a file or a reload", () => {
+    const { importTask, runs, coordinator, field } = setup();
+    importTask("Imported", { "agent-run": "yes", "agent-consent": "yes" });
+    coordinator.tick();
+    expect(runs).toHaveLength(0);
+    expect(field("Imported", "agent-status")).toBe("todo");
+  });
+
+  it("runs at most 3 cards at once and starts the rest as runs finish", async () => {
+    const { addTask, runs, coordinator, field } = setup();
+    for (const title of ["A", "B", "C", "D", "E"]) addTask(title);
+    coordinator.tick();
+    coordinator.tick();
+    expect(runs).toHaveLength(3);
+    expect(field("D", "agent-status")).toBe("todo");
+    runs[0].resolve(ok("a done"));
+    await settle();
+    coordinator.tick();
+    expect(runs.map((run) => run.options.prompt)).toContain("Brief for D");
+    expect(field("E", "agent-status")).toBe("todo");
   });
 
   it("marks a card needs-input when the subagent asks a question, and failed on errors", async () => {
@@ -303,6 +330,9 @@ describe("createCoordinator", () => {
     coordinator.tick();
     wiki.addTiddler(new FakeTiddler(tiddlers.get("Edit")!, { "agent-status": "todo" }));
     coordinator.tick();
+    expect(runs).toHaveLength(1);
+    allowRun(wiki, "Edit");
+    coordinator.tick();
     expect(runs.map((run) => run.options.signal?.aborted)).toEqual([true, false]);
     runs[0].reject(new Error("aborted"));
     await settle();
@@ -425,6 +455,16 @@ describe("board tools", () => {
     expect(field("Shortlist", "text")).toBe("Pick five");
     coordinator.tick();
     expect(runs).toHaveLength(0);
+  });
+
+  it("add_task with delegate gives the card to a subagent, which starts by itself", () => {
+    const { store, runs, coordinator, field } = setup();
+    const chat = store.getSnapshot()[0];
+    coordinator.applyTool(chat, "add_task", { title: "Research", brief: "Find it", delegate: true, provider: "codex" });
+    expect(field("Research", "agent-owner")).toBeUndefined();
+    expect(field("Research", "agent-provider")).toBe("codex");
+    coordinator.tick();
+    expect(runs.map((run) => run.options.prompt)).toEqual(["Find it"]);
   });
 
   it.each(["Plain note", "Old card", "$:/SiteTitle"])("add_task does not write over %s", (title) => {
