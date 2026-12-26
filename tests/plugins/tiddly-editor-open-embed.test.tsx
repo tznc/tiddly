@@ -65,7 +65,7 @@ describe("Embedded note card", () => {
       timeout: 15000,
     });
 
-    expect(within(iframeBody).queryByText("Missing tiddler")).toBeNull();
+    expect(within(iframeBody).queryByText("Note not found")).toBeNull();
     expect(within(iframeBody).queryByRole("button", { name: "!!title" })).toBeNull();
     await waitFor(() =>
       expect(iframeBody.querySelector('[data-tiddler-title="Host"] .ProseMirror')?.textContent).toContain("Host"),
@@ -87,8 +87,8 @@ describe("Embedded note card", () => {
     tw.wiki.addTiddler({ title: "$:/StoryList", list: "Host" });
     const name = await waitFor(() => within(iframeBody).getByRole("button", { name: "Wow!!" }), { timeout: 15000 });
 
-    expect(within(iframeBody).getAllByRole("button", { name: "Edit transclusion" })).toHaveLength(1);
-    expect(within(iframeBody).queryByText("Missing tiddler")).toBeNull();
+    expect(within(iframeBody).getAllByRole("button", { name: "Change embedded note" })).toHaveLength(1);
+    expect(within(iframeBody).queryByText("Note not found")).toBeNull();
     await user.click(name);
     await waitFor(() => expect(tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["Host", "Wow!!"]));
   });
