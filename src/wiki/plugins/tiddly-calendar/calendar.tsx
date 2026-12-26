@@ -39,6 +39,8 @@ import {
 } from "../tiddly-reminders/reminders-core";
 import { defaultEditorState, ScheduleEditorDialog } from "../tiddly-reminders/reminders-ui";
 
+const REMINDERS_TAB_TITLE = "$:/plugins/tiddly-reminders/ui/CalendarReminders";
+
 /** Read/write access to `CalendarEvent` tiddlers, supplied by the TW widget wrapper. */
 export interface CalendarWikiAdapter {
   listEventTitles(): string[];
@@ -726,7 +728,8 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
           <Button type="button" variant="ghost" onClick={() => void startImport()}>
             Import .ics
           </Button>
-          {remindersEnabled ? (
+          {/* The Reminders tab has its own form. */}
+          {remindersEnabled && shownView !== REMINDERS_TAB_TITLE ? (
             <Button type="button" variant="ghost" onClick={() => setEditingReminder("new")}>
               New reminder
             </Button>

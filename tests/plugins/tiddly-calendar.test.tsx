@@ -244,12 +244,45 @@ describe("reminders inside the calendar", () => {
       expect(iframeDoc.querySelector('[data-tiddly-part="calendar:view"]')?.textContent).toContain("Pay invoice"),
     );
 
-    await user.click(await iframeQueries.findByText("New reminder", { selector: "button" }));
+    await user.click(await iframeQueries.findByText("More options…", { selector: "button" }));
     await user.type(await iframeQueries.findByPlaceholderText("Remind me to…"), "Book dentist");
     await user.click(await iframeQueries.findByText("Save", { selector: "[role=dialog] button" }));
     await waitFor(() =>
       expect(iframeDoc.querySelector('[data-tiddly-part="calendar:view"]')?.textContent).toContain("Book dentist"),
     );
+  }, 30000);
+
+  it("has one reminder form on the Reminders tab, whose full dialog takes the typed text and saves on Enter", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeQueries, user } = await wiki.open();
+    const headerButton = () => iframeQueries.queryByText("New reminder", { selector: "button" });
+
+    await user.click(await iframeQueries.findByLabelText("Calendar view"));
+    await waitFor(() => expect(headerButton()).toBeTruthy());
+    await user.click(
+      await iframeQueries.findByText("Reminders", {
+        selector: '[data-tiddly-part="calendar:tabs"] button',
+      }),
+    );
+    const box = (await iframeQueries.findByPlaceholderText(/Shift\+Enter/)) as HTMLTextAreaElement;
+    expect(headerButton()).toBeNull();
+
+    await user.type(box, "one{Shift>}{Enter}{/Shift}two");
+    const more = iframeQueries.getByText("More options…", { selector: "button" }) as HTMLButtonElement;
+    expect(more.disabled).toBe(true);
+
+    await user.clear(box);
+    await user.type(box, "Book dentist");
+    await user.click(more);
+    const title = (await iframeQueries.findByPlaceholderText("Remind me to…")) as HTMLInputElement;
+    expect(title.value).toBe("Book dentist");
+    await user.keyboard("{Enter}");
+
+    await waitFor(() => expect(iframeQueries.queryByRole("dialog")).toBeNull());
+    const view = iframeDoc.querySelector('[data-tiddly-part="calendar:view"]')!;
+    await waitFor(() => expect(view.textContent).toContain("Book dentist"));
+    expect(box.value).toBe("");
   }, 30000);
 
   it("keeps the Reminders sidebar entry and its badge while the Calendar plugin is off", async () => {

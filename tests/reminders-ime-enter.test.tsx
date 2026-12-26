@@ -33,5 +33,14 @@ describe("reminder quick-add with an input method", () => {
 
     fireEvent.keyDown(box, { key: "Enter" });
     expect(addTiddler).toHaveBeenCalledOnce();
+
+    fireEvent.click(screen.getByText("More options…"));
+    const title = screen.getByPlaceholderText("Remind me to…");
+    fireEvent.change(title, { target: { value: "かい" } });
+    fireEvent.keyDown(title, { key: "Enter", ...init });
+    expect(addTiddler).toHaveBeenCalledOnce();
+
+    fireEvent.keyDown(title, { key: "Enter" });
+    expect(addTiddler).toHaveBeenCalledTimes(2);
   });
 });
