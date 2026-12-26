@@ -6,11 +6,14 @@ use chrono::{DateTime, Duration, NaiveDate, Utc};
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
-use super::event::{is_title_for, merge, note_title, EventData, When, MARK, SOURCE, STAMP, UID};
+use super::event::{
+    arrived, is_title_for, merge, note_title, EventData, When, MARK, SOURCE, STAMP, UID,
+};
 use super::push;
 use super::sides::*;
-use super::store::{self, Calendar, Link};
+use super::store::{self, Calendar, Link, Trail};
 use crate::app_core::AppResult;
+use crate::TwFields;
 
 /// Changes handled in one hold of the core lock.
 const STEP: usize = 50;
@@ -118,6 +121,11 @@ pub(super) struct Shelf {
     pub others: Vec<Note>,
 }
 
+/// Whether another computer synced this note last, and this one only has its file.
+fn is_from_elsewhere(note: &Note, link: &Link) -> bool {
+    field(note, STAMP) != link.trail.stamp
+}
+
 pub(super) fn shelve(calendar: &Calendar, notes: &dyn Notes, links: &[Link]) -> Shelf {
     let mut others: Vec<Note> = notes
         .events()
@@ -154,13 +162,13 @@ pub(super) fn local_event(note: &Note, link: Option<&Link>) -> Option<EventData>
     Some(event)
 }
 
-/// A title for the note of the event `uid`. A note of the same event can have it already, if an
-/// earlier rename stopped after its first half.
-fn free_title(calendar: &Calendar, notes: &dyn Notes, summary: &str, uid: &str) -> String {
+/// A title for a note with `fields`. The same note can have it already, if an earlier rename
+/// stopped after its first half.
+fn free_title(notes: &dyn Notes, summary: &str, fields: &TwFields) -> String {
     let own: BTreeSet<String> = notes
         .events()
         .into_iter()
-        .filter(|note| field(note, UID) == uid && field(note, SOURCE) == calendar.name)
+        .filter(|note| is_same_text(&note.fields, fields))
         .map(|note| note.title)
         .collect();
     let base = note_title(summary);
@@ -171,6 +179,18 @@ fn free_title(calendar: &Calendar, notes: &dyn Notes, summary: &str, uid: &str) 
         number += 1;
     }
     title
+}
+
+/// Whether two notes differ in nothing that a user wrote.
+pub(super) fn is_same_text(one: &TwFields, other: &TwFields) -> bool {
+    let written = |fields: &TwFields| {
+        let mut fields = fields.clone();
+        for name in ["title", "bag", "revision", "modified", "modifier", STAMP] {
+            fields.remove(name);
+        }
+        fields
+    };
+    written(one) == written(other)
 }
 
 /// Merges `remote` into its note, or writes a new one, and remembers `remote` as agreed.
@@ -190,57 +210,65 @@ pub(super) fn absorb(
     };
     let mut trail = base.map(|link| link.trail.clone()).unwrap_or_default();
     let stamp = digest(&[&serde_json::to_string(&data).map_err(|error| error.to_string())?]);
-    let (title, given) = match note {
+    let (title, given, agreed) = match note {
         None => {
-            let title = free_title(calendar, notes, &data.title, uid);
             let mut fields = data.new_note(uid, &calendar.name);
             fields.insert(MARK.into(), mark(calendar));
             fields.insert(STAMP.into(), stamp.clone());
+            let title = free_title(notes, &data.title, &fields);
             notes.save(&title, fields)?;
             trail.stamp = stamp;
-            (title, true)
+            (title, true, data.clone())
         }
         Some(note) => {
             // A note whose start cannot be read has no edit to keep.
             let mut local = local_event(note, base).unwrap_or_else(|| data.clone());
-            // Another device can have named this note already.
+            let before = field(note, STAMP).to_string();
+            // Another device can have synced this note, and named it, since this one did.
+            let known = base.filter(|link| !is_from_elsewhere(note, link));
             let untouched = base.is_some_and(|link| link.title == note.title);
-            if !untouched && is_title_for(&note.title, &data.title) {
+            if known.is_none() && !untouched && is_title_for(&note.title, &data.title) {
                 local.title = data.title.clone();
             }
-            // Without an agreed copy the remote event stands.
-            let merged = merge(base.map_or(&local, |link| &link.base), &local, &data);
+            // The last event that the note and the calendar both had, in the form of each.
+            let (old, old_remote) = match base.filter(|_| known.is_some() || before != stamp) {
+                Some(link) => (link.base.clone(), link.remote.clone()),
+                // What this note says beyond `data` was typed later.
+                None if before == stamp => (data.clone(), data.clone()),
+                // Without an agreed copy the remote event stands.
+                None => (local.clone(), local.clone()),
+            };
+            let merged = merge(&old_remote, &local, &data);
             let mut fields = note.fields.clone();
             merged.write_to(&mut fields);
             fields.insert(UID.into(), uid.clone());
             fields.insert(MARK.into(), mark(calendar));
+            fields.insert(STAMP.into(), stamp.clone());
             let title = match merged.title == local.title || note_title(&merged.title) == note.title
             {
                 true => note.title.clone(),
-                false => free_title(calendar, notes, &merged.title, uid),
+                false => free_title(notes, &merged.title, &fields),
             };
-            let before = field(note, STAMP).to_string();
             if base.is_none() {
                 trail.first_uid = note_uid(note);
             }
             if title != note.title || fields != note.fields {
-                fields.insert(STAMP.into(), stamp.clone());
                 notes.save(&title, fields)?;
-                let agreed = base.map_or(local, |link| link.base.clone());
+            }
+            if before != stamp {
                 trail
                     .earlier
-                    .retain(|(old, _)| *old != before && *old != stamp);
-                trail.earlier.push((before, agreed));
+                    .retain(|(name, _)| *name != before && *name != stamp);
+                trail.earlier.push((before, old.clone()));
                 let extra = trail.earlier.len().saturating_sub(TRAIL);
                 trail.earlier.drain(..extra);
-                trail.stamp = stamp;
-            } else {
-                trail.stamp = before;
             }
+            trail.stamp = stamp;
             if title != note.title {
                 notes.delete(&note.title)?;
             }
-            (title, merged.title == data.title)
+            let given = merged.title == data.title;
+            (title, given, merge(&old_remote, &old, &data))
         }
     };
     // The user's own new title is not the one that sync gave: it still has to be sent.
@@ -253,7 +281,8 @@ pub(super) fn absorb(
         remote_id: remote.id,
         title,
         etag: remote.etag,
-        base: data,
+        base: agreed,
+        remote: data,
         trail,
     };
     store::put_link(connection, calendar.id, &link)
@@ -306,7 +335,8 @@ fn pull_one(
     match change {
         Change::Saved(remote) => {
             let link = find(&remote.id);
-            let same = link.is_some_and(|link| link.base == remote.data.clone().tidy());
+            let data = remote.data.clone().tidy();
+            let same = link.is_some_and(|link| link.remote == data);
             let note = shelf.linked.get(&remote.id).or_else(|| {
                 shelf.others.iter().find(|note| {
                     link.is_none()
@@ -323,7 +353,40 @@ fn pull_one(
                 store::put_link(connection, calendar.id, &link)?;
                 return Ok(false);
             }
-            absorb(calendar, notes, connection, note, link, *remote)?;
+            // This can be a write of this computer whose reply got lost.
+            let mut sent = store::take_sent(connection, calendar.id, &remote.id)?;
+            if let (None, None, Some(key)) = (&sent, link, &remote.key) {
+                sent = store::take_sent(connection, calendar.id, key)?;
+            }
+            let Some(sent) = sent else {
+                absorb(calendar, notes, connection, note, link, *remote)?;
+                return Ok(true);
+            };
+            let link = match link {
+                Some(link) => Link {
+                    base: arrived(&link.base, &sent, &data),
+                    remote: arrived(&link.remote, &sent, &data),
+                    ..link.clone()
+                },
+                None => Link {
+                    remote_id: remote.id.clone(),
+                    uid: remote.uid.clone(),
+                    title: sent.title.clone(),
+                    etag: remote.etag.clone(),
+                    base: sent.clone(),
+                    remote: sent,
+                    trail: Trail {
+                        first_uid: note.map(note_uid).unwrap_or_default(),
+                        stamp: note.map(|n| field(n, STAMP).into()).unwrap_or_default(),
+                        ..Trail::default()
+                    },
+                },
+            };
+            match note {
+                Some(_) => absorb(calendar, notes, connection, note, Some(&link), *remote)?,
+                // Deleted since: the push deletes the event too.
+                None => store::put_link(connection, calendar.id, &link)?,
+            }
             Ok(true)
         }
         Change::Gone(id) => {
@@ -331,8 +394,9 @@ fn pull_one(
                 return Ok(false);
             };
             if let Some(note) = shelf.linked.get(&id) {
-                // An edited note is kept, and the push makes its event again.
-                if local_event(note, Some(link)).as_ref() == Some(&link.base) {
+                // A note that was edited here is kept, and the push makes its event again.
+                let as_agreed = local_event(note, Some(link)).as_ref() == Some(&link.base);
+                if as_agreed || is_from_elsewhere(note, link) {
                     notes.delete(&note.title)?;
                 } else {
                     unmark(notes, note)?;
@@ -460,7 +524,7 @@ pub(crate) fn run_round(
         store::set_cursor(connection, calendar.id, found.cursor.as_deref())
     })?;
     if calendar.writable {
-        push::push(local, remote, calendar, agreed, &mut report)?;
+        push::push(local, remote, calendar, known.len(), agreed, &mut report)?;
     }
     Ok(report)
 }

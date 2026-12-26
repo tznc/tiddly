@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use rusqlite::Connection;
 
+use super::round::is_same_text;
 use super::sides::{LocalSide, Note, Notes, Step};
 use super::store;
 use crate::app_core::{tw_timestamp_now, AppCore, AppResult, WikiStore};
@@ -66,8 +67,14 @@ impl Notes for WikiNotes<'_> {
         let (root, now) = (self.wiki_root, tw_timestamp_now());
         let _ = rag::incremental_upsert(self.store.wiki_root(), title, &saved, &now);
         let _ = graph::incremental_upsert(self.connection, root, title, &saved, &now);
-        let kind = history::CHANGE_TYPE_SAVE;
-        let _ = history::record_snapshot(self.connection, root, title, &saved, kind, &now);
+        // A new stamp alone is no version that anyone wrote.
+        if !before
+            .as_ref()
+            .is_some_and(|before| is_same_text(before, &saved))
+        {
+            let kind = history::CHANGE_TYPE_SAVE;
+            let _ = history::record_snapshot(self.connection, root, title, &saved, kind, &now);
+        }
         record_sync_save(self.connection, root, title, before.as_ref(), &saved);
         Ok(())
     }
