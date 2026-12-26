@@ -231,7 +231,12 @@ export const renameLinkTargets = (text: string, from: string, to: string, type?:
     const renamed = links.map((link) => (link.title === from ? { ...link, title: to } : link));
     // Two links to one note become one.
     const kept = renamed.filter((link, i) => renamed.findIndex((other) => other.title === link.title) === i);
-    const rendered = renderBlock(canvas, kept, type, renamed.filter((link) => !kept.includes(link)));
+    const rendered = renderBlock(
+      canvas,
+      kept,
+      type,
+      renamed.filter((link) => !kept.includes(link)),
+    );
     const end = match.index + match[0].length;
     next = replaceBlock(next, { start: match.index, end, html: match[3] !== undefined, links }, rendered, type);
   }

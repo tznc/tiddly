@@ -202,7 +202,9 @@ describe("canvas links in a Markdown note", () => {
   it("are read after the rich editor joins spaces or writes [[ ]] without backslashes", () => {
     const saved = "Canvas links (my board): [a b](#a%20%20b) [[[w]]](#%5B%5Bw%5D%5D)";
     expect(readCanvasLinks(saved, "my  board")).toEqual(["a  b", "[[w]]"]);
-    expect(removeCanvasLink(saved, "my  board", "a  b", md)).toBe("Canvas links (my  board): [\\[\\[w\\]\\]](<#[[w]]>)");
+    expect(removeCanvasLink(saved, "my  board", "a  b", md)).toBe(
+      "Canvas links (my  board): [\\[\\[w\\]\\]](<#[[w]]>)",
+    );
   });
 
   it("replace a block in the old HTML form at the next write", () => {
