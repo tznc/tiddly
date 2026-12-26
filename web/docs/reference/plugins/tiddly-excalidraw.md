@@ -32,7 +32,7 @@ The editor writes only when you change the drawing, so to open and close a drawi
 
 ## Check a scene round trip
 
-Save a drawing with an image and a custom background. Reopen it and verify both. Serialization drops deleted elements and unreferenced files. Preserve the original JSON before opening a damaged drawing because malformed scenes can appear empty.
+Save a drawing with an image and a custom background. Reopen it and verify both. Serialization drops deleted elements and unreferenced files. A drawing that cannot be read, for example one with Git conflict markers, shows a message and does not open in the editor. Broken elements, images and library items are skipped. A skipped element or image stays in the file until you edit the drawing, so keep a copy of the original first.
 
 Widget module in this build — `$:/plugins/tiddly-excalidraw/excalidraw.js`.
 

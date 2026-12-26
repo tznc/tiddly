@@ -141,6 +141,21 @@ describe("createDrawingSession", () => {
     expect(load).not.toHaveBeenCalled();
   });
 
+  it.each(["<<<<<<< HEAD\n{}\n=======\n{}\n>>>>>>> theirs\n", '{"elements":[{"id":"a"'])(
+    "never loads or writes over unreadable text, and copies what is unsaved: %s",
+    (broken) => {
+      const session = openLoaded();
+      put("Plan", broken);
+      session.sync();
+      expect(load).not.toHaveBeenCalled();
+      expect(write).not.toHaveBeenCalled();
+      session.change(scene("a", "mine"));
+      session.flush();
+      expect(wiki.get("Plan")?.text).toBe(broken);
+      expect(ids("Plan (your copy)")).toEqual(["a", "mine"]);
+    },
+  );
+
   it("brings a deleted drawing back whole, and only after a new stroke", () => {
     const session = openLoaded();
     wiki.delete("Plan");

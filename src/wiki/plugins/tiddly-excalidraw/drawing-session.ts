@@ -1,4 +1,4 @@
-import { copyTitle, EXCALIDRAW_TYPE, type Scene, serializeScene } from "./excalidraw-core";
+import { copyTitle, EXCALIDRAW_TYPE, readScene, type Scene, serializeScene } from "./excalidraw-core";
 
 type Fields = Record<string, unknown>;
 
@@ -61,7 +61,8 @@ export const createDrawingSession = ({ title, read, write, load, onCopy, delayMs
       save(pending);
       pending = null;
       onCopy(from, current);
-    } else if (isDrawing && !typing) {
+    } else if (isDrawing && !typing && readScene(String(stored.text ?? ""))) {
+      // Text that cannot be read stays out of the editor, which keeps the last good version.
       fields = stored;
       known = String(stored.text ?? "");
       baseline = null;

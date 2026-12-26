@@ -56,7 +56,7 @@ import { createCitationChipsExtension } from "./citation-chips";
 import { createCitationExtension, keepCitations } from "./citation-picker";
 import { menuRowClass } from "./menu-row";
 import { createOrgShortcutExtension, ORG_SLASH_IDS, orgSlashItems } from "./org-commands";
-import { createDrawingTiddler, type DrawingTw, drawingEmbedContent, hideDrawingWhenUnavailable } from "./drawing";
+import { createDrawingTiddler, type DrawingTw, embedContent, hideDrawingWhenUnavailable } from "./drawing";
 import { askFor, InsertDialog } from "./insert-dialog";
 import { ListNesting } from "./list-nesting";
 import { EmbedBlock } from "./markdown-embed";
@@ -156,7 +156,7 @@ function insertPlainBlock(editor: TiptapEditor, range: { from: number; to: numbe
 
 function insertDrawingBlock(editor: TiptapEditor, range: { from: number; to: number }): void {
   const title = createDrawingTiddler($tw as unknown as DrawingTw);
-  chain(editor).focus().deleteRange(range).insertContent(drawingEmbedContent(editor.schema.nodes, title)).run();
+  chain(editor).focus().deleteRange(range).insertContent(embedContent(editor, title)).run();
 }
 
 function insertTableBlock(editor: TiptapEditor, range: { from: number; to: number }): void {
