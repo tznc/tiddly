@@ -1634,6 +1634,11 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
             title: "$:/plugins/tiddly-editor/link-relinker.js",
             moduleType: "relinker",
           },
+          {
+            entryPoint: path.join(editorSourceDir, "tree-relinker.ts"),
+            title: "$:/plugins/tiddly-editor/tree-relinker.js",
+            moduleType: "relinker",
+          },
         ],
         tailwindSources: [editorSourceDir],
       }),

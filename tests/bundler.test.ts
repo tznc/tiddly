@@ -296,6 +296,10 @@ describe("bundler: tiddly-editor plugin pack", () => {
     expect(tiddlers["$:/plugins/tiddly-editor/link-relinker.js"]["module-type"]).toBe("relinker");
   });
 
+  it("ships the relinker that keeps a renamed note's tree cards", () => {
+    expect(tiddlers["$:/plugins/tiddly-editor/tree-relinker.js"]["module-type"]).toBe("relinker");
+  });
+
   it("ships the Markdown storage save transform", () => {
     const transform = tiddlers["$:/plugins/tiddly-editor/markdown-storage.js"];
     expect(transform["module-type"]).toBe("tiddly-save-transform");
