@@ -99,7 +99,6 @@ describe("title field", () => {
     expect(title.textContent).toBe("Shopping");
   });
 
-  // Text that is dropped on the field does not pass through the paste handler.
   it("saves a title of two lines as one", () => {
     const title = openNote("Shopping");
     title.textContent = "Quarter one\nQuarter two";
@@ -110,7 +109,6 @@ describe("title field", () => {
   it("takes plain text only where the engine can, and stays editable where it cannot", () => {
     expect(openNote("Shopping").getAttribute("contenteditable")).toBe("true");
     cleanup();
-    // jsdom has no contentEditable property. An engine that knows the value reads it back.
     Object.defineProperty(HTMLElement.prototype, "contentEditable", {
       configurable: true,
       get(this: HTMLElement) {
@@ -121,7 +119,6 @@ describe("title field", () => {
     expect(title.getAttribute("contenteditable")).toBe("plaintext-only");
     delete (HTMLElement.prototype as { contentEditable?: string }).contentEditable;
 
-    // A note's text that renders late must not take the cursor out of the title.
     document.querySelector(".tc-tiddler-frame")?.setAttribute("data-tiddler-title", "Shopping");
     const body = document.querySelector<HTMLElement>(".ProseMirror")!;
     body.setAttribute("contenteditable", "true");
