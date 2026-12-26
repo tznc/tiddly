@@ -2,6 +2,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { NOTICE_EVENT, type Notice } from "../lib/notice";
 import {
   CANVAS_LOCATE_STATE_TITLE,
   CANVAS_OPEN_STATE_TITLE,
@@ -157,6 +158,86 @@ describe("CanvasPane", () => {
     render(<CanvasPane />);
     return store;
   };
+
+  const notices: Notice[] = [];
+  const onNotice = (event: Event) => notices.push((event as CustomEvent<Notice>).detail);
+  window.addEventListener(NOTICE_EVENT, onNotice);
+  afterEach(() => {
+    notices.length = 0;
+    vi.restoreAllMocks();
+  });
+  const undo = () => act(() => notices.at(-1)!.action!.run());
+  const positions = (store: Map<string, FakeTiddler>) => parseLayout(String(store.get("Alpha")?.fields.text));
+  const press = async (name: RegExp, keys: string) => {
+    act(() => screen.getByRole("button", { name }).focus());
+    await userEvent.keyboard(keys);
+  };
+
+  it.each([
+    ["a note", [{ title: "A", text: "Body" }], "Removed “A” from this canvas. The note is kept."],
+    ["a missing note", [], "Removed “A” from this canvas."],
+  ])("undoes the removal of %s's card, and no other change", async (_name, notes, said) => {
+    const store = openAlpha('{"A":"40,50","B":"300,0"}', [{ title: "B", text: "" }, ...notes]);
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove A from canvas" }));
+    expect(notices.map((notice) => [notice.text, notice.action?.label])).toEqual([[said, "Undo"]]);
+    await press(/^B/, "{ArrowDown}");
+    act(() => notices[0].action!.run());
+    expect(positions(store)).toEqual({ A: { x: 40, y: 50 }, B: { x: 300, y: 10 } });
+  });
+
+  it("undoes a run of arrow-key moves of one card in one step, and a later run by itself", async () => {
+    const store = openAlpha('{"A":"0,0","B":"300,0"}', []);
+    const now = vi.spyOn(Date, "now").mockReturnValue(0);
+    await press(/^A/, "{ArrowRight}{ArrowRight}{ArrowDown}");
+    expect(notices.at(-1)?.text).toBe("Moved “A”.");
+    expect(positions(store)?.A).toEqual({ x: 20, y: 10 });
+    undo();
+    expect(positions(store)?.A).toEqual({ x: 0, y: 0 });
+
+    await press(/^A/, "{ArrowRight}");
+    now.mockReturnValue(60_000); // The notice has gone.
+    await press(/^A/, "{ArrowRight}");
+    undo();
+    expect(positions(store)?.A).toEqual({ x: 10, y: 0 });
+
+    await press(/^B/, "{ArrowRight}");
+    await press(/^A/, "{ArrowRight}");
+    undo();
+    expect(positions(store)).toEqual({ A: { x: 10, y: 0 }, B: { x: 310, y: 0 } });
+  });
+
+  it("undoes a drop that moved a card, and says nothing about a new card", () => {
+    const store = openAlpha('{"A":"40,50"}', []);
+    act(() => dropOn(screen.getByTestId("canvas-background"), { "text/plain": "B" }, 110, 44));
+    expect(notices).toEqual([]);
+    act(() => dropOn(screen.getByTestId("canvas-background"), { "text/plain": "A" }, 110, 44));
+    undo();
+    expect(positions(store)).toEqual({ A: { x: 40, y: 50 }, B: { x: 0, y: 0 } });
+  });
+
+  it("undoes a removed link, keeping text written since", async () => {
+    const link = '<div class="tiddly-canvas-links" data-canvas="Alpha">[[B]]</div>';
+    const store = openAlpha('{"A":"0,0","B":"300,0"}', [
+      { title: "A", text: `Body\n\n${link}` },
+      { title: "B", text: "" },
+    ]);
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove link from A to B" }));
+    expect(notices.at(-1)?.text).toBe("Removed the link from “A” to “B”.");
+    store.set("A", new FakeTiddler({ title: "A", text: "Body, rewritten" }));
+    undo();
+    expect(store.get("A")?.fields.text).toBe(`Body, rewritten\n\n${link}`);
+  });
+
+  it("does not bring back a canvas that was deleted before Undo", async () => {
+    const store = openAlpha('{"A":"0,0"}', []);
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove A from canvas" }));
+    store.delete("Alpha");
+    undo();
+    expect(store.has("Alpha")).toBe(false);
+  });
 
   it.each([
     ["a PDF", [{ title: "A", text: "JVBERi0=", type: "application/pdf" }]],

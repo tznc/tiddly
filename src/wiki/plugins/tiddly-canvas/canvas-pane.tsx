@@ -1,13 +1,15 @@
 import { XIcon } from "lucide-react";
-import { useReducer, type ReactElement } from "react";
+import { useReducer, useRef, type ReactElement } from "react";
 
 import { Button } from "../components/ui/button";
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
+import { NOTICE_MS, showNotice } from "../lib/notice";
 import {
   addCanvasLink,
   CANVAS_LOCATE_STATE_TITLE,
   parseLayout,
   placeNode,
+  type Point,
   removeCanvasLink,
   removeNode,
 } from "./canvas-core";
@@ -22,7 +24,14 @@ import {
   writeState,
 } from "./canvas-wiki";
 
-declare const $tw: { wiki: { getTiddlerText(title: string, defaultText?: string): string } };
+declare const $tw: {
+  wiki: { getTiddlerText(title: string, defaultText?: string): string; tiddlerExists(title: string): boolean };
+};
+
+const positionOf = (canvas: string, title: string): Point | undefined => {
+  const layout = parseLayout($tw.wiki.getTiddlerText(canvas, "{}"));
+  return layout && Object.hasOwn(layout, title) ? layout[title] : undefined;
+};
 
 /** The canvas pane shown beside the story river while a canvas is open. */
 export const CanvasPane = ({
@@ -39,13 +48,56 @@ export const CanvasPane = ({
     rerender();
   };
   const open = readOpenCanvas();
-  const place = (title: string, point: { x: number; y: number }) =>
+  const paneRef = useRef<HTMLElement>(null);
+  /** The arrow-key moves that one Undo takes back together. */
+  const keyRun = useRef<{ canvas: string; title: string; from: Point; at: number } | null>(null);
+  /** Says what changed. Its Undo takes back that change only, in the data of then. */
+  const notify = (text: string, undo: () => void) => {
+    keyRun.current = null;
+    const run = () => {
+      keyRun.current = null;
+      if (!$tw.wiki.tiddlerExists(open)) return;
+      undo();
+      rerender();
+      // The Undo button is gone with its notice, so the keys go back to the canvas.
+      paneRef.current?.querySelector<HTMLElement>('[role="group"]')?.focus({ preventScroll: true });
+    };
+    showNotice({ text, action: { label: "Undo", run } });
+    rerender();
+  };
+  const place = (title: string, point: Point, byKey?: boolean) => {
+    const before = positionOf(open, title);
     updateLayout(open, (layout) => placeNode(layout, title, point));
+    const after = positionOf(open, title);
+    if (!before || !after || (before.x === after.x && before.y === after.y)) return;
+    const last = keyRun.current;
+    const goesOn = byKey && last?.canvas === open && last.title === title && Date.now() - last.at < NOTICE_MS;
+    const from = goesOn ? last.from : before;
+    notify(`Moved “${title}”.`, () =>
+      updateLayout(open, (layout) => (Object.hasOwn(layout, title) ? placeNode(layout, title, from) : layout)),
+    );
+    if (byKey) keyRun.current = { canvas: open, title, from, at: Date.now() };
+  };
+  const remove = (title: string) => {
+    const from = positionOf(open, title);
+    updateLayout(open, (layout) => removeNode(layout, title));
+    if (!from || positionOf(open, title)) return;
+    const kept = $tw.wiki.tiddlerExists(title) ? " The note is kept." : "";
+    notify(`Removed “${title}” from this canvas.${kept}`, () =>
+      updateLayout(open, (layout) => (Object.hasOwn(layout, title) ? layout : placeNode(layout, title, from))),
+    );
+  };
+  const disconnect = (from: string, to: string) => {
+    updateText(from, (text) => removeCanvasLink(text, open, to));
+    notify(`Removed the link from “${from}” to “${to}”.`, () =>
+      updateText(from, (text) => addCanvasLink(text, open, to)),
+    );
+  };
   const layout = parseLayout($tw.wiki.getTiddlerText(open, "{}"));
   const cardCount = layout && Object.keys(layout).length;
 
   return (
-    <section aria-label="Canvas" className="flex h-full flex-col border-r border-border bg-background">
+    <section ref={paneRef} aria-label="Canvas" className="flex h-full flex-col border-r border-border bg-background">
       <header className="flex min-h-12 shrink-0 items-center gap-2 border-b border-border bg-card px-3 py-0.5">
         <NativeSelect
           size="sm"
@@ -85,9 +137,9 @@ export const CanvasPane = ({
             onLocated={() => writeState(CANVAS_LOCATE_STATE_TITLE, "")}
             onPlace={place}
             onMove={place}
-            onRemove={(title) => updateLayout(open, (layout) => removeNode(layout, title))}
+            onRemove={remove}
             onConnect={(from, to) => updateText(from, (text) => addCanvasLink(text, open, to))}
-            onDisconnect={(from, to) => updateText(from, (text) => removeCanvasLink(text, open, to))}
+            onDisconnect={disconnect}
           />
         )}
         {cardCount === 0 && (

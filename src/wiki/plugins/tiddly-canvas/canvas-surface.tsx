@@ -95,7 +95,7 @@ type CanvasSurfaceProps = {
   onLocated?: () => void;
   /** Called when a tiddler is dropped on the canvas, with the card's top-left in world space. */
   onPlace?: (title: string, point: Point) => void;
-  onMove?: (title: string, point: Point) => void;
+  onMove?: (title: string, point: Point, byKey?: boolean) => void;
   onRemove?: (title: string) => void;
   /** Called to draw a canvas link from one card to another. */
   onConnect?: (from: string, to: string) => void;
@@ -276,7 +276,7 @@ export const CanvasSurface = ({
     if (!by || !onMove) return;
     takeKey(event);
     const to = { x: from.x + by.x, y: from.y + by.y };
-    onMove(title, to);
+    onMove(title, to, true);
     setSelected(title);
     reveal(to);
   };

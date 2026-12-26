@@ -28,6 +28,10 @@ Only a note of type `text/vnd.tiddlywiki`, `text/x-markdown` or no type can be t
 
 Arrow keys move the focused card, or pan when the canvas itself has the focus. Hold Shift for larger steps. Escape leaves link mode, then clears the selection.
 
+## Undo
+
+After a card is removed or moved, or a drawn link is removed, a notice offers **Undo**. It takes back that change only: later edits stay. A run of arrow-key moves of one card is one change.
+
 ## Example
 
 ```text

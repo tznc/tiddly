@@ -1,10 +1,8 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-import { NOTICE_EVENT, type Notice } from "../lib/notice";
+import { NOTICE_EVENT, NOTICE_MS, type Notice } from "../lib/notice";
 import { Button } from "./ui/button";
-
-const NOTICE_MS = 8000;
 
 /** The live region is always there, because screen readers miss a region that arrives with its text. */
 const NoticeRegion = () => {

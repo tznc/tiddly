@@ -403,8 +403,8 @@ describe("CanvasSurface", () => {
     screen.getByRole("button", { name: /^A/ }).focus();
     await userEvent.keyboard("{ArrowRight}{Shift>}{ArrowUp}{/Shift}{Control>}{ArrowDown}{/Control}");
     expect(onMove.mock.calls).toEqual([
-      ["A", { x: 10, y: 0 }],
-      ["A", { x: 0, y: -50 }],
+      ["A", { x: 10, y: 0 }, true],
+      ["A", { x: 0, y: -50 }, true],
     ]);
     expect(world()).toBe("translate(0px, 0px) scale(1)");
   });

@@ -5,6 +5,7 @@ export interface Notice {
 }
 
 export const NOTICE_EVENT = "tiddly:notice";
+export const NOTICE_MS = 8000;
 
 /**
  * Says for 8 seconds what just happened, with one button such as Undo or Open. A new notice
