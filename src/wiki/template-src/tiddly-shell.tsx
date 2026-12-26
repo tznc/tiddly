@@ -127,7 +127,14 @@ import { openDetailsPanel } from "./details-panel";
 import { DetailsPanelFrame } from "./details-panel-frame";
 import { useResizableWidth } from "../plugins/hooks/use-resizable-width";
 import { focusNoteText } from "../plugins/lib/focus-note";
-import { createNote, listNoteTypes, NEW_NOTE_EVENT, type NoteType, type NoteTypeTw } from "../plugins/lib/note-types";
+import {
+  createNote,
+  listNoteTypes,
+  NEW_NOTE_EVENT,
+  type NewNoteDetail,
+  type NoteType,
+  type NoteTypeTw,
+} from "../plugins/lib/note-types";
 import { DetailsPanelToggle, EdgeTab } from "./details-panel-toggle";
 import { formatInspectorTimestamp } from "./inspector-timestamp";
 import type { TwRequire } from "../plugins/lib/tw-widget";
@@ -2375,9 +2382,11 @@ class HeaderWidget extends ReactWidget {
 
   /** The command palette asks for a new note by its kind. */
   private onNewNote = (event: Event): void => {
-    const id = (event as CustomEvent<string>).detail;
+    const { detail } = event as CustomEvent<NewNoteDetail>;
+    const { id, title } = typeof detail === "string" ? { id: detail, title: "" } : detail;
     const type = listNoteTypes($tw.wiki).find((entry) => entry.id === id);
-    if (type) this.createFromType(type);
+    // A note that already has its name is ready for its text.
+    if (type) this.createFromType(title ? { ...type, focus: "text" } : type, title);
   };
 
   private ensureListeners = (): void => {
@@ -2402,12 +2411,12 @@ class HeaderWidget extends ReactWidget {
   }
 
   /** Creates a note of this kind and opens it. Returns true when the note takes the focus. */
-  private createFromType = (type: NoteType): boolean => {
+  private createFromType = (type: NoteType, typed = ""): boolean => {
     const { wiki } = $tw;
     this.leaveGraph();
     const topBefore = getStoryTitles(wiki)[0];
     const historyBefore = wiki.getTiddler(HISTORY_TITLE);
-    const created = createNote($tw as unknown as NoteTypeTw, this, type);
+    const created = createNote($tw as unknown as NoteTypeTw, this, type, new Date(), typed);
     if (created) this.navigate(created);
     const top = getStoryTitles(wiki)[0];
     const navigated = top !== topBefore || wiki.getTiddler(HISTORY_TITLE) !== historyBefore;

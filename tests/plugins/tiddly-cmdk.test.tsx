@@ -85,6 +85,40 @@ describe("cmdk integration", () => {
     await waitFor(() => expect(list.scrollTop).toBe(0));
   });
 
+  it("offers a new note with the typed name once the search finds nothing", async () => {
+    const { input, answer, rows, highlightedAndAnnounced, opened, user, iframeQueries, iframeBody, iframeWin } =
+      await openPaletteWithStubbedSearch({ "Zettel one": "An idea." });
+    const headings = () =>
+      [...input.closest("[cmdk-root]")!.querySelectorAll("[cmdk-group-heading]")].map((node) => node.textContent);
+    await user.type(input, "Qqqzz plan");
+    await waitFor(() => expect(rows()).toEqual([]));
+    expect(headings()).toEqual([]);
+    expect(iframeQueries.queryByText("No results found.")).toBeNull();
+    expect(iframeQueries.queryByText("↵")).toBeNull();
+
+    await answer("Qqqzz plan", []);
+    await waitFor(() => expect(rows()).toEqual(["New note “Qqqzz plan”"]));
+    await waitFor(() => expect(highlightedAndAnnounced()).toBe("New note “Qqqzz plan”"));
+    expect(iframeQueries.getByText("create")).toBeTruthy();
+
+    await user.keyboard("{Enter}");
+    await opened("Qqqzz plan");
+    const { fields } = (iframeWin as unknown as { $tw: any }).$tw.wiki.getTiddler("Qqqzz plan");
+    expect(fields.type).toBe("text/vnd.tiddlywiki");
+    expect(fields.tags ?? []).toEqual([]);
+    await waitFor(() => expect(iframeBody.ownerDocument.activeElement?.closest(".ProseMirror")).toBeTruthy());
+    expect(iframeQueries.queryByRole("dialog", { name: "Command Menu" })).toBeNull();
+  });
+
+  it("offers no new note for a name that no note can have", async () => {
+    const { input, answer, rows, iframeQueries, user } = await openPaletteWithStubbedSearch({});
+    await user.type(input, "$:/nope");
+    await answer("$:/nope", []);
+    await iframeQueries.findByText("No results found.");
+    expect(rows()).toEqual([]);
+    expect(iframeQueries.queryByText("↵")).toBeNull();
+  });
+
   it("Enter opens the highlighted note before and after the semantic search returns", async () => {
     const { input, answer, rows, highlightedAndAnnounced, opened, user } = await openPaletteWithStubbedSearch({
       "Roof repair": "Call about the roof.",
