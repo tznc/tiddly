@@ -204,11 +204,19 @@ export const SLASH_ITEMS: SlashItem[] = [
   },
 ];
 
+const OUTLINE_ITEM: SlashItem = {
+  id: "outlineBlock",
+  title: "Outline",
+  run: (editor, range) => chain(editor).focus().deleteRange(range).insertContent({ type: "outlineBlock" }).run(),
+};
+
 // The wikitext pipeline has real structured node types for constructs the Markdown
 // pipeline only ever inserted as literal text snippets, so it gets its own slash menu
 // built on top of the shared paragraph/heading/list/table/link/image commands.
 export const WIKITEXT_SLASH_ITEMS: SlashItem[] = [
-  ...SLASH_ITEMS.filter((item) => !["custom", "snippet:data", "snippet:list"].includes(item.id)),
+  ...SLASH_ITEMS.filter((item) => !["custom", "snippet:data", "snippet:list"].includes(item.id)).flatMap((item) =>
+    item.id === "task" ? [item, OUTLINE_ITEM] : [item],
+  ),
   {
     id: "quoteblock",
     title: "Quoteblock",
@@ -262,11 +270,6 @@ export const WIKITEXT_SLASH_ITEMS: SlashItem[] = [
         .deleteRange(range)
         .insertContent({ type: "transcludeBlock", attrs: { title: "", template: null } })
         .run(),
-  },
-  {
-    id: "outlineBlock",
-    title: "Outline",
-    run: (editor, range) => chain(editor).focus().deleteRange(range).insertContent({ type: "outlineBlock" }).run(),
   },
 ];
 
@@ -368,8 +371,7 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
           editor: this.editor,
           char: "/",
           allow: ({ state, range }) => canOpenSlashCommand(state, range),
-          items: ({ query }) =>
-            filterSlashItems(query, hideDrawingWhenUnavailable(items, $tw as unknown as DrawingTw)).slice(0, 12),
+          items: ({ query }) => filterSlashItems(query, hideDrawingWhenUnavailable(items, $tw as unknown as DrawingTw)),
           command: ({ editor, range, props }) => props.run(editor, range),
           render: () => {
             let root: HTMLDivElement | null = null;
