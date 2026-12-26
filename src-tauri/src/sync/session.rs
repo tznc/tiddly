@@ -213,6 +213,9 @@ impl Auth {
     }
 }
 
+/// How often presence may make the app fetch a wiki key again.
+const PRESENCE_REFRESH_MS: i64 = 60_000;
+
 #[derive(Default)]
 pub struct SyncSession {
     auth: Option<Auth>,
@@ -221,6 +224,8 @@ pub struct SyncSession {
     /// This device's keys and code while it waits to be linked.
     pending_link: Option<(Uuid, DeviceKeys, LinkCode)>,
     wiki_keys: HashMap<Uuid, Arc<WikiCrypto>>,
+    /// When presence last dropped each wiki's key.
+    presence_refreshes: HashMap<Uuid, i64>,
     rounds: RoundQueue,
 }
 
@@ -690,6 +695,20 @@ impl SyncSession {
     /// (after [`SyncError::StaleKey`]).
     pub fn forget_wiki_key(&mut self, wiki_id: Uuid) {
         self.wiki_keys.remove(&wiki_id);
+    }
+
+    /// [`Self::forget_wiki_key`] for presence, at most once a minute per wiki.
+    /// The key version in front of a sealed presence is not authenticated, so
+    /// any member could otherwise make this app fetch keys without end.
+    pub fn forget_wiki_key_for_presence(&mut self, wiki_id: Uuid, now_ms: i64) {
+        let recent = self
+            .presence_refreshes
+            .get(&wiki_id)
+            .is_some_and(|at| (now_ms - at).abs() < PRESENCE_REFRESH_MS);
+        if !recent {
+            self.presence_refreshes.insert(wiki_id, now_ms);
+            self.forget_wiki_key(wiki_id);
+        }
     }
 
     /// Every live device of every member, each certified by its member's
