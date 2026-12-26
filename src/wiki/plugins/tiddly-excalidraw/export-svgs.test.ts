@@ -38,4 +38,10 @@ describe("loadSceneRenderer", () => {
     const render = loadSceneRenderer(() => ({ renderSvg: async () => svg }));
     expect(await render?.(scene("a"))).toBe('<svg xmlns="http://www.w3.org/2000/svg">two\u00a0words</svg>');
   });
+
+  it("draws no picture for a drawing that cannot be read", async () => {
+    const renderSvg = vi.fn();
+    await expect(loadSceneRenderer(() => ({ renderSvg }))?.("<<<<<<< HEAD")).rejects.toThrow("cannot be read");
+    expect(renderSvg).not.toHaveBeenCalled();
+  });
 });
