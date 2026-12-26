@@ -45,6 +45,8 @@ On a disposable task with no priority, four clicks return the field to its origi
 
 A note's creation date comes from `#+DATE:` or a `:CREATED:` property. A file with neither shows its modification time. Your first edit in Tiddly adds a `#+DATE:` line with that time, in UTC, so later edits do not move the note. Opening a file or syncing a note adds nothing.
 
+In the desktop app, both also list the open headings of `.org` files that have a `SCHEDULED` or `DEADLINE` date. A heading row opens its note. Its state button moves to the next keyword of the file's `#+TODO:` lines (`TODO`, `DONE` without them) and writes it to the file. The task board does not read headings.
+
 ## Coordinate with outlines
 
 For an item with `outline-parent` or an existing `outline-done` field, a task state change also updates the outline completion flag. Test a nonrepeating item in [Bullets](./tiddly-bullets.md) by switching to DONE and back to TODO. Check both the checkbox and the `todo` field.
