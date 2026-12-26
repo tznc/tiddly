@@ -45,7 +45,11 @@ The Scheduled and Due chips under a note's title say how often the date repeats.
 
 `tiddly-org-agenda` and `tiddly-org-today` mount the agenda and Today card. The `text/x-org` parser and `org-source-editor` handle Org documents. See [Org macros](./tiddly-org-macros.md) for substitutions. Review executable source blocks before granting execution access.
 
-In the desktop app, both also list the open headings of `.org` files that have a `SCHEDULED` or `DEADLINE` date. A heading row opens its note. Its state button moves to the next keyword of the file's `#+TODO:` lines (`TODO`, `DONE` without them) and writes it to the file. The task board does not read headings.
+In the desktop app, the agenda and Today card also list the open headings of `.org` files that have a `SCHEDULED` or `DEADLINE` date. A heading row opens its note. Its state button moves to the next keyword of the file's `#+TODO:` lines (`TODO`, `DONE` without them) and writes it to the file.
+
+An `.org` note keeps its tasks in its headings. Its note menu and Cmd+K have no commands that set a state, priority or date on the note itself.
+
+The task board shows every heading with a keyword, done ones too, in that keyword's column. Dropping a heading card on a column writes that keyword to the file. A keyword that the file does not have is not written.
 
 ## Coordinate with outlines
 
