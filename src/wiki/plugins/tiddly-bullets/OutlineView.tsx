@@ -393,7 +393,9 @@ export function OutlineView({ rootTitle }: OutlineViewProps): ReactElement {
         return;
       }
 
+      // Without Shift, the system uses these keys to delete a word or to the start of the line.
       if ((event.metaKey || event.ctrlKey) && event.key === "Backspace") {
+        if (!event.shiftKey) return;
         const node = treeRef.current[id];
         if (!node || node.children.length > 0) return;
         event.preventDefault();
