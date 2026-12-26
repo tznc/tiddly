@@ -521,7 +521,7 @@ describe("HistoryPanel", () => {
     const select = screen.getByRole<HTMLSelectElement>("combobox", { name: "Version" });
     const labels = () => Array.from(select.options, (option) => option.textContent);
     const [saved, , deleted] = exampleVersions.map((version) => formatSnapshotTimestamp(version.snapshotAt));
-    expect(labels()[0]).toBe(`${saved} · + 3`);
+    expect(labels()[0]).toBe(`${saved} · + body 3`);
     expect(labels()[2]).toBe(`${deleted} · Deleted`);
     expect(screen.queryByRole("list", { name: "Versions" })).toBeNull();
 
