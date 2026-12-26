@@ -1,0 +1,67 @@
+{
+ "note": "Workflow run of decisions/editor-blocks.js was blocked by auto mode ([Code from External]); built by hand. macOS WebKit and phones not tested.",
+ "results": {
+  "why-code": {
+   "pr": 857,
+   "artifact": "https://claude.ai/artifact/Szhrogppg2dFV6GPPTuvNq",
+   "state": "merged by owner",
+   "verdict": "self-reviewed only (no separate reviewer)",
+   "open": []
+  },
+  "embed-recent-first": {
+   "pr": 858,
+   "artifact": "https://claude.ai/artifact/Q5wcqyLmDhHiZYR98KYhsT",
+   "state": "merged by owner",
+   "verdict": "self-reviewed only (no separate reviewer)",
+   "open": []
+  },
+  "empty-macro-block": {
+   "pr": 859,
+   "artifact": "https://claude.ai/artifact/PkV4Wp1ZWmqvGBKQ5ucgnk",
+   "state": "draft",
+   "verdict": "self-reviewed only (no separate reviewer)",
+   "open": []
+  },
+  "open-embed-by-name": {
+   "pr": 860,
+   "artifact": "https://claude.ai/artifact/184HGuBnTy7qbg1fS8Jja6",
+   "state": "merged by owner",
+   "verdict": "self-reviewed only (no separate reviewer)",
+   "open": []
+  },
+  "embed-in-markdown": {
+   "pr": 861,
+   "artifact": "https://claude.ai/artifact/HvtJLiHkfxBwDCJyjekw8F",
+   "state": "draft; main merged in",
+   "verdict": "self-reviewed only (no separate reviewer)",
+   "open": []
+  },
+  "embed-in-list": {
+   "pr": 868,
+   "artifact": "https://claude.ai/artifact/BSqmfhkuVdYEmu22yRwkLR",
+   "state": "draft, stacked on #861",
+   "verdict": "self-reviewed only (no separate reviewer)",
+   "open": [
+    "A saved plain list, table or quote with {{…}} reopens in the code view (same on main), so the chip lasts only until reopening. Task lists stay rich."
+   ]
+  },
+  "task-state-under-title": {
+   "pr": 870,
+   "artifact": "https://claude.ai/artifact/D4buwUu6ZdUdtXUCH8RJ3q",
+   "state": "draft",
+   "verdict": "self-reviewed only (no separate reviewer)",
+   "open": [
+    "On 390 px, touch-height chips make a wrapped row look widely spaced."
+   ]
+  },
+  "run-keeps-place": {
+   "pr": 874,
+   "artifact": "https://claude.ai/artifact/8s9aV6SGt7w33XGCDjK4Yn",
+   "state": "draft",
+   "verdict": "self-reviewed only (no separate reviewer)",
+   "open": [
+    "Undo can revert a change that came from disk and save the result: owner decision."
+   ]
+  }
+ }
+}
