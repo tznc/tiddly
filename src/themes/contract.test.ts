@@ -99,6 +99,33 @@ describe("theme contract", () => {
     expect(theme?.layouts[0]?.name).toBe("One column");
   });
 
+  it("reads preview colours of a theme and its styles; a style without its own takes the theme's", () => {
+    const style = (slug: string, fields: Record<string, string> = {}) => ({
+      title: slug,
+      tags: "$:/tags/Tiddly/ThemeStyle",
+      ...fields,
+    });
+    const theme = readThemePack(
+      pack(
+        { title: "$:/themes/acme/dusk", "tiddly-preview": "#1d1a24 #272331 #e9e2f2 #b9f" },
+        { ember: style("ember", { "tiddly-preview": "#1d1a24  #272331 #E9E2F2 #f29d52" }), tide: style("tide") },
+      ),
+    );
+    const base = { bg: "#1d1a24", surface: "#272331", ink: "#e9e2f2", action: "#b9f" };
+    expect(theme?.preview).toEqual(base);
+    expect(theme?.styles.map((entry) => entry.preview)).toEqual([{ ...base, ink: "#E9E2F2", action: "#f29d52" }, base]);
+  });
+
+  it("shows no preview unless a theme lists four hex colours, so a theme cannot load a URL", () => {
+    const preview = (value: string) =>
+      readThemePack(pack({ title: "$:/themes/acme/dusk", "tiddly-preview": value }, {}))?.preview;
+    expect(preview("#111 #222 #333")).toBeUndefined();
+    expect(preview("#111 #222 #333 #444 #555")).toBeUndefined();
+    expect(preview("#111 #222 #333 url(https://example.com/x.png)")).toBeUndefined();
+    expect(preview("red #222 #333 #444")).toBeUndefined();
+    expect(preview("")).toBeUndefined();
+  });
+
   it("ignores packs that are not themes or whose text is not JSON", () => {
     expect(
       readThemePack({

@@ -42,6 +42,7 @@ A theme plugin can contain stylesheets, styles, layouts and any other tiddlers a
 | `name` | The name in **Settings › Appearance** |
 | `description` | One line under the name |
 | `tiddly-color-schemes` | `light`, `dark`, or `light dark` |
+| `tiddly-preview` | Four colors for the preview in **Settings › Appearance**: background, surface, text, accent |
 | `dependents` | Themes to load under yours, for example `$:/themes/tiddly-theme` to start from the Tiddly look |
 
 ### The app layout
@@ -62,6 +63,12 @@ The `tiddly-color-schemes` field lists the color schemes your theme supports:
 
 A theme without the field supports light mode only. In dark mode, the `html` element has the class `dark` and the attribute `data-theme="dark"`. Write your dark rules against `html.dark`.
 
+### Preview colors
+
+The `tiddly-preview` field sets the colors that **Settings › Appearance** shows on the theme's card, for example `#1d1a24 #272331 #e9e2f2 #bb99ff`. Write exactly four hex colors, in this order: background, surface, text, accent. Tiddly shows no preview for any other value.
+
+A style can have its own `tiddly-preview` field. A style without one uses the theme's.
+
 ### Styles
 
 A style is a set of CSS rules that the user can select on top of your theme. Each style is a tiddler inside the plugin with these fields:
@@ -73,6 +80,7 @@ A style is a set of CSS rules that the user can select on top of your theme. Eac
 | `type` | `text/css` |
 | `caption` | The name in **Settings › Appearance** |
 | `description` | One line under the name |
+| `tiddly-preview` | Optional. The style's own preview colors |
 
 The text of the tiddler is the CSS. Tiddly saves the selected style in `$:/config/tiddly/theme-style`. Tiddly applies the style only while its title starts with the title of the active theme. Do not also tag a style with `$:/tags/Stylesheet`, because TiddlyWiki would then apply it all the time.
 
@@ -99,11 +107,12 @@ plugin-type: theme
 name: Dusk
 description: Low light for late reading.
 tiddly-color-schemes: dark
+tiddly-preview: #1d1a24 #272331 #e9e2f2 #bb99ff
 dependents: $:/themes/tiddly-theme
 
 {"tiddlers":{
 "$:/themes/you/dusk/base":{"title":"$:/themes/you/dusk/base","tags":"$:/tags/Stylesheet","type":"text/css","text":"body.tc-body { background: #1d1a24; color: #e9e2f2; }"},
-"$:/themes/you/dusk/styles/ember":{"title":"$:/themes/you/dusk/styles/ember","tags":"$:/tags/Tiddly/ThemeStyle","type":"text/css","caption":"Ember","description":"Warm orange accents.","text":"body.tc-body a { color: #f29d52; }"},
+"$:/themes/you/dusk/styles/ember":{"title":"$:/themes/you/dusk/styles/ember","tags":"$:/tags/Tiddly/ThemeStyle","type":"text/css","caption":"Ember","description":"Warm orange accents.","tiddly-preview":"#1d1a24 #272331 #e9e2f2 #f29d52","text":"body.tc-body a { color: #f29d52; }"},
 "$:/themes/you/dusk/layouts/focus":{"title":"$:/themes/you/dusk/layouts/focus","tags":"$:/tags/Layout","name":"Focus","description":"Only the story river.","text":"<$transclude tiddler=\"$:/core/ui/PageTemplate/story\"/>"}
 }}
 ```

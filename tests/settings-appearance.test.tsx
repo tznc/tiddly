@@ -28,6 +28,7 @@ const duskPack = () => ({
   name: "Dusk",
   description: "Low light for late reading",
   "tiddly-color-schemes": "dark",
+  "tiddly-preview": "#1d1a24 #272331 #e9e2f2 #bb99ff",
   dependents: "$:/themes/tiddly-theme",
   text: JSON.stringify({
     tiddlers: {
@@ -176,6 +177,11 @@ describe("settings appearance", () => {
         .getByRole("radio", { name: /^Tiddly/ })
         .getAttribute("aria-checked"),
     ).toBe("true");
+
+    for (const card of [dusk, within(styles).getByRole("radio", { name: /^Dusk: Ember/ })]) {
+      const swatch = card.closest("label")!.querySelector<HTMLElement>("[data-swatch]");
+      expect(swatch?.style.background).toBe("rgb(29, 26, 36)");
+    }
 
     await user.click(dusk);
     await waitFor(async () => expect(await textOf("$:/theme")).toBe(DUSK));

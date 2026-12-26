@@ -13,6 +13,8 @@ import { FIRST_PARTY_THEMES, TIDDLYWIKI_PALETTE } from "./first-party";
 export const STYLE_TAG = "$:/tags/Tiddly/ThemeStyle";
 export const LAYOUT_TAG = "$:/tags/Layout";
 export const COLOR_SCHEMES_FIELD = "tiddly-color-schemes";
+/** On the pack or on a style: background, surface, text and accent colours, for the preview in Settings. */
+export const PREVIEW_FIELD = "tiddly-preview";
 /** The selected style's title; the selected theme is TiddlyWiki's own `$:/theme`. */
 export const STYLE_CONFIG_TITLE = "$:/config/tiddly/theme-style";
 /** TiddlyWiki's own themes, which share its own colours. */
@@ -22,10 +24,18 @@ export const COLOR_SCHEME_TITLE = "$:/temp/tiddly/color-scheme";
 
 export type ColorScheme = "light" | "dark";
 
+export interface PreviewColors {
+  bg: string;
+  surface: string;
+  ink: string;
+  action: string;
+}
+
 export interface ThemeStyle {
   title: string;
   caption: string;
   description: string;
+  preview?: PreviewColors;
 }
 
 export interface ThemeLayout {
@@ -42,6 +52,7 @@ export interface ThemeManifest {
   layouts: ThemeLayout[];
   colorSchemes: ColorScheme[];
   canToggleColorScheme: boolean;
+  preview?: PreviewColors;
 }
 
 type Fields = Record<string, string | undefined>;
@@ -69,6 +80,14 @@ const colorSchemes = (value: string | undefined): ColorScheme[] => {
   return schemes.length > 0 ? schemes : ["light"];
 };
 
+/** Hex colours only: a theme is untrusted, and a CSS value such as url() would load a file. */
+const previewColors = (value: string | undefined): PreviewColors | undefined => {
+  const colors = (value ?? "").trim().split(/\s+/);
+  if (colors.length !== 4 || !colors.every((color) => /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(color))) return undefined;
+  const [bg, surface, ink, action] = colors as [string, string, string, string];
+  return { bg, surface, ink, action };
+};
+
 const manifest = (
   title: string,
   name: string,
@@ -90,8 +109,9 @@ const manifest = (
 export const readThemePack = (fields: Fields): ThemeManifest | null => {
   if (fields["plugin-type"] !== "theme") return null;
   const title = fields.title ?? "";
+  const preview = previewColors(fields[PREVIEW_FIELD]);
   const tagged = (tag: string) => innerTiddlers(fields.text).filter((inner) => parseTwList(inner.tags).includes(tag));
-  return manifest(
+  const theme = manifest(
     title,
     fields.name || lastSegment(title),
     fields.description ?? "",
@@ -99,6 +119,7 @@ export const readThemePack = (fields: Fields): ThemeManifest | null => {
       title: inner.title ?? "",
       caption: inner.caption || lastSegment(inner.title ?? ""),
       description: inner.description ?? "",
+      preview: previewColors(inner[PREVIEW_FIELD]) ?? preview,
     })),
     tagged(LAYOUT_TAG).map((inner) => ({
       title: inner.title ?? "",
@@ -107,6 +128,7 @@ export const readThemePack = (fields: Fields): ThemeManifest | null => {
     })),
     colorSchemes(fields[COLOR_SCHEMES_FIELD]),
   );
+  return { ...theme, preview };
 };
 
 export const tiddlyStyleTitle = (slug: string): string => `${TIDDLY_THEME_TITLE}/styles/${slug}`;

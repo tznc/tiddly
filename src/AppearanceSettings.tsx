@@ -6,6 +6,7 @@ import { pluginBootState, twGetTiddler, twPutTiddler } from "./lib/api";
 import { applyUiTheme } from "./themes/apply";
 import {
   BUNDLED_THEMES,
+  type PreviewColors,
   readThemePack,
   STYLE_CONFIG_TITLE,
   TIDDLY_THEME,
@@ -22,11 +23,7 @@ const LAYOUT_TITLE = "$:/layout";
 /** RadioGroup values cannot be empty; this stands for TiddlyWiki's standard layout. */
 const STANDARD_LAYOUT = "standard";
 
-interface Swatch {
-  bg: string;
-  surface: string;
-  ink: string;
-  action: string;
+interface Swatch extends PreviewColors {
   shadow?: boolean;
 }
 
@@ -62,19 +59,25 @@ const looksOf = (theme: ThemeManifest): Look[] => {
     : theme.colorSchemes.includes("dark")
       ? "Dark only"
       : "Light only";
-  const look = (value: string, style: string, name: string, description: string): Look => ({
+  const look = (value: string, style: string, name: string, description: string, preview?: PreviewColors): Look => ({
     value,
     theme: theme.title,
     style,
     name,
     description,
     badge,
-    swatch: swatches.get(value),
+    swatch: swatches.get(value) ?? preview,
   });
   return [
-    ...(builtIn ? [] : [look(theme.title, "", theme.name, theme.description)]),
+    ...(builtIn ? [] : [look(theme.title, "", theme.name, theme.description, theme.preview)]),
     ...theme.styles.map((style) =>
-      look(style.title, style.title, builtIn ? style.caption : `${theme.name}: ${style.caption}`, style.description),
+      look(
+        style.title,
+        style.title,
+        builtIn ? style.caption : `${theme.name}: ${style.caption}`,
+        style.description,
+        style.preview,
+      ),
     ),
   ];
 };

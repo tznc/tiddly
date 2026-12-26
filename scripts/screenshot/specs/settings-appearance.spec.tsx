@@ -24,6 +24,7 @@ const duskTiddlers = {
     tags: STYLE_TAG,
     caption: "Ember",
     description: "Warm orange accents.",
+    "tiddly-preview": "#1d1a24 #272331 #e9e2f2 #f29d52",
     type: "text/css",
     text: "body.tc-body a { color: #f29d52; }",
   },
@@ -32,6 +33,7 @@ const duskTiddlers = {
     tags: STYLE_TAG,
     caption: "Tide",
     description: "Cool teal accents.",
+    "tiddly-preview": "#1d1a24 #272331 #e9e2f2 #4fc4c4",
     type: "text/css",
     text: "body.tc-body a { color: #4fc4c4; }",
   },
@@ -50,7 +52,7 @@ it("captures a custom theme with its styles and layouts", async () => {
   await openDesktopPath(wiki.rootPath);
   writeFileSync(
     join(wiki.tiddlersDir, "$__themes_user_dusk.tid"),
-    `title: ${DUSK}\ntype: application/json\nplugin-type: theme\nname: Dusk\ndescription: Low light for late reading.\ntiddly-color-schemes: dark\ndependents: $:/themes/tiddly-theme\n\n${JSON.stringify({ tiddlers: duskTiddlers })}\n`,
+    `title: ${DUSK}\ntype: application/json\nplugin-type: theme\nname: Dusk\ndescription: Low light for late reading.\ntiddly-color-schemes: dark\ntiddly-preview: #1d1a24 #272331 #e9e2f2 #bb99ff\ndependents: $:/themes/tiddly-theme\n\n${JSON.stringify({ tiddlers: duskTiddlers })}\n`,
   );
   await openDesktopPath(wiki.rootPath);
   await approvePlugin(DUSK, (await pluginReview(DUSK)).hash);
@@ -64,7 +66,7 @@ it("captures a custom theme with its styles and layouts", async () => {
   await captureDocument(document, {
     name: "settings-appearance-05-custom-theme",
     expectations: [
-      "Under 'Style', after the seven bundled cards: 'Dusk', 'Dusk: Ember' (selected) and 'Dusk: Tide', each with a 'Dark only' badge and no colour swatch.",
+      "Under 'Style', after the seven bundled cards: 'Dusk', 'Dusk: Ember' (selected) and 'Dusk: Tide', each with a 'Dark only' badge and a dark colour swatch. The swatches differ in the accent: violet, orange, teal.",
       "Under 'Layout', 'Standard' (selected) and 'Focus'.",
     ],
   });
