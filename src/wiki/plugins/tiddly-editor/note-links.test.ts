@@ -4,6 +4,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { noteExtensions, serializeEditorContent } from "./Editor";
 import { startup } from "./note-links";
+import { parseWikitextToDoc } from "./wikitext/parseWikitext";
+import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
+import type { WikiDocJSON } from "./wikitext/types";
 
 const require = createRequire(import.meta.url);
 interface Tw {
@@ -90,5 +93,35 @@ describe("a Markdown note saved by the editor", () => {
     const editor = open("![](My%20Photo.png)");
     expect(editor.view.dom.querySelector("img")?.getAttribute("src")).toBe(`data:image/png;base64,${PNG}`);
     expect(serializeEditorContent(editor)).toBe("![](My%20Photo.png)");
+    editor.destroy();
+  });
+});
+
+describe("a wikitext note in the editor", () => {
+  const open = (text: string) =>
+    new Editor({
+      element: document.createElement("div"),
+      extensions: noteExtensions("Note", false),
+      content: parseWikitextToDoc(text),
+    });
+  const shown = (editor: Editor) => editor.view.dom.querySelector("img")?.getAttribute("src");
+
+  it.each([
+    ["[img[My Photo.png]]", `data:image/png;base64,${PNG}`],
+    ["[img[Drawn.svg]]", "data:image/svg+xml,%3Csvg%2F%3E"],
+    ["[img[A photo|Stored elsewhere]]", "files/photo.png"],
+  ])("shows the picture of %s and saves it as written", (text, src) => {
+    tw.wiki.addTiddler({ title: "Drawn.svg", type: "image/svg+xml", text: "<svg/>" });
+    tw.wiki.addTiddler({ title: "Stored elsewhere", type: "image/png", text: "", _canonical_uri: "files/photo.png" });
+    const editor = open(text);
+    expect(shown(editor)).toBe(src);
+    expect(serializeDocToWikitext(editor.getJSON() as WikiDocJSON)).toBe(text);
+    editor.destroy();
+  });
+
+  it.each(["pictures/a.png", "My%20Photo.png", "#My Photo.png"])("leaves %s as the address", (target) => {
+    const editor = open(`[img[${target}]]`);
+    expect(shown(editor)).toBe(target);
+    editor.destroy();
   });
 });

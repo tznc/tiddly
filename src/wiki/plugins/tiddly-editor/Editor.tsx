@@ -5,7 +5,6 @@ import Code from "@tiptap/extension-code";
 import Placeholder from "@tiptap/extension-placeholder";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
-import Image from "@tiptap/extension-image";
 import { TableKit } from "@tiptap/extension-table";
 import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
 import { Extension, Editor as TiptapEditor, type Extensions } from "@tiptap/core";
@@ -26,7 +25,7 @@ import { createCitationChipsExtension } from "./citation-chips";
 import { createCitationExtension, keepCitations } from "./citation-picker";
 import { menuRowClass } from "./menu-row";
 import { createOrgShortcutExtension, ORG_SLASH_IDS, orgSlashItems } from "./org-commands";
-import { NoteImage, NoteLink } from "./editor-links";
+import { NoteImage, NoteLink, WikitextImage } from "./editor-links";
 import { createDrawingTiddler, type DrawingTw, drawingEmbedContent, hideDrawingWhenUnavailable } from "./drawing";
 import { askFor, InsertDialog } from "./insert-dialog";
 import { EmbedBlock } from "./markdown-embed";
@@ -501,7 +500,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         TaskList,
         TaskItem.configure({ nested: true }),
         // TiddlyWiki images sit inside a line of text; as a block of its own, an image was not saved.
-        Image.configure({ inline: true }),
+        WikitextImage.configure({ inline: true }),
         TableKit.configure({ table: { resizable: false } }),
         Placeholder.configure({ placeholder: "Type '/' for commands" }),
         ...wikitextExtensions(tiddlerTitle),

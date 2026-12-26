@@ -1,6 +1,7 @@
-// Links and pictures in the rich editor of a Markdown note.
+// Links and pictures in the rich editor.
 import Image from "@tiptap/extension-image";
 import Link from "@tiptap/extension-link";
+import type { NodeViewRenderer } from "@tiptap/core";
 import type { Mark } from "@tiptap/pm/model";
 import { defaultMarkdownSerializer } from "prosemirror-markdown";
 
@@ -48,7 +49,34 @@ export const NoteLink = Link.extend({
   }),
 });
 
-/** Shows the picture of an image note; the document keeps the address as written. */
+/** Draws the picture of the image note that `noteOf` finds for the address; the document keeps the address as written. */
+const pictureView =
+  (noteOf: (src: string) => string | undefined): NodeViewRenderer =>
+  ({ node, HTMLAttributes }) => {
+    const dom = document.createElement("img");
+    for (const [key, value] of Object.entries(HTMLAttributes)) if (value != null) dom.setAttribute(key, value);
+    const note = noteOf(String(node.attrs.src));
+    if (!note) return { dom };
+    const show = () => {
+      // TiddlyWiki's image widget, which also asks for a picture that is not loaded yet.
+      const holder = document.createElement("div");
+      const source = { type: "string", value: note };
+      $tw.wiki.makeWidget({ tree: [{ type: "image", attributes: { source } }] }, { document }).render(holder, null);
+      const src = holder.querySelector("img")?.getAttribute("src");
+      if (src) dom.setAttribute("src", src);
+    };
+    const changed = (changes: Record<string, unknown>) => void (changes[note] && show());
+    $tw.wiki.addEventListener("change", changed);
+    show();
+    return { dom, destroy: () => $tw.wiki.removeEventListener("change", changed) };
+  };
+
+/** The picture in a wikitext note, where `[img[...]]` names a note by its exact title. */
+export const WikitextImage = Image.extend({
+  addNodeView: () => pictureView((title) => ($tw.wiki.tiddlerExists(title) ? title : undefined)),
+});
+
+/** The picture in a Markdown note. */
 export const NoteImage = Image.extend({
   addStorage: () => ({
     markdown: {
@@ -69,24 +97,5 @@ export const NoteImage = Image.extend({
       },
     },
   }),
-  addNodeView() {
-    return ({ node, HTMLAttributes }) => {
-      const dom = document.createElement("img");
-      for (const [key, value] of Object.entries(HTMLAttributes)) if (value != null) dom.setAttribute(key, value);
-      const note = noteAt(String(node.attrs.src));
-      if (!note) return { dom };
-      const show = () => {
-        // TiddlyWiki's image widget, which also asks for a picture that is not loaded yet.
-        const holder = document.createElement("div");
-        const source = { type: "string", value: note };
-        $tw.wiki.makeWidget({ tree: [{ type: "image", attributes: { source } }] }, { document }).render(holder, null);
-        const src = holder.querySelector("img")?.getAttribute("src");
-        if (src) dom.setAttribute("src", src);
-      };
-      const changed = (changes: Record<string, unknown>) => void (changes[note] && show());
-      $tw.wiki.addEventListener("change", changed);
-      show();
-      return { dom, destroy: () => $tw.wiki.removeEventListener("change", changed) };
-    };
-  },
+  addNodeView: () => pictureView(noteAt),
 });
