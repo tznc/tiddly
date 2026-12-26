@@ -102,7 +102,7 @@ export const useLivePreview = (draft: Draft) => {
   /** Changes to load the frame again from nothing. */
   const [session, setSession] = useState(0);
   /** Why the version on screen must not run in the wiki. */
-  const [failure, setFailure] = useState<"load" | "loop" | null>(null);
+  const [failure, setFailure] = useState<"load" | "loop" | "crash" | null>(null);
   /** The draft the preview last ran to the end. */
   const [shown, setShown] = useState<Draft | null>(null);
   const running = useRef(draft);
@@ -166,7 +166,11 @@ export const useLivePreview = (draft: Draft) => {
         answer.current = window.setTimeout(() => markRunning(null), SETTLE_MS);
         setShown(running.current);
       } else if (data?.type === "tiddly:workshop-failed") {
-        if (data.run === run.current) setFailure(data.reason === "loop" ? "loop" : "load");
+        if (data.run !== run.current) return;
+        const { reason } = data;
+        // A stopped loop throws too, so a crash does not replace what is already known.
+        if (reason === "crash") setFailure((known) => known ?? "crash");
+        else setFailure(reason === "loop" ? "loop" : "load");
       } else if (data?.type === "tiddly:workshop-log" && data.run === run.current) {
         // A plugin can send this too, with anything in it.
         const { level, text } = data;

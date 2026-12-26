@@ -224,6 +224,45 @@ A `FieldSet` with a `FieldLegend` names a group of fields. Inside, a `FieldGroup
     }
     kit.mount(node, h(ShelfSettings, null))
 
+### Dialog: a long form
+
+A short window can cut off a long form. Put the fields in `DialogBody`: they scroll, while the title above them and the buttons below them stay in place.
+
+    function EditShelf() {
+      return h(
+        kit.Dialog,
+        null,
+        h(kit.DialogTrigger, { asChild: true }, h(kit.Button, null, "Edit shelf")),
+        h(
+          kit.DialogContent,
+          { "aria-describedby": void 0 },
+          h(kit.DialogHeader, null, h(kit.DialogTitle, null, "Edit shelf")),
+          h(
+            kit.DialogBody,
+            null,
+            h(
+              kit.FieldGroup,
+              null,
+              h(
+                kit.Field,
+                null,
+                h(kit.FieldLabel, { htmlFor: "dialog-shelf" }, "Name"),
+                h(kit.Input, { id: "dialog-shelf", defaultValue: "Fiction" }),
+              ),
+              h(
+                kit.Field,
+                null,
+                h(kit.FieldLabel, { htmlFor: "dialog-note" }, "Note"),
+                h(kit.Textarea, { id: "dialog-note" }),
+              ),
+            ),
+          ),
+          h(kit.DialogFooter, null, h(kit.DialogClose, { asChild: true }, h(kit.Button, null, "Done"))),
+        ),
+      );
+    }
+    kit.mount(node, h(EditShelf, null))
+
 ## Best practices
 
 These rules keep a plugin's interface consistent with Tiddly and usable with a keyboard and a screen reader.
