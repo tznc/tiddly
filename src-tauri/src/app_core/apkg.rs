@@ -406,11 +406,32 @@ fn reverse_card(note: &AnkiNote) -> Option<(String, Vec<String>)> {
     (!question.is_empty() && !answer.is_empty()).then_some((question, answer))
 }
 
-/// How many of the note's Anki cards `note_text` has no card for. A cloze note has one card per
-/// deletion, so none are left out.
+/// The number of cloze cards that tiddly-srs makes from a line: one per deletion number. A
+/// deletion ends at the first `}}`, so one nested inside it gets no card (`CLOZE_PATTERN`).
+fn cloze_cards(line: &str) -> usize {
+    let mut numbers = std::collections::HashSet::new();
+    let mut rest = line;
+    while let Some(at) = find_cloze(rest) {
+        let body = &rest[at + 3..];
+        let Some((deletion, after)) = body.split_once("}}") else {
+            break;
+        };
+        numbers.insert(
+            deletion
+                .split("::")
+                .next()
+                .and_then(|n| n.parse::<u64>().ok()),
+        );
+        rest = after;
+    }
+    numbers.len()
+}
+
+/// How many of the note's Anki cards `note_text` has no card for.
 pub(crate) fn skipped_cards(note: &AnkiNote) -> usize {
-    if note.fields.first().is_some_and(|first| has_cloze(first)) {
-        return 0;
+    if let Some(first) = note.fields.first().filter(|first| has_cloze(first)) {
+        let line = html_lines(first, true).join(" ");
+        return note.ords.len().saturating_sub(cloze_cards(&line));
     }
     let has_answer = note
         .fields
@@ -911,6 +932,15 @@ pub(crate) mod tests {
             "; What does CSS ::before do with &#123;&#123;content}}? <!--srs:aloyw3v28-->\n: Adds it"
         );
         assert_eq!(note_title(&n), "What does CSS ::before do with content?");
+    }
+
+    #[test]
+    fn a_nested_cloze_counts_the_one_card_the_parser_makes() {
+        let mut n = note(&["{{c1::a {{c2::b}} c}}"]);
+        n.ords = vec![0, 1];
+        assert_eq!(skipped_cards(&n), 1);
+        n.fields = vec!["{{c1::a}} {{c2::b::hint}} {{c1::d}}".into()];
+        assert_eq!(skipped_cards(&n), 0);
     }
 
     #[test]
