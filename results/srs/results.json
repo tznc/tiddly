@@ -1,7 +1,7 @@
 {
  "id": "srs",
  "name": "Flashcards",
- "note": "All findings passed the sceptic (4 rounds). Fix wave stopped after two groups on the coordinator's wrap-up request.",
+ "note": "All findings passed the sceptic (4 rounds). All high and medium findings have a fix in a draft PR, see fixes. The low findings are open unless a fix covers them.",
  "summaries": [
   "Flashcards is not ready for release: a drawing with \"::\" blanks the Review page, reviewing writes markers into JSON, tables and code, ordinary edits lose schedules, and an Anki deck can overwrite system notes and blank the app. Cloze cards in Markdown notes and definition cards typed in the app editor do not work, so fix the parser, marker and .apkg groups first. Checks ran in Chromium on Linux or were settled in code; nothing was tried on macOS, phones, tiddly.app or a real Anki.",
   "Flashcards is not ready for release. The worst new fault is that any small edit in the app editor joins adjacent card lines into one card and orphans their schedules; quick reviews can also be lost on reload, confirming an open edit undoes a review, and the items on your existing list (not re-checked here) stand as well. One more needs your attention although I dropped it as already planned: with Markdown storage, a review turns the .md note into a .tid file, so make sure planned Markdown item 11 keeps the srs comment (all tests ran in Chromium on Linux, not the native app or a phone).",
@@ -1443,6 +1443,167 @@
    "gallery": "https://claude.ai/artifact/CLajKBCY3NU7ZKUgja2tFH",
    "report": "Both bugs in group srs-marker are fixed. There is one commit, `e109825 fix(srs): keep a card's schedule when its note is edited`, on `claude/srs-srs-marker` in `/tmp/qa-kit/wt/srs-marker` (6 files, +119 -17). Nothing was pushed and no PR was opened.\n\n**Fix**\n1. Text typed after the marker (`src/wiki/plugins/tiddly-srs/cards.ts`):\n   - The `<!--srs:id-->` marker is now read anywhere on the line and removed from question and answer. When a marker is written, it goes once, at the end of the line.\n   - A marker directly before a backtick is left alone, so a marker quoted as code is not taken as an id.\n   - If a line already has two markers (damage from this bug), the first, original id wins.\n   - A definition card also reads the marker from its answer lines, where the Anki import puts it. Before, such a card was not seen as marked.\n2. Grading after the note changed (`wiki-cards.ts`, `review-ui.tsx`):\n   - A not-yet-marked card is looked up again in the current note by its provisional id before the marker is written.\n   - If it is gone (rewritten, removed, or note renamed), nothing is saved, the queue reloads and the review is not counted. There is no message to the user.\n   - An already marked card is saved by its id as before, even if its note was renamed.\n\n`web/docs/reference/plugins/tiddly-srs.md` is updated to match.\n\n**Tests failing first**\n- `npx vitest run src/wiki/plugins/tiddly-srs` before the fix: 7 failed, 59 passed.\n- I also ran the new `wiki-cards.test.ts` with its return-value asserts removed: 4 of 4 failed. The marker landed on \"Flight is on Friday\", and state was saved for rewritten, removed and renamed cards.\n\n**Real app (Chromium, real shell and Rust core)**, with `node drive.mjs before|after` in `/tmp/qa-kit/out/srs/srs-marker` through `slots/run.sh`:\n\n| Case | origin/main | Branch |\n|---|---|---|\n| Text typed after the marker | answer \"Paris , on the Seine\", card new (10m for Good), second marker added, 2 states | \"Paris, on the Seine\", schedule kept (9d for Good), 1 marker, 1 state |\n| Line added above, then graded | marker on \"Flight is on Friday\" | marker on \"Hotel :: Ritz\" |\n| Note renamed, then graded | 1 state saved, no marker | 0 states saved, card stays due |\n\n- No page or console errors in either run.\n- My first two runs of this script were invalid for the branch: the copied `lib.mjs` still served the `chaos-all` dist. I fixed the path and reran both sides. The table is from the rerun.\n- The \"before\" build is `chaos-all` (e8fcca0). Its `tiddly-srs` sources are identical to the branch base 477a6b9.\n\n**Checks**\n\n| Command | Result |\n|---|---|\n| `npx vitest run src/wiki/plugins/tiddly-srs` | 66 passed |\n| `npx vitest run tests/bundler.test.ts` | 64 passed |\n| `npx tsc --noEmit -p .` | exit 0 |\n| `npm run build:wiki` (preview flag off) | exit 0 |\n| `npm run lint` | exit 0 |\n| `npm run lint:oxlint` | only the tail was read; the warnings shown are in other files |\n| `npm run lint:eslint` | 0 errors, 36 warnings (the ones shown are in other files) |\n| `npm run format:check` | no fixes needed |\n| `npx vitest run --shard=1/2` | 154 files, 1624 passed |\n| `npx vitest run --shard=2/2` | 154 files, 1572 passed |\n\nAfter the shards I only re-wrapped a header comment in `cards.ts`. The format check passed again after that.\n\n**Not run:** Rust checks (no Rust change), `npm run verify` (`srs-core.ts` unchanged), a build of the `web/` site, and anything on macOS/WebKit or phones. I did not retype the text in the app's editor; the script changed the note through `$tw.wiki`.\n\n**Screenshots** (same state and size, device scale 2, both opened):\n- `/tmp/qa-kit/qa/srs-marker-before.png`\n- `/tmp/qa-kit/qa/srs-marker-after.png`\n\nThe worktree has the untracked `src-tauri/target` link, which is not committed.",
    "reviewNotes": "Low: on a line already holding two markers the older one now wins. Some quoted markers are read as real. A dropped grade shows no message."
+  },
+  {
+   "branch": "claude/srs-card-markers",
+   "status": "draft PR open, not merged",
+   "pr": 996,
+   "base": "main",
+   "report": "fix(srs): keep tables and line breaks when a card gets its marker. The first review of a flashcard no longer breaks a table or removes a Markdown line break. The hidden card marker now goes inside the last cell, or before the line break."
+  },
+  {
+   "branch": "claude/srs-card-lookalikes",
+   "status": "draft PR open, not merged",
+   "pr": 997,
+   "base": "claude/srs-card-markers",
+   "report": "fix(srs): skip code, comments and headings, and read typed definition cards. Text such as `x :: Int` in code, comments, headings or links no longer becomes a card or gets a marker. A `; question` / `: answer` card typed in the editor now shows up in Review."
+  },
+  {
+   "branch": "claude/srs-marker-write",
+   "status": "draft PR open, not merged",
+   "pr": 998,
+   "base": "claude/srs-card-lookalikes",
+   "report": "fix(srs): keep card markers after a fast review or an open edit. Card ids are now saved at a note's first grade, so a reload soon after no longer loses them. Confirming an edit that was open during the review no longer removes them."
+  },
+  {
+   "branch": "claude/srs-outline-cards",
+   "status": "draft PR open, not merged",
+   "pr": 999,
+   "base": "claude/srs-marker-write",
+   "report": "fix(srs): make cards from 'question :: answer' outline lines. A 'question :: answer' line typed in an outline now becomes a flashcard. Before, it was ignored without a word."
+  },
+  {
+   "branch": "claude/srs-cloze-siblings",
+   "status": "draft PR open, not merged",
+   "pr": 1000,
+   "base": "claude/srs-outline-cards",
+   "report": "fix(srs): show Anki back extra and hold back sibling cloze cards. Imported Anki cloze cards now show their extra text with the answer. After you review a cloze card, the others from the same line wait until the next day, so one card no longer gives away the next."
+  },
+  {
+   "branch": "claude/srs-review-render",
+   "status": "draft PR open, not merged",
+   "pr": 1001,
+   "base": "main",
+   "report": "fix(srs): fill in note fields on review cards and keep their links out of the app. Review cards now show the note's title and fields instead of blanks. A web link on a card opens in your browser instead of replacing the app."
+  },
+  {
+   "branch": "claude/srs-card-look",
+   "status": "draft PR open, not merged",
+   "pr": 1002,
+   "base": "claude/srs-review-render",
+   "report": "fix(srs): show Markdown cloze cards cleanly and keep note formatting on cards. Cloze cards from Markdown notes no longer show `@@.tiddly-cloze-…` syntax. Cards now keep list numbers, bullets, table borders, quote bars and heading sizes."
+  },
+  {
+   "branch": "claude/srs-review-keys",
+   "status": "draft PR open, not merged",
+   "pr": 1003,
+   "base": "claude/srs-card-look",
+   "report": "fix(srs): keep review keys off dialogs, buttons and other notes. Review keys no longer grade a card while you work in a dialog, on a button or in the note opened with O. \"Start review\" on Home now opens all due cards instead of the last deck."
+  },
+  {
+   "branch": "claude/srs-review-states",
+   "status": "draft PR open, not merged",
+   "pr": 1004,
+   "base": "claude/srs-review-keys",
+   "report": "fix(srs): say which cards are still to come when a review is done. A finished review now says which cards come back soon and how many new cards the daily limit holds, instead of \"All caught up\". Cards that come back appear on the Review page by themselves."
+  },
+  {
+   "branch": "claude/srs-cloze-everywhere",
+   "status": "draft PR open, not merged",
+   "pr": 1005,
+   "base": "main",
+   "report": "fix(srs): keep cloze words with Flashcards off and in published wikis. Words inside `{{c1::...}}` no longer disappear from notes when Flashcards is off, or from interactive published wikis."
+  },
+  {
+   "branch": "claude/srs-cloze-links",
+   "status": "draft PR open, not merged",
+   "pr": 1006,
+   "base": "claude/srs-cloze-everywhere",
+   "report": "fix(srs): read links and formatting inside clozes. Links inside a cloze now show up in backlinks and follow a rename, and formatting inside a cloze renders, in wikitext and Markdown notes."
+  },
+  {
+   "branch": "claude/srs-decks",
+   "status": "draft PR open, not merged",
+   "pr": 1007,
+   "base": "main",
+   "report": "fix(srs): edit and delete decks, and refuse duplicate deck names. A mistyped or duplicate deck can now be renamed, changed or deleted from the menu beside the selected deck. Deleting a deck keeps its notes and review history."
+  },
+  {
+   "branch": "claude/srs-home-anki",
+   "status": "draft PR open, not merged",
+   "pr": 1008,
+   "base": "claude/srs-decks",
+   "report": "fix(srs): show cards due in Anki on the Home tile. Home now says how many cards are due in Anki, with Start review, instead of \"All caught up\". The \"All cards\" chip is now \"All notes\", since it never counted Anki decks."
+  },
+  {
+   "branch": "claude/srs-day-and-scan",
+   "status": "draft PR open, not merged",
+   "pr": 1009,
+   "base": "main",
+   "report": "fix(srs): reset the new-card limit at local midnight. The daily limit of 20 new flashcards now resets at your local midnight, not at UTC midnight."
+  },
+  {
+   "branch": "claude/srs-apkg-safety",
+   "status": "draft PR open, not merged",
+   "pr": 1041,
+   "base": "main",
+   "report": "fix(srs): keep imported Anki decks out of system notes and wikitext. An imported Anki deck can no longer replace or restyle the app through `$:/` titles and tags. Code and `{{...}}` in card fields now show as text instead of running."
+  },
+  {
+   "branch": "claude/srs-apkg-hardening",
+   "status": "draft PR open, not merged",
+   "pr": 1181,
+   "base": "claude/srs-apkg-safety",
+   "report": "fix(import): stop links, filters and comma tags in Anki decks from running. Links, `((filters))`, citations and Markdown images in an imported Anki deck now show as text instead of running. Deck names and titles can no longer turn into `$:/` tags or notes when a Logseq graph is read again."
+  },
+  {
+   "branch": "claude/srs-apkg-reimport",
+   "status": "draft PR open, not merged",
+   "pr": 1042,
+   "base": "claude/srs-apkg-hardening",
+   "report": "fix(srs): keep schedules, edits and tags when an Anki deck is imported again. Importing an Anki deck again no longer overwrites notes you edited or removes your tags, and cards keep their review schedule."
+  },
+  {
+   "branch": "claude/srs-apkg-text",
+   "status": "draft PR open, not merged",
+   "pr": 1043,
+   "base": "claude/srs-apkg-reimport",
+   "report": "fix(srs): keep the lines and indentation of code in imported Anki cards. Code in `<pre>` on imported Anki cards now keeps its indentation and line breaks, and shows as written, so imported Python is no longer wrong."
+  },
+  {
+   "branch": "claude/srs-apkg-reverse",
+   "status": "draft PR open, not merged",
+   "pr": 1044,
+   "base": "claude/srs-apkg-text",
+   "report": "fix(srs): import Anki reverse cards and say what an import left out. Anki notes with a reverse card now import both cards, and sounds show as \"(sound left out)\". The import says how many media files and other cards it did not bring in."
+  },
+  {
+   "branch": "claude/srs-apkg-entry",
+   "status": "draft PR open, not merged",
+   "pr": 1045,
+   "base": "claude/srs-apkg-reverse",
+   "report": "fix(srs): add an Import Anki deck button and say what an Anki import does. You can import an Anki deck from the review view on desktop, and see how many cards arrived and where to review them. The import dialog now says that Anki review progress is not imported."
+  },
+  {
+   "branch": "claude/srs-editor-marker",
+   "status": "draft PR open, not merged",
+   "pr": 1056,
+   "base": "main",
+   "report": "fix(editor): hide the flashcard review marker and keep it in the note. After a review, the note editor no longer shows the `<!--srs:…-->` code, and Markdown notes with reviewed cards open in the editor again. The code stays in the note, so the card keeps its schedule."
+  },
+  {
+   "branch": "claude/srs-editor-lines",
+   "status": "draft PR open, not merged",
+   "pr": 1065,
+   "base": "main",
+   "report": "fix(editor): keep the line breaks of a paragraph in the rich editor. Editing a note no longer joins its lines into one, so flashcards written one per line keep their cards and schedules. The editor now shows each line on its own line."
+  },
+  {
+   "branch": "claude/srs-editor-lines-markdown",
+   "status": "draft PR open, not merged",
+   "pr": 1066,
+   "base": "claude/decide-paste-markdown",
+   "report": "fix(editor): keep the line breaks of a Markdown paragraph. Editing a Markdown note no longer joins the lines of a paragraph into one, so flashcards written one per line stay separate. Stacked on #1020, which changes the same line break rule."
   }
  ]
 }
