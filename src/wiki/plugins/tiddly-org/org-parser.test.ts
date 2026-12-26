@@ -412,4 +412,56 @@ example text
       );
     });
   });
+
+  it("fills the file's own #+MACRO and #+AUTHOR, leaving unknown and source-block ones as typed", () => {
+    const html = render(
+      tw,
+      [
+        "#+author: Ada",
+        "#+MACRO: greet Hello *$1*, from {{{author}}}",
+        "#+begin_src org",
+        "#+MACRO: no x",
+        "#+end_src",
+        "#+begin_quote",
+        "{{{greet(Sam)}}}",
+        "#+end_quote",
+        "{{{no}}}",
+      ].join("\n"),
+    );
+    expect(html).toContain("<blockquote><p>Hello <strong>Sam</strong>, from Ada");
+    expect(html).toContain("{{{no}}}");
+  });
+
+  it("stops a file macro that calls itself, and does not run eval macros", () => {
+    const html = render(
+      tw,
+      "#+MACRO: twice {{{twice}}}{{{twice}}}\n#+MACRO: grow {{{grow($1$1$1$1$1$1$1$1)}}}\n#+MACRO: e (eval (+ 1 2))\n{{{twice}}} {{{grow(x)}}} {{{e}}}",
+    );
+    expect(html).toContain("{{{twice}}}");
+    expect(html.length).toBeLessThan(100000);
+    expect(html).toContain("e: (eval …) not supported");
+  });
+
+  it("fills heading cookies from child states, else from the section's top-level boxes", () => {
+    const html = render(
+      tw,
+      [
+        "* Parts [%] [0/0]",
+        "** DONE a",
+        "** TODO b",
+        "** notes",
+        "* Boxes [/]",
+        "- [X] one",
+        "  - [ ] nested",
+        "- [-] half",
+        "- [ ] two",
+        "* Empty [/] [%]",
+        "* Part [1/2] of the story",
+      ].join("\n"),
+    );
+    expect(html).toContain("Parts [50%] [1/2]");
+    expect(html).toContain("Boxes [1/3]");
+    expect(html).toContain("Empty [0/0] [0%]");
+    expect(html).toContain("Part [1/2] of the story");
+  });
 });

@@ -8,6 +8,10 @@ import { getSettings, parse } from "orga";
 import type { CiteItem } from "../../bridge";
 import type { TwRequire } from "../lib/tw-widget";
 import { parseCitationGroup } from "../tiddly-cite/citations";
+import type { Progress } from "./cookies";
+import { isEvalMacro } from "./macro-library";
+import { MAX_MACRO_DEPTH, substituteMacroArgs } from "./macros-core";
+import { fileMacros, fillCookies, isDoneState, type OrgNode, sectionProgress } from "./org-keywords";
 import { TODO_KEYWORDS_CONFIG } from "./todo-actions";
 
 declare const require: TwRequire;
@@ -17,13 +21,6 @@ declare const $tw: {
     registerFileType(type: string, encoding: string, ext: string): void;
   };
 };
-
-interface OrgNode {
-  type: string;
-  children?: OrgNode[];
-  position?: { start: { offset: number }; end: { offset: number } };
-  [key: string]: unknown;
-}
 
 type TwNode = Record<string, unknown>;
 type Attrs = Record<string, string | undefined>;
@@ -52,7 +49,6 @@ const hasWidget = (name: string): boolean => {
   return !!classes && name in classes;
 };
 
-const DONE_KEYWORDS = new Set(["DONE", "CANCELLED", "CANCELED"]);
 const INLINE_SPECIALS = /\[cite(?:\/[\w/-]*)?:([^\]]*)\]|\{\{\{([A-Za-z][\w-]*)(?:\(([\s\S]*?)\))?\}\}\}/g;
 const STYLE_TAGS: Record<string, string> = {
   bold: "strong",
@@ -124,15 +120,26 @@ type Wiki = {
   getTiddlerText(title: string): string | undefined;
 };
 
+/** The file's own macros, and how far expanding them has gone. */
+type FileMacros = { defs: Map<string, string>; depth: number; calls: number };
+// A macro can call itself, twice over or with ever longer arguments: these end it.
+const MAX_MACRO_CALLS = 1000;
+const MAX_EXPANSION = 10_000;
+
 /** Plain text, with `[cite:…]` and `{{{macro(…)}}}` turned into widgets where they exist. */
-const textWithSpecials = (value: string): TwNode[] => {
+const textWithSpecials = (value: string, expand: (name: string, args: string[]) => TwNode[] | undefined): TwNode[] => {
   const out: TwNode[] = [];
   let last = 0;
   for (const match of value.matchAll(INLINE_SPECIALS)) {
     const index = match.index ?? 0;
     if (index > last) out.push(...linkify(value.slice(last, index)));
     last = index + match[0].length;
-    if (match[1] !== undefined) out.push(citation(match[0], parseCitationGroup(match[1])));
+    if (match[1] !== undefined) {
+      out.push(citation(match[0], parseCitationGroup(match[1])));
+      continue;
+    }
+    const expanded = expand(match[2], macroArgs(match[3]));
+    if (expanded) out.push(...expanded);
     else if (hasWidget("org-macro"))
       out.push({
         type: "org-macro",
@@ -162,7 +169,35 @@ class Converter {
   constructor(
     private source: string,
     private wiki?: Wiki,
+    private macros: FileMacros = { defs: new Map(), depth: 0, calls: 0 },
   ) {}
+
+  /** A macro the file defines, its text read as Org; undefined leaves the call to `org-macro`. */
+  expand(name: string, args: string[]): TwNode[] | undefined {
+    const body = this.macros.defs.get(name);
+    if (body === undefined) return undefined;
+    if (isEvalMacro(body))
+      return [el("span", [text(`${name}: (eval …) not supported`)], { class: "tiddly-org-macro-unsupported" })];
+    const value = substituteMacroArgs(body, args).replace(/\n/g, " ");
+    const { depth, calls } = this.macros;
+    if (depth >= MAX_MACRO_DEPTH || calls >= MAX_MACRO_CALLS || value.length > MAX_EXPANSION)
+      return [text(`{{{${name}}}}`)];
+    this.macros.calls++;
+    this.macros.depth++;
+    const out = this.line(value);
+    this.macros.depth--;
+    return out;
+  }
+
+  /** One line with its inline markup, whatever it starts with. */
+  line(value: string): TwNode[] {
+    if (!value) return [];
+    // "x " makes orga read the line as text.
+    const source = `x ${value}`;
+    const [first, ...others] = (parse(source).children as OrgNode[])[0].children ?? [];
+    const inlines = first ? [{ ...first, value: (first.value as string).slice(2) }, ...others] : [];
+    return new Converter(source, this.wiki, this.macros).inlines(inlines);
+  }
 
   raw(node: OrgNode): string {
     const pos = node.position;
@@ -182,7 +217,7 @@ class Converter {
       case "text": {
         const tag = STYLE_TAGS[node.style as string];
         const value = node.value as string;
-        if (!tag) return textWithSpecials(value);
+        if (!tag) return textWithSpecials(value, (name, args) => this.expand(name, args));
         return [el(tag, tag === "code" ? [text(value)] : linkify(value))];
       }
       case "newline":
@@ -299,8 +334,10 @@ class Converter {
       case "keyword":
       case "emptyLine":
         return [];
-      case "section":
-        return this.blocks(node.children);
+      case "section": {
+        const progress = sectionProgress(node, (box) => this.raw(box));
+        return this.blocks(node.children?.map((child) => (child.type === "headline" ? { ...child, progress } : child)));
+      }
       case "headline":
         return [this.headline(node)];
       case "paragraph":
@@ -347,7 +384,7 @@ class Converter {
       if (child.type === "stars") continue;
       if (child.type === "todo") {
         const keyword = child.keyword as string;
-        const done = DONE_KEYWORDS.has(keyword) || child.actionable === false;
+        const done = isDoneState(child);
         children.push(
           el("span", [text(keyword)], {
             class: `tiddly-org-chip tiddly-org-todo${done ? " tiddly-org-done" : ""}`,
@@ -371,6 +408,9 @@ class Converter {
             { class: "tiddly-org-tags" },
           ),
         );
+      } else if (child.type === "text" && !STYLE_TAGS[child.style as string]) {
+        const value = fillCookies(child.value as string, node.progress as Progress);
+        children.push(...this.inline({ ...child, value }));
       } else children.push(...this.inline(child));
     }
     return el(`h${level}`, [...children, ...tags], {
@@ -470,7 +510,7 @@ class Converter {
   }
 
   nested(source: string): TwNode[] {
-    return new Converter(source, this.wiki).blocks(parse(source).children as OrgNode[]);
+    return new Converter(source, this.wiki, this.macros).blocks(parse(source).children as OrgNode[]);
   }
 
   /** Lines and their indent as written, each with its inline markup. */
@@ -479,11 +519,7 @@ class Converter {
     const margin = Math.min(...lines.filter((line) => line.trim()).map((line) => line.search(/\S/)));
     const children = lines.flatMap((line, index) => {
       const [, indent, rest] = /^(\s*)(.*)$/.exec(line.slice(margin)) as RegExpExecArray;
-      // "x " makes orga read the line as text, whatever it starts with.
-      const source = `x ${rest}`;
-      const [first, ...others] = rest ? ((parse(source).children as OrgNode[])[0].children ?? []) : [];
-      const inlines = first ? [{ ...first, value: (first.value as string).slice(2) }, ...others] : [];
-      return [text(`${index ? "\n" : ""}${indent}`), ...new Converter(source, this.wiki).inlines(inlines)];
+      return [text(`${index ? "\n" : ""}${indent}`), ...this.line(rest)];
     });
     return el("p", children, { class: "tiddly-org-verse" });
   }
@@ -510,7 +546,8 @@ function OrgParser(
     const file = FILE_DRAWER.exec(lf);
     const rest = lf.slice(file?.[0].length ?? 0);
     const document = parse(rest, { settings }) as unknown as OrgNode;
-    body = new Converter(rest, options?.wiki).blocks(document.children);
+    const macros = { defs: fileMacros(document), depth: 0, calls: 0 };
+    body = new Converter(rest, options?.wiki, macros).blocks(document.children);
     if (file) body.unshift(drawer("PROPERTIES", file[1]));
   } catch {
     // orga 5.0.0 throws on some input, such as a heading holding only a keyword ("* TODO").

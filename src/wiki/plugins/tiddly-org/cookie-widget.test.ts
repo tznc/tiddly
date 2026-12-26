@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { createRequire } from "node:module";
 import path from "node:path";
+import { readFileSync } from "node:fs";
 import { buildSync } from "esbuild";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -45,8 +46,13 @@ describe("org-cookie widget and [/] [%] rule", () => {
     tw.preloadTiddlers = [
       moduleTiddler("index.ts", "$:/plugins/tiddly-org/org.js", "widget"),
       moduleTiddler("cookie-rule.ts", "$:/plugins/tiddly-org/cookie-rule.js", "wikirule"),
+      ...["renderWikiText", "renderWikiTextPragma"].map((name) => {
+        const file = path.join(__dirname, `../../template/tiddlers/$__config_markdown_${name}.tid`);
+        const [header, text] = readFileSync(file, "utf8").split(/\n\n/, 2);
+        return { title: header.replace(/^title: /, "").trim(), text: text.trim() };
+      }),
     ];
-    tw.boot.argv = ["--version"];
+    tw.boot.argv = ["+plugins/tiddlywiki/markdown", "--version"];
     await new Promise<void>((resolve) => tw.boot.boot(resolve));
     for (const fields of [
       {
@@ -80,6 +86,14 @@ describe("org-cookie widget and [/] [%] rule", () => {
     expect(html("Done so far: [/] or [%]", "Groceries")).toBe(
       '<p>Done so far: <span class="tiddly-org-cookie">[2/5]</span> or <span class="tiddly-org-cookie">[40%]</span></p>',
     );
+  });
+
+  it("fills cookies in Markdown notes, but not inside code", () => {
+    const out = tw.wiki.renderText("text/html", "text/x-markdown", "Done: [/] `[%]`", {
+      variables: { currentTiddler: "Groceries" },
+    });
+    expect(out).toContain('Done: <span class="tiddly-org-cookie">[2/5]</span>');
+    expect(out).toContain(">[%]</code>");
   });
 
   it("leaves other bracketed text and links alone", () => {
