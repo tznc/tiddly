@@ -9,6 +9,7 @@ import {
   parseLayout,
   readCanvasLinks,
 } from "./canvas-core";
+import { followRename } from "../lib/follow-rename";
 import { CanvasPane } from "./canvas-pane";
 import { followCanvasRename } from "./canvas-wiki";
 import { dropOn, FakeTiddler, installFakeWiki } from "./test-wiki";
@@ -307,5 +308,30 @@ describe("CanvasPane", () => {
     followCanvasRename("B", "C");
     expect(store.get("A")?.fields.text).toBe(block("[[C]] saved"));
     expect(store.get("Draft of 'A'")?.fields.text).toBe(block(`typed, <$link to="C">labelled</$link>`));
+  });
+
+  it("moves a renamed note's card on a canvas in Trash, and leaves an unreadable store as it is", () => {
+    const store = installFakeWiki();
+    const item = (tags: string, text: string) => ({ fields: { tags, text }, trashedAt: "2026-01-01" });
+    const items = {
+      Map: item(CANVAS_TAG, '{"Old":"1,2"}'),
+      Damaged: item(CANVAS_TAG, '{"Old":"1,2",}'),
+      Data: item("", '{"Old":"1,2"}'),
+    };
+    store.set(
+      "$:/TiddlyTrash",
+      new FakeTiddler({ title: "$:/TiddlyTrash", text: JSON.stringify({ version: 1, items }) }),
+    );
+    followRename("Old", "New");
+    const after = JSON.parse(String(store.get("$:/TiddlyTrash")?.fields.text)).items;
+    expect(parseLayout(after.Map.fields.text)).toEqual({ New: { x: 1, y: 2 } });
+    expect(after.Damaged).toEqual(items.Damaged);
+    expect(after.Data).toEqual(items.Data);
+
+    for (const text of ["not json", '{"version":2,"items":{}}']) {
+      store.set("$:/TiddlyTrash", new FakeTiddler({ title: "$:/TiddlyTrash", text }));
+      followRename("Old", "New");
+      expect(store.get("$:/TiddlyTrash")?.fields.text).toBe(text);
+    }
   });
 });
