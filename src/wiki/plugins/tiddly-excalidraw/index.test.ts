@@ -23,12 +23,14 @@ const renderWithStandInWiki = (text: string) => {
   vi.stubGlobal("MutationObserver", window.MutationObserver);
   vi.stubGlobal("HTMLButtonElement", window.HTMLButtonElement);
   const tiddlers = new Map([["D", { fields: { title: "D", type: EXCALIDRAW_TYPE, text } }]]);
+  let notify = (_changes: object) => {};
   const wiki = {
     getTiddler: (title: string) => tiddlers.get(title),
     getTiddlerText: (title: string, fallback: string) => tiddlers.get(title)?.fields.text ?? fallback,
     addTiddler: vi.fn(),
-    addEventListener: () => {},
+    addEventListener: (_type: string, listener: typeof notify) => (notify = listener),
     removeEventListener: () => {},
+    getCreationFields: () => ({}),
     getModificationFields: () => ({}),
   };
   const lib = { mountEditor: vi.fn(() => vi.fn()), renderSvg: vi.fn(() => new Promise(() => {})) };
@@ -48,7 +50,7 @@ const renderWithStandInWiki = (text: string) => {
   const root = window.document.getElementById("root");
   new exports.excalidraw().render(root, null);
   const click = (selector: string) => window.document.querySelector(selector)?.click();
-  return { window, document: window.document, wiki, lib, notifier, click };
+  return { window, document: window.document, wiki, lib, notifier, click, tiddlers, notify: () => notify({ D: {} }) };
 };
 
 describe("drawing widget with a broken file", () => {
@@ -78,10 +80,22 @@ describe("drawing widget with a broken file", () => {
     expect(wiki.addTiddler).not.toHaveBeenCalled();
   });
 
-  it("closes a failed editor, removes its layer and says so", () => {
-    const { document, click, lib, notifier } = renderWithStandInWiki(damaged);
+  it("writes the first edit", () => {
+    const { click, lib, wiki } = renderWithStandInWiki(damaged);
     click(".tiddly-excalidraw-edit");
     const [, props] = lib.mountEditor.mock.calls[0] as never as [unknown, Record<string, (arg?: unknown) => void>];
+    props.onChange({ elements: [rect], appState: {}, files: {} });
+    props.onChange({ elements: [], appState: {}, files: {} });
+    props.onClose();
+    expect(wiki.addTiddler).toHaveBeenCalledOnce();
+  });
+
+  it("closes a failed editor, removes its layer and says so", () => {
+    const { document, click, lib, notifier, tiddlers, notify } = renderWithStandInWiki(damaged);
+    click(".tiddly-excalidraw-edit");
+    tiddlers.set("D", { fields: { title: "D", type: EXCALIDRAW_TYPE, text: "" } });
+    notify();
+    const [, props] = lib.mountEditor.mock.calls[1] as never as [unknown, Record<string, (arg?: unknown) => void>];
     vi.spyOn(console, "error").mockImplementationOnce(() => {});
     props.onError(new Error("boom"));
     vi.runAllTimers();

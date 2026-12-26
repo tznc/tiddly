@@ -4,7 +4,6 @@ import {
   emptyScene,
   linkToTitle,
   newDrawingTitle,
-  onlyAfterEdit,
   readScene,
   parseLibrary,
   resolveSource,
@@ -141,6 +140,11 @@ describe("resolveSource", () => {
     expect(resolveSource("v1", "v2", first.follows)).toEqual({ text: "v2", follows: true });
   });
 
+  it("follows a deleted drawing again when it comes back", () => {
+    const gone = resolveSource("old", null, true);
+    expect(resolveSource("old", "new", gone.follows)).toEqual({ text: "new", follows: true });
+  });
+
   it("shows the given text, read-only, when the current tiddler is not that drawing", () => {
     expect(resolveSource("other", null, undefined)).toEqual({ text: "other", follows: false });
     expect(resolveSource("other", "host drawing", undefined)).toEqual({ text: "other", follows: false });
@@ -168,7 +172,31 @@ describe("searchableText", () => {
   });
 });
 
+describe("serializeScene over a stored drawing", () => {
+  const stored = JSON.stringify({
+    elements: [
+      { id: "u", type: "hexagon" },
+      { id: "r", type: "rectangle" },
+    ],
+    appState: { gridStep: 10, viewBackgroundColor: "#000000" },
+    other: "kept",
+  });
+
+  it("keeps unknown keys and element types, and not the elements the user removed", () => {
+    const scene = { elements: [], appState: { viewBackgroundColor: "#ffffff" }, files: {} };
+    expect(JSON.parse(serializeScene(scene, stored))).toMatchObject({
+      other: "kept",
+      appState: { gridStep: 10, viewBackgroundColor: "#ffffff" },
+      elements: [{ id: "u", type: "hexagon" }],
+    });
+  });
+});
+
 describe("broken files and files made elsewhere", () => {
+  it("refuses to write over a file that cannot be read", () => {
+    expect(() => serializeScene(emptyScene(), "<<<<<<< HEAD\n{}")).toThrow("cannot be read");
+  });
+
   const good = rect("a");
   const full = JSON.stringify({ elements: [good] });
   const bad = [
@@ -214,17 +242,5 @@ describe("broken files and files made elsewhere", () => {
     const stored = JSON.stringify({ libraryItems: [item, ...broken] });
     expect(parseLibrary(stored)).toEqual([item]);
     expect(JSON.parse(serializeLibrary([item], stored)).libraryItems).toEqual([item, ...broken]);
-  });
-
-  it("passes on no change until the first edit, then every change, an undo too", () => {
-    const seen: string[] = [];
-    const change = onlyAfterEdit((scene) => seen.push(scene.elements.map((el) => el.id).join()));
-    const loaded = { elements: [good], appState: {}, files: {} };
-    change(loaded);
-    change({ ...loaded, appState: { scrollX: 4 } });
-    expect(seen).toEqual([]);
-    change({ ...loaded, elements: [good, rect("b")] });
-    change(loaded);
-    expect(seen).toEqual(["a,b", "a"]);
   });
 });
