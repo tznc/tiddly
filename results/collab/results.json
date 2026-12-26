@@ -1260,19 +1260,19 @@
   {
    "branch": "claude/collab-calendar-edit-merge",
    "pr": "https://github.com/tznc/tiddly/pull/894",
-   "state": "reviewed: pass; draft",
+   "state": "merged",
    "gallery": "https://claude.ai/artifact/6947LyMLoZNknFjeyS3a89"
   },
   {
    "branch": "claude/collab-viewer-pull",
    "pr": "https://github.com/tznc/tiddly/pull/895",
-   "state": "reviewed: pass; draft",
+   "state": "merged",
    "gallery": "https://claude.ai/artifact/75gMeiEAKTwpLoCZvPYiq5"
   },
   {
    "branch": "claude/collab-verify-shown-number",
    "pr": "https://github.com/tznc/tiddly/pull/896",
-   "state": "reviewed: pass; draft",
+   "state": "merged",
    "gallery": "https://claude.ai/artifact/8R22BdjidoGoyjMwRRJwBZ"
   },
   {
