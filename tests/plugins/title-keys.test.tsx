@@ -143,7 +143,7 @@ describe("title and body keys", () => {
     const body = await openNote("Shopping", { text: "milk" });
     cursorAfter(body, "milk");
     await user.keyboard("{Alt>}{F10}{/Alt}");
-    expect(doc.activeElement?.getAttribute("aria-label")).toBe("Undo");
+    expect(doc.activeElement?.getAttribute("aria-label")).toBe("Text style: Normal text");
 
     cursorAfter(body, "milk");
     await user.keyboard("{Shift>}{Tab}{/Shift}{Shift>}{Tab}{/Shift}");
