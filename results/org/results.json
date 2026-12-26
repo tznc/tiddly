@@ -1660,6 +1660,13 @@
    "findings": [
     "Existing .org files cannot be imported"
    ]
+  },
+  {
+   "branch": "claude/org-unsaved-source",
+   "pullRequest": 975,
+   "findings": [
+    "Text typed in 'Edit Org source' is lost on reload or leaving, with no warning"
+   ]
   }
  ],
  "pullRequests": [
@@ -1672,6 +1679,7 @@
   920,
   921,
   966,
-  967
+  967,
+  975
  ]
 }

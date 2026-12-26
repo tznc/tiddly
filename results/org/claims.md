@@ -23,6 +23,7 @@ Left alone: the two date box items (editor-27, design-a session; please also tak
 - #914 (merged) > #915 > #916: `.org` saving, drawers, creation date
 - #919 > #920 > #921: tasks of `.org` files in the Agenda, Today tile and Board
 - #917: date values (merged). #918: source editor keys (merged).
+- #975: a question before unsaved Org source is dropped.
 - #966: repeats in the Agenda. #967: import of dropped `.org` files.
 - `claude/org-tag-during-save`: a tag lost when the text changes during a save, being fixed.
 - `claude/org-run-typing` will be rebuilt on `main`, now that #874 is merged.
