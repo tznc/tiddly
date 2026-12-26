@@ -18,7 +18,6 @@ function Note() {
 
 async function slashOutline(): Promise<void> {
   render(<Note />);
-  // The slash menu opens in an editor that has the focus.
   editor.view.focus();
   const outline = WIKITEXT_SLASH_ITEMS.find((item) => item.id === "outlineBlock")!;
   outline.run(editor, { from: 1, to: 1 });
