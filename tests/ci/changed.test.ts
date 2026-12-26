@@ -24,8 +24,26 @@ const scratchRepo = () => {
   return { root, base: commitFiles(root, ["README.md"]) };
 };
 
+const mergedPr = (prFiles: string[], mainFiles: string[]) => {
+  const { root, base } = scratchRepo();
+  const main = git(root, "branch", "--show-current");
+  git(root, "checkout", "-qb", "pr");
+  commitFiles(root, prFiles);
+  git(root, "checkout", "-q", main);
+  commitFiles(root, mainFiles);
+  git(root, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-ff", "pr");
+  return { root, base, head: git(root, "rev-parse", "HEAD") };
+};
+
+const changedOn = (event: string, root: string, base: string, head: string, ...pathspecs: string[]) =>
+  spawnSync("bash", [SCRIPT, base, head, ...pathspecs], {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...process.env, GITHUB_EVENT_NAME: event },
+  });
+
 const changed = (root: string, base: string, head: string, ...pathspecs: string[]) =>
-  spawnSync("bash", [SCRIPT, base, head, ...pathspecs], { cwd: root, encoding: "utf8" });
+  changedOn("pull_request", root, base, head, ...pathspecs);
 
 describe("changed.sh", () => {
   it("prints true when a changed file matches a pathspec", () => {
@@ -45,6 +63,21 @@ describe("changed.sh", () => {
     const head = commitFiles(root, ["web/a.ts", "docs/b.md"]);
     const result = changed(root, base, head, ":(glob)**", ":(exclude,glob)web/**", ":(exclude,glob)**/*.md");
     expect(result.stdout.trim()).toBe("false");
+  });
+
+  it("ignores what main changed after the PR's base", () => {
+    const { root, base, head } = mergedPr(["web/a.ts"], ["src/a.ts"]);
+    expect(changed(root, base, head, ":(glob)src/**").stdout.trim()).toBe("false");
+  });
+
+  it("sees what the PR changed when main has moved", () => {
+    const { root, base, head } = mergedPr(["src/a.ts"], ["web/a.ts"]);
+    expect(changed(root, base, head, ":(glob)src/**").stdout.trim()).toBe("true");
+  });
+
+  it("keeps the given base on other events", () => {
+    const { root, base, head } = mergedPr(["web/a.ts"], ["src/a.ts"]);
+    expect(changedOn("push", root, base, head, ":(glob)src/**").stdout.trim()).toBe("true");
   });
 
   it("fails when base is missing", () => {
