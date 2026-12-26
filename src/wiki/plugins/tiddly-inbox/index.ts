@@ -410,6 +410,31 @@ SnoozeInboxWidget.prototype.invokeAction = function (this: WidgetInstance & Snoo
   return true;
 };
 
+/** Outlives the widget, so the Inbox comes back where you left it. Another wiki loads in a new iframe. */
+const place: { tab: "inbox" | "snoozed"; expanded: Set<string>; opened?: { title: string; index: number } } = {
+  tab: "inbox",
+  expanded: new Set(),
+};
+
+/** Scrolls to the line that a note was opened from, or to the line now at its position. */
+function scrollToOpened(container: HTMLElement): void {
+  const opened = place.opened;
+  if (!opened) return;
+  place.opened = undefined;
+  // Expanded notes draw after this, so the line stays centred while the list grows, until you act.
+  const observer = new ResizeObserver(() => {
+    const items = Array.from(container.querySelectorAll("li"));
+    const item = items.find((li) => li.dataset.tiddlyTitle === opened.title) ?? items[opened.index] ?? items.at(-1);
+    item?.scrollIntoView({ block: "center" });
+  });
+  observer.observe(container);
+  const stop = () => observer.disconnect();
+  setTimeout(stop, 2000);
+  for (const type of ["wheel", "pointerdown", "keydown"]) {
+    window.addEventListener(type, stop, { capture: true, once: true });
+  }
+}
+
 function renderNote(manager: InboxManager, title: string, body: HTMLElement): void {
   const content = document.createElement("div");
   body.appendChild(content);
@@ -446,7 +471,11 @@ function renderNoteFoot(manager: InboxManager, title: string, body: HTMLElement)
   open.className = "tiddly-inbox-open";
   open.textContent = "Open note";
   open.dataset.inboxKey = "Open note";
-  open.onclick = () => manager.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+  open.onclick = () => {
+    const item = open.closest("li")!;
+    place.opened = { title, index: Array.from(item.parentElement!.children).indexOf(item) };
+    manager.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+  };
   foot.appendChild(open);
   body.querySelector(":scope > .tiddly-inbox-foot")?.remove();
   body.appendChild(foot);
@@ -477,8 +506,6 @@ function keepActionsWhilePicking(manager: InboxManager, container: HTMLElement, 
 }
 
 interface InboxManager extends WidgetInstance {
-  inboxTab: "inbox" | "snoozed";
-  expanded: Set<string>;
   /** The drawn body of each expanded note. It stays in the page while the list changes around it. */
   notes: Map<string, WidgetInstance>;
   noteCount: number;
@@ -487,8 +514,6 @@ interface InboxManager extends WidgetInstance {
   renderList(container: HTMLElement): void;
 }
 function InboxManagerWidget(this: InboxManager, parseTreeNode: unknown, options: unknown) {
-  this.inboxTab = "inbox";
-  this.expanded = new Set();
   this.notes = new Map();
   this.noteCount = 0;
   this.initialise(parseTreeNode, options);
@@ -504,6 +529,7 @@ InboxManagerWidget.prototype.render = function (this: InboxManager, parent, next
   parent.insertBefore(container, nextSibling);
   this.domNodes.push(container);
   this.renderList(container);
+  scrollToOpened(container);
 };
 
 InboxManagerWidget.prototype.execute = function () {};
@@ -529,7 +555,7 @@ InboxManagerWidget.prototype.rerender = function (this: InboxManager, container:
 InboxManagerWidget.prototype.renderList = function (this: InboxManager, container: HTMLElement) {
   const wiki = this.wiki;
   const storyTitle = "$:/StoryList";
-  const tab = this.inboxTab ?? "inbox";
+  const tab = place.tab;
   const inboxTitles = listInboxTitles(wiki);
   const snoozedTitles = listSnoozedTitles(wiki);
   const titles = [...new Set(tab === "inbox" ? inboxTitles : snoozedTitles)];
@@ -539,7 +565,7 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
   const kept = new Map<string, HTMLElement>();
   for (const item of Array.from(oldList?.children ?? []) as HTMLElement[]) {
     const title = item.dataset.tiddlyTitle!;
-    if (this.expanded.has(title) && this.notes.has(title) && titles.includes(title)) kept.set(title, item);
+    if (place.expanded.has(title) && this.notes.has(title) && titles.includes(title)) kept.set(title, item);
     else item.remove();
   }
   for (const [title, view] of this.notes) {
@@ -568,7 +594,7 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     btn.style.cssText = "border:0;cursor:pointer;font-family:inherit;" + (tab === id ? "" : "background:transparent;");
     btn.dataset.inboxKey = `tab-${id}`;
     btn.onclick = () => {
-      this.inboxTab = id;
+      place.tab = id;
       rerender();
     };
     return btn;
@@ -642,13 +668,13 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
       body.hidden = !open;
     };
     toggle.onclick = () => {
-      const open = !this.expanded.has(title);
+      const open = !place.expanded.has(title);
       show(open);
       if (open) {
-        this.expanded.add(title);
+        place.expanded.add(title);
         renderNote(this, title, body);
       } else {
-        this.expanded.delete(title);
+        place.expanded.delete(title);
         rerender();
       }
     };
@@ -689,8 +715,8 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     }
     if (item === cursor) cursor = item.nextElementSibling;
     else list.insertBefore(item, cursor);
-    show(this.expanded.has(title));
-    if (!old && this.expanded.has(title)) renderNote(this, title, body);
+    show(place.expanded.has(title));
+    if (!old && place.expanded.has(title)) renderNote(this, title, body);
   });
 };
 

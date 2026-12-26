@@ -309,4 +309,65 @@ describe("inbox integration", () => {
       }
     }
   });
+
+  it("comes back to the tab, the expanded note and the line you opened a note from", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeWin, iframeDoc, iframeQueries, user } = await wiki.open();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    const until = new Date(Date.now() + 86_400_000).toISOString();
+    for (const title of ["Later A", "Later B", "Later C"]) {
+      $tw.wiki.addTiddler(new $tw.Tiddler({ title, text: "note", tag: "inbox", "inbox-snooze-until": until }));
+    }
+    const scrolled: string[] = [];
+    (iframeWin as unknown as typeof globalThis).HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      if (this.dataset.tiddlyPart === "inbox:item") scrolled.push(this.dataset.tiddlyTitle!);
+    };
+    let grow = () => {};
+    Object.assign(iframeWin, {
+      ResizeObserver: class {
+        constructor(private readonly onResize: () => void) {}
+        observe(target: Element) {
+          if (!target.matches(".tiddly-inbox-manager")) return;
+          this.inbox = true;
+          grow = this.onResize;
+          setTimeout(() => grow());
+        }
+        unobserve() {}
+        disconnect() {
+          if (this.inbox) grow = () => {};
+        }
+        private inbox = false;
+      },
+    });
+    const openInbox = async () => user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
+    const openNote = async (title: string) => {
+      const item = within(iframeDoc.querySelector<HTMLElement>(`li[data-tiddly-title="${title}"]`)!);
+      await user.click(item.getByRole("button", { name: "Open note" }));
+      await waitFor(() => expect(openTitles(iframeDoc)).toEqual([title]));
+    };
+
+    await openInbox();
+    await user.click(await iframeQueries.findByRole("tab", { name: "Snoozed" }));
+    await user.click(await iframeQueries.findByRole("button", { name: /^Later B/ }));
+    await openNote("Later B");
+    expect(scrolled).toEqual([]);
+
+    await openInbox();
+    await waitFor(() => expect(scrolled).toEqual(["Later B"]));
+    expect(iframeQueries.getByRole("tab", { name: "Snoozed" }).getAttribute("aria-selected")).toBe("true");
+    const toggle = iframeQueries.getByRole("button", { name: /^Later B/ });
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+
+    grow();
+    expect(scrolled).toEqual(["Later B", "Later B"]);
+    await user.click(iframeQueries.getByText("3 snoozed items"));
+    grow();
+    expect(scrolled).toHaveLength(2);
+
+    await openNote("Later B");
+    $tw.wiki.deleteTiddler("Later B");
+    await openInbox();
+    await waitFor(() => expect(scrolled).toEqual(["Later B", "Later B", "Later C"]));
+  });
 });
