@@ -15,6 +15,7 @@ import type { TwWidget, TwWidgetClass } from "../lib/tw-widget";
 import { browserDownload, type ExportDrawingOptions, exportDrawing } from "./drawing-export";
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { createDrawingSession } from "./drawing-session";
+import { takeKeyboard } from "./editor-keys";
 import type * as EditorLib from "./editor-lib";
 import {
   EXCALIDRAW_TYPE,
@@ -73,6 +74,8 @@ const nativeSave = (doc: Document): SaveDrawingExport | undefined => {
 };
 
 let closeOpenEditor: (() => void) | null = null;
+/** The note whose drawing was last pressed: the focus goes back to it. */
+let openedFrom: HTMLElement | null = null;
 
 const openEditor = (doc: Document, title: string): void => {
   closeOpenEditor?.();
@@ -81,6 +84,8 @@ const openEditor = (doc: Document, title: string): void => {
   const overlay = doc.createElement("div");
   overlay.className = "tiddly-excalidraw-overlay";
   doc.body.appendChild(overlay);
+  // Before the editor's code loads, which takes a moment.
+  const giveBackKeyboard = takeKeyboard(overlay, openedFrom);
   const session = createDrawingSession({
     read: () => $tw.wiki.getTiddlerText(title, ""),
     write: (text) => writeText(title, text),
@@ -92,6 +97,7 @@ const openEditor = (doc: Document, title: string): void => {
     session.flush();
     unmount();
     overlay.remove();
+    giveBackKeyboard();
     closeOpenEditor = null;
   };
   const unmount = loadLib().mountEditor(overlay, {
@@ -177,7 +183,10 @@ class ExcalidrawWidget extends BaseWidget {
     const doc = parent.ownerDocument;
     const container = doc.createElement("div");
     container.className = "tiddly-excalidraw";
-    container.addEventListener("click", (event) => this.onClick(event));
+    container.addEventListener("click", (event) => {
+      openedFrom = container.closest<HTMLElement>(".tc-tiddler-frame");
+      this.onClick(event);
+    });
     parent.insertBefore(container, nextSibling);
     this.domNodes.push(container);
     this.container = container;

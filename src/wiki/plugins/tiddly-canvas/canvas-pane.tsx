@@ -25,7 +25,14 @@ import {
 declare const $tw: { wiki: { getTiddlerText(title: string, defaultText?: string): string } };
 
 /** The canvas pane shown beside the story river while a canvas is open. */
-export const CanvasPane = ({ onOpen }: { onOpen?: (title: string) => void }): ReactElement => {
+export const CanvasPane = ({
+  onOpen,
+  onEdit,
+}: {
+  onOpen?: (title: string) => void;
+  /** Called to edit a canvas note's data, when the pane cannot read it. */
+  onEdit?: (title: string) => void;
+}): ReactElement => {
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const act = (action: () => void) => () => {
     action();
@@ -34,7 +41,8 @@ export const CanvasPane = ({ onOpen }: { onOpen?: (title: string) => void }): Re
   const open = readOpenCanvas();
   const place = (title: string, point: { x: number; y: number }) =>
     updateLayout(open, (layout) => placeNode(layout, title, point));
-  const cardCount = Object.keys(parseLayout($tw.wiki.getTiddlerText(open, "{}"))).length;
+  const layout = parseLayout($tw.wiki.getTiddlerText(open, "{}"));
+  const cardCount = layout && Object.keys(layout).length;
 
   return (
     <section aria-label="Canvas" className="flex h-full flex-col border-r border-border bg-background">
@@ -54,7 +62,7 @@ export const CanvasPane = ({ onOpen }: { onOpen?: (title: string) => void }): Re
             </NativeSelectOption>
           ))}
         </NativeSelect>
-        <span className="text-xs text-muted-foreground">{cardCount} cards</span>
+        {layout && <span className="text-xs text-muted-foreground">{cardCount} cards</span>}
         <div className="flex-1" />
         <Button onClick={act(() => openCanvas(createCanvas()))}>New canvas</Button>
         <Button variant="ghost" size="icon" aria-label="Close canvas" onClick={act(() => openCanvas(""))}>
@@ -62,7 +70,13 @@ export const CanvasPane = ({ onOpen }: { onOpen?: (title: string) => void }): Re
         </Button>
       </header>
       <div className="relative min-h-0 flex-1 overflow-hidden">
-        {open && (
+        {!layout && (
+          <div role="alert" className="flex flex-col items-center gap-3 p-6 text-center text-sm">
+            <p>This canvas could not be read. Its data is unchanged.</p>
+            <Button onClick={() => onEdit?.(open)}>Edit note</Button>
+          </div>
+        )}
+        {open && layout && (
           <CanvasSurface
             key={open}
             canvas={open}
