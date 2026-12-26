@@ -1,4 +1,4 @@
-import { type ReactElement, useEffect, useMemo, useState } from "react";
+import { type ReactElement, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 import { Badge } from "../components/ui/badge";
@@ -98,6 +98,16 @@ export function AgendaPage({ navigate }: { navigate: (title: string) => void }):
   const today = toFloating(new Date()).slice(0, 10);
   const [span, setSpan] = useState<Span>("week");
   const [anchor, setAnchor] = useState(today);
+  const [jumps, setJumps] = useState(0);
+  const todayRef = useRef<HTMLElement>(null);
+
+  // On open, move only if today does not fit in the window. "Today" always moves to it.
+  useEffect(() => {
+    const section = todayRef.current;
+    if (section && (jumps || section.getBoundingClientRect().bottom > window.innerHeight)) {
+      section.scrollIntoView({ block: "start" });
+    }
+  }, [jumps]);
 
   const days = useMemo(() => {
     const seq = loadTodoSequence($tw.wiki);
@@ -135,7 +145,13 @@ export function AgendaPage({ navigate }: { navigate: (title: string) => void }):
           >
             <ChevronLeft aria-hidden />
           </Button>
-          <Button variant="ghost" onClick={() => setAnchor(today)}>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setAnchor(today);
+              setJumps((n) => n + 1);
+            }}
+          >
             Today
           </Button>
           <Button variant="ghost" size="icon" aria-label="Next" onClick={() => setAnchor(shiftDate(anchor, step, "d"))}>
@@ -149,7 +165,11 @@ export function AgendaPage({ navigate }: { navigate: (title: string) => void }):
         </p>
       )}
       {days.map((day) => (
-        <section key={day.date} className={cn(day.entries.length === 0 && span === "week" && "opacity-60")}>
+        <section
+          key={day.date}
+          ref={day.date === today ? todayRef : undefined}
+          className={cn("scroll-mt-4", day.entries.length === 0 && span === "week" && "opacity-60")}
+        >
           <h3 className={cn("text-sm font-semibold", day.date === today && "text-primary")}>
             {dayHeading(day.date, today)}
           </h3>
