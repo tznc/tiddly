@@ -29,6 +29,7 @@ import { createOrgShortcutExtension, ORG_SLASH_IDS, orgSlashItems } from "./org-
 import { createDrawingTiddler, type DrawingTw, drawingEmbedContent, hideDrawingWhenUnavailable } from "./drawing";
 import { askFor, InsertDialog } from "./insert-dialog";
 import { EmbedBlock } from "./markdown-embed";
+import { LosslessMarkdown, withoutCode, withoutLiteralBraces } from "./markdown-serialize";
 import { BabelCodeBlock } from "./babel-codeblock-view";
 import { selectTitle } from "./title-editor";
 
@@ -470,7 +471,7 @@ const SoftBreaksAsSpaces = Extension.create({
   addStorage: () => ({ markdown: { parse: { setup: softBreakAsSpace } } }),
 });
 
-export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensions =>
+export const noteExtensions = (tiddlerTitle: string, markdown: boolean, source = ""): Extensions =>
   markdown
     ? [
         // Markdown has no underline: the note would lose it on save.
@@ -484,6 +485,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         Placeholder.configure({ placeholder: "Type '/' for commands" }),
         Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
         SoftBreaksAsSpaces,
+        LosslessMarkdown.configure({ source }),
         EmbedBlock,
         TitleKey,
         createSlashExtension([...SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
@@ -513,7 +515,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
 /** The Markdown serializer escapes `[[Note]]`, which stops it being a link. Code is not escaped, so it stays as it is. */
 export const keepWikiLinks = (markdown: string): string =>
   markdown.replace(/\\`|(`+)[^]+?\1|\\\[\\\[([^[\]\n]+?)\\\]\\\]/g, (match, _ticks, link?: string) =>
-    link === undefined ? match : `[[${link.replace(/\\([\\*_`~])/g, "$1")}]]`,
+    link === undefined ? match : `[[${link.replace(/\\([\\*_`~^{&])/g, "$1")}]]`,
   );
 
 const noteText = (editor: TiptapEditor, markdown: boolean): string =>
@@ -522,14 +524,18 @@ const noteText = (editor: TiptapEditor, markdown: boolean): string =>
     : serializeDocToWikitext(editor.getJSON() as WikiDocJSON);
 
 /** A note as the rich editor holds it, and the text it saves for that. */
-export type RichNote = { content: JSONContent; text: string };
+export type RichNote = { content: JSONContent; text: string; source: string; prose: string };
 
 const openNote = (title: string, fields: Record<string, unknown> | undefined): RichNote => {
   const text = String((fields ?? readUnwrittenNote($tw.wiki, title))?.text ?? "");
   const markdown = isMarkdownTiddler(fields);
   const content = markdown ? text : (parseWikitextToDoc(text) as JSONContent);
-  const editor = new TiptapEditor({ element: null, extensions: noteExtensions(title, markdown), content });
-  const note = { content: editor.getJSON(), text: noteText(editor, markdown) };
+  const extensions = noteExtensions(title, markdown, text);
+  const editor = new TiptapEditor({ element: null, extensions, content });
+  const saved = noteText(editor, markdown);
+  // Braces in code do not say that the note transcludes.
+  const prose = markdown ? withoutCode(editor, saved) : saved;
+  const note = { content: editor.getJSON(), text: saved, source: text, prose };
   editor.destroy();
   return note;
 };
@@ -538,10 +544,13 @@ const openNote = (title: string, fields: Record<string, unknown> | undefined): R
 export const readRichNote = (title: string, fields: Record<string, unknown> | undefined): RichNote | undefined => {
   const type = isMarkdownTiddler(fields) ? "text/x-markdown" : "text/vnd.tiddlywiki";
   const parse = (source: string) => $tw.wiki.parseText(type, source).tree;
-  const parseInline = (source: string) =>
-    $tw.wiki.parseText("text/vnd.tiddlywiki", source, { parseAsInline: true }).tree;
   try {
     const note = openNote(title, fields);
+    // Markdown can hold `{{` as plain text, with backslashes.
+    const parseInline = (source: string) => {
+      const run = type === "text/x-markdown" ? withoutLiteralBraces(source, note.prose) : source;
+      return $tw.wiki.parseText("text/vnd.tiddlywiki", run, { parseAsInline: true }).tree;
+    };
     // A note that does not exist yet has nothing to lose, and TiddlyWiki has nothing to draw.
     if (!fields) return note;
     if (!readsTheSame(String(fields.text ?? ""), note.text, parse)) return undefined;
@@ -573,7 +582,7 @@ export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, 
     editable: !readonly,
     // Not while someone types elsewhere: the Journal adds the new day at midnight.
     autofocus: unwritten && !document.activeElement?.matches("input, textarea, [contenteditable]") ? "end" : false,
-    extensions: noteExtensions(tiddlerTitle, markdown),
+    extensions: noteExtensions(tiddlerTitle, markdown, opened.source),
     content: opened.content,
     onUpdate: ({ editor: nextEditor }) => {
       forceToolbarUpdate((n) => n + 1);
