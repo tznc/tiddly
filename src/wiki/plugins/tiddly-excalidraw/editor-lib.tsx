@@ -8,7 +8,7 @@ import { useRef, useState } from "react";
 import type { LibraryItems } from "@excalidraw/excalidraw/types";
 import { createRoot } from "react-dom/client";
 import excalidrawCss from "tiddly-excalidraw-css";
-import { Button } from "../components/ui/button";
+import { useCloseButton } from "./drawing-close";
 import { EditorBoundary } from "./editor-boundary";
 import { type LibraryItem, linkToTitle, type Scene } from "./excalidraw-core";
 
@@ -74,6 +74,7 @@ const DrawingEditor = ({
   // Restoring it here first puts that error in front of the boundary.
   useState(() => restoreElements(scene.elements as unknown as RestoreInput, null, { repairBindings: true }));
   const api = useRef<ExcalidrawImperativeAPI | null>(null);
+  const closeButton = useCloseButton({ api, onClose });
   const exportCurrent = (format: "png" | "svg") => {
     if (!api.current) return;
     const current = {
@@ -86,6 +87,7 @@ const DrawingEditor = ({
   return (
     <div className="tiddly-excalidraw-editor">
       <Excalidraw
+        autoFocus
         excalidrawAPI={(instance) => {
           api.current = instance;
         }}
@@ -104,11 +106,7 @@ const DrawingEditor = ({
           onOpenTiddler(title);
         }}
         UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false } }}
-        renderTopRightUI={() => (
-          <Button className="tiddly-excalidraw-done" onClick={onClose}>
-            Done
-          </Button>
-        )}
+        renderTopRightUI={() => closeButton}
       >
         {/* Excalidraw's own image export downloads via <a download>, which the app's webview ignores. */}
         <MainMenu>

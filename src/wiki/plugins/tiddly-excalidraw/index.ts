@@ -202,7 +202,10 @@ class ExcalidrawWidget extends BaseWidget {
       edit.textContent = "Edit drawing";
       container.appendChild(edit);
     }
-    const preview = doc.createElement("div");
+    const empty = !scene?.elements.some((element) => !element.isDeleted);
+    // A button, so that the keyboard reaches it and the rich editor leaves its press alone.
+    const preview = doc.createElement(empty && editable ? "button" : "div");
+    if (preview instanceof HTMLButtonElement) preview.type = "button";
     preview.className = "tiddly-excalidraw-preview";
     container.appendChild(preview);
     if (!scene) {
@@ -210,7 +213,7 @@ class ExcalidrawWidget extends BaseWidget {
       preview.textContent = "This drawing cannot be read. Its file is unchanged.";
       return;
     }
-    if (!scene.elements.some((element) => !element.isDeleted)) {
+    if (empty) {
       preview.classList.add("tiddly-excalidraw-empty");
       preview.textContent = editable ? "Empty drawing. Click to draw." : "Empty drawing";
       return;
@@ -237,7 +240,11 @@ class ExcalidrawWidget extends BaseWidget {
       return;
     }
     const opensEditor = target.closest(".tiddly-excalidraw-edit, .tiddly-excalidraw-empty");
-    if (opensEditor && this.editable()) openEditor(target.ownerDocument, this.title);
+    if (opensEditor && this.editable()) {
+      // As on a TiddlyWiki button: a block around the drawing must not open for editing too.
+      event.stopPropagation();
+      openEditor(target.ownerDocument, this.title);
+    }
   }
 
   refresh(_changedTiddlers: Record<string, boolean>): boolean {
