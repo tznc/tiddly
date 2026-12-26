@@ -1872,12 +1872,13 @@ const watchAgentBoard = (api: TiddlyAiApi) => {
         restoreOrchestrator(agentStore);
       }
     }
-    if (readTasks($tw.wiki).some((task) => task.status === "todo" || task.status === "running")) {
+    // Once the store exists, every change counts: trashing the last running card has to stop its run.
+    if (agentStore || readTasks($tw.wiki).some((task) => task.status === "todo" || task.status === "running")) {
       getAgentStore(api);
       coordinator?.tick();
     }
   });
-  // Keeps leases of live runs fresh and requeues cards whose run died, e.g. with the app.
+  // Keeps leases of live runs fresh and fails cards whose run died, e.g. with the app.
   if ($tw.wiki) {
     setInterval(() => {
       if (!hasAgents() || !readTasks($tw.wiki).some((task) => task.status === "running")) return;

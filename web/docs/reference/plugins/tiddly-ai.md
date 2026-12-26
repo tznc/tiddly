@@ -24,7 +24,7 @@ The shell registers `tiddly-agent-board` for the board, `tiddly-agent-dock` for 
 
 ## Task data
 
-Tasks carry `$:/tags/AgentTask`. Their `agent-status` is `todo`, `running`, `needs-input`, `done` or `failed`. A card with another value shows under Needs input, and no agent runs it. Add task does not write over a note. Use `contains:agent-labels` to match a label in its title list. Board cards expose `data-tiddly-status` for styling. Rendering a column does not start an agent. Terminal access and agent execution depend on the host and installed tools.
+Tasks carry `$:/tags/AgentTask`. Their `agent-status` is `todo`, `running`, `needs-input`, `done` or `failed`. A card with another value shows under Needs input, and no agent runs it. Add task does not write over a note. Moving, archiving or trashing a running card stops its run. Deleting, clearing or switching its chat marks it `failed`, as does a run that was interrupted. Only Retry runs a failed card again. Use `contains:agent-labels` to match a label in its title list. Board cards expose `data-tiddly-status` for styling. Rendering a column does not start an agent. Terminal access and agent execution depend on the host and installed tools.
 
 ## Example
 

@@ -136,7 +136,11 @@ export const setTaskFields = (
   fields: Record<string, unknown>,
 ) => {
   const current = wiki.getTiddler(title);
-  wiki.addTiddler(new Tiddler(current?.fields ?? { title, tags: AGENT_TASK_TAG }, fields, { modified: new Date() }));
+  wiki.addTiddler(
+    new Tiddler(current?.fields ?? { title, tags: AGENT_TASK_TAG }, fields, {
+      modified: new Date(),
+    }),
+  );
 };
 
 interface CoordinatorOptions {
@@ -154,10 +158,18 @@ interface CoordinatorOptions {
 export const createCoordinator = ({ wiki, Tiddler, store, now = Date.now }: CoordinatorOptions) => {
   const notices: string[] = [];
   const lease = () => String(now() + LEASE_MS);
+  /** The card a task chat works: the one that names it, preferring the chat's title so a renamed card keeps it. */
+  const cardOf = (chat: AgentChat, tasks = readTasks(wiki)) =>
+    tasks.find(
+      (task) =>
+        task.chatId === chat.id &&
+        (task.title === chat.title || wiki.getTiddler(chat.title)?.fields["agent-chat"] !== chat.id),
+    );
   const liveChat = (task: TaskCard) =>
-    store
-      .getSnapshot()
-      .some((chat) => chat.id === task.chatId && chat.kind === "task" && chat.title === task.title && chat.running);
+    store.getSnapshot().some((chat) => chat.kind === "task" && chat.running && Boolean(cardOf(chat, [task])));
+  /** Chats whose current turn is a card's run, and runs stopped because their card left Running. */
+  const cardRuns = new Map<string, AgentChat>();
+  const stopped = new Set<string>();
 
   const orchestrator = () => store.getSnapshot().find((chat) => chat.kind === "orchestrator");
   const flush = () => {
@@ -167,7 +179,16 @@ export const createCoordinator = ({ wiki, Tiddler, store, now = Date.now }: Coor
   };
 
   const start = (task: TaskCard) => {
-    const chatId = store.addChat({ kind: "task", title: task.title, provider: task.provider });
+    const chatId = store.addChat({
+      kind: "task",
+      title: task.title,
+      provider: task.provider,
+    });
+    // Chat ids start over on each load: an older card must not keep the one this run takes.
+    for (const title of wiki.filterTiddlers(TASK_FILTER)) {
+      if (wiki.getTiddler(title)?.fields["agent-chat"] === chatId)
+        setTaskFields(wiki, Tiddler, title, { "agent-chat": "" });
+    }
     setTaskFields(wiki, Tiddler, task.title, {
       "agent-status": "running",
       "agent-chat": chatId,
@@ -177,14 +198,30 @@ export const createCoordinator = ({ wiki, Tiddler, store, now = Date.now }: Coor
     void store.send(chatId, task.brief || task.title);
   };
 
-  /** Starts ready subagent cards, and requeues running ones whose lease lapsed with no live chat. */
+  /**
+   * Stops runs whose card was moved, archived or trashed, starts ready subagent cards, and fails running ones
+   * whose lease lapsed with no live chat: only Retry runs those again.
+   */
   const tick = () => {
+    for (const [id, chat] of cardRuns) {
+      if (cardOf(chat)?.status === "running") continue;
+      cardRuns.delete(id);
+      stopped.add(id);
+      store.stop(id);
+    }
     const tasks = readTasks(wiki);
     for (const task of tasks) {
       if (task.owner) continue;
       const lapsed = task.status === "running" && task.lease < now() && !liveChat(task);
       const ready = task.status === "todo" && blockedBy(task, tasks).length === 0;
-      if (lapsed || ready) start(task);
+      if (ready) start(task);
+      if (lapsed) {
+        setTaskFields(wiki, Tiddler, task.title, {
+          "agent-status": "failed",
+          "agent-result": "The run was interrupted",
+          "agent-lease": "",
+        });
+      }
     }
   };
 
@@ -197,8 +234,8 @@ export const createCoordinator = ({ wiki, Tiddler, store, now = Date.now }: Coor
   };
 
   const handleTurnComplete = (chat: AgentChat) => {
-    if (chat.kind === "task") {
-      const task = readTasks(wiki).find((entry) => entry.chatId === chat.id);
+    if (chat.kind === "task" && !stopped.delete(chat.id)) {
+      const task = cardOf(chat);
       const reply = chat.messages[chat.messages.length - 1];
       if (task && reply?.role === "assistant") {
         const status: TaskStatus = reply.error
@@ -207,26 +244,53 @@ export const createCoordinator = ({ wiki, Tiddler, store, now = Date.now }: Coor
             ? "needs-input"
             : "done";
         const result = reply.error ?? reply.text;
-        setTaskFields(wiki, Tiddler, task.title, { "agent-status": status, "agent-result": result, "agent-lease": "" });
-        addReply(wiki, Tiddler, { card: task.title, author: task.title, text: result, at: new Date(now()) });
+        setTaskFields(wiki, Tiddler, task.title, {
+          "agent-status": status,
+          "agent-result": result,
+          "agent-lease": "",
+        });
+        addReply(wiki, Tiddler, {
+          card: task.title,
+          author: task.title,
+          text: result,
+          at: new Date(now()),
+        });
         notices.push(`Task "${task.title}" is ${status}.\nResult: ${result}`);
       }
     }
     flush();
   };
 
-  // Answering a needs-input card in its task chat puts the card back to running.
+  // Answering a needs-input card in its task chat puts the card back to running. A running card whose chat
+  // is deleted, cleared or switched to another provider (no messages left) is stopped for good.
+  let busy = new Set<string>();
   store.subscribe(() => {
-    const running = new Set(
-      store
-        .getSnapshot()
-        .filter((chat) => chat.kind === "task" && chat.running)
-        .map((chat) => chat.id),
-    );
-    for (const task of readTasks(wiki)) {
+    const chats = store.getSnapshot();
+    const running = chats.filter((chat) => chat.kind === "task" && chat.running);
+    for (const chat of running.filter((entry) => !busy.has(entry.id))) {
+      const task = cardOf(chat);
+      if (!task) continue;
       // The raw field: a card with an unknown status shows as needs-input but keeps its result.
-      if (wiki.getTiddler(task.title)?.fields["agent-status"] === "needs-input" && running.has(task.chatId)) {
-        setTaskFields(wiki, Tiddler, task.title, { "agent-status": "running" });
+      const asked = wiki.getTiddler(task.title)?.fields["agent-status"] === "needs-input";
+      if (asked)
+        setTaskFields(wiki, Tiddler, task.title, {
+          "agent-status": "running",
+          "agent-lease": lease(),
+        });
+      if (asked || task.status === "running") cardRuns.set(chat.id, chat);
+    }
+    busy = new Set(running.map((chat) => chat.id));
+    for (const [id, run] of cardRuns) {
+      const chat = chats.find((entry) => entry.id === id);
+      if (chat?.running && chat.messages.length > 0) continue;
+      cardRuns.delete(id);
+      const task = cardOf(run);
+      if (!chat?.messages.length && task?.status === "running") {
+        setTaskFields(wiki, Tiddler, task.title, {
+          "agent-status": "failed",
+          "agent-result": "Stopped",
+          "agent-lease": "",
+        });
       }
     }
   });
@@ -264,7 +328,13 @@ export const createCoordinator = ({ wiki, Tiddler, store, now = Date.now }: Coor
         title,
         note ? { "agent-status": status, "agent-result": note } : { "agent-status": status },
       );
-      if (note) addReply(wiki, Tiddler, { card: title, author: chat.title, text: note, at: new Date(now()) });
+      if (note)
+        addReply(wiki, Tiddler, {
+          card: title,
+          author: chat.title,
+          text: note,
+          at: new Date(now()),
+        });
     }
     const card = text(input, "task");
     if (name === "send_message" && card) {
