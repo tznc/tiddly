@@ -46,6 +46,38 @@
       "left": [
         "Not timed at 10,000 notes in the app"
       ]
+    },
+    "search-binary": {
+      "findings": [
+        "core2",
+        "core5",
+        "core7"
+      ],
+      "confirmed": true,
+      "pullRequest": 925,
+      "gallery": null,
+      "review": "pass in round 1; the SVG regression that it found was fixed afterwards with a test",
+      "numbers": [
+        {
+          "what": "Index written per save, 500 notes with one 5 MB PDF",
+          "before": "17,150,867 bytes",
+          "after": "3,169,859 bytes"
+        },
+        {
+          "what": "Index written by a 100-note import, 500 notes",
+          "before": "317,670,245 bytes",
+          "after": "3,183,533 bytes"
+        },
+        {
+          "what": "Next search after a $:/StoryList save, debug build",
+          "before": "762 ms",
+          "after": "6 ms"
+        }
+      ],
+      "left": [
+        "Workflow runs and rename still write the index once per note",
+        "Every note save still rewrites the whole index: search-write"
+      ]
     }
   },
   "measuredAt": "origin/main e8fcca0",
