@@ -121,7 +121,7 @@ it("says what would be deleted, and where, before it deletes many events", async
   const user = await show({ calendars: [{ ...WORK, manyDeletes: { count: 12, inWiki: false } }] });
   expect(calendar().getByText(/12 event notes are gone from this wiki/i)).toBeTruthy();
   await user.click(calendar().getByRole("button", { name: "Delete 12 events from the calendar" }));
-  expect(api.calendarSyncNow).toHaveBeenCalledExactlyOnceWith(1, true);
+  expect(api.calendarSyncNow).toHaveBeenCalledExactlyOnceWith(1, { count: 12, inWiki: false });
   cleanup();
   await show({ calendars: [{ ...WORK, manyDeletes: { count: 12, inWiki: true } }] });
   expect(calendar().getByRole("button", { name: "Delete 12 event notes" })).toBeTruthy();
@@ -139,7 +139,7 @@ it("shows what went wrong and refreshes when a round ends", async () => {
 it("unlinks a calendar and syncs all of them on request", async () => {
   const user = await show({ calendars: [WORK] });
   await user.click(screen.getByRole("button", { name: "Sync now" }));
-  expect(api.calendarSyncNow).toHaveBeenCalledExactlyOnceWith(null, false);
+  expect(api.calendarSyncNow).toHaveBeenCalledExactlyOnceWith(null, null);
   await user.click(calendar().getByRole("button", { name: "Unlink Work" }));
   expect(api.calendarSyncUnlink).toHaveBeenCalledExactlyOnceWith(1);
 });
