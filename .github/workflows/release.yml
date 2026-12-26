@@ -175,6 +175,10 @@ jobs:
       - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Tiddly's registrations for calendar sync. Without one, the app does not offer the service.
+          TIDDLY_GOOGLE_CLIENT_ID: ${{ secrets.TIDDLY_GOOGLE_CLIENT_ID }}
+          TIDDLY_GOOGLE_CLIENT_SECRET: ${{ secrets.TIDDLY_GOOGLE_CLIENT_SECRET }}
+          TIDDLY_MICROSOFT_CLIENT_ID: ${{ secrets.TIDDLY_MICROSOFT_CLIENT_ID }}
         with:
           tagName: v__VERSION__
           releaseName: "v__VERSION__"

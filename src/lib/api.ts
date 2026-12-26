@@ -443,6 +443,63 @@ export const pickBibliographyFiles = () => tauriInvoke<string[]>("pick_bibliogra
 /** Opens an `https://` URL in the system browser (e.g. Google Calendar "quick add"). */
 export const calendarOpenUrl = (url: string) => tauriInvoke<void>("calendar_open_url", { url });
 
+/** --- Calendar sync (`src-tauri/src/calendar_commands.rs`) --------------- */
+
+export type CalendarProvider = "google" | "microsoft" | "icloud";
+
+export interface LinkedCalendar {
+  id: number;
+  accountId: string;
+  remoteId: string;
+  /** The value of the Calendar field on its event notes. */
+  name: string;
+  writable: boolean;
+  lastSynced: string | null;
+  error: string | null;
+  signedOut: boolean;
+  /** Set when a sync waits for the user, with the number of notes or events it is about. */
+  question: { ask: "deleteNotes" | "deleteEvents" | "sendNotes"; count: number } | null;
+  /** Events that were not sent, with the reason. */
+  problems: string[];
+}
+
+export interface CalendarSyncStatus {
+  /** The services that this build can sign in to. */
+  providers: CalendarProvider[];
+  accounts: { id: string; provider: CalendarProvider; label: string }[];
+  /** The calendars linked to the open wiki. */
+  calendars: LinkedCalendar[];
+  wikiIsSynced: boolean;
+}
+
+export interface AccountCalendar {
+  id: string;
+  name: string;
+  writable: boolean;
+}
+
+export const calendarSyncStatus = () => tauriInvoke<CalendarSyncStatus>("calendar_sync_status", withWindowLabel());
+
+/** Google and Microsoft sign in in the browser; this resolves once the user has finished there. */
+export const calendarSyncSignIn = (provider: CalendarProvider, email?: string, password?: string) =>
+  tauriInvoke<void>("calendar_sync_sign_in", { provider, email, password });
+
+export const calendarSyncCancelSignIn = () => tauriInvoke<void>("calendar_sync_cancel_sign_in");
+
+export const calendarSyncSignOut = (accountId: string) => tauriInvoke<void>("calendar_sync_sign_out", { accountId });
+
+export const calendarSyncCalendars = (accountId: string) =>
+  tauriInvoke<AccountCalendar[]>("calendar_sync_calendars", { accountId });
+
+export const calendarSyncLink = (accountId: string, remoteId: string, name: string, writable: boolean) =>
+  tauriInvoke<void>("calendar_sync_link", withWindowLabel({ accountId, remoteId, name, writable }));
+
+export const calendarSyncUnlink = (id: number) => tauriInvoke<void>("calendar_sync_unlink", { id });
+
+/** Syncs one calendar, or all of the open wiki when `id` is null. `agreed` is the question the user said yes to. */
+export const calendarSyncNow = (id: number | null, agreed: LinkedCalendar["question"]) =>
+  tauriInvoke<void>("calendar_sync_now", withWindowLabel({ id, agreed }));
+
 /** --- Web browser (tiddly-browser) --------------------------------------- */
 
 /** In CSS pixels of the shell's page. */

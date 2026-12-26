@@ -22,6 +22,13 @@ mod sides;
 mod store;
 mod zone;
 
+pub(crate) use connect::providers;
+pub(crate) use service::{link, CalendarState, CalendarSync};
+pub(crate) use sides::{Question, RemoteCalendar};
+pub(crate) use store::{
+    accounts, calendars as linked, init_schema, remove_calendar as unlink, Account, Provider,
+};
+
 #[cfg(test)]
 mod account_tests;
 #[cfg(test)]
