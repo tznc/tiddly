@@ -13,10 +13,11 @@ type: text/css
 }
 .home-empty { grid-column: 1 / -1; padding: 32px 16px; border: 1px dashed var(--border); border-radius: 10px; text-align: center; }
 .home-tile-tools { display: none; align-items: center; gap: 4px; }
-[data-editing] .home-tile-tools { display: flex; margin: -6px -8px 8px 0; }
+/* The margins keep the content below where the tile's heading left it. */
+[data-editing] .home-tile-tools { display: flex; margin: calc(10px - var(--control-h) / 2) -8px calc(16px - var(--control-h) / 2) 0; }
 [data-editing] .home-widget-card { border-style: dashed; border-color: var(--muted-foreground); position: relative; transition: opacity 120ms; }
 [data-editing] .tiddly-tile-title { display: none; }
-[data-editing] .home-widget-body { max-height: 180px; overflow: hidden; opacity: 0.6; }
+[data-editing] .home-widget-body { max-height: 180px; margin-block: 0; padding-block: 0; overflow: hidden; opacity: 0.6; }
 .tiddly-tile-corner { position: absolute; right: -4px; bottom: -4px; width: 24px; min-width: 0; height: 24px; min-height: 0; padding: 0; border: 0; background: transparent; box-shadow: none; cursor: nwse-resize; touch-action: none; opacity: 0; }
 .tiddly-tile-corner::after { content: ""; position: absolute; right: 2px; bottom: 2px; width: 14px; height: 14px; border: solid var(--muted-foreground); border-width: 0 3px 3px 0; border-bottom-right-radius: 10px; }
 .tiddly-tile-corner:hover::after, [data-resizing] .tiddly-tile-corner::after { border-color: var(--ring); }
@@ -32,8 +33,13 @@ type: text/css
 .home-widget-card { min-width: 0; border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; background: var(--card); }
 
 .home-widget-card[data-height] { box-sizing: border-box; display: flex; flex-direction: column; }
-.home-widget-card[data-height] .home-widget-body { flex: 1; min-height: 0; max-height: none; margin: 0 -6px; padding: 0 6px; overflow: auto; }
+.home-widget-card[data-height] .home-widget-body { flex: 1; min-height: 0; max-height: none; overflow: auto; }
 [data-editing] [data-height] .home-widget-body { overflow: hidden; }
+
+/* A long word wraps and a long code line scrolls inside its tile. The padding leaves room for focus rings. */
+.home-widget-body { overflow-wrap: break-word; overflow-x: auto; margin: -3px -6px; padding: 3px 6px; }
+/* A shade at the bottom of a tile with a set height, while there is more below. */
+.home-widget-card[data-height] .home-widget-body { background: linear-gradient(transparent, var(--card) 50%) bottom / 100% 24px no-repeat local, linear-gradient(transparent, color-mix(in srgb, var(--foreground) 14%, transparent)) bottom / 100% 12px no-repeat scroll; }
 
 .tiddly-tile-title { margin: 0 0 6px; font-family: var(--font-display); font-size: 15px; font-weight: 600; line-height: 20px; color: var(--foreground); overflow-wrap: anywhere; }
 .tiddly-tile-title a { display: inline-flex; align-items: center; gap: 4px; margin: -4px -6px; padding: 4px 6px; border-radius: 6px; color: inherit; font-weight: inherit; text-decoration: none; }
@@ -51,6 +57,7 @@ type: text/css
 .tiddly-tile-list a.tiddly-tile-row { text-decoration: none; }
 .tiddly-tile-list > li { padding-inline: 6px; }
 button.tiddly-tile-row { cursor: pointer; }
+.tiddly-tile-list .tiddly-tile-missing { color: var(--muted-foreground); font-style: italic; }
 .tiddly-tile-list :is(a, button).tiddly-tile-row:hover { background: var(--accent); color: var(--accent-foreground); }
 
 .tiddly-tile-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
@@ -58,6 +65,8 @@ button.tiddly-tile-row { cursor: pointer; }
 .tiddly-tile-action:hover { background: var(--accent); color: var(--accent-foreground); }
 
 :is(.tiddly-tile-title a, .tiddly-tile-row, .tiddly-tile-action, .home-note-open, .home-note-pin-btn):focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+/* A row reaches the edge of the tile body, which would cut a ring outside it. */
+.tiddly-tile-list .tiddly-tile-row:focus-visible { outline-offset: -2px; }
 
 .home-note-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 10px; }
 .home-note-grid-pinned { margin-bottom: 14px; }
@@ -70,5 +79,7 @@ button.tiddly-tile-row { cursor: pointer; }
 
 @media (pointer: coarse) {
   .tiddly-tile-action, .tiddly-tile-list .tiddly-tile-row { min-height: 40px; }
+  /* There is no hover to read a cut name with. */
+  .tiddly-tile-list .tiddly-tile-row { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
   .home-note-pin-btn { top: 0; right: 0; }
 }
