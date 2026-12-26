@@ -2,6 +2,7 @@ import { useState, type ReactElement, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, GripVertical, Pencil } from "lucide-react";
 
 import { Badge } from "../../../components/ui/badge";
+import { notePreview } from "../../../lib/snippet";
 import { EXCALIDRAW_TYPE } from "../../../tiddly-excalidraw/excalidraw-core";
 
 const FORMATS: Record<string, string> = {
@@ -20,13 +21,14 @@ export type CardSummary = { snippet: string; format: string; missing: boolean };
 /** What a folded card shows for a transcluded tiddler's fields. */
 export const cardSummary = (fields: Record<string, unknown> | undefined): CardSummary => {
   if (!fields) return { snippet: "", format: "", missing: true };
-  const text = String(fields.text ?? "")
-    .replace(/\s+/g, " ")
-    .trim();
-  const type = typeof fields.type === "string" ? fields.type : "";
+  const type = String(fields.type ?? "");
+  const words = notePreview(fields);
+  // A file's preview is its kind, which the chip says, so it has no snippet.
+  const isFile = /^(application\/pdf$|image\/|audio\/|video\/)/.test(type);
+  const snippet = isFile ? "" : words;
   return {
-    snippet: text.length > SNIPPET_LENGTH ? `${text.slice(0, SNIPPET_LENGTH)}…` : text,
-    format: FORMATS[type] ?? (type && !type.startsWith("text/vnd.tiddlywiki") ? type : "Wikitext"),
+    snippet: snippet.length > SNIPPET_LENGTH ? `${snippet.slice(0, SNIPPET_LENGTH)}…` : snippet,
+    format: isFile ? words : (FORMATS[type] ?? ""),
     missing: false,
   };
 };
@@ -43,7 +45,7 @@ const iconButton =
   "inline-flex size-(--icon-button) shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-foreground/5 hover:text-foreground";
 
 /**
- * A block-level transclusion in the editor: folded to a card (title, format, snippet)
+ * A block-level transclusion in the editor: folded to a card (title, kind, snippet)
  * so long documents stay scannable, draggable by its handle, and expandable to the
  * full rendered content.
  */
@@ -86,21 +88,21 @@ export function TransclusionCard({
         </button>
         <button
           type="button"
-          className="min-w-0 cursor-pointer truncate rounded-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+          className="line-clamp-2 min-w-0 cursor-pointer rounded-sm text-left font-medium wrap-break-word outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring max-sm:flex-1"
           onClick={onOpen}
         >
           {title}
         </button>
         {summary.missing ? (
-          <span className="shrink-0 text-xs text-destructive">Missing tiddler</span>
+          <span className="shrink-0 text-xs text-destructive">Note not found</span>
         ) : (
-          <Badge className="shrink-0">{summary.format}</Badge>
+          summary.format && <Badge className="shrink-0 max-sm:hidden">{summary.format}</Badge>
         )}
         {!expanded && summary.snippet && (
-          <span className="min-w-0 flex-1 truncate text-muted-foreground">{summary.snippet}</span>
+          <span className="min-w-0 flex-1 truncate text-muted-foreground max-sm:hidden">{summary.snippet}</span>
         )}
         {onEdit && (
-          <button type="button" className={`${iconButton} ml-auto`} aria-label="Edit transclusion" onClick={onEdit}>
+          <button type="button" className={`${iconButton} ml-auto`} aria-label="Change embedded note" onClick={onEdit}>
             <Pencil aria-hidden="true" />
           </button>
         )}

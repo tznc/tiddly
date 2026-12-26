@@ -42,18 +42,18 @@ describe("a transclusion card", () => {
 
   it("shows a note that is created, changed and deleted after the card was drawn", async () => {
     render(<NoteWithCard />);
-    await screen.findByText("Missing tiddler");
+    await screen.findByText("Note not found");
 
     wiki.addTiddler({ title: "Appendix", text: "Field notes", type: "text/x-markdown" });
     await screen.findByText("Field notes");
     expect(screen.getByText("Markdown")).toBeTruthy();
-    expect(screen.queryByText("Missing tiddler")).toBeNull();
+    expect(screen.queryByText("Note not found")).toBeNull();
 
     wiki.addTiddler({ title: "Appendix", text: "Site photos", type: "text/x-markdown" });
     await screen.findByText("Site photos");
 
     wiki.deleteTiddler("Appendix");
-    await screen.findByText("Missing tiddler");
+    await screen.findByText("Note not found");
   });
 
   it("shows the note as missing once it is renamed", async () => {
@@ -63,6 +63,6 @@ describe("a transclusion card", () => {
 
     wiki.renameTiddler("Appendix", "Annex");
     await waitFor(() => expect(screen.queryByText("Field notes")).toBeNull());
-    expect(screen.getByText("Missing tiddler")).toBeTruthy();
+    expect(screen.getByText("Note not found")).toBeTruthy();
   });
 });

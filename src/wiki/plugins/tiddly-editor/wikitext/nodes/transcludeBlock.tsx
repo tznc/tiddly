@@ -79,11 +79,11 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
       className="flex flex-col gap-1.5 rounded-[8px] border border-border bg-foreground/2 p-2 text-sm"
     >
       <label className="flex items-center gap-2">
-        <span className="w-16 shrink-0 text-muted-foreground">Tiddler</span>
+        <span className="w-16 shrink-0 text-muted-foreground">Note</span>
         <input
           value={title}
           onChange={(event) => updateAttributes({ title: event.target.value })}
-          placeholder="Tiddler title"
+          placeholder="Note title"
           className="flex-1 bg-transparent text-foreground outline-none"
         />
       </label>

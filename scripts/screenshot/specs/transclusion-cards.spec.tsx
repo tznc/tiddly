@@ -45,11 +45,11 @@ it("captures block transclusions as folded, expandable cards in the editor", asy
       ).toHaveLength(3),
     { timeout: 15000 },
   );
-  await iframeQueries.findByText("Missing tiddler");
+  await iframeQueries.findByText("Note not found");
   await captureDocument(iframeDoc, {
     name: "transclusion-cards-01-folded",
     expectations: [
-      "Below the abstract are three one-line cards, each with a grip handle, a chevron, the title and a pencil button: 'Introduction' (Markdown badge and a snippet of its text), 'Proof' (LaTeX badge), 'Appendix' marked 'Missing tiddler'.",
+      "Below the abstract are three one-line cards, each with a grip handle, a chevron, the title and a pencil button: 'Introduction' (Markdown badge and a snippet of its text), 'Proof' (LaTeX badge), 'Appendix' marked 'Note not found'.",
       "No card shows its full content.",
     ],
   });

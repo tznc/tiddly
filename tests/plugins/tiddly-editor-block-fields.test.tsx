@@ -70,7 +70,7 @@ describe("fields of macro, widget, HTML and embed blocks", () => {
     await waitFor(() => expect(saved()).toContain("</div>\nmore\n\nend"));
 
     await newLine("transclusion");
-    await field('input[placeholder="Tiddler title"]');
+    await field('input[placeholder="Note title"]');
     await user.keyboard("Slash");
 
     await newLine("widget");

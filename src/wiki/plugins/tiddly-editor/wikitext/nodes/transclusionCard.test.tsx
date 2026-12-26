@@ -8,25 +8,26 @@ import { cardSummary, showsAsCard, TransclusionCard } from "./transclusionCard";
 afterEach(cleanup);
 
 describe("cardSummary", () => {
-  it("gives a one-line snippet and a format label", () => {
+  it("shows the note's words on one line, without the marks", () => {
     expect(
-      cardSummary({
-        text: "# Intro\n\n  Why we   surveyed.\n",
-        type: "text/x-markdown",
-      }),
+      cardSummary({ text: "# Intro\n\n  Why we   ''surveyed'' [[List note]].\n", type: "text/x-markdown" }),
     ).toEqual({
-      snippet: "# Intro Why we surveyed.",
+      snippet: "Intro Why we surveyed List note.",
       format: "Markdown",
       missing: false,
     });
     expect(cardSummary({ text: "x".repeat(200), type: "text/x-latex" }).snippet).toHaveLength(141);
+  });
+
+  it("names only other kinds of note, never a MIME type", () => {
+    expect(cardSummary({ text: "a" }).format).toBe("");
+    expect(cardSummary({ text: "a", type: "text/vnd.tiddlywiki" }).format).toBe("");
+    expect(cardSummary({ text: "a", type: "application/json" }).format).toBe("");
     expect(cardSummary({ text: "a", type: "text/x-typst" }).format).toBe("Typst");
-    expect(cardSummary({ text: "a" }).format).toBe("Wikitext");
-    expect(cardSummary(undefined)).toEqual({
-      snippet: "",
-      format: "",
-      missing: true,
-    });
+    // The words of a file are data: the kind says it once.
+    expect(cardSummary({ text: "JVBERi0=", type: "application/pdf" })).toMatchObject({ format: "PDF", snippet: "" });
+    expect(cardSummary({ text: "iVBORw0=", type: "image/png" })).toMatchObject({ format: "Image", snippet: "" });
+    expect(cardSummary(undefined)).toEqual({ snippet: "", format: "", missing: true });
   });
 });
 
@@ -63,13 +64,13 @@ describe("TransclusionCard", () => {
     const onEdit = vi.fn();
     render(<TransclusionCard {...props} onEdit={onEdit} />);
     expect(screen.getByLabelText("Drag to move Introduction").hasAttribute("data-drag-handle")).toBe(true);
-    await userEvent.click(screen.getByRole("button", { name: "Edit transclusion" }));
+    await userEvent.click(screen.getByRole("button", { name: "Change embedded note" }));
     expect(onEdit).toHaveBeenCalled();
   });
 
-  it("marks a missing tiddler", () => {
+  it("says when the note is not found", () => {
     render(<TransclusionCard {...props} summary={{ snippet: "", format: "", missing: true }} onEdit={vi.fn()} />);
-    expect(screen.getByText("Missing tiddler")).toBeTruthy();
+    expect(screen.getByText("Note not found")).toBeTruthy();
   });
 });
 

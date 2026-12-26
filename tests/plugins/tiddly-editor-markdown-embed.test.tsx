@@ -41,11 +41,11 @@ describe("Embed in a Markdown note", () => {
     await waitFor(() => expect(note.getByText("Borrowed words")).toBeTruthy());
     expect(note.getByRole("button", { name: "Fold Other" })).toBeTruthy();
     expect(note.getByRole("button", { name: "Fold Nowhere" })).toBeTruthy();
-    expect(note.getByText("Missing tiddler")).toBeTruthy();
+    expect(note.getByText("Note not found")).toBeTruthy();
     await waitFor(() => expect(note.getByText("Field value")).toBeTruthy());
     expect(note.queryByRole("button", { name: "Fold Other!!caption" })).toBeNull();
     expect(note.getByLabelText("Drag to move Other")).toBeTruthy();
-    expect(note.queryByRole("button", { name: "Edit transclusion" })).toBeNull();
+    expect(note.queryByRole("button", { name: "Change embedded note" })).toBeNull();
     expect(tw.wiki.getTiddler("Host")?.fields.text).toBe(text);
 
     await user.click(note.getByRole("button", { name: "Other" }));
