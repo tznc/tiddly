@@ -9,7 +9,7 @@ use super::local::WikiSide;
 use super::round::run_round;
 use super::round_tests::{event, Cloud};
 use super::sides::{LocalSide, Report};
-use super::store::{add_calendar, init_schema, remove_calendar, Calendar};
+use super::store::{add_calendar, allow_sends, init_schema, remove_calendar, Calendar};
 use crate::app_core::{AppCore, PlatformMode};
 use crate::{history, CoreLock, TwFields};
 
@@ -51,6 +51,7 @@ pub(super) fn app(marker: Option<&str>) -> App {
     let connection = core.connection().unwrap();
     init_schema(&connection).unwrap();
     calendar.id = add_calendar(&connection, &calendar).unwrap();
+    allow_sends(&connection, calendar.id).unwrap();
     App {
         core: CoreLock(Mutex::new(core)),
         calendar,

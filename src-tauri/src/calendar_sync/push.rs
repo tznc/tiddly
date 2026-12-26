@@ -48,12 +48,14 @@ enum Push {
     Delete(Link),
 }
 
+/// What to send, and the question that holds back new events, if there is one.
 fn plan_pushes(
     calendar: &Calendar,
     notes: &mut dyn Notes,
     connection: &Connection,
+    agreed: Option<Question>,
     report: &mut Report,
-) -> AppResult<Vec<Push>> {
+) -> AppResult<(Vec<Push>, Option<Question>)> {
     refresh_old_copies(calendar, notes, connection)?;
     let links = store::links(connection, calendar.id)?;
     let uids: BTreeSet<String> = links
@@ -75,27 +77,58 @@ fn plan_pushes(
             }
         }
     }
-    for mut note in shelf.others {
+    // A note can move here only from a calendar that this wiki also links. Any other mark is of a
+    // calendar with the same name.
+    let marks: BTreeSet<String> = store::calendars(connection, &calendar.wiki_root)?
+        .iter()
+        .map(mark)
+        .collect();
+    let (mut creates, mut foreign) = (Vec::new(), 0);
+    for note in shelf.others {
         // An old note can be of an event that the calendar has, but that no import returns.
         let Some(event) = local_event(&note, None).filter(|event| !is_past(event)) else {
             continue;
         };
-        let uid = field(&note, UID);
+        let (uid, its_mark) = (field(&note, UID), field(&note, MARK));
         if uids.contains(uid) {
             let problem = "this note is a copy. To send it, remove its calendar-uid field.";
             report.problems.push(format!("{}: {problem}", note.title));
-        } else if uid.is_empty() || field(&note, MARK) != mark(calendar) {
-            let key = create_key(calendar, &note);
-            if uid.is_empty() {
-                // Finds the note again if it is renamed while the event is sent.
-                note.fields.insert(UID.into(), note_uid(&note));
-                notes.save(&note.title, note.fields.clone())?;
-            }
-            pushes.push(Push::Create { note, key, event });
+        } else if uid.is_empty() || its_mark.is_empty() {
+            creates.push((note, event));
+        } else if !marks.contains(its_mark) {
+            foreign += 1;
+        } else if its_mark != mark(calendar) {
+            creates.push((note, event));
         }
         // The calendar deleted the event of any other note.
     }
-    Ok(pushes)
+    if foreign > 0 {
+        report.problems.push(format!(
+            "{foreign} event notes are from another calendar that is also called {}, so they are \
+             not sent. To send one, remove its calendar-link field.",
+            calendar.name
+        ));
+    }
+    let question = Question {
+        ask: Ask::SendNotes,
+        count: creates.len(),
+    };
+    if !store::sends(connection, calendar.id)? {
+        if question.count > 0 && !question.is_in(agreed) {
+            return Ok((pushes, Some(question)));
+        }
+        store::allow_sends(connection, calendar.id)?;
+    }
+    for (mut note, event) in creates {
+        let key = create_key(calendar, &note);
+        if field(&note, UID).is_empty() {
+            // Finds the note again if it is renamed while the event is sent.
+            note.fields.insert(UID.into(), note_uid(&note));
+            notes.save(&note.title, note.fields.clone())?;
+        }
+        pushes.push(Push::Create { note, key, event });
+    }
+    Ok((pushes, None))
 }
 
 /// Sends one change and records the answer. A provider may store less than it was sent, so its
@@ -174,19 +207,19 @@ pub(super) fn push(
     local: &dyn LocalSide,
     remote: &dyn Remote,
     calendar: &Calendar,
-    agreed: Option<ManyDeletes>,
+    agreed: Option<Question>,
     report: &mut Report,
 ) -> Result<(), RoundError> {
-    let (mut pushes, mut linked) = (Vec::new(), 0);
+    let (mut pushes, mut held, mut linked) = (Vec::new(), None, 0);
     local.step(&mut |notes, connection| {
         linked = store::links(connection, calendar.id)?.len();
-        pushes = plan_pushes(calendar, notes, connection, report)?;
+        (pushes, held) = plan_pushes(calendar, notes, connection, agreed, report)?;
         Ok(())
     })?;
     let deletes = pushes.iter().filter(|p| matches!(p, Push::Delete(_)));
-    let deletes = ManyDeletes {
+    let deletes = Question {
         count: deletes.count(),
-        in_wiki: false,
+        ask: Ask::DeleteEvents,
     };
     ask_first(deletes, linked, agreed)?;
     for push in pushes {
@@ -201,5 +234,5 @@ pub(super) fn push(
             Err(PushError::Stop(error)) => return Err(error),
         }
     }
-    Ok(())
+    held.map_or(Ok(()), |question| Err(RoundError::Question(question)))
 }

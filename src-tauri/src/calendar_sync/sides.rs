@@ -99,19 +99,33 @@ pub(crate) trait LocalSide {
 
 pub(crate) type Step<'a> = dyn FnMut(&mut dyn Notes, &Connection) -> AppResult<()> + 'a;
 
+/// What a round does only once the user agrees.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ManyDeletes {
+pub enum Ask {
+    DeleteNotes,
+    DeleteEvents,
+    /// Send notes that were in the wiki before the calendar was linked.
+    SendNotes,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Question {
+    pub ask: Ask,
     pub count: usize,
-    /// Whether they are notes rather than events of the calendar.
-    pub in_wiki: bool,
+}
+
+impl Question {
+    /// Whether `agreed` covers this: the same action, on at least as many.
+    pub(super) fn is_in(self, agreed: Option<Self>) -> bool {
+        agreed.is_some_and(|agreed| agreed.ask == self.ask && agreed.count >= self.count)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RoundError {
     SignedOut,
-    /// The round would delete this many. It runs once the user agrees.
-    ManyDeletes(ManyDeletes),
+    Question(Question),
     Failed(String),
 }
 

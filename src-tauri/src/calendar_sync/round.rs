@@ -2,11 +2,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
-use super::event::{is_title_for, merge, note_title, EventData, MARK, SOURCE, STAMP, UID};
+use super::event::{is_title_for, merge, note_title, EventData, When, MARK, SOURCE, STAMP, UID};
 use super::push;
 use super::sides::*;
 use super::store::{self, Calendar, Link};
@@ -30,11 +30,42 @@ pub(crate) fn since() -> DateTime<Utc> {
 
 /// Whether an event is too old for an import to have found it. The day in between covers an event
 /// that ages while the round runs.
+/// A day by which a series with a `COUNT` has ended for certain. It can end long before.
+fn last_counted_day(when: &When) -> Option<NaiveDate> {
+    let part = |name: &str| {
+        let mut parts = when
+            .rrule
+            .split(';')
+            .filter_map(|part| part.split_once('='));
+        parts.find(|part| part.0 == name).map(|part| part.1)
+    };
+    let count: i64 = part("COUNT")?.parse().ok()?;
+    let interval: i64 = part("INTERVAL").unwrap_or("1").parse().ok()?;
+    // The longest wait for a next day, such as 29 February.
+    let days = match part("FREQ")? {
+        "DAILY" | "WEEKLY" if part("BYMONTH").is_none() => 7,
+        "MONTHLY" if part("BYMONTH").is_none() => 100,
+        "YEARLY" => 8 * 366,
+        _ => return None,
+    };
+    let start: NaiveDate = when.start.get(..10)?.parse().ok()?;
+    let days = count.checked_mul(interval)?.checked_mul(days)?;
+    start.checked_add_signed(Duration::try_days(days)?)
+}
+
 pub(super) fn is_past(event: &EventData) -> bool {
-    let last = match event.when.rrule.split_once("UNTIL=") {
+    let rule = &event.when.rrule;
+    let counted;
+    let last = match rule.split_once("UNTIL=") {
         Some((_, until)) => until,
-        None if event.when.rrule.is_empty() => &event.when.end,
-        None => return false,
+        None if rule.is_empty() => &event.when.end,
+        None => match last_counted_day(&event.when) {
+            Some(day) => {
+                counted = day.to_string();
+                &counted
+            }
+            None => return false,
+        },
     };
     let day =
         |value: &str| -> String { value.chars().filter(char::is_ascii_digit).take(8).collect() };
@@ -315,15 +346,13 @@ fn pull_one(
 
 /// Asks before a round deletes many events of one side, unless the user agreed to that many there.
 pub(super) fn ask_first(
-    deletes: ManyDeletes,
+    deletes: Question,
     linked: usize,
-    agreed: Option<ManyDeletes>,
+    agreed: Option<Question>,
 ) -> Result<(), RoundError> {
     let many = deletes.count >= MANY_DELETES && deletes.count * 2 > linked;
-    let agreed = agreed
-        .is_some_and(|agreed| agreed.in_wiki == deletes.in_wiki && agreed.count >= deletes.count);
-    match many && !agreed {
-        true => Err(RoundError::ManyDeletes(deletes)),
+    match many && !deletes.is_in(agreed) {
+        true => Err(RoundError::Question(deletes)),
         false => Ok(()),
     }
 }
@@ -367,12 +396,12 @@ fn follow_moves(
     Ok(())
 }
 
-/// Runs one round. `agreed` is what the user allowed after a [`RoundError::ManyDeletes`].
+/// Runs one round. `agreed` is what the user allowed after a [`RoundError::Question`].
 pub(crate) fn run_round(
     local: &dyn LocalSide,
     remote: &dyn Remote,
     calendar: &Calendar,
-    agreed: Option<ManyDeletes>,
+    agreed: Option<Question>,
 ) -> Result<Report, RoundError> {
     let (mut cursor, mut known) = (None, BTreeMap::new());
     local.step(&mut |_, connection| {
@@ -411,9 +440,9 @@ pub(crate) fn run_round(
         gone = changes.iter().filter(deletes).count();
         Ok(())
     })?;
-    let deletes = ManyDeletes {
+    let deletes = Question {
         count: gone,
-        in_wiki: true,
+        ask: Ask::DeleteNotes,
     };
     ask_first(deletes, known.len(), agreed)?;
 
