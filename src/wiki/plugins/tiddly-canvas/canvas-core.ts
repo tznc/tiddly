@@ -89,7 +89,9 @@ export const renameNode = (layout: Layout, from: string, to: string): Layout => 
 };
 
 const BLOCK_OPEN = `<div class="${CANVAS_LINKS_CLASS}" data-canvas=`;
-const BLOCK_RE = new RegExp(`${BLOCK_OPEN}("[^"]*"|'[^']*')>((?:[^<]|<(?!/?div\\b))*)</div>`, "g");
+/** A renamed title can hold "<div": inside `[[ ]]` it does not end the block. */
+const TITLE_TAG = String.raw`(?<=\[\[[^[\]\n]{0,200})<(?=[^[\]\n]{0,200}\]\])`;
+const BLOCK_RE = new RegExp(`${BLOCK_OPEN}("[^"]*"|'[^']*')>((?:[^<]|<(?!/?div\\b)|${TITLE_TAG})*)</div>`, "g");
 /**
  * `[[title]]`, `[[label|title]]`, or a `<$link>` with or without a label; a rename writes a title that
  * `[[ ]]` cannot hold as a widget. No part runs past the next opener, so one pass reads any text.
@@ -120,6 +122,10 @@ type Block = {
 const attributeValue = (canvas: string): string =>
   canvas.includes('"') && canvas.includes("'") ? canvas.replaceAll('"', "”") : canvas;
 
+/** Whether an attribute names the canvas. Earlier versions wrote the double quotes of such a name as entities. */
+const namesCanvas = (written: string, canvas: string): boolean =>
+  written === attributeValue(canvas) || (canvas.includes("'") && written === canvas.replaceAll('"', "&quot;"));
+
 const quotedName = (canvas: string): string => {
   const value = attributeValue(canvas);
   return value.includes('"') ? `'${value}'` : `"${value}"`;
@@ -149,7 +155,7 @@ const blocksOf = (text: string): Array<Block & { canvas: string }> =>
   });
 
 const findBlock = (text: string, canvas: string): Block | undefined =>
-  blocksOf(text).find((block) => block.canvas === attributeValue(canvas));
+  blocksOf(text).find((block) => namesCanvas(block.canvas, canvas));
 
 /** Puts `to` in place of the characters from `start` to `end`. */
 type Edit = [start: number, end: number, to: string];
@@ -165,12 +171,8 @@ const edit = (text: string, edits: Edit[]): string => {
   return next + text.slice(at);
 };
 
-/** What a link's label says besides the title. */
-const wordsOf = ({ title, label = "" }: Link): string => {
-  const words = label.trim();
-  if (words === title) return "";
-  return words.startsWith(`${title} `) ? words.slice(title.length + 1).trim() : words;
-};
+/** The words of a link's label, unless it only repeats the title. */
+const wordsOf = ({ title, label = "" }: Link): string => (label.trim() === title ? "" : label.trim());
 
 /** Takes one link out of a block. The words of its label stay in its place, else one space goes with it. */
 const cutLink = (text: string, link: Link, innerStart: number): Edit => {
@@ -180,6 +182,14 @@ const cutLink = (text: string, link: Link, innerStart: number): Edit => {
   if (words) return [start, end, words];
   if (space(start - 1)) return [start - 1, end, ""];
   return [start, (start === innerStart || text[start - 1] === "\n") && space(end) ? end + 1 : end, ""];
+};
+
+/** `text` without the block from `start` to `end`. Lines above and below it stay in paragraphs of their own. */
+const dropBlock = (text: string, start: number, end: number): string => {
+  const before = text.slice(0, start).trimEnd();
+  const rest = text.slice(end);
+  const after = rest.replace(/^\s*\n/, "");
+  return (before + (before && after !== rest ? "\n\n" : "") + after).trimEnd();
 };
 
 export const readCanvasLinks = (text: string, canvas: string): string[] => [
@@ -209,7 +219,7 @@ export const removeCanvasLink = (text: string, canvas: string, target: string): 
   );
   const innerEnd = block.innerEnd - (text.length - next.length);
   if (next.slice(block.innerStart, innerEnd).trim()) return next;
-  return (text.slice(0, block.start).trimEnd() + text.slice(block.end)).trimEnd();
+  return dropBlock(text, block.start, block.end);
 };
 
 /** Names the canvas by its new title in the links drawn on it. */

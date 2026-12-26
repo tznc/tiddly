@@ -179,6 +179,37 @@ describe("canvas links in tiddler text", () => {
     expect(renameLinkTargets(block("[[x|A]] [[y|B]]"), "A", "B")).toBe(block("[[x|B]] y"));
   });
 
+  it("keeps the whole of a label that starts with the title", () => {
+    const block = (inner: string) => `<div class="tiddly-canvas-links" data-canvas="Map">${inner}</div>`;
+    for (const link of ["[[Paris in spring|Paris]]", '<$link to="Paris">Paris in spring</$link>']) {
+      expect(removeCanvasLink(block(`${link} [[B]]`), "Map", "Paris")).toBe(block("Paris in spring [[B]]"));
+    }
+  });
+
+  it("reads a block whose canvas name an older version wrote with entities", () => {
+    const canvas = `Bob's "big" map`;
+    const old = '<div class="tiddly-canvas-links" data-canvas="Bob\'s &quot;big&quot; map">[[A]]</div>';
+    expect(readCanvasLinks(old, canvas)).toEqual(["A"]);
+    expect(addCanvasLink(old, canvas, "B")).toBe(old.replace("[[A]]", "[[A]] [[B]]"));
+    expect(removeCanvasLink(old, canvas, "A")).toBe("");
+    expect(readCanvasLinks(renameCanvasLinks(old, canvas, "Plan"), "Plan")).toEqual(["A"]);
+  });
+
+  it("keeps the paragraphs around a removed block apart", () => {
+    const block = '<div class="tiddly-canvas-links" data-canvas="Map">[[A]]</div>';
+    for (const gap of ["\n", "\n\n", "\r\n\r\n"]) {
+      expect(removeCanvasLink(`Before\n\n${block}${gap}After`, "Map", "A")).toBe("Before\n\nAfter");
+    }
+    expect(removeCanvasLink(`${block}\nAfter`, "Map", "A")).toBe("After");
+    expect(removeCanvasLink(`See ${block} here`, "Map", "A")).toBe("See here");
+  });
+
+  it("reads a block with a renamed title that holds a div tag", () => {
+    const block = '<div class="tiddly-canvas-links" data-canvas="Map">[[a <div> b</div>]] [[C]]</div>';
+    expect(readCanvasLinks(block, "Map")).toEqual(["a <div> b</div>", "C"]);
+    expect(cardExcerpt({ text: `Body ${block}` })).toBe("Body");
+  });
+
   it("removes a link, and the block when it is empty", () => {
     const text = addCanvasLink(addCanvasLink("Body", "Map", "A"), "Map", "B");
     const one = removeCanvasLink(text, "Map", "A");
