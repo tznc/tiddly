@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AGENT_TASK_TAG } from "../tiddly-ai/orchestrator";
+import { BOARD_TAG } from "../tiddly-board/board-core";
 import { CANVAS_TAG } from "../tiddly-canvas/canvas-core";
 import { REFERENCE_TAG } from "../tiddly-cite/config";
 import { listInboxTitles, type InboxWiki } from "./inbox-core";
@@ -26,6 +27,11 @@ describe("listInboxTitles", () => {
     expect(listInboxTitles(wiki)).toEqual(["Note"]);
   });
 
+  it("leaves boards out of the inbox", () => {
+    const wiki = wikiOf({ Note: { title: "Note" }, Sprint: { title: "Sprint", tags: BOARD_TAG } });
+    expect(listInboxTitles(wiki)).toEqual(["Note"]);
+  });
+
   it("leaves dashboards out of the inbox", () => {
     const wiki = wikiOf({ Note: { title: "Note" }, Reading: { title: "Reading", tags: "$:/tags/Dashboard" } });
     expect(listInboxTitles(wiki)).toEqual(["Note"]);
@@ -37,5 +43,29 @@ describe("listInboxTitles", () => {
       "@lee2020": { title: "@lee2020", tags: REFERENCE_TAG, "cite-key": "lee2020" },
     });
     expect(listInboxTitles(wiki)).toEqual(["Note"]);
+  });
+
+  it.each([
+    ["journal entries", "2026-12-26", { tags: "Journal" }],
+    ["calendar events", "Standup", { tags: "[[CalendarEvent]]" }],
+    ["PDF highlights", "Highlight", { tags: "[[Paper.pdf]] pdf-annotation", text: "a quote" }],
+    ["empty outline lines", "Line", { "outline-parent": "Plan", text: " \n" }],
+    ["the welcome note", "GettingStarted", { text: "Welcome" }],
+  ])("leaves %s out of the inbox", (_kind, title, fields) => {
+    const wiki = wikiOf({ Note: { title: "Note" }, [title]: { title, ...fields } });
+    expect(listInboxTitles(wiki)).toEqual(["Note"]);
+  });
+
+  it("keeps outline lines with text and other tagged notes", () => {
+    const wiki = wikiOf({
+      Line: { title: "Line", "outline-parent": "Plan", text: "call the bank" },
+      Soup: { title: "Soup", tags: "cooking" },
+    });
+    expect(listInboxTitles(wiki)).toEqual(["Line", "Soup"]);
+  });
+
+  it("keeps an app-made note that was put in the inbox", () => {
+    const wiki = wikiOf({ "2026-12-26": { title: "2026-12-26", tags: "Journal", tag: "inbox" } });
+    expect(listInboxTitles(wiki)).toEqual(["2026-12-26"]);
   });
 });
