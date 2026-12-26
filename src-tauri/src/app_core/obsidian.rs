@@ -220,13 +220,16 @@ pub(crate) fn write_md_file(path: &Path, fields: &TwFields) -> AppResult<()> {
 
     let normalized = disk.replace("\r\n", "\n");
     let (front, rest) = split_frontmatter(&normalized);
-    let block = match front {
-        Some(yaml) => {
-            let old = parse_mapping(yaml).unwrap_or_default();
-            let title = fields.get("title").filter(|t| keeps_title("title", t));
-            let changes = property_changes(&old, fields, title.is_some(), mapping);
+    let head = &normalized[..normalized.len() - rest.len()];
+    let body = fields.get("text").cloned().unwrap_or_default();
+    // A block that the body repeats, with no key loaded as a field, was typed there: not twice.
+    let loaded = |key: &Value| key.as_str().is_some_and(|key| fields.contains_key(key));
+    let front = front.map(|yaml| (yaml, parse_mapping(yaml).unwrap_or_default()));
+    let block = match front.filter(|(_, old)| !body.starts_with(head) || old.keys().any(loaded)) {
+        Some((yaml, old)) => {
+            let changes = property_changes(&old, fields, mapping);
             if changes.is_empty() {
-                normalized[..normalized.len() - rest.len()].to_string()
+                head.to_string()
             } else {
                 match edit_frontmatter(yaml, old, &changes)? {
                     yaml if yaml.trim().is_empty() => String::new(),
@@ -238,7 +241,6 @@ pub(crate) fn write_md_file(path: &Path, fields: &TwFields) -> AppResult<()> {
         None => format!("---\n{}---\n", to_yaml(&mapping)?),
     };
 
-    let body = fields.get("text").cloned().unwrap_or_default();
     let gap = if block.is_empty() || block.ends_with('\n') || body.is_empty() {
         ""
     } else {
@@ -266,12 +268,7 @@ pub(super) fn write_like(path: &Path, disk: &str, mut text: String) -> AppResult
 /// A key, its new value (`None` removes it), and whether to keep old lines the app never showed.
 type Change = (Value, Option<Value>, bool);
 
-fn property_changes(
-    old: &Mapping,
-    fields: &TwFields,
-    keeps_title: bool,
-    mut wanted: Mapping,
-) -> Vec<Change> {
+fn property_changes(old: &Mapping, fields: &TwFields, mut wanted: Mapping) -> Vec<Change> {
     let mut changes = Vec::new();
     for (key, was) in old {
         let new = wanted.shift_remove(key);
@@ -279,7 +276,7 @@ fn property_changes(
         let incoming = fields.get(name);
         if name == "title" {
             // A title that only Obsidian uses is never removed.
-            if keeps_title && incoming.is_some_and(|title| *title != yaml_scalar_to_string(was)) {
+            if new.is_some() && incoming != Some(&yaml_scalar_to_string(was)) {
                 changes.push((key.clone(), new, false));
             }
         } else if BOOKKEEPING_FIELDS.contains(&name) {
@@ -419,17 +416,18 @@ fn edit_frontmatter(yaml: &str, old: Mapping, changes: &[Change]) -> AppResult<S
     Ok(commented(&lines) + &to_yaml(&expected)?)
 }
 
-/// Only a YAML mapping is front matter; any other block stays in the body, where no save drops it.
+/// Only a mapping or nothing is front matter; other blocks stay in the body, where no save drops them.
+/// The YAML keeps its last newline, which is part of a block scalar's value.
 fn split_frontmatter(normalized: &str) -> (Option<&str>, &str) {
     let Some(after_marker) = normalized.strip_prefix("---\n") else {
         return (None, normalized);
     };
     let (yaml, body) = match after_marker.find("\n---\n") {
-        Some(end) => (Some(&after_marker[..end]), &after_marker[end + 5..]),
-        None => (after_marker.strip_suffix("\n---"), ""),
+        Some(end) => (Some(&after_marker[..=end]), &after_marker[end + 5..]),
+        None => (after_marker.strip_suffix("---"), ""),
     };
-    match yaml.map(serde_yaml::from_str) {
-        Some(Ok(Value::Mapping(_))) => (yaml, body),
+    match yaml {
+        Some(text) if text.ends_with('\n') && parse_mapping(text).is_some() => (yaml, body),
         _ => (None, normalized),
     }
 }

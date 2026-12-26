@@ -324,7 +324,6 @@ fn titles_a_file_name_cannot_hold_survive_a_reopen() {
     let fields = reopened.get_tiddler("Kyoto").unwrap();
     reopened.put_tiddler("Kyoto", fields).unwrap();
     let kyoto = fs::read_to_string(vault_root.join("Kyoto.md")).unwrap();
-    // The old title line may be the user's own, so it stays. It no longer names the note.
     assert!(kyoto.contains("Trip: Japan"), "{kyoto}");
     assert_eq!(titles(&open("third")), titles(&reopened));
 }

@@ -88,12 +88,16 @@ fn only_the_changed_property_is_rewritten() {
 
 #[test]
 fn what_cannot_be_edited_in_place_is_kept_beside_the_change() {
+    // A comment keeps its block, also on the save after the last property went.
+    let saved = vault("---\n# c\na: 1\n---\nBody.", remove("a"));
+    assert_eq!(saved, "---\n# c\n---\nBody.");
     for (yaml, key, value, expected) in [
         ("a: 1 # why", "a", "2", "# why\na: 2"),
         ("{a: 1, b: x}", "a", "2", "# {a: 1, b: x}\na: 2\nb: x"),
         ("tags: true", "tags", "new", "# tags: true\ntags:\n- new"),
         ("tags: 2024", "tags", "2024 x", "tags:\n- '2024'\n- x"),
         ("up:\n- '[[A]]'", "up", "[[B]]", "up: '[[B]]'"),
+        ("a: 1\nd: |\n  x", "a", "2", "a: 2\nd: |\n  x"),
     ] {
         let saved = vault(&format!("---\n{yaml}\n---\n"), set(key, value));
         assert_eq!(saved, format!("---\n{expected}\n---\n"));
@@ -108,7 +112,6 @@ fn a_block_that_is_not_properties_survives_every_save() {
         "---\na: 1\na: 2\n---\nBody.",
         "---\na: [unclosed\n---\nBody.",
         "---\na:\n\t- b\n---\nBody.",
-        "---\n\n## Heading\n\n---\nBody.",
     ] {
         assert_eq!(vault(contents, |_| {}), contents);
         let tagged = format!("---\ntags:\n- new\n---\n{contents}");
@@ -138,21 +141,21 @@ fn rebuilt_front_matter_reads_back() {
         let (_dir, mut store, path) = open(".obsidian", "Note.md", contents);
         let mut fields = store.get_tiddler("Note").unwrap();
         fields.insert("a".to_string(), value.to_string());
-        // A refusal is safe too, if the file stays as it was.
-        match store.save_tiddler("Note", fields.clone()) {
-            Ok(_) => {
-                let read = super::obsidian::read_md_file(&path).unwrap();
-                assert_eq!(read.get("a"), fields.get("a"));
-            }
-            _ => assert_eq!(fs::read_to_string(&path).unwrap(), contents),
-        }
+        let saved = store.save_tiddler("Note", fields).is_ok();
+        let read = super::obsidian::read_md_file(&path).unwrap();
+        assert!(!saved || read["a"] == value);
+        assert!(saved || fs::read_to_string(&path).unwrap() == contents);
     }
 }
 
 #[test]
-fn a_page_body_stays_a_body() {
+fn a_body_stays_a_body() {
     for text in ["Note:: x", "\nIndented."] {
         let saved = graph("a:: 1\n- Body.", set("text", text));
         assert_eq!(saved, format!("a:: 1\n\n{text}"));
+    }
+    // A block typed into the body is not added a second time above it.
+    for text in ["---\n\n## H\n\n---\nBody.", "---\nx: 1 # c\n---\nBody."] {
+        assert_eq!(vault("Old.", set("text", text)), text);
     }
 }
