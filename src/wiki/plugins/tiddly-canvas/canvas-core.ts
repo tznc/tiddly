@@ -87,12 +87,14 @@ export const renameNode = (layout: Layout, from: string, to: string): Layout => 
   return renamed;
 };
 
-const BLOCK_RE = new RegExp(
-  `<div class="${CANVAS_LINKS_CLASS}" data-canvas=(?:"([^"]*)"|'([^']*)')>((?:[^<]|<(?!/?div\\b))*)</div>`,
-  "g",
-);
-/** A rename writes a title that `[[ ]]` cannot hold as a link widget. */
-const LINK_RE = /\[\[(.+?)\]\]|<\$link to=("""|")(.*?)\2\/>/g;
+const BLOCK_OPEN = `<div class="${CANVAS_LINKS_CLASS}" data-canvas=`;
+const BLOCK_RE = new RegExp(`${BLOCK_OPEN}("[^"]*"|'[^']*')>((?:[^<]|<(?!/?div\\b))*)</div>`, "g");
+/**
+ * `[[title]]`, `[[label|title]]`, or a `<$link>` with or without a label; a rename writes a title that
+ * `[[ ]]` cannot hold as a widget. No part runs past the next opener, so one pass reads any text.
+ */
+const LINK_RE =
+  /\[\[((?:[^[\]|\r\n]|\[(?!\[)|\](?!\]))*)(?:\|((?:[^[\]\r\n]|\[(?!\[)|\](?!\]))*))?\]\]|<\$link to=(?:"""((?:(?!"""|<\$link)[^\r\n])*)"""|"([^"\r\n]*)"|'([^'\r\n]*)')\s*(?:\/>|>((?:[^<]|<(?!\/?\$link\b))*)<\/\$link>)/g;
 /** What would end or split a `[[title]]` link, or stop the block from matching. */
 const UNLINKABLE_RE = /\[\[|\]\]|\]$|[|<\r\n]/;
 /** Note types whose text can take a link block; in any other (PDF, drawing) it corrupts the file. */
@@ -101,52 +103,105 @@ const LINKABLE_TYPES: unknown[] = [undefined, "", "text/vnd.tiddlywiki", "text/x
 export const canHoldLinks = (type: unknown): boolean => LINKABLE_TYPES.includes(type);
 export const canLinkTo = (title: string): boolean => !UNLINKABLE_RE.test(title);
 
-type Block = { start: number; end: number; links: string[] };
+/** A link of a block, at its place in the whole text. */
+type Link = { title: string; label?: string; start: number; end: number };
+type Block = {
+  start: number;
+  end: number;
+  /** Where the `data-canvas` value starts and ends, quotes included. */
+  name: [number, number];
+  innerStart: number;
+  innerEnd: number;
+  links: Link[];
+};
 
 /** The canvas title as written in `data-canvas`: it cannot hold both kinds of quote, and the label shows it as is. */
 const attributeValue = (canvas: string): string =>
   canvas.includes('"') && canvas.includes("'") ? canvas.replaceAll('"', "”") : canvas;
 
+const quotedName = (canvas: string): string => {
+  const value = attributeValue(canvas);
+  return value.includes('"') ? `'${value}'` : `"${value}"`;
+};
+
+const readLinks = (inner: string, at: number): Link[] =>
+  Array.from(inner.matchAll(LINK_RE), (match) => ({
+    title: match[2] ?? match[1] ?? match[3] ?? match[4] ?? match[5],
+    label: match[2] === undefined ? match[6] : match[1],
+    start: at + match.index,
+    end: at + match.index + match[0].length,
+  }));
+
 const findBlock = (text: string, canvas: string): Block | undefined => {
   for (const match of text.matchAll(BLOCK_RE)) {
-    if ((match[1] ?? match[2]) !== attributeValue(canvas)) continue;
-    const links = Array.from(match[3].matchAll(LINK_RE), (link) => link[1] ?? link[3]);
-    return { start: match.index, end: match.index + match[0].length, links };
+    if (match[1].slice(1, -1) !== attributeValue(canvas)) continue;
+    const nameStart = match.index + BLOCK_OPEN.length;
+    const innerStart = nameStart + match[1].length + 1;
+    return {
+      start: match.index,
+      end: match.index + match[0].length,
+      name: [nameStart, nameStart + match[1].length],
+      innerStart,
+      innerEnd: innerStart + match[2].length,
+      links: readLinks(match[2], innerStart),
+    };
   }
   return undefined;
 };
 
-const renderBlock = (canvas: string, links: string[]): string => {
-  const value = attributeValue(canvas);
-  const quoted = value.includes('"') ? `'${value}'` : `"${value}"`;
-  return `<div class="${CANVAS_LINKS_CLASS}" data-canvas=${quoted}>${links.map((link) => WIKITEXT_SYNTAX.writeLink(link)).join(" ")}</div>`;
+/** `text` with `to` from `start` to `end`. Every change to a block goes through this, so the rest stays as it was. */
+const splice = (text: string, start: number, end: number, to = ""): string =>
+  text.slice(0, start) + to + text.slice(end);
+
+/** What a link's label says besides the title. */
+const wordsOf = ({ title, label = "" }: Link): string => {
+  const words = label.trim();
+  if (words === title) return "";
+  return words.startsWith(`${title} `) ? words.slice(title.length + 1).trim() : words;
 };
 
-export const readCanvasLinks = (text: string, canvas: string): string[] => findBlock(text, canvas)?.links ?? [];
+/** Takes one link out of a block. The words of its label stay in its place, else one space goes with it. */
+const cutLink = (text: string, link: Link, innerStart: number): string => {
+  const { start, end } = link;
+  const words = wordsOf(link);
+  const space = (at: number) => text[at] === " " || text[at] === "\t";
+  if (words) return splice(text, start, end, words);
+  if (space(start - 1)) return splice(text, start - 1, end);
+  return splice(text, start, (start === innerStart || text[start - 1] === "\n") && space(end) ? end + 1 : end);
+};
+
+export const readCanvasLinks = (text: string, canvas: string): string[] => [
+  ...new Set(findBlock(text, canvas)?.links.map((link) => link.title)),
+];
 
 export const addCanvasLink = (text: string, canvas: string, target: string): string => {
   if (!canLinkTo(target)) return text;
+  const link = WIKITEXT_SYNTAX.writeLink(target);
   const block = findBlock(text, canvas);
   if (!block) {
     const body = text.trimEnd();
-    return `${body}${body ? "\n\n" : ""}${renderBlock(canvas, [target])}`;
+    return `${body}${body ? "\n\n" : ""}${BLOCK_OPEN}${quotedName(canvas)}>${link}</div>`;
   }
-  if (block.links.includes(target)) return text;
-  return text.slice(0, block.start) + renderBlock(canvas, [...block.links, target]) + text.slice(block.end);
+  if (block.links.some((other) => other.title === target)) return text;
+  const at = block.innerStart + text.slice(block.innerStart, block.innerEnd).trimEnd().length;
+  return splice(text, at, at, at > block.innerStart ? ` ${link}` : link);
 };
 
 export const removeCanvasLink = (text: string, canvas: string, target: string): string => {
   const block = findBlock(text, canvas);
-  if (!block?.links.includes(target)) return text;
-  const links = block.links.filter((link) => link !== target);
-  if (links.length > 0) return text.slice(0, block.start) + renderBlock(canvas, links) + text.slice(block.end);
+  const doomed = block?.links.filter((link) => link.title === target) ?? [];
+  if (!block || doomed.length === 0) return text;
+  // From the last link to the first, so that the places of the others stay.
+  const next = doomed.reduceRight((done, link) => cutLink(done, link, block.innerStart), text);
+  const innerEnd = block.innerEnd - (text.length - next.length);
+  if (next.slice(block.innerStart, innerEnd).trim()) return next;
   return (text.slice(0, block.start).trimEnd() + text.slice(block.end)).trimEnd();
 };
 
 /** Names the canvas by its new title in the links drawn on it. */
 export const renameCanvasLinks = (text: string, from: string, to: string): string => {
   const block = findBlock(text, from);
-  return block ? text.slice(0, block.start) + renderBlock(to, block.links) + text.slice(block.end) : text;
+  return block ? splice(text, ...block.name, quotedName(to)) : text;
 };
 
 /** Preview of a tiddler for a card: its words or its kind, without canvas link blocks. */
