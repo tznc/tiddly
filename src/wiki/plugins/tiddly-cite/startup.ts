@@ -10,6 +10,7 @@ import { STYLE_CONFIG } from "./config";
 import { citedKeys, REFERENCE_TAG, type ReferenceWiki, syncReferences } from "./references";
 
 interface TwTiddler {
+  fields: { text?: unknown };
   getFieldStrings(): Record<string, string>;
 }
 
@@ -63,7 +64,8 @@ exports.startup = () => {
     if (changed.size === 0) return;
     clearTimeout(timer);
     timer = setTimeout(() => {
-      const keys = [...changed].flatMap((title) => citedKeys(wiki.getTiddlerText(title, "") ?? ""));
+      // The field, not `getTiddlerText`, which would fetch the data of each changed picture.
+      const keys = [...changed].flatMap((title) => citedKeys(String(wiki.getTiddler(title)?.fields.text ?? "")));
       changed.clear();
       sync([...new Set(keys)]);
     }, SYNC_DELAY_MS);

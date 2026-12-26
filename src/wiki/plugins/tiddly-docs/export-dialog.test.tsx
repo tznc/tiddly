@@ -34,6 +34,7 @@ function setup(bridgeOverrides: Record<string, unknown> = {}) {
   (window as unknown as Host).__TW_TAURI_BRIDGE__ = bridge;
   (globalThis as Host).$tw = {
     wiki: {
+      filterTiddlers: () => [],
       getTiddler: (title: string) =>
         title === "Note"
           ? {

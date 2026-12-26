@@ -9,6 +9,7 @@ declare const $tw: {
     };
   Tiddler: new (...fields: Record<string, unknown>[]) => unknown;
   utils: { stringifyDate(date: Date): string };
+  syncer?: { syncadaptor?: { loadData?(titles: string[]): Promise<void> } };
 };
 declare const require: TwRequire & ((title: string) => unknown);
 declare const exports: Record<string, unknown>;
@@ -104,6 +105,8 @@ class PdfViewerWidget extends BaseWidget {
   /** The stored PDF with `specs` written in by pdf-lib (wikis without the app). */
   private async writeWithPdfLib(specs: AnnotSpec[]): Promise<Uint8Array> {
     const lib = require(PDFLIB_MODULE_TITLE) as unknown as Parameters<typeof writeAnnotations>[0];
+    // The window has no copy of a PDF until it is asked for one.
+    await $tw.syncer?.syncadaptor?.loadData?.([this.title]);
     return writeAnnotations(lib, await loadPdfBytes(this.title, undefined, $tw.wiki), specs);
   }
 

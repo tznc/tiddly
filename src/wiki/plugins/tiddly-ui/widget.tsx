@@ -34,6 +34,7 @@ interface Host extends TwWidget {
   wiki: {
     filterTiddlers(filter: string, widget: unknown): string[];
     getTiddler(title: string): { fields: Fields } | undefined;
+    getTiddlerText?(title: string): unknown;
     addTiddler(tiddler: unknown): void;
     getCreationFields(): Fields;
     getModificationFields(): Fields;
@@ -76,7 +77,11 @@ export const widget = (Base: TwWidgetClass, View: ComponentType<PluginProps>, as
 
     api: PluginWiki = {
       filter: (filter) => this.host.wiki.filterTiddlers(filter, this),
-      get: (title) => this.host.wiki.getTiddler(title)?.fields,
+      get: (title) => {
+        // Asks for the data of a picture or other binary note, which the next render has.
+        this.host.wiki.getTiddlerText?.(title);
+        return this.host.wiki.getTiddler(title)?.fields;
+      },
       save: (fields) => {
         const { wiki } = this.host;
         const existing = wiki.getTiddler(fields.title);

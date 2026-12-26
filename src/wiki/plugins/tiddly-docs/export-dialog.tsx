@@ -13,7 +13,7 @@ import {
   DialogTitle,
 } from "../components/ui/dialog";
 import { Progress } from "../components/ui/progress";
-import { buildDocRequest, type DocWiki } from "./assemble";
+import { buildDocRequest, docTitles, type DocWiki } from "./assemble";
 import { defaultTargets, exportsFolder, targetLabel, toggleTarget } from "./export-core";
 import { DATA_TARGETS, tiddlerData } from "./tiddler-data";
 
@@ -28,7 +28,10 @@ type DocsBridge = {
 
 type FieldStrings = { getFieldStrings(options: { exclude: string[] }): Record<string, string> };
 
-declare const $tw: { wiki: DocWiki };
+declare const $tw: {
+  wiki: DocWiki & { filterTiddlers(filter: string): string[] };
+  syncer?: { syncadaptor?: { loadData?(titles: string[]): Promise<void> } };
+};
 
 const bridge = (): DocsBridge => {
   const found = (window as Window & { __TW_TAURI_BRIDGE__?: Partial<DocsBridge> }).__TW_TAURI_BRIDGE__;
@@ -116,6 +119,16 @@ function ExportForm({ title }: { title: string }): ReactElement {
   };
   const count = selected.length;
 
+  /** Exports read the window, so the pictures and PDFs this note names must have their data first. */
+  const loadFiles = async () => {
+    const used = docTitles($tw.wiki, title);
+    const bodies = used.map((t) => String($tw.wiki.getTiddler(t)?.fields.text ?? ""));
+    const named = $tw.wiki
+      .filterTiddlers("[has[_is_skinny]]")
+      .filter((t) => used.includes(t) || bodies.some((body) => body.includes(t)));
+    await $tw.syncer?.syncadaptor?.loadData?.(named);
+  };
+
   const saveData = async (target: string, folder: string): Promise<DocExportResult> => {
     try {
       const tiddler = $tw.wiki.getTiddler(title) as FieldStrings | undefined;
@@ -141,6 +154,7 @@ function ExportForm({ title }: { title: string }): ReactElement {
     }
     if (!target) return;
     try {
+      await loadFiles();
       const request = buildDocRequest($tw.wiki, title);
       const done: DocExportResult[] = [];
       // One format per call, so the progress bar moves between formats.

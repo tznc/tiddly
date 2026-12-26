@@ -85,7 +85,9 @@ class DocsPreviewWidget extends BaseWidget {
   refresh(changedTiddlers: Record<string, boolean>): boolean {
     // Only the tiddlers this document transcludes matter; wikitext macros elsewhere
     // are picked up on the next change to one of them.
-    if (this.deps.some((title) => changedTiddlers[title])) this.draw();
+    // A picture gets its data after the first draw asks for it.
+    const picture = (title: string) => String($tw.wiki.getTiddler(title)?.fields.type).startsWith("image/");
+    if (Object.keys(changedTiddlers).some((title) => this.deps.includes(title) || picture(title))) this.draw();
     return false;
   }
 

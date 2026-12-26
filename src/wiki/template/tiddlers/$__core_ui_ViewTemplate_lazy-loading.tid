@@ -1,0 +1,9 @@
+title: $:/core/ui/ViewTemplate/lazy-loading
+tags: $:/tags/ViewTemplate
+
+\whitespace trim
+<!-- Core's, but not for a PDF: its viewer reads the file itself, so the window needs no copy. -->
+<%if [<currentTiddler>has:field[_is_skinny]!type[application/pdf]] %>
+  {{||$:/core/ui/ViewTemplate/body/default}}
+  <div class="tc-tiddler-lazy-loading" />
+<%endif%>
