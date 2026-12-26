@@ -310,26 +310,33 @@ export const CanvasSurface = ({
   const style = surfaceRef.current && getComputedStyle(surfaceRef.current);
   const icon = parseFloat(style?.getPropertyValue("--icon-button") ?? "") || 24; // 44 on touch.
   const pane = size();
-  // The bottom bar wraps, so its height is measured. It only grows for one state, so that this settles.
+  // The bottom bar wraps, so its height (with padding) is measured. The last height is assumed until it proves wrong:
+  // then it may shrink once for a new state, and after that only grows, so that this settles.
   const barKey = JSON.stringify([selected, view, pane, positions]);
-  const barHeight = Math.max(icon, bar.key === barKey ? bar.height : 0);
+  const barHeight = Math.max(icon + 8, bar.height);
   useLayoutEffect(() => {
-    const height = barRef.current!.offsetHeight;
-    if (height > barHeight) setBar({ key: barKey, height });
+    const height = Math.max(icon + 8, barRef.current!.offsetHeight);
+    if (bar.key === barKey ? height > barHeight : height !== barHeight) setBar({ key: barKey, height });
   });
+  /** The top edge of the bar, which sits at most 8px above the bottom of the pane. */
+  const barTop = pane.height - barHeight - 8;
   /** Whether a box shows in the pane. */
   const inPane = (left: number, top: number, width = 0, height = 0) =>
     left < pane.width && left + width > 0 && top < pane.height && top + height > 0;
   /** Where a button box goes: in the pane above the bottom bar, while what it belongs to is in the pane. */
   const place = (x: number, y: number, width: number, shown: boolean): Point =>
     shown
-      ? { x: Math.max(0, Math.min(x, pane.width - width)), y: Math.max(0, Math.min(y, pane.height - 2 * icon - 16)) }
+      ? {
+          x: Math.max(0, Math.min(x, pane.width - width)),
+          // Above a bar of one row. A taller bar is not moved above: the buttons join it.
+          y: Math.max(0, Math.min(y, pane.height - Math.min(barHeight, 2 * icon + 8) - 8 - icon)),
+        }
       : { x, y };
   /** The button boxes placed so far. */
   const taken: (Point & { width: number })[] = [];
   /** Whether a box covers no other button, no bar, and no card's title or middle, so takes no click meant for them. */
   const clear = ({ x, y }: Point, width: number) =>
-    !(inPane(x, y, width, icon) && y + icon > pane.height - barHeight - 16) &&
+    !(inPane(x, y, width, icon) && y + icon > barTop) &&
     taken.every((box) => x + width <= box.x || x >= box.x + box.width || y + icon <= box.y || y >= box.y + icon) &&
     Object.values(positions).every((card) => {
       const left = view.x + (card.x + 12) * view.zoom;
@@ -556,7 +563,7 @@ export const CanvasSurface = ({
       )}
       <div
         ref={barRef}
-        className="pointer-events-none absolute bottom-3 left-3 flex max-h-1/2 max-w-[calc(100%-1.5rem)] flex-wrap-reverse items-center gap-1 overflow-y-auto overscroll-contain *:pointer-events-auto"
+        className="pointer-events-none absolute bottom-2 left-2 flex max-h-1/2 max-w-[calc(100%-1rem)] scroll-p-1 flex-wrap-reverse items-center gap-1 overflow-y-auto p-1 overscroll-contain *:pointer-events-auto"
       >
         <Button size="icon" aria-label="Zoom out" onClick={() => setView((v) => zoomAt(v, centre(), 1 / ZOOM_STEP))}>
           <MinusIcon aria-hidden />
