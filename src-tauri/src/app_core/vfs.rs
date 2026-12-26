@@ -2,7 +2,8 @@
 //! build can back the same trait with IndexedDB.
 
 use std::{
-    io,
+    fs::{self, File},
+    io::{self, Write},
     path::{Path, PathBuf},
     time::SystemTime,
 };
@@ -23,7 +24,7 @@ pub(crate) trait Fs: Send + Sync {
         String::from_utf8(self.read(path)?)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
     }
-    /// Creates or truncates `path`; its parent directory must exist.
+    /// Creates or replaces `path`; its parent directory must exist.
     fn write(&self, path: &Path, contents: &[u8]) -> io::Result<()>;
     fn create_dir_all(&self, path: &Path) -> io::Result<()>;
     fn remove_file(&self, path: &Path) -> io::Result<()>;
@@ -47,6 +48,109 @@ pub(crate) trait Fs: Send + Sync {
     }
 }
 
+/// Holds the creation date of a replaced file: the new file has a new birth time,
+/// and Linux cannot set one.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+const CREATED_ATTR: &str = "user.tiddly.created";
+
+/// When the file at `path` was first made, however often `write_atomic` replaced it.
+pub(crate) fn created(path: &Path) -> Option<SystemTime> {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        let mut value = [0u8; 32];
+        let len = rustix::fs::getxattr(path, CREATED_ATTR, &mut value[..]).unwrap_or(0);
+        let text = std::str::from_utf8(&value[..len]).ok();
+        if let Some(nanos) = text.and_then(|text| text.parse().ok()) {
+            return Some(SystemTime::UNIX_EPOCH + std::time::Duration::from_nanos(nanos));
+        }
+    }
+    fs::metadata(path).ok()?.created().ok()
+}
+
+/// Gives `file`, at `temp`, the creation date of the file it will replace.
+/// On Linux also its `user.*` attributes, such as file tags.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn keep_metadata(old: &Path, _file: &File, temp: &Path) -> io::Result<()> {
+    use rustix::fs::{getxattr, listxattr, setxattr, XattrFlags};
+    // 64 KiB is the kernel's limit for the name list and for one value.
+    let (mut names, mut value) = (vec![0u8; 1 << 16], vec![0u8; 1 << 16]);
+    let len = listxattr(old, &mut names[..])?;
+    for name in names[..len].split(|byte| *byte == 0) {
+        if name.starts_with(b"user.") {
+            let len = getxattr(old, name, &mut value[..])?;
+            setxattr(temp, name, &value[..len], XattrFlags::empty())?;
+        }
+    }
+    if let Some(time) = created(old) {
+        let since = time.duration_since(SystemTime::UNIX_EPOCH);
+        let nanos = since.unwrap_or_default().as_nanos().to_string();
+        setxattr(temp, CREATED_ATTR, nanos.as_bytes(), XattrFlags::empty())?;
+    }
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+#[cfg_attr(not(any(target_vendor = "apple", windows)), allow(unused_variables))]
+fn keep_metadata(old: &Path, file: &File, _temp: &Path) -> io::Result<()> {
+    #[cfg(target_os = "ios")]
+    use std::os::ios::fs::FileTimesExt;
+    #[cfg(target_os = "macos")]
+    use std::os::macos::fs::FileTimesExt;
+    #[cfg(windows)]
+    use std::os::windows::fs::FileTimesExt;
+    #[cfg(any(target_vendor = "apple", windows))]
+    if let Some(time) = created(old) {
+        file.set_times(fs::FileTimes::new().set_created(time))?;
+    }
+    Ok(())
+}
+
+/// Writes a note or sidecar so that a crash or a full disk leaves the old file or
+/// the new one, never a part of it. A temp file left by a crash is kept.
+pub(crate) fn write_atomic(path: &Path, contents: &[u8]) -> io::Result<()> {
+    replace_file(path, |file| file.write_all(contents))
+}
+
+fn replace_file(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
+    // A rename onto a symlink would replace the link, so write to what it points at.
+    let target = if path.is_symlink() {
+        path.canonicalize()?
+    } else {
+        path.to_path_buf()
+    };
+    let exists = target.exists();
+    if exists {
+        // A rename ignores the file's own mode; a read-only file must still refuse.
+        File::options().write(true).open(&target)?;
+    }
+    // Hidden, so the watcher and the loaders skip it; short, so a long name still fits.
+    let temp = target.with_file_name(format!(".tiddly-{}.tmp", uuid::Uuid::new_v4().simple()));
+    let result = (|| {
+        if exists {
+            // The copy carries over the permissions, and on macOS the Finder tags.
+            fs::copy(&target, &temp)?;
+        }
+        let mut file = File::options()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&temp)?;
+        write(&mut file)?;
+        if exists {
+            // Some filesystems hold neither; that must not stop the save.
+            if let Err(error) = keep_metadata(&target, &file, &temp) {
+                log::warn!("metadata of {} not kept: {error}", target.display());
+            }
+        }
+        file.sync_all()?;
+        fs::rename(&temp, &target)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
+}
+
 /// The real file system, via `std::fs` and `walkdir`.
 pub(crate) struct StdFs;
 
@@ -55,7 +159,7 @@ impl Fs for StdFs {
         std::fs::read(path)
     }
     fn write(&self, path: &Path, contents: &[u8]) -> io::Result<()> {
-        std::fs::write(path, contents)
+        write_atomic(path, contents)
     }
     fn create_dir_all(&self, path: &Path) -> io::Result<()> {
         std::fs::create_dir_all(path)
@@ -432,6 +536,80 @@ mod tests {
         )
     );
 
+    mod atomic_write_tests {
+        use std::{fs, io::Write, path::Path};
+
+        use super::super::replace_file;
+
+        fn put(path: &Path, text: &str) -> std::io::Result<()> {
+            replace_file(path, |file| file.write_all(text.as_bytes()))
+        }
+
+        fn names(dir: &Path) -> Vec<std::ffi::OsString> {
+            let entries = fs::read_dir(dir).unwrap();
+            entries.map(|entry| entry.unwrap().file_name()).collect()
+        }
+
+        #[test]
+        fn a_failed_write_keeps_the_old_file_under_a_very_long_name_too() {
+            let temp = tempfile::tempdir().unwrap();
+            let name = "n".repeat(251) + ".tid";
+            let note = temp.path().join(&name);
+            put(&note, "old").unwrap();
+            let result = replace_file(&note, |file| {
+                file.write_all(b"ne")?;
+                Err(std::io::ErrorKind::StorageFull.into())
+            });
+            assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::StorageFull);
+            assert_eq!(fs::read_to_string(&note).unwrap(), "old");
+            assert_eq!(names(temp.path()), [name.as_str()]);
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn a_file_tag_survives_a_save() {
+            use rustix::fs::{getxattr, setxattr, XattrFlags};
+            let temp = tempfile::tempdir().unwrap();
+            let note = temp.path().join("Note.md");
+            fs::write(&note, "old").unwrap();
+            setxattr(&note, "user.xdg.tags", b"keep", XattrFlags::empty()).unwrap();
+            put(&note, "new").unwrap();
+            let mut value = [0u8; 16];
+            let len = getxattr(&note, "user.xdg.tags", &mut value[..]).unwrap();
+            assert_eq!(&value[..len], b"keep");
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn permissions_and_symlinks_survive_and_a_read_only_file_is_refused() {
+            use std::os::unix::fs::{symlink, PermissionsExt};
+            let temp = tempfile::tempdir().unwrap();
+            let (note, link) = (temp.path().join("real.md"), temp.path().join("link.md"));
+            let mode = |bits| fs::set_permissions(&note, fs::Permissions::from_mode(bits)).unwrap();
+            fs::write(&note, "old").unwrap();
+            mode(0o640);
+            symlink(&note, &link).unwrap();
+            put(&link, "new").unwrap();
+            assert!(link.is_symlink());
+            assert_eq!(fs::read_to_string(&note).unwrap(), "new");
+            assert_eq!(
+                fs::metadata(&note).unwrap().permissions().mode() & 0o777,
+                0o640
+            );
+
+            mode(0o440);
+            // Root may write a read-only file, as it could before.
+            if fs::File::options().write(true).open(&note).is_err() {
+                assert!(put(&note, "newer").is_err());
+                assert_eq!(fs::read_to_string(&note).unwrap(), "new");
+            }
+
+            fs::remove_file(&note).unwrap();
+            assert!(put(&link, "lost").is_err(), "a dangling link is kept");
+            assert!(link.is_symlink());
+        }
+    }
+
     mod wiki_store_tests {
         use std::{path::Path, sync::Arc};
 
@@ -481,6 +659,91 @@ mod tests {
             assert_eq!(in_memory, on_disk);
             assert!(in_memory.contains(&("Note".into(), "hello".into())));
             assert!(!in_memory.iter().any(|(title, _)| title == "GettingStarted"));
+        }
+
+        /// A hard link sees an in-place rewrite, which is what a crash or a full
+        /// disk cuts short. A file that is replaced leaves the link as it was.
+        #[test]
+        fn no_note_or_sidecar_is_rewritten_in_place() {
+            const DRAWING: &str = "application/vnd.excalidraw+json";
+            for (marker, notes) in [
+                (
+                    None,
+                    &[
+                        ("Note", "text/vnd.tiddlywiki"),
+                        ("Paper.pdf", "application/pdf"),
+                        ("Sketch", DRAWING),
+                    ][..],
+                ),
+                (
+                    Some(".obsidian"),
+                    &[("Note", "text/x-markdown"), ("Pic.png", "image/png")][..],
+                ),
+                (
+                    Some("logseq"),
+                    &[("Note", "text/x-markdown"), ("Pic.png", "image/png")][..],
+                ),
+            ] {
+                let temp = tempfile::tempdir().unwrap();
+                let (root, links) = (temp.path().join("wiki"), temp.path().join("links"));
+                std::fs::create_dir_all(&links).unwrap();
+                if let Some(marker) = marker {
+                    std::fs::create_dir_all(root.join(marker)).unwrap();
+                    std::fs::write(root.join(marker).join("config.edn"), "{}").unwrap();
+                }
+                let mut store = WikiStore::new(root.clone()).unwrap();
+                let mut save = |text: &str| {
+                    for (title, type_) in notes {
+                        let fields = btree_map([("type", *type_), ("text", text)]);
+                        store.save_tiddler(title, fields).unwrap();
+                    }
+                };
+                save("b2xk");
+                let old: Vec<_> = StdFs
+                    .walk_files(&root, &|_| true)
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, path)| {
+                        let link = links.join(index.to_string());
+                        std::fs::hard_link(&path, &link).unwrap();
+                        let bytes = StdFs.read(&link).unwrap();
+                        (path, link, bytes)
+                    })
+                    .collect();
+                save("bmV3ZXI=");
+                for (path, link, bytes) in old {
+                    assert_eq!(StdFs.read(&link).unwrap(), bytes, "{}", path.display());
+                }
+            }
+        }
+
+        /// A vault or graph note keeps `created` only as its file's birth time,
+        /// which a replaced file does not inherit.
+        #[test]
+        fn a_vault_or_graph_note_keeps_its_created_date_across_saves() {
+            for (marker, image) in [(".obsidian", "Pic.png"), ("logseq", "assets/Pic.png")] {
+                let temp = tempfile::tempdir().unwrap();
+                let root = temp.path().join("wiki");
+                std::fs::create_dir_all(root.join(marker)).unwrap();
+                std::fs::write(root.join(marker).join("config.edn"), "{}").unwrap();
+                std::fs::create_dir_all(root.join("assets")).unwrap();
+                std::fs::write(root.join(image), "old").unwrap();
+                let save = |text: &str| {
+                    let mut store = WikiStore::new(root.clone()).unwrap();
+                    for (title, type_) in [("Note", "text/x-markdown"), ("Pic.png", "image/png")] {
+                        let fields = btree_map([("type", type_), ("text", text)]);
+                        store.save_tiddler(title, fields).unwrap();
+                    }
+                    let store = WikiStore::new(root.clone()).unwrap();
+                    ["Note", "Pic.png"]
+                        .map(|title| store.get_tiddler(title).unwrap()["created"].clone())
+                };
+                let first = save("b2xk");
+                for text in ["bmV3ZXI=", "bmV3ZXN0"] {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                    assert_eq!(save(text), first, "{marker}");
+                }
+            }
         }
     }
 }
