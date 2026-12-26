@@ -377,11 +377,14 @@ function OrgParser(
   this.source = source;
   let body: TwNode[];
   try {
+    // orga 5.0.0 drops most of a CRLF note, and loses text or loops at a Unicode line separator, so the
+    // preview reads a copy with LF. The note keeps its bytes.
+    const lf = source.replace(/\r\n|[\u2028\u2029]/g, "\n");
     // orga reads keywords only from settings: the file's own #+TODO: lines, else the wiki's.
-    const settings = getSettings(source);
+    const settings = getSettings(lf);
     settings.todo ??= options?.wiki?.getTiddlerText(TODO_KEYWORDS_CONFIG) || "TODO | DONE";
-    const document = parse(source, { settings }) as unknown as OrgNode;
-    body = new Converter(source).blocks(document.children);
+    const document = parse(lf, { settings }) as unknown as OrgNode;
+    body = new Converter(lf).blocks(document.children);
   } catch {
     // orga 5.0.0 throws on some input, such as a heading holding only a keyword ("* TODO").
     body = [el("pre", [text(source)], { class: "tiddly-org-raw" })];

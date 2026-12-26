@@ -1,8 +1,9 @@
 // @vitest-environment node
 import { createRequire } from "node:module";
 import path from "node:path";
-import { buildSync } from "esbuild";
+import { build } from "esbuild";
 import { beforeAll, describe, expect, it } from "vitest";
+import { orgaPatch } from "../../../build/orga-patch";
 
 const require = createRequire(import.meta.url);
 
@@ -19,14 +20,17 @@ const parserModule = {
   title: "$:/plugins/tiddly-org/org-parser.js",
   type: "application/javascript",
   "module-type": "parser",
-  text: buildSync({
-    entryPoints: [path.join(__dirname, "org-parser.ts")],
-    bundle: true,
-    format: "cjs",
-    platform: "browser",
-    write: false,
-    external: ["$:/core/modules/widgets/widget.js"],
-  }).outputFiles[0].text,
+  text: (
+    await build({
+      entryPoints: [path.join(__dirname, "org-parser.ts")],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+      plugins: [orgaPatch],
+    })
+  ).outputFiles[0].text,
 };
 
 const bootWiki = async (modules: object[] = []): Promise<Tw> => {
@@ -150,10 +154,67 @@ describe("text/x-org parser", () => {
     expect(own).not.toContain('data-keyword="NEXT"');
   });
 
-  it("shows the source when orga cannot parse it (a heading with only a keyword)", () => {
-    expect(render(tw, "* TODO")).toContain(
-      '<div class="tiddly-org-body"><pre class="tiddly-org-raw">* TODO</pre></div>',
-    );
+  it("renders a heading that holds only a keyword", () => {
+    const html = render(tw, "* TODO\n* DONE\n** TODO");
+    expect(html).not.toContain("tiddly-org-raw");
+    expect(html.match(/data-keyword="TODO">TODO<\/span>/g)).toHaveLength(2);
+    expect(html).toContain('data-keyword="DONE">DONE</span>');
+  });
+
+  it.each([
+    ["1000 headings", "* H\n:PROPERTIES:\n:ID: a\n:END:\ntext\n".repeat(1000), /<h1/g, 1000],
+    ["3000 lines of text", `* H\n${"some *bold* line\n".repeat(3000)}`, /<strong>/g, 3000],
+    ["a 3000-item list", `* H\n${"- item\n".repeat(3000)}`, /<li>/g, 3000],
+    ["a 3000-row table", "| a | b |\n".repeat(3000), /<tr>/g, 3000],
+    ["a 3000-line code block", `* H\n#+BEGIN_SRC js\n${"x = 1\n".repeat(3000)}#+END_SRC\n`, /x = 1/g, 3000],
+  ])("renders %s", (_name, source, part, count) => {
+    const html = render(tw, source);
+    expect(html).not.toContain("tiddly-org-raw");
+    expect(html.match(part)).toHaveLength(count);
+  });
+
+  it("renders all of a note with CRLF line ends", () => {
+    const html = render(tw, "#+TITLE: C\r\n* TODO\r\nFirst body.\r\n* Second heading\r\nMore *text*.\r\n");
+    expect(html).not.toContain("\r");
+    expect(html).toContain('data-keyword="TODO">TODO</span>');
+    expect(html).toContain("<p>First body.\n</p>");
+    expect(html).toContain("Second heading</h1><p>More <strong>text</strong>.");
+  });
+
+  it.each([
+    ["an empty marker pair after a heading", "* H\n//\n\ntext"],
+    ["marker pairs after text", "* H\nsee ** and ==\n\n++\n\n* __ ~~\ntext"],
+    ["a marker pair in a footnote", "[fn:1] **\n\ntext"],
+    ["a marker pair after a table", "| a |\n~~\n\ntext"],
+    ["a Unicode line separator before a star", "* H\n\u2028* \u2029\ntext"],
+  ])("renders, and does not freeze on, %s", (_name, source) => {
+    const html = render(tw, source);
+    expect(html).toContain("text</");
+    expect(html).not.toContain('<pre class="tiddly-org-raw">*');
+    for (const pair of source.match(/\/\/|\*\*|==|\+\+|__|~~/g) ?? []) expect(html).toContain(pair);
+  });
+
+  it("stops orga, alone without the preview's line ends, when it gets no further", async () => {
+    const bundle = await build({
+      stdin: {
+        contents: 'export { parse } from "orga";',
+        resolveDir: __dirname,
+      },
+      bundle: true,
+      format: "cjs",
+      write: false,
+      plugins: [orgaPatch],
+    });
+    const module = {
+      exports: {} as { parse: (source: string, options: object) => unknown },
+    };
+    new Function("module", "exports", bundle.outputFiles[0].text)(module, module.exports);
+    expect(() => module.exports.parse("\u2028* ", { settings: { todo: "TODO" } })).toThrow("orga is stuck");
+  });
+
+  it("shows the source when orga cannot parse it", () => {
+    const source = "#+TODO: ( | DONE\n* a";
+    expect(render(tw, source)).toContain(`<pre class="tiddly-org-raw">${source}</pre>`);
   });
 
   it("keeps unknown elements as raw source", () => {
