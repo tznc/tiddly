@@ -186,7 +186,11 @@ function pairBlocks(before: string, after: string, markdown: boolean): ChangeBlo
     { kind: "added", text: after },
   ];
   if (markdown && (isWholeBlock(before) || isWholeBlock(after))) {
-    if (!isWholeBlock(before) || !isWholeBlock(after)) return apart;
+    // A line in both, such as the one a new list sits under, has not changed: compare line by line.
+    const kept = new Set(after.split("\n"));
+    const sharesLine = before.split("\n").some((line) => line.trim() && kept.has(line));
+    const code = [before, after].some((unit) => /^(\s*(```|~~~)| {4}|\t)/.test(unit));
+    if (!(isWholeBlock(before) && isWholeBlock(after)) && (code || !sharesLine)) return apart;
     return [{ kind: "modified", before, after, chars: [], lines: buildChangeBlocks(before, after) }];
   }
   const chars = diffChars(before, after);
@@ -253,4 +257,49 @@ export function buildChangeBlocks(before: string, after: string, markdown = fals
     }
   }
   return blocks;
+}
+
+/** TiddlyWiki's tag list: separated by spaces, with [[brackets]] around a tag that has one. */
+const tagList = (tags = ""): string[] => Array.from(tags.matchAll(/\[\[(.*?)\]\]|(\S+)/g), (m) => m[1] ?? m[2]);
+
+export function tagChanges(before = "", after = ""): { added: string[]; removed: string[] } {
+  const [was, is] = [tagList(before), tagList(after)];
+  return { added: is.filter((tag) => !was.includes(tag)), removed: was.filter((tag) => !is.includes(tag)) };
+}
+
+/** A line without the Markdown or wikitext mark that makes it a heading, list item or quote. */
+const unmarked = (line: string): string =>
+  line.replace(/^\s*(?:[#*;:!>-]+|\+|\d{1,9}[.)])\s+(?:\[[ xX]\]\s+)?/, "").trim();
+
+/** One line on what a version changed, against the version before it. */
+export function summarizeChange(
+  before: Record<string, string>,
+  after: Record<string, string>,
+  markdown: boolean,
+): string {
+  const [was, is] = [before.text ?? "", after.text ?? ""];
+  if (was === is) {
+    const { added, removed } = tagChanges(before.tags, after.tags);
+    return added.length + removed.length > 0 ? "Tags changed" : "No text change";
+  }
+  if (/^image\/|^application\/(pdf|vnd\.excalidraw)/.test(after.type ?? "")) return "Content changed";
+  const leaves = (blocks: ChangeBlock[]): ChangeBlock[] =>
+    blocks.flatMap((block) => (block.kind === "modified" && block.lines ? leaves(block.lines) : [block]));
+  let removedLines = 0;
+  let removedWords = false;
+  for (const block of leaves(buildChangeBlocks(was, is, markdown))) {
+    if (block.kind === "removed") removedLines += block.text.split("\n").filter((line) => line.trim()).length;
+    if (block.kind === "modified") removedWords ||= block.chars.some((t) => t.op === "delete" && t.text.trim());
+    const inserted =
+      block.kind === "added"
+        ? [block.text]
+        : block.kind === "modified"
+          ? block.chars.filter((token) => token.op === "insert").map((token) => token.text)
+          : [];
+    const first = inserted.join("\n").split("\n").map(unmarked).find(Boolean);
+    // A list row is one line: CSS cuts it, and this keeps a huge paragraph out of the page.
+    if (first) return `+ ${first.slice(0, 200)}`;
+  }
+  if (removedLines > 0) return `${removedLines} ${removedLines === 1 ? "line" : "lines"} removed`;
+  return removedWords ? "Words removed" : "Spacing changed";
 }

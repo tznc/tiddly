@@ -14,7 +14,7 @@ Open a tiddler’s saved versions, inspect changes and restore a snapshot.
 
 ## tiddly-history-button
 
-Pass `tiddler` explicitly. The button opens a dialog scoped to that title in the current wiki. Entries show Saved or Deleted, time and revision where available. **Preview** shows the selected snapshot. **Changes** compares it to the preceding snapshot.
+Pass `tiddler` explicitly. The button opens a dialog scoped to that title in the current wiki. Entries show Saved or Deleted, the time, and one line on what changed from the version before. **Preview** shows the selected snapshot. **Changes** compares it to the preceding snapshot and scrolls to the first change.
 
 ## Effects and limits
 

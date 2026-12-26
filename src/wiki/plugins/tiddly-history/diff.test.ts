@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildChangeBlocks, diffChars, diffLines } from "./diff";
+import { buildChangeBlocks, diffChars, diffLines, summarizeChange } from "./diff";
 
 describe("diffLines", () => {
   it("marks unchanged text as equal", () => {
@@ -223,5 +223,44 @@ describe("buildChangeBlocks for Markdown", () => {
 
   it("does not take inline code in triple backticks for the start of a code block", () => {
     expect(kinds("```x``` here.\n\nOne.", "```x``` here.\n\nOne.\n\nTwo.")).toEqual(["context", "added"]);
+  });
+});
+
+describe("a paragraph line with a list added under it", () => {
+  it("is compared line by line, so the unchanged line is not removed and added again", () => {
+    const [block, ...rest] = buildChangeBlocks("Things to bring:", "Things to bring:\n- map", true);
+    expect(rest).toEqual([]);
+    expect(block).toMatchObject({
+      kind: "modified",
+      lines: [
+        { kind: "context", text: "Things to bring:" },
+        { kind: "added", text: "- map" },
+      ],
+    });
+  });
+});
+
+describe("summarizeChange", () => {
+  const sum = (before: string, after: string, extra: Record<string, string> = {}) =>
+    summarizeChange({ text: before }, { text: after, ...extra }, true);
+
+  it("names the first added words, without Markdown markers", () => {
+    expect(sum("Plan.", "Plan.\n\nSam will call.\n\nMore.")).toBe("+ Sam will call.");
+    expect(sum("Dinner is at seven.", "Dinner is at eight.")).toBe("+ eight");
+    expect(sum("Bring:", "Bring:\n- [ ] map")).toBe("+ map");
+  });
+
+  it("counts removed lines when nothing is added", () => {
+    expect(sum("a\n\nb\n\nc", "a")).toBe("2 lines removed");
+    expect(sum("Meet at the north gate.", "Meet at the gate.")).toBe("Words removed");
+  });
+
+  it("says when only the tags or nothing in the text changed", () => {
+    expect(sum("a", "a", { tags: "work" })).toBe("Tags changed");
+    expect(sum("a", "a")).toBe("No text change");
+  });
+
+  it("does not quote the data of a note that is not text", () => {
+    expect(sum("JVBERi0x", "JVBERi0y", { type: "application/pdf" })).toBe("Content changed");
   });
 });

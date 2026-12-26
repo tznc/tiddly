@@ -164,8 +164,6 @@ describe("HistoryPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Version history" }));
     await waitFor(() => expect(historyListVersions).toHaveBeenCalledWith("Note"));
 
-    await screen.findByText("Revision 3");
-    await screen.findByText("Revision 2");
     await screen.findByText("Deleted");
     await waitFor(() => expect(historyGetVersion).toHaveBeenCalledWith("Note", 3));
     await screen.findByText("Third draft body");
@@ -294,7 +292,7 @@ describe("HistoryPanel", () => {
     await waitFor(() => expect(document.querySelector("[data-rendered-markdown]")?.textContent).toBe("line one"));
     expect(screen.getByText("changed").tagName).toBe("INS");
     expect(document.querySelector("del")).toBeNull();
-    expect(screen.queryByText(/^\+ /)).toBeNull();
+    expect(screen.queryByText(/^\+ /, { ignore: "[data-summary]" })).toBeNull();
   });
 
   it("shows the full document for a raw (non-markdown) diff, with inline +/- highlights", async () => {
@@ -372,6 +370,76 @@ describe("HistoryPanel", () => {
     await screen.findByText(/Earliest saved version/i);
   });
 
+  const showVersions = async (versions: HistoryVersionLite[], fields: Record<number, Record<string, string>>) => {
+    setBridge({
+      history_list_versions: vi.fn().mockResolvedValue(versions),
+      history_get_version: vi.fn((_title: string, id: number) => Promise.resolve(fields[id])),
+      history_restore_version: vi.fn(),
+      tw_get_tiddler: vi.fn(),
+    });
+    setTw(makeTw());
+    render(React.createElement(HistoryPanel, { title: "Note" }));
+    fireEvent.click(screen.getByRole("button", { name: "Version history" }));
+    return screen.findByRole("list", { name: "Versions" });
+  };
+  const version = (id: number, snapshotAt: string): HistoryVersionLite => ({
+    id,
+    changeType: "save",
+    snapshotAt,
+    revision: String(id),
+  });
+
+  it("says on each row what changed, with seconds only where two rows share a minute", async () => {
+    const list = await showVersions(
+      [version(3, "20260817053012000"), version(2, "20260817053001000"), version(1, "20260817052000000")],
+      { 3: { text: "Plan.\nSam will call." }, 2: { text: "Plan." }, 1: { text: "Plan." } },
+    );
+    await within(list).findByText("+ Sam will call.");
+    const rows = within(list).getAllByRole("button");
+    expect(rows[1].textContent).toContain("No text change");
+    expect(rows[0].textContent).toMatch(/:\d\d:12/);
+    expect(rows[1].textContent).toMatch(/:\d\d:01/);
+    expect(rows[2].textContent).not.toMatch(/:\d\d:00/);
+  });
+
+  it("says when a version has no text change, and which tags changed", async () => {
+    await showVersions([version(2, "20260817053000000"), version(1, "20260817052000000")], {
+      2: { text: "same", tags: "work [[two words]]" },
+      1: { text: "same", tags: "errand work" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Changes" }));
+    await screen.findByText("No text changes from the version before.");
+    await screen.findByText("Tags added: two words");
+    await screen.findByText("Tags removed: errand");
+  });
+
+  it("marks removed and added Markdown with a sign and words, not only colour", async () => {
+    await showVersions([version(2, "20260817053000000"), version(1, "20260817052000000")], {
+      2: { text: "Kept.\n\nAdded paragraph.", type: "text/x-markdown" },
+      1: { text: "Old words here.\n\nKept.", type: "text/x-markdown" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Changes" }));
+    const removed = (await screen.findByText("Removed:")).parentElement!;
+    expect(removed.textContent).toContain("−");
+    expect(removed.querySelector(".line-through")?.textContent).toBe("Old words here.");
+    expect(screen.getByText("Added:").parentElement!.textContent).toContain("+");
+  });
+
+  it("scrolls the preview box, and only it, to the first change", async () => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const top = this.hasAttribute("data-changed") ? 500 : 0;
+      return { top, bottom: top + 100 } as DOMRect;
+    });
+    const scrolled = vi.spyOn(Element.prototype, "scrollTop", "set");
+    await showVersions([version(2, "20260817053000000"), version(1, "20260817052000000")], {
+      2: { text: "one\ntwo changed" },
+      1: { text: "one\ntwo" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Changes" }));
+    await waitFor(() => expect(scrolled).toHaveBeenCalledWith(468));
+    expect(scrolled).toHaveBeenCalledTimes(1);
+  });
+
   it("restores the selected version from the detail pane", async () => {
     const historyListVersions = vi.fn().mockResolvedValue(exampleVersions);
     const historyGetVersion = vi.fn().mockResolvedValue({ title: "Note", text: "Second draft body" });
@@ -387,9 +455,9 @@ describe("HistoryPanel", () => {
 
     render(React.createElement(HistoryPanel, { title: "Note" }));
     fireEvent.click(screen.getByRole("button", { name: "Version history" }));
-    await screen.findByText("Revision 2");
+    await screen.findByText("Second draft body");
 
-    fireEvent.click(screen.getByText("Revision 2").closest("button")!);
+    fireEvent.click(within(screen.getByRole("list", { name: "Versions" })).getAllByRole("button")[1]);
     await waitFor(() => expect(historyGetVersion).toHaveBeenCalledWith("Note", 2));
 
     fireEvent.click(screen.getByRole("button", { name: /Restore this version/i }));
@@ -416,7 +484,7 @@ describe("HistoryPanel", () => {
     const select = screen.getByRole<HTMLSelectElement>("combobox", { name: "Version" });
     const labels = () => Array.from(select.options, (option) => option.textContent);
     const [saved, , deleted] = exampleVersions.map((version) => formatSnapshotTimestamp(version.snapshotAt));
-    expect(labels()[0]).toBe(`${saved} · Saved`);
+    expect(labels()[0]).toBe(`${saved} · + 3`);
     expect(labels()[2]).toBe(`${deleted} · Deleted`);
     expect(screen.queryByRole("list", { name: "Versions" })).toBeNull();
 
