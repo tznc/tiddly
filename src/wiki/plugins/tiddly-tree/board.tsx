@@ -391,6 +391,15 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
 
+  // The arrow keys move the selection, not the focus, so a screen reader hears the selected card from a live region.
+  let announcement = "";
+  if (selected) {
+    const column = cardColumns[path.length - 1];
+    const count = childrenOf(nodes, selected).length;
+    const text = $tw.wiki.getTiddlerText(selected, "") || "Empty card";
+    announcement = `${text}, card ${column.indexOf(selected) + 1} of ${column.length}, ${count} child card${count === 1 ? "" : "s"}`;
+  }
+
   return (
     // A note gives the board its height. The Trees page does not.
     <div ref={rootRef} style={{ height: onBack && height }} className="flex h-full flex-col overflow-hidden">
@@ -415,6 +424,8 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
       <div
         ref={setContainer}
         tabIndex={0}
+        role="group"
+        aria-label={`Cards of ${rootTitle}`}
         aria-description="Press Escape, then Tab to leave the board."
         onKeyDown={handleKeyDown}
         onMouseDownCapture={({ detail, target }) => {
@@ -424,7 +435,8 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
           pressedCardRef.current = card?.dataset.card ?? null;
         }}
         onClickCapture={(event) => {
-          if (pressedCardRef.current === null) return;
+          // A click from the keyboard or a screen reader has no press, so the last pressed card is not its target.
+          if (event.detail === 0 || pressedCardRef.current === null) return;
           event.stopPropagation();
           if (event.detail === 2) beginEdit(pressedCardRef.current);
           else select(pressedCardRef.current);
@@ -449,6 +461,9 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
             />
           ))
         )}
+      </div>
+      <div aria-live="polite" className="sr-only">
+        {announcement}
       </div>
       {toolbarTitle && (
         <CardToolbar

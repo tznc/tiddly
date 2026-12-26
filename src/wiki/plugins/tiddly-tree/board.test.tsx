@@ -114,6 +114,30 @@ describe("Board: every column shows every card", () => {
     expect(store.get(added)?.fields[TREE_PARENT_FIELD]).toBe("Root/Card 1");
   });
 
+  it.each(["{Enter}", " "])("adds a card by the keyboard (%j) after a card was clicked", async (key) => {
+    const { store, user } = setup();
+    await user.click(screen.getByText("Beta"));
+    const group = document.querySelector<HTMLElement>('[data-group="Root/Card 1"]') as HTMLElement;
+    within(group).getByRole("button", { name: "+ Add card" }).focus();
+    await user.keyboard(key);
+    expect(store.size).toBe(7);
+    expect(screen.getByRole("textbox", { name: "Card text" })).toBeTruthy();
+  });
+
+  it("names the board and announces the selected card to a screen reader", async () => {
+    const { user } = setup();
+    const board = screen.getByRole("group", { name: "Cards of Root" });
+    const live = document.querySelector('[aria-live="polite"]');
+    expect(live?.textContent).toBe("");
+    board.focus();
+    await user.keyboard("{ArrowDown}");
+    expect(live?.textContent).toBe("Alpha, card 1 of 3, 2 child cards");
+    await user.keyboard("{ArrowRight}{ArrowDown}");
+    expect(live?.textContent).toBe("Alpha two, card 2 of 3, 0 child cards");
+    await user.keyboard("{Escape}");
+    expect(live?.textContent).toBe("");
+  });
+
   it("moves up and down across groups, and left and right between parent and last visited child", async () => {
     const { user } = setup();
     await user.click(screen.getByText("Alpha two"));
