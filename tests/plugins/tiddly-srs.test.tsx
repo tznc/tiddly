@@ -58,6 +58,30 @@ describe("flashcard review", () => {
     expect(iframeQueries.queryByText("What is the capital of France?")).toBeNull();
   });
 
+  it("leaves data notes alone and shows a card's source text when it cannot be rendered", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
+    const tw = (
+      iframeWin as unknown as {
+        $tw: { wiki: { tiddlerExists(title: string): boolean; renderText(...args: string[]): string } };
+      }
+    ).$tw;
+    const drawing = '{"elements":[{"type":"text","text":"input :: output"}]}';
+    await twPutTiddler("Sketch", { text: drawing, type: "application/vnd.excalidraw+json" } as never);
+    await twPutTiddler("Geography", { text: "Capital of <France> :: Paris" });
+    await waitFor(() => expect(tw.wiki.tiddlerExists("Sketch") && tw.wiki.tiddlerExists("Geography")).toBe(true));
+    tw.wiki.renderText = () => {
+      throw new Error("widget failed");
+    };
+
+    await user.click(await iframeQueries.findByRole("button", { name: "Review view" }));
+    await waitFor(() =>
+      expect(iframeBody.querySelector(".tiddly-srs-question")?.textContent).toBe("Capital of <France>"),
+    );
+    expect(iframeBody.querySelector(".tiddly-srs-review")?.textContent).toContain("1 due");
+  }, 30000);
+
   it("renders cloze deletions in the note and asks each one in review", async () => {
     render(<App />);
     wiki = new TestWiki();

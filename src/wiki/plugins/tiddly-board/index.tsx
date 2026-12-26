@@ -19,21 +19,31 @@ const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 /** `<$tiddly-board tiddler=…/>`: a board tiddler as columns of cards. */
 class BoardWidget extends BaseWidget {
   private root: Root | null = null;
+  private title = "";
+  declare parentWidget?: unknown;
 
   render(parent: Element, nextSibling: Element | null): void {
     this.parentDomNode = parent;
     this.computeAttributes();
     this.execute();
+    this.title = this.getAttribute("tiddler") || this.getVariable("currentTiddler");
     const container = document.createElement("div");
     parent.insertBefore(container, nextSibling);
     this.domNodes.push(container);
+    // A board whose text shows it again, directly or through another board, would draw itself without end.
+    for (let above = this.parentWidget; above; above = (above as BoardWidget).parentWidget) {
+      if (!(above instanceof BoardWidget) || above.title !== this.title) continue;
+      container.className = "text-xs text-muted-foreground";
+      container.textContent = "This board is already shown above.";
+      return;
+    }
     this.root = createRoot(container);
     this.root.render(
       <BoardView
         Tiddler={$tw.Tiddler}
         navigate={(title) => this.dispatchEvent({ type: "tm-navigate", navigateTo: title })}
         renderText={this.renderText}
-        title={this.getAttribute("tiddler") || this.getVariable("currentTiddler")}
+        title={this.title}
         wiki={$tw.wiki}
       />,
     );

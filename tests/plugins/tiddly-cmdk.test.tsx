@@ -1,5 +1,5 @@
 import { render, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import App from "../../src/App";
 import { twPutTiddler } from "../../src/lib/api";
 import { openNote, TestWiki, waitForTiddlerSynced } from "../test-utils";
@@ -10,6 +10,93 @@ describe("cmdk integration", () => {
   afterEach(() => {
     wiki?.disposeWikiShellIframe();
     wiki = undefined;
+  });
+
+  const openPaletteWithStubbedSearch = async (notes: Record<string, string>) => {
+    render(<App />);
+    wiki = new TestWiki();
+    const session = await wiki.open();
+    const { iframeQueries, iframeWin, user } = session;
+    for (const [title, text] of Object.entries(notes)) await twPutTiddler(title, { text });
+    iframeWin.postMessage({ type: "tiddly:window-focused" }, "*");
+    for (const title of Object.keys(notes)) await waitForTiddlerSynced(iframeWin, title);
+    const bridge = (iframeWin as unknown as { __TW_TAURI_BRIDGE__: { semantic_search: unknown } }).__TW_TAURI_BRIDGE__;
+    const real = bridge.semantic_search;
+    onTestFinished(() => void (bridge.semantic_search = real));
+    const waiting = new Map<string, (response: unknown) => void>();
+    bridge.semantic_search = (query: string) => new Promise((resolve) => waiting.set(query, resolve));
+    const answer = async (query: string, titles: string[]) => {
+      await waitFor(() => expect(waiting.has(query)).toBe(true));
+      const results = titles.map((title) => ({ title, score: 1, snippet: `About ${title}`, matchKinds: ["dense"] }));
+      waiting.get(query)!({ results });
+      await waitFor(() => expect(iframeQueries.queryByText("Searching related notes…")).toBeNull());
+    };
+
+    await user.keyboard("{Meta>}k{/Meta}");
+    const input = await iframeQueries.findByPlaceholderText("Search, jump, or run a command…");
+    const rows = () =>
+      iframeQueries.queryAllByRole("option").map((row: HTMLElement) => row.querySelector(".lbl")?.textContent);
+    const highlightedAndAnnounced = () => {
+      const row = iframeQueries.queryByRole("option", { selected: true });
+      expect(input.getAttribute("aria-activedescendant") ?? row?.id).toBe(row?.id);
+      return row?.querySelector(".lbl")?.textContent;
+    };
+    const opened = (title: string) =>
+      waitFor(() =>
+        expect((iframeWin as unknown as { $tw: any }).$tw.wiki.getTiddlerList("$:/StoryList")[0]).toBe(title),
+      );
+    return { ...session, input, answer, rows, highlightedAndAnnounced, opened };
+  };
+
+  it("Enter opens the highlighted note before and after the semantic search returns", async () => {
+    const { input, answer, rows, highlightedAndAnnounced, opened, user } = await openPaletteWithStubbedSearch({
+      "Roof repair": "Call about the roof.",
+      "Spring jobs": "Start with the roof repair.",
+    });
+    await user.type(input, "roof repair");
+    await waitFor(() => expect(highlightedAndAnnounced()).toBe("Roof repair"));
+
+    await answer("roof repair", ["Roof repair", "Spring jobs"]);
+    expect(rows()).toEqual(["Roof repair", "Spring jobs"]);
+    await waitFor(() => expect(highlightedAndAnnounced()).toBe("Roof repair"));
+
+    await user.keyboard("{Enter}");
+    await opened("Roof repair");
+  });
+
+  it("lists title matches first, in both searches", async () => {
+    const { input, answer, rows, highlightedAndAnnounced, user } = await openPaletteWithStubbedSearch({
+      "Autumn jobs": "Order slates.",
+      Slates: "For the shed.",
+    });
+    await user.type(input, "slates");
+    await waitFor(() => expect(rows()).toEqual(["Slates", "Autumn jobs"]));
+    await answer("slates", ["Autumn jobs", "Slates"]);
+    expect(rows()).toEqual(["Slates", "Autumn jobs"]);
+    await waitFor(() => expect(highlightedAndAnnounced()).toBe("Slates"));
+  });
+
+  it("keeps the chosen note, also over one that differs only in case, while it is listed", async () => {
+    const { input, answer, highlightedAndAnnounced, opened, rows, user } = await openPaletteWithStubbedSearch({
+      Pond: "water",
+      pond: "water",
+      "Pond pump": "water",
+    });
+    await user.type(input, "pon");
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    const [first, second, third] = rows() as string[];
+    await user.keyboard("{ArrowDown}");
+    await waitFor(() => expect(highlightedAndAnnounced()).toBe(second));
+
+    await answer("pon", [third, first, second]);
+    await waitFor(() => expect(highlightedAndAnnounced()).toBe(second));
+    await user.type(input, "d");
+    await waitFor(() => expect(highlightedAndAnnounced()).toBe(second));
+
+    await answer("pond", [third, first]);
+    await waitFor(() => expect(highlightedAndAnnounced()).toBe(third));
+    await user.keyboard("{Enter}");
+    await opened(third);
   });
 
   it("opens command palette and navigates to selected note", async () => {
