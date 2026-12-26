@@ -7,7 +7,7 @@ use rusqlite::Connection;
 use super::event::{EventData, MARK, SOURCE, UID};
 use super::round::*;
 use super::sides::*;
-use super::store::{self, Calendar, Link};
+use super::store::{self, Calendar, Link, Trail};
 use crate::app_core::AppResult;
 
 enum PushError {
@@ -54,8 +54,13 @@ fn plan_pushes(
     connection: &Connection,
     report: &mut Report,
 ) -> AppResult<Vec<Push>> {
+    refresh_old_copies(calendar, notes, connection)?;
     let links = store::links(connection, calendar.id)?;
-    let uids: BTreeSet<String> = links.iter().map(|link| link.uid.clone()).collect();
+    let uids: BTreeSet<String> = links
+        .iter()
+        .flat_map(|link| [link.uid.clone(), link.trail.first_uid.clone()])
+        .filter(|uid| !uid.is_empty())
+        .collect();
     let mut shelf = shelve(calendar, notes, &links);
     let mut pushes = Vec::new();
     for link in links {
@@ -133,9 +138,13 @@ fn push_one(
             let link = Link {
                 remote_id: saved.id.clone(),
                 uid: field(&note, UID).to_string(),
-                title: note.title,
+                title: note.title.clone(),
                 etag: saved.etag.clone(),
                 base: event,
+                trail: Trail {
+                    first_uid: field(&note, UID).to_string(),
+                    ..Trail::default()
+                },
             };
             (saved, link)
         }

@@ -28,6 +28,8 @@ mod caldav_tests;
 #[cfg(test)]
 mod deletes_tests;
 #[cfg(test)]
+mod draft_tests;
+#[cfg(test)]
 mod event_tests;
 #[cfg(test)]
 mod google_tests;
