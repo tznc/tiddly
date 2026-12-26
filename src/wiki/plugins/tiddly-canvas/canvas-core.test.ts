@@ -153,6 +153,13 @@ describe("canvas links in tiddler text", () => {
     }
   });
 
+  it("removes very many links in one pass", () => {
+    const text = `<div class="tiddly-canvas-links" data-canvas="Map">${"[[a]] ".repeat(170_000)}</div>`;
+    const start = performance.now();
+    expect(removeCanvasLink(text, "Map", "a")).toBe("");
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+
   it("removes a link, and the block when it is empty", () => {
     const text = addCanvasLink(addCanvasLink("Body", "Map", "A"), "Map", "B");
     const one = removeCanvasLink(text, "Map", "A");
