@@ -69,5 +69,15 @@
    "pictures taken before #881 reordered the groups"
   ],
   "merge_first": 926
+ },
+ "search-phone-close": {
+  "pr": 1071,
+  "html": "results/decisions-search-and-all/html/1071-phone-close-button.html",
+  "verdict": "pass",
+  "open": [
+   "placeholder is cut at 320 px",
+   "no real phone or on-screen keyboard"
+  ],
+  "merge_first": null
  }
 }
