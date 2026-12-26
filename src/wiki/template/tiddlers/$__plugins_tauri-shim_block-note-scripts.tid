@@ -14,16 +14,18 @@ exports.before = ["startup"];
 exports.synchronous = true;
 
 exports.startup = function() {
-	/* A refresh or a link in a note must not take the wiki's place, with another site or with an
-	 * empty page. The shell's frame-src stops another site, but Chromium then shows an error page,
-	 * so cancel the navigation here. An engine without this API has only the shell's policy. */
+	/* Nothing in a note may take the wiki's place: another page, or this one loaded anew. The shell's
+	 * frame-src stops another site, but Chromium then shows an error page, so cancel the navigation
+	 * here, whatever click handlers do. An engine without this API has only the shell's policy. */
 	if(window.navigation) {
-		var page = function(url) { return url.split(/[?#]/)[0]; };
 		window.navigation.addEventListener("navigate", function(event) {
-			var url = event.destination.url;
+			// Anchors and history changes stay in the document. The app reloads the wiki itself; a
+			// meta refresh in a note also counts as a reload.
+			var stays = event.destination.sameDocument || (event.navigationType === "reload" &&
+				!document.querySelector('meta[http-equiv="refresh" i]'));
 			// Downloads and links for other programs leave the wiki in place. Keep the schemes as in
 			// the shell's index.html, which would show an error page for one that only this list has.
-			if(event.downloadRequest === null && !/^(mailto|tel|sms|tiddly|zotero|obsidian):/.test(url) && page(url) !== page(window.location.href)) {
+			if(!stays && event.downloadRequest === null && !/^(mailto|tel|sms|tiddly|zotero|obsidian):/.test(event.destination.url)) {
 				event.preventDefault();
 			}
 		});

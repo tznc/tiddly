@@ -16,18 +16,22 @@ const frameSources = () => {
   return /(?:^|;)\s*frame-src ([^;]+)/.exec(policy)?.[1]?.split(" ") ?? [];
 };
 
-const cancels = (url: string, downloadRequest: string | null = null) => {
+type Navigation = { sameDocument?: boolean; navigationType?: string; downloadRequest?: string | null };
+
+const cancels = (
+  url: string,
+  { sameDocument = false, navigationType = "push", downloadRequest = null }: Navigation = {},
+) => {
   const tid = read("src/wiki/template/tiddlers/$__plugins_tauri-shim_block-note-scripts.tid");
   let navigate: (event: object) => void = () => {};
   const window = {
-    location: { href: WIKI },
     navigation: { addEventListener: (_type: string, listener: typeof navigate) => (navigate = listener) },
   };
   const module: { startup?: () => void } = {};
   new Function("exports", "window", "document", tid.slice(tid.indexOf("\n\n")))(module, window, document);
   module.startup!();
   const preventDefault = vi.fn();
-  navigate({ destination: { url }, downloadRequest, preventDefault });
+  navigate({ destination: { url, sameDocument }, navigationType, downloadRequest, preventDefault });
   return preventDefault.mock.calls.length > 0;
 };
 
@@ -51,10 +55,21 @@ describe("the wiki frame stays on the wiki", () => {
     "unknown:x",
   ])("cancels a navigation to %s", (url) => expect(cancels(url)).toBe(true));
 
-  it("leaves reloads, anchors and downloads alone", () => {
-    expect(cancels(WIKI)).toBe(false);
-    expect(cancels(`${WIKI}#Note`)).toBe(false);
-    expect(cancels("blob:http://tauri.localhost/1", "notes.html")).toBe(false);
+  it.each([WIKI, "http://tauri.localhost/wiki/index.html?preview=1", "http://tauri.localhost/wiki/index.html"])(
+    "cancels a form, link or refresh that loads %s anew",
+    (url) => expect(cancels(url, { navigationType: "replace" })).toBe(true),
+  );
+
+  it("leaves anchors, history changes, reloads and downloads alone", () => {
+    expect(cancels(`${WIKI}#Note`, { sameDocument: true })).toBe(false);
+    expect(cancels(WIKI, { navigationType: "reload" })).toBe(false);
+    expect(cancels("blob:http://tauri.localhost/1", { downloadRequest: "notes.html" })).toBe(false);
+  });
+
+  it("cancels the reload that a refresh in a note asks for", () => {
+    document.body.innerHTML = '<meta http-equiv="Refresh" content="0">';
+    expect(cancels(WIKI, { navigationType: "reload" })).toBe(true);
+    document.body.innerHTML = "";
   });
 
   it("drops a message from a wiki frame that left the shell's origin", () => {
