@@ -33,15 +33,17 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
   const template = String(node.attrs.template ?? "");
 
   // `{{Title!!field}}` and `{{Title##index}}` show a part of the note they name. `{{!!field}}` names none.
-  const [noteTitle, part] = title.split(/!!|##/).map((half) => half.trim());
+  // As TiddlyWiki reads it: `Wow!!`, with nothing after the marks, is a title.
+  const part = /^(.*?)(?:!!|##)(.+)$/.exec(title);
+  const noteTitle = (part?.[1] ?? title).trim();
   const fields = useTiddlerFields(noteTitle);
   const host = useContext(PreviewHost);
-  if (!focused && (!noteTitle || !showsAsCard({ title, template, type: fields?.type }))) {
+  if (!focused && ((part && !noteTitle) || !showsAsCard({ title, template, type: fields?.type }))) {
     return (
       <NodeViewWrapper
         data-block="transcludeBlock"
         onClick={() => focusBlock(editor, getPos)}
-        className="cursor-text rounded-[8px] outline-none [&:hover]:bg-foreground/2"
+        className="min-h-6 cursor-text rounded-[8px] outline-none [&:hover]:bg-foreground/2"
       >
         <WikitextPreview text={transclusionSource(title, template)} title={host?.getVariable("storyTiddler")} />
       </NodeViewWrapper>
@@ -53,7 +55,7 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
       <NodeViewWrapper data-block="transcludeBlock" className="outline-none">
         <TransclusionCard
           title={title.trim()}
-          summary={{ ...cardSummary(fields), ...(part !== undefined && { snippet: "" }) }}
+          summary={{ ...cardSummary(fields), ...(part && { snippet: "" }) }}
           preview={<WikitextPreview text={transclusionSource(title, template)} />}
           onOpen={() =>
             host?.dispatchEvent({

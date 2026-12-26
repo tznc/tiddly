@@ -59,4 +59,20 @@ describe("Embedded note card", () => {
     await user.click(within(iframeBody).getByRole("button", { name: "Plan" }));
     await waitFor(() => expect(tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["Host", "Plan"]));
   });
+
+  it("keeps the card for a title that ends in !! and for an embed with no title", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeWin, user } = await wiki.open();
+    const tw = (iframeWin as unknown as { $tw: Tw }).$tw;
+    tw.wiki.addTiddler({ title: "Wow!!", text: "Still here." });
+    tw.wiki.addTiddler({ title: "Host", text: "{{Wow!!}}\n\n{{}}" });
+    tw.wiki.addTiddler({ title: "$:/StoryList", list: "Host" });
+    const name = await waitFor(() => within(iframeBody).getByRole("button", { name: "Wow!!" }), { timeout: 15000 });
+
+    expect(within(iframeBody).getAllByRole("button", { name: "Edit transclusion" })).toHaveLength(2);
+    expect(within(iframeBody).getAllByText("Missing tiddler")).toHaveLength(1);
+    await user.click(name);
+    await waitFor(() => expect(tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["Host", "Wow!!"]));
+  });
 });
