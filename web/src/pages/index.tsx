@@ -10,6 +10,7 @@ import { Hosted, LocalFiles } from "../components/Highlights";
 import { Agents, Close, Demo, Questions } from "../components/HomeSections";
 import type { DemoVideo } from "../lib/demo-video";
 import { organization, website } from "../lib/structured-data";
+import Plugins from "../components/Plugins";
 import Tour from "../components/Tour";
 import styles from "./index.module.css";
 
@@ -72,6 +73,7 @@ export default function Home(): ReactNode {
         <LocalFiles />
         <Hosted />
         <Agents />
+        <Plugins />
         <Tour />
         <Questions />
         <Close />
