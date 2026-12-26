@@ -1684,6 +1684,38 @@
     "Larger .org files show as plain source",
     "One bare '* TODO' heading turns the whole note into raw source"
    ]
+  },
+  {
+   "branch": "claude/org-render",
+   "pullRequest": 1111,
+   "findings": [
+    "A half-done checkbox [-] shows as ticked in .org notes",
+    "Inline footnote text does not show",
+    "Code results and ': ' lines run together into one paragraph"
+   ]
+  },
+  {
+   "branch": "claude/org-links",
+   "pullRequest": 1129,
+   "findings": [
+    "id: and denote: links do nothing when clicked",
+    "A file: link to an .org file with a #+TITLE or denote name is dead"
+   ]
+  },
+  {
+   "branch": "claude/org-macros-cookies",
+   "pullRequest": 1130,
+   "findings": [
+    ".org notes ignore their own #+MACRO and #+AUTHOR lines and never fill [/] or [%]",
+    "[/], [%] and macros stay as raw symbols in normal notes"
+   ]
+  },
+  {
+   "branch": "claude/org-new-note",
+   "pullRequest": 1107,
+   "findings": [
+    "There is no visible way to create an Org note"
+   ]
   }
  ],
  "pullRequests": [
@@ -1699,6 +1731,10 @@
   967,
   975,
   983,
-  984
+  984,
+  1107,
+  1111,
+  1129,
+  1130
  ]
 }
