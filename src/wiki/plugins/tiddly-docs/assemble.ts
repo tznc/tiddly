@@ -1,5 +1,6 @@
 import type { DocRequest, DocSection } from "../../../lib/api";
 import { parseTwList } from "../shared-tags";
+import { CANVAS_TAG, parseLayout, readCanvasLinks } from "../tiddly-canvas/canvas-core";
 
 /** The part of `$tw.wiki` that assembly needs. */
 export type DocWiki = {
@@ -57,6 +58,30 @@ export const splitBlocks = (text: string): Block[] => {
   return blocks;
 };
 
+const isCanvas = (wiki: DocWiki, title: string): boolean =>
+  parseTwList(wiki.getTiddler(title)?.fields.tags).includes(CANVAS_TAG);
+
+const textOf = (wiki: DocWiki, title: string): string => String(wiki.getTiddler(title)?.fields.text ?? "");
+
+const escapeHtml = (text: string): string => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+
+const link = (title: string): string => `<a href="#${encodeURIComponent(title)}">${escapeHtml(title)}</a>`;
+
+/** A canvas holds positions, so it is written as its cards, each with the links drawn from it. */
+const writeCanvas = (wiki: DocWiki, canvas: string): string => {
+  const layout = parseLayout(textOf(wiki, canvas));
+  if (!layout) return "<p>This canvas could not be read.</p>";
+  const cards = Object.keys(layout);
+  if (!cards.length) return "<p>This canvas has no cards.</p>";
+  const list = (items: string[]) =>
+    items.length ? `<ul>${items.map((item) => `<li>${item}</li>`).join("")}</ul>` : "";
+  const items = cards.map((card) => {
+    const drawn = readCanvasLinks(textOf(wiki, card), canvas).filter((to) => to !== card && cards.includes(to));
+    return link(card) + list(drawn.map(link));
+  });
+  return list(items);
+};
+
 const MULTILINE_DEFINITION = /^\\(define|procedure|function|widget)\s+\S+\([^)]*\)\s*$/;
 
 /** The pragma lines (`\define`, `\whitespace`, …) at the top of a wikitext body. */
@@ -92,6 +117,7 @@ const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
       path.length ? `Transcluded tiddler not found: ${title} (in ${path.at(-1)})` : `Tiddler not found: ${title}`,
     );
   }
+  if (isCanvas(wiki, title)) return [{ title: null, format: "html", source: writeCanvas(wiki, title) }];
   const body = String(tiddler.fields.text ?? "");
   const format = sectionFormat(tiddler.fields.type);
   const pragmas = format === "html" ? leadingPragmas(body) : "";
@@ -129,12 +155,17 @@ export const buildDocRequest = (wiki: DocWiki, title: string): DocRequest => {
 
 /**
  * Every title a tiddler's export depends on: itself and, depth first, each tiddler
- * (and template) it transcludes at block level. No rendering, so cheap enough to
+ * (and template) it transcludes at block level, and the cards of a canvas. No rendering, so cheap enough to
  * decide on each wiki change whether a preview needs refreshing.
  */
 export const docTitles = (wiki: DocWiki, title: string, seen: string[] = []): string[] => {
   if (seen.includes(title)) return seen;
   seen.push(title);
+  if (isCanvas(wiki, title)) {
+    const cards = Object.keys(parseLayout(textOf(wiki, title)) ?? {});
+    seen.push(...cards.filter((card) => !seen.includes(card)));
+    return seen;
+  }
   for (const block of splitBlocks(String(wiki.getTiddler(title)?.fields.text ?? ""))) {
     if (block.kind !== "transclude") continue;
     docTitles(wiki, block.title, seen);

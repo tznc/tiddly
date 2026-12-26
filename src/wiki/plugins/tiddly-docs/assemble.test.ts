@@ -125,6 +125,37 @@ describe("buildDocRequest", () => {
     ]);
   });
 
+  it("exports a canvas as a list of its cards, with only the links drawn on it between cards below each card", () => {
+    const layout = { "A b": "0,0", C: "1,1", "<G> & |": "2,2" };
+    const wiki = fakeWiki({
+      Map: { tags: ["$:/tags/Canvas"], type: "application/json", text: JSON.stringify(layout) },
+      "A b": {
+        text: '<div class="tiddly-canvas-links" data-canvas="Map">[[C]] [[A b]] [[Off]]</div>',
+      },
+      C: { type: "text/x-markdown", text: "Canvas links (Other): [A b](<#A b>)" },
+    });
+    const [ab, c, odd] = [
+      '<a href="#A%20b">A b</a>',
+      '<a href="#C">C</a>',
+      '<a href="#%3CG%3E%20%26%20%7C">&#60;G&#62; &#38; |</a>',
+    ];
+    expect(buildDocRequest(wiki, "Map").sections).toEqual([
+      {
+        title: null,
+        format: "html",
+        source: `<ul><li>${ab}<ul><li>${c}</li></ul></li><li>${c}</li><li>${odd}</li></ul>`,
+      },
+    ]);
+    expect(docTitles(wiki, "Map")).toEqual(["Map", "A b", "C", "<G> & |"]);
+  });
+
+  it("says so when a canvas has no cards or cannot be read", () => {
+    const canvas = (text: string) =>
+      buildDocRequest(fakeWiki({ Map: { tags: "$:/tags/Canvas", type: "application/json", text } }), "Map").sections;
+    expect(canvas("{}")).toEqual([{ title: null, format: "html", source: "<p>This canvas has no cards.</p>" }]);
+    expect(canvas("{oops")).toEqual([{ title: null, format: "html", source: "<p>This canvas could not be read.</p>" }]);
+  });
+
   it("names missing and circular transclusions in the error", () => {
     expect(() => buildDocRequest(fakeWiki({}), "Gone")).toThrow(/Gone/);
     expect(() => buildDocRequest(fakeWiki({ P: { text: "{{Missing section}}" } }), "P")).toThrow(/Missing section/);
