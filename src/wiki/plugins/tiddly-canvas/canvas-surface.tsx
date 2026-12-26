@@ -227,13 +227,16 @@ export const CanvasSurface = ({
   /** Whether a box shows in the pane. */
   const inPane = (left: number, top: number, width = 0, height = 0) =>
     left < pane.width && left + width > 0 && top < pane.height && top + height > 0;
-  /** Where a button box goes: inside the pane while what it belongs to is in it. */
+  /** Where a button box goes: in the pane above the bottom bar, while what it belongs to is in the pane. */
   const place = (x: number, y: number, width: number, shown: boolean): Point =>
     shown
-      ? { x: Math.max(0, Math.min(x, pane.width - width)), y: Math.max(0, Math.min(y, pane.height - icon)) }
+      ? { x: Math.max(0, Math.min(x, pane.width - width)), y: Math.max(0, Math.min(y, pane.height - 2 * icon - 16)) }
       : { x, y };
-  /** Whether a box leaves every card's title and middle clear, so takes no click meant for a card. */
+  /** The button boxes placed so far. */
+  const taken: (Point & { width: number })[] = [];
+  /** Whether a box covers no other button, and no card's title or middle, so takes no click meant for them. */
   const clear = ({ x, y }: Point, width: number) =>
+    taken.every((box) => x + width <= box.x || x >= box.x + box.width || y + icon <= box.y || y >= box.y + icon) &&
     Object.values(positions).every((card) => {
       const left = view.x + (card.x + 12) * view.zoom;
       const top = view.y + (card.y + 12) * view.zoom;
@@ -247,6 +250,79 @@ export const CanvasSurface = ({
     transform: `scale(${1 / view.zoom})`,
     zIndex: 3,
   });
+
+  // Link and Remove sit side by side above the selected card, or below it. Without room they join the bottom bar.
+  const group = 2 * icon + 4;
+  const card = connectFrom ? undefined : positions[selected];
+  let buttons: Point | undefined;
+  if (card) {
+    const left = view.x + card.x * view.zoom;
+    const top = view.y + card.y * view.zoom;
+    const [width, height] = [CARD_WIDTH * view.zoom, CARD_HEIGHT * view.zoom];
+    buttons = [top - 4 - icon, top + height + 4]
+      .filter((at, below) => below || at >= 0)
+      .map((at) => place(left + width - group, at, group, inPane(left, top, width, height)))
+      .find((at) => clear(at, group));
+    if (buttons) taken.push({ ...buttons, width: group });
+  }
+  /** Link and Remove for the selected card: beside it, or without a place in the bottom bar. */
+  const actions = (at?: Point) => [
+    onConnect && (
+      <Button
+        key={`${selected}-connect`}
+        aria-label={`Link ${selected} to another card`}
+        size="icon"
+        className={at && "pointer-events-auto absolute origin-top-left transition-colors"}
+        style={at && pinned(at.x, at.y)}
+        onClick={() => setConnectFrom(selected)}
+      >
+        <LinkIcon aria-hidden />
+      </Button>
+    ),
+    onRemove && (
+      <Button
+        key={`${selected}-remove`}
+        aria-label={`Remove ${selected} from canvas`}
+        size="icon"
+        className={at && "pointer-events-auto absolute origin-top-left transition-colors"}
+        style={at && pinned(at.x + icon + 4, at.y)}
+        onClick={() => {
+          setSelected("");
+          onRemove(selected);
+        }}
+      >
+        <XIcon aria-hidden />
+      </Button>
+    ),
+  ];
+  const unlinks = edges
+    .filter((edge) => edge.kind === "canvas" && edge.from === selected && onDisconnect && !connectFrom)
+    .map(({ from, to }) => {
+      const ends = edgeEnds(positions[from], positions[to]);
+      const x = view.x + ((ends.from.x + ends.to.x) / 2) * view.zoom;
+      const y = view.y + ((ends.from.y + ends.to.y) / 2) * view.zoom;
+      const at = place(x - icon / 2, y - icon / 2, icon, inPane(x, y));
+      if (!clear(at, icon)) return { from, to };
+      taken.push({ ...at, width: icon });
+      return { from, to, at };
+    });
+  /** Removes a canvas link: on its line, or without a place there in the bottom bar, named by its target. */
+  const unlink = ({ from, to, at }: { from: string; to: string; at?: Point }) => (
+    <Button
+      key={`${from}→${to}-remove`}
+      variant={at && "ghost"}
+      aria-label={`Remove link from ${from} to ${to}`}
+      size={at ? "icon" : "default"}
+      className={
+        at ? "pointer-events-auto absolute origin-top-left rounded-full bg-card transition-colors" : "min-w-0 shrink"
+      }
+      style={at && pinned(at.x, at.y)}
+      onClick={() => onDisconnect?.(from, to)}
+    >
+      <XIcon aria-hidden />
+      {!at && <span className="max-w-32 truncate">{to}</span>}
+    </Button>
+  );
 
   return (
     <div
@@ -286,43 +362,10 @@ export const CanvasSurface = ({
             );
           })}
         </svg>
-        {edges
-          .filter((edge) => edge.kind === "canvas" && edge.from === selected && onDisconnect && !connectFrom)
-          .map(({ from, to }) => {
-            const ends = edgeEnds(positions[from], positions[to]);
-            const x = view.x + ((ends.from.x + ends.to.x) / 2) * view.zoom;
-            const y = view.y + ((ends.from.y + ends.to.y) / 2) * view.zoom;
-            const at = place(x - icon / 2, y - icon / 2, icon, inPane(x, y));
-            if (!clear(at, icon)) return null;
-            return (
-              <Button
-                key={`${from}→${to}-remove`}
-                variant="ghost"
-                aria-label={`Remove link from ${from} to ${to}`}
-                size="icon"
-                className="pointer-events-auto absolute origin-top-left rounded-full bg-card transition-colors"
-                style={pinned(at.x, at.y)}
-                onClick={() => onDisconnect?.(from, to)}
-              >
-                <XIcon aria-hidden />
-              </Button>
-            );
-          })}
+        {unlinks.filter((link) => link.at).map(unlink)}
         {Object.entries(layout).map(([title, placed]) => {
           const exists = $tw.wiki.tiddlerExists(title);
           const { x, y } = positions[title];
-          const left = view.x + x * view.zoom;
-          const top = view.y + y * view.zoom;
-          const [width, height] = [CARD_WIDTH * view.zoom, CARD_HEIGHT * view.zoom];
-          // Link and Remove sit side by side above the card, or below it, where they cover no other card.
-          const group = 2 * icon + 4;
-          const buttons =
-            selected === title && !connectFrom
-              ? [top - 4 - icon, top + height + 4]
-                  .filter((at, below) => below || at >= 0)
-                  .map((at) => place(left + width - group, at, group, inPane(left, top, width, height)))
-                  .find((at) => clear(at, group))
-              : undefined;
           return [
             <button
               key={title}
@@ -366,33 +409,7 @@ export const CanvasSurface = ({
                 </span>
               )}
             </button>,
-            buttons && onRemove && (
-              <Button
-                key={`${title}-remove`}
-                aria-label={`Remove ${title} from canvas`}
-                size="icon"
-                className="pointer-events-auto absolute origin-top-left transition-colors"
-                style={pinned(buttons.x + icon + 4, buttons.y)}
-                onClick={() => {
-                  setSelected("");
-                  onRemove(title);
-                }}
-              >
-                <XIcon aria-hidden />
-              </Button>
-            ),
-            buttons && onConnect && (
-              <Button
-                key={`${title}-connect`}
-                aria-label={`Link ${title} to another card`}
-                size="icon"
-                className="pointer-events-auto absolute origin-top-left transition-colors"
-                style={pinned(buttons.x, buttons.y)}
-                onClick={() => setConnectFrom(title)}
-              >
-                <LinkIcon aria-hidden />
-              </Button>
-            ),
+            selected === title && buttons && actions(buttons),
           ];
         })}
       </div>
@@ -404,7 +421,7 @@ export const CanvasSurface = ({
           </Button>
         </div>
       )}
-      <div className="absolute bottom-3 left-3 flex items-center gap-1">
+      <div className="absolute bottom-3 left-3 flex max-w-[calc(100%-1.5rem)] items-center gap-1">
         <Button size="icon" aria-label="Zoom out" onClick={() => setView((v) => zoomAt(v, centre(), 1 / ZOOM_STEP))}>
           <MinusIcon aria-hidden />
         </Button>
@@ -413,6 +430,13 @@ export const CanvasSurface = ({
           <PlusIcon aria-hidden />
         </Button>
         <Button onClick={fit}>Fit</Button>
+        {card && !buttons && (onConnect || onRemove) && (
+          <>
+            <span className="ml-3 max-w-32 truncate text-xs">{selected}</span>
+            {actions()}
+          </>
+        )}
+        {unlinks.filter((link) => !link.at).map(unlink)}
       </div>
     </div>
   );

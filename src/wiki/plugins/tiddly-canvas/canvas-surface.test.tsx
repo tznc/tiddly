@@ -328,15 +328,27 @@ describe("CanvasSurface", () => {
     for (let i = 0; i < times; i++) await userEvent.click(screen.getByRole("button", { name: "Zoom out" }));
   };
 
-  it("puts no button over a card's title or middle, so one between close cards is not drawn", async () => {
+  const inWorld = (name: string) => screen.getByTestId("canvas-world").contains(screen.getByRole("button", { name }));
+
+  it("puts no button over a card's title or middle: without room it joins the bottom bar", async () => {
     seed({ A: "0,0", B: "0,108", C: "0,216" }, { A: "", B: addCanvasLink("", "Map", "C"), C: "" });
     render(<CanvasSurface canvas="Map" onRemove={vi.fn()} onDisconnect={vi.fn()} />);
     await userEvent.click(screen.getByRole("button", { name: /^C/ }));
     await zoomOut(6);
     expect(parseFloat(screen.getByRole("button", { name: "Remove C from canvas" }).style.top)).toBeGreaterThan(216);
     await userEvent.click(screen.getByRole("button", { name: /^B/ }));
-    expect(screen.queryByRole("button", { name: "Remove B from canvas" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Remove link from B to C" })).toBeNull();
+    expect(inWorld("Remove B from canvas")).toBe(false);
+    expect(inWorld("Remove link from B to C")).toBe(false);
+    expect(screen.getByRole("button", { name: "Remove link from B to C" }).textContent).toBe("C");
+  });
+
+  it("does not stack a link's button and the card buttons on each other", async () => {
+    seed({ C: "0,0", A: "0,178" }, { C: "", A: addCanvasLink("", "Map", "C") });
+    render(<CanvasSurface canvas="Map" onRemove={vi.fn()} onConnect={vi.fn()} onDisconnect={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await zoomOut(4);
+    expect(inWorld("Remove A from canvas")).toBe(true);
+    expect(inWorld("Remove link from A to C")).toBe(false);
   });
 
   it("draws no card or unlink buttons while linking", async () => {
@@ -377,6 +389,8 @@ describe("CanvasSurface", () => {
     width = 900;
     act(() => resized());
     expect(left() + 600).toBe(900 - 24);
+    fireEvent.wheel(screen.getByTestId("canvas-background"), { deltaY: -330 });
+    expect(parseFloat(screen.getByRole("button", { name: "Remove A from canvas" }).style.top) + 586).toBe(536);
   });
 
   it("draws canvas links solid and other links between cards dashed", () => {
