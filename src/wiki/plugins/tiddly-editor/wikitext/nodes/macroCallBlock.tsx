@@ -1,5 +1,6 @@
 import { Node } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
+import { useEffect, useRef } from "react";
 
 import { WikitextPreview } from "../WikitextPreview";
 import { focusBlock, useBlockFocus } from "../useBlockFocus";
@@ -12,6 +13,17 @@ function MacroCallBlockView({ node, updateAttributes, editor, getPos, extension 
   const focused = useBlockFocus(editor, getPos, node);
   const name = String(node.attrs.name ?? "");
   const argsSource = String(node.attrs.argsSource ?? "");
+  const wasFocused = useRef(false);
+
+  // A block that is left empty would be saved as `<<>>`. Undo brings it back.
+  useEffect(() => {
+    const left = wasFocused.current && !focused;
+    wasFocused.current = focused;
+    const pos = getPos();
+    // Another window takes the focus without leaving the block.
+    if (!left || name.trim() || argsSource.trim() || pos === undefined || !editor.view.dom.ownerDocument.hasFocus()) return;
+    editor.view.dispatch(editor.state.tr.delete(pos, pos + node.nodeSize));
+  }, [focused, name, argsSource, editor, getPos, node]);
 
   if (!focused) {
     return (
