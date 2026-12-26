@@ -9,16 +9,18 @@ The owner asked this session to fix all high and medium findings of `results/kan
 | `claude/kanban-board-interaction` | Ctrl/Cmd+Z after a drag, the drop line, what Delete column removes | none |
 | `claude/kanban-board-controls`, on the one above | Enter with an input method, equal column names, menu keys, a board with no columns | none |
 | `claude/kanban-board-add-card`, on the one above | Enter picks what was typed, the new card is in view, notes in Trash | none |
-| `claude/kanban-board-style`, on the one above | text size, no `$:/tags/Board` under the title | none: the rule goes in the plugin's own stylesheet, not `app.css` |
+| `claude/kanban-board-style`, on the one above | text size | none |
+| `claude/kanban-hide-board-tag` | no `$:/tags/Board` under the title or on All | none |
 | `claude/kanban-graph-card-links` | Markdown links and bracketed titles in the graph | `src-tauri/src/graph.rs`, link extraction only |
 | `claude/kanban-missing-note-hint` | "Missing tiddler" in plain words | one new language tiddler |
-| `claude/kanban-dashboard-board-tile` | a board in a dashboard tile is a board | a few lines of `tiddly-dashboard/index.ts` |
 | `claude/kanban-calendar-rename-links`, on `claude/collab-calendar-edit-merge` | links and cards follow a renamed event | one call in `tiddly-calendar/calendar.tsx` |
 
-`claude/kanban-graph-card-links` moves onto `claude/perf-graph` once that is pushed.
+`claude/kanban-graph-card-links` is based on main. It merges cleanly with `claude/perf-graph` (#910), and the graph tests pass with both.
+
+No longer claimed: a board in a dashboard tile, and the other low findings.
 
 ## Left to others
 
-- New boards land in the Inbox: `inbox-no-app-notes` (Inbox and tags) changes that list, and has agreed to include it.
+- New boards land in the Inbox: fixed by #862, merged.
 - `link-relinker.ts` is not touched: `claude/fix-markdown-note-links` already follows titles with `( )`.
 - No notice of our own: `claude/decide-undo-notice`.
