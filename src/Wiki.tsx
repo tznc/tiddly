@@ -18,6 +18,7 @@ import {
 import { isFeatureEnabled, previewDisabledPlugins } from "./lib/feature-flags";
 import { Button } from "./components/button";
 import { NoteLinksHost } from "./NoteLinks";
+import { NotesLoading } from "./NotesLoading";
 import SettingsDialog, { type ConvertedNotes } from "./SettingsDialog";
 import { applyUiTheme, installThemeStyles } from "./themes/apply";
 import { COLOR_SCHEME_TITLE, STYLE_CONFIG_TITLE, tiddlySlug } from "./themes/contract";
@@ -69,6 +70,8 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
   const [disabledPlugins, setDisabledPlugins] = useState<string[] | null>(null);
   /** Counts the wiki's starts. As the frame's key it loads the wiki again, also with the same plugins off. */
   const [starts, setStarts] = useState(0);
+  /** Also counts the loads that the frame makes by itself. */
+  const [pageLoads, setPageLoads] = useState(0);
   // Bumped when Settings changes a plugin, to re-read the boot state and reboot the wiki.
   const [bootRequest, setBootRequest] = useState(0);
   /** Names of the plugins that were turned off because the wiki did not start with them. */
@@ -346,25 +349,29 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
         <NoteLinksHost wikiId={wikiId} />
         <SaveToAccount frame={iframeRef} />
         {import.meta.env.MODE === "web" && <BrowserWikisHost frame={iframeRef} activeId={openedWiki.id} go={goTo} />}
-        {disabledPlugins && (
-          <iframe
-            className="block min-h-0 w-full flex-1 border-0 bg-background"
-            key={`${wikiId}:${starts}`}
-            ref={iframeRef}
-            onLoad={(event) => {
-              const frame = event.currentTarget as HTMLIFrameElement;
-              const hasWindow = !!frame.contentWindow;
-              console.info("[tiddly] iframe onLoad", { hasWindow });
-              if (frame.contentWindow) {
-                frame.contentWindow.__TW_TAURI_BRIDGE__ = bridge;
-              }
-              setWikiDocument(frame.contentDocument);
-            }}
-            sandbox="allow-scripts allow-same-origin allow-modals allow-forms"
-            src={wikiIframeSrc(disabledPlugins)}
-            aria-label="TiddlyWiki"
-          />
-        )}
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          {disabledPlugins && (
+            <iframe
+              className="block min-h-0 w-full flex-1 border-0 bg-background"
+              key={`${wikiId}:${starts}`}
+              ref={iframeRef}
+              onLoad={(event) => {
+                const frame = event.currentTarget as HTMLIFrameElement;
+                const hasWindow = !!frame.contentWindow;
+                console.info("[tiddly] iframe onLoad", { hasWindow });
+                if (frame.contentWindow) {
+                  frame.contentWindow.__TW_TAURI_BRIDGE__ = bridge;
+                }
+                setWikiDocument(frame.contentDocument);
+                setPageLoads((n) => n + 1);
+              }}
+              sandbox="allow-scripts allow-same-origin allow-modals allow-forms"
+              src={wikiIframeSrc(disabledPlugins)}
+              aria-label="TiddlyWiki"
+            />
+          )}
+          <NotesLoading key={`${wikiId}:${starts}:${pageLoads}`} frame={iframeRef} />
+        </div>
         <TiddlerImportDropzone
           onImported={reloadFromDisk}
           onReviewPlugins={() => openSettings()}
