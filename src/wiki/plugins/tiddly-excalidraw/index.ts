@@ -164,10 +164,11 @@ class ExcalidrawWidget extends BaseWidget {
   // Some hosts (tiddly-editor's view) do not refresh transcluded widgets, so follow the wiki directly.
   private readonly onWikiChange = (changes: Record<string, unknown>) => {
     if (!this.container?.isConnected) return this.unsubscribe();
-    if (changes[this.title]) {
-      this.execute();
-      this.renderPreview();
-    }
+    if (!changes[this.title]) return;
+    const shown = this.text;
+    this.execute();
+    // Not for a change to another field, such as the date of a save, which would take the focus away.
+    if (this.text !== shown) this.renderPreview();
   };
 
   private unsubscribe(): void {

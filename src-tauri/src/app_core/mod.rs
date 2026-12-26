@@ -285,6 +285,8 @@ pub(crate) struct TwPutTiddlerResult {
     /// The note as saved, when its file differs from what the window sent.
     #[serde(skip_serializing_if = "Option::is_none")]
     fields: Option<TwFields>,
+    /// The `modified` date stored, for the window to show.
+    modified: String,
 }
 
 impl AppCore {
@@ -1448,6 +1450,7 @@ impl WikiStore {
         info!("saved tiddler {:?} -> {}", title, saved_path);
 
         self.stamp(&path);
+        let modified = incoming_fields.get("modified").cloned().unwrap_or(now);
         let stored = StoredTiddler {
             fields: incoming_fields,
             path,
@@ -1465,6 +1468,7 @@ impl WikiStore {
             revision,
             saved_path,
             fields: saved_fields,
+            modified,
         })
     }
 

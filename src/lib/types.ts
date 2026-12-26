@@ -20,6 +20,7 @@ export interface TwPutTiddlerResult {
   savedPath: string;
   /** The note as saved, when its file differs from what was sent. */
   fields?: Record<string, string>;
+  modified: string;
 }
 
 export interface ImportedTiddlerFileError {
