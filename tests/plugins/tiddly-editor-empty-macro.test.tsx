@@ -39,7 +39,6 @@ describe("Empty Macro Call block", () => {
     const placeholder = await waitFor(() => note.getByRole("button", { name: "Empty macro" }));
     expect(tw.wiki.getTiddler("Macros")?.fields.text).toBe(text);
 
-    // The press alone opens it: a form closing above would move it before the click.
     fireEvent.mouseDown(placeholder);
     await waitFor(() => expect(editor.querySelector('input[placeholder="macro name"]')).not.toBeNull());
     await user.click(note.getByText("More."));
