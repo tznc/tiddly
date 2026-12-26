@@ -159,3 +159,26 @@ fn a_body_stays_a_body() {
         assert_eq!(vault("Old.", set("text", text)), text);
     }
 }
+
+#[test]
+fn a_list_property_survives_tiddlywiki_reading_it_as_titles() {
+    // What TiddlyWiki sends back for the `list` field it was given.
+    for (yaml, loaded, sent) in [
+        ("list: [a, b]", "a b", "a b"),
+        ("list:\n- a\n- a", "a a", "a"),
+        ("list:\n- '[[A]]'\n- '[[B]]'", "[[A]] [[B]]", "A B"),
+    ] {
+        let contents = format!("---\n{yaml}\n---\nBody.");
+        let saved = vault(&contents, |fields| {
+            assert!(fields["list"] == loaded || fields["list"] == sent);
+            fields.insert("list".to_string(), sent.to_string());
+        });
+        assert_eq!(saved, contents);
+    }
+    assert_eq!(
+        vault("---\nlist: [a, b]\n---\n", set("list", "b [[c d]]")),
+        "---\nlist:\n- b\n- c d\n---\n"
+    );
+    let page = "list:: [[A]] [[B]]\n\n- Body.";
+    assert_eq!(graph(page, set("list", "A B")), page);
+}

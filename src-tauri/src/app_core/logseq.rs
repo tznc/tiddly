@@ -20,7 +20,7 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 
 use super::{
-    obsidian::{read_existing, write_like},
+    obsidian::{read_existing, titles, write_like},
     vfs::{created, write_atomic},
     AppResult,
 };
@@ -430,7 +430,10 @@ pub(crate) fn write_page_file(path: &Path, fields: &TwFields) -> AppResult<()> {
                 .map(|tags| parse_tw_tags_field(tags))
                 .filter(|tags| !tags.is_empty())
         } else {
-            incoming.map_or(shown[key].is_empty(), |new| *new == shown[key])
+            let same = |new: &String| {
+                *new == shown[key] || key == "list" && titles(new) == titles(&shown[key])
+            };
+            incoming.map_or(shown[key].is_empty(), same)
         };
         if unchanged || (repeated && incoming.is_some()) {
             block += line;
