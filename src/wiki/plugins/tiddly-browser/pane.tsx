@@ -266,7 +266,9 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
   const addQuote = () =>
     added(
       "Quote",
-      addToNote(note, pageName, (type) => quoteMarkup(type, selection?.text ?? "", pageName, quoteRef())),
+      addToNote(note, pageName, (type) =>
+        quoteMarkup(type, selection?.blocks ?? selection?.text ?? "", pageName, quoteRef()),
+      ),
     );
   const addLink = () =>
     added(

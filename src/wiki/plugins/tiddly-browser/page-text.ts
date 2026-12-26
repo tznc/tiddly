@@ -15,6 +15,9 @@ const BLOCKS = new Set(
 const PART = 60;
 const CONTEXT = 30;
 
+/** Part of a quote. Code is as the page wrote it, other text has one line per block. */
+export type Block = { text: string; isCode: boolean };
+
 export type PageIndex = {
   /** One line per block of text, with runs of white space as one space. */
   text: string;
@@ -22,6 +25,8 @@ export type PageIndex = {
   range: (start: number, end: number) => Range;
   /** The offset of the first character at or after a point, or `text.length`. */
   offsetOf: (node: Node, offset: number) => number;
+  /** For a character of code: which `<pre>` holds it, and the white space written before it. */
+  code: ([pre: Element, space: string] | undefined)[];
 };
 
 const isHidden = (element: Element): boolean =>
@@ -35,20 +40,24 @@ export const indexPage = (root: Element): PageIndex => {
   const offsetIn: number[] = [];
   /** What the next character needs before it. */
   let gap: "" | " " | "\n" = "";
+  const code: PageIndex["code"] = [];
+  let space = "";
 
-  const add = (char: string, node: number, offset: number) => {
+  const add = (char: string, node: number, offset: number, pre?: Element) => {
     if (gap && text) {
       text += gap;
       nodeOf.push(node);
       offsetIn.push(offset);
     }
     gap = "";
+    if (pre) code[text.length] = [pre, space];
+    space = "";
     text += char;
     nodeOf.push(node);
     offsetIn.push(offset);
   };
 
-  const walk = (element: Element, isCode: boolean) => {
+  const walk = (element: Element, pre?: Element) => {
     // Something inside an invisible element can be visible, so only its own text is left out.
     const isVisible = getComputedStyle(element).visibility === "visible";
     for (const child of element.childNodes) {
@@ -57,24 +66,39 @@ export const indexPage = (root: Element): PageIndex => {
         const data = (child as Text).data;
         const node = nodes.push(child as Text) - 1;
         for (let i = 0; i < data.length; i++) {
-          if (!/\s/.test(data[i])) add(data[i], node, i);
-          else if (isCode && data[i] === "\n") gap = "\n";
-          else gap ||= " ";
+          if (!/\s/.test(data[i])) add(data[i], node, i, pre);
+          else {
+            // A non-breaking space that indents code is meant as a space.
+            if (pre) space += data[i] === "\u00a0" ? " " : data[i];
+            if (pre && data[i] === "\n") gap = "\n";
+            else gap ||= " ";
+          }
         }
       } else if (child.nodeType === Node.ELEMENT_NODE && !isHidden(child as Element)) {
         const { tagName } = child as Element;
         const isBlock = BLOCKS.has(tagName);
         if (isBlock) gap = "\n";
         else if (tagName === "TD" || tagName === "TH") gap ||= " ";
-        walk(child as Element, isCode || tagName === "PRE");
+        if (pre && tagName === "BR") space += "\n";
+        if (tagName === "PRE") space = "";
+        // In code, a block with no block inside is one line.
+        const isLine =
+          pre &&
+          isBlock &&
+          ![...(child as Element).children].some((inner) => inner.tagName !== "BR" && BLOCKS.has(inner.tagName));
+        const [before, length] = [space, text.length];
+        walk(child as Element, tagName === "PRE" ? (child as Element) : pre);
+        // A line with white space only is blank: its spaces are not the indent of the next one.
+        if (isLine && text.length === length && space !== before) space = `${before.includes("\n") ? before : "\n"}\n`;
         if (isBlock) gap = "\n";
       }
     }
   };
-  walk(root, false);
+  walk(root);
 
   return {
     text,
+    code,
     range: (start, end) => {
       const range = doc.createRange();
       range.setStart(nodes[nodeOf[start]], offsetIn[start]);
@@ -156,7 +180,34 @@ const tail = (text: string, max: number): string => {
   return trimHalves(cut >= 0 ? text.slice(cut + 1) : text.slice(-max));
 };
 
-export type Place = { text: string; quote: Quote };
+/** The text between two offsets, with code apart. Undefined when it holds none. */
+const blocksOf = ({ text, code }: PageIndex, start: number, end: number): Block[] | undefined => {
+  const blocks: Block[] = [];
+  let last: Element | undefined;
+  let gap = "";
+  for (let i = start; i < end; i++) {
+    const char = text[i];
+    if (char === " " || char === "\n") {
+      gap = char;
+      continue;
+    }
+    const [pre, space = ""] = code[i] ?? [];
+    const block = blocks[blocks.length - 1];
+    if (block && pre === last) {
+      // A line that the page draws with an element of its own has no newline written in it.
+      block.text += pre ? `${gap === "\n" && !space.includes("\n") ? "\n" : ""}${space}${char}` : gap + char;
+    } else {
+      const startsLine = i === 0 || text[i - 1] === "\n" || space.includes("\n");
+      const indent = pre && startsLine ? space.slice(space.lastIndexOf("\n") + 1) : "";
+      blocks.push({ text: indent + char, isCode: Boolean(pre) });
+    }
+    last = pre;
+    gap = "";
+  }
+  return blocks.some(({ isCode }) => isCode) ? blocks : undefined;
+};
+
+export type Place = { text: string; quote: Quote; blocks?: Block[] };
 
 export const describeRange = (index: PageIndex, range: Range): Place | null => {
   let start = index.offsetOf(range.startContainer, range.startOffset);
@@ -183,5 +234,6 @@ export const describeRange = (index: PageIndex, range: Range): Place | null => {
     if (prefix) quote.prefix = prefix;
     if (suffix) quote.suffix = suffix;
   }
-  return { text, quote };
+  const blocks = blocksOf(index, start, end);
+  return blocks ? { text, quote, blocks } : { text, quote };
 };

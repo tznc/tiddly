@@ -34,7 +34,19 @@ const isQuote = (value: unknown): value is Quote =>
   value.start !== "" &&
   [value.end, value.prefix, value.suffix].every(isOptionalText);
 
-const isPlace = (value: unknown): value is Place => isObject(value) && isText(value.text) && isQuote(value.quote);
+const isBlock = (value: unknown) => isObject(value) && isText(value.text) && typeof value.isCode === "boolean";
+
+const bare = (text: string): string => text.replace(/\s/g, "");
+
+/** The pane shows `text` and writes `blocks`, so both have to hold the same words. */
+const holds = (blocks: unknown, text: string): boolean =>
+  Array.isArray(blocks) && blocks.every(isBlock) && bare(blocks.map((block) => block.text).join("")) === bare(text);
+
+const isPlace = (value: unknown): value is Place =>
+  isObject(value) &&
+  isText(value.text) &&
+  isQuote(value.quote) &&
+  (value.blocks === undefined || holds(value.blocks, value.text));
 
 const isAsset = (value: unknown): value is Asset =>
   isObject(value) &&

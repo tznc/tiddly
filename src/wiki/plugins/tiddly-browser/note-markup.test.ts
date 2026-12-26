@@ -95,6 +95,28 @@ describe.each(["text/vnd.tiddlywiki", "text/x-markdown"])("in a %s note", (type)
     expect(render(String(store.get(note)?.fields.text), type).querySelectorAll("img")).toHaveLength(1);
   });
 
+  it.each([
+    "def f(x):\n    y = 1\n\n\treturn y",
+    "<<<\n<$button>go</$button>\n</pre>\n[[Note]] &amp; {{x}}\n> a",
+    'md = """\n````\n  ```\n"""',
+  ])("quotes code as a code block that reads as written: %j", (code) => {
+    const blocks = [
+      { text: "Try:", isCode: false },
+      { text: code, isCode: true },
+    ];
+    const quote = render(quoteMarkup(type, blocks, "Page", REF), type).querySelector("blockquote")!;
+    expect(quote.querySelector("pre")?.textContent?.replace(/\n$/, "")).toBe(code);
+    expect(quote.querySelector("button")).toBeNull();
+    expect(quote.querySelector("a")?.getAttribute("href")).toBe(REF);
+  });
+
+  it("does not let a line of code end the code block", () => {
+    const code = "a\n```\u2028<$button>go</$button>\r\n```\r\nb";
+    const box = render(quoteMarkup(type, [{ text: code, isCode: true }], "Page", REF), type);
+    expect(box.querySelector("button")).toBeNull();
+    expect(box.querySelector("blockquote pre")?.textContent).toContain("b");
+  });
+
   it("links with a page title that holds markup", () => {
     const box = render(linkMarkup(type, "A | b]] [x](y) <i>", REF), type);
     expect(box.querySelectorAll("a")).toHaveLength(1);
@@ -130,6 +152,13 @@ describe("in other formats", () => {
       `#+begin_quote\n\u200b* a\n\n[\u200b[b]]\n\n[[${REF}][Page]]\n#+end_quote`,
     );
     expect(findRefs(`[[${REF}][Page]]`)).toEqual([REF]);
+  });
+
+  it("quotes code as an Org source block, with lines that would end it escaped", () => {
+    const blocks = [{ text: "  x = 1\n* y\n  #+END_src", isCode: true }];
+    expect(quoteMarkup("text/x-org", blocks, "Page", REF)).toBe(
+      `#+begin_quote\n#+begin_src\n  x = 1\n\u200b* y\n\u200b  #+END_src\n#+end_src\n\n[[${REF}][Page]]\n#+end_quote`,
+    );
   });
 
   it("embeds a clip by its title", () => {
