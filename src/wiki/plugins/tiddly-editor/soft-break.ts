@@ -1,4 +1,5 @@
 import { Node } from "@tiptap/core";
+import { isHistoryTransaction } from "@tiptap/pm/history";
 import { Fragment, type NodeType, Slice } from "@tiptap/pm/model";
 import { Plugin, type Transaction } from "@tiptap/pm/state";
 import { Mapping, ReplaceStep } from "@tiptap/pm/transform";
@@ -8,10 +9,13 @@ import { Mapping, ReplaceStep } from "@tiptap/pm/transform";
  * which would glue the words on both sides. Returns where those breaks were, in the last document.
  */
 function removedInCode(transactions: readonly Transaction[], type: NodeType): number[] {
-  const steps = transactions.flatMap(({ steps, docs }) => steps.map((step, i) => ({ step, doc: docs[i] })));
+  const steps = transactions.flatMap((tr) =>
+    // Undo and Redo replay the "\n" that was added, so their steps add none.
+    tr.steps.map((step, i) => ({ step, doc: tr.docs[i], replayed: isHistoryTransaction(tr) })),
+  );
   const doc = transactions[transactions.length - 1].doc;
-  return steps.flatMap(({ step, doc: before }, i) => {
-    if (!(step instanceof ReplaceStep) || step.slice.size || step.to - step.from !== 1) return [];
+  return steps.flatMap(({ step, doc: before, replayed }, i) => {
+    if (replayed || !(step instanceof ReplaceStep) || step.slice.size || step.to - step.from !== 1) return [];
     if (before.nodeAt(step.from)?.type !== type) return [];
     const pos = new Mapping(steps.slice(i + 1).map((later) => later.step.getMap())).map(step.from);
     return doc.resolve(pos).parent.type.spec.code ? [pos] : [];
