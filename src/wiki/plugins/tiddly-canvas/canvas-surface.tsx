@@ -15,6 +15,7 @@ import { CARD_HEIGHT, CARD_WIDTH, centreOn, edgeEnds, fitView, screenToWorld, ty
 
 declare const $tw: {
   wiki: {
+    getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     getTiddlerText(title: string, defaultText?: string): string;
     tiddlerExists(title: string): boolean;
     getTiddlerLinks(title: string): string[];
@@ -250,13 +251,18 @@ export const CanvasSurface = ({
                 }
                 onOpen?.(title);
               }}
-              className="pointer-events-auto absolute flex flex-col gap-1 rounded-xl border border-border bg-card p-3 text-left shadow-sm aria-pressed:ring-2 aria-pressed:ring-ring"
+              className="pointer-events-auto absolute flex flex-col gap-1 rounded-xl border border-border bg-card p-3 text-left wrap-anywhere shadow-sm aria-pressed:ring-2 aria-pressed:ring-ring"
               style={{ left: `${x}px`, top: `${y}px`, width: `${CARD_WIDTH}px`, minHeight: `${CARD_HEIGHT}px` }}
             >
               <span className="font-display text-[15px] leading-tight font-medium">{title}</span>
               {!titleOnly && (
                 <span className="text-xs leading-snug text-muted-foreground">
-                  {exists ? cardExcerpt($tw.wiki.getTiddlerText(title, "")) : "Missing tiddler"}
+                  {exists
+                    ? cardExcerpt({
+                        type: $tw.wiki.getTiddler(title)?.fields.type,
+                        text: $tw.wiki.getTiddlerText(title, ""),
+                      })
+                    : "Missing tiddler"}
                 </span>
               )}
             </button>,

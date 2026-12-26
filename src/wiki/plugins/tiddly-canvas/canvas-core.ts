@@ -10,6 +10,8 @@
  *   <div class="tiddly-canvas-links" data-canvas="Thesis map">[[A]] [[B]]</div>
  */
 
+import { notePreview } from "../lib/snippet";
+
 export const CANVAS_TAG = "$:/tags/Canvas" as const;
 export const CANVAS_LINKS_CLASS = "tiddly-canvas-links" as const;
 /** Holds the title of the canvas open beside the story river; empty when the pane is closed. */
@@ -132,16 +134,9 @@ export const renameCanvasLinks = (text: string, from: string, to: string): strin
   return block ? text.slice(0, block.start) + renderBlock(to, block.links) + text.slice(block.end) : text;
 };
 
-/** Plain-text preview of a tiddler for a card: markup and canvas link blocks removed. */
-export const cardExcerpt = (text: string, max = 120): string => {
-  const plain = text
-    .replace(BLOCK_RE, "")
-    .replace(/\[\[([^\]|]+)\|[^\]]+\]\]/g, "$1")
-    .replace(/\[\[([^\]]+)\]\]/g, "$1")
-    .replace(/^\s*[!*#>]+\s*/gm, "")
-    .replace(/''|\/\/|__|~~|\^\^|,,/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
+/** Preview of a tiddler for a card: its words or its kind, without canvas link blocks. */
+export const cardExcerpt = (fields: { type?: unknown; text?: unknown }, max = 120): string => {
+  const plain = notePreview({ type: fields.type, text: String(fields.text ?? "").replace(BLOCK_RE, "") });
   if (plain.length <= max) return plain;
   const cut = plain.slice(0, max - 1);
   const space = cut.lastIndexOf(" ");
