@@ -507,3 +507,32 @@ fn signed_in() -> Value {
     let token = format!("e30.{}.sig", base64_url(claims.as_bytes()));
     json!({ "auth": { "projectUrl": "http://127.0.0.1:9", "apiKey": "anon", "accessToken": token } })
 }
+
+#[test]
+fn exports_a_pdf_that_is_not_utf8_and_reopens_it() {
+    let mut core = WebCore::new().unwrap();
+    // "%PDF-" and then the bytes FF 00 E2 E3 CF D3.
+    let pdf = "JVBERi3/AOLjz9M=";
+    let fields = json!({ "title": "Paper.pdf", "type": "application/pdf", "text": pdf });
+    call(
+        &mut core,
+        "tw_put_tiddler",
+        json!({ "title": "Paper.pdf", "fields": fields }),
+    );
+    call(
+        &mut core,
+        "tw_put_tiddler",
+        json!({ "title": "After", "fields": { "title": "After", "text": "typed later" } }),
+    );
+
+    let mut reopened = WebCore::from_files(&core.export_files().unwrap()).unwrap();
+
+    let got = call(
+        &mut reopened,
+        "tw_get_tiddler",
+        json!({ "title": "Paper.pdf" }),
+    );
+    assert_eq!(got["text"], pdf);
+    let note = call(&mut reopened, "tw_get_tiddler", json!({ "title": "After" }));
+    assert_eq!(note["text"], "typed later");
+}

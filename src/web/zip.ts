@@ -1,4 +1,4 @@
-// A zip of text files, stored without compression. Every zip header is a list
+// A zip of the wiki's files, stored without compression. Every zip header is a list
 // of 16-bit little-endian numbers.
 const UTF8_NAMES = 0x0800;
 const JAN_1_1980 = 33;
@@ -14,14 +14,22 @@ const crc32 = (bytes: Uint8Array) => {
 
 const u32 = (value: number) => [value & 0xffff, value >>> 16];
 
-export const zip = (files: Record<string, string>) => {
+/** A file as `WebCore.exportFiles` gives it: text, or base64 for a binary one. */
+type SavedFile = string | { base64: string };
+
+const bytesOf = (file: SavedFile) =>
+  typeof file === "string"
+    ? new TextEncoder().encode(file)
+    : Uint8Array.from(atob(file.base64), (char) => char.charCodeAt(0));
+
+export const zip = (files: Record<string, SavedFile>) => {
   const entries: BlobPart[] = [];
   const directory: BlobPart[] = [];
   let offset = 0;
   let listed = 0;
-  for (const [path, text] of Object.entries(files)) {
+  for (const [path, file] of Object.entries(files)) {
     const name = new TextEncoder().encode(path);
-    const body = new TextEncoder().encode(text);
+    const body = bytesOf(file);
     const size = u32(body.length);
     const about = [20, UTF8_NAMES, 0, 0, JAN_1_1980, ...u32(crc32(body)), ...size, ...size, name.length, 0];
     entries.push(Uint16Array.of(...u32(0x04034b50), ...about), name, body);
