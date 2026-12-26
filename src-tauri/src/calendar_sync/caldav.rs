@@ -1,18 +1,25 @@
 //! iCloud calendars over CalDAV (RFC 4791), signed in with an app-specific password.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use base64::Engine;
+use chrono::{DateTime, Utc};
+use quick_xml::escape::escape;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::name::{Namespace, ResolveResult};
 use quick_xml::NsReader;
 use tauri::Url;
 
 use super::api::Access;
+use super::event::EventData;
 use super::sides::*;
+use super::{ics_edit, ics_read};
 use crate::sync::http::{Http, HttpRequest, HttpResponse, MAX_BODY_BYTES};
 
 pub(crate) const ICLOUD: &str = "https://caldav.icloud.com";
+/// Events asked for in one `calendar-multiget`.
+const BATCH: usize = 50;
 const NAMESPACES: &str = r#"xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav" xmlns:S="http://calendarserver.org/ns/""#;
 
 pub(crate) struct BasicAccess {
@@ -308,4 +315,227 @@ pub(crate) fn calendars(
         });
     }
     Ok(calendars)
+}
+
+/// A path with one spelling: servers differ in which characters they percent-encode.
+fn canonical(path: &str) -> String {
+    let segment = |segment: &str| {
+        let mut bytes = Vec::new();
+        let mut rest = segment.as_bytes();
+        while let Some((&byte, after)) = rest.split_first() {
+            let hex = after.get(..2).and_then(|h| std::str::from_utf8(h).ok());
+            match hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                Some(decoded) if byte == b'%' => {
+                    bytes.push(decoded);
+                    rest = &after[2..];
+                }
+                _ => {
+                    bytes.push(byte);
+                    rest = after;
+                }
+            }
+        }
+        let plain = |b: &u8| b.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=:@".contains(b);
+        bytes
+            .iter()
+            .map(|b| match plain(b) {
+                true => char::from(*b).to_string(),
+                false => format!("%{b:02X}"),
+            })
+            .collect::<String>()
+    };
+    path.split('/').map(segment).collect::<Vec<_>>().join("/")
+}
+
+/// One calendar. An event's id is the path of its file.
+pub(crate) struct CalDavCalendar {
+    dav: Dav,
+    url: Url,
+    /// The first import leaves out events that ended before this.
+    since: DateTime<Utc>,
+}
+
+impl CalDavCalendar {
+    pub(crate) fn new(
+        http: Arc<dyn Http>,
+        access: Arc<dyn Access>,
+        url: &str,
+        since: DateTime<Utc>,
+    ) -> Result<Self, RemoteError> {
+        let dav = Dav::new(http, access, url)?;
+        let mut url = dav.server.clone();
+        if !url.path().ends_with('/') {
+            url.set_path(&format!("{}/", url.path()));
+        }
+        Ok(Self { dav, url, since })
+    }
+
+    fn id(&self, href: &str) -> Result<String, RemoteError> {
+        Ok(canonical(self.dav.join(&self.url, href)?.path()))
+    }
+
+    fn at(&self, id: &str) -> Result<Url, RemoteError> {
+        self.dav.join(&self.url, id)
+    }
+
+    fn report(&self, body: String) -> Result<Element, RemoteError> {
+        self.dav.multistatus("REPORT", &self.url, "1", body)
+    }
+
+    /// The etag of each event, or of each that ends after `since`.
+    fn list(&self, since: Option<DateTime<Utc>>) -> Result<BTreeMap<String, String>, RemoteError> {
+        let range = since.map_or_else(String::new, |since| {
+            format!(
+                r#"<C:time-range start="{}"/>"#,
+                since.format("%Y%m%dT%H%M%SZ")
+            )
+        });
+        let body = format!(
+            "<C:calendar-query {NAMESPACES}><D:prop><D:getetag/></D:prop><C:filter>\
+             <C:comp-filter name=\"VCALENDAR\"><C:comp-filter name=\"VEVENT\">{range}\
+             </C:comp-filter></C:comp-filter></C:filter></C:calendar-query>"
+        );
+        let reply = self.report(body)?;
+        let mut etags = BTreeMap::new();
+        for (href, found) in responses(&reply) {
+            if let Some(etag) = named(&found, "{DAV:}getetag") {
+                etags.insert(self.id(href)?, etag.text.trim().to_string());
+            }
+        }
+        Ok(etags)
+    }
+
+    /// The events at `ids` that still exist and can be read.
+    fn fetch(&self, ids: &[String]) -> Result<Vec<RemoteEvent>, RemoteError> {
+        let hrefs: String = ids
+            .iter()
+            .map(|id| format!("<D:href>{}</D:href>", escape(id.as_str())))
+            .collect();
+        let body = format!(
+            "<C:calendar-multiget {NAMESPACES}><D:prop><D:getetag/><C:calendar-data/></D:prop>\
+             {hrefs}</C:calendar-multiget>"
+        );
+        let reply = self.report(body)?;
+        let mut events = Vec::new();
+        for (href, found) in responses(&reply) {
+            let etag = named(&found, "{DAV:}getetag");
+            let data = named(&found, "{urn:ietf:params:xml:ns:caldav}calendar-data");
+            let (Some(etag), Some(data)) = (etag, data) else {
+                continue;
+            };
+            if let Some((uid, event)) = ics_read::read(&data.text) {
+                events.push(RemoteEvent {
+                    id: self.id(href)?,
+                    etag: etag.text.trim().to_string(),
+                    // `create` makes the uid from its key.
+                    key: Some(uid.clone()),
+                    uid,
+                    data: event,
+                });
+            }
+        }
+        Ok(events)
+    }
+
+    fn put(&self, id: &str, condition: (&str, &str), ics: String) -> Result<u16, RemoteError> {
+        let headers = [condition, ("Content-Type", "text/calendar; charset=utf-8")];
+        Ok(self.dav.send("PUT", &self.at(id)?, &headers, ics)?.status)
+    }
+}
+
+impl Remote for CalDavCalendar {
+    fn changes(
+        &self,
+        cursor: Option<&str>,
+        known: &BTreeMap<String, String>,
+    ) -> Result<Changes, RemoteError> {
+        // Read before the list, so that a change during the list shows in the next round.
+        let asked = "<S:getctag/><D:sync-token/>";
+        let reply = self.dav.propfind(&self.url, "0", asked)?;
+        let found = responses(&reply).into_iter().next().unwrap_or_default().1;
+        let tag = named(&found, "{http://calendarserver.org/ns/}getctag")
+            .or_else(|| named(&found, "{DAV:}sync-token"))
+            .map(|tag| tag.text.trim().to_string());
+        if tag.is_some() && tag.as_deref() == cursor {
+            return Ok(Changes {
+                cursor: tag,
+                ..Changes::default()
+            });
+        }
+        let recent = self.list(Some(self.since))?;
+        // With linked events, list every file: an old event is not a deleted one.
+        let all = match known.is_empty() {
+            true => recent.clone(),
+            false => self.list(None)?,
+        };
+        let wanted: Vec<String> = all
+            .iter()
+            .filter(|(id, etag)| match known.get(*id) {
+                Some(known) => known != *etag,
+                None => recent.contains_key(*id),
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        let mut changes = Vec::new();
+        for batch in wanted.chunks(BATCH) {
+            let events = self.fetch(batch)?.into_iter();
+            changes.extend(events.map(|event| Change::Saved(Box::new(event))));
+        }
+        Ok(Changes {
+            changes,
+            cursor: tag,
+            all_ids: Some(all.into_keys().collect::<BTreeSet<_>>()),
+        })
+    }
+
+    fn get(&self, id: &str) -> Result<Option<RemoteEvent>, RemoteError> {
+        Ok(self.fetch(&[id.to_string()])?.pop())
+    }
+
+    fn create(&self, key: &str, event: &EventData) -> Result<RemoteEvent, RemoteError> {
+        let id = self.id(&format!("{key}.ics"))?;
+        let ics = ics_edit::new_object(key, event, Utc::now());
+        match self.put(&id, ("If-None-Match", "*"), ics)? {
+            // 412: an earlier call with this key made it.
+            200..=299 | 412 => self.get(&id)?.ok_or(RemoteError::Gone),
+            status => Err(problem(status)),
+        }
+    }
+
+    fn update(
+        &self,
+        id: &str,
+        etag: &str,
+        before: &EventData,
+        after: &EventData,
+    ) -> Result<RemoteEvent, RemoteError> {
+        if self.get(id)?.ok_or(RemoteError::Gone)?.etag != etag {
+            return Err(RemoteError::Conflict);
+        }
+        // The file as it is: XML does not keep its line ends.
+        let reply = self.dav.send("GET", &self.at(id)?, &[], String::new())?;
+        if reply.status != 200 {
+            return Err(problem(reply.status));
+        }
+        let old = String::from_utf8(reply.body)
+            .map_err(|_| RemoteError::Rejected("The event is not UTF-8 text.".into()))?;
+        let new = ics_edit::write(&old, before, after, Utc::now());
+        match self.put(id, ("If-Match", etag), new)? {
+            200..=299 => self.get(id)?.ok_or(RemoteError::Gone),
+            status => Err(problem(status)),
+        }
+    }
+
+    fn delete(&self, id: &str, etag: &str) -> Result<(), RemoteError> {
+        let headers = [("If-Match", etag)];
+        let reply = self
+            .dav
+            .send("DELETE", &self.at(id)?, &headers, String::new())?;
+        match reply.status {
+            200..=299 => Ok(()),
+            // `If-Match` also fails for a file that is not there.
+            412 if self.get(id)?.is_none() => Err(RemoteError::Gone),
+            status => Err(problem(status)),
+        }
+    }
 }

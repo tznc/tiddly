@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::Arc;
@@ -5,8 +6,9 @@ use std::sync::Arc;
 use super::api::Access;
 use super::api_tests::Script;
 use super::caldav::*;
+use super::event::{EventData, When};
 use super::sides::*;
-use crate::sync::http::UreqHttp;
+use crate::sync::http::{Http, HttpRequest, UreqHttp};
 
 fn access() -> Arc<BasicAccess> {
     Arc::new(BasicAccess::new("ada@example.com", "app-pass"))
@@ -26,6 +28,24 @@ fn multistatus(responses: &[(&str, String)]) -> String {
         "<multistatus xmlns=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\" \
          xmlns:s=\"http://calendarserver.org/ns/\">{responses}</multistatus>"
     )
+}
+
+fn etags(pairs: &[(&str, &str)]) -> String {
+    let prop = |etag| format!("<getetag>{etag}</getetag>");
+    let responses: Vec<_> = pairs
+        .iter()
+        .map(|(href, etag)| (*href, prop(etag)))
+        .collect();
+    multistatus(&responses)
+}
+
+fn file(href: &str, etag: &str, title: &str) -> String {
+    let ics = format!(
+        "BEGIN:VCALENDAR&#13;\nBEGIN:VEVENT&#13;\nUID:u1\nSUMMARY:{title}\n\
+         DTSTART:20270104T090000Z\nEND:VEVENT\nEND:VCALENDAR\n"
+    );
+    let prop = format!("<getetag>{etag}</getetag><c:calendar-data>{ics}</c:calendar-data>");
+    multistatus(&[(href, prop)])
 }
 
 #[test]
@@ -124,4 +144,159 @@ fn a_redirect_does_not_carry_the_password_on() {
     assert_eq!(result, Err(RemoteError::SignedOut));
     assert!(first.join().unwrap().contains("authorization"));
     assert!(!other.join().unwrap().contains("authorization"));
+}
+
+fn calendar(http: &Arc<Script>) -> CalDavCalendar {
+    let url = "https://p42-caldav.icloud.com/1/calendars/work";
+    let since = "2027-01-01T00:00:00Z".parse().unwrap();
+    CalDavCalendar::new(http.clone(), access(), url, since).unwrap()
+}
+
+#[test]
+fn only_recent_events_are_imported_and_old_ones_do_not_count_as_deleted() {
+    let tag = multistatus(&[("/", "<s:getctag>t2</s:getctag>".into())]);
+    let work = "/1/calendars/work";
+    let [new, old, linked] = ["new%40x", "old", "linked"].map(|n| format!("{work}/{n}.ics"));
+    let recent = etags(&[(&new, "1")]);
+    let all = etags(&[(&new, "1"), (&old, "1"), (&linked, "2")]);
+    let data = file(&new, "1", "Tea");
+    let http = Script::text(&[(207, &tag), (207, &recent), (207, &all), (207, &data)]);
+    let known = BTreeMap::from([(linked.clone(), "1".to_string())]);
+    let found = calendar(&http).changes(Some("t1"), &known).unwrap();
+
+    let id = format!("{work}/new@x.ics");
+    assert!(matches!(&found.changes[..], [Change::Saved(event)] if event.id == id));
+    assert_eq!(found.cursor.as_deref(), Some("t2"));
+    assert_eq!(found.all_ids.unwrap().len(), 3);
+    let sent = http.sent.lock().unwrap();
+    let body = |i: usize| String::from_utf8(sent[i].body.clone()).unwrap();
+    assert!(body(1).contains("<C:time-range start=\"20270101T000000Z\"/>"));
+    assert!(!body(2).contains("time-range"));
+    assert!(body(3).contains("new@x.ics") && body(3).contains("linked.ics"));
+    assert!(!body(3).contains("old.ics"));
+    drop(sent);
+
+    let http = Script::text(&[(207, &tag)]);
+    let same = calendar(&http).changes(Some("t2"), &known).unwrap();
+    assert!(same.changes.is_empty() && same.all_ids.is_none());
+}
+
+#[test]
+fn a_write_only_replaces_the_file_it_read() {
+    let id = "/1/calendars/work/a.ics";
+    let (old, new) = (file(id, "\"1\"", "Tea"), file(id, "\"2\"", "Coffee"));
+    let before = EventData {
+        title: "Tea".into(),
+        ..EventData::default()
+    };
+    let after = EventData {
+        title: "Coffee".into(),
+        ..EventData::default()
+    };
+    let raw = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Tea\r\nX-A:1\r\nEND:VEVENT\r\n";
+    let http = Script::text(&[(207, &old), (200, raw), (204, ""), (207, &new)]);
+    let saved = calendar(&http)
+        .update(id, "\"1\"", &before, &after)
+        .unwrap();
+    assert_eq!(saved.etag, "\"2\"");
+    assert_eq!(http.header(2, "If-Match").unwrap(), "\"1\"");
+    let put = String::from_utf8(http.sent.lock().unwrap()[2].body.clone()).unwrap();
+    assert!(put.contains("SUMMARY:Coffee\r\nX-A:1\r\n"), "{put}");
+
+    let http = Script::text(&[(207, &new)]);
+    let stale = calendar(&http).update(id, "\"1\"", &before, &after);
+    assert_eq!(stale, Err(RemoteError::Conflict));
+}
+
+#[test]
+fn a_second_create_finds_the_first_and_a_second_delete_finds_nothing() {
+    let id = "/1/calendars/work/key.ics";
+    let http = Script::text(&[(412, ""), (207, &file(id, "1", "Tea"))]);
+    let remote = calendar(&http);
+    let made = remote.create("key", &EventData::default()).unwrap();
+    assert_eq!((made.id.as_str(), made.data.title.as_str()), (id, "Tea"));
+    assert_eq!(http.header(0, "If-None-Match").unwrap(), "*");
+
+    let gone = multistatus(&[]);
+    let http = Script::text(&[(412, ""), (207, &gone)]);
+    assert_eq!(calendar(&http).delete(id, "1"), Err(RemoteError::Gone));
+}
+
+/// Start a CalDAV server without passwords on this computer, for example Radicale with
+/// `--auth-type none`, and set `TIDDLY_CALDAV_URL` to its address.
+#[test]
+#[ignore = "needs a CalDAV server"]
+fn a_real_server_stores_what_is_sent() {
+    let server = std::env::var("TIDDLY_CALDAV_URL").unwrap();
+    let http: Arc<dyn Http> = Arc::new(UreqHttp::new());
+    let access = Arc::new(BasicAccess::new("ada", "any"));
+    let path = format!("{server}/ada/{}/", uuid::Uuid::new_v4());
+    let make = HttpRequest {
+        method: "MKCALENDAR",
+        url: path.clone(),
+        headers: vec![("Authorization".into(), access.header(None).unwrap())],
+        body: Vec::new(),
+    };
+    assert_eq!(http.send(make, 1000).unwrap().status, 201);
+    let found = calendars(http.clone(), access.clone(), &server).unwrap();
+    let listed = found.iter().find(|c| path.ends_with(&c.id[server.len()..]));
+    assert!(listed.unwrap().writable, "{found:?}");
+
+    let since = "2027-01-01T00:00:00Z".parse().unwrap();
+    let remote = CalDavCalendar::new(http, access, &path, since).unwrap();
+    let mut event = EventData {
+        title: "Tea, cake; \u{2615} ".repeat(8).trim_end().into(),
+        when: When {
+            start: "2027-01-04T08:00:00Z".into(),
+            end: "2027-01-04T09:00:00Z".into(),
+            time_zone: "Europe/Berlin".into(),
+            rrule: "FREQ=WEEKLY".into(),
+            ..When::default()
+        },
+        location: "Room <4> & 5".into(),
+        description: "one\ntwo".into(),
+        status: "confirmed".into(),
+    };
+    let made = remote.create("k1", &event).unwrap();
+    assert_eq!(made.data, event);
+    assert_eq!(remote.create("k1", &event).unwrap().id, made.id);
+    let mut past = event.clone();
+    past.when = When {
+        start: "2020-01-04".into(),
+        end: "2020-01-05".into(),
+        all_day: true,
+        ..When::default()
+    };
+    let old = remote.create("k2", &past).unwrap();
+    assert_eq!(old.data, past);
+
+    let first = remote.changes(None, &BTreeMap::new()).unwrap();
+    assert_eq!(
+        first.all_ids.unwrap().into_iter().collect::<Vec<_>>(),
+        std::slice::from_ref(&made.id)
+    );
+    let known = BTreeMap::from([(made.id.clone(), made.etag.clone())]);
+    let again = remote.changes(first.cursor.as_deref(), &known).unwrap();
+    assert!(again.changes.is_empty() && again.all_ids.is_none());
+
+    let before = event.clone();
+    event.title = "Coffee".into();
+    event.when.start = "2027-01-04T07:00:00Z".into();
+    let saved = remote
+        .update(&made.id, &made.etag, &before, &event)
+        .unwrap();
+    assert_eq!(saved.data, event);
+    let stale = remote.update(&made.id, &made.etag, &before, &event);
+    assert_eq!(stale, Err(RemoteError::Conflict));
+    let later = remote.changes(first.cursor.as_deref(), &known).unwrap();
+    assert_eq!(later.changes, [Change::Saved(Box::new(saved.clone()))]);
+    assert_eq!(later.all_ids.unwrap().len(), 2);
+
+    assert_eq!(
+        remote.delete(&made.id, &made.etag),
+        Err(RemoteError::Conflict)
+    );
+    remote.delete(&made.id, &saved.etag).unwrap();
+    assert_eq!(remote.delete(&made.id, &saved.etag), Err(RemoteError::Gone));
+    assert_eq!(remote.get(&made.id).unwrap(), None);
 }
