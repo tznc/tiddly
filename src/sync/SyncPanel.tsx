@@ -39,6 +39,8 @@ export interface SyncPanelActions {
   enable: () => Promise<void>;
   /** Wikis this account already syncs, oldest first. */
   listWikis: () => Promise<RemoteWiki[]>;
+  /** Whether the open folder holds notes of the user's own. */
+  holdsNotes: () => Promise<boolean>;
   /** Links the open wiki to an existing synced wiki. */
   join: (wikiId: string) => Promise<void>;
   syncNow: () => void;
@@ -166,17 +168,18 @@ export const SyncPanel = ({
           <SheetTitle>{title}</SheetTitle>
           <SheetDescription>{text}</SheetDescription>
         </SheetHeader>
-        <div className="flex flex-col gap-4 px-4 max-sm:[&_button]:min-h-11">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 max-sm:[&_button]:min-h-11">
           {body}
           {/* The web core has no invite commands yet. */}
           {!web && status?.keysReady && !recoveryKey && <Invites busy={busy} run={run} actions={actions} />}
           {status?.keysReady && !recoveryKey && <Devices busy={busy} run={run} actions={actions} />}
-          {error && (
-            <p role="alert" className="text-destructive">
-              {error}
-            </p>
-          )}
         </div>
+        {/* Outside the scrolling body, so that it is seen wherever the body is scrolled to. */}
+        {error && (
+          <p role="alert" className="px-4 text-destructive last:pb-4">
+            {error}
+          </p>
+        )}
         {status?.signedIn && (
           <SheetFooter className="max-sm:[&_button]:min-h-11">
             <Button variant="ghost" disabled={busy} onClick={() => run(actions.signOut)}>
@@ -220,6 +223,9 @@ const created = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyl
 /** Links the open wiki: follow a wiki this account already syncs, or upload this one. */
 const Link = ({ busy, run, actions }: StepProps) => {
   const [wikis, setWikis] = useState<RemoteWiki[] | null>(null);
+  /** The wiki picked for a folder that holds notes, until the user confirms. */
+  const [asking, setAsking] = useState<string | null>(null);
+  const pick = (id: string) => run(async () => ((await actions.holdsNotes()) ? setAsking(id) : actions.join(id)));
   useEffect(() => {
     let live = true;
     actions.listWikis().then(
@@ -252,7 +258,7 @@ const Link = ({ busy, run, actions }: StepProps) => {
     >
       <div className="flex w-full flex-col gap-2">
         {wikis.map((wiki) => (
-          <Button key={wiki.id} variant="outline" disabled={busy} onClick={() => run(() => actions.join(wiki.id))}>
+          <Button key={wiki.id} variant="outline" disabled={busy} onClick={() => pick(wiki.id)}>
             Synced wiki created {created.format(new Date(wiki.createdAt))}
           </Button>
         ))}
@@ -260,6 +266,23 @@ const Link = ({ busy, run, actions }: StepProps) => {
           Upload as a new synced wiki
         </Button>
       </div>
+      <AlertDialog open={asking !== null} onOpenChange={(open) => !open && setAsking(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Link this folder?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Notes you change here are added to the shared wiki. A shared note replaces one here with the same title;
+              its Version history keeps the text it replaced. Use an empty folder to keep them apart.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => asking && void run(() => actions.join(asking))}>
+              Link this folder
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Step>
   );
 };
@@ -440,13 +463,13 @@ const Invites = ({ busy, run, actions }: StepProps) => {
       <ul className="flex flex-col divide-y rounded-md border">
         {invites.map((invite) => (
           <li key={invite.id} className="flex items-center justify-between gap-2 px-3 py-2">
-            <span>
+            <span className="min-w-0 wrap-anywhere">
               {invite.accepted
-                ? `Accepted. The wiki appears here once ${invite.invitedByEmail}'s app shares it.`
+                ? `Accepted. Ask ${invite.invitedByEmail} to open Share in their wiki; the wiki then appears here.`
                 : `${invite.invitedByEmail} invited you to ${invite.role === "viewer" ? "view" : "edit"} a wiki.`}
             </span>
             {!invite.accepted && (
-              <Button size="sm" disabled={busy} onClick={() => accept(invite.id)}>
+              <Button size="sm" className="shrink-0" disabled={busy} onClick={() => accept(invite.id)}>
                 Accept
               </Button>
             )}

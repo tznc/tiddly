@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { SyncStatus } from "../src/lib/api";
 import type { SyncDriverState } from "../src/sync/driver";
+import { holdsOwnNotes } from "../src/sync/own-notes";
 import { SyncPanel, type SyncPanelActions } from "../src/sync/SyncPanel";
 
 const base: SyncDriverState = { status: null, syncing: false, lastError: null, lastReport: null, lastSyncedAt: null };
@@ -38,6 +39,7 @@ const actions = (): SyncPanelActions => ({
   acceptInvite: vi.fn(async () => {}),
   enable: vi.fn(async () => {}),
   listWikis: vi.fn(async () => []),
+  holdsNotes: vi.fn(async () => false),
   join: vi.fn(async () => {}),
   syncNow: vi.fn(),
   openWeb: vi.fn(async () => {}),
@@ -158,7 +160,9 @@ describe("SyncPanel", () => {
     await user.click(within(invite).getByRole("button", { name: "Accept" }));
     expect(a.acceptInvite).toHaveBeenCalledWith("i-1");
     expect(
-      await screen.findByText(/Accepted. The wiki appears here once olive@example.com's app shares it/),
+      await screen.findByText(
+        "Accepted. Ask olive@example.com to open Share in their wiki; the wiki then appears here.",
+      ),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
   });
@@ -194,6 +198,36 @@ describe("SyncPanel", () => {
 
     await user.click(screen.getByRole("button", { name: "Upload as a new synced wiki" }));
     expect(a.enable).toHaveBeenCalled();
+  });
+
+  it("asks before linking a folder that holds notes to a synced wiki", async () => {
+    const a = actions();
+    a.listWikis = vi.fn(async () => [{ id: "w1", createdAt: "2026-12-14T12:00:00Z" }]);
+    a.holdsNotes = vi.fn(async () => true);
+    const { user } = renderPanel(withStatus({}), a);
+    const pick = await screen.findByRole("button", { name: /Synced wiki created/ });
+
+    await user.click(pick);
+    const dialog = await screen.findByRole("alertdialog");
+    expect(
+      within(dialog).getByText(
+        "Notes you change here are added to the shared wiki. A shared note replaces one here with the same title; its Version history keeps the text it replaced. Use an empty folder to keep them apart.",
+      ),
+    ).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(a.join).not.toHaveBeenCalled();
+
+    await user.click(pick);
+    await user.click(await screen.findByRole("button", { name: "Link this folder" }));
+    expect(a.join).toHaveBeenCalledWith("w1");
+  });
+
+  it("does not count the untouched starter note as the user's notes", () => {
+    const seeded = { title: "GettingStarted", created: "20261201100000000", modified: "20261201100000000" };
+    expect(holdsOwnNotes([seeded, { title: "$:/StoryList" }])).toBe(false);
+    expect(holdsOwnNotes([{ ...seeded, modified: "20261202100000000" }])).toBe(true);
+    expect(holdsOwnNotes([seeded, { title: "Plans" }])).toBe(true);
   });
 
   it("saves a browser wiki as a new wiki, never into one the account already has", async () => {

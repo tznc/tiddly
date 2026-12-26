@@ -14,6 +14,7 @@ import {
   syncSetupKeys,
   syncSignOut,
   syncUnlinkDevice,
+  twGetSkinnyTiddlers,
   webMoveToAccount,
   collabAcceptInvite,
   collabMyInvites,
@@ -24,6 +25,7 @@ import { removeBrowserWiki } from "../web/browser-wikis";
 import { isAccountWiki, openedWiki, switchToAccountWiki } from "../web/open-wiki";
 import { onWikiMessage } from "../wiki/plugins/lib/messages";
 import { completeSignIn, startGoogleSignIn } from "./oauth";
+import { holdsOwnNotes } from "./own-notes";
 import { SyncPanel, type SyncPanelActions } from "./SyncPanel";
 import { useSync } from "./SyncProvider";
 
@@ -131,6 +133,7 @@ export const SyncPanelHost = () => {
       if (error) throw error;
       return data.map((row) => ({ id: row.id as string, createdAt: row.created_at as string }));
     },
+    holdsNotes: async () => holdsOwnNotes(await twGetSkinnyTiddlers()),
     join: async (wikiId) => void (await command(() => syncJoin(wikiId))),
     syncNow: driver.requestNow,
     openWeb: async (page) => {
