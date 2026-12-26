@@ -78,6 +78,31 @@ describe("saving to the app", () => {
     expect(JSON.parse(saved[0].text)).toMatchObject({ source: draft.source });
   });
 
+  it("asks to keep the old version only when the write replaces the running one", async () => {
+    const { wiki } = wikiOf();
+    const draft = newDraft(wiki, "Diary");
+    const deletedButStillBooted = buildWorkshopPack({ ...draft, source: "export default () => <p>deleted</p>;" });
+    const bridge = {
+      tw_put_tiddler: async (_title: string, fields: Record<string, string>) => wiki.addTiddler(fields),
+    };
+    const store = wikiStore(
+      wiki,
+      { __TW_TAURI_BRIDGE__: bridge, __TIDDLY_BOOT_PLUGINS__: [deletedButStillBooted] },
+      () => {},
+    );
+    const post = vi.spyOn(window.parent, "postMessage");
+    const keeps = async () => {
+      await store.turnOn(draft, store.pack(draft));
+      return (post.mock.lastCall![0] as { keep: boolean }).keep;
+    };
+
+    expect(await keeps()).toBe(false);
+    expect(await keeps()).toBe(false);
+    wiki.addTiddler(deletedButStillBooted);
+    expect(await keeps()).toBe(true);
+    post.mockRestore();
+  });
+
   it("writes the last edits when the page closes, and nothing when there are none", async () => {
     const { saved, store, user } = await open();
     render(<WorkshopPage store={store} />);
@@ -173,6 +198,45 @@ describe("WorkshopPage with work from elsewhere", () => {
     expect(saved()).toMatchObject({ description: "Newer", installed: packMark(newer(draft)) });
   });
 
+  it("does not take the version put back after a declined update for someone else's", async () => {
+    const { wiki } = wikiOf();
+    const draft = newDraft(wiki, "Diary");
+    const old = buildWorkshopPack(draft);
+    wiki.addTiddler(old);
+    wiki.addTiddler(draftFields({ ...draft, description: "Two", installed: packMark(old) }));
+    const bridge = {
+      tw_put_tiddler: async (_title: string, fields: Record<string, string>) => wiki.addTiddler(fields),
+    };
+    const store = wikiStore(wiki, { __TW_TAURI_BRIDGE__: bridge, __TIDDLY_BOOT_PLUGINS__: [old] }, () => {});
+    const user = userEvent.setup();
+    const first = render(<WorkshopPage store={store} />);
+    await user.click(screen.getByRole("button", { name: "Edit Diary" }));
+    const source = screen.getByLabelText<HTMLIFrameElement>("Plugin preview").contentWindow!;
+    const post = vi.spyOn(source, "postMessage").mockImplementation(() => {});
+    const answerForTheFrameThatDoesNotRunHere = (data: object) =>
+      act(
+        () =>
+          void window.dispatchEvent(
+            new CustomEvent("tiddly:sandbox-message", {
+              detail: { source, data },
+            }),
+          ),
+      );
+    answerForTheFrameThatDoesNotRunHere({ type: "tiddly:workshop-ready" });
+    await vi.waitFor(() => expect(post).toHaveBeenCalled());
+    answerForTheFrameThatDoesNotRunHere({ type: "tiddly:workshop-rendered", run: 1 });
+    await user.click(screen.getByRole("button", { name: "Update" }));
+    first.unmount();
+    const putOldPackBackAsTheShellDoesOnNotNow = () => wiki.addTiddler(old);
+    putOldPackBackAsTheShellDoesOnNotNow();
+    render(<WorkshopPage store={store} />);
+    expect(screen.getByText("Needs update")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Edit Diary" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(/Diary is on\./)).toBeNull();
+    sessionStorage.clear();
+  });
+
   it("waits until the wiki has loaded, because a draft can come after its plugin", async () => {
     const { setLoading, paint } = await open();
     setLoading(true);
@@ -184,10 +248,10 @@ describe("WorkshopPage with work from elsewhere", () => {
   });
 
   it("comes back to a plugin that was just turned on, and says so once", async () => {
-    sessionStorage.setItem("tiddly.workshop.turned-on", "diary");
     const { wiki } = wikiOf();
     const draft = newDraft(wiki, "Diary");
     const pack = buildWorkshopPack(draft);
+    sessionStorage.setItem("tiddly.workshop.turned-on", `diary ${packMark(pack)}`);
     wiki.addTiddler(draftFields(draft));
     wiki.addTiddler(pack);
     const store = wikiStore(wiki, { __TIDDLY_BOOT_PLUGINS__: [pack] }, () => {});

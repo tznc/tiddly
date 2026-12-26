@@ -56,11 +56,8 @@ if ($tw?.browser) exports["tiddly-workshop"] = WorkshopWidget;
 
 // The wiki reloads when a plugin is turned on, or a running one is deleted. This comes back to the workshop.
 const isDeleted = $tw?.browser ? takeDeleted() : false;
-const turnedOn = $tw?.browser ? turnedOnSlug() : null;
-const { __TIDDLY_BOOT_PLUGINS__: running } = (turnedOn ? window.parent : {}) as {
-  __TIDDLY_BOOT_PLUGINS__?: { title?: string }[];
-};
-if (isDeleted || (turnedOn && running?.some(({ title }) => title === packTitleOf(turnedOn)))) {
+const { __TIDDLY_BOOT_PLUGINS__: running } = ($tw?.browser ? window.parent : {}) as Parameters<typeof wikiStore>[1];
+if (isDeleted || turnedOnSlug(running)) {
   let isOpened = false;
   $tw.hooks?.addHook("th-page-refreshed", () => {
     if (isOpened) return;

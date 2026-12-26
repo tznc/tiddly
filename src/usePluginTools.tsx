@@ -1,6 +1,14 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
 
-import { pluginToolReply, registryInstall, registrySearch, setPluginDisabled, twGetTiddler } from "./lib/api";
+import {
+  pluginReview,
+  pluginToolReply,
+  registryInstall,
+  registrySearch,
+  setPluginDisabled,
+  twGetTiddler,
+  twPutTiddler,
+} from "./lib/api";
 import { listenInWindow } from "./lib/listen-in-window";
 import { SCAN_KINDS } from "./lib/plugin-scan/findings";
 import { scanPlugin } from "./lib/plugin-scan/run";
@@ -77,6 +85,30 @@ const withRisks = async (title: string, validation: object) => {
 };
 
 /**
+ * For an update from the workshop, which writes the new pack over the running one before the
+ * review: puts the running pack back when the user says no, so it loads at the next start.
+ * Only when the workshop says it replaced that pack, or a deleted plugin would come back.
+ * This writes the pack only. It loads only if the approval the user gave it still matches.
+ */
+const keepRunning = (title: string, iframeRef: RefObject<HTMLIFrameElement | null>) => {
+  const booted = window.__TIDDLY_BOOT_PLUGINS__;
+  const running = booted?.find((pack) => pack.title === title);
+  if (!running) return undefined;
+  const asked = pluginReview(title).then(
+    ({ hash }) => hash,
+    () => null,
+  );
+  const restore = async () => {
+    const [hash, current] = await Promise.all([asked, pluginReview(title)]);
+    // Something else wrote the pack during the review, or the wiki started again: leave it.
+    if (current.hash !== hash || window.__TIDDLY_BOOT_PLUGINS__ !== booted) return;
+    await twPutTiddler(title, running);
+    iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:files-changed" }, "*");
+  };
+  return () => void restore().catch((err) => console.error("[tiddly] failed to keep the old plugin version", err));
+};
+
+/**
  * Runs the app's agent plugin tool calls (`plugin-tool-request`, from the tool channel).
  * Tools that need the user or shell-only commands run here; the rest go to the wiki
  * iframe as `tiddly:plugin-tool` and its answer comes back as `tiddly:plugin-tool-result`.
@@ -92,7 +124,7 @@ export const usePluginTools = ({
   /** Re-read the boot state and reboot the wiki. */
   onPluginsChanged: () => void;
 }) => {
-  const [review, setReview] = useState<{ id: number | null; title: string } | null>(null);
+  const [review, setReview] = useState<{ id: number | null; title: string; decline?: () => void } | null>(null);
   const [publish, setPublish] = useState<{ id: number; title: string } | null>(null);
   const approved = useRef(false);
   // The open review's call id; cleared on the first close so the agent gets one answer.
@@ -167,7 +199,9 @@ export const usePluginTools = ({
       if (event.source !== iframeRef.current?.contentWindow) return;
       // The workshop asks for this. Nothing runs before the user approves it in the dialog.
       if (event.data?.type === "tiddly:review-plugin" && String(event.data.title).startsWith(USER_NAMESPACE)) {
-        setReview({ id: null, title: String(event.data.title) });
+        const title = String(event.data.title);
+        const decline = event.data.keep ? keepRunning(title, iframeRef) : undefined;
+        setReview({ id: null, title, decline });
         return;
       }
       // The workshop deleted a plugin that was running, and has saved that.
@@ -214,6 +248,7 @@ export const usePluginTools = ({
           if (review?.id === null) await setPluginDisabled(review.title, false);
           changed.current();
         }}
+        onDecline={review?.decline}
         onClose={() => {
           if (reviewId.current !== null) reply(reviewId.current, { approved: approved.current });
           reviewId.current = null;
