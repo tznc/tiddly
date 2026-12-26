@@ -1,4 +1,11 @@
-import { BookOpenIcon, PaletteIcon, PuzzleIcon, SlidersHorizontalIcon, SparklesIcon } from "lucide-react";
+import {
+  BookOpenIcon,
+  CalendarSyncIcon,
+  PaletteIcon,
+  PuzzleIcon,
+  SlidersHorizontalIcon,
+  SparklesIcon,
+} from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { AiSettings } from "./AiSettings";
@@ -11,6 +18,7 @@ import { Switch } from "./components/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/tabs";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./components/tooltip";
 import { BabelSettingsSection } from "./BabelSettingsSection";
+import { CalendarSettings } from "./CalendarSettings";
 import {
   exportPlugin,
   getMarkdownStorage,
@@ -236,6 +244,11 @@ const SettingsDialog = ({
               <SettingsTab value="ai" icon={<SparklesIcon />}>
                 AI
               </SettingsTab>
+              {!isWeb && (
+                <SettingsTab value="calendars" icon={<CalendarSyncIcon />}>
+                  Calendars
+                </SettingsTab>
+              )}
             </TabsList>
           </aside>
           <TabsContent value="plugins" className={paneClass}>
@@ -324,6 +337,13 @@ const SettingsDialog = ({
           <TabsContent value="ai" className={paneClass}>
             <PaneHeader title="AI" description="Tiddly AI hosted models, or your own API keys." />
             {open && current === "ai" && <AiSettings />}
+          </TabsContent>
+          <TabsContent value="calendars" className={paneClass}>
+            <PaneHeader
+              title="Calendars"
+              description="Keep the event notes of this wiki in step with Google, Microsoft or iCloud calendars."
+            />
+            {open && current === "calendars" && <CalendarSettings />}
           </TabsContent>
         </Tabs>
         <RegistryDialog
