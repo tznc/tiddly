@@ -953,4 +953,26 @@ describe("Board: typed text is safe", () => {
     const copy = [...store.values()].find((tiddler) => tiddler.fields.text === "- milk");
     expect(copy?.fields.type).toBe("text/x-markdown");
   });
+
+  it("keeps the lines of a new card: a Markdown note with hard breaks, plain lines on the board", async () => {
+    const { store, user } = setup();
+    await user.click(screen.getByRole("button", { name: "+ Add card" }));
+    await user.keyboard("C1{Enter}C2{Enter}C3{Escape}");
+    const added = store.get("Root/Card 3")?.fields;
+    expect(added).toMatchObject({ type: "text/x-markdown", text: "C1\\\nC2\\\nC3" });
+    await user.dblClick(screen.getByText(/C1/));
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("C1\nC2\nC3");
+  });
+
+  it("rewrites a wikitext card only once it is edited, and keeps its type", async () => {
+    const { store, user } = setup();
+    const card = () => store.get("Root/Card 1")?.fields;
+    Object.assign(card() ?? {}, { type: "text/vnd.tiddlywiki", text: "C1\nC2" });
+    await user.dblClick(screen.getByText("Alpha"));
+    await user.keyboard("{Escape}");
+    expect(card()?.text).toBe("C1\nC2");
+    await user.dblClick(screen.getByText(/C1/));
+    await user.keyboard("{Enter}C3{Escape}");
+    expect(card()).toMatchObject({ type: "text/vnd.tiddlywiki", text: "C1<br>\nC2<br>\nC3" });
+  });
 });

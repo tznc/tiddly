@@ -7,6 +7,10 @@ describe("toPlainSnippet", () => {
     expect(toPlainSnippet("and \\[\\[Vector Indexing\\]\\].")).toBe("and Vector Indexing.");
   });
 
+  it("drops the backslash of a Markdown hard break", () => {
+    expect(toPlainSnippet("one\\\ntwo")).toBe("one two");
+  });
+
   it("uses the display part from piped wiki links", () => {
     expect(toPlainSnippet("[[Readable Label|ActualTarget]]")).toBe("Readable Label");
   });

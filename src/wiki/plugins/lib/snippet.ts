@@ -4,6 +4,8 @@ export function toPlainSnippet(input: string): string {
   return (
     input
       .replace(/\\([\[\]])/g, "$1")
+      // Markdown hard breaks.
+      .replace(/\\$/gm, "")
       // Comments, transclusions, macros.
       .replace(/<!--[\s\S]*?-->|\{\{\{[\s\S]*?\}\}\}|\{\{[^}]*\}\}|<<[^<>]*>>/g, " ")
       .replace(/\[img[^[\]]*\[[^\]]*\]\]/g, " ")
