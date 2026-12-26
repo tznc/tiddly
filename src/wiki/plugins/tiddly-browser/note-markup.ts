@@ -47,11 +47,19 @@ const link = (format: Format, title: string, ref: string): string => {
 
 export const linkMarkup = (type: string, title: string, ref: string): string => link(formatOf(type), title, ref);
 
+const orgBlock = (code: string): string => {
+  // A headline or an end line would end the block. The app shows Org's comma escape, so it is not used.
+  const safe = code.replace(/^(?=\*+[ \t]|[ \t]*#\+end_)/gim, "\u200b");
+  // The Org view takes the indent of the first line off each line, which would flatten a line with less.
+  const [first, ...rest] = safe.split("\n");
+  const isDeeper = rest.some((line) => line.trim() && line.search(/\S/) < first.search(/\S/));
+  return `#+begin_src\n${isDeeper ? "\u200b" : ""}${safe}\n#+end_src`;
+};
+
 /** A code block that no line of the code can end. */
 const codeBlock = (format: Format, raw: string): string => {
   const code = raw.replace(/\r\n?|[\u2028\u2029]/g, "\n");
-  // A headline or an end line would end the block. The app shows Org's comma escape, so it is not used.
-  if (format === "org") return `#+begin_src\n${code.replace(/^(?=\*+ |[ \t]*#\+end_)/gim, "\u200b")}\n#+end_src`;
+  if (format === "org") return orgBlock(code);
   const longest = (code.match(/`+/g) ?? []).reduce((max, run) => Math.max(max, run.length), 2);
   if (format === "markdown") return `${"`".repeat(longest + 1)}\n${code}\n${"`".repeat(longest + 1)}`;
   // TiddlyWiki's fence is always three marks. A zero-width space keeps such a line of code from being one.

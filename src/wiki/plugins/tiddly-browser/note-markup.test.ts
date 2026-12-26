@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { parse } from "orga";
 import { beforeAll, describe, expect, it } from "vitest";
 import { clipMarkup, findRefs, imageMarkup, linkMarkup, quoteMarkup } from "./note-markup";
 import { addClip } from "./notes";
@@ -157,8 +158,32 @@ describe("in other formats", () => {
   it("quotes code as an Org source block, with lines that would end it escaped", () => {
     const blocks = [{ text: "  x = 1\n* y\n  #+END_src", isCode: true }];
     expect(quoteMarkup("text/x-org", blocks, "Page", REF)).toBe(
-      `#+begin_quote\n#+begin_src\n  x = 1\n\u200b* y\n\u200b  #+END_src\n#+end_src\n\n[[${REF}][Page]]\n#+end_quote`,
+      `#+begin_quote\n#+begin_src\n\u200b  x = 1\n\u200b* y\n\u200b  #+END_src\n#+end_src\n\n[[${REF}][Page]]\n#+end_quote`,
     );
+  });
+
+  const inOrgView = (code: string) => {
+    type Node = { type: string; value: string; children: Node[] };
+    const nodes = (text: string) => (parse(text) as unknown as Node).children.filter(({ type }) => type !== "emptyLine");
+    const [quote, ...outside] = nodes(quoteMarkup("text/x-org", [{ text: code, isCode: true }], "Page", REF));
+    const [block, ...after] = nodes(quote.value);
+    return { outside, after: after.map(({ type }) => type), code: block.value?.replace(/\u200b/g, "") };
+  };
+
+  it.each(["before\n*\tx\n{{{x}}}", "**\t[[https://a.test]]", "a\n*\t"])(
+    "keeps code with a star and a tab inside the Org block: %j",
+    (code) => {
+      expect(inOrgView(code)).toEqual({ outside: [], after: ["paragraph"], code: code.trimEnd() });
+    },
+  );
+
+  it.each([
+    "        a\n    b\n        c",
+    "    a\n\n\tb\nc",
+    "    a\n        b\n    #+end_src\n      c",
+    "\t\ta\n\tb",
+  ])("keeps the nesting of code whose first line is the deepest in the Org view: %j", (code) => {
+    expect(inOrgView(code)).toEqual({ outside: [], after: ["paragraph"], code });
   });
 
   it("embeds a clip by its title", () => {
