@@ -30,9 +30,9 @@ Drawing an edge changes the source note's text. The links live in a `div` with c
 
 Lists the members of Thesis map. Membership comes from the JSON keys, independently of drawn edges.
 
-## Recover a blank layout
+## Recover an unreadable canvas
 
-Malformed layout JSON can appear as an empty canvas. Copy the original text before making any changes. Check that each key names a note and each value contains both coordinates. Restoring only the layout cannot recover edges removed from the source notes.
+If the layout is not a JSON object, the pane says that the canvas could not be read and writes nothing to it. Choose **Edit note**, copy the original text, then repair it. A single entry without both coordinates has no card, but stays in the text. Restoring only the layout cannot recover edges removed from the source notes.
 
 Widget module in this build — `$:/plugins/tiddly-canvas/canvas.js`.
 

@@ -677,6 +677,7 @@ impl SupabaseRemote {
                 email: r.email,
                 role: r.role,
                 accepted: r.accepted_by.is_some(),
+                accepted_by: r.accepted_by,
             })
             .collect())
     }
@@ -889,6 +890,7 @@ pub struct WikiInvite {
     pub email: String,
     pub role: String,
     pub accepted: bool,
+    pub accepted_by: Option<Uuid>,
 }
 
 /// An invite addressed to the signed-in user (`my_wiki_invites`).
