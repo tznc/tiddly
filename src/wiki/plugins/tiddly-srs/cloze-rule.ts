@@ -7,6 +7,10 @@
 import { CLOZE_PATTERN } from "./cloze";
 
 declare const exports: Record<string, unknown>;
+declare const $tw: { utils: { entityDecode: (entity: string) => string } };
+
+// The deletion is shown as plain text, so `&lt;` (how an Anki import keeps `<`) is decoded here.
+const decode = (text: string) => text.replace(/&#?[a-zA-Z0-9]{2,8};/g, (entity) => $tw.utils.entityDecode(entity));
 
 interface RuleThis {
   parser: { pos: number };
@@ -24,7 +28,7 @@ exports.init = function (this: RuleThis, parser: RuleThis["parser"]) {
 
 exports.parse = function (this: RuleThis) {
   this.parser.pos = this.matchRegExp.lastIndex;
-  const hint = this.match[3]?.trim();
+  const hint = decode(this.match[3]?.trim() ?? "");
   return [
     {
       type: "element",
@@ -33,7 +37,7 @@ exports.parse = function (this: RuleThis) {
         class: { type: "string", value: "tiddly-cloze" },
         ...(hint ? { title: { type: "string", value: hint } } : {}),
       },
-      children: [{ type: "text", text: this.match[2] ?? "" }],
+      children: [{ type: "text", text: decode(this.match[2] ?? "") }],
     },
   ];
 };

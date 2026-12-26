@@ -137,9 +137,11 @@ fn deck_names(conn: &Connection) -> AppResult<HashMap<i64, String>> {
         .collect())
 }
 
-/// Field HTML as lines of wikitext: block breaks become line breaks, entities are decoded and
-/// inline HTML (bold, images) is kept, since wikitext renders it.
-pub(crate) fn html_lines(html: &str) -> Vec<String> {
+/// Field HTML as lines of wikitext: block breaks become line breaks and inline HTML (bold, images)
+/// is kept, since wikitext renders it. A deck comes from anywhere, so its text must not run as
+/// wikitext: `&lt;`, `&gt;` and `&amp;` stay encoded, and what would start a widget, macro,
+/// transclusion or code span is encoded too. `cloze` keeps the `{{c1::` openers of a cloze field.
+pub(crate) fn html_lines(html: &str, cloze: bool) -> Vec<String> {
     let mut text = html.to_string();
     for (from, to) in [
         ("<br>", "\n"),
@@ -153,19 +155,82 @@ pub(crate) fn html_lines(html: &str) -> Vec<String> {
     for tag in ["<div>", "<p>"] {
         text = text.replace(tag, "");
     }
-    for (from, to) in [
-        ("&nbsp;", " "),
-        ("&lt;", "<"),
-        ("&gt;", ">"),
-        ("&quot;", "\""),
-        ("&amp;", "&"),
-    ] {
-        text = text.replace(from, to);
-    }
+    text = text.replace("&nbsp;", " ").replace("&quot;", "\"");
     text.lines()
         .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
         .filter(|line| !line.is_empty())
+        .map(|line| neutralise(&line, cloze))
         .collect()
+}
+
+/// Encodes what wikitext would run, as entities that show the same. Every `{` goes, not only `{{`,
+/// because a card drops the cloze wrappers and could join two halves. In a cloze field `|` goes
+/// too, so no deletion can name a template.
+fn neutralise(line: &str, cloze: bool) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut index = 0;
+    while let Some(ch) = line[index..].chars().next() {
+        let rest = &line[index..];
+        // Entities do not work inside a tag or a web address, so `&amp;` is decoded there.
+        // The second `<` of `<<now>>` is no tag.
+        if let Some(part) = tag_or_url(rest).filter(|_| !line[..index].ends_with('<')) {
+            if !part.contains("{{") && !(cloze && part.contains('|')) {
+                // A lone `{` could join another once a card drops the cloze wrappers. An entity
+                // would show as typed here, so it is percent encoded.
+                let safe = part.replace("&amp;", "&").replace('{', "%7B");
+                out.push_str(&safe.replace('`', "&#96;"));
+                index += part.len();
+                continue;
+            }
+        }
+        if let Some(opener) = cloze_opener(rest).filter(|_| cloze) {
+            out.push_str(opener);
+            index += opener.len();
+            continue;
+        }
+        index += ch.len_utf8();
+        let next = &line[index..];
+        match ch {
+            // `<b`, `</b` and `<!--` stay: they cannot start a widget or a macro.
+            '<' if !next.starts_with(|c: char| c.is_ascii_alphabetic() || c == '/' || c == '!')
+                || line[..index - 1].ends_with('<') =>
+            {
+                out.push_str("&lt;")
+            }
+            '{' => out.push_str("&#123;"),
+            '|' if cloze => out.push_str("&#124;"),
+            '`' => out.push_str("&#96;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// The HTML tag or web address at the start of `text`.
+fn tag_or_url(text: &str) -> Option<&str> {
+    if text.starts_with("http://") || text.starts_with("https://") {
+        return text.split([' ', '<']).next();
+    }
+    let name = text.strip_prefix('<')?;
+    let name = name.strip_prefix('/').unwrap_or(name);
+    if !name.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        return None;
+    }
+    let end = 1 + text[1..].find(['<', '>'])?;
+    text[end..].starts_with('>').then(|| &text[..=end])
+}
+
+/// The `{{c1::` at the start of `text`.
+fn cloze_opener(text: &str) -> Option<&str> {
+    let rest = text.strip_prefix("{{c")?;
+    let after = rest.trim_start_matches(|ch: char| ch.is_ascii_digit());
+    (after.len() < rest.len() && after.starts_with("::"))
+        .then(|| &text[..text.len() - after.len() + 2])
+}
+
+/// Keeps `a :: b` from becoming a card that Anki does not have.
+fn no_card(line: &str) -> String {
+    line.replace(" :: ", " &#58;&#58; ")
 }
 
 fn has_cloze(text: &str) -> bool {
@@ -178,26 +243,26 @@ pub(crate) fn note_text(note: &AnkiNote) -> String {
     let marker = format!("<!--srs:{}-->", card_id(note.id));
     let first = note.fields.first().map(String::as_str).unwrap_or_default();
     if has_cloze(first) {
-        let mut text = format!("{} {marker}", html_lines(first).join(" "));
+        let mut text = format!("{} {marker}", html_lines(first, true).join(" "));
         for extra in note
             .fields
             .iter()
             .skip(1)
-            .flat_map(|field| html_lines(field))
+            .flat_map(|field| html_lines(field, false))
         {
-            text.push_str(&format!("\n\n{extra}"));
+            text.push_str(&format!("\n\n{}", no_card(&extra)));
         }
         return text;
     }
-    let question = html_lines(first).join(" ");
+    let question = html_lines(first, false).join(" ");
     let answer: Vec<String> = note
         .fields
         .iter()
         .skip(1)
-        .flat_map(|field| html_lines(field))
+        .flat_map(|field| html_lines(field, false))
         .collect();
     match answer.as_slice() {
-        [] => question,
+        [] => no_card(&question),
         [single] if !question.contains("::") && !single.contains("::") => {
             format!("{question} :: {single} {marker}")
         }
@@ -228,7 +293,8 @@ pub(crate) fn card_id(note_id: i64) -> String {
 
 /// A short title from the note's first field: its text without HTML or cloze syntax.
 pub(crate) fn note_title(note: &AnkiNote) -> String {
-    let line = html_lines(note.fields.first().map(String::as_str).unwrap_or_default()).join(" ");
+    let first = note.fields.first().map(String::as_str).unwrap_or_default();
+    let line = html_lines(first, false).join(" ");
     let mut plain = String::new();
     let mut in_tag = false;
     for ch in line.chars() {
@@ -239,9 +305,25 @@ pub(crate) fn note_title(note: &AnkiNote) -> String {
             _ => {}
         }
     }
+    // A title is not parsed, so it shows the characters themselves. `&amp;` goes last.
+    let plain = [
+        ("&#96;", "`"),
+        ("&#123;", "{"),
+        ("&#124;", "|"),
+        ("&lt;", "<"),
+        ("&gt;", ">"),
+        ("&amp;", "&"),
+    ]
+    .iter()
+    .fold(plain, |text, (from, to)| text.replace(from, to));
     let plain = strip_cloze(&plain);
     let plain = plain.replace(['[', ']', '{', '}', '|'], "");
     let plain = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    // `$:/` titles are system tiddlers: they can replace the app's own UI.
+    let mut plain = plain.as_str();
+    while let Some(rest) = plain.strip_prefix("$:/") {
+        plain = rest.trim_start();
+    }
     let mut title: String = plain.chars().take(MAX_TITLE_CHARS).collect();
     if plain.chars().count() > MAX_TITLE_CHARS {
         title = format!("{}…", title.trim_end());
@@ -285,6 +367,15 @@ pub(crate) fn note_fields(note: &AnkiNote) -> TwFields {
     tags.extend(note.tags.iter().cloned());
     let tags = tags
         .iter()
+        // No newline can add a field to the .tid file, and no `[[` or `]]` can start a new tag.
+        .map(|tag| {
+            let mut tag = tag.split_whitespace().collect::<Vec<_>>().join(" ");
+            while tag.contains("[[") || tag.contains("]]") {
+                tag = tag.replace("[[", "").replace("]]", "");
+            }
+            tag
+        })
+        .filter(|tag| !tag.is_empty() && !tag.starts_with("$:/"))
         .map(|tag| {
             if tag.contains(' ') {
                 format!("[[{tag}]]")
@@ -455,5 +546,91 @@ pub(crate) mod tests {
         let fields = note_fields(&n);
         assert_eq!(fields.get("tags").unwrap(), "Anki Anki/Lang/Spanish verb");
         assert_eq!(fields.get(NOTE_ID_FIELD).unwrap(), "1700000000000");
+    }
+
+    #[test]
+    fn titles_and_tags_cannot_reach_system_tiddlers() {
+        for first in [
+            "$:/core/ui/PageTemplate",
+            "$:/ $:/core/ui/PageTemplate",
+            "[$:/]core/ui/PageTemplate",
+        ] {
+            assert_eq!(note_title(&note(&[first])), "core/ui/PageTemplate");
+        }
+        let mut n = note(&["a", "b"]);
+        n.deck = "x]] $:/tags/Stylesheet\ntitle: $:/core".into();
+        n.tags = vec![
+            "$:/tags/Stylesheet".into(),
+            "[[$:/tags/ViewTemplate]]".into(),
+            "a[1]".into(),
+        ];
+        assert_eq!(
+            note_fields(&n).get("tags").unwrap(),
+            "Anki [[Anki/x $:/tags/Stylesheet title: $:/core]] a[1]"
+        );
+    }
+
+    #[test]
+    fn field_text_is_not_wikitext() {
+        assert_eq!(
+            note_text(&note(&[
+                "&lt;$button&gt;Press&lt;/$button&gt; &amp;amp; <b>bold</b>",
+                "see {{Plain note}} <<now>> <$list/> {{{[tag[x]]}}} `code`"
+            ])),
+            "&lt;$button&gt;Press&lt;/$button&gt; &amp;amp; <b>bold</b> :: see &#123;&#123;Plain note}} &lt;&lt;now>> &lt;$list/> &#123;&#123;&#123;[tag[x]]}}} &#96;code&#96; <!--srs:aloyw3v28-->"
+        );
+        assert_eq!(
+            note_text(&note(&[
+                "{{c1::std}} {{c}} {{contacts}}",
+                "std::vector<br>a :: b"
+            ])),
+            "{{c1::std}} &#123;&#123;c}} &#123;&#123;contacts}} <!--srs:aloyw3v28-->\n\nstd::vector\n\na &#58;&#58; b"
+        );
+        assert_eq!(note_text(&note(&["a :: b"])), "a &#58;&#58; b");
+        assert_eq!(
+            note_title(&note(&["a &lt; b &amp;&amp; {c} `d`"])),
+            "a < b && c `d`"
+        );
+    }
+
+    #[test]
+    fn only_a_cloze_field_keeps_braces() {
+        let marker = "<!--srs:aloyw3v28-->";
+        let extra = "&#123;&#123;c1::x||Plain note}}";
+        assert_eq!(
+            note_text(&note(&["{{c1::a}}", "{{c1::x||Plain note}}"])),
+            format!("{{{{c1::a}}}} {marker}\n\n{extra}")
+        );
+        assert_eq!(
+            note_text(&note(&["q", "{{c1::x||Plain note}}<br>b"])),
+            format!("; q\n: {extra}\n: b {marker}")
+        );
+        // No card side can put `{{`, `||`, a widget or a macro together once the clozes are gone.
+        assert_eq!(
+            note_text(&note(&["{{c2::{}}{{c3::{N}}}} {{c2::<}}{{c3::$b <<}} {{c1::x|{{c2::y}}|N}}"])),
+            format!("{{{{c2::&#123;}}}}{{{{c3::&#123;N}}}}}}}} {{{{c2::&lt;}}}}{{{{c3::$b &lt;&lt;}}}} {{{{c1::x&#124;{{{{c2::y}}}}&#124;N}}}} {marker}")
+        );
+    }
+
+    #[test]
+    fn no_brace_survives_in_a_web_address_or_tag() {
+        let text = note_text(&note(&[
+            "{{c1::a}} {{c2::http://x.test/{}}{Plain note}} {{c2::<i =\"{}}{Plain note}}>",
+        ]));
+        assert_eq!(
+            text,
+            "{{c1::a}} {{c2::http://x.test/%7B}}%7BPlain note}} {{c2::<i =\"%7B}}%7BPlain note}}> <!--srs:aloyw3v28-->"
+        );
+    }
+
+    #[test]
+    fn ampersands_stay_real_in_links() {
+        assert_eq!(
+            note_text(&note(&[
+                "a &amp; https://x.test/?a=1&amp;b=2",
+                "<a href=\"https://x.test/?a=1&amp;b=2\">l</a> <img src=\"i.png?x=1&amp;y=2\"> <!-- c -->"
+            ])),
+            "a &amp; https://x.test/?a=1&b=2 :: <a href=\"https://x.test/?a=1&b=2\">l</a> <img src=\"i.png?x=1&y=2\"> <!-- c --> <!--srs:aloyw3v28-->"
+        );
     }
 }

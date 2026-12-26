@@ -1531,6 +1531,8 @@ impl WikiStore {
         let mut existing: std::collections::HashMap<String, String> = self
             .tiddlers
             .iter()
+            // An earlier import could make a system tiddler: never write to one again.
+            .filter(|(title, _)| !title.starts_with("$:/"))
             .filter_map(|(title, stored)| {
                 Some((
                     stored.fields.get(apkg::NOTE_ID_FIELD)?.clone(),
@@ -2353,6 +2355,21 @@ mod import_file_tests {
         assert_eq!(
             fields.get("text").map(String::as_str),
             Some("perro :: dog (animal) <!--srs:aa-->")
+        );
+    }
+
+    #[test]
+    fn anki_reimport_never_writes_to_a_system_tiddler() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let title = "$:/core/ui/PageTemplate";
+        let old = btree_map([("title", title), ("text", "old"), ("anki-note-id", "10")]);
+        store.save_tiddler(title, old).expect("save");
+        let pkg = temp.path().join("deck.apkg");
+        apkg::tests::write_apkg(&pkg, false, &[(10, 1, &[title, "new"], "")]);
+        assert_eq!(
+            store.import_file(&pkg).expect("import"),
+            vec!["core/ui/PageTemplate".to_string()]
         );
     }
 
