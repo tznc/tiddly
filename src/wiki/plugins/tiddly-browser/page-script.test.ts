@@ -122,3 +122,15 @@ it("keeps its marks out of a clip until the picture is taken", () => {
   send({ type: "mode", mode: "read" });
   expect(marksAreOff()).toBe(false);
 });
+
+it("leaves the tool that was on, and says what is selected, when the page changes its own address", () => {
+  select(document.querySelectorAll("p")[1]);
+  send({ type: "mode", mode: "pick" });
+  send({ type: "mode", mode: "clip" });
+  posts.length = 0;
+  history.replaceState(null, "", "/moved");
+  vi.advanceTimersByTime(1000);
+  expect((document.adoptedStyleSheets.at(-1) as CSSStyleSheet).disabled).toBe(false);
+  expect(posts.map((post) => post.type)).toEqual(["ready", "selection"]);
+  expect(last("selection")).toMatchObject({ place: { text: "two words" } });
+});

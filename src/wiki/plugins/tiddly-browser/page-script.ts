@@ -214,7 +214,13 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
     if (location.href === sentUrl) return;
     sentUrl = location.href;
     index = null;
+    // The pane starts over, so a tool that is on has to go off here too.
+    if (mode !== "read") {
+      sheet.disabled = false;
+      setMode("read");
+    }
     send({ type: "ready" });
+    send({ type: "selection", place: selected() });
   };
 
   const begin = () => {

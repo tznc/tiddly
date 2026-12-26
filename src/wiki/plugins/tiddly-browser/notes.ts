@@ -85,4 +85,7 @@ export const addClip = (note: string, pageTitle: string, png: string, ref: strin
   return addToNote(note, pageTitle, (type) => clipMarkup(type, image, pageTitle, ref));
 };
 
+/** Changes each time a note is navigated to. */
+export const lastNavigation = (): string => String($tw.wiki.getTiddler("$:/HistoryList")?.fields.text ?? "");
+
 export const isInRiver = (title: string): boolean => $tw.wiki.getTiddlerList("$:/StoryList").includes(title);

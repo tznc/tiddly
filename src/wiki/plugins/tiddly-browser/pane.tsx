@@ -30,7 +30,7 @@ import { type BrowserState, closeBrowser, openBrowser } from "./browser-state";
 import { cropPng } from "./crop";
 import { type Asset, type FromPage, type PageMode, parsePageMessage, type ToPage } from "./messages";
 import { imageMarkup, linkMarkup, quoteMarkup } from "./note-markup";
-import { addClip, addToNote, isInRiver, notesCiting, notesToOffer } from "./notes";
+import { addClip, addToNote, isInRiver, lastNavigation, notesCiting, notesToOffer } from "./notes";
 import { buildRef, pageUrl, parseRef, typedAddress } from "./page-ref";
 import type { Place } from "./page-text";
 import { type BrowserBridge, useNativeView } from "./use-native-view";
@@ -38,6 +38,8 @@ import { type BrowserBridge, useNativeView } from "./use-native-view";
 const TOUCH = "pointer-coarse:min-h-11";
 const TOUCH_ICON = "pointer-coarse:size-11";
 const NEW_NOTE = "";
+/** A page that fails to load says nothing, so the pane stops waiting for it after this. */
+const LOAD_WAIT_MS = 30_000;
 
 const HINTS: Record<PageMode, string> = {
   read: "Select text on the page to quote it.",
@@ -103,6 +105,8 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
   const [typed, setTyped] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  /** The address that was asked for, until its page is there. */
+  const [wanted, setWanted] = useState("");
   const [mode, setMode] = useState<PageMode>("read");
   /** The tool the user chose and has no result from yet. A page can post a result that nobody asked for. */
   const asked = useRef<PageMode>("read");
@@ -114,6 +118,8 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
   const [view, setView] = useState<"page" | "note">("page");
   /** The reference to go to once its page is there. */
   const target = useRef("");
+  const navigated = useRef(lastNavigation());
+  const isBusy = isLoading || wanted !== "";
 
   const offers = notesToOffer(url);
   const note = choice !== null && (choice === NEW_NOTE || offers.includes(choice)) ? choice : (offers[0] ?? NEW_NOTE);
@@ -137,7 +143,14 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
   const error = useNativeView(bridge, place, state, script, (href) => {
     target.current = parseRef(href) ? href : "";
     // A place on the page that is open needs no load, which would lose what was typed there.
-    if (!target.current || pageUrl(href) !== pageUrl(shownUrl.current)) return true;
+    if (!target.current || pageUrl(href) !== pageUrl(shownUrl.current)) {
+      // The open page at an anchor only scrolls, which reports no load to wait for.
+      const isScroll = href.includes("#") && pageUrl(href) === pageUrl(shownUrl.current);
+      setWanted(isScroll ? "" : href);
+      stopTool();
+      setStatus("");
+      return true;
+    }
     send({ type: "goto", ref: href });
     return false;
   });
@@ -147,20 +160,48 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
     setStatus("");
   }, [state.asked]);
 
+  useEffect(() => {
+    if (!wanted) return;
+    const timer = window.setTimeout(() => {
+      setWanted("");
+      setIsLoading(false);
+      setStatus("The page did not load. Check the address.");
+    }, LOAD_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [wanted, state.asked]);
+
+  // A note opened from the menu or a link would stay hidden behind the page on a phone.
+  useEffect(() => {
+    if (lastNavigation() === navigated.current) return;
+    navigated.current = lastNavigation();
+    setView("note");
+  }, [wikiVersion]);
+
   /** Adds to the note, then says so. The new note opens beside the page. */
   const added = (what: string, target: string) => {
     setChoice(target);
     setStatus(`${what} added to ${target}`);
     if (!isInRiver(target)) onOpenNote(target);
+    // The pane's own note does not take the page off a phone's screen.
+    navigated.current = lastNavigation();
   };
 
   const onPage = async (message: FromPage) => {
     if (message.type === "ready") {
+      // A page that has its own note starts with it, unless the picked note is about this page too.
+      const isOtherPage = pageUrl(message.url) !== pageUrl(shownUrl.current);
+      const citing = notesCiting(message.url);
+      if (isOtherPage && citing.length > 0) {
+        setChoice((now) => (citing.some(({ title }) => title === now) ? now : null));
+      }
+      setWanted((asked) => (pageUrl(asked) === pageUrl(message.url) ? "" : asked));
+      // The page can be used now. Its load may end much later, or never be reported.
+      setIsLoading(false);
       setUrl(message.url);
       setStatus("");
       setSelection(null);
       stopTool();
-      send({ type: "marks", refs: notesCiting(message.url).flatMap(({ refs }) => refs) });
+      send({ type: "marks", refs: citing.flatMap(({ refs }) => refs) });
       shownUrl.current = message.url;
       if (target.current) send({ type: "goto", ref: target.current });
       target.current = "";
@@ -200,11 +241,14 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
         }
         if (event.type !== "loading" && event.type !== "loaded") return;
         setIsLoading(event.type === "loading");
+        // The page before can finish late. A new load ends the wait at once, for it may be a redirect.
+        setWanted((asked) => (event.type === "loaded" && pageUrl(asked) !== pageUrl(event.url) ? asked : ""));
         if (!pageUrl(event.url)) return;
         setUrl(event.url);
         if (event.type === "loading") {
           stopTool();
           setTitle("");
+          setStatus("");
           setSelection(null);
           setAsset(null);
         }
@@ -251,7 +295,7 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
       variant="ghost"
       className={`${TOUCH} aria-pressed:bg-accent`}
       aria-pressed={mode === own}
-      disabled={!isOpen}
+      disabled={!isOpen || isBusy}
       onClick={() => choose(mode === own ? "read" : own)}
     >
       {icon}
@@ -286,7 +330,7 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
             spellCheck={false}
             autoFocus={!state.href}
             placeholder="example.com"
-            value={typed ?? pageUrl(url)}
+            value={typed ?? pageUrl(wanted || url)}
             onChange={(event) => setTyped(event.target.value)}
             onFocus={(event) => event.target.select()}
             onBlur={() => state.href && setTyped(null)}
@@ -365,7 +409,7 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
           </NativeSelect>
         </div>
         <p role="status" className="m-0 truncate text-xs text-muted-foreground">
-          {status || (isOpen ? HINTS[mode] : "")}
+          {status || (isOpen ? (isBusy ? "Loading..." : HINTS[mode]) : "")}
         </p>
       </footer>
       {noteHandle}
