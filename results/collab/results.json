@@ -1250,6 +1250,11 @@
    "branch": "claude/collab-collab-editing-notice",
    "pr": null,
    "state": "UNFINISHED: no review, checks not confirmed, no gallery, not merged with present main"
+  },
+  {
+   "branch": "claude/fix-share-dialog-opens",
+   "pr": "https://github.com/tznc/tiddly/pull/850",
+   "state": "reviewed: pass; supabase e2e passed by manual dispatch (run 51984547753)"
   }
  ],
  "reports": {
