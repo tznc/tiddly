@@ -105,6 +105,12 @@ export const featureDefault = (id: PreviewFeatureId, env: FlagEnv = buildEnv): b
 /** Where the "ai" preview kept its override while its id was "boards". */
 const OLD_AI_KEY = "tiddly.featurePreview.boards";
 
+/** Previews the web app does not offer: its core has no `cite_*` commands. */
+const DESKTOP_ONLY: readonly PreviewFeatureId[] = ["cite"];
+
+export const isFeatureAvailable = (id: PreviewFeatureId): boolean =>
+  (import.meta.env ?? {}).MODE !== "web" || !DESKTOP_ONLY.includes(id);
+
 const featureOverride = (id: PreviewFeatureId): boolean | null => {
   try {
     const value = localStorage.getItem(storageKey(id)) ?? (id === "ai" ? localStorage.getItem(OLD_AI_KEY) : null);
@@ -118,7 +124,7 @@ const featureOverride = (id: PreviewFeatureId): boolean | null => {
 const inheritsOn = (id: PreviewFeatureId) => id === "kanban" && featureOverride("ai") === true;
 
 export const isFeatureEnabled = (id: PreviewFeatureId, env: FlagEnv = buildEnv): boolean =>
-  featureOverride(id) ?? (inheritsOn(id) || featureDefault(id, env));
+  isFeatureAvailable(id) && (featureOverride(id) ?? (inheritsOn(id) || featureDefault(id, env)));
 
 export const setFeatureEnabled = (id: PreviewFeatureId, enabled: boolean): void =>
   localStorage.setItem(storageKey(id), String(enabled));

@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { previewDisabledPlugins } from "../src/lib/feature-flags";
 import SettingsDialog from "../src/SettingsDialog";
 import { resetTauriMocks, setCommandHandler } from "./setup";
 
@@ -69,6 +70,19 @@ describe("plugin settings on the web", () => {
     expect(dialog.queryByRole("button", { name: "Browse plugins" })).toBeNull();
     expect(dialog.queryByRole("button", { name: "Publish Kanban" })).toBeNull();
     expect(dialog.queryByRole("alert")).toBeNull();
+  });
+
+  it("offers no Citations: no switch, plugin or editor commands", async () => {
+    localStorage.setItem("tiddly.featurePreview.cite", "true");
+    const dialog = await openSettings();
+    expect(dialog.queryByRole("switch", { name: "Citations" })).toBeNull();
+    expect(dialog.getByRole("switch", { name: "Boards" })).toBeTruthy();
+    expect(previewDisabledPlugins()).toContain("$:/plugins/tiddly-cite");
+    vi.resetModules();
+    const { bridge } = await import("../src/wiki/bridge");
+    expect(bridge.cite_library).toBeUndefined();
+    expect(bridge.cite_render).toBeUndefined();
+    localStorage.clear();
   });
 
   it("says what an approved plugin can do in a browser", async () => {

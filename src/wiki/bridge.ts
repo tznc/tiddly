@@ -600,6 +600,13 @@ export const bridge: TauriBridge = {
   },
 };
 
+// Citations are desktop only. Without these, the editor opens no `[@` menu and draws no citation chips.
+if (import.meta.env.MODE === "web") {
+  const web: Partial<TauriBridge> = bridge;
+  delete web.cite_library;
+  delete web.cite_render;
+}
+
 declare global {
   interface Window {
     __TW_TAURI_BRIDGE__?: TauriBridge;

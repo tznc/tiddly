@@ -23,7 +23,13 @@ import {
 } from "./lib/api";
 import { importFiles, readTiddlers } from "./file-import";
 import ImportDialog from "./ImportDialog";
-import { isFeatureEnabled, PREVIEW_FEATURES, type PreviewFeatureId, setFeatureEnabled } from "./lib/feature-flags";
+import {
+  isFeatureAvailable,
+  isFeatureEnabled,
+  PREVIEW_FEATURES,
+  type PreviewFeatureId,
+  setFeatureEnabled,
+} from "./lib/feature-flags";
 import PluginReviewDialog from "./PluginReviewDialog";
 import { PluginScanStatus } from "./PluginScan";
 import PublishPluginDialog from "./PublishPluginDialog";
@@ -273,7 +279,7 @@ const SettingsDialog = ({
             )}
             <PluginSection
               heading="Built-in plugins"
-              rows={firstPartyRows}
+              rows={firstPartyRows.filter((row) => !row.preview || isFeatureAvailable(row.preview))}
               disabled={disabled}
               pending={pending}
               loading={!list}
