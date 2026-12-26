@@ -1581,6 +1581,80 @@
    "status": "stopped before it returned"
   }
  ],
- "fixes": [],
- "pullRequests": []
+ "fixes": [
+  {
+   "branch": "claude/org-save-text",
+   "pullRequest": 914,
+   "findings": [
+    "A second field change on an .org note undoes the first one on disk",
+    "A tag typed into #+FILETAGS does not show, and the next tag change deletes it from the file"
+   ]
+  },
+  {
+   "branch": "claude/org-drawer",
+   "pullRequest": 915,
+   "findings": [
+    "Every edited .org file gets a CREATOR/MODIFIER drawer that the note then shows",
+    "Removing the last tag of a denote-named .org note: the tags come back",
+    "A byte-order mark hides #+TITLE and the drawer, and an edit writes a second drawer above",
+    "A field I add to an Org note with a space in its name is gone after a restart",
+    "An example inside my .org file becomes the note's name and tags, and a tag change rewrites the example"
+   ]
+  },
+  {
+   "branch": "claude/org-created-date",
+   "pullRequest": 916,
+   "findings": [
+    "After one edit and a restart, a note from a .org file without #+DATE takes today as its creation date"
+   ]
+  },
+  {
+   "branch": "claude/org-date-values",
+   "pullRequest": 917,
+   "findings": [
+    "The quick choices in Schedule and Set deadline delete the repeat",
+    "A repeater of zero freezes the window when the task is marked done"
+   ]
+  },
+  {
+   "branch": "claude/org-editor-keys",
+   "pullRequest": 918,
+   "findings": [
+    "Ctrl+Enter in the Org source editor adds a blank line and detaches the deadline",
+    "A CRLF .org file is rewritten with LF after one typed letter",
+    "Backspace after a folded heading deletes hidden text"
+   ]
+  },
+  {
+   "branch": "claude/org-file-tasks-agenda",
+   "pullRequest": 919,
+   "findings": [
+    "Tasks inside .org files never appear in the Agenda, Board or Today tile"
+   ]
+  },
+  {
+   "branch": "claude/org-file-tasks-board",
+   "pullRequest": 920,
+   "findings": [
+    "Tasks inside .org files never appear in the Agenda, Board or Today tile"
+   ]
+  },
+  {
+   "branch": "claude/org-file-task-actions",
+   "pullRequest": 921,
+   "findings": [
+    "Task actions on an .org note write a top drawer that Emacs does not treat as a task"
+   ]
+  }
+ ],
+ "pullRequests": [
+  914,
+  915,
+  916,
+  917,
+  918,
+  919,
+  920,
+  921
+ ]
 }

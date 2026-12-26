@@ -17,3 +17,10 @@ Left alone: the two date box items (editor-27, design-a session; please also tak
 | relink, on `claude/fix-markdown-note-links` | link-relinker.ts |
 | board-narrow | components/column-board.tsx |
 | export-tasks, pdf-quote, new-note, commands | tiddly-docs/assemble.ts, tiddly-pdf/index.tsx, New menu, tiddly-cmdk/index.tsx |
+
+## Draft pull requests
+
+- #914 > #915 > #916: `.org` saving, drawers, creation date. #914 conflicts with #909 in `tauri-syncadaptor.ts`; this session resolves it after #909 merges.
+- #919 > #920 > #921: tasks of `.org` files in the Agenda, Today tile and Board
+- #917: date values. #918: source editor keys.
+- `claude/org-run-typing` waits: it will be rebuilt on #874, which already keeps the editor after a Run.
