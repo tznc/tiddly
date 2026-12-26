@@ -23,14 +23,21 @@ export type Layout = Record<string, Point>;
 
 const POSITION_RE = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/;
 
-export const parseLayout = (text: string): Layout => {
-  let data: unknown;
+/** The data tiddler's entries, or null when the text is no JSON object. Blank text holds none. */
+const readEntries = (text: string): Record<string, unknown> | null => {
+  if (!text.trim()) return {};
   try {
-    data = JSON.parse(text);
+    const data: unknown = JSON.parse(text);
+    return data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : null;
   } catch {
-    return {};
+    return null;
   }
-  if (!data || typeof data !== "object" || Array.isArray(data)) return {};
+};
+
+/** Positions of the readable entries, or null when the text cannot be read at all. */
+export const parseLayout = (text: string): Layout | null => {
+  const data = readEntries(text);
+  if (!data) return null;
   const layout: Layout = {};
   for (const [title, value] of Object.entries(data)) {
     const match = typeof value === "string" ? value.match(POSITION_RE) : null;
@@ -43,6 +50,21 @@ export const serializeLayout = (layout: Layout): string => {
   const data: Record<string, string> = {};
   for (const [title, { x, y }] of Object.entries(layout)) data[title] = `${x},${y}`;
   return JSON.stringify(data, null, 2);
+};
+
+/**
+ * The text with `change` applied to its positions. Entries with no readable position stay as they
+ * are. Null when the text cannot be read, so that the caller does not write over it.
+ */
+export const rewriteLayout = (text: string, change: (layout: Layout) => Layout): string | null => {
+  const data = readEntries(text);
+  const before = parseLayout(text);
+  if (!data || !before) return null;
+  const after = change(before);
+  const next = { ...data };
+  for (const title of Object.keys(before)) if (!Object.hasOwn(after, title)) delete next[title];
+  for (const [title, { x, y }] of Object.entries(after)) next[title] = `${x},${y}`;
+  return JSON.stringify(next, null, 2);
 };
 
 export const placeNode = (layout: Layout, title: string, point: Point): Layout => ({
