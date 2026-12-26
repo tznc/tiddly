@@ -1,5 +1,5 @@
 import { parseTwList, stringifyTwList } from "../shared-tags";
-import { INBOX_LABEL, SNOOZE_UNTIL_FIELD } from "../tiddly-trash/trash-core";
+import { ARCHIVE_LABEL, INBOX_LABEL, SNOOZE_UNTIL_FIELD } from "../tiddly-trash/trash-core";
 import { isProtectedTitle } from "../shared-utils";
 import { AGENT_TASK_TAG } from "../tiddly-ai/orchestrator";
 import { CANVAS_TAG } from "../tiddly-canvas/canvas-core";
@@ -27,6 +27,33 @@ export function effectiveInboxTags(fields: Record<string, unknown>): string[] {
 export function stringifyTags(tags: string[]): string {
   const uniq = [...new Set(tags.map((t) => t.trim()).filter(Boolean))];
   return stringifyTwList(uniq);
+}
+
+const isUserTag = (tag: string): boolean => !tag.startsWith("$:/") && tag !== INBOX_LABEL;
+
+/** Tags that an older "Save tags" wrote to `tag`, which holds the Inbox state. */
+function strayTags(fields: Record<string, unknown>): string[] {
+  return tagsFromFields(fields).filter((tag) => isUserTag(tag) && tag !== ARCHIVE_LABEL);
+}
+
+/** What the tag picker shows as checked: the note's tags, and `inbox` for the Inbox state. */
+export function pickedTags(fields: Record<string, unknown>): string[] {
+  const inbox = tagsFromFields(fields).includes(INBOX_LABEL) ? [INBOX_LABEL] : [];
+  return [...new Set([...tagsToList(fields.tags).filter(isUserTag), ...strayTags(fields), ...inbox])];
+}
+
+/** The `tags` and `tag` fields to save for the picker's selection. */
+export function savePickedTags(fields: Record<string, unknown>, selected: Set<string>) {
+  const before = pickedTags(fields);
+  const chosen = [...selected].filter(isUserTag);
+  // `$:/` and `inbox` tags have no say from the picker, so the note keeps them.
+  const kept = tagsToList(fields.tags).filter((tag) => !isUserTag(tag) || selected.has(tag));
+  // A note leaves Inbox when it gets a new tag or loses `inbox`. Stray tags mean that it had already left.
+  const leaves =
+    chosen.length > 0 &&
+    (before.includes(INBOX_LABEL) || strayTags(fields).length > 0 || chosen.some((tag) => !before.includes(tag)));
+  const state = selected.has(INBOX_LABEL) ? INBOX_LABEL : leaves ? ARCHIVE_LABEL : undefined;
+  return { tags: stringifyTags([...kept, ...chosen]) || undefined, tag: state };
 }
 
 export function isSnoozedUntilFuture(raw: unknown, nowIso: string): boolean {

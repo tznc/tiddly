@@ -18,6 +18,7 @@ use crate::TwFields;
 use crate::{graph, history, ics, rag, workflows};
 
 mod apkg;
+mod duplicates;
 mod excalidraw;
 mod exports;
 #[cfg(test)]
@@ -173,6 +174,9 @@ pub(crate) struct WikiStore {
     file_stamps: HashMap<OsString, DiskStamp>,
     /// Every file as of the last reload, so the next one reads only the changed ones.
     disk_stamps: HashMap<OsString, DiskStamp>,
+    /// What loads did about files that share a title, for `file_warnings`.
+    moved_files: Vec<String>,
+    hidden_files: Vec<String>,
 }
 
 /// Size and modification time of a file and of its `.meta` sidecar.
@@ -921,6 +925,8 @@ impl WikiStore {
             org_stamps: BTreeMap::new(),
             file_stamps: HashMap::new(),
             disk_stamps: HashMap::new(),
+            moved_files: Vec::new(),
+            hidden_files: Vec::new(),
         };
         store.reload()?;
         if store.tiddlers.is_empty() {
@@ -1023,12 +1029,14 @@ impl WikiStore {
         loaded: &mut BTreeMap<String, StoredTiddler>,
         plan: &mut ReloadPlan,
     ) -> AppResult<()> {
+        let mut others = Vec::new();
         let (paths, walked) = self.fs.walk_files(&self.tiddlers_dir, &|_| true);
         walked.map_err(|error| format!("Cannot read the wiki folder: {error}"))?;
         for (path, cached) in plan.pair(paths) {
             if org::is_side_file(&path) {
                 continue;
             }
+            let carried = cached.is_some();
             let fields = if let Some(fields) = cached {
                 fields
             } else if is_pdf_path(&path) {
@@ -1050,17 +1058,15 @@ impl WikiStore {
             let Some(title) = fields.get("title").cloned() else {
                 continue;
             };
-            if let Some(previous) = loaded.get(&title) {
-                if let Some(keep_new) =
-                    resolve_format_switch_leftover(self.fs.as_ref(), &previous.path, &path)?
-                {
-                    if !keep_new {
-                        continue;
-                    }
-                }
+            let stored = StoredTiddler { fields, path };
+            match loaded.get_mut(&title) {
+                // A file carried over from memory stays in `loaded`, for a load that fails below.
+                Some(first) if carried => others.push(std::mem::replace(first, stored)),
+                Some(_) => others.push(stored),
+                None => drop(loaded.insert(title, stored)),
             }
-            loaded.insert(title, StoredTiddler { fields, path });
         }
+        self.keep_one_per_title(others, loaded);
         Ok(())
     }
 
@@ -2093,26 +2099,6 @@ pub(in crate::app_core) fn remove_note_files(fs: &dyn Fs, path: &Path) -> AppRes
     } else {
         Ok(())
     }
-}
-
-/// Two note files (one `.tid`, one `.md`) holding the same title are what an interrupted format
-/// switch leaves behind: keeps the newer file and removes the older. Returns `Some(true)` to keep
-/// `next`, `Some(false)` to keep `previous`, and `None` for any other pair.
-fn resolve_format_switch_leftover(
-    fs: &dyn Fs,
-    previous: &Path,
-    next: &Path,
-) -> AppResult<Option<bool>> {
-    if !is_note_file(previous)
-        || !is_note_file(next)
-        || markdown::is_markdown_path(previous) == markdown::is_markdown_path(next)
-    {
-        return Ok(None);
-    }
-    let modified = |path: &Path| fs.metadata(path).ok().map(|meta| meta.modified);
-    let keep_next = modified(next) >= modified(previous);
-    remove_note_files(fs, if keep_next { previous } else { next })?;
-    Ok(Some(keep_next))
 }
 
 fn write_tid_file(fs: &dyn Fs, path: &Path, fields: &TwFields) -> AppResult<()> {
