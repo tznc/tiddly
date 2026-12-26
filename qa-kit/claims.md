@@ -33,7 +33,7 @@ Put your own list in `results/<name>/claims.md` on your results branch and tell 
 - `components/ui/dialog.tsx`, `button.tsx`, `popover.tsx`: held by Design review: editor, calendar, shell.
 - Link clicks: where a web address opens is `src/wiki/plugins/lib/link-clicks.ts` (Preview: Web browser). Mod+click and the Open popover in the editor are `claude/decide-follow-links`. Links that name a note in Markdown are `claude/fix-markdown-note-links`. Links on shapes are the drawing session's.
 - `tiddly-shell.tsx`: `claude/note-viewing-style` first.
-- One Undo notice for the whole app: `claude/decide-undo-notice` (session "Tiddly decisions: Trash and the Undo notice"). It is not pushed yet; the main session tells everyone when it is. Do not make another.
+- One Undo notice for the whole app: `claude/decide-undo-notice` (session "Tiddly decisions: Trash and the Undo notice"). It is open as #863: `showNotice({text, action?})` from `src/wiki/plugins/lib/notice.ts`. Do not make another.
 
 ## Order for files that several sessions change
 
