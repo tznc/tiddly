@@ -2404,7 +2404,8 @@ class HeaderWidget extends ReactWidget {
   /** Creates a note of this kind and opens it. Returns true when the note takes the focus. */
   private createFromType = (type: NoteType): boolean => {
     const { wiki } = $tw;
-    this.leaveGraph();
+    // A "none" kind's own actions open a page, which leaves the graph then, or only a dialog.
+    if (type.focus !== "none" || !type.actions) this.leaveGraph();
     const topBefore = getStoryTitles(wiki)[0];
     const historyBefore = wiki.getTiddler(HISTORY_TITLE);
     const created = createNote($tw as unknown as NoteTypeTw, this, type);
@@ -2414,7 +2415,8 @@ class HeaderWidget extends ReactWidget {
     const title = created ?? (navigated ? top : undefined);
     if (title && type.focus === "text") focusNoteText(document, title);
     else if (title && type.focus === "title") wiki.addTiddler(new $tw.Tiddler({ title: NAME_NOTE_TITLE, text: title }));
-    return Boolean(title);
+    // A "none" kind that opens no note has put up a dialog, which keeps the focus.
+    return type.focus === "none" || Boolean(title);
   };
 
   private openCmdk = (): void => {

@@ -73,6 +73,70 @@ describe("New… menu", () => {
     await iframeQueries.findByRole("dialog", { name: "New workflow" });
   });
 
+  it("offers a Reminder, whose dialog saves it without leaving the page", async () => {
+    const { button, iframeQueries, iframeWin, user } = await openWiki();
+    const { $tw } = iframeWin as unknown as {
+      $tw: {
+        wiki: { getTiddlerText(title: string, fallback?: string): string; getTiddlerList(title: string): string[] };
+      };
+    };
+    const saved = () => $tw.wiki.getTiddlerText("$:/plugins/tiddly-reminders/Store", "");
+    const story = () => $tw.wiki.getTiddlerList("$:/StoryList");
+    const pick = async () => {
+      await user.click(button);
+      await user.click(
+        await iframeQueries.findByRole("menuitem", { name: "Reminder", description: "Something to be reminded of" }),
+      );
+      await iframeQueries.findByRole("dialog", { name: "New reminder" });
+      const input = iframeQueries.getByPlaceholderText("Remind me to…");
+      await waitFor(() => expect(iframeWin.document.activeElement).toBe(input));
+    };
+    await waitFor(() => expect(story()).toContain("GettingStarted"));
+    const storyBefore = story();
+
+    await pick();
+    await user.keyboard("Book dentist{Enter}");
+    await waitFor(() => expect(iframeQueries.queryByRole("dialog")).toBeNull());
+    expect(saved()).toContain("Book dentist");
+    expect(story()).toEqual(storyBefore);
+
+    await pick();
+    await user.keyboard("Not this one");
+    await user.click(iframeQueries.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(iframeQueries.queryByRole("dialog")).toBeNull());
+    expect(saved()).not.toContain("Not this one");
+
+    await user.keyboard("{Control>}k{/Control}");
+    await user.type(await iframeQueries.findByRole("combobox"), "New reminder{Enter}");
+    await iframeQueries.findByRole("dialog", { name: "New reminder" });
+    await waitFor(() =>
+      expect(iframeWin.document.activeElement).toBe(iframeQueries.getByPlaceholderText("Remind me to…")),
+    );
+  });
+
+  it("opens the Reminder dialog over the graph, and leaves the graph there", async () => {
+    const { button, iframeQueries, iframeWin, user } = await openWiki();
+    const { $tw } = iframeWin as unknown as { $tw: { wiki: { getTiddlerList(title: string): string[] } } };
+    const story = () => $tw.wiki.getTiddlerList("$:/StoryList");
+    await user.click(await iframeQueries.findByRole("button", { name: "Graph view" }));
+    const graphStory = ["$:/plugins/tiddly-graph/ui/GraphView"];
+    await waitFor(() => expect(story()).toEqual(graphStory));
+
+    await user.click(button);
+    await user.click(await iframeQueries.findByRole("menuitem", { name: "Reminder" }));
+    await iframeQueries.findByRole("dialog", { name: "New reminder" });
+    const input = iframeQueries.getByPlaceholderText("Remind me to…");
+    await waitFor(() => expect(iframeWin.document.activeElement).toBe(input));
+    expect(story()).toEqual(graphStory);
+    await user.click(iframeQueries.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(iframeQueries.queryByRole("dialog")).toBeNull());
+
+    await user.keyboard("{Control>}k{/Control}");
+    await user.type(await iframeQueries.findByRole("combobox"), "New reminder{Enter}");
+    await iframeQueries.findByRole("dialog", { name: "New reminder" });
+    expect(story()).toEqual(graphStory);
+  });
+
   it("moves by arrow keys and typing, and Escape returns to the button", async () => {
     const { button, iframeQueries, iframeWin, user } = await openWiki();
     await user.click(button);
