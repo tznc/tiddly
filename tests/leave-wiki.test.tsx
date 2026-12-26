@@ -139,4 +139,142 @@ describe("changes made just before the wiki changes", () => {
     expect(existsSync(noteIn(main))).toBe(true);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+
+  const editOrg = ({ iframeWin }: WikiOpenSession, typed: string, type = "text/x-org") => {
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    const textAsSaved = "#+TITLE: Org\n* A";
+    $tw.wiki.addTiddler(new $tw.Tiddler({ title: "Org", type, text: textAsSaved }));
+    $tw.wiki.addTiddler(
+      new $tw.Tiddler({ title: "Draft of 'Org'", "draft.of": "Org", type, text: textAsSaved + typed }),
+    );
+  };
+
+  const question = (session: WikiOpenSession) => session.iframeQueries.findByRole("alertdialog");
+  const answer = async (session: WikiOpenSession, name: string) => {
+    await session.user.click(within(await question(session)).getByRole("button", { name }));
+    await waitFor(() => expect(session.iframeQueries.queryByRole("alertdialog")).toBeNull());
+  };
+  const unloadHeldAfterSaves = async ({ iframeWin }: WikiOpenSession) => {
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    await waitFor(() => expect($tw.syncer.isDirty()).toBe(false), { timeout: 4000 });
+    const event = new (iframeWin as unknown as typeof window).Event("beforeunload", { cancelable: true });
+    iframeWin.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  it("asks before a close or reload drops typed Org source", async () => {
+    const { session } = await openWithSubwiki();
+    const answers: string[] = [];
+    setCommandHandler("leave_window", (args) => void answers.push(`leave ${args?.asked}`));
+    setCommandHandler("stay_in_window", () => void answers.push("stay"));
+
+    editOrg(session, "\ntyped");
+    expect(await unloadHeldAfterSaves(session)).toBe(true);
+    await act(async () => emitEvent("leave-window", "close"));
+    expect((await question(session)).textContent).toContain("Org");
+    expect(answers.splice(0)).toEqual(["stay"]);
+    await answer(session, "Cancel");
+    expect(answers).toEqual([]);
+    expect(screen.queryByText(/AbortError|The wiki stays open/)).toBeNull();
+
+    await act(async () => emitEvent("leave-window", "reload"));
+    await answer(session, "Close anyway");
+    await waitFor(() => expect(answers).toEqual(["stay", "leave reload"]), { timeout: 4000 });
+    expect(await unloadHeldAfterSaves(session)).toBe(false);
+  });
+
+  it("asks before a wiki switch drops typed Org source", async () => {
+    const { id, session, switchToAlpha } = await openWithSubwiki();
+    editOrg(session, "\ntyped");
+    await switchToAlpha();
+    await answer(session, "Cancel");
+    expect((await subwikiList()).activeSubwikiId ?? null).toBe(null);
+    expect(session.iframeQueries.queryByText(/AbortError|The wiki stays open/)).toBeNull();
+    await switchToAlpha();
+    await answer(session, "Close anyway");
+    await waitFor(async () => expect((await subwikiList()).activeSubwikiId).toBe(id));
+  });
+
+  it("asks before a plugin change reloads the wiki and drops typed Org source", async () => {
+    const { session } = await openWithSubwiki();
+    const frame = () => screen.getByLabelText("TiddlyWiki");
+    const toggleCalendar = async () => {
+      await act(async () => emitEvent("open-settings", null));
+      await session.user.click(await screen.findByRole("switch", { name: "Calendar" }));
+      await question(session);
+      expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
+    };
+    editOrg(session, "\ntyped");
+
+    await toggleCalendar();
+    await answer(session, "Cancel");
+    expect(frame()).toBe(session.iframe);
+
+    await act(async () =>
+      emitEvent("plugin-tool-request", {
+        id: 1,
+        name: "plugin_disable",
+        arguments: { plugin: "$:/plugins/user/x" },
+      }),
+    );
+    await answer(session, "Cancel");
+    expect(frame()).toBe(session.iframe);
+
+    await toggleCalendar();
+    await answer(session, "Close anyway");
+    await waitFor(() => expect(frame()).not.toBe(session.iframe), { timeout: 4000 });
+  });
+
+  it("closes the Recent wikis list so the question can be answered", async () => {
+    const { main, session } = await openWithSubwiki();
+    const other = new TestWiki();
+    const { id, displayName } = (await openDesktopPath(other.rootPath)).currentWiki!;
+    await openDesktopPath(main);
+    setCommandHandler("stay_in_window", () => {});
+    const recent = [{ id, displayName, rootPath: other.rootPath, platform: "desktop" }];
+    const openList = () => act(async () => emitEvent("open-recent-wikis", recent));
+    editOrg(session, "\ntyped");
+
+    await openList();
+    await session.user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: new RegExp(displayName),
+      }),
+    );
+    await question(session);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await answer(session, "Cancel");
+    expect(getAppState().currentWiki.rootPath).toBe(main);
+
+    await openList();
+    await act(async () => emitEvent("leave-window", "close"));
+    await question(session);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await answer(session, "Cancel");
+  });
+
+  it("does not ask about an unchanged draft, another type or a note window", async () => {
+    const { session } = await openWithSubwiki();
+    const answers: string[] = [];
+    setCommandHandler("leave_window", (args) => void answers.push(`leave ${args?.asked}`));
+    setCommandHandler("open_note_window", () => void answers.push("note window"));
+    editOrg(session, "");
+    expect(await unloadHeldAfterSaves(session)).toBe(false);
+    editOrg(session, "typed", "text/x-markdown");
+    expect(await unloadHeldAfterSaves(session)).toBe(false);
+    await act(async () => emitEvent("leave-window", "close"));
+    await waitFor(() => expect(answers.splice(0)).toEqual(["leave close"]), { timeout: 4000 });
+
+    editOrg(session, "\ntyped");
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: session.iframeWin as unknown as Window,
+          data: { type: "tiddly:open-note-window", title: "Org" },
+        }),
+      );
+    });
+    await waitFor(() => expect(answers).toEqual(["note window"]), { timeout: 4000 });
+    expect(session.iframeQueries.queryByRole("alertdialog")).toBeNull();
+  });
 });

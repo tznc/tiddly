@@ -39,7 +39,7 @@ On a disposable task with no priority, four clicks return the field to its origi
 
 ## Other widgets
 
-`tiddly-org-agenda` and `tiddly-org-today` mount the agenda and Today card. The `text/x-org` parser and `org-source-editor` handle Org documents. See [Org macros](./tiddly-org-macros.md) for substitutions. Review executable source blocks before granting execution access.
+`tiddly-org-agenda` and `tiddly-org-today` mount the agenda and Today card. The `text/x-org` parser and `org-source-editor` handle Org documents. The source editor changes only a draft, so closing, reloading or switching wikis asks first while that draft differs from its note. See [Org macros](./tiddly-org-macros.md) for substitutions. Review executable source blocks before granting execution access.
 
 ## Coordinate with outlines
 

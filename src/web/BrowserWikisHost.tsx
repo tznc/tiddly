@@ -15,7 +15,7 @@ import { Button } from "../components/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/dialog";
 import { Input } from "../components/input";
 import { webDeleteWiki } from "../lib/api";
-import { leaveWiki } from "../lib/leave-wiki";
+import { choseToStay, leaveWiki } from "../lib/leave-wiki";
 import { onWikiMessage } from "../wiki/plugins/lib/messages";
 import {
   addBrowserWiki,
@@ -48,7 +48,7 @@ export const BrowserWikisHost = ({
   /** Opens a wiki once the open one has saved its last changes. */
   const leaveFor = (url: () => string) =>
     leaveWiki(frame.current, async () => go(url())).catch((reason: unknown) => {
-      toast.error(reason instanceof Error ? reason.message : String(reason));
+      if (!choseToStay(reason)) toast.error(reason instanceof Error ? reason.message : String(reason));
     });
 
   useEffect(() => {
@@ -85,6 +85,8 @@ export const BrowserWikisHost = ({
       await webDeleteWiki();
       removeBrowserWiki(localStorage, activeId);
       const [next] = await listedWikis(localStorage, idbStorage, "");
+      // Its unsaved edits go with it, so leaving must not ask about them.
+      Object.assign(frame.current?.contentWindow ?? {}, { __TIDDLY_WIKI_DELETED__: true });
       go(browserWikiUrl(next?.id ?? UNSAVED), true);
     } catch (error) {
       console.error("[tiddly] could not delete the wiki", error);

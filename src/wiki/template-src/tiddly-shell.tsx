@@ -39,7 +39,7 @@ import { Anchor, HostWidget, Wikitext } from "../plugins/components/anchor";
 import { NewMenu } from "../plugins/components/new-menu";
 import { installConfirmDialog } from "../plugins/components/confirm-dialog";
 import { installNotice } from "../plugins/components/notice";
-import { installLeaveWiki, type LeaveWiki } from "./leave-wiki";
+import { choseToStay, installLeaveWiki, type LeaveWiki } from "./leave-wiki";
 import { installMarkdownConvert } from "./markdown-convert";
 import { installPluginTools } from "./plugin-tools";
 import { DASHBOARD_TAG, HOME_TITLE, HOME_VIEW_TITLE } from "./shell-home";
@@ -447,7 +447,9 @@ function Header({
     return () => window.removeEventListener("mousedown", onDown, true);
   }, [menuOpen]);
 
-  const showError = (error: unknown) => setToast({ message: errorMessage(error), outputDir: "" });
+  const showError = (error: unknown) => {
+    if (!choseToStay(error)) setToast({ message: errorMessage(error), outputDir: "" });
+  };
 
   useEffect(() => {
     if (!toast) return;
@@ -808,14 +810,14 @@ function Header({
                   if (!bridge?.subwiki_add) return;
                   setCreateBusy(true);
                   setCreateError(null);
-                  void bridge
-                    .subwiki_add(createName.trim(), createPath.trim())
+                  const add = bridge.subwiki_add;
+                  void leaveWiki(() => add(createName.trim(), createPath.trim()))
                     .then(() => {
                       setCreateOpen(false);
                       reloadPage();
                     })
                     .catch((error) => {
-                      setCreateError(errorMessage(error));
+                      if (!choseToStay(error)) setCreateError(errorMessage(error));
                     })
                     .finally(() => setCreateBusy(false));
                 }}
@@ -924,13 +926,15 @@ function Header({
                   if (!bridge?.subwiki_configure) return;
                   setConfigureBusy(true);
                   setConfigureError(null);
-                  void bridge
-                    .subwiki_configure(configureId, configureName.trim(), configurePath.trim())
+                  const configure = bridge.subwiki_configure;
+                  void leaveWiki(() => configure(configureId, configureName.trim(), configurePath.trim()))
                     .then(() => {
                       setConfigureOpen(false);
                       reloadPage();
                     })
-                    .catch((error) => setConfigureError(errorMessage(error)))
+                    .catch((error) => {
+                      if (!choseToStay(error)) setConfigureError(errorMessage(error));
+                    })
                     .finally(() => setConfigureBusy(false));
                 }}
               >

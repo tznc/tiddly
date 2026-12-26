@@ -23,7 +23,7 @@ import {
   stayInWindow,
   WikiSummary,
 } from "./lib/api";
-import { leaveWiki } from "./lib/leave-wiki";
+import { choseToStay, leaveWiki } from "./lib/leave-wiki";
 import { onWikiMessage } from "./wiki/plugins/lib/messages";
 import { listenInWindow } from "./lib/listen-in-window";
 
@@ -77,7 +77,7 @@ function App() {
       flushSync(() => setSharedAppState(next));
       openNotes(hash);
     } catch (reason) {
-      toast.error(String(reason));
+      if (!choseToStay(reason)) toast.error(String(reason));
     }
   });
 
@@ -87,7 +87,8 @@ function App() {
         if (type === "tiddly:close-window") void saveAndLeave("close");
         if (type !== "tiddly:open-note-window" || typeof title !== "string") return;
         // The new window reads the note from the wiki's folder, so the last edits go there first.
-        leaveWiki(iframeRef.current, () => openNoteWindow(title)).catch((reason) => toast.error(String(reason)));
+        const open = () => openNoteWindow(title);
+        leaveWiki(iframeRef.current, open, { keepsFrame: true }).catch((reason) => toast.error(String(reason)));
       }),
     [],
   );
@@ -105,8 +106,14 @@ function App() {
 
   async function saveAndLeave(leave: Leave) {
     try {
-      await leaveWiki(iframeRef.current, () => leaveWindow(leave));
+      // Rust closes the window after 5 seconds, unless the page says that it stays.
+      const beforeAsk = () => {
+        setRecentPickerWikis(null); // It would cover the question, which the wiki draws.
+        void stayInWindow();
+      };
+      await leaveWiki(iframeRef.current, () => leaveWindow(leave), { beforeAsk });
     } catch (reason) {
+      if (choseToStay(reason)) return;
       void stayInWindow();
       toast.error(String(reason).replace(/^Error: /, ""), {
         id: "leave-window",
@@ -118,12 +125,14 @@ function App() {
   }
 
   async function runTransition(factory: () => Promise<SharedAppState>) {
+    setRecentPickerWikis(null); // It would cover the wiki's question about unsaved edits.
     setError(null);
     setIsMutating(true);
     try {
       const nextState = await leaveWiki(iframeRef.current, factory);
       setSharedAppState(nextState);
     } catch (reason) {
+      if (choseToStay(reason)) return;
       if (sharedAppState?.currentWiki) toast.error(String(reason));
       else setError(String(reason));
     } finally {
@@ -138,10 +147,7 @@ function App() {
       onClose={() => setRecentPickerWikis(null)}
       isMutating={isMutating}
       onPick={(id) => {
-        void runTransition(async () => {
-          setRecentPickerWikis(null);
-          return openRecentWiki(id);
-        });
+        void runTransition(() => openRecentWiki(id));
       }}
       wikis={recentPickerWikis}
     />

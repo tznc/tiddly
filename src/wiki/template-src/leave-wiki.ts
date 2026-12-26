@@ -1,3 +1,4 @@
+import { confirmInWiki } from "../plugins/lib/confirm";
 import { SAVE_NOW_EVENT } from "../plugins/lib/save-now";
 
 const SAVE_TIMEOUT_MS = 10_000;
@@ -9,13 +10,35 @@ export interface LeavingAdaptor {
 }
 
 interface LeavingSyncer {
+  wiki: {
+    filterTiddlers(filter: string): string[];
+    getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
+  };
   syncadaptor: LeavingAdaptor;
   throttleInterval: number;
   isDirty(): boolean;
   processTaskQueue(): void;
 }
 
-export type LeaveWiki = <T>(change: () => Promise<T>) => Promise<T>;
+export interface LeaveOptions {
+  /** The wiki stays open, as when a note opens in its own window. */
+  keepsFrame?: boolean;
+  /** Runs before the question about unsaved Org source. */
+  beforeAsk?: () => void;
+}
+
+export type LeaveWiki = <T>(change: () => Promise<T>, options?: LeaveOptions) => Promise<T>;
+
+/** True for the rejection that means the user chose to keep the wiki open: there is nothing to report. */
+export const choseToStay = (reason: unknown): boolean => (reason as Error | undefined)?.name === "AbortError";
+
+/** The Org source editor changes only a draft, and drafts are never saved. */
+const unsavedOrgSource = ({ wiki }: LeavingSyncer): [note: string, text: unknown][] =>
+  wiki.filterTiddlers("[has[draft.of]field:type[text/x-org]]").flatMap((title) => {
+    const { "draft.of": note, text = "" } = wiki.getTiddler(title)!.fields;
+    const saved = wiki.getTiddler(String(note))?.fields.text ?? "";
+    return text === saved ? [] : [[String(note), text]];
+  });
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -39,12 +62,33 @@ const saveAll = async (syncer: LeavingSyncer): Promise<void> => {
 /**
  * Lets the app shell and the header change the wiki under this frame. Rust writes a note into
  * whichever wiki is open when the save arrives, so the waiting saves go first, and none starts
- * during the change. When a save fails, the change does not happen.
+ * during the change. When a save fails, the change does not happen. While typed Org source is
+ * unsaved, the user is asked first.
  */
 export const installLeaveWiki = (win: Window, getSyncer: () => LeavingSyncer | undefined): LeaveWiki => {
-  const leaveWiki: LeaveWiki = async (change) => {
+  // The drafts that the user chose to drop, so the unload that follows does not ask again.
+  let dropped = "";
+  win.addEventListener("beforeunload", (event) => {
+    const syncer = getSyncer();
+    const drafts = syncer ? unsavedOrgSource(syncer) : [];
+    const deleted = (win as Window & { __TIDDLY_WIKI_DELETED__?: boolean }).__TIDDLY_WIKI_DELETED__;
+    if (drafts.length && !deleted && JSON.stringify(drafts) !== dropped) event.preventDefault();
+  });
+  const leaveWiki: LeaveWiki = async (change, { keepsFrame, beforeAsk } = {}) => {
     const syncer = getSyncer();
     if (!syncer) return change();
+    const drafts = keepsFrame ? [] : unsavedOrgSource(syncer);
+    if (drafts.length) {
+      beforeAsk?.();
+      const what = drafts.length === 1 ? `“${drafts[0][0]}”` : `${drafts.length} notes`;
+      const confirmed = await confirmInWiki({
+        title: `Close without saving ${what}?`,
+        text: "The Org source you edited is not saved. To keep it, press Cancel and save the note.",
+        action: "Close anyway",
+      });
+      if (!confirmed) throw new DOMException("The wiki stays open.", "AbortError");
+      dropped = JSON.stringify(drafts);
+    }
     win.dispatchEvent(new Event(SAVE_NOW_EVENT));
     await saveAll(syncer).catch((error: unknown) => {
       const reason = error instanceof Error ? error.message : String(error);
@@ -54,6 +98,9 @@ export const installLeaveWiki = (win: Window, getSyncer: () => LeavingSyncer | u
     syncer.syncadaptor.hasStatus = false;
     try {
       return await change();
+    } catch (error) {
+      dropped = "";
+      throw error;
     } finally {
       syncer.syncadaptor.hasStatus = true;
     }

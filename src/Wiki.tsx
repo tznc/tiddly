@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { listen } from "@tauri-apps/api/event";
 
 import { pluginBootState, setPluginDisabled, setWorkflowsEnabled, twGetTiddler, wikiFileWarnings } from "./lib/api";
+import { choseToStay, leaveWiki } from "./lib/leave-wiki";
 import { listenInWindow } from "./lib/listen-in-window";
 import {
   didStartFreeze,
@@ -219,14 +220,20 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
     };
   }, [wikiId]);
 
-  const pluginReview = usePluginTools({
-    iframeRef,
-    pending: pendingPlugins,
-    onPluginsChanged: () => {
+  /** Loads the wiki again. That drops unsaved Org source, so the user is asked first, as on leaving. */
+  const reboot = (start: () => void) => {
+    const beforeAsk = () => setSettingsOpen(false); // It would cover the question, which the wiki draws.
+    leaveWiki(iframeRef.current, async () => start(), { beforeAsk }).catch((reason) => {
+      if (!choseToStay(reason)) toast.error(String(reason));
+    });
+  };
+  const rebootForPlugins = () =>
+    reboot(() => {
       forgetFailure();
       setBootRequest((n) => n + 1);
-    },
-  });
+    });
+
+  const pluginReview = usePluginTools({ iframeRef, pending: pendingPlugins, onPluginsChanged: rebootForPlugins });
 
   useEffect(() => {
     // Re-install in case a previous cleanup removed it (e.g. wiki switch).
@@ -351,8 +358,10 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
               variant="outline"
               onClick={() => {
                 if (!safeMode) return setTurnedOff([]);
-                forgetFailure();
-                setSafeMode(false);
+                reboot(() => {
+                  forgetFailure();
+                  setSafeMode(false);
+                });
               }}
             >
               {safeMode ? "Restart normally" : "Dismiss"}
@@ -398,10 +407,7 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
         open={settingsOpen}
         tab={settingsTab}
         onOpenChange={setSettingsOpen}
-        onPluginsChanged={() => {
-          forgetFailure();
-          setBootRequest((n) => n + 1);
-        }}
+        onPluginsChanged={rebootForPlugins}
         onStorageChanged={reloadFromDisk}
         onConvertExisting={convertExistingNotes}
         onOpenAdvanced={openAdvancedSettings}
