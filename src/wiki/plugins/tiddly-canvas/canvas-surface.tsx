@@ -132,6 +132,9 @@ export const CanvasSurface = ({
   const centre = () => ({ x: size().width / 2, y: size().height / 2 });
   const fit = () => setView(fitView(layout, size()));
   const focusOn = (element?: HTMLElement | null) => element?.focus({ preventScroll: true });
+  /** For a focused button that is about to leave: the selected card takes the focus, else the surface. */
+  const keepFocus = () =>
+    focusOn(surfaceRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? surfaceRef.current);
   // Its card can leave the canvas during link mode, and a link must not be written into it then.
   if (connectFrom && !(connectFrom in layout)) setConnectFrom("");
 
@@ -162,6 +165,10 @@ export const CanvasSurface = ({
   useEffect(() => {
     const surface = surfaceRef.current!;
     const onWheel = (event: WheelEvent) => {
+      // A bottom bar with more rows than it shows scrolls them itself.
+      const rows = barRef.current!;
+      const overBar = rows.contains(event.target as Node) && rows.scrollHeight > rows.clientHeight;
+      if (overBar && !event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
       if (event.ctrlKey || event.metaKey) {
         const rect = surface.getBoundingClientRect();
@@ -283,6 +290,8 @@ export const CanvasSurface = ({
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape" && (connectFrom || selected)) {
       takeKey(event);
+      // Cancel and the selected card's buttons leave on this key.
+      if ((event.target as Element).closest("[data-leaves]")) keepFocus();
       if (connectFrom) setConnectFrom("");
       else setSelected("");
       return;
@@ -301,26 +310,33 @@ export const CanvasSurface = ({
   const style = surfaceRef.current && getComputedStyle(surfaceRef.current);
   const icon = parseFloat(style?.getPropertyValue("--icon-button") ?? "") || 24; // 44 on touch.
   const pane = size();
-  // The bottom bar wraps, so its height is measured. It only grows for one state, so that this settles.
+  // The bottom bar wraps, so its height (with padding) is measured. The last height is assumed until it proves wrong:
+  // then it may shrink once for a new state, and after that only grows, so that this settles.
   const barKey = JSON.stringify([selected, view, pane, positions]);
-  const barHeight = Math.max(icon, bar.key === barKey ? bar.height : 0);
+  const barHeight = Math.max(icon + 8, bar.height);
   useLayoutEffect(() => {
-    const height = barRef.current!.offsetHeight;
-    if (height > barHeight) setBar({ key: barKey, height });
+    const height = Math.max(icon + 8, barRef.current!.offsetHeight);
+    if (bar.key === barKey ? height > barHeight : height !== barHeight) setBar({ key: barKey, height });
   });
+  /** The top edge of the bar, which sits at most 8px above the bottom of the pane. */
+  const barTop = pane.height - barHeight - 8;
   /** Whether a box shows in the pane. */
   const inPane = (left: number, top: number, width = 0, height = 0) =>
     left < pane.width && left + width > 0 && top < pane.height && top + height > 0;
   /** Where a button box goes: in the pane above the bottom bar, while what it belongs to is in the pane. */
   const place = (x: number, y: number, width: number, shown: boolean): Point =>
     shown
-      ? { x: Math.max(0, Math.min(x, pane.width - width)), y: Math.max(0, Math.min(y, pane.height - 2 * icon - 16)) }
+      ? {
+          x: Math.max(0, Math.min(x, pane.width - width)),
+          // Above a bar of one row. A taller bar is not moved above: the buttons join it.
+          y: Math.max(0, Math.min(y, pane.height - Math.min(barHeight, 2 * icon + 8) - 8 - icon)),
+        }
       : { x, y };
   /** The button boxes placed so far. */
   const taken: (Point & { width: number })[] = [];
   /** Whether a box covers no other button, no bar, and no card's title or middle, so takes no click meant for them. */
   const clear = ({ x, y }: Point, width: number) =>
-    !(inPane(x, y, width, icon) && y + icon > pane.height - barHeight - 16) &&
+    !(inPane(x, y, width, icon) && y + icon > barTop) &&
     taken.every((box) => x + width <= box.x || x >= box.x + box.width || y + icon <= box.y || y >= box.y + icon) &&
     Object.values(positions).every((card) => {
       const left = view.x + (card.x + 12) * view.zoom;
@@ -337,6 +353,8 @@ export const CanvasSurface = ({
   });
 
   // Link and Remove sit side by side above the selected card, or below it. Without room they join the bottom bar.
+  const linkable =
+    onConnect && $tw.wiki.tiddlerExists(selected) && canHoldLinks($tw.wiki.getTiddler(selected)?.fields.type);
   const group = 2 * icon + 4;
   const card = connectFrom ? undefined : positions[selected];
   let buttons: Point | undefined;
@@ -350,20 +368,20 @@ export const CanvasSurface = ({
       .find((at) => clear(at, group));
     if (buttons) taken.push({ ...buttons, width: group });
   }
-  /** Link and Remove for the selected card: beside it, or without a place in the bottom bar. */
-  const linkable = $tw.wiki.tiddlerExists(selected) && canHoldLinks($tw.wiki.getTiddler(selected)?.fields.type);
   const actions = (at?: Point) => [
-    onConnect && linkable && (
+    linkable && (
       <Button
         key={`${selected}-connect`}
         aria-label={`Link ${selected} to another card`}
+        data-leaves
         size="icon"
         className={at && "pointer-events-auto absolute origin-top-left transition-colors"}
         style={at && pinned(at.x, at.y)}
         onClick={() => {
+          setRefused("");
           setConnectFrom(selected);
           // This button leaves with link mode, and the keys must stay on the canvas.
-          focusOn(surfaceRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]'));
+          keepFocus();
         }}
       >
         <LinkIcon aria-hidden />
@@ -373,6 +391,7 @@ export const CanvasSurface = ({
       <Button
         key={`${selected}-remove`}
         aria-label={`Remove ${selected} from canvas`}
+        data-leaves
         size="icon"
         className={at && "pointer-events-auto absolute origin-top-left transition-colors"}
         style={at && pinned(at.x + icon + 4, at.y)}
@@ -403,6 +422,7 @@ export const CanvasSurface = ({
       key={`${from}→${to}-remove`}
       variant={at && "ghost"}
       aria-label={`Remove link from ${from} to ${to}`}
+      data-leaves
       title={to}
       size={at ? "icon" : "default"}
       className={at && "pointer-events-auto absolute origin-top-left rounded-full bg-card transition-colors"}
@@ -514,7 +534,15 @@ export const CanvasSurface = ({
       {connectFrom && (
         <div className="absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-xs shadow-sm">
           <span>Click a card to link {connectFrom} to it</span>
-          <Button variant="ghost" className="h-6 px-2" onClick={() => setConnectFrom("")}>
+          <Button
+            variant="ghost"
+            className="h-6 px-2"
+            data-leaves
+            onClick={() => {
+              keepFocus();
+              setConnectFrom("");
+            }}
+          >
             Cancel
           </Button>
         </div>
@@ -534,7 +562,7 @@ export const CanvasSurface = ({
       )}
       <div
         ref={barRef}
-        className="absolute bottom-3 left-3 flex max-w-[calc(100%-1.5rem)] flex-wrap-reverse items-center gap-1"
+        className="pointer-events-none absolute bottom-2 left-2 flex max-h-1/2 max-w-[calc(100%-1rem)] scroll-p-1 flex-wrap-reverse items-center gap-1 overflow-y-auto p-1 overscroll-contain *:pointer-events-auto"
       >
         <Button size="icon" aria-label="Zoom out" onClick={() => setView((v) => zoomAt(v, centre(), 1 / ZOOM_STEP))}>
           <MinusIcon aria-hidden />
@@ -544,9 +572,12 @@ export const CanvasSurface = ({
           <PlusIcon aria-hidden />
         </Button>
         <Button onClick={fit}>Fit</Button>
-        {card && !buttons && (onConnect || onRemove) && (
+        {card && !buttons && (linkable || onRemove) && (
           <>
-            <span className="ml-3 max-w-32 truncate text-xs" title={selected}>
+            <span
+              className="ml-3 max-w-32 truncate rounded-md border border-input bg-background px-2 py-1 text-xs shadow-sm"
+              title={selected}
+            >
               {selected}
             </span>
             {actions()}

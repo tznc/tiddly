@@ -275,6 +275,18 @@ describe("CanvasPane", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("drops the alert when a new link starts from the refused card", async () => {
+    openAlpha('{"A":"0,0","Pros | Cons":"300,0"}', [
+      { title: "A", text: "Body" },
+      { title: "Pros | Cons", text: "" },
+    ]);
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link A to another card" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Pros/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link Pros | Cons to another card" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("does not create a note that was deleted while it was being linked from", async () => {
     const store = openAlpha('{"A":"0,0","B":"300,0"}', [
       { title: "A", text: "Body" },
