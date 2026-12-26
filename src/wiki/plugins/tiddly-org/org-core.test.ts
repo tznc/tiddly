@@ -124,6 +124,17 @@ describe("parseTimestamp / formatTimestamp", () => {
   });
 });
 
+describe("repeater values", () => {
+  it.each(["++0d", "+0w", ".+00m", "++10000d", "+999999999999y"])("rejects %s", (repeater) => {
+    expect(parseTimestamp(`2026-12-01 ${repeater}`)).toBeNull();
+  });
+
+  it("accepts 1 to 9999", () => {
+    expect(parseTimestamp("2026-12-01 ++1d")?.repeater?.value).toBe(1);
+    expect(parseTimestamp("2026-12-01 +9999d")?.repeater?.value).toBe(9999);
+  });
+});
+
 describe("advanceTimestamp", () => {
   const ts = (s: string) => parseTimestamp(s)!;
 
