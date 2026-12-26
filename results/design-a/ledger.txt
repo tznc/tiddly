@@ -8,3 +8,4 @@ e-live|952|none|editor-22 follow-up
 e-slash|953|html|editor-9 24
 d-undo|965|html|calendar-22 38
 h-preview|968|html|keep-45
+e-embed|982|html|editor-12 13
