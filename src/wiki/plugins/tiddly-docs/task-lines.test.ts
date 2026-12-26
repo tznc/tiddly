@@ -4,6 +4,7 @@ import { buildDocRequest, type DocWiki } from "./assemble";
 
 const wikiOf = (notes: Record<string, Record<string, unknown>>): DocWiki => ({
   getTiddler: (title) => (notes[title] ? { fields: notes[title] } : undefined),
+  getTiddlerText: (title) => notes[title]?.text as string | undefined,
   renderText: (_out, _type, text) => text,
 });
 
@@ -44,6 +45,15 @@ describe("task fields in an export", () => {
         Note: { type: "text/x-markdown", text: "", scheduled: "*soon*" },
       }),
     ).toEqual(["Scheduled \\*soon\\*"]);
+  });
+
+  it("adds nothing with Org-mode off", () => {
+    expect(
+      sources({
+        Note: { type: "text/x-markdown", text: "Body", todo: "TODO" },
+        "$:/config/Plugins/Disabled/$:/plugins/tiddly-org": { text: "yes" },
+      }),
+    ).toEqual(["Body"]);
   });
 });
 

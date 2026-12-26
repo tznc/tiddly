@@ -1,10 +1,12 @@
 import type { DocRequest, DocSection } from "../../../lib/api";
 import { parseTwList } from "../shared-tags";
+import { orgEnabled } from "../tiddly-org/enabled";
 import { orgTasksAsText, taskLine } from "./task-lines";
 
 /** The part of `$tw.wiki` that assembly needs. */
 export type DocWiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
+  getTiddlerText?(title: string): string | undefined;
   renderText(
     outputType: string,
     textType: string,
@@ -122,7 +124,7 @@ const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
   const body = String(tiddler.fields.text ?? "");
   const format = sectionFormat(tiddler.fields.type);
   const pragmas = format === "html" ? leadingPragmas(body) : "";
-  const task = taskLine(tiddler.fields);
+  const task = orgEnabled(wiki) ? taskLine(tiddler.fields) : "";
   const sections = splitBlocks(body).flatMap((block): DocSection[] => {
     if (block.kind === "transclude") {
       if (block.template) return [renderWikitext(wiki, title, `{{${block.title}||${block.template}}}`)];
