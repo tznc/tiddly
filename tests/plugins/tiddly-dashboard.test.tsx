@@ -410,12 +410,11 @@ describe("home integration", () => {
     expect(drawing("Dashboard")).not.toBe(drawing("Canvas"));
     expect(drawing("Dashboard")).not.toBe(drawing("Note"));
     await user.click(iframeQueries.getByRole("menuitem", { name: "Dashboard" }));
-    const name = (await iframeQueries.findByRole("textbox", { name: "Dashboard name" })) as HTMLInputElement;
+    const name = await iframeQueries.findByRole("textbox", { name: "Dashboard name" });
     await waitFor(() => expect(name.ownerDocument.activeElement).toBe(name));
-    expect([name.value, name.placeholder]).toEqual(["", "New dashboard"]);
+    expect([name.textContent, name.getAttribute("aria-placeholder")]).toEqual(["", "New dashboard"]);
     await user.keyboard("GettingStarted{Enter}");
     expect((await iframeQueries.findByRole("alert")).textContent).toMatch(/already exists/);
-    await user.clear(name);
     await user.keyboard("Reading{Enter}");
     await waitFor(() => expect(storyList(iframeWin)).toEqual(["Reading"]));
     expect(titleExists(iframeWin, "New dashboard")).toBe(false);
@@ -425,9 +424,10 @@ describe("home integration", () => {
 
     await user.click(await iframeQueries.findByRole("button", { name: "Dashboard menu" }));
     await user.click(await iframeQueries.findByRole("menuitem", { name: "Rename" }));
-    await iframeQueries.findByRole("textbox", { name: "Dashboard name" });
-    await user.keyboard("{Escape}");
     await waitFor(() => expect(focusedText(iframeWin)).toBe("Reading"));
+    expect(iframeWin.getSelection()?.toString()).toBe("Reading");
+    await user.keyboard("Other{Escape}");
+    expect((await titleField(session)).textContent).toBe("Reading");
 
     await user.click(await iframeQueries.findByRole("button", { name: "Dashboard menu" }));
     await user.click(await iframeQueries.findByRole("menuitem", { name: "Move to Trash" }));
@@ -449,8 +449,132 @@ describe("home integration", () => {
     const name = await iframeQueries.findByRole("textbox", { name: "Dashboard name" });
     await waitFor(() => expect(name.ownerDocument.activeElement).toBe(name));
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(focusedText(iframeWin)).toBe("New dashboard"));
+    expect([name.ownerDocument.activeElement, name.textContent]).toEqual([name, ""]);
+    expect(storyList(iframeWin)).toEqual(["New dashboard"]);
     expect(iframeQueries.queryByRole("alert")).toBeNull();
+  });
+
+  const titleField = ({ iframeQueries }: Awaited<ReturnType<typeof openHome>>) =>
+    iframeQueries.findByRole("textbox", { name: "Dashboard name" });
+
+  const openReading = async (...tiles: string[]) => {
+    const session = await openHome({
+      Reading: { ...DASHBOARD_FIELDS, text: dashboardText(...tiles) },
+      Dune: { text: "Sand" },
+    });
+    await session.user.click(await session.iframeQueries.findByRole("button", { name: "Reading" }));
+    const field = await titleField(session);
+    const retype = async (name: string) => {
+      await session.user.clear(field);
+      await session.user.type(field, name);
+    };
+    return { ...session, field, retype };
+  };
+
+  const awayFromTitle = ({ iframeDoc, user }: Awaited<ReturnType<typeof openHome>>) =>
+    user.click(iframeDoc.querySelector(".home-grid-body") as Element);
+
+  it("edits a dashboard's title in the heading itself, and saves it on a click away", async () => {
+    const session = await openReading();
+    const { iframeDoc, iframeWin, field, retype } = session;
+    expect(field.closest("h1")).toBeTruthy();
+    expect(field.classList.contains("tc-title")).toBe(true);
+    expect(iframeDoc.querySelector(".home-grid-header input")).toBeNull();
+    await retype("Books");
+    await awayFromTitle(session);
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["Books"]));
+    expect(titleExists(iframeWin, "Reading")).toBe(false);
+  });
+
+  it("gives Home a title that cannot be edited", async () => {
+    const { iframeDoc, iframeQueries } = await openHome();
+    await iframeQueries.findByRole("heading", { level: 1, name: "Home" });
+    expect(iframeDoc.querySelector(".home-grid-header [contenteditable]")).toBeNull();
+  });
+
+  it("never overwrites a note with a dashboard's name, and says so", async () => {
+    const session = await openReading();
+    const { iframeQueries, iframeWin, field, retype, user } = session;
+    await retype("Dune");
+    await awayFromTitle(session);
+    expect((await iframeQueries.findByRole("alert")).textContent).toBe("“Dune” already exists. Choose another name.");
+    expect(field.textContent).toBe("Reading");
+    expect(storyList(iframeWin)).toEqual(["Reading"]);
+    await user.type(field, "s");
+    expect(iframeQueries.queryByRole("alert")).toBeNull();
+  });
+
+  it("leaves Enter and Escape to an input method that is composing", async () => {
+    const { iframeWin, field, retype } = await openReading();
+    await retype("Books");
+    fireEvent.keyDown(field, { key: "Escape", isComposing: true });
+    fireEvent.keyDown(field, { key: "Enter", keyCode: 229 });
+    expect([field.textContent, storyList(iframeWin).join()]).toEqual(["Books", "Reading"]);
+  });
+
+  it("keeps a half typed title while the dashboard draws again", async () => {
+    const { iframeWin, field, retype } = await openReading('<$tile list="[title[Dune]]" title="Books"/>');
+    await retype("Half typ");
+    await changeAnotherNote(iframeWin);
+    expect([field.isConnected, field.textContent]).toEqual([true, "Half typ"]);
+    expect(field.ownerDocument.activeElement).toBe(field);
+  });
+
+  it("pastes plain text on one line into a title", async () => {
+    const { iframeWin, field, user } = await openReading();
+    await user.click(field);
+    iframeWin.getSelection()?.selectAllChildren(field);
+    await user.paste("Two \r\n\r\n  lines");
+    expect(field.textContent).toBe("Two lines");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["Two lines"]));
+  });
+
+  it("saves the title and still opens the note that was clicked", async () => {
+    const session = await openReading('<$tile list="[title[Dune]]" title="Books"/>');
+    const { iframeDoc, iframeQueries, iframeWin, retype, user } = session;
+    await retype("Shelf");
+    await user.click(await iframeQueries.findByRole("button", { name: "Dune" }));
+    await waitFor(() => expect(titleExists(iframeWin, "Shelf")).toBe(true));
+    await waitFor(() => expect(openTitles(iframeDoc)).toEqual(["Dune"]));
+    expect(titleExists(iframeWin, "Reading")).toBe(false);
+  });
+
+  it("copies under the typed title when Duplicate is picked during a rename", async () => {
+    const { iframeQueries, iframeWin, retype, user } = await openReading();
+    await retype("Shelf");
+    await user.click(await iframeQueries.findByRole("button", { name: "Dashboard menu" }));
+    await user.click(await iframeQueries.findByRole("menuitem", { name: "Duplicate" }));
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["Shelf copy"]));
+    expect([titleExists(iframeWin, "Shelf"), titleExists(iframeWin, "Reading")]).toEqual([true, false]);
+  });
+
+  it("saves the title and keeps editing tiles when Edit tiles is clicked", async () => {
+    const { iframeQueries, iframeWin, retype, user } = await openReading('<$tile note="Dune"/>');
+    await retype("Shelf");
+    await user.click(await iframeQueries.findByRole("button", { name: "Edit tiles" }));
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["Shelf"]));
+    await iframeQueries.findByRole("button", { name: "Done" });
+  });
+
+  it("saves a half typed title when the dashboard itself changes", async () => {
+    const { iframeWin, retype } = await openReading();
+    await retype("Shelf");
+    addTiddler(iframeWin, { title: "Reading", ...DASHBOARD_FIELDS, text: dashboardText('<$tile note="Dune"/>') });
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["Shelf"]));
+    expect(titleExists(iframeWin, "Reading")).toBe(false);
+  });
+
+  it("saves both names when a tile is renamed during a rename of the dashboard", async () => {
+    const { iframeDoc, iframeQueries, iframeWin, retype, user } = await openReading('<$tile note="Dune"/>');
+    await user.click(await iframeQueries.findByRole("button", { name: "Edit tiles" }));
+    await retype("Shelf");
+    await user.click(await iframeQueries.findByRole("button", { name: "Rename Dune" }));
+    await iframeQueries.findByRole("textbox", { name: "Tile name" });
+    await user.keyboard("Sand{Enter}");
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["Shelf"]));
+    await waitFor(() => expect(iframeDoc.querySelector(".home-widget-card")?.textContent).toContain("Sand"));
+    expect(titleExists(iframeWin, "Reading")).toBe(false);
   });
 
   it("moves, resizes and removes tiles on Home with the keyboard, and puts a removed tile back", async () => {
