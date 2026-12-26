@@ -20,6 +20,11 @@ h3,
   color: var(--primary-foreground);
 }
 
+/* The editor hides the highlight of a selected node (a drawing, an embed), so its text keeps its own colour. */
+.ProseMirror-hideselection *::selection {
+  color: currentColor;
+}
+
 .tc-tiddler-frame {
   background: var(--card);
   color: var(--card-foreground);
