@@ -14,7 +14,9 @@ import {
   removeReminder,
   restoreReminder,
   serializeStore,
+  snoozeReminder,
   upsertReminder,
+  type ReminderSchedule,
   type ReminderV1,
 } from "./reminders-core";
 
@@ -169,6 +171,22 @@ describe("reminders-core: editReminder", () => {
     });
     const edited = editReminder(weekly, "Water ferns", { type: "weekly", time: "10:00", daysOfWeek: [1] });
     expect(edited.lastCompletedAt).toBe(weekly.lastCompletedAt);
+  });
+});
+
+describe("reminders-core: snoozeReminder", () => {
+  const weekly: ReminderSchedule = { type: "weekly", time: "09:00", daysOfWeek: [1] };
+  const snoozed = snoozeReminder(makeReminder({ schedule: weekly }), "2030-01-01T09:00:00.000Z");
+
+  it("ends the snooze when the occurrence is done", () => {
+    const done = markReminderDone(snoozed, new Date("2030-01-01T10:00:00.000Z"));
+    expect(done.snoozedUntil).toBeUndefined();
+    expect(computeDueDate(done, new Date()).getDay()).toBe(1);
+  });
+
+  it("keeps the snooze on a text edit and drops it on a new schedule", () => {
+    expect(editReminder(snoozed, "New name", weekly).snoozedUntil).toBe("2030-01-01T09:00:00.000Z");
+    expect(editReminder(snoozed, "New name", { ...weekly, time: "10:00" }).snoozedUntil).toBeUndefined();
   });
 });
 

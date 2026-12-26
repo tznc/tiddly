@@ -25,6 +25,8 @@ export type ReminderV1 = {
   doneAt?: string;
   /** Last time a recurring (`interval`/`weekly`) reminder was marked done; advances the next occurrence. */
   lastCompletedAt?: string;
+  /** When the current occurrence of a recurring reminder is due instead, after a snooze. */
+  snoozedUntil?: string;
 };
 
 export type ReminderStoreV1 = {
@@ -89,7 +91,14 @@ export function markReminderDone(reminder: ReminderV1, now: Date): ReminderV1 {
   if (reminder.schedule.type === "once") {
     return { ...reminder, done: true, doneAt: now.toISOString() };
   }
-  return { ...reminder, lastCompletedAt: now.toISOString() };
+  const { snoozedUntil: _snoozedUntil, ...rest } = reminder;
+  return { ...rest, lastCompletedAt: now.toISOString() };
+}
+
+/** Delays a `once` reminder, or only the current occurrence of a recurring one. */
+export function snoozeReminder(reminder: ReminderV1, until: string): ReminderV1 {
+  if (reminder.schedule.type === "once") return { ...reminder, schedule: { type: "once", at: until } };
+  return { ...reminder, snoozedUntil: until };
 }
 
 /** Undo `markReminderDone` — restores a completed `once` reminder, or resets a recurring reminder's cycle. */
@@ -111,8 +120,10 @@ function scheduleKey(schedule: ReminderSchedule): string {
 
 /** Applies an edit. A completed reminder with a new schedule is due again. */
 export function editReminder(reminder: ReminderV1, text: string, schedule: ReminderSchedule): ReminderV1 {
-  const edited = { ...reminder, text, schedule };
-  if (!reminder.done || scheduleKey(schedule) === scheduleKey(reminder.schedule)) return edited;
+  const unchanged = scheduleKey(schedule) === scheduleKey(reminder.schedule);
+  const { snoozedUntil, ...rest } = reminder;
+  const edited = { ...rest, ...(unchanged && snoozedUntil && { snoozedUntil }), text, schedule };
+  if (!reminder.done || unchanged) return edited;
   const { doneAt, ...open } = edited;
   // If it now repeats, the next date follows the completion, not the day it was created.
   return { ...open, done: false, lastCompletedAt: doneAt };
@@ -164,6 +175,7 @@ function nextWeeklyOccurrence(daysOfWeek: number[], hours: number, minutes: numb
  * ahead to "the next one after today".
  */
 export function computeDueDate(reminder: ReminderV1, _now: Date): Date {
+  if (reminder.snoozedUntil) return new Date(reminder.snoozedUntil);
   const schedule = reminder.schedule;
   if (schedule.type === "once") {
     return new Date(schedule.at);

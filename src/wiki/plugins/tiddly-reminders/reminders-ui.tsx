@@ -11,10 +11,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu";
 import { Input } from "../components/ui/input";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { cn } from "../lib/utils";
 import {
+  editReminder,
   formatScheduleSummary,
   generateReminderId,
   groupReminders,
@@ -25,9 +32,11 @@ import {
   removeReminder,
   restoreReminder,
   serializeStore,
+  snoozeReminder,
   upsertReminder,
   type ReminderBucket,
   type ReminderSchedule,
+  type ReminderScheduleOnce,
   type ReminderV1,
 } from "./reminders-core";
 import { deadlineLabel } from "../tiddly-org/agenda-core";
@@ -366,11 +375,30 @@ interface ReminderRowProps {
   bucket: ReminderBucket;
   navigate: (title: string) => void;
   onEdit: (reminder: ReminderV1) => void;
+  onSnooze: (reminder: ReminderV1, until: string) => void;
   onToggleDone: (reminder: ReminderV1) => void;
   onDelete: (reminder: ReminderV1) => void;
 }
 
-function ReminderRow({ reminder, bucket, navigate, onEdit, onToggleDone, onDelete }: ReminderRowProps): ReactElement {
+const presetTime = (id: string) => (now: Date) =>
+  (QUICK_PRESETS.find((preset) => preset.id === id)!.build(now) as ReminderScheduleOnce).at;
+
+const SNOOZE_OPTIONS = [
+  { label: "In 1 hour", until: (now: Date) => new Date(now.getTime() + 3_600_000).toISOString() },
+  { label: "This evening", until: presetTime("this-evening") },
+  { label: "Tomorrow morning", until: presetTime("tomorrow") },
+  { label: "Next week", until: presetTime("next-week") },
+];
+
+function ReminderRow({
+  reminder,
+  bucket,
+  navigate,
+  onEdit,
+  onSnooze,
+  onToggleDone,
+  onDelete,
+}: ReminderRowProps): ReactElement {
   const isCompleted = bucket === "completed";
   return (
     <div className="flex items-start gap-2.5 border-b border-border/70 px-3 py-2.5 last:border-b-0">
@@ -391,6 +419,9 @@ function ReminderRow({ reminder, bucket, navigate, onEdit, onToggleDone, onDelet
           <Badge className={cn(bucket === "overdue" && "bg-destructive/15 text-destructive")}>
             {formatScheduleSummary(reminder.schedule)}
           </Badge>
+          {reminder.snoozedUntil && (
+            <Badge>Snoozed to {formatScheduleSummary({ type: "once", at: reminder.snoozedUntil })}</Badge>
+          )}
           {reminder.linkedTiddler && (
             <button
               type="button"
@@ -403,6 +434,22 @@ function ReminderRow({ reminder, bucket, navigate, onEdit, onToggleDone, onDelet
         </div>
       </div>
       <div className="flex shrink-0 gap-1">
+        {(bucket === "overdue" || bucket === "today") && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" className="h-7 px-2 text-xs" type="button">
+                Snooze
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {SNOOZE_OPTIONS.map((option) => (
+                <DropdownMenuItem key={option.label} onSelect={() => onSnooze(reminder, option.until(new Date()))}>
+                  {option.label}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
         {!isCompleted && (
           <Button variant="ghost" className="h-7 px-2 text-xs" type="button" onClick={() => onEdit(reminder)}>
             Edit
@@ -479,6 +526,11 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
     refresh();
   };
 
+  const handleSnooze = (reminder: ReminderV1, until: string) => {
+    writeStore(upsertReminder(readStore(), snoozeReminder(reminder, until)));
+    refresh();
+  };
+
   const handleDelete = (reminder: ReminderV1) => {
     writeStore(removeReminder(readStore(), reminder.id));
     refresh();
@@ -486,7 +538,7 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
 
   const handleSaveEdit = (text: string, schedule: ReminderSchedule) => {
     if (!editingReminder) return;
-    writeStore(upsertReminder(readStore(), { ...editingReminder, text, schedule }));
+    writeStore(upsertReminder(readStore(), editReminder(editingReminder, text, schedule)));
     setEditingReminder(null);
     refresh();
   };
@@ -576,6 +628,7 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
                   bucket={bucket}
                   navigate={navigate}
                   onEdit={(r) => setEditingReminder(r)}
+                  onSnooze={handleSnooze}
                   onToggleDone={handleToggleDone}
                   onDelete={handleDelete}
                 />
@@ -607,6 +660,7 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
                   bucket="completed"
                   navigate={navigate}
                   onEdit={(r) => setEditingReminder(r)}
+                  onSnooze={handleSnooze}
                   onToggleDone={handleToggleDone}
                   onDelete={handleDelete}
                 />
