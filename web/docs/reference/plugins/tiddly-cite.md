@@ -28,7 +28,7 @@ Use Pandoc citation syntax in wikitext and in the editor:
 
 The parser generates `<$tiddly-cite>` with `source` (the original text, default empty) and `items` (a JSON array of parsed citations, default `[]`). Prefer the syntax above so the parser builds the array. Tiddly formats all citations in one tiddler in one batch.
 
-A bare `@word` that no source knows stays plain text. This keeps email addresses and handles readable.
+A bare `@word` that no source knows stays plain text. This keeps email addresses and handles readable. As in Pandoc, an e-mail address, a `/@name` in a URL, an escaped `\@` and text in code cite nothing.
 
 ## Sources
 

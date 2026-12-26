@@ -25,8 +25,9 @@ export interface CitationRange {
 /** Citations in the document's text, with their positions. */
 export const citationRanges = (doc: PmNode): CitationRange[] => {
   const ranges: CitationRange[] = [];
-  doc.descendants((node, pos) => {
-    if (!node.isText || !node.text) return;
+  doc.descendants((node, pos, parent) => {
+    // Code shows the citation syntax itself.
+    if (!node.text || parent?.type.spec.code || node.marks.some((mark) => mark.type.spec.code)) return;
     for (const citation of findCitations(node.text)) {
       ranges.push({
         from: pos + citation.start,

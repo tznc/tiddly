@@ -75,13 +75,39 @@ export const rankItems = (items: PickerItem[], query: string): PickerItem[] => {
 
 /**
  * The Markdown serializer escapes `[`, `]` and `_` in text, which would turn `[@key]` into
- * `\[@key\]`: no longer a Pandoc citation. This undoes that inside citation groups only.
+ * `\[@key\]`: no longer a Pandoc citation. This undoes that inside citation groups only, and
+ * writes the `\@` kept by `keepEscapedAt` back as it was.
  */
 export const keepCitations = (markdown: string): string =>
-  markdown.replace(
-    /\\\[([^\[\]\n]*?-?@[^\[\]\n]*?)\\\]/g,
-    (_match, inner: string) => `[${inner.replace(/\\_/g, "_")}]`,
-  );
+  markdown
+    .replace(/\\\[([^\[\]\n]*?-?@[^\[\]\n]*?)\\\]/g, (_match, inner: string) => `[${inner.replace(/\\_/g, "_")}]`)
+    // Code is not escaped, so it stays as it is.
+    .replace(/(`+)[^]+?\1|\\\\@/g, (match, ticks?: string) => (ticks ? match : "\\@"));
+
+type InlineState = { src: string; pos: number; pending: string };
+type MarkdownIt = {
+  inline: {
+    ruler: { before(name: string, rule: string, run: (state: InlineState, silent: boolean) => boolean): void };
+  };
+};
+
+const escapeKept = new WeakSet<MarkdownIt>();
+
+/**
+ * Markdown reads `\@` as a plain `@`, which the editor would then show as a citation and save
+ * without the Pandoc escape. Both characters stay text instead.
+ */
+const keepEscapedAt = (md: MarkdownIt): void => {
+  // tiptap-markdown runs the setup before every parse.
+  if (escapeKept.has(md)) return;
+  escapeKept.add(md);
+  md.inline.ruler.before("escape", "cite_escape", (state, silent) => {
+    if (!state.src.startsWith("\\@", state.pos)) return false;
+    if (!silent) state.pending += "\\@";
+    state.pos += 2;
+    return true;
+  });
+};
 
 /** Replaces the typed trigger and query with citation text, as plain text the savers keep as is. */
 export const insertCitation = (editor: TiptapEditor, range: Range, text: string): void => {
@@ -145,6 +171,7 @@ const runEntry = async (api: CiteBridge, editor: TiptapEditor, range: Range, ent
 export const createCitationExtension = () =>
   Extension.create({
     name: "citationPicker",
+    addStorage: () => ({ markdown: { parse: { setup: keepEscapedAt } } }),
     addKeyboardShortcuts() {
       return { "Mod-Shift-c": () => this.editor.commands.insertContent("[@") };
     },

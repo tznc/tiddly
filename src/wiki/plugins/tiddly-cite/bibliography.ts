@@ -1,11 +1,11 @@
 /** Pure helpers for `<<bibliography>>`: which citations a reference list covers, and its offline form. */
 import type { CiteItem } from "../../bridge";
-import { findCitations } from "./citations";
+import { findCitations, stripCode } from "./citations";
 import { referenceTitle } from "./references";
 
 /** Every citation group of the texts, in order, so numbered styles match the citations. */
 export const bibliographyGroups = (texts: string[]): CiteItem[][] =>
-  texts.flatMap((text) => findCitations(text).map((citation) => citation.items));
+  texts.flatMap((text) => findCitations(stripCode(text)).map((citation) => citation.items));
 
 /**
  * Cached bibliography entries (`cite-entry` of each `@key` tiddler), for wikis shown without the

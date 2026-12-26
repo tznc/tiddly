@@ -4,7 +4,7 @@
  * citations. The user's own notes on a source live in its text and are never overwritten.
  */
 import type { CiteItem, CiteRendered, CslItem } from "../../bridge";
-import { findCitations } from "./citations";
+import { findCitations, stripCode } from "./citations";
 
 import { REFERENCE_TAG } from "./config";
 
@@ -14,7 +14,7 @@ export const referenceTitle = (key: string): string => `@${key}`;
 
 /** Each cited key once, in order of first appearance. */
 export const citedKeys = (text: string): string[] => [
-  ...new Set(findCitations(text).flatMap((citation) => citation.items.map((item) => item.key))),
+  ...new Set(findCitations(stripCode(text)).flatMap((citation) => citation.items.map((item) => item.key))),
 ];
 
 type CslName = { family?: string; given?: string; literal?: string };

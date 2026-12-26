@@ -5,23 +5,34 @@
 import type { CiteItem } from "../../bridge";
 
 /** A citation key: starts with a letter, digit or `_`; internal punctuation allowed, as in Pandoc. */
-const KEY = String.raw`[A-Za-z0-9_](?:[\w:.#$%&+?<>~/-]*\w)?`;
+const KEY = String.raw`[\p{L}\p{N}_](?:[\p{L}\p{M}\p{N}_:.#$%&+?<>~/-]*[\p{L}\p{M}\p{N}_])?`;
 
-const PART = new RegExp(String.raw`^(.*?)(-?)@(${KEY})(.*)$`, "s");
+/** As in Pandoc, the `@` (or `-@`) of a group part starts it or follows a space, so e-mails do not cite. */
+const PART = new RegExp(String.raw`^(.*?)(?<!\S)(-?)@(${KEY})(.*)$`, "su");
 
 /**
  * Either a bracketed group holding at least one `@` (not a Markdown link or `[[link]]`), or a bare
- * `@key` that does not follow a word character (so emails are left alone).
+ * `@key` that does not follow a word character, `/` or `\` (e-mails, URL paths, escapes).
  */
 export const CITATION_PATTERN = new RegExp(
-  String.raw`\[([^\[\]]*?@[^\[\]]*?)\](?![(\[])|(?<![\w@.\-\[])@(${KEY})`,
-  "g",
+  String.raw`\[([^\[\]]*?@[^\[\]]*?)\](?![(\[])|(?<![\p{L}\p{M}\p{N}_@.\-\[/\\])@(${KEY})`,
+  "gu",
 );
+
+/**
+ * Raw note text without its fenced blocks and code spans (Markdown and wikitext), which show
+ * citation syntax and cite nothing.
+ */
+export const stripCode = (text: string): string =>
+  text
+    .replace(/^(?:[ \t>]|[-*+] |\d+\. )*(`{3,}(?=[^`\n]*$)|~{3,})[\s\S]*?(?:^[ \t>]*\1[`~]*[ \t]*$|(?![\s\S]))/gm, " ")
+    .replace(/(?<![`\\])(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\1(?!`)/g, " ");
 
 /** The items of a bracketed group's inner text, or null when a part cites nothing. */
 export const parseCitationGroup = (inner: string): CiteItem[] | null => {
   const items: CiteItem[] = [];
-  for (const part of inner.split(";")) {
+  // Raw Org text reaches this with its `cite:` or `cite/style:` marker.
+  for (const part of inner.replace(/^cite(?:\/[\w/-]*)?:/, "").split(";")) {
     const match = PART.exec(part.trim());
     if (!match) return null;
     const [, prefix, dash, key, suffix] = match;
@@ -47,7 +58,7 @@ export const citationItems = (match: RegExpExecArray): CiteItem[] | null =>
 
 export const findCitations = (text: string): FoundCitation[] => {
   const found: FoundCitation[] = [];
-  for (const match of text.matchAll(new RegExp(CITATION_PATTERN.source, "g"))) {
+  for (const match of text.matchAll(CITATION_PATTERN)) {
     const items = citationItems(match);
     if (!items) continue;
     found.push({

@@ -19,7 +19,7 @@ exports.types = { inline: true };
 
 exports.init = function (this: RuleThis, parser: RuleThis["parser"]) {
   this.parser = parser;
-  this.matchRegExp = new RegExp(CITATION_PATTERN.source, "g");
+  this.matchRegExp = new RegExp(CITATION_PATTERN);
 };
 
 exports.parse = function (this: RuleThis) {

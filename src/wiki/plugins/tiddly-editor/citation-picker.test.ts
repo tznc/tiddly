@@ -83,6 +83,20 @@ describe("keepCitations", () => {
   });
 });
 
+describe("escaped @ in a Markdown note", () => {
+  it("stays in the editor, so it cites nothing, and survives saving", () => {
+    const source = String.raw`Not \@smith or [\@lee], unlike [@doe]. Code \`\\@x\` stays.`;
+    const editor = new TiptapEditor({ extensions: [StarterKit, Markdown, createCitationExtension()], content: source });
+    const markdown = () =>
+      (editor.storage as unknown as { markdown: { getMarkdown(): string } }).markdown.getMarkdown();
+    expect(editor.getText()).toContain(String.raw`Not \@smith or [\@lee]`);
+    expect(keepCitations(markdown())).toBe(source);
+    editor.commands.setContent(keepCitations(markdown()));
+    expect(keepCitations(markdown())).toBe(source);
+    editor.destroy();
+  });
+});
+
 describe("createCitationExtension", () => {
   it("lives next to the slash menu in one editor", () => {
     const editor = new TiptapEditor({

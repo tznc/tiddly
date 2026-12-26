@@ -29,6 +29,10 @@ describe("citedKeys", () => {
   it("lists each cited key once, in order", () => {
     expect(citedKeys("See [@b; @a, p. 2] and again [-@b]; mail x@y.com")).toEqual(["b", "a"]);
   });
+
+  it("skips keys that appear only in code", () => {
+    expect(citedKeys("`[@a]` and\n```\n@b\n```\nbut [@c]")).toEqual(["c"]);
+  });
 });
 
 describe("referenceFields", () => {

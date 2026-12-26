@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { findCitations, parseCitationGroup } from "./citations";
+import { findCitations, parseCitationGroup, stripCode } from "./citations";
 
 describe("parseCitationGroup", () => {
   it("reads one key", () => {
@@ -40,5 +40,59 @@ describe("findCitations", () => {
   it("reports positions", () => {
     const [match] = findCitations("x [@a] y");
     expect([match.start, match.end]).toEqual([2, 6]);
+  });
+
+  it("reads keys with accents and other scripts whole", () => {
+    const decomposed = "mu\u0308ller2021";
+    const text = `[@müller2021, p. 3] @Ødegaard2019, @${decomposed} and [-@王2020].`;
+    expect(findCitations(text).flatMap((citation) => citation.items.map((item) => item.key))).toEqual([
+      "müller2021",
+      "Ødegaard2019",
+      decomposed,
+      "王2020",
+    ]);
+    expect(findCitations("Écrire josé@example.org")).toEqual([]);
+  });
+
+  it("does not read an @ after a letter inside brackets", () => {
+    expect(findCitations("[send it to bob@example.org today]")).toEqual([]);
+    expect(findCitations("[see -@a; @b]")).toHaveLength(1);
+  });
+
+  it("leaves URL paths and escaped @ alone", () => {
+    const text = String.raw`https://social.example/@Lee \@Smith [\@Smith] [see \@Smith]`;
+    expect(findCitations(text)).toEqual([]);
+  });
+
+  it("reads Org citations in raw text without a `cite:` prefix", () => {
+    expect(findCitations("[cite:@a] [cite/t:see @b]").map((citation) => citation.items)).toEqual([
+      [{ key: "a" }],
+      [{ key: "b", prefix: "see" }],
+    ]);
+  });
+});
+
+describe("stripCode", () => {
+  const keys = (text: string) =>
+    findCitations(stripCode(text)).flatMap((citation) => citation.items.map((item) => item.key));
+
+  it("drops inline code and fenced blocks, closed or not", () => {
+    const text = [
+      "Type `[@a]` or ``x ` @b``, then @real1.",
+      "```md",
+      "[@c] fenced",
+      "```",
+      "  ~~~~",
+      "  @d",
+      "  ~~~~",
+      "[@real2]",
+      "```",
+      "@e",
+    ].join("\n");
+    expect(keys(text)).toEqual(["real1", "real2"]);
+  });
+
+  it("keeps citations between backticks that open no code span", () => {
+    expect(keys("A lone ` then @a.\n\nAnother ` and \\` @b `")).toEqual(["a", "b"]);
   });
 });
