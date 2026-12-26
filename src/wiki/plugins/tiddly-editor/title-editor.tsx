@@ -2,10 +2,7 @@ import { useRef, useEffect, useState, type FocusEvent, type KeyboardEvent, type 
 import type { TiptapEditorHTMLElement } from "@tiptap/core";
 
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
-import { repointStash } from "../lib/stash-notes";
-import { followCanvasRename } from "../tiddly-canvas/canvas-wiki";
-import { cardsOf, repointCard } from "../lib/tree-family";
-import { parseStore, serializeStore, TRASH_STORE_TITLE } from "../tiddly-trash/trash-core";
+import { followRename } from "../lib/follow-rename";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
@@ -148,18 +145,7 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
       return;
     }
     $tw.wiki.addTiddler(new $tw.Tiddler(existing, { title: newTitle }));
-    // A tree's cards name it as their root and parent, so they follow the new title.
-    const renamed = new Map([[tiddlerTitle, newTitle]]);
-    for (const title of cardsOf($tw.wiki, tiddlerTitle)) {
-      const card = $tw.wiki.getTiddler(title);
-      const pointers = repointCard(card?.fields ?? {}, renamed);
-      if (Object.keys(pointers).length > 0) $tw.wiki.addTiddler(new $tw.Tiddler(card, pointers));
-    }
-    const trash = $tw.wiki.getTiddler(TRASH_STORE_TITLE);
-    const stored = serializeStore(parseStore(String(trash?.fields.text ?? "")));
-    const repointed = serializeStore(repointStash(parseStore(stored), renamed));
-    if (repointed !== stored) $tw.wiki.addTiddler(new $tw.Tiddler(trash, { text: repointed }));
-    followCanvasRename(tiddlerTitle, newTitle);
+    followRename(tiddlerTitle, newTitle);
     if (tiddlerTitle !== newTitle) {
       $tw.wiki.deleteTiddler(tiddlerTitle);
     }
