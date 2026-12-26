@@ -29,7 +29,7 @@ The library supplies tiddlers under `$:/org-macros/` tagged `$:/tags/Macro/Org`.
 
 ## Widget interface
 
-`org-macro` takes `name` and a JSON string array in `args`. Its replacement body can refer to positional arguments such as `$1`. `org-macro-value` implements dynamic values via `kind`, with `format` for times and `name` or `target` for lookups.
+`org-macro` takes `name` and a JSON string array in `args`. Its replacement body can refer to positional arguments such as `$1`. `org-macro-value` implements dynamic values via `kind`, with `format` for times and `name` or `target` for lookups. Expansion stops at a nesting depth of 20, and after 1000 macro calls inside one outermost call.
 
 ## Example
 

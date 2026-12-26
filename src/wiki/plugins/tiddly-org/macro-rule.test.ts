@@ -16,6 +16,16 @@ type Tw = {
   };
 };
 
+type LiveTw = {
+  fakeDocument: { createElement(tag: string): { textContent: string } };
+  wiki: {
+    makeTranscludeWidget(
+      title: string,
+      options: object,
+    ): { render(parent: object, next: null): void; refresh(changed: Record<string, boolean>): boolean };
+  };
+};
+
 const moduleTiddler = (file: string, title: string, moduleType: string) => ({
   title,
   type: "application/javascript",
@@ -104,6 +114,25 @@ describe("tiddly-org macro rule", () => {
     const html = render({ title: "Looping", text: "{{{loop}}}" });
     expect(html.split("x").length - 1).toBe(20);
     expect(html).toContain("deeper than 20");
+  });
+
+  it("stops a macro that calls itself twice after 1000 calls", () => {
+    const html = render({ title: "Doubling", text: "{{{a}}}", macros: "a: x{{{a}}}{{{a}}}" });
+    expect(html.split("x").length - 1).toBeLessThanOrEqual(1000);
+    expect(html).toContain("more than 1000 macro calls");
+  });
+
+  it("counts the 1000 calls per refresh, not over the life of the view", () => {
+    const { wiki, fakeDocument } = tw as unknown as LiveTw;
+    tw.wiki.addTiddler({ title: "Live", text: "{{{outer}}}", macros: "outer: {{{inner}}}\ninner: 0" });
+    const widget = wiki.makeTranscludeWidget("Live", { document: fakeDocument, variables: { currentTiddler: "Live" } });
+    const container = fakeDocument.createElement("div");
+    widget.render(container, null);
+    for (let i = 1; i <= 1001; i++) {
+      tw.wiki.addTiddler({ title: "Live", text: "{{{outer}}}", macros: `outer: {{{inner}}}\ninner: ${i}` });
+      widget.refresh({ Live: true });
+    }
+    expect(container.textContent).toBe("1001");
   });
 
   it("expands in Markdown tiddlers too", () => {
