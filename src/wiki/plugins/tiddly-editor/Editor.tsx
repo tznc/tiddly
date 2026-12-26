@@ -9,6 +9,8 @@ import Image from "@tiptap/extension-image";
 import { TableKit } from "@tiptap/extension-table";
 import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
 import { Extension, Editor as TiptapEditor, type Extensions } from "@tiptap/core";
+import { Plugin } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { Markdown } from "tiptap-markdown";
 
 import { SAVE_NOW_EVENT } from "../lib/save-now";
@@ -28,6 +30,7 @@ import { menuRowClass } from "./menu-row";
 import { createOrgShortcutExtension, ORG_SLASH_IDS, orgSlashItems } from "./org-commands";
 import { createDrawingTiddler, type DrawingTw, drawingEmbedContent, hideDrawingWhenUnavailable } from "./drawing";
 import { askFor, InsertDialog } from "./insert-dialog";
+import { ListNesting } from "./list-nesting";
 import { EmbedBlock } from "./markdown-embed";
 import { BabelCodeBlock } from "./babel-codeblock-view";
 import { selectTitle } from "./title-editor";
@@ -359,6 +362,35 @@ const TitleKey = Extension.create({
   },
 });
 
+/**
+ * A Tab that nothing else uses stays in the editor, or the browser moves the focus out of the note.
+ * The lowest priority gets the key last. A read-only editor gets no keys, so it does not trap the focus.
+ * A control inside the editor, such as a task checkbox, keeps the browser's Tab.
+ */
+const KeepTab = Extension.create({
+  name: "keepTab",
+  priority: 1,
+  addKeyboardShortcuts() {
+    return { Tab: () => this.editor.view.hasFocus() };
+  },
+  // A node view hides the keys of its text areas from ProseMirror, so the editor's element listens for them.
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        view: (view) => {
+          const keep = (event: KeyboardEvent) => {
+            const { key, shiftKey, ctrlKey, altKey, metaKey, target } = event;
+            if (key !== "Tab" || shiftKey || ctrlKey || altKey || metaKey || !view.editable) return;
+            if (target instanceof HTMLTextAreaElement && !target.readOnly) event.preventDefault();
+          };
+          view.dom.addEventListener("keydown", keep);
+          return { destroy: () => view.dom.removeEventListener("keydown", keep) };
+        },
+      }),
+    ];
+  },
+});
+
 export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
   return Extension.create({
     name: "slashCommands",
@@ -470,6 +502,26 @@ const SoftBreaksAsSpaces = Extension.create({
   addStorage: () => ({ markdown: { parse: { setup: softBreakAsSpace } } }),
 });
 
+// The browser paints nothing on a divider inside a text selection, so each selected divider gets a class.
+const SelectedDividers = Extension.create({
+  name: "selectedDividers",
+  addProseMirrorPlugins: () => [
+    new Plugin({
+      props: {
+        decorations: ({ doc, selection: { from, to } }) => {
+          const marks: Decoration[] = [];
+          doc.nodesBetween(from, to, (node, pos) => {
+            if (node.type.name === "horizontalRule" && pos >= from && pos < to) {
+              marks.push(Decoration.node(pos, pos + node.nodeSize, { class: "tiddly-selected" }));
+            }
+          });
+          return DecorationSet.create(doc, marks);
+        },
+      },
+    }),
+  ],
+});
+
 export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensions =>
   markdown
     ? [
@@ -485,11 +537,14 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
         SoftBreaksAsSpaces,
         EmbedBlock,
+        SelectedDividers,
+        ListNesting,
         TitleKey,
         createSlashExtension([...SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
         createOrgShortcutExtension(tiddlerTitle),
         createCitationExtension(),
         createCitationChipsExtension(),
+        KeepTab,
       ]
     : [
         StarterKit.configure({ codeBlock: false, code: false, link: { openOnClick: false, autolink: true } }),
@@ -503,11 +558,14 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         TableKit.configure({ table: { resizable: false } }),
         Placeholder.configure({ placeholder: "Type '/' for commands" }),
         ...wikitextExtensions(tiddlerTitle),
+        SelectedDividers,
+        ListNesting,
         TitleKey,
         createSlashExtension([...WIKITEXT_SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
         createOrgShortcutExtension(tiddlerTitle),
         createCitationExtension(),
         createCitationChipsExtension(),
+        KeepTab,
       ];
 
 /** The Markdown serializer escapes `[[Note]]`, which stops it being a link. Code is not escaped, so it stays as it is. */
@@ -516,10 +574,12 @@ export const keepWikiLinks = (markdown: string): string =>
     link === undefined ? match : `[[${link.replace(/\\([\\*_`~])/g, "$1")}]]`,
   );
 
+const parseWiki = (source: string) => $tw.wiki.parseText("text/vnd.tiddlywiki", source).tree;
+
 const noteText = (editor: TiptapEditor, markdown: boolean): string =>
   markdown
     ? keepCitations(keepWikiLinks(serializeEditorContent(editor)))
-    : serializeDocToWikitext(editor.getJSON() as WikiDocJSON);
+    : serializeDocToWikitext(editor.getJSON() as WikiDocJSON, parseWiki);
 
 /** A note as the rich editor holds it, and the text it saves for that. */
 export type RichNote = { content: JSONContent; text: string };
@@ -527,11 +587,16 @@ export type RichNote = { content: JSONContent; text: string };
 const openNote = (title: string, fields: Record<string, unknown> | undefined): RichNote => {
   const text = String((fields ?? readUnwrittenNote($tw.wiki, title))?.text ?? "");
   const markdown = isMarkdownTiddler(fields);
-  const content = markdown ? text : (parseWikitextToDoc(text) as JSONContent);
-  const editor = new TiptapEditor({ element: null, extensions: noteExtensions(title, markdown), content });
-  const note = { content: editor.getJSON(), text: noteText(editor, markdown) };
-  editor.destroy();
-  return note;
+  const read = (indents: boolean): RichNote => {
+    const content = markdown ? text : (parseWikitextToDoc(text, indents) as JSONContent);
+    const editor = new TiptapEditor({ element: null, extensions: noteExtensions(title, markdown), content });
+    const note = { content: editor.getJSON(), text: noteText(editor, markdown) };
+    editor.destroy();
+    return note;
+  };
+  const note = read(true);
+  // A note whose wrappers TiddlyWiki reads otherwise saves without some of them. It opens with no indent at all.
+  return markdown || note.text === serializeDocToWikitext(note.content as WikiDocJSON) ? note : read(false);
 };
 
 /** Undefined when the rich editor would show plugin source, or its first key press would change what TiddlyWiki reads. */
@@ -600,14 +665,14 @@ export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, 
   if (!editor) return null;
 
   return (
-    <div className={`group/editor relative w-full ${readonly ? "" : "mt-6 pointer-coarse:mt-[40px]"}`}>
+    <div className={`group/editor relative w-full ${readonly ? "" : "mt-[calc(var(--icon-button)+--spacing(5)+2px)]"}`}>
       {!readonly ? <Toolbar editor={editor} /> : null}
       {!readonly ? <InsertDialog editor={editor} tiddlerTitle={tiddlerTitle} /> : null}
-      <div className="tiddly-note-body rounded-[10px] border border-border bg-card">
+      <div className="tiddly-note-body">
         {!readonly ? <TableToolbar editor={editor} /> : null}
         <EditorContent
           editor={editor}
-          className={`[&>.ProseMirror]:min-h-39 [&>.ProseMirror]:px-4 [&>.ProseMirror]:py-3.5 [&_.ProseMirror]:outline-none [&_.ProseMirror]:text-base [&_.ProseMirror]:leading-[1.65] [&_.ProseMirror]:text-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-muted-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-foreground/3 [&_th]:px-2 [&_th]:py-1 [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-primary [&_a]:underline ${TEXT_STYLES}`}
+          className={`[&>.ProseMirror]:min-h-39 [&>.ProseMirror]:px-4 [&>.ProseMirror]:py-3.5 [&_.ProseMirror]:outline-none [&_.ProseMirror]:text-base [&_.ProseMirror]:leading-[1.65] [&_.ProseMirror]:text-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-muted-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-foreground/3 [&_th]:px-2 [&_th]:py-1 [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-primary [&_a]:underline [&_.ProseMirror-focused_hr.tiddly-selected]:border-primary [&_.ProseMirror-focused_hr.tiddly-selected]:outline-2 [&_.ProseMirror-focused_hr.tiddly-selected]:outline-primary [&_.ProseMirror-focused_hr.tiddly-selected]:rounded-full [&_.ProseMirror-focused_hr.tiddly-selected]:outline-offset-[-0.5px] ${TEXT_STYLES}`}
         />
       </div>
     </div>

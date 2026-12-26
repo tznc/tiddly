@@ -31,7 +31,7 @@ Before it opens a note, the editor writes the note back in memory and compares h
 | Shift+Tab | Body | Selects the title. In a nested list item it outdents, and in a table it moves to the previous cell. |
 | Shift+Tab | Title | Moves to the note's buttons |
 | Alt+F10 | Body | Moves to the formatting buttons |
-| Tab | Body | Leaves the note. In a list it indents, and in a table it moves to the next cell. |
+| Tab | Body | Keeps the focus in the note. In a list it indents, and in a table it moves to the next cell. |
 
 ## Storage
 
