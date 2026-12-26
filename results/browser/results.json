@@ -1,0 +1,1228 @@
+{
+ "id": "browser",
+ "name": "Web browser",
+ "status": "Hunt and confirm complete (4 rounds). Stopped at the owner's wrap-up: no fix finished, no pull request.",
+ "summaries": [
+  "Not ready for a release: quoting can corrupt a drawing, a web page can write clips into a note without any click, and a reference in a Markdown note does nothing when selected. Behind these are medium faults in references (brackets in addresses, #/ routes, multi-line quotes), a share link that puts wikitext into notes, and cuts that split emoji; the rest is small polish. All of this was tested in Chromium with a stubbed web view, so the real native view on each platform, Android sharing, the real Tauri IPC and the tiddly.app build are still untested.",
+  "Web browser is not ready for a release: I confirmed that web links in notes without a text reference are blocked by the wiki frame (all references on tiddly.app, and the source link of a picture clip in the app), and that ordinary page text or titles (\"\"\", &, !!) can break the note a quote or clip goes into. The list you already have also holds serious open items, such as quoting into a drawing and a page writing into the open note, which I did not re-test. All runs were in Chromium with a stubbed native view, so the native WebKit and WebView2 views, real phones and the live tiddly.app site remain untested.",
+  "The Web browser preview is not ready for release yet: besides the longer list you already have, I confirmed quotes landing in the wrong note on a return visit, unreadable notes with a PDF open beside, and pictures that show as raw code in Org notes. Nothing in this batch is high severity (no lost data, security hole or crash), and the rest is small pane, share and markup fixes in eight independent pull requests. All runs used a Chromium stub for the native view, so WebKit, WebView2, phones and the real share sheet are untested.",
+  "The Web browser preview is not ready for a release on these findings plus the ones already listed. From this batch, the worst are a blank page on a phone held sideways, quotes from a page titled 'constructor' or '__proto__' that are never saved, and Clip staying active (or saving the wrong area after pinch zoom) while the bar suggests otherwise. The native web view was not run here: layout, mode and save results come from Chromium with a stub view and the real Rust core, and the pinch-zoom and Android http points rest on code."
+ ],
+ "real": [
+  {
+   "title": "Quoting a page can destroy a drawing: the drawing is the preselected target and the quote is appended to its JSON",
+   "kind": "data_loss",
+   "severity": "high",
+   "problem": "Any non-system, non-binary tiddler that holds a text reference is offered first in 'Add to note'. For an Excalidraw drawing with a linked shape, Quote appends wikitext after the JSON and the drawing then shows as empty.",
+   "proof": "Repeated: gave the Sketch shape a #:~:text= link and opened that page with no notes open. The list was preset to 'Sketch', the status said 'Quote added to Sketch', and JSON.parse of the drawing then failed at position 492.",
+   "where": "src/wiki/plugins/tiddly-browser/notes.ts:22 (NOTES) and :40-45 (the type test covers only open notes)",
+   "fix": "Apply the text-type test to citing notes too before they are offered, and refuse other types in addToNote. Highlights can still come from every note.",
+   "group": "browser-note-writes",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-drawing-broken.png"
+  },
+  {
+   "title": "A web page can write pictures and links into the open note without any click",
+   "kind": "security",
+   "severity": "high",
+   "problem": "The pane accepts a 'clip' message whether or not the user chose Clip. A page script can post it through window.ipc, as often as it likes, and each one saves a screenshot tiddler and appends it with a link to the note.",
+   "proof": "Repeated: a local page posted three forged clip messages. 'Plain note' grew from 96 to 332 characters, three image tiddlers appeared and the status said 'Clip added to Plain note'. Also plain in the code.",
+   "where": "src/wiki/plugins/tiddly-browser/pane.tsx:168 (and :164 for 'asset', which still needs a click to add)",
+   "fix": "Keep a ref set by choose('clip') or choose('pick'). Accept 'clip' or 'asset' only when it matches, and clear it on the first message so one choice gives one result.",
+   "group": "browser-note-writes",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-page-writes-note.png"
+  },
+  {
+   "title": "Selecting a reference in a Markdown note (any note open in the rich editor) does nothing",
+   "kind": "broken",
+   "severity": "high",
+   "problem": "The click handler skips every link inside a contenteditable element, and Markdown notes are always in the editor. The documented way back to the exact place does not work there.",
+   "proof": "Repeated: a quote link in a Markdown note is inside contenteditable=true. A plain click sent no browser command and opened no popup.",
+   "where": "src/wiki/plugins/tiddly-browser/index.tsx:80",
+   "fix": "Skip only if the editor already had focus before the click: record that on mousedown in the capture phase, because by click time the editor has taken focus. Otherwise open the reference.",
+   "group": "browser-note-links",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-markdown-ref-click.png"
+  },
+  {
+   "title": "A share link can put wikitext (buttons, transclusions, remote images) into the saved note",
+   "kind": "security",
+   "severity": "medium",
+   "problem": "The shared text is escaped but the address is written raw. An address containing ']]' closes the link, and the rest renders as wikitext. The dialog cuts long addresses, so the tail is hidden. The \\S+ rule forbids spaces, which limits what can be built.",
+   "proof": "Repeated: ran a tiddly://share link and pressed 'Save as note'. The note holds ']]<$button>Press</$button>...' and renders a real button. Separately, rendering showed that a static [img[http://...]] and {{Title}} work without spaces; I found no no-space way to put another note's text into an image address.",
+   "where": "src/wiki/plugins/tiddly-browser/share.ts:40; note-markup.ts link()",
+   "fix": "Pass the address through buildRef({url}) before linkMarkup and quoteMarkup, and add { and } to the characters buildRef encodes. Add a share.test.ts case.",
+   "group": "browser-untrusted-input",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-1-share-dialog.png"
+  },
+  {
+   "title": "A $:/state tiddler in a wiki folder opens a web page at boot",
+   "kind": "security",
+   "severity": "low",
+   "problem": "With the preview on, a .tid file titled $:/state/tiddly-browser/pane in a downloaded folder makes the app load that address, and run its scripts, with no click.",
+   "proof": "Repeated: put that file in the fixture wiki; browser_open was called with its address at startup.",
+   "where": "src/wiki/plugins/tiddly-browser/index.tsx (startup); browser-state.ts readBrowser",
+   "fix": "Delete BROWSER_STATE_TITLE at plugin startup, before the first render.",
+   "group": "browser-untrusted-input",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "The Privacy text does not say that a page can learn which of its passages your notes quote",
+   "kind": "docs",
+   "severity": "low",
+   "problem": "The pane sends the stored references to the page's own script context to draw highlights, so the site can read which of its passages are in your notes. The docs say only that it cannot read your notes.",
+   "proof": "Settled in the code: page-script.ts receives 'marks' through window.__tiddlyPage, which the page can wrap, and CSS.highlights is readable by page scripts.",
+   "where": "web/docs/reference/plugins/tiddly-browser.md, Privacy",
+   "fix": "Add one sentence: the site can see which passages of its page your notes quote.",
+   "group": "browser-untrusted-input",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "On addresses with brackets, such as Mercury_(planet), quotes are not highlighted and the citing note is forgotten",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The stored reference percent-encodes ( ) [ ] |, while pageUrl of the live page does not, so they never compare equal. A second quote makes a new note.",
+   "proof": "Repeated: quoted on /wiki/Mercury_(planet), closed the note and revisited. 'Add to note' offered only 'New note' and there were 0 highlights.",
+   "where": "src/wiki/plugins/tiddly-browser/page-ref.ts:44-48 compared with :64",
+   "fix": "Normalise the same characters in pageUrl, and add a page-ref test.",
+   "group": "browser-places",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-paren-url.png"
+  },
+  {
+   "title": "A reference into a #/ single-page app never navigates and says 'The page changed'",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The pane treats two addresses that differ only in the hash as the same page and sends 'goto' instead of loading the route.",
+   "proof": "Repeated: from /app, opened a reference to /app#/two. Only 'goto' was sent, the first route stayed, and the status showed the 'page changed' text.",
+   "where": "src/wiki/plugins/tiddly-browser/pane.tsx:131",
+   "fix": "Treat hashes starting with #/ or #! as part of the page identity when deciding whether to load.",
+   "group": "browser-places",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-hash-route.png"
+  },
+  {
+   "title": "A quote over several lines can say 'The page changed' right after it was made",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "findQuote tries only the first occurrence of the end words after each start. When a short end such as 'the' occurs earlier, the reference cannot be found.",
+   "proof": "Repeated: selected from 'Before you leave:' to 'the' two list items later. No highlight, and following the link reported the page had changed.",
+   "where": "src/wiki/plugins/tiddly-browser/page-text.ts:108",
+   "fix": "Loop over every occurrence of end until the suffix matches, and add this case to page-text.test.ts.",
+   "group": "browser-places",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-1-quote-not-found.png"
+  },
+  {
+   "title": "Quoting one of several identical lines marks and links the wrong one",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "One line of context on each side is not checked for uniqueness, so repeated blocks resolve to the first one.",
+   "proof": "Repeated: quoted the price in the third of three identical lists; the highlight landed in the first.",
+   "where": "src/wiki/plugins/tiddly-browser/page-text.ts:165-175",
+   "fix": "Check findQuote again after adding context, and extend the prefix back over more lines until it resolves to the selected range.",
+   "group": "browser-places",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-repeated-passage.png"
+  },
+  {
+   "title": "Highlights never appear for late content on pages that keep changing",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "The redraw is a trailing 400 ms debounce that every DOM change restarts, so a ticker faster than that stops it for good.",
+   "proof": "Repeated: a page with a 300 ms counter that adds the quoted sentence after 1.5 s had no highlight 5 s later.",
+   "where": "src/wiki/plugins/tiddly-browser/page-script.ts:223",
+   "fix": "Do not restart a pending redraw timer (throttle instead of debounce).",
+   "group": "browser-places",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-1-late-highlight-tick.png"
+  },
+  {
+   "title": "After Select All on a very long page, Quote still holds the earlier selection",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "A selection message over Rust's 256 KiB limit is dropped, so the footer keeps the previous selection and Quote adds that.",
+   "proof": "Repeated with the stub applying the same limit: the footer still showed the earlier sentence with Quote and Link. The Rust drop is read in the code, not run.",
+   "where": "src/wiki/plugins/tiddly-browser/page-script.ts (selectionchange); src-tauri/src/browser/mod.rs:89-92",
+   "fix": "For an oversized selection send place: null, so the old one is cleared.",
+   "group": "browser-places",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-1-select-all-stale.png"
+  },
+  {
+   "title": "Length cuts split emoji and rare CJK: Quote or Link throws 'URI malformed', or the new note's title is broken",
+   "kind": "crash",
+   "severity": "medium",
+   "problem": "Cuts by UTF-16 units can leave a lone surrogate. In a reference this throws in encodeURIComponent and shows TiddlyWiki's red error. In a title it makes a note that the desktop IPC is expected to reject on every save.",
+   "proof": "Repeated: the red 'Uncaught URIError: URI malformed' dialog on a 59 'あ' plus U+20BB7 paragraph, and a new note whose 100-unit title ends in \\ud83d. The rejection by the real Tauri IPC was not run.",
+   "where": "src/wiki/plugins/tiddly-browser/page-text.ts:138-147; notes.ts:55; note-markup.ts:33; page-script.ts (name slice)",
+   "fix": "One helper that cuts without splitting a surrogate pair (drop a trailing high or leading low surrogate), used at all these cuts.",
+   "group": "browser-titles",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-1-quote-does-nothing.png"
+  },
+  {
+   "title": "A page title starting with $:/$:/ files the quote in the system area, where it is never saved",
+   "kind": "data_loss",
+   "severity": "low",
+   "problem": "noteTitle strips only one leading $:/, so a page's title can create a system tiddler. A normal page is unlikely to do this.",
+   "proof": "Repeated: status 'Quote added to $:/temp/gone' and no file in the tiddlers folder.",
+   "where": "src/wiki/plugins/tiddly-browser/notes.ts:54",
+   "fix": "Strip all leading $:/ prefixes: .replace(/^(\\s*\\$:\\/)+\\s*/, '').",
+   "group": "browser-titles",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-1-system-title.png"
+  },
+  {
+   "title": "Search does not find quoted words such as '10:30' or 'JavaScript'",
+   "kind": "markdown",
+   "severity": "low",
+   "problem": "The escaping stores every ':' before a non-space and the first letter of CamelCase words as HTML entities, so literal search on the note text misses them and the file on disk is hard to read.",
+   "proof": "The earlier run's literal searches returned nothing. I confirmed the rules in the code (escapeLine) and did not rerun the search.",
+   "where": "src/wiki/plugins/tiddly-browser/note-markup.ts:12-31",
+   "fix": "Escape ':' only where it would form a URL or $:, and handle CamelCase with '~' before the word instead of an entity. Extend note-markup.test.ts.",
+   "group": "browser-escaping",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-1-search-shown.png"
+  },
+  {
+   "title": "On tiddly.app the address box takes an address, and Enter only erases it",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The docs say the pane stays empty on the web, but the input is focused and enabled, the toolbar and note list are shown, and submitting wipes what was typed.",
+   "proof": "Settled in the code (go() clears typed, url is never set without a bridge, has_browser is false in web mode) and seen in the earlier screenshot with the flag set by hand. The web build was not built.",
+   "where": "src/wiki/plugins/tiddly-browser/pane.tsx:228-234, 265-354",
+   "fix": "Without a bridge, show only Close and the message: no address input, toolbar or footer.",
+   "group": "browser-pane-states",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-1-web-app.png"
+  },
+  {
+   "title": "When a page cannot open, the typed address disappears and only a raw grey error remains",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The input shows the url state, which is set only by page events, so a failed first open leaves it empty with nothing to retry from.",
+   "proof": "Repeated: with browser_open rejecting, the input value was \"\" and the page area showed the bare error string.",
+   "where": "src/wiki/plugins/tiddly-browser/pane.tsx:228-234, 309-314",
+   "fix": "Set the url to the address in go(), and put 'Could not open this page.' above the reason. Enter then retries.",
+   "group": "browser-pane-states",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-1-open-error.png"
+  },
+  {
+   "title": "Status messages are one cut-off grey line, so failures and target note names cannot be read",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The status line is truncated with no other way to read it, errors look like the idle hint, and 'Enter a web address' stays after the field is fine again.",
+   "proof": "Screenshots opened: the clip error and the 'Image added to ...' line are both cut with an ellipsis. The lasting message is read in the code.",
+   "where": "src/wiki/plugins/tiddly-browser/pane.tsx:228-231, 278, 355-357",
+   "fix": "Use line-clamp-2 break-words, colour failures text-destructive, and clear the status when the address changes.",
+   "group": "browser-pane-states",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-1-clip-error.png"
+  },
+  {
+   "title": "Escape does not leave Clip or 'Image or link' mode",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Neither the pane nor the page script handles Escape, so the dimmed clip cover stays until the button is pressed again, and no hint says so.",
+   "proof": "Settled in the code (no keydown handler in pane.tsx or page-script.ts); the earlier screenshot shows the mode still on after Escape.",
+   "where": "src/wiki/plugins/tiddly-browser/pane.tsx:42-46; page-script.ts:155-200",
+   "fix": "Handle Escape in both places to return to read mode, and end the two hints with 'Press Escape to cancel.'",
+   "group": "browser-pane-controls",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-1-clip-mode-escape.png"
+  },
+  {
+   "title": "The on state of Clip and 'Image or link' looks the same as hover",
+   "kind": "design",
+   "severity": "low",
+   "problem": "The pressed state uses only the accent background, the same as hover and about 1.1:1 against the bar, so the active mode is hard to see.",
+   "proof": "Screenshot opened: the pressed and hovered buttons are indistinguishable. The class is aria-pressed:bg-accent only.",
+   "where": "src/wiki/plugins/tiddly-browser/pane.tsx:240",
+   "fix": "Add aria-pressed:border-primary aria-pressed:text-primary.",
+   "group": "browser-pane-controls",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-1-pressed-vs-hover.png"
+  },
+  {
+   "title": "Neither the target list nor the empty pane says what it is for",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "'Add to note' is an aria-label only, so the list shows just a note title. The empty pane does not mention quote, link or clip, against the house rule for empty states.",
+   "proof": "Settled in the code and in the screenshot of the empty pane.",
+   "where": "src/wiki/plugins/tiddly-browser/pane.tsx:312, 340-353",
+   "fix": "Show 'Add to' before the list. Empty text: 'Enter an address to open a web page. Then select text to quote or link it, or clip part of the page, into a note.'",
+   "group": "browser-pane-controls",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-1-empty-pane.png"
+  },
+  {
+   "title": "Pressing Quote again adds the same quote again",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Quote and Link stay unchanged after use, so a second press duplicates the block in the note.",
+   "proof": "Screenshot opened: two identical blockquotes after two presses. The code does not clear the selection in added().",
+   "where": "src/wiki/plugins/tiddly-browser/pane.tsx:142-147, 208",
+   "fix": "Call setSelection(null) after a successful add and keep the status line.",
+   "group": "browser-pane-controls",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/ux-1-double-quote.png"
+  },
+  {
+   "title": "Just above 1100 px the notes beside the page are squeezed and titles break mid-word",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Side-by-side layout starts at 1101 px, where the notes column is narrower than its own 280 px minimum.",
+   "proof": "Screenshot opened at 1101x800: the title wraps as 'GettingStarte / d' and text runs past the card. The 265 px width is from the earlier measurement.",
+   "where": "src/wiki/template/tiddlers/$__plugins_tiddly-browser_styles.tid (1101px and 1100px queries); pane.tsx:79",
+   "fix": "Stack the page above the notes up to 1200 px.",
+   "group": "browser-pane-controls",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/design-1-w1101.png"
+  },
+  {
+   "title": "Web links in notes do nothing: every reference on tiddly.app, and the source link of a picture clip or shared page in the app",
+   "kind": "broken",
+   "severity": "high",
+   "problem": "The wiki iframe sandbox has no allow-popups, so TiddlyWiki's target=_blank links are blocked with nothing on screen. The plugin takes over only links that hold a :~: place, and only where there is a native view. So a clip without text, or a shared page saved without text, gets a dead link, and on tiddly.app all references are dead. This also hits every other external link in a note. The docs say references open in a new tab on tiddly.app.",
+   "proof": "Clicked [ext[Plain|https://site.invalid/x]] in a note: no new page, no browser_* call, console 'Blocked opening ... sandboxed frame whose allow-popups permission is not set'. The iframe sandbox is 'allow-scripts allow-same-origin allow-modals allow-forms'. No new-window handler was found in the source. tiddly.app and the native apps were not run; tiddly.app uses the same Wiki.tsx.",
+   "where": "src/Wiki.tsx:363; src/wiki/plugins/tiddly-browser/index.tsx:80; web/docs/reference/plugins/tiddly-browser.md",
+   "fix": "Intercept external http(s) link clicks in the wiki frame: open them in the pane or through calendar_open_url in the app, and allow a real new tab on the web (allow-popups allow-popups-to-escape-sandbox). Check the docs sentence against the result.",
+   "group": "external-links",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "shots/ux-2-ref-dead.png"
+  },
+  {
+   "title": "Quoting text that holds three double quotes (a Python docstring) swallows the rest of the note into the quote",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "Only the first quote mark is escaped. The closing three open a TiddlyWiki hard-line-break block, so the <<< never closes and later quotes render inside the first one.",
+   "proof": "Quoted a <pre> with a docstring, then a paragraph, into a new note. The render is one blockquote with literal '<<<' lines and both quotes inside it.",
+   "where": "src/wiki/plugins/tiddly-browser/note-markup.ts:22",
+   "fix": "Add the double quote to the doubled-character class in the wikitext branch of escapeLine and add a render test.",
+   "group": "quote-markup",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/docstring.png"
+  },
+  {
+   "title": "Quoting text with & (or < or [[) turns a Markdown note into a read-only view, and its checkboxes show as '[ ]'",
+   "kind": "markdown",
+   "severity": "medium",
+   "problem": "The numeric entities that the plugin writes do not survive the rich editor's read-back check, so the editor is replaced by the plain view with an Edit button. The note text itself is kept.",
+   "proof": "Markdown note with a task list; quoted 'Ask the R&D team'. ProseMirror count went from 1 to 0 and the tasks show as bullets '[ ] one'.",
+   "where": "src/wiki/plugins/tiddly-browser/note-markup.ts:14-19",
+   "fix": "Escape in a form the Markdown editor round-trips (backslash escapes, bare & where no entity follows), with a test that the quoted note still opens in the editor.",
+   "group": "quote-markup",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "shots/amp.png"
+  },
+  {
+   "title": "A clip from a page with '!!' in its title does not show in the note",
+   "kind": "markdown",
+   "severity": "medium",
+   "problem": "The image title keeps '!!', which {{...}} reads as a field separator. The status still says the clip was added.",
+   "proof": "Clipped on a page titled 'Great!! Offer' into a Markdown note: the embed {{Great!! Offer clip.png 1}} and the image tiddler exist, but the note renders 0 images.",
+   "where": "src/wiki/plugins/tiddly-browser/notes.ts:47 (noteTitle); note-markup.ts clipMarkup",
+   "fix": "In noteTitle, collapse '!!' and '##' to one character.",
+   "group": "quote-markup",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/code.png"
+  },
+  {
+   "title": "Quoting code from a page loses the indentation and the code block",
+   "kind": "markdown",
+   "severity": "medium",
+   "problem": "Spaces inside <pre> are collapsed and each line becomes its own paragraph, so quoted Python is wrong.",
+   "proof": "Quoted an indented function: the note holds 'result = 0', 'for item in items:', 'result += item' as separate paragraphs with no indent.",
+   "where": "src/wiki/plugins/tiddly-browser/page-text.ts:61; note-markup.ts quoteMarkup",
+   "fix": "Keep white space inside PRE, mark the place as code, and write it as a fenced block inside the quote in both formats. Reference matching still collapses white space.",
+   "group": "code-quotes",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "shots/tech-2-code-quote-loses-indent.png"
+  },
+  {
+   "title": "Clipping one column of a page references and highlights the other column too",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "placeIn takes any line that starts left of the box's right edge, also lines that start left of the box.",
+   "proof": "Boxed only the right of two columns: the picture is right, the reference is text=Left column line 1,Right column line 4 and all eight lines are highlighted.",
+   "where": "src/wiki/plugins/tiddly-browser/page-script.ts (placeIn)",
+   "fix": "Also require that a line starts inside the box horizontally, and use the first contiguous run of such lines.",
+   "group": "clip",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/cols.png"
+  },
+  {
+   "title": "A clip of a picture or chart has no place in its link and the note does not count as citing the page",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "With no text in the box the reference is the bare URL. parseRef rejects it, so it does not open in the pane and the note is not offered or found for that page.",
+   "proof": "Clipped only a coloured block: the note got {{... clip.png}} and [title](http://127.0.0.1:PORT/chart) with no #:~: part. The effect on citing follows from findRefs, which keeps only parseRef matches.",
+   "where": "src/wiki/plugins/tiddly-browser/pane.tsx:172; note-markup.ts findRefs; page-ref.ts parseRef",
+   "fix": "Write a reference that parseRef accepts even without text, for example asset= of the image under the box, or an empty :~: directive.",
+   "group": "clip",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "none"
+  },
+  {
+   "title": "A clip made within a moment of typing in the note is lost, though the status says 'Clip added'",
+   "kind": "data_loss",
+   "severity": "low",
+   "problem": "The clip is appended to the stored text while the editor still holds unsaved text, which then overwrites it. The image tiddler is left orphaned.",
+   "proof": "Typed in a Markdown note and drew the box with 0 ms idle: status 'Clip added to Fresh0', note holds only 'start line words'. With 600 ms idle the clip stayed. A script drove this; the native focus change was not tested.",
+   "where": "src/wiki/plugins/tiddly-browser/notes.ts addToNote",
+   "fix": "Have the editor flush held text (tiddly:save-now) before reading and appending.",
+   "group": "clip",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "On a phone, choosing a page or note in the menu while the browser shows the page changes nothing on screen",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "The pane stays on 'Page' and CSS hides the story river. The user has to know to tap 'Note'.",
+   "proof": "At 390x844 opened the drawer and tapped All: StoryList is AllView, .tiddly-main > main is display:none, pane data-view is still 'page'.",
+   "where": "src/wiki/plugins/tiddly-browser/pane.tsx view state; $:/plugins/tiddly-browser/styles",
+   "fix": "Switch to the note view when the user navigates, not when the pane itself adds a quote, link or clip.",
+   "group": "pane-state",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-2-p-after-all.png"
+  },
+  {
+   "title": "While a page loads slowly the old address comes back and nothing says it is loading",
+   "kind": "ux",
+   "severity": "medium",
+   "problem": "go() drops the typed address at once, and the native 'loading' event arrives only on navigation commit (wry PageLoadEvent::Started). The hint still says to select text. With reduced motion the spinner, the only sign after commit, does not move.",
+   "proof": "Entered a 9 s local route: at 2.5 s the box shows the previous address, the status reads 'Select text on the page to quote it.', Clip is enabled. Under reduced motion the Reload icon has animation none. Native event timing was not run.",
+   "where": "src/wiki/plugins/tiddly-browser/pane.tsx go() and footer status",
+   "fix": "Set the asked URL and isLoading in go() and on a reference open, show 'Loading...' in the status and disable the two tools meanwhile.",
+   "group": "pane-state",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-2-slow-load-old-address.png"
+  },
+  {
+   "title": "The sidebar does not show that the web browser is open",
+   "kind": "design",
+   "severity": "low",
+   "problem": "The 'Web browser' entry is never marked active, unlike the other sidebar pages.",
+   "proof": "With the pane open the button has data-active=false and no aria-pressed.",
+   "where": "src/wiki/template-src/tiddly-shell.tsx:1694",
+   "fix": "Set isActive and aria-pressed while $:/state/tiddly-browser/pane exists.",
+   "group": "pane-state",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-2-sidebar-no-mark.png"
+  },
+  {
+   "title": "Keyboard focus is lost after 'Add image' and after closing the pane",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The focused button unmounts and focus falls to the body.",
+   "proof": "Pressed Enter on each button: document.activeElement is BODY both times.",
+   "where": "src/wiki/plugins/tiddly-browser/pane.tsx addAsset and Close; browser-state.ts",
+   "fix": "Focus 'Image or link' after adding, and the sidebar entry after closing.",
+   "group": "pane-state",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "In 'Image or link' mode a click on something it cannot take does nothing and says nothing",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Plain text, data: pictures and mailto links are swallowed silently.",
+   "proof": "Clicked all three: the mode stays pressed and the status is unchanged.",
+   "where": "src/wiki/plugins/tiddly-browser/page-script.ts pick",
+   "fix": "Send an 'unusable' message and show 'Pick a picture or a link with a web address.'; keep the mode on.",
+   "group": "footer-feedback",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-2-pick-silent.png"
+  },
+  {
+   "title": "Long note names are cut in the target list, so two similar notes look the same",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The select is limited to max-w-52, has no ellipsis and no title.",
+   "proof": "Two 'Research notes about tide pools ... spring/autumn survey' notes: the closed list reads 'Research notes about tide poo'.",
+   "where": "src/wiki/plugins/tiddly-browser/pane.tsx NativeSelect",
+   "fix": "Add a title, text-ellipsis, and let the select grow onto its own row.",
+   "group": "footer-feedback",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-2-note-names.png"
+  },
+  {
+   "title": "A picked picture without a description shows as a cut-off address, with a hint about text",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The file name, which identifies the picture, is the part that is cut off.",
+   "proof": "Picked an image without alt on a long path: 204 px of 580 px shown, no title, hint 'Select text on the page to quote it.'",
+   "where": "src/wiki/plugins/tiddly-browser/pane.tsx selection row and status",
+   "fix": "Show the decoded last path segment with the full address as title, and hint what to do with the picked item.",
+   "group": "footer-feedback",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/noalt.png"
+  },
+  {
+   "title": "Text in web components or on an SVG page cannot be quoted, and nothing says why",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "The index reads only childNodes of document.body; shadow roots are skipped, and an SVG document has no body so the script throws.",
+   "proof": "Selected text in an open shadow root: no Quote button, hint unchanged. On a local .svg the page script threw 'Cannot read properties of null (reading ownerDocument)'.",
+   "where": "src/wiki/plugins/tiddly-browser/page-text.ts walk; page-script.ts page()",
+   "fix": "Fall back to document.documentElement, and show 'This text cannot be quoted.' for a selection that cannot be described.",
+   "group": "page-script",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "A very long page with a quote stutters while anything on it changes",
+   "kind": "speed",
+   "severity": "low",
+   "problem": "Every DOM change re-indexes the whole page to redraw highlights, and each quote flattens the text again.",
+   "proof": "10,000 paragraphs with a counter changing every 600 ms for 6 s: 0 quotes no long tasks, 1 quote 637 ms blocked, 100 quotes 1179 ms. 2,000 paragraphs: none.",
+   "where": "src/wiki/plugins/tiddly-browser/page-script.ts observer; page-text.ts findQuote",
+   "fix": "Cache the flattened text per index, and skip or throttle redraws while the highlight ranges are still connected and all refs were found.",
+   "group": "page-script",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "On the Journal page a quote cannot go into today's entry; it makes a new note and leaves the journal",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "notesToOffer drops every $:/ view in the story, so only 'New note' is offered beside the journal, although today's entry is on screen.",
+   "proof": "Opened Journal beside a page: the list holds only 'New note'; after Quote, StoryList went from JournalView to the new note.",
+   "where": "src/wiki/plugins/tiddly-browser/notes.ts notesToOffer",
+   "fix": "Offer today's entry while the journal view is open.",
+   "group": "note-targets",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/journal.png"
+  },
+  {
+   "title": "Each clip also appears in the Inbox as an item full of base64",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The clip image tiddler counts as a new note. The known app-made notes exclusion does not name clips.",
+   "proof": "Made clips and opened Inbox: 'iVBORw0KGgo...' and the clip titles are on the page; the 23-inbox chaos screenshot shows the card.",
+   "where": "src/wiki/plugins/tiddly-inbox filter; marker is the web-source field set in tiddly-browser/notes.ts addClip",
+   "fix": "Leave tiddlers with a web-source field out of the Inbox.",
+   "group": "note-targets",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-2-inbox-clips.png"
+  },
+  {
+   "title": "Ctrl+K finds nothing for 'browser' or 'web'",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The plugin registers no command, and the known 'Go to' proposal leaves it out.",
+   "proof": "Typed 'browser' in the palette: 'No results found.'",
+   "where": "src/wiki/plugins/tiddly-browser/index.tsx",
+   "fix": "Register a 'Web browser' command that opens the pane while the preview is on.",
+   "group": "note-targets",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/ux-2-palette.png"
+  },
+  {
+   "title": "An address with a user part looks like another site, and passwords in it are written into notes",
+   "kind": "security",
+   "severity": "medium",
+   "problem": "The address box shows the full URL from the left, so a long user part hides the real host, and buildRef keeps user:password in the saved link.",
+   "proof": "Opened http://www.mybank.example-account-security-session@127.0.0.1:PORT/a: the visible box reads 'http://www.mybank.example-account-secu'. Link on http://sam:test-password@127.0.0.1 saved that string in the note. How the native views treat such addresses was not tested.",
+   "where": "src/wiki/plugins/tiddly-browser/page-ref.ts pageUrl and buildRef",
+   "fix": "Clear username and password for display and for references; the view may still receive the full address.",
+   "group": "address-bar",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/userinfo.png"
+  },
+  {
+   "title": "'Open in your browser' is missing on phones and greyed out on http pages with no reason",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The button is max-sm:hidden with no other place for it. When disabled it has pointer-events none and the same title, so no reason can be read.",
+   "proof": "At 390 px the button is not visible. On an http page it is disabled, title 'Open in your browser', pointer-events none.",
+   "where": "src/wiki/plugins/tiddly-browser/pane.tsx header",
+   "fix": "Show it on phones too, and put 'Only https pages can open in your browser' on the wrapper when disabled.",
+   "group": "address-bar",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/phone.png"
+  },
+  {
+   "title": "Sharing a quote and pressing the main button 'Open page' drops the quote",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The dialog asks to add to the wiki and shows the quote, but the filled button only opens the page.",
+   "proof": "Stubbed deep link with text, pressed 'Open page': browser_open was called, no note holds the text, no toast.",
+   "where": "src/ShareDialog.tsx:74-80",
+   "fix": "When there is shared text, make 'Save as note' the filled button.",
+   "group": "share-dialog",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/share.png"
+  },
+  {
+   "title": "A very long shared title pushes the Share dialog's buttons off a short window",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The title is not clamped and the dialog has no max height or scroll.",
+   "proof": "About 570 characters of title at 1280x400: the dialog is 523 px high at y=-61, and the buttons are off screen.",
+   "where": "src/ShareDialog.tsx:65-73",
+   "fix": "Clamp the title to 3 lines and give the dialog a max height with scroll.",
+   "group": "share-dialog",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/share-long.png"
+  },
+  {
+   "title": "Back on a page that already has a note, the next quote goes into another page's note",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The note picked for one page stays picked after moving to another page. Return to page A after quoting on page B, and A's quote goes into B's note, although the docs say the list starts with a note about this page. The status line names the target, and no text is lost.",
+   "proof": "Re-run with a local server: A, New note, Quote; B, New note, Quote; open A again. The list offered 'Tide pools' first but 'Kelp forests' stayed selected. Quote gave 'Quote added to Kelp forests', and that note holds A's line.",
+   "where": "src/wiki/plugins/tiddly-browser/pane.tsx:117 (choice, set at :143)",
+   "fix": "On 'ready' for a different page that has a citing note, drop the old choice before shownUrl is updated: if (pageUrl(message.url) !== pageUrl(shownUrl.current) && notesCiting(message.url).length) setChoice(null). Add a pane test for A, B, A.",
+   "group": "browser-target-note",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/wrong-note.png"
+  },
+  {
+   "title": "Renaming the chosen note silently switches the quote target",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Rename the note picked in 'Add to note' and the list falls back to another note without saying so. The next quote goes there.",
+   "proof": "Chose 'Tagged note', renamed it to 'Tagged note (project)' in its title field, pressed Enter. The list changed to 'Src' and Quote gave 'Quote added to Src'. The renamed note was unchanged.",
+   "where": "src/wiki/plugins/tiddly-browser/pane.tsx:117",
+   "fix": "Follow the rename: when the chosen title leaves the offers and a new title takes its place in $:/StoryList, set the choice to it.",
+   "alternative": "Say 'Now adding to <note>' when an explicit choice is dropped.",
+   "group": "browser-target-note",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/rename-target.png"
+  },
+  {
+   "title": "With a PDF open beside and the web browser open, the notes column is 84 px wide",
+   "kind": "design",
+   "severity": "medium",
+   "problem": "At 1280x800 the two side panes leave the notes as an unreadable strip. This differs from the known squeeze just above 1100 px.",
+   "proof": "Open Paper.pdf beside and then a page in the browser. Measured in .tiddly-main: browser 380 px, PDF 360 px, notes 84 px. The title and date are cut or wrap one word per line.",
+   "where": "src/wiki/template/tiddlers/$__plugins_tiddly-browser_styles.tid (.tiddly-browser-slot and the min-width:1101px rule)",
+   "fix": "Keep one side pane at a time: opening the browser closes the PDF pane, and the reverse.",
+   "alternative": "When both are open, stack them as the max-width:1100px rule does.",
+   "group": "browser-side-panes",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/pdf-beside.png"
+  },
+  {
+   "title": "In an Org note, 'Add image' and 'Clip' show raw code instead of the picture",
+   "kind": "markdown",
+   "severity": "medium",
+   "problem": "With the Org preview on, the status says the picture was added, but the note shows literal [[...]] text in grey boxes and no image. A clip also has no picture in Markdown export.",
+   "proof": "Added an image and a clip to a text/x-org note. No img element rendered. renderText of '[[Clip.png]]' or '[[http://evil.test/i.png]]' gives <pre class=\"tiddly-org-raw\">. The clip exports as [*Tide zones clip.png*]{.spurious-link}. The added web image does export as ![](url).",
+   "where": "src/wiki/plugins/tiddly-org/org-parser.ts (Converter link and block handling); written by src/wiki/plugins/tiddly-browser/note-markup.ts:57 and :67",
+   "fix": "In the Org parser, render a description-less link to an image URL or image tiddler as an image, also when it is alone on a line. Make the export do the same for image tiddlers.",
+   "group": "browser-org-notes",
+   "effort": "M",
+   "needsDecision": false,
+   "screenshot": "shots/tech-3-org-note-image.png"
+  },
+  {
+   "title": "A quote in an Org note turns the page's characters into bold, code and footnotes",
+   "kind": "markdown",
+   "severity": "low",
+   "problem": "Page text is meant to stay text, but in Org notes *word*, =word=, /word/ and [fn:1] are read as markup.",
+   "proof": "Quoted 'The *high* zone and the =low= zone meet at /mean/ water. See [fn:1]'. The note shows bold 'high', code 'low', 'mean' without slashes and a superscript 1. Export gives **high** and `low`{.verbatim}.",
+   "where": "src/wiki/plugins/tiddly-browser/note-markup.ts:13 (escapeLine, org branch)",
+   "fix": "For Org, put U+200B before an opening * / _ = ~ + that would start emphasis, and between '[' and 'fn:'.",
+   "group": "browser-org-notes",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/tech-3-org-note-clip.png"
+  },
+  {
+   "title": "On high-density screens a small clip shows about twice as large as on the page",
+   "kind": "design",
+   "severity": "low",
+   "problem": "The clip is saved in device pixels and embedded with no width, so a small region looks enlarged in the note.",
+   "proof": "Page view at devicePixelRatio 2, clipped 140x60 CSS px. The saved PNG is 280x120 and shows at 263x113, limited only by the column.",
+   "where": "src/wiki/plugins/tiddly-browser/note-markup.ts:67 (clipMarkup), crop.ts:8-19",
+   "fix": "Keep the sharp PNG and write its on-page width in wikitext: [img width=140 [name]]. Markdown's {{name}} takes no width, so leave that form.",
+   "group": "browser-picture-markup",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/clip-double-size.png"
+  },
+  {
+   "title": "Clips and added pictures in wikitext notes have no alt text",
+   "kind": "design",
+   "severity": "low",
+   "problem": "A screen reader has no description for a clip, and a picture added from a page keeps its description only as a tooltip. Markdown export then has empty alt text. Markdown notes keep it.",
+   "proof": "Clip img: alt=\"\" and title=\"\". [img[Zones: a map|url]] renders <img title=\"Zones: a map\"> with no alt, and exports as ![](url \"Zones: a map\").",
+   "where": "src/wiki/plugins/tiddly-browser/note-markup.ts:60 and :67",
+   "fix": "Write an alt attribute for wikitext, [img alt=\"...\" [target]], using the picture's name or 'Clip from <page title>', with quotes removed from the label.",
+   "group": "browser-picture-markup",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "A reference does nothing after the view moved to a page where our script did not run",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "The pane compares the reference with the last page that reported 'ready', not the page now shown. After an error page (and by the same code, a document such as a PDF), clicking a reference to the previous page only sends a message nothing receives.",
+   "proof": "Open page A, enter http://127.0.0.1:1/dead, then click a reference to A in a note. Only browser_send goto and marks were sent, no browser_open, and the view stayed on the error page. Seen in Chromium; WKWebView may keep the old page on a failed load. The slow-page variant in the report behaves like a normal browser and is not counted.",
+   "where": "src/wiki/plugins/tiddly-browser/pane.tsx:131 and the 'loading' branch of browser_subscribe",
+   "fix": "Set shownUrl.current = \"\" on every 'loading' event, before the pageUrl check.",
+   "group": "browser-pane-state",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ref-dead.png"
+  },
+  {
+   "title": "A picked picture stays in the bar after the site changes route, and adding it links to the wrong page",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "On a single-page site the picked asset survives the route change, so its reference points at a page that does not hold it.",
+   "proof": "Picked the picture on /one, followed a pushState link to /two, pressed Add image. The note got a link to /two#:~:asset=...p.png.",
+   "where": "src/wiki/plugins/tiddly-browser/pane.tsx:149 ('ready' branch)",
+   "fix": "Add setAsset(null) next to setSelection(null).",
+   "group": "browser-pane-state",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/stale-picture.png"
+  },
+  {
+   "title": "'Quote added to ...' stays under a new selection",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "The old success message sits below the newly selected text, as if that text was already added, and it hides the hint after the selection is cleared.",
+   "proof": "Quoted one paragraph and selected another: the bar showed the new text with Quote and Link above 'Quote added to GettingStarted'. It stayed after deselecting.",
+   "where": "src/wiki/plugins/tiddly-browser/pane.tsx ('selection' branch of onPage)",
+   "fix": "if (message.place) setStatus(\"\").",
+   "group": "browser-pane-state",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/stale-added.png"
+  },
+  {
+   "title": "Escape in the address box does not restore the page's address",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Typed text stays until the box loses focus, unlike a browser address bar.",
+   "proof": "Typed 'zz' and pressed Escape: the box still read 'zz'. It returned to the page address on blur.",
+   "where": "src/wiki/plugins/tiddly-browser/pane.tsx (Web address Input)",
+   "fix": "onKeyDown: on Escape with a page open, setTyped(null) and select the text.",
+   "group": "browser-pane-state",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "A menu over the page leaves a blank box with no explanation",
+   "kind": "design",
+   "severity": "low",
+   "problem": "Hiding the native view under menus is intended, but even a small overlap blanks the whole page and nothing says why.",
+   "proof": "At 1280x800, opened the wiki-name menu with a page loaded. The overlap is 46x43 px, the view was placed at null and the page area was empty. Stub view only.",
+   "where": "src/wiki/plugins/tiddly-browser/use-native-view.ts (boundsOf) and pane.tsx (the place div)",
+   "fix": "Return a 'covered' flag from useNativeView and show 'The page is hidden while a menu or dialog is open.' in the place div.",
+   "group": "browser-pane-state",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/menu-hides-page.png"
+  },
+  {
+   "title": "'Save as note' from Share gives no sign when the note is out of sight",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "On a phone showing the page, or with Graph open, the note is created but not shown and nothing confirms it. The browser's target list also changes to the new note.",
+   "proof": "At 390 px on the Page tab: the story gained 'Kelp forests', the notes were display:none, no toast, and the list read 'Kelp forests'. With Graph open the story stayed on GraphView. On All and Calendar the note does show.",
+   "where": "src/wiki/plugins/tiddly-browser/share.ts:40 and the shell's share dialog",
+   "fix": "Post the saved title to the shell and show a toast 'Saved to \"<title>\"' with Open.",
+   "group": "browser-share",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/phone-share-saved.png"
+  },
+  {
+   "title": "A note saved from Share is not recognised on its own page",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Share writes a plain link with no ':~:' part, so the browser does not offer that note for the page. Quotes then go elsewhere, and a shared quote is not highlighted. Sharing again makes numbered copies.",
+   "proof": "Code: share.ts passes the bare url to linkMarkup and quoteMarkup, and notes.ts and note-markup.ts:72 keep only links with ':~:'. Three saves of one page gave 'Tide pools', 'Tide pools 1' and 'Tide pools 2'.",
+   "where": "src/wiki/plugins/tiddly-browser/share.ts:36-40, note-markup.ts:72, notes.ts NOTES filter",
+   "fix": "Count a plain link to the same pageUrl as a note about the page in the offered list.",
+   "alternative": "For shared text, build the reference with buildRef({url, quote}) so it is also highlighted.",
+   "group": "browser-share",
+   "effort": "M",
+   "needsDecision": true,
+   "screenshot": "none"
+  },
+  {
+   "title": "A note holding <$tiddly-browser-pane/> hides the page, and closing it shuts the view",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "An imported or shared note with the widget makes a second pane that takes over the one native view. It needs such a note, and the docs say the widget is not for notes.",
+   "proof": "Opened a page, then a note with the widget: two toolbars, browser_open at 1x1 and browser_place(null), side pane blank. Closing the note called browser_close while the side pane stayed open.",
+   "where": "src/wiki/plugins/tiddly-browser/index.tsx (BrowserPaneWidget.render)",
+   "fix": "Mount only when rendered by $:/plugins/tiddly-browser/ui/Pane, for example with a variable that Pane.tid sets.",
+   "group": "browser-widget-host",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/widget.png"
+  },
+  {
+   "title": "The open browser scans all notes twice per render, and a page can force renders without limit",
+   "kind": "speed",
+   "severity": "low",
+   "problem": "At 10,000 notes each keystroke in the address box costs about 14 ms of scanning, and a hostile page repeating 'ready' can keep the wiki's UI thread busy.",
+   "proof": "Typing 21 characters ran 42 scans: 4 ms total at 100 notes, 22 ms at 1,000, 292 ms at 10,000. One forged 'ready' cost 6.5 ms at 10,000, so about 150 messages a second fill the thread. The freeze under load itself I did not time.",
+   "where": "src/wiki/plugins/tiddly-browser/pane.tsx:116 and :204 (notesCiting), :149 ('ready')",
+   "fix": "Memoise notesCiting on [url, wikiVersion] and ignore a repeated 'ready' for the same url until the next 'loading' event.",
+   "group": "browser-note-scan",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "none"
+  },
+  {
+   "title": "On a phone held sideways the web page is a blank box",
+   "kind": "broken",
+   "severity": "high",
+   "problem": "At phone landscape sizes the 'Show details' tab counts as something lying over the page, so the page view is hidden while the address bar and buttons stay. At 768x1024, 820x1180 and 900x700 the sample points miss the tab, so the page stays up and lies over it.",
+   "proof": "Re-run in the app with the stub view: browser_place bounds were null at 844x390 and 932x430, with the tab (28x44 at y=100) inside the page area. Page shown at 667x375 and 390x844 (no tab). At 900x700, 768x1024 and 820x1180 bounds were non-null and the tab lay inside them. Script out/browser/sceptic3/b.mjs.",
+   "where": "src/wiki/plugins/tiddly-browser/use-native-view.ts (isCovered); src/wiki/template-src/tiddly-shell.tsx:1918; $__plugins_tiddly-browser_styles.tid",
+   "fix": "Keep the page out from under the tab: body:has([aria-label=\"Show details\"]) .tiddly-browser-page { margin-right: 28px; }. Check 844x390, 932x430, 900x700 and 768x1024.",
+   "group": "web-browser-layout",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/ux-4-landscape-blank.png"
+  },
+  {
+   "title": "A quote from a page titled 'constructor', 'toString' or '__proto__' says it was added but is never saved",
+   "kind": "data_loss",
+   "severity": "medium",
+   "problem": "The new note takes the page title. TiddlyWiki's syncer keeps its bookkeeping in a plain object, so these names are never written; the note is gone after reload. '__proto__' also raises React errors in the shell. Medium because a page needs exactly such a title.",
+   "proof": "Re-run: status 'Quote added to constructor' and 'Quote added to __proto__', no file in tiddlers/, both MISSING after reload; '__proto__' gave 'Minified React error #31' three times. toString was not re-run (same mechanism). Script sceptic3/a.mjs.",
+   "where": "src/wiki/plugins/tiddly-browser/notes.ts (noteTitle); node_modules/tiddlywiki/core/modules/syncer.js:185",
+   "fix": "In noteTitle, add a suffix such as ' (web page)' when the result is `in {}`. Add a test.",
+   "alternative": "Also give the syncer a prototype-free tiddlerInfo map at startup, which fixes the same loss for notes named by hand.",
+   "group": "web-browser-reserved-titles",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-4-unsaved-title.png"
+  },
+  {
+   "title": "When a page changes its own address, Clip and 'Image or link' show as off but stay on, and the Quote button disappears",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The 'ready' handler resets the pane's mode and selection without telling the page. The clip cover stays, so a drag meant to select text saves a picture into the note and links cannot be clicked. Text that is still selected loses its Quote button. Scroll-spy and carousel pages change the address this way. Merged from the two reports.",
+   "proof": "Re-run: Clip on, page called history.replaceState; aria-pressed became false, then a drag answered 'Clip added to GettingStarted' and wrote 'Guide clip.png.tid'. The lost Quote button follows from setSelection(null) in the same handler and was measured by the finder (tech4/s2.mjs).",
+   "where": "src/wiki/plugins/tiddly-browser/pane.tsx (onPage 'ready'); page-script.ts (announce)",
+   "fix": "In announce(), call setMode('read') and re-enable the sheet before sending 'ready', then send the current selection.",
+   "group": "web-browser-pane-state",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-4-stuck-clip.png"
+  },
+  {
+   "title": "After a pinch zoom, Clip saves a different area than the box drawn",
+   "kind": "broken",
+   "severity": "medium",
+   "problem": "The box is sent in layout-viewport pixels, but the picture shows the zoomed visual viewport. cropPng ignores zoom and pan, so the saved clip is wrong without any message.",
+   "proof": "Settled in code: rectTo uses clientX/innerWidth and crop.ts scales by image width / viewWidth, with no visualViewport use. BrowserPlugin.kt sets builtInZoomControls=true, so Android pages can be pinched. The finder's Chromium mobile emulation saved D8-F8 for a box over C7-F8 (screenshot opened). Not tried on a device.",
+   "where": "src/wiki/plugins/tiddly-browser/page-script.ts (startClip); crop.ts",
+   "fix": "Before sending, convert the rect and viewWidth to the visual viewport using visualViewport offsetLeft, offsetTop, scale and width. Keep the unconverted rect for placeIn().",
+   "group": "web-browser-clip-zoom",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-4-pinch-clip.png"
+  },
+  {
+   "title": "A long host name shows only its start, so a look-alike sign-in page reads as the real site",
+   "kind": "security",
+   "severity": "medium",
+   "problem": "The address box is the only place that names the site. With a long host the real domain is cut off on the right until the box is focused.",
+   "proof": "Screenshot opened: the box shows 'https://www.mybank.example.com.secure-s' for a host ending in evil.test. pane.tsx has a plain Input and no other host display.",
+   "where": "src/wiki/plugins/tiddly-browser/pane.tsx (Web address input)",
+   "fix": "While the box is not focused, show the host with its end kept visible; show the full address on focus.",
+   "group": "web-browser-address",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/tech-4-long-host.png"
+  },
+  {
+   "title": "A half-typed address stays in the box while another page loads",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "With no page open, leaving the box keeps the typed text. Opening a reference then shows that page under the typed, unrelated address.",
+   "proof": "Re-run: typed 'my-bank.exampl', blurred, opened http://evil.test/a; the box still read 'my-bank.exampl'. Focus and blur then showed the real address.",
+   "where": "src/wiki/plugins/tiddly-browser/pane.tsx (effect on state.asked)",
+   "fix": "Add setTyped(null) to the effect on [state.asked].",
+   "group": "web-browser-pane-state",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/chaos-4-stale-address.png"
+  },
+  {
+   "title": "In a wide window 500 px high or less, the notes disappear and 'Note' shows a mostly empty column",
+   "kind": "design",
+   "severity": "low",
+   "problem": "The phone rule also matches any window of low height, so a wide short desktop window loses the two columns and the address bar in the Note view.",
+   "proof": "Re-run: at 1280x480 and 1440x500 main is display:none while the browser slot is 760 and 920 px wide. Screenshot of the Note view opened.",
+   "where": "src/wiki/template/tiddlers/$__plugins_tiddly-browser_styles.tid (phone media query)",
+   "fix": "Use '(max-width: 767px), (max-width: 1100px) and (max-height: 500px)'.",
+   "group": "web-browser-layout",
+   "effort": "S",
+   "needsDecision": false,
+   "screenshot": "shots/design-4-short-note.png"
+  },
+  {
+   "title": "There is no way to save a link to the page itself",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Link appears only after a text selection or a picked image or link, and a link from a selection points to that passage. Bookmarking the page being read is not possible from the pane.",
+   "proof": "pane.tsx renders the Link button only when (selection || asset); screenshot with the passage link added was opened.",
+   "where": "src/wiki/plugins/tiddly-browser/pane.tsx (footer)",
+   "fix": "With a page open and nothing selected or picked, show 'Link page', which calls addLink; add it to tiddly-browser.md.",
+   "group": "web-browser-link-page",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/ux-4-no-page-link.png"
+  },
+  {
+   "title": "Selecting a picture's reference does not show which picture it means",
+   "kind": "ux",
+   "severity": "low",
+   "problem": "Text references get an orange 'found' mark, but a picture reference only scrolls. All quoted pictures keep the same yellow frame, so with both on screen nothing visibly changes.",
+   "proof": "Settled in code: goTo calls scrollIntoView for an asset and highlights only when there is a text range. Screenshot with two identical frames opened.",
+   "where": "src/wiki/plugins/tiddly-browser/page-script.ts (goTo, showMarks)",
+   "fix": "Give the target of an asset reference an orange frame, kept until the next goTo and not erased by a marks update.",
+   "group": "web-browser-page-marks",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/design-4-asset-marks.png"
+  },
+  {
+   "title": "'Image or link' mode shows nothing on the page about what a click will take",
+   "kind": "design",
+   "severity": "low",
+   "problem": "The page looks and behaves like read mode until the click; only the grey status line differs, while Clip mode has a crosshair and a dim layer.",
+   "proof": "Settled in code: setMode('pick') only clears the layer, and no cursor or hover style is added. Screenshot opened.",
+   "where": "src/wiki/plugins/tiddly-browser/page-script.ts (setMode, styleMarks)",
+   "fix": "While in pick mode, add a crosshair cursor and a hover outline for img, video, audio and a[href]; drop them on read.",
+   "group": "web-browser-page-marks",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/design-4-pick-no-affordance.png"
+  },
+  {
+   "title": "A picture added with 'Add image' is missing from PDF and Word export",
+   "kind": "markdown",
+   "severity": "low",
+   "problem": "'Add image' writes a remote address, and export does not fetch it, so PDF shows only the description and Word can show nothing. Export reports success. The cause is app-wide for remote pictures; Clip is not affected and Markdown keeps the link.",
+   "proof": "The finder's export run (tech4/m1.mjs); screenshot of the PDF page opened, showing '[Blue crab]' where the picture was. docs.rs has no fetching of remote images. I did not re-run the export.",
+   "where": "src/wiki/plugins/tiddly-browser/note-markup.ts (imageMarkup); src-tauri/src/docs.rs; web/docs/reference/plugins/tiddly-browser.md",
+   "fix": "Say in the plugin docs that Word and PDF export leave out pictures added from a web address, and to use Clip to keep them.",
+   "alternative": "On 'Add image', save the picture as an image tiddler with a web-source field.",
+   "group": "web-browser-docs",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "shots/tech-4-export-drops-picture.png"
+  },
+  {
+   "title": "An Android release build cannot load http:// pages that the address box accepts",
+   "kind": "broken",
+   "severity": "low",
+   "problem": "Release builds set usesCleartextTraffic=false, which Android WebView obeys, while the pane, references and Share accept http. The user would get only the WebView's own error page. Debug builds hide this.",
+   "proof": "Settled in code: build.gradle.kts:31 (release false) and :50 (debug true), used in AndroidManifest.xml. Not run on a device. iOS and macOS App Transport Security may also block http, since Info.plist has no exception; that is unverified.",
+   "where": "src-tauri/gen/android/app/build.gradle.kts; BrowserPlugin.kt; tiddly-browser docs",
+   "fix": "Decide whether to allow cleartext in release or to refuse http on such devices with a clear message; check on a device first.",
+   "group": "web-browser-http",
+   "effort": "S",
+   "needsDecision": true,
+   "screenshot": "none"
+  }
+ ],
+ "dropped": [
+  {
+   "title": "Clip in a Markdown note exports as base64 text",
+   "why": "known.md's planned export work (item 7: binaries as linked files; item 3: image titles with spaces) covers it. It is real today: {{Page clip.png}} renders in the app, ![](<Page clip.png>) does not resolve, ![](page-clip.png) does. Whoever does item 7 should test a clip."
+  },
+  {
+   "title": "After one quote a wikitext note leaves the rich editor",
+   "why": "Not caused by the quote: any [ext[...]] link alone switches the note to source view (tested). That is editor storage behaviour, already in the planned work (keep ext links)."
+  },
+  {
+   "title": "First quote goes into GettingStarted",
+   "why": "Documented design: the list 'starts with a note about this page, or the first open note'."
+  },
+  {
+   "title": "Link on a picked link points to the current page",
+   "why": "Documented design: 'Link adds a link to its place on the page'."
+  },
+  {
+   "title": "After Quote the note does not scroll to it",
+   "why": "The status line names the note and the quote is highlighted on the page. Auto-scrolling is a preference; the double add is kept as its own item."
+  },
+  {
+   "title": "Closing the browser loses the page",
+   "why": "Asks for a new history feature; nothing promises that Close keeps the page."
+  },
+  {
+   "title": "Search words only give 'Enter a web address'",
+   "why": "The message is correct and search is not offered. The lasting status is covered in the status item."
+  },
+  {
+   "title": "Keyboard users cannot draw a clip or pick a link",
+   "why": "Clip is a drag by design and keyboard picking is a new feature. The Escape part is kept."
+  },
+  {
+   "title": "The page resizes when text is selected",
+   "why": "The top of the page does not move; the 35 px footer row is a layout preference."
+  },
+  {
+   "title": "Phone buttons are 37 px",
+   "why": "They follow the app-wide pointer-coarse size at a 13.5 px rem and are not specific to this plugin."
+  },
+  {
+   "title": "At 200% zoom little is left for the page",
+   "why": "Expected at a 640x400 viewport; no broken control."
+  },
+  {
+   "title": "Address field keeps focus after load",
+   "why": "Normal input behaviour. With a real native view focus may move anyway; not testable here."
+  },
+  {
+   "title": "The open pane polls its position 10 times a second",
+   "why": "No measured effect on the user."
+  },
+  {
+   "title": "Every saved change resends the quote list",
+   "why": "About 10 ms at 10,000 notes; no visible effect."
+  },
+  {
+   "title": "No way to clear the browser's cookies",
+   "why": "A new feature. Sites can be signed out of on the site, and the docs say cookies stay on the device."
+  },
+  {
+   "title": "Duplicates (forged clip x2, share injection x2, web pane x4, Escape x2, list label x2, invalid address x2)",
+   "why": "Merged into one item each."
+  },
+  {
+   "title": "With Markdown storage on, web browser notes are saved as .tid",
+   "why": "Confirmed, but the planned Markdown work in known.md already covers storage conversion of quotes and external links (items 9 and 11)."
+  },
+  {
+   "title": "Back and Forward look usable when there is nowhere to go (two reports)",
+   "why": "They are enabled as reported, but the view reports no history state, a press is harmless, and it is minor polish."
+  },
+  {
+   "title": "On a dark page, Clip mode does not look like anything changed",
+   "why": "Taste: the pressed Clip button, the hint and the crosshair show the mode."
+  },
+  {
+   "title": "Sharing a page while the preview is off loses it after a short message",
+   "why": "Intended: sharing needs the preview on, the docs say so and the toast says where to turn it on."
+  },
+  {
+   "title": "Pressing 'Web browser' again does nothing (part of the sidebar report)",
+   "why": "Clear design in openBrowser: without an address it leaves an open pane as it is. The missing active mark is kept."
+  },
+  {
+   "title": "While a slow page loads, my address vanishes (ux) and reduced motion shows no loading (design)",
+   "why": "Merged into the slow-load finding."
+  },
+  {
+   "title": "Second reports of the sidebar mark, Back/Forward, the disabled 'Open in your browser' and lost focus",
+   "why": "Duplicates, merged."
+  },
+  {
+   "title": "I picked the wrong link or picture and there is no way to cancel it",
+   "why": "Wrong: choose() calls setAsset(null), so pressing 'Image or link' or 'Clip' clears the picked item."
+  },
+  {
+   "title": "A quote added to the wrong note cannot be taken back from where I added it",
+   "why": "A new Undo feature. The house rule covers destructive and removing actions, not adding, and the causes of the wrong target are listed above."
+  },
+  {
+   "title": "A loading page cannot be stopped",
+   "why": "A new control rather than a defect: confirmed there is no Stop, but another address or closing the pane ends the load."
+  },
+  {
+   "title": "Reference click lost while a slow page is loading (part of the dead-address finding)",
+   "why": "The click scrolls the page still shown and the pending navigation then completes, as in a browser. Only the error or no-script case is kept."
+  },
+  {
+   "title": "Sharing the same page twice makes 'Tide pools 1' (as a separate defect)",
+   "why": "Merged into the finding that a shared note is not recognised on its own page."
+  },
+  {
+   "title": "A page that changes only its address turns Clip off but leaves the cover (tech report)",
+   "why": "Duplicate of the stuck Clip and 'Image or link' finding; merged."
+  },
+  {
+   "title": "A yellow passage does not say which note quoted it, and clicking does nothing",
+   "why": "A new feature, not a defect. The docs promise only the highlight, and the target list already puts the citing note first."
+  },
+  {
+   "title": "The preview of a selected Arabic or Hebrew passage shows its end",
+   "why": "known.md settles it: '[i18n] Right-to-left ... No dir=auto anywhere'."
+  },
+  {
+   "title": "Browser cookies are not kept apart on Mac and iPhone, and may be backed up on Android",
+   "why": "wry does use the default data store on Apple, but no harm was shown: web pages cannot reach app data across origins, and nothing was run. Android backup of WebView data is the platform default. At most a wording change in a code comment and in the docs."
+  }
+ ],
+ "notes": [
+  {
+   "good": "In the stub view these held: the address box takes focus on opening; example.com-style input gets https; the read, pick and clip hints are short and plain; selecting text shows Quote and Link next to the selected words; saved quotes and clips are highlighted on the page; 'New note' is named after the page and opens beside it; a reference whose text is gone says 'The page changed: the linked place is not on it any more.'; at 390 px the Page/Note switch is clear and targets are large; at 1024x768 the page sits above the note; the Settings card name and description match the sidebar, and turning it off removes the sidebar entry and pane and closes the view. The docs page matched what was seen for opening, quote/link/clip, the default note and the off-by-default setting.",
+   "unseen": "The native web view cannot run here: it was replaced by an iframe serving local pages with the real page script (its window.top check removed) and the real pane, shell and Rust core, in Chromium only. Not tested: WebKit/macOS, Windows, iOS, Android, real touch selection and drag, the on-screen keyboard, moving keyboard focus into the native page, native loading and unreachable-host error pages, downloads and mailto links (code only: embedded.rs refuses downloads and non-web navigation, with no message in the pane), sign-in pages, very large pages, Share to Tiddly and its dialog, resizing the handles by drag, dark theme, screen readers. The web case was simulated by setting has_browser=false, not by running the tiddly.app build. Scripts are in /tmp/qa-kit/out/browser/ux (view.mjs is the stub)."
+  },
+  {
+   "good": "Verified with the stubbed view. A real drag clip into a Markdown note saved, rendered and survived reload with its web-source field. Typing in the editor just before and after a quote lost no text. Renaming or deleting the chosen target note fell back to another offered note. Cmd/Ctrl+K hid the page view and Escape restored it. Calendar, Zettelkasten, Trash, Reminders, Graph, Inbox and Home displayed with the pane open with no page errors (looked at or measured, not exercised). On a 20,000-paragraph page the Quote button appeared in 0.8 s, with a worst block of 188 ms. A page that changes every 300 ms still got its highlight added and removed.",
+   "unseen": "The native web views (wry on macOS, Windows, Linux and iOS; the Android plugin) did not run, so these are untested: ipc from iframes, downloads being blocked, popups and OAuth sign-in (from the code, a popup replaces the page in the same view), redirects to file: or custom schemes, snapshots, view placement and zoom, and the real Tauri IPC with lone surrogates. Also not run: phone and tablet layouts, two windows, turning the preview off and on in Settings, quitting mid-save, Org notes, Markdown or PDF export of quotes and clips, and hands-on use of the other plugins (history, journal, outline, PDF, drawings editor, export) on browser-made notes. All runs used Chromium. The harness is in /tmp/qa-kit/out/browser/chaos-1."
+  },
+  {
+   "good": "Light and dark both use the tokens, and text stays readable in both. The layout holds at 390 and 320 px, and the Page/Note switch is clear. The address bar, icon buttons and lucide icons match the rest of the app, and every icon button has a label and a tooltip. The reload spinner stops under reduced motion (checked in code). There are no entrance animations to slow the work down. The hints and the 'linked place is not on it' message use plain words. No page errors in the runs; the only console error was a loopback CORS block on my local test image.",
+   "unseen": "The native web view (macOS WebKit, iOS, Android) was stubbed with a second Chromium page, so overlay timing, native focus, loading spinner timing and the view covering menus or dialogs were not seen. No real phone or tablet: keyboard, safe areas, and possible iOS zoom on the 13.5px address field are untested. The tiddly.app build was not built (the no-view flag was set by hand). The Share dialog, a reference click in a note, screen readers, the resize handle's hover and drag states, keyboard tab order, and highlight colours on dark or busy web pages were not reviewed."
+  },
+  {
+   "good": "Page text in quotes stayed plain text in wikitext and Markdown notes (brackets, braces, <b>, pipes, $:/ and *stars* all rendered literally). A quote and clip rendered correctly in a Markdown note inside Tiddly. 31 open and close cycles left DOM nodes (343), intervals (0) and window/document listeners (35) unchanged in the wiki frame. With the preview off there is no sidebar entry, no pane, no plugin shadows and no browser calls, even with a pane state tiddler present. With 10,000 notes the note searches cost about 10 ms per saved change and nothing while the pane is closed. On a 10,000-paragraph page one selection cost one long task of 70-90 ms. The pane state tiddler was not written to disk. The Rust side refuses non-web schemes and downloads (read in code, with unit tests for the schemes). The plugin adds about 420 KB to the 27 MB wiki page.",
+   "unseen": "The native web view (wry on macOS, Windows, Linux, iOS; Android WebView) did not run. A second Chromium page with the real page script and a stub of the Rust message cap stood in for it, and nothing was tested on WebKit or a phone. So these stay untested: navigation and new-window filtering, sign-in popups (new windows are denied and reopened in the same view, so popup OAuth probably fails), downloads (refused with no message, from the code), whether iframes inside a page can post to window.ipc and add clips as themselves, real snapshots and cropping, view placement over menus and dialogs, cookie storage, the real deep-link and Android share intent. No real tiddly.app web build was run. Word and PDF files were not opened; only the live preview and a hand-built Markdown render. Reported without a finding: with Markdown storage on, notes the browser creates stay .tid files, because the converter does not convert external links (the planned Markdown storage work covers this). Scripts are in /tmp/qa-kit/out/browser/tech1 (stub.mjs and a.mjs to k.mjs)."
+  },
+  {
+   "good": "Switching the preview on in Settings > Plugins works in one click: the card is marked Preview with a clear one-line description, and 'Web browser' appears in the sidebar. The share dialog asks before anything opens or is written, focuses Cancel, and 'Save as note' creates the note and shows it. The pane steps out of the way of Settings (browser_place null). A picture clip lands in the note with 'Clip added to ...'. The phone layout fits 390 px with large targets.",
+   "unseen": "The native web view (WebKit, WebView2, Android) did not run: a second Chromium page stood in for it with the real injected script. So native focus between page and app, loading-event timing, error pages, downloads, sign-in pages and the system browser hand-off are untested. tiddly.app and the Docusaurus web build were not run; the web case was simulated with has_browser=false. Real touch, screen readers, dark theme and tablet portrait were not covered in this round. Scripts are in /tmp/qa-kit/out/browser/ux2."
+  },
+  {
+   "good": "The address box keeps the start of a long URL (the site name) visible both focused and blurred (scrollLeft 0 with 726 px of text in 230 px). The Share dialog puts focus on Cancel, closes on Escape, stacks full-width 44 px buttons on a phone and has one filled button; a normal title and URL fit at 1280x800 and 640x400. The note column resize handle has a 2 px line in the brand colour on hover and focus, with aria-valuenow, min and max. The reload spinner stops under reduced motion. The pane adds no entrance animation, which suits a panel used often.",
+   "unseen": "The real native web view (WKWebView, WebView2, Android, iOS): covering the HTML, lag while the note handle is dragged, what Back does with no history, real loading events. All page behaviour came from the real injected script in a second Chromium page composited over the pane. Also not seen: real touch and safe areas, screen readers, WebKit, the Share dialog in dark theme and tiddly.app (the first design pass covered the web pane). Screenshots are in /tmp/qa-kit/out/browser/shots/design-2-*.png and scripts in /tmp/qa-kit/out/browser/design-2/."
+  },
+  {
+   "good": "Checked in Chromium with a stubbed native view, the real shell and the real Rust core. The page view stayed, with its current page and half-typed form text, across Graph, Home, Calendar, theme toggle and Settings; it was hidden while Settings was open and shown again after. Turning the preview off and reloading removed the pane and its sidebar button with no browser_* calls, and no state file was written to the wiki folder. Pressing Quote right after typing in the same Markdown note kept both the typed text and the quote. A quote into an outline note kept the bullets and showed below them. Plain quotes, including ones with '!' and '[1]', kept the Markdown rich editor. Large pages held up: at 20,000 paragraphs the Quote button appeared in about 0.5 s and a clip in 0.6 s (longest task about 340 ms), and a ticking 5,000-paragraph page with a marked quote cost about 280 ms of long tasks in 5 s.",
+   "unseen": "The native web view on any platform (placement, covering by small popups, real focus and drag, snapshots, downloads, which are refused silently by code, sign-in pop-ups, which load in the same view by code and so probably cannot report back to their opener, blob: and data: frames, which may_navigate blocks, mailto links, shared cookies between windows). macOS and phone layouts, two windows, switching wikis with the pane open, tiddly.app in web mode (known items only), PDF 'open beside' together with the browser (my click did not find the button), export of quotes and clips, history restore and trash/restore of a cited note while its page is open."
+  },
+  {
+   "good": "Measured with the real shell and Rust core, native view stubbed. 30 open/close cycles of the pane: 30 opens, 30 closes, 30 listen and 30 unlisten, no intervals left, no change in window or document listeners, same DOM node count, no calls while closed. Pane closed: no note scans. Pane open at 1,000 notes with 100 citing: 2 scans per change, about 1 ms per change in total, pane DOM 150 nodes (one option per citing note). Page text holding {{...}}, <<...>>, {{{ }}}, <$button>, <img>, [img[...]], CamelCase, $:/ titles, bare URLs and Markdown images renders as plain text in both Markdown and wikitext notes, apart from the \\\"\\\"\\\" case. In Markdown notes, quotes with {{ or <$ stay out of the rich editor, and editing the others in the rich editor did not turn escapes into live markup. A Markdown note with a quote exports to Markdown with a real quote and link, and Word and PDF export succeed. Quotes from citing notes are highlighted right after a fresh start.",
+   "unseen": "The native web view (WKWebView, WebView2, WebKitGTK, Android): downloads, popups, file: and javascript: navigation, sign-in pages, event order during navigation, snapshots, and zoom or overlap, all read from code only. 10,000 notes: the wiki did not load within the harness's 30 s, so scaling was measured only at 100 and 1,000. Start-up cost with the preview off was not timed; browser.js is about 420 KB in the built wiki with its own copy of React, as most plugins have. Org notes: from code only, escapeLine leaves {{{macro()}}} in quoted page text, which the org parser turns into a macro call; not run. Word and PDF export of a wikitext note with quotes, clip export from a wikitext note, tiddly.app itself and phones were not checked."
+  },
+  {
+   "good": "With the pane open at 1280 px, Home, Inbox, Journal, All, Calendar, Zettelkasten and Trash fit the 360 px notes column (checked by screenshot). Opening the browser from Graph works, with the pane beside the graph. The 'Resize notes' handle is in the tab order, widens with the arrow keys (360 to 380 px after five presses) and resets on double-click, as the docs say. Turning the preview off with a page open removes the pane and closes the page view. On desktop, 'Save as note' from a scrolled list of notes scrolls to the top and shows the new note. The share dialog starts with focus on Cancel.",
+   "unseen": "The native web view does not run here (a second Chromium page stood in), and deep links were stubbed events. Not tried: macOS, Windows, iOS or Android, real touch, screen readers, keyboard focus moving into and out of the page, the Android back button, and tiddly.app. Read in code only, so not reported as findings: downloads are refused with no message (browser/embedded.rs, `with_download_started_handler(|_, _| false)`; Android sets no download listener); mailto: and other non-web links are blocked silently; sign-in pop-ups load in the same view with no opener, so some sign-ins may fail. Editor pop-ups over the native view (slash menu, tag picker) were not measured: the new quote note opened as a plain wikitext box. Test scripts are in /tmp/qa-kit/out/browser/ux3."
+  },
+  {
+   "good": "Quoting into an outline note keeps the outline and adds the quote below it. With the source view open, text typed before and after a Quote survived together with the quote. In a Markdown note, Mod+Z and Mod+Y after a quote lost neither the typed text nor the quote. Renaming a note in the title field and pressing Quote with a normal click (150 ms and 600 ms) put the quote in the renamed note. With 3000 extra notes, a note change took 32-39 ms with the pane open and 33-34 ms with it closed (frame-bound). The editor's bubble, slash and link popups did not reach over the page area in a 360 px note column.",
+   "unseen": "The native web view on any platform (macOS WebKit, Windows, Linux GTK, iOS, Android): real load errors, downloads, new-window links, snapshots, stacking over HTML. All page behaviour used a second Chromium page as a stub. I did not test two app windows, a phone layout, tiddly.app, switching the preview off and on, history restore, trash and restore of a cited note, or export. Reloading within a moment of Clip or Quote left the note change unsaved after the browser's leave warning; I treated this as general save timing, not a browser-plugin finding, and did not check how quitting the desktop app behaves."
+  },
+  {
+   "good": "In Chromium, one click in the address box selects the whole address. The header, footer and selection bar stay readable in the dark theme and at 360 px wide: nothing wraps or overflows, and a long selection is cut with an ellipsis while Quote and Link stay whole. The highlight of a quoted passage is clear on the page. Hovering sidebar entries did not hide the page.",
+   "unseen": "The real native web view (WebKit, Android, iOS) was stubbed with a second Chromium page, so how hiding, placing and resizing look there is untested. Dragging the resize handle over a real native view, real touch, screen readers, toasts over the page, the collapsed sidebar (the shortcut I tried did not collapse it), the Settings > Plugins card and the website's plugin page were not checked."
+  },
+  {
+   "good": "Measured with the stubbed native view, real shell and real Rust core:\n- 30 open/close cycles of the pane left no intervals, the same DOM node count (343 before and after), no listener added per cycle, and 30 browser_open matched by 30 browser_close.\n- With the pane closed the plugin ran no interval.\n- Page titles '../../../outside the wiki', 'CON' and a 95-character CJK title were saved as safe file names inside tiddlers/ and survived a reload.\n- In wikitext and Markdown notes, quoted text with URLs, an email address, a time, a CamelCase word, '--' and '*' stayed text on screen and in Markdown export, and the reference links kept their href.\n- The share listener takes messages only through onShellMessage.\n- The page view has no Tauri bridge; downloads are refused and non-web schemes are blocked (read in code).",
+   "unseen": "The native web view on macOS, Windows, Linux, iOS and Android was not run.\n\nRead in code only, not reported as findings, and worth a check on real devices:\n- wry 0.54.4's WKWebView UI delegate grants every page's camera and microphone request without asking (wkwebview/class/wry_web_view_ui_delegate.rs, request_media_capture_permission). I found no usage description in the macOS or iOS config by grep, so the OS may block it anyway.\n- The pane accepts http addresses, while the Android manifest takes usesCleartextTraffic from a build variable and iOS has its own transport rules, so http pages may fail to open on phones.\n- A refused download gives the user no message.\n\nAlso not reached:\n- Word and PDF export of web notes. Only Markdown export was run.\n- Markdown storage on disk.\n- A real preview-off boot timing. The plugin file is 420 KB of the 27 MB wiki.\n- The effect of clip size on wiki growth."
+  },
+  {
+   "good": "With the keyboard, opening Web browser from the sidebar puts focus in the address box, and Tab then goes Close, Quote, Link, Image or link, Clip, Add to note, Resize notes. The notes edge moves with the arrow keys and resets on double-click, as the docs say. Turning the preview on in Settings shows the sidebar item at once. Home, Calendar and All stay usable in the narrow notes column at 1280 px. The page showed at 360x740, 390x844, 667x375, 768x1024, 900x700, 1024x768 and 1280x800 (subject to the covered tab in the first finding). Clicking once into an unfocused address box selects the whole address, so typing replaces it.",
+   "unseen": "Not reached: the real native web view (stubbed by a second Chromium page running the real injected script), macOS/WebKit, real phones, touch and safe areas, screen readers, selecting page text by keyboard, the tiddly.app web build, the Share flow and dark theme this round. The landscape result comes from real DOM geometry but should be confirmed on a device. One slip against the test rule: in one script I typed example.org in the address box and pressed Enter, and my stub page loaded that public page once over the network (no data of ours was sent beyond the request). I then blocked every non-127.0.0.1 request in the stub for all later runs. Scripts are in /tmp/qa-kit/out/browser/ux4; nothing in chaos-all sources or the repository was edited."
+  },
+  {
+   "good": "Keyboard focus is visible on the Resize notes handle (opacity 1 on Tab from the note list) and on the Page/Note switch. The clip layer sets touch-action:none and a crosshair, so a touch drag should draw rather than scroll (read in code, not tried on touch). Following a picture reference on the open page sends goto without reloading. Tag rows and the wiki menu did not leave a menu hidden under the page in the cases tried (the wiki menu hides the view, which is already known).",
+   "unseen": "The native web view (WebKit, WebView2, Android, iOS) was not run; the page was a second Chromium page with the real injected script, laid over the pane. Not tried: dragging the notes or sidebar edge across a native view, how the view follows window resizing (it polls every 100 ms), app zoom, real touch devices, the on-screen keyboard changing the layout height, dark theme (covered by earlier rounds), and tiddly.app (not contacted). In the unbroken-hash check the quoted line was cut off inside the note card; this looked like general note styling rather than the browser, and I did not confirm it, so it is not listed."
+  },
+  {
+   "good": "Page text with $ = ! _ & \\ : stayed literal in wikitext and Markdown notes, and read correctly in the Markdown, Word and PDF exports of the quote. Export made no request for remote pictures. A wikitext note's clip is embedded in its exports. The Rust side drops non-web addresses, refuses downloads, caps page messages at 256 KiB and gives pages no Tauri bridge; on Android only main-frame messages are passed on. Page script alone in Chromium: a marks message with 100 quotes took 13 ms on a 2,000-paragraph page and 68 ms on a 10,000-paragraph one (1,000 quotes: 81 and 588 ms, with one whole-page text copy per quote); a clip measured one box per line, 33 ms at 2,000 lines and 84 ms at 10,000. With the preview off the cost seen is the plugin's text in the wiki file (400 KB of 27 MB, mostly its own copy of React, as many plugins here carry).",
+   "unseen": "The native web view on every platform (all runs used a stub: a second Chromium page with the real page script), so WebKit, WebView2, Android, popups, sign-in flows, real downloads and the Android snapshot are untested; the two device findings come from code. Also read but not reported as findings: wry 0.54.4 on Apple grants every camera or microphone request from a page without asking (wry_web_view_ui_delegate.rs:127-137); the app declares no usage descriptions, so the real effect needs a Mac or iPhone check before release. On Linux, a third-party frame's message may be given the main page's address. The dropped item 'Clip in a Markdown note exports as base64 text' still reproduced here (about 26,000 characters of base64 in the .md, .docx and .pdf, because the {{clip}} line is rendered as text), so please check why it was dropped. I did not repeat the 30x open/close leak run or the 10,000-note scan, and did not test tiddly.app."
+  },
+  {
+   "good": "These held in the runs I did. The pane and its page stayed open, with no reopen, across Journal, All, Zettelkasten, Inbox, Trash, Home, the details panel toggle and following a link. The command palette and Settings hid the native view and it came back on close; the wiki menu also hid it. Turning the preview off closed the view. Quote references with query strings, underscores, stars, braces and backticks survived typing in a Markdown note in the rich editor, and highlights kept the same ref. Ctrl+Z and redo in that editor did not remove a quote added from the page. Two clips into one note saved two images that survived a reload. Events are listened to per window (listenInWindow). On Android, messages are taken from the main frame only.",
+   "unseen": "The native view (wry on desktop and iOS, the Android WebView) cannot run here. It was replaced by a second Chromium page running the app's own page script against a local stub. So these stay untested: real bounds and overlay behaviour, real snapshots, real pinch zoom, sign-in popups (window.open is denied and the URL loads in the same view), downloads (denied in embedded.rs with no message to the user, from code only), load failures, and two real windows. Share deep links were not fired. Narrow and phone layouts were not exercised this round, because my script could not reach the sidebar at 1000 px. PDF annotation, reminders, drawings and docs export were not run against browser notes this round."
+  }
+ ],
+ "fixes": [
+  {
+   "branch": "claude/browser-browser-note-links",
+   "status": "UNFINISHED: WIP commit, tests and checks not verified, not reviewed, based on 120b0369",
+   "titles": []
+  },
+  {
+   "branch": "claude/browser-browser-note-writes",
+   "status": "UNFINISHED: WIP commit, tests and checks not verified, not reviewed, based on 120b0369",
+   "titles": []
+  }
+ ],
+ "left": [
+  "external-links",
+  "web-browser-layout",
+  "browser-untrusted-input",
+  "browser-places",
+  "browser-titles",
+  "quote-markup",
+  "pane-state",
+  "address-bar",
+  "browser-target-note",
+  "browser-org-notes",
+  "web-browser-reserved-titles",
+  "web-browser-pane-state",
+  "web-browser-clip-zoom",
+  "browser-escaping",
+  "browser-pane-states",
+  "browser-pane-controls",
+  "clip",
+  "footer-feedback",
+  "page-script",
+  "note-targets",
+  "share-dialog",
+  "browser-picture-markup",
+  "browser-pane-state",
+  "browser-widget-host",
+  "browser-note-scan"
+ ]
+}
