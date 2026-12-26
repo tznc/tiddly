@@ -88,7 +88,10 @@ describe("kit.widget", () => {
     );
     const widget = new Widget();
     Object.assign(widget, {
-      wiki: { filterTiddlers: () => Object.keys(files), getTiddler: (title: string) => ({ fields: files[title] }) },
+      wiki: {
+        filterTiddlers: () => Object.keys(files),
+        getTiddler: (title: string) => ({ fields: files[title] }),
+      },
     });
     act(() => widget.render(document.body, null));
     expect(assets).toEqual({
@@ -96,6 +99,30 @@ describe("kit.widget", () => {
       "icon.svg": "data:image/svg+xml,%3Csvg%20fill%3D%22%23f00%22%2F%3E",
       "books.json": '["Dune"]',
     });
+  });
+
+  it.each(["Dialog", "Popover"] as const)("puts a parent of the %s panel in the stylesheets' scope", (name) => {
+    const [Root, Content] = name === "Dialog" ? [kit.Dialog, kit.DialogContent] : [kit.Popover, kit.PopoverContent];
+    const Widget = kit.widget(
+      Base as never,
+      () => (
+        <Root open>
+          <Content aria-describedby={undefined}>
+            {name === "Dialog" && <kit.DialogTitle>Dune</kit.DialogTitle>}
+            <p>Inside</p>
+          </Content>
+        </Root>
+      ),
+      "$:/a/",
+    );
+    const widget = new Widget();
+    Object.assign(widget, { wiki: { filterTiddlers: () => [] } });
+    act(() => widget.render(document.body, null));
+    expect(document.querySelector('[role="dialog"]')?.parentElement?.closest("[data-plugin-assets]")).toHaveProperty(
+      "dataset.pluginAssets",
+      "$:/a/",
+    );
+    act(() => widget.onDestroy?.());
   });
 
   it("leaves a line of text in an export, which has no browser", async () => {

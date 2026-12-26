@@ -1,5 +1,6 @@
 import { Component, type ComponentType, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { PluginAssets } from "./portals";
 import { explainError } from "./react-errors";
 import type { TwWidget, TwWidgetClass } from "../lib/tw-widget";
 
@@ -98,7 +99,9 @@ export const widget = (Base: TwWidgetClass, View: ComponentType<PluginProps>, as
     paint() {
       this.root?.render(
         <ErrorBoundary>
-          <View wiki={this.api} attributes={{ ...this.host.attributes }} assets={this.assets} />
+          <PluginAssets.Provider value={assetPrefix}>
+            <View wiki={this.api} attributes={{ ...this.host.attributes }} assets={this.assets} />
+          </PluginAssets.Provider>
         </ErrorBoundary>,
       );
     }
