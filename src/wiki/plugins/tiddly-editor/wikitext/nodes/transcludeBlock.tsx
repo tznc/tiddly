@@ -5,6 +5,7 @@ import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tip
 import { PreviewHost, WikitextPreview } from "../WikitextPreview";
 import { fieldKeys, focusBlock, useBlockFocus } from "../useBlockFocus";
 import { cardSummary, showsAsCard, TransclusionCard } from "./transclusionCard";
+import { BlockPreview } from "./blockPreview";
 
 declare const $tw: {
   wiki: {
@@ -57,7 +58,12 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
         onClick={() => focusBlock(editor, getPos)}
         className="min-h-6 cursor-text rounded-[8px] outline-none [&:hover]:bg-foreground/2"
       >
-        <WikitextPreview text={transclusionSource(title, template)} title={host?.getVariable("storyTiddler")} />
+        <BlockPreview
+          editor={editor}
+          getPos={getPos}
+          text={transclusionSource(title, template)}
+          title={host?.getVariable("storyTiddler")}
+        />
       </NodeViewWrapper>
     );
   }

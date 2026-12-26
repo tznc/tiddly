@@ -87,6 +87,12 @@ export function useBlockFocus(editor: TiptapEditor, getPos: () => number | undef
     focusField(editor, pos);
   }, [focused, editor, getPos]);
 
+  const atom = node.isAtom;
+  useEffect(() => {
+    // The content of a block such as a widget is drawn only now, so the caret can go into it.
+    if (focused && !atom && editor.isFocused) editor.view.focus();
+  }, [focused, atom, editor]);
+
   return focused;
 }
 
