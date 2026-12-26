@@ -366,3 +366,122 @@ fn importing_an_org_file_refuses_what_would_not_load_as_a_note() {
         assert!(!dir.join(name).exists(), "{name}");
     }
 }
+
+#[test]
+fn the_window_s_creator_and_modifier_stay_out_of_the_file() {
+    let temp = tempdir().unwrap();
+    let body = "#+TITLE: Minutes\n";
+    let (mut store, dir) = wiki(&temp, &[("Minutes.org", body)]);
+    let text = format!("{body}x\n");
+    let fields = store.get_tiddler("Minutes").unwrap();
+    let saved = store
+        .save_tiddler(
+            "Minutes",
+            with(
+                fields,
+                &[("text", &text), ("creator", "local"), ("modifier", "local")],
+            ),
+        )
+        .unwrap();
+    assert_eq!(read(&dir.join("Minutes.org")), text);
+    assert!(saved.fields.is_none(), "the window keeps what it sent");
+}
+
+#[test]
+fn removing_the_last_tag_of_a_denote_note_keeps_it_removed() {
+    let temp = tempdir().unwrap();
+    let name = "20230101T090000--weekly-review__work_home.org";
+    for (text, expected) in [
+        ("Body.\n", "#+FILETAGS:\nBody.\n"),
+        ("#+filetags: :work:\nBody.\n", "#+filetags: \nBody.\n"),
+    ] {
+        let (mut store, dir) = wiki(&temp, &[(name, text)]);
+        let mut fields = store.get_tiddler("weekly review").unwrap();
+        fields.remove("tags");
+        store.save_tiddler("weekly review", fields).unwrap();
+        assert_eq!(read(&dir.join(name)), expected);
+        store.reload_from_disk().unwrap();
+        assert_eq!(field(&store, "weekly review", "tags"), None);
+    }
+}
+
+#[test]
+fn a_byte_order_mark_stays_first_and_hides_nothing() {
+    let temp = tempdir().unwrap();
+    let text = "\u{feff}:PROPERTIES:\n:ID: abc\n:END:\n#+TITLE: Windows plan\n";
+    let title_only = "\u{feff}#+TITLE: Titled";
+    let (mut store, dir) = wiki(
+        &temp,
+        &[
+            ("bom.org", text),
+            ("title.org", title_only),
+            ("plain.org", "\u{feff}Body.\n"),
+        ],
+    );
+    let fields = store.get_tiddler("Windows plan").unwrap();
+    assert_eq!(fields["id"], "abc");
+    store
+        .save_tiddler("Windows plan", with(fields, &[("category", "x")]))
+        .unwrap();
+    assert_eq!(
+        read(&dir.join("bom.org")),
+        text.replace(":END:", ":CATEGORY: x\n:END:")
+    );
+
+    // New drawers and keywords go after the mark.
+    let fields = store.get_tiddler("plain").unwrap();
+    store
+        .save_tiddler("plain", with(fields, &[("tags", "a"), ("category", "x")]))
+        .unwrap();
+    assert_eq!(
+        read(&dir.join("plain.org")),
+        "\u{feff}:PROPERTIES:\n:CATEGORY: x\n:END:\n#+FILETAGS: :a:\nBody.\n"
+    );
+
+    // Removing the only line leaves the mark whole.
+    let doc = super::super::parse(title_only);
+    let edit = super::super::set_keyword(title_only, &doc, "TITLE", None).unwrap();
+    assert_eq!(edit.apply(title_only), "\u{feff}");
+}
+
+#[test]
+fn a_field_name_with_a_space_survives_a_reload() {
+    let temp = tempdir().unwrap();
+    let (mut store, dir) = wiki(&temp, &[("Task.org", "Body.\n")]);
+    let fields = store.get_tiddler("Task").unwrap();
+    store
+        .save_tiddler("Task", with(fields, &[("due date", "friday")]))
+        .unwrap();
+    assert_eq!(
+        read(&dir.join("Task.org")),
+        ":PROPERTIES:\n:DUE%20DATE: friday\n:END:\nBody.\n"
+    );
+    store.reload_from_disk().unwrap();
+    assert_eq!(field(&store, "Task", "due date").as_deref(), Some("friday"));
+
+    let mut fields = store.get_tiddler("Task").unwrap();
+    fields.remove("due date");
+    store.save_tiddler("Task", fields).unwrap();
+    assert_eq!(read(&dir.join("Task.org")), ":PROPERTIES:\n:END:\nBody.\n");
+}
+
+#[test]
+fn settings_inside_a_block_are_only_text() {
+    let temp = tempdir().unwrap();
+    let text = "#+BEGIN_EXAMPLE\n#+TITLE: Put your title here\n#+FILETAGS: :yourtag:\n\
+                #+TODO: WAIT | GONE\n#+END_EXAMPLE\n";
+    let (mut store, dir) = wiki(&temp, &[("Howto.org", text)]);
+    let fields = store.get_tiddler("Howto").unwrap();
+    assert_eq!(fields.get("tags"), None);
+    assert_eq!(super::super::parse(text).todo, Default::default());
+    store
+        .save_tiddler("Howto", with(fields, &[("tags", "work")]))
+        .unwrap();
+    assert_eq!(
+        read(&dir.join("Howto.org")),
+        format!("#+FILETAGS: :work:\n{text}")
+    );
+    // A block that never ends is plain text, as in Org.
+    let open = super::super::parse("#+BEGIN_EXAMPLE\n#+TITLE: Real\n* H\n#+END_EXAMPLE\n");
+    assert_eq!(open.keyword("title").unwrap().value, "Real");
+}

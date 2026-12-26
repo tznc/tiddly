@@ -111,7 +111,7 @@ export function CitationSettingsDialog({
           <DialogTitle>Citations</DialogTitle>
           <DialogDescription>Where your sources come from and how citations look in this wiki.</DialogDescription>
         </DialogHeader>
-        <div className="space-y-5 pt-1">
+        <div className="space-y-5">
           <section className="space-y-2">
             <h3 className="text-sm font-medium">Zotero</h3>
             <SettingRow

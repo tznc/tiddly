@@ -61,6 +61,32 @@ beforeEach(async () => {
 afterEach(() => cleanup());
 
 describe("BoardView", () => {
+  it.each([
+    ["a missing note", undefined, "There is no note called “Plan”."],
+    ["a drawing", { type: "application/vnd.excalidraw+json", text: "{}" }, "This note is not a board."],
+    ["a picture", { type: "image/png", text: "iVBORw0KGgo=" }, "This note is not a board."],
+  ])("offers no controls for %s, and follows it", async (_name, fields, message) => {
+    if (fields) tw.wiki.addTiddler({ title: "Plan", ...fields });
+    const source = tw.wiki.getTiddler("Plan");
+    render(<BoardView Tiddler={tw.Tiddler} navigate={navigate} renderText={() => {}} title="Plan" wiki={tw.wiki} />);
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(tw.wiki.getTiddler("Plan")).toBe(source);
+    await add({ title: "Plan", text: "" });
+    expect(await screen.findByRole("button", { name: "Add column" })).toBeTruthy();
+    await act(async () => tw.wiki.deleteTiddler("Plan"));
+    expect(await screen.findByText("There is no note called “Plan”.")).toBeTruthy();
+  });
+
+  it.each(["text/vnd.tiddlywiki", "text/x-markdown"])("adds a column to an empty %s note", async (type) => {
+    tw.wiki.addTiddler({ title: "Plan", type, text: "" });
+    render(<BoardView Tiddler={tw.Tiddler} navigate={navigate} renderText={() => {}} title="Plan" wiki={tw.wiki} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Add column" }));
+    await user.type(screen.getByRole("textbox", { name: "Column name" }), "Todo{Enter}");
+    expect(await screen.findByRole("region", { name: "Todo" })).toBeTruthy();
+  });
+
   it("shows the board's columns, opens a card's note and marks a missing one", async () => {
     const user = await open(`Read me first.\n\n${START}`);
     expect(screen.getByText("Read me first.")).toBeTruthy();
