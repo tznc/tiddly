@@ -43,7 +43,7 @@ export function runFor(prompt: string): Run {
     return {
       reads: ["Journal 9 December", "Journal 10 December", "Journal 11 December"],
       writes: [WEEK_50],
-      reply: "I wrote **Week 50**. It links the three journal entries and lists three follow-ups.",
+      reply: "I wrote Week 50. It links the three journal entries and lists three follow-ups.",
     };
   if (prompt.includes("Reading list"))
     return {
