@@ -8,8 +8,9 @@ type: text/css
 .home-grid-header h1:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; border-radius: 4px; }
 /* Undo, Add tile and Done stay in view while tiles are edited. The margins keep the tiles in place, and the sides hide their outlines. */
 .home-grid-page:has([data-editing]) .home-grid-header { position: sticky; top: 0; z-index: 10; margin: -8px -6px 8px; padding: 8px 6px; background: var(--card); }
+.home-grid-page:has([data-editing]) .home-grid-header h1 { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Keyboard focus scrolls a tile's control clear of that header. */
-[data-editing] .home-widget-card button { scroll-margin-top: 112px; }
+[data-editing] .home-widget-card :is(button, select) { scroll-margin-top: 112px; }
 .home-grid-body { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 16px; align-items: start; }
 .home-widget-card[data-size="full"] { grid-column: 1 / -1; }
 @container (min-width: 576px) {
