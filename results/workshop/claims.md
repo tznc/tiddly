@@ -15,9 +15,9 @@ Ids: `C<n>` is entry n of `real`, `U<n>` entry n of `unconfirmed` (reproduced fi
 | claude/workshop-turn-on-check (#946) | C1 | tiddly-ui/widget.tsx |
 | claude/workshop-hidden-code (#947) | C6 | none |
 | claude/workshop-large-files (#948) | C10 | none |
-| claude/workshop-markdown-plugin-tag | C49 | tiddly-editor: a new file and a line or two. If a held file must change: stacked on claude/fix-markdown-editor-lost-text |
+| claude/workshop-markdown-plugin-tag (#990) | C49 | tiddly-editor: a new file and a line or two. If a held file must change: stacked on claude/fix-markdown-editor-lost-text |
 | claude/workshop-user-plugin-page (#949) | C8 | tiddly-shell.tsx and the note heading, a few lines |
 | claude/workshop-layout (#950) | C11 | none |
 | claude/workshop-editor-keys (#978) | C36 U13 | none |
-| claude/workshop-sample-notes | U11 U1 | none |
-| claude/workshop-plugin-dialog-styles | U10 | tiddly-ui only, not components/ui |
+| claude/workshop-sample-notes (#991) | U11 U1 | none |
+| claude/workshop-plugin-dialog-styles (#992) | U10 | tiddly-ui only, not components/ui |
