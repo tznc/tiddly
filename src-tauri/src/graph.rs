@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashSet};
+use std::ops::Range;
 use std::sync::LazyLock;
 
 use regex_lite::Regex;
@@ -513,7 +514,10 @@ fn parse_tag_list(value: Option<&String>) -> Vec<String> {
 
 fn extract_bracket_links(text: &str) -> HashSet<String> {
     let mut links = HashSet::new();
-    let mut rest = text;
+    // Link addresses come out first, so nothing in them is read again as a link or a tag.
+    let text = cut_targets(text, "<$link", widget_target, &mut links);
+    let text = cut_targets(&text, "](", markdown_target, &mut links);
+    let mut rest = text.as_str();
     while let Some(start) = rest.find("[[") {
         let after = &rest[start + 2..];
         let Some(end) = after.find("]]") else {
@@ -535,8 +539,203 @@ fn extract_bracket_links(text: &str) -> HashSet<String> {
         }
         rest = &after[end + 2..];
     }
-    links.extend(extract_hashtag_links(text));
+    links.extend(extract_hashtag_links(&text));
     links
+}
+
+/// How far a reader got, and the target it found with the bytes that spell it.
+type Target = (usize, Option<(Range<usize>, String)>);
+
+/// Adds the target that `read` finds after each `marker` to `links`, and returns
+/// the text without the targets. The search goes on where `read` stopped.
+fn cut_targets(
+    text: &str,
+    marker: &str,
+    read: fn(&str) -> Target,
+    links: &mut HashSet<String>,
+) -> String {
+    let mut kept = String::with_capacity(text.len());
+    let (mut copied, mut from) = (0, 0);
+    while let Some(found) = text[from..].find(marker) {
+        let at = from + found;
+        let after = at + marker.len();
+        // `\](` is Markdown for the characters themselves.
+        let slashes = text[..at].bytes().rev().take_while(|&b| b == b'\\').count();
+        if marker.starts_with(']') && slashes % 2 == 1 {
+            from = after;
+            continue;
+        }
+        let (read_to, target) = read(&text[after..]);
+        from = after + read_to;
+        if let Some((span, title)) = target {
+            kept.push_str(&text[copied..after + span.start]);
+            kept.push(' ');
+            copied = after + span.end;
+            if !title.is_empty() {
+                links.insert(title);
+            }
+        }
+    }
+    kept.push_str(&text[copied..]);
+    kept
+}
+
+/// The literal `to` attribute of a `<$link` widget, read from just after the name.
+fn widget_target(text: &str) -> Target {
+    let ends_name = |c: char| c.is_whitespace() || "=/<>\"'".contains(c);
+    let mut at = 0;
+    loop {
+        let rest = text[at..].trim_start();
+        // An attribute needs a space before it.
+        if rest.len() == text.len() - at {
+            return (at, None);
+        }
+        at = text.len() - rest.len();
+        let name = &rest[..rest.find(ends_name).unwrap_or(rest.len())];
+        if name.is_empty() {
+            return (at, None);
+        }
+        at += name.len();
+        let Some(value) = text[at..].trim_start().strip_prefix('=') else {
+            continue;
+        };
+        let value = value.trim_start();
+        at = text.len() - value.len();
+        // `<<macro>>` and `{{reference}}` values are not titles. They are skipped,
+        // and end no later than the next tag.
+        if let Some(close) = [('<', '>'), ('{', '}')]
+            .iter()
+            .find_map(|&(open, close)| value.starts_with([open, open]).then_some(close))
+        {
+            let Some(end) = value[2..].find([close, '<']) else {
+                return (text.len(), None);
+            };
+            let tail = &value[2 + end..];
+            at = text.len() - tail.trim_start_matches(close).len();
+            continue;
+        }
+        let quote = ["\"\"\"", "\"", "'"]
+            .into_iter()
+            .find(|quote| value.starts_with(quote))
+            .unwrap_or("");
+        let body = &value[quote.len()..];
+        let end = if quote.is_empty() {
+            let end = body.find(|c: char| c.is_whitespace() || c == '<' || c == '>');
+            let end = end.unwrap_or(body.len());
+            end - usize::from(body[..end].ends_with('/'))
+        } else {
+            let Some(end) = body.find(quote) else {
+                return (at, None);
+            };
+            end
+        };
+        let start = at + quote.len();
+        at = start + end + quote.len();
+        if name == "to" {
+            return (at, Some((start..start + end, body[..end].to_string())));
+        }
+    }
+}
+
+/// The `#Title` address of a Markdown link, read from just after `](`. Other
+/// addresses name no note, and are only cut out.
+fn markdown_target(text: &str) -> Target {
+    let angled = text.starts_with('<');
+    let mut depth = 0usize;
+    let mut escaped = false;
+    let mut end = None;
+    let mut stop = text.len();
+    for (at, c) in text.char_indices().skip(usize::from(angled)) {
+        if c == '\n' || (!angled && c.is_whitespace()) {
+            stop = at;
+            break;
+        }
+        if std::mem::take(&mut escaped) {
+            continue;
+        }
+        match c {
+            '\\' => escaped = true,
+            '>' if angled => {
+                end = Some(at + 1);
+                break;
+            }
+            '<' if angled => {
+                stop = at;
+                break;
+            }
+            '(' if !angled => depth += 1,
+            ')' if !angled && depth == 0 => {
+                end = Some(at);
+                break;
+            }
+            ')' if !angled => depth -= 1,
+            _ => {}
+        }
+    }
+    // A bare address may end at a space, before a tooltip.
+    let Some(end) = end.or((!angled && depth == 0 && stop < text.len()).then_some(stop)) else {
+        return (stop, None);
+    };
+    let tail = text[end..].trim_start_matches([' ', '\t']);
+    let mut read_to = text.len() - tail.len();
+    if !tail.starts_with(')') {
+        let Some(quote) = tail.chars().next().filter(|&c| c == '"' || c == '\'') else {
+            return (read_to, None);
+        };
+        let mut escaped = false;
+        let close = tail.char_indices().skip(1).find(|&(_, c)| {
+            let skipped = escaped;
+            escaped = !skipped && c == '\\';
+            c == '\n' || (!skipped && c == quote)
+        });
+        let Some((close, _)) = close else {
+            return (text.len(), None);
+        };
+        read_to += close;
+        if !tail[close + 1..].trim_start().starts_with(')') {
+            return (read_to, None);
+        }
+    }
+    let address = if angled {
+        &text[1..end - 1]
+    } else {
+        &text[..end]
+    };
+    let title = address.strip_prefix('#').map(|title| {
+        let title = unescape_markdown(title);
+        percent_decode(&title).unwrap_or(title)
+    });
+    (read_to, Some((0..end, title.unwrap_or_default())))
+}
+
+/// Drops the backslash before ASCII punctuation.
+fn unescape_markdown(text: &str) -> String {
+    let mut plain = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\\' || !chars.peek().is_some_and(char::is_ascii_punctuation) {
+            plain.push(c);
+        } else {
+            plain.extend(chars.next());
+        }
+    }
+    plain
+}
+
+/// `%20` and the like, as TiddlyWiki reads them. `None` when one is not valid,
+/// and then the address is the title as written.
+fn percent_decode(text: &str) -> Option<String> {
+    let mut parts = text.split('%');
+    let mut bytes = parts.next()?.as_bytes().to_vec();
+    for part in parts {
+        let hex = part.get(..2)?;
+        if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        bytes.push(u8::from_str_radix(hex, 16).ok()?);
+        bytes.extend_from_slice(&part.as_bytes()[2..]);
+    }
+    String::from_utf8(bytes).ok()
 }
 
 /// Logseq/Obsidian inline tags (`#tag`, `#[[multi word tag]]`) resolve as
@@ -548,6 +747,8 @@ fn extract_hashtag_links(text: &str) -> HashSet<String> {
     let mut links = HashSet::new();
     let chars: Vec<char> = text.chars().collect();
     let mut i = 0;
+    // Where the last `]]` starts, so that an unclosed `#[[` does not scan to the end.
+    let last_close = chars.windows(2).rposition(|window| window == [']', ']']);
     while i < chars.len() {
         if chars[i] != '#' {
             i += 1;
@@ -559,7 +760,7 @@ fn extract_hashtag_links(text: &str) -> HashSet<String> {
             i += 1;
             continue;
         }
-        if chars.get(i + 1..i + 3) == Some(&['[', '[']) {
+        if chars.get(i + 1..i + 3) == Some(&['[', '[']) && last_close >= Some(i + 3) {
             if let Some(end_offset) = chars[i + 3..]
                 .windows(2)
                 .position(|window| window == [']', ']'])
@@ -785,6 +986,100 @@ mod tests {
         let net = network(&conn, "wiki-a").unwrap();
         assert_eq!(net.stats.node_count, 2);
         assert_eq!(net.stats.edge_count, 2);
+    }
+
+    fn titles(list: &[&str]) -> HashSet<String> {
+        list.iter().map(|title| title.to_string()).collect()
+    }
+
+    #[test]
+    fn markdown_links_point_at_the_whole_title() {
+        for (text, title) in [
+            ("- [Wall tiles](<#Wall tiles>) by Friday", "Wall tiles"),
+            (r"- [Beta \[v2\]](<#Beta [v2]>)", "Beta [v2]"),
+            (r"[a\<b](<#a\<b\> 100%25 \& c\\d>)", r"a<b> 100% & c\d"),
+            ("[t](#Wall%20tiles%20%C3%A9)", "Wall tiles é"),
+            (r"[Meeting (Mon)](#Meeting%20\(Mon\))", "Meeting (Mon)"),
+            ("[Meeting](#Meeting_(Mon))", "Meeting_(Mon)"),
+            (r#"[t](<#Plan> "a tooltip")"#, "Plan"),
+            ("[t](#50%)", "50%"),
+        ] {
+            assert_eq!(extract_bracket_links(text), titles(&[title]), "{text}");
+        }
+    }
+
+    #[test]
+    fn markdown_addresses_hold_no_hashtags() {
+        assert_eq!(
+            extract_bracket_links("[a](https://x.invalid/#part) [b](<https://x.invalid/a #b>)"),
+            HashSet::new()
+        );
+        assert_eq!(
+            extract_bracket_links("[see #label](other.md) #after"),
+            titles(&["label", "after"])
+        );
+        assert_eq!(
+            extract_bracket_links(r"\[not a link\](#tag) and [open](<#never closed"),
+            titles(&["tag", "never"])
+        );
+    }
+
+    #[test]
+    fn link_widgets_point_at_their_literal_target() {
+        for (text, title) in [
+            (r#"* <$link to="Beta [v2]"/>"#, "Beta [v2]"),
+            ("<$link to='Say \"hi\"'>x</$link>", "Say \"hi\""),
+            (r#"<$link to="""a "b" [[c]] #d"""/>"#, r#"a "b" [[c]] #d"#),
+            ("<$link class=<<c>> tooltip={{!!t}} to=\"Last\"\n/>", "Last"),
+            ("<$link to=Bare/>", "Bare"),
+        ] {
+            assert_eq!(extract_bracket_links(text), titles(&[title]), "{text}");
+        }
+        assert_eq!(
+            extract_bracket_links(
+                r#"<$link to=<<t>>/> <$link to={{!!f}}/> <$link tooltip="to=no"/> <$linkcatcher to="no">"#
+            ),
+            HashSet::new()
+        );
+    }
+
+    #[test]
+    fn hostile_text_is_read_in_linear_time() {
+        for piece in [
+            "](<#",
+            "](#",
+            "](#a \"",
+            "<$link ",
+            "<$link a=<<",
+            "<$link a=\"<$link a='",
+            "#[[",
+        ] {
+            let started = std::time::Instant::now();
+            extract_bracket_links(&piece.repeat(100_000));
+            assert!(started.elapsed().as_secs() < 5, "{piece}");
+        }
+    }
+
+    #[test]
+    fn cards_of_markdown_and_bracketed_boards_are_edges() {
+        let conn = open_db();
+        let note = |title: &str, text: &str| {
+            (
+                title.to_string(),
+                fields(&[("title", title), ("text", text)]),
+            )
+        };
+        let notes = vec![
+            note("Board", "# To do\n\n- [Wall tiles](<#Wall tiles>)\n"),
+            note("Wikitext board", "! To do\n\n* <$link to=\"Beta [v2]\"/>\n"),
+            note("Wall", "x"),
+            note("Wall tiles", "x"),
+            note("Beta [v2]", "x"),
+        ];
+        full_reindex(&conn, "w", &notes, "20260101000000000", "startup").unwrap();
+        let outgoing = |title| node_detail(&conn, "w", title, &notes).unwrap().outgoing;
+        assert_eq!(outgoing("Board"), ["Wall tiles"]);
+        assert_eq!(outgoing("Wikitext board"), ["Beta [v2]"]);
     }
 
     #[test]
