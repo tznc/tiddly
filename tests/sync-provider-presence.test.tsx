@@ -1,4 +1,5 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { PresenceOptions } from "../src/sync/realtime";
@@ -27,7 +28,7 @@ const api = {
 };
 vi.mock("../src/lib/api", () => api);
 
-const { SyncProvider } = await import("../src/sync/SyncProvider");
+const { SyncProvider, useSync } = await import("../src/sync/SyncProvider");
 
 const presenceOptions = async () => {
   await vi.waitFor(() => expect(watchWiki).toHaveBeenCalled());
@@ -140,10 +141,11 @@ describe("SyncProvider view-only", () => {
     vi.clearAllMocks();
   });
 
-  const shown = () => {
+  const shown = (children?: ReactNode) => {
     const view = render(
       <SyncProvider wikiId="local" onPulled={() => {}} onPeers={() => {}}>
         <iframe aria-label="TiddlyWiki" />
+        {children}
       </SyncProvider>,
     );
     const frame = screen.getByLabelText<HTMLIFrameElement>("TiddlyWiki").contentWindow!;
@@ -183,6 +185,22 @@ describe("SyncProvider view-only", () => {
       type: "tiddly:view-only",
       viewOnly: true,
     });
+  });
+
+  it("keeps the last known role when a round cannot read it, and forgets it after a sign-out", async () => {
+    localStorage.setItem("tiddly:view-only:local", "true");
+    api.syncNow.mockResolvedValueOnce({ pushed: 0, pulled: 0, viewOnly: null } as never);
+    let sync: ReturnType<typeof useSync> = null;
+    const Probe = () => {
+      sync = useSync();
+      return null;
+    };
+    const { answer } = shown(<Probe />);
+    await vi.waitFor(() => expect(sync?.state.lastReport?.viewOnly).toBeNull());
+    expect(answer()).toEqual({ type: "tiddly:view-only", viewOnly: true });
+
+    act(() => sync!.forgetRole());
+    expect(answer()).toEqual({ type: "tiddly:view-only", viewOnly: false });
   });
 
   it("leaves a wiki that is not shared editable", async () => {

@@ -1,4 +1,5 @@
 import { onShellMessage } from "../plugins/lib/messages";
+import { showNotice } from "../plugins/lib/notice";
 import { isViewOnly, VIEW_ONLY_MESSAGE, VIEW_ONLY_REQUEST_MESSAGE, VIEW_ONLY_TITLE } from "../plugins/lib/view-only";
 
 /** Note toolbar and menu buttons that write a note. The toolbar lists leave these out while view-only. */
@@ -35,17 +36,22 @@ type Tw = {
 /** Note actions of the core navigator that no hook can cancel. Without this, a key or a button still runs them. */
 const WRITING_HANDLERS = ["handleNewTiddlerEvent", "handleDeleteTiddlerEvent", "handlePerformImportEvent"];
 
+const refuse = () => {
+  showNotice({ text: "View only: ask the owner for edit access" });
+  return false;
+};
+
 /** The one switch: follows the role the shell sends, and cancels new and edit from any button or key. */
 export function installViewOnly($tw: Tw) {
   // The core reads the result of this hook, unlike th-new-tiddler's.
-  $tw.hooks?.addHook("th-editing-tiddler", (event) => (isViewOnly($tw.wiki) ? false : event));
+  $tw.hooks?.addHook("th-editing-tiddler", (event) => (isViewOnly($tw.wiki) ? refuse() : event));
   const { navigator } = $tw.modules.execute("$:/core/modules/widgets/navigator.js") as {
     navigator: { prototype: Record<string, Handler> };
   };
   for (const name of WRITING_HANDLERS) {
     const handle = navigator.prototype[name];
     navigator.prototype[name] = function (event) {
-      return isViewOnly($tw.wiki) ? false : handle.call(this, event);
+      return isViewOnly($tw.wiki) ? refuse() : handle.call(this, event);
     };
   }
   onShellMessage(({ type, viewOnly }) => {

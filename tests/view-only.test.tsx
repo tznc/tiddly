@@ -71,6 +71,7 @@ describe("a wiki shared with you as viewer", () => {
       fireEvent.keyDown(card(), { key, keyCode, which: keyCode, altKey: true });
     }
     expect(notes()).toEqual(before);
+    expect(await iframeQueries.findByText("View only: ask the owner for edit access")).toBeTruthy();
 
     say(false);
     await waitFor(() => expect(body()).toBe("true"));

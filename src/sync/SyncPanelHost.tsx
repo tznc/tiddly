@@ -78,7 +78,7 @@ export const SyncPanelHost = () => {
   }, []);
 
   if (!sync || !supabase) return null;
-  const { driver, state } = sync;
+  const { driver, state, forgetRole } = sync;
   const client = supabase;
 
   const command = async <T,>(call: () => Promise<T>): Promise<T> => {
@@ -140,6 +140,7 @@ export const SyncPanelHost = () => {
     signOut: async () => {
       // Wipe the key first: a failed server sign-out must not leave it behind.
       await syncSignOut();
+      forgetRole();
       const { error } = await client.auth.signOut();
       if (error) throw error;
     },

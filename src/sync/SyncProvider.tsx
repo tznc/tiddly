@@ -21,6 +21,8 @@ export const LOCAL_CHANGE_EVENT = "tiddly:local-change";
 interface SyncContextValue {
   driver: SyncDriver;
   state: SyncDriverState;
+  /** After the user signs out, the wiki is a local copy that takes edits again. */
+  forgetRole: () => void;
 }
 
 const SyncContext = createContext<SyncContextValue | null>(null);
@@ -65,7 +67,8 @@ export const SyncProvider = ({
 
   // A viewer's wiki is view-only. The role of the last round is kept for a start offline.
   const roleKey = `tiddly:view-only:${wikiId}`;
-  const reported = state.lastReport?.viewOnly;
+  // Null when the round could not read the role: the last known one holds.
+  const reported = state.lastReport?.viewOnly ?? undefined;
   const unshared = state.status !== null && !state.status.linkedWikiId;
   const viewOnly = !unshared && (reported ?? localStorage.getItem(roleKey) === "true");
   useEffect(() => {
@@ -129,6 +132,12 @@ export const SyncProvider = ({
     };
   }, [driver, watchedWikiId, sharesPresence]);
 
-  const value = useMemo(() => ({ driver, state }), [driver, state]);
+  const value = useMemo(() => {
+    const forgetRole = () => {
+      localStorage.removeItem(roleKey);
+      driver.forgetReport();
+    };
+    return { driver, state, forgetRole };
+  }, [driver, state, roleKey]);
   return <SyncContext.Provider value={supabase ? value : null}>{children}</SyncContext.Provider>;
 };

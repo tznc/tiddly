@@ -19,7 +19,7 @@ Confirm access by looking up an agreed non-sensitive title. A public browser URL
 
 ## Changes do not reach the owner
 
-Check the role. A viewer has read access: the wiki says **View only. Ask the owner for edit access.** and note titles and text do not open for editing. Changes made on other pages stay on the viewer's device until the role is editor. If you need to contribute, ask the owner to confirm your intended access before editing. Editors can [trace an update](./troubleshoot-sync.md) from the originating device. A presence badge indicates a connected peer and cannot confirm that an edit has uploaded.
+Check the role. A viewer has read access: the wiki says **View only. Ask the owner for edit access.** and note titles and text do not open for editing. To edit your own copy instead, sign out in **File → Sync…**. Changes made on other pages stay on the viewer's device until the role is editor. If you need to contribute, ask the owner to confirm your intended access before editing. Editors can [trace an update](./troubleshoot-sync.md) from the originating device. A presence badge indicates a connected peer and cannot confirm that an edit has uploaded.
 
 ## A safety number changed
 

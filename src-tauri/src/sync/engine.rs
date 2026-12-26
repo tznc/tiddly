@@ -234,9 +234,10 @@ pub struct SyncReport {
     pub skipped: usize,
     /// Local changes over [`MAX_PAYLOAD_BYTES`], kept off the server.
     pub rejected: usize,
-    /// The member is a viewer: nothing was pushed, and the queue stays.
+    /// The member is a viewer: nothing was pushed, and the queue stays. `None` if the
+    /// role could not be read.
     #[serde(rename = "viewOnly")]
-    pub view_only: bool,
+    pub view_only: Option<bool>,
     /// Key log heads the writers of pulled changes saw, to compare with ours.
     #[serde(skip)]
     pub peer_heads: Vec<Head>,
@@ -294,8 +295,8 @@ pub fn run_round(
 ) -> Result<SyncReport, SyncError> {
     let mut report = SyncReport::default();
     let device_id = local.device_id()?;
-    report.view_only = remote.is_viewer(crypto.wiki_id).unwrap_or(false);
-    while let Some(batch) = if report.view_only {
+    report.view_only = remote.is_viewer(crypto.wiki_id).ok();
+    while let Some(batch) = if report.view_only == Some(true) {
         None
     } else {
         local.next_push_batch(crypto, batch_size)?
