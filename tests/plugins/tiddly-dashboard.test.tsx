@@ -755,11 +755,9 @@ describe("home integration", () => {
     const shown = () => [...iframeDoc.querySelectorAll('[role="dialog"] [aria-pressed], [role="option"]')];
     await waitFor(() => expect(shown().map((row) => row.textContent)).toEqual(["trip", "work", "Zettel"]));
 
-    // Enter still takes the match, not a picked tag.
     await user.keyboard("{Enter}");
     await iframeQueries.findByRole("option", { name: "Notes with all 3 tags" });
 
-    // A picked tag can be unticked from here, with the keyboard, and the search keeps the focus.
     (await iframeQueries.findByRole("button", { name: "trip" })).focus();
     await user.keyboard("{Enter}");
     await iframeQueries.findByRole("option", { name: "Notes with all 2 tags" });
@@ -781,7 +779,6 @@ describe("home integration", () => {
       await user.keyboard("{Enter}");
     }
     await waitFor(() => expect(iframeQueries.queryByRole("dialog", { name: "Reset Home?" })).toBeNull());
-    // Compared by name: chai cannot print an element of the frame.
     await waitFor(() => expect(iframeDoc.activeElement?.getAttribute("aria-label")).toBe("Dashboard menu"));
   });
 });
