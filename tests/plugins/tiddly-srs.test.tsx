@@ -141,7 +141,7 @@ describe("flashcard review", () => {
     });
     await user.click(within(tile).getByRole("button", { name: "Start review" }));
 
-    await iframeQueries.findByRole("button", { name: /All cards/ });
+    await iframeQueries.findByRole("button", { name: /All notes/ });
     await user.click(await iframeQueries.findByRole("button", { name: "New deck" }));
     await user.type(await iframeQueries.findByLabelText("Deck name", { selector: "input" }), "Languages");
     await user.type(await iframeQueries.findByLabelText("Filter", { selector: "input" }), "[[tag[[Language]]");
@@ -213,7 +213,7 @@ describe("flashcard review", () => {
     await user.click(iframeQueries.getByRole("button", { name: "Delete deck" }));
     await waitFor(() => expect(existsSync(file())).toBe(false));
     expect(iframeQueries.queryByRole("button", { name: /Spanish/ })).toBeNull();
-    expect(iframeQueries.getByRole("button", { name: /All cards/, pressed: true })).toBeTruthy();
+    expect(iframeQueries.getByRole("button", { name: /All notes/, pressed: true })).toBeTruthy();
     expect((await twGetTiddler("Geography"))?.text).toBe("Capital of France :: Paris");
   }, 60000);
 

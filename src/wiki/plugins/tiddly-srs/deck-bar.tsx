@@ -28,7 +28,7 @@ interface DeckBarProps {
   decks: Deck[];
   /** Decks in Anki, reviewed through AnkiConnect. */
   ankiDecks: AnkiDeck[];
-  /** Selected deck title, or `anki:` + an Anki deck name; "" for all cards. */
+  /** Selected deck title, or `anki:` + an Anki deck name; "" for all notes. */
   selected: string;
   onSelect: (title: string) => void;
   /** A deck was created or changed. */
@@ -178,7 +178,7 @@ export function DeckBar({ decks, ankiDecks, selected, onSelect, onSaved, onDelet
   return (
     <div className="tiddly-srs-decks flex flex-wrap items-center gap-2">
       <DeckChip
-        label="All cards"
+        label="All notes"
         due={loadDueCards(now).length}
         active={selected === ""}
         onClick={() => onSelect("")}
