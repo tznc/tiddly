@@ -145,6 +145,14 @@ describe("a drawing in a wikitext note", () => {
     expect(screen.getByPlaceholderText("Tiddler title")).toBe(input);
   });
 
+  it("keeps the form of a field that names no note", async () => {
+    render(<NoteWithDrawing template={null} />);
+    await screen.findByTestId("wikitext-preview");
+    act(() => void editor.commands.command(({ tr }) => Boolean(tr.setNodeAttribute(0, "title", "!!caption"))));
+    await select();
+    screen.getByPlaceholderText("Tiddler title");
+  });
+
   it("keeps the form when it has a template", async () => {
     render(<NoteWithDrawing template="Frame" />);
     await screen.findByTestId("wikitext-preview");
