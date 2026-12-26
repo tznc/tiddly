@@ -1,0 +1,3 @@
+title: $:/language/MissingTiddler/Hint
+
+There is no note called “<$text text=<<currentTiddler>>/>” yet. <$button message="tm-edit-tiddler" class="tc-btn-invisible tc-tiddlylink">Create it</$button>
