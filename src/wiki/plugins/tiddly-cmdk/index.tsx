@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Command } from "cmdk";
 import { Search } from "lucide-react";
@@ -164,6 +164,18 @@ function Palette({ navigate }: PaletteProps): ReactElement {
     const kind = kindOf(title);
     return kind && <NoteKind type={kind} />;
   };
+  // A new query or new results start at the top, or further down if the highlighted row is there.
+  const listRef = useRef<HTMLDivElement>(null);
+  const results = (visibleSemantic.length > 0 ? visibleSemantic : visibleLexical).map((note) => note.title).join("\n");
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    list.scrollTop = 0;
+    const frame = requestAnimationFrame(() =>
+      list.querySelector('[cmdk-item][aria-selected="true"]')?.scrollIntoView({ block: "nearest" }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [query, results]);
   const pendingOptions = pending?.options?.(target, query) ?? [];
 
   const closeAndReset = () => {
@@ -209,7 +221,7 @@ function Palette({ navigate }: PaletteProps): ReactElement {
               placeholder={pending ? (pending.placeholder ?? pending.label) : "Search, jump, or run a command…"}
             />
           </div>
-          <Command.List className="flex-1 overflow-y-auto p-1.5 [scrollbar-width:thin]">
+          <Command.List ref={listRef} className="flex-1 overflow-y-auto p-1.5 [scrollbar-width:thin]">
             {pending ? (
               <Command.Group heading={`${pending.label.replace(/…$/, "")}: ${target}`} className={groupCls}>
                 {pendingOptions.map((option) => (
