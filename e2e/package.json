@@ -9,7 +9,8 @@
     "test:supabase": "playwright test -c playwright.supabase.config.ts",
     "qa": "playwright test --project=qa",
     "typecheck": "tsc -p .",
-    "demo": "node demo/record.ts"
+    "demo": "node demo/record.ts",
+    "plugin-shots": "node demo/plugin-shots.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.62.1",

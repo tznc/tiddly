@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import Section from "../Section";
 import styles from "./styles.module.css";
 
-const FileFigure = () => (
+export const FileFigure = () => (
   <figure className={styles.fig} role="img" aria-label="An Obsidian vault and the Markdown source of Reading list">
     <div className={styles.bar}>
       <span className={styles.dot} />
@@ -136,11 +136,6 @@ const DiffFigure = () => (
 
 const CHAPTERS = [
   {
-    title: "Works with Markdown and Obsidian",
-    text: "Tiddly is fully Markdown compatible. On a computer, open an Obsidian vault and Tiddly edits its notes in place, with tags, links and attachments.",
-    figure: <FileFigure />,
-  },
-  {
     title: "Finds any note from one search box",
     text: "Press ⌘K, or Ctrl+K on Windows and Linux. The palette searches titles and text, ranks the hits and shows a snippet of each.",
     figure: <PaletteFigure />,
@@ -163,8 +158,7 @@ export default function Tour(): ReactNode {
               <div className={styles.text}>
                 <h3>{title}</h3>
                 <p>
-                  {text} {i === 0 && <Link to="/docs/guides/markdown-folders/">Check your vault</Link>}
-                  {i === 2 && <Link to="/docs/guides/restore-tiddlers/">Restore a version</Link>}
+                  {text} {i === 1 && <Link to="/docs/guides/restore-tiddlers/">Restore a version</Link>}
                 </p>
               </div>
               {figure}

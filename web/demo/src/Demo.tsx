@@ -4,8 +4,8 @@ import type { ReactNode } from "react";
 import { Easing } from "remotion";
 import "./theme.ts";
 import { End } from "./scenes/End.tsx";
-import { Facts } from "./scenes/Facts.tsx";
 import { ClipScene, type ClipSceneProps } from "./scenes/ClipScene.tsx";
+import { Hosted } from "./scenes/Hosted.tsx";
 import { Title } from "./scenes/Title.tsx";
 import { SCENES, TRANSITION } from "./timeline.ts";
 import type { Track } from "./track.ts";
@@ -13,20 +13,20 @@ import type { Track } from "./track.ts";
 // On-screen copy for the clip scenes. Claims follow the README, the landing
 // page and the docs' intro; keep them in step when those change.
 const COPY: Record<string, ClipSceneProps> = {
-  note: { eyebrow: "notes", title: "Write rough notes.", mute: "Each note is its own file." },
-  agent: {
-    eyebrow: "agents",
-    title: "Your coding agent, inside the wiki.",
-    mute: "It edits the same notes you do.",
-    hue: 1,
+  files: { eyebrow: "local files", title: "Write a note.", mute: "It is a Markdown file on your computer." },
+  ai: { eyebrow: "AI native", title: "Ask an agent.", mute: "It edits the same notes you do.", hue: 1 },
+  workshop: { eyebrow: "workshop", title: "Write a plugin.", mute: "See it run as you type.", hue: 2 },
+  plugins: {
+    eyebrow: "plugins",
+    title: "27 plugins, built in.",
+    mute: "A calendar, boards, a graph and more.",
+    hue: 3,
   },
-  palette: { eyebrow: "ctrl+k", title: "Find any note from one search box.", mute: "The agent's notes too.", hue: 2 },
-  board: { eyebrow: "board", title: "Add a task card.", mute: "Tiddly starts an agent for it.", hue: 3 },
 };
 
 function render(id: string, tracks: Record<string, Track>): ReactNode {
   if (id === "title") return <Title />;
-  if (id === "facts") return <Facts />;
+  if (id === "hosted") return <Hosted />;
   if (id === "end") return <End />;
   const copy = COPY[id];
   const track = tracks[id];
