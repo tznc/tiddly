@@ -377,15 +377,16 @@ function OrgParser(
   this.source = source;
   let body: TwNode[];
   try {
-    // A byte-order mark would turn the first line into text.
-    const org = source.replace(/^\uFEFF/, "");
+    // A byte-order mark would turn the first line into text. orga 5.0.0 drops most of a CRLF note, and loses
+    // text or loops at a Unicode line separator. So the preview reads a copy; the note keeps its bytes.
+    const org = source.replace(/^\uFEFF/, "").replace(/\r\n|[\u2028\u2029]/g, "\n");
     // orga reads keywords only from settings: the file's own #+TODO: lines, else the wiki's.
     const settings = getSettings(org);
     settings.todo ??= options?.wiki?.getTiddlerText(TODO_KEYWORDS_CONFIG) || "TODO | DONE";
     const document = parse(org, { settings }) as unknown as OrgNode;
     body = new Converter(org).blocks(document.children);
   } catch {
-    // orga 5.0.0 throws on some input, such as a heading holding only a keyword ("* TODO").
+    // orga 5.0.0 throws on some input, such as "#+TODO: ( | DONE".
     body = [el("pre", [text(source)], { class: "tiddly-org-raw" })];
   }
   this.tree = [el("div", body, { class: "tiddly-org-body" })];
