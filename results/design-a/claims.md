@@ -17,3 +17,5 @@ Changed at 18:55 UTC: calendar-2 went to Collaboration (claude/collab-calendar-e
 Later, on top of others: editor-25 26 32 43 47 50 (after claude/cite-picker-*), editor-23 (after claude/fix-markdown-note-links), keep-4 and 16 (after claude/note-viewing-style), reminders, calendar and trash (after their claude/decide-* branches).
 
 21:10 UTC: the Trash list (keep-1 8 39, Trash part of keep-10) went to the main session (claude/trash-*).
+
+22:14 UTC: working on Trash names (keep-8, on #1018) and the slash and citation menus (editor-25 26 32 47 43, on #1046). editor-50 waits for claude/cite-off-and-refresh and claude/cite-problem-messages.
