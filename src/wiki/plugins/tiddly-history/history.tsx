@@ -601,10 +601,10 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
           leftByLink.current = false;
         }}
       >
-        <DialogHeader className="mb-4">
+        <DialogHeader>
           <DialogTitle>Version history · {title}</DialogTitle>
         </DialogHeader>
-        <DialogBody className={phone ? "-m-1 flex flex-col gap-2 p-1" : undefined}>
+        <DialogBody className={phone ? "flex flex-col gap-2" : undefined}>
           {loadFailed && (
             <div className="mb-2 flex flex-col items-start gap-2">
               <p role="alert" className="text-sm text-destructive">
@@ -682,7 +682,7 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
             </div>
           )}
         </DialogBody>
-        <DialogFooter className={phone ? "flex-row" : undefined}>
+        <DialogFooter className={phone ? "flex-row after:h-4" : undefined}>
           <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
             Close
           </Button>

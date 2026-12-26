@@ -8,6 +8,8 @@ export interface Draft extends WorkshopDraft {
   notes: SampleNote[];
   /** Marks the installed pack this draft was made from or saved to. */
   installed?: string;
+  /** Marks the pack that ran at the last update. The app puts it back when the user declines the update. */
+  previous?: string;
   /** Attributes the preview gives the widget, as in a note. */
   attributes?: string;
 }
@@ -73,6 +75,7 @@ export const parseDraft = (slug: string, text: unknown): Draft | null => {
       assets: list(value.assets, ["name", "type", "text"]),
       notes: list(value.notes, ["title", "tags", "text"]),
       ...(isText(value.installed) && { installed: value.installed }),
+      ...(isText(value.previous) && { previous: value.previous }),
       ...(isText(value.attributes) && { attributes: value.attributes }),
     };
   } catch {
@@ -99,6 +102,13 @@ export const packMark = (pack: Fields) => {
   for (let at = 0; at < text.length; at++) hash = (Math.imul(hash, 31) + text.charCodeAt(at)) | 0;
   return `${text.length}-${hash >>> 0}`;
 };
+
+/**
+ * The name of an installed plugin that has no workshop source, such as an agent's or an import
+ * that came under the same tag. A draft must not replace it or delete it.
+ */
+export const foreignName = (pack: Fields | undefined) =>
+  pack && !readWorkshopPack(pack) ? pack.name || pack.title : null;
 
 /** The text of the saved draft, or undefined when there is none. */
 export const savedDraft = (wiki: DraftWiki, slug: string) =>
@@ -163,7 +173,7 @@ export const draftStatus = (
  * agent. The draft must not replace it before the user has chosen.
  */
 export const otherVersion = (draft: Draft, pack: Fields | undefined): WorkshopDraft | null => {
-  if (!pack || draft.installed === packMark(pack)) return null;
+  if (!pack || draft.installed === packMark(pack) || draft.previous === packMark(pack)) return null;
   const packed = readWorkshopPack(pack);
   return packed && pluginKey(packed) !== pluginKey(draft) ? packed : null;
 };
