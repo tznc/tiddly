@@ -272,6 +272,7 @@ impl CoreLocal<'_> {
             .core
             .wiki_store_for_invocation_mut(self.webview_label)?;
         let wiki_root = store.wiki_root().display().to_string();
+        store.readable_for_sync()?;
         if local::linked_wiki(conn, &wiki_root)? != Some(self.wiki_id) {
             return Err(SyncError::Local(
                 "this wiki is not linked to that remote wiki".into(),
@@ -343,6 +344,9 @@ impl LocalSide for WikiLocal<'_> {
         crypto: &WikiCrypto,
         limit: usize,
     ) -> Result<Option<PushBatch>, SyncError> {
+        if self.store.pull_first {
+            return Ok(None);
+        }
         encrypt_outbox(self.conn, &self.wiki_root, crypto, limit)
     }
 
@@ -355,6 +359,7 @@ impl LocalSide for WikiLocal<'_> {
     }
 
     fn apply(&mut self, changes: &[(i64, Uuid, Change)]) -> Result<(), SyncError> {
+        self.store.pull_first = false;
         for (sync_id, author, change) in changes {
             let before = self.store.get_tiddler(&change.title).ok();
             let merge = self.store.apply_remote_change(self.conn, change)?;
@@ -428,6 +433,17 @@ fn reindex(
 }
 
 impl WikiStore {
+    /// No round runs while a file cannot be read: a remote change could be merged into what
+    /// the app last read, or into nothing, and overwrite the file.
+    pub(crate) fn readable_for_sync(&self) -> Result<(), SyncError> {
+        match self.unreadable_file() {
+            Some(file) => Err(SyncError::Local(format!(
+                "Sync waits because {file} cannot be read."
+            ))),
+            None => Ok(()),
+        }
+    }
+
     /// Reloads from disk and returns the tiddlers that changed since the last
     /// load or save. Only native wikis report edits: Obsidian and Logseq
     /// notes are re-derived on load, so their fields can differ from the
@@ -821,6 +837,38 @@ mod round_tests {
         let (_temp, mut core, _root, crypto) = setup();
         let result = core.sync_wiki_for_window(LABEL, &MemoryRemote::default(), &crypto);
         assert!(matches!(result, Err(SyncError::Local(_))));
+    }
+
+    #[test]
+    fn a_wiki_with_an_unreadable_file_neither_pushes_nor_pulls() {
+        let (_temp, mut core, root, crypto) = setup();
+        let remote = MemoryRemote::default();
+        core.link_wiki_for_window(LABEL, crypto.wiki_id).unwrap();
+        core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        let phone = other_device(crypto.wiki_id);
+        other_device_saves(&phone, &remote, &crypto, "From Phone", "hello");
+        let tiddlers = std::path::Path::new(&root).join("tiddlers");
+        std::fs::write(tiddlers.join("Mine.tid"), "title: Mine\n\nmine").unwrap();
+        core.reload_and_record_external_edits(LABEL).unwrap();
+        let file = tiddlers.join("GettingStarted.tid");
+        let readable = std::fs::read(&file).unwrap();
+        std::fs::write(&file, [0xff]).unwrap();
+        let _ = core.reload_and_record_external_edits(LABEL);
+
+        let sent = remote.rows.borrow().len();
+        let error = core.sync_wiki_for_window(LABEL, &remote, &crypto);
+        assert!(format!("{error:?}").contains("GettingStarted.tid"));
+        assert_eq!(remote.rows.borrow().len(), sent);
+        assert!(core.get_tiddler("From Phone").is_err());
+
+        // After the pause, the first round only pulls.
+        std::fs::write(&file, readable).unwrap();
+        core.reload_and_record_external_edits(LABEL).unwrap();
+        let report = core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        assert_eq!(report.pushed, 0);
+        assert!(core.get_tiddler("From Phone").is_ok());
+        let report = core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        assert_eq!(report.pushed, 1);
     }
 
     #[test]
