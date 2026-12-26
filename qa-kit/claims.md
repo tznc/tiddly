@@ -71,6 +71,8 @@ One owner for findings that two reviews share:
 - Saving an event keeps what you did not change (design-a calendar-2, Collaboration 57): `claude/collab-calendar-edit-merge`.
 - A renamed note keeps its earlier versions (design-a keep-47): design-a. Collaboration only adds its rename record on top.
 
+- An empty macro block (#859): the owner chose option B. It stays and shows a muted "Empty macro". `editor-44` uses the same look.
+
 A migration under `supabase/` is live in production once it is merged. Give it a pull request of its own, and say so in the body.
 
 ## For every fix
