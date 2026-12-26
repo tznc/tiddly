@@ -100,9 +100,9 @@ describe("AgentDock", () => {
     expect(chat.getByRole("status", { name: "Working" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /^AI Agents/ }).querySelector('[role="status"]')).toBeTruthy();
     await act(async () =>
-      runs[0].resolve({ text: "Done.", providerSessionId: "s1", costUsd: null, editedFiles: false }),
+      runs[0].resolve({ text: "Partial", providerSessionId: "s1", costUsd: null, editedFiles: false }),
     );
-    expect(chat.getByText("Done.")).toBeTruthy();
+    expect(chat.getByText("Partial")).toBeTruthy();
     expect(screen.queryAllByRole("status")).toHaveLength(0);
   });
 

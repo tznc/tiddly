@@ -227,6 +227,16 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
           { role: "assistant", text: "", tools: [] },
         ],
       }));
+      // Text that follows a tool call starts a new paragraph.
+      let afterTool = false;
+      const append = (text: string) => {
+        const gap = afterTool;
+        afterTool = false;
+        updateReply(id, (reply) => ({
+          ...reply,
+          text: gap && reply.text.trim() ? `${reply.text.trimEnd()}\n\n${text.replace(/^\n+/, "")}` : reply.text + text,
+        }));
+      };
       try {
         const result = await api.run({
           prompt,
@@ -237,10 +247,11 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
           chatTools: true,
           signal: controller.signal,
           onEvent: (event) => {
-            if (event.kind === "textDelta") updateReply(id, (reply) => ({ ...reply, text: reply.text + event.text }));
+            if (event.kind === "textDelta") append(event.text);
             if (event.kind === "quota" && event.upgradeRequired)
               update(id, (current) => ({ ...current, upgradeRequired: true }));
             if (event.kind !== "toolUse") return;
+            afterTool = true;
             const tool = tiddlyTool(event);
             const input = (event.input ?? {}) as Record<string, unknown>;
             let label = toolLabel(event);
@@ -267,7 +278,8 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
           upgradeRequired: false,
           providerSessionId: result.providerSessionId ?? current.providerSessionId,
         }));
-        updateReply(id, (reply) => ({ ...reply, text: result.text }));
+        // The result holds only the last message of a run, so keep what was streamed.
+        updateReply(id, (reply) => ({ ...reply, text: reply.text.trim() ? reply.text : result.text }));
       } catch (error) {
         updateReply(id, (reply) => ({ ...reply, error: error instanceof Error ? error.message : String(error) }));
       } finally {
