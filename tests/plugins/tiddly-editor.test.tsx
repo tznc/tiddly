@@ -448,7 +448,8 @@ describe("tiddly-editor integration", () => {
       Array.from(frame.querySelectorAll("button")).find((element) => element.textContent?.trim() === name);
 
     expect(frame.querySelectorAll("br")).toHaveLength(2);
-    await user.click(button("Edit")!);
+    expect(frame.textContent).toContain("This note has formatting the editor cannot show. Edit it as code.");
+    await user.click(button("Edit code")!);
     const source = await waitFor(() => {
       const element = frame.querySelector("textarea");
       expect(element).toBeTruthy();
@@ -468,7 +469,7 @@ describe("tiddly-editor integration", () => {
     expect(frame.querySelectorAll("br")).toHaveLength(2);
     await waitFor(() => expect(readTid(findTidFileByTitle(wiki!, "Poem")!)).toContain(`${text}more  words`));
 
-    await user.click(button("Edit")!);
+    await user.click(button("Edit code")!);
     await user.clear(await waitFor(() => frame.querySelector("textarea")!));
     await user.keyboard("Plain words");
     await user.click(button("Done")!);
@@ -514,7 +515,7 @@ describe("tiddly-editor integration", () => {
     expect(shown).toContain("412 in a list");
     expect(frame.querySelector("kbd")?.textContent).toBe("Enter");
 
-    await user.click(Array.from(frame.querySelectorAll("button")).find((b) => b.textContent?.trim() === "Edit")!);
+    await user.click(Array.from(frame.querySelectorAll("button")).find((b) => b.textContent?.trim() === "Edit code")!);
     expect((await waitFor(() => frame.querySelector("textarea")!)).value).toBe(text);
   });
 });

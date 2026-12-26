@@ -1,0 +1,71 @@
+import { render, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+
+import App from "../../src/App";
+import { TestWiki } from "../test-utils";
+
+type Tw = {
+  wiki: {
+    addTiddler(fields: Record<string, unknown>): void;
+    getTiddler(title: string): { fields: Record<string, string> } | undefined;
+  };
+};
+
+describe("Task line under a note's title", () => {
+  let wiki: TestWiki | undefined;
+
+  afterEach(() => {
+    wiki?.disposeWikiShellIframe();
+    wiki = undefined;
+  });
+
+  it("shows the task fields, cycles state and priority, and edits a date", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeWin, user } = await wiki.open();
+    const tw = (iframeWin as unknown as { $tw: Tw }).$tw;
+    tw.wiki.addTiddler({ title: "Plain", text: "Body" });
+    tw.wiki.addTiddler({
+      title: "Ship it",
+      text: "Body",
+      todo: "TODO",
+      priority: "A",
+      deadline: "2026-12-26",
+      scheduled: "2026-12-24T09:00",
+    });
+    tw.wiki.addTiddler({ title: "$:/StoryList", list: "[[Ship it]] Plain" });
+
+    const note = await waitFor(
+      () => {
+        const element = iframeBody.querySelector<HTMLElement>('[data-tiddler-title="Ship it"]');
+        expect(element && within(element).queryByRole("button", { name: "TODO" })).toBeTruthy();
+        return within(element!);
+      },
+      { timeout: 15000 },
+    );
+    const fields = () => tw.wiki.getTiddler("Ship it")!.fields;
+    expect(note.getByRole("button", { name: "Due Dec 26, 2026" })).toBeTruthy();
+    expect(note.getByRole("button", { name: "Scheduled Dec 24, 2026" })).toBeTruthy();
+    const plain = within(iframeBody.querySelector<HTMLElement>('[data-tiddler-title="Plain"]')!);
+    expect(plain.queryByRole("group", { name: "Task" })).toBeNull();
+
+    await user.click(note.getByRole("button", { name: "TODO" }));
+    await waitFor(() => expect(fields().todo).not.toBe("TODO"));
+    await user.click(note.getByRole("button", { name: "Priority A" }));
+    await waitFor(() => expect(note.getByRole("button", { name: "Priority B" })).toBeTruthy());
+
+    await user.click(note.getByRole("button", { name: "Due Dec 26, 2026" }));
+    const picker = within(await within(iframeBody.ownerDocument.body).findByRole("dialog", { name: "Deadline" }));
+    await user.click(picker.getByRole("button", { name: "Clear" }));
+    await waitFor(() => expect(note.queryByRole("button", { name: /^Due/ })).toBeNull());
+    expect(fields().deadline).toBeUndefined();
+    const scheduled = note.getByRole("button", { name: /^Scheduled/ });
+    await waitFor(() => expect(scheduled.ownerDocument.activeElement === scheduled).toBe(true));
+    await user.click(scheduled);
+    const second = within(await within(iframeBody.ownerDocument.body).findByRole("dialog", { name: "Schedule" }));
+    await user.click(second.getByRole("button", { name: "Clear" }));
+    await waitFor(() => expect(note.queryByRole("button", { name: /^Scheduled/ })).toBeNull());
+    expect(scheduled.ownerDocument.activeElement?.classList.contains("tc-title")).toBe(true);
+    expect(fields().text).toBe("Body");
+  });
+});
