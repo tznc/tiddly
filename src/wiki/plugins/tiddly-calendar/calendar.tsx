@@ -603,7 +603,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
     const store = wiki.readReminders();
     const reminder: ReminderV1 =
       editingReminder && editingReminder !== "new"
-        ? editReminder(editingReminder, text, schedule)
+        ? editReminder(editingReminder, text, schedule, new Date())
         : { id: generateReminderId(), text, schedule, createdAt: new Date().toISOString(), done: false };
     wiki.writeReminders(upsertReminder(store, reminder));
     setEditingReminder(null);

@@ -16,6 +16,7 @@ import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { cn } from "../lib/utils";
 import {
   computeDueDate,
+  editReminder,
   formatScheduleSummary,
   generateReminderId,
   groupReminders,
@@ -495,7 +496,7 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
 
   const handleSaveEdit = (text: string, schedule: ReminderSchedule) => {
     if (!editingReminder) return;
-    writeStore(upsertReminder(readStore(), { ...editingReminder, text, schedule }));
+    writeStore(upsertReminder(readStore(), editReminder(editingReminder, text, schedule, new Date())));
     setEditingReminder(null);
     refresh();
   };

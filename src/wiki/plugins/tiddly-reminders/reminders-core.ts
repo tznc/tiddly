@@ -112,10 +112,15 @@ function scheduleKey(schedule: ReminderSchedule): string {
   return `weekly ${schedule.time} ${schedule.daysOfWeek.join()}`;
 }
 
-/** Applies an edit. A completed reminder with a new schedule is due again. */
-export function editReminder(reminder: ReminderV1, text: string, schedule: ReminderSchedule): ReminderV1 {
+/** Applies an edit. A new schedule counts from now, and makes a completed reminder due again. */
+export function editReminder(reminder: ReminderV1, text: string, schedule: ReminderSchedule, now: Date): ReminderV1 {
   const edited = { ...reminder, text, schedule };
-  if (!reminder.done || scheduleKey(schedule) === scheduleKey(reminder.schedule)) return edited;
+  if (scheduleKey(schedule) === scheduleKey(reminder.schedule)) return edited;
+  if (!reminder.done) {
+    // An early tick stored the due time of the old schedule.
+    const early = Date.parse(edited.lastCompletedAt ?? "") > now.getTime();
+    return early ? { ...edited, lastCompletedAt: now.toISOString() } : edited;
+  }
   const { doneAt, ...open } = edited;
   // If it now repeats, the next date follows the completion, not the day it was created.
   return { ...open, done: false, lastCompletedAt: doneAt };

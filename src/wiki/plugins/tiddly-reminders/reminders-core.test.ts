@@ -165,6 +165,7 @@ describe("reminders-core: markReminderDone / restoreReminder", () => {
 });
 
 describe("reminders-core: editReminder", () => {
+  const now = new Date("2026-08-13T15:00:00.000Z");
   const completed = makeReminder({
     schedule: { type: "once", at: "2026-08-13T12:00:35.120Z" },
     done: true,
@@ -172,20 +173,20 @@ describe("reminders-core: editReminder", () => {
   });
 
   it("makes a completed reminder due again when its date changes", () => {
-    const edited = editReminder(completed, "Pay rent", { type: "once", at: "2026-09-01T09:00:00.000Z" });
+    const edited = editReminder(completed, "Pay rent", { type: "once", at: "2026-09-01T09:00:00.000Z" }, now);
     expect(edited).toMatchObject({ text: "Pay rent", done: false });
     expect(edited.doneAt).toBeUndefined();
     expect(computeDueDate(edited, new Date()).toISOString()).toBe("2026-09-01T09:00:00.000Z");
   });
 
   it("counts from the completion when a completed reminder starts to repeat", () => {
-    const edited = editReminder(completed, "Pay rent", { type: "weekly", time: "09:00", daysOfWeek: [1] });
+    const edited = editReminder(completed, "Pay rent", { type: "weekly", time: "09:00", daysOfWeek: [1] }, now);
     expect(edited.done).toBe(false);
     expect(computeDueDate(edited, new Date()).getTime()).toBeGreaterThan(new Date(completed.doneAt!).getTime());
   });
 
   it("keeps a completed reminder completed when only its text changes", () => {
-    const edited = editReminder(completed, "Pay rent", { type: "once", at: "2026-08-13T12:00:00.000Z" });
+    const edited = editReminder(completed, "Pay rent", { type: "once", at: "2026-08-13T12:00:00.000Z" }, now);
     expect(edited).toMatchObject({ text: "Pay rent", done: true, doneAt: completed.doneAt });
   });
 
@@ -194,8 +195,25 @@ describe("reminders-core: editReminder", () => {
       schedule: { type: "weekly", time: "09:00", daysOfWeek: [1] },
       lastCompletedAt: "2026-08-10T10:00:00.000Z",
     });
-    const edited = editReminder(weekly, "Water ferns", { type: "weekly", time: "10:00", daysOfWeek: [1] });
+    const edited = editReminder(weekly, "Water ferns", { type: "weekly", time: "10:00", daysOfWeek: [1] }, now);
     expect(edited.lastCompletedAt).toBe(weekly.lastCompletedAt);
+  });
+
+  const tickedEarly = makeReminder({
+    schedule: { type: "interval", anchorAt: new Date(2027, 0, 20, 9, 0).toISOString(), everyDays: 30 },
+    lastCompletedAt: new Date(2027, 0, 20, 9, 0).toISOString(),
+  });
+  const ticked = new Date(2026, 11, 26, 12, 0);
+
+  it("counts a new schedule from now after an early tick", () => {
+    const anchorAt = new Date(2026, 11, 27, 9, 0).toISOString();
+    const edited = editReminder(tickedEarly, "Filter", { type: "interval", anchorAt, everyDays: 30 }, ticked);
+    expect(computeDueDate(edited, ticked).toISOString()).toBe(anchorAt);
+  });
+
+  it("keeps an early tick when only the text changes", () => {
+    const edited = editReminder(tickedEarly, "New filter", tickedEarly.schedule, ticked);
+    expect(edited.lastCompletedAt).toBe(tickedEarly.lastCompletedAt);
   });
 });
 
