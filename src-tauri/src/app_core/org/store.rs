@@ -32,7 +32,13 @@ const RESERVED: &[&str] = &[
     "revision",
     "bag",
     "identifier",
+    // The window stamps these on every edit; they are not part of the note.
+    "creator",
+    "modifier",
 ];
+
+/// Org property names cannot hold spaces, so a field name's spaces are written this way.
+const SPACE: &str = "%20";
 
 /// Hash of the file as last read or written; writes compare it, never the (coarse) mtime.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -132,7 +138,7 @@ pub(crate) fn derive_fields(path: &Path, text: &str) -> TwFields {
     let denote = denote_name(stem);
     let mut fields = TwFields::new();
     for property in doc.drawer.iter().flat_map(|drawer| &drawer.properties) {
-        let name = property.key.to_lowercase();
+        let name = property.key.to_lowercase().replace(SPACE, " ");
         if name == "created" {
             if let Some(ts) = Timestamp::parse(&property.value) {
                 fields.insert(name, tw_time(&ts));
@@ -207,8 +213,14 @@ fn changed_fields(fields: &TwFields, old: Option<&TwFields>) -> Vec<String> {
     changed
 }
 
-/// Patches `text` so the file states each of the `changed` fields.
-fn apply_fields(text: &str, fields: &TwFields, changed: &[String]) -> String {
+/// Patches `text` so the file at `path` states each of the `changed` fields.
+fn apply_fields(path: &Path, text: &str, fields: &TwFields, changed: &[String]) -> String {
+    // Without a `#+FILETAGS` line the tags come from a denote file name, so there
+    // "no tags" takes an empty line.
+    let tags_in_name = path
+        .file_stem()
+        .and_then(|stem| denote_name(stem.to_str()?))
+        .is_some_and(|(_, keywords)| !keywords.is_empty());
     let mut text = text.to_string();
     for name in changed {
         let value = fields.get(name).map(String::as_str);
@@ -221,10 +233,17 @@ fn apply_fields(text: &str, fields: &TwFields, changed: &[String]) -> String {
                     .iter()
                     .map(|tag| tag.replace(char::is_whitespace, "_"))
                     .collect();
-                let value = (!tags.is_empty()).then(|| format!(":{}:", tags.join(":")));
+                let value = if tags.is_empty() {
+                    tags_in_name.then(String::new)
+                } else {
+                    Some(format!(":{}:", tags.join(":")))
+                };
                 set_keyword(&text, &doc, "FILETAGS", value.as_deref())
             }
-            _ => set_file_property(&text, &doc, &name.to_uppercase(), value),
+            _ => {
+                let key = name.to_uppercase().replace(' ', SPACE);
+                set_file_property(&text, &doc, &key, value)
+            }
         };
         if let Some(edit) = edit {
             text = edit.apply(&text);
@@ -293,7 +312,7 @@ impl WikiStore {
         let text_of = |fields: &TwFields| fields.get("text").cloned().unwrap_or_default();
         let changed = changed_fields(fields, previous);
         let body_edited = previous.is_none_or(|old| text_of(old) != text_of(fields));
-        let mine = apply_fields(&text_of(fields), fields, &changed);
+        let mine = apply_fields(path, &text_of(fields), fields, &changed);
 
         let disk = previous.and(fs::read_to_string(path).ok());
         let stamp = self.org_stamps.get(path).cloned();
@@ -321,7 +340,7 @@ impl WikiStore {
             (_, disk) => disk,
         };
         let text = match base {
-            Some(base) if !body_edited => apply_fields(&base, fields, &changed),
+            Some(base) if !body_edited => apply_fields(path, &base, fields, &changed),
             _ => mine,
         };
         if previous.map(text_of).as_deref() != Some(text.as_str()) || !path.exists() {
@@ -339,9 +358,9 @@ impl WikiStore {
     }
 }
 
-/// Keeps the store's own bookkeeping (title, revision, modified) from the incoming fields.
+/// Keeps the store's own bookkeeping (title, revision, who and when) from the incoming fields.
 fn keep_store_fields(mut stored: TwFields, incoming: &TwFields) -> TwFields {
-    for name in ["title", "revision", "modified"] {
+    for name in ["title", "revision", "modified", "creator", "modifier"] {
         if let Some(value) = incoming.get(name) {
             stored.insert(name.into(), value.clone());
         }
