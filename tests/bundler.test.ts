@@ -468,13 +468,22 @@ describe("bundler: tiddly-srs cloze wikirule", () => {
 
     const self = {
       is: { inline: true },
-      parser: { pos: 0 },
+      parser: {
+        pos: 0,
+        source: "The {{c1::mitochondria::organelle}} works",
+        sourceLength: 41,
+        inlineRules: [],
+        blockRules: [],
+        parseInlineRun() {
+          return [{ type: "text", text: this.source.slice(this.pos) }];
+        },
+      },
       matchRegExp: /x/,
       match: [] as unknown as RegExpExecArray,
     };
     (rule.init as (parser: { pos: number }) => void).call(self, self.parser);
     self.matchRegExp.lastIndex = 0;
-    self.match = self.matchRegExp.exec("The {{c1::mitochondria::organelle}} works")!;
+    self.match = self.matchRegExp.exec(self.parser.source)!;
     const [node] = (rule.parse as () => Array<Record<string, unknown>>).call(self);
     expect(self.parser.pos).toBe("The {{c1::mitochondria::organelle}}".length);
     expect(node).toMatchObject({

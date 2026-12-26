@@ -94,8 +94,50 @@ describe("flashcard review", () => {
         '<span class="tiddly-cloze">Nile</span> is long',
       );
       for (const text of ["{{c1::Paris}}", "Capital?\n\n{{c1::Paris}}\n\nDone", "{{c1::Paris}}\r\nDone"])
-        expect(tw.wiki.renderText("text/html", type, text)).toContain('<p><span class="tiddly-cloze">Paris</span></p>');
+        expect(tw.wiki.renderText("text/html", type, text)).toContain('<p><span class="tiddly-cloze">Paris</span>');
     }
+  }, 30000);
+
+  it("reads links and formatting inside a cloze, so backlinks and rename see them", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeWin } = await wiki.open();
+    const tw = (
+      iframeWin as unknown as {
+        $tw: {
+          wiki: {
+            addTiddler(fields: object): void;
+            getTiddlerText(title: string): string;
+            getTiddlerBacklinks(title: string): string[];
+            relinkTiddler(from: string, to: string): void;
+            renderText(...args: string[]): string;
+          };
+        };
+      }
+    ).$tw;
+    for (const [type, wet] of [
+      ["text/vnd.tiddlywiki", "''wet''"],
+      ["text/x-markdown", "**wet**"],
+    ] as const) {
+      const cloze = `{{c1::${wet} [[the city|Paris]]::a|b}}`;
+      for (const text of [`A ${cloze} day`, `${cloze} day`, cloze]) {
+        const html = tw.wiki.renderText("text/html", type, text);
+        expect(html).toContain('<span class="tiddly-cloze" title="a|b"><strong>wet</strong> <a');
+        expect(html).toContain(">the city</a></span>");
+        expect(html).not.toContain("{{");
+      }
+    }
+    expect(tw.wiki.renderText("text/html", "text/vnd.tiddlywiki", "{{c1::a ''b}} and ''c''")).toContain(
+      "</span> and <strong>c</strong>",
+    );
+
+    tw.wiki.addTiddler({ title: "Paris", text: "" });
+    tw.wiki.addTiddler({ title: "Wiki", text: "See {{c1::[[Paris]]}}, {{c2::[[the city|Paris]]}}." });
+    tw.wiki.addTiddler({ title: "Md", type: "text/x-markdown", text: "{{c1::[[Paris]]}} {{c2::[city](#Paris)}}" });
+    expect(tw.wiki.getTiddlerBacklinks("Paris").sort()).toEqual(["Md", "Wiki"]);
+    tw.wiki.relinkTiddler("Paris", "Lyon");
+    expect(tw.wiki.getTiddlerText("Wiki")).toBe("See {{c1::[[Lyon]]}}, {{c2::[[the city|Lyon]]}}.");
+    expect(tw.wiki.getTiddlerText("Md")).toBe("{{c1::[[Lyon]]}} {{c2::[city](<#Lyon>)}}");
   }, 30000);
 
   it("renders cloze deletions in the note and asks each one in review", async () => {

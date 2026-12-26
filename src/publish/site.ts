@@ -135,6 +135,7 @@ const PORTABLE_PLUGIN = /^\$:\/(core|plugins\/tiddlywiki\/[^/]+|themes\/tiddlywi
 // What shows the words of cloze deletions, in Markdown notes too.
 const CLOZE_SUPPORT = [
   "$:/plugins/tauri-shim/cloze-rule.js",
+  "$:/plugins/tauri-shim/cloze-markdown.js",
   "$:/plugins/tauri-shim/cloze-styles",
   "$:/config/markdown/renderWikiTextPragma",
 ];

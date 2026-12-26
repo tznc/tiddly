@@ -175,6 +175,12 @@ const SRS_CLOZE_RULE_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const SRS_CLOZE_MARKDOWN_TIDDLER: TiddlerHeader = {
+  ...SRS_CLOZE_RULE_TIDDLER,
+  title: "$:/plugins/tauri-shim/cloze-markdown.js",
+  moduleType: "startup",
+};
+
 const BABEL_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-org/babel.js",
   type: ADAPTOR_TIDDLER.type,
@@ -433,6 +439,7 @@ const docsSourceFile = path.join(docsSourceDir, "index.tsx");
 const srsSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-srs");
 const srsSourceFile = path.join(srsSourceDir, "index.tsx");
 const srsClozeRuleSourceFile = path.join(srsSourceDir, "cloze-rule.ts");
+const srsClozeMarkdownSourceFile = path.join(srsSourceDir, "cloze-markdown.ts");
 const babelSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-org");
 const treeSourceFile = path.join(treeSourceDir, "index.tsx");
 const uiKitSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-ui");
@@ -470,6 +477,7 @@ const generatedCollabTid = path.join(tiddlersDir, "tiddly-collab.tid");
 const generatedDocsTid = path.join(tiddlersDir, "tiddly-docs.tid");
 const generatedSrsTid = path.join(tiddlersDir, "tiddly-srs.tid");
 const generatedSrsClozeRuleTid = path.join(tiddlersDir, "tiddly-srs-cloze-rule.tid");
+const generatedSrsClozeMarkdownTid = path.join(tiddlersDir, "tiddly-srs-cloze-markdown.tid");
 const generatedBabelTid = path.join(tiddlersDir, "tiddly-org-babel.tid");
 const generatedBabelRuleTid = path.join(tiddlersDir, "tiddly-org-babel-rule.tid");
 const generatedBulletsTid = path.join(tiddlersDir, "tiddly-bullets.tid");
@@ -1064,20 +1072,24 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
     );
   }
 
-  async function generateSrsClozeRuleTiddler() {
-    const result = await esbuildBuild({
-      entryPoints: [srsClozeRuleSourceFile],
-      bundle: true,
-      format: "cjs",
-      platform: "browser",
-      target: "es2020",
-      legalComments: "none",
-      write: false,
-    });
-
-    const code = result.outputFiles[0].text;
+  async function generateSrsClozeTiddlers() {
+    const outputs: [string, string, TiddlerHeader][] = [
+      [srsClozeRuleSourceFile, generatedSrsClozeRuleTid, SRS_CLOZE_RULE_TIDDLER],
+      [srsClozeMarkdownSourceFile, generatedSrsClozeMarkdownTid, SRS_CLOZE_MARKDOWN_TIDDLER],
+    ];
     await fs.mkdir(tiddlersDir, { recursive: true });
-    await fs.writeFile(generatedSrsClozeRuleTid, `${SRS_CLOZE_RULE_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+    for (const [entry, tid, header] of outputs) {
+      const result = await esbuildBuild({
+        entryPoints: [entry],
+        bundle: true,
+        format: "cjs",
+        platform: "browser",
+        target: "es2020",
+        legalComments: "none",
+        write: false,
+      });
+      await fs.writeFile(tid, `${header.toHeader()}\n\n${result.outputFiles[0].text}\n`, "utf8");
+    }
   }
 
   /** tiddly-cite: the citation widget, the wikirule that emits it and the reference sync (no React). */
@@ -1563,7 +1575,7 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
       generateCollabTiddler(),
       generateDocsTiddler(),
       generateSrsTiddler(),
-      generateSrsClozeRuleTiddler(),
+      generateSrsClozeTiddlers(),
       generateBabelTiddlers(),
       generateCiteTiddlers(),
       generateOrgMacroTiddlers(),

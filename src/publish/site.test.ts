@@ -374,6 +374,7 @@ describe("cloze deletions", () => {
   it("brings what an interactive wiki needs to show their words, in Markdown too", () => {
     const own = [
       { title: "$:/plugins/tauri-shim/cloze-rule.js", text: "exports.name = 'tiddlycloze';" },
+      { title: "$:/plugins/tauri-shim/cloze-markdown.js", text: "exports.name = 'tiddly-cloze-markdown';" },
       { title: "$:/plugins/tauri-shim/cloze-styles", text: ".tiddly-cloze {}", tags: "$:/tags/Stylesheet" },
       { title: "$:/config/markdown/renderWikiTextPragma", text: "\\rules only tiddlycloze" },
     ];
