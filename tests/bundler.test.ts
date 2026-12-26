@@ -267,6 +267,14 @@ describe("bundler: tiddly-pdf", () => {
   });
 });
 
+describe("bundler: tiddly-org note type", () => {
+  it("is packed in the plugin, so New offers it only with Org-mode on", async () => {
+    const raw = await fs.readFile(path.join(GENERATED_TIDDLERS, "tiddly-org.plugin.tid"), "utf8");
+    const { tiddlers } = JSON.parse(stripTidHeader(raw)) as { tiddlers: Record<string, Record<string, string>> };
+    expect(tiddlers["$:/plugins/tiddly-org/note-types/org"]?.tags).toBe("$:/tags/tiddly/note-type");
+  });
+});
+
 describe("bundler: tiddly-org macro library pack", () => {
   it("ships the built-in Org macros as shadow tiddlers", async () => {
     const raw = await fs.readFile(path.join(GENERATED_TIDDLERS, "tiddly-org-macros.plugin.tid"), "utf8");

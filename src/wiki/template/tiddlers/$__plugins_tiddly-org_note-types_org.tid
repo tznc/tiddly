@@ -1,0 +1,12 @@
+title: $:/plugins/tiddly-org/note-types/org
+tags: $:/tags/tiddly/note-type
+caption: Org note
+command: New Org note
+description: An outline with tasks, saved as an .org file
+icon: list-todo
+order: 25
+focus: text
+
+<$action-createtiddler $basetitle=<<noteTitle>> type="text/x-org" text=""/>
+<$action-navigate $to=<<noteTitle>>/>
+<$action-sendmessage $message="tm-edit-tiddler" $param=<<noteTitle>>/>
