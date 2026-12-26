@@ -1247,7 +1247,7 @@
    "pr": "https://github.com/tznc/tiddly/pull/810",
    "group": "canvas-link-guard",
    "gallery": "https://claude.ai/artifact/A1WUubL4u527Uyb5LjfsMo",
-   "review": "no blocking findings; 4 minor, not fixed"
+   "review": "no blocking findings; unrelated reformatting removed afterwards; 3 other minor findings not fixed"
   },
   {
    "pr": "https://github.com/tznc/tiddly/pull/811",
@@ -1265,5 +1265,6 @@
    "branch": "claude/canvas-link-drafts",
    "lacks": "WIP commit: stopped mid-fix; no full checks, no screenshots reviewed, no review."
   }
- ]
+ ],
+ "mergeOrder": "#810 and #811 merge cleanly in either order; together 132 canvas tests, tsc and format check pass"
 }
