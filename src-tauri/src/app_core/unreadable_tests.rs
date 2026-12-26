@@ -1,4 +1,4 @@
-//! A file that cannot be read, or a damaged database, does not stop the app.
+//! A file that cannot be read does not stop the app.
 
 use std::{
     fs,
@@ -84,19 +84,27 @@ fn a_repaired_file_and_the_note_made_beside_it_are_both_kept() {
         store.save_tiddler("Recipes", typed.into()).unwrap();
 
         fs::write(&md, "ten years of café").unwrap();
-        if keeps_time {
-            let past = SystemTime::now() - Duration::from_secs(60);
-            let file = fs::File::options().write(true).open(&md).unwrap();
-            file.set_modified(past).unwrap();
-        }
+        // Set, not left to the clock, which ticks too slowly to order the two files.
+        let minute = Duration::from_secs(60);
+        let time = match keeps_time {
+            true => SystemTime::now() - minute,
+            false => SystemTime::now() + minute,
+        };
+        let file = fs::File::options().write(true).open(&md).unwrap();
+        file.set_modified(time).unwrap();
         store.reload_from_disk().unwrap();
-        assert_eq!(fs::read_to_string(&md).unwrap(), "ten years of café");
-        assert!(fs::read_to_string(&tid)
+        // The older of the two moves to `conflicts`.
+        let conflicts = temp.path().join("wiki/conflicts");
+        let (md, tid) = match keeps_time {
+            true => (conflicts.join("Recipes.md"), tid),
+            false => (md, conflicts.join("Recipes.tid")),
+        };
+        assert_eq!(fs::read_to_string(md).unwrap(), "ten years of café");
+        assert!(fs::read_to_string(tid)
             .unwrap()
             .ends_with("typed in the app"));
         let warnings = store.file_warnings();
-        assert!(warnings[0].contains("Recipes.tid"), "{warnings:?}");
-        assert!(warnings[0].contains("Recipes.md"), "{warnings:?}");
+        assert!(warnings[0].contains("conflicts"), "{warnings:?}");
     }
 }
 
@@ -113,40 +121,4 @@ fn a_pdf_with_an_unreadable_meta_file_is_listed_not_renamed() {
     let store = WikiStore::new(temp.path().join("wiki")).unwrap();
     assert!(store.get_tiddler("P.pdf").is_err());
     assert!(store.file_warnings()[0].contains("P.pdf"));
-}
-
-#[test]
-fn a_wiki_that_cannot_be_opened_leaves_the_app_at_onboarding() {
-    let (temp, dir) = wiki(&[]);
-    let (_, state) = restart(&temp, || {
-        fs::remove_dir_all(&dir).unwrap();
-        fs::write(&dir, "not a folder").unwrap();
-    });
-    assert_eq!(state["onboarding"], true);
-    let error = state["startupError"].as_str().unwrap();
-    assert!(
-        error.contains(temp.path().file_name().unwrap().to_str().unwrap()),
-        "{error}"
-    );
-}
-
-#[test]
-fn a_damaged_database_is_set_aside() {
-    let (temp, _) = wiki(&[]);
-    let data = temp.path().join("data");
-    let garbage = vec![7_u8; 4096];
-    let (_, state) = restart(&temp, || {
-        fs::write(data.join("tiddly.db"), &garbage).unwrap()
-    });
-    assert_eq!(state["onboarding"], true);
-    let aside = fs::read_dir(&data)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .find(|path| path.to_string_lossy().contains("tiddly.db.damaged-"))
-        .expect("the old database is kept");
-    assert_eq!(fs::read(&aside).unwrap(), garbage);
-    assert!(state["startupError"]
-        .as_str()
-        .unwrap()
-        .contains("tiddly.db.damaged-"));
 }

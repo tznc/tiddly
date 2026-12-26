@@ -19,6 +19,7 @@ use crate::TwFields;
 use crate::{graph, history, ics, rag, workflows};
 
 mod apkg;
+mod duplicates;
 mod excalidraw;
 mod exports;
 #[cfg(test)]
@@ -133,7 +134,6 @@ pub struct SharedAppState {
     pub current_wiki: Option<WikiSummary>,
     pub recent_wikis: Vec<WikiSummary>,
     pub mobile_wikis: Vec<WikiSummary>,
-    pub startup_error: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -179,8 +179,9 @@ pub(crate) struct WikiStore {
     disk_stamps: HashMap<OsString, DiskStamp>,
     /// Files the last reload could not read, with why. They are never written or removed.
     unreadable: BTreeMap<PathBuf, String>,
-    /// Files the last reload did not show, because another file of another format has the title.
-    hidden: Vec<String>,
+    /// What loads did about files that share a title, for `file_warnings`.
+    moved_files: Vec<String>,
+    hidden_files: Vec<String>,
 }
 
 /// Size and modification time of a file and of its `.meta` sidecar.
@@ -276,8 +277,6 @@ pub struct AppCore {
     window_main_root: BTreeMap<String, PathBuf>,
     /// Window/session -> active subwiki id (if any).
     window_active_subwiki: BTreeMap<String, String>,
-    /// Why the app started at onboarding, until a wiki opens.
-    startup_error: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -300,20 +299,8 @@ impl AppCore {
             window_wiki: BTreeMap::new(),
             window_main_root: BTreeMap::new(),
             window_active_subwiki: BTreeMap::new(),
-            startup_error: None,
         };
-        if let Err(error) = core.initialize() {
-            // Mobile has no onboarding to say what happened.
-            if platform != PlatformMode::Desktop || !database_is_damaged(&core.db_path) {
-                return Err(error);
-            }
-            let aside = set_database_aside(&core.db_path)?;
-            core.initialize()?;
-            core.startup_error = Some(format!(
-                "The app database was damaged and was moved to {}. Your wiki folders are not changed: open one again.",
-                aside.display()
-            ));
-        }
+        core.initialize()?;
         Ok(core)
     }
 
@@ -360,7 +347,6 @@ impl AppCore {
             current_wiki,
             recent_wikis: self.recent_desktop_wikis()?,
             mobile_wikis: self.mobile_wiki_summaries()?,
-            startup_error: self.startup_error.clone(),
         })
     }
 
@@ -534,16 +520,7 @@ impl AppCore {
             PlatformMode::Desktop => {
                 if let Some(record) = self.last_selected_record(PlatformMode::Desktop)? {
                     if record.root_path.exists() {
-                        let root = record.root_path.display().to_string();
-                        if let Err(error) =
-                            self.open_record_for_window(record, DEFAULT_DESKTOP_WINDOW_LABEL)
-                        {
-                            if database_is_damaged(&self.db_path) {
-                                return Err(error);
-                            }
-                            self.startup_error =
-                                Some(format!("Could not open the wiki at {root}: {error}"));
-                        }
+                        self.open_record_for_window(record, DEFAULT_DESKTOP_WINDOW_LABEL)?;
                     }
                 }
             }
@@ -629,7 +606,6 @@ impl AppCore {
             );
         }
         self.window_wiki.insert(window, record.id);
-        self.startup_error = None;
         self.window_main_root.insert(
             self.wiki_window_key(webview_label).to_string(),
             record.root_path.clone(),
@@ -900,38 +876,6 @@ impl AppCore {
     }
 }
 
-/// Whether SQLite says the file is no sound database. A locked or unwritable one is not.
-fn database_is_damaged(path: &Path) -> bool {
-    let check = Connection::open(path).and_then(|connection| {
-        connection.query_row("PRAGMA quick_check", [], |row| row.get::<_, String>(0))
-    });
-    match check {
-        Ok(result) => result != "ok",
-        Err(rusqlite::Error::SqliteFailure(error, _)) => matches!(
-            error.code,
-            rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::DatabaseCorrupt
-        ),
-        Err(_) => false,
-    }
-}
-
-/// Renames the database and its journals, keeping them together. Returns the new path.
-fn set_database_aside(path: &Path) -> AppResult<PathBuf> {
-    let suffixed = |path: &Path, suffix: &str| {
-        let mut name = path.as_os_str().to_owned();
-        name.push(suffix);
-        PathBuf::from(name)
-    };
-    let aside = suffixed(path, &format!(".damaged-{}", tw_timestamp_now()));
-    for suffix in ["", "-journal", "-wal", "-shm"] {
-        let from = suffixed(path, suffix);
-        if from.exists() {
-            fs::rename(&from, suffixed(&aside, suffix)).map_err(|error| error.to_string())?;
-        }
-    }
-    Ok(aside)
-}
-
 impl WikiRecord {
     fn into_summary(self) -> WikiSummary {
         WikiSummary {
@@ -946,20 +890,6 @@ impl WikiRecord {
 impl WikiStore {
     pub(crate) fn wiki_root(&self) -> &Path {
         self.root_dir.as_path()
-    }
-
-    /// What the last load left out.
-    pub(crate) fn file_warnings(&self) -> Vec<String> {
-        self.unreadable
-            .iter()
-            .map(|(path, error)| {
-                format!(
-                    "Cannot read {}: {error}. The file is left as it is.",
-                    path.display()
-                )
-            })
-            .chain(self.hidden.iter().cloned())
-            .collect()
     }
 
     /// Lists a file that cannot be read, so that the load goes on without it.
@@ -1003,7 +933,8 @@ impl WikiStore {
             file_stamps: HashMap::new(),
             disk_stamps: HashMap::new(),
             unreadable: BTreeMap::new(),
-            hidden: Vec::new(),
+            moved_files: Vec::new(),
+            hidden_files: Vec::new(),
         };
         store.reload()?;
         // A file that cannot be read may hold one of the defaults.
@@ -1024,7 +955,6 @@ impl WikiStore {
         let mut plan = ReloadPlan::new(self);
         let mut loaded = BTreeMap::new();
         self.unreadable.clear();
-        self.hidden.clear();
         let result = match self.format {
             WikiFormat::Native => self.reload_native(&mut loaded, &mut plan),
             WikiFormat::ObsidianVault => self.reload_vault(&mut loaded, &mut plan),
@@ -1113,11 +1043,13 @@ impl WikiStore {
         loaded: &mut BTreeMap<String, StoredTiddler>,
         plan: &mut ReloadPlan,
     ) -> AppResult<()> {
+        let mut others = Vec::new();
         let paths = self.fs.walk_files(&self.tiddlers_dir, &|_| true);
         for (path, cached) in plan.pair(paths) {
             if org::is_side_file(&path) {
                 continue;
             }
+            let carried = cached.is_some();
             let read = if let Some(fields) = cached {
                 Ok(fields)
             } else if is_pdf_path(&path) {
@@ -1140,18 +1072,14 @@ impl WikiStore {
                 continue;
             };
             let stored = StoredTiddler { fields, path };
-            if let Some(previous) = loaded.get(&title) {
-                if let Some((keep_new, hidden)) =
-                    resolve_format_switch_leftover(self.fs.as_ref(), previous, &stored)?
-                {
-                    self.hidden.extend(hidden);
-                    if !keep_new {
-                        continue;
-                    }
-                }
+            match loaded.get_mut(&title) {
+                // A file carried over from memory stays in `loaded`, for a load that fails below.
+                Some(first) if carried => others.push(std::mem::replace(first, stored)),
+                Some(_) => others.push(stored),
+                None => drop(loaded.insert(title, stored)),
             }
-            loaded.insert(title, stored);
         }
+        self.keep_one_per_title(others, loaded);
         Ok(())
     }
 
@@ -2190,46 +2118,6 @@ pub(in crate::app_core) fn remove_note_files(fs: &dyn Fs, path: &Path) -> AppRes
     } else {
         Ok(())
     }
-}
-
-/// Two note files (one `.tid`, one `.md`) holding the same title are what an interrupted format
-/// switch leaves behind: shows the newer file, and removes the older only if the newer holds all
-/// of it. Returns whether to show `next`, with a warning if both files stay, and `None` for any
-/// other pair.
-fn resolve_format_switch_leftover(
-    fs: &dyn Fs,
-    previous: &StoredTiddler,
-    next: &StoredTiddler,
-) -> AppResult<Option<(bool, Option<String>)>> {
-    if !is_note_file(&previous.path)
-        || !is_note_file(&next.path)
-        || markdown::is_markdown_path(&previous.path) == markdown::is_markdown_path(&next.path)
-    {
-        return Ok(None);
-    }
-    let modified = |path: &Path| fs.metadata(path).ok().map(|meta| meta.modified);
-    let keep_next = modified(&next.path) >= modified(&previous.path);
-    let (shown, other) = if keep_next {
-        (next, previous)
-    } else {
-        (previous, next)
-    };
-    // Every save sets these two, so they differ between the halves of a switch.
-    let holds_all = other.fields.iter().all(|(name, value)| {
-        name == "revision" || name == "modified" || shown.fields.get(name) == Some(value)
-    });
-    let warning = if holds_all {
-        remove_note_files(fs, &other.path)?;
-        None
-    } else {
-        Some(format!(
-            "Two files hold different versions of \"{}\". Tiddly shows {} and keeps {} as it is.",
-            shown.fields["title"],
-            shown.path.display(),
-            other.path.display()
-        ))
-    };
-    Ok(Some((keep_next, warning)))
 }
 
 fn write_tid_file(fs: &dyn Fs, path: &Path, fields: &TwFields) -> AppResult<()> {

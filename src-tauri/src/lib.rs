@@ -947,7 +947,7 @@ fn tw_reload_wiki_store(state: State<'_, AppHost>, window_label: Option<String>)
     core.reload_wiki_from_disk_for_window(label.as_str())
 }
 
-/// What loading the wiki left out.
+/// What loading the wiki left out, and did about files that share a title.
 #[tauri::command]
 fn wiki_file_warnings(
     state: State<'_, AppHost>,

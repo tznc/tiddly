@@ -150,7 +150,6 @@ pub(super) fn write_atomic(path: &Path, contents: &str) -> AppResult<()> {
 mod tests {
     use super::*;
     use crate::app_core::{btree_map, WikiStore};
-    use std::time::{Duration, SystemTime};
     use tempfile::{tempdir, TempDir};
 
     fn open(temp: &TempDir) -> WikiStore {
@@ -387,36 +386,6 @@ mod tests {
         store.delete_tiddler("Note").unwrap();
         assert!(!dir(&temp).join("Note.md").exists());
         assert!(!dir(&temp).join("Note.md.meta").exists());
-    }
-
-    #[test]
-    fn a_leftover_duplicate_from_an_interrupted_switch_is_removed_on_reload() {
-        let temp = tempdir().unwrap();
-        let _ = open(&temp);
-        let tid = dir(&temp).join("Note.tid");
-        let md = dir(&temp).join("Note.md");
-        fs::write(&tid, "title: Note\n\nsame text").unwrap();
-        fs::write(&md, "same text").unwrap();
-        fs::write(meta_path(&md), "title: Note\ntype: text/x-markdown\n").unwrap();
-        let past = SystemTime::now() - Duration::from_secs(60);
-        fs::File::options()
-            .write(true)
-            .open(&tid)
-            .unwrap()
-            .set_modified(past)
-            .unwrap();
-
-        let store = open(&temp);
-        assert_eq!(
-            store
-                .get_tiddler("Note")
-                .unwrap()
-                .get("text")
-                .map(String::as_str),
-            Some("same text")
-        );
-        assert!(!tid.exists());
-        assert!(md.exists());
     }
 
     #[test]

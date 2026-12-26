@@ -47,6 +47,6 @@ Started //The Dispossessed//. Notes go in [[Le Guin]].
 | Linux | `~/.local/share/com.tiddly.app/` |
 | iOS and Android | Private app storage, with wiki folders under `wikis/` |
 
-Tiddly leaves out a file that it cannot read, for example one that is not UTF-8, and names it in a warning. It does not change or delete that file. If a `.md` and a `.tid` file hold different versions of one note, Tiddly shows the newer file, keeps both and names them in a warning. If the desktop app cannot open your last wiki, it starts at the wiki chooser and shows why. It renames a damaged `tiddly.db` to `tiddly.db.damaged-<time>` and makes a new one, so the list of recent wikis and the version history start empty.
+Tiddly leaves out a file that it cannot read, for example one that is not UTF-8, and names it in a warning. It does not change or delete that file.
 
 See [external edits](../guides/external-edits.md) for refresh behavior and [backup and recovery](../guides/back-up-wiki.md) for what to copy.

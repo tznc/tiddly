@@ -265,7 +265,7 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
   }, []);
 
   useEffect(() => {
-    // A file can stop being readable at any time, in a cloud folder for example.
+    // Such files can arrive at any time, from a cloud folder for example.
     const shown = new Set<string>();
     const check = async () => {
       for (const warning of await wikiFileWarnings()) {
