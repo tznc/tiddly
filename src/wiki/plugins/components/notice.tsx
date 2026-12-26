@@ -26,7 +26,11 @@ const NoticeRegion = () => {
   }, [notice, held]);
 
   return (
-    <div role="status" className="pointer-events-none fixed inset-x-4 bottom-4 z-[1000] flex justify-center">
+    <div
+      role="status"
+      className="pointer-events-none fixed inset-x-4 bottom-4 z-[1000] flex justify-center"
+      style={{ bottom: notice?.bottom }}
+    >
       {notice && (
         <div
           className="pointer-events-auto flex min-w-0 items-center gap-3 rounded-md border border-border bg-popover py-2 pr-2 pl-3 text-sm text-popover-foreground shadow-lg"

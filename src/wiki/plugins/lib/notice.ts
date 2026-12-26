@@ -2,6 +2,8 @@ export interface Notice {
   /** What happened, such as `Marked done`. */
   text: string;
   action?: { label: string; run: () => void };
+  /** Px from the window's bottom, for a notice that must clear a bar there. */
+  bottom?: number;
 }
 
 export const NOTICE_EVENT = "tiddly:notice";

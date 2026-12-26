@@ -230,6 +230,16 @@ describe("CanvasPane", () => {
     expect(store.get("A")?.fields.text).toBe(`Body, rewritten\n\n${link}`);
   });
 
+  it.each([
+    ["above a zoom bar at the window's bottom", 42, 50],
+    ["where it always is under a zoom bar higher up", 400, undefined],
+  ])("puts the notice %s", async (_name, fromBottom, bottom) => {
+    openAlpha('{"A":"0,0"}', []);
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ top: innerHeight - fromBottom } as DOMRect);
+    await press(/^A/, "{ArrowRight}");
+    expect(notices.at(-1)?.bottom).toBe(bottom);
+  });
+
   it("does not bring back a canvas that was deleted before Undo", async () => {
     const store = openAlpha('{"A":"0,0"}', []);
     await userEvent.click(screen.getByRole("button", { name: /^A/ }));

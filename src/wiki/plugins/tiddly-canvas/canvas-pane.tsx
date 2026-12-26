@@ -62,7 +62,10 @@ export const CanvasPane = ({
       // The Undo button is gone with its notice, so the keys go back to the canvas.
       paneRef.current?.querySelector<HTMLElement>('[role="group"]')?.focus({ preventScroll: true });
     };
-    showNotice({ text, action: { label: "Undo", run } });
+    // Beside the river the zoom bar is at the window's bottom, so the notice goes above it.
+    const bar = paneRef.current?.querySelector('[aria-label="Zoom out"]')?.parentElement?.getBoundingClientRect();
+    const above = bar && window.innerHeight - bar.top + 8;
+    showNotice({ text, bottom: above && above < 200 ? above : undefined, action: { label: "Undo", run } });
     rerender();
   };
   const place = (title: string, point: Point, byKey?: boolean) => {
