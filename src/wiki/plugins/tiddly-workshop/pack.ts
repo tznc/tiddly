@@ -57,7 +57,7 @@ const README = `Made in the Tiddly plugin workshop. It needs the Tiddly app: in 
 https://tiddly.app
 `;
 
-const innerTiddlers = (fields: Fields | undefined): Record<string, Fields> => {
+export const innerTiddlers = (fields: Fields | undefined): Record<string, Fields> => {
   try {
     return (JSON.parse(fields?.text ?? "") as { tiddlers?: Record<string, Fields> }).tiddlers ?? {};
   } catch {
