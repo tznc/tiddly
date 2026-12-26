@@ -114,6 +114,40 @@ describe("canvas links in tiddler text", () => {
     expect(next).toBe(`<div class="tiddly-canvas-links" data-canvas="Map">${written} [[Hall]]</div>`);
   });
 
+  it("reads a label and its title apart", () => {
+    const written = `[[the money|Budget]] <$link to="Venue">the hall</$link> <$link to='Plan'/>`;
+    const block = `<div class="tiddly-canvas-links" data-canvas="Map">${written}</div>`;
+    expect(readCanvasLinks(block, "Map")).toEqual(["Budget", "Venue", "Plan"]);
+    expect(addCanvasLink(block, "Map", "Venue")).toBe(block);
+  });
+
+  it("changes only the link it adds or removes, or the canvas name", () => {
+    const block = (inner: string, canvas = "Map") =>
+      `A\n\n<div class="tiddly-canvas-links" data-canvas="${canvas}">${inner}</div>\n\nZ`;
+    const words = `See [[the money|Budget]],  then <$link to="Venue">the hall</$link>.`;
+    expect(addCanvasLink(block(words), "Map", "Hall")).toBe(block(`${words} [[Hall]]`));
+    expect(addCanvasLink(block("\n[[A]]\n"), "Map", "B")).toBe(block("\n[[A]] [[B]]\n"));
+    expect(removeCanvasLink(block("[[A]] and [[B]]."), "Map", "A")).toBe(block("and [[B]]."));
+    expect(removeCanvasLink(block("[[A]] and [[B]]."), "Map", "B")).toBe(block("[[A]] and."));
+    expect(removeCanvasLink(block(words), "Map", "Budget")).toBe(
+      block(words.replace("[[the money|Budget]]", "the money")),
+    );
+    expect(removeCanvasLink(block("see [[A]]"), "Map", "A")).toBe(block("see"));
+    expect(removeCanvasLink(block("[[A]] [[A]]"), "Map", "A")).toBe("A\n\nZ");
+    expect(renameCanvasLinks(block(` ${words}\n`), "Map", "Plan")).toBe(block(` ${words}\n`, "Plan"));
+  });
+
+  it("reads a large note in little time, also one full of openers", () => {
+    const opener = '<div class="tiddly-canvas-links" data-canvas="Map">';
+    for (const piece of ["[", "[[", "[[a", "[[|", "<", '<$link to="', '<$link to="a">', "word "]) {
+      const text = `${opener}${piece.repeat(Math.ceil(1_000_000 / piece.length))}</div>`;
+      const start = performance.now();
+      readCanvasLinks(text, "Map");
+      readCanvasLinks(piece.repeat(Math.ceil(1_000_000 / piece.length)), "Map");
+      expect(performance.now() - start, piece).toBeLessThan(500);
+    }
+  });
+
   it("removes a link, and the block when it is empty", () => {
     const text = addCanvasLink(addCanvasLink("Body", "Map", "A"), "Map", "B");
     const one = removeCanvasLink(text, "Map", "A");
