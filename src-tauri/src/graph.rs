@@ -614,7 +614,7 @@ fn widget_target(text: &str) -> Target {
             at = text.len() - tail.trim_start_matches(close).len();
             continue;
         }
-        let quote = ["\"\"\"", "\"", "'"]
+        let quote = ["\"\"\"", "\"", "'", "[["]
             .into_iter()
             .find(|quote| value.starts_with(quote))
             .unwrap_or("");
@@ -624,7 +624,16 @@ fn widget_target(text: &str) -> Target {
             let end = end.unwrap_or(body.len());
             end - usize::from(body[..end].ends_with('/'))
         } else {
-            let Some(end) = body.find(quote) else {
+            let end = if quote == "[[" {
+                // The next `[[` ends the search too, so that unclosed ones stay cheap.
+                body.as_bytes()
+                    .windows(2)
+                    .position(|pair| pair == b"]]" || pair == b"[[")
+                    .filter(|&end| body[end..].starts_with("]]"))
+            } else {
+                body.find(quote)
+            };
+            let Some(end) = end else {
                 return (at, None);
             };
             end
@@ -851,7 +860,10 @@ fn build_backlink_snippet(text: &str, focused_title: &str) -> String {
     let idx = lower
         .find(&focused_title.to_lowercase())
         .or_else(|| lower.find(&label?.to_lowercase()))
-        .unwrap_or(0);
+        // `[here](#Title)` and `<$link to="Title"/>` do not show the title, so go by their place.
+        .or_else(|| Some(plain_words(&text[..text.find(focused_title)?]).len()))
+        .unwrap_or(0)
+        .min(compact.len());
     let start = compact.floor_char_boundary(idx.saturating_sub(48));
     let end = compact.floor_char_boundary(idx + focused_title.len() + 48);
     let excerpt = compact[start..end].trim();
@@ -1050,6 +1062,8 @@ mod tests {
             (r#"<$link to="""a "b" [[c]] #d"""/>"#, r#"a "b" [[c]] #d"#),
             ("<$link class=<<c>> tooltip={{!!t}} to=\"Last\"\n/>", "Last"),
             ("<$link to=Bare/>", "Bare"),
+            ("<$link to=[[My Note]]>x</$link>", "My Note"),
+            ("<$link to=[[Home]]>x</$link>", "Home"),
         ] {
             assert_eq!(extract_bracket_links(text), titles(&[title]), "{text}");
         }
@@ -1071,6 +1085,7 @@ mod tests {
             "<$link a=<<",
             "<$link a=\"<$link a='",
             "#[[",
+            "<$link a=[[",
         ] {
             let started = std::time::Instant::now();
             extract_bracket_links(&piece.repeat(100_000));
@@ -1203,6 +1218,22 @@ mod tests {
         let detail = node_detail(&conn, "wiki-a", "B", &notes_a).unwrap();
         assert_eq!(detail.backlinks.len(), 1);
         assert_eq!(detail.backlinks[0].title, "A");
+    }
+
+    #[test]
+    fn backlink_snippet_shows_the_place_of_a_link_without_its_title() {
+        let far = "word ".repeat(100);
+        for link in [
+            "[see here](#Plan)",
+            r#"<$link to="Plan"/>"#,
+            "<$link to=[[Plan]]/>",
+        ] {
+            let snippet = build_backlink_snippet(&format!("{far}near {link} after {far}"), "Plan");
+            assert!(
+                snippet.contains("near") && snippet.contains("after"),
+                "{snippet}"
+            );
+        }
     }
 
     #[test]
