@@ -46,6 +46,10 @@ describe("trash integration", () => {
     await user.click(await note.findByTitle("Move to trash"));
     await user.click(await iframeQueries.findByText("Trash", { selector: "button *" }));
     const restoreButton = await iframeQueries.findByRole("button", { name: "Restore" });
+    for (const name of ["Delete forever", "Delete forever (selected)", "Empty trash"]) {
+      expect(iframeQueries.getByRole("button", { name }).dataset.variant).toBe("destructive");
+    }
+    expect(restoreButton.dataset.variant).toBeUndefined();
 
     await waitFor(() => {
       expect(Verifier.tiddlerContains(trashTidPath(), body)).toBeTruthy();
