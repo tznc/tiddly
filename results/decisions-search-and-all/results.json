@@ -20,23 +20,23 @@
  "search-offer-new-note": {
   "pr": 908,
   "artifact": null,
-  "pending": "artifact daily cap, retry after 2026-12-27T00:00Z",
   "verdict": "pass",
   "open": [
    "real search matches single words, so a name of common words often gets no offer",
    "keys typed within ~300 ms of Enter are lost"
   ],
-  "merge_first": 881
+  "merge_first": 881,
+  "html": "results/decisions-search-and-all/html/908-new-note-from-search.html"
  },
  "search-recent": {
   "pr": 926,
   "artifact": null,
-  "pending": "artifact daily cap",
   "verdict": "pass",
   "open": [
    "edited note moves up only after reload until claude/fix-edited-note-date lands",
    "conflicts with #908 in tiddly-cmdk"
   ],
-  "merge_first": 867
+  "merge_first": 867,
+  "html": "results/decisions-search-and-all/html/926-recent-notes.html"
  }
 }
