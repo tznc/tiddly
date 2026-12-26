@@ -406,6 +406,13 @@ fn tw_tags(field: &str) -> Vec<String> {
     tags
 }
 
+/// A tags field without the tags that TiddlyWiki reads as system tags.
+pub(crate) fn without_system_tags(field: &str) -> String {
+    let mut tags = tw_tags(field);
+    tags.retain(|tag| !tag.starts_with("$:/"));
+    tags_field(&tags)
+}
+
 /// Tiddler fields for a note, without a title.
 pub(crate) fn note_fields(note: &AnkiNote) -> TwFields {
     let mut tags = vec![
@@ -426,9 +433,7 @@ pub(crate) fn note_fields(note: &AnkiNote) -> TwFields {
         .filter(|tag| !tag.is_empty())
         .collect::<Vec<_>>();
     // Checked on what TiddlyWiki will read: an import makes no system tag.
-    let mut tags = tw_tags(&tags_field(&tags));
-    tags.retain(|tag| !tag.starts_with("$:/"));
-    let tags = tags_field(&tags);
+    let tags = without_system_tags(&tags_field(&tags));
     let mut fields = TwFields::new();
     fields.insert("text".to_string(), note_text(note));
     fields.insert("tags".to_string(), tags);
