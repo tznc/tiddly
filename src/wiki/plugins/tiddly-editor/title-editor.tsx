@@ -3,6 +3,7 @@ import type { TiptapEditorHTMLElement } from "@tiptap/core";
 
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
 import { followRename } from "../lib/follow-rename";
+import { TAG_NOTE_TITLE } from "../shared-utils";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
@@ -151,8 +152,11 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
     }
     // Runs the relinker modules of plugins. TiddlyWiki's own relinker stays out of tags and lists.
     $tw.wiki.relinkTiddler(tiddlerTitle, newTitle, { dontRenameInTags: true, dontRenameInLists: true });
-    // The cursor goes on to the body, unless a control outside the note took it.
-    const toBody = !e.relatedTarget || !!noteFrame()?.contains(e.relatedTarget);
+    // The rename draws the note again. A click on "Add tag" asks for the cursor in the new field.
+    const toTag = !!noteFrame()?.querySelector("[data-add-tag]")?.contains(e.relatedTarget);
+    if (toTag) $tw.wiki.addTiddler(new $tw.Tiddler({ title: TAG_NOTE_TITLE, text: newTitle }));
+    // The cursor goes on to the body, unless the tag field or a control outside the note took it.
+    const toBody = !toTag && (!e.relatedTarget || !!noteFrame()?.contains(e.relatedTarget));
     onRenamed(tiddlerTitle, newTitle, toBody);
   };
 

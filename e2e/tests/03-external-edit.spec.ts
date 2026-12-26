@@ -50,7 +50,7 @@ test("a .tid file written by another program shows up in the wiki", async () => 
     .toBe(true);
 
   await ui.click(button("Open command menu"));
-  await ui.fill({ css: "[cmdk-input]" }, "Field notes");
+  await ui.fill({ css: '[role="dialog"] [cmdk-input]' }, "Field notes");
   await ui.click({ role: "option", name: /^Field notes/ });
   await expect.poll(() => ui.text({ css: body("Field notes") })).toContain("Written by another editor.");
   await capture(app.page, "external-02-new-file", [

@@ -1,9 +1,10 @@
 import { TagIcon } from "lucide-react";
-import { useMemo, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 import { MultiSelect, type MultiSelectOption } from "../components/multi-select";
 import type { TwRequire } from "../lib/tw-widget";
+import { TAG_NOTE_TITLE } from "../shared-utils";
 
 declare const $tw: {
   browser: boolean;
@@ -12,6 +13,9 @@ declare const $tw: {
     filterTiddlers(filter: string): string[];
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     addTiddler(tiddler: unknown): void;
+    deleteTiddler(title: string): void;
+    getTiddlerText(title: string): string | undefined;
+    getModificationFields(): Record<string, unknown>;
   };
   utils: {
     parseStringArray(value: unknown): string[] | null;
@@ -33,6 +37,10 @@ function buildTagOptions(): MultiSelectOption[] {
   return [...tags].sort((a, b) => a.localeCompare(b)).map((tag) => ({ value: tag, label: tag }));
 }
 
+function readTags(title: string): string[] {
+  return $tw.utils.parseStringArray($tw.wiki.getTiddler(title)?.fields.tags) ?? [];
+}
+
 interface TagEditorProps {
   tiddlerTitle: string;
   onChange: (tags: string[]) => void;
@@ -40,10 +48,7 @@ interface TagEditorProps {
 
 function TagEditor({ tiddlerTitle, onChange }: TagEditorProps): ReactElement {
   const options = useMemo(() => buildTagOptions(), [tiddlerTitle]);
-  const defaultValue = useMemo(() => {
-    const fields = $tw.wiki.getTiddler(tiddlerTitle)?.fields;
-    return $tw.utils.parseStringArray(fields?.tags) ?? [];
-  }, [tiddlerTitle]);
+  const defaultValue = useMemo(() => readTags(tiddlerTitle), [tiddlerTitle]);
 
   return (
     <MultiSelect
@@ -60,6 +65,39 @@ function TagEditor({ tiddlerTitle, onChange }: TagEditorProps): ReactElement {
   );
 }
 
+/** Adds tags to a note that is being read. Its tags already show as chips beside this. */
+function AddTag({ tiddlerTitle, onChange }: TagEditorProps): ReactElement {
+  const [options, setOptions] = useState<MultiSelectOption[]>([]);
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if ($tw.wiki.getTiddlerText(TAG_NOTE_TITLE) !== tiddlerTitle) return;
+    $tw.wiki.deleteTiddler(TAG_NOTE_TITLE);
+    ref.current?.querySelector("input")?.focus();
+  }, []);
+
+  return (
+    // Other notes may have gained tags since the last time.
+    <span
+      ref={ref}
+      data-add-tag
+      className="inline-block w-36 align-middle"
+      onFocus={() => setOptions(buildTagOptions())}
+    >
+      <MultiSelect
+        options={options}
+        value={readTags(tiddlerTitle)}
+        onValueChange={onChange}
+        creatable
+        hideSelected
+        label="Add tag"
+        createLabel="Create tag"
+        emptyText="No tags found."
+        icon={<TagIcon />}
+      />
+    </span>
+  );
+}
+
 class TagEditorWidget extends BaseWidget {
   private root: Root | null = null;
 
@@ -67,14 +105,16 @@ class TagEditorWidget extends BaseWidget {
     this.parentDomNode = parent;
     this.computeAttributes();
     this.execute();
-    const container = document.createElement("div");
+    const container = document.createElement(this.getAttribute("mode") === "add" ? "span" : "div");
     parent.insertBefore(container, nextSibling);
     this.domNodes.push(container);
     this.root = createRoot(container);
-    this.root.render(<TagEditor tiddlerTitle={this.getAttribute("tiddler")} onChange={this.updateTags} />);
+    this.renderEditor();
   }
 
-  refresh(_changedTiddlers: Record<string, boolean>): boolean {
+  refresh(changedTiddlers: Record<string, boolean>): boolean {
+    // The add picker leaves out the note's tags, which its chips and other windows can change.
+    if (this.getAttribute("mode") === "add" && changedTiddlers[this.getAttribute("tiddler")]) this.renderEditor();
     return false;
   }
 
@@ -83,11 +123,21 @@ class TagEditorWidget extends BaseWidget {
     this.root = null;
   }
 
+  private renderEditor(): void {
+    const Editor = this.getAttribute("mode") === "add" ? AddTag : TagEditor;
+    this.root?.render(<Editor tiddlerTitle={this.getAttribute("tiddler")} onChange={this.updateTags} />);
+  }
+
   private updateTags = (tags: string[]): void => {
     const title = this.getAttribute("tiddler");
     if (!title) return;
     const existing = $tw.wiki.getTiddler(title);
-    $tw.wiki.addTiddler(new $tw.Tiddler(existing, { tags: $tw.utils.stringifyList(tags) }));
+    const adds = this.getAttribute("mode") === "add";
+    // The picker may not have seen the last tag yet, and it only adds, so keep what the note has.
+    const fields = { tags: $tw.utils.stringifyList(adds ? [...new Set([...readTags(title), ...tags])] : tags) };
+    // A draft gets its dates when it is saved.
+    const dates = adds ? $tw.wiki.getModificationFields() : {};
+    $tw.wiki.addTiddler(new $tw.Tiddler(existing, fields, dates));
   };
 }
 

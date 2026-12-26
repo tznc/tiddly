@@ -57,7 +57,7 @@ test("a PDF tiddler written to the wiki folder opens in the viewer", async () =>
     .toBe(true);
 
   await ui.click(button("Open command menu"));
-  await ui.fill({ css: "[cmdk-input]" }, "Paper.pdf");
+  await ui.fill({ css: '[role="dialog"] [cmdk-input]' }, "Paper.pdf");
   await ui.click({ role: "option", name: /^Paper\.pdf/ });
   await expect
     .poll(() => ui.count({ css: ".tiddly-pdf-page canvas" }), { message: "pages render", ...POLL })

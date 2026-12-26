@@ -1,0 +1,10 @@
+title: $:/plugins/tiddly-tag-editor/ViewTemplate/add-tag
+tags: $:/tags/ViewTemplate/Tags
+
+\whitespace trim
+<!-- Inside the tags row the current tiddler is this one, not the note. -->
+<$list filter="[<storyTiddler>is[tiddler]!is[system]!is[draft]!field:editor.readonly[yes]]" variable="ignore">
+<%if [{$:/status/IsReadOnly}!match[yes]] %>
+<$tiddly-tag-editor tiddler=<<storyTiddler>> mode="add"/>
+<%endif%>
+</$list>

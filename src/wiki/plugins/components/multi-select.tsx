@@ -20,6 +20,8 @@ type MultiSelectProps = {
   defaultValue?: string[];
   onValueChange?: (value: string[]) => void;
   creatable?: boolean;
+  /** Show only what can still be added: no chips, and nothing that removes a selected value. */
+  hideSelected?: boolean;
   disabled?: boolean;
   label?: string;
   placeholder?: string;
@@ -39,6 +41,7 @@ export function MultiSelect({
   defaultValue = [],
   onValueChange,
   creatable = false,
+  hideSelected = false,
   disabled = false,
   label = "Select options",
   placeholder = label,
@@ -55,6 +58,7 @@ export function MultiSelect({
   const [moved, setMoved] = useState(false);
   const [highlight, setHighlight] = useState(noRow);
   const selected = value ?? internal;
+  const chips = hideSelected ? [] : selected;
 
   const candidate = query.trim();
   const needle = candidate.toLowerCase();
@@ -63,6 +67,7 @@ export function MultiSelect({
   const unlisted = selected.filter((item) => !options.some((option) => option.value === item));
   const all: MultiSelectOption[] = [...options, ...unlisted.map((item) => ({ value: item, label: item }))];
   const matches = all
+    .filter((option) => !(hideSelected && selected.includes(option.value)))
     .filter((option) => option.label.toLowerCase().includes(needle))
     .sort((a, b) => closeness(b.label) - closeness(a.label));
   const groups = [...new Set(matches.map((option) => option.group))];
@@ -91,7 +96,7 @@ export function MultiSelect({
     if (event.nativeEvent.isComposing) return;
     if (open && ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) setMoved(true);
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey || unaimed)) event.preventDefault();
-    else if (event.key === "Backspace" && query === "" && selected.length > 0) remove(selected[selected.length - 1]!);
+    else if (event.key === "Backspace" && query === "" && chips.length > 0) remove(chips[chips.length - 1]!);
     else if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
       setOpen(true);
@@ -131,7 +136,7 @@ export function MultiSelect({
               setOpen(true);
             }}
           >
-            {selected.map((item) => {
+            {chips.map((item) => {
               const option = options.find((other) => other.value === item);
               const name = option?.label ?? item;
               return (
@@ -161,7 +166,7 @@ export function MultiSelect({
               ref={inputRef}
               className="m-0 min-w-24 flex-1 border-0 bg-transparent p-0 text-sm text-foreground shadow-none outline-none placeholder:text-muted-foreground"
               disabled={disabled}
-              placeholder={selected.length === 0 ? placeholder : ""}
+              placeholder={chips.length === 0 ? placeholder : ""}
               value={query}
               onValueChange={(next) => {
                 setQuery(next);

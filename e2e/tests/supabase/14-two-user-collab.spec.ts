@@ -70,7 +70,7 @@ async function closeShare(app: App) {
 async function openTiddler(app: App, title: string) {
   const ui = wiki(app.page);
   await ui.press("Control+k");
-  await ui.fill({ css: "[cmdk-input]" }, title);
+  await ui.fill({ css: '[role="dialog"] [cmdk-input]' }, title);
   await ui.click({ role: "option", name: new RegExp(`^${title}`) });
   await expect.poll(() => ui.count({ css: frame(title) })).toBe(1);
 }
