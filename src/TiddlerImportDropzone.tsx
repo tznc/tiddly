@@ -45,14 +45,17 @@ async function importAll(dropped: Dropped[]) {
   const tiddlerPaths = paths.filter((path) => !isCanvasPath(path));
   const result =
     tiddlerPaths.length > 0 ? await importTiddlerFiles(tiddlerPaths) : { imported: [] as string[], errors: [] };
+  let skipped = 0;
   for (const path of paths.filter(isCanvasPath)) {
     try {
-      result.imported.push(...(await importCanvasFile(path)));
+      const canvas = await importCanvasFile(path);
+      result.imported.push(...canvas.titles);
+      skipped += canvas.skipped;
     } catch (error) {
       result.errors.push({ path, message: String(error) });
     }
   }
-  return result;
+  return { ...result, skipped };
 }
 
 async function runImport(dropped: Dropped[], onImported: () => void, onReviewPlugins: () => void) {
@@ -62,7 +65,10 @@ async function runImport(dropped: Dropped[], onImported: () => void, onReviewPlu
     const plugins = importedPluginTitles(result.imported);
     const notes = result.imported.filter((title) => !plugins.includes(title));
     if (notes.length > 0) {
-      toast.success(notes.length === 1 ? `Imported "${notes[0]}"` : `Imported ${notes.length} tiddlers`);
+      const skipped = "skipped" in result ? result.skipped : 0;
+      const cards = `Skipped ${skipped} card${skipped === 1 ? "" : "s"} with a title that starts with $:/.`;
+      const message = notes.length === 1 ? `Imported "${notes[0]}"` : `Imported ${notes.length} tiddlers`;
+      toast.success(message, { description: skipped ? cards : undefined });
     }
     // Last, so no other message covers its Review button.
     if (plugins.length > 0) {

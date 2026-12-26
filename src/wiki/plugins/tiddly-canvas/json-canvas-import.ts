@@ -6,7 +6,7 @@
  * - text nodes become new markdown tiddlers titled by their first line.
  * - link nodes become tiddlers titled by their URL.
  * - edges become canvas links in the source tiddler's text.
- * - nodes titled `$:/…` or with a line break are skipped: they could replace parts of the app.
+ * - nodes titled `$:/…` are skipped: they could replace parts of the app.
  * - groups are skipped: tiddly-canvas has no frames yet.
  */
 
@@ -36,13 +36,18 @@ type RawEdge = { fromNode?: unknown; toNode?: unknown };
 
 const NOT_JSON_CANVAS = "Not a JSON Canvas file.";
 
+// A line break adds header lines to the `.tid` file. The note editor trims a title, so an untrimmed one
+// would open as another tiddler: check a title only after this.
+export const importTitle = (raw: string): string =>
+  raw
+    .trim()
+    .split(/[\r\n]/, 1)[0]
+    .trim();
+
 const noteTitleFromFile = (file: string): string => {
-  const name = file.split("/").pop() ?? file;
+  const name = importTitle(file.split("/").pop() ?? file);
   return name.toLowerCase().endsWith(".md") ? name.slice(0, -3) : name;
 };
-
-// A `$:/` title overrides the app's own tiddlers; a line break adds header lines to the `.tid` file.
-const isUnsafeTitle = (title: string): boolean => title.startsWith("$:/") || /[\r\n]/.test(title);
 
 const firstLineTitle = (text: string): string =>
   (text.split("\n").find((line) => line.trim()) ?? "Untitled")
@@ -89,8 +94,9 @@ export const importJsonCanvas = async (
     } else if (node.type === "group") {
       groups++;
     }
+    title = title && importTitle(title);
     if (!title) continue;
-    if (isUnsafeTitle(title)) {
+    if (title.startsWith("$:/")) {
       skippedNodes++;
       continue;
     }
@@ -98,9 +104,11 @@ export const importJsonCanvas = async (
       const text = node.text as string;
       title = await freshTitle(title);
       out.set(title, { title, type: "text/x-markdown", text });
-    } else if (node.type === "link") {
+    } else {
+      const url = title;
+      // A card never takes the canvas title: editing it would overwrite the card positions.
       if (title === canvasTitle) title = await freshTitle(title);
-      if (!(await taken(title))) out.set(title, { title, text: node.url as string });
+      if (node.type === "link" && !(await taken(title))) out.set(title, { title, text: url });
     }
     if (typeof node.id === "string") titleById.set(node.id, title);
     layout = placeNode(layout, title, { x: Number(node.x) || 0, y: Number(node.y) || 0 });

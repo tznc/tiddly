@@ -42,6 +42,21 @@ describe("messages after a dropped file is imported", () => {
     expect(await importing("A", "$:/plugins/acme/hello")).toEqual(['success: Imported "A"', "info: Plugin imported"]);
   });
 
+  it("says how many canvas cards were skipped", async () => {
+    vi.spyOn(api, "readCanvasFile").mockResolvedValue('{"nodes":[{"type":"link","url":" $:/SiteTitle"}]}');
+    vi.spyOn(api, "twGetTiddler").mockRejectedValue(new Error("missing"));
+    vi.spyOn(api, "twPutTiddler").mockResolvedValue(undefined as never);
+    const success = vi.spyOn(toast, "success");
+    render(<TiddlerImportDropzone onImported={vi.fn()} />);
+    await act(async () => (webview.drop as Drop)({ payload: { type: "drop", paths: ["/tmp/Map.canvas"] } }));
+    await userEvent.click(await screen.findByRole("button", { name: "Import" }));
+    await vi.waitFor(() =>
+      expect(success).toHaveBeenCalledWith('Imported "Map"', {
+        description: "Skipped 1 card with a title that starts with $:/.",
+      }),
+    );
+  });
+
   it("says that the import is running, until it ends", async () => {
     const loading = vi.spyOn(toast, "loading").mockReturnValue(7);
     const dismiss = vi.spyOn(toast, "dismiss");

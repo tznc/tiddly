@@ -95,13 +95,13 @@ describe("importJsonCanvas", () => {
     expect(result.skipped).toEqual({ nodes: 0, groups: 1, edges: 2 });
   });
 
-  it("skips cards that would become system tiddlers or add header lines to a .tid file", async () => {
+  it("skips cards that would become system tiddlers, also behind white space the editor trims", async () => {
     const result = await importJsonCanvas(
       canvasFile(
         [
           { id: "l", type: "link", url: "$:/core/ui/PageTemplate", x: 0, y: 0 },
           { id: "t", type: "text", text: "# $:/SiteTitle\nnot a note", x: 0, y: 0 },
-          { id: "n", type: "link", url: "x\ntitle: $:/core/ui/PageTemplate", x: 0, y: 0 },
+          ...[" ", "\t", "\u00a0", "\ufeff", "\n"].map((space) => ({ type: "link", url: `${space}$:/SiteTitle` })),
           fileNode("a", "A.md"),
         ],
         [{ id: "e", fromNode: "a", toNode: "l" }],
@@ -110,8 +110,23 @@ describe("importJsonCanvas", () => {
       noWiki,
     );
     expect(result.tiddlers).toEqual([]);
-    expect(Object.keys(parseLayout(result.canvas.text))).toEqual(["A"]);
-    expect(result.skipped).toEqual({ nodes: 3, groups: 0, edges: 1 });
+    expect(Object.keys(parseLayout(result.canvas.text) ?? {})).toEqual(["A"]);
+    expect(result.skipped).toEqual({ nodes: 7, groups: 0, edges: 1 });
+  });
+
+  it("cuts every title at its first line break and trims it", async () => {
+    const result = await importJsonCanvas(
+      canvasFile([
+        { type: "link", url: " x \ntitle: $:/SiteTitle" },
+        { type: "text", text: "Two\rtags: $:/tags/Stylesheet" },
+        fileNode("a", "Notes/ A.md\r\ntags: x"),
+      ]),
+      "Map",
+      noWiki,
+    );
+    expect(result.tiddlers.map((t) => t.title)).toEqual(["x", "Two"]);
+    expect(result.tiddlers[0].text).toBe("x");
+    expect(Object.keys(parseLayout(result.canvas.text) ?? {})).toEqual(["x", "Two", "A"]);
   });
 
   it("never gives a new card the canvas title", async () => {
@@ -119,12 +134,15 @@ describe("importJsonCanvas", () => {
       canvasFile([
         { id: "t", type: "text", text: "# Plan\nfirst card", x: 0, y: 0 },
         { id: "l", type: "link", url: "Plan", x: 9, y: 9 },
+        { type: "link", url: " Plan\u00a0" },
+        fileNode("f", "Plan .md"),
       ]),
       "Plan",
       noWiki,
     );
-    expect(result.tiddlers.map((t) => t.title)).toEqual(["Plan (2)", "Plan (3)"]);
-    expect(Object.keys(parseLayout(result.canvas.text))).toEqual(["Plan (2)", "Plan (3)"]);
+    expect(result.tiddlers.map((t) => t.title)).toEqual(["Plan (2)", "Plan (3)", "Plan (4)"]);
+    const cards = Object.keys(parseLayout(result.canvas.text) ?? {});
+    expect(cards).toEqual(["Plan (2)", "Plan (3)", "Plan (4)", "Plan (5)"]);
   });
 
   it("rejects files that are not JSON Canvas", async () => {

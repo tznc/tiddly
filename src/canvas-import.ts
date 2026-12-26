@@ -1,5 +1,5 @@
 import { readCanvasFile, twGetTiddler, twPutTiddler } from "./lib/api";
-import { importJsonCanvas } from "./wiki/plugins/tiddly-canvas/json-canvas-import";
+import { importJsonCanvas, importTitle } from "./wiki/plugins/tiddly-canvas/json-canvas-import";
 import { basenameForDisplay } from "./wiki-import";
 
 export const isCanvasPath = (path: string): boolean => path.toLowerCase().endsWith(".canvas");
@@ -15,12 +15,12 @@ const readFields = async (title: string): Promise<Record<string, string> | undef
 /**
  * Imports an Obsidian `.canvas` file as a tiddly-canvas named after the file. Notes it
  * links get canvas links in their text; their other fields are kept. Returns the titles
- * written, the canvas first.
+ * written, the canvas first, and the number of cards skipped.
  */
-export const importCanvasFile = async (path: string): Promise<string[]> => {
+export const importCanvasFile = async (path: string): Promise<{ titles: string[]; skipped: number }> => {
   const source = await readCanvasFile(path);
   const getText = async (title: string) => (await readFields(title))?.text;
-  const name = basenameForDisplay(path).replace(/\.canvas$/i, "");
+  const name = importTitle(basenameForDisplay(path).replace(/\.canvas$/i, ""));
   let canvasTitle = name;
   for (let n = 2; (await readFields(canvasTitle)) !== undefined; n++) canvasTitle = `${name} (${n})`;
 
@@ -31,5 +31,5 @@ export const importCanvasFile = async (path: string): Promise<string[]> => {
     await twPutTiddler(tiddler.title, { ...existing, ...tiddler });
     titles.push(tiddler.title);
   }
-  return titles;
+  return { titles, skipped: result.skipped.nodes };
 };
