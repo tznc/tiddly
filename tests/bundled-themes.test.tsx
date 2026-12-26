@@ -122,16 +122,16 @@ describe("TiddlyWiki themes in the app layout", () => {
     });
     const dialog = await screen.findByRole("dialog", { name: "Settings" });
     await user.click(within(dialog).getByRole("tab", { name: "Appearance" }));
-    const themes = await within(dialog).findByRole("radiogroup", { name: "Theme" });
-    expect(within(themes).getByRole("radio", { name: /^Vanilla/ })).toBeTruthy();
+    const looks = await within(dialog).findByRole("radiogroup", { name: "Style" });
+    expect(within(looks).getByRole("radio", { name: /^Vanilla/ })).toBeTruthy();
 
-    await user.click(within(themes).getByRole("radio", { name: /^Snow White/ }));
+    await user.click(within(looks).getByRole("radio", { name: /^Snow White/ }));
     await waitFor(async () => expect((await twGetTiddler("$:/theme")).text).toBe(SNOW_WHITE));
     await waitFor(() => expect(styles(iframeDoc)).toContain("@layer tiddlywiki-theme {"));
     expect(appParts(iframeDoc)).toHaveLength(3);
     expect(iframeDoc.documentElement.dataset.tiddlyTheme).toBe("tiddlywiki");
 
-    await user.click(within(themes).getByRole("radio", { name: /^Tiddly/ }));
+    await user.click(within(looks).getByRole("radio", { name: /^Tiddly/ }));
     await waitFor(() => expect(styles(iframeDoc)).not.toContain("@layer tiddlywiki-theme {"));
     expect(iframeDoc.documentElement.dataset.tiddlyTheme).toBeUndefined();
     expect(appParts(iframeDoc)).toHaveLength(3);

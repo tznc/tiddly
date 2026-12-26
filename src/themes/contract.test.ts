@@ -121,12 +121,12 @@ describe("theme contract", () => {
     expect(parseTwList(undefined)).toEqual([]);
   });
 
-  it("describes the Tiddly theme with Default first, then every first-party palette", () => {
+  it("describes the Tiddly theme with its default palette first, then every first-party palette", () => {
     expect(TIDDLY_THEME.title).toBe("$:/themes/tiddly-theme");
     expect(TIDDLY_THEME.colorSchemes).toEqual(["light", "dark"]);
     expect(TIDDLY_THEME.canToggleColorScheme).toBe(true);
     expect(TIDDLY_THEME.styles.map((style) => style.caption)).toEqual([
-      "Default",
+      "Tiddly",
       ...FIRST_PARTY_THEMES.map((theme) => theme.name),
     ]);
     expect(TIDDLY_THEME.styles[1]?.title).toBe(tiddlyStyleTitle(FIRST_PARTY_THEMES[0]?.slug ?? ""));

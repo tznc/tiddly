@@ -6,13 +6,13 @@ description: "How Tiddly themes work, and how to write one with styles, layouts 
 
 A theme in Tiddly is a TiddlyWiki theme plugin: a plugin tiddler with `plugin-type: theme`. The tiddler `$:/theme` holds the title of the active theme. Tiddly ships three themes: Tiddly (`$:/themes/tiddly-theme`), and TiddlyWiki's own Snow White and Vanilla.
 
-You choose a theme in **Settings › Appearance**. The same page lists the styles and layouts of the active theme.
+You choose a look in **Settings › Appearance**, under **Style**. One list holds every theme and every style of a theme. A theme that you install adds a card for itself and one for each of its styles. If the active theme has layouts, the page lists them below.
 
 ## The Tiddly theme
 
 The Tiddly theme supports light and dark mode. It offers five styles:
 
-- Default
+- Tiddly, the default
 - Nord
 - Solarized
 - Mono

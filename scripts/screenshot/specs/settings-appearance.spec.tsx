@@ -60,13 +60,11 @@ it("captures a custom theme with its styles and layouts", async () => {
   await user.click(await iframeQueries.findByText("Settings", { selector: "button *" }));
   const dialog = await screen.findByRole("dialog", { name: "Settings" });
   await shellUser.click(within(dialog).getByRole("tab", { name: "Appearance" }));
-  await shellUser.click(await within(dialog).findByRole("radio", { name: /^Dusk/ }));
   await shellUser.click(await within(dialog).findByRole("radio", { name: /Ember/ }));
   await captureDocument(document, {
     name: "settings-appearance-05-custom-theme",
     expectations: [
-      "Under 'Theme', four cards: 'Tiddly', 'Snow White' and 'Vanilla' with a 'Light and dark' badge, and 'Dusk' (selected) with a 'Dark only' badge.",
-      "Under 'Style', Dusk's two styles 'Ember' (selected) and 'Tide'; no colour swatches.",
+      "Under 'Style', after the seven bundled cards: 'Dusk', 'Dusk: Ember' (selected) and 'Dusk: Tide', each with a 'Dark only' badge and no colour swatch.",
       "Under 'Layout', 'Standard' (selected) and 'Focus'.",
     ],
   });
@@ -106,9 +104,8 @@ it("captures the Settings tabs and picking a theme", async () => {
   await captureDocument(document, {
     name: "settings-appearance-02-appearance-tab",
     expectations: [
-      "Under 'Theme', three cards with a 'Light and dark' badge: 'Tiddly' (selected), 'Snow White' and 'Vanilla'.",
-      "Under 'Style', five cards in two columns: Default, Nord, Solarized, Mono, Sepia.",
-      "Each style card has a radio, a name, a one-line description and a colour swatch; 'Default' is selected.",
+      "Under 'Style', seven cards in two columns: Tiddly, Nord, Solarized, Mono, Sepia, Snow White, Vanilla. There is no 'Theme' group.",
+      "Each style card has a radio, a name, a one-line description and a colour swatch; 'Tiddly' is selected.",
     ],
   });
 

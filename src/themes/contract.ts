@@ -142,7 +142,7 @@ export const TIDDLY_THEME: ThemeManifest = manifest(
   [
     {
       title: tiddlyStyleTitle("default"),
-      caption: "Default",
+      caption: "Tiddly",
       description: "Warm paper with lavender accents.",
     },
     ...FIRST_PARTY_THEMES.map((theme) => ({
@@ -156,8 +156,10 @@ export const TIDDLY_THEME: ThemeManifest = manifest(
 );
 
 /** TiddlyWiki's own themes, bundled in the wiki. */
+export const tiddlyWikiThemeTitle = (slug: string): string => `${TIDDLYWIKI_THEME_PREFIX}${slug}`;
+
 const tiddlyWikiTheme = (slug: string, name: string, description: string) =>
-  manifest(`${TIDDLYWIKI_THEME_PREFIX}${slug}`, name, description, [], [], ["light", "dark"]);
+  manifest(tiddlyWikiThemeTitle(slug), name, description, [], [], ["light", "dark"]);
 
 export const BUNDLED_THEMES: ThemeManifest[] = [
   TIDDLY_THEME,
