@@ -96,7 +96,8 @@ export const installCoreConfirm = ($tw: Tw): void => {
         // Core deletes a draft together with its note, and that note may have moved out from under this one.
         return cardsOf(this.wiki, note).filter((card) => !this.wiki.getTiddler(card)?.fields["draft.of"]);
       };
-      const count = cardsNow().length;
+      const named = cardsNow();
+      const count = named.length;
 
       let asked: string | undefined;
       // Core does not ask about a note without text, such as a tree, so with cards it does not run yet.
@@ -112,7 +113,8 @@ export const installCoreConfirm = ($tw: Tw): void => {
       void confirmInWiki(question(title, this.wiki.getTiddler(title)?.fields ?? {}, count)).then((confirmed) => {
         if (!confirmed || !isThere()) return;
         // Read before the note goes: its tree fields say which cards are under it.
-        const cards = cardsNow();
+        // One that came in, or moved in, while the question was open was not in it, so it stays.
+        const cards = cardsNow().filter((card) => named.includes(card));
         run((message) => asked === undefined || message === asked);
         for (const card of cards) run(() => true, { ...event, param: this.wiki.findDraft(card) ?? card });
       });

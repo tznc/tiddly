@@ -782,6 +782,17 @@ describe("Board: deleting cards", () => {
     expect(store.has("Root/Card 2")).toBe(true);
   });
 
+  it("counts and deletes the cards of a tree inside the card too", async () => {
+    const { store, user } = setup(false);
+    const deep = { title: "Deep", text: "deep", [TREE_ROOT_FIELD]: "Root/Card 2", [TREE_PARENT_FIELD]: "Root/Card 2" };
+    store.set("Deep", new FakeTiddler(deep));
+    await remove(user, "Beta");
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("Delete this card and its 1 nested card?");
+    await user.click(within(dialog).getByRole("button", { name: "Delete cards" }));
+    await waitFor(() => expect([...store.keys()]).toEqual(["Root/Card 1", "Root/Card 1a"]));
+  });
+
   it("does not leave the focus on the delete button, where Enter would delete the next card", async () => {
     const { trashed, user } = setup(true);
     await user.click(screen.getByText("Alpha"));

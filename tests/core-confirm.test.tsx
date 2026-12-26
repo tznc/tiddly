@@ -200,6 +200,15 @@ describe("questions that TiddlyWiki core asks", () => {
     await waitFor(() => expect(cardTitles(wikiOf)).toEqual(["Draft of 'Moved'", "Moved"]));
   });
 
+  it("keeps a card that arrives while the question is open", async () => {
+    const { answer, iframeQueries, send, wikiOf } = await openWith(tree(), WITHOUT_TRASH);
+    send("tm-delete-tiddler", "Book");
+    await iframeQueries.findByText(/^Its 2 cards go with it\./);
+    wikiOf.addTiddler({ title: "Late", "tree-root": "Book", "tree-parent": "Book" });
+    await answer("Delete “Book”?", "Delete note");
+    await waitFor(() => expect(cardTitles(wikiOf)).toEqual(["Late"]));
+  });
+
   it("deletes and copies the cards of a tree inside a tree", async () => {
     const nested = [
       { title: "Book", tags: "$:/tags/TreeRoot" },
