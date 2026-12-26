@@ -30,7 +30,7 @@ export const ShareDialog = () => {
 
   useShareLinks((next) => {
     if (!isFeatureEnabled("browser")) {
-      toast.info("To add shared pages, turn on Web browser in Settings > Feature preview.");
+      toast.info("To add shared pages, turn on Web browser in Settings > Plugins.");
     } else if (!next.url) toast.error("Only web pages can be shared with Tiddly.");
     else setShare(next);
   });

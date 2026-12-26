@@ -54,5 +54,5 @@ it("says how to turn the browser on while it is off", () => {
   setFeatureEnabled("browser", false);
   receive(LINK);
   expect(screen.queryByRole("alertdialog")).toBeNull();
-  expect(toast.info.mock.calls[0][0]).toContain("turn on Web browser");
+  expect(toast.info.mock.calls[0][0]).toContain("turn on Web browser in Settings > Plugins");
 });

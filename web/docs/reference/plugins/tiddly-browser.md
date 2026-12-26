@@ -10,7 +10,7 @@ Open web pages beside your notes. Quote, link or clip them, with links back to t
 
 **Plugin**  `$:/plugins/tiddly-browser`
 
-**Preview feature** · Off by default. Turn on **Web browser** in **Settings**, then open **Web browser** in the sidebar.
+**Preview feature** · Off by default. Turn on **Web browser** in **Settings → Plugins**, then open **Web browser** in the sidebar.
 
 Web pages open in the desktop, iOS and Android apps. On tiddly.app, a website cannot show another website, so the pane stays empty. References still open in a new tab there.
 
@@ -49,7 +49,7 @@ A clip keeps its reference in the `web-source` field of the image tiddler.
 
 ## Share to Tiddly
 
-On Android, select **Share** in another app, then **Tiddly**. Tiddly asks before it opens the page or saves a note.
+Sharing needs the preview turned on. On Android, select **Share** in another app, then **Tiddly**. Tiddly asks before it opens the page or saves a note.
 
 On other systems, open this link. `text` and `title` are optional:
 
