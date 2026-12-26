@@ -8,7 +8,8 @@ use crate::ai_tools::{SERVER_FLAG, SERVER_NAME};
 
 /// `workspace-write` lets the agent edit files in the wiki folder; shell commands run
 /// in Codex's sandbox. `exec resume` has no `--sandbox` flag, so it gets the same
-/// policy as a config override. The prompt is read from stdin (`-`).
+/// policy as a config override. The prompt is read from stdin (`-`). The wiki folder is
+/// marked untrusted: see [`distrust`].
 pub(crate) fn codex_args(request: &AiRunRequest) -> Vec<String> {
     let mut args: Vec<String> = vec!["exec".into()];
     let resume = request
@@ -19,6 +20,7 @@ pub(crate) fn codex_args(request: &AiRunRequest) -> Vec<String> {
         args.push("resume".into());
     }
     args.extend(["--json", "--skip-git-repo-check"].map(String::from));
+    args.extend(["-c".to_string(), distrust(&request.cwd)]);
     if resume.is_some() {
         args.extend(["-c", "sandbox_mode=\"workspace-write\""].map(String::from));
     } else {
@@ -48,6 +50,22 @@ pub(crate) fn codex_args(request: &AiRunRequest) -> Vec<String> {
     }
     args.push("-".into());
     args
+}
+
+/// Config override that marks the wiki folder untrusted for this run, so Codex skips its
+/// `.codex/` (MCP servers, hooks, rules) even if the user trusted it or the repository
+/// around it. Codex looks trust up by the real path, lowercased on Windows.
+fn distrust(cwd: &str) -> String {
+    let mut path = std::fs::canonicalize(cwd)
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| cwd.to_string());
+    if cfg!(windows) {
+        path = path.trim_start_matches(r"\\?\").to_ascii_lowercase();
+    }
+    format!(
+        "projects={{{}={{trust_level=\"untrusted\"}}}}",
+        Value::String(path)
+    )
 }
 
 /// Codex has no flag to append to its system prompt, so extra instructions go ahead
@@ -210,7 +228,7 @@ mod tests {
         });
         assert_eq!(
             args.join(" "),
-            r#"exec --json --skip-git-repo-check --sandbox workspace-write -c mcp_servers.tiddly.command="/app/tiddly" -c mcp_servers.tiddly.args=["--mcp-server"] -"#
+            r#"exec --json --skip-git-repo-check -c projects={"/wiki"={trust_level="untrusted"}} --sandbox workspace-write -c mcp_servers.tiddly.command="/app/tiddly" -c mcp_servers.tiddly.args=["--mcp-server"] -"#
         );
     }
 
@@ -231,7 +249,7 @@ mod tests {
     fn new_run_uses_exec_json_with_workspace_write_sandbox_and_stdin_prompt() {
         assert_eq!(
             codex_args(&request()).join(" "),
-            "exec --json --skip-git-repo-check --sandbox workspace-write -"
+            r#"exec --json --skip-git-repo-check -c projects={"/wiki"={trust_level="untrusted"}} --sandbox workspace-write -"#
         );
     }
 
@@ -244,8 +262,33 @@ mod tests {
         });
         assert_eq!(
             args.join(" "),
-            r#"exec resume --json --skip-git-repo-check -c sandbox_mode="workspace-write" --model gpt-5 t1 -"#
+            r#"exec resume --json --skip-git-repo-check -c projects={"/wiki"={trust_level="untrusted"}} -c sandbox_mode="workspace-write" --model gpt-5 t1 -"#
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn every_run_marks_the_real_wiki_folder_untrusted() {
+        // Codex skips `.codex/` (servers, hooks, rules) in an untrusted project, and
+        // looks trust up by the real path of the folder.
+        let temp = tempfile::tempdir().unwrap();
+        let real = temp.path().canonicalize().unwrap().join("my.wiki");
+        std::fs::create_dir(&real).unwrap();
+        let link = temp.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let expected = format!(
+            r#"-c projects={{"{}"={{trust_level="untrusted"}}}}"#,
+            real.display()
+        );
+        for resume_session_id in [None, Some("t1".to_string())] {
+            let args = codex_args(&AiRunRequest {
+                cwd: link.display().to_string(),
+                resume_session_id,
+                ..request()
+            })
+            .join(" ");
+            assert!(args.contains(&expected), "{args}");
+        }
     }
 
     #[test]
