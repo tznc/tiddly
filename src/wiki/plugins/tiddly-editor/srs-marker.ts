@@ -1,11 +1,8 @@
-/**
- * The `<!--srs:id-->` marker that a flashcard review writes on a card's line (see tiddly-srs/cards.ts). The rich editor
- * holds it as an invisible atom, with the space before it, which the card reader does not count as text either.
- */
+// The `<!--srs:id-->` marker of a reviewed flashcard (see tiddly-srs/cards.ts). The rich editor holds it as an
+// invisible atom, with the space before it, which the card reader does not count as text either.
 import { Node, type Editor } from "@tiptap/core";
 import { Fragment, Slice, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, TextSelection } from "@tiptap/pm/state";
-import type { EditorView } from "@tiptap/pm/view";
 import type MarkdownIt from "markdown-it";
 import { srsMarkerSource } from "./wikitext/types";
 
@@ -33,10 +30,8 @@ const setupMarkdownIt = (md: MarkdownIt) => {
   };
 };
 
-/**
- * The card's line around `pos`. A paragraph holds several lines: `softBreak` ends one, and so does `hardBreak` in
- * Markdown. In wikitext `<br>` stays on the same line of the note.
- */
+// The card's line around `pos`. A paragraph holds several lines: `softBreak` ends one, and so does `hardBreak` in
+// Markdown. In wikitext `<br>` stays on the same line of the note.
 function lineAt(editor: Editor, pos: number) {
   const $pos = editor.state.doc.resolve(pos);
   let start = $pos.start();
@@ -61,10 +56,8 @@ function showsOutside(line: ReturnType<typeof lineAt>, from: number, to: number)
   return shows;
 }
 
-/**
- * Before a key acts at the caret, moves the caret to the other side of the markers beside it, so that the key acts on
- * what the reader sees there. Backspace and Delete then remove that character themselves.
- */
+// Before a key acts at the caret, moves the caret past the markers beside it, so that the key acts on what the reader
+// sees there. Backspace and Delete then remove that character themselves.
 function pressBeside(editor: Editor, dir: -1 | 1, remove: boolean): boolean {
   const { state, view } = editor;
   const { selection } = state;
@@ -124,19 +117,6 @@ function breakLine(editor: Editor): boolean {
   return false;
 }
 
-/**
- * Text that is typed or pasted right after a marker goes before it: TiddlyWiki would draw the space that the marker
- * holds between the word and what was added to it.
- */
-function stepBefore(view: EditorView): boolean {
-  const { $from, empty } = view.state.selection;
-  let pos = $from.pos;
-  while (empty && view.state.doc.resolve(pos).nodeBefore?.type.name === NAME) pos--;
-  if (pos === $from.pos) return false;
-  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos)));
-  return true;
-}
-
 /** The pasted content without the markers whose id the note already has: two cards would share one schedule. */
 function withoutIds(fragment: Fragment, taken: Set<string>): Fragment {
   const kept: ProseMirrorNode[] = [];
@@ -163,48 +143,57 @@ export const SrsMarker = Node.create({
   parseHTML: () => [{ tag: "span[data-srs]" }],
   renderHTML: ({ node }) => ["span", { "data-srs": node.attrs.id, "data-space": node.attrs.space }],
   addKeyboardShortcuts() {
-    const back = () => pressBeside(this.editor, -1, true);
-    const forward = () => pressBeside(this.editor, 1, true);
+    const bind = (run: () => boolean, ...keys: string[]) => Object.fromEntries(keys.map((key) => [key, run]));
+    const beside = (dir: -1 | 1, remove: boolean) => () => pressBeside(this.editor, dir, remove);
     // The browser does arrows and word deletion itself, from the other side of the marker: else one arrow press only
     // crosses the marker, which looks like a press that does nothing.
-    const left = () => pressBeside(this.editor, -1, false);
-    const right = () => pressBeside(this.editor, 1, false);
-    const enter = () => breakLine(this.editor);
     return {
-      Backspace: back,
-      "Shift-Backspace": back,
-      Delete: forward,
-      "Mod-Backspace": left,
-      "Alt-Backspace": left,
-      "Mod-Delete": right,
-      "Alt-Delete": right,
-      ArrowLeft: left,
-      "Shift-ArrowLeft": left,
-      ArrowRight: right,
-      "Shift-ArrowRight": right,
-      Enter: enter,
-      "Shift-Enter": enter,
-      "Mod-Enter": enter,
+      ...bind(beside(-1, true), "Backspace", "Shift-Backspace"),
+      ...bind(beside(1, true), "Delete"),
+      ...bind(beside(-1, false), "Mod-Backspace", "Alt-Backspace", "ArrowLeft", "Shift-ArrowLeft"),
+      ...bind(beside(1, false), "Mod-Delete", "Alt-Delete", "ArrowRight", "Shift-ArrowRight"),
+      ...bind(() => breakLine(this.editor), "Enter", "Shift-Enter", "Mod-Enter"),
     };
   },
   addProseMirrorPlugins() {
+    // What the drop in hand takes away from its old place; undefined when there is no drop.
+    let dragged: { from: number; to: number } | null | undefined;
+    const copyKey = /Mac/.test(navigator.platform) ? "altKey" : "ctrlKey";
+    // Text typed or pasted right after a marker goes before it: else TiddlyWiki draws the marker's space inside a word.
+    const stepBefore = () => pressBeside(this.editor, -1, false);
     return [
       new Plugin({
         props: {
+          handleDOMEvents: {
+            drop: (view, event) => {
+              const drag = view.dragging as { node?: { from: number; to: number } } | null;
+              dragged = drag && !event[copyKey] ? (drag.node ?? view.state.selection) : null;
+              return false;
+            },
+            paste: () => {
+              dragged = undefined;
+              return false;
+            },
+          },
           handleTextInput: (view, _from, _to, text) => {
-            if (!stepBefore(view)) return false;
+            const { selection } = view.state;
+            stepBefore();
+            if (view.state.selection === selection) return false;
             view.dispatch(view.state.tr.insertText(text).scrollIntoView());
             return true;
           },
-          handlePaste: (view, _event, slice) => {
-            if (slice.content.childCount === 1 && slice.openStart > 0) stepBefore(view);
+          handlePaste: (_view, _event, slice) => {
+            if (slice.content.childCount === 1 && slice.openStart > 0) stepBefore();
             else breakLine(this.editor);
             return false;
           },
           transformPasted: (slice, view) => {
+            // A move drag takes its text along, and a paste replaces the selection: those ids are free.
+            const gone = dragged === undefined ? view.state.selection : dragged;
+            dragged = undefined;
             const taken = new Set<string>();
-            view.state.doc.descendants((node) => {
-              if (node.type.name === NAME) taken.add(node.attrs.id);
+            view.state.doc.descendants((node, pos) => {
+              if (node.type.name === NAME && !(gone && pos >= gone.from && pos < gone.to)) taken.add(node.attrs.id);
             });
             return new Slice(withoutIds(slice.content, taken), slice.openStart, slice.openEnd);
           },
