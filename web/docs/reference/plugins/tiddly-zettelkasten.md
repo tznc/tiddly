@@ -16,7 +16,7 @@ Create linked notes, advance their stage and navigate to a random zettel.
 
 | Name | Inputs and effects |
 | --- | --- |
-| `action-newzettel` | `$type` defaults to `fleeting`. Creates and opens a note. |
+| `action-newzettel` | `$type` defaults to `fleeting`. Creates and opens a note, with its title ready to type. |
 | `action-addtozettelkasten` | Pass an existing title in `$tiddler` to add it to the collection. |
 | `action-cyclezetteltype` | Advances `note-stage` on `$tiddler` through fleeting, literature, permanent and back to fleeting. |
 | `action-randomzettel` | Pass the current title as `$tiddler` to prefer a different note. No navigation occurs without a candidate. |
