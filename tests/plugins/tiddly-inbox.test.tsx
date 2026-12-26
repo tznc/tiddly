@@ -350,7 +350,9 @@ describe("inbox integration", () => {
     const { $tw } = iframeWin as Window & { $tw?: any };
     const until = new Date(Date.now() + 86_400_000).toISOString();
     for (const title of ["Later A", "Later B", "Later C"]) {
-      $tw.wiki.addTiddler(new $tw.Tiddler({ title, text: "* one\n* two\n* three", tag: "inbox", "inbox-snooze-until": until }));
+      $tw.wiki.addTiddler(
+        new $tw.Tiddler({ title, text: "* one\n* two\n* three", tag: "inbox", "inbox-snooze-until": until }),
+      );
     }
     const scrolled: string[] = [];
     (iframeWin as unknown as typeof globalThis).HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
