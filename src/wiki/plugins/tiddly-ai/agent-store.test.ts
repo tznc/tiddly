@@ -63,10 +63,10 @@ describe("createAgentStore", () => {
       { role: "user", text: "hello", tools: [] },
       { role: "assistant", text: "Hi ", tools: ["Edit A.tid"] },
     ]);
-    runs[0].resolve(result("Hi there"));
+    runs[0].resolve(result("Hi "));
     await first;
     expect(chat()).toMatchObject({ running: false, providerSessionId: "s1" });
-    expect(chat().messages[1].text).toBe("Hi there");
+    expect(chat().messages[1].text).toBe("Hi ");
 
     void store.send(id, "again");
     expect(runs[1].options.resumeSessionId).toBe("s1");
@@ -82,6 +82,32 @@ describe("createAgentStore", () => {
     expect(store.getSnapshot()[0].messages[1].error).toMatch(/cancelled/);
     expect(store.getSnapshot()[0].running).toBe(false);
     expect(runs).toHaveLength(1);
+  });
+
+  it.each([
+    ["Claude", "Done."],
+    ["Codex", "\n\nDone."],
+  ])("keeps the text written before a tool call when the %s run ends", async (_, after) => {
+    const { api, runs } = fakeApi();
+    const store = createAgentStore(api);
+    const id = store.addChat({});
+    const pending = store.send(id, "list them");
+    runs[0].options.onEvent?.({ kind: "textDelta", text: "1. a\n2. b" });
+    runs[0].options.onEvent?.({ kind: "toolUse", id: "t1", name: "Read", input: {} });
+    runs[0].options.onEvent?.({ kind: "textDelta", text: after });
+    runs[0].resolve(result("Done."));
+    await pending;
+    expect(store.getSnapshot()[0].messages[1].text).toBe("1. a\n2. b\n\nDone.");
+  });
+
+  it("uses the final result when nothing was streamed", async () => {
+    const { api, runs } = fakeApi();
+    const store = createAgentStore(api);
+    const id = store.addChat({});
+    const pending = store.send(id, "hi");
+    runs[0].resolve(result("Hello."));
+    await pending;
+    expect(store.getSnapshot()[0].messages[1].text).toBe("Hello.");
   });
 
   it("ignores sends while a run is in progress", () => {
