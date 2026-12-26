@@ -5,7 +5,6 @@ import Code from "@tiptap/extension-code";
 import Placeholder from "@tiptap/extension-placeholder";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
-import Image from "@tiptap/extension-image";
 import { TableKit } from "@tiptap/extension-table";
 import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
 import { Extension, Editor as TiptapEditor, type Extensions } from "@tiptap/core";
@@ -59,6 +58,7 @@ import { menuRowClass } from "./menu-row";
 import { createOrgShortcutExtension, ORG_SLASH_IDS, orgSlashItems } from "./org-commands";
 import { createDrawingTiddler, type DrawingTw, embedContent, hideDrawingWhenUnavailable } from "./drawing";
 import { askFor, InsertDialog } from "./insert-dialog";
+import { NoteImage } from "./note-image";
 import { ListNesting } from "./list-nesting";
 import { EmbedBlock } from "./markdown-embed";
 import { BabelCodeBlock } from "./babel-codeblock-view";
@@ -591,7 +591,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         TaskList,
         TaskItem.configure({ nested: true }),
         // As a block of its own, an image is saved on the same line as the block after it.
-        Image.configure({ inline: true }),
+        NoteImage.configure({ inline: true }),
         TableKit.configure({ table: { resizable: false } }),
         Placeholder.configure({ placeholder: "Type '/' for commands" }),
         Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
@@ -614,7 +614,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         TaskList,
         TaskItem.configure({ nested: true }),
         // TiddlyWiki images sit inside a line of text; as a block of its own, an image was not saved.
-        Image.configure({ inline: true }),
+        NoteImage.configure({ inline: true }),
         TableKit.configure({ table: { resizable: false } }),
         Placeholder.configure({ placeholder: "Type '/' for commands" }),
         ...wikitextExtensions(tiddlerTitle),

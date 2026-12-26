@@ -1,7 +1,8 @@
 /** The dialog of the Link, Image and Embed commands: `window.prompt` answers null at once in the macOS app. */
 import { type Editor as TiptapEditor, getMarkRange, type Range } from "@tiptap/core";
 import { Command } from "cmdk";
-import { type FormEvent, useEffect, useState } from "react";
+import { Upload } from "lucide-react";
+import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from "react";
 
 import { Button } from "../components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogTitle } from "../components/ui/dialog";
@@ -11,7 +12,16 @@ import { rankItems } from "./citation-picker";
 import { embedContent } from "./drawing";
 import { chain } from "./Editor";
 
-declare const $tw: { wiki: { filterTiddlers(filter: string): string[]; tiddlerExists(title: string): boolean } };
+declare const $tw: {
+  Tiddler: new (...fields: object[]) => object;
+  wiki: {
+    filterTiddlers(filter: string): string[];
+    tiddlerExists(title: string): boolean;
+    addTiddler(tiddler: object): void;
+    getCreationFields(): object;
+    getModificationFields(): object;
+  };
+};
 
 declare module "@tiptap/core" {
   interface EditorEvents {
@@ -65,6 +75,35 @@ function insertEmbed(editor: TiptapEditor, title: string): void {
   chain(editor).focus().insertContentAt(editor.state.selection.to, embedContent(editor, title)).run();
 }
 
+const insertImage = (editor: TiptapEditor, src: string, alt: string) =>
+  chain(editor)
+    .focus()
+    .insertContentAt(editor.state.selection.to, {
+      type: "image",
+      attrs: { src, alt: alt.trim() },
+    })
+    .run();
+
+/** Saves a picture file as an image note and returns its title, which never replaces another note. */
+async function storeImage(file: File): Promise<string> {
+  // Without these characters, wikitext and Markdown can both name the title.
+  const name = file.name.replace(/[\s[\]{}|()<>#%:"\\^`]+/g, "-");
+  let title = name;
+  for (let n = 2; $tw.wiki.tiddlerExists(title); n++) title = name.replace(/(\.[^.]*)?$/, `-${n}$1`);
+  // TiddlyWiki keeps SVG as text and other pictures as base64.
+  const svg = file.type === "image/svg+xml";
+  const text = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(svg ? String(reader.result) : String(reader.result).replace(/^[^,]*,/, ""));
+    reader.onerror = () => reject(reader.error);
+    if (svg) reader.readAsText(file);
+    else reader.readAsDataURL(file);
+  });
+  const fields = { title, type: file.type, text };
+  $tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getCreationFields(), fields, $tw.wiki.getModificationFields()));
+  return title;
+}
+
 /** The address as the note can save it: `example.com` is a website, unless a note has that name. */
 function toHref(editor: TiptapEditor, isLink: boolean, address: string): string {
   const isWebsite = isLink && /^([\w-]+\.)+[a-z]{2,}([/?#]|$)/i.test(address) && !$tw.wiki.tiddlerExists(address);
@@ -75,31 +114,60 @@ function toHref(editor: TiptapEditor, isLink: boolean, address: string): string 
 function AddressForm({ editor, isLink, onClose }: FormProps & { isLink: boolean }) {
   const [target] = useState(() => (isLink ? linkTarget(editor) : { href: "", text: "" }));
   const [error, setError] = useState({ name: "", message: "" });
+  const picker = useRef<HTMLInputElement>(null);
   const unlink = () =>
     chain(editor).focus().extendMarkRange("link").unsetLink().setTextSelection(editor.state.selection).run();
   const [textLabel, textHint] = isLink ? ["Text", "Same as the address"] : ["Description", "What the image shows"];
   const title = target.href ? "Edit link" : isLink ? "Add link" : "Add image";
 
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const input = (name: string) => event.currentTarget.elements.namedItem(name) as HTMLInputElement;
+  /** The form's inputs, and whether the note can take a link or an image with this text. */
+  const check = (form: HTMLFormElement) => {
+    const input = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
     const fail = (name: string, message: string) => {
       setError({ name, message });
       input(name).focus();
     };
-    const address = input("address").value.trim();
     const text = input("text").value;
-    if (editor.isActive("codeBlock")) return fail("address", "A code block cannot hold links or images.");
+    let ok = false;
+    if (editor.isActive("codeBlock")) fail("address", "A code block cannot hold links or images.");
+    else if (isWikitext(editor) && /[[\]|]/.test(text)) fail("text", "Leave out the characters [ ] and |.");
+    else ok = true;
+    return { input, fail, text, ok };
+  };
+
+  const chooseFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const { form, files } = event.target;
+    const file = files?.[0];
+    // So that the same file can be chosen again after a message.
+    event.target.value = "";
+    if (!file || !form) return;
+    const { fail, text, ok } = check(form);
+    if (!ok) return;
+    if (!file.type.startsWith("image/")) return fail("address", "Choose a picture file.");
+    try {
+      const title = await storeImage(file);
+      onClose();
+      // The Markdown plugin decodes a title only after `#`.
+      const plain = isWikitext(editor) || encodeURI(title) === title;
+      insertImage(editor, plain ? title : `#${encodeURIComponent(title)}`, text);
+    } catch {
+      fail("address", "Could not read this file.");
+    }
+  };
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const { input, fail, text, ok } = check(event.currentTarget);
+    if (!ok) return;
+    const address = input("address").value.trim();
     if (!address) return fail("address", "Enter an address.");
     // The editor's own check for links, which refuses `javascript:`.
     const link = editor.extensionManager.extensions.find(({ name }) => name === "link")?.options;
     if (!link?.isAllowedUri(address, link)) return fail("address", "Use an address that starts with https://.");
-    if (isWikitext(editor) && /[[\]|]/.test(text)) return fail("text", "Leave out the characters [ ] and |.");
     const href = address === target.href ? address : toHref(editor, isLink, address);
     onClose();
     if (isLink) return insertLink(editor, href, text);
-    const image = { type: "image", attrs: { src: href, alt: text.trim() } };
-    chain(editor).focus().insertContentAt(editor.state.selection.to, image).run();
+    insertImage(editor, href, text);
   };
 
   const field = (name: string, label: string, value: string, placeholder: string) => (
@@ -120,7 +188,15 @@ function AddressForm({ editor, isLink, onClose }: FormProps & { isLink: boolean 
   return (
     <form className="flex flex-col gap-4" onSubmit={submit}>
       <DialogTitle>{title}</DialogTitle>
-      {field("address", "Address", target.href, "https://example.com")}
+      {isLink ? null : (
+        <>
+          <Button className={`justify-center ${TOUCH_HEIGHT}`} onClick={() => picker.current?.click()} type="button">
+            <Upload aria-hidden /> Choose file
+          </Button>
+          <input accept="image/*" aria-label="Image file" hidden onChange={chooseFile} ref={picker} type="file" />
+        </>
+      )}
+      {field("address", isLink ? "Address" : "Or paste a web address", target.href, "https://example.com")}
       {field("text", textLabel, target.text, textHint)}
       <DialogFooter className="mt-0">
         {target.href ? (
@@ -207,6 +283,12 @@ export function InsertDialog({ editor, tiddlerTitle }: { editor: TiptapEditor; t
       <DialogContent
         aria-describedby={undefined}
         className="sm:max-w-md"
+        onOpenAutoFocus={(event) => {
+          if (kind !== "image") return;
+          // The first control is Choose file: an address can still be typed or pasted at once.
+          event.preventDefault();
+          (event.target as HTMLElement).querySelector<HTMLInputElement>("[name=address]")?.focus();
+        }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           editor.commands.focus();

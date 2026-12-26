@@ -1,9 +1,11 @@
 import type { DocRequest, DocSection } from "../../../lib/api";
 import { parseTwList } from "../shared-tags";
+import { imageSource } from "../tiddly-editor/note-image";
 
 /** The part of `$tw.wiki` that assembly needs. */
 export type DocWiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
+  getTiddlerText(title: string): string | null | undefined;
   renderText(
     outputType: string,
     textType: string,
@@ -77,6 +79,16 @@ export const leadingPragmas = (text: string): string => {
   return kept.join("\n").trim();
 };
 
+// Code comes first, so that an image written in code stays as it is.
+const CODE_OR_IMAGE = /(`+|~~~)[^]*?\1|(!\[(?:\\.|[^\]\\])*\]\()([^()\s]+)/g;
+
+/** An exported file is read outside the wiki, so it carries the pictures of the image notes it shows. */
+const withPictures = (wiki: DocWiki, markdown: string): string =>
+  markdown.replace(CODE_OR_IMAGE, (match, _code, open?: string, src?: string) => {
+    const source = open && imageSource(wiki, src!);
+    return source && source !== src ? `${open}${source}` : match;
+  });
+
 const renderWikitext = (wiki: DocWiki, owner: string, text: string): DocSection => ({
   title: null,
   format: "html",
@@ -103,6 +115,7 @@ const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
       }
       return expand(wiki, block.title, [...path, title]);
     }
+    if (format === "markdown") return [{ title: null, format, source: withPictures(wiki, block.text) }];
     if (format !== "html") return [{ title: null, format, source: block.text }];
     if (block.text === pragmas) return [];
     const text = pragmas && !block.text.startsWith(pragmas) ? `${pragmas}\n${block.text}` : block.text;
