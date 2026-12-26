@@ -5,6 +5,7 @@
 
 mod api;
 mod caldav;
+mod connect;
 mod event;
 mod google;
 mod ics_edit;
@@ -27,6 +28,8 @@ mod account_tests;
 mod api_tests;
 #[cfg(test)]
 mod caldav_tests;
+#[cfg(test)]
+mod connect_tests;
 #[cfg(test)]
 mod deletes_tests;
 #[cfg(test)]
