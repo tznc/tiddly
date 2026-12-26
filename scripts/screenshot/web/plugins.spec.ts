@@ -119,11 +119,11 @@ test("plugins: only the plugin that stops the wiki goes off, and safe mode is th
     await settle(8_000);
     await at.close();
     const next = await context.newPage();
-    await next.goto("/try/");
+    await next.goto("/web/");
     return next;
   };
 
-  await page.goto("/try/");
+  await page.goto("/web/");
   await runningVersion(page);
   await settle(3_500);
   await install(page, "Maps");

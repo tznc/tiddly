@@ -197,7 +197,52 @@ export const FIRST_PARTY_THEMES: FirstPartyTheme[] = [
   },
 ];
 
+const SYSTEM_STACK = '-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif';
+
+/** TiddlyWiki's own colours, for its Snow White and Vanilla themes: its Vanilla palette, and Cupertino Dark. */
+export const TIDDLYWIKI_PALETTE: FirstPartyTheme = {
+  slug: "tiddlywiki",
+  name: "TiddlyWiki",
+  description: "TiddlyWiki's own colours.",
+  light: {
+    bg: "#f4f4f4",
+    surface: "#ffffff",
+    "surface-2": "#e8e8e8",
+    ink: "#333333",
+    muted: "#666666",
+    line: "#d8d8d8",
+    action: "#4a69c4",
+    "action-ink": "#ffffff",
+    "accent-soft": "#ecf2ff",
+    "accent-soft-ink": "#33506f",
+    brand: "#5778d8",
+    focus: "#5778d8",
+    attention: "#b99e2f",
+    success: "#2f7d5b",
+    danger: "#c0392b",
+  },
+  dark: {
+    bg: "#323232",
+    surface: "#282828",
+    "surface-2": "#1e1e1e",
+    ink: "#ffffff",
+    muted: "#ababb0",
+    line: "#4a4a4a",
+    action: "#4da3ff",
+    "action-ink": "#1c1c1c",
+    "accent-soft": "#464646",
+    "accent-soft-ink": "#ffffff",
+    brand: "#0a84ff",
+    focus: "#4da3ff",
+    attention: "#ffd60a",
+    success: "#32d74b",
+    danger: "#ff6961",
+  },
+  fonts: { display: SYSTEM_STACK, text: SYSTEM_STACK },
+};
+
 /** Per-wiki config tiddler holding the selected theme slug; empty or missing means the default. */
 export const THEME_CONFIG_TITLE = "$:/config/tiddly/theme";
 
-export const isFirstPartyTheme = (slug: string): boolean => FIRST_PARTY_THEMES.some((theme) => theme.slug === slug);
+export const isFirstPartyTheme = (slug: string): boolean =>
+  [...FIRST_PARTY_THEMES, TIDDLYWIKI_PALETTE].some((theme) => theme.slug === slug);

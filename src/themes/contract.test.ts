@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FIRST_PARTY_THEMES } from "./first-party";
-import { TIDDLY_THEME, parseTwList, readThemePack, tiddlySlug, tiddlyStyleTitle } from "./contract";
+import { BUNDLED_THEMES, TIDDLY_THEME, parseTwList, readThemePack, tiddlySlug, tiddlyStyleTitle } from "./contract";
 
 const pack = (fields: Record<string, string>, tiddlers: Record<string, Record<string, string>>) => ({
   "plugin-type": "theme",
@@ -99,6 +99,33 @@ describe("theme contract", () => {
     expect(theme?.layouts[0]?.name).toBe("One column");
   });
 
+  it("reads preview colours of a theme and its styles; a style without its own takes the theme's", () => {
+    const style = (slug: string, fields: Record<string, string> = {}) => ({
+      title: slug,
+      tags: "$:/tags/Tiddly/ThemeStyle",
+      ...fields,
+    });
+    const theme = readThemePack(
+      pack(
+        { title: "$:/themes/acme/dusk", "tiddly-preview": "#1d1a24 #272331 #e9e2f2 #b9f" },
+        { ember: style("ember", { "tiddly-preview": "#1d1a24  #272331 #E9E2F2 #f29d52" }), tide: style("tide") },
+      ),
+    );
+    const base = { bg: "#1d1a24", surface: "#272331", ink: "#e9e2f2", action: "#b9f" };
+    expect(theme?.preview).toEqual(base);
+    expect(theme?.styles.map((entry) => entry.preview)).toEqual([{ ...base, ink: "#E9E2F2", action: "#f29d52" }, base]);
+  });
+
+  it("shows no preview unless a theme lists four hex colours, so a theme cannot load a URL", () => {
+    const preview = (value: string) =>
+      readThemePack(pack({ title: "$:/themes/acme/dusk", "tiddly-preview": value }, {}))?.preview;
+    expect(preview("#111 #222 #333")).toBeUndefined();
+    expect(preview("#111 #222 #333 #444 #555")).toBeUndefined();
+    expect(preview("#111 #222 #333 url(https://example.com/x.png)")).toBeUndefined();
+    expect(preview("red #222 #333 #444")).toBeUndefined();
+    expect(preview("")).toBeUndefined();
+  });
+
   it("ignores packs that are not themes or whose text is not JSON", () => {
     expect(
       readThemePack({
@@ -121,15 +148,20 @@ describe("theme contract", () => {
     expect(parseTwList(undefined)).toEqual([]);
   });
 
-  it("describes the Tiddly theme with Default first, then every first-party palette", () => {
+  it("describes the Tiddly theme with its default palette first, then every first-party palette", () => {
     expect(TIDDLY_THEME.title).toBe("$:/themes/tiddly-theme");
     expect(TIDDLY_THEME.colorSchemes).toEqual(["light", "dark"]);
     expect(TIDDLY_THEME.canToggleColorScheme).toBe(true);
     expect(TIDDLY_THEME.styles.map((style) => style.caption)).toEqual([
-      "Default",
+      "Tiddly",
       ...FIRST_PARTY_THEMES.map((theme) => theme.name),
     ]);
     expect(TIDDLY_THEME.styles[1]?.title).toBe(tiddlyStyleTitle(FIRST_PARTY_THEMES[0]?.slug ?? ""));
+  });
+
+  it("offers the Tiddly theme first, then TiddlyWiki's own themes in light and dark", () => {
+    expect(BUNDLED_THEMES.map((theme) => theme.name)).toEqual(["Tiddly", "Snow White", "Vanilla"]);
+    expect(BUNDLED_THEMES.every((theme) => theme.canToggleColorScheme)).toBe(true);
   });
 
   it("picks the Tiddly palette from the selected style, the old slug, or the default", () => {
@@ -139,5 +171,8 @@ describe("theme contract", () => {
     expect(tiddlySlug({ theme: undefined, style: undefined, legacy: " mono " })).toBe("mono");
     expect(tiddlySlug({ theme: tiddly, style: "$:/themes/acme/dusk/styles/ember", legacy: "mono" })).toBe("");
     expect(tiddlySlug({ theme: "$:/themes/acme/dusk", style: tiddlyStyleTitle("nord"), legacy: "mono" })).toBe("");
+    for (const theme of ["$:/themes/tiddlywiki/snowwhite", "$:/themes/tiddlywiki/vanilla"]) {
+      expect(tiddlySlug({ theme, style: tiddlyStyleTitle("nord"), legacy: "mono" })).toBe("tiddlywiki");
+    }
   });
 });

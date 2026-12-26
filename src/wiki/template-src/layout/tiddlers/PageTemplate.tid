@@ -5,7 +5,7 @@ title: $:/core/ui/PageTemplate
 \define tv-config-toolbar-text() yes
 \define tv-config-toolbar-class() tc-btn-invisible tc-toolbar-action
 
-<div class="tc-page-container tc-page-view-default flex h-screen flex-col overflow-hidden bg-background">
+<div class="tiddly-app tc-page-container tc-page-view-default flex h-screen flex-col overflow-hidden bg-background">
 <$navigator story="$:/StoryList" history="$:/HistoryList" openLinkFromInsideRiver={{$:/config/Navigation/openLinkFromInsideRiver}} openLinkFromOutsideRiver={{$:/config/Navigation/openLinkFromOutsideRiver}}>
 <$list filter="[[$:/state/tiddly-shell/note-window]!is[tiddler]]" variable="wholePage">
 <$tiddly-header/>

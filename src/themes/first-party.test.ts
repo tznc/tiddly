@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { FIRST_PARTY_THEMES, THEME_TOKENS, type ThemeTokens } from "./first-party";
+import { FIRST_PARTY_THEMES, THEME_TOKENS, type ThemeTokens, TIDDLYWIKI_PALETTE } from "./first-party";
 import { themeCss } from "./css";
 
 const channel = (value: number) => {
@@ -33,7 +33,7 @@ describe("first-party themes", () => {
     expect(FIRST_PARTY_THEMES.map((theme) => theme.slug)).toEqual(["nord", "solarized", "mono", "sepia"]);
   });
 
-  for (const theme of FIRST_PARTY_THEMES) {
+  for (const theme of [...FIRST_PARTY_THEMES, TIDDLYWIKI_PALETTE]) {
     for (const mode of ["light", "dark"] as const) {
       it(`${theme.slug} ${mode} defines every token as a hex colour`, () => {
         for (const token of THEME_TOKENS) {

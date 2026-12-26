@@ -1,0 +1,22 @@
+title: $:/core/ui/PageStylesheet
+code-body: yes
+
+\import [subfilter{$:/core/config/GlobalImportFilter}]
+\whitespace trim
+<!-- TiddlyWiki's own themes style bare elements such as `html button`. In a layer they still win over
+Tailwind's reset, and lose to the app's components. The rules are $text, because tiddly-cite reads a bare @word as a citation. -->
+<$text text="@layer properties, theme, base, tiddlywiki-theme, components, utilities;"/>
+<$let currentTiddler={{$:/language}}>
+<$let languageTitle={{!!name}}>
+<$transclude $tiddler="$:/core/stylesheets/custom-properties" $mode="block"/>
+<$list filter="[all[shadows+tiddlers]tag[$:/tags/Stylesheet]!has[draft.of]]">
+<%if [<currentTiddler>prefix[$:/themes/tiddlywiki/]] %>
+<$text text="@layer tiddlywiki-theme {"/>
+<$transclude mode="block"/>
+<$text text="}"/>
+<%else%>
+<$transclude mode="block"/>
+<%endif%>
+</$list>
+</$let>
+</$let>

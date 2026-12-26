@@ -1,0 +1,70 @@
+/* The app's note title and editor carry the Tiddly look in their classes. Under TiddlyWiki's own
+   themes (Snow White and Vanilla), these rules give them TiddlyWiki's look back. */
+html[data-tiddly-theme="tiddlywiki"] {
+  --tw-title: #182955;
+  --tw-code: #dd1144;
+  --tw-code-ground: #f7f7f9;
+  --tw-tag: #eecc66;
+  --tw-tag-ink: #333333;
+}
+
+html[data-tiddly-theme="tiddlywiki"].dark {
+  --tw-title: var(--foreground);
+  --tw-code: #ff8fa8;
+  --tw-code-ground: #464646;
+  --tw-tag: #6b5a1e;
+  --tw-tag-ink: var(--foreground);
+}
+
+html[data-tiddly-theme="tiddlywiki"] .tc-tiddler-frame .tc-title {
+  font-size: 2.35em;
+  font-weight: 300;
+  line-height: 1.35;
+  color: var(--tw-title);
+}
+
+/* The title editor sits inside TiddlyWiki's title bar, which already has the larger size. */
+html[data-tiddly-theme="tiddlywiki"] .tc-tiddler-frame .tc-titlebar .tc-title {
+  font-size: inherit;
+}
+
+html[data-tiddly-theme="tiddlywiki"] .tc-tag-label {
+  background: var(--tw-tag);
+  color: var(--tw-tag-ink);
+}
+
+html[data-tiddly-theme="tiddlywiki"] .tiddly-note-body {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+html[data-tiddly-theme="tiddlywiki"] .tiddly-note-body .ProseMirror {
+  padding-inline: 0;
+  font-size: 15px;
+  line-height: 22px;
+}
+
+html[data-tiddly-theme="tiddlywiki"] .tiddly-note-body :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 300;
+}
+
+html[data-tiddly-theme="tiddlywiki"] .tiddly-note-body a {
+  text-decoration: none;
+}
+
+html[data-tiddly-theme="tiddlywiki"] .tiddly-note-body a:hover {
+  text-decoration: underline;
+}
+
+html[data-tiddly-theme="tiddlywiki"] .tiddly-note-body :not(pre) > code {
+  background: var(--tw-code-ground);
+  border: 1px solid var(--border);
+  color: var(--tw-code);
+}
+
+/* The text of a draft has an outline, as in TiddlyWiki's own editor. */
+html[data-tiddly-theme="tiddlywiki"] .tc-tiddler-edit-frame .tiddly-note-body {
+  padding-inline: 8px;
+  border: 1px solid var(--border);
+}

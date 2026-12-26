@@ -24,11 +24,8 @@ declare const $tw: {
  */
 export const HostWidget = createContext<unknown>(null);
 
-/**
- * Renders the tiddlers user plugins tag for anchor `name`, and keeps them live as tiddlers
- * change. Renders an empty container (hidden by CSS) when nothing is tagged.
- */
-export function Anchor({ name, className, as = "div" }: { name: string; className?: string; as?: "div" | "li" }) {
+/** Renders wikitext into the returned ref's element, and keeps it live as tiddlers change. */
+const useWikitext = (text: string, label: string, parseAsInline: boolean) => {
   const containerRef = useRef<HTMLElement | null>(null);
   const host = useContext(HostWidget);
 
@@ -38,18 +35,18 @@ export function Anchor({ name, className, as = "div" }: { name: string; classNam
     if (!container || typeof $tw === "undefined" || !$tw.wiki) return;
     let widget: WidgetNode | null = null;
     try {
-      const parser = $tw.wiki.parseText("text/vnd.tiddlywiki", anchorWikitext(name), { parseAsInline: true });
+      const parser = $tw.wiki.parseText("text/vnd.tiddlywiki", text, { parseAsInline });
       widget = $tw.wiki.makeWidget(parser, { document, parentWidget: host ?? $tw.rootWidget });
       widget.render(container, null);
     } catch (error) {
       // A broken user plugin must not take the built-in UI down with it.
-      console.error(`[tiddly] anchor ${name} failed to render`, error);
+      console.error(`[tiddly] ${label} failed to render`, error);
     }
     const onChange = (changes: Record<string, unknown>) => {
       try {
         widget?.refresh(changes);
       } catch (error) {
-        console.error(`[tiddly] anchor ${name} failed to refresh`, error);
+        console.error(`[tiddly] ${label} failed to refresh`, error);
       }
     };
     $tw.wiki.addEventListener("change", onChange);
@@ -58,8 +55,22 @@ export function Anchor({ name, className, as = "div" }: { name: string; classNam
       widget?.destroy?.();
       container.replaceChildren();
     };
-  }, [name, host]);
+  }, [text, label, parseAsInline, host]);
 
+  return containerRef;
+};
+
+/** Block wikitext inside the React tree, such as one of TiddlyWiki's own templates. */
+export function Wikitext({ text, label }: { text: string; label: string }) {
+  return <div ref={useWikitext(text, label, false) as never} />;
+}
+
+/**
+ * Renders the tiddlers user plugins tag for anchor `name`, and keeps them live as tiddlers
+ * change. Renders an empty container (hidden by CSS) when nothing is tagged.
+ */
+export function Anchor({ name, className, as = "div" }: { name: string; className?: string; as?: "div" | "li" }) {
+  const containerRef = useWikitext(anchorWikitext(name), `anchor ${name}`, true);
   const Tag = as;
   return <Tag ref={containerRef as never} className={className} data-tiddly-anchor={name} />;
 }

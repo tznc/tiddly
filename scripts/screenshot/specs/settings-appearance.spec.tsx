@@ -24,6 +24,7 @@ const duskTiddlers = {
     tags: STYLE_TAG,
     caption: "Ember",
     description: "Warm orange accents.",
+    "tiddly-preview": "#1d1a24 #272331 #e9e2f2 #f29d52",
     type: "text/css",
     text: "body.tc-body a { color: #f29d52; }",
   },
@@ -32,6 +33,7 @@ const duskTiddlers = {
     tags: STYLE_TAG,
     caption: "Tide",
     description: "Cool teal accents.",
+    "tiddly-preview": "#1d1a24 #272331 #e9e2f2 #4fc4c4",
     type: "text/css",
     text: "body.tc-body a { color: #4fc4c4; }",
   },
@@ -50,7 +52,7 @@ it("captures a custom theme with its styles and layouts", async () => {
   await openDesktopPath(wiki.rootPath);
   writeFileSync(
     join(wiki.tiddlersDir, "$__themes_user_dusk.tid"),
-    `title: ${DUSK}\ntype: application/json\nplugin-type: theme\nname: Dusk\ndescription: Low light for late reading.\ntiddly-color-schemes: dark\ndependents: $:/themes/tiddly-theme\n\n${JSON.stringify({ tiddlers: duskTiddlers })}\n`,
+    `title: ${DUSK}\ntype: application/json\nplugin-type: theme\nname: Dusk\ndescription: Low light for late reading.\ntiddly-color-schemes: dark\ntiddly-preview: #1d1a24 #272331 #e9e2f2 #bb99ff\ndependents: $:/themes/tiddly-theme\n\n${JSON.stringify({ tiddlers: duskTiddlers })}\n`,
   );
   await openDesktopPath(wiki.rootPath);
   await approvePlugin(DUSK, (await pluginReview(DUSK)).hash);
@@ -60,13 +62,11 @@ it("captures a custom theme with its styles and layouts", async () => {
   await user.click(await iframeQueries.findByText("Settings", { selector: "button *" }));
   const dialog = await screen.findByRole("dialog", { name: "Settings" });
   await shellUser.click(within(dialog).getByRole("tab", { name: "Appearance" }));
-  await shellUser.click(await within(dialog).findByRole("radio", { name: /^Dusk/ }));
   await shellUser.click(await within(dialog).findByRole("radio", { name: /Ember/ }));
   await captureDocument(document, {
     name: "settings-appearance-05-custom-theme",
     expectations: [
-      "Under 'Theme', two cards: 'Tiddly' with a 'Light and dark' badge, and 'Dusk' (selected) with a 'Dark only' badge.",
-      "Under 'Style', Dusk's two styles 'Ember' (selected) and 'Tide'; no colour swatches.",
+      "Under 'Style', after the seven bundled cards: 'Dusk', 'Dusk: Ember' (selected) and 'Dusk: Tide', each with a 'Dark only' badge and a dark colour swatch. The swatches differ in the accent: violet, orange, teal.",
       "Under 'Layout', 'Standard' (selected) and 'Focus'.",
     ],
   });
@@ -106,9 +106,8 @@ it("captures the Settings tabs and picking a theme", async () => {
   await captureDocument(document, {
     name: "settings-appearance-02-appearance-tab",
     expectations: [
-      "Under 'Theme', one selected card 'Tiddly' with a 'Light and dark' badge.",
-      "Under 'Style', five cards in two columns: Default, Nord, Solarized, Mono, Sepia.",
-      "Each style card has a radio, a name, a one-line description and a colour swatch; 'Default' is selected.",
+      "Under 'Style', seven cards in two columns: Tiddly, Nord, Solarized, Mono, Sepia, Snow White, Vanilla. There is no 'Theme' group.",
+      "Each style card has a radio, a name, a one-line description and a colour swatch; 'Tiddly' is selected.",
     ],
   });
 

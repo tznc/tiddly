@@ -1,0 +1,10 @@
+{
+  "title": "$:/plugins/tiddly-layout",
+  "name": "tiddly-layout",
+  "description": "The Tiddly app layout and the styles its parts need, under any theme",
+  "author": "tiddly",
+  "version": "1.0.0",
+  "core-version": ">=5.3.0",
+  "plugin-type": "plugin",
+  "type": "application/json"
+}
