@@ -40,6 +40,12 @@ describe("WorkshopPage", () => {
     expect(row("Quotes").getByText("Draft")).toBeTruthy();
   });
 
+  it("lets forms in the preview submit, but never gives the frame the app's origin", async () => {
+    const { user } = setup();
+    await user.click(screen.getByRole("button", { name: "Edit Quotes" }));
+    expect(screen.getByLabelText("Plugin preview").getAttribute("sandbox")).toBe("allow-scripts allow-forms");
+  });
+
   it("warns that a plugin is on before it deletes it, and only then", async () => {
     const { tiddlers, user } = setup();
     const warned: string[] = [];

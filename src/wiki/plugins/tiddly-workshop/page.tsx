@@ -495,7 +495,8 @@ const Workspace = ({
               ref={preview.frame}
               src={state === "paused" ? undefined : preview.frameUrl}
               onLoad={state === "paused" ? undefined : preview.onLoad}
-              sandbox="allow-scripts"
+              // Never add allow-same-origin. allow-forms runs onSubmit; the wiki's policy lets no form send.
+              sandbox="allow-scripts allow-forms"
               aria-label="Plugin preview"
               className="block size-full border-0"
             />

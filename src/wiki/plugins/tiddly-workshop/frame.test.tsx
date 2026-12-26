@@ -179,6 +179,67 @@ export default () => null;`);
     expect(tw.wiki.getTiddlerText("$:/plugins/user/demo/styles/look.css")).toBeUndefined();
   });
 
+  it("runs the plugin once for each edit, and again when it saves as it appears", async () => {
+    const source = `import { useEffect } from "react";
+export default ({ wiki }) => {
+  console.log("rendered", wiki.filter("[tag[Book]]").length);
+  useEffect(() => { if (!wiki.get("Ulysses")) wiki.save({ title: "Ulysses", tags: ["Book"] }); }, []);
+  return <b>x</b>;
+};`;
+    const notes = [{ title: "Dune", tags: "Book" }];
+    const rendered = () => logs().flatMap(({ text }) => (text.startsWith("rendered") ? [text] : []));
+    await show(source, { notes, reset: true });
+    expect(rendered()).toEqual(["rendered 1", "rendered 2"]);
+    await show(source, { notes });
+    expect(rendered()).toEqual(["rendered 2"]);
+    await show("export default () => { console.log('rendered'); return null; };", { notes, reset: true });
+    expect(rendered()).toEqual(["rendered"]);
+  });
+
+  it("lets the preview scroll to content below the pane", async () => {
+    expect(page().style.overflow).toBe("auto");
+    expect(page().style.height).toBe("100vh");
+    expect(page().style.boxSizing).toBe("border-box");
+  });
+
+  it("says that a plugin ran but shows nothing", async () => {
+    const hint = "Your plugin ran but shows nothing. Check that it returns something.";
+    const checked = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 600)));
+    await show("export default function Books() { <p>hi</p>; }");
+    await checked();
+    expect(page().textContent).toBe(hint);
+    await show("export default () => <ul>{[].map((t) => <li key={t}>{t}</li>)}</ul>;");
+    await checked();
+    expect(page().textContent).toBe(hint);
+    await show("export default () => <p>hi</p>;");
+    await checked();
+    expect(page().textContent).toBe("hi");
+    await show(`import { useEffect, useState } from "react";
+export default () => {
+  const [text, set] = useState("");
+  useEffect(() => void setTimeout(() => set("loaded"), 800), []);
+  return <p>{text}</p>;
+};`);
+    await checked();
+    expect(page().textContent).toBe(hint);
+    await checked();
+    expect(page().textContent).toBe("loaded");
+  });
+
+  it("warns that a dialog does not show, instead of doing nothing without a word", async () => {
+    await show(`export default () => <button onClick={() => {
+  alert("Hi");
+  console.log(String(confirm("Sure?")), String(prompt("Name?")));
+}}>Ask</button>;`);
+    act(() => page().querySelector("button")?.click());
+    expect(logs().map(({ level, text }) => `${level}: ${text}`)).toEqual([
+      "warn: alert() shows no dialog in the preview.",
+      "warn: confirm() shows no dialog in the preview. It returns false.",
+      "warn: prompt() shows no dialog in the preview. It returns null.",
+      "log: false null",
+    ]);
+  });
+
   it("ignores messages that do not come from the workshop", async () => {
     await show("export default () => <b>mine</b>;");
     const other = document.createElement("iframe");

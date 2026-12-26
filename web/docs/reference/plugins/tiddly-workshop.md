@@ -52,6 +52,8 @@ Drop files on the workshop, or select **Add files**. It takes PNG, JPG, GIF, Web
 - **Sample notes** are the only notes the preview can read. **Reset notes** brings them back after a test.
 - The console lists logs, errors with their line, and the notes your plugin saves.
 - After a mistake, the preview keeps the last version that worked.
+- Forms run `onSubmit` and send nothing. `alert`, `confirm` and `prompt` show no dialog in the preview: the console says so.
+- When a plugin runs but shows nothing, the preview says so.
 - Tiddly stops loops that do not end. Code that builds such a loop from text can still freeze the app. Your draft stays, and its preview is paused when you open it again.
 
 The preview is a sandboxed frame. It cannot read or change your notes.

@@ -25,6 +25,7 @@ export interface FrameTw {
     addTiddler(tiddler: unknown): void;
     deleteTiddler(title: string): void;
     tiddlerExists(title: string): boolean;
+    getChangeCount(title: string): number;
     getTiddlerText(title: string): string | undefined;
     parseText(type: string, text: string): unknown;
     makeWidget(parser: unknown, options: object): Widget;
@@ -37,6 +38,7 @@ type FrameWindow = Window & {
   HTMLElement: typeof HTMLElement;
   EventTarget: typeof EventTarget;
   Node: typeof Node;
+  MutationObserver: typeof MutationObserver;
   __TIDDLY_HOST__?: Window;
   __TIDDLY_COMPILE__?: Compile;
   __workshopTick?: () => void;
@@ -99,6 +101,8 @@ export const startFrame = (win: FrameWindow, tw: FrameTw) => {
   let packTitles = new Set<string>();
   let notes = new Set<string>();
   let loading = false;
+  /** Change counts of what the last render wrote itself, until the wiki has reported it. */
+  const own = new Map<string, number>();
   let firstLine = 1;
 
   const send = (message: FrameMessage) => host.postMessage(message, "*");
@@ -115,8 +119,31 @@ export const startFrame = (win: FrameWindow, tw: FrameTw) => {
   for (const element of Array.from(document.body.children)) (element as HTMLElement).style.display = "none";
   const page = document.createElement("main");
   page.className = "tc-tiddler-body";
-  page.style.padding = "16px";
+  // The page around it does not scroll, so this does.
+  Object.assign(page.style, { padding: "16px", height: "100vh", boxSizing: "border-box", overflow: "auto" });
   document.body.append(page);
+  /** The wiki's own elements. What comes after them, the plugin opened. */
+  const wikiElements = new Set<Node>(document.body.children);
+
+  const hint = document.createElement("p");
+  hint.textContent = "Your plugin ran but shows nothing. Check that it returns something.";
+  hint.style.color = "var(--muted-foreground)";
+  const isVisible = (element: Element) => {
+    const { width, height } = element.getBoundingClientRect();
+    return width > 0 && height > 0;
+  };
+  const checkBlank = () => {
+    const opened = Array.from(document.body.children).filter((element) => !wikiElements.has(element));
+    const shows =
+      Array.from(page.childNodes).some((node) => node !== hint && node.textContent?.trim()) ||
+      Array.from(page.querySelectorAll("*")).some((element) => element !== hint && isVisible(element)) ||
+      opened.some((element) => element.textContent?.trim() || isVisible(element));
+    if (shows) hint.remove();
+    else if (!hint.isConnected) page.append(hint);
+  };
+  // What a plugin shows later, such as after a timer, takes the line away again.
+  const watcher = new win.MutationObserver(checkBlank);
+  page.addEventListener("load", checkBlank, true);
 
   for (const level of LOG_LEVELS) {
     const original = win.console[level].bind(win.console);
@@ -130,6 +157,14 @@ export const startFrame = (win: FrameWindow, tw: FrameTw) => {
   win.addEventListener("error", (event) => log("error", event.error ?? event.message));
   win.addEventListener("unhandledrejection", (event) => log("error", event.reason));
   win.reportError = (error) => log("error", error);
+  // The sandbox allows no dialogs, and says nothing the console here can show.
+  const noDialog = (name: string, result: string) => () =>
+    log("warn", `${name}() shows no dialog in the preview.${result}`);
+  win.alert = noDialog("alert", "");
+  const confirm = noDialog("confirm", " It returns false.");
+  win.confirm = () => (confirm(), false);
+  const prompt = noDialog("prompt", " It returns null.");
+  win.prompt = () => (prompt(), null);
   win.__workshopTick = createTick(undefined, undefined, () => {
     send({ type: "tiddly:workshop-failed", run, reason: "loop" });
   });
@@ -138,6 +173,7 @@ export const startFrame = (win: FrameWindow, tw: FrameTw) => {
   const put = (fields: Fields) => tw.wiki.addTiddler(new tw.Tiddler(fields));
 
   const render = (message: RenderMessage) => {
+    watcher.disconnect();
     widget?.destroy();
     widget = null;
     endOldCode();
@@ -149,6 +185,7 @@ export const startFrame = (win: FrameWindow, tw: FrameTw) => {
     document.documentElement.classList.toggle("dark", message.dark);
     document.documentElement.dataset.theme = message.dark ? "dark" : "light";
 
+    const before = [...packTitles, ...notes];
     const inner = (JSON.parse(message.pack.text) as { tiddlers: Record<string, Fields> }).tiddlers;
     for (const title of packTitles) if (!Object.hasOwn(inner, title)) tw.wiki.deleteTiddler(title);
     packTitles = new Set(Object.keys(inner));
@@ -160,6 +197,9 @@ export const startFrame = (win: FrameWindow, tw: FrameTw) => {
       notes = new Set(message.notes.map((fields) => fields.title));
       for (const fields of message.notes) put(fields);
     }
+
+    own.clear();
+    for (const title of [...before, ...packTitles, ...notes]) own.set(title, tw.wiki.getChangeCount(title));
 
     const exports: Record<string, unknown> = {};
     try {
@@ -175,6 +215,11 @@ export const startFrame = (win: FrameWindow, tw: FrameTw) => {
         return false;
       });
       widget.render(page, null);
+      // Once React has rendered and its effects have run. The next edit ends this timer.
+      win.setTimeout(() => {
+        checkBlank();
+        watcher.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+      }, 500);
     } catch (error) {
       log("error", error);
       const note = document.createElement("p");
@@ -189,6 +234,9 @@ export const startFrame = (win: FrameWindow, tw: FrameTw) => {
 
   tw.wiki.addEventListener("change", (changes) => {
     // The wiki reports changes after the task that made them, so the first report is the render's own.
+    // The widget has those already: showing them again would run the plugin, and its logs, twice.
+    const isNew = Object.keys(changes).some((title) => own.get(title) !== tw.wiki.getChangeCount(title));
+    own.clear();
     for (const [title, { normal }] of Object.entries(changes)) {
       // A plugin cannot change shadow tiddlers: those reports are the wiki reloading its own.
       if (!normal || packTitles.has(title) || isNoise(title)) continue;
@@ -198,7 +246,7 @@ export const startFrame = (win: FrameWindow, tw: FrameTw) => {
       if (!loading) log("info", deleted ? `Deleted “${title}”.` : `Saved “${title}”.`);
     }
     loading = false;
-    widget?.refresh(changes);
+    if (isNew) widget?.refresh(changes);
   });
 
   win.addEventListener("message", (event) => {
