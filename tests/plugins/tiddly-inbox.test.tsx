@@ -61,6 +61,29 @@ describe("inbox integration", () => {
     await iframeQueries.findByText("Inbox is empty. New notes appear here until you sort them.");
   });
 
+  it("lists the lines typed in an outline and not its empty lines", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeWin, iframeQueries, user } = await wiki.open();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    $tw.wiki.addTiddler({ title: "Plan", text: "<$tiddly-bullets-outline/>" });
+    $tw.wiki.addTiddler({ title: "$:/StoryList", list: ["Plan"] });
+
+    await user.click(await iframeQueries.findByText("+ Add your first bullet"));
+    await user.keyboard("call the bank{Enter}");
+    await waitFor(() => expect(wiki!.listTidBasenames()).toContain("Untitled.tid"));
+    await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
+
+    await waitFor(() =>
+      expect(
+        Array.from(iframeBody.querySelectorAll<HTMLElement>('[data-tiddly-part="inbox:item"]'), (card) => {
+          return card.dataset.tiddlyTitle;
+        }),
+      ).toEqual(["call the bank", "Plan"]),
+    );
+    expect((await twGetTiddler("Untitled"))?.["outline-parent"]).toBe("");
+  });
+
   it("shows archived items in All after triage", async () => {
     render(<App />);
     wiki = new TestWiki();

@@ -75,7 +75,9 @@ export function isSnoozedUntilFuture(raw: unknown, nowIso: string): boolean {
 function isAppNote(title: string, fields: Record<string, unknown>): boolean {
   if (title === "GettingStarted") return true;
   if (tagsToList(fields.tags).some((tag) => APP_NOTE_TAGS.includes(tag))) return true;
-  return Boolean(fields[OUTLINE_PARENT_FIELD]) && !String(fields.text ?? "").trim();
+  if (fields["pdf-annotation-of"]) return true;
+  // An outline line's words are its title, and a top-level line has an empty parent.
+  return OUTLINE_PARENT_FIELD in fields && /^Untitled( \d+)?$/.test(title) && !String(fields.text ?? "").trim();
 }
 
 export function isInboxCandidate(wiki: InboxWiki, title: string, nowIso: string): boolean {
