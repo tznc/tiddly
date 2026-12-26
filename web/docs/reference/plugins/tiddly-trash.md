@@ -28,7 +28,7 @@ A [tree](./tiddly-tree.md) goes to Trash with all its cards, and a card with the
 
 ## Manager
 
-`<$tiddly-trash-manager/>` lists trashed titles. Prefer its controls for interactive [recovery](../../guides/restore-tiddlers.md). Deleting a file outside Tiddly bypasses the move action.
+`<$tiddly-trash-manager/>` lists trashed titles. From 10 notes, **Search trash** filters the list by title and text, and the buttons for selected rows act only on the rows it shows. Prefer its controls for interactive [recovery](../../guides/restore-tiddlers.md). Deleting a file outside Tiddly bypasses the move action.
 
 ## Example
 
