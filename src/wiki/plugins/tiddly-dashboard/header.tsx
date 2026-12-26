@@ -194,12 +194,10 @@ export function DashboardHeader(props: HeaderProps): ReactElement {
           </DialogDescription>
           <DialogFooter>
             <DialogClose asChild>
-              <Button className="justify-center">Cancel</Button>
+              <Button>Cancel</Button>
             </DialogClose>
             <DialogClose asChild>
-              <Button className="justify-center" onClick={props.reset}>
-                Reset Home
-              </Button>
+              <Button onClick={props.reset}>Reset Home</Button>
             </DialogClose>
           </DialogFooter>
         </DialogContent>

@@ -108,7 +108,7 @@ function Picker({ kind, choices, add, picks, setPicks }: PickerProps) {
         </Command.List>
       </Command>
       {kind === "links" && (
-        <DialogFooter className="mt-2">
+        <DialogFooter className="mt-2 after:h-4">
           <Button
             className="justify-center"
             disabled={picked.length === 0}
@@ -119,7 +119,7 @@ function Picker({ kind, choices, add, picks, setPicks }: PickerProps) {
         </DialogFooter>
       )}
       {kind === "tag" && (
-        <DialogFooter className="mt-2 flex-col">
+        <DialogFooter className="mt-2 flex-col after:h-4">
           {picks.length > 1 && (
             <NativeSelect
               aria-label="Notes to list"
