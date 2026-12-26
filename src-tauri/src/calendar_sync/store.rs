@@ -1,9 +1,39 @@
 //! What this computer remembers of each linked calendar, in `tiddly.db`.
 
 use rusqlite::{params, Connection, OptionalExtension, Row};
+use serde::{Deserialize, Serialize};
 
 use super::event::EventData;
 use crate::app_core::AppResult;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Provider {
+    Google,
+    Microsoft,
+    Icloud,
+}
+
+impl Provider {
+    pub(crate) const ALL: [Self; 3] = [Self::Google, Self::Microsoft, Self::Icloud];
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Google => "google",
+            Self::Microsoft => "microsoft",
+            Self::Icloud => "icloud",
+        }
+    }
+}
+
+/// An account that this computer is signed in to. Its secret is in the keychain.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Account {
+    pub id: String,
+    pub provider: Provider,
+    /// Its email address.
+    pub label: String,
+}
 
 /// An outside calendar linked to a wiki.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -46,6 +76,11 @@ pub(crate) fn init_schema(connection: &Connection) -> AppResult<()> {
                 cursor TEXT,
                 UNIQUE (wiki_root, account_id, remote_id),
                 UNIQUE (wiki_root, name)
+            );
+            CREATE TABLE IF NOT EXISTS calendar_accounts (
+                id TEXT PRIMARY KEY,
+                provider TEXT NOT NULL,
+                label TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS calendar_events (
                 calendar_id INTEGER NOT NULL,
@@ -104,6 +139,49 @@ pub(crate) fn remove_calendar(connection: &Connection, id: i64) -> AppResult<()>
     for sql in [
         "DELETE FROM calendar_events WHERE calendar_id = ?1",
         "DELETE FROM calendar_links WHERE id = ?1",
+    ] {
+        connection.execute(sql, [id]).map_err(error)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn put_account(connection: &Connection, account: &Account) -> AppResult<()> {
+    connection
+        .execute(
+            "INSERT OR REPLACE INTO calendar_accounts (id, provider, label) VALUES (?1, ?2, ?3)",
+            params![account.id, account.provider.name(), account.label],
+        )
+        .map(|_| ())
+        .map_err(error)
+}
+
+pub(crate) fn accounts(connection: &Connection) -> AppResult<Vec<Account>> {
+    let rows: Vec<(String, String, String)> = connection
+        .prepare("SELECT id, provider, label FROM calendar_accounts ORDER BY label")
+        .and_then(|mut query| {
+            query
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+                .collect()
+        })
+        .map_err(error)?;
+    let account = |(id, name, label): (String, String, String)| {
+        let provider = Provider::ALL.into_iter().find(|p| p.name() == name)?;
+        Some(Account {
+            id,
+            provider,
+            label,
+        })
+    };
+    Ok(rows.into_iter().filter_map(account).collect())
+}
+
+/// Forgets an account and its links in every wiki.
+pub(crate) fn remove_account(connection: &Connection, id: &str) -> AppResult<()> {
+    for sql in [
+        "DELETE FROM calendar_events WHERE calendar_id IN
+         (SELECT id FROM calendar_links WHERE account_id = ?1)",
+        "DELETE FROM calendar_links WHERE account_id = ?1",
+        "DELETE FROM calendar_accounts WHERE id = ?1",
     ] {
         connection.execute(sql, [id]).map_err(error)?;
     }

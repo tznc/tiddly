@@ -16,6 +16,7 @@ mod ms_recurrence;
 mod oauth;
 mod push;
 mod round;
+mod service;
 mod sides;
 mod store;
 mod zone;
@@ -44,5 +45,7 @@ mod oauth_tests;
 mod push_tests;
 #[cfg(test)]
 mod round_tests;
+#[cfg(test)]
+mod service_tests;
 #[cfg(test)]
 mod store_tests;
