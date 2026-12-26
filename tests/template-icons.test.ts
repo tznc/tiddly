@@ -32,6 +32,13 @@ describe("template icons", () => {
   });
 
   it("draws first-party buttons with lucide images, not TiddlyWiki's stock ones", () => {
-    for (const { name, text } of templates) expect(withoutTitle(text), name).not.toContain("$:/core/images/");
+    // A stock image that the template redraws is a lucide one.
+    const redrawn = templates
+      .filter(({ text }) => isImage(text))
+      .map(({ text }) => text.match(/^title: (.*)$/m)?.[1] ?? "");
+    for (const { name, text } of templates) {
+      const stock = redrawn.reduce((rest, title) => rest.replaceAll(`{{${title}}}`, ""), withoutTitle(text));
+      expect(stock, name).not.toContain("$:/core/images/");
+    }
   });
 });
