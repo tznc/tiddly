@@ -360,6 +360,26 @@ describe("CanvasSurface", () => {
     expect(inWorld("Remove A from canvas")).toBe(false);
   });
 
+  it("leaves the wheel to a bottom bar that has rows to scroll", async () => {
+    let contentHeight = 100;
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(100);
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(() => contentHeight);
+    seed({}, {});
+    render(<CanvasSurface canvas="Map" />);
+    const wheel = (init: WheelEventInit) => {
+      const button = screen.getByRole("button", { name: "Zoom in" });
+      const event = createEvent.wheel(button, init);
+      fireEvent(button, event);
+      return event.defaultPrevented;
+    };
+    expect(wheel({ deltaY: 10 })).toBe(true);
+    expect(world()).toBe("translate(0px, -10px) scale(1)");
+    contentHeight = 300;
+    expect(wheel({ deltaY: 10 })).toBe(false);
+    expect(world()).toBe("translate(0px, -10px) scale(1)");
+    expect(wheel({ deltaY: -10, ctrlKey: true })).toBe(true);
+  });
+
   it("does not stack a link's button and the card buttons on each other", async () => {
     seed({ C: "0,0", A: "0,178" }, { C: "", A: addCanvasLink("", "Map", "C") });
     render(<CanvasSurface canvas="Map" onRemove={vi.fn()} onConnect={vi.fn()} onDisconnect={vi.fn()} />);

@@ -86,6 +86,24 @@ describe("canvas links in tiddler text", () => {
     expect(readCanvasLinks(text, 'The "big" map')).toEqual(["A"]);
   });
 
+  it("keeps one block for a canvas title that has both quotes", () => {
+    const canvas = `The "big" map's`;
+    const text = addCanvasLink(addCanvasLink("Body", canvas, "A"), canvas, "B");
+    expect(readCanvasLinks(text, canvas)).toEqual(["A", "B"]);
+    expect(text.match(/<div/g)).toHaveLength(1);
+    expect(removeCanvasLink(removeCanvasLink(text, canvas, "A"), canvas, "B")).toBe("Body");
+  });
+
+  it("refuses targets that would not survive a [[link]]", () => {
+    for (const target of ["Pros | Cons", "a]]b", "a[[b", "Note [1]", "x < y", "two\nlines", "u]]<$button>"]) {
+      expect(addCanvasLink("Body", "Map", target)).toBe("Body");
+    }
+  });
+
+  it("reads back a target with a single bracket inside", () => {
+    expect(readCanvasLinks(addCanvasLink("", "Map", "[a] b"), "Map")).toEqual(["[a] b"]);
+  });
+
   it("removes a link, and the block when it is empty", () => {
     const text = addCanvasLink(addCanvasLink("Body", "Map", "A"), "Map", "B");
     const one = removeCanvasLink(text, "Map", "A");
@@ -124,5 +142,14 @@ describe("cardExcerpt", () => {
     expect(cardExcerpt({ type: "application/pdf", text })).toBe("PDF");
     expect(cardExcerpt({ type: "image/png", text: "iVBORw0KGgoAAAANSUhEUg==" })).toBe("Image");
     expect(cardExcerpt({ type: "application/json", tags: [CANVAS_TAG], text: '{"A":"0,0"}' })).toBe("Canvas");
+  });
+
+  it("knows a canvas by its exact tag, in an array or a string", () => {
+    for (const tags of [CANVAS_TAG, `[[a b]] ${CANVAS_TAG}`, `[[${CANVAS_TAG}]]`, ["a", CANVAS_TAG]]) {
+      expect(cardExcerpt({ tags, text: "Body" })).toBe("Canvas");
+    }
+    for (const tags of [`${CANVAS_TAG}X`, [`${CANVAS_TAG}X`], `[[not ${CANVAS_TAG} either]]`]) {
+      expect(cardExcerpt({ tags, text: "Body" })).toBe("Body");
+    }
   });
 });

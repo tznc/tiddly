@@ -11,7 +11,15 @@ import {
 } from "react";
 
 import { Button } from "../components/ui/button";
-import { cardExcerpt, type Layout, parseLayout, type Point, readCanvasLinks } from "./canvas-core";
+import {
+  canHoldLinks,
+  canLinkTo,
+  cardExcerpt,
+  type Layout,
+  parseLayout,
+  type Point,
+  readCanvasLinks,
+} from "./canvas-core";
 import { CARD_HEIGHT, CARD_WIDTH, centreOn, edgeEnds, fitView, screenToWorld, type View, zoomAt } from "./viewport";
 
 declare const $tw: {
@@ -113,6 +121,7 @@ export const CanvasSurface = ({
   const fingers = useRef(new Map<number, Point>());
   const [selected, setSelected] = useState("");
   const [connectFrom, setConnectFrom] = useState("");
+  const [refused, setRefused] = useState("");
   const cardDrag = useRef<CardDrag | null>(null);
   const [dragPos, setDragPos] = useState<{ title: string; point: Point } | null>(null);
   const [, setResizes] = useState(0);
@@ -153,6 +162,10 @@ export const CanvasSurface = ({
   useEffect(() => {
     const surface = surfaceRef.current!;
     const onWheel = (event: WheelEvent) => {
+      // A bottom bar with more rows than it shows scrolls them itself.
+      const rows = barRef.current!;
+      const overBar = rows.contains(event.target as Node) && rows.scrollHeight > rows.clientHeight;
+      if (overBar && !event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
       if (event.ctrlKey || event.metaKey) {
         const rect = surface.getBoundingClientRect();
@@ -328,6 +341,8 @@ export const CanvasSurface = ({
   });
 
   // Link and Remove sit side by side above the selected card, or below it. Without room they join the bottom bar.
+  const linkable =
+    onConnect && $tw.wiki.tiddlerExists(selected) && canHoldLinks($tw.wiki.getTiddler(selected)?.fields.type);
   const group = 2 * icon + 4;
   const card = connectFrom ? undefined : positions[selected];
   let buttons: Point | undefined;
@@ -343,7 +358,7 @@ export const CanvasSurface = ({
   }
   /** Link and Remove for the selected card: beside it, or without a place in the bottom bar. */
   const actions = (at?: Point) => [
-    onConnect && (
+    linkable && (
       <Button
         key={`${selected}-connect`}
         aria-label={`Link ${selected} to another card`}
@@ -351,6 +366,7 @@ export const CanvasSurface = ({
         className={at && "pointer-events-auto absolute origin-top-left transition-colors"}
         style={at && pinned(at.x, at.y)}
         onClick={() => {
+          setRefused("");
           setConnectFrom(selected);
           // This button leaves with link mode, and the keys must stay on the canvas.
           focusOn(surfaceRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]'));
@@ -464,8 +480,10 @@ export const CanvasSurface = ({
               onClick={() => {
                 if (cardDrag.current?.moved) return;
                 setSelected(title);
+                setRefused("");
                 if (connectFrom) {
-                  if (connectFrom !== title) onConnect?.(connectFrom, title);
+                  if (!canLinkTo(title)) setRefused(title);
+                  else if (connectFrom !== title) onConnect?.(connectFrom, title);
                   setConnectFrom("");
                   return;
                 }
@@ -507,9 +525,22 @@ export const CanvasSurface = ({
           </Button>
         </div>
       )}
+      {refused && (
+        <div
+          role="alert"
+          className="absolute top-3 left-1/2 flex w-max max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-2 rounded-xl border border-border bg-card px-3 py-1 text-xs shadow-sm"
+        >
+          <span className="min-w-0 break-words">
+            Cannot link to {refused}. Rename it without [[, ]], | or &lt; first.
+          </span>
+          <Button variant="ghost" className="h-6 px-2" onClick={() => setRefused("")}>
+            Dismiss
+          </Button>
+        </div>
+      )}
       <div
         ref={barRef}
-        className="absolute bottom-3 left-3 flex max-w-[calc(100%-1.5rem)] flex-wrap-reverse items-center gap-1"
+        className="pointer-events-none absolute bottom-3 left-3 flex max-h-1/2 max-w-[calc(100%-1.5rem)] flex-wrap-reverse items-center gap-1 overflow-y-auto overscroll-contain *:pointer-events-auto"
       >
         <Button size="icon" aria-label="Zoom out" onClick={() => setView((v) => zoomAt(v, centre(), 1 / ZOOM_STEP))}>
           <MinusIcon aria-hidden />
@@ -519,9 +550,12 @@ export const CanvasSurface = ({
           <PlusIcon aria-hidden />
         </Button>
         <Button onClick={fit}>Fit</Button>
-        {card && !buttons && (onConnect || onRemove) && (
+        {card && !buttons && (linkable || onRemove) && (
           <>
-            <span className="ml-3 max-w-32 truncate text-xs" title={selected}>
+            <span
+              className="ml-3 max-w-32 truncate rounded-md border border-input bg-background px-2 py-1 text-xs shadow-sm"
+              title={selected}
+            >
               {selected}
             </span>
             {actions()}
