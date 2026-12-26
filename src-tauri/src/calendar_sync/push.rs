@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use rusqlite::Connection;
 
-use super::event::{EventData, MARK, SOURCE, UID};
+use super::event::{EventData, MARK, SOURCE, STAMP, UID};
 use super::round::*;
 use super::sides::*;
 use super::store::{self, Calendar, Link, Trail};
@@ -131,8 +131,26 @@ fn plan_pushes(
     Ok((pushes, None))
 }
 
-/// Sends one change and records the answer. A provider may store less than it was sent, so its
-/// answer is merged back into the note.
+/// Remembers `event` before `request` sends it. A clear refusal means that it did not arrive.
+fn remembered(
+    local: &dyn LocalSide,
+    calendar: &Calendar,
+    key: &str,
+    event: &EventData,
+    request: impl FnOnce() -> Result<RemoteEvent, RemoteError>,
+) -> Result<RemoteEvent, PushError> {
+    local.step(&mut |_, connection| store::put_sent(connection, calendar.id, key, event))?;
+    let reply = request();
+    if !matches!(reply, Err(RemoteError::Failed(_) | RemoteError::SignedOut)) {
+        local.step(&mut |_, connection| {
+            store::take_sent(connection, calendar.id, key).map(|_| ())
+        })?;
+    }
+    Ok(reply?)
+}
+
+/// Sends one change and records the answer. The answer is not an edit: it can have the user's text
+/// in another form, so the note keeps its own.
 fn push_one(
     local: &dyn LocalSide,
     remote: &dyn Remote,
@@ -157,25 +175,31 @@ fn push_one(
             return Ok(());
         }
         Push::Update { link, event } => {
-            let saved = remote.update(&link.remote_id, &link.etag, &link.base, &event)?;
-            (
-                saved,
-                Link {
-                    base: event,
-                    ..link
-                },
-            )
+            let id = &link.remote_id;
+            let saved = remembered(local, calendar, id, &event, || {
+                remote.update(id, &link.etag, &link.base, &event)
+            })?;
+            let link = Link {
+                base: event,
+                remote: saved.data.clone().tidy(),
+                ..link
+            };
+            (saved, link)
         }
         Push::Create { note, key, event } => {
-            let saved = remote.create(&key, &event)?;
+            let saved = remembered(local, calendar, &key, &event, || {
+                remote.create(&key, &event)
+            })?;
             let link = Link {
                 remote_id: saved.id.clone(),
                 uid: field(&note, UID).to_string(),
                 title: note.title.clone(),
                 etag: saved.etag.clone(),
                 base: event,
+                remote: saved.data.clone().tidy(),
                 trail: Trail {
                     first_uid: field(&note, UID).to_string(),
+                    stamp: field(&note, STAMP).to_string(),
                     ..Trail::default()
                 },
             };
@@ -207,12 +231,13 @@ pub(super) fn push(
     local: &dyn LocalSide,
     remote: &dyn Remote,
     calendar: &Calendar,
+    // How many events were linked before the pull, which can have added more.
+    linked: usize,
     agreed: Option<Question>,
     report: &mut Report,
 ) -> Result<(), RoundError> {
-    let (mut pushes, mut held, mut linked) = (Vec::new(), None, 0);
+    let (mut pushes, mut held) = (Vec::new(), None);
     local.step(&mut |notes, connection| {
-        linked = store::links(connection, calendar.id)?.len();
         (pushes, held) = plan_pushes(calendar, notes, connection, agreed, report)?;
         Ok(())
     })?;

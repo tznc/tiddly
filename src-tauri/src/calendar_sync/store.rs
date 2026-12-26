@@ -1,7 +1,7 @@
 //! What this computer remembers of each linked calendar, in `tiddly.db`.
 
 use rusqlite::{params, Connection, OptionalExtension, Row};
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use super::event::EventData;
 use crate::app_core::AppResult;
@@ -55,8 +55,10 @@ pub(crate) struct Link {
     pub uid: String,
     pub title: String,
     pub etag: String,
-    /// The event as both sides last had it.
+    /// The event as the note had it when both sides last agreed.
     pub base: EventData,
+    /// The same event as the calendar gave it, which can put the same text in another form.
+    pub remote: EventData,
     pub trail: Trail,
 }
 
@@ -74,6 +76,14 @@ pub(crate) struct Trail {
 
 fn error(error: rusqlite::Error) -> String {
     error.to_string()
+}
+
+fn to_json(value: &impl Serialize) -> AppResult<String> {
+    serde_json::to_string(value).map_err(|error| error.to_string())
+}
+
+fn from_json<T: DeserializeOwned>(value: &str) -> AppResult<T> {
+    serde_json::from_str(value).map_err(|error| error.to_string())
 }
 
 pub(crate) fn init_schema(connection: &Connection) -> AppResult<()> {
@@ -103,8 +113,15 @@ pub(crate) fn init_schema(connection: &Connection) -> AppResult<()> {
                 title TEXT NOT NULL,
                 etag TEXT NOT NULL,
                 base TEXT NOT NULL,
+                remote TEXT NOT NULL,
                 trail TEXT NOT NULL,
                 PRIMARY KEY (calendar_id, remote_id)
+            );
+            CREATE TABLE IF NOT EXISTS calendar_sends (
+                calendar_id INTEGER NOT NULL,
+                key TEXT NOT NULL,
+                event TEXT NOT NULL,
+                PRIMARY KEY (calendar_id, key)
             );",
         )
         .map_err(error)
@@ -195,12 +212,34 @@ pub(crate) fn remove_account(connection: &Connection, id: &str) -> AppResult<()>
     for sql in [
         "DELETE FROM calendar_events WHERE calendar_id IN
          (SELECT id FROM calendar_links WHERE account_id = ?1)",
+        "DELETE FROM calendar_sends WHERE calendar_id IN
+         (SELECT id FROM calendar_links WHERE account_id = ?1)",
         "DELETE FROM calendar_links WHERE account_id = ?1",
         "DELETE FROM calendar_accounts WHERE id = ?1",
     ] {
         connection.execute(sql, [id]).map_err(error)?;
     }
     Ok(())
+}
+
+/// The ids of the account's links, in every wiki.
+pub(crate) fn calendars_of(connection: &Connection, account_id: &str) -> AppResult<Vec<i64>> {
+    connection
+        .prepare("SELECT id FROM calendar_links WHERE account_id = ?1")
+        .and_then(|mut query| query.query_map([account_id], |row| row.get(0))?.collect())
+        .map_err(error)
+}
+
+/// Whether the account may write to one of its calendars, in every wiki that links it.
+pub(crate) fn set_writable(
+    connection: &Connection,
+    account_id: &str,
+    remote_id: &str,
+    writable: bool,
+) -> AppResult<()> {
+    let sql = "UPDATE calendar_links SET writable = ?3 WHERE account_id = ?1 AND remote_id = ?2";
+    let done = connection.execute(sql, params![account_id, remote_id, writable]);
+    done.map(|_| ()).map_err(error)
 }
 
 pub(crate) fn cursor(connection: &Connection, id: i64) -> AppResult<Option<String>> {
@@ -238,9 +277,9 @@ pub(crate) fn allow_sends(connection: &Connection, id: i64) -> AppResult<()> {
 }
 
 pub(crate) fn links(connection: &Connection, calendar_id: i64) -> AppResult<Vec<Link>> {
-    let rows: Vec<(Link, String, String)> = connection
+    let rows: Vec<(Link, [String; 3])> = connection
         .prepare(
-            "SELECT remote_id, uid, title, etag, base, trail FROM calendar_events
+            "SELECT remote_id, uid, title, etag, base, remote, trail FROM calendar_events
              WHERE calendar_id = ?1 ORDER BY remote_id",
         )
         .and_then(|mut query| {
@@ -253,18 +292,17 @@ pub(crate) fn links(connection: &Connection, calendar_id: i64) -> AppResult<Vec<
                         etag: row.get(3)?,
                         ..Link::default()
                     };
-                    Ok((link, row.get(4)?, row.get(5)?))
+                    Ok((link, [row.get(4)?, row.get(5)?, row.get(6)?]))
                 })?
                 .collect()
         })
         .map_err(error)?;
     rows.into_iter()
-        .map(|(link, base, trail)| {
-            let base = serde_json::from_str(&base).map_err(|error| error.to_string())?;
-            let trail = serde_json::from_str(&trail).map_err(|error| error.to_string())?;
+        .map(|(link, [base, remote, trail])| {
             Ok(Link {
-                base,
-                trail,
+                base: from_json(&base)?,
+                remote: from_json(&remote)?,
+                trail: from_json(&trail)?,
                 ..link
             })
         })
@@ -272,16 +310,43 @@ pub(crate) fn links(connection: &Connection, calendar_id: i64) -> AppResult<Vec<
 }
 
 pub(crate) fn put_link(connection: &Connection, calendar_id: i64, link: &Link) -> AppResult<()> {
-    let base = serde_json::to_string(&link.base).map_err(|error| error.to_string())?;
-    let trail = serde_json::to_string(&link.trail).map_err(|error| error.to_string())?;
+    let (base, remote) = (to_json(&link.base)?, to_json(&link.remote)?);
+    let trail = to_json(&link.trail)?;
     connection
         .execute(
-            "INSERT OR REPLACE INTO calendar_events (calendar_id, remote_id, uid, title, etag, base, trail)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![calendar_id, link.remote_id, link.uid, link.title, link.etag, base, trail],
+            "INSERT OR REPLACE INTO calendar_events (calendar_id, remote_id, uid, title, etag, base, remote, trail)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![calendar_id, link.remote_id, link.uid, link.title, link.etag, base, remote, trail],
         )
         .map(|_| ())
         .map_err(error)
+}
+
+/// Remembers what a request is about to write, in case its reply gets lost. `key` is the id of the
+/// event, or the key of a new one.
+pub(crate) fn put_sent(
+    connection: &Connection,
+    calendar_id: i64,
+    key: &str,
+    event: &EventData,
+) -> AppResult<()> {
+    let sql = "INSERT OR REPLACE INTO calendar_sends (calendar_id, key, event) VALUES (?1, ?2, ?3)";
+    let done = connection.execute(sql, params![calendar_id, key, to_json(event)?]);
+    done.map(|_| ()).map_err(error)
+}
+
+/// What was sent under `key` without a known answer. This forgets it.
+pub(crate) fn take_sent(
+    connection: &Connection,
+    calendar_id: i64,
+    key: &str,
+) -> AppResult<Option<EventData>> {
+    let sql = "DELETE FROM calendar_sends WHERE calendar_id = ?1 AND key = ?2 RETURNING event";
+    let sent: Option<String> = connection
+        .query_row(sql, params![calendar_id, key], |row| row.get(0))
+        .optional()
+        .map_err(error)?;
+    sent.map(|sent| from_json(&sent)).transpose()
 }
 
 pub(crate) fn drop_link(

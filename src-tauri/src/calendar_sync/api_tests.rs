@@ -51,7 +51,7 @@ impl Http for Script {
     }
 }
 
-fn app() -> OAuthApp {
+pub(crate) fn app() -> OAuthApp {
     OAuthApp {
         auth_url: "https://provider.test/auth",
         token_url: "https://provider.test/token",
