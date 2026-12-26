@@ -14,7 +14,7 @@ Write, preview and debug your own Tiddly plugins in JSX, inside the app.
 
 ## Write a plugin
 
-Name a plugin and select **Create plugin**. The preview runs your code as you type. Tiddly saves each draft with the wiki. The page is the widget `<$tiddly-workshop/>`.
+Name a plugin and select **Create plugin**. The preview runs your code as you type. Tiddly saves each draft with the wiki. If another window changes or deletes a plugin and you leave before you choose what to keep, your unsaved typing becomes a second draft, **Name (your version)**. The page is the widget `<$tiddly-workshop/>`.
 
 ```jsx
 import { useState } from "react";
