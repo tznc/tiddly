@@ -21,7 +21,8 @@ function MacroCallBlockView({ node, updateAttributes, editor, getPos, extension 
     wasFocused.current = focused;
     const pos = getPos();
     // Another window takes the focus without leaving the block.
-    if (!left || name.trim() || argsSource.trim() || pos === undefined || !editor.view.dom.ownerDocument.hasFocus()) return;
+    if (!left || name.trim() || argsSource.trim() || pos === undefined || !editor.view.dom.ownerDocument.hasFocus())
+      return;
     editor.view.dispatch(editor.state.tr.delete(pos, pos + node.nodeSize));
   }, [focused, name, argsSource, editor, getPos, node]);
 
