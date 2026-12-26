@@ -33,6 +33,7 @@ mod anki;
 mod app_core;
 mod babel;
 mod babel_trust;
+mod browser;
 pub mod catalog;
 mod cite;
 mod cite_sources;
@@ -2843,6 +2844,7 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_opener::init())
+        .plugin(browser::init())
         .on_window_event(|window, event| {
             #[cfg(desktop)]
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -3075,6 +3077,12 @@ pub fn run() {
         pick_folder,
         pick_ics_files,
         pick_bibliography_files,
+        browser::browser_open,
+        browser::browser_place,
+        browser::browser_go,
+        browser::browser_send,
+        browser::browser_snapshot,
+        browser::browser_close,
         calendar_open_url,
         calendar_export_ics_file,
         pdf_export_annotated,

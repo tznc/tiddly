@@ -145,3 +145,20 @@ it("leaves the note, and a pane open beside it, 400px each", () => {
   Object.defineProperty(row, "clientWidth", { value: 2000 });
   expect(widestPanel(row, panel)).toBe(560);
 });
+
+it("counts what is open inside the main area, unless it is stacked", () => {
+  const row = document.body.appendChild(document.createElement("div"));
+  row.innerHTML = `<div class="tiddly-main" style="flex-grow:1"><div style="flex-grow:1"></div><main></main></div><aside></aside>`;
+  const [main, panel] = row.children as unknown as HTMLElement[];
+  Object.defineProperty(row, "clientWidth", { value: 1100 });
+  for (const [element, width] of [
+    [main, 800],
+    [main.children[0], 440],
+    [main.children[1], 360],
+  ] as const)
+    Object.defineProperty(element, "offsetWidth", { value: width });
+  expect(widestPanel(row, panel)).toBe(340);
+  main.style.flexDirection = "column";
+  expect(widestPanel(row, panel)).toBe(560);
+  row.remove();
+});

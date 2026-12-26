@@ -14,7 +14,8 @@
     "canvas": false,
     "srs": false,
     "workshop": false,
-    "workflows": false
+    "workflows": false,
+    "browser": false
   },
   "scripts": {
     "dev": "vite",

@@ -15,6 +15,7 @@ import {
   FileText,
   Funnel,
   Gauge,
+  Globe,
   Info,
   Link,
   List,
@@ -76,6 +77,7 @@ import { SRS_REVIEW_VIEW_TITLE } from "../plugins/tiddly-srs/srs-core";
 import { loadDueCards } from "../plugins/tiddly-srs/wiki-cards";
 import { TREE_VIEW_TITLE } from "../plugins/tiddly-tree/tree-core";
 import { WORKFLOWS_VIEW_TITLE } from "../plugins/tiddly-workflows/shared";
+import { BROWSER_PANE_TITLE, openBrowser } from "../plugins/tiddly-browser/browser-state";
 import { WORKSHOP_VIEW_TITLE } from "../plugins/tiddly-workshop/shared";
 import { GraphInspector } from "../plugins/tiddly-graph/graph";
 import { AiActionsMenu } from "../plugins/tiddly-ai/actions-menu";
@@ -124,6 +126,7 @@ import {
 } from "../../components/sidebar";
 import { openDetailsPanel } from "./details-panel";
 import { DetailsPanelFrame } from "./details-panel-frame";
+import { useResizableWidth } from "../plugins/hooks/use-resizable-width";
 import { focusNoteText } from "../plugins/lib/focus-note";
 import { createNote, listNoteTypes, NEW_NOTE_EVENT, type NoteType, type NoteTypeTw } from "../plugins/lib/note-types";
 import { DetailsPanelToggle, EdgeTab } from "./details-panel-toggle";
@@ -1537,6 +1540,14 @@ function Sidebar({
   const wiki = $tw.wiki;
   const trashed = trashedTitleSet(wiki);
   const showsReminders = hasView(REMINDERS_VIEW_TITLE) && remindersCount > 0;
+  const { width, isInitial, handle } = useResizableWidth({
+    label: "Resize sidebar",
+    storageKey: "tiddly-sidebar-width",
+    initial: 216,
+    min: 160,
+    max: 400,
+    edge: "right",
+  });
 
   const userTiddlers = wiki
     .filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]")
@@ -1546,7 +1557,10 @@ function Sidebar({
     : [];
 
   return (
-    <SidebarProvider className={cn("shrink-0", isCompact ? "w-0" : "w-(--sidebar-width)")}>
+    <SidebarProvider
+      className={cn("relative shrink-0", isCompact ? "w-0" : "w-(--sidebar-width)")}
+      style={isCompact || isInitial ? undefined : ({ "--sidebar-width": `${width}px` } as React.CSSProperties)}
+    >
       <SidebarDrawerListener />
       <ShadcnSidebar collapsible={isCompact ? "offcanvas" : "none"} className="border-r border-sidebar-border">
         <SidebarContent className="pt-1">
@@ -1688,6 +1702,14 @@ function Sidebar({
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
+            {hasView(BROWSER_PANE_TITLE) && (
+              <SidebarMenuItem data-tiddly-part="sidebar:browser">
+                <SidebarMenuButton aria-label="Web browser" onClick={closingDrawer(() => openBrowser())}>
+                  <GlobeIcon />
+                  <span>Web browser</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
             <Anchor name="sidebar-nav" as="li" />
           </SidebarMenu>
           <SidebarSeparator />
@@ -1721,6 +1743,7 @@ function Sidebar({
           </SidebarMenu>
         </SidebarFooter>
       </ShadcnSidebar>
+      {!isCompact && handle}
     </SidebarProvider>
   );
 }
@@ -2097,6 +2120,10 @@ function TrashIcon() {
 
 function WorkshopIcon() {
   return <CodeXml aria-hidden className="text-muted-foreground" />;
+}
+
+function GlobeIcon() {
+  return <Globe aria-hidden className="text-muted-foreground" />;
 }
 
 function WorkflowIcon() {

@@ -278,6 +278,13 @@ const UI_KIT_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const BROWSER_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-browser/browser.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
 const CANVAS_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-canvas/canvas.js",
   type: ADAPTOR_TIDDLER.type,
@@ -384,6 +391,7 @@ const remindersSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-
 const bulletsSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-bullets", "index.tsx");
 const treeSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-tree");
 const boardSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-board");
+const browserSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-browser");
 const canvasSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-canvas");
 const excalidrawSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-excalidraw");
 const pdfSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-pdf");
@@ -470,6 +478,7 @@ const generatedOrgEditorTid = path.join(tiddlersDir, "tiddly-org-editor.tid");
 const generatedTreeTid = path.join(tiddlersDir, "tiddly-tree.tid");
 const generatedUiKitTid = path.join(tiddlersDir, "tiddly-ui-kit.tid");
 const generatedBoardTid = path.join(tiddlersDir, "tiddly-board.tid");
+const generatedBrowserTid = path.join(tiddlersDir, "tiddly-browser.tid");
 const generatedCanvasTid = path.join(tiddlersDir, "tiddly-canvas.tid");
 const generatedExcalidrawLibTid = path.join(tiddlersDir, "tiddly-excalidraw-editor.tid");
 const generatedPdfTid = path.join(tiddlersDir, "tiddly-pdf.tid");
@@ -523,6 +532,7 @@ const watchTargets = [
   uiKitSourceDir,
   boardSourceDir,
   workshopSourceDir,
+  browserSourceDir,
   canvasSourceDir,
   excalidrawSourceDir,
   pdfSourceDir,
@@ -1335,6 +1345,38 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
     ]);
   }
 
+  async function generateBrowserTiddler() {
+    const options = {
+      bundle: true,
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+    } as const;
+    // The script for web pages is a bundle of its own, which the widget holds as text.
+    const page = await esbuildBuild({
+      ...options,
+      entryPoints: [path.join(browserSourceDir, "page-entry.ts")],
+      format: "iife",
+      minify: true,
+    });
+    const result = await esbuildBuild({
+      ...options,
+      entryPoints: [path.join(browserSourceDir, "index.tsx")],
+      format: "cjs",
+      external: ["$:/core/modules/widgets/widget.js"],
+      jsx: "automatic",
+      define: {
+        "process.env.NODE_ENV": '"production"',
+        TIDDLY_PAGE_SCRIPT: JSON.stringify(page.outputFiles[0].text),
+      },
+    });
+
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    const code = result.outputFiles[0].text;
+    await fs.writeFile(generatedBrowserTid, `${BROWSER_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
   async function generateCanvasTiddler() {
     const result = await esbuildBuild({
       entryPoints: [path.join(canvasSourceDir, "index.tsx")],
@@ -1541,6 +1583,7 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
         ],
         tailwindSources: [],
       }),
+      generateBrowserTiddler(),
       generateCanvasTiddler(),
       generateExcalidrawLibTiddler(),
       generatePdfTiddlers(),

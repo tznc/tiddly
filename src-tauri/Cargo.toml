@@ -83,10 +83,31 @@ tokio = { version = "1", features = ["macros", "rt"] }
 # wiki_watch.rs: reload a wiki as soon as its files change on disk.
 notify = "8"
 
+[target.'cfg(not(target_os = "android"))'.dependencies]
+# browser: the same wry that Tauri runs on.
+wry = { version = "0.54", default-features = false, features = ["os-webview"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+cairo-rs = { version = "0.18", default-features = false, features = ["png"] }
+gtk = "0.18"
+webkit2gtk = "2.0"
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+webview2-com = "0.38"
+windows = { version = "0.61", features = ["Win32_System_Com", "Win32_UI_Shell"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2-core-foundation = "0.3"
+objc2-ui-kit = { version = "0.3", default-features = false, features = ["std", "UIImage"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSError"] }
+
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 tauri-plugin-single-instance = { version = "~2.3", features = ["deep-link"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSButton", "NSControl", "NSResponder", "NSView", "NSWindow"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSNotification", "NSString", "NSUserDefaults"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSBitmapImageRep", "NSButton", "NSControl", "NSImage", "NSImageRep", "NSResponder", "NSView", "NSWindow"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSDictionary", "NSError", "NSNotification", "NSString", "NSUserDefaults"] }

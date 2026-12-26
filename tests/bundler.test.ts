@@ -156,6 +156,10 @@ const widgetBundleCases: WidgetBundleCase[] = [
     browserExportKeys: ["tiddly-tree-page", "tiddly-tree-board"],
   },
   {
+    moduleTitle: "$:/plugins/tiddly-browser/browser.js",
+    browserExportKeys: ["tiddly-browser-pane"],
+  },
+  {
     moduleTitle: "$:/plugins/tiddly-canvas/canvas.js",
     browserExportKeys: ["tiddly-canvas-pane"],
   },

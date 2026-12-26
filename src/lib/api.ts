@@ -440,6 +440,35 @@ export const pickBibliographyFiles = () => tauriInvoke<string[]>("pick_bibliogra
 /** Opens an `https://` URL in the system browser (e.g. Google Calendar "quick add"). */
 export const calendarOpenUrl = (url: string) => tauriInvoke<void>("calendar_open_url", { url });
 
+/** --- Web browser (tiddly-browser) --------------------------------------- */
+
+/** In CSS pixels of the shell's page. */
+export type BrowserBounds = { x: number; y: number; width: number; height: number };
+
+/** What a page in the browser view does, sent as `browser-event`. */
+export type BrowserEvent =
+  | { type: "loading" | "loaded"; url: string }
+  | { type: "title"; title: string }
+  /** `text` is whatever the page posted, so it is not trusted. `url` is where it runs. */
+  | { type: "message"; url: string; text: string };
+
+/** Shows a live web page over the window. `script` runs in each page first. */
+export const browserOpen = (url: string, bounds: BrowserBounds, script: string) =>
+  tauriInvoke<void>("browser_open", { url, bounds, script });
+
+/** Moves the page, or hides it when `bounds` is null. */
+export const browserPlace = (bounds: BrowserBounds | null) => tauriInvoke<void>("browser_place", { bounds });
+
+export const browserGo = (to: "back" | "forward" | "reload") => tauriInvoke<void>("browser_go", { to });
+
+/** Hands a message to the script that `browserOpen` put in the page. */
+export const browserSend = (message: unknown) => tauriInvoke<void>("browser_send", { message });
+
+/** A base64 PNG of the visible part of the page. */
+export const browserSnapshot = () => tauriInvoke<string>("browser_snapshot");
+
+export const browserClose = () => tauriInvoke<void>("browser_close");
+
 /** Writes a single-event `.ics` to a temp file and opens it with the OS default handler. */
 export const calendarExportIcsFile = (fileName: string, contents: string) =>
   tauriInvoke<string>("calendar_export_ics_file", { fileName, contents });

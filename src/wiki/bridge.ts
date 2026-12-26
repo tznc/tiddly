@@ -2,6 +2,13 @@ import { listen } from "@tauri-apps/api/event";
 
 import type { AiEventPayload, AiExitPayload } from "./plugins/tiddly-ai/client";
 import {
+  browserClose,
+  type BrowserEvent,
+  browserGo,
+  browserOpen,
+  browserPlace,
+  browserSend,
+  browserSnapshot,
   collabAddAccepted as ipcCollabAddAccepted,
   collabCancelInvite as ipcCollabCancelInvite,
   collabInvite as ipcCollabInvite,
@@ -134,6 +141,7 @@ import {
   type WorkflowRunRecord,
   type ZoteroStatus,
 } from "../lib/api";
+import { listenInWindow } from "../lib/listen-in-window";
 import { supabase } from "../sync/auth";
 import type { AnnotSpec } from "./plugins/tiddly-pdf/writeback-core";
 
@@ -286,6 +294,16 @@ export interface TauriBridge {
   pick_bibliography_files: () => Promise<string[]>;
   /** Opens an `https://` URL in the system browser. */
   calendar_open_url: (url: string) => Promise<void>;
+  /** False on tiddly.app, where a page cannot show another website. */
+  has_browser: boolean;
+  browser_open: typeof browserOpen;
+  browser_place: typeof browserPlace;
+  browser_go: typeof browserGo;
+  browser_send: typeof browserSend;
+  browser_snapshot: typeof browserSnapshot;
+  browser_close: typeof browserClose;
+  /** Proxies the shell's `browser-event` listener, like {@link terminal_subscribe}. */
+  browser_subscribe: (handler: (event: BrowserEvent) => void) => () => void;
   /** Writes a single-event `.ics` to a temp file and opens it with the OS default handler. */
   calendar_export_ics_file: (fileName: string, contents: string) => Promise<string>;
   /** Saves a copy of a PDF tiddler with its annotations written in; null if the dialog is cancelled. */
@@ -518,6 +536,17 @@ export const bridge: TauriBridge = {
   pick_ics_files: () => ipcPickIcsFiles(),
   pick_bibliography_files: () => ipcPickBibliographyFiles(),
   calendar_open_url: (url) => ipcCalendarOpenUrl(url),
+  has_browser: import.meta.env.MODE !== "web",
+  browser_open: browserOpen,
+  browser_place: browserPlace,
+  browser_go: browserGo,
+  browser_send: browserSend,
+  browser_snapshot: browserSnapshot,
+  browser_close: browserClose,
+  browser_subscribe: (handler) => {
+    const stop = listenInWindow<BrowserEvent>("browser-event", (event) => handler(event.payload));
+    return () => void stop.then((unlisten) => unlisten());
+  },
   calendar_export_ics_file: (fileName, contents) => ipcCalendarExportIcsFile(fileName, contents),
   pdf_export_annotated: (title, specs) => ipcPdfExportAnnotated(title, specs),
   pdf_sync_annotations: (title, specs, stamp) => ipcPdfSyncAnnotations(title, specs, stamp),

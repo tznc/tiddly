@@ -1,0 +1,63 @@
+title: $:/plugins/tiddly-browser/styles
+tags: $:/tags/Stylesheet
+type: text/css
+
+/* The page takes the room that the notes beside it leave. */
+.tiddly-browser-slot {
+  flex: 1 1 0;
+  min-width: 380px;
+  height: 100%;
+}
+
+@media (min-width: 1101px) {
+  .tiddly-main:has(> .tiddly-browser-slot) > main {
+    flex: 0 1 var(--tiddly-note-width, 360px);
+    padding-inline: 16px;
+  }
+}
+
+.tiddly-browser-pane {
+  height: 100%;
+}
+
+.tiddly-browser-switch {
+  display: none;
+}
+
+/* Tablets upright and narrow windows: the page goes above the river. */
+@media (max-width: 1100px) {
+  .tiddly-main:has(> .tiddly-browser-slot) {
+    flex-direction: column;
+  }
+
+  .tiddly-browser-slot {
+    flex-grow: 1.4;
+    min-width: 0;
+    min-height: 0;
+  }
+}
+
+/* Phones, also on their side: the page or the note, with a switch. */
+@media (max-width: 767px), (max-height: 500px) {
+  .tiddly-browser-switch {
+    display: flex;
+  }
+
+  .tiddly-main:has(> .tiddly-browser-slot [data-view="page"]) > main {
+    display: none;
+  }
+
+  .tiddly-browser-slot:has([data-view="note"]) {
+    flex: 0 0 auto;
+    height: auto;
+  }
+
+  .tiddly-browser[data-view="note"] > :not(.tiddly-browser-switch) {
+    display: none;
+  }
+
+  /* The agent dock lies over the bottom of the screen. */
+  body:has(.tiddly-agent-dock) .tiddly-browser-bar {
+    padding-bottom: 2.75rem;
+  }
+}

@@ -1,0 +1,125 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { buildRef, parseRef } from "./page-ref";
+import { describeRange, indexPage, locate } from "./page-text";
+
+const page = (html: string) => {
+  document.body.innerHTML = html;
+  return indexPage(document.body);
+};
+const at = (index: ReturnType<typeof indexPage>, text: string, nth = 0) => {
+  let start = -1;
+  for (let i = 0; i <= nth; i++) start = index.text.indexOf(text, start + 1);
+  return index.range(start, start + text.length);
+};
+
+afterEach(() => {
+  document.body.innerHTML = "";
+});
+
+describe("indexPage", () => {
+  it("makes one line of each block, list item, table row, line break and line of code", () => {
+    const index = page(`<h1>Title</h1> <p>One <b>bold</b>
+      word<br>after break</p><ul><li>a</li><li>b</li></ul>
+      <table><tr><td>x</td><td>y</td></tr></table><pre>let a;\nlet b;</pre>loose`);
+    expect(index.text.split("\n")).toEqual([
+      "Title",
+      "One bold word",
+      "after break",
+      "a",
+      "b",
+      "x y",
+      "let a;",
+      "let b;",
+      "loose",
+    ]);
+  });
+
+  it("leaves out scripts, styles and its own controls", () => {
+    expect(page(`<p>a</p><script>x</script><style>y</style><div data-tiddly-browser>z</div>`).text).toBe("a");
+  });
+
+  it("leaves out text that is there but not shown, such as a closed menu", () => {
+    const menu = `<nav style="visibility:hidden">menu <b style="visibility:visible">open</b></nav>`;
+    expect(page(`${menu}<p>a</p>`).text).toBe("open\na");
+  });
+
+  it("is empty for an empty page", () => {
+    const index = page("");
+    expect(index.text).toBe("");
+    expect(locate(index, { quote: { start: "a" } })).toBeNull();
+  });
+});
+
+describe("a selection becomes a reference and back", () => {
+  const roundTrip = (index: ReturnType<typeof indexPage>, range: Range) => {
+    const place = describeRange(index, range);
+    if (!place) throw new Error("no place");
+    const ref = parseRef(buildRef({ url: "https://e.com/", quote: place.quote }));
+    return { place, found: locate(index, ref!)?.toString() };
+  };
+
+  it("across inline markup", () => {
+    const index = page("<p>One <b>bold</b> word</p><p>two</p>");
+    const { place, found } = roundTrip(index, at(index, "bold word"));
+    expect(place).toEqual({ text: "bold word", quote: { start: "bold word" } });
+    expect(found).toBe("bold word");
+  });
+
+  it("tells equal passages apart by what is around them", () => {
+    const index = page("<p>the red fox ran</p><p>the blue fox sat</p>");
+    const range = at(index, "fox", 1);
+    const { place } = roundTrip(index, range);
+    expect(place.quote.prefix).toBe("the blue");
+    const found = locate(index, { quote: place.quote });
+    expect(found?.startContainer).toBe(range.startContainer);
+  });
+
+  it("tells equal lines apart by the lines around them", () => {
+    const index = page("<p>First</p><p>Yes</p><p>Second</p><p>Yes</p>");
+    const range = at(index, "Yes", 1);
+    const { place } = roundTrip(index, range);
+    expect(place.quote).toEqual({ prefix: "Second", start: "Yes" });
+    expect(locate(index, { quote: place.quote })?.startContainer).toBe(range.startContainer);
+  });
+
+  it("takes whole words, since browsers do not follow a link to a part of one", () => {
+    const index = page("<p>I'm on GitHub. I lead observability.</p>");
+    expect(roundTrip(index, at(index, "'m on GitHub. I lead observab"))).toMatchObject({
+      place: { text: "I'm on GitHub. I lead observability" },
+      found: "I'm on GitHub. I lead observability",
+    });
+    expect(describeRange(index, at(index, "GitHub"))?.text).toBe("GitHub");
+  });
+
+  it("names a long passage by its first and last words", () => {
+    const long = Array.from({ length: 60 }, (_, i) => `word${i}`).join(" ");
+    const index = page(`<p>intro</p><p>${long}</p><p>closing line here</p>`);
+    const range = document.createRange();
+    range.setStart(document.querySelectorAll("p")[1].firstChild!, 0);
+    range.setEnd(document.querySelectorAll("p")[2].firstChild!, 12);
+    const { place, found } = roundTrip(index, range);
+    expect(place.quote.start.length).toBeLessThanOrEqual(60);
+    expect(place.quote.end).toBe("closing line");
+    expect(found).toBe(`${long}closing line`);
+  });
+
+  it("finds nothing when the text is gone", () => {
+    const index = page("<p>a</p><p>b</p>");
+    expect(locate(index, { quote: { start: "gone" } })).toBeNull();
+    expect(locate(index, {})).toBeNull();
+  });
+
+  it("takes a selection that starts and ends in elements, not in text", () => {
+    const index = page("<div><p>a b</p><p>c d</p></div><p>e</p>");
+    const range = document.createRange();
+    range.selectNodeContents(document.querySelector("div")!);
+    expect(describeRange(index, range)).toMatchObject({ text: "a b\nc d" });
+  });
+
+  it("ignores a selection without text", () => {
+    const index = page("<p>a</p><img>");
+    const range = document.createRange();
+    range.selectNode(document.querySelector("img")!);
+    expect(describeRange(index, range)).toBeNull();
+  });
+});

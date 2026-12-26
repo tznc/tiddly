@@ -13,7 +13,7 @@ vi.mock("@tauri-apps/plugin-deep-link", () => ({
   }),
 }));
 
-import { parseWikiLink, useWikiDeepLinks } from "../src/deep-link";
+import { parseShareLink, parseWikiLink, useWikiDeepLinks } from "../src/deep-link";
 
 const ID = "0f0e0d0c-0b0a-4908-8706-050403020100";
 const LINK = { id: ID, isSynced: true, hash: "" };
@@ -38,6 +38,32 @@ describe("parseWikiLink", () => {
     expect(parseWikiLink("tiddly://wiki/not-a-uuid")).toBeNull();
     expect(parseWikiLink("tiddly://local/../secrets")).toBeNull();
     expect(parseWikiLink(`https://tiddly.app/wiki/${ID}`)).toBeNull();
+  });
+});
+
+describe("parseShareLink", () => {
+  const share = (params: Record<string, string>) => parseShareLink(`tiddly://share?${new URLSearchParams(params)}`);
+
+  it("reads a page with its title and quoted text", () => {
+    expect(share({ url: "https://a.test/x?y=1#z", title: "A", text: "words" })).toEqual({
+      url: "https://a.test/x?y=1#z",
+      title: "A",
+      text: "words",
+    });
+  });
+
+  it("finds the address in text, as Android browsers share it", () => {
+    expect(share({ text: '"some words"\n https://a.test/x#:~:text=some%20words' })).toEqual({
+      url: "https://a.test/x#:~:text=some%20words",
+      title: "",
+      text: "some words",
+    });
+  });
+
+  it("takes web addresses only, and no other links", () => {
+    expect(share({ url: "file:///etc/passwd", text: "javascript:x" })?.url).toBe("");
+    expect(parseShareLink("tiddly://auth/callback?url=https://a.test")).toBeNull();
+    expect(parseShareLink("https://share?url=https://a.test")).toBeNull();
   });
 });
 

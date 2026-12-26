@@ -69,6 +69,12 @@ export const PREVIEW_FEATURES = [
     description: "Scheduled and on-save workflows.",
     plugins: ["tiddly-workflows"],
   },
+  {
+    id: "browser",
+    name: "Web browser",
+    description: "Open web pages beside your notes, and quote, link or clip them.",
+    plugins: ["tiddly-browser"],
+  },
 ] as const satisfies readonly {
   id: string;
   name: string;
