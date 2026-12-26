@@ -608,11 +608,11 @@ pub(crate) fn note_fields(note: &AnkiNote) -> TwFields {
         .iter()
         // No newline can add a field to the .tid file, and no `[[` or `]]` can start a new tag.
         .map(|tag| {
-            let mut tag = squash_spaces(tag);
+            let mut tag = tag.clone();
             while tag.contains("[[") || tag.contains("]]") {
                 tag = tag.replace("[[", "").replace("]]", "");
             }
-            tag
+            squash_spaces(&tag)
         })
         .filter(|tag| !tag.is_empty())
         .collect::<Vec<_>>();
@@ -863,6 +863,7 @@ pub(crate) mod tests {
         n.tags = vec![
             "y\u{feff}$:/tags/ViewTemplate".into(),
             "\u{feff}$:/tags/Macro".into(),
+            "[[ $:/tags/Macro".into(),
         ];
         assert_eq!(note_title(&n), "core/ui/PageTemplate");
         assert_eq!(
