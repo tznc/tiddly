@@ -1,0 +1,56 @@
+import { Editor } from "@tiptap/core";
+import StarterKit from "@tiptap/starter-kit";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { EmbedChips } from "./embed-chips";
+
+let editor: Editor;
+afterEach(() => {
+  editor.destroy();
+  vi.unstubAllGlobals();
+});
+
+const chips = (content: string) => {
+  vi.stubGlobal("$tw", {
+    wiki: {
+      getTiddler: (title: string) =>
+        title === "Sketch" ? { fields: { type: "application/vnd.excalidraw+json" } } : undefined,
+    },
+  });
+  editor = new Editor({
+    element: document.body.appendChild(document.createElement("div")),
+    extensions: [StarterKit, EmbedChips],
+    content,
+  });
+  editor.commands.setTextSelection(1);
+  return Array.from(editor.view.dom.querySelectorAll(".tiddly-embed-chip"), (chip) => chip.textContent);
+};
+
+describe("embed chips", () => {
+  it("shows the note's name for {{Title}} in a list or quote", () => {
+    expect(
+      chips("<p>Top</p><ul><li><p>Plan {{Plain note}}</p></li></ul><blockquote><p>{{Other}}</p></blockquote>"),
+    ).toEqual(["Plain note", "Other"]);
+    expect(editor.getText()).toContain("{{Plain note}}");
+  });
+
+  it("leaves source text outside them, in code, and for drawings, templates, fields, filters and clozes", () => {
+    const item = (text: string) => `<li><p>${text}</p></li>`;
+    const sources = [
+      "{{Sketch}}",
+      "{{A||Template}}",
+      "{{A!!field}}",
+      "{{A##index}}",
+      "{{{ [tag[x]] }}}",
+      "{{c1::cell}}",
+      "<code>{{Code}}</code>",
+    ];
+    expect(chips(`<p>{{Top}}</p><ul>${sources.map(item).join("")}</ul><pre><code>{{Block}}</code></pre>`)).toEqual([]);
+  });
+
+  it("gives the source back while the cursor touches it", () => {
+    chips("<ul><li><p>{{Plain note}}</p></li></ul>");
+    editor.commands.setTextSelection(4);
+    expect(editor.view.dom.querySelector(".tiddly-embed-chip")).toBeNull();
+  });
+});
