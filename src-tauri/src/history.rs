@@ -199,7 +199,7 @@ pub fn recent_activity(
             SELECT id, title, change_type, snapshot_at, author
             FROM tiddler_history
             WHERE wiki_root = ?1 AND substr(title, 1, 2) <> '$:'
-            ORDER BY id DESC
+            ORDER BY snapshot_at DESC, id DESC
             LIMIT ?2
             ",
         )

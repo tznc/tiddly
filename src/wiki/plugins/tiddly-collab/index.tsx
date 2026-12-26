@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
+import { openNote } from "./open-note";
 import { reportEditing, showPeers } from "./presence";
 import { EditingNotice, PeerAvatars } from "./presence-ui";
 import { ShareButton } from "./share";
@@ -9,7 +10,6 @@ import type { TwRequire } from "../lib/tw-widget";
 declare const $tw: {
   browser: boolean;
   wiki: { getTiddler: (title: string) => { fields: Record<string, unknown> } | undefined };
-  Story: new () => { navigateTiddler: (title: string) => void };
 };
 
 declare const require: TwRequire;
@@ -62,10 +62,8 @@ if (disabled) {
   reportEditing(document, (message) => window.parent.postMessage(message, "*"), draftOf);
 
   // Header anchors render outside the navigator, so `tm-navigate` would not
-  // reach the story; drive the story list directly.
-  exports["tiddly-collab-share"] = reactWidget(() => (
-    <ShareButton onOpen={(title) => new $tw.Story().navigateTiddler(title)} />
-  ));
+  // reach the story; `openNote` drives the story list directly.
+  exports["tiddly-collab-share"] = reactWidget(() => <ShareButton onOpen={openNote} />);
   exports["tiddly-collab-presence"] = reactWidget(() => <PeerAvatars />);
   exports["tiddly-collab-editing"] = reactWidget((widget) => {
     const title = widget.getAttribute("tiddler");
