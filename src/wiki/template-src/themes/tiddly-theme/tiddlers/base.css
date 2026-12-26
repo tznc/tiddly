@@ -33,6 +33,11 @@ a {
   color: var(--primary);
 }
 
+/* The author link and the date are siblings with no space between them. */
+.tc-subtitle .tc-tiddlylink {
+  margin-right: 0.3em;
+}
+
 .tc-btn-invisible:hover,
 .tc-btn-text:hover {
   background: var(--accent);
