@@ -9,3 +9,4 @@ e-slash|953|html|editor-9 24
 d-undo|965|html|calendar-22 38
 h-preview|968|html|keep-45
 e-embed|982|html|editor-12 13
+e-rename|985|html|keep-47
