@@ -113,6 +113,7 @@ export function DashboardHeader(props: HeaderProps): ReactElement {
   }, [renaming]);
   const [resetting, setResetting] = useState(false);
   const editName = useRef(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
   return (
     <>
       {renaming ? (
@@ -140,7 +141,7 @@ export function DashboardHeader(props: HeaderProps): ReactElement {
         {props.hasMenu && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button aria-label="Dashboard menu" title="Dashboard menu" variant="ghost" size="icon">
+              <Button ref={menuButton} aria-label="Dashboard menu" title="Dashboard menu" variant="ghost" size="icon">
                 <Ellipsis aria-hidden />
               </Button>
             </DropdownMenuTrigger>
@@ -187,7 +188,14 @@ export function DashboardHeader(props: HeaderProps): ReactElement {
       ))}
       {props.canEdit && props.emptySlot && createPortal(<AddTile {...props.addTile} />, props.emptySlot)}
       <Dialog open={resetting} onOpenChange={setResetting}>
-        <DialogContent className="gap-3 sm:max-w-md">
+        <DialogContent
+          className="gap-3 sm:max-w-md"
+          // A menu item opened the dialog and is gone, so the focus would fall to the page.
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            menuButton.current?.focus();
+          }}
+        >
           <DialogTitle>Reset Home?</DialogTitle>
           <DialogDescription>
             Home shows every tile again and your other changes to Home are lost. Your notes do not change.
