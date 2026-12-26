@@ -6,6 +6,7 @@ import { onShellMessage } from "../lib/messages";
 
 export const PRESENCE_STATE_MESSAGE = "tiddly:presence-state";
 export const PRESENCE_PEERS_MESSAGE = "tiddly:presence-peers";
+export const PRESENCE_REQUEST_MESSAGE = "tiddly:presence-request";
 
 export interface Peer {
   userId: string;
@@ -40,11 +41,17 @@ const parsePeers = (raw: unknown): Peer[] => {
   });
 };
 
-/** Keeps the peers the shell posts into this window. Returns a stop function. */
-export const showPeers = (win: Window) =>
-  onShellMessage((message) => {
+/**
+ * Keeps the peers the shell posts into this window, and asks for those it
+ * posted before now. Returns a stop function.
+ */
+export const showPeers = (win: Window) => {
+  const stop = onShellMessage((message) => {
     if (message.type === PRESENCE_PEERS_MESSAGE) setPeers(parsePeers(message.peers));
   }, win);
+  win.parent.postMessage({ type: PRESENCE_REQUEST_MESSAGE }, "*");
+  return stop;
+};
 
 const isEditable = (el: Element | null): el is HTMLElement =>
   el instanceof HTMLElement &&

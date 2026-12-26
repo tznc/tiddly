@@ -108,3 +108,19 @@ export function listSnoozedTitles(wiki: InboxWiki): string[] {
     return isSnoozedUntilFuture(tiddler.fields?.[SNOOZE_UNTIL_FIELD], nowIso);
   });
 }
+
+/** `today, 3:05 PM`, `tomorrow, 10:52 AM` or `Jan 3, 9:00 AM`. A value that is no date stays as it is. */
+export function whenLabel(iso: string, now = new Date()): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const tomorrow = new Date(now);
+  tomorrow.setDate(now.getDate() + 1);
+  const isOn = (day: Date) => date.toDateString() === day.toDateString();
+  const year = date.getFullYear() === now.getFullYear() ? undefined : "numeric";
+  const day = isOn(now)
+    ? "today"
+    : isOn(tomorrow)
+      ? "tomorrow"
+      : date.toLocaleDateString("en-US", { month: "short", day: "numeric", year });
+  return `${day}, ${date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+}

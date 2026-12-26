@@ -5,7 +5,7 @@ import { createTree, insertChild, renameNode, ROOT_ID, treeToTiddlerPatches } fr
 import { CANVAS_TAG } from "../tiddly-canvas/canvas-core";
 import { REFERENCE_TAG } from "../tiddly-cite/config";
 import { snapshotFields, snapshotTitle } from "../tiddly-pdf/region-core";
-import { listInboxTitles, type InboxWiki } from "./inbox-core";
+import { listInboxTitles, type InboxWiki, whenLabel } from "./inbox-core";
 
 const wikiOf = (tiddlers: Record<string, Record<string, unknown>>): InboxWiki => ({
   getTiddler: (title) => (tiddlers[title] ? { fields: tiddlers[title] } : undefined),
@@ -79,5 +79,22 @@ describe("listInboxTitles", () => {
   it("keeps an app-made note that was put in the inbox", () => {
     const wiki = wikiOf({ "2026-12-26": { title: "2026-12-26", tags: "Journal", tag: "inbox" } });
     expect(listInboxTitles(wiki)).toEqual(["2026-12-26"]);
+  });
+});
+
+describe("whenLabel", () => {
+  const now = new Date(2026, 11, 31, 23, 0);
+
+  it.each([
+    [new Date(2026, 11, 31, 23, 30), /^today, 11:30\sPM$/],
+    [new Date(2027, 0, 1, 10, 52), /^tomorrow, 10:52\sAM$/],
+    [new Date(2027, 0, 3, 9, 0), /^Jan 3, 2027, 9:00\sAM$/],
+    [new Date(2026, 11, 24, 9, 0), /^Dec 24, 9:00\sAM$/],
+  ])("names %s from New Year's Eve", (date, label) => {
+    expect(whenLabel(date.toISOString(), now)).toMatch(label);
+  });
+
+  it("shows a value that is no date as it is", () => {
+    expect(whenLabel("later", now)).toBe("later");
   });
 });
