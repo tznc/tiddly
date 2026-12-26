@@ -105,6 +105,39 @@ describe.each([
     expect(editor.getText().trim()).toBe("Before");
   });
 
+  const modK = () => {
+    const reachedPalette = vi.fn();
+    window.addEventListener("keydown", reachedPalette);
+    const notPrevented = fireEvent.keyDown(editor.view.dom, { key: "k", code: "KeyK", ctrlKey: true });
+    window.removeEventListener("keydown", reachedPalette);
+    return {
+      dialog: Boolean(screen.queryByRole("dialog")),
+      prevented: !notPrevented,
+      reached: reachedPalette.mock.calls.length,
+    };
+  };
+
+  it.each([
+    ["selected words", "Before after", { from: 1, to: 7 }, "Add link", "Before"],
+    ["the caret in a link", [`[[Site|${URL}]] end`, `[Site](${URL}) end`][column], 3, "Edit link", "Site"],
+  ])("Mod+K with %s opens the link dialog, not the command palette", async (_name, text, selection, title, words) => {
+    open(text, type);
+    editor.commands.setTextSelection(selection);
+    expect(modK()).toEqual({ dialog: true, prevented: true, reached: 0 });
+    expect((await screen.findByRole("dialog")).textContent).toContain(title);
+    expect((await field("Text")).value).toBe(words);
+  });
+
+  it.each([
+    ["a caret in plain text", 3, true],
+    ["a read-only note", { from: 1, to: 7 }, false],
+  ])("Mod+K with %s is left to the command palette", (_name, selection, editable) => {
+    open("Before after", type);
+    editor.setEditable(editable);
+    editor.commands.setTextSelection(selection);
+    expect(modK()).toEqual({ dialog: false, prevented: false, reached: 1 });
+  });
+
   it("links the selected text and keeps its formatting", async () => {
     open("Before after", type);
     editor.chain().setTextSelection({ from: 1, to: 7 }).toggleBold().run();

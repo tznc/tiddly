@@ -1,5 +1,7 @@
 /** The dialog of the Link, Image and Embed commands: `window.prompt` answers null at once in the macOS app. */
-import { type Editor as TiptapEditor, getMarkRange, type Range } from "@tiptap/core";
+import { type Editor as TiptapEditor, Extension, getMarkRange, type Range } from "@tiptap/core";
+import { keydownHandler } from "@tiptap/pm/keymap";
+import { Plugin } from "@tiptap/pm/state";
 import { Command } from "cmdk";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 
@@ -41,6 +43,28 @@ export function askFor(kind: InsertKind) {
     editor.emit("insertDialog", kind);
   };
 }
+
+/** Mod+K on a selection or in a link opens Link. Otherwise the key goes on to the command palette. */
+export const LinkKey = Extension.create({
+  name: "linkKey",
+  addProseMirrorPlugins() {
+    const { editor } = this;
+    const onKey = keydownHandler({
+      "Mod-k": () => {
+        if (editor.state.selection.empty && !editor.isActive("link")) return false;
+        askFor("link")(editor);
+        return true;
+      },
+    });
+    const handleKeyDown: typeof onKey = (view, event) => {
+      const taken = onKey(view, event);
+      // The palette listens on the window.
+      if (taken) event.stopPropagation();
+      return taken;
+    };
+    return [new Plugin({ props: { handleKeyDown } })];
+  },
+});
 
 const isWikitext = (editor: TiptapEditor): boolean => Boolean(editor.schema.nodes.transcludeBlock);
 
