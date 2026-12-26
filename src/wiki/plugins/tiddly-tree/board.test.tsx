@@ -793,6 +793,29 @@ describe("Board: deleting cards", () => {
     await waitFor(() => expect([...store.keys()]).toEqual(["Root/Card 1", "Root/Card 1a"]));
   });
 
+  it.each([true, false])(
+    "counts no drafts, and leaves the draft of a card that moved away (Trash: %s)",
+    async (trash) => {
+      const { store, trashed, user } = setup(trash);
+      const draft = (of: string, text: string) => {
+        const title = `Draft of '${of}'`;
+        seedCard(store, title, text, "Root/Card 1", 1000);
+        store.set(title, new FakeTiddler(store.get(title), { "draft.of": of }));
+      };
+      seedCard(store, "Moved", "moved", "Root/Card 2", 1000);
+      draft("Moved", "typed in the moved card");
+      draft("Root/Card 1a", "typed in the nested card");
+      await remove(user, "Alpha");
+      const dialog = await screen.findByRole("alertdialog");
+      expect(dialog.textContent).toMatch(/this card and its 1 nested card( to Trash)?\?/);
+      await user.click(within(dialog).getByRole("button", { name: trash ? "Move to Trash" : "Delete cards" }));
+      await waitFor(() => expect(store.has("Root/Card 1")).toBe(false));
+      const left = [...store.keys()].filter((title) => title !== TRASH_STORE_TITLE);
+      expect(left).toEqual(["Root/Card 2", "Moved", "Draft of 'Moved'"]);
+      expect(trashed).not.toContain("Draft of 'Moved'");
+    },
+  );
+
   it("does not leave the focus on the delete button, where Enter would delete the next card", async () => {
     const { trashed, user } = setup(true);
     await user.click(screen.getByText("Alpha"));

@@ -12,6 +12,9 @@ export interface TreeWiki {
  * The cards that belong to a note: all of a tree's cards, or the cards under a
  * card. A card can be a tree itself, and then its own cards belong too. Reads
  * only the fields, so it holds while the Trees plugin is off.
+ *
+ * An open draft belongs only when its own note does: it keeps the parent from
+ * when it was opened, and its card may have moved away since.
  */
 export function cardsOf(wiki: TreeWiki, title: string): string[] {
   const cards = wiki
@@ -30,9 +33,16 @@ export function cardsOf(wiki: TreeWiki, title: string): string[] {
   for (const tree of found) {
     for (const card of byRoot.get(tree) ?? []) found.add(card.title);
   }
-  found.delete(title);
-  return [...found];
+  const isOurs = (card: string): boolean => {
+    const note = wiki.getTiddler(card)?.fields["draft.of"];
+    return !note || found.has(String(note));
+  };
+  return [...found].filter((card) => card !== title && isOurs(card));
 }
+
+/** The same without open drafts: the cards to count in a question. */
+export const savedCardsOf = (wiki: TreeWiki, title: string): string[] =>
+  cardsOf(wiki, title).filter((card) => !wiki.getTiddler(card)?.fields["draft.of"]);
 
 /** The tree fields to change on a card when the notes they name get new titles. */
 export function repointCard(

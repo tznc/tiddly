@@ -1,4 +1,4 @@
-import { cardsOf, CLONE_OF_FIELD, repointCard, type TreeWiki } from "../plugins/lib/tree-family";
+import { CLONE_OF_FIELD, repointCard, savedCardsOf, type TreeWiki } from "../plugins/lib/tree-family";
 
 interface Note {
   fields: Record<string, unknown>;
@@ -26,8 +26,7 @@ interface Tw {
  */
 export const installTreeClone = ($tw: Tw): void => {
   const { wiki } = $tw;
-  const cardsToCopy = (title: string) =>
-    cardsOf(wiki, title).filter((card) => !wiki.getTiddler(card)?.fields["draft.of"]);
+  const cardsToCopy = (title: string) => savedCardsOf(wiki, title);
 
   $tw.hooks.addHook<NewNoteEvent>("th-new-tiddler", (event) => {
     // Core's Clone names the note to copy in `param`.

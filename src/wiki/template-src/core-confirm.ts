@@ -1,5 +1,5 @@
 import { type ConfirmRequest, confirmInWiki } from "../plugins/lib/confirm";
-import { cardsOf } from "../plugins/lib/tree-family";
+import { savedCardsOf } from "../plugins/lib/tree-family";
 
 interface NavigatorEvent {
   param?: string;
@@ -92,9 +92,7 @@ export const installCoreConfirm = ($tw: Tw): void => {
       const cardsNow = (): string[] => {
         if (name !== "handleDeleteTiddlerEvent") return [];
         const note = String(this.wiki.getTiddler(title)?.fields["draft.of"] || title);
-        if (!this.wiki.tiddlerExists(note)) return [];
-        // Core deletes a draft together with its note, and that note may have moved out from under this one.
-        return cardsOf(this.wiki, note).filter((card) => !this.wiki.getTiddler(card)?.fields["draft.of"]);
+        return this.wiki.tiddlerExists(note) ? savedCardsOf(this.wiki, note) : [];
       };
       const named = cardsNow();
       const count = named.length;

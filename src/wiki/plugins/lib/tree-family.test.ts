@@ -56,6 +56,33 @@ describe("cardsOf", () => {
   });
 });
 
+describe("cardsOf with open drafts", () => {
+  it("takes a draft along only with the card it belongs to", () => {
+    const card = (title: string, parent: string, of?: string) => ({
+      title,
+      "tree-root": "Book",
+      "tree-parent": parent,
+      ...(of ? { "draft.of": of } : {}),
+    });
+    const notes = [
+      card("Part", "Book"),
+      card("In", "Part"),
+      card("Moved", "Book"),
+      card("In draft", "Part", "In"),
+      card("Moved draft", "Part", "Moved"),
+      card("Unsaved draft", "Part", "Not there"),
+    ];
+    const drafts = {
+      filterTiddlers: () => notes.map(({ title }) => title),
+      getTiddler: (title: string) => {
+        const fields = notes.find((note) => note.title === title);
+        return fields && { fields };
+      },
+    };
+    expect(cardsOf(drafts, "Part").sort()).toEqual(["In", "In draft"]);
+  });
+});
+
 describe("repointCard", () => {
   it("changes only the fields that name a renamed note", () => {
     const card = { "tree-root": "Book", "tree-parent": "One", "tree-order": "1000" };

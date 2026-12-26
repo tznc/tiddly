@@ -16,7 +16,7 @@ import { flushSync } from "react-dom";
 import { Button } from "../components/ui/button";
 import { confirmInWiki } from "../lib/confirm";
 import { SAVE_NOW_EVENT } from "../lib/save-now";
-import { cardsOf } from "../lib/tree-family";
+import { cardsOf, savedCardsOf } from "../lib/tree-family";
 import { TRASH_STORE_TITLE, TRASH_VIEW_TITLE, parseStore } from "../tiddly-trash/trash-core";
 import { CardToolbar } from "./card-toolbar";
 import { alignColumns, usePaneHeight } from "./column-scroll";
@@ -297,7 +297,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   const deleteCard = async (title: string): Promise<void> => {
     // Trash must get the text as typed, not as it was last saved.
     saveDraft();
-    const count = cardsOf($tw.wiki, title).length;
+    const count = savedCardsOf($tw.wiki, title).length;
     // Without Trash there is no way back, so one card is asked about too.
     const ask = count > 0 || !hasTrash();
     if (ask) {
