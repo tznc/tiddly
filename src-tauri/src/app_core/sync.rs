@@ -493,14 +493,24 @@ impl WikiStore {
         change: &Change,
     ) -> AppResult<Merge> {
         let wiki_root = self.wiki_root().display().to_string();
-        let current = self.tiddlers.get(&change.title).map(|t| t.fields.clone());
-        let merge = local::merge_remote(conn, &wiki_root, change, current.as_ref())?;
-        match &merge {
-            Merge::Unchanged => {}
-            Merge::Delete => self.delete_tiddler(&change.title)?,
-            Merge::Write(fields) => self.write_remote_fields(&change.title, fields.clone())?,
+        let before = self.tiddlers.get(&change.title).cloned();
+        let current = before.as_ref().map(|stored| stored.fields.clone());
+        // Clocks and text history commit only once the file is written, so a change that
+        // cannot be written still applies when it is pulled again.
+        let applied = store::atomic(conn, |conn| {
+            let merge = local::merge_remote(conn, &wiki_root, change, current.as_ref())?;
+            match &merge {
+                Merge::Unchanged => {}
+                Merge::Delete => self.delete_tiddler(&change.title)?,
+                Merge::Write(fields) => self.write_remote_fields(&change.title, fields.clone())?,
+            }
+            Ok(merge)
+        });
+        // A failed delete has already dropped the note from memory.
+        if let (Err(_), Some(before)) = (&applied, before) {
+            self.tiddlers.insert(change.title.clone(), before);
         }
-        Ok(merge)
+        applied
     }
 
     fn write_remote_fields(&mut self, title: &str, mut fields: TwFields) -> AppResult<()> {
@@ -596,6 +606,29 @@ mod tests {
             )
             .unwrap();
         assert_eq!(store.get_tiddler("Remote Note").unwrap()["revision"], "2");
+    }
+
+    #[test]
+    fn a_remote_change_that_cannot_be_written_applies_when_it_is_pulled_again() {
+        let temp = tempdir().unwrap();
+        let mut store = WikiStore::new(temp.path().join("wiki")).unwrap();
+        let conn = conn();
+        let file = temp.path().join("wiki/tiddlers/A.tid");
+        let first = change("A", 50, put(&[("text", "first")]));
+        store.apply_remote_change(&conn, &first).unwrap();
+        let second = change("A", 60, put(&[("text", "second")]));
+        for change in [second, change("A", 70, Op::Delete)] {
+            let written = std::fs::read(&file).unwrap();
+            // A folder in the file's place refuses the write and the delete.
+            std::fs::remove_file(&file).unwrap();
+            std::fs::create_dir(&file).unwrap();
+            assert!(store.apply_remote_change(&conn, &change).is_err());
+            std::fs::remove_dir(&file).unwrap();
+            std::fs::write(&file, written).unwrap();
+            let again = store.apply_remote_change(&conn, &change).unwrap();
+            assert_ne!(again, Merge::Unchanged, "{:?}", change.op);
+        }
+        assert!(!file.exists());
     }
 
     #[test]
