@@ -18,6 +18,7 @@ Put your own list in `results/<name>/claims.md` on your results branch and tell 
 | Collaboration: 27 findings, branches `claude/collab-*` | Preview: Collaboration | `results/collab/claims.md` on `claude/qa-results-collab` |
 | Trees: 37 findings, branches `claude/tree-*` | Preview: Trees | `results/tree/claims.md` on `claude/qa-results-tree` |
 | Org-mode: 35 branches `claude/org-*` | Preview: Org-mode | `results/org/claims.md` on `claude/qa-results-org` |
+| AI Agents: 26 branches `claude/ai-*`, also `claude/fix-ai-wiki-folder-hooks` | Preview: AI Agents | `results/ai/claims.md` on `claude/qa-results-ai` |
 | Boards: branches `claude/kanban-*` | Preview: Boards | `results/kanban/claims.md` on `claude/qa-results-kanban` |
 | Canvas: 13 branches `claude/canvas-*` | Preview: Canvas | `results/canvas/claims.md` on `claude/qa-results-canvas` |
 | Citations: 16 branches `claude/cite-*` | Preview: Citations | `results/cite/claims.md` on `claude/qa-results-cite` |
