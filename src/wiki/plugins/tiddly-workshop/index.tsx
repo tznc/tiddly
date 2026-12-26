@@ -2,7 +2,7 @@
 import { createRoot, type Root } from "react-dom/client";
 import type { TwRequire, TwWidgetClass } from "../lib/tw-widget";
 import { DRAFT_PREFIX, packTitleOf } from "./drafts";
-import { turnedOnSlug, WorkshopPage, type WorkshopWiki, wikiStore } from "./page";
+import { takeDeleted, turnedOnSlug, WorkshopPage, type WorkshopWiki, wikiStore } from "./page";
 import { WORKSHOP_VIEW_TITLE } from "./shared";
 
 declare const require: TwRequire;
@@ -54,8 +54,10 @@ class WorkshopWidget extends Widget {
 
 if ($tw?.browser) exports["tiddly-workshop"] = WorkshopWidget;
 
-// The wiki reloads when a plugin is turned on. This comes back to it, to say that it is on.
-if ($tw?.browser && turnedOnSlug((window.parent as Parameters<typeof wikiStore>[1]).__TIDDLY_BOOT_PLUGINS__)) {
+// The wiki reloads when a plugin is turned on, or a running one is deleted. This comes back to the workshop.
+const isDeleted = $tw?.browser ? takeDeleted() : false;
+const { __TIDDLY_BOOT_PLUGINS__: running } = ($tw?.browser ? window.parent : {}) as Parameters<typeof wikiStore>[1];
+if (isDeleted || turnedOnSlug(running)) {
   let isOpened = false;
   $tw.hooks?.addHook("th-page-refreshed", () => {
     if (isOpened) return;
