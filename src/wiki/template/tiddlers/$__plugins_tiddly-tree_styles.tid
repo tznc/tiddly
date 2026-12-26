@@ -1,0 +1,6 @@
+title: $:/plugins/tiddly-tree/styles
+tags: $:/tags/Stylesheet
+type: text/css
+
+/* The tag makes a note a tree. Its board and icon already say so. */
+.tc-tag-list-item[data-tag-title="$:/tags/TreeRoot"] { display: none; }
