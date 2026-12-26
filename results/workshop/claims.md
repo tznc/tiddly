@@ -1,0 +1,23 @@
+# Claimed by the Plugin workshop session (26 December 2026, 18:50 UTC)
+
+The owner asked this session to fix all high and medium findings of results/workshop/results.json.
+Ids: `C<n>` is entry n of `real`, `U<n>` entry n of `unconfirmed` (reproduced first), counted from 0. Low findings are not claimed.
+
+| Branch | Findings | Files outside tiddly-workshop |
+|---|---|---|
+| claude/workshop-save-on-leave | C0 C32 | none |
+| claude/workshop-update-approval | C4 | perhaps the plugin review dialog in the shell |
+| claude/workshop-delete | C31 C29 C53 | perhaps the note menu, for `$:/plugins/user/*/page` only |
+| claude/workshop-drop | C51 C35 | src/Wiki.tsx, src/TiddlerImportDropzone.tsx |
+| claude/workshop-plugin-save-values | C27 | tiddly-ui/widget.tsx |
+| claude/workshop-plugin-links | U9 | tiddly-ui/widget.tsx, a shell message |
+| claude/workshop-preview-run | C28 C52 C37 U0 | none |
+| claude/workshop-turn-on-check | C1 | tiddly-ui/widget.tsx |
+| claude/workshop-hidden-code | C6 | none |
+| claude/workshop-large-files | C10 | none |
+| claude/workshop-markdown-plugin-tag | C49 | tiddly-editor: a new file and a line or two. If a held file must change: stacked on claude/fix-markdown-editor-lost-text |
+| claude/workshop-user-plugin-page | C8 | tiddly-shell.tsx and the note heading, a few lines |
+| claude/workshop-layout | C11 | none |
+| claude/workshop-editor-keys | C36 U13 | none |
+| claude/workshop-sample-notes | U11 U1 | none |
+| claude/workshop-plugin-dialog-styles | U10 | tiddly-ui only, not components/ui |
