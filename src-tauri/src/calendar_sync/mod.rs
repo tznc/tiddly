@@ -31,6 +31,8 @@ mod connect_tests;
 #[cfg(test)]
 mod deletes_tests;
 #[cfg(test)]
+mod draft_tests;
+#[cfg(test)]
 mod event_tests;
 #[cfg(test)]
 mod google_tests;
@@ -52,6 +54,8 @@ mod oauth_tests;
 mod push_tests;
 #[cfg(test)]
 mod round_tests;
+#[cfg(test)]
+mod send_tests;
 #[cfg(test)]
 mod service_tests;
 #[cfg(test)]

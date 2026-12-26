@@ -30,11 +30,13 @@ fn a_calendar_keeps_its_cursor_and_events_until_it_is_removed() {
         uid: "u1".into(),
         title: "Standup".into(),
         etag: "e1".into(),
-        base: EventData::default(),
+        ..Link::default()
     };
     put_link(&db, work, &link).unwrap();
     link.etag = "e2".into();
     link.base.location = "Room 5".into();
+    link.trail.stamp = "s1".into();
+    link.trail.earlier = vec![(String::new(), EventData::default())];
     put_link(&db, work, &link).unwrap();
     assert_eq!(links(&db, work), Ok(vec![link]));
     assert_eq!(links(&db, home), Ok(vec![]));

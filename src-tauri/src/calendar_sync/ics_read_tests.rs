@@ -87,3 +87,13 @@ END:VTIMEZONE
         assert_eq!(&start[11..16], utc);
     }
 }
+
+#[test]
+fn an_invitation_to_one_day_of_a_series_is_an_event() {
+    let ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:u1\r\nSUMMARY:Guest\r\n\
+               RECURRENCE-ID:20270111T090000Z\r\nDTSTART:20270111T100000Z\r\n\
+               END:VEVENT\r\nEND:VCALENDAR\r\n";
+    let (uid, event) = super::ics_read::read(ics).unwrap();
+    assert_eq!((uid.as_str(), event.title.as_str()), ("u1", "Guest"));
+    assert_eq!(event.when.start, "2027-01-11T10:00:00Z");
+}
