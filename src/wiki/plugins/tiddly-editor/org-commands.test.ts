@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_TODO_SEQUENCE } from "../tiddly-org/org-core";
-import { ORG_SLASH_IDS, orgCommandPatch } from "./org-commands";
+import { eraseUnwrittenNote, prepareUnwrittenNote, readUnwrittenNote, type UnwrittenNoteTw } from "../unwritten-note";
+import { ORG_SLASH_IDS, orgCommandPatch, runOrgCommand } from "./org-commands";
 
 const seq = DEFAULT_TODO_SEQUENCE;
 const now = "2026-12-18T10:00";
@@ -54,5 +55,51 @@ describe("orgCommandPatch", () => {
 describe("org slash items", () => {
   it("names the four commands", () => {
     expect(ORG_SLASH_IDS).toEqual(["todo", "schedule", "deadline", "priority"]);
+  });
+});
+
+describe("runOrgCommand on a note that is not written yet", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const entry = { title: "Monday", text: "", tags: ["Journal"], type: "text/vnd.tiddlywiki" };
+  const open = () => {
+    const store = new Map<string, { fields: Record<string, unknown> }>();
+    class Tiddler {
+      fields: Record<string, unknown>;
+      constructor(...parts: object[]) {
+        this.fields = JSON.parse(JSON.stringify(Object.assign({}, ...parts)));
+      }
+    }
+    const tw: UnwrittenNoteTw = {
+      Tiddler: Tiddler as UnwrittenNoteTw["Tiddler"],
+      wiki: {
+        getTiddler: (title) => store.get(title),
+        getTiddlerText: (title, fallback = "") => String(store.get(title)?.fields.text ?? fallback),
+        addTiddler: (tiddler) => void store.set(String((tiddler as Tiddler).fields.title), tiddler as Tiddler),
+        deleteTiddler: (title) => void store.delete(title),
+      },
+    };
+    vi.stubGlobal("$tw", tw);
+    prepareUnwrittenNote(tw, entry);
+    return tw;
+  };
+
+  it("creates the note with the task, and keeps it when the typed command is taken out again", () => {
+    for (const [command, date, field] of [
+      ["todo", undefined, { todo: "TODO" }],
+      ["deadline", "2026-12-24", { deadline: "2026-12-24" }],
+    ] as const) {
+      const tw = open();
+      runOrgCommand("Monday", command, date);
+      expect(tw.wiki.getTiddler("Monday")?.fields).toMatchObject({ ...entry, ...field });
+      expect(eraseUnwrittenNote(tw, entry, "")).toBe(false);
+      expect(tw.wiki.getTiddler("Monday")).toBeDefined();
+    }
+  });
+
+  it("creates nothing when the date box is cleared", () => {
+    const tw = open();
+    runOrgCommand("Monday", "deadline", "");
+    expect(tw.wiki.getTiddler("Monday")).toBeUndefined();
+    expect(readUnwrittenNote(tw.wiki, "Monday")).toEqual(entry);
   });
 });

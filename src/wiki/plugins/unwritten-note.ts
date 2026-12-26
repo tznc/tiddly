@@ -28,12 +28,12 @@ export function readUnwrittenNote(wiki: UnwrittenNoteTw["wiki"], title: string):
   return json ? (JSON.parse(json) as NoteFields) : undefined;
 }
 
-/** Creates the note, unless its text is still what it was opened with. */
-export function writeUnwrittenNote(tw: UnwrittenNoteTw, title: string, text: string): void {
+/** Creates the note, unless its text is still what it was opened with and `patch` sets no field. */
+export function writeUnwrittenNote(tw: UnwrittenNoteTw, title: string, text: string, patch?: NoteFields): void {
   const fields = readUnwrittenNote(tw.wiki, title);
-  if (!fields || text === String(fields.text ?? "")) return;
+  if (!fields || (!patch && text === String(fields.text ?? ""))) return;
   const now = new Date();
-  tw.wiki.addTiddler(new tw.Tiddler({ created: now, modified: now }, fields, { text }));
+  tw.wiki.addTiddler(new tw.Tiddler({ created: now, modified: now }, fields, { text }, patch));
   tw.wiki.deleteTiddler(UNWRITTEN_PREFIX + title);
 }
 
@@ -41,6 +41,9 @@ export function writeUnwrittenNote(tw: UnwrittenNoteTw, title: string, text: str
 export function eraseUnwrittenNote(tw: UnwrittenNoteTw, fields: NoteFields, text: string): boolean {
   if (text !== String(fields.text ?? "")) return false;
   const title = String(fields.title);
+  // A field added since, such as a task state, is something to keep.
+  const names = Object.keys(tw.wiki.getTiddler(title)?.fields ?? {});
+  if (names.some((name) => !(name in fields) && !["text", "created", "modified"].includes(name))) return false;
   tw.wiki.deleteTiddler(title);
   prepareUnwrittenNote(tw, { ...fields, title });
   return true;
