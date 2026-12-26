@@ -18,7 +18,7 @@ Choose **New…**, then **Canvas** to make one. Search and All mark each canvas 
 
 Drawing an edge changes the source note's text. The links live in a `div` with class `tiddly-canvas-links` and a `data-canvas` attribute naming the canvas. Preserve these blocks when rewriting text so backlinks remain intact. Renaming a canvas by its title updates the attribute.
 
-Only a note of type `text/vnd.tiddlywiki`, `text/x-markdown`, `text/markdown` or no type can be the source of a drawn link, so a PDF or drawing card has no link button. A link cannot point to a title that holds `[[`, `]]`, `|`, `<` or a line break, or that ends with `]`. Importing a `.canvas` file skips such edges.
+Only a note of type `text/vnd.tiddlywiki`, `text/x-markdown`, `text/markdown` or no type can be the source of a drawn link, so a PDF or drawing card has no link button. A link cannot point to a title that holds `[[`, `]]`, `|`, `<` or a line break, or that ends with `]`. Importing a `.canvas` file skips such edges. In a Markdown note the titles of a drawn link show as plain text, so they give no backlink.
 
 ## tiddly-canvas-pane
 

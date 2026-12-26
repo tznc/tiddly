@@ -90,6 +90,7 @@ describe("canvas links in tiddler text", () => {
     const text = addCanvasLink(addCanvasLink("Body", canvas, "A"), canvas, "B");
     expect(readCanvasLinks(text, canvas)).toEqual(["A", "B"]);
     expect(text.match(/<div/g)).toHaveLength(1);
+    expect(text).not.toContain("&quot;");
     expect(removeCanvasLink(removeCanvasLink(text, canvas, "A"), canvas, "B")).toBe("Body");
   });
 
@@ -102,6 +103,15 @@ describe("canvas links in tiddler text", () => {
   it("keeps a target with a ']' inside through a second link and a canvas rename", () => {
     const text = addCanvasLink(addCanvasLink("", "Map", "[Draft] Budget"), "Map", "Venue");
     expect(readCanvasLinks(renameCanvasLinks(text, "Map", "Plan"), "Plan")).toEqual(["[Draft] Budget", "Venue"]);
+  });
+
+  it("keeps the block after a rename wrote a link widget or a '<' into it", () => {
+    const written = `<$link to="Venue [2]"/> [[Cost <x>]] <$link to="""A "b" [3]"""/>`;
+    const block = `<div class="tiddly-canvas-links" data-canvas="Map">${written}</div>`;
+    const links = ["Venue [2]", "Cost <x>", 'A "b" [3]'];
+    expect(readCanvasLinks(block, "Map")).toEqual(links);
+    const next = addCanvasLink(block, "Map", "Hall");
+    expect(next).toBe(`<div class="tiddly-canvas-links" data-canvas="Map">${written} [[Hall]]</div>`);
   });
 
   it("removes a link, and the block when it is empty", () => {

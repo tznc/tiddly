@@ -117,38 +117,6 @@ describe("CanvasPane", () => {
     expect(store.get("Alpha")?.fields.tags).toBe(CANVAS_TAG);
   });
 
-  it("removes a card from the canvas without deleting the tiddler", async () => {
-    const store = installFakeWiki();
-    seedCanvas(store, "Alpha", '{"Note":"0,0"}');
-    store.set("Note", new FakeTiddler({ title: "Note", text: "Body" }));
-    store.set(CANVAS_OPEN_STATE_TITLE, new FakeTiddler({ title: CANVAS_OPEN_STATE_TITLE, text: "Alpha" }));
-    render(<CanvasPane />);
-    await userEvent.click(screen.getByRole("button", { name: /^Note/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Remove Note from canvas" }));
-    expect(parseLayout(String(store.get("Alpha")?.fields.text))).toEqual({});
-    expect(store.has("Note")).toBe(true);
-  });
-
-  it("writes a drawn link into the source tiddler's canvas links, and removes it", async () => {
-    const store = installFakeWiki();
-    seedCanvas(store, "Alpha", '{"A":"0,0","B":"300,0"}');
-    store.set("A", new FakeTiddler({ title: "A", text: "Body of A.", tags: "Idea" }));
-    store.set("B", new FakeTiddler({ title: "B", text: "" }));
-    store.set(CANVAS_OPEN_STATE_TITLE, new FakeTiddler({ title: CANVAS_OPEN_STATE_TITLE, text: "Alpha" }));
-    render(<CanvasPane />);
-    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Link A to another card" }));
-    await userEvent.click(screen.getByRole("button", { name: /^B/ }));
-    const text = String(store.get("A")?.fields.text);
-    expect(text.startsWith("Body of A.")).toBe(true);
-    expect(readCanvasLinks(text, "Alpha")).toEqual(["B"]);
-    expect(store.get("A")?.fields.tags).toBe("Idea");
-
-    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Remove link from A to B" }));
-    expect(store.get("A")?.fields.text).toBe("Body of A.");
-  });
-
   const openAlpha = (layout: string, notes: Array<{ title: string; text?: string; type?: string }>) => {
     const store = installFakeWiki();
     seedCanvas(store, "Alpha", layout);
@@ -181,6 +149,16 @@ describe("CanvasPane", () => {
     expect(store.get("A")?.fields.text).toBe("Body");
     await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("drops the refusal when a new link is started from the refused card", async () => {
+    openAlpha('{"A":"0,0","Pros | Cons":"300,0"}', [{ title: "A" }, { title: "Pros | Cons" }]);
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link A to another card" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Pros/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link Pros | Cons to another card" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
   });
 
   it("offers a link from a text/markdown note", async () => {
@@ -216,5 +194,37 @@ describe("CanvasPane", () => {
     store.delete("A");
     await userEvent.click(screen.getByRole("button", { name: /^B/ }));
     expect(store.has("A")).toBe(false);
+  });
+
+  it("removes a card from the canvas without deleting the tiddler", async () => {
+    const store = installFakeWiki();
+    seedCanvas(store, "Alpha", '{"Note":"0,0"}');
+    store.set("Note", new FakeTiddler({ title: "Note", text: "Body" }));
+    store.set(CANVAS_OPEN_STATE_TITLE, new FakeTiddler({ title: CANVAS_OPEN_STATE_TITLE, text: "Alpha" }));
+    render(<CanvasPane />);
+    await userEvent.click(screen.getByRole("button", { name: /^Note/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove Note from canvas" }));
+    expect(parseLayout(String(store.get("Alpha")?.fields.text))).toEqual({});
+    expect(store.has("Note")).toBe(true);
+  });
+
+  it("writes a drawn link into the source tiddler's canvas links, and removes it", async () => {
+    const store = installFakeWiki();
+    seedCanvas(store, "Alpha", '{"A":"0,0","B":"300,0"}');
+    store.set("A", new FakeTiddler({ title: "A", text: "Body of A.", tags: "Idea" }));
+    store.set("B", new FakeTiddler({ title: "B", text: "" }));
+    store.set(CANVAS_OPEN_STATE_TITLE, new FakeTiddler({ title: CANVAS_OPEN_STATE_TITLE, text: "Alpha" }));
+    render(<CanvasPane />);
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link A to another card" }));
+    await userEvent.click(screen.getByRole("button", { name: /^B/ }));
+    const text = String(store.get("A")?.fields.text);
+    expect(text.startsWith("Body of A.")).toBe(true);
+    expect(readCanvasLinks(text, "Alpha")).toEqual(["B"]);
+    expect(store.get("A")?.fields.tags).toBe("Idea");
+
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove link from A to B" }));
+    expect(store.get("A")?.fields.text).toBe("Body of A.");
   });
 });

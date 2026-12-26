@@ -301,7 +301,10 @@ export const CanvasSurface = ({
                 size="icon"
                 className="pointer-events-auto absolute"
                 style={{ left: `calc(${x + CARD_WIDTH - 8}px - 2 * var(--icon-button))`, top: `${y + 4}px` }}
-                onClick={() => setConnectFrom(title)}
+                onClick={() => {
+                  setRefused("");
+                  setConnectFrom(title);
+                }}
               >
                 <LinkIcon aria-hidden />
               </Button>

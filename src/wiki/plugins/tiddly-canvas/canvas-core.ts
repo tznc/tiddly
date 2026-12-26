@@ -11,6 +11,7 @@
  */
 
 import { notePreview } from "../lib/snippet";
+import { WIKITEXT_SYNTAX } from "../tiddly-board/board-core";
 
 export const CANVAS_TAG = "$:/tags/Canvas" as const;
 export const CANVAS_LINKS_CLASS = "tiddly-canvas-links" as const;
@@ -87,10 +88,11 @@ export const renameNode = (layout: Layout, from: string, to: string): Layout => 
 };
 
 const BLOCK_RE = new RegExp(
-  `<div class="${CANVAS_LINKS_CLASS}" data-canvas=(?:"([^"]*)"|'([^']*)')>([^<]*)</div>`,
+  `<div class="${CANVAS_LINKS_CLASS}" data-canvas=(?:"([^"]*)"|'([^']*)')>((?:[^<]|<(?!/?div\\b))*)</div>`,
   "g",
 );
-const LINK_RE = /\[\[(.+?)\]\]/g;
+/** A rename writes a title that `[[ ]]` cannot hold as a link widget. */
+const LINK_RE = /\[\[(.+?)\]\]|<\$link to=("""|")(.*?)\2\/>/g;
 /** What would end or split a `[[title]]` link, or stop the block from matching. */
 const UNLINKABLE_RE = /\[\[|\]\]|\]$|[|<\r\n]/;
 /** Note types whose text can take a link block; in any other (PDF, drawing) it corrupts the file. */
@@ -101,14 +103,14 @@ export const canLinkTo = (title: string): boolean => !UNLINKABLE_RE.test(title);
 
 type Block = { start: number; end: number; links: string[] };
 
-/** The canvas title as written in `data-canvas`: only a title with both kinds of quote needs escaping. */
+/** The canvas title as written in `data-canvas`: it cannot hold both kinds of quote, and the label shows it as is. */
 const attributeValue = (canvas: string): string =>
-  canvas.includes('"') && canvas.includes("'") ? canvas.replaceAll('"', "&quot;") : canvas;
+  canvas.includes('"') && canvas.includes("'") ? canvas.replaceAll('"', "”") : canvas;
 
 const findBlock = (text: string, canvas: string): Block | undefined => {
   for (const match of text.matchAll(BLOCK_RE)) {
     if ((match[1] ?? match[2]) !== attributeValue(canvas)) continue;
-    const links = Array.from(match[3].matchAll(LINK_RE), (link) => link[1]);
+    const links = Array.from(match[3].matchAll(LINK_RE), (link) => link[1] ?? link[3]);
     return { start: match.index, end: match.index + match[0].length, links };
   }
   return undefined;
@@ -117,7 +119,7 @@ const findBlock = (text: string, canvas: string): Block | undefined => {
 const renderBlock = (canvas: string, links: string[]): string => {
   const value = attributeValue(canvas);
   const quoted = value.includes('"') ? `'${value}'` : `"${value}"`;
-  return `<div class="${CANVAS_LINKS_CLASS}" data-canvas=${quoted}>${links.map((link) => `[[${link}]]`).join(" ")}</div>`;
+  return `<div class="${CANVAS_LINKS_CLASS}" data-canvas=${quoted}>${links.map((link) => WIKITEXT_SYNTAX.writeLink(link)).join(" ")}</div>`;
 };
 
 export const readCanvasLinks = (text: string, canvas: string): string[] => findBlock(text, canvas)?.links ?? [];
