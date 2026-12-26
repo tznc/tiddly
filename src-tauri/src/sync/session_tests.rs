@@ -306,3 +306,66 @@ fn verifying_pins_only_the_identity_whose_number_was_shown() {
     assert_eq!(session.confirm_identity(&secrets, friend, &now), Ok(None));
     assert_eq!(session.trusted_identity(&secrets, friend), Ok([9; 32]));
 }
+
+#[test]
+fn an_invitee_who_fails_or_is_a_member_does_not_stop_the_others() {
+    let dir = tempdir().unwrap();
+    let secrets = FileSecretStore::new(dir.path().to_path_buf());
+    let [me, member, broken, other, wiki] = [1, 2, 3, 4, 5].map(uuid::Uuid::from_u128);
+    let keys = local_keys();
+    let wrap = wrap_for_device(
+        &keys.device.public(),
+        wiki.as_bytes(),
+        1,
+        &WikiKey::generate(),
+    )
+    .unwrap();
+    let replies = Arc::new(Mutex::new(vec![
+        (
+            "wiki_invites?".into(),
+            json!([
+                { "accepted_by": member, "role": "viewer" },
+                { "accepted_by": broken, "role": "editor" },
+                { "accepted_by": other, "role": "viewer" },
+            ])
+            .to_string(),
+        ),
+        (
+            "wiki_members?".into(),
+            json!([{ "user_id": me }, { "user_id": member }]).to_string(),
+        ),
+        (
+            "wiki_device_keys?".into(),
+            json!([{ "wrapped_key": bytea(&wrap), "key_version": 1 }]).to_string(),
+        ),
+        (
+            "key_log?".into(),
+            json!([
+                { "seq": 1, "user_id": me, "leaf": bytea(&leaf(me, &keys.identity.public(), &[])) },
+                { "seq": 2, "user_id": member, "leaf": bytea(&leaf(member, &[1; 32], &[])) },
+            ])
+            .to_string(),
+        ),
+        (
+            format!("account_identities?select=identity_key&user_id=eq.{member}"),
+            json!([{ "identity_key": bytea(&[1; 32]) }]).to_string(),
+        ),
+        (
+            format!("account_identities?select=identity_key&user_id=eq.{other}"),
+            json!([{ "identity_key": bytea(&[2; 32]) }]).to_string(),
+        ),
+    ]));
+    let (url, added) = invite_server(replies);
+    let mut session = SyncSession::default();
+    session.set_auth(Some(Auth::new(&url, "anon", &fake_token(me))));
+    store_local_keys(&secrets, me, &keys).unwrap();
+
+    let shared = session.add_accepted_members(&secrets, wiki).unwrap();
+
+    assert_eq!(shared.added, 1);
+    let failed: Vec<_> = shared.failed.iter().map(|f| f.user_id).collect();
+    assert_eq!(failed, [broken]);
+    let added = added.lock().unwrap();
+    assert_eq!(added.len(), 1);
+    assert!(added[0].contains(&other.to_string()));
+}

@@ -1097,53 +1097,78 @@ impl SyncSession {
     /// the wiki key wrapped to each device their identity certified. Their
     /// identity is remembered on first use (see [`Self::trusted_identity`]).
     /// An invitee whose identity changed is left out until the owner confirms
-    /// it; the others are still added.
+    /// it, and one who fails is reported; the others are still added. Invites
+    /// of people who are members already are passed over.
     pub fn add_accepted_members(
         &mut self,
         secrets: &dyn SecretStore,
         wiki_id: Uuid,
     ) -> Result<SharedKey, SyncError> {
         let remote = self.remote()?;
-        let accepted = remote.fetch_accepted_invites(wiki_id)?;
+        let mut accepted = remote.fetch_accepted_invites(wiki_id)?;
         let mut shared = SharedKey::default();
+        if !accepted.is_empty() {
+            let members = remote.fetch_member_ids(wiki_id)?;
+            accepted.retain(|(user_id, _)| !members.contains(user_id));
+        }
         if accepted.is_empty() {
             return Ok(shared);
         }
         let crypto = self.wiki_crypto(secrets, wiki_id)?;
         for (user_id, role) in &accepted {
-            let identity = match self.trusted_identity(secrets, *user_id) {
-                Err(SyncError::IdentityChanged(user)) => {
-                    shared.changed.push(user);
-                    continue;
-                }
-                identity => identity?,
-            };
-            let devices = remote.fetch_devices(*user_id)?;
-            let mut wraps = Vec::with_capacity(devices.len());
-            for cert in &devices {
-                cert.verify(&identity).map_err(|e| {
-                    SyncError::Corrupt(format!(
-                        "device {} is not certified by its owner: {e}",
-                        cert.device_id
-                    ))
-                })?;
-                wraps.push(
-                    wrap_for_device(
-                        &cert.public,
-                        wiki_id.as_bytes(),
-                        crypto.key_version,
-                        &crypto.key,
-                    )
-                    .map_err(SyncError::Corrupt)?,
-                );
+            match self.add_invitee(secrets, wiki_id, *user_id, role, &crypto) {
+                Ok(()) => shared.added += 1,
+                Err(SyncError::IdentityChanged(user)) => shared.changed.push(user),
+                // Another of the owner's devices added them just now.
+                Err(SyncError::Conflict) => {}
+                Err(SyncError::PaymentRequired) => return Err(SyncError::PaymentRequired),
+                Err(error) => shared.failed.push(FailedInvitee {
+                    user_id: *user_id,
+                    reason: match error {
+                        SyncError::Corrupt(_) => "their devices could not be verified.",
+                        SyncError::StaleKey => "the wiki key changed.",
+                        SyncError::Network(_) => "the server did not accept it.",
+                        _ => "something went wrong.",
+                    },
+                }),
             }
-            let ids: Vec<Uuid> = devices.iter().map(|c| c.device_id).collect();
-            remote.add_member(wiki_id, *user_id, role, crypto.key_version, &ids, &wraps)?;
-            shared.added += 1;
         }
         // The new members' devices sign changes too.
         self.forget_wiki_key(wiki_id);
         Ok(shared)
+    }
+
+    fn add_invitee(
+        &mut self,
+        secrets: &dyn SecretStore,
+        wiki_id: Uuid,
+        user_id: Uuid,
+        role: &str,
+        crypto: &WikiCrypto,
+    ) -> Result<(), SyncError> {
+        let identity = self.trusted_identity(secrets, user_id)?;
+        let remote = self.remote()?;
+        let devices = remote.fetch_devices(user_id)?;
+        let mut wraps = Vec::with_capacity(devices.len());
+        for cert in &devices {
+            cert.verify(&identity).map_err(|e| {
+                SyncError::Corrupt(format!(
+                    "device {} is not certified by its owner: {e}",
+                    cert.device_id
+                ))
+            })?;
+            wraps.push(
+                wrap_for_device(
+                    &cert.public,
+                    wiki_id.as_bytes(),
+                    crypto.key_version,
+                    &crypto.key,
+                )
+                .map_err(SyncError::Corrupt)?,
+            );
+        }
+        let ids: Vec<Uuid> = devices.iter().map(|c| c.device_id).collect();
+        remote.add_member(wiki_id, user_id, role, crypto.key_version, &ids, &wraps)
     }
 }
 
@@ -1153,6 +1178,16 @@ pub struct SharedKey {
     pub added: usize,
     /// Invitees left out because their safety number changed.
     pub changed: Vec<Uuid>,
+    pub failed: Vec<FailedInvitee>,
+}
+
+/// An invitee who accepted and could not be added.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FailedInvitee {
+    pub user_id: Uuid,
+    /// Plain words for the Share dialog.
+    pub reason: &'static str,
 }
 
 /// Slugs for a wiki named `name`: its slug form, then `-2`, `-3`, … Each is

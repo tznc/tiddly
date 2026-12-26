@@ -107,6 +107,7 @@ function ShareDialogBody({
   const [changed, setChanged] = useState<string[]>([]);
   const [adding, setAdding] = useState(false);
   const [removal, setRemoval] = useState(false);
+  const [failed, setFailed] = useState<CollabSharedKey["failed"]>([]);
 
   const run = useCallback(async (action: () => Promise<void>) => {
     setError(null);
@@ -138,6 +139,7 @@ function ShareDialogBody({
       try {
         const shared = await requireBridge().collab_add_accepted();
         setChanged(shared.changed);
+        setFailed(shared.failed);
         if (shared.added > 0) await reload();
       } finally {
         setAdding(false);
@@ -237,6 +239,13 @@ function ShareDialogBody({
                   run(async () => {
                     setRemoval(true);
                     try {
+                      // An invite they have not accepted yet would let them back in.
+                      const email = removing.email.toLowerCase();
+                      for (const invite of (await reload()).invites) {
+                        if (invite.email === email && !invite.accepted) {
+                          await requireBridge().collab_cancel_invite(invite.id);
+                        }
+                      }
                       await requireBridge().collab_remove_member(removing.userId);
                       setRemoving(null);
                       await reload();
@@ -274,14 +283,22 @@ function ShareDialogBody({
             <ul className="flex flex-col divide-y rounded-md border">
               {invites.map((invite) => {
                 const heldBack = changed.find((userId) => userId === invite.acceptedBy);
+                const failure = failed.find((f) => f.userId === invite.acceptedBy);
+                const isMember = members?.some(
+                  (m) => m.userId === invite.acceptedBy || m.email.toLowerCase() === invite.email,
+                );
                 return (
                   <li key={invite.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
                     <div className="flex min-w-0 flex-col">
                       <span className="truncate">{invite.email}</span>
                       <span className="text-muted-foreground text-xs">
                         {ROLE_LABEL[invite.role]} ·{" "}
-                        {heldBack ? (
+                        {isMember ? (
+                          "Already a member, so this invite changes nothing"
+                        ) : heldBack ? (
                           <span className="text-destructive">Not shared: check the safety number</span>
+                        ) : failure ? (
+                          <span className="text-destructive">Not shared: {failure.reason}</span>
                         ) : invite.accepted ? (
                           adding ? (
                             "Accepted, sharing the key…"
@@ -308,7 +325,7 @@ function ShareDialogBody({
                           Safety number
                         </Button>
                       )}
-                      {invite.accepted && !heldBack && !adding && (
+                      {invite.accepted && !heldBack && !isMember && !adding && (
                         <Button variant="ghost" disabled={busy} onClick={load}>
                           Try again
                         </Button>

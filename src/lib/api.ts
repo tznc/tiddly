@@ -806,6 +806,8 @@ export interface CollabSharedKey {
   added: number;
   /** Accounts left out because their safety number changed. */
   changed: string[];
+  /** Accounts that could not be added, with the reason in plain words. */
+  failed: { userId: string; reason: string }[];
 }
 
 /** Owner: shares the key with everyone who accepted. */
