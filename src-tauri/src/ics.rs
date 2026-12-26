@@ -126,7 +126,7 @@ fn parse_property_line(line: &str) -> Option<Property> {
     })
 }
 
-fn unescape_text(value: &str) -> String {
+pub(crate) fn unescape_text(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     let mut chars = value.chars().peekable();
     while let Some(c) = chars.next() {
