@@ -377,11 +377,13 @@ function OrgParser(
   this.source = source;
   let body: TwNode[];
   try {
+    // A byte-order mark would turn the first line into text.
+    const org = source.replace(/^\uFEFF/, "");
     // orga reads keywords only from settings: the file's own #+TODO: lines, else the wiki's.
-    const settings = getSettings(source);
+    const settings = getSettings(org);
     settings.todo ??= options?.wiki?.getTiddlerText(TODO_KEYWORDS_CONFIG) || "TODO | DONE";
-    const document = parse(source, { settings }) as unknown as OrgNode;
-    body = new Converter(source).blocks(document.children);
+    const document = parse(org, { settings }) as unknown as OrgNode;
+    body = new Converter(org).blocks(document.children);
   } catch {
     // orga 5.0.0 throws on some input, such as a heading holding only a keyword ("* TODO").
     body = [el("pre", [text(source)], { class: "tiddly-org-raw" })];
