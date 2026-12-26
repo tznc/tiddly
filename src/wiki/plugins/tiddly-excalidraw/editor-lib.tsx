@@ -124,14 +124,16 @@ const DrawingEditor = ({
   );
 };
 
-/** Mounts the full-screen editor into `container` and returns an unmount function. */
-export const mountEditor = (container: HTMLElement, props: EditorProps): (() => void) => {
+/** Mounts the full-screen editor into `container`. `setDark` changes its theme and keeps its state. */
+export const mountEditor = (container: HTMLElement, props: EditorProps) => {
   injectCss(container.ownerDocument);
   const root = createRoot(container);
-  root.render(
-    <EditorBoundary onError={props.onError}>
-      <DrawingEditor {...props} />
-    </EditorBoundary>,
-  );
-  return () => root.unmount();
+  const setDark = (dark: boolean) =>
+    root.render(
+      <EditorBoundary onError={props.onError}>
+        <DrawingEditor {...props} dark={dark} />
+      </EditorBoundary>,
+    );
+  setDark(props.dark);
+  return { setDark, unmount: () => root.unmount() };
 };

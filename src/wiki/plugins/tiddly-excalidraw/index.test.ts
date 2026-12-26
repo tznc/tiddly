@@ -33,7 +33,10 @@ const renderWithStandInWiki = (text: string) => {
     getCreationFields: () => ({}),
     getModificationFields: () => ({}),
   };
-  const lib = { mountEditor: vi.fn(() => vi.fn()), renderSvg: vi.fn(() => new Promise(() => {})) };
+  const lib = {
+    mountEditor: vi.fn(() => ({ setDark: vi.fn(), unmount: vi.fn() })),
+    renderSvg: vi.fn(() => new Promise(() => {})),
+  };
   const notifier = { display: vi.fn() };
   class Widget {
     domNodes: Node[] = [];
