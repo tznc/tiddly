@@ -144,7 +144,7 @@ function editorStateToSchedule(state: EditorState): ReminderSchedule {
     };
   }
   const days = [...state.weeklyDays].sort((a, b) => a - b);
-  return { type: "weekly", time: state.weeklyTime || "09:00", daysOfWeek: days.length ? days : [new Date().getDay()] };
+  return { type: "weekly", time: state.weeklyTime || "09:00", daysOfWeek: days };
 }
 
 const WEEKDAY_TOGGLES = [
@@ -175,6 +175,7 @@ export function ScheduleEditorDialog({
   const [state, setState] = useState<EditorState>(initial);
   const dateValue = state.mode === "once" ? state.onceAt : state.mode === "interval" ? state.intervalAt : null;
   const dateInvalid = dateValue !== null && Number.isNaN(new Date(dateValue).getTime());
+  const noWeekday = state.mode === "weekly" && state.weeklyDays.size === 0;
 
   return (
     <Dialog
@@ -294,6 +295,7 @@ export function ScheduleEditorDialog({
                   );
                 })}
               </div>
+              {noWeekday && <p className="text-xs text-destructive">Pick at least one day.</p>}
               <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                 Time
                 <Input
@@ -311,7 +313,7 @@ export function ScheduleEditorDialog({
           </Button>
           <Button
             type="button"
-            disabled={!state.text.trim() || dateInvalid}
+            disabled={!state.text.trim() || dateInvalid || noWeekday}
             onClick={() => onSave(state.text.trim(), editorStateToSchedule(state))}
           >
             Save

@@ -57,6 +57,28 @@ describe("calendar reminders", () => {
   const STORE = "$:/plugins/tiddly-reminders/Store";
   const inHours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
 
+  it("does not save a weekly reminder until a day is picked", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, user } = await wiki.open();
+
+    await user.click(await iframeQueries.findByLabelText("Calendar view"));
+    await user.click(await iframeQueries.findByText("New reminder", { selector: "button" }));
+    await user.type(await iframeQueries.findByPlaceholderText("Remind me to…"), "Stretch");
+    await user.click(await iframeQueries.findByText("Days of week", { selector: "button" }));
+    const today = await iframeQueries.findByLabelText(`Toggle day ${new Date().getDay()}`);
+    const save = await iframeQueries.findByText("Save", { selector: "button" });
+    expect(iframeQueries.queryByText("Pick at least one day.")).toBeNull();
+
+    await user.click(today);
+    await iframeQueries.findByText("Pick at least one day.");
+    expect(save.closest("button")?.disabled).toBe(true);
+
+    await user.click(today);
+    expect(iframeQueries.queryByText("Pick at least one day.")).toBeNull();
+    expect(save.closest("button")?.disabled).toBe(false);
+  }, 30000);
+
   it("shows reminders on their due day, and creates, edits and completes them in place", async () => {
     render(<App />);
     wiki = new TestWiki();
