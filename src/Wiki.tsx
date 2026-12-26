@@ -181,13 +181,17 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
   }, [wikiId, bootRequest, safeMode]);
 
   useEffect(() => {
-    return onWikiMessage(({ type, tab, message, stack }) => {
+    const openExternal = (url: string) => {
+      if (import.meta.env.MODE === "web") window.open(url, "_blank", "noopener");
+      else void openUrl(url);
+    };
+    return onWikiMessage(({ type, tab, url, message, stack }) => {
       if (type === "tiddly:open-settings") openSettings(typeof tab === "string" ? tab : undefined);
       if (type === "tiddly:open-workshop-guide") {
-        const guide = "https://tiddly.app/docs/reference/plugins/tiddly-workshop/";
-        if (import.meta.env.MODE === "web") window.open(guide, "_blank", "noopener");
-        else void openUrl(guide);
+        openExternal("https://tiddly.app/docs/reference/plugins/tiddly-workshop/");
       }
+      // A plugin's web link. Only http(s) may reach the system browser.
+      if (type === "tiddly:open-link" && typeof url === "string" && /^https?:\/\//i.test(url)) openExternal(url);
       if (type === "tiddly:boot-error" && window.__TIDDLY_BOOT_PLUGINS__?.length) {
         markStarted(wikiId);
         console.error("[tiddly] a plugin broke boot", message);
