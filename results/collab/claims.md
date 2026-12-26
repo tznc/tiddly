@@ -1,0 +1,21 @@
+# Collaboration: what this session builds
+
+The owner asked for every high and medium finding of `results/collab/results.json`, with the recommended option for each decision.
+Numbers are places in its `real` list, from 0. Merged already: 2 3 4 5 6 13 (#824, #825, #827).
+One branch `claude/collab-<name>` and one draft pull request for each row.
+
+| Name | Findings | Shared files outside tiddly-collab |
+|---|---|---|
+| held-change | 1 | syncadaptor, editor widget (a few lines), tiddly-shell sync nudge, src-tauri sync text merge |
+| viewer-pull, then viewer-readonly | 0 | src/sync, sync engine and status, one switch in the editor and note menu |
+| commands-async | 43 | sync_commands.rs |
+| reminders-per-note | 56 | tiddly-reminders: reminders-core and the store functions in reminders-ui (storage only) |
+| activity-time, then activity-rename | 32 33 34 | app_core/sync.rs, history change types |
+| calendar-edit-merge | 57 | tiddly-calendar/calendar.tsx: what Save in the Edit event dialog writes |
+| share-dialog, verify-shown-number, invite-errors | 15 19 36 45 59 66 | sync session, supabase.rs, bridge.ts, api.ts |
+| web-sharing | 18 60 | src-tauri/src/web.rs, web-core |
+| editing-notice, then drawing-notice | 7 8 28 29 46 | tiddly-journal/journal-page.tsx; drawing editor: its title on the overlay and a notice in the top bar |
+| sync-panel, then invite-names | 23 41 42 61 62 | src/sync/SyncPanel.tsx; perhaps a migration |
+| reinvite-member | 58 | a migration, sync session |
+
+Not touched: components/ui dialog, button and popover, the Markdown and wikitext serializers, the Undo notice.
