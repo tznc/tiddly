@@ -107,7 +107,7 @@ export function TableToolbar({ editor }: TableToolbarProps) {
       shouldShow={({ editor: bubbleEditor }) => isTableToolbarActive(bubbleEditor)}
       getReferencedVirtualElement={() => resolveTableVirtualElement(editor)}
       options={{ placement: "top", offset: 10 }}
-      className="flex items-center gap-0.5 rounded-[10px] border border-border bg-popover px-1.5 py-1 shadow-lg"
+      className="z-20 flex items-center gap-0.5 rounded-[10px] border border-border bg-popover px-1.5 py-1 shadow-lg"
     >
       {TABLE_TOOLBAR_GROUPS.map((group, groupIndex) => (
         <div

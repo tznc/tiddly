@@ -4,7 +4,7 @@ import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewP
 
 import { serializeDocToWikitext } from "../serializeWikitext";
 import { WikitextPreview } from "../WikitextPreview";
-import { focusBlock, useBlockFocus } from "../useBlockFocus";
+import { fieldKeys, focusBlock, useBlockFocus } from "../useBlockFocus";
 import type { WikiNodeJSON } from "../types";
 
 function WidgetBlockView({ node, updateAttributes, editor, getPos }: NodeViewProps) {
@@ -29,7 +29,12 @@ function WidgetBlockView({ node, updateAttributes, editor, getPos }: NodeViewPro
   }
 
   return (
-    <NodeViewWrapper data-block="widgetBlock" className="rounded-[8px] border border-border bg-foreground/2 p-2">
+    <NodeViewWrapper
+      data-block="widgetBlock"
+      data-form=""
+      onKeyDown={fieldKeys(editor, getPos)}
+      className="rounded-[8px] border border-border bg-foreground/2 p-2"
+    >
       <div className="mb-1.5 flex items-center gap-2 font-mono text-sm">
         <span className="text-muted-foreground">{"<$"}</span>
         <input

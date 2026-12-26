@@ -152,10 +152,12 @@ function EmbedForm({ editor, onClose, tiddlerTitle }: FormProps & { tiddlerTitle
   // `{{…}}` cannot hold the title of a note with these characters, and a note cannot show itself.
   const [notes] = useState(() =>
     $tw.wiki
-      .filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]")
+      .filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]!sort[modified]]")
       .filter((title) => title !== tiddlerTitle && !/[{}|]|!!|##/.test(title))
       .map((id) => ({ id })),
   );
+  const matches = rankItems(notes, query);
+  const more = matches.length - 50;
   return (
     <Command className="flex min-h-0 flex-col gap-4" label="Note title" shouldFilter={false}>
       <DialogTitle>Embed a note</DialogTitle>
@@ -167,22 +169,25 @@ function EmbedForm({ editor, onClose, tiddlerTitle }: FormProps & { tiddlerTitle
       </FieldLabel>
       <Command.List className="max-h-60 min-h-0 overflow-y-auto">
         <Command.Empty className="p-2 text-sm text-muted-foreground">No note has this title.</Command.Empty>
-        {rankItems(notes, query)
-          .slice(0, 50)
-          .map(({ id }) => (
-            <Command.Item
-              className={`flex cursor-pointer items-center rounded-sm px-2 text-sm text-foreground data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground ${TOUCH_HEIGHT}`}
-              key={id}
-              onSelect={() => {
-                onClose();
-                insertEmbed(editor, id);
-              }}
-              value={id}
-            >
-              <span className="min-w-0 break-words">{id}</span>
-            </Command.Item>
-          ))}
+        {matches.slice(0, 50).map(({ id }) => (
+          <Command.Item
+            className={`flex cursor-pointer items-center rounded-sm px-2 text-sm text-foreground data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground ${TOUCH_HEIGHT}`}
+            key={id}
+            onSelect={() => {
+              onClose();
+              insertEmbed(editor, id);
+            }}
+            value={id}
+          >
+            <span className="min-w-0 break-words">{id}</span>
+          </Command.Item>
+        ))}
       </Command.List>
+      {more > 0 && (
+        <p className="text-sm text-muted-foreground">
+          {more} more {more === 1 ? "note" : "notes"}. Type more of the title.
+        </p>
+      )}
       <DialogFooter className="mt-0">
         <CancelButton />
       </DialogFooter>

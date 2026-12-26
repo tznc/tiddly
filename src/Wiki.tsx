@@ -1,9 +1,10 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { type RefObject, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import { listen } from "@tauri-apps/api/event";
 
-import { pluginBootState, setPluginDisabled, setWorkflowsEnabled, twGetTiddler } from "./lib/api";
+import { pluginBootState, setPluginDisabled, setWorkflowsEnabled, twGetTiddler, wikiFileWarnings } from "./lib/api";
 import { listenInWindow } from "./lib/listen-in-window";
 import {
   didStartFreeze,
@@ -265,6 +266,21 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
       unlisten.then((fn) => fn());
     };
   }, []);
+
+  useEffect(() => {
+    // Files that share a title can arrive at any time, from a cloud folder for example.
+    const shown = new Set<string>();
+    const check = async () => {
+      for (const warning of await wikiFileWarnings()) {
+        if (shown.has(warning)) continue;
+        shown.add(warning);
+        toast.warning(warning, { id: warning, duration: Number.POSITIVE_INFINITY, closeButton: true });
+      }
+    };
+    void check().catch(console.warn);
+    const timer = window.setInterval(() => void check().catch(console.warn), 15_000);
+    return () => window.clearInterval(timer);
+  }, [wikiId]);
 
   useEffect(() => {
     // The Rust watcher saw files of this wiki change on disk.

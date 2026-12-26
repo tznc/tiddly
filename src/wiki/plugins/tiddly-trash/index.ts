@@ -33,6 +33,8 @@ import {
 import { stashNotes } from "../lib/stash-notes";
 import { repointCard } from "../lib/tree-family";
 import { confirmInWiki } from "../lib/confirm";
+import { showNotice } from "../lib/notice";
+import { reopen } from "../lib/reopen";
 import { isProtectedTitle } from "../shared-utils";
 
 type Wiki = {
@@ -151,16 +153,26 @@ function addTitleToStoryTop(wiki: Wiki, storyTitle: string, title: string): void
 }
 
 function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[]): void {
-  const { store, removed } = stashNotes(readStore(wiki), wiki, titles, tiddlerFieldsToSerializable);
+  const before = readStore(wiki);
+  const story = wiki.getTiddlerList(storyTitle);
+  const { store, removed } = stashNotes(before, wiki, titles, tiddlerFieldsToSerializable);
   if (removed.length) writeStore(wiki, store);
   // A page without a tiddler has nothing to keep, so trashing it only closes it.
   for (const title of new Set([...titles, ...removed])) removeTitleFromStoryList(wiki, storyTitle, title);
   for (const title of removed) wiki.deleteTiddler(title);
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
+  const keys = Object.keys(store.items).filter((key) => !Object.keys(before.items).includes(key));
+  if (!keys.length) return;
+  const what = keys.length === 1 ? `“${store.items[keys[0]].fields.title}”` : `${keys.length} notes`;
+  const undo = () => {
+    restoreTitles(wiki, storyTitle, keys, false);
+    reopen(wiki, storyTitle, story, removed);
+  };
+  showNotice({ text: `Moved ${what} to Trash`, action: { label: "Undo", run: undo } });
 }
 
 /** Puts trashed notes back with their tree cards. A title that is taken gets a new one, and the cards follow it. */
-function restoreTitles(wiki: Wiki, storyTitle: string, titles: string[]): void {
+function restoreTitles(wiki: Wiki, storyTitle: string, titles: string[], open = true): void {
   let store = readStore(wiki);
   const existing = new Set(wiki.filterTiddlers("[all[tiddlers]]"));
   for (const key of titles) {
@@ -181,7 +193,7 @@ function restoreTitles(wiki: Wiki, storyTitle: string, titles: string[]): void {
       wiki.addTiddler(new $tw.Tiddler(card, { title: renamed.get(String(card.title)) }, repointCard(card, renamed)));
     }
     wiki.addTiddler(new $tw.Tiddler(entry.fields, { title: target }));
-    addTitleToStoryTop(wiki, storyTitle, target);
+    if (open) addTitleToStoryTop(wiki, storyTitle, target);
     store = removeTitles(store, [key]);
   }
   writeStore(wiki, store);
