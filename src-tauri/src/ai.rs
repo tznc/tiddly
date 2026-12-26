@@ -319,6 +319,70 @@ fn pump(
     }
 }
 
+/// On Unix the CLI leads its own process group, so Stop reaches what it starts.
+fn spawn_cli(command: &mut Command) -> std::io::Result<Child> {
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(command, 0);
+    command.spawn()
+}
+
+/// Kills the CLI's descendants, which may lead their own groups or sessions (Claude
+/// Code's shell tool does). All are frozen first, so none can start another program or
+/// lose its parent before the list is complete. A program whose parent and group leader
+/// had already ended is not found.
+#[cfg(unix)]
+fn kill_descendants(cli: u32) {
+    let signal = |name: &str, pids: &[u32]| {
+        let _ = Command::new("kill")
+            .arg(name)
+            .args(pids.iter().map(u32::to_string))
+            .status();
+    };
+    let mut tree = vec![cli];
+    signal("-STOP", &tree);
+    loop {
+        let Ok(ps) = Command::new("ps")
+            .args(["-A", "-o", "pid=,ppid=,pgid="])
+            .output()
+        else {
+            break;
+        };
+        let found: Vec<u32> = String::from_utf8_lossy(&ps.stdout)
+            .lines()
+            .filter_map(|line| {
+                let mut ids = line.split_whitespace().map(|id| id.parse::<u32>().ok());
+                let (pid, parent, group) = (ids.next()??, ids.next()??, ids.next()??);
+                let ours = tree.contains(&parent) || tree.contains(&group);
+                (ours && !tree.contains(&pid)).then_some(pid)
+            })
+            .collect();
+        if found.is_empty() {
+            break;
+        }
+        signal("-STOP", &found);
+        tree.extend(found);
+    }
+    signal("-KILL", &tree);
+}
+
+/// Stops a CLI run together with the programs it started.
+fn stop_cli(mut child: Child) {
+    #[cfg(unix)]
+    kill_descendants(child.id());
+    // Windows has no process group to signal: `taskkill /T` walks the child's tree.
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let mut taskkill = Command::new("taskkill");
+        std::os::windows::process::CommandExt::creation_flags(&mut taskkill, CREATE_NO_WINDOW);
+        let _ = taskkill
+            .args(["/T", "/F", "/PID", &child.id().to_string()])
+            .output();
+    }
+    crate::babel::kill_tree(&mut child);
+    let _ = child.wait();
+}
+
 #[derive(Default)]
 pub struct AiState {
     runs: Mutex<HashMap<String, Child>>,
@@ -567,14 +631,15 @@ pub fn ai_run(
     }
     let provider = request.provider;
     let program = provider.program();
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    command
         .args(provider.args(&request))
         .current_dir(&request.cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| format!("Failed to start '{program}': {error}"))?;
+        .stderr(Stdio::piped());
+    let mut child =
+        spawn_cli(&mut command).map_err(|error| format!("Failed to start '{program}': {error}"))?;
 
     let mut stdin = child.stdin.take().ok_or("Missing stdin pipe")?;
     stdin
@@ -653,9 +718,8 @@ pub fn ai_cancel(ai_state: State<'_, AiState>, run_id: String) -> AppResult<()> 
         .lock()
         .map_err(|error| error.to_string())?
         .remove(&run_id);
-    if let Some(mut child) = child {
-        let _ = child.kill();
-        let _ = child.wait();
+    if let Some(child) = child {
+        stop_cli(child);
     }
     Ok(())
 }
@@ -788,6 +852,33 @@ mod tests {
             tool_server: None,
             tool_env: Vec::new(),
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stop_ends_the_programs_the_cli_started() {
+        let mut command = Command::new("sh");
+        // One program stays in the CLI's group. The other starts its own session, as
+        // Claude Code's shell tool does, and leaves an orphan behind in that session.
+        // Perl, because macOS has no `setsid` program.
+        let script = r#"sleep 20 &
+            perl -MPOSIX -e 'setsid; system("(sleep 20 &); echo started; sleep 20")' &
+            wait"#;
+        command.args(["-c", script]).stdout(Stdio::piped());
+        let mut child = spawn_cli(&mut command).unwrap();
+        let mut stdout = BufReader::new(child.stdout.take().unwrap());
+        let mut line = String::new();
+        stdout.read_line(&mut line).unwrap();
+        assert_eq!(line, "started\n");
+
+        let stopped = std::time::Instant::now();
+        stop_cli(child);
+        // The pipe closes only when every program that holds it has ended.
+        stdout.read_to_string(&mut line).unwrap();
+        assert!(
+            stopped.elapsed().as_secs() < 5,
+            "a program the CLI started kept running"
+        );
     }
 
     #[test]
