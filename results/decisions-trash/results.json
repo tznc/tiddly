@@ -75,7 +75,8 @@
   "stackedOn": null,
   "openProblems": [
    "Owner chose option B (grouped menu); built in b5cecfba.",
-   "Other first-party buttons (Change note stage, AI actions, Task state) sit in the group before Move to trash."
+   "Other first-party buttons (Change note stage, AI actions, Task state) sit in the group before Move to trash.",
+   "A third-party button whose title holds ']]', or '[[' next to a title with a space, drops out of the menu (second review, minor)."
   ]
  },
  "_conflicts": [
