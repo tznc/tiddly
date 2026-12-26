@@ -95,7 +95,9 @@ function resolveTableVirtualElement(editor: TiptapEditor): { getBoundingClientRe
   const startNode = domResult.node instanceof HTMLElement ? domResult.node : domResult.node.parentElement;
   const tableEl = startNode?.closest("table") ?? null;
   if (!tableEl) return null;
-  return { getBoundingClientRect: () => tableEl.getBoundingClientRect() };
+  // The box around a wide table scrolls, so the box is the part that shows.
+  const shown = tableEl.closest(".tableWrapper") ?? tableEl;
+  return { getBoundingClientRect: () => shown.getBoundingClientRect() };
 }
 
 export function TableToolbar({ editor }: TableToolbarProps) {

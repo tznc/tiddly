@@ -576,7 +576,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         TaskItem.configure({ nested: true }),
         // As a block of its own, an image is saved on the same line as the block after it.
         Image.configure({ inline: true }),
-        TableKit.configure({ table: { resizable: false } }),
+        TableKit.configure({ table: { resizable: false, renderWrapper: true } }),
         Placeholder.configure({ placeholder: "Type '/' for commands" }),
         Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
         SoftBreaksAsSpaces,
@@ -600,7 +600,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         TaskItem.configure({ nested: true }),
         // TiddlyWiki images sit inside a line of text; as a block of its own, an image was not saved.
         Image.configure({ inline: true }),
-        TableKit.configure({ table: { resizable: false } }),
+        TableKit.configure({ table: { resizable: false, renderWrapper: true } }),
         Placeholder.configure({ placeholder: "Type '/' for commands" }),
         ...wikitextExtensions(tiddlerTitle),
         SelectedDividers,
@@ -787,7 +787,7 @@ export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, 
         {!readonly ? <TableToolbar editor={editor} /> : null}
         <EditorContent
           editor={editor}
-          className={`[&>.ProseMirror]:min-h-39 [&>.ProseMirror]:py-3.5 [&_.ProseMirror]:outline-none [&_.ProseMirror]:text-base [&_.ProseMirror]:leading-[1.65] [&_.ProseMirror]:text-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-muted-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-foreground/3 [&_th]:px-2 [&_th]:py-1 [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-primary [&_a]:underline [&_.ProseMirror-focused_hr.tiddly-selected]:border-primary [&_.ProseMirror-focused_hr.tiddly-selected]:outline-2 [&_.ProseMirror-focused_hr.tiddly-selected]:outline-primary [&_.ProseMirror-focused_hr.tiddly-selected]:rounded-full [&_.ProseMirror-focused_hr.tiddly-selected]:outline-offset-[-0.5px] ${TEXT_STYLES}`}
+          className={`[&>.ProseMirror]:min-h-39 [&>.ProseMirror]:py-3.5 [&_.ProseMirror]:outline-none [&_.ProseMirror]:text-base [&_.ProseMirror]:leading-[1.65] [&_.ProseMirror]:text-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-muted-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-foreground/3 [&_th]:px-2 [&_th]:py-1 [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-primary [&_a]:underline [&_.ProseMirror-focused_hr.tiddly-selected]:border-primary [&_.ProseMirror-focused_hr.tiddly-selected]:outline-2 [&_.ProseMirror-focused_hr.tiddly-selected]:outline-primary [&_.ProseMirror-focused_hr.tiddly-selected]:rounded-full [&_.ProseMirror-focused_hr.tiddly-selected]:outline-offset-[-0.5px] [&_.tableWrapper]:my-2 [&_.tableWrapper_table]:my-0 [&_.tableWrapper]:overflow-x-auto [&_.tableWrapper]:overscroll-x-contain [&_.ProseMirror-focused_.ProseMirror-selectednode]:outline-2 [&_.ProseMirror-focused_.ProseMirror-selectednode]:outline-ring [&_.ProseMirror-focused_.ProseMirror-selectednode]:outline-offset-2 [&_.ProseMirror-focused_.ProseMirror-selectednode]:rounded-[8px] [&_.ProseMirror-selectednode:has(>.ring-3)]:outline-0! [&_.selectedCell]:bg-accent [&_.ProseMirror-gapcursor]:after:border-foreground! ${TEXT_STYLES}`}
         />
       </div>
     </div>
