@@ -1598,7 +1598,16 @@ impl WikiStore {
                     title.clone()
                 }
                 None => {
-                    let base = apkg::note_title(note);
+                    let mut base = apkg::note_title(note);
+                    // A title that the next load reads differently could be a system title,
+                    // or the title of another note.
+                    loop {
+                        let read = self.title_read_back(&base);
+                        if read == base {
+                            break;
+                        }
+                        base = apkg::clean_title(&read, note.id);
+                    }
                     let mut title = base.clone();
                     let mut n = 2;
                     while self.tiddlers.contains_key(&title) {
@@ -1614,6 +1623,18 @@ impl WikiStore {
             titles.push(title);
         }
         Ok(titles)
+    }
+
+    /// The title that the next load gives a new note saved as `title`. A Logseq graph takes it
+    /// from the file name and decodes `%XX`; the other formats keep it in the file.
+    fn title_read_back(&self, title: &str) -> String {
+        if self.format != WikiFormat::LogseqGraph {
+            return title.to_string();
+        }
+        // A root that does not exist, so no file adds a suffix to the name.
+        let root = std::env::temp_dir().join(format!("tiddly-probe-{}", uuid::Uuid::new_v4()));
+        let path = logseq::allocate_page_path(&root, title, &HashSet::new());
+        logseq::title_from_page_path(&root.join(logseq::PAGES_DIR), &path, &HashSet::new())
     }
 
     /// `tags` as this wiki's format reads them back after a save, without system tags. A format
@@ -2399,7 +2420,7 @@ mod import_file_tests {
     }
 
     #[test]
-    fn an_anki_import_makes_no_system_tag_in_any_wiki_format() {
+    fn an_anki_import_makes_no_system_tag_or_title_in_any_wiki_format() {
         for marker in [None, Some(".obsidian"), Some("logseq")] {
             let temp = tempdir().expect("temp dir");
             if let Some(marker) = marker {
@@ -2416,7 +2437,17 @@ mod import_file_tests {
             apkg::tests::write_apkg(
                 &pkg,
                 false,
-                &[(10, 2, &["perro", "dog"], "x,$:/tags/Stylesheet")],
+                &[
+                    (
+                        10,
+                        2,
+                        &["%24:/core/ui/PageTemplate", "a"],
+                        "x,$:/tags/Stylesheet",
+                    ),
+                    (11, 2, &["%2524:/core/ui/ViewTemplate", "b"], ""),
+                    (12, 2, &["%47ettingStarted", "c"], ""),
+                    (13, 2, &["50% of 100%", "d"], ""),
+                ],
             );
             rename_deck(&pkg, "a,$:/tags/Stylesheet");
 
@@ -2430,7 +2461,7 @@ mod import_file_tests {
                     "{marker:?} {title}"
                 );
             }
-            assert_eq!(store.tiddlers.len(), before.len() + 1, "{marker:?}");
+            assert_eq!(store.tiddlers.len(), before.len() + 4, "{marker:?}");
             for title in &titles {
                 assert!(!title.starts_with("$:/"), "{marker:?} {title}");
                 assert!(!before.contains_key(title), "{marker:?} {title}");
@@ -2441,6 +2472,7 @@ mod import_file_tests {
                     "{marker:?} {tags:?}"
                 );
             }
+            assert_eq!(titles[3], "50% of 100%");
         }
     }
 

@@ -317,8 +317,14 @@ pub(crate) fn note_title(note: &AnkiNote) -> String {
     .iter()
     .fold(plain, |text, (from, to)| text.replace(from, to));
     let plain = strip_cloze(&plain);
+    clean_title(&plain, note.id)
+}
+
+/// What `note_title` keeps of a note's plain text.
+pub(crate) fn clean_title(plain: &str, note_id: i64) -> String {
     let plain = plain.replace(['[', ']', '{', '}', '|'], "");
-    let plain = squash_spaces(&plain);
+    let mut plain = squash_spaces(&plain);
+    plain.retain(|ch| !ch.is_control());
     // `$:/` titles are system tiddlers: they can replace the app's own UI.
     let mut plain = plain.as_str();
     while let Some(rest) = plain.strip_prefix("$:/") {
@@ -329,7 +335,7 @@ pub(crate) fn note_title(note: &AnkiNote) -> String {
         title = format!("{}…", title.trim_end());
     }
     if title.is_empty() {
-        format!("Anki note {}", note.id)
+        format!("Anki note {note_id}")
     } else {
         title
     }
