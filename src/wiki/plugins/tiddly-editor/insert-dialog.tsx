@@ -169,21 +169,19 @@ function EmbedForm({ editor, onClose, tiddlerTitle }: FormProps & { tiddlerTitle
       </FieldLabel>
       <Command.List className="max-h-60 min-h-0 overflow-y-auto">
         <Command.Empty className="p-2 text-sm text-muted-foreground">No note has this title.</Command.Empty>
-        {matches
-          .slice(0, 50)
-          .map(({ id }) => (
-            <Command.Item
-              className={`flex cursor-pointer items-center rounded-sm px-2 text-sm text-foreground data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground ${TOUCH_HEIGHT}`}
-              key={id}
-              onSelect={() => {
-                onClose();
-                insertEmbed(editor, id);
-              }}
-              value={id}
-            >
-              <span className="min-w-0 break-words">{id}</span>
-            </Command.Item>
-          ))}
+        {matches.slice(0, 50).map(({ id }) => (
+          <Command.Item
+            className={`flex cursor-pointer items-center rounded-sm px-2 text-sm text-foreground data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground ${TOUCH_HEIGHT}`}
+            key={id}
+            onSelect={() => {
+              onClose();
+              insertEmbed(editor, id);
+            }}
+            value={id}
+          >
+            <span className="min-w-0 break-words">{id}</span>
+          </Command.Item>
+        ))}
       </Command.List>
       {more > 0 && (
         <p className="text-sm text-muted-foreground">

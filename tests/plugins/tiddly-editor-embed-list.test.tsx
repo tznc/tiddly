@@ -38,7 +38,11 @@ describe("Embed a note", () => {
     const dialog = within(await waitFor(() => within(iframeBody).getByRole("dialog")));
 
     const names = () => dialog.getAllByRole("option").map((option) => option.textContent);
-    expect(names().filter((name) => name?.startsWith("Meeting")).slice(0, 2)).toEqual(["Meeting 52", "Meeting 51"]);
+    expect(
+      names()
+        .filter((name) => name?.startsWith("Meeting"))
+        .slice(0, 2),
+    ).toEqual(["Meeting 52", "Meeting 51"]);
     expect(dialog.getByText(/more notes?\. Type more of the title\./).textContent).toMatch(/^\d+ more notes\./);
 
     await user.keyboard("meeting");
