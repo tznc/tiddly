@@ -135,6 +135,33 @@ describe("reminders-core: markReminderDone / restoreReminder", () => {
     const restored = restoreReminder(done);
     expect(restored.lastCompletedAt).toBeUndefined();
   });
+
+  const at = (day: number, hours: number) => new Date(2026, 7, day, hours);
+  const createdAt = at(12, 8).toISOString();
+  const repeating = [
+    {
+      kind: "interval",
+      schedule: { type: "interval" as const, anchorAt: at(13, 9).toISOString(), everyDays: 1 },
+      next: at(14, 9),
+    },
+    { kind: "weekly", schedule: { type: "weekly" as const, time: "09:00", daysOfWeek: [4] }, next: at(20, 9) },
+  ];
+
+  it.each(repeating)("$kind: a tick before the due time completes that occurrence", ({ schedule, next }) => {
+    const done = markReminderDone(makeReminder({ schedule, createdAt }), at(13, 8));
+    expect(computeDueDate(done, at(13, 8))).toEqual(next);
+  });
+
+  it.each(repeating)("$kind: a tick after the due time records the time of the tick", ({ schedule, next }) => {
+    const done = markReminderDone(makeReminder({ schedule, createdAt }), at(13, 10));
+    expect(done.lastCompletedAt).toBe(at(13, 10).toISOString());
+    expect(computeDueDate(done, at(13, 10))).toEqual(next);
+  });
+
+  it("records the time of the tick when the stored date can't be read", () => {
+    const reminder = makeReminder({ schedule: { type: "interval", anchorAt: "not a date", everyDays: 1 } });
+    expect(markReminderDone(reminder, at(13, 8)).lastCompletedAt).toBe(at(13, 8).toISOString());
+  });
 });
 
 describe("reminders-core: editReminder", () => {
