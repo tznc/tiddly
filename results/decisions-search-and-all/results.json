@@ -27,5 +27,16 @@
    "keys typed within ~300 ms of Enter are lost"
   ],
   "merge_first": 881
+ },
+ "search-recent": {
+  "pr": 926,
+  "artifact": null,
+  "pending": "artifact daily cap",
+  "verdict": "pass",
+  "open": [
+   "edited note moves up only after reload until claude/fix-edited-note-date lands",
+   "conflicts with #908 in tiddly-cmdk"
+  ],
+  "merge_first": 867
  }
 }
