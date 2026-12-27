@@ -1495,6 +1495,9 @@ impl WikiStore {
         if extension.as_deref() == Some("pdf") {
             return self.import_pdf(path);
         }
+        if extension.as_deref() == Some(org::EXTENSION) {
+            return self.import_org(path);
+        }
         let contents = self
             .fs
             .read_to_string(path)
