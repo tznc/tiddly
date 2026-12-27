@@ -961,7 +961,7 @@ describe("Board: typed text is safe", () => {
     await user.click(screen.getByRole("button", { name: "+ Add card" }));
     await user.keyboard("C1{Enter}C2{Enter}C3{Escape}");
     const added = store.get("Root/Card 3")?.fields;
-    expect(added).toMatchObject({ type: "text/x-markdown", text: "C1\\\nC2\\\nC3" });
+    expect(added).toMatchObject({ type: "text/x-markdown", text: "C1  \nC2  \nC3" });
     await user.dblClick(screen.getByText(/C1/));
     expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("C1\nC2\nC3");
   });

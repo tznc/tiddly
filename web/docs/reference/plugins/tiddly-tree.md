@@ -22,7 +22,7 @@ A tree is a note tagged `$:/tags/TreeRoot`. Choose **New…**, then **Tree** to 
 | `tree-parent` | Immediate parent title, or root title for a top-level card |
 | `tree-order` | Fractional sibling key. Preserve as a string. Trees numbers a group again when no number is left between two cards. |
 
-A new card is a Markdown note. When you edit a Markdown card, each line break that you type in a paragraph is saved as a hard break (`\` at the end of the line), so the note view, the note editor and Markdown export keep it. The board hides that `\`, and shows other Markdown source as stored. A wikitext card stays as you type it.
+A new card is a Markdown note. When you edit a Markdown card, each line break that you type in a paragraph is saved as a hard break (two spaces at the end of the line), so the note view, the note editor and Markdown export keep it. A wikitext card stays as you type it.
 
 Moving a branch between trees requires updating root references throughout the branch. Use the tree UI to maintain those relationships.
 
