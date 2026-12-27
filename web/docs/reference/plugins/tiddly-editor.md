@@ -17,11 +17,17 @@ Embed a title or body editor and control how wikitext reaches disk.
 | Widget | Inputs | Result |
 | --- | --- | --- |
 | `tiddly-editor` | `tiddler` defaults to `currentTiddler`. Set `readonly="yes"` for display. | Mounts the body editor |
-| `tiddly-title-editor` | `tiddler` defaults to `currentTiddler` | Edits the title. Confirming a rename can move the file. Links to the note in other wikitext and Markdown notes follow the new title. |
+| `tiddly-title-editor` | `tiddler` defaults to `currentTiddler` | Edits the title. Confirming a rename can move the file. Links to the note in other wikitext, Markdown and Org notes and drawings follow the new title. |
 
 ## Plain source
 
 Before it opens a note, the editor writes the note back in memory and compares how TiddlyWiki reads both versions. If they differ, or if the editor would show the source of a macro, widget, transclusion or plugin rule inside a sentence, TiddlyWiki draws the note instead, with an **Edit** button. **Edit** opens the plain source, which saves exactly what you type. **Done** shows the note again. A note with tasks and such syntax stays in the editor, where you can tick them.
+
+## Links
+
+A click on a link in the body places the cursor. Ctrl+click or Cmd+click opens the note or the web page. While the cursor is inside a link, a bar below it offers **Open**, **Edit** and **Remove link**; Escape closes the bar until the cursor moves.
+
+A link to a note that does not exist is in italics with a dashed underline.
 
 ## Keys
 
@@ -51,7 +57,7 @@ Displays Reading list in another tiddler. Avoid embedding an editor inside its o
 
 The converter skips system titles, plugin records, drafts and non-wikitext formats. It compares normalized HTML before accepting a conversion. A mismatch keeps the wikitext. [Compare the stored files](../../advanced/storage.md) with a simple heading and a note that depends on a widget.
 
-Widget module in this build — `$:/plugins/tiddly-editor/widgets`. Save transform module — `$:/plugins/tiddly-editor/markdown-storage.js`. Relinker module — `$:/plugins/tiddly-editor/link-relinker.js`.
+Widget module in this build — `$:/plugins/tiddly-editor/widgets`. Save transform module — `$:/plugins/tiddly-editor/markdown-storage.js`. Relinker modules — `$:/plugins/tiddly-editor/link-relinker.js`, and `$:/plugins/tiddly-editor/tree-relinker.js`, which keeps a renamed tree's cards. Startup module — `$:/plugins/tiddly-editor/markdown-read-embed.js`: the read view of a Markdown note shows a line that holds only `![[Title]]` as it shows `{{Title}}`.
 
 [Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-editor/wikitext/toMarkdown.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-editor/wikitext/toMarkdown.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 
