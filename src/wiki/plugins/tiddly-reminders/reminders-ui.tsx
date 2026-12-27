@@ -373,16 +373,26 @@ function MultiCreateConfirmDialog({ lines, onCancel, onConfirm }: MultiCreateCon
 interface ReminderRowProps {
   reminder: ReminderV1;
   bucket: ReminderBucket;
+  now: Date;
   navigate: (title: string) => void;
   onEdit: (reminder: ReminderV1) => void;
   onToggleDone: (reminder: ReminderV1) => void;
   onDelete: (reminder: ReminderV1) => void;
 }
 
-function ReminderRow({ reminder, bucket, navigate, onEdit, onToggleDone, onDelete }: ReminderRowProps): ReactElement {
+function ReminderRow({
+  reminder,
+  bucket,
+  now,
+  navigate,
+  onEdit,
+  onToggleDone,
+  onDelete,
+}: ReminderRowProps): ReactElement {
   const isCompleted = bucket === "completed";
   // The schedule of a repeating reminder does not change when it is ticked, so the row needs its date.
-  const due = isRecurring(reminder.schedule) ? computeDueDate(reminder, new Date()) : null;
+  const due = isRecurring(reminder.schedule) ? computeDueDate(reminder, now) : null;
+  const missed = !isCompleted && computeDueDate(reminder, now) < now;
   return (
     <div className="flex items-start gap-2.5 border-b border-border/70 px-3 py-2.5 last:border-b-0">
       <input
@@ -399,7 +409,7 @@ function ReminderRow({ reminder, bucket, navigate, onEdit, onToggleDone, onDelet
           {reminder.text}
         </div>
         <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-          <Badge className={cn(bucket === "overdue" && "bg-destructive/15 text-destructive")}>
+          <Badge className={cn(missed && "bg-destructive/15 text-destructive")}>
             {formatScheduleSummary(reminder.schedule)}
           </Badge>
           {due && !Number.isNaN(due.getTime()) && (
@@ -462,7 +472,14 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
   const refresh = () => setVersion((v) => v + 1);
   useEffect(() => {
     window.addEventListener(REMINDERS_CHANGED_EVENT, refresh);
-    return () => window.removeEventListener(REMINDERS_CHANGED_EVENT, refresh);
+    // Times pass while the page stays open. Timers stop while a computer sleeps, so focus checks too.
+    window.addEventListener("focus", refresh);
+    const clock = setInterval(refresh, 30_000);
+    return () => {
+      window.removeEventListener(REMINDERS_CHANGED_EVENT, refresh);
+      window.removeEventListener("focus", refresh);
+      clearInterval(clock);
+    };
   }, []);
 
   /** Enter, or the Save button, or a preset chip: creates immediately for a single line, else confirms a bulk create. */
@@ -601,6 +618,7 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
                   key={reminder.id}
                   reminder={reminder}
                   bucket={bucket}
+                  now={now}
                   navigate={navigate}
                   onEdit={(r) => setEditingReminder(r)}
                   onToggleDone={handleToggleDone}
@@ -634,6 +652,7 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
                   key={reminder.id}
                   reminder={reminder}
                   bucket="completed"
+                  now={now}
                   navigate={navigate}
                   onEdit={(r) => setEditingReminder(r)}
                   onToggleDone={handleToggleDone}
