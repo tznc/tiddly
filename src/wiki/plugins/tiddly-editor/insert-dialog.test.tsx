@@ -13,6 +13,8 @@ const user = userEvent.setup();
 const promptInTheMacApp = () => null;
 
 const note = { fields: {} as Record<string, unknown> };
+const others = new Map<string, typeof note>();
+const find = (title: string) => (title === "Note" ? note : others.get(title));
 const saved = () => String(note.fields.text);
 let editor: TiptapEditor;
 
@@ -42,6 +44,16 @@ const typeSlashCommand = async (name: string) => {
   fireEvent.keyDown(editor.view.dom, { key: "Enter" });
 };
 
+const WEB_ADDRESS = "Or paste a web address";
+const choose = async (file: File) => {
+  await screen.findByRole("dialog");
+  await userEvent.upload(screen.getByLabelText("Image file"), file, {
+    applyAccept: false,
+  });
+};
+const picture = (name: string, type = "image/png") => new File(["pixels"], name, { type });
+const shown = () => editor.view.dom.querySelector("img[alt]")?.getAttribute("src");
+
 const EMBEDDED = "\n\n{{Shopping list}}\n\n";
 const COMMANDS = [
   ["Link", "link", `${URL}{Tab}Site`, `[[Site|${URL}]]`, `[Site](${URL})`],
@@ -50,19 +62,26 @@ const COMMANDS = [
 ];
 
 beforeEach(() => {
+  others.clear();
   vi.stubGlobal("prompt", promptInTheMacApp);
   Element.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal("$tw", {
     Wiki: { parsers: {} },
     utils: { isLinkExternal: (to: string) => to.startsWith("https:"), decodeURIComponentSafe: decodeURIComponent },
-    Tiddler: function (this: typeof note, { fields }: typeof note, changes: object) {
-      this.fields = { ...fields, ...changes };
+    Tiddler: function (this: typeof note, ...parts: ({ fields?: object } & object)[]) {
+      this.fields = Object.assign({}, ...parts.map((part) => part.fields ?? part));
     },
     wiki: {
-      getTiddler: () => note,
-      addTiddler: (changed: typeof note) => Object.assign(note, changed),
+      getTiddler: find,
+      addTiddler: (changed: typeof note) =>
+        changed.fields.title === "Note"
+          ? Object.assign(note, changed)
+          : others.set(String(changed.fields.title), changed),
+      getTiddlerText: (title: string) => find(title)?.fields.text,
+      getCreationFields: () => ({}),
+      getModificationFields: () => ({}),
       filterTiddlers: () => ["Note", "Shopping and packing list", "Shopping list", "Odd {name}"],
-      tiddlerExists: (title: string) => ["Plan.md", "Shopping list"].includes(title),
+      tiddlerExists: (title: string) => ["Plan.md", "Shopping list"].includes(title) || others.has(title),
       parseText: () => ({}),
       makeWidget: () => ({ render: () => {}, destroy: () => {} }),
       addEventListener: () => {},
@@ -181,7 +200,7 @@ describe.each([
     open(text, type);
     const before = editor.getHTML();
     press(button);
-    const label = button === "Link" ? "Note or web address" : "Address";
+    const label = button === "Link" ? "Note or web address" : WEB_ADDRESS;
     await fill(label, address);
     await user.click(screen.getByRole("button", { name: `Add ${button.toLowerCase()}` }));
     expect((await screen.findByRole("alert")).textContent).toBe(message);
@@ -204,6 +223,58 @@ describe.each([
     open(saved(), type);
     expect(editor.getText().trim()).toBe("Site");
     expect(editor.getHTML()).toContain(`href="${start}`);
+  });
+
+  it("stores a chosen picture as an image note, shows it and puts it at the cursor", async () => {
+    open("Before after", type);
+    editor.commands.setTextSelection(7);
+    press("Image");
+    await fill("Description", "Cat");
+    await choose(picture("My cat.png"));
+    const expected = ["[img[Cat|My-cat.png]]", "![Cat](My-cat.png)"][column];
+    await waitFor(() => expect(saved()).toContain(expected));
+    expect(saved().replace(expected, "|")).toMatch(/^Before\| ?after$/);
+    expect(others.get("My-cat.png")?.fields).toMatchObject({
+      type: "image/png",
+      text: btoa("pixels"),
+    });
+    expect(shown()).toBe(`data:image/png;base64,${btoa("pixels")}`);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(editor.view.hasFocus()).toBe(true));
+  });
+
+  it("keeps a picture that has the same name, and reads a name that is not ASCII", async () => {
+    others.set("café.png", {
+      fields: { title: "café.png", type: "image/png", text: "old" },
+    });
+    open("", type);
+    press("Image");
+    await choose(picture("café.png"));
+    await waitFor(() => expect(saved()).toContain(["[img[café-2.png]]", "![](#caf%C3%A9-2.png)"][column]));
+    expect(others.get("café.png")?.fields.text).toBe("old");
+    cleanup();
+    open(saved(), type);
+    expect(editor.view.dom.querySelector("img[src]")?.getAttribute("src")).toContain(btoa("pixels"));
+  });
+
+  it("stores an SVG picture as text", async () => {
+    open("", type);
+    press("Image");
+    await choose(picture("dot.svg", "image/svg+xml"));
+    await waitFor(() => expect(others.get("dot.svg")?.fields.text).toBe("pixels"));
+  });
+
+  it.each([
+    ["Before", picture("notes.txt", "text/plain"), "Choose a picture file."],
+    ["```\ncode\n```", picture("cat.png"), "A code block cannot hold links or images."],
+  ])("stores nothing and says why when a file cannot go into %j", async (text, file, message) => {
+    open(text, type);
+    const before = editor.getHTML();
+    press("Image");
+    await choose(file);
+    expect((await screen.findByRole("alert")).textContent).toBe(message);
+    expect(others.size).toBe(0);
+    expect(editor.getHTML()).toBe(before);
   });
 
   it("offers the notes that can be embedded and says when none match", async () => {
@@ -315,7 +386,7 @@ describe.each([
     await user.keyboard("{Enter}");
     await waitFor(() => expect(saved()).toContain("https://example.com"));
     press("Image");
-    await user.type(await field("Address"), "example");
+    await user.type(await field(WEB_ADDRESS), "example");
     expect(options()).toEqual([]);
   });
 
