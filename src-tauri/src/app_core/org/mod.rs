@@ -14,9 +14,13 @@ mod timestamp;
 pub(crate) use ids::link_aliases;
 pub(crate) use items::{OrgItem, OrgItemUpdate};
 pub(crate) use patch::{
-    set_file_property, set_heading_property, set_keyword, set_planning, set_priority, set_todo,
+    add_date, set_file_property, set_heading_property, set_keyword, set_planning, set_priority,
+    set_todo,
 };
-pub(crate) use store::{is_org_path, is_side_file, wants_org_file, FileStamp, EXTENSION, ORG_TYPE};
+pub(crate) use store::{
+    is_org_path, is_side_file, keep_copy, wants_org_file, FileStamp, OrgConflict, EXTENSION,
+    ORG_TYPE,
+};
 pub(crate) use timestamp::Timestamp;
 
 /// TODO keywords: the not-done states, then the done states.
@@ -214,9 +218,14 @@ struct Line<'a> {
     end: usize,
 }
 
+/// Where the file's text starts: after a byte-order mark, which every patch keeps first.
+fn text_start(src: &str) -> usize {
+    src.len() - src.strip_prefix('\u{feff}').unwrap_or(src).len()
+}
+
 fn split_lines(src: &str) -> Vec<Line<'_>> {
     let mut lines = Vec::new();
-    let mut start = 0;
+    let mut start = text_start(src);
     while start < src.len() {
         let end = src[start..]
             .find('\n')
@@ -228,6 +237,31 @@ fn split_lines(src: &str) -> Vec<Line<'_>> {
         start = end;
     }
     lines
+}
+
+/// The lines outside `#+BEGIN_x` … `#+END_x` blocks, whose `#+` lines are only text. As in
+/// Org, a block with no end before the next headline is not a block.
+fn outside_blocks<'a>(lines: &[Line<'a>]) -> Vec<Line<'a>> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < lines.len() {
+        let line = lines[at].text.trim().to_ascii_lowercase();
+        let end = line.strip_prefix("#+begin_").and_then(|rest| {
+            let end = format!("#+end_{}", rest.split_whitespace().next()?);
+            lines[at + 1..]
+                .iter()
+                .take_while(|line| stars(line.text).is_none())
+                .position(|line| line.text.trim().eq_ignore_ascii_case(&end))
+        });
+        match end {
+            Some(end) => at += end + 2,
+            None => {
+                out.push(lines[at]);
+                at += 1;
+            }
+        }
+    }
+    out
 }
 
 /// Byte range of `part`, a subslice of `line.text`.
@@ -285,6 +319,21 @@ fn parse_property(line: &Line) -> Option<Property> {
         line: line.start..line.end,
         value_range,
     })
+}
+
+/// A line Org allows before the file-level property drawer. Keywords are accepted too.
+fn may_precede_drawer(line: &Line) -> bool {
+    let text = line.text.trim();
+    text.is_empty() || text == "#" || text.starts_with("# ") || parse_keyword(line).is_some()
+}
+
+/// Where a new line at the top of the file goes: after a byte-order mark, and after an
+/// Emacs `-*- … -*-` cookie, which Emacs reads only on the first line.
+fn top_of_file(src: &str) -> usize {
+    split_lines(src)
+        .first()
+        .filter(|line| may_precede_drawer(line) && line.text.matches("-*-").count() >= 2)
+        .map_or(text_start(src), |line| line.end)
 }
 
 /// A property drawer starting at `lines[at]`, ending before the next headline.
@@ -422,7 +471,8 @@ pub(crate) fn parse(src: &str) -> OrgDoc {
     let newline = if src.contains("\r\n") { "\r\n" } else { "\n" };
 
     let mut todo: Option<TodoSequence> = None;
-    for keyword in lines.iter().filter_map(parse_keyword) {
+    let settings = outside_blocks(&lines);
+    for keyword in settings.iter().filter_map(parse_keyword) {
         if ["TODO", "SEQ_TODO", "TYP_TODO"]
             .iter()
             .any(|key| keyword.key.eq_ignore_ascii_case(key))
@@ -442,14 +492,17 @@ pub(crate) fn parse(src: &str) -> OrgDoc {
         .iter()
         .position(|line| stars(line.text).is_some())
         .unwrap_or(lines.len());
-    let keywords: Vec<Keyword> = lines[..first_heading]
+    let first_heading_at = lines
+        .get(first_heading)
+        .map_or(src.len(), |line| line.start);
+    let keywords: Vec<Keyword> = settings
         .iter()
+        .take_while(|line| line.start < first_heading_at)
         .filter_map(parse_keyword)
         .collect();
-    let drawer_at = lines[..first_heading].iter().position(|line| {
-        let text = line.text.trim();
-        !(text.is_empty() || text == "#" || text.starts_with("# ") || parse_keyword(line).is_some())
-    });
+    let drawer_at = lines[..first_heading]
+        .iter()
+        .position(|line| !may_precede_drawer(line));
     let drawer = drawer_at.and_then(|at| parse_drawer(&lines[..first_heading], at));
 
     let mut headings: Vec<Heading> = Vec::new();

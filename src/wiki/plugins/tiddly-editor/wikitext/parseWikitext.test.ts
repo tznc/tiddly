@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { parseInline } from "./inline";
 import { parseWikitextToDoc } from "./parseWikitext";
 import { serializeDocToWikitext } from "./serializeWikitext";
+import { wikitextToMarkdown } from "./toMarkdown";
 import type { WikiNodeJSON } from "./types";
 
 describe("parseWikitextToDoc", () => {
@@ -342,5 +343,29 @@ describe("marks inside a line of text", () => {
   it("reads a long line of marks that are never closed", () => {
     const source = "''//__~~^^,,@@".repeat(40);
     expect(serializeDocToWikitext(parseWikitextToDoc(source))).toBe(source);
+  });
+});
+
+describe("an empty macro call", () => {
+  it.each(["<<>>", "Before\n\n<<>>\n\nAfter", "<<>>\n\n<<>>"])(
+    "is a block on a line of its own and round-trips %j",
+    (text) => {
+      const doc = parseWikitextToDoc(text);
+      expect(doc.content.some((node) => node.type === "macroCallBlock")).toBe(true);
+      expect(serializeDocToWikitext(doc).trimEnd()).toBe(text);
+    },
+  );
+
+  it.each(["a <<>> b", "* <<>>", "```\n<<>>\n```", "Line\n<<>>", "<<>>\nLine", "  <<>>"])(
+    "stays as before in %j",
+    (text) => {
+      expect(JSON.stringify(parseWikitextToDoc(text))).not.toContain("macroCallBlock");
+    },
+  );
+});
+
+describe("an empty macro call in Markdown storage", () => {
+  it("is not converted, so the note stays wikitext", () => {
+    expect(wikitextToMarkdown("Some text.\n\n<<>>")).toBeNull();
   });
 });
