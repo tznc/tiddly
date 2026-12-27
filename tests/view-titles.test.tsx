@@ -49,4 +49,22 @@ describe("first-party view titles", () => {
     await waitFor(() => expect(iframeBody.textContent).toContain("saved"));
     expect(title.isConnected).toBe(true);
   });
+
+  it("shows the caption of a user plugin's page in the header crumb and the card title", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeWin } = await wiki.open();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+
+    const page = "$:/plugins/user/reading-list/page";
+    $tw.wiki.addTiddler({ title: page, caption: "Reading list", text: "Books" });
+    $tw.wiki.addTiddler({ title: "$:/StoryList", list: [page] });
+
+    await waitFor(() => {
+      expect(iframeBody.querySelector(`[data-tiddler-title="${page}"] .tc-title`)?.textContent?.trim()).toBe(
+        "Reading list",
+      );
+      expect(iframeBody.querySelector("nav.tb-crumb")?.textContent?.trim()).toBe("Reading list");
+    });
+  });
 });

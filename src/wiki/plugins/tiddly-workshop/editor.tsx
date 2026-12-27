@@ -1,4 +1,4 @@
-import { autocompletion, completionKeymap } from "@codemirror/autocomplete";
+import { acceptCompletion, autocompletion, completionKeymap } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { javascript } from "@codemirror/lang-javascript";
 import { bracketMatching, HighlightStyle, indentOnInput, syntaxHighlighting } from "@codemirror/language";
@@ -69,7 +69,7 @@ const look = EditorView.theme({
 
 /**
  * The JSX editor. It owns the text: `initial` is read when it mounts, so give it a `key` to
- * open another plugin. Tab indents; Escape and then Tab leaves the editor.
+ * open another plugin. Tab takes an open suggestion, else indents; Escape and then Tab leaves the editor.
  */
 export const CodeEditor = ({
   initial,
@@ -106,7 +106,14 @@ export const CodeEditor = ({
           EditorView.lineWrapping,
           search({ top: true }),
           autocompletion(),
-          keymap.of([...completionKeymap, ...searchKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
+          keymap.of([
+            ...completionKeymap,
+            ...searchKeymap,
+            ...defaultKeymap,
+            ...historyKeymap,
+            { key: "Tab", run: acceptCompletion },
+            indentWithTab,
+          ]),
           EditorView.contentAttributes.of({ "aria-label": "Plugin code" }),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) change.current(update.state.doc.toString());
@@ -115,7 +122,15 @@ export const CodeEditor = ({
       }),
     });
     view.current = editor;
-    return () => editor.destroy();
+    // An error message below takes height from the editor and can cover the line being typed.
+    const resized = new ResizeObserver(() => {
+      if (editor.hasFocus) editor.dispatch({ effects: EditorView.scrollIntoView(editor.state.selection.main.head) });
+    });
+    resized.observe(host.current);
+    return () => {
+      resized.disconnect();
+      editor.destroy();
+    };
   }, []);
 
   useEffect(() => {
