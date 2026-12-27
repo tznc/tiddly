@@ -1882,13 +1882,13 @@ impl WikiStore {
         }
         // A root that does not exist, so no file adds a suffix to the name.
         let root = std::env::temp_dir().join(format!("tiddly-probe-{}", uuid::Uuid::new_v4()));
-        let path = logseq::allocate_page_path(&root, title, &HashSet::new());
+        let path = logseq::allocate_page_path(&root, title, &|_| false);
         logseq::title_from_page_path(&root.join(logseq::PAGES_DIR), &path, &HashSet::new())
     }
 
     /// `tags` as this wiki's format reads them back after a save, without system tags. A format
     /// can split a tag (a Logseq graph does at a comma), and a part can then be a system tag.
-    fn imported_tags(&self, tags: &str) -> AppResult<String> {
+    fn imported_tags(&mut self, tags: &str) -> AppResult<String> {
         let dir = std::env::temp_dir().join(format!("tiddly-probe-{}", uuid::Uuid::new_v4()));
         let native = self.format == WikiFormat::Native;
         let path = dir.join(if native { "probe.tid" } else { "probe.md" });
@@ -1902,8 +1902,8 @@ impl WikiStore {
                 .write_tiddler_file("probe", &path, &fields)
                 .and_then(|()| match self.format {
                     WikiFormat::Native => read_tid_file(self.fs.as_ref(), &path),
-                    WikiFormat::ObsidianVault => obsidian::read_md_file(&path),
-                    WikiFormat::LogseqGraph => logseq::read_page_file(&path),
+                    WikiFormat::ObsidianVault => obsidian::read_md_file(&path, &mut HashMap::new()),
+                    WikiFormat::LogseqGraph => logseq::read_page_file(&path, &mut HashMap::new()),
                 });
             let read = match read {
                 Ok(fields) => apkg::without_system_tags(
@@ -1916,6 +1916,7 @@ impl WikiStore {
             }
             tags = read;
         };
+        self.heads.remove(&path);
         let _ = self.fs.remove_file(&path);
         let _ = self.fs.remove_dir(&dir);
         read
@@ -2715,7 +2716,8 @@ mod import_file_tests {
             for (title, stored) in &before {
                 let after = &store.tiddlers[title];
                 assert_eq!(
-                    after.fields["text"], stored.fields["text"],
+                    after.fields.get("text"),
+                    stored.fields.get("text"),
                     "{marker:?} {title}"
                 );
             }
