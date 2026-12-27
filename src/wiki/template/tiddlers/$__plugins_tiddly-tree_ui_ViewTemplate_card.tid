@@ -1,0 +1,8 @@
+title: $:/plugins/tiddly-tree/ui/ViewTemplate/card
+tags: $:/tags/ViewTemplate
+list-before: $:/core/ui/ViewTemplate/body
+
+\whitespace trim
+<$list filter="[all[current]get[tree-root]tag[$:/tags/TreeRoot]]" variable="tree">
+<div class="mb-2 text-[12px] text-muted-foreground">Card in&#32;<$link to=<<tree>> class="underline"><$text text=<<tree>>/></$link></div>
+</$list>
