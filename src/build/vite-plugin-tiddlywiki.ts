@@ -16,6 +16,7 @@ import { FIRST_PARTY_THEMES, TIDDLYWIKI_PALETTE } from "../themes/first-party";
 import { FIRST_PARTY_PLUGINS } from "../wiki/plugins/registry";
 import { foldIntoPluginPacks } from "./first-party-packs";
 import { excalidrawBundlePlugin } from "./excalidraw-bundle";
+import { orgaPatch } from "./orga-patch";
 import { uniqueReactIds } from "./react-ids";
 import { inlineFontsourceCss } from "./font-faces";
 
@@ -1122,6 +1123,7 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
         legalComments: "none",
         write: false,
         external: ["$:/core/modules/widgets/widget.js"],
+        plugins: [orgaPatch],
       });
       await fs.writeFile(output, `${header.toHeader()}\n\n${result.outputFiles[0].text}\n`, "utf8");
     }
@@ -1289,6 +1291,7 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
         minify: true,
         write: false,
         external: ["$:/core/modules/widgets/widget.js"],
+        plugins: [orgaPatch],
       });
       await fs.writeFile(output, `${header.toHeader()}\n\n${bundle.outputFiles[0].text}\n`, "utf8");
     }
@@ -1633,6 +1636,16 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
             entryPoint: path.join(editorSourceDir, "link-relinker.ts"),
             title: "$:/plugins/tiddly-editor/link-relinker.js",
             moduleType: "relinker",
+          },
+          {
+            entryPoint: path.join(editorSourceDir, "tree-relinker.ts"),
+            title: "$:/plugins/tiddly-editor/tree-relinker.js",
+            moduleType: "relinker",
+          },
+          {
+            entryPoint: path.join(editorSourceDir, "markdown-read-embed.ts"),
+            title: "$:/plugins/tiddly-editor/markdown-read-embed.js",
+            moduleType: "startup",
           },
         ],
         tailwindSources: [editorSourceDir],
