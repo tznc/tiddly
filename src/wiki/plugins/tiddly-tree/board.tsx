@@ -16,6 +16,7 @@ import { flushSync } from "react-dom";
 import { Button } from "../components/ui/button";
 import { confirmInWiki } from "../lib/confirm";
 import { SAVE_NOW_EVENT } from "../lib/save-now";
+import { cardsOf, savedCardsOf } from "../lib/tree-family";
 import { TRASH_STORE_TITLE, TRASH_VIEW_TITLE, parseStore } from "../tiddly-trash/trash-core";
 import { fromBoard, toBoard } from "./card-text";
 import { CardToolbar } from "./card-toolbar";
@@ -110,8 +111,8 @@ function createCard(rootTitle: string, placement: Placement, text = "", type: un
 /** False when the Trash plugin is off. */
 const hasTrash = (): boolean => $tw.wiki.isShadowTiddler(TRASH_VIEW_TITLE);
 
-function deleteCardCascade(nodes: TreeNodeMap, title: string): void {
-  for (const card of [title, ...descendantsOf(nodes, title)]) {
+function deleteCardCascade(title: string): void {
+  for (const card of [title, ...cardsOf($tw.wiki, title)]) {
     if (hasTrash()) {
       $tw.rootWidget.invokeActionString("<$action-movetotrash $tiddler=<<card>>/>", null, null, { card });
     } else $tw.wiki.deleteTiddler(card);
@@ -407,7 +408,7 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
   const deleteCard = async (title: string): Promise<void> => {
     // Trash must get the text as typed, not as it was last saved.
     saveDraft();
-    const count = descendantsOf(nodes, title).length;
+    const count = savedCardsOf($tw.wiki, title).length;
     // Without Trash there is no way back, so one card is asked about too.
     const ask = count > 0 || !hasTrash();
     if (ask) {
@@ -428,7 +429,7 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
     const current = loadNodes(rootTitle);
     if (!current[title]) return;
     const fallback = nextSelectionAfterDelete(current, title);
-    deleteCardCascade(current, title);
+    deleteCardCascade(title);
     setEditingTitle(null);
     select(fallback ?? current[title].parent);
     focusBoard();

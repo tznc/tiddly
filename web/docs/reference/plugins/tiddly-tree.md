@@ -26,7 +26,7 @@ A new card is a Markdown note. When you edit a Markdown card, each line break th
 
 Moving a branch between trees requires updating root references throughout the branch. Use the tree UI to maintain those relationships.
 
-Edit a tree's title to rename it: its cards follow. A tree goes to [Trash](./tiddly-trash.md) with its cards, and restoring it brings them back. Restoring an older text of a card from [Version history](./tiddly-history.md) does not move the card.
+Edit a tree's title to rename it: its cards follow. A tree goes to [Trash](./tiddly-trash.md) with its cards, and restoring it brings them back. With Trash off, **Delete** removes the cards too, and the question says how many. **Clone** on a tree or a card copies the cards under it when you save the clone. Restoring an older text of a card from [Version history](./tiddly-history.md) does not move the card.
 
 ## Example
 

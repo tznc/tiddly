@@ -2,7 +2,7 @@ import { followCanvasRename } from "../tiddly-canvas/canvas-wiki";
 import { TREE_ROOT_FIELD } from "../tiddly-tree/tree-core";
 import { parseStore, serializeStore, TRASH_STORE_TITLE } from "../tiddly-trash/trash-core";
 import { repointStash } from "./stash-notes";
-import { repointCard, type TreeWiki } from "./tree-family";
+import { CLONE_OF_FIELD, repointCard, type TreeWiki } from "./tree-family";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
@@ -24,6 +24,10 @@ export const moveCards = (wiki: Wiki, from: string, to: string): void => {
     if (!card || ![from, root].includes(String(card.fields[TREE_ROOT_FIELD]))) continue;
     const pointers = repointCard(card.fields, renamed);
     if (Object.keys(pointers).length > 0) wiki.addTiddler(new $tw.Tiddler(card, pointers));
+  }
+  for (const draft of wiki.filterTiddlers(`[all[tiddlers]has[${CLONE_OF_FIELD}]]`)) {
+    const clone = wiki.getTiddler(draft);
+    if (clone?.fields[CLONE_OF_FIELD] === from) wiki.addTiddler(new $tw.Tiddler(clone, { [CLONE_OF_FIELD]: to }));
   }
   const trash = wiki.getTiddler(TRASH_STORE_TITLE);
   const stored = serializeStore(parseStore(String(trash?.fields.text ?? "")));
