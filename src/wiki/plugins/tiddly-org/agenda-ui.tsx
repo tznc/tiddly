@@ -1,4 +1,4 @@
-import { type ReactElement, useEffect, useMemo, useState } from "react";
+import { type ReactElement, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 import { Badge } from "../components/ui/badge";
@@ -112,7 +112,31 @@ export function AgendaPage({ navigate }: { navigate: (title: string) => void }):
   const today = toFloating(new Date()).slice(0, 10);
   const [span, setSpan] = useState<Span>("week");
   const [anchor, setAnchor] = useState(today);
+  const [jumps, setJumps] = useState(0);
+  const todayRef = useRef<HTMLElement>(null);
+
   const { headings, error, cycle } = useOrgHeadings();
+  const atOpen = useRef(headings);
+  const settled = useRef(false);
+
+  // On open, move only if today does not fit in the window. The headings of `.org` files load later and
+  // can push it down, so look once more then, unless the user has done something meanwhile.
+  useEffect(() => {
+    const section = todayRef.current;
+    if (settled.current || !section) return;
+    settled.current = headings !== atOpen.current;
+    if (section.getBoundingClientRect().bottom > window.innerHeight) section.scrollIntoView({ block: "start" });
+  }, [headings]);
+  useEffect(() => {
+    const settle = () => void (settled.current = true);
+    const events = ["wheel", "touchmove", "pointerdown", "keydown"];
+    for (const event of events) window.addEventListener(event, settle, { passive: true });
+    return () => events.forEach((event) => window.removeEventListener(event, settle));
+  }, []);
+  // "Today" always moves to it.
+  useEffect(() => {
+    if (jumps) todayRef.current?.scrollIntoView({ block: "start" });
+  }, [jumps]);
 
   const days = useMemo(() => {
     const seq = loadTodoSequence($tw.wiki);
@@ -150,7 +174,13 @@ export function AgendaPage({ navigate }: { navigate: (title: string) => void }):
           >
             <ChevronLeft aria-hidden />
           </Button>
-          <Button variant="ghost" onClick={() => setAnchor(today)}>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setAnchor(today);
+              setJumps((n) => n + 1);
+            }}
+          >
             Today
           </Button>
           <Button variant="ghost" size="icon" aria-label="Next" onClick={() => setAnchor(shiftDate(anchor, step, "d"))}>
@@ -170,7 +200,11 @@ export function AgendaPage({ navigate }: { navigate: (title: string) => void }):
         </p>
       )}
       {days.map((day) => (
-        <section key={day.date} className={cn(day.entries.length === 0 && span === "week" && "opacity-60")}>
+        <section
+          key={day.date}
+          ref={day.date === today ? todayRef : undefined}
+          className={cn("scroll-mt-4", day.entries.length === 0 && span === "week" && "opacity-60")}
+        >
           <h3 className={cn("text-sm font-semibold", day.date === today && "text-primary")}>
             {dayHeading(day.date, today)}
           </h3>

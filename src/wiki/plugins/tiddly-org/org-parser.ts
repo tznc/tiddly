@@ -78,13 +78,60 @@ const citation = (source: string, items: CiteItem[] | null): TwNode =>
         "data-cite-keys": items?.map((item) => item.key).join(" "),
       });
 
-/** Plain text, with `[cite:…]` and `{{{macro(…)}}}` turned into widgets where they exist. */
-const textWithSpecials = (value: string): TwNode[] => {
+// A bare or `<…>` web address.
+const WEB_ADDRESS = /<(https?:\/\/[^<>\n]+)>|(?<!\w)https?:\/\/[^\s<>[\]"“”„«»。，、；：！？（）【】「」『』]+/g;
+
+const externalLink = (href: string, children: TwNode[]) =>
+  el("a", children, { class: "tc-tiddlylink-external", href, target: "_blank", rel: "noopener noreferrer" });
+
+/** Sentence punctuation after a bare address is not part of it, nor is a ")" that closes nothing in it. */
+const trimAddress = (url: string): string => {
+  let open = 0; // ")" without a "(". Counted once: an imported file can hold a very long run.
+  for (const char of url) open += char === ")" ? 1 : char === "(" ? -1 : 0;
+  let end = url.length;
+  for (; end; end--) {
+    const char = url[end - 1];
+    if (char === ")" && open > 0) open--;
+    else if (!".,;:!?'’}".includes(char)) break;
+  }
+  return url.slice(0, end);
+};
+
+const linkify = (value: string): TwNode[] => {
+  const out: TwNode[] = [];
+  let last = 0;
+  for (const match of value.matchAll(WEB_ADDRESS)) {
+    const url = match[1] ?? trimAddress(match[0]);
+    if (match.index > last) out.push(text(value.slice(last, match.index)));
+    out.push(externalLink(url, [text(url)]));
+    last = match.index + (match[1] ? match[0] : url).length;
+  }
+  if (last < value.length) out.push(text(value.slice(last)));
+  return out;
+};
+
+const drawer = (name: string, value: string): TwNode =>
+  el("details", [el("summary", [text(name)]), el("pre", [text(value.replace(/^\n|\n\s*$/g, ""))])], {
+    class: "tiddly-org-drawer",
+  });
+
+// The property drawer of the whole file, which only comments and blank lines may precede. orga reads it as text.
+const FILE_DRAWER =
+  /^(?:[ \t]*(?:#(?: [^\n]*)?)?\n)*[ \t]*:PROPERTIES:[ \t]*\n((?:[ \t]*:[^\n]*\n)*?)[ \t]*:END:[ \t]*(?:\n|$)/i;
+
+// Nodes that orga leaves outside a paragraph, such as a link on its own line.
+const LOOSE_INLINES = new Set(["link", "text", "newline", "footnote.reference"]);
+// Fixed-width lines, the way Emacs writes code results. orga reads them as paragraph text.
+const FIXED_WIDTH = /((?:^[ \t]*:(?: .*)?$\n?)+)/m;
+const IMAGE_FILE = /\.(?:png|jpe?g|gif|svg|webp|avif|bmp)$/i;
+
+/** Text, with `[cite:…]` and `{{{macro(…)}}}` turned into widgets where they exist. `plain` makes the rest. */
+const textWithSpecials = (value: string, plain = linkify): TwNode[] => {
   const out: TwNode[] = [];
   let last = 0;
   for (const match of value.matchAll(INLINE_SPECIALS)) {
     const index = match.index ?? 0;
-    if (index > last) out.push(text(value.slice(last, index)));
+    if (index > last) out.push(...plain(value.slice(last, index)));
     last = index + match[0].length;
     if (match[1] !== undefined) out.push(citation(match[0], parseCitationGroup(match[1])));
     else if (hasWidget("org-macro"))
@@ -98,7 +145,7 @@ const textWithSpecials = (value: string): TwNode[] => {
       });
     else out.push(text(match[0]));
   }
-  if (last < value.length) out.push(text(value.slice(last)));
+  if (last < value.length) out.push(...plain(value.slice(last)));
   return out;
 };
 
@@ -130,26 +177,36 @@ class Converter {
       case "text": {
         const tag = STYLE_TAGS[node.style as string];
         const value = node.value as string;
-        return tag ? [el(tag, [text(value)])] : textWithSpecials(value);
+        if (!tag) return textWithSpecials(value);
+        return [el(tag, tag === "code" ? [text(value)] : linkify(value))];
       }
       case "newline":
         return [text("\n")];
       case "link":
         return [this.link(node)];
       case "footnote.reference":
-        return [
-          el("sup", [text(node.label as string)], {
-            class: "tiddly-org-fnref",
-          }),
-        ];
+        return this.footnoteReference(node);
       case "opening":
       case "closing":
       case "link.path":
       case "list.item.bullet":
+      case "emptyLine":
         return [];
       default:
         return [el("span", [text(this.raw(node))], { class: "tiddly-org-raw" })];
     }
+  }
+
+  /** The mark, then the words of an inline `[fn:: …]` footnote. */
+  footnoteReference(node: OrgNode): TwNode[] {
+    const label = node.label as string | undefined;
+    const mark = label ? [el("sup", [text(label)], { class: "tiddly-org-fnref" })] : [];
+    const words = this.inlines(
+      (node.children ?? []).filter((child) => !["opening", "closing", "footnote.label"].includes(child.type)),
+    );
+    if (!words.length) return mark;
+    if (words[0].type === "text") words[0].text = (words[0].text as string).trimStart();
+    return [...mark, el("span", words, { class: "tiddly-org-fnnote" })];
   }
 
   link(node: OrgNode): TwNode {
@@ -157,13 +214,33 @@ class Converter {
       protocol: string;
       value: string;
     };
-    const label = this.inlines(node.children);
-    const children = label.length
-      ? label
-      : [text(protocol === "id" || protocol === "denote" ? `${protocol}:${value}` : value)];
+    const web = protocol === "http" || protocol === "https";
+    // An address in the label must not become a link inside the link.
+    const label = (node.children ?? []).flatMap((child) => {
+      if (child.type !== "text") return this.inline(child);
+      const tag = STYLE_TAGS[child.style as string];
+      const words = child.value as string;
+      return tag ? [el(tag, [text(words)])] : textWithSpecials(words, (rest) => [text(rest)]);
+    });
+    // As in Org, a link to an image with no label shows the image.
+    const image = !label.length && IMAGE_FILE.test(value);
+    if (image && web) return { type: "image", attributes: attrs({ source: value }) };
+    const address = `${protocol}:${value}`;
+    const bare = web || ["mailto", "internal", "file"].includes(protocol);
+    const children = label.length ? label : [text(bare ? value : address)];
     if (protocol === "internal" || protocol === "file") {
       const to = protocol === "file" ? fileTarget(value) : value;
-      return { type: "link", attributes: attrs({ to }), children };
+      const link = { type: "link", attributes: attrs({ to }), children };
+      if (!image || protocol !== "file") return link;
+      // Chosen as the note is drawn: the image shows once a note holds it. An Org link cannot contain "]".
+      return {
+        type: "list",
+        attributes: attrs({ filter: `[[${to}]has[title]]` }),
+        children: [
+          { type: "image", attributes: attrs({ source: to }) },
+          { type: "list-empty", children: [link] },
+        ],
+      };
     }
     if (protocol === "id" || protocol === "denote")
       return el("a", children, {
@@ -171,18 +248,26 @@ class Converter {
         "data-org-link-type": protocol,
         "data-org-link-target": value,
       });
-    return el("a", children, {
-      class: "tc-tiddlylink-external",
-      href: value,
-      target: "_blank",
-      rel: "noopener noreferrer",
-    });
+    if (web) return externalLink(value, children);
+    if (protocol === "mailto") return externalLink(address, children);
+    // Any other scheme is not opened: the words stay text, and the address shows on hover.
+    return el("span", children, { title: address });
   }
 
   blocks(nodes: OrgNode[] = []): TwNode[] {
     const out: TwNode[] = [];
     let planning: TwNode | undefined;
+    let loose: OrgNode[] = [];
+    const flush = () => {
+      if (loose.some((node) => node.type !== "newline")) out.push(el("p", this.inlines(loose)));
+      loose = [];
+    };
     for (const node of nodes) {
+      if (LOOSE_INLINES.has(node.type)) {
+        loose.push(node);
+        continue;
+      }
+      flush();
       if (node.type === "planning") {
         if (!planning) out.push((planning = el("div", [], { class: "tiddly-org-planning-line" })));
         (planning.children as TwNode[]).push(this.planning(node));
@@ -191,6 +276,7 @@ class Converter {
       planning = undefined;
       out.push(...this.block(node));
     }
+    flush();
     return out;
   }
 
@@ -206,13 +292,14 @@ class Converter {
   block(node: OrgNode): TwNode[] {
     switch (node.type) {
       case "keyword":
+      case "emptyLine":
         return [];
       case "section":
         return this.blocks(node.children);
       case "headline":
         return [this.headline(node)];
       case "paragraph":
-        return [el("p", this.inlines(node.children))];
+        return this.paragraph(node);
       case "hr":
         return [el("hr")];
       case "list":
@@ -220,16 +307,7 @@ class Converter {
       case "table":
         return [this.table(node)];
       case "drawer":
-        return [
-          el(
-            "details",
-            [
-              el("summary", [text(node.name as string)]),
-              el("pre", [text((node.value as string).replace(/^\n|\n\s*$/g, ""))]),
-            ],
-            { class: "tiddly-org-drawer" },
-          ),
-        ];
+        return [drawer(node.name as string, node.value as string)];
       case "footnote": {
         const body = (node.children ?? []).filter((child) => child.type !== "footnote.label");
         return [
@@ -243,6 +321,17 @@ class Converter {
       default:
         return [this.rawBlock(node)];
     }
+  }
+
+  paragraph(node: OrgNode): TwNode[] {
+    // Every second part is a run of fixed-width lines.
+    const parts = this.raw(node).split(FIXED_WIDTH);
+    if (parts.length === 1) return [el("p", this.inlines(node.children))];
+    return parts.flatMap((part, index) => {
+      if (index % 2 === 0) return this.nested(part);
+      const value = part.replace(/^[ \t]*: ?/gm, "").replace(/\n$/, "");
+      return [el("pre", [text(value)], { class: "tiddly-org-example" })];
+    });
   }
 
   headline(node: OrgNode): TwNode {
@@ -292,7 +381,7 @@ class Converter {
         if (last) (last.children as TwNode[]).push(this.list(child));
         else items.push(el("li", [this.list(child)]));
       } else if (child.type === "list.item") items.push(this.listItem(child));
-      else items.push(el("li", [this.rawBlock(child)]));
+      else if (child.type !== "newline" && child.type !== "emptyLine") items.push(el("li", [this.rawBlock(child)]));
     }
     return el(node.ordered ? "ol" : "ul", items);
   }
@@ -300,15 +389,20 @@ class Converter {
   listItem(node: OrgNode): TwNode {
     const children: TwNode[] = [];
     for (const child of node.children ?? []) {
-      if (child.type === "list.item.checkbox")
+      if (child.type === "list.item.checkbox") {
+        // orga calls "[-]", half done, checked.
+        const partial = this.raw(child).includes("-");
         children.push(
           el("input", [], {
             type: "checkbox",
             disabled: "true",
-            checked: child.checked ? "true" : undefined,
+            checked: child.checked && !partial ? "true" : undefined,
+            class: partial ? "tiddly-org-partial" : undefined,
+            "aria-checked": partial ? "mixed" : undefined,
           }),
         );
-      else if (child.type === "list.item.tag") children.push(el("strong", [text(child.value as string)]), text(" — "));
+      } else if (child.type === "list.item.tag")
+        children.push(el("strong", [text(child.value as string)]), text(" — "));
       else if (child.type === "list") children.push(this.list(child));
       else children.push(...this.inline(child));
     }
@@ -333,8 +427,9 @@ class Converter {
         .filter((cell) => cell.type === "table.cell")
         .map((cell) => {
           const content = this.inlines(cell.children);
-          for (const part of [content[0], content[content.length - 1]])
-            if (part?.type === "text") part.text = (part.text as string).trim();
+          const [first, last] = [content[0], content[content.length - 1]];
+          if (first?.type === "text") first.text = (first.text as string).trimStart();
+          if (last?.type === "text") last.text = (last.text as string).trimEnd();
           return el(tag, content);
         });
       (inBody ? body : head).push(el("tr", cells));
@@ -358,10 +453,35 @@ class Converter {
       case "EXAMPLE":
         return [el("pre", [text(value)], { class: "tiddly-org-example" })];
       case "QUOTE":
-        return [el("blockquote", new Converter(value).blocks(parse(value).children as OrgNode[]))];
+        return [el("blockquote", this.nested(value))];
+      case "CENTER":
+        return [el("div", this.nested(value), { class: "tiddly-org-center" })];
+      case "VERSE":
+        return [this.verse(node)];
+      case "COMMENT":
+        return [];
       default:
         return [this.rawBlock(node)];
     }
+  }
+
+  nested(source: string): TwNode[] {
+    return new Converter(source).blocks(parse(source).children as OrgNode[]);
+  }
+
+  /** Lines and their indent as written, each with its inline markup. */
+  verse(node: OrgNode): TwNode {
+    const lines = this.raw(node).split("\n").slice(1, -1);
+    const margin = Math.min(...lines.filter((line) => line.trim()).map((line) => line.search(/\S/)));
+    const children = lines.flatMap((line, index) => {
+      const [, indent, rest] = /^(\s*)(.*)$/.exec(line.slice(margin)) as RegExpExecArray;
+      // "x " makes orga read the line as text, whatever it starts with.
+      const source = `x ${rest}`;
+      const [first, ...others] = rest ? ((parse(source).children as OrgNode[])[0].children ?? []) : [];
+      const inlines = first ? [{ ...first, value: (first.value as string).slice(2) }, ...others] : [];
+      return [text(`${index ? "\n" : ""}${indent}`), ...new Converter(source).inlines(inlines)];
+    });
+    return el("p", children, { class: "tiddly-org-verse" });
   }
 }
 
@@ -383,8 +503,11 @@ function OrgParser(
     // orga reads keywords only from settings: the file's own #+TODO: lines, else the wiki's.
     const settings = getSettings(org);
     settings.todo ??= options?.wiki?.getTiddlerText(TODO_KEYWORDS_CONFIG) || "TODO | DONE";
-    const document = parse(org, { settings }) as unknown as OrgNode;
-    body = new Converter(org).blocks(document.children);
+    const file = FILE_DRAWER.exec(org);
+    const rest = org.slice(file?.[0].length ?? 0);
+    const document = parse(rest, { settings }) as unknown as OrgNode;
+    body = new Converter(rest).blocks(document.children);
+    if (file) body.unshift(drawer("PROPERTIES", file[1]));
   } catch {
     // orga 5.0.0 throws on some input, such as "#+TODO: ( | DONE".
     body = [el("pre", [text(source)], { class: "tiddly-org-raw" })];
