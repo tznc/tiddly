@@ -36,7 +36,7 @@ const renderWithStandInWiki = (text: string) => {
     getModificationFields: () => ({}),
   };
   const lib = {
-    mountEditor: vi.fn(() => vi.fn()),
+    mountEditor: vi.fn(() => ({ setDark: vi.fn(), unmount: vi.fn() })),
     renderSvg: vi.fn(() => new Promise(() => {})),
     renderPng: vi.fn(async () => Promise.reject(new Error("canvas failed"))),
     showExportError: vi.fn(),

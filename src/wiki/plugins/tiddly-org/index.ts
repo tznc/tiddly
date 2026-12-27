@@ -28,7 +28,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { TodayTile } from "./today-tile";
 import { AgendaTab } from "./todo-board-ui";
 import { type PaletteCommand, registerPaletteCommands } from "../tiddly-cmdk/commands";
-import { clearTaskPatch, dateOptions, keywordOptions } from "./org-commands";
+import { clearTaskPatch, dateOptions, hasTaskFields, keywordOptions } from "./org-commands";
 import { orgViewCommands } from "./org-views";
 import { DEADLINE_FIELD, type FieldPatch, type Fields, SCHEDULED_FIELD } from "./org-core";
 import { cookieKind, formatCookie, progressFor } from "./cookies";
@@ -176,11 +176,8 @@ if ($tw.browser) {
       id: "org-clear-task",
       label: "Clear task",
       run: (title) => writePatch($tw.wiki, title, clearTaskPatch),
-      // On an .org note, it stays while there is a task to remove, such as one set before.
-      hidden: (title) => {
-        const fields = $tw.wiki.getTiddler(title)?.fields ?? {};
-        return isOrgNote(title) && !Object.keys(clearTaskPatch(fields)).some((field) => field in fields);
-      },
+      // It shows while there is a task to remove, on an .org note too, such as one set before.
+      hidden: (title) => !hasTaskFields($tw.wiki.getTiddler(title)?.fields ?? {}),
     },
   ];
   registerPaletteCommands($tw as unknown as Record<string, unknown>, [

@@ -111,8 +111,8 @@ const openEditor = (doc: Document, title: string): void => {
     read: (name) => $tw.wiki.getTiddler(name)?.fields,
     write: writeDrawing,
     load: (text) => {
-      unmount();
-      unmount = mount(text);
+      editor.unmount();
+      editor = mount(text);
     },
     onCopy: (from, copy) => loadLib().showCopyNotice(doc, from, copy),
     delayMs: SAVE_DELAY_MS,
@@ -141,7 +141,8 @@ const openEditor = (doc: Document, title: string): void => {
     window.removeEventListener(SAVE_NOW_EVENT, session.flush);
     session.flush();
     $tw.wiki.removeEventListener("change", session.sync);
-    unmount();
+    themeObserver.disconnect();
+    editor.unmount();
     overlay.remove();
     giveBackKeyboard();
     closeOpenEditor = null;
@@ -184,7 +185,9 @@ const openEditor = (doc: Document, title: string): void => {
         $tw.notifier.display(EDITOR_ERROR_NOTIFICATION);
       },
     });
-  let unmount = mount($tw.wiki.getTiddlerText(title, ""));
+  let editor = mount($tw.wiki.getTiddlerText(title, ""));
+  const themeObserver = new MutationObserver(() => editor.setDark(isDark(doc)));
+  themeObserver.observe(doc.documentElement, { attributes: true, attributeFilter: ["class"] });
   closeOpenEditor = close;
 };
 
