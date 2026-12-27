@@ -38,11 +38,15 @@ describe("expanding a row in All", () => {
     const parse = vi.spyOn($tw.wiki, "parseText");
     const view = render(page(0));
     await userEvent.click(screen.getByRole("button", { name: "Apple" }));
-    await vi.waitFor(() => expect(parse).toHaveBeenLastCalledWith(expect.anything(), "typed, not saved", expect.anything()));
+    await vi.waitFor(() =>
+      expect(parse).toHaveBeenLastCalledWith(expect.anything(), "typed, not saved", expect.anything()),
+    );
 
     notes = { Apple: { fields: { text: "changed later" } } };
     view.rerender(page(1));
-    await vi.waitFor(() => expect(parse).toHaveBeenLastCalledWith(expect.anything(), "changed later", expect.anything()));
+    await vi.waitFor(() =>
+      expect(parse).toHaveBeenLastCalledWith(expect.anything(), "changed later", expect.anything()),
+    );
     expect(getFile).not.toHaveBeenCalled();
     expect(addTiddler).not.toHaveBeenCalled();
   });
@@ -52,12 +56,16 @@ describe("expanding a row in All", () => {
     const parse = vi.spyOn($tw.wiki, "parseText");
     const view = render(page(0));
     await userEvent.click(screen.getByRole("button", { name: "Apple" }));
-    await vi.waitFor(() => expect(parse).toHaveBeenLastCalledWith(expect.anything(), "from the file", expect.anything()));
+    await vi.waitFor(() =>
+      expect(parse).toHaveBeenLastCalledWith(expect.anything(), "from the file", expect.anything()),
+    );
 
     getFile.mockResolvedValueOnce({ text: "file changed", type: "text/x-org" });
     notes = { Apple: { fields: { _is_skinny: "", revision: "2" } } };
     view.rerender(page(1));
-    await vi.waitFor(() => expect(parse).toHaveBeenLastCalledWith(expect.anything(), "file changed", expect.anything()));
+    await vi.waitFor(() =>
+      expect(parse).toHaveBeenLastCalledWith(expect.anything(), "file changed", expect.anything()),
+    );
     expect(addTiddler).not.toHaveBeenCalled();
   });
 });
