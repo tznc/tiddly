@@ -1,7 +1,7 @@
 {
  "id": "workshop",
  "name": "Plugin workshop",
- "status": "hunt stopped early on the coordinator's wrap-up; the last round is incomplete. Fixes for all high and medium findings: 16 pull requests opened, #883 merged, the rest drafts",
+ "status": "hunt stopped early on the coordinator's wrap-up; the last round is incomplete. Fixes for all high and medium findings: 16 pull requests, all merged",
  "summaries": [
   "Not ready for a release: switching wikis can overwrite a plugin draft in the other wiki, and text typed just before closing is not on disk when the window is allowed to close. After that fix, the main gaps are that a plugin which crashes on every render can be turned on, \"Not now\" on an update stops the old version at the next start, and a turned-on plugin's page is headed with its system path. The rest is medium and low work on large files, small screens, keyboard use and wording; I measured in Chromium with the real Rust core, not in the native desktop window or on tiddly.app.",
   "The workshop is not ready for a release: a counter plugin that works in the preview raises TiddlyWiki's red error once it is on, and the preview cannot scroll, so anything below the pane cannot be seen or used (I found this second one while checking another finding). After those, fix the three ways work or code goes wrong (deleted plugins keep running and writing, another plugin with the same slug is overwritten or deleted, edits are dropped after a sync conflict), together with the already listed draft-loss and Turn on problems. The rest are small preview, console, sample-note and wording fixes; I checked in Chromium only, so this says nothing about macOS WebKit or phones.",
@@ -1251,7 +1251,7 @@
     "C0",
     "C32"
    ],
-   "state": "draft",
+   "state": "merged",
    "note": ""
   },
   {
@@ -1261,7 +1261,7 @@
     "C51",
     "C35"
    ],
-   "state": "draft",
+   "state": "merged",
    "note": "drop position on Windows and macOS not verified"
   },
   {
@@ -1272,7 +1272,7 @@
     "C29",
     "C53"
    ],
-   "state": "draft",
+   "state": "merged",
    "note": "C53 partly: the note menu on a plugin page still makes copies"
   },
   {
@@ -1281,7 +1281,7 @@
    "findings": [
     "C27"
    ],
-   "state": "draft",
+   "state": "merged",
    "note": ""
   },
   {
@@ -1290,7 +1290,7 @@
    "findings": [
     "U9"
    ],
-   "state": "draft",
+   "state": "merged",
    "note": ""
   },
   {
@@ -1302,7 +1302,7 @@
     "C37",
     "U0"
    ],
-   "state": "draft",
+   "state": "merged",
    "note": ""
   },
   {
@@ -1311,7 +1311,7 @@
    "findings": [
     "C1"
    ],
-   "state": "draft",
+   "state": "merged",
    "note": ""
   },
   {
@@ -1320,7 +1320,7 @@
    "findings": [
     "C6"
    ],
-   "state": "draft",
+   "state": "merged",
    "note": ""
   },
   {
@@ -1329,7 +1329,7 @@
    "findings": [
     "C10"
    ],
-   "state": "draft",
+   "state": "merged",
    "note": "partly: the save after a typing pause still writes the whole draft"
   },
   {
@@ -1338,7 +1338,7 @@
    "findings": [
     "C8"
    ],
-   "state": "draft",
+   "state": "merged",
    "note": ""
   },
   {
@@ -1347,7 +1347,7 @@
    "findings": [
     "C11"
    ],
-   "state": "draft",
+   "state": "merged",
    "note": ""
   },
   {
@@ -1357,7 +1357,7 @@
     "C36",
     "U13"
    ],
-   "state": "draft",
+   "state": "merged",
    "note": ""
   },
   {
@@ -1366,7 +1366,7 @@
    "findings": [
     "C49"
    ],
-   "state": "draft",
+   "state": "merged",
    "note": ""
   },
   {
@@ -1376,7 +1376,7 @@
     "U11",
     "U1"
    ],
-   "state": "draft",
+   "state": "merged",
    "note": ""
   },
   {
@@ -1385,7 +1385,7 @@
    "findings": [
     "U10"
    ],
-   "state": "draft",
+   "state": "merged",
    "note": ""
   }
  ]
