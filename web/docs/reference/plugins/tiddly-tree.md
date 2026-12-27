@@ -14,13 +14,13 @@ Query a tree by root, identify immediate children and preserve sibling order.
 
 ## Structure
 
-A tree is a note tagged `$:/tags/TreeRoot`. Choose **New…**, then **Tree** to make one. Wherever you open it, it shows its board in the river at full width, below any text of its own. `<$tiddly-tree-board tiddler="Thesis"/>` shows the same board inside another note. `<$tiddly-tree-page/>` lists every tree. Search and All mark each tree with its icon.
+A tree is a note tagged `$:/tags/TreeRoot`. Choose **New…**, then **Tree** to make one. Wherever you open it, it shows its board in the river at full width, below any text of its own. `<$tiddly-tree-board tiddler="Thesis"/>` shows the same board inside another note. `<$tiddly-tree-page/>` lists every tree. Search and All mark each tree with its icon. Export and preview write the cards as one linear document, each card followed by its children.
 
 | Card field | Meaning |
 | --- | --- |
 | `tree-root` | Root title shared by all cards in this tree |
 | `tree-parent` | Immediate parent title, or root title for a top-level card |
-| `tree-order` | Fractional sibling key. Preserve as a string. |
+| `tree-order` | Fractional sibling key. Preserve as a string. Trees numbers a group again when no number is left between two cards. |
 
 Moving a branch between trees requires updating root references throughout the branch. Use the tree UI to maintain those relationships.
 

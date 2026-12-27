@@ -18,6 +18,7 @@ import {
   readTasks,
   setTaskFields,
   TASK_PRIORITIES,
+  titleTaken,
   type BoardWiki,
   type CardReply,
   type TaskCard,
@@ -229,6 +230,7 @@ export function AgentBoard({ wiki, Tiddler, navigate }: AgentBoardProps): ReactE
   const [, setVersion] = useState(0);
   const [title, setTitle] = useState("");
   const [brief, setBrief] = useState("");
+  const [taken, setTaken] = useState(false);
   const [provider, setProvider] = useState<AiProvider>("claude");
   const [labelFilter, setLabelFilter] = useState("");
   const [priorityFilter, setPriorityFilter] = useState<TaskPriority | null>(null);
@@ -253,6 +255,7 @@ export function AgentBoard({ wiki, Tiddler, navigate }: AgentBoardProps): ReactE
     event.preventDefault();
     const name = title.trim();
     if (!name) return;
+    if (titleTaken(wiki, name)) return setTaken(true);
     write(name, { tags: AGENT_TASK_TAG, "agent-status": "todo", "agent-provider": provider, text: brief.trim() });
     setTitle("");
     setBrief("");
@@ -263,7 +266,11 @@ export function AgentBoard({ wiki, Tiddler, navigate }: AgentBoardProps): ReactE
       <form className="flex flex-wrap items-center gap-2" onSubmit={addTask}>
         <Input
           className="h-8 w-48 text-xs"
-          onChange={(e) => setTitle(e.target.value)}
+          aria-invalid={taken}
+          onChange={(e) => {
+            setTitle(e.target.value);
+            setTaken(false);
+          }}
           placeholder="Task title"
           value={title}
         />
@@ -283,6 +290,11 @@ export function AgentBoard({ wiki, Tiddler, navigate }: AgentBoardProps): ReactE
         <Button className="px-3 py-1 text-xs" disabled={!title.trim()} type="submit">
           Add task
         </Button>
+        {taken && (
+          <p className="w-full text-xs text-destructive" role="alert">
+            A note with this title already exists
+          </p>
+        )}
       </form>
       <div className="flex flex-wrap items-center gap-2">
         <Input

@@ -4,7 +4,7 @@
 
 use std::ops::Range;
 
-use super::{Drawer, Heading, OrgDoc, PlanningKind, Timestamp};
+use super::{text_start, Drawer, Heading, OrgDoc, PlanningKind, Timestamp};
 
 /// Replace `range` of the source with `text`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,7 +47,7 @@ fn insert_lines(src: &str, at: usize, lines: &[String]) -> Option<Edit> {
         .iter()
         .map(|line| format!("{line}{nl}"))
         .collect::<String>();
-    if at == src.len() && !src.is_empty() && !src.ends_with('\n') {
+    if at == src.len() && at > text_start(src) && !src.ends_with('\n') {
         return Edit::insert(
             at,
             format!("{nl}{}", text.strip_suffix(nl).unwrap_or(&text)),
@@ -60,7 +60,7 @@ fn insert_lines(src: &str, at: usize, lines: &[String]) -> Option<Edit> {
 /// before it along, so the file still ends without one.
 fn delete_line(src: &str, line: &Range<usize>) -> Option<Edit> {
     let mut start = line.start;
-    if line.end == src.len() && !src.ends_with('\n') && start > 0 {
+    if line.end == src.len() && !src.ends_with('\n') && start > text_start(src) {
         start -= if src[..start].ends_with("\r\n") { 2 } else { 1 };
     }
     Some(Edit {
@@ -100,9 +100,10 @@ pub(crate) fn set_keyword(src: &str, doc: &OrgDoc, key: &str, value: Option<&str
             let at = match (doc.keywords.last(), &doc.drawer) {
                 (Some(last), _) => last.line.end,
                 (None, Some(drawer)) => drawer.range.end,
-                (None, None) => 0,
+                (None, None) => text_start(src),
             };
-            insert_lines(src, at, &[format!("#+{key}: {value}")])
+            let line = format!("#+{key}: {value}");
+            insert_lines(src, at, &[line.trim_end().to_string()])
         }
     }
 }
@@ -147,7 +148,7 @@ pub(crate) fn set_file_property(
     key: &str,
     value: Option<&str>,
 ) -> Option<Edit> {
-    set_property(src, doc.drawer.as_ref(), 0, key, value)
+    set_property(src, doc.drawer.as_ref(), text_start(src), key, value)
 }
 
 /// Sets or removes a property in a heading's drawer, creating the drawer after the
