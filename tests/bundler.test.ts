@@ -655,7 +655,7 @@ describe("bundler: tiddly-excalidraw parser and templates", () => {
     const exports: Record<string, new (type: string, text: string) => { tree: unknown }> = {};
     new Function("exports", parser.text)(exports);
     expect(new exports[type](type, '{"elements":[]}').tree).toEqual([
-      { type: "excalidraw", attributes: { text: { type: "string", value: '{"elements":[]}' } } },
+      { type: "excalidraw", attributes: { text: { type: "string", value: '{"elements":[]}' } }, children: [] },
     ]);
   });
 
