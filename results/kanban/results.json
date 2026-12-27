@@ -1009,6 +1009,30 @@
    "pr": 1086,
    "state": "merged",
    "pictures": "results/kanban/html/1086-board-text-size.html"
+  },
+  {
+   "branch": "claude/kanban-heading-format",
+   "group": "heading-format",
+   "pr": 1210,
+   "state": "draft PR"
+  },
+  {
+   "branch": "claude/kanban-trash-match",
+   "group": "trash-match",
+   "pr": 1211,
+   "state": "draft PR"
+  },
+  {
+   "branch": "claude/kanban-long-title",
+   "group": "long-title",
+   "pr": 1212,
+   "state": "draft PR"
+  },
+  {
+   "branch": "claude/kanban-graph-link-forms",
+   "group": "graph-link-forms",
+   "pr": 1213,
+   "state": "draft PR"
   }
  ]
 }
