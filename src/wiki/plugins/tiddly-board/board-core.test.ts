@@ -175,22 +175,41 @@ describe("a card moved in and out of a column with text", () => {
 
   it.each([
     ["several blank lines", "! A\n* [[x]]\n! B\nsome text\n\n\n\n! C\n"],
-    ["the end of the text", "! A\n* [[x]]\n! B\nsome text\n"],
     ["the end of the text, after a blank line", "! A\n* [[x]]\n! B\nsome text\n\n"],
     ["CRLF line endings", "! A\r\n* [[x]]\r\n! B\r\nsome text\r\n\r\n! C\r\n"],
-    ["CRLF line endings at the end", "! A\r\n* [[x]]\r\n! B\r\nsome text\r\n"],
   ])("gives back the same text: %s", (_name, start) => {
     expect(round(round(wiki(start), "B"), "B").text).toBe(start);
   });
 
   it.each([
-    ["no final newline", "! A\n* [[x]]\n! B\nsome text"],
+    ["the end of the text", "! A\n* [[x]]\n! B\nsome text\n"],
+    ["CRLF line endings at the end", "! A\r\n* [[x]]\r\n! B\r\nsome text\r\n"],
     ["an open code block", "! A\n* [[x]]\n! B\n```\nlog\n"],
-    ["an open code block without a final newline", "! A\n* [[x]]\n! B\n```\nlog"],
   ])("grows the text only the first time: %s", (_name, start) => {
     const once = round(wiki(start), "B");
     expect(round(round(once, "B"), "B").text).toBe(once.text);
     expect(once.text).not.toMatch(/\n\n\n/);
+  });
+
+  // The first move adds the final newline, and the second one the blank line that goes before it.
+  it.each([
+    ["no final newline", "! A\n* [[x]]\n! B\nsome text"],
+    ["an open code block without a final newline", "! A\n* [[x]]\n! B\n```\nlog"],
+  ])("stops growing after the second time: %s", (_name, start) => {
+    const twice = round(round(wiki(start), "B"), "B");
+    expect(round(round(twice, "B"), "B").text).toBe(twice.text);
+    expect(twice.text).not.toMatch(/\n\n\n/);
+  });
+
+  it.each([
+    ["LF", "\n"],
+    ["CRLF", "\r\n"],
+  ])("keeps the final %s when the card ends the board", (_name, end) => {
+    const source = wiki(["! A", "* [[x]]", "! B", "some text", ""].join(end));
+    const moved = moveCard(source, card(source, "x"), column(source, "B"), 0);
+    expect(moved.endsWith(`* [[x]]${end}`), JSON.stringify(moved)).toBe(true);
+    const added = addCard(source, column(source, "B"), "y");
+    expect(added.endsWith(`* [[y]]${end}`), JSON.stringify(added)).toBe(true);
   });
 
   /** @vitest-environment node (boots real TiddlyWiki) */

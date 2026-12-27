@@ -302,7 +302,8 @@ const insertCard = (
     else if (at > column.start + 1) {
       // A list line straight after a paragraph would be read as part of that paragraph.
       // A blank line that is already there does that: one more would stay when the card leaves.
-      if (at < lines.length && isBlank(lines[at])) at++;
+      // The empty piece after the final newline is not a blank line: after it, the text would lose that newline.
+      if (at < lines.length - 1 && isBlank(lines[at])) at++;
       else lead = [""];
     }
   }
@@ -311,7 +312,9 @@ const insertCard = (
   const beside = others[index] ?? others[others.length - 1];
   const indent = beside ? indentOf(lines[beside.start]) : LIST_LINE.test(column.text) ? 0 : undefined;
   if (typeof card === "string") {
-    return [...lines.slice(0, at), ...lead, " ".repeat(indent ?? 0) + card, ...lines.slice(at)].join("\n");
+    // In CRLF text a new line needs its CR, or the text could end in a bare LF.
+    const cr = lines[column.start].endsWith("\r") ? "\r" : "";
+    return [...lines.slice(0, at), ...lead, " ".repeat(indent ?? 0) + card + cr, ...lines.slice(at)].join("\n");
   }
   if (at >= card.start && at <= card.end) return source.text;
   const shift = indent === undefined ? 0 : indent - indentOf(lines[card.start]);
