@@ -226,7 +226,7 @@ fn a_tag_added_before_typing_during_the_save_stays() {
     // The same save again, as after a lost answer.
     store.save_tiddler("Task", sent.clone()).unwrap();
     save_typed(&mut store, &sent, "Body.\nTyped.\n");
-    assert_eq!(read(&path), "#+FILETAGS: :a:\nBody.\nTyped.\n");
+    assert_eq!(read_dated(&path), "#+FILETAGS: :a:\nBody.\nTyped.\n");
     assert_eq!(field(&store, "Task", "tags").as_deref(), Some("a"));
 }
 
@@ -259,13 +259,13 @@ fn a_title_line_the_first_save_added_stays() {
     let (mut store, dir) = wiki(&temp, &[]);
     let sent = btree_map([("type", "text/x-org"), ("text", "Body.\n")]);
     let saved = store.save_tiddler("Task", sent).unwrap().fields.unwrap();
-    assert_eq!(saved["text"], "#+TITLE: Task\nBody.\n");
+    assert!(saved["text"].starts_with("#+TITLE: Task\n#+DATE: ["));
     let mut window = store.get_tiddler("Task").unwrap();
     window.insert("text".into(), "Body.\nTyped.\n".into());
     window.remove("revision");
     store.save_tiddler("Task", window).unwrap();
     assert_eq!(
-        read(&dir.join("Task.org")),
+        read_dated(&dir.join("Task.org")),
         "#+TITLE: Task\nBody.\nTyped.\n"
     );
 }
@@ -281,7 +281,7 @@ fn a_removed_field_stays_removed_when_the_text_was_typed_during_the_save() {
     store.save_tiddler("Task", sent.clone()).unwrap();
     save_typed(&mut store, &sent, &format!("{file}Typed.\n"));
     assert_eq!(
-        read(&dir.join("Task.org")),
+        read_dated(&dir.join("Task.org")),
         ":PROPERTIES:\n:ID: 1\n:END:\nBody.\nTyped.\n"
     );
 }
@@ -291,11 +291,11 @@ fn a_tag_changed_again_during_the_save_wins() {
     let (_temp, mut store, path, sent) = first_save("Body.\n", &[("tags", "a")]);
     let mut window = with(sent, &[("tags", "b"), ("text", "Body.\nTyped.\n")]);
     store.save_tiddler("Task", window.clone()).unwrap();
-    assert_eq!(read(&path), "#+FILETAGS: :b:\nBody.\nTyped.\n");
+    assert_eq!(read_dated(&path), "#+FILETAGS: :b:\nBody.\nTyped.\n");
     window.remove("tags");
     window.insert("text".into(), "Body.\nTyped more.\n".into());
     store.save_tiddler("Task", window).unwrap();
-    assert_eq!(read(&path), "Body.\nTyped more.\n");
+    assert_eq!(read_dated(&path), "Body.\nTyped more.\n");
 }
 
 #[test]
@@ -312,14 +312,14 @@ fn lines_stay_over_several_saves_and_a_failed_one_while_the_window_stays_behind(
     fs::remove_dir(&path).unwrap();
     fs::write(&path, text).unwrap();
     save_typed(&mut store, &third, "Body.\n3\n");
-    assert_eq!(read(&path), "#+FILETAGS: :a:\nBody.\n3\n");
+    assert_eq!(read_dated(&path), "#+FILETAGS: :a:\nBody.\n3\n");
 }
 
 #[test]
 fn a_typed_keyword_line_wins_and_a_deleted_one_stays_deleted() {
     let (_temp, mut store, path, sent) = first_save("Body.\n", &[("tags", "a")]);
     save_typed(&mut store, &sent, "#+FILETAGS: :c:\nBody.\n");
-    assert_eq!(read(&path), "#+FILETAGS: :c:\nBody.\n");
+    assert_eq!(read_dated(&path), "#+FILETAGS: :c:\nBody.\n");
 
     // The window took the saved version, so deleting the line is the user's edit.
     let (_temp, mut store, path, _) = first_save("Body.\n", &[("tags", "a")]);
@@ -327,7 +327,7 @@ fn a_typed_keyword_line_wins_and_a_deleted_one_stays_deleted() {
     store
         .save_tiddler("Task", with(taken, &[("text", "Body.\n")]))
         .unwrap();
-    assert_eq!(read(&path), "Body.\n");
+    assert_eq!(read_dated(&path), "Body.\n");
     assert_eq!(field(&store, "Task", "tags"), None);
 }
 
@@ -364,7 +364,7 @@ fn lines_typed_by_hand_stay_after_a_save_that_hit_an_outside_edit() {
         assert_eq!(read(&path), "Body.\nOutside.\n");
         let more = format!("{typed}Typed.\n");
         save_typed(&mut store, &sent, &more);
-        assert_eq!(read(&path), more);
+        assert_eq!(read_dated(&path), more);
     }
 }
 
