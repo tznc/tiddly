@@ -25,6 +25,7 @@ import {
   TREE_ORDER_FIELD,
   TREE_PARENT_FIELD,
   TREE_ROOT_FIELD,
+  TREE_ROOT_TAG,
   buildNodeMap,
   childrenOf,
   computeAddChild,
@@ -51,6 +52,7 @@ declare const $tw: {
     addTiddler(tiddler: unknown): void;
     deleteTiddler(title: string): void;
     isShadowTiddler(title: string): boolean;
+    getTiddlersWithTag(tag: string): string[];
   };
   rootWidget: {
     invokeActionString(actions: string, widget: null, event: null, variables: Record<string, string>): void;
@@ -185,6 +187,8 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
   const handedOverRef = useRef(false);
 
   const nodes = loadNodes(rootTitle);
+  // A note can name a tree that is renamed or in Trash. A card added there would be in no tree.
+  const isTree = $tw.wiki.getTiddlersWithTag(TREE_ROOT_TAG).includes(rootTitle);
   // A card deleted elsewhere (or by another window) cannot stay selected.
   const selected = nodes[selectedTitle] ? selectedTitle : "";
   const columns = groupedColumns(nodes, rootTitle, selected);
@@ -311,6 +315,7 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
   };
 
   const startNewCard = (placement: Placement): void => {
+    if (!isTree) return;
     const unused = placement.parent === editingTitle ? null : unusedNewCard();
     if (!unused) saveDraft();
     const created = createCard(rootTitle, placement);
@@ -539,6 +544,15 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
 
+  // The card being edited stays until its edit ends, so the typed text is saved.
+  if (!isTree && !nodes[editingTitle ?? ""]) {
+    return (
+      <div className="flex h-full items-center justify-center px-5 text-center text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
+        No tree named "{rootTitle}"
+      </div>
+    );
+  }
+
   // The arrow keys move the selection, not the focus, so a screen reader hears the selected card from a live region.
   let announcement = "";
   // A card in a `tree-parent` cycle, made by a change from outside, is in no column.
@@ -606,6 +620,7 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
               selectedTitle={selected}
               editingTitle={editingTitle}
               branch={branch}
+              canAdd={isTree}
               handlersRef={handlersRef}
             />
           ))
@@ -625,6 +640,8 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
           board={container}
           editing={toolbarTitle === editingTitle}
           disabled={{
+            addChild: !isTree,
+            addAfter: !isTree,
             edit: toolbarTitle === editingTitle,
             outdent: !computeOutdent(nodes, toolbarTitle),
             indent: !computeIndent(nodes, toolbarTitle),
@@ -660,10 +677,11 @@ interface ColumnProps {
   selectedTitle: string;
   editingTitle: string | null;
   branch: ReadonlySet<string>;
+  canAdd: boolean;
   handlersRef: RefObject<CardHandlers>;
 }
 
-function Column({ groups, selectedTitle, editingTitle, branch, handlersRef }: ColumnProps): ReactElement {
+function Column({ groups, selectedTitle, editingTitle, branch, canAdd, handlersRef }: ColumnProps): ReactElement {
   // The spacers let any card, first or last, line up with the selected one.
   return (
     <div
@@ -685,20 +703,22 @@ function Column({ groups, selectedTitle, editingTitle, branch, handlersRef }: Co
                 handlersRef={handlersRef}
               />
             ))}
-            <button
-              type="button"
-              className="flex justify-between rounded-md border border-dashed border-border px-3 py-2 text-left text-[12px] text-muted-foreground hover:border-foreground/30 hover:text-foreground"
-              // Keeps the editor open until the click. Closing it on the press would move the button away.
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => handlersRef.current?.addChild(parent)}
-            >
-              {cards.length > 0 ? "+ Add card" : "+ Add child card"}
-              {cards.includes(selectedTitle) && (
-                <kbd aria-hidden className="font-sans">
-                  ⌘Enter
-                </kbd>
-              )}
-            </button>
+            {canAdd && (
+              <button
+                type="button"
+                className="flex justify-between rounded-md border border-dashed border-border px-3 py-2 text-left text-[12px] text-muted-foreground hover:border-foreground/30 hover:text-foreground"
+                // Keeps the editor open until the click. Closing it on the press would move the button away.
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => handlersRef.current?.addChild(parent)}
+              >
+                {cards.length > 0 ? "+ Add card" : "+ Add child card"}
+                {cards.includes(selectedTitle) && (
+                  <kbd aria-hidden className="font-sans">
+                    ⌘Enter
+                  </kbd>
+                )}
+              </button>
+            )}
           </div>
         ))}
       </div>
