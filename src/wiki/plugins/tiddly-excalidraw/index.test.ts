@@ -93,7 +93,7 @@ describe("drawing widget with a broken file", () => {
   it("closes a failed editor, removes its layer and says so", () => {
     const { document, click, lib, notifier, tiddlers, notify } = renderWithStandInWiki(damaged);
     click(".tiddly-excalidraw-edit");
-    tiddlers.set("D", { fields: { title: "D", type: EXCALIDRAW_TYPE, text: "" } });
+    tiddlers.set("D", { fields: { title: "D", type: EXCALIDRAW_TYPE, text: '{"elements":[]}' } });
     notify();
     const [, props] = lib.mountEditor.mock.calls[1] as never as [unknown, Record<string, (arg?: unknown) => void>];
     vi.spyOn(console, "error").mockImplementationOnce(() => {});
