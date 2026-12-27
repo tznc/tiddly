@@ -19,7 +19,6 @@ describe("expanding a row in All", () => {
         getTiddler: (title: string) => notes[title],
         addTiddler,
         filterTiddlers: (filter: string) => (filter.startsWith("[all[tiddlers]!is") ? Object.keys(notes) : []),
-        // The preview shows its source, so the test reads the text that the row hands it.
         parseText: (_type: string, text: string) => ({ text, tree: [] }),
         makeWidget: (parser: { tree: { children: unknown[] }[] }) => ({ render: () => {}, destroy: () => {}, parser }),
       },
