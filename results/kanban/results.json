@@ -1038,37 +1038,37 @@
    "branch": "claude/kanban-dashboard-board-tile",
    "group": "dashboard-board-tile",
    "pr": 1217,
-   "state": "draft"
+   "state": "merged"
   },
   {
    "branch": "claude/kanban-live-text",
    "group": "live-text",
    "pr": 1218,
-   "state": "draft"
+   "state": "merged"
   },
   {
    "branch": "claude/kanban-add-card-spaces",
    "group": "add-card-spaces",
    "pr": 1219,
-   "state": "draft"
+   "state": "merged"
   },
   {
    "branch": "claude/kanban-drag-then-key",
    "group": "drag-then-key",
    "pr": 1220,
-   "state": "draft"
+   "state": "merged"
   },
   {
    "branch": "claude/kanban-pipe-titles",
    "group": "pipe-titles",
    "pr": 1224,
-   "state": "draft"
+   "state": "merged"
   },
   {
    "branch": "claude/kanban-blank-lines",
    "group": "blank-lines",
    "pr": 1229,
-   "state": "draft"
+   "state": "merged"
   }
  ]
 }
