@@ -89,7 +89,7 @@ const RunConfirm = ({ prompt, close }: { prompt: ConfirmPrompt; close: (choice: 
           {hidden && (
             // Stays after the end is reached, so that keyboard focus is not lost.
             <Button variant="ghost" aria-disabled={seen} onClick={readOn}>
-              {!seen && <ArrowDown aria-hidden="true" className="size-(--icon-size)" />}
+              {!seen && <ArrowDown aria-hidden="true" />}
               {seen ? "End of code reached" : "More code below"}
             </Button>
           )}
