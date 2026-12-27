@@ -1790,6 +1790,14 @@
         "Confirming an open Org source edit undoes a state change made from the Agenda"
       ],
       "state": "merged"
+    },
+    {
+      "branch": "claude/org-mark-done",
+      "pullRequest": 1204,
+      "findings": [
+        "'Mark done' on a task note archives it and leaves the task open"
+      ],
+      "state": "open"
     }
   ],
   "pullRequests": [
@@ -1826,7 +1834,8 @@
     1199,
     1200,
     1202,
-    1203
+    1203,
+    1204
   ],
   "gallery": "https://claude.ai/artifact/BRNB1cM8NGksWoQxMZvbLb"
 }

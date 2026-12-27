@@ -21,5 +21,5 @@ Left alone: the two date box items (editor-27, design-a session; please also tak
 ## Pull requests
 
 - Merged: #914, #915, #916, #917, #918, #919, #920, #921, #966, #967, #975, #983, #984, #1015, #1016, #1028, #1029, #1054, #1075, #1080, #1081, #1100, #1101, #1107, #1111, #1129, #1130, #1132, #1133, #1192, #1199, #1200, #1202, #1203. Also #1198 and #1201 (CI).
-- Open: none
-- Not opened yet: `mark-done`, `outline-tasks`, `task-undo`, `file-paths`, `conflict-notice`.
+- Open: #1204
+- Not opened yet: `outline-tasks`, `task-undo`, `file-paths`, `conflict-notice`.
