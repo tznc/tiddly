@@ -77,7 +77,7 @@ A note's creation date comes from `#+DATE:` or a `:CREATED:` property. A file wi
 
 ## Coordinate with outlines
 
-For an item with `outline-parent` or an existing `outline-done` field, a task state change also updates the outline completion flag. Test a nonrepeating item in [Bullets](./tiddly-bullets.md) by switching to DONE and back to TODO. Check both the checkbox and the `todo` field.
+For an item with `outline-parent` or an existing `outline-done` field, a task state change also updates the outline completion flag. The reverse also holds for a task in an outline: a tick of its checkbox sets the first done state (and closes or repeats the task), and an untick sets the first active state. Test a nonrepeating item in [Bullets](./tiddly-bullets.md) by switching to DONE and back to TODO. Check both the checkbox and the `todo` field.
 
 Widget modules in this build — `$:/plugins/tiddly-org/macro-widget.js`, `$:/plugins/tiddly-org/org.js`, `$:/plugins/tiddly-org/org-editor.js`.
 
