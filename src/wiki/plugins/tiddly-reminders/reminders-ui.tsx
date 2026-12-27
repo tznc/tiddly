@@ -17,6 +17,7 @@ import { cn } from "../lib/utils";
 import {
   computeDueDate,
   editReminder,
+  formatDoneSummary,
   formatScheduleSummary,
   generateReminderId,
   groupReminders,
@@ -414,7 +415,7 @@ function ReminderRow({
         </div>
         <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
           <Badge className={cn(missed && "bg-destructive/15 text-destructive")}>
-            {formatScheduleSummary(reminder.schedule)}
+            {(isCompleted && formatDoneSummary(reminder.doneAt, now)) || formatScheduleSummary(reminder.schedule)}
           </Badge>
           {due && !Number.isNaN(due.getTime()) && (
             <span className="text-[11px] text-muted-foreground">
