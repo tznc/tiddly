@@ -102,6 +102,8 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
     // `stored` is replaced when the note changes, so a fetched body is read again.
   }, [open, loaded, stored, note.title]);
 
+  const tags = note.tags.filter((tag) => !kind || !tag.startsWith("$:/"));
+
   return (
     <Collapsible.Root
       open={open}
@@ -131,14 +133,35 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
         >
           {note.title}
         </button>
-        <span className="ml-1 flex shrink-0 items-center gap-1">
-          {note.tags
-            .filter((tag) => !kind || !tag.startsWith("$:/"))
-            .slice(0, 4)
-            .map((tag) => (
-              <Badge key={tag}>{tag}</Badge>
-            ))}
-          {kind && <NoteKind type={kind} />}
+        <span className="ml-1 flex max-w-[33%] min-w-0 items-center justify-end gap-1 md:max-w-[50%]">
+          {tags.slice(0, 2).map((tag, i) => (
+            <Badge
+              key={tag}
+              title={tag}
+              className={`block max-w-[72px] min-w-0 truncate md:max-w-[120px] ${i ? "max-md:hidden" : ""}`}
+            >
+              {tag}
+            </Badge>
+          ))}
+          {/* A phone has room for one tag, so it counts from the second. */}
+          {[1, 2].map(
+            (shown) =>
+              tags.length > shown && (
+                <span
+                  key={shown}
+                  title={tags.slice(shown).join(", ")}
+                  className={`shrink-0 text-xs text-muted-foreground ${shown === 1 ? "md:hidden" : "max-md:hidden"}`}
+                >
+                  +{tags.length - shown}
+                </span>
+              ),
+          )}
+          {kind && (
+            // The kind's name is as wide as a tag, so a phone shows its icon only.
+            <span className="flex shrink-0 max-md:*:gap-0 max-md:*:text-[0px]">
+              <NoteKind type={kind} />
+            </span>
+          )}
         </span>
       </div>
       <Collapsible.Content className="border-t border-border px-3 py-2">
