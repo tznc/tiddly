@@ -27,8 +27,8 @@ import { createRoot, type Root } from "react-dom/client";
 
 import { TodayTile } from "./today-tile";
 import { AgendaTab } from "./todo-board-ui";
-import { registerPaletteCommands } from "../tiddly-cmdk/commands";
-import { clearTaskPatch, dateOptions, keywordOptions } from "./org-commands";
+import { type PaletteCommand, registerPaletteCommands } from "../tiddly-cmdk/commands";
+import { clearTaskPatch, dateOptions, hasTaskFields, keywordOptions } from "./org-commands";
 import { DEADLINE_FIELD, type FieldPatch, type Fields, SCHEDULED_FIELD } from "./org-core";
 import { cookieKind, formatCookie, progressFor } from "./cookies";
 import { nextPriorityPatch, nextTodoPatch, readTodoSequence, toFloating, TODO_KEYWORDS_CONFIG } from "./todo-actions";
@@ -149,8 +149,11 @@ const dateCommand = (id: string, label: string, field: string) => ({
   run: (title: string, value?: string) => writePatch($tw.wiki, title, () => ({ [field]: value || undefined })),
 });
 
+// An .org note's headings hold its tasks. Emacs does not read a task on the note itself.
+const isOrgNote = (title: string) => $tw.wiki.getTiddler(title)?.fields.type === "text/x-org";
+
 if ($tw.browser) {
-  registerPaletteCommands($tw as unknown as Record<string, unknown>, [
+  const taskCommands: PaletteCommand[] = [
     {
       id: "org-set-state",
       label: "Set task state…",
@@ -170,8 +173,14 @@ if ($tw.browser) {
       id: "org-clear-task",
       label: "Clear task",
       run: (title) => writePatch($tw.wiki, title, clearTaskPatch),
+      // It shows while there is a task to remove, on an .org note too, such as one set before.
+      hidden: (title) => !hasTaskFields($tw.wiki.getTiddler(title)?.fields ?? {}),
     },
-  ]);
+  ];
+  registerPaletteCommands(
+    $tw as unknown as Record<string, unknown>,
+    taskCommands.map((command) => ({ hidden: isOrgNote, ...command })),
+  );
 }
 
 function OrgCookieWidget(parseTreeNode: unknown, options: unknown) {
