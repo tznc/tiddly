@@ -90,6 +90,21 @@ describe("ExportButton", () => {
     expect(bridge.open_directory).toHaveBeenCalledWith("/wiki/exports");
   });
 
+  it("still writes every format of the note when the dialog closes during the export", async () => {
+    let release = () => {};
+    const docs_export = vi.fn(
+      () => new Promise((resolve) => (release = () => resolve([{ target: "pdf", path: "/a", error: null }]))),
+    );
+    setup({ docs_export });
+    await openDialog();
+    await userEvent.click(await screen.findByRole("button", { name: "HTML", pressed: false }));
+    await userEvent.click(screen.getByRole("button", { name: "Export 2 files" }));
+    await waitFor(() => expect(docs_export).toHaveBeenCalledTimes(1));
+    await userEvent.keyboard("{Escape}");
+    release();
+    await waitFor(() => expect(docs_export).toHaveBeenCalledTimes(2));
+  });
+
   it("exports the note's fields next to the documents", async () => {
     const bridge = setup();
     await openDialog();
@@ -150,10 +165,78 @@ describe("ExportButton", () => {
     expect(bridge.docs_export).not.toHaveBeenCalled();
   });
 
+  it("announces the count of one or two files of one note without showing it", async () => {
+    setup();
+    await openDialog();
+    const summary = screen.getByRole("status");
+    await userEvent.click(await screen.findByRole("button", { name: "Export 1 file" }));
+    await waitFor(() => expect(summary.textContent).toBe("1 file saved"));
+    expect(summary.className).toContain("sr-only");
+  });
+
+  it("shows the count of three files of one note that failed as a whole", async () => {
+    setup({ docs_export: vi.fn(async () => Promise.reject("boom")) });
+    await openDialog();
+    await userEvent.click(await screen.findByRole("button", { name: "HTML" }));
+    await userEvent.click(screen.getByRole("button", { name: "Word (DOCX)" }));
+    await userEvent.click(screen.getByRole("button", { name: "Export 3 files" }));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("0 files saved, 3 not saved"));
+    expect(screen.getByRole("status").className).not.toContain("sr-only");
+    expect(screen.getByText("boom")).toBeTruthy();
+  });
+
   it("disables export when no format is selected", async () => {
     setup();
     await openDialog();
     await userEvent.click(await screen.findByRole("button", { name: "PDF", pressed: true }));
     expect((screen.getByRole("button", { name: "Export" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("ExportButton with a drawing", () => {
+  it("sends its picture to every format but LaTeX, which gets its name", async () => {
+    const bridge = setup({
+      docs_formats: vi.fn(async () => ["pdf", "docx", "latex"].map((id) => ({ id, extension: id }))),
+    });
+    const fields: Record<string, Record<string, string>> = {
+      Note: { type: "application/vnd.excalidraw+json", text: '{"elements":[{"id":"a","type":"rectangle"}]}' },
+      "$:/plugins/tiddly-excalidraw/editor.js": {},
+    };
+    const renderPng = vi.fn(async () => new Blob(["png"], { type: "image/png" }));
+    const classes: Record<string, unknown> = {};
+    class Widget {
+      parentDomNode!: Element;
+      domNodes: Node[] = [];
+      document = document;
+      computeAttributes() {}
+      getVariable = () => "Note";
+      getAttribute = (_name: string, fallback: string) => fallback;
+    }
+    (globalThis as Host).$tw = {
+      wiki: {
+        getTiddler: (title: string) => (fields[title] ? { fields: fields[title] } : undefined),
+        renderText: () => {
+          const parent = document.createElement("div");
+          const Picture = classes.excalidraw as new () => { render(parent: Element, next: null): void };
+          new Picture().render(parent, null);
+          return parent.innerHTML;
+        },
+      },
+      modules: { execute: () => ({ renderPng }) },
+      rootWidget: { constructor: Widget, widgetClasses: classes },
+    };
+    await openDialog();
+    for (const label of [/PDF/, /Word/, /LaTeX/]) {
+      const format = await screen.findByRole("button", { name: label });
+      if (format.getAttribute("aria-pressed") !== "true") await userEvent.click(format);
+    }
+    await userEvent.click(screen.getByRole("button", { name: /Export 3 files/ }));
+    await waitFor(() => expect(bridge.docs_export).toHaveBeenCalledTimes(3));
+    for (const [request, [target]] of bridge.docs_export.mock.calls) {
+      const [{ source }] = (request as { sections: { source: string }[] }).sections;
+      expect(source).toContain(target === "latex" ? "<span>Drawing: Note</span>" : 'src="data:image/png;base64,');
+    }
+    expect(renderPng).toHaveBeenCalledTimes(1);
+    expect(classes).toEqual({});
   });
 });
