@@ -9,7 +9,7 @@ title: $:/core/ui/PageTemplate
 <$navigator story="$:/StoryList" history="$:/HistoryList" openLinkFromInsideRiver={{$:/config/Navigation/openLinkFromInsideRiver}} openLinkFromOutsideRiver={{$:/config/Navigation/openLinkFromOutsideRiver}}>
 <$list filter="[[$:/state/tiddly-shell/note-window]!is[tiddler]]" variable="wholePage">
 <$tiddly-header/>
-<$tiddly-cmdk/>
+<%if [[$:/plugins/tiddly-cmdk/cmdk.js]is[shadow]] %><$tiddly-cmdk/><%endif%>
 </$list>
 <div class="relative flex min-h-0 flex-1 overflow-hidden">
 <$list filter="[[$:/state/tiddly-shell/note-window]!is[tiddler]]" variable="wholePage"><$tiddly-sidebar/></$list>
