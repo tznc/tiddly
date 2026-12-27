@@ -170,7 +170,11 @@ const scanFences = (text: string): Fence[] => {
       start: lines[i].start,
       end: lines[k].end,
       // Tabs and quote markers stay, list markers turn into spaces, so that results get the indent of their block.
-      prefix: line.slice(0, j).replace(/[^\s>]/g, " "),
+      // Markdown drops one space after a quote marker, so a bare one gets a space of its own.
+      prefix: line
+        .slice(0, j)
+        .replace(/[^\s>]/g, " ")
+        .replace(/>$/, "> "),
       container: stack.map((c) => c.id).join(),
     });
     i = k;
