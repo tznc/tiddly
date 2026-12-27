@@ -1,6 +1,15 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactElement,
+  type RefObject,
+} from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { Command } from "cmdk";
+import { Command, useCommandState } from "cmdk";
 import { Search } from "lucide-react";
 import { buildSearchEntries, matchRank, recentTitles } from "./search-entries";
 import { notePreview } from "../lib/snippet";
@@ -58,6 +67,23 @@ const noteValue = (title: string): string => `note:${title}`.trim();
 // A recent note's row has its own value, so cmdk announces the new row when the note moves to "Notes".
 const recentValue = (title: string): string => `recent:${title}`.trim();
 const rowKey = (value: string): string => value.replace(/^recent:/, "note:");
+
+type SearchInputProps = ComponentProps<typeof Command.Input> & { listRef: RefObject<HTMLDivElement | null> };
+
+/** cmdk's input keeps announcing the old row when the palette moves the highlight and that row stays listed. */
+function SearchInput({ listRef, ...props }: SearchInputProps): ReactElement {
+  const value = useCommandState((state) => state.value);
+  const [rowId, setRowId] = useState<string>();
+  useEffect(() => {
+    const rows = [...(listRef.current?.querySelectorAll("[cmdk-item]") ?? [])];
+    setRowId(rows.find((row) => row.getAttribute("data-value") === value)?.id);
+  });
+  return (
+    <Command.Input {...props} asChild>
+      <input aria-activedescendant={rowId} />
+    </Command.Input>
+  );
+}
 
 function Palette({ navigate }: PaletteProps): ReactElement {
   const [open, setOpen] = useState(false);
@@ -202,7 +228,11 @@ function Palette({ navigate }: PaletteProps): ReactElement {
       lexicalResults.some((note) => !listedTitles.has(note.title)));
   const matches = (label: string) => label.toLowerCase().includes(lowered);
   const commands = listPaletteCommands($tw as unknown as Record<string, unknown>).filter(
-    (command) => !command.disabled && !command.hidden?.(target) && matchesCommand(command, lowered),
+    (command) =>
+      !command.disabled &&
+      (lowered || !command.searchOnly) &&
+      !command.hidden?.(target) &&
+      matchesCommand(command, lowered),
   );
   const actions = [
     ...noteTypes.map((type) => ({ id: `new:${type.id}`, label: type.command, run: () => create(type) })),
@@ -224,11 +254,14 @@ function Palette({ navigate }: PaletteProps): ReactElement {
   // A note whose title matches comes before "New…", so Enter opens it.
   const notesFirst = lowered !== "" && visibleNotes.some(inTitle);
   const isBelow = (command: PaletteCommand) => notesFirst && yieldsToNotes(command, lowered);
-  const listed = commands.filter((command) => target || command.scope === "app");
-  // This note's commands, then the app's, as the two groups show them.
+  const listed = commands.filter((command) => target || command.scope);
+  // A page whose whole name is typed comes before everything else.
+  const isTypedPage = (command: PaletteCommand) => command.scope === "goto" && command.label.toLowerCase() === lowered;
+  const typedPages = listed.filter(isTypedPage);
+  // This note's commands, the app's, then the pages, as the groups show them.
   const inGroups = (below: boolean) => {
-    const part = listed.filter((command) => isBelow(command) === below);
-    return [part.filter((command) => command.scope !== "app"), part.filter((command) => command.scope === "app")];
+    const part = listed.filter((command) => !isTypedPage(command) && isBelow(command) === below);
+    return [undefined, "app", "goto"].map((scope) => part.filter((command) => command.scope === scope));
   };
   const idsIn = (below: boolean) =>
     inGroups(below)
@@ -250,6 +283,7 @@ function Palette({ navigate }: PaletteProps): ReactElement {
         ? [offerValue]
         : lowered
           ? [
+              ...typedPages.map((command) => command.id),
               ...idsIn(false),
               ...(notesFirst ? [...noteValues, ...idsIn(true), ...actionValues] : [...actionValues, ...noteValues]),
             ]
@@ -308,8 +342,27 @@ function Palette({ navigate }: PaletteProps): ReactElement {
     </Command.Group>
   );
 
+  const runGroup = (heading: string, commands: PaletteCommand[]) =>
+    commands.length > 0 && (
+      <Command.Group key={heading} heading={heading} className={groupCls}>
+        {commands.map((command) => (
+          <Command.Item
+            key={command.id}
+            className={itemCls}
+            value={command.id}
+            onSelect={() => {
+              command.run(target);
+              closeAndReset();
+            }}
+          >
+            <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">{command.label}</span>
+          </Command.Item>
+        ))}
+      </Command.Group>
+    );
+
   const commandGroups = (below: boolean) => {
-    const [tiddlerCommands, appCommands] = inGroups(below);
+    const [tiddlerCommands, appCommands, pageCommands] = inGroups(below);
     return [
       tiddlerCommands.length > 0 && (
         <Command.Group key="note" heading={`This note: ${target}`} className={groupCls}>
@@ -333,26 +386,11 @@ function Palette({ navigate }: PaletteProps): ReactElement {
           ))}
         </Command.Group>
       ),
-      appCommands.length > 0 && (
-        <Command.Group key="view" heading="View" className={groupCls}>
-          {appCommands.map((command) => (
-            <Command.Item
-              key={command.id}
-              className={itemCls}
-              value={command.id}
-              onSelect={() => {
-                command.run(target);
-                closeAndReset();
-              }}
-            >
-              <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">{command.label}</span>
-            </Command.Item>
-          ))}
-        </Command.Group>
-      ),
+      runGroup("View", appCommands),
+      runGroup("Go to", pageCommands),
     ];
   };
-  const [noteCommands, viewCommands] = commandGroups(false);
+  const [noteCommands, viewCommands, pagesGroup] = commandGroups(false);
 
   /** One line: title, then a card's tree and the note's words (or the excerpt that matched), then its tags. */
   const noteRow = (title: string, excerpt?: string, value = noteValue(title)) => {
@@ -436,7 +474,8 @@ function Palette({ navigate }: PaletteProps): ReactElement {
         >
           <div className="flex items-center gap-[9px] px-3.5 h-[46px] border-b border-border shrink-0 max-md:pr-1 pointer-coarse:pr-1">
             <Search className="text-muted-foreground" />
-            <Command.Input
+            <SearchInput
+              listRef={listRef}
               className="min-w-0 flex-1 bg-transparent border-0 outline-none text-[13.5px] text-foreground placeholder:text-muted-foreground p-0 font-[inherit]"
               value={query}
               onValueChange={setQuery}
@@ -481,8 +520,10 @@ function Palette({ navigate }: PaletteProps): ReactElement {
                     {visibleRecent.map((title) => noteRow(title, undefined, recentValue(title)))}
                   </Command.Group>
                 )}
+                {runGroup("Go to", typedPages)}
                 {noteCommands}
                 {lowered && viewCommands}
+                {pagesGroup}
                 {!notesFirst && actionsGroup}
                 {!lowered && viewCommands}
                 {visibleNotes.length > 0 && (

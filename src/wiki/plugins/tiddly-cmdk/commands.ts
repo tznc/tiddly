@@ -3,6 +3,7 @@
  * commands on the shared `$tw` object (each bundle has its own copy of this
  * module, so state cannot live here). Commands act on the current tiddler, or on
  * the app with `scope: "app"`; app commands are offered with no tiddler open too.
+ * `scope: "goto"` commands open a page of the app.
  */
 export type PaletteOption = { label: string; value: string };
 
@@ -11,7 +12,9 @@ export type PaletteCommand = {
   label: string;
   /** Other words that find the command, besides its label. */
   keywords?: string;
-  scope?: "app";
+  scope?: "app" | "goto";
+  /** Listed only once the user types, so the unfiltered menu stays short. */
+  searchOnly?: boolean;
   /** Leaves the command out of the palette. */
   disabled?: boolean;
   /** Leaves the command out while this note is the current one. */
@@ -42,4 +45,4 @@ export const matchesCommand = ({ label, keywords = "" }: PaletteCommand, typed: 
  * typed, so that Enter opens the note: it opens a page, or only its keywords match.
  */
 export const yieldsToNotes = ({ label, scope }: PaletteCommand, typed: string): boolean =>
-  scope === "app" || !label.toLowerCase().includes(typed);
+  scope !== undefined || !label.toLowerCase().includes(typed);

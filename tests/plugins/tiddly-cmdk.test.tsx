@@ -40,7 +40,8 @@ describe("cmdk integration", () => {
       iframeQueries.queryAllByRole("option").map((row: HTMLElement) => row.querySelector(".lbl")?.textContent);
     const highlightedAndAnnounced = () => {
       const row = iframeQueries.queryByRole("option", { selected: true });
-      expect(input.getAttribute("aria-activedescendant") ?? row?.id).toBe(row?.id);
+      const shownInput = iframeQueries.getByRole("combobox");
+      expect(shownInput.getAttribute("aria-activedescendant")).toBe(row?.id);
       return row?.querySelector(".lbl")?.textContent;
     };
     const opened = (title: string) =>
@@ -65,10 +66,10 @@ describe("cmdk integration", () => {
     await user.clear(input);
 
     await user.type(input, "zettel");
-    await waitFor(() => expect(rows()).toEqual(["Zettel one", "Spring jobs", "New zettel"]));
+    await waitFor(() => expect(rows()).toEqual(["Zettel one", "Spring jobs", "Zettelkasten", "New zettel"]));
     await waitFor(() => expect(highlightedAndAnnounced()).toBe("Zettel one"));
     await answer("zettel", ["Spring jobs", "Zettel one"]);
-    expect(rows()).toEqual(["Zettel one", "Spring jobs", "New zettel"]);
+    expect(rows()).toEqual(["Zettel one", "Spring jobs", "Zettelkasten", "New zettel"]);
     await user.keyboard("{Enter}");
     await opened("Zettel one");
   });
@@ -81,7 +82,7 @@ describe("cmdk integration", () => {
     await user.clear(input);
     list.scrollTop = 300;
     await user.type(input, "zettel");
-    await waitFor(() => expect(rows()).toEqual(["Zettel one", "New zettel"]));
+    await waitFor(() => expect(rows()).toEqual(["Zettel one", "Zettelkasten", "New zettel"]));
     await waitFor(() => expect(list.scrollTop).toBe(0));
   });
 
@@ -277,6 +278,17 @@ describe("cmdk integration", () => {
     await waitFor(() => expect(highlightedAndAnnounced()).toBe("Todo"));
     await user.keyboard("{Enter}");
     await opened("Todo");
+  });
+
+  it("a page whose whole name is typed comes before the notes; part of its name keeps the notes first", async () => {
+    const { input, rows, highlightedAndAnnounced, user } = await openPaletteWithStubbedSearch({ "Trash talk": "x" });
+    await user.type(input, "tras");
+    await waitFor(() => expect(rows()).toEqual(["Trash talk", "Trash"]));
+    await user.type(input, "H");
+    await waitFor(() => expect(rows()).toEqual(["Trash", "Trash talk"]));
+    await user.clear(input);
+    await user.type(input, "TRASH");
+    await waitFor(() => expect(highlightedAndAnnounced()).toBe("Trash"));
   });
 
   it("calls the open note a note", async () => {
