@@ -249,7 +249,7 @@ pub(crate) fn write_md_file(path: &Path, fields: &TwFields, head: &mut String) -
 }
 
 /// Writes `text` with the line endings the file has now.
-pub(super) fn write_like(path: &Path, mut text: String) -> AppResult<()> {
+fn write_like(path: &Path, mut text: String) -> AppResult<()> {
     if fs::read_to_string(path).is_ok_and(|disk| disk.contains("\r\n")) {
         text = text.replace("\r\n", "\n").replace('\n', "\r\n");
     }

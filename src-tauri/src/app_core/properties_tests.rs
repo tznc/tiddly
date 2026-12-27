@@ -1,12 +1,10 @@
-//! A save rewrites only the changed front matter (Obsidian) or page properties (Logseq).
+//! A save rewrites only the changed front matter of an Obsidian note.
 
 use std::{fs, path::PathBuf};
 
 use super::{TwFields, WikiStore};
 
 const RICH: &str = "---\n# reading list\ntitle: Dune (1965)\nzeta: 1\nrating: 4.50\ndone: false\nempty:\naliases:\n- Arrakis\nauthors: [Frank Herbert]\nmeta:\n  isbn: \"0441\"\n\ntags: [book, sci fi]\ncreated: 2020-01-02\ntype: novel\n---\nBody.";
-const PAGE: &str =
-    "zeta:: 1\ntitle:: Dune (1965)\nempty::\ntags:: book, sci fi\nalias:: Arrakis\n- Body.";
 
 /// A wiki with one note, its file and the fields the app loads from it.
 fn open(marker: &str, file: &str, contents: &str) -> (tempfile::TempDir, WikiStore, PathBuf) {
@@ -34,10 +32,6 @@ fn vault(contents: &str, edit: impl Fn(&mut TwFields)) -> String {
     save(".obsidian", "Note.md", contents, edit)
 }
 
-fn graph(contents: &str, edit: impl Fn(&mut TwFields)) -> String {
-    save("logseq", "pages/Note.md", contents, edit)
-}
-
 fn set(key: &'static str, value: &'static str) -> impl Fn(&mut TwFields) {
     move |fields| drop(fields.insert(key.to_string(), value.to_string()))
 }
@@ -51,9 +45,6 @@ fn a_save_without_property_changes_keeps_the_file_as_it_was() {
     let windows = RICH.replace('\n', "\r\n") + "\r\nmore\r\n";
     for contents in [RICH, &windows, "---\n{a: 1, b: [x]}\n---\nBody."] {
         assert_eq!(vault(contents, |_| {}), contents);
-    }
-    for contents in [PAGE, "b:: 2\na:: 1\n  \n- Body.", "a:: 1\r\n\r\n- one\r\n"] {
-        assert_eq!(graph(contents, |_| {}), contents);
     }
 }
 
@@ -70,10 +61,6 @@ fn only_the_changed_property_is_rewritten() {
         assert_eq!(vault(RICH, set(key, value)), RICH.replace(old, new));
     }
     assert_eq!(vault(RICH, remove("zeta")), RICH.replace("zeta: 1\n", ""));
-    let changed = PAGE.replace("zeta:: 1", "zeta:: 2");
-    assert_eq!(graph(PAGE, set("zeta", "2")), changed);
-    let added = PAGE.replace("Arrakis\n", "Arrakis\nstatus:: new\n");
-    assert_eq!(graph(PAGE, set("status", "new")), added);
 }
 
 #[test]
@@ -99,6 +86,7 @@ fn a_block_that_is_not_properties_survives_every_save() {
     for contents in [
         "---\nJust prose.\n---\nBody.",
         "---\na: 1\na: 2\n---\nBody.",
+        "---\na: [unclosed\n---\nBody.",
         "---\na:\n\t- b\n---\nBody.",
     ] {
         assert_eq!(vault(contents, |_| {}), contents);
@@ -139,21 +127,13 @@ fn rebuilt_front_matter_reads_back() {
 #[test]
 fn a_body_stays_a_body() {
     assert_eq!(vault("---\na: 1\n---\nBody.", remove("a")), "Body.");
-    for text in ["Note:: x", "\nIndented."] {
-        let saved = graph("a:: 1\n- Body.", set("text", text));
-        assert_eq!(saved, format!("a:: 1\n\n{text}"));
-    }
 }
 
 #[test]
 fn a_block_typed_into_the_body_stays_body() {
-    for (marker, file, typed) in [
-        (".obsidian", "Note.md", "---\n## Monday\n---\nplan"),
-        (".obsidian", "Note.md", "---\ntype: book\n---\ntext"),
-        ("logseq", "pages/Note.md", "type:: [[Book]]\n- x"),
-    ] {
+    for typed in ["---\n## Monday\n---\nplan", "---\ntype: book\n---\ntext"] {
         for reload in [false, true] {
-            let (_dir, mut store, path) = open(marker, file, "Old.");
+            let (_dir, mut store, path) = open(".obsidian", "Note.md", "Old.");
             let edited = typed.replace('o', "0");
             for text in [typed, typed, &edited, "plan"] {
                 let mut fields = store.get_tiddler("Note").unwrap();

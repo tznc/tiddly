@@ -177,7 +177,7 @@ pub(crate) struct WikiStore {
     format: WikiFormat,
     /// Native `.org` files as last read or written, to notice edits made in Emacs.
     org_stamps: BTreeMap<PathBuf, org::FileStamp>,
-    /// The front matter or property lines last split off, or written to, each note and page.
+    /// The front matter last split off, or written to, each note of a vault.
     heads: HashMap<PathBuf, String>,
     /// What the window last sent for each `.org` note that was saved differently.
     org_sent: BTreeMap<PathBuf, (TwFields, bool)>,
@@ -1250,9 +1250,7 @@ impl WikiStore {
             {
                 continue;
             }
-            let Ok(mut fields) =
-                cached.map_or_else(|| logseq::read_page_file(&path, &mut self.heads), Ok)
-            else {
+            let Ok(mut fields) = cached.map_or_else(|| logseq::read_page_file(&path), Ok) else {
                 continue;
             };
             let title = logseq::title_from_page_path(&pages_dir, &path, &titles);
@@ -1276,9 +1274,7 @@ impl WikiStore {
             {
                 continue;
             }
-            let Ok(mut fields) =
-                cached.map_or_else(|| logseq::read_page_file(&path, &mut self.heads), Ok)
-            else {
+            let Ok(mut fields) = cached.map_or_else(|| logseq::read_page_file(&path), Ok) else {
                 continue;
             };
             let stem = path
@@ -1541,7 +1537,9 @@ impl WikiStore {
         self.stamp(&path);
         // The window goes on showing what it sent, so a reload must not split this file anew.
         let written = self.file_stamps.get(path.as_os_str()).copied();
-        if let Some(stamp) = written.filter(|_| kept_as_sent && self.format != WikiFormat::Native) {
+        if let Some(stamp) =
+            written.filter(|_| kept_as_sent && self.format == WikiFormat::ObsidianVault)
+        {
             self.disk_stamps.insert(path.as_os_str().to_owned(), stamp);
         }
         let stored = StoredTiddler {
@@ -1839,7 +1837,7 @@ impl WikiStore {
                 {
                     logseq::write_attachment_file(path, fields)
                 } else {
-                    logseq::write_page_file(path, fields, self.head_of(title, path))
+                    logseq::write_page_file(path, fields)
                 }
             }
         }

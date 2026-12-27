@@ -325,4 +325,5 @@ fn titles_a_file_name_cannot_hold_survive_a_reopen() {
     reopened.put_tiddler("Kyoto", fields).unwrap();
     let kyoto = fs::read_to_string(vault_root.join("Kyoto.md")).unwrap();
     assert!(kyoto.contains("Trip: Japan"), "{kyoto}");
+    assert_eq!(titles(&open("third")), titles(&reopened));
 }
