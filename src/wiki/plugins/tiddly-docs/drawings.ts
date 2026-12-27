@@ -7,6 +7,7 @@ import type * as EditorLib from "../tiddly-excalidraw/editor-lib";
 import { readScene } from "../tiddly-excalidraw/excalidraw-core";
 import type { TwWidgetClass } from "../lib/tw-widget";
 import { buildDocRequest, type DocWiki } from "./assemble";
+import { withGuardedWidgets } from "./widget-guard";
 
 declare const $tw: {
   wiki: DocWiki;
@@ -84,7 +85,7 @@ const withPictureWidget = <T>(picture: (sceneText: string) => Picture | undefine
   const live = classes.excalidraw;
   classes.excalidraw = PictureWidget;
   try {
-    return build();
+    return withGuardedWidgets(root, build);
   } finally {
     if (live) classes.excalidraw = live;
     else delete classes.excalidraw;
