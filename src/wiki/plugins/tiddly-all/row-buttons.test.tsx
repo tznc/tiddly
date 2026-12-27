@@ -5,10 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AllListPage } from "./all-view";
 
 describe("All page row", () => {
+  const apple = { fields: { title: "Apple" } };
+
   beforeEach(() => {
     vi.stubGlobal("$tw", {
       wiki: {
-        getTiddler: (title: string) => (title === "Apple" ? { fields: { title } } : undefined),
+        getTiddler: (title: string) => (title === "Apple" ? apple : undefined),
         filterTiddlers: (filter: string) => (filter.startsWith("[all[tiddlers]!is") ? ["Apple"] : []),
       },
     });
