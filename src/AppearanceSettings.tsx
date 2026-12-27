@@ -94,6 +94,9 @@ const textOf = (title: string) =>
     () => "",
   );
 
+/** Saves run one at a time, so that the end of an earlier choice cannot undo a later one. */
+let lastSave = Promise.resolve();
+
 interface AppearanceSettingsProps {
   /** Called after a theme tiddler is saved, so the wiki can sync it. */
   onWikiChanged: () => void;
@@ -133,16 +136,18 @@ const AppearanceSettings = ({ onWikiChanged }: AppearanceSettingsProps) => {
     };
   }, []);
 
-  const save = async (next: Selection, titles: [string, string][]) => {
+  const save = (next: Selection, titles: [string, string][]) => {
     setSelection(next);
     setError(null);
     applyUiTheme(tiddlySlug({ theme: next.theme, style: next.style, legacy: "" }));
-    try {
-      for (const [title, text] of titles) await twPutTiddler(title, { title, text });
-      onWikiChanged();
-    } catch (err) {
-      setError(String(err));
-    }
+    lastSave = lastSave.then(async () => {
+      try {
+        for (const [title, text] of titles) await twPutTiddler(title, { title, text });
+        onWikiChanged();
+      } catch (err) {
+        setError(String(err));
+      }
+    });
   };
 
   const active = themes.find((theme) => theme.title === selection?.theme);
@@ -157,10 +162,10 @@ const AppearanceSettings = ({ onWikiChanged }: AppearanceSettingsProps) => {
     if (!look || !selection) return;
     const { theme, style } = look;
     if (theme === selection.theme) {
-      void save({ ...selection, style }, [[STYLE_CONFIG_TITLE, style]]);
+      save({ ...selection, style }, [[STYLE_CONFIG_TITLE, style]]);
       return;
     }
-    void save({ theme, style, layout: "" }, [
+    save({ theme, style, layout: "" }, [
       [THEME_TIDDLER_TITLE, theme],
       [STYLE_CONFIG_TITLE, style],
       [LAYOUT_TITLE, ""],
@@ -169,7 +174,7 @@ const AppearanceSettings = ({ onWikiChanged }: AppearanceSettingsProps) => {
 
   const chooseLayout = (value: string) => {
     const layout = value === STANDARD_LAYOUT ? "" : value;
-    if (selection) void save({ ...selection, layout }, [[LAYOUT_TITLE, layout]]);
+    if (selection) save({ ...selection, layout }, [[LAYOUT_TITLE, layout]]);
   };
 
   return (

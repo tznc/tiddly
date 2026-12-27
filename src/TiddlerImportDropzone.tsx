@@ -5,17 +5,18 @@ import { toast } from "sonner";
 import { importCanvasFile, isCanvasPath } from "./canvas-import";
 import { importFiles } from "./file-import";
 import ImportDialog from "./ImportDialog";
-import { importTiddlerFiles, readPluginAssetFile } from "./lib/api";
+import { importTiddlerFiles, readPluginAssetFile, uiZoom } from "./lib/api";
 import { useFileDrop } from "./useFileDrop";
 import { basenameForDisplay, filterImportableTiddlerPaths, importedPluginTitles } from "./wiki-import";
+import { cssPoint, type Point } from "./workshop-at";
 
 interface TiddlerImportDropzoneProps {
   /** Called after at least one dropped tiddler was saved to disk. */
   onImported?: () => void;
   /** Called with imported plugin packs: they load only after the user reviews them. */
   onReviewPlugins?: () => void;
-  /** The plugin workshop's window while a plugin is open there: dropped files then go to that plugin. */
-  getWorkshop?: () => Window | null;
+  /** The plugin workshop's window when the point is on a plugin open there: dropped files then go to that plugin. */
+  getWorkshop?: (point: Point) => Window | null;
   /** The wiki frame's document: on the web, files can be dropped there too. */
   wikiDocument?: Document | null;
 }
@@ -85,7 +86,7 @@ async function runImport(dropped: Dropped[], onImported: () => void, onReviewPlu
 }
 
 /**
- * Full-window overlay that imports `.tid` / `.md` / `.json` / `.ics` / `.apkg` / `.canvas` / `.pdf` files dropped onto the app —
+ * Full-window overlay that imports `.tid` / `.md` / `.org` / `.json` / `.ics` / `.apkg` / `.canvas` / `.pdf` files dropped onto the app —
  * including a tiddler dragged in from a TiddlyWiki open in a real browser tab, which
  * browsers hand off to the OS as a real file drop. Dropped content isn't trusted: a `.tid`
  * can carry wikitext macros, embedded HTML/scripts, or (via a JSON plugin-shaped export) a
@@ -118,11 +119,23 @@ function TiddlerImportDropzone({ onImported, onReviewPlugins, getWorkshop, wikiD
       return;
     }
 
+    let zoom = 100;
+    const readZoom = () =>
+      void uiZoom().then(
+        (percent) => {
+          zoom = percent ?? 100;
+        },
+        () => {},
+      );
+    readZoom();
+
     webview
       .onDragDropEvent((event) => {
         const { payload } = event;
+        const workshopUnder = ({ position }: { position: Point }) => getWorkshopRef.current?.(cssPoint(position, zoom));
         if (payload.type === "enter" || payload.type === "over") {
-          setDragging(getWorkshopRef.current?.() ? "plugin" : "import");
+          if (payload.type === "enter") readZoom();
+          setDragging(workshopUnder(payload) ? "plugin" : "import");
           return;
         }
         if (payload.type === "leave") {
@@ -131,7 +144,7 @@ function TiddlerImportDropzone({ onImported, onReviewPlugins, getWorkshop, wikiD
         }
         // payload.type === "drop"
         setDragging(null);
-        const workshop = getWorkshopRef.current?.();
+        const workshop = workshopUnder(payload);
         if (workshop) {
           void addToWorkshop(workshop, payload.paths);
           return;
@@ -139,7 +152,7 @@ function TiddlerImportDropzone({ onImported, onReviewPlugins, getWorkshop, wikiD
         const paths = filterImportableTiddlerPaths(payload.paths);
         if (paths.length === 0) {
           toast.error("Nothing to import", {
-            description: "Drop a .tid, .md, .json, .ics, .apkg, Obsidian .canvas or .pdf file.",
+            description: "Drop a .tid, .md, .org, .json, .ics, .apkg, Obsidian .canvas or .pdf file.",
           });
           return;
         }
@@ -178,7 +191,7 @@ function TiddlerImportDropzone({ onImported, onReviewPlugins, getWorkshop, wikiD
                 ? "Images, MP3, CSS, JSON, CSV or text files up to 2 MB"
                 : isDraggingFile
                   ? ".tid or .json files"
-                  : ".tid, .md, .json, .ics, Anki .apkg, Obsidian .canvas or .pdf files"}
+                  : ".tid, .md, .org, .json, .ics, Anki .apkg, Obsidian .canvas or .pdf files"}
             </p>
           </div>
         </div>
