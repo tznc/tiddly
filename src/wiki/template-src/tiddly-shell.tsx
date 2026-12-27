@@ -264,12 +264,15 @@ function errorMessage(error: unknown): string {
   return String(error);
 }
 
-function reloadPage(): void {
-  try {
-    window.location.reload();
-  } catch {
-    // Ignore environments (like JSDOM) where navigation APIs are incomplete.
-  }
+/**
+ * Loads the wiki anew, after a change of the folder under it. The syncer stays off and the promise
+ * never settles, so that no note of this page goes into the new folder if the reload does not happen.
+ */
+function reloadPage(): Promise<never> {
+  const { syncadaptor } = $tw.syncer as { syncadaptor: { hasStatus: boolean } };
+  syncadaptor.hasStatus = false;
+  ($tw as unknown as { reloadWiki: () => void }).reloadWiki();
+  return new Promise(() => {});
 }
 
 let leaveWiki: LeaveWiki = (change) => change();
@@ -867,7 +870,7 @@ function Header({
                   void leaveWiki(() => add(createName.trim(), createPath.trim()))
                     .then(() => {
                       setCreateOpen(false);
-                      reloadPage();
+                      void reloadPage();
                     })
                     .catch((error) => {
                       if (!choseToStay(error)) setCreateError(errorMessage(error));
@@ -983,7 +986,7 @@ function Header({
                   void leaveWiki(() => configure(configureId, configureName.trim(), configurePath.trim()))
                     .then(() => {
                       setConfigureOpen(false);
-                      reloadPage();
+                      void reloadPage();
                     })
                     .catch((error) => {
                       if (!choseToStay(error)) setConfigureError(errorMessage(error));
@@ -2554,7 +2557,7 @@ class HeaderWidget extends ReactWidget {
     await leaveWiki(async () => {
       const { subwikis } = await bridge.subwiki_list();
       if (subwikis?.some((entry) => entry.id === active.id)) await bridge.subwiki_delete(active.id);
-      reloadPage();
+      await reloadPage();
     });
   };
 
