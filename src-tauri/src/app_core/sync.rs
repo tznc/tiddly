@@ -453,6 +453,7 @@ impl WikiStore {
             self.reload_from_disk()?;
             return Ok(Vec::new());
         }
+        let known = self.unreadable.clone();
         let reloaded = self.reload()?;
         let edits = reloaded
             .reread
@@ -466,7 +467,12 @@ impl WikiStore {
                     .tiddlers
                     .get(&title)
                     .map(|stored| normalized(&stored.fields));
-                is_edit(&old, &new).then_some((title, old, new))
+                // A missing title may be in an unreadable file. A first read is no edit.
+                let unsure = match self.tiddlers.get(&title) {
+                    None => !self.unreadable.is_empty(),
+                    Some(stored) => old.is_none() && known.contains_key(&stored.path),
+                };
+                (!unsure && is_edit(&old, &new)).then_some((title, old, new))
             })
             .collect();
         Ok(edits)
@@ -540,6 +546,9 @@ impl WikiStore {
             + 1;
         fields.insert("revision".into(), revision.to_string());
         let (path, replaced_path) = self.path_for_write(title, &fields);
+        for file in replaced_path.iter().chain([&path]) {
+            self.keep_unreadable(file)?;
+        }
         if self.format == WikiFormat::Native && org::is_org_path(&path) {
             let previous = self
                 .tiddlers
@@ -624,6 +633,20 @@ mod tests {
             )
             .unwrap();
         assert_eq!(store.get_tiddler("Remote Note").unwrap()["revision"], "2");
+    }
+
+    #[test]
+    fn a_remote_note_replaces_an_unreadable_file_after_copying_it() {
+        let temp = tempdir().unwrap();
+        let file = temp.path().join("wiki/tiddlers/A.tid");
+        let mut store = WikiStore::new(temp.path().join("wiki")).unwrap();
+        std::fs::write(&file, [0xff]).unwrap();
+        store.reload_from_disk().unwrap();
+        let remote = change("A", 50, put(&[("text", "REMOTE")]));
+        store.apply_remote_change(&conn(), &remote).unwrap();
+        assert!(std::fs::read_to_string(&file).unwrap().contains("REMOTE"));
+        let copy = temp.path().join("wiki/conflicts/A.tid.1.unreadable");
+        assert_eq!(std::fs::read(copy).unwrap(), [0xff]);
     }
 
     #[test]

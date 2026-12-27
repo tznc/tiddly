@@ -4,6 +4,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     ffi::OsString,
     fs,
+    io::ErrorKind,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -41,6 +42,8 @@ mod revision_tests;
 mod startup_tests;
 mod subwikis;
 mod sync;
+#[cfg(test)]
+mod unreadable_tests;
 mod vfs;
 #[allow(unused_imports)] // The web core (web.rs) keeps its wiki in memory.
 pub(crate) use vfs::{Fs as VfsFs, MemFs};
@@ -184,7 +187,7 @@ pub(crate) struct WikiStore {
     file_stamps: HashMap<OsString, DiskStamp>,
     /// Every file as of the last reload, so the next one reads only the changed ones.
     disk_stamps: HashMap<OsString, DiskStamp>,
-    /// Files the last load could not read, with why. Sync waits until there are none.
+    /// Files the last load could not read, with why. Never written without a copy; sync waits.
     unreadable: BTreeMap<PathBuf, String>,
     /// Set by such a file: the next round pulls before it pushes.
     pull_first: bool,
@@ -1036,10 +1039,13 @@ impl WikiStore {
             held: Default::default(),
         };
         store.reload()?;
-        if store.tiddlers.is_empty() {
-            store.seed_defaults()?;
-        } else {
-            store.ensure_required_system_tiddlers()?;
+        // A file that cannot be read may hold one of the defaults.
+        if store.unreadable.is_empty() {
+            if store.tiddlers.is_empty() {
+                store.seed_defaults()?;
+            } else {
+                store.ensure_required_system_tiddlers()?;
+            }
         }
         Ok(store)
     }
@@ -1052,6 +1058,7 @@ impl WikiStore {
         let mut plan = ReloadPlan::new(self);
         let mut loaded = BTreeMap::new();
         self.unreadable.clear();
+        self.hidden_files.clear();
         let result = match self.format {
             WikiFormat::Native => self.reload_native(&mut loaded, &mut plan),
             WikiFormat::ObsidianVault => self.reload_vault(&mut loaded, &mut plan),
@@ -1059,17 +1066,47 @@ impl WikiStore {
         };
         let ReloadPlan {
             mut previous,
-            stamps,
-            fresh,
+            mut stamps,
+            mut fresh,
+            title_by_path,
             ..
         } = plan;
-        let is_fresh = |stored: &StoredTiddler| fresh.contains(stored.path.as_os_str());
         if let Err(error) = result {
-            loaded.retain(|_, stored| !is_fresh(stored));
+            loaded.retain(|_, stored| !fresh.contains(stored.path.as_os_str()));
             previous.append(&mut loaded);
             self.tiddlers = previous;
             return Err(error);
         }
+        let mut file_stamps = stamps.clone();
+        // A note whose file can no longer be read keeps its title and its last read text.
+        for path in self.unreadable.keys() {
+            let key = path.as_os_str();
+            stamps.remove(key); // read it again next time
+            let Some(title) = title_by_path.get(key) else {
+                continue;
+            };
+            if let Some(stored) = previous.remove(title) {
+                fresh.remove(key); // unchanged, so not an edit
+                if let Some(stamp) = self.file_stamps.get(key) {
+                    file_stamps.insert(key.to_owned(), *stamp);
+                }
+                let Some(mut other) = loaded.insert(title.clone(), stored) else {
+                    continue;
+                };
+                // A vault or graph note that took the title gets its own one back.
+                let own = title_by_path.get(other.path.as_os_str());
+                if let Some(own) = own.filter(|own| !loaded.contains_key(*own)) {
+                    other.fields.insert("title".to_string(), own.clone());
+                    loaded.insert(own.clone(), other);
+                } else {
+                    let left = other.path.display();
+                    self.hidden_files.push(format!(
+                        "Two files are titled \"{title}\". Tiddly leaves {left} as it is."
+                    ));
+                }
+            }
+        }
+        let is_fresh = |stored: &StoredTiddler| fresh.contains(stored.path.as_os_str());
         let reread = loaded
             .iter()
             .filter(|(_, stored)| is_fresh(stored))
@@ -1077,7 +1114,7 @@ impl WikiStore {
             .chain(previous.keys())
             .cloned()
             .collect();
-        self.file_stamps = stamps.clone();
+        self.file_stamps = file_stamps;
         self.disk_stamps = stamps;
         self.tiddlers = loaded;
         Ok(Reloaded { previous, reread })
@@ -1164,7 +1201,9 @@ impl WikiStore {
             } else {
                 continue;
             };
-            let fields = self.listed(&path, read)?;
+            let Ok(fields) = self.listed(&path, read) else {
+                continue;
+            };
             let Some(title) = fields.get("title").cloned() else {
                 continue;
             };
@@ -1201,7 +1240,9 @@ impl WikiStore {
                 continue;
             }
             let read = cached.map_or_else(|| read_tid_file(self.fs.as_ref(), &path), Ok);
-            let fields = self.listed(&path, read)?;
+            let Ok(fields) = self.listed(&path, read) else {
+                continue;
+            };
             let Some(title) = fields.get("title").cloned() else {
                 continue;
             };
@@ -1298,7 +1339,9 @@ impl WikiStore {
                 continue;
             }
             let read = cached.map_or_else(|| read_tid_file(self.fs.as_ref(), &path), Ok);
-            let fields = self.listed(&path, read)?;
+            let Ok(fields) = self.listed(&path, read) else {
+                continue;
+            };
             let Some(title) = fields.get("title").cloned() else {
                 continue;
             };
@@ -1542,6 +1585,9 @@ impl WikiStore {
             Some((path, _)) => (path.clone(), None),
             None => self.path_for_write(title, &incoming_fields),
         };
+        for file in replaced_path.iter().chain([&path]) {
+            self.keep_unreadable(file)?;
+        }
         let saved_path = path
             .canonicalize()
             .map(|canonical| canonical.display().to_string())
@@ -1846,24 +1892,16 @@ impl WikiStore {
                 if obsidian::is_state_title(title) {
                     self.allocate_tid_path(title)
                 } else {
-                    let in_use: HashSet<PathBuf> = self
-                        .tiddlers
-                        .values()
-                        .map(|stored| stored.path.clone())
-                        .collect();
-                    obsidian::allocate_md_path(&self.root_dir, title, &in_use)
+                    obsidian::allocate_md_path(&self.root_dir, title, &|path| self.taken(path))
                 }
             }
             WikiFormat::LogseqGraph => {
                 if logseq::is_state_title(title) {
                     self.allocate_tid_path(title)
                 } else {
-                    let in_use: HashSet<PathBuf> = self
-                        .tiddlers
-                        .values()
-                        .map(|stored| stored.path.clone())
-                        .collect();
-                    logseq::allocate_page_path(&self.root_dir, title, &in_use)
+                    self.unreadable_journal(title).unwrap_or_else(|| {
+                        logseq::allocate_page_path(&self.root_dir, title, &|path| self.taken(path))
+                    })
                 }
             }
         }
@@ -1916,6 +1954,10 @@ impl WikiStore {
 
     pub(crate) fn delete_tiddler(&mut self, title: &str) -> AppResult<()> {
         self.check_folder()?;
+        let Some(path) = self.tiddlers.get(title).map(|stored| stored.path.clone()) else {
+            return Ok(());
+        };
+        self.keep_unreadable(&path)?;
         let Some(stored) = self.tiddlers.remove(title) else {
             return Ok(());
         };
@@ -1949,22 +1991,34 @@ impl WikiStore {
             .strip_suffix(".pdf")
             .or_else(|| sanitized.strip_suffix(".PDF"))
             .unwrap_or(&sanitized);
-        let in_use: HashSet<PathBuf> = self
-            .tiddlers
-            .values()
-            .map(|stored| stored.path.clone())
-            .collect();
         (0_u32..)
             .map(|n| match n {
                 0 => self.tiddlers_dir.join(format!("{base_name}.pdf")),
                 n => self.tiddlers_dir.join(format!("{base_name}_{n}.pdf")),
             })
-            .find(|candidate| {
-                !self.fs.exists(candidate)
-                    && !self.fs.exists(&meta_path(candidate))
-                    && !in_use.contains(candidate)
-            })
+            .find(|pdf| !self.taken(pdf) && !self.taken(&meta_path(pdf)))
             .expect("an unused path")
+    }
+
+    fn unreadable_journal(&self, title: &str) -> Option<PathBuf> {
+        let formats = logseq::read_journal_formats(&self.root_dir);
+        let journals = self.root_dir.join(logseq::JOURNALS_DIR);
+        let mut paths = self
+            .unreadable
+            .keys()
+            .filter(|path| path.starts_with(&journals));
+        let named = |path: &&PathBuf| {
+            let stem = path.file_stem().and_then(|stem| stem.to_str());
+            stem.and_then(|stem| logseq::journal_title_from_stem(stem, &formats))
+                .is_some_and(|journal| journal == title)
+        };
+        paths.find(named).cloned()
+    }
+
+    /// Whether `path` is in use. An unreadable file is free: a save copies it away first.
+    fn taken(&self, path: &Path) -> bool {
+        self.tiddlers.values().any(|stored| stored.path == path)
+            || (self.fs.exists(path) && !self.unreadable.contains_key(path))
     }
 
     /// Where to write `title`, and the file it replaces. A note whose `.md`/`.tid` format
@@ -2018,11 +2072,6 @@ impl WikiStore {
     fn allocate_path_in(&self, dir: &Path, title: &str, extension: &str) -> PathBuf {
         let base_name = sanitize_title_for_path(title);
         let mut counter = 0_u32;
-        let in_use: HashSet<PathBuf> = self
-            .tiddlers
-            .values()
-            .map(|stored| stored.path.clone())
-            .collect();
 
         loop {
             let suffix = if counter == 0 {
@@ -2031,7 +2080,7 @@ impl WikiStore {
                 format!("_{counter}")
             };
             let candidate = dir.join(format!("{base_name}{suffix}.{extension}"));
-            if !self.fs.exists(&candidate) && !in_use.contains(&candidate) {
+            if !self.taken(&candidate) {
                 return candidate;
             }
             counter += 1;
@@ -2232,7 +2281,8 @@ fn read_pdf_with_meta(fs: &dyn Fs, path: &Path) -> AppResult<TwFields> {
     let bytes = fs.read(path).map_err(|error| error.to_string())?;
     let mut fields = match fs.read_to_string(&meta_path(path)) {
         Ok(meta) => parse_tid_content(&meta),
-        Err(_) => TwFields::new(),
+        Err(error) if error.kind() == ErrorKind::NotFound => TwFields::new(),
+        Err(error) => return Err(format!("{}: {error}", meta_path(path).display())),
     };
     fields.entry("title".to_string()).or_insert_with(|| {
         path.file_name()
