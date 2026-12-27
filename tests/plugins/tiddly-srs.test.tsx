@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fireEvent, render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -112,6 +112,90 @@ describe("flashcard review", () => {
     30000,
   );
 
+  it("keeps the words of cloze deletions while Flashcards is off", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const off = encodeURIComponent('["$:/plugins/tiddly-srs"]');
+    const { iframeWin } = await wiki.open({ search: `?disabledPlugins=${off}` });
+    const tw = (iframeWin as unknown as { $tw: { wiki: { renderText(...args: string[]): string } } }).$tw;
+
+    for (const type of ["text/vnd.tiddlywiki", "text/x-markdown"]) {
+      expect(tw.wiki.renderText("text/html", type, "The {{c1::Nile}} is long")).toContain(
+        '<span class="tiddly-cloze">Nile</span> is long',
+      );
+      for (const text of ["{{c1::Paris}}", "Capital?\n\n{{c1::Paris}}\n\nDone", "{{c1::Paris}}\r\nDone"])
+        expect(tw.wiki.renderText("text/html", type, text)).toContain('<p><span class="tiddly-cloze">Paris</span>');
+    }
+  }, 30000);
+
+  it("reads links and formatting inside a cloze, so backlinks and rename see them", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeWin } = await wiki.open();
+    const tw = (
+      iframeWin as unknown as {
+        $tw: {
+          wiki: {
+            addTiddler(fields: object): void;
+            getTiddlerText(title: string): string;
+            getTiddlerBacklinks(title: string): string[];
+            relinkTiddler(from: string, to: string): void;
+            renderText(...args: string[]): string;
+          };
+        };
+      }
+    ).$tw;
+    for (const [type, wet] of [
+      ["text/vnd.tiddlywiki", "''wet''"],
+      ["text/x-markdown", "**wet**"],
+    ] as const) {
+      const cloze = `{{c1::${wet} [[the city|Paris]]::a|b}}`;
+      for (const text of [`A ${cloze} day`, `${cloze} day`, cloze]) {
+        const html = tw.wiki.renderText("text/html", type, text);
+        expect(html).toContain('<span class="tiddly-cloze" title="a|b"><strong>wet</strong> <a');
+        expect(html).toContain(">the city</a></span>");
+        expect(html).not.toContain("{{");
+      }
+    }
+    expect(tw.wiki.renderText("text/html", "text/vnd.tiddlywiki", "{{c1::a ''b}} and ''c''")).toContain(
+      "</span> and <strong>c</strong>",
+    );
+
+    tw.wiki.addTiddler({ title: "Paris", text: "" });
+    tw.wiki.addTiddler({ title: "Wiki", text: "See {{c1::[[Paris]]}}, {{c2::[[the city|Paris]]}}." });
+    tw.wiki.addTiddler({ title: "Md", type: "text/x-markdown", text: "{{c1::[[Paris]]}} {{c2::[city](#Paris)}}" });
+    expect(tw.wiki.getTiddlerBacklinks("Paris").sort()).toEqual(["Md", "Wiki"]);
+    tw.wiki.relinkTiddler("Paris", "Lyon");
+    expect(tw.wiki.getTiddlerText("Wiki")).toBe("See {{c1::[[Lyon]]}}, {{c2::[[the city|Lyon]]}}.");
+    expect(tw.wiki.getTiddlerText("Md")).toBe("{{c1::[[Lyon]]}} {{c2::[city](<#Lyon>)}}");
+
+    let from = "Lyon";
+    tw.wiki.addTiddler({
+      title: "Wiki",
+      text: "[[Lyon]] and {{c1::[[Lyon]]::a city}}",
+    });
+    tw.wiki.addTiddler({
+      title: "Md",
+      type: "text/x-markdown",
+      text: "[[Lyon]] {{c1::[[Lyon]]}} {{c2::[city](#Lyon)}}",
+    });
+    for (const to of ["std::vector", "a}}b", "Nice"]) {
+      tw.wiki.addTiddler({ title: from, text: "" });
+      tw.wiki.relinkTiddler(from, to);
+      expect(tw.wiki.getTiddlerText("Wiki")).toBe(`[[${to}]] and {{c1::[[${to}]]::a city}}`);
+      expect(tw.wiki.getTiddlerText("Md")).toBe(`[[${to}]] {{c1::[[${to}]]}} {{c2::[city](<#${to}>)}}`);
+      expect(tw.wiki.getTiddlerBacklinks(to).sort()).toEqual(["Md", "Wiki"]);
+      for (const title of ["Wiki", "Md"]) {
+        const type = title === "Md" ? "text/x-markdown" : "text/vnd.tiddlywiki";
+        const html = tw.wiki.renderText("text/html", type, tw.wiki.getTiddlerText(title));
+        expect(html.match(/<span class="tiddly-cloze"[^>]*><a [^>]*>[^<]*<\/a><\/span>/g)).toHaveLength(
+          title === "Md" ? 2 : 1,
+        );
+      }
+      from = to;
+    }
+  }, 30000);
+
   it.each(["text/vnd.tiddlywiki", "text/x-markdown"])(
     "renders and asks cloze deletions in a %s note",
     async (type) => {
@@ -147,11 +231,7 @@ describe("flashcard review", () => {
         expect(iframeBody.querySelector(".tiddly-srs-answer .tiddly-cloze-answer")?.textContent).toBe("Mitochondria"),
       );
       await user.keyboard("3");
-      await waitFor(() =>
-        expect(iframeBody.querySelector(".tiddly-srs-question")?.textContent?.trim()).toBe(
-          "Mitochondria make [a molecule].",
-        ),
-      );
+      await waitFor(() => expect(iframeBody.querySelector(".tiddly-srs-done")).not.toBeNull());
 
       await waitFor(async () => {
         expect(String((await twGetTiddler("Cell"))?.text ?? "")).toMatch(/<!--srs:[0-9a-z]+-->$/);
@@ -177,14 +257,14 @@ describe("flashcard review", () => {
     });
     await user.click(within(tile).getByRole("button", { name: "Start review" }));
 
-    await iframeQueries.findByRole("button", { name: /All cards/ });
+    await iframeQueries.findByRole("button", { name: /All notes/ });
     await user.click(await iframeQueries.findByRole("button", { name: "New deck" }));
     await user.type(await iframeQueries.findByLabelText("Deck name", { selector: "input" }), "Languages");
     await user.type(await iframeQueries.findByLabelText("Filter", { selector: "input" }), "[[tag[[Language]]");
     await iframeQueries.findByText("Matches 2 cards in 1 note");
     await user.click(await iframeQueries.findByRole("button", { name: "Save deck" }));
 
-    await user.click(await iframeQueries.findByRole("button", { name: /Languages/ }));
+    await user.click(await iframeQueries.findByRole("button", { name: /^Languages/ }));
     await waitFor(() => expect(iframeBody.querySelector(".tiddly-srs-question")?.textContent).toBe("perro"));
     expect(iframeBody.querySelector(".tiddly-srs-review")?.textContent).toContain("2 due");
 
@@ -292,7 +372,7 @@ describe("flashcard review", () => {
     await user.click(await iframeQueries.findByRole("button", { name: "Review view" }));
     await iframeQueries.findByText("France");
 
-    await user.click(await iframeQueries.findByRole("button", { name: /All cards/ }));
+    await user.click(await iframeQueries.findByRole("button", { name: /All notes/ }));
     await user.keyboard(" ");
     await waitFor(() => expect(answer()).not.toBeNull());
 
@@ -385,9 +465,54 @@ describe("flashcard review", () => {
     await user.type(await iframeQueries.findByLabelText("Deck name", { selector: "input" }), "Languages");
     await user.type(iframeQueries.getByLabelText("Filter", { selector: "input" }), "[[tag[[Language]]{Enter}");
 
-    await iframeQueries.findByRole("button", { name: /Languages/ });
+    await iframeQueries.findByRole("button", { name: /^Languages/ });
     expect(iframeQueries.queryByText("Save deck")).toBeNull();
   }, 30000);
+
+  it("renames, changes and deletes a deck, and refuses a second deck with the same name", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
+    const tw = (iframeWin as unknown as { $tw: { wiki: { tiddlerExists(title: string): boolean } } }).$tw;
+    await twPutTiddler("Spanish", { text: "perro :: dog", tags: "Language" } as never);
+    await twPutTiddler("Geography", { text: "Capital of France :: Paris", tags: "Places" } as never);
+    await waitFor(() => expect(tw.wiki.tiddlerExists("Spanish") && tw.wiki.tiddlerExists("Geography")).toBe(true));
+    const file = () => join(wiki!.tiddlersDir, "$__plugins_tiddly-srs_decks_spansh.tid");
+    const field = (label: string) => iframeQueries.getByLabelText(label, { selector: "input" });
+    const question = () => iframeBody.querySelector(".tiddly-srs-question")?.textContent;
+
+    await user.click(await iframeQueries.findByRole("button", { name: "Review view" }));
+    await user.click(await iframeQueries.findByRole("button", { name: "New deck" }));
+    await user.type(field("Deck name"), "Spansh");
+    await user.type(field("Filter"), "[[tag[[Language]]{Enter}");
+    await waitFor(() => expect(question()).toBe("perro"));
+
+    await user.click(await iframeQueries.findByRole("button", { name: "New deck" }));
+    await user.type(field("Deck name"), " spansh ");
+    await user.type(field("Filter"), "[[tag[[Places]]{Enter}");
+    await iframeQueries.findByText("A deck named “spansh” already exists.");
+    await user.click(iframeQueries.getByRole("button", { name: "Cancel" }));
+    expect(iframeQueries.getAllByRole("button", { name: /Spansh/i, pressed: true })).toHaveLength(1);
+
+    await user.click(await iframeQueries.findByRole("button", { name: "Deck menu for Spansh" }));
+    await user.click(await iframeQueries.findByRole("menuitem", { name: "Edit" }));
+    await user.clear(await iframeQueries.findByLabelText("Deck name", { selector: "input" }));
+    await user.type(field("Deck name"), "Spanish");
+    await user.clear(field("Filter"));
+    await user.type(field("Filter"), "[[tag[[Places]]{Enter}");
+    await waitFor(() => expect(question()).toBe("Capital of France"));
+    await waitFor(() => expect(readFileSync(file(), "utf8")).toContain("caption: Spanish\n"));
+    expect(readFileSync(file(), "utf8")).toContain("filter: [tag[Places]]");
+
+    await user.click(await iframeQueries.findByRole("button", { name: "Deck menu for Spanish" }));
+    await user.click(await iframeQueries.findByRole("menuitem", { name: "Delete" }));
+    await iframeQueries.findByText("Delete the deck “Spanish”?");
+    await user.click(iframeQueries.getByRole("button", { name: "Delete deck" }));
+    await waitFor(() => expect(existsSync(file())).toBe(false));
+    expect(iframeQueries.queryByRole("button", { name: /Spanish/ })).toBeNull();
+    expect(iframeQueries.getByRole("button", { name: /All notes/, pressed: true })).toBeTruthy();
+    expect((await twGetTiddler("Geography"))?.text).toBe("Capital of France :: Paris");
+  }, 60000);
 
   it("reviews an Anki deck through AnkiConnect in a sandboxed frame", async () => {
     const anki = await startFakeAnki([

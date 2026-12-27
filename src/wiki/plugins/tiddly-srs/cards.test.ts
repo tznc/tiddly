@@ -194,6 +194,23 @@ describe("cards: cloze deletions", () => {
     expect(durableIdFor(second!, "cell7")).toBe("cell7-c2");
   });
 
+  it.each(["text/vnd.tiddlywiki", "text/x-markdown"])(
+    "shows an Anki cloze's back extra with the answer (%s)",
+    (type) => {
+      const note = { type, text: `${text} <!--srs:a1-->\n\nBack extra\n\nSecond line`, "anki-note-id": "1" };
+      for (const card of parseCards("Cell", note)) {
+        expect(card.answer).toMatch(/makes .*for the cell\.\n\nBack extra\n\nSecond line$/);
+        expect(card.question).not.toContain("Back extra");
+      }
+      expect(parseCards("Cell", { ...note, "anki-note-id": undefined })[0]?.answer).not.toContain("Back extra");
+    },
+  );
+
+  it("stops an Anki cloze's back extra before another cloze line", () => {
+    const note = { text: "{{c1::A}}\n\nExtra <!--srs:x-->\n\n{{c1::B}}", "anki-note-id": "1" };
+    expect(parseCards("Note", note)[0]?.answer).toBe('<span class="tiddly-cloze-answer">A</span>\n\nExtra');
+  });
+
   it("does not also read a cloze line as a question :: answer card", () => {
     expect(parseCards("Note", { text: "{{c1::A}} :: B" }).map((card) => card.kind)).toEqual(["cloze"]);
   });
@@ -311,5 +328,26 @@ describe("cards: text that only looks like a card", () => {
       text: "; Colours\n\n: red\n\n: blue <!--srs:aa-->\n\nMore",
     });
     expect(card).toMatchObject({ id: "aa", answer: "red\n\nblue", line: 0 });
+  });
+});
+
+describe("cards: outline lines", () => {
+  const line = { "outline-parent": "", text: "" };
+
+  it("reads a `question :: answer` title of an outline line, and keeps its id in the id field", () => {
+    const title = "Capital of Chile :: Santiago";
+    const [card] = parseCards(title, line);
+    expect(card).toMatchObject({ kind: "outline", question: "Capital of Chile", answer: "Santiago", durable: false });
+    const marked = withCardId({ title, ...line }, card!, "abc");
+    expect(marked).toEqual({ title, ...line, [ID_FIELD]: "abc" });
+    expect(parseCards(title, marked)[0]).toMatchObject({ id: "abc", durable: true });
+  });
+
+  it.each([
+    ["a note without outline-parent", "a :: b", { text: "" }],
+    ["a line whose page has text", "a :: b", { ...line, text: "Body" }],
+    ["a title with :: in code", "`a :: b`", line],
+  ])("finds no card in the title of %s", (_name, title, fields) => {
+    expect(parseCards(title, fields)).toEqual([]);
   });
 });
