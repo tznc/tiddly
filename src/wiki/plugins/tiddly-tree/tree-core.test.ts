@@ -215,4 +215,21 @@ describe("tree-core", () => {
     expect(nextCardTitle(ROOT, existing)).toBe(`${ROOT}/Card 3`);
     expect(nextCardTitle(ROOT, new Set())).toBe(`${ROOT}/Card 1`);
   });
+
+  it("numbers a sibling group again only when no number lies between the neighbours", () => {
+    const nodes = tree({
+      A: { parent: ROOT, order: 1000 },
+      B: { parent: ROOT, order: 1000 + 2 ** -43 },
+      C: { parent: ROOT, order: 3000 },
+    });
+    expect(computeMoveUp(nodes, "C")).toEqual({
+      parent: ROOT,
+      order: 2000,
+      renumber: [
+        { title: "A", order: 1000 },
+        { title: "B", order: 3000 },
+      ],
+    });
+    expect(computeAddSiblingAfter(nodes, "B")).not.toHaveProperty("renumber");
+  });
 });
