@@ -78,18 +78,18 @@ export function TodoBoard({ navigate }: { navigate: (title: string) => void }): 
                 data-todo-card={card.title}
                 {...dragCardProps(CARD_MIME, key)}
               >
-                <CardContent className="flex items-center gap-1.5 p-2.5">
+                <CardContent className="flex flex-wrap items-start gap-1.5 p-2.5">
                   {card.priority && <Badge>#{card.priority}</Badge>}
                   <button
                     type="button"
-                    className="group min-w-0 flex-1 text-left"
+                    className="group min-w-0 flex-1 basis-20 text-left break-words"
                     onClick={() => navigate(card.title)}
                     title={heading ? `${card.title}: ${heading.path.join(" / ")}` : card.title}
                   >
-                    <span className={cn("block truncate font-medium group-hover:underline", done && "line-through")}>
+                    <span className={cn("block font-medium group-hover:underline", done && "line-through")}>
                       {cardName(card)}
                     </span>
-                    {heading && <span className="block truncate text-muted-foreground">{card.title}</span>}
+                    {heading && <span className="block text-muted-foreground">{card.title}</span>}
                   </button>
                 </CardContent>
               </Card>

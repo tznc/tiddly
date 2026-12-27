@@ -13,7 +13,8 @@ import {
   DialogTitle,
 } from "../components/ui/dialog";
 import { Progress } from "../components/ui/progress";
-import { buildDocRequest, type DocWiki } from "./assemble";
+import type { DocWiki } from "./assemble";
+import { drawPicture, requestWithDrawings } from "./drawings";
 import { defaultTargets, exportsFolder, targetLabel, toggleTarget } from "./export-core";
 import { DATA_TARGETS, tiddlerData } from "./tiddler-data";
 
@@ -141,16 +142,20 @@ function ExportForm({ title }: { title: string }): ReactElement {
     }
     if (!target) return;
     try {
-      const request = buildDocRequest($tw.wiki, title);
+      // LaTeX would take a picture's data URI for a file name and not compile: it gets names only.
+      const named = await requestWithDrawings($tw.wiki, title, null);
+      let pictured: DocRequest | null = null;
       const done: DocExportResult[] = [];
       // One format per call, so the progress bar moves between formats.
       for (const [index, id] of selected.entries()) {
         setProgress({ target: id, done: index, total: count });
-        done.push(
-          ...(DATA_TARGETS.includes(id)
-            ? [await saveData(id, target)]
-            : await bridge().docs_export(request, [id], target, request.title ?? title)),
-        );
+        if (DATA_TARGETS.includes(id)) {
+          done.push(await saveData(id, target));
+        } else {
+          const request =
+            id === "latex" ? named : (pictured ??= await requestWithDrawings($tw.wiki, title, drawPicture));
+          done.push(...(await bridge().docs_export(request, [id], target, request.title ?? title)));
+        }
         setResults([...done]);
       }
       setFolder(target);
