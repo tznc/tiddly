@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 
 import { installCoreConfirm } from "./core-confirm";
+import { installDraftMerge } from "./draft-merge";
 import { fitHeaderEnd } from "./header-fit";
 import { installNoteLinks } from "./note-links";
 import { installNoteMenu } from "./note-menu";
@@ -2856,6 +2857,7 @@ if ($tw.browser) {
   installConfirmDialog();
   installNotice();
   installCoreConfirm($tw as unknown as Parameters<typeof installCoreConfirm>[0]);
+  installDraftMerge($tw as unknown as Parameters<typeof installDraftMerge>[0]);
   // The declared $tw type covers the shell only; the full wiki has allTitles/getPluginInfo.
   installPluginTools(window, $tw as unknown as Parameters<typeof installPluginTools>[1]);
   leaveWiki = installLeaveWiki(window, () => $tw.syncer as ReturnType<Parameters<typeof installLeaveWiki>[1]>);

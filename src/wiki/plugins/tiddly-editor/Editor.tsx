@@ -65,6 +65,7 @@ import { createDrawingTiddler, type DrawingTw, embedContent, hideDrawingWhenUnav
 import { askFor, InsertDialog } from "./insert-dialog";
 import { ListNesting } from "./list-nesting";
 import { EmbedBlock } from "./markdown-embed";
+import { PluginWidget } from "./markdown-widget";
 import { selectTitle } from "./title-editor";
 
 declare const $tw: UnwrittenNoteTw & {
@@ -591,6 +592,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
         SoftBreaksAsSpaces,
         EmbedBlock,
+        PluginWidget,
         SelectedDividers,
         ListNesting,
         TitleKey,

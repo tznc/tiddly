@@ -10,7 +10,13 @@ Change Org task state and priority, render progress and inspect agenda fields.
 
 **Plugin**  `$:/plugins/tiddly-org`
 
+To write an Org note, choose **New…**, then **Org note**. **New Org note** in the command palette does the same. The note opens as Org source and, in the desktop app, is saved as an `.org` file.
+
 **Current build** · Without Org-mode, read the stored fields through core widgets. Hide actions that would need its state transitions.
+
+## Org files
+
+On the desktop, drop a `.org` file on the window and choose **Import**. Tiddly copies it unchanged into the `tiddlers/` folder of the wiki, where you can also put files yourself. The import never replaces a file or a note with the same name.
 
 ## action-settodo
 
@@ -35,7 +41,7 @@ On a disposable task with no priority, four clicks return the field to its origi
 
 ## With the plugin off
 
-Code blocks in the editor keep their language field but have no header arguments field and no Run button. The editor has no task slash commands or `Mod-Shift-T`. Calendar and Reminders show no deadline warnings, and Settings hides **Code blocks**. Note text and task fields stay as they are.
+Code blocks in the editor keep their language field but have no header arguments field and no Run button. The editor has no task slash commands or `Mod-Shift-T`. Calendar and Reminders show no deadline warnings, and Settings hides **Code blocks**. The task state and dates no longer show under a note's title. Note text and task fields stay as they are.
 
 ## org-cookie
 
@@ -49,7 +55,11 @@ A click on an `id:` or `denote:` link opens the note that holds that ID or ident
 
 `tiddly-org-agenda` and `tiddly-org-today` mount the agenda and Today card. The `text/x-org` parser and `org-source-editor` handle Org documents. The source editor changes only a draft, so closing, reloading or switching wikis asks first while that draft differs from its note. See [Org macros](./tiddly-org-macros.md) for substitutions. Review executable source blocks before granting execution access.
 
-In the desktop app, both also list the open headings of `.org` files that have a `SCHEDULED` or `DEADLINE` date. A heading row opens its note. Its state button moves to the next keyword of the file's `#+TODO:` lines (`TODO`, `DONE` without them) and writes it to the file. The task board does not read headings.
+In the desktop app, the agenda and Today card also list the open headings of `.org` files that have a `SCHEDULED` or `DEADLINE` date. A heading row opens its note. Its state button moves to the next keyword of the file's `#+TODO:` lines (`TODO`, `DONE` without them) and writes it to the file.
+
+An `.org` note keeps its tasks in its headings. Its note menu and Cmd+K have no commands that set a state, priority or date on the note itself.
+
+The task board shows every heading with a keyword, done ones too, in that keyword's column. Dropping a heading card on a column writes that keyword to the file. A keyword that the file does not have is not written.
 
 ## Coordinate with outlines
 
