@@ -15,6 +15,7 @@ Tiddly scans the `tiddlers/` tree for `.tid`, Markdown, Org, PDF and Excalidraw 
 | `.tid` | One tiddler | Header title or filename stem. Existing title can be overwritten. |
 | `.json` | TiddlyWiki records | Record titles or filename-based fallbacks. Matching titles can be overwritten. |
 | `.md` | Markdown source | Filename without extension. Check for an existing title first. |
+| `.org` | Org file, copied unchanged into `tiddlers/` | `#+TITLE`, Denote name or filename stem. A taken title or filename is refused. Tiddly wiki folders only. |
 | `.ics` | Calendar events | One file may yield several [events](./plugins/tiddly-calendar.md). |
 | `.apkg` | Anki notes | Reimport matches `anki-note-id`. New notes use the first field with a unique title, without a leading `$:/`. Tags that start with `$:/` are dropped. Field text does not run as wikitext or Markdown. Bold, italic, lists, tables and similar formatting stay, without colors or other attributes. Images and other HTML are removed, and a web link keeps its address as text. Cloze deletions count only in the first field. A package that unpacks to more than 512 MB is refused. |
 | `.canvas` | Obsidian canvas | Duplicate canvas names gain a number. Links can update existing notes. |
