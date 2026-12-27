@@ -79,6 +79,8 @@ export interface SharedAppState {
   currentWiki: WikiSummary | null;
   recentWikis: WikiSummary[];
   mobileWikis: WikiSummary[];
+  /** Why the app started at onboarding. */
+  startupError: string | null;
 }
 
 export const getSharedAppState = () => tauriInvoke<SharedAppState>("get_shared_app_state", withWindowLabel());
@@ -652,6 +654,8 @@ export interface SyncStatus {
   nextRoundAt: string | null;
   /** Free plan: this wiki's place among wikis waiting for a round (1 = next). */
   queuePosition: number | null;
+  /** A file that cannot be read; sync waits for it. */
+  unreadableFile?: string | null;
 }
 
 export interface SyncReport {

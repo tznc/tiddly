@@ -47,7 +47,9 @@ import {
 } from "./bullets-core";
 import { stringifyTwList } from "../shared-tags";
 import { cookieKind, formatCookie, progressFor } from "../tiddly-org/cookies";
-import { readTodoSequence, TODO_KEYWORDS_CONFIG } from "../tiddly-org/todo-actions";
+import { orgEnabled } from "../tiddly-org/enabled";
+import { type FieldPatch, isDoneKeyword, TODO_FIELD } from "../tiddly-org/org-core";
+import { nextTodoPatch, readTodoSequence, TODO_KEYWORDS_CONFIG, toFloating } from "../tiddly-org/todo-actions";
 import { followRename } from "../lib/follow-rename";
 import { stashNotes } from "../lib/stash-notes";
 import { cardsOf } from "../lib/tree-family";
@@ -114,7 +116,7 @@ function tiddlerFieldsToSerializable(fields: Record<string, unknown>): Record<st
   return out;
 }
 
-function loadTree(rootTitle: string): BulletTree {
+export function loadTree(rootTitle: string): BulletTree {
   const wiki = $tw.wiki;
   const rootChildren = wiki.getTiddlerList(rootTitle, "list");
   const reachable = collectReachableTitles(rootChildren, (title) => wiki.getTiddlerList(title, "list"));
@@ -123,6 +125,16 @@ function loadTree(rootTitle: string): BulletTree {
     .filter((entry): entry is { title: string; tiddler: { fields: Record<string, unknown> } } => !!entry.tiddler)
     .map(({ title, tiddler }) => ({ ...tiddler.fields, title }));
   return buildTreeFromTiddlers(rootChildren, snapshots);
+}
+
+/** A tick or untick of a task also moves its state: it closes or repeats the task as the Agenda does. */
+function taskPatch(title: string, done: boolean, parent: string): FieldPatch {
+  const fields = $tw.wiki.getTiddler(title)?.fields;
+  if (!fields?.[TODO_FIELD] || !orgEnabled($tw.wiki)) return {};
+  const seq = readTodoSequence($tw.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG));
+  const target = (done ? seq.done : seq.active)[0];
+  if (!target || isDoneKeyword(String(fields[TODO_FIELD]), seq) === done) return {};
+  return nextTodoPatch({ [OUTLINE_PARENT_FIELD]: parent, ...fields }, seq, toFloating(new Date()), target);
 }
 
 function persist(rootTitle: string, prevTree: BulletTree, nextTree: BulletTree): void {
@@ -134,7 +146,10 @@ function persist(rootTitle: string, prevTree: BulletTree, nextTree: BulletTree):
   const changedSet = new Set(diff.changed);
   for (const patch of nodes) {
     if (!changedSet.has(patch.title)) continue;
-    wiki.addTiddler(new $tw.Tiddler(wiki.getTiddler(patch.title), { title: patch.title, ...patch.fields }));
+    const { done, parent } = nextTree[patch.title];
+    const ticked = prevTree[patch.title] && prevTree[patch.title].done !== done;
+    const task = ticked ? taskPatch(patch.title, done, parent) : {};
+    wiki.addTiddler(new $tw.Tiddler(wiki.getTiddler(patch.title), { title: patch.title, ...patch.fields, ...task }));
   }
   if (diff.rootChanged) {
     wiki.addTiddler(new $tw.Tiddler(wiki.getTiddler(rootTitle), { title: rootTitle, list: stringifyTwList(rootList) }));
@@ -215,7 +230,7 @@ function navigateTo(title: string): void {
 }
 
 /** A new line's note is "Untitled" or "Untitled 2" until it is named; the line itself shows empty. */
-const UNNAMED = /^Untitled( \d+)?$/;
+export const UNNAMED = /^Untitled( \d+)?$/;
 
 type FocusRequest = { id: string; selectAll?: boolean };
 
