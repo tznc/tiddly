@@ -1648,6 +1648,11 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
             moduleType: "tiddly-save-transform",
           },
           {
+            entryPoint: path.join(editorSourceDir, "note-links.ts"),
+            title: "$:/plugins/tiddly-editor/note-links.js",
+            moduleType: "startup",
+          },
+          {
             entryPoint: path.join(editorSourceDir, "link-relinker.ts"),
             title: "$:/plugins/tiddly-editor/link-relinker.js",
             moduleType: "relinker",
