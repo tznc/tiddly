@@ -443,7 +443,6 @@ describe("a card moved in and out of a column with text", () => {
     expect(once.text).not.toMatch(/\n\n\n/);
   });
 
-  // The first move adds the final newline, and the second one the blank line that goes before it.
   it.each([
     ["no final newline", "! A\n* [[x]]\n! B\nsome text"],
     ["an open code block without a final newline", "! A\n* [[x]]\n! B\n```\nlog"],
@@ -464,7 +463,6 @@ describe("a card moved in and out of a column with text", () => {
     expect(added.endsWith(`* [[y]]${end}`), JSON.stringify(added)).toBe(true);
   });
 
-  /** @vitest-environment node (boots real TiddlyWiki) */
   it("is neither part of the text above nor swallows the heading below", async () => {
     const tw = createRequire(import.meta.url)("tiddlywiki").TiddlyWiki();
     tw.boot.argv = ["+plugins/tiddlywiki/markdown", "--version"];
