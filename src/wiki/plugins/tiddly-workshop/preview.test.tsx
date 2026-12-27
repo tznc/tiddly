@@ -1,7 +1,7 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { newDraft } from "./drafts";
-import { ANSWER_LIMIT_MS, PREVIEW_DELAY_MS, SETTLE_MS, useLivePreview } from "./preview";
+import { ANSWER_LIMIT_MS, PREVIEW_DELAY_MS, previewMessage, SETTLE_MS, useLivePreview } from "./preview";
 import type { FrameMessage } from "./protocol";
 
 const draft = newDraft({ allTitles: () => [], getTiddler: () => undefined }, "Reading list");
@@ -36,6 +36,19 @@ const stateAfterReopening = () => {
   render(<Preview />);
   return screen.getByTitle(/./).title;
 };
+
+describe("previewMessage", () => {
+  it("dates the sample notes now, so that filters on new or changed notes find them", () => {
+    vi.useFakeTimers({ now: new Date("2026-03-04T05:06:07.089Z") });
+    const { message } = previewMessage(draft, { run: 1, reset: true, dark: false });
+    vi.useRealTimers();
+    expect(message?.notes[0]).toMatchObject({
+      title: "Dune",
+      created: "20260304050607089",
+      modified: "20260304050607089",
+    });
+  });
+});
 
 describe("useLivePreview", () => {
   beforeEach(() => vi.useFakeTimers());
@@ -85,6 +98,14 @@ describe("useLivePreview", () => {
     await answer({ type: "tiddly:workshop-failed", run: 1, reason: "loop" });
     await answer({ type: "tiddly:workshop-rendered", run: 1 });
     expect(seen()).toMatchObject({ failure: "loop", isShown: true });
+    await answer({ type: "tiddly:workshop-failed", run: 1, reason: "crash" });
+    expect(seen()).toMatchObject({ failure: "loop" });
+  });
+
+  it("says that a plugin which crashed must not run in the wiki", async () => {
+    await openWithoutAnswer();
+    await answer({ type: "tiddly:workshop-failed", run: 1, reason: "crash" });
+    expect(JSON.parse(screen.getByRole("status").textContent ?? "")).toMatchObject({ failure: "crash" });
   });
 
   it("ignores a log message that is not one, which a plugin can send itself", async () => {
