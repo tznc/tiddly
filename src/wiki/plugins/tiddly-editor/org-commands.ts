@@ -13,6 +13,7 @@ import {
   toFloating,
   TODO_KEYWORDS_CONFIG,
 } from "../tiddly-org/todo-actions";
+import { showTaskNotice } from "../tiddly-org/task-notice";
 import { readUnwrittenNote, writeUnwrittenNote } from "../unwritten-note";
 
 declare const $tw: {
@@ -52,7 +53,10 @@ export const runOrgCommand = (title: string, command: OrgCommand, date?: string)
   if (!fields) return;
   const seq = readTodoSequence($tw.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG));
   const patch = orgCommandPatch(command, fields, seq, toFloating(new Date()), date);
-  if (tiddler) $tw.wiki.addTiddler(new $tw.Tiddler(tiddler.fields, patch));
+  if (tiddler) {
+    $tw.wiki.addTiddler(new $tw.Tiddler(tiddler.fields, patch));
+    showTaskNotice(title, tiddler.fields);
+  }
   // A blank journal day has no note yet. Clearing a date there must not make one.
   else if (Object.values(patch).some((value) => value !== undefined))
     writeUnwrittenNote($tw, title, String(fields.text ?? ""), patch);

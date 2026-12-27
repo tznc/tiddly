@@ -34,6 +34,7 @@ import { orgViewCommands } from "./org-views";
 import { DEADLINE_FIELD, type FieldPatch, type Fields, SCHEDULED_FIELD } from "./org-core";
 import { cookieKind, formatCookie, progressFor } from "./cookies";
 import { defineOrgLink } from "./org-link";
+import { showTaskNotice } from "./task-notice";
 import { nextPriorityPatch, nextTodoPatch, readTodoSequence, toFloating, TODO_KEYWORDS_CONFIG } from "./todo-actions";
 
 type Wiki = {
@@ -60,6 +61,7 @@ const writePatch = (wiki: Wiki, title: string, patch: (fields: Fields) => FieldP
   const tiddler = wiki.getTiddler(title);
   if (!tiddler) return;
   wiki.addTiddler(new $tw.Tiddler(tiddler, patch(tiddler.fields)));
+  showTaskNotice(title, tiddler.fields, patch === clearTaskPatch);
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
 };
 
