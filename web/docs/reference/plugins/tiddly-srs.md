@@ -28,7 +28,7 @@ Code blocks, HTML comments, `<pre>`, `$$$` blocks and headings make no cards. A 
 
 ## Identity and review
 
-`<$tiddly-srs-review/>` opens the review interface. `<$tiddly-srs-home/>` supplies the Home tile. Decks use `$:/tags/tiddly-srs/Deck`. A card can use its note's title and fields, such as `<<currentTiddler>>` and `{{!!capital}}`. A web link on a card opens in your browser, not in place of the app.
+`<$tiddly-srs-review/>` opens the review interface. `<$tiddly-srs-home/>` supplies the Home tile. Decks use `$:/tags/tiddly-srs/Deck`. To edit or delete a deck, select it and open the menu beside it. Deleting a deck keeps its notes and review history. A card can use its note's title and fields, such as `<<currentTiddler>>` and `{{!!capital}}`. A web link on a card opens in your browser, not in place of the app.
 
 The first review of a card in a note replaces the provisional identity of every card line there with a durable ID, in one change. An open draft of the note gets the same markers. The other cards stay new. After you review a cloze card, the other cloze cards of that line wait until the next day. Keep the `<!--srs:id-->` marker on the card's line, or the `srs-id` field of a whole-note or outline-line card, when editing; you can type after the marker. If a new card's question changes or goes away while it waits in the queue, its grade is not saved and the queue reloads. Copying the marker into a new card can conflate schedules.
 
@@ -46,7 +46,7 @@ After reviewing an inline card once, edit its answer while keeping the marker. C
 
 Widget module in this build — `$:/plugins/tiddly-srs/review.js`.
 
-Additional bundled modules for inspection — `$:/plugins/tiddly-srs/cloze-rule.js` (wikirule).
+Additional bundled modules for inspection — `$:/plugins/tauri-shim/cloze-rule.js` (wikirule). It stays on while Flashcards is off and goes into published interactive wikis, so notes keep their cloze words.
 
 [Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-srs/cards.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-srs/cards.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 

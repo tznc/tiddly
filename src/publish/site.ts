@@ -132,6 +132,12 @@ export const pageSlugs = (titles: string[]) => {
 
 // TiddlyWiki's own plugins only: app plugins need the Tauri bridge.
 const PORTABLE_PLUGIN = /^\$:\/(core|plugins\/tiddlywiki\/[^/]+|themes\/tiddlywiki\/[^/]+|languages\/[^/]+)$/;
+// What shows the words of cloze deletions, in Markdown notes too.
+const CLOZE_SUPPORT = [
+  "$:/plugins/tauri-shim/cloze-rule.js",
+  "$:/plugins/tauri-shim/cloze-styles",
+  "$:/config/markdown/renderWikiTextPragma",
+];
 const SUPPORT_TAGS = new Set(["$:/tags/Macro", "$:/tags/Global"]);
 const SUPPORT_TITLE = /^\$:\/(SiteTitle|SiteSubtitle|DefaultTiddlers|palette|config\/|language|theme$)/;
 
@@ -156,6 +162,10 @@ const renderWiki = (tw: Tw, tiddlers: Fields[], included: Set<string>, { exclude
   w.registerPluginTiddlers("theme");
   w.registerPluginTiddlers("language");
   w.unpackPluginTiddlers();
+  for (const title of CLOZE_SUPPORT) {
+    const t = tw.wiki.getTiddler(title);
+    if (t) w.addTiddler(t);
+  }
   const blocked = new Set(excludeTags.map((t) => t.toLowerCase()));
   for (const t of tiddlers) {
     const title = t.title ?? "";
