@@ -8,6 +8,7 @@ import { Input } from "../components/ui/input";
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
 import { NoteKind } from "../components/note-type-icon";
 import { listNoteTypes, noteTypeOf, type NoteType } from "../lib/note-types";
+import { ExportNotesButton } from "../tiddly-docs/export-dialog";
 import { WikitextPreview } from "../tiddly-editor/wikitext/WikitextPreview";
 import {
   ALL_VIEW_TITLE,
@@ -281,20 +282,23 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
         ) : null}
       </div>
 
-      <div className="mb-3 flex items-center justify-between gap-2 text-sm text-muted-foreground">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
         <span>
           Showing {filtered.length} of {notes.length} notes
         </span>
-        <NativeSelect
-          size="sm"
-          aria-label="Sort notes"
-          value={sort}
-          onChange={(e) => setSort(e.target.value as AllSort)}
-        >
-          <NativeSelectOption value="changed">Recently changed</NativeSelectOption>
-          <NativeSelectOption value="newest">Newest</NativeSelectOption>
-          <NativeSelectOption value="title">Title A-Z</NativeSelectOption>
-        </NativeSelect>
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          <ExportNotesButton titles={filtered.map((note) => note.title)} />
+          <NativeSelect
+            size="sm"
+            aria-label="Sort notes"
+            value={sort}
+            onChange={(e) => setSort(e.target.value as AllSort)}
+          >
+            <NativeSelectOption value="changed">Recently changed</NativeSelectOption>
+            <NativeSelectOption value="newest">Newest</NativeSelectOption>
+            <NativeSelectOption value="title">Title A-Z</NativeSelectOption>
+          </NativeSelect>
+        </div>
       </div>
 
       <div className="flex flex-col gap-2">

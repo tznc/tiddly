@@ -90,6 +90,21 @@ describe("ExportButton", () => {
     expect(bridge.open_directory).toHaveBeenCalledWith("/wiki/exports");
   });
 
+  it("still writes every format of the note when the dialog closes during the export", async () => {
+    let release = () => {};
+    const docs_export = vi.fn(
+      () => new Promise((resolve) => (release = () => resolve([{ target: "pdf", path: "/a", error: null }]))),
+    );
+    setup({ docs_export });
+    await openDialog();
+    await userEvent.click(await screen.findByRole("button", { name: "HTML", pressed: false }));
+    await userEvent.click(screen.getByRole("button", { name: "Export 2 files" }));
+    await waitFor(() => expect(docs_export).toHaveBeenCalledTimes(1));
+    await userEvent.keyboard("{Escape}");
+    release();
+    await waitFor(() => expect(docs_export).toHaveBeenCalledTimes(2));
+  });
+
   it("exports the note's fields next to the documents", async () => {
     const bridge = setup();
     await openDialog();
