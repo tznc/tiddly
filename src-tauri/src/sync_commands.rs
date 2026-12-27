@@ -172,12 +172,17 @@ pub fn sync_safety_number(user_id: Uuid, state: State<'_, AppHost>) -> CommandRe
         .map_err(SyncCommandError::from)?)
 }
 
-/// Trusts another account's current identity after comparing safety numbers.
+/// Trusts another account's current identity if it still gives `number`, the
+/// safety number the user compared; otherwise returns the one it gives now.
 #[tauri::command]
-pub fn sync_confirm_identity(user_id: Uuid, state: State<'_, AppHost>) -> CommandResult<()> {
+pub fn sync_confirm_identity(
+    user_id: Uuid,
+    number: String,
+    state: State<'_, AppHost>,
+) -> CommandResult<Option<String>> {
     let mut session = lock(&state.sync)?;
     Ok(session
-        .confirm_identity(&state.secrets, user_id)
+        .confirm_identity(&state.secrets, user_id, &number)
         .map_err(SyncCommandError::from)?)
 }
 

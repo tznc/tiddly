@@ -1,4 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
 
 import type { AiEventPayload, AiExitPayload } from "./plugins/tiddly-ai/client";
@@ -62,6 +63,8 @@ import {
   pickIcsFiles as ipcPickIcsFiles,
   graphIndexStatus as ipcGraphIndexStatus,
   graphNetwork as ipcGraphNetwork,
+  orgItems as ipcOrgItems,
+  orgItemUpdate as ipcOrgItemUpdate,
   graphNodeDetail as ipcGraphNodeDetail,
   graphReindex as ipcGraphReindex,
   historyGetVersion as ipcHistoryGetVersion,
@@ -144,6 +147,7 @@ import {
   type ZoteroStatus,
 } from "../lib/api";
 import { listenInWindow } from "../lib/listen-in-window";
+import type { OrgItem, OrgItemUpdate } from "../lib/types";
 import { supabase } from "../sync/auth";
 import type { AnnotSpec } from "./plugins/tiddly-pdf/writeback-core";
 
@@ -241,6 +245,9 @@ export interface TauriBridge {
   graph_index_status: () => Promise<GraphIndexStatus>;
   graph_reindex: () => Promise<GraphIndexStatus>;
   graph_network: () => Promise<GraphNetworkResponse>;
+  /** Headings of `.org` notes; an update patches the file. */
+  org_items: () => Promise<OrgItem[]>;
+  org_item_update: (update: OrgItemUpdate) => Promise<OrgItem>;
   graph_node_detail: (title: string) => Promise<GraphNodeDetailResponse>;
   history_list_versions: (title: string) => Promise<HistoryVersionSummary[]>;
   history_recent_activity: (limit: number) => Promise<HistoryActivityEntry[]>;
@@ -253,7 +260,7 @@ export interface TauriBridge {
   collab_remove_member: (userId: string) => Promise<void>;
   /** The safety number with a member, and trusting their current identity. */
   sync_safety_number: (userId: string) => Promise<string>;
-  sync_confirm_identity: (userId: string) => Promise<void>;
+  sync_confirm_identity: (userId: string, number: string) => Promise<string | null>;
   history_get_version: (title: string, versionId: number) => Promise<TwFields>;
   history_restore_version: (title: string, versionId: number) => Promise<TwPutTiddlerResult>;
   /** Runs a workflow tiddler's action list immediately and records the result to history. */
@@ -298,6 +305,10 @@ export interface TauriBridge {
   calendar_open_url: (url: string) => Promise<void>;
   /** False on tiddly.app, where a page cannot show another website. */
   has_browser: boolean;
+  /** False on tiddly.app, which has no coding agent and refuses the AI commands. */
+  has_ai: boolean;
+  /** Opens a web or mail address in the system browser or a new tab. The wiki frame's sandbox cannot. */
+  open_url: (url: string) => void;
   browser_open: typeof browserOpen;
   browser_place: typeof browserPlace;
   browser_go: typeof browserGo;
@@ -503,6 +514,12 @@ export const bridge: TauriBridge = {
   graph_index_status: () => ipcGraphIndexStatus(),
   graph_reindex: () => ipcGraphReindex(),
   graph_network: () => ipcGraphNetwork(),
+  org_items: () => ipcOrgItems(),
+  org_item_update: async (update) => {
+    const item = await ipcOrgItemUpdate(update);
+    notifyLocalChange();
+    return item;
+  },
   graph_node_detail: (title) => ipcGraphNodeDetail(title),
   history_list_versions: (title) => ipcHistoryListVersions(title),
   history_recent_activity: (limit) => ipcHistoryRecentActivity(limit),
@@ -513,7 +530,7 @@ export const bridge: TauriBridge = {
   collab_add_accepted: () => ipcCollabAddAccepted(),
   collab_remove_member: (userId) => ipcCollabRemoveMember(userId),
   sync_safety_number: (userId) => ipcSyncSafetyNumber(userId),
-  sync_confirm_identity: (userId) => ipcSyncConfirmIdentity(userId),
+  sync_confirm_identity: (userId, number) => ipcSyncConfirmIdentity(userId, number),
   history_get_version: (title, versionId) => ipcHistoryGetVersion(title, versionId),
   history_restore_version: async (title, versionId) => {
     console.info("[tiddly] history_restore_version →", { title, versionId });
@@ -552,6 +569,13 @@ export const bridge: TauriBridge = {
   pick_bibliography_files: () => ipcPickBibliographyFiles(),
   calendar_open_url: (url) => ipcCalendarOpenUrl(url),
   has_browser: import.meta.env.MODE !== "web",
+  has_ai: import.meta.env.MODE !== "web",
+  // Runs in the shell, inside the click, so tiddly.app's pop-up blocker lets the tab open.
+  open_url: (url) => {
+    if (!/^(https?|mailto):/i.test(url)) return;
+    if (import.meta.env.MODE === "web") window.open(url, "_blank", "noopener,noreferrer");
+    else void openUrl(url);
+  },
   browser_open: browserOpen,
   browser_place: browserPlace,
   browser_go: browserGo,

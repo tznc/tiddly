@@ -274,3 +274,35 @@ fn a_changed_safety_number_holds_back_only_that_invitee() {
     assert_eq!(added.len(), 1);
     assert!(added[0].contains(&other.to_string()));
 }
+
+#[test]
+fn verifying_pins_only_the_identity_whose_number_was_shown() {
+    let dir = tempdir().unwrap();
+    let secrets = FileSecretStore::new(dir.path().to_path_buf());
+    let [me, friend] = [1, 2].map(uuid::Uuid::from_u128);
+    let identity = |key: &[u8; 32]| {
+        (
+            "account_identities?".to_string(),
+            json!([{ "identity_key": bytea(key) }]).to_string(),
+        )
+    };
+    let replies = Arc::new(Mutex::new(vec![identity(&[1; 32])]));
+    let (url, _) = invite_server(replies.clone());
+    let mut session = SyncSession::default();
+    session.set_auth(Some(Auth::new(&url, "anon", &fake_token(me))));
+    store_local_keys(&secrets, me, &local_keys()).unwrap();
+    session.trusted_identity(&secrets, friend).unwrap();
+    let shown = session.safety_number(&secrets, friend).unwrap();
+    replies.lock().unwrap()[0] = identity(&[9; 32]);
+
+    let now = session.confirm_identity(&secrets, friend, &shown).unwrap();
+
+    let now = now.expect("the key changed after its number was shown");
+    assert_ne!(now, shown);
+    assert_eq!(
+        session.trusted_identity(&secrets, friend),
+        Err(SyncError::IdentityChanged(friend))
+    );
+    assert_eq!(session.confirm_identity(&secrets, friend, &now), Ok(None));
+    assert_eq!(session.trusted_identity(&secrets, friend), Ok([9; 32]));
+}
