@@ -232,5 +232,17 @@
    "checked in LibreOffice, not Microsoft Word"
   ],
   "base": "claude/fix-export-binary-notes"
+ },
+ "export-latex-pictures": {
+  "pr": 1244,
+  "html": "results/decisions-search-and-all/html/1244-export-latex-pictures.html",
+  "verdict": "pass",
+  "open": [
+   "the picture files must stay beside the .tex file",
+   "a new export after a picture changes leaves the old picture file",
+   "a medium picture after a long run of text can pass the margin by about 1 mm",
+   "conflicts with #1180 in docs.rs: whichever merges second must keep the picture handling of #1180 to Typst"
+  ],
+  "base": "claude/fix-export-picture-gaps"
  }
 }
