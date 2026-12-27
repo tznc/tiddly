@@ -39,15 +39,11 @@ fn graph(contents: &str, edit: impl Fn(&mut TwFields)) -> String {
 }
 
 fn set(key: &'static str, value: &'static str) -> impl Fn(&mut TwFields) {
-    move |fields| {
-        fields.insert(key.to_string(), value.to_string());
-    }
+    move |fields| drop(fields.insert(key.to_string(), value.to_string()))
 }
 
 fn remove(key: &'static str) -> impl Fn(&mut TwFields) {
-    move |fields| {
-        fields.remove(key);
-    }
+    move |fields| drop(fields.remove(key))
 }
 
 #[test]
@@ -56,8 +52,7 @@ fn a_save_without_property_changes_keeps_the_file_as_it_was() {
     for contents in [RICH, &windows, "---\n{a: 1, b: [x]}\n---\nBody."] {
         assert_eq!(vault(contents, |_| {}), contents);
     }
-    let pages = [PAGE, "b:: 2\na:: 1\n\n- Body.", "a:: 1\n  \n- Body."];
-    for contents in pages.into_iter().chain(["a:: 1\r\n\r\n- one\r\n- two\r\n"]) {
+    for contents in [PAGE, "b:: 2\na:: 1\n  \n- Body.", "a:: 1\r\n\r\n- one\r\n"] {
         assert_eq!(graph(contents, |_| {}), contents);
     }
 }
@@ -70,12 +65,7 @@ fn only_the_changed_property_is_rewritten() {
         ("empty", "x", "empty:", "empty: x"),
         ("aliases", "- R", "- Arrakis", "- R"),
         ("tags", "book", "tags: [book, sci fi]", "tags:\n- book"),
-        (
-            "status",
-            "new",
-            "type: novel\n",
-            "type: novel\nstatus: new\n",
-        ),
+        ("s", "n", "novel\n", "novel\ns: n\n"),
     ] {
         assert_eq!(vault(RICH, set(key, value)), RICH.replace(old, new));
     }
@@ -102,7 +92,6 @@ fn what_cannot_be_edited_in_place_is_kept_beside_the_change() {
         let saved = vault(&format!("---\n{yaml}\n---\n"), set(key, value));
         assert_eq!(saved, format!("---\n{expected}\n---\n"));
     }
-    assert_eq!(vault("---\na: 1\n---\nBody.", remove("a")), "Body.");
 }
 
 #[test]
@@ -142,7 +131,7 @@ fn rebuilt_front_matter_reads_back() {
         let mut fields = store.get_tiddler("Note").unwrap();
         fields.insert("a".to_string(), value.to_string());
         let saved = store.save_tiddler("Note", fields).is_ok();
-        let read = super::obsidian::read_md_file(&path).unwrap();
+        let read = super::obsidian::read_md_file(&path, &mut Default::default()).unwrap();
         assert!(!saved || read["a"] == value);
         assert!(saved || fs::read_to_string(&path).unwrap() == contents);
     }
@@ -150,13 +139,36 @@ fn rebuilt_front_matter_reads_back() {
 
 #[test]
 fn a_body_stays_a_body() {
+    assert_eq!(vault("---\na: 1\n---\nBody.", remove("a")), "Body.");
     for text in ["Note:: x", "\nIndented."] {
         let saved = graph("a:: 1\n- Body.", set("text", text));
         assert_eq!(saved, format!("a:: 1\n\n{text}"));
     }
-    // A block typed into the body is not added a second time above it.
-    for text in ["---\n\n## H\n\n---\nBody.", "---\nx: 1 # c\n---\nBody."] {
-        assert_eq!(vault("Old.", set("text", text)), text);
+}
+
+#[test]
+fn a_block_typed_into_the_body_stays_body() {
+    for (marker, file, typed) in [
+        (".obsidian", "Note.md", "---\n## Monday\n---\nplan"),
+        (".obsidian", "Note.md", "---\ntype: book\n---\ntext"),
+        ("logseq", "pages/Note.md", "type:: [[Book]]\n- x"),
+    ] {
+        for reload in [false, true] {
+            let (_dir, mut store, path) = open(marker, file, "Old.");
+            let edited = typed.replace('o', "0");
+            for text in [typed, typed, &edited, "plan"] {
+                let mut fields = store.get_tiddler("Note").unwrap();
+                fields.insert("type".to_string(), "text/x-markdown".to_string());
+                fields.insert("text".to_string(), text.to_string());
+                store.save_tiddler("Note", fields.clone()).unwrap();
+                if reload {
+                    store.reload_from_disk().unwrap();
+                    // A window that was not told to load the note again keeps its text.
+                    store.save_tiddler("Note", fields).unwrap();
+                }
+                assert_eq!(fs::read_to_string(&path).unwrap(), text);
+            }
+        }
     }
 }
 

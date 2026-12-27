@@ -184,6 +184,7 @@ describe("inbox integration", () => {
     $tw.wiki.addTiddler({ title: "Seeds", text: "basil", tag: "inbox" });
     await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
     await iframeQueries.findByText("Seeds");
+    await waitFor(() => expect(openTitles(iframeDoc)).toHaveLength(1));
     const open = openTitles(iframeDoc);
 
     await clickInboxItemAction(iframeBody, "Seeds", action);
