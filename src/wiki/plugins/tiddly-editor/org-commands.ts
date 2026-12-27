@@ -58,21 +58,24 @@ export const runOrgCommand = (title: string, command: OrgCommand, date?: string)
     writeUnwrittenNote($tw, title, String(fields.text ?? ""), patch);
 };
 
+let closeDatePicker = () => {};
+
 /** A small date popover at the cursor; Set writes the field, Clear removes it. */
 export const openDatePicker = (
-  at: { left: number; bottom: number },
+  at: { left: number; top: number; bottom: number },
   title: string,
   field: "scheduled" | "deadline",
   done: () => void,
 ): void => {
-  document.querySelector(".tiddly-org-date-picker")?.remove();
+  closeDatePicker();
   const current = String($tw.wiki.getTiddler(title)?.fields[field] ?? "");
   const form = document.createElement("form");
   form.className =
     "tiddly-org-date-picker fixed z-[9999] flex items-center gap-1 rounded-[10px] border border-border bg-popover p-1.5 text-[13px] shadow-lg";
-  form.setAttribute("aria-label", field === "deadline" ? "Deadline" : "Scheduled");
-  form.style.top = `${at.bottom + 6}px`;
-  form.style.left = `${at.left}px`;
+  const name = document.createElement("span");
+  name.className = "px-1 text-muted-foreground";
+  name.textContent = field === "deadline" ? "Deadline" : "Scheduled";
+  form.setAttribute("aria-label", name.textContent);
   const input = document.createElement("input");
   input.type = "date";
   input.setAttribute("aria-label", field === "deadline" ? "Deadline date" : "Scheduled date");
@@ -86,9 +89,22 @@ export const openDatePicker = (
   };
   const set = button("Set");
   const clear = button("Clear");
+  // Left open, it would change this note while another one shows.
+  const pressed = (event: Event) => {
+    if (!form.contains(event.target as Node)) closeDatePicker();
+  };
+  closeDatePicker = () => {
+    document.removeEventListener("pointerdown", pressed, true);
+    closeDatePicker = () => {};
+    form.remove();
+  };
+  document.addEventListener("pointerdown", pressed, true);
+  form.addEventListener("focusout", ({ relatedTarget }) => {
+    if (relatedTarget && !form.contains(relatedTarget as Node)) closeDatePicker();
+  });
   const close = (date?: string) => {
     if (date !== undefined) runOrgCommand(title, field, date);
-    form.remove();
+    closeDatePicker();
     done();
   };
   form.addEventListener("submit", (event) => {
@@ -99,8 +115,12 @@ export const openDatePicker = (
   form.addEventListener("keydown", (event) => {
     if (event.key === "Escape") close();
   });
-  form.append(input, set, clear);
+  form.append(name, input, set, clear);
   document.body.appendChild(form);
+  const below = at.bottom + 6;
+  const fits = below + form.offsetHeight <= window.innerHeight;
+  form.style.top = `${fits ? below : Math.max(8, at.top - 6 - form.offsetHeight)}px`;
+  form.style.left = `${Math.max(8, Math.min(at.left, window.innerWidth - form.offsetWidth - 8))}px`;
   input.focus();
 };
 
