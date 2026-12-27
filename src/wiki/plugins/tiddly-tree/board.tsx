@@ -124,7 +124,10 @@ const HOVER_DELAY_MS = 200;
 /** A pause in typing this long saves the card. */
 const SAVE_DELAY_MS = 800;
 /** What takes a click for itself: in a card, a click anywhere else selects the card. */
-const CONTROLS = "a, button, input, select, textarea, label, summary, audio, video, [data-card-view] [data-board]";
+const CONTROLS = [
+  "a, button, input, select, textarea, label, summary, audio, video",
+  "[contenteditable]:not([contenteditable=false]), .tc-eventcatcher, [data-card-view] [data-board]",
+].join();
 
 /** A board that is itself in a card still takes its own clicks: only what is inside it counts. */
 const inside = (board: Element, element: Element, selector: string): boolean => {
@@ -132,7 +135,7 @@ const inside = (board: Element, element: Element, selector: string): boolean => 
   return !!match && match !== board && board.contains(match);
 };
 
-/** A widget marks what takes its own clicks with the pointer: a kanban card, a canvas to pan, a row that opens. */
+/** A widget's own cursor marks what takes clicks there: a kanban card, a canvas to pan, a row that opens. */
 const showsPointer = (element: Element): boolean => {
   const card = element.closest("[data-card]");
   if (!card) return false;

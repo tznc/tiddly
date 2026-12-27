@@ -1065,6 +1065,34 @@ describe("Board: a card shows its note", () => {
     expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("board");
   });
 
+  it.each([
+    ["a text editor", { contenteditable: "true" }],
+    ["an event catcher", { class: "tc-eventcatcher" }],
+  ])("leaves a click and a double-click to %s in a card", async (_, attributes: Record<string, string>) => {
+    const clicked = vi.fn();
+    const store = installFakeWiki();
+    Object.assign((globalThis as unknown as { $tw: { wiki: object } }).$tw.wiki, {
+      makeTranscludeWidget: () => ({
+        render: (parent: Element) => {
+          const widget = document.createElement("div");
+          for (const [name, value] of Object.entries(attributes)) widget.setAttribute(name, value);
+          const word = Object.assign(document.createElement("span"), { textContent: "Word" });
+          widget.addEventListener("click", clicked);
+          widget.append(word);
+          parent.append(widget);
+        },
+        refresh: () => false,
+      }),
+    });
+    seedCard(store, "Root/Card 1", "widget", "Root", 1000);
+    render(<Board rootTitle="Root" />);
+    const user = userEvent.setup();
+    await user.dblClick(screen.getByText("Word"));
+    expect(clicked).toHaveBeenCalledTimes(2);
+    expect(selected()).toBeUndefined();
+    expect(screen.queryByRole("textbox", { name: "Card text" })).toBeNull();
+  });
+
   it("still selects and takes keys as a board that is itself in a card", async () => {
     const store = installFakeWiki();
     seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
