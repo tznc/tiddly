@@ -3,46 +3,49 @@
   "reminder-early-tick": {
    "pr": "https://github.com/tznc/tiddly/pull/1136",
    "page": "1136-reminder-early-tick.html",
-   "artifact": null,
+   "artifact": "https://claude.ai/artifact/EnZKpXmWv8ywHMnPCRxuCz",
    "verdict": "pass after rework",
    "open": [
+    "Fixed after review: an edited schedule counts from now.",
+    "Conflicts with #1146. Whoever merges second resolves it: compute the due date without snoozedUntil in markReminderDone, and add a test (tick after 'Next week' on a daily reminder).",
     "No Undo here; each click skips one occurrence.",
-    "Editing the schedule after an early tick may skip an occurrence (untested).",
     "Adds a 'Due <weekday>, <date>' line to recurring rows on the Reminders tab."
    ]
   },
   "reminder-needs-weekday": {
    "pr": "https://github.com/tznc/tiddly/pull/1137",
    "page": "1137-reminder-needs-weekday.html",
-   "artifact": null,
+   "artifact": "https://claude.ai/artifact/1Zs8xSWwCPMT3L9Af42wHD",
    "verdict": "pass",
    "open": []
   },
   "reminder-type-keeps-time": {
    "pr": "https://github.com/tznc/tiddly/pull/1138",
    "page": "1138-reminder-type-keeps-time.html",
-   "artifact": null,
+   "artifact": "https://claude.ai/artifact/PevgdR6TgDhYRh9xyZp8Af",
    "verdict": "pass, minor",
    "open": [
     "Untouched 'Days of week' now takes the shared time, not 09:00.",
     "Clearing the weekly Time also loses the date typed on Once.",
     "Clearing Once, then Days of week, shows an empty Time and Save stores 09:00.",
-    "The shared value can put a past date on Once."
+    "The shared value can put a past date on Once.",
+    "Review finding NOT fixed on the PR (fix run stopped by the user): weekly to Once can prefill a past time."
    ]
   },
   "reminder-presets-today": {
    "pr": "https://github.com/tznc/tiddly/pull/1139",
    "page": "1139-reminder-presets-today.html",
-   "artifact": null,
+   "artifact": "https://claude.ai/artifact/UDk96AN9PeFtAvt9PTwgSD",
    "verdict": "pass, minor",
    "open": [
-    "A long 'Save for <preset>' label wraps to two lines."
+    "A long 'Save for <preset>' label wraps to two lines.",
+    "Review finding NOT fixed on the PR (fix run stopped by the user): a page left open across 18:00 or 21:00 saves for tomorrow under a 'today' label."
    ]
   },
   "reminder-box-hint": {
    "pr": "https://github.com/tznc/tiddly/pull/1140",
    "page": "1140-reminder-box-hint.html",
-   "artifact": null,
+   "artifact": "https://claude.ai/artifact/8PbjWRPPnYP57Wa1ytH5EJ",
    "verdict": "pass",
    "open": [
     "Option B does not fix the cut-off hint at 320px; its picture shows that."
@@ -51,21 +54,21 @@
   "reminder-short-text": {
    "pr": "https://github.com/tznc/tiddly/pull/1141",
    "page": "1141-reminder-short-text.html",
-   "artifact": null,
+   "artifact": "https://claude.ai/artifact/KFtjjcNvM9JWvPBP414EmQ",
    "verdict": "pass",
    "open": []
   },
   "reminder-missed-looks-missed": {
    "pr": "https://github.com/tznc/tiddly/pull/1142",
    "page": "1142-reminder-missed-looks-missed.html",
-   "artifact": null,
+   "artifact": "https://claude.ai/artifact/3NRKSZQkXsXDkwdNPAPWbM",
    "verdict": "pass",
    "open": []
   },
   "reminder-note-gone": {
    "pr": "https://github.com/tznc/tiddly/pull/1143",
    "page": "1143-reminder-note-gone.html",
-   "artifact": null,
+   "artifact": "https://claude.ai/artifact/3cejFPrb7AGfcaXWHuywxD",
    "verdict": "pass",
    "open": [
     "Option B looks the same as A at rest."
@@ -74,32 +77,32 @@
   "reminder-done-when": {
    "pr": "https://github.com/tznc/tiddly/pull/1144",
    "page": "1144-reminder-done-when.html",
-   "artifact": null,
+   "artifact": "https://claude.ai/artifact/DUYPCUqBC5PUQztKxVBCnv",
    "verdict": "pass",
    "open": []
   },
   "reminder-clear-completed": {
    "pr": "https://github.com/tznc/tiddly/pull/1145",
    "page": "1145-reminder-clear-completed.html",
-   "artifact": null,
+   "artifact": "https://claude.ai/artifact/NDxRPpKrsfeGBGqvcRGJt7",
    "verdict": "pass after picture retake",
    "open": []
   },
   "reminder-snooze": {
    "pr": "https://github.com/tznc/tiddly/pull/1146",
    "page": "1146-reminder-snooze.html",
-   "artifact": null,
+   "artifact": "https://claude.ai/artifact/3YfW1mFdmLiyErh7SjkbuH",
    "verdict": "pass, minor",
    "open": [
-    "Snoozing a not-yet-due Today reminder can move it earlier.",
-    "'This evening' after 18:00 means tomorrow.",
+    "Fixed after review: only times after now and the due time are offered.",
+    "An older app version ticking before the snoozed time leaves the snooze.",
     "Focus drops to the page body after snoozing."
    ]
   },
   "reminder-one-form": {
    "pr": "https://github.com/tznc/tiddly/pull/1147",
    "page": "1147-reminder-one-form.html",
-   "artifact": null,
+   "artifact": "https://claude.ai/artifact/Hte2H1Jo2KNNTeU5dKtDxW",
    "verdict": "pass, minor",
    "open": [
     "'More options…' is disabled for several lines, with no explanation."
@@ -108,17 +111,18 @@
   "reminder-in-new-menu": {
    "pr": "https://github.com/tznc/tiddly/pull/1148",
    "page": "1148-reminder-in-new-menu.html",
-   "artifact": null,
+   "artifact": "https://claude.ai/artifact/TuM1RSwygn71ZX2stq8CpB",
    "verdict": "pass after rework",
    "open": [
     "Ctrl+K over the dialog leaves pointer events off (existed before).",
-    "Menu pictures draw the menu top left (jsdom)."
+    "Menu pictures draw the menu top left (jsdom).",
+    "Review finding NOT fixed on the PR (fix run stopped by the user): Ctrl+K stacks a second form; closing it leaves focus on the body."
    ]
   },
   "reminder-says-what-it-set": {
    "pr": "https://github.com/tznc/tiddly/pull/1149",
    "page": "1149-reminder-says-what-it-set.html",
-   "artifact": null,
+   "artifact": "https://claude.ai/artifact/EgQE7EEEuG7XRHKR9NoFAH",
    "verdict": "pass",
    "open": [
     "Repeated clicks still create one reminder each; Undo covers the latest.",
@@ -128,18 +132,16 @@
   "reminder-undo-tick": {
    "pr": "https://github.com/tznc/tiddly/pull/1150",
    "page": "1150-reminder-undo-tick.html",
-   "artifact": null,
+   "artifact": "https://claude.ai/artifact/QnieVXeh7g2NhMF31wzubk",
    "verdict": "pass, minor",
    "open": [
-    "The notice does not name its reminder and stays after a later one-off tick.",
-    "Without the early-tick PR, an early tick of a daily reminder shows today's time again.",
-    "Ticking the only one-off still drops focus.",
+    "Fixed after review: every tick has a named notice; Undo restores the whole reminder unless it changed.",
     "Calendar page ticks have no notice or Undo."
    ]
   }
  },
  "notes": [
-  "Artifacts wait for the daily new-artifact cap to reset (2026-12-27 00:00 UTC).",
+  "All galleries are published as private artifacts.",
   "Kit scripts were not run; pictures are jsdom pages rasterized in Chromium.",
   "Not checked on macOS (WebKit) or phones.",
   "Flaky, also on main: tiddly-dashboard 'Inbox tile title on Home opens that page'."
