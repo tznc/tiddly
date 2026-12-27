@@ -12,12 +12,14 @@ describe("cmdk integration", () => {
     wiki = undefined;
   });
 
-  const openPaletteWithStubbedSearch = async (notes: Record<string, string>) => {
+  const openPaletteWithStubbedSearch = async (notes: Record<string, string | Record<string, string>>) => {
     render(<App />);
     wiki = new TestWiki();
     const session = await wiki.open();
     const { iframeQueries, iframeWin, user } = session;
-    for (const [title, text] of Object.entries(notes)) await twPutTiddler(title, { text });
+    for (const [title, note] of Object.entries(notes)) {
+      await twPutTiddler(title, typeof note === "string" ? { text: note } : note);
+    }
     iframeWin.postMessage({ type: "tiddly:window-focused" }, "*");
     for (const title of Object.keys(notes)) await waitForTiddlerSynced(iframeWin, title);
     const bridge = (iframeWin as unknown as { __TW_TAURI_BRIDGE__: { semantic_search: unknown } }).__TW_TAURI_BRIDGE__;
@@ -47,6 +49,41 @@ describe("cmdk integration", () => {
       );
     return { ...session, input, answer, rows, highlightedAndAnnounced, opened };
   };
+
+  it("puts notes above the actions only when a title matches what is typed", async () => {
+    const { input, answer, rows, highlightedAndAnnounced, opened, user } = await openPaletteWithStubbedSearch({
+      "Zettel one": "An idea.",
+      "Spring jobs": "Sort the zettel box.",
+    });
+    await user.type(input, "zettel box");
+    await waitFor(() => expect(rows()).toEqual(["Spring jobs"]));
+    await user.clear(input);
+    await user.type(input, "new zettel");
+    await waitFor(() => expect(highlightedAndAnnounced()).toBe("New zettel"));
+    await answer("new zettel", ["Zettel one"]);
+    expect(rows()).toEqual(["New zettel", "Zettel one"]);
+    await user.clear(input);
+
+    await user.type(input, "zettel");
+    await waitFor(() => expect(rows()).toEqual(["Zettel one", "Spring jobs", "New zettel"]));
+    await waitFor(() => expect(highlightedAndAnnounced()).toBe("Zettel one"));
+    await answer("zettel", ["Spring jobs", "Zettel one"]);
+    expect(rows()).toEqual(["Zettel one", "Spring jobs", "New zettel"]);
+    await user.keyboard("{Enter}");
+    await opened("Zettel one");
+  });
+
+  it("scrolls back to the highlighted note when the notes move above the actions", async () => {
+    const { input, rows, user } = await openPaletteWithStubbedSearch({ "Zettel one": "An idea." });
+    const list = input.ownerDocument.querySelector("[cmdk-list]")!;
+    await user.type(input, "new zettel");
+    await waitFor(() => expect(rows()).toEqual(["New zettel"]));
+    await user.clear(input);
+    list.scrollTop = 300;
+    await user.type(input, "zettel");
+    await waitFor(() => expect(rows()).toEqual(["Zettel one", "New zettel"]));
+    await waitFor(() => expect(list.scrollTop).toBe(0));
+  });
 
   it("Enter opens the highlighted note before and after the semantic search returns", async () => {
     const { input, answer, rows, highlightedAndAnnounced, opened, user } = await openPaletteWithStubbedSearch({
@@ -97,6 +134,38 @@ describe("cmdk integration", () => {
     await waitFor(() => expect(highlightedAndAnnounced()).toBe(third));
     await user.keyboard("{Enter}");
     await opened(third);
+  });
+
+  it("shows each note as its title, its words and up to two tags, after either search", async () => {
+    const { input, answer, user, iframeQueries } = await openPaletteWithStubbedSearch({
+      Bare: "",
+      Shed: { text: "Sharpen the [[shears]].", tags: "$:/tags/Hidden home repair spring" },
+      Photo: { text: "aGVsbG8=", type: "image/png" },
+    });
+    await user.type(input, "h");
+    const row = (title: string) => iframeQueries.getByRole("option", { name: new RegExp(`^${title}`) });
+
+    await waitFor(() => expect(row("Shed").textContent).toBe("ShedSharpen the shears.homerepair+1"));
+    expect(row("Photo").textContent).toBe("Photo");
+
+    await answer("h", ["Shed", "Bare"]);
+    expect(row("Shed").textContent).toBe("ShedAbout Shedhomerepair+1");
+    expect(row("Bare").textContent).toBe("BareAbout Bare");
+  });
+
+  it("calls the open note a note", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, iframeWin, user } = await wiki.open();
+    await twPutTiddler("Shed", { text: "shears" });
+    await waitForTiddlerSynced(iframeWin, "Shed");
+    openNote(iframeWin, "Shed");
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    $tw.tiddlyCmdkCommands = [{ id: "test:pin", label: "Pin", run: () => undefined }];
+
+    await user.keyboard("{Meta>}k{/Meta}");
+
+    expect(await iframeQueries.findByText("This note: Shed")).toBeTruthy();
   });
 
   it("opens command palette and navigates to selected note", async () => {
@@ -187,17 +256,19 @@ describe("cmdk integration", () => {
     bridge.semantic_search = (query: string) => {
       searches.push(query);
       if (query !== "garden") return new Promise(() => undefined);
-      return Promise.resolve({ results: [{ title: "Garden plan", score: 1, snippet: "", matchKinds: ["title"] }] });
+      return Promise.resolve({
+        results: [{ title: "Garden plan", score: 1, snippet: "found", matchKinds: ["title"] }],
+      });
     };
 
     await user.keyboard("{Meta>}k{/Meta}");
     const searchInput = await iframeQueries.findByPlaceholderText("Search, jump, or run a command…");
     await user.type(searchInput, "garden");
-    await iframeQueries.findByLabelText("Match kinds");
+    await iframeQueries.findByText("found");
     await user.clear(searchInput);
     await user.type(searchInput, "meet");
 
-    expect(iframeQueries.getByRole("option", { name: "Meeting notes" })).toBeTruthy();
+    expect(iframeQueries.getByRole("option", { name: /^Meeting notes/ })).toBeTruthy();
     expect(iframeQueries.queryByRole("option", { name: /Garden plan/ })).toBeNull();
     await waitFor(() => expect(searches).toEqual(["garden", "meet"]));
     expect(iframeQueries.queryByRole("option", { name: /Garden plan/ })).toBeNull();
