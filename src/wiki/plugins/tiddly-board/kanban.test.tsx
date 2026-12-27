@@ -22,7 +22,10 @@ function Board({ start, locked, sorted }: { start: Lists; locked?: string; sorte
       name: title,
       content: (
         <>
-          {title} <button type="button">Menu {title}</button>
+          {title}{" "}
+          <button aria-haspopup="menu" type="button">
+            Menu {title}
+          </button>
         </>
       ),
       onOpen: () => onOpen(title),
@@ -158,11 +161,64 @@ describe("Kanban", () => {
     fireEvent.pointerMove(window, at(140, 40));
     fireEvent.pointerMove(window, at(50, 75));
     fireEvent.pointerUp(window, at(50, 75));
-    fireEvent.click(card("d"));
+    fireEvent.click(card("d"), { detail: 1 });
     expect(cards("Todo")).toEqual(["a", "d", "b", "c"]);
+    expect(document.activeElement).toBe(card("d"));
     expect(onOpen).not.toHaveBeenCalled();
     fireEvent.click(card("a"));
     expect(onOpen).toHaveBeenCalledWith("a");
+  });
+
+  it("leaves a key press alone after a drop that no click followed", async () => {
+    const user = userEvent.setup();
+    render(<Board start={start} />);
+    layOutColumns100WideCards40High();
+    fireEvent.pointerDown(card("d"), at(150, 30));
+    fireEvent.pointerMove(window, at(50, 75));
+    fireEvent.pointerUp(window, at(50, 75));
+    const menu = screen.getByRole("button", { name: "Menu a" });
+    const pressed = vi.fn();
+    menu.addEventListener("click", pressed);
+    menu.focus();
+    await user.keyboard("{Enter}");
+    expect(pressed).toHaveBeenCalledTimes(1);
+    fireEvent.click(card("a"), { detail: 1 });
+    expect(onOpen).toHaveBeenCalledWith("a");
+  });
+
+  it("leaves focus elsewhere on a redraw after a drag that kept the card's focus", () => {
+    const view = (
+      <>
+        <input aria-label="Elsewhere" />
+        <Board start={start} />
+      </>
+    );
+    const { rerender } = render(view);
+    layOutColumns100WideCards40High();
+    card("c").focus();
+    fireEvent.pointerDown(card("c"), at(50, 110));
+    fireEvent.pointerMove(window, at(50, 25));
+    fireEvent.pointerUp(window, at(50, 25));
+    expect(cards("Todo")).toEqual(["c", "a", "b"]);
+    const input = screen.getByRole("textbox", { name: "Elsewhere" });
+    input.focus();
+    rerender(
+      <>
+        <input aria-label="Elsewhere" />
+        <Board start={start} />
+      </>,
+    );
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("does not drag a card by its menu button, which a press opens", () => {
+    render(<Board start={start} />);
+    layOutColumns100WideCards40High();
+    const menu = screen.getByRole("button", { name: "Menu a" });
+    fireEvent.pointerDown(menu, at(90, 30));
+    fireEvent.pointerMove(window, at(150, 80));
+    fireEvent.pointerUp(window, at(150, 80));
+    expect(onMove).not.toHaveBeenCalled();
   });
 
   it("drops into the nearest column from the gaps and from the space after the last one", () => {

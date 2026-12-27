@@ -1,4 +1,4 @@
-import { type ReactElement, useEffect, useMemo, useState } from "react";
+import { type ReactElement, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 import { Badge } from "../components/ui/badge";
@@ -7,7 +7,10 @@ import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { cn } from "../lib/utils";
 import { type AgendaEntry, buildAgenda, entryLabel, startOfWeek } from "./agenda-core";
 import { loadAgendaItems, loadTodoSequence } from "./agenda-wiki";
+import type { OrgItem } from "../../../lib/types";
+import { headingItems, useOrgHeadings } from "./org-headings";
 import { shiftDate } from "./org-core";
+import { showTaskNotice } from "./task-notice";
 import { nextTodoPatch, readTodoSequence, TODO_KEYWORDS_CONFIG, toFloating } from "./todo-actions";
 
 declare const $tw: {
@@ -40,6 +43,7 @@ const cycleState = (title: string): void => {
   if (!tiddler) return;
   const seq = readTodoSequence($tw.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG));
   $tw.wiki.addTiddler(new $tw.Tiddler(tiddler, nextTodoPatch(tiddler.fields, seq, toFloating(new Date()))));
+  showTaskNotice(title, tiddler.fields);
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
 };
 
@@ -58,12 +62,18 @@ const urgent = (entry: AgendaEntry) => entry.kind === "deadline-overdue" || entr
 export function EntryRow({
   entry,
   navigate,
+  cycle,
+  showNote = true,
   titleClassName = "min-w-0 cursor-pointer truncate text-left hover:underline",
 }: {
   entry: AgendaEntry;
   navigate: (title: string) => void;
+  cycle: (heading: OrgItem) => void;
+  /** Names a heading's note beside it; the narrow Home tile leaves it to the tooltip. */
+  showNote?: boolean;
   titleClassName?: string;
 }): ReactElement {
+  const { heading } = entry;
   return (
     <li className="flex items-center gap-3 py-1.5" data-agenda-entry={entry.title}>
       <span
@@ -77,7 +87,7 @@ export function EntryRow({
       <button
         type="button"
         title="Cycle task state"
-        onClick={() => cycleState(entry.title)}
+        onClick={() => (heading ? cycle(heading) : cycleState(entry.title))}
         className={cn(
           "min-w-12 cursor-pointer rounded border border-current px-1.5 py-0.5 text-[11px] font-semibold",
           !entry.todo && "border-dashed opacity-50",
@@ -86,8 +96,14 @@ export function EntryRow({
         {entry.todo || "—"}
       </button>
       {entry.priority && <Badge>#{entry.priority}</Badge>}
-      <button type="button" title={entry.title} className={titleClassName} onClick={() => navigate(entry.title)}>
-        {entry.title}
+      <button
+        type="button"
+        title={heading ? `${entry.title}: ${heading.path.join(" / ")}` : entry.title}
+        className={titleClassName}
+        onClick={() => navigate(entry.title)}
+      >
+        {heading ? heading.path[heading.path.length - 1] : entry.title}
+        {heading && showNote && <span className="ml-2 text-muted-foreground">{entry.title}</span>}
       </button>
     </li>
   );
@@ -98,10 +114,35 @@ export function AgendaPage({ navigate }: { navigate: (title: string) => void }):
   const today = toFloating(new Date()).slice(0, 10);
   const [span, setSpan] = useState<Span>("week");
   const [anchor, setAnchor] = useState(today);
+  const [jumps, setJumps] = useState(0);
+  const todayRef = useRef<HTMLElement>(null);
+
+  const { headings, error, cycle } = useOrgHeadings();
+  const atOpen = useRef(headings);
+  const settled = useRef(false);
+
+  // On open, move only if today does not fit in the window. The headings of `.org` files load later and
+  // can push it down, so look once more then, unless the user has done something meanwhile.
+  useEffect(() => {
+    const section = todayRef.current;
+    if (settled.current || !section) return;
+    settled.current = headings !== atOpen.current;
+    if (section.getBoundingClientRect().bottom > window.innerHeight) section.scrollIntoView({ block: "start" });
+  }, [headings]);
+  useEffect(() => {
+    const settle = () => void (settled.current = true);
+    const events = ["wheel", "touchmove", "pointerdown", "keydown"];
+    for (const event of events) window.addEventListener(event, settle, { passive: true });
+    return () => events.forEach((event) => window.removeEventListener(event, settle));
+  }, []);
+  // "Today" always moves to it.
+  useEffect(() => {
+    if (jumps) todayRef.current?.scrollIntoView({ block: "start" });
+  }, [jumps]);
 
   const days = useMemo(() => {
     const seq = loadTodoSequence($tw.wiki);
-    const items = loadAgendaItems($tw.wiki);
+    const items = [...loadAgendaItems($tw.wiki), ...headingItems(headings)];
     const start = span === "week" ? startOfWeek(anchor) : anchor;
     return buildAgenda(items, {
       start,
@@ -110,7 +151,7 @@ export function AgendaPage({ navigate }: { navigate: (title: string) => void }):
       seq,
     });
     // `version` re-runs the query after any wiki change.
-  }, [anchor, span, today, version]);
+  }, [anchor, span, today, version, headings]);
 
   const step = span === "week" ? 7 : 1;
   const empty = days.every((d) => d.entries.length === 0);
@@ -135,7 +176,13 @@ export function AgendaPage({ navigate }: { navigate: (title: string) => void }):
           >
             <ChevronLeft aria-hidden />
           </Button>
-          <Button variant="ghost" onClick={() => setAnchor(today)}>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setAnchor(today);
+              setJumps((n) => n + 1);
+            }}
+          >
             Today
           </Button>
           <Button variant="ghost" size="icon" aria-label="Next" onClick={() => setAnchor(shiftDate(anchor, step, "d"))}>
@@ -143,19 +190,34 @@ export function AgendaPage({ navigate }: { navigate: (title: string) => void }):
           </Button>
         </div>
       </div>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
       {empty && (
         <p className="text-sm text-muted-foreground">
-          Nothing scheduled. Give a note a <code>scheduled</code> or <code>deadline</code> date to see it here.
+          Nothing scheduled. Give a note or an <code>.org</code> heading a <code>scheduled</code> or{" "}
+          <code>deadline</code> date to see it here.
         </p>
       )}
       {days.map((day) => (
-        <section key={day.date} className={cn(day.entries.length === 0 && span === "week" && "opacity-60")}>
+        <section
+          key={day.date}
+          ref={day.date === today ? todayRef : undefined}
+          className={cn("scroll-mt-4", day.entries.length === 0 && span === "week" && "opacity-60")}
+        >
           <h3 className={cn("text-sm font-semibold", day.date === today && "text-primary")}>
             {dayHeading(day.date, today)}
           </h3>
           <ul className="divide-y divide-border text-sm">
             {day.entries.map((entry) => (
-              <EntryRow key={`${entry.kind}:${entry.title}`} entry={entry} navigate={navigate} />
+              <EntryRow
+                key={`${entry.kind}:${entry.title}:${entry.heading?.start}`}
+                entry={entry}
+                navigate={navigate}
+                cycle={cycle}
+              />
             ))}
           </ul>
         </section>
