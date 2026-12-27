@@ -186,5 +186,14 @@
    "other React widgets typed into a note fail to export the same way",
    "small conflict possible with #1070"
   ]
+ },
+ "export-widgets": {
+  "pr": 1234,
+  "html": "results/decisions-search-and-all/html/1234-export-widgets.html",
+  "verdict": "pass",
+  "open": [
+   "a widget that fails later, in async code, is not caught",
+   "a citation shows as a not-included line until #1135"
+  ]
  }
 }
