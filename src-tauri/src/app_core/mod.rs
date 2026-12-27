@@ -35,6 +35,8 @@ mod outside_copies;
 mod plugin_approvals;
 mod plugins;
 #[cfg(test)]
+mod properties_tests;
+#[cfg(test)]
 mod reload_tests;
 #[cfg(test)]
 mod revision_tests;
@@ -181,6 +183,8 @@ pub(crate) struct WikiStore {
     format: WikiFormat,
     /// Native `.org` files as last read or written, to notice edits made in Emacs.
     org_stamps: BTreeMap<PathBuf, org::FileStamp>,
+    /// The front matter or property lines last split off, or written to, each note and page.
+    heads: HashMap<PathBuf, String>,
     /// What the window last sent for each `.org` note that was saved differently.
     org_sent: BTreeMap<PathBuf, (TwFields, bool)>,
     /// Every file as last read or written, for `window_revision`.
@@ -1029,6 +1033,7 @@ impl WikiStore {
             tiddlers: BTreeMap::new(),
             format,
             org_stamps: BTreeMap::new(),
+            heads: HashMap::new(),
             org_sent: BTreeMap::new(),
             file_stamps: HashMap::new(),
             disk_stamps: HashMap::new(),
@@ -1118,6 +1123,14 @@ impl WikiStore {
         self.disk_stamps = stamps;
         self.tiddlers = loaded;
         Ok(Reloaded { previous, reread })
+    }
+
+    /// The head to keep on a write of `title` to `path`: none unless the title is in that file.
+    fn head_of(&mut self, title: &str, path: &Path) -> &mut String {
+        if self.tiddlers.get(title).is_none_or(|s| s.path != path) {
+            self.heads.remove(path);
+        }
+        self.heads.entry(path.to_path_buf()).or_default()
     }
 
     /// Fails when the folder was renamed, removed or unmounted. Read as it is, it would
@@ -1276,7 +1289,8 @@ impl WikiStore {
                 titles.insert(title.clone());
                 loaded.insert(title, StoredTiddler { fields, path });
             } else if ext.eq_ignore_ascii_case("md") {
-                let read = cached.map_or_else(|| obsidian::read_md_file(&path), Ok);
+                let read =
+                    cached.map_or_else(|| obsidian::read_md_file(&path, &mut self.heads), Ok);
                 let Ok(mut fields) = self.listed(&path, read) else {
                     continue;
                 };
@@ -1370,7 +1384,7 @@ impl WikiStore {
             {
                 continue;
             }
-            let read = cached.map_or_else(|| logseq::read_page_file(&path), Ok);
+            let read = cached.map_or_else(|| logseq::read_page_file(&path, &mut self.heads), Ok);
             let Ok(mut fields) = self.listed(&path, read) else {
                 continue;
             };
@@ -1395,7 +1409,7 @@ impl WikiStore {
             {
                 continue;
             }
-            let read = cached.map_or_else(|| logseq::read_page_file(&path), Ok);
+            let read = cached.map_or_else(|| logseq::read_page_file(&path, &mut self.heads), Ok);
             let Ok(mut fields) = self.listed(&path, read) else {
                 continue;
             };
@@ -1659,6 +1673,11 @@ impl WikiStore {
         info!("saved tiddler {:?} -> {}", title, saved_path);
 
         self.stamp(&path);
+        // The window goes on showing what it sent, so a reload must not split this file anew.
+        let written = self.file_stamps.get(path.as_os_str()).copied();
+        if let Some(stamp) = written.filter(|_| kept_as_sent && self.format != WikiFormat::Native) {
+            self.disk_stamps.insert(path.as_os_str().to_owned(), stamp);
+        }
         let stored = StoredTiddler {
             fields: incoming_fields,
             path,
@@ -1911,7 +1930,7 @@ impl WikiStore {
     /// `$:/`-prefixed vault/graph-mode state, `.md` frontmatter/properties
     /// for vault notes and graph pages, base64 for vault/graph image/PDF
     /// attachments.
-    fn write_tiddler_file(&self, title: &str, path: &Path, fields: &TwFields) -> AppResult<()> {
+    fn write_tiddler_file(&mut self, title: &str, path: &Path, fields: &TwFields) -> AppResult<()> {
         if excalidraw::is_excalidraw_path(path) {
             return excalidraw::write_file(path, fields);
         }
@@ -1933,7 +1952,7 @@ impl WikiStore {
                 {
                     obsidian::write_attachment_file(path, fields)
                 } else {
-                    obsidian::write_md_file(path, fields)
+                    obsidian::write_md_file(path, fields, self.head_of(title, path))
                 }
             }
             WikiFormat::LogseqGraph => {
@@ -1946,7 +1965,7 @@ impl WikiStore {
                 {
                     logseq::write_attachment_file(path, fields)
                 } else {
-                    logseq::write_page_file(path, fields)
+                    logseq::write_page_file(path, fields, self.head_of(title, path))
                 }
             }
         }
