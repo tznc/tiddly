@@ -43,6 +43,8 @@ On a disposable task with no priority, four clicks return the field to its origi
 
 The Scheduled and Due chips under a note's title say how often the date repeats. Cmd+K offers **Clear task** only for a note with a task field.
 
+Finishing a task from the Agenda, the Board, Cmd+K, the toolbar or the editor shows a notice with **Undo** for 8 seconds. For a repeating task it names the next date. **Clear task** shows one too. Undo restores the task fields and leaves the rest of the note alone. For a heading in an `.org` file it restores the file, and only if the file has not changed since.
+
 ## With the plugin off
 
 Code blocks in the editor keep their language field but have no header arguments field and no Run button. The editor has no task slash commands or `Mod-Shift-T`. Calendar and Reminders show no deadline warnings, and Settings hides **Code blocks**. The task state and dates no longer show under a note's title. Note text and task fields stay as they are.
@@ -77,7 +79,7 @@ A note's creation date comes from `#+DATE:` or a `:CREATED:` property. A file wi
 
 ## Coordinate with outlines
 
-For an item with `outline-parent` or an existing `outline-done` field, a task state change also updates the outline completion flag. Test a nonrepeating item in [Bullets](./tiddly-bullets.md) by switching to DONE and back to TODO. Check both the checkbox and the `todo` field.
+For an item with `outline-parent` or an existing `outline-done` field, a task state change also updates the outline completion flag. The reverse also holds for a task in an outline: a tick of its checkbox sets the first done state (and closes or repeats the task), and an untick sets the first active state. Test a nonrepeating item in [Bullets](./tiddly-bullets.md) by switching to DONE and back to TODO. Check both the checkbox and the `todo` field.
 
 Widget modules in this build — `$:/plugins/tiddly-org/macro-widget.js`, `$:/plugins/tiddly-org/org.js`, `$:/plugins/tiddly-org/org-editor.js`.
 

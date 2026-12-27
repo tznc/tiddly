@@ -10,6 +10,7 @@ import { loadAgendaItems, loadTodoSequence } from "./agenda-wiki";
 import type { OrgItem } from "../../../lib/types";
 import { headingItems, useOrgHeadings } from "./org-headings";
 import { shiftDate } from "./org-core";
+import { showTaskNotice } from "./task-notice";
 import { nextTodoPatch, readTodoSequence, TODO_KEYWORDS_CONFIG, toFloating } from "./todo-actions";
 
 declare const $tw: {
@@ -42,6 +43,7 @@ const cycleState = (title: string): void => {
   if (!tiddler) return;
   const seq = readTodoSequence($tw.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG));
   $tw.wiki.addTiddler(new $tw.Tiddler(tiddler, nextTodoPatch(tiddler.fields, seq, toFloating(new Date()))));
+  showTaskNotice(title, tiddler.fields);
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
 };
 

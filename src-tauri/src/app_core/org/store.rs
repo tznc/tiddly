@@ -313,6 +313,14 @@ fn restore_lines(path: &Path, fields: &TwFields, sent: &TwFields, saved: &TwFiel
     apply_fields(path, &text(fields), fields, &lost)
 }
 
+/// The copy that kept what the window sent, when the file had changed on disk.
+#[derive(Debug, serde::Serialize)]
+pub(crate) struct OrgConflict {
+    /// The copy's file name; it lies next to the note's file.
+    pub(crate) file: String,
+    pub(crate) text: String,
+}
+
 impl WikiStore {
     /// Copies a dropped `.org` file into `tiddlers/` byte for byte. It never replaces a file or
     /// a note: the user's text decides the title, so a taken name is refused, not renamed.
@@ -431,7 +439,7 @@ impl WikiStore {
         fields: &TwFields,
         previous: Option<&TwFields>,
         dated: bool,
-    ) -> AppResult<TwFields> {
+    ) -> AppResult<(TwFields, Option<OrgConflict>)> {
         let text_of = |fields: &TwFields| fields.get("text").cloned().unwrap_or_default();
         let changed = changed_fields(fields, previous);
         let body_edited = previous.is_none_or(|old| text_of(old) != text_of(fields));
@@ -453,9 +461,16 @@ impl WikiStore {
                         path.display(),
                         conflict.display()
                     );
-                    return self
-                        .read_org_file(path)
-                        .map(|read| keep_store_fields(read, fields));
+                    let read = self.read_org_file(path)?;
+                    let copy = OrgConflict {
+                        file: conflict
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .into_owned(),
+                        text: mine,
+                    };
+                    return Ok((keep_store_fields(read, fields), Some(copy)));
                 }
                 Some(disk)
             }
@@ -483,7 +498,7 @@ impl WikiStore {
         if let Some(relative) = self.org_relative(path) {
             stored.insert(PATH_FIELD.into(), relative);
         }
-        Ok(keep_store_fields(stored, fields))
+        Ok((keep_store_fields(stored, fields), None))
     }
 }
 

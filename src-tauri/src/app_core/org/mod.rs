@@ -20,7 +20,8 @@ pub(crate) use patch::{
     set_todo,
 };
 pub(crate) use store::{
-    is_org_path, is_side_file, keep_copy, wants_org_file, FileStamp, EXTENSION, ORG_TYPE,
+    is_org_path, is_side_file, keep_copy, wants_org_file, FileStamp, OrgConflict, EXTENSION,
+    ORG_TYPE,
 };
 pub(crate) use timestamp::Timestamp;
 
