@@ -179,8 +179,12 @@ function ExportForm({ titles }: { titles: string[] }): ReactElement {
       done.push(...results.map((r) => (many && r.error ? { ...r, error: `${title}: ${r.error}` } : r)));
       setResults([...done]);
     };
+    // Closing the dialog stops a list of notes; a single note's export goes on.
+    const closed = () => many && !open.current;
+    let cut = false;
     try {
-      for (const [note, title] of titles.entries()) {
+      notes: for (const [note, title] of titles.entries()) {
+        if ((cut = closed())) break;
         const step = (id: string, index: number) =>
           setProgress({
             label: many ? `${title} as ${targetLabel(id)} (note ${note + 1} of ${titles.length})` : targetLabel(id),
@@ -197,11 +201,7 @@ function ExportForm({ titles }: { titles: string[] }): ReactElement {
           const dataStem = freeStem(dataStems, title);
           // One format per call, so the progress bar moves between formats.
           for (const [index, id] of selected.entries()) {
-            if (many && !open.current) {
-              const saved = done.filter((r) => !r.error).length;
-              showNotice({ text: `Export stopped: ${saved} of ${files} files saved` });
-              return;
-            }
+            if ((cut = closed())) break notes;
             current = index;
             step(id, index);
             if (DATA_TARGETS.includes(id)) {
@@ -225,7 +225,13 @@ function ExportForm({ titles }: { titles: string[] }): ReactElement {
     } finally {
       setProgress(null);
     }
-    setSummary({ text: runSummary(done, files), files });
+    const text = runSummary(done, files);
+    setSummary({ text, files });
+    // The dialog that would show the end of the run is gone.
+    if (closed()) {
+      const saved = done.filter((r) => !r.error).length;
+      showNotice({ text: cut ? `Export stopped: ${saved} of ${files} files saved` : `Export finished: ${text}` });
+    }
   };
 
   // The one or two files of a single note are all in sight: the count is for screen readers only.

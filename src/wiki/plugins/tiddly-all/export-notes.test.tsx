@@ -203,6 +203,37 @@ describe("All page export", () => {
     stop();
   });
 
+  const closeDuringFirstCall = async (notes: Notes, results: { path: string | null; error: string | null }) => {
+    const bridge = setup(notes);
+    let finish = () => {};
+    bridge.docs_export.mockImplementation(
+      (_request, [target]) =>
+        new Promise((resolve) => (finish = () => resolve([{ target, ...(results as { path: string; error: null }) }]))),
+    );
+    await openDialog();
+    await userEvent.click(screen.getByRole("button", { name: /^Export \d+ files?$/ }));
+    await waitFor(() => expect(bridge.docs_export).toHaveBeenCalledOnce());
+    await userEvent.keyboard("{Escape}");
+    finish();
+    return bridge;
+  };
+
+  it("says how the export ended when the dialog closes during the last file", async () => {
+    const { said, stop } = notices();
+    await closeDuringFirstCall({ Broken: { text: "{{Missing}}" }, Fine: { text: "ok" } }, { path: "/f", error: null });
+    await waitFor(() => expect(said).toEqual(["Export finished: 1 file saved, 1 not saved"]));
+    stop();
+  });
+
+  it("starts no further note after the dialog closes", async () => {
+    const { said, stop } = notices();
+    const notes = { Fine: { text: "ok" }, Odd: { text: "{{Missing}}" }, Worse: { text: "{{Missing}}" } };
+    const bridge = await closeDuringFirstCall(notes, { path: "/f", error: null });
+    await waitFor(() => expect(said).toEqual(["Export stopped: 1 of 3 files saved"]));
+    expect(bridge.docs_export).toHaveBeenCalledOnce();
+    stop();
+  });
+
   it("says nothing when the dialog closes after the export is done", async () => {
     setup({ One: { text: "1" }, Two: { text: "2" } });
     const { said, stop } = notices();
