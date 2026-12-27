@@ -172,7 +172,8 @@ pub(crate) fn read_md_file(
                     }
                     continue;
                 }
-                fields.insert(key, yaml_scalar_to_string(&value));
+                let text = field_text(&key, &value);
+                fields.insert(key, text);
             }
         }
     }
@@ -249,7 +250,7 @@ pub(crate) fn write_md_file(path: &Path, fields: &TwFields, head: &mut String) -
 }
 
 /// Writes `text` with the line endings the file has now.
-fn write_like(path: &Path, mut text: String) -> AppResult<()> {
+pub(super) fn write_like(path: &Path, mut text: String) -> AppResult<()> {
     if fs::read_to_string(path).is_ok_and(|disk| disk.contains("\r\n")) {
         text = text.replace("\r\n", "\n").replace('\n', "\r\n");
     }
@@ -279,9 +280,14 @@ fn property_changes(old: &Mapping, fields: &TwFields, mut wanted: Mapping) -> Ve
                 changes.push((key.clone(), new, shown.is_none() && !was.is_null()));
             }
         } else {
-            let shown = yaml_scalar_to_string(was);
+            let shown = field_text(name, was);
+            let same = |v: &str| v == shown || name == "list" && titles(v) == titles(&shown);
             match incoming {
-                Some(value) if *value == shown => {}
+                Some(value) if same(value) => {}
+                Some(value) if name == "list" && was.is_sequence() => {
+                    let items = titles(value).into_iter().map(Value::String).collect();
+                    changes.push((key.clone(), Some(Value::Sequence(items)), false));
+                }
                 Some(value) => changes.push((key.clone(), Some(retype(was, value)), false)),
                 None if shown.is_empty() => {}
                 None => changes.push((key.clone(), None, false)),
@@ -434,6 +440,22 @@ fn yaml_scalar_to_string(value: &Value) -> String {
             .trim()
             .to_string(),
     }
+}
+
+/// The field a property loads as. TiddlyWiki reads `list` as titles, so a YAML list loads as such.
+fn field_text(key: &str, value: &Value) -> String {
+    match value {
+        Value::Sequence(_) if key == "list" => yaml_tags_to_tw_tags(value).unwrap_or_default(),
+        _ => yaml_scalar_to_string(value),
+    }
+}
+
+/// The titles TiddlyWiki reads from a `list` field: it drops repeats and may rewrite the text.
+pub(super) fn titles(field: &str) -> Vec<String> {
+    let mut titles = parse_tw_tags_field(field);
+    let mut seen = HashSet::new();
+    titles.retain(|title| seen.insert(title.clone()));
+    titles
 }
 
 fn yaml_tags_to_tw_tags(value: &Value) -> Option<String> {
