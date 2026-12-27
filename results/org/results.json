@@ -1724,7 +1724,7 @@
         ".org notes ignore their own #+MACRO and #+AUTHOR lines and never fill [/] or [%]",
         "[/], [%] and macros stay as raw symbols in normal notes"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "branch": "claude/org-new-note",
@@ -1773,7 +1773,7 @@
       "findings": [
         "The Run confirm box can hide commands below the visible area"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "branch": "claude/org-relink",
