@@ -1730,6 +1730,28 @@
       "findings": [
         "Searching 'todo', 'due' or 'agenda' finds nothing, and there is no command to open the Agenda"
       ]
+    },
+    {
+      "branch": "claude/org-run-typing",
+      "pullRequest": 1192,
+      "findings": [
+        "Typing while a code block runs loses the last words and the results"
+      ]
+    },
+    {
+      "branch": "claude/org-run-fences",
+      "pullRequest": 1199,
+      "findings": [
+        "Run never works when an earlier code block sits inside a list",
+        "Run output containing ``` turns into live markup in wikitext notes"
+      ]
+    },
+    {
+      "branch": "claude/org-run-dialog",
+      "pullRequest": 1200,
+      "findings": [
+        "The Run confirm box can hide commands below the visible area"
+      ]
     }
   ],
   "pullRequests": [
@@ -1751,7 +1773,10 @@
     1129,
     1130,
     1132,
-    1133
+    1133,
+    1192,
+    1199,
+    1200
   ],
   "gallery": "https://claude.ai/artifact/BRNB1cM8NGksWoQxMZvbLb"
 }
