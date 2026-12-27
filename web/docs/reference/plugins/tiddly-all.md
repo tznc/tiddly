@@ -18,6 +18,8 @@ Use the All view to browse notes or reproduce its initial selection in a custom 
 
 The tag filters show the eight tags used by the most notes, plus each selected tag. With more than eight tags, **All tags** opens the full list and **Fewer tags** closes it.
 
+The tag filters show the eight tags used by the most notes, plus each selected tag. With more than eight tags, **All tags** opens the full list and **Fewer tags** closes it.
+
 ## Selection
 
 The live query excludes system tiddlers and drafts. The manager also checks that a tiddler exists and filters protected titles. For a custom projection, use a core list widget with your own filter.
