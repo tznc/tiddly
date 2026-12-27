@@ -212,5 +212,14 @@
   "open": [
    "about a dozen other dialogs lose the focus the same way"
   ]
+ },
+ "export-feedback": {
+  "pr": 1237,
+  "html": "results/decisions-search-and-all/html/1237-export-feedback.html",
+  "verdict": "pass",
+  "open": [
+   "a single note that fails after its dialog is closed still says nothing"
+  ],
+  "base": "claude/fix-export-focus"
  }
 }
