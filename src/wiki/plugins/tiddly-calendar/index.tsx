@@ -25,6 +25,7 @@ type Wiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
   addTiddler(tiddler: unknown): void;
   deleteTiddler(title: string): void;
+  relinkTiddler(from: string, to: string, options: Record<string, boolean>): void;
   allTitles(): string[];
   tiddlerExists(title: string): boolean;
   isShadowTiddler(title: string): boolean;
@@ -88,6 +89,7 @@ function buildAdapter(self: WidgetInstance): CalendarWikiAdapter {
     deleteTiddler: (title) => {
       if (wiki.tiddlerExists(title)) wiki.deleteTiddler(title);
     },
+    relinkTiddler: (from, to) => wiki.relinkTiddler(from, to, { dontRenameInTags: true, dontRenameInLists: true }),
     navigate: (title) => {
       self.dispatchEvent({ type: "tm-navigate", navigateTo: title });
     },
