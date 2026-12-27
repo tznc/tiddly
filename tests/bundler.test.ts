@@ -84,7 +84,7 @@ const widgetBundleCases: WidgetBundleCase[] = [
   },
   {
     moduleTitle: "$:/plugins/tiddly-reminders/reminders.js",
-    browserExportKeys: ["tiddly-reminders-manager", "action-createreminder"],
+    browserExportKeys: ["tiddly-reminders-manager", "action-createreminder", "action-new-reminder"],
   },
   {
     moduleTitle: "$:/plugins/tiddly-history/history.js",
