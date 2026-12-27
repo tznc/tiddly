@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronUp } from "lucide-react";
 import { Collapsible } from "radix-ui";
 
 import { Badge } from "../components/ui/badge";
@@ -14,6 +14,7 @@ import {
   collectAllTags,
   filterNoteSummaries,
   listAllNoteSummaries,
+  mostUsedTags,
   sortNoteSummaries,
   type AllNoteSummary,
   type AllSort,
@@ -32,6 +33,9 @@ type AllTiddlerFields = { text?: unknown; type?: unknown; [key: string]: unknown
 type AllBridge = { tw_get_tiddler: (title: string) => Promise<AllTiddlerFields> };
 
 declare const window: Window & typeof globalThis & { __TW_TAURI_BRIDGE__?: Partial<AllBridge> };
+
+const SHORT_TAG_COUNT = 8;
+const CHIP_CLASS = "h-7 px-2 py-0 text-xs";
 
 const BRIDGE_MISSING_ERROR = "All view bridge is unavailable: window.__TW_TAURI_BRIDGE__ is missing.";
 const BRIDGE_GET_TIDDLER_MISSING_ERROR = "All view bridge is unavailable: tw_get_tiddler API is missing.";
@@ -55,6 +59,7 @@ function bodyOf(fields: AllTiddlerFields): NoteBody {
 let keptQuery = "";
 let keptTags: string[] = [];
 let keptSort: AllSort = "changed";
+let keptShowAllTags = false;
 let keptScroll = 0;
 const keptOpen = new Set<string>();
 
@@ -165,6 +170,7 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
   const [query, setQuery] = useState(keptQuery);
   const [activeTags, setActiveTags] = useState(keptTags);
   const [sort, setSort] = useState(keptSort);
+  const [showAllTags, setShowAllTags] = useState(keptShowAllTags);
   const sectionRef = useRef<HTMLElement>(null);
   const scrollRestored = useRef(false);
 
@@ -182,7 +188,8 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
     keptQuery = query;
     keptTags = activeTags;
     keptSort = sort;
-  }, [query, activeTags, sort]);
+    keptShowAllTags = showAllTags;
+  }, [query, activeTags, sort, showAllTags]);
 
   // Runs after the rows and their previews are drawn: an effect of a child runs before its parent's.
   useEffect(() => {
@@ -204,6 +211,8 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
   }, [notes]);
 
   const allTags = useMemo(() => collectAllTags(notes), [notes]);
+  const topTags = useMemo(() => new Set(mostUsedTags(notes, SHORT_TAG_COUNT)), [notes]);
+  const shownTags = showAllTags ? allTags : allTags.filter((tag) => topTags.has(tag) || activeTags.includes(tag));
   const types = listNoteTypes($tw.wiki);
   const filtered = useMemo(
     () => sortNoteSummaries(filterNoteSummaries(notes, { query, tags: activeTags }), sort),
@@ -230,21 +239,32 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
         {allTags.length > 0 || filtering ? (
           <div className="flex flex-wrap items-center gap-1">
             {allTags.length > 0 ? <span className="text-xs text-muted-foreground">Tags:</span> : null}
-            {allTags.map((tag) => (
+            {shownTags.map((tag) => (
               <Button
                 key={tag}
                 type="button"
                 aria-pressed={activeTags.includes(tag)}
-                className="h-7 px-2 py-0 text-xs aria-pressed:border-transparent aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/90 aria-pressed:hover:text-primary-foreground"
+                className={`${CHIP_CLASS} aria-pressed:border-transparent aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/90 aria-pressed:hover:text-primary-foreground`}
                 onClick={() => toggleTag(tag)}
               >
                 {noteTypeOf(types, { tags: [tag] })?.name ?? tag}
               </Button>
             ))}
+            {allTags.length > SHORT_TAG_COUNT ? (
+              <Button
+                type="button"
+                aria-expanded={showAllTags}
+                className={CHIP_CLASS}
+                onClick={() => setShowAllTags((open) => !open)}
+              >
+                {showAllTags ? "Fewer tags" : `All tags (${allTags.length})`}
+                {showAllTags ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
+              </Button>
+            ) : null}
             {filtering ? (
               <Button
                 type="button"
-                className="ml-auto h-7 px-2 py-0 text-xs"
+                className={`ml-auto ${CHIP_CLASS}`}
                 onClick={() => {
                   setQuery("");
                   setActiveTags([]);
