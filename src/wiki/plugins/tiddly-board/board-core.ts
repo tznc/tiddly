@@ -151,6 +151,12 @@ export const MARKDOWN_SYNTAX: Syntax = {
     `[${escapeMarkdown(label)}](<#${title.replace(/%/g, "%25").replace(/[\\<>&]/g, "\\$&")}>)`,
 };
 
+/** The label of a wikitext card for a title with `|`, which a label cannot hold. */
+const pipeLabel = (title: string) => (title.includes("|") ? title.replaceAll("|", "-") : undefined);
+/** The link of a card line. */
+const cardLink = (syntax: Syntax, title: string, label?: string) =>
+  syntax.writeLink(title, label || (syntax === WIKITEXT_SYNTAX ? pipeLabel(title) : undefined));
+
 const syntaxOf = (source: BoardSource) => (source.type === MARKDOWN ? MARKDOWN_SYNTAX : WIKITEXT_SYNTAX);
 const levelOf = (marker: string) => /^[!#]+/.exec(marker)?.[0].length ?? 0;
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
@@ -332,7 +338,7 @@ export const addCard = (source: BoardSource, columnKey: string, title: string): 
   const column = findColumn(board, columnKey);
   const syntax = syntaxOf(source);
   if (!column) return source.text;
-  return insertCard(source, board, column, column.cards.length, `${syntax.bullet} ${syntax.writeLink(title)}`);
+  return insertCard(source, board, column, column.cards.length, `${syntax.bullet} ${cardLink(syntax, title)}`);
 };
 
 const withoutLines = (source: BoardSource, range: Lines | undefined): string =>
@@ -419,7 +425,9 @@ export const relinkCards = (source: BoardSource, from: string, to: string): stri
     lines[card.start] = rewrite(lines[card.start], (line) => {
       const [, bullet, rest] = syntax.item.exec(line)!;
       const link = syntax.readLink(rest)!;
-      return `${bullet} ${syntax.writeLink(to, link.label)}${link.rest}`;
+      // A label made from the old title is made anew; one the user typed stays.
+      const label = link.label === pipeLabel(from) ? undefined : link.label;
+      return `${bullet} ${cardLink(syntax, to, label)}${link.rest}`;
     });
   }
   return lines.join("\n");
