@@ -1,4 +1,3 @@
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
@@ -307,8 +306,6 @@ export interface TauriBridge {
   pick_bibliography_files: () => Promise<string[]>;
   /** Opens an `https://` URL in the system browser. */
   calendar_open_url: (url: string) => Promise<void>;
-  /** Opens a web or mail link outside the app (in a new tab on the web). */
-  open_external: (url: string) => Promise<void>;
   /** False on tiddly.app, where a page cannot show another website. */
   has_browser: boolean;
   /** False on tiddly.app, which has no coding agent and refuses the AI commands. */
@@ -575,10 +572,6 @@ export const bridge: TauriBridge = {
   pick_ics_files: () => ipcPickIcsFiles(),
   pick_bibliography_files: () => ipcPickBibliographyFiles(),
   calendar_open_url: (url) => ipcCalendarOpenUrl(url),
-  open_external: async (url) => {
-    if (import.meta.env.MODE === "web") window.open(url, "_blank", "noopener");
-    else await openUrl(url);
-  },
   has_browser: import.meta.env.MODE !== "web",
   has_ai: import.meta.env.MODE !== "web",
   // Runs in the shell, inside the click, so tiddly.app's pop-up blocker lets the tab open.

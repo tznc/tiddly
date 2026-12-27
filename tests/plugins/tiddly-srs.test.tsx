@@ -93,10 +93,10 @@ describe("flashcard review", () => {
       const { iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
       const win = iframeWin as unknown as {
         $tw: { wiki: { tiddlerExists(title: string): boolean } };
-        __TW_TAURI_BRIDGE__: { open_external(url: string): Promise<void> };
+        __TW_TAURI_BRIDGE__: { open_url(url: string): void };
       };
-      const opened = vi.fn(async () => {});
-      win.__TW_TAURI_BRIDGE__.open_external = opened;
+      const opened = vi.fn();
+      win.__TW_TAURI_BRIDGE__.open_url = opened;
       const text = `${link} on <<currentTiddler>> :: {{!!capital}}`;
       await twPutTiddler("France", { text, type, capital: "Paris" } as never);
       await waitFor(() => expect(win.$tw.wiki.tiddlerExists("France")).toBe(true));
