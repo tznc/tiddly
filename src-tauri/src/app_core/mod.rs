@@ -17,6 +17,7 @@ use serde_json::Value;
 use crate::TwFields;
 use crate::{graph, history, ics, rag, workflows};
 
+mod anki_html;
 mod apkg;
 mod duplicates;
 mod excalidraw;
@@ -2599,6 +2600,31 @@ mod import_file_tests {
         // The same text as the deck adopts the note, so later changes arrive.
         assert_eq!(import(&mut store, "a<br>b"), "; q <!--srs:aa-->\n: a\n: b");
         assert_eq!(import(&mut store, "a<br>c"), "; q <!--srs:aa-->\n: a\n: c");
+    }
+
+    #[test]
+    fn anki_reimport_of_an_unchanged_deck_counts_no_note_as_edited() {
+        for marker in [None, Some(".obsidian"), Some("logseq")] {
+            let temp = tempdir().expect("temp dir");
+            let root = temp.path().join("vault");
+            fs::create_dir_all(root.join("pages")).expect("pages");
+            if let Some(marker) = marker {
+                fs::create_dir_all(root.join(marker)).expect("vault");
+            }
+            let pkg = temp.path().join("deck.apkg");
+            let notes: &[(i64, i64, &[&str], &str)] = &[
+                (10, 1, &["{{c1::a (b)}}<br>- c", "1. d<br>`e` &amp; f"], ""),
+                (11, 1, &["g: [h]", "<ul><li>i_j</li></ul><br>  k &lt;"], ""),
+            ];
+            apkg::tests::write_apkg(&pkg, false, notes);
+            for _ in 0..3 {
+                let mut store = WikiStore::new(root.clone()).expect("open");
+                for title in store.import_file(&pkg).expect("import") {
+                    let fields = store.get_tiddler(&title).expect("note");
+                    assert!(fields.contains_key("anki-text-hash"), "{marker:?} {title}");
+                }
+            }
+        }
     }
 
     #[test]
