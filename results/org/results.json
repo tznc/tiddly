@@ -1759,6 +1759,13 @@
       "findings": [
         "Renaming a note leaves links to it in .org notes dead"
       ]
+    },
+    {
+      "branch": "claude/org-draft-fields",
+      "pullRequest": 1203,
+      "findings": [
+        "Confirming an open Org source edit undoes a state change made from the Agenda"
+      ]
     }
   ],
   "pullRequests": [
@@ -1784,7 +1791,8 @@
     1192,
     1199,
     1200,
-    1202
+    1202,
+    1203
   ],
   "gallery": "https://claude.ai/artifact/BRNB1cM8NGksWoQxMZvbLb"
 }
