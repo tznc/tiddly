@@ -163,9 +163,6 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
   );
 }
 
-let keptQuery = "";
-let keptTags: string[] = [];
-
 interface AllListPageProps {
   navigate: (title: string) => void;
   /** Bump to force a re-scan of the wiki store (e.g. from the widget's TW `refresh`). */
