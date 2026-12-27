@@ -6,6 +6,7 @@ type Fields = Record<string, unknown>;
 
 function fakeWiki(tiddlers: Record<string, Fields>): DocWiki {
   return {
+    filterTiddlers: () => [],
     getTiddler: (title) => (tiddlers[title] ? { fields: { title, ...tiddlers[title] } } : undefined),
     renderText: (_out, _type, text, options) =>
       `<html of="${String(options?.variables?.currentTiddler)}">${text}</html>`,
@@ -180,6 +181,16 @@ describe("buildDocRequest", () => {
         source: '<html of="Book">{{Fig||ImageTemplate}}</html>',
       },
     ]);
+  });
+
+  it("never prints a drawing's scene, transcluded or exported itself", () => {
+    const wiki = fakeWiki({
+      Paper: { type: "text/x-markdown", text: "{{D}}" },
+      D: { type: "application/vnd.excalidraw+json", text: '{"elements":[]}' },
+    });
+    const drawing = [{ title: null, format: "html", source: '<html of="D"><$excalidraw/></html>' }];
+    expect(buildDocRequest(wiki, "Paper").sections).toEqual(drawing);
+    expect(buildDocRequest(wiki, "D").sections).toEqual(drawing);
   });
 
   it("names missing and circular transclusions in the error", () => {
