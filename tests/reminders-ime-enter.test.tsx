@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RemindersPage } from "../src/wiki/plugins/tiddly-reminders/reminders-ui";
 
@@ -35,7 +35,7 @@ describe("reminder quick-add with an input method", () => {
     expect(addTiddler).toHaveBeenCalledOnce();
 
     fireEvent.click(screen.getByText("More options…"));
-    const title = screen.getByPlaceholderText("Remind me to…");
+    const title = within(screen.getByRole("dialog")).getByPlaceholderText("Remind me to…");
     fireEvent.change(title, { target: { value: "かい" } });
     fireEvent.keyDown(title, { key: "Enter", ...init });
     expect(addTiddler).toHaveBeenCalledOnce();

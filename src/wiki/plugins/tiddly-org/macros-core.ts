@@ -7,6 +7,7 @@
 export const ORG_MACRO_TAG = "$:/tags/Macro/Org";
 export const ORG_MACRO_PREFIX = "$:/org-macros/";
 export const MAX_MACRO_DEPTH = 20;
+export const MAX_MACRO_CALLS = 1000;
 
 const NAME = /^[A-Za-z][\w-]*$/;
 
