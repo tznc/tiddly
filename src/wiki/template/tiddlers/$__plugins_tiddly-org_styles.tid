@@ -79,8 +79,27 @@ type: text/css
 .tiddly-org-body .tiddly-org-footnote > p {
   display: inline;
 }
+.tiddly-org-body .tiddly-org-fnnote {
+  font-size: 0.875em;
+  opacity: 0.7;
+}
+.tiddly-org-body .tiddly-org-fnnote::before {
+  content: "[";
+}
+.tiddly-org-body .tiddly-org-fnnote::after {
+  content: "]";
+}
 .tiddly-org-body li > input[type="checkbox"] {
   margin-right: 0.375rem;
+}
+.tiddly-org-body li > input[type="checkbox"].tiddly-org-partial {
+  appearance: none;
+  width: 0.8125rem;
+  height: 0.8125rem;
+  border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+  border-radius: 0.1875rem;
+  background: linear-gradient(currentColor, currentColor) center / 0.4375rem 0.125rem no-repeat;
+  vertical-align: -0.125rem;
 }
 
 /* text/x-org bodies render through core, not the rich editor, so they need their own prose styles. */
