@@ -93,9 +93,9 @@ describe("importing an Anki deck", () => {
 
 const stubWiki = () => {
   const notes = new Map<string, Record<string, unknown>>();
-  const listeners = new Set<() => void>();
-  const change = () => {
-    for (const listener of listeners) listener();
+  const listeners = new Set<(changes: object) => void>();
+  const change = (title: string) => {
+    for (const listener of listeners) listener({ [title]: {} });
   };
   vi.stubGlobal("$tw", {
     Tiddler: class {
@@ -108,7 +108,7 @@ const stubWiki = () => {
     wiki: {
       addTiddler: ({ fields }: { fields: Record<string, unknown> }) => {
         if (notes.has(String(fields.title))) notes.set(String(fields.title), fields);
-        change();
+        change(String(fields.title));
       },
       filterTiddlers: (filter: string) => {
         if (filter.includes("get[anki-text-hash]"))
@@ -119,14 +119,14 @@ const stubWiki = () => {
       getTiddler: (title: string) => (notes.has(title) ? { fields: notes.get(title) } : undefined),
       getTiddlerText: (_title: string, fallback = "") => fallback,
       renderText: (_to: string, _from: string, text: string) => text,
-      addEventListener: (_type: string, listener: () => void) => listeners.add(listener),
-      removeEventListener: (_type: string, listener: () => void) => listeners.delete(listener),
+      addEventListener: (_type: string, listener: (changes: object) => void) => listeners.add(listener),
+      removeEventListener: (_type: string, listener: (changes: object) => void) => listeners.delete(listener),
     },
   });
   return (title: string, fields: Record<string, unknown>) =>
     act(() => {
       notes.set(title, fields);
-      change();
+      change(title);
     });
 };
 
@@ -187,7 +187,7 @@ describe("the review view", () => {
     expect(screen.getByText("All caught up")).toBeTruthy();
     await add("perro", { title: "perro", text: "perro :: dog", "anki-note-id": "1" });
     expect(screen.getByText("1 due")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /All cards/ }).textContent).toBe("All cards1");
+    expect(screen.getByRole("button", { name: /All notes/ }).textContent).toBe("All notes1");
 
     await add("perro", { title: "perro", text: "perro :: dog\n\ndog :: perro", "anki-note-id": "1" });
     expect(screen.getByText("2 due")).toBeTruthy();
