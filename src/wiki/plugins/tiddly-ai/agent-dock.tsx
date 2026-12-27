@@ -497,6 +497,8 @@ export function AgentDock({
             type="button"
           >
             <span className="flex-1">AI Agents</span>
+            {/* The orchestrator's Continue is inside the dock, so the collapsed bar has to say it is paused. */}
+            {!expanded && orchestrator?.paused && <Badge className="bg-primary/10">Paused</Badge>}
             {needsInput.length > 0 && (
               <Badge className="bg-primary/10">
                 {needsInput.length} {needsInput.length === 1 ? "needs" : "need"} input

@@ -274,6 +274,32 @@ describe("AgentDock", () => {
     expect(runs).toHaveLength(12);
   });
 
+  it("shows Paused on the collapsed bar when the orchestrator is paused", async () => {
+    const { user, runs } = setup();
+    const bar = screen.getByRole("button", { name: /^AI Agents/ });
+    act(() => {
+      void activeStore.sendFromUser("orchestrator", "go");
+      for (let n = 1; n <= 6; n++)
+        runs[0].options.onEvent?.({
+          kind: "toolUse",
+          id: `${n}`,
+          name: "open_chat",
+          input: { title: `C${n}`, prompt: "x" },
+        });
+      for (const run of runs.slice(1))
+        run.options.onEvent?.({
+          kind: "toolUse",
+          id: "r",
+          name: "send_message",
+          input: { to: "Orchestrator", message: "done" },
+        });
+    });
+    expect(within(bar).getByText("Paused")).toBeTruthy();
+    await user.click(bar);
+    expect(within(bar).queryByText("Paused")).toBeNull();
+    expect(orchestratorPanel().getByRole("button", { name: "Continue" })).toBeTruthy();
+  });
+
   it("shows an options card from the reply and sends the chosen answer as the next turn", async () => {
     const { runs, user } = setup();
     const chat = await newChat(user);
