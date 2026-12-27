@@ -57,12 +57,31 @@ const README = `Made in the Tiddly plugin workshop. It needs the Tiddly app: in 
 https://tiddly.app
 `;
 
-const innerTiddlers = (fields: Fields | undefined): Record<string, Fields> => {
+export const innerTiddlers = (fields: Fields | undefined): Record<string, Fields> => {
   try {
     return (JSON.parse(fields?.text ?? "") as { tiddlers?: Record<string, Fields> }).tiddlers ?? {};
   } catch {
     return {};
   }
+};
+
+/** Titles of what the pack holds besides the tiddlers the workshop writes. The editor does not show it. */
+export const extraTitles = (fields: Fields, slug: string) => {
+  const own = `${packTitle(slug)}/`;
+  return Object.entries(innerTiddlers(fields))
+    .filter(([title, inner]) => {
+      const name = title.startsWith(own) ? title.slice(own.length) : "";
+      // Update keeps a readme as it is, so one that can run or style the wiki counts.
+      if (name === "readme") return "module-type" in inner || "tags" in inner;
+      return !/^(source\.jsx|widget\.js|page|nav)$|^(assets|styles)\//.test(name);
+    })
+    .map(([title]) => title);
+};
+
+export const withoutTiddlers = (fields: Fields, slug: string, titles: string[]): Fields => {
+  const tiddlers = innerTiddlers(fields);
+  for (const title of titles) delete tiddlers[title];
+  return { ...buildPack(fields, { slug, replace: true }), text: JSON.stringify({ tiddlers }, null, 1) };
 };
 
 const KIT_TITLE = "$:/plugins/tiddly-ui/kit.js";
