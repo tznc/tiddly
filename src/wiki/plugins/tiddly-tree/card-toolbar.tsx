@@ -77,12 +77,10 @@ export function CardToolbar({
     anchorRef.current = getCard();
   });
 
-  // The width of a board too narrow for the toolbar to stand beside a card.
-  const [narrowWidth, setNarrowWidth] = useState<number>();
-  const narrow = narrowWidth !== undefined;
+  const [narrow, setNarrow] = useState(false);
   useLayoutEffect(() => {
     if (!board) return;
-    const measure = () => setNarrowWidth(board.clientWidth < MIN_BOARD_WIDTH ? board.clientWidth : undefined);
+    const measure = () => setNarrow(board.clientWidth < MIN_BOARD_WIDTH);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(board);
@@ -116,11 +114,9 @@ export function CardToolbar({
             ref={toolbarRef}
             orientation={narrow ? "horizontal" : "vertical"}
             aria-label="Card actions"
-            // Not the room left in the window: that changes while a note closes, and the resize loops.
-            style={{ maxWidth: narrowWidth }}
             className={cn(
               "flex max-h-(--radix-popper-available-height) overflow-y-auto rounded-lg border border-border bg-background shadow-md",
-              narrow ? "flex-wrap" : "flex-col",
+              narrow ? "max-w-(--radix-popper-available-width) flex-wrap" : "flex-col",
             )}
           >
             {GROUPS.map((group, index) => (

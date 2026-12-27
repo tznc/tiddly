@@ -1021,9 +1021,9 @@ describe("Board: a card shows its note", () => {
     fireEvent.click(link);
     expect(followed).toHaveBeenCalledTimes(2);
     expect(selected()).toBe("Root/Card 1");
-    await user.click(screen.getByText("See", { exact: false }));
+    await user.click(screen.getByText("See", { exact: false, selector: "[data-card] *" }));
     expect(selected()).toBe("Root/Card 2");
-    await user.dblClick(screen.getByText("See", { exact: false }));
+    await user.dblClick(screen.getByText("See", { exact: false, selector: "[data-card] *" }));
     expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("See [[Other]]");
   });
 
@@ -1106,13 +1106,6 @@ describe("Board: a card shows its note", () => {
     expect(selected()).toBe("Root/Card 1");
     await user.keyboard("{Escape}");
     expect(selected()).toBeUndefined();
-  });
-
-  it("caps a narrow board's toolbar at the board width, not at window room that changes while a note closes", async () => {
-    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(236);
-    const { user } = setup();
-    await user.click(screen.getByText("Alpha"));
-    expect(screen.getByRole("toolbar", { hidden: true }).style.maxWidth).toBe("236px");
   });
 
   it("sizes the editor to its text, when it opens and while typing", async () => {
