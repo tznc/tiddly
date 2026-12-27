@@ -75,6 +75,8 @@ export const keywordOptions = (seq: TodoSequence, query: string): Option[] => {
 
 const TASK_FIELDS = [TODO_FIELD, PRIORITY_FIELD, SCHEDULED_FIELD, DEADLINE_FIELD, CLOSED_FIELD, LAST_REPEAT_FIELD];
 
+export const hasTaskFields = (fields: Fields): boolean => TASK_FIELDS.some((f) => Boolean(fields[f]));
+
 /** Removes every Org task field (state, priority, dates, closing stamps). */
 export const clearTaskPatch = (_fields: Fields): FieldPatch =>
   Object.fromEntries(TASK_FIELDS.map((f) => [f, undefined]));

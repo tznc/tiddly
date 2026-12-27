@@ -1,9 +1,16 @@
 import type { DocRequest, DocSection } from "../../../lib/api";
 import { parseTwList } from "../shared-tags";
+import { EXCALIDRAW_TYPE } from "../tiddly-excalidraw/excalidraw-core";
+import { orgEnabled } from "../tiddly-org/enabled";
+import { orgTasksAsText, taskLine } from "./task-lines";
+import { TREE_ROOT_TAG } from "../tiddly-tree/tree-core";
+import { TREES_VARIABLE, treeCards } from "../tiddly-tree/cards";
 
 /** The part of `$tw.wiki` that assembly needs. */
 export type DocWiki = {
+  filterTiddlers(filter: string): string[];
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
+  getTiddlerText?(title: string): string | undefined;
   renderText(
     outputType: string,
     textType: string,
@@ -27,11 +34,15 @@ const SOURCE_FORMATS: Record<string, string> = {
  */
 export const sectionFormat = (type: unknown): string => (typeof type === "string" && SOURCE_FORMATS[type]) || "html";
 
-export type Block = { kind: "text"; text: string } | { kind: "transclude"; title: string; template: string | null };
+export type Block =
+  | { kind: "text"; text: string }
+  | { kind: "transclude"; title: string; template: string | null }
+  | { kind: "board"; title: string };
 
 const TRANSCLUSION_LINE = /^\{\{([^{}|]+?)(?:\|\|([^{}]+?))?\}\}$/;
+const BOARD_LINE = /^<\$tiddly-tree-board\s+tiddler=("""|"|')((?:(?!\1).)+)\1\s*(?:\/>|>\s*<\/\$tiddly-tree-board>)$/;
 
-/** Splits a body at lines that are only a transclusion (`{{Title}}` or `{{Title||Template}}`). */
+/** Splits a body at lines that are only a transclusion (`{{Title}}` or `{{Title||Template}}`) or a tree's board. */
 export const splitBlocks = (text: string): Block[] => {
   const blocks: Block[] = [];
   let pending: string[] = [];
@@ -41,6 +52,12 @@ export const splitBlocks = (text: string): Block[] => {
     pending = [];
   };
   for (const line of text.split("\n")) {
+    const board = BOARD_LINE.exec(line.trim());
+    if (board) {
+      flush();
+      blocks.push({ kind: "board", title: board[2] });
+      continue;
+    }
     const match = TRANSCLUSION_LINE.exec(line.trim());
     if (!match) {
       pending.push(line);
@@ -77,13 +94,27 @@ export const leadingPragmas = (text: string): string => {
   return kept.join("\n").trim();
 };
 
-const renderWikitext = (wiki: DocWiki, owner: string, text: string): DocSection => ({
+/** `trees` are the trees that the document already writes, so a board of one of them adds nothing. */
+const renderWikitext = (wiki: DocWiki, owner: string, text: string, trees: string[]): DocSection => ({
   title: null,
   format: "html",
   source: wiki.renderText("text/html", "text/vnd.tiddlywiki", text, {
-    variables: { currentTiddler: owner },
+    variables: { currentTiddler: owner, [TREES_VARIABLE]: JSON.stringify(trees) },
   }),
 });
+
+const isTree = (fields: Record<string, unknown>): boolean => [fields.tags].flat().includes(TREE_ROOT_TAG);
+
+const enter = (path: string[], title: string): string[] => {
+  if (path.includes(title)) throw new Error(`Circular transclusion: ${[...path, title].join(" → ")}`);
+  return [...path, title];
+};
+
+/** A tree's cards as one linear text: the sections of each card, then those of its children. */
+const expandCards = (wiki: DocWiki, root: string, path: string[]): DocSection[] => {
+  const inside = enter(path, root);
+  return treeCards(wiki, root).flatMap((card) => expand(wiki, card, inside));
+};
 
 /** A code block or a comment, which are skipped, or a board that has its lines to itself. */
 const MARKDOWN_BOARDS =
@@ -95,10 +126,13 @@ const JOINS_LIST = /^\s*\n(?: {2}|\t| ?(?:[-*+]|\d+[.)])[ \t])/;
 const escapeMarkdown = (text: string): string => text.replace(/[!-/:-@[-`{-~]/g, "\\$&");
 
 /** Markdown with its boards written out as headings and lists. The rest stays one text, so its footnotes still work. */
-const writeBoards = (wiki: DocWiki, owner: string, text: string): string =>
+const writeBoards = (wiki: DocWiki, owner: string, text: string, trees: string[]): string =>
   text.replace(MARKDOWN_BOARDS, (part, _fence, indent, board, at: number) => {
     if (!board) return part;
-    const { body } = new DOMParser().parseFromString(renderWikitext(wiki, owner, `${board}\n`).source, "text/html");
+    const { body } = new DOMParser().parseFromString(
+      renderWikitext(wiki, owner, `${board}\n`, trees).source,
+      "text/html",
+    );
     const marks: Record<string, string> = { H3: "\n### ", LI: "- " };
     const lines = [...body.querySelectorAll("h3, li, p")].flatMap((element) => {
       const line = `${marks[element.tagName] ?? ""}${escapeMarkdown(element.textContent ?? "")}`;
@@ -112,31 +146,42 @@ const writeBoards = (wiki: DocWiki, owner: string, text: string): string =>
   });
 
 const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
+  const inside = enter(path, title);
   const tiddler = wiki.getTiddler(title);
   if (!tiddler) {
     throw new Error(
       path.length ? `Transcluded tiddler not found: ${title} (in ${path.at(-1)})` : `Tiddler not found: ${title}`,
     );
   }
+  // A drawing's text is scene JSON: its widget writes the picture instead.
+  if (tiddler.fields.type === EXCALIDRAW_TYPE) return [renderWikitext(wiki, title, "<$excalidraw/>", path)];
   const body = String(tiddler.fields.text ?? "");
   const format = sectionFormat(tiddler.fields.type);
   const pragmas = format === "html" ? leadingPragmas(body) : "";
-  return splitBlocks(body).flatMap((block): DocSection[] => {
+  const task = orgEnabled(wiki) ? taskLine(tiddler.fields) : "";
+  // A tree's writing is in its cards, which follow its own text unless that text places the board.
+  const blocks = splitBlocks(body);
+  const ownBoard = (block: Block): boolean => block.kind === "board" && block.title === title;
+  const tree = isTree(tiddler.fields);
+  if (tree && !blocks.some(ownBoard)) blocks.push({ kind: "board", title });
+  const trees = tree ? inside : path;
+  const sections = blocks.flatMap((block): DocSection[] => {
+    if (block.kind === "board") return expandCards(wiki, block.title, ownBoard(block) ? path : inside);
     if (block.kind === "transclude") {
-      if (block.template) return [renderWikitext(wiki, title, `{{${block.title}||${block.template}}}`)];
-      if ([...path, title].includes(block.title)) {
-        throw new Error(`Circular transclusion: ${[...path, title, block.title].join(" → ")}`);
-      }
-      return expand(wiki, block.title, [...path, title]);
+      if (block.template) return [renderWikitext(wiki, title, `{{${block.title}||${block.template}}}`, trees)];
+      return expand(wiki, block.title, inside);
     }
     if (format !== "html") {
-      const source = format === "markdown" ? writeBoards(wiki, title, block.text).trim() : block.text;
+      let source = block.text;
+      if (format === "markdown") source = writeBoards(wiki, title, source, trees).trim();
+      if (format === "org") source = orgTasksAsText(source);
       return [{ title: null, format, source }];
     }
     if (block.text === pragmas) return [];
     const text = pragmas && !block.text.startsWith(pragmas) ? `${pragmas}\n${block.text}` : block.text;
-    return [renderWikitext(wiki, title, text)];
+    return [renderWikitext(wiki, title, text, trees)];
   });
+  return task ? [{ title: null, format: "markdown", source: task }, ...sections] : sections;
 };
 
 /**
@@ -164,10 +209,20 @@ export const buildDocRequest = (wiki: DocWiki, title: string): DocRequest => {
 export const docTitles = (wiki: DocWiki, title: string, seen: string[] = []): string[] => {
   if (seen.includes(title)) return seen;
   seen.push(title);
-  for (const block of splitBlocks(String(wiki.getTiddler(title)?.fields.text ?? ""))) {
-    if (block.kind !== "transclude") continue;
+  const fields = wiki.getTiddler(title)?.fields;
+  const addCards = (root: string) => treeCards(wiki, root).forEach((card) => docTitles(wiki, card, seen));
+  for (const block of splitBlocks(String(fields?.text ?? ""))) {
+    if (block.kind === "text") continue;
     docTitles(wiki, block.title, seen);
-    if (block.template && !seen.includes(block.template)) seen.push(block.template);
+    if (block.kind === "board") addCards(block.title);
+    else if (block.template && !seen.includes(block.template)) seen.push(block.template);
   }
+  if (fields && isTree(fields)) addCards(title);
   return seen;
 };
+
+/** Whether a wiki change can alter a document with these `docTitles`. A new card is not one of them yet, but its tree is. */
+export const docChanged = (wiki: DocWiki, deps: string[], changed: Record<string, unknown>): boolean =>
+  Object.keys(changed).some(
+    (title) => deps.includes(title) || deps.includes(String(wiki.getTiddler(title)?.fields["tree-root"])),
+  );

@@ -10,6 +10,8 @@ import { TitleEditor } from "./title-editor";
 import { PreviewHost } from "./wikitext/WikitextPreview";
 import type { TwRequire } from "../lib/tw-widget";
 import { NAME_NOTE_TITLE } from "../shared-utils";
+import { orgEnabled } from "../tiddly-org/enabled";
+import { readUnwrittenNote, type UnwrittenNoteTw } from "../unwritten-note";
 
 declare const require: TwRequire;
 
@@ -181,7 +183,7 @@ class TiddlyEditorWidget extends BaseWidget {
     const readonly = this.getAttribute("readonly") === "yes";
     const tiddler = title ? $tw.wiki.getTiddler(title) : undefined;
     this.title = title;
-    this.editorText = String(tiddler?.fields.text ?? "");
+    this.editorText = this.noteText();
     this.type = tiddler?.fields.type;
 
     const note = this.sourceOpen ? undefined : readRichNote(title, tiddler?.fields);
@@ -220,6 +222,13 @@ class TiddlyEditorWidget extends BaseWidget {
     });
   }
 
+  /** A blank note's text is the template it was prepared with, so creating it is no outside change. */
+  noteText(): string {
+    const fields =
+      $tw.wiki.getTiddler(this.title)?.fields ?? readUnwrittenNote($tw.wiki as UnwrittenNoteTw["wiki"], this.title);
+    return String(fields?.text ?? "");
+  }
+
   onSave = (text: string) => {
     this.editorText = text;
   };
@@ -241,8 +250,7 @@ class TiddlyEditorWidget extends BaseWidget {
     this.editorText = this.sourceField()?.value ?? this.editorText;
     // Re-render when the text changes from outside the editor: a sync from
     // disk, or the shadow tiddler that the file on disk replaces.
-    const changedOutside =
-      changedTiddlers[this.title] && String($tw.wiki.getTiddler(this.title)?.fields.text ?? "") !== this.editorText;
+    const changedOutside = changedTiddlers[this.title] && this.noteText() !== this.editorText;
     if (Object.keys(changedAttributes).length > 0 || (changedOutside && !this.showOutside())) {
       this.refreshSelf();
       return true;
@@ -362,7 +370,8 @@ class TiddlyTaskLineWidget extends BaseWidget {
   }
 
   draw(): void {
-    this.root?.render(<TaskLine title={this.title} fields={$tw.wiki.getTiddler(this.title)?.fields ?? {}} />);
+    const fields = orgEnabled($tw.wiki) ? $tw.wiki.getTiddler(this.title)?.fields : undefined;
+    this.root?.render(<TaskLine title={this.title} fields={fields ?? {}} />);
   }
 
   refresh(changedTiddlers: Record<string, boolean>) {
