@@ -120,5 +120,23 @@
    "no WebKit/touch check"
   ],
   "merge_first": null
+ },
+ "all-keeps-place": {
+  "pr": 1214,
+  "html": "results/decisions-search-and-all/html/1214-all-keeps-place.html",
+  "verdict": "pass",
+  "open": [
+   "no WebKit/phone check"
+  ],
+  "merge_first": "#1131, #1167"
+ },
+ "all-title-opens": {
+  "pr": 1215,
+  "html": "results/decisions-search-and-all/html/1215-all-title-opens.html",
+  "verdict": "pass",
+  "open": [
+   "phone: long tags leave the title little width, also on main"
+  ],
+  "merge_first": "#1214"
  }
 }
