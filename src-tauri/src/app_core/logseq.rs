@@ -20,6 +20,7 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 
 use super::{
+    line_breaks,
     obsidian::write_like,
     vfs::{created, write_atomic},
     AppResult,
@@ -406,6 +407,7 @@ pub(crate) fn read_page_file(
     let head = &normalized[..normalized.len() - body.len()];
     heads.insert(path.to_path_buf(), head.to_string());
     fields.insert("text".to_string(), body.to_string());
+    line_breaks::unfold(&mut fields);
     Ok(fields)
 }
 
@@ -414,6 +416,9 @@ pub(crate) fn write_page_file(path: &Path, fields: &TwFields, head: &mut String)
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
+    // `tags` become a list, and the bookkeeping fields are not written.
+    let skip = [&BOOKKEEPING_FIELDS[..], &["tags"]].concat();
+    let fields = &*line_breaks::fold(fields, &skip);
     let (properties, _) = split_properties(head);
     let old: Vec<_> = head.split_inclusive('\n').zip(properties).collect();
 
