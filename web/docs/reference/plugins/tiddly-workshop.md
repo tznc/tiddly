@@ -28,7 +28,7 @@ export default function Books({ wiki }) {
 }
 ```
 
-Export one component as the default. It is the widget `<$user-books/>`. A second exported component, such as `Shelf`, is `<$user-books.Shelf/>`. Import from `react` or from `tiddly`, the [UI kit](./tiddly-ui.md). Other packages are not available. TypeScript types are allowed, and Tiddly does not check them.
+Export one component as the default. It is the widget `<$user-books/>`. To show it in a note, type it on a line of its own, in a wikitext or a Markdown note. A second exported component, such as `Shelf`, is `<$user-books.Shelf/>`. Import from `react` or from `tiddly`, the [UI kit](./tiddly-ui.md). Other packages are not available. TypeScript types are allowed, and Tiddly does not check them.
 
 ## What your component gets
 
@@ -49,7 +49,8 @@ Drop files on the workshop, or select **Add files**. It takes PNG, JPG, GIF, Web
 
 ## Test and debug
 
-- **Sample notes** are the only notes the preview can read. **Reset notes** brings them back after a test.
+- The preview starts with the **Sample notes**. You give each a title, tags and text. It has no other fields, except `created` and `modified`, set to when the preview loads it.
+- The preview keeps the notes your plugin saves until you change a sample note or select **Reset notes**.
 - The console lists logs, errors with their line, and the notes your plugin saves.
 - After a mistake, the preview keeps the last version that worked.
 - Forms run `onSubmit` and send nothing. `alert`, `confirm` and `prompt` show no dialog in the preview: the console says so.
