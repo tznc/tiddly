@@ -177,5 +177,14 @@
    "3 or 4 short tags on desktop now show as 2 and +N",
    "right-to-left text is cut at its start"
   ]
+ },
+ "export-outline": {
+  "pr": 1225,
+  "html": "results/decisions-search-and-all/html/1225-export-outline.html",
+  "verdict": "pass",
+  "open": [
+   "other React widgets typed into a note fail to export the same way",
+   "small conflict possible with #1070"
+  ]
  }
 }
