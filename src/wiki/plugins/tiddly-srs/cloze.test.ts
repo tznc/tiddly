@@ -60,8 +60,8 @@ describe("cloze: links with :: or }} in their target", () => {
     for (const link of links) {
       const text = `See {{c1::${link}::${link}}} now`;
       expect(stripCloze(text)).toBe(`See ${link} now`);
-      expect(maskCloze(text, 1)).toBe(`See @@.tiddly-cloze-blank [${link}]@@ now`);
-      expect(revealCloze(text, 1)).toBe(`See @@.tiddly-cloze-answer ${link}@@ now`);
+      expect(maskCloze(text, 1)).toBe(`See <span class="tiddly-cloze-blank">[${link}]</span> now`);
+      expect(revealCloze(text, 1)).toBe(`See <span class="tiddly-cloze-answer">${link}</span> now`);
     }
   });
 
