@@ -195,5 +195,14 @@
    "a widget that fails later, in async code, is not caught",
    "a citation shows as a not-included line until #1135"
   ]
+ },
+ "all-rtl": {
+  "pr": 1235,
+  "html": "results/decisions-search-and-all/html/1235-all-rtl.html",
+  "verdict": "pass",
+  "open": [
+   "a title that starts in Latin script stays left-to-right",
+   "sidebar, calendar, graph and other lists have the same bug"
+  ]
  }
 }
