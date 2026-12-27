@@ -1,7 +1,7 @@
 {
  "id": "tree",
  "name": "Trees",
- "stopped": "All fixes for the high and medium findings are merged, except #1158 and the two parts in unfinishedBranches.",
+ "stopped": "All fixes for the high and medium findings are merged, except the two parts in unfinishedBranches.",
  "summaries": [
   "Trees is not ready for release: in Chromium, text typed in an open card is lost on reload, moving a card in a Markdown-storage wiki damages its text, leaving a tree with the card toolbar showing raises TiddlyWiki's crash dialog, and exporting a tree gives only its title. Rename through Edit, Delete note and Clone also leave the cards behind, and the Trees page cannot be reached. Fix the first four before release and then the card-ownership actions; nothing was checked on WebKit, a real phone or the native app.",
   "Trees is not ready for a release: in an Obsidian vault every nested card falls back to the first column after a reopen, and editing a card as a note joins its lines. Card order, restore, embedded boards, the first-card click and Trash rows also need fixes; together with what was already listed, the data paths should be fixed before the polish. My repeats ran in Chromium with the real shell and Rust core, so they say nothing about WebKit or real phones.",
@@ -1223,7 +1223,7 @@
   },
   {
    "number": 1158,
-   "state": "draft",
+   "state": "merged",
    "url": "https://github.com/tznc/tiddly/pull/1158",
    "pictures": "results/tree/html/1158-tree-child-hint.html"
   }
