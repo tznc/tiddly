@@ -2,6 +2,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+import { ORG_CONFLICT_EVENT } from "../src/wiki/plugins/lib/org-conflict";
+
 const ADAPTOR_TID = path.join(process.cwd(), "src/wiki/.generated/template/tiddlers/tauri-syncadaptor.tid");
 
 function stripTidHeader(source: string): string {
@@ -131,10 +133,15 @@ beforeAll(async () => {
   adaptorSource = stripTidHeader(raw);
 });
 
-function evalAdaptor(bridge: MockBridge, windowStub?: WindowStub, saveTransforms: SaveTransform[] = []): AdaptorClass {
+function evalAdaptor(
+  bridge: MockBridge,
+  windowStub?: WindowStub,
+  saveTransforms: SaveTransform[] = [],
+  tw: object = {},
+): AdaptorClass {
   const exports: Record<string, unknown> = {};
   const stubWindow = windowStub ?? makeWindowStub(bridge);
-  const $tw = makeStubTw(saveTransforms);
+  const $tw = { ...makeStubTw(saveTransforms), ...tw };
   const runner = new Function("exports", "$tw", "window", "src", "eval(src);");
   runner(exports, $tw, stubWindow, adaptorSource);
   return exports.adaptorClass as AdaptorClass;
@@ -408,6 +415,27 @@ describe("syncadaptor saveTiddler", () => {
     });
 
     expect(bridge.tw_put_tiddler).not.toHaveBeenCalled();
+  });
+});
+
+describe("syncadaptor .org conflict", () => {
+  it("tells the window which note changed outside and where the typed version went", async () => {
+    vi.useFakeTimers();
+    const conflict = { file: "Shared.conflict-1.org", text: "mine\n" };
+    const bridge = makeBridge({
+      tw_put_tiddler: vi.fn().mockResolvedValue({ bag: "default", revision: "2", savedPath: "/w", conflict }),
+    });
+    const windowStub = { ...makeWindowStub(bridge), dispatchEvent: vi.fn() };
+    const adaptor = new (evalAdaptor(bridge, windowStub))({ wiki: stubWiki });
+
+    adaptor.saveTiddler({ fields: { title: "Shared", text: "mine\n" } }, () => {});
+    await vi.runAllTimersAsync();
+
+    expect(windowStub.dispatchEvent).toHaveBeenCalledOnce();
+    const event = windowStub.dispatchEvent.mock.calls[0][0] as CustomEvent;
+    expect(event.type).toBe(ORG_CONFLICT_EVENT);
+    expect(event.detail).toEqual({ title: "Shared", ...conflict });
+    vi.useRealTimers();
   });
 });
 
@@ -767,5 +795,58 @@ describe("syncadaptor in a window for one note", () => {
     const saved = vi.fn();
     adaptor.saveTiddler({ fields: { title: "$:/StoryList", list: ["Ana"] } }, saved);
     expect(saved).toHaveBeenCalledWith(null, { bag: "default" }, null);
+  });
+});
+
+describe("tauri-syncadaptor, a note saved differently from what was sent", () => {
+  async function save(editMeanwhile: Record<string, string> = {}) {
+    vi.useFakeTimers();
+    const bridge = makeBridge({
+      tw_put_tiddler: vi.fn().mockResolvedValue({
+        bag: "default",
+        revision: "2",
+        savedPath: "/wiki/tiddlers/Task.org",
+        fields: { title: "Task", text: "saved", tags: "home urgent", revision: "2" },
+      }),
+    });
+    let changeCount = 1;
+    let note = { fields: { title: "Task", text: "typed", tags: "home", gone: "x" } as Record<string, string> };
+    const addTiddler = vi.fn((tiddler: typeof note) => void (note = tiddler));
+    const storeTiddler = vi.fn((fields: Record<string, string>) => void (note = { fields }));
+    const Adaptor = evalAdaptor(bridge, undefined, [], {
+      syncer: { storeTiddler },
+      Tiddler: class {
+        constructor(public fields: Record<string, string>) {}
+      },
+    });
+    const adaptor = new Adaptor({
+      wiki: { getTiddler: () => note, getChangeCount: () => changeCount, addTiddler },
+    });
+    adaptor.saveTiddler(note, () => {});
+    if (Object.keys(editMeanwhile).length) {
+      note = { fields: { ...note.fields, ...editMeanwhile } };
+      changeCount++;
+    }
+    await vi.advanceTimersByTimeAsync(800);
+    vi.useRealTimers();
+    return { note: note.fields, addTiddler, storeTiddler };
+  }
+
+  it("takes the saved fields without saving them again", async () => {
+    const { note, addTiddler, storeTiddler } = await save();
+    expect(note).toEqual({ title: "Task", text: "saved", tags: "home urgent", revision: "2" });
+    expect(storeTiddler).toHaveBeenCalledOnce();
+    expect(addTiddler).not.toHaveBeenCalled();
+  });
+
+  it("keeps what was changed during the save, and leaves it to be saved", async () => {
+    const { note, storeTiddler } = await save({ tags: "home later", todo: "TODO" });
+    expect(note).toEqual({ title: "Task", text: "saved", tags: "home later", todo: "TODO", revision: "2" });
+    expect(storeTiddler).not.toHaveBeenCalled();
+  });
+
+  it("keeps the revision it sent with a text typed during the save, which lacks the saved lines", async () => {
+    const { note } = await save({ text: "typed more" });
+    expect(note).toEqual({ title: "Task", text: "typed more", tags: "home urgent" });
   });
 });

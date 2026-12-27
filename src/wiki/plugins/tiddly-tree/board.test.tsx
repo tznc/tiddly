@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { installConfirmDialog } from "../components/confirm-dialog";
+import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { TRASH_STORE_TITLE, serializeStore } from "../tiddly-trash/trash-core";
 import { TREE_ORDER_FIELD, TREE_PARENT_FIELD, TREE_ROOT_FIELD } from "./tree-core";
 import { Board } from "./board";
@@ -445,6 +446,7 @@ describe("Board: card toolbar", () => {
     await pointTo("Gamma");
     action("Delete card").focus();
     await user.keyboard("{Enter}");
+    await user.click(await screen.findByRole("button", { name: "Delete card" }));
     expect([...store.keys()].filter((title) => /Card \d$/.test(title))).toEqual(["Root/Card 1", "Root/Card 3"]);
   });
 
@@ -720,6 +722,8 @@ describe("Board: leaving a card and the board", () => {
     const { board, texts } = await setup();
     fireEvent.keyDown(board, { key: "Backspace" });
     fireEvent.keyDown(board, { key: "Backspace", repeat: true });
+    fireEvent.click(await screen.findByRole("button", { name: "Delete card" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(texts()).toEqual(["Beta", "Gamma"]);
   });
 
@@ -746,11 +750,13 @@ describe("Board: deleting cards", () => {
     seedCard(store, "Root/Card 1a", "Alpha one", "Root/Card 1", 1000);
     seedCard(store, "Root/Card 2", "Beta", "Root", 2000);
     const trashed: string[] = [];
+    const trashedText: unknown[] = [];
     const { $tw } = globalThis as unknown as { $tw: { wiki: object; rootWidget?: object } };
     Object.assign($tw.wiki, { isShadowTiddler: () => hasTrash });
     $tw.rootWidget = {
       invokeActionString: (_actions: string, _widget: unknown, _event: unknown, { card }: { card: string }) => {
         trashed.push(card);
+        trashedText.push(store.get(card)?.fields.text);
         store.delete(card);
         const items = Object.fromEntries(trashed.map((title) => [title, { fields: { title }, trashedAt: "" }]));
         store.set(
@@ -760,7 +766,7 @@ describe("Board: deleting cards", () => {
       },
     };
     render(<Board rootTitle="Root" />);
-    return { store, trashed, user: userEvent.setup() };
+    return { store, trashed, trashedText, user: userEvent.setup() };
   };
   const remove = async (user: ReturnType<typeof userEvent.setup>, text: string) => {
     await user.click(screen.getByText(text));
@@ -844,6 +850,33 @@ describe("Board: deleting cards", () => {
     ]);
   });
 
+  it("moves the typed text to Trash when the card is deleted during the edit", async () => {
+    const { trashed, trashedText, user } = setup(true);
+    await user.dblClick(screen.getByText("Beta"));
+    await user.keyboard(" typed");
+    await user.click(screen.getByRole("button", { name: "Delete card" }));
+    await waitFor(() => expect(trashed).toEqual(["Root/Card 2"]));
+    expect(trashedText).toEqual(["Beta typed"]);
+  });
+
+  it("asks before it deletes a card without nested cards when the Trash plugin is off", async () => {
+    const { store, user } = setup(false);
+    await user.click(screen.getByText("Beta"));
+    const board = screen.getByText("Beta").closest<HTMLElement>("[tabindex]") as HTMLElement;
+    board.focus();
+    await user.keyboard("{Backspace}");
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("Delete this card?");
+    expect(dialog.textContent).toContain("cannot be undone");
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(store.has("Root/Card 2")).toBe(true);
+    board.focus();
+    await user.keyboard("{Backspace}");
+    await user.click(await screen.findByRole("button", { name: "Delete card" }));
+    await waitFor(() => expect(store.has("Root/Card 2")).toBe(false));
+    await waitFor(() => expect(document.activeElement).toBe(board));
+  });
+
   it("deletes for good, and says so, when the Trash plugin is off", async () => {
     const { store, trashed, user } = setup(false);
     await remove(user, "Alpha");
@@ -853,5 +886,162 @@ describe("Board: deleting cards", () => {
     await waitFor(() => expect(store.has("Root/Card 1")).toBe(false));
     expect(trashed).toEqual([]);
     expect([...store.keys()]).toEqual(["Root/Card 2"]);
+  });
+});
+
+describe("Board: typed text is safe", () => {
+  beforeEach(() => stubLayout());
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  const setup = () => {
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
+    seedCard(store, "Root/Card 2", "- eggs\n- flour", "Root", 2000);
+    Object.assign(store.get("Root/Card 2")?.fields ?? {}, { type: "text/x-markdown" });
+    const view = render(<Board rootTitle="Root" />);
+    return { store, view, user: userEvent.setup() };
+  };
+  const type = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.dblClick(screen.getByText("Alpha"));
+    await user.keyboard(" typed");
+  };
+
+  it("is saved after a pause in typing", async () => {
+    const { store, user } = setup();
+    await type(user);
+    await waitFor(() => expect(store.get("Root/Card 1")?.fields.text).toBe("Alpha typed"), { timeout: 2000 });
+    expect(screen.getByRole("textbox")).toBe(document.activeElement);
+  });
+
+  it.each([SAVE_NOW_EVENT, "pagehide"])("is saved at once on %s", async (name) => {
+    const { store, user } = setup();
+    await type(user);
+    window.dispatchEvent(new Event(name));
+    expect(store.get("Root/Card 1")?.fields.text).toBe("Alpha typed");
+  });
+
+  it("is saved when the board goes away", async () => {
+    const { store, view, user } = setup();
+    await type(user);
+    view.unmount();
+    expect(store.get("Root/Card 1")?.fields.text).toBe("Alpha typed");
+  });
+
+  it("leaves no card when a new card is emptied after a save", async () => {
+    const { store, user } = setup();
+    await user.click(screen.getByRole("button", { name: "+ Add card" }));
+    await user.keyboard("x");
+    window.dispatchEvent(new Event(SAVE_NOW_EVENT));
+    await user.keyboard("{Backspace}{Escape}");
+    expect([...store.keys()]).toEqual(["Root/Card 1", "Root/Card 2"]);
+  });
+
+  it("keeps the type of a Markdown card when it moves, and in the copy of a text changed elsewhere", async () => {
+    const { store, user } = setup();
+    const card = () => store.get("Root/Card 2")?.fields;
+    await user.click(screen.getByText(/eggs/));
+    await user.click(screen.getByRole("button", { name: "Move up" }));
+    expect(card()).toMatchObject({ type: "text/x-markdown", text: "- eggs\n- flour" });
+    await user.dblClick(screen.getByText(/eggs/));
+    await user.keyboard("!");
+    Object.assign(card() ?? {}, { text: "- milk" });
+    await user.keyboard("{Escape}");
+    const copy = [...store.values()].find((tiddler) => tiddler.fields.text === "- milk");
+    expect(copy?.fields.type).toBe("text/x-markdown");
+  });
+});
+
+describe("Board: parents, orders and titles that are not on the board", () => {
+  beforeEach(() => {
+    window.HTMLElement.prototype.scrollIntoView = vi.fn();
+    stubLayout();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  const texts = () => [...document.querySelectorAll<HTMLElement>("[data-card]")].map((card) => card.textContent);
+
+  it("keeps the parent in Trash of a card that is moved up or down", async () => {
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1a", "Orphan", "Root/Card 1", 1000);
+    seedCard(store, "Root/Card 2", "Beta", "Root", 2000);
+    const { rerender } = render(<Board rootTitle="Root" />);
+    const redraw = () => rerender(<Board rootTitle="Root" />);
+    const user = userEvent.setup();
+    await user.click(screen.getByText("Orphan"));
+    await user.click(action("Move down"));
+    redraw();
+    expect(texts()).toEqual(["Beta", "Orphan"]);
+    await user.click(action("Move up"));
+    redraw();
+    expect(texts()).toEqual(["Orphan", "Beta"]);
+    expect(store.get("Root/Card 1a")?.fields[TREE_PARENT_FIELD]).toBe("Root/Card 1");
+  });
+
+  it("numbers the group again when two cards share an order, and changes nothing else in them", async () => {
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
+    seedCard(store, "Root/Card 2", "Beta", "Root/Gone", 2000);
+    seedCard(store, "Root/Card 3", "Gamma", "Root", 2000);
+    const { rerender } = render(<Board rootTitle="Root" />);
+    const user = userEvent.setup();
+    await user.click(screen.getByText("Beta"));
+    await user.click(action("Move down"));
+    rerender(<Board rootTitle="Root" />);
+    expect(texts()).toEqual(["Alpha", "Gamma", "Beta"]);
+    await user.click(screen.getByText("Gamma"));
+    await user.click(action("Add card after"));
+    await user.keyboard("New");
+    await user.keyboard("{Escape}");
+    expect(texts()).toEqual(["Alpha", "Gamma", "New", "Beta"]);
+    expect(store.get("Root/Card 2")?.fields[TREE_PARENT_FIELD]).toBe("Root/Gone");
+  });
+
+  it("leaves drafts of cards off the board", () => {
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
+    seedCard(store, "Draft of 'Root/Card 1'", "Alpha", "Root", 1000);
+    Object.assign(store.get("Draft of 'Root/Card 1'")!.fields, { "draft.of": "Root/Card 1" });
+    render(<Board rootTitle="Root" />);
+    expect(texts()).toEqual(["Alpha"]);
+  });
+
+  it("never gives a new card the title of a nested card, or of a second entry, in Trash", async () => {
+    const store = installFakeWiki();
+    const items = {
+      "Root/Card 1": { fields: { title: "Root/Card 1" }, trashedAt: "", cards: [{ title: "Root/Card 2" }] },
+      "Root/Card 1 (from trash)": { fields: { title: "Root/Card 3" }, trashedAt: "" },
+    };
+    store.set(TRASH_STORE_TITLE, new FakeTiddler({ text: serializeStore({ version: 1, items }) }));
+    render(<Board rootTitle="Root" />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "+ Add first card" }));
+    expect(document.querySelector<HTMLElement>("[data-card]")?.dataset.card).toBe("Root/Card 4");
+  });
+
+  it("writes the new orders between two cards that share one, and keeps the text, type and parent", async () => {
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
+    seedCard(store, "Root/Card 2", "- eggs", "Root/Gone", 1000);
+    Object.assign(store.get("Root/Card 2")!.fields, { type: "text/x-markdown" });
+    render(<Board rootTitle="Root" />);
+    const user = userEvent.setup();
+    await user.dblClick(screen.getByText("Alpha"));
+    await user.keyboard(" typed");
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    await user.keyboard("New{Escape}");
+    expect(texts()).toEqual(["Alpha typed", "New", "- eggs"]);
+    expect(store.get("Root/Card 2")?.fields).toMatchObject({
+      [TREE_ORDER_FIELD]: "3000",
+      [TREE_PARENT_FIELD]: "Root/Gone",
+      type: "text/x-markdown",
+      text: "- eggs",
+    });
   });
 });
