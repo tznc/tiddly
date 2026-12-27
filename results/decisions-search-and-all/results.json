@@ -204,5 +204,13 @@
    "a title that starts in Latin script stays left-to-right",
    "sidebar, calendar, graph and other lists have the same bug"
   ]
+ },
+ "export-focus": {
+  "pr": 1236,
+  "html": "results/decisions-search-and-all/html/1236-export-focus.html",
+  "verdict": "pass",
+  "open": [
+   "about a dozen other dialogs lose the focus the same way"
+  ]
  }
 }
