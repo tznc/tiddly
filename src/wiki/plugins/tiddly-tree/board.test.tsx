@@ -172,7 +172,7 @@ describe("Board: the cursor when editing starts", () => {
     const store = installFakeWiki();
     seedCard(store, "Root/Card 1", text, "Root", 1000);
     seedCard(store, "Root/Card 2", "Beta", "Root", 2000);
-    render(<Board rootTitle="Root" onBack={() => {}} />);
+    render(<Board rootTitle="Root" />);
     return {
       store,
       user: userEvent.setup(),
@@ -278,7 +278,7 @@ describe("Board: card actions", () => {
     seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
     seedCard(store, "Root/Card 2", "Beta", "Root", 2000);
     seedCard(store, "Root/Card 2a", "Beta child", "Root/Card 2", 1000);
-    render(<Board rootTitle="Root" onBack={() => {}} />);
+    render(<Board rootTitle="Root" />);
     const user = userEvent.setup();
 
     await user.click(screen.getByText("Beta"));
@@ -311,7 +311,7 @@ describe("Board: card toolbar", () => {
     seedCard(store, "Root/Card 2", "Beta", "Root", 2000);
     seedCard(store, "Root/Card 3", "Gamma", "Root", 3000);
     seedCard(store, "Root/Card 3a", "Delta", "Root/Card 3", 1000);
-    render(<Board rootTitle="Root" onBack={() => {}} />);
+    render(<Board rootTitle="Root" />);
     return { store, user: userEvent.setup() };
   };
 
@@ -481,7 +481,7 @@ describe("Board: typing", () => {
     stubLayout();
     const store = installFakeWiki();
     seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
-    const { rerender } = render(<Board rootTitle="Root" onBack={() => {}} />);
+    const { rerender } = render(<Board rootTitle="Root" />);
     const user = userEvent.setup();
     await user.dblClick(screen.getByText("Alpha"));
     const editor = screen.getByRole<HTMLTextAreaElement>("textbox");
@@ -491,7 +491,7 @@ describe("Board: typing", () => {
     expect(reads).not.toHaveBeenCalled();
 
     seedCard(store, "Root/Card 1", "Alpha from another device", "Root", 1000);
-    rerender(<Board rootTitle="Root" onBack={() => {}} />);
+    rerender(<Board rootTitle="Root" />);
     await user.keyboard(" two");
     expect(screen.getByRole("textbox")).toBe(editor);
     expect(editor.value).toBe("Alpha one two");
@@ -622,13 +622,13 @@ describe("Board: inside a note", () => {
     vi.restoreAllMocks();
   });
 
-  const setup = (onBack?: () => void) => {
+  const setup = () => {
     const store = installFakeWiki();
     seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
     vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(900);
     const { container } = render(
       <main style={{ overflowY: "auto" }}>
-        <Board rootTitle="Root" onBack={onBack} />
+        <Board rootTitle="Root" />
       </main>,
     );
     return container.querySelector<HTMLElement>("main > div");
@@ -637,11 +637,6 @@ describe("Board: inside a note", () => {
   it("fills the height the note gives it and does not repeat the note's title", () => {
     expect(setup()?.style.height).toBe("");
     expect(screen.queryByText("Root")).toBeNull();
-  });
-
-  it("takes the height of the pane and shows the title on the Trees page", () => {
-    expect(setup(() => {})?.style.height).toBe("804px");
-    expect(screen.getByText("Root")).toBeTruthy();
   });
 });
 
@@ -657,7 +652,7 @@ describe("Board: leaving a card and the board", () => {
     seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
     seedCard(store, "Root/Card 2", "Beta", "Root", 2000);
     seedCard(store, "Root/Card 3", "Gamma", "Root", 3000);
-    render(<Board rootTitle="Root" onBack={() => {}} />);
+    render(<Board rootTitle="Root" />);
     const user = userEvent.setup();
     const board = screen.getByText("Alpha").closest<HTMLElement>("[tabindex]") as HTMLElement;
     await user.click(screen.getByText("Alpha"));
