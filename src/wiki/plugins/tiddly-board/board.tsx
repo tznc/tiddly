@@ -1,11 +1,29 @@
 import { Ellipsis, Plus, Undo2 } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
+import { flushSync } from "react-dom";
 
 import { Button } from "../components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu";
 import { Input } from "../components/ui/input";
-import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { confirmInWiki } from "../lib/confirm";
 import { cn } from "../lib/utils";
+import { parseStore, TRASH_STORE_TITLE } from "../tiddly-trash/trash-core";
 import { AddCard } from "./add-card";
 import {
   addCard,
@@ -65,12 +83,27 @@ interface UndoStep {
 }
 
 const UNDO_MAX = 50;
+const TRASH_OFF = "$:/config/Plugins/Disabled/$:/plugins/tiddly-trash";
 /** Undo steps by board. Kept here because the view is built again each time the board opens. */
 const undoSteps = new Map<string, UndoStep[]>();
 
 const readSource = (wiki: BoardWiki, title: string): BoardSource => {
   const fields = wiki.getTiddler(title)?.fields ?? {};
   return { text: String(fields.text ?? ""), type: String(fields.type ?? "") };
+};
+
+/** The titles of the notes that Trash holds, tree cards included. None while the Trash plugin is off. */
+const trashedTitles = (wiki: BoardWiki): Set<unknown> => {
+  if (wiki.getTiddler(TRASH_OFF)?.fields.text === "yes") return new Set();
+  const { items } = parseStore(String(wiki.getTiddler(TRASH_STORE_TITLE)?.fields.text ?? ""));
+  return new Set(
+    Object.entries(items).flatMap(([key, item]) => {
+      // An entry without fields cannot be restored.
+      if (!item?.fields) return [];
+      const cards = Array.isArray(item.cards) ? item.cards : [];
+      return [item.fields.title || key, ...cards.map((card) => card?.title)];
+    }),
+  );
 };
 
 interface BoardTextProps extends BoardSource {
@@ -90,55 +123,119 @@ function BoardText({ text, type, render }: BoardTextProps): ReactElement | null 
       element.replaceChildren();
     };
   }, [text, type]);
-  return text ? <div className="break-words px-1 text-xs text-muted-foreground" ref={ref} /> : null;
+  return text ? <div className="break-words px-1 text-[12px] text-muted-foreground" ref={ref} /> : null;
 }
 
+/** A menu whose last entry, the destructive one, is set apart. */
 function Menu({ label, items }: { label: string; items: [name: string, run: () => void][] }): ReactElement {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const picked = useRef<(() => void) | null>(null);
   const [open, setOpen] = useState(false);
+  // Whether the menu was open when a finger or pen went down on the trigger; null for a mouse.
+  const openAtTouch = useRef<boolean | null>(null);
   return (
-    <Popover onOpenChange={setOpen} open={open}>
-      <PopoverTrigger asChild>
-        <Button aria-label={label} size="icon" type="button" variant="ghost">
+    <DropdownMenu modal={false} onOpenChange={setOpen} open={open}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          aria-label={label}
+          // The trigger opens on pointerdown, which a finger also sends when it starts to scroll.
+          // A finger or pen opens on click instead, which a scroll never sends.
+          onClick={() => {
+            if (openAtTouch.current !== null) setOpen(!openAtTouch.current);
+            openAtTouch.current = null;
+          }}
+          onPointerDown={(event) => {
+            openAtTouch.current = event.pointerType === "mouse" ? null : open;
+            if (event.pointerType !== "mouse") event.preventDefault();
+          }}
+          ref={trigger}
+          size="icon"
+          type="button"
+          variant="ghost"
+        >
           <Ellipsis aria-hidden />
         </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="max-h-72 w-48 overflow-y-auto p-1">
-        {items.map(([name, run]) => (
-          <Button
-            className="w-full justify-start break-words px-2 py-1 text-left text-xs"
-            key={name}
-            onClick={() => {
-              setOpen(false);
-              run();
-            }}
-            type="button"
-            variant="ghost"
-          >
-            {name}
-          </Button>
-        ))}
-      </PopoverContent>
-    </Popover>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        className="w-48"
+        collisionPadding={8}
+        // The entry runs after the menu has closed, so the menu cannot take the focus back from
+        // the field or dialog that the entry opens.
+        onCloseAutoFocus={(event) => {
+          const run = picked.current;
+          picked.current = null;
+          if (!run) return;
+          event.preventDefault();
+          trigger.current?.focus();
+          flushSync(run);
+        }}
+      >
+        {items.map(([name, run], index) => {
+          const last = index === items.length - 1;
+          return (
+            // Two columns of a hand-written board can have the same name.
+            <Fragment key={index}>
+              {last && index > 0 && <DropdownMenuPrimitive.Separator className="-mx-1 my-1 h-px bg-border" />}
+              <DropdownMenuItem
+                className={cn("[overflow-wrap:anywhere]", last && "text-destructive focus:text-destructive")}
+                onSelect={() => (picked.current = run)}
+              >
+                {name}
+              </DropdownMenuItem>
+            </Fragment>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
-function ColumnName({ value, onDone }: { value: string; onDone: (name: string | null) => void }): ReactElement {
+interface ColumnNameProps {
+  value: string;
+  /** The names of the other columns. */
+  others: string[];
+  onDone: (name: string | null) => void;
+}
+
+function ColumnName({ value, others, onDone }: ColumnNameProps): ReactElement {
   const [name, setName] = useState(value);
+  const [problem, setProblem] = useState("");
+  const id = useId();
+  const save = () => {
+    const typed = name.replace(/\s+/g, " ").trim();
+    if (typed === value || !others.includes(typed)) onDone(name);
+    else setProblem(`Another column is already called “${typed}”.`);
+  };
   return (
-    <Input
-      aria-label="Column name"
-      autoFocus
-      className="h-7 text-xs"
-      onBlur={() => onDone(name)}
-      onChange={(event) => setName(event.target.value)}
-      onFocus={(event) => event.target.select()}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") onDone(name);
-        if (event.key === "Escape") onDone(null);
-      }}
-      placeholder="Column name"
-      value={name}
-    />
+    <div className="min-w-0 flex-1">
+      <Input
+        aria-describedby={problem ? id : undefined}
+        aria-invalid={Boolean(problem)}
+        aria-label="Column name"
+        autoFocus
+        className="h-7 text-[14px] md:text-[14px]"
+        onBlur={save}
+        onChange={(event) => {
+          setName(event.target.value);
+          setProblem("");
+        }}
+        onFocus={(event) => event.target.select()}
+        onKeyDown={(event) => {
+          // These keys belong to an input method while it converts what was typed.
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+          if (event.key === "Enter") save();
+          if (event.key === "Escape") onDone(null);
+        }}
+        placeholder="Column name"
+        value={name}
+      />
+      {problem && (
+        <p className="px-1 pt-1 text-[12px] text-destructive" id={id} role="alert">
+          {problem}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -185,7 +282,9 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
   shown.current = new Set([title, ...board.columns.flatMap((column) => column.cards.map((card) => card.title))]);
   useEffect(() => {
     const onChange: Listener = (changes) => {
-      if (Object.keys(changes).some((changed) => shown.current.has(changed))) setVersion((count) => count + 1);
+      const redraws = (changed: string) =>
+        shown.current.has(changed) || changed === TRASH_STORE_TITLE || changed === TRASH_OFF;
+      if (Object.keys(changes).some(redraws)) setVersion((count) => count + 1);
     };
     wiki.addEventListener("change", onChange);
     return () => wiki.removeEventListener("change", onChange);
@@ -225,20 +324,40 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
     rescueFocus(() => null);
   };
 
+  const columnMenuButton = (index: number) =>
+    root.current?.querySelectorAll<HTMLElement>('[aria-label^="Column actions for "]')[index];
+  const shiftColumn = (column: BoardColumn, to: number) => {
+    edit((current) => moveColumn(current, column.key, to));
+    requestAnimationFrame(() => columnMenuButton(to)?.focus());
+  };
+
   const add = (column: BoardColumn, name: string): string | null => {
     const now = parseBoard(readSource(wiki, title));
     if (now.columns.some((entry) => entry.cards.some((card) => card.title === name))) {
       return `“${name}” is already on this board.`;
     }
     const isNew = !wiki.tiddlerExists(name) && !wiki.isShadowTiddler(name);
+    if (isNew && trashedTitles(wiki).has(name)) return `“${name}” is in Trash. Restore it first.`;
     if (isNew) {
       wiki.addTiddler(new Tiddler(wiki.getCreationFields(), { title: name, text: "" }, wiki.getModificationFields()));
     }
     edit((current) => addCard(current, column.key, name), isNew ? wiki.getTiddler(name) : undefined);
+    const cards = parseBoard(readSource(wiki, title)).columns.flatMap((entry) => entry.cards);
+    const key = cards.find((card) => card.title === name)?.key;
+    // "instant" also where a stylesheet asks for smooth scrolling, so nothing moves under reduced motion.
+    if (key) {
+      requestAnimationFrame(() =>
+        findCardElement(root.current, key)?.scrollIntoView?.({
+          behavior: "instant",
+          block: "nearest",
+          inline: "nearest",
+        }),
+      );
+    }
     return null;
   };
 
-  const cardContent = (card: BoardCard, column: BoardColumn): ReactNode => {
+  const cardContent = (card: BoardCard, column: BoardColumn, trashed: Set<unknown>): ReactNode => {
     const note = wiki.getTiddler(card.title);
     const tags = note?.fields.tags;
     return (
@@ -247,9 +366,15 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
           <p className="line-clamp-4 break-words font-medium" title={card.title}>
             {card.title}
           </p>
-          {card.note && <p className="whitespace-pre-wrap break-words text-muted-foreground">{card.note}</p>}
-          {!note && !wiki.isShadowTiddler(card.title) && <p className="text-muted-foreground">No note yet</p>}
-          {Array.isArray(tags) && tags.includes(BOARD_TAG) && <p className="text-muted-foreground">Board</p>}
+          {card.note && (
+            <p className="whitespace-pre-wrap break-words text-[12px] text-muted-foreground">{card.note}</p>
+          )}
+          {!note && !wiki.isShadowTiddler(card.title) && (
+            <p className="text-[12px] text-muted-foreground">{trashed.has(card.title) ? "In Trash" : "No note yet"}</p>
+          )}
+          {Array.isArray(tags) && tags.includes(BOARD_TAG) && (
+            <p className="text-[12px] text-muted-foreground">Board</p>
+          )}
         </div>
         <Menu
           items={[
@@ -274,29 +399,29 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
     const index = naming ? board.columns.findIndex((column) => column.key === naming) : board.columns.length;
     if (name !== null) edit((current) => (naming ? renameColumn(current, naming, name) : addColumn(current, name)));
     setNaming(null);
-    rescueFocus(() => {
-      const menus = root.current?.querySelectorAll<HTMLElement>('[aria-label^="Column actions for "]');
-      return menus?.[index] ?? addColumnButton.current;
-    });
+    rescueFocus(() => columnMenuButton(index) ?? addColumnButton.current);
   };
   const askToDelete = async (column: BoardColumn, index: number) => {
     const { cards, key, name, text: own } = column;
     const lost = [
       cards.length === 1 && "Its card leaves the board. The note stays in your wiki.",
       cards.length > 1 && "Its cards leave the board. The notes stay in your wiki.",
+      cards.some((card) => card.note) && `Text written under its ${cards.length > 1 ? "cards" : "card"} is deleted.`,
       own && "The text in this column is deleted.",
     ];
-    const question = { title: `Delete “${name}”?`, text: lost.filter(Boolean).join(" "), action: "Delete column" };
+    const question = {
+      title: `Delete “${name}”?`,
+      text: lost.filter(Boolean).join(" "),
+      action: "Delete column",
+    };
     if (await confirmInWiki(question)) editAndOfferUndo((current) => deleteColumn(current, key));
-    else rescueFocus(() => root.current?.querySelectorAll<HTMLElement>('[aria-label^="Column actions for "]')[index]);
+    else rescueFocus(() => columnMenuButton(index));
   };
   const columnMenu = (column: BoardColumn, index: number): [string, () => void][] => [
     ["Rename", () => setNaming(column.key)],
-    ...(index > 0
-      ? [["Move left", () => edit((current) => moveColumn(current, column.key, index - 1))] as [string, () => void]]
-      : []),
+    ...(index > 0 ? [["Move left", () => shiftColumn(column, index - 1)] as [string, () => void]] : []),
     ...(index < board.columns.length - 1
-      ? [["Move right", () => edit((current) => moveColumn(current, column.key, index + 1))] as [string, () => void]]
+      ? [["Move right", () => shiftColumn(column, index + 1)] as [string, () => void]]
       : []),
     [
       "Delete column",
@@ -307,27 +432,32 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
     ],
   ];
 
+  const otherNames = (column?: BoardColumn) =>
+    board.columns.filter((entry) => entry !== column).map((entry) => entry.name);
+
   // Dragging redraws the columns under the pointer only, so their contents are built once per change.
-  const columns = useMemo(
-    () =>
-      board.columns.map((column, index) => ({
-        id: column.key,
-        part: column.name.toLowerCase().replace(/\s+/g, "-"),
-        name: column.name,
-        droppable: true,
-        title: naming === column.key ? <ColumnName onDone={nameColumn} value={column.name} /> : undefined,
-        actions: <Menu items={columnMenu(column, index)} label={`Column actions for ${column.name}`} />,
-        intro: <BoardText render={renderText} text={column.text} type={type} />,
-        footer: <AddCard board={title} onAdd={(name) => add(column, name)} wiki={wiki} />,
-        cards: column.cards.map((card) => ({
-          id: card.key,
-          name: card.title,
-          content: cardContent(card, column),
-          onOpen: () => navigate(card.title),
-        })),
+  const columns = useMemo(() => {
+    const trashed = trashedTitles(wiki);
+    return board.columns.map((column, index) => ({
+      id: column.key,
+      part: column.name.toLowerCase().replace(/\s+/g, "-"),
+      name: column.name,
+      droppable: true,
+      title:
+        naming === column.key ? (
+          <ColumnName onDone={nameColumn} others={otherNames(column)} value={column.name} />
+        ) : undefined,
+      actions: <Menu items={columnMenu(column, index)} label={`Column actions for ${column.name}`} />,
+      intro: <BoardText render={renderText} text={column.text} type={type} />,
+      footer: <AddCard board={title} onAdd={(name) => add(column, name)} wiki={wiki} />,
+      cards: column.cards.map((card) => ({
+        id: card.key,
+        name: card.title,
+        content: cardContent(card, column, trashed),
+        onOpen: () => navigate(card.title),
       })),
-    [board, version, naming, title],
-  );
+    }));
+  }, [board, version, naming, title]);
 
   return (
     <div
@@ -346,7 +476,7 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
         </div>
         <Button
           aria-disabled={!canUndo}
-          className="gap-1 px-2 py-1 text-xs"
+          className="gap-1 px-2 py-1"
           disabled={!canUndo}
           onClick={undo}
           ref={undoButton}
@@ -357,16 +487,21 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
           Undo
         </Button>
       </div>
+      {!board.columns.length && (
+        <p className="px-1 text-[12px] text-muted-foreground">
+          No columns yet. Add a column, then add notes to it as cards.
+        </p>
+      )}
       <Kanban
         columns={columns}
         onMove={(card, column, index) => edit((current) => moveCard(current, card, column, index))}
       >
         <div className={cn("w-48 shrink-0", !board.columns.length && "w-64")}>
           {naming === "" ? (
-            <ColumnName onDone={nameColumn} value="" />
+            <ColumnName onDone={nameColumn} others={otherNames()} value="" />
           ) : (
             <Button
-              className="w-full justify-start gap-1 px-2 py-1.5 text-xs"
+              className="w-full justify-start gap-1 px-2 py-1.5"
               onClick={() => setNaming("")}
               ref={addColumnButton}
               type="button"
