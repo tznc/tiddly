@@ -116,7 +116,7 @@ const indentOf = (line: string) => /^\s*/.exec(line)![0].replace(/\t/g, "    ").
 const outdent = (line: string, columns: number) =>
   columns ? " ".repeat(Math.max(0, indentOf(line) - columns)) + line.trimStart() : line;
 const LIST_LINE = /^\s*(?:[-*+]|\d+[.)])\s/m;
-const decodeTitle = (text: string) => {
+export const decodeTitle = (text: string) => {
   try {
     return decodeURIComponent(text);
   } catch {

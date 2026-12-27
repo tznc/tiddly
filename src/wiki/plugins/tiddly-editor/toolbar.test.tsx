@@ -48,6 +48,7 @@ describe.each([
       },
       wiki: {
         getTiddler: () => ({ fields }),
+        filterTiddlers: () => [],
         addTiddler: (tiddler: { fields: Record<string, unknown> }) => {
           fields = tiddler.fields;
         },
@@ -146,7 +147,7 @@ describe.each([
 
     it("leaves the focus in the dialog that Link opens", async () => {
       await pick("Link");
-      const address = await screen.findByRole("textbox", { name: "Address" });
+      const address = await screen.findByRole("combobox", { name: "Note or web address" });
       await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
       expect(document.activeElement).toBe(address);
     });
