@@ -8,11 +8,13 @@ use std::ops::Range;
 
 mod ids;
 mod items;
+mod moves;
 mod patch;
 mod store;
 mod timestamp;
 pub(crate) use ids::link_aliases;
 pub(crate) use items::{OrgItem, OrgItemUpdate};
+pub(crate) use moves::{PATH_FIELD, RENAMED_FROM};
 pub(crate) use patch::{
     add_date, set_file_property, set_heading_property, set_keyword, set_planning, set_priority,
     set_todo,
