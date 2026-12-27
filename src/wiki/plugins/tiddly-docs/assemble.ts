@@ -1,5 +1,6 @@
 import type { DocRequest, DocSection } from "../../../lib/api";
 import { parseTwList } from "../shared-tags";
+import { imageSource } from "../tiddly-editor/note-image";
 import { EXCALIDRAW_TYPE } from "../tiddly-excalidraw/excalidraw-core";
 import { orgEnabled } from "../tiddly-org/enabled";
 import { orgTasksAsText, taskLine } from "./task-lines";
@@ -10,7 +11,7 @@ import { TREES_VARIABLE, treeCards } from "../tiddly-tree/cards";
 export type DocWiki = {
   filterTiddlers(filter: string): string[];
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
-  getTiddlerText?(title: string): string | undefined;
+  getTiddlerText(title: string): string | undefined;
   renderText(
     outputType: string,
     textType: string,
@@ -94,6 +95,16 @@ export const leadingPragmas = (text: string): string => {
   return kept.join("\n").trim();
 };
 
+// Code comes first, so that an image written in code stays as it is.
+const CODE_OR_IMAGE = /(`+|~~~)[^]*?\1|(!\[(?:\\.|[^\]\\])*\]\()([^()\s]+)/g;
+
+/** An exported file is read outside the wiki, so it carries the pictures of the image notes it shows. */
+const withPictures = (wiki: DocWiki, markdown: string): string =>
+  markdown.replace(CODE_OR_IMAGE, (match, _code, open?: string, src?: string) => {
+    const source = open && imageSource(wiki, src!);
+    return source && source !== src ? `${open}${source}` : match;
+  });
+
 /** `trees` are the trees that the document already writes, so a board of one of them adds nothing. */
 const renderWikitext = (wiki: DocWiki, owner: string, text: string, trees: string[]): DocSection => ({
   title: null,
@@ -173,7 +184,7 @@ const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
     }
     if (format !== "html") {
       let source = block.text;
-      if (format === "markdown") source = writeBoards(wiki, title, source, trees).trim();
+      if (format === "markdown") source = withPictures(wiki, writeBoards(wiki, title, source, trees).trim());
       if (format === "org") source = orgTasksAsText(source);
       return [{ title: null, format, source }];
     }
