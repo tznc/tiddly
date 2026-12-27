@@ -208,7 +208,7 @@ describe("cards: cloze deletions", () => {
 
   it("stops an Anki cloze's back extra before another cloze line", () => {
     const note = { text: "{{c1::A}}\n\nExtra <!--srs:x-->\n\n{{c1::B}}", "anki-note-id": "1" };
-    expect(parseCards("Note", note)[0]?.answer).toBe("@@.tiddly-cloze-answer A@@\n\nExtra");
+    expect(parseCards("Note", note)[0]?.answer).toBe('<span class="tiddly-cloze-answer">A</span>\n\nExtra');
   });
 
   it("does not also read a cloze line as a question :: answer card", () => {
