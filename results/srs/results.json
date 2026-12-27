@@ -1,7 +1,7 @@
 {
  "id": "srs",
  "name": "Flashcards",
- "note": "All findings passed the sceptic (4 rounds). All high and medium findings have a fix in a draft PR, see fixes. The low findings are open unless a fix covers them.",
+ "note": "All findings passed the sceptic (4 rounds). Every high and medium finding has a fix. All are merged except the Anki import group, which is in draft PRs. The low findings are open unless a fix covers them.",
  "summaries": [
   "Flashcards is not ready for release: a drawing with \"::\" blanks the Review page, reviewing writes markers into JSON, tables and code, ordinary edits lose schedules, and an Anki deck can overwrite system notes and blank the app. Cloze cards in Markdown notes and definition cards typed in the app editor do not work, so fix the parser, marker and .apkg groups first. Checks ran in Chromium on Linux or were settled in code; nothing was tried on macOS, phones, tiddly.app or a real Anki.",
   "Flashcards is not ready for release. The worst new fault is that any small edit in the app editor joins adjacent card lines into one card and orphans their schedules; quick reviews can also be lost on reload, confirming an open edit undoes a review, and the items on your existing list (not re-checked here) stand as well. One more needs your attention although I dropped it as already planned: with Markdown storage, a review turns the .md note into a .tid file, so make sure planned Markdown item 11 keeps the srs comment (all tests ran in Chromium on Linux, not the native app or a phone).",
@@ -1430,7 +1430,7 @@
  "fixes": [
   {
    "branch": "claude/srs-srs-text-types",
-   "status": "reviewed: pass; draft PR open, merged with main",
+   "status": "merged into main d8e2e090",
    "pr": 828,
    "gallery": "https://claude.ai/artifact/QxXYHZhcpSni9aziNG7xPB",
    "report": "Fixed, one commit `a1e9e33` \"fix(srs): make cards only from prose notes\" on `claude/srs-srs-text-types` in `/tmp/qa-kit/wt/srs-text-types` (5 files, +60/-1). Not pushed, no pull request.\n\n**Change**\n- `cards.ts`: `parseCards` returns no cards unless the type is empty, `text/vnd.tiddlywiki`, `text/x-markdown`, `text/markdown`, `text/plain` or `text/x-org`. This covers the queue, the badge and the deck count.\n- `review-ui.tsx`: if `renderText` throws, the card shows its escaped source text and the error goes to the console.\n- `web/docs/reference/plugins/tiddly-srs.md`: one sentence on which note types hold cards. Tests are in `cards.test.ts` and `tests/plugins/tiddly-srs.test.tsx`.\n\n**Choices to check**\n- Org is included. It worked before, and the built wiki's Org renderer hides `<!--srs:abc-->` (measured on a paragraph, list line, heading and cloze line).\n- The type rule also applies to `flashcard: yes`. A picture or other binary note marked that way no longer makes a card.\n- Any other type, including the old `text/x-tiddlywiki`, has no cards.\n- Files already damaged by an earlier grade are not repaired.\n\n**Failing first**\n- `vitest run cards.test.ts tiddly-srs.test.tsx`: 11 failed, 25 passed. 5 of the failures were the new type cases, for the right reason. The other 6 were UI tests failing only because the wiki was not built yet.\n- After `build:wiki`, still without the fix, `-t \"data notes\"`: 1 failed (no question rendered).\n\n**Results on the final code**\n| Command | Result |\n| --- | --- |\n| `vitest run src/wiki/plugins/tiddly-srs tests/plugins/tiddly-srs.test.tsx` (after the last format fix) | 74 passed |\n| same plus `tests/bundler.test.ts` (before the format fix) | 138 passed |\n| `tsc --noEmit` | exit 0 |\n| `npm run build:wiki` | exit 0 |\n| `lint`, `lint:oxlint`, `lint:eslint` | exit 0 (warnings only; eslint 36 warnings, 0 errors) |\n| `biome format` | failed once on `cards.ts`, fixed with `--write`, then exit 0 |\n| `vitest run --shard=1/2` | 154 files, 1631 tests passed |\n| `vitest run --shard=2/2` | 153 files, 1568 tests passed |\n\n**Real app in Chromium (real shell and Rust core)**\n- Wiki: a drawing labelled `input :: output`, a JSON note with the same text, and one normal card.\n- Before (the `chaos-all` build): \"Internal JavaScript Error ... createElement\" and an empty Review page.\n- After: 1 due, the normal card reviewed with Easy, both data `.tid` files have the same hashes as before, no console errors.\n- Screenshots, both opened: `/tmp/qa-kit/qa/srs-text-types-before.png` and `/tmp/qa-kit/qa/srs-text-types-after.png`.\n- For the after build I turned the `srs` flag on in `package.json` for the build only, then restored it.\n\n**Not run**\n- Rust checks (no Rust changed), `npm run pretest` (used the existing shared `src-tauri/target`), the web docs site build, LemmaScript verify (`srs-core.ts` unchanged).\n- No macOS (WebKit) or phone test.\n- The render fallback is covered only by the UI test with a stubbed `renderText`, not in Chromium.\n\nThe `node_modules` and `src-tauri/target` links are still in the worktree and are not committed (`src-tauri/target` shows as untracked). Scripts and logs are in `/tmp/qa-kit/out/srs/srs-text-types/`.",
@@ -1438,7 +1438,7 @@
   },
   {
    "branch": "claude/srs-srs-marker",
-   "status": "reviewed: pass; draft PR open, merged with main",
+   "status": "merged into main 8b60bd76",
    "pr": 826,
    "gallery": "https://claude.ai/artifact/CLajKBCY3NU7ZKUgja2tFH",
    "report": "Both bugs in group srs-marker are fixed. There is one commit, `e109825 fix(srs): keep a card's schedule when its note is edited`, on `claude/srs-srs-marker` in `/tmp/qa-kit/wt/srs-marker` (6 files, +119 -17). Nothing was pushed and no PR was opened.\n\n**Fix**\n1. Text typed after the marker (`src/wiki/plugins/tiddly-srs/cards.ts`):\n   - The `<!--srs:id-->` marker is now read anywhere on the line and removed from question and answer. When a marker is written, it goes once, at the end of the line.\n   - A marker directly before a backtick is left alone, so a marker quoted as code is not taken as an id.\n   - If a line already has two markers (damage from this bug), the first, original id wins.\n   - A definition card also reads the marker from its answer lines, where the Anki import puts it. Before, such a card was not seen as marked.\n2. Grading after the note changed (`wiki-cards.ts`, `review-ui.tsx`):\n   - A not-yet-marked card is looked up again in the current note by its provisional id before the marker is written.\n   - If it is gone (rewritten, removed, or note renamed), nothing is saved, the queue reloads and the review is not counted. There is no message to the user.\n   - An already marked card is saved by its id as before, even if its note was renamed.\n\n`web/docs/reference/plugins/tiddly-srs.md` is updated to match.\n\n**Tests failing first**\n- `npx vitest run src/wiki/plugins/tiddly-srs` before the fix: 7 failed, 59 passed.\n- I also ran the new `wiki-cards.test.ts` with its return-value asserts removed: 4 of 4 failed. The marker landed on \"Flight is on Friday\", and state was saved for rewritten, removed and renamed cards.\n\n**Real app (Chromium, real shell and Rust core)**, with `node drive.mjs before|after` in `/tmp/qa-kit/out/srs/srs-marker` through `slots/run.sh`:\n\n| Case | origin/main | Branch |\n|---|---|---|\n| Text typed after the marker | answer \"Paris , on the Seine\", card new (10m for Good), second marker added, 2 states | \"Paris, on the Seine\", schedule kept (9d for Good), 1 marker, 1 state |\n| Line added above, then graded | marker on \"Flight is on Friday\" | marker on \"Hotel :: Ritz\" |\n| Note renamed, then graded | 1 state saved, no marker | 0 states saved, card stays due |\n\n- No page or console errors in either run.\n- My first two runs of this script were invalid for the branch: the copied `lib.mjs` still served the `chaos-all` dist. I fixed the path and reran both sides. The table is from the rerun.\n- The \"before\" build is `chaos-all` (e8fcca0). Its `tiddly-srs` sources are identical to the branch base 477a6b9.\n\n**Checks**\n\n| Command | Result |\n|---|---|\n| `npx vitest run src/wiki/plugins/tiddly-srs` | 66 passed |\n| `npx vitest run tests/bundler.test.ts` | 64 passed |\n| `npx tsc --noEmit -p .` | exit 0 |\n| `npm run build:wiki` (preview flag off) | exit 0 |\n| `npm run lint` | exit 0 |\n| `npm run lint:oxlint` | only the tail was read; the warnings shown are in other files |\n| `npm run lint:eslint` | 0 errors, 36 warnings (the ones shown are in other files) |\n| `npm run format:check` | no fixes needed |\n| `npx vitest run --shard=1/2` | 154 files, 1624 passed |\n| `npx vitest run --shard=2/2` | 154 files, 1572 passed |\n\nAfter the shards I only re-wrapped a header comment in `cards.ts`. The format check passed again after that.\n\n**Not run:** Rust checks (no Rust change), `npm run verify` (`srs-core.ts` unchanged), a build of the `web/` site, and anything on macOS/WebKit or phones. I did not retype the text in the app's editor; the script changed the note through `$tw.wiki`.\n\n**Screenshots** (same state and size, device scale 2, both opened):\n- `/tmp/qa-kit/qa/srs-marker-before.png`\n- `/tmp/qa-kit/qa/srs-marker-after.png`\n\nThe worktree has the untracked `src-tauri/target` link, which is not committed.",
@@ -1446,98 +1446,98 @@
   },
   {
    "branch": "claude/srs-card-markers",
-   "status": "draft PR open, not merged",
+   "status": "merged into main 306dd792",
    "pr": 996,
    "base": "main",
    "report": "fix(srs): keep tables and line breaks when a card gets its marker. The first review of a flashcard no longer breaks a table or removes a Markdown line break. The hidden card marker now goes inside the last cell, or before the line break."
   },
   {
    "branch": "claude/srs-card-lookalikes",
-   "status": "draft PR open, not merged",
+   "status": "merged into main 50a663d9",
    "pr": 997,
    "base": "claude/srs-card-markers",
    "report": "fix(srs): skip code, comments and headings, and read typed definition cards. Text such as `x :: Int` in code, comments, headings or links no longer becomes a card or gets a marker. A `; question` / `: answer` card typed in the editor now shows up in Review."
   },
   {
    "branch": "claude/srs-marker-write",
-   "status": "draft PR open, not merged",
+   "status": "merged into main 0ac9b61c",
    "pr": 998,
    "base": "claude/srs-card-lookalikes",
    "report": "fix(srs): keep card markers after a fast review or an open edit. Card ids are now saved at a note's first grade, so a reload soon after no longer loses them. Confirming an edit that was open during the review no longer removes them."
   },
   {
    "branch": "claude/srs-outline-cards",
-   "status": "draft PR open, not merged",
+   "status": "merged into main 4460057a",
    "pr": 999,
    "base": "claude/srs-marker-write",
    "report": "fix(srs): make cards from 'question :: answer' outline lines. A 'question :: answer' line typed in an outline now becomes a flashcard. Before, it was ignored without a word."
   },
   {
    "branch": "claude/srs-cloze-siblings",
-   "status": "draft PR open, not merged",
+   "status": "merged into main eb5d9abc",
    "pr": 1000,
    "base": "claude/srs-outline-cards",
    "report": "fix(srs): show Anki back extra and hold back sibling cloze cards. Imported Anki cloze cards now show their extra text with the answer. After you review a cloze card, the others from the same line wait until the next day, so one card no longer gives away the next."
   },
   {
    "branch": "claude/srs-review-render",
-   "status": "draft PR open, not merged",
+   "status": "merged into main a03598ef",
    "pr": 1001,
    "base": "main",
    "report": "fix(srs): fill in note fields on review cards and keep their links out of the app. Review cards now show the note's title and fields instead of blanks. A web link on a card opens in your browser instead of replacing the app."
   },
   {
    "branch": "claude/srs-card-look",
-   "status": "draft PR open, not merged",
+   "status": "merged into main 165eef72",
    "pr": 1002,
    "base": "claude/srs-review-render",
    "report": "fix(srs): show Markdown cloze cards cleanly and keep note formatting on cards. Cloze cards from Markdown notes no longer show `@@.tiddly-cloze-…` syntax. Cards now keep list numbers, bullets, table borders, quote bars and heading sizes."
   },
   {
    "branch": "claude/srs-review-keys",
-   "status": "draft PR open, not merged",
+   "status": "merged into main a2b22674",
    "pr": 1003,
    "base": "claude/srs-card-look",
    "report": "fix(srs): keep review keys off dialogs, buttons and other notes. Review keys no longer grade a card while you work in a dialog, on a button or in the note opened with O. \"Start review\" on Home now opens all due cards instead of the last deck."
   },
   {
    "branch": "claude/srs-review-states",
-   "status": "draft PR open, not merged",
+   "status": "merged into main 4e9cfd68",
    "pr": 1004,
    "base": "claude/srs-review-keys",
    "report": "fix(srs): say which cards are still to come when a review is done. A finished review now says which cards come back soon and how many new cards the daily limit holds, instead of \"All caught up\". Cards that come back appear on the Review page by themselves."
   },
   {
    "branch": "claude/srs-cloze-everywhere",
-   "status": "draft PR open, not merged",
+   "status": "merged into main 585eb7ea",
    "pr": 1005,
    "base": "main",
    "report": "fix(srs): keep cloze words with Flashcards off and in published wikis. Words inside `{{c1::...}}` no longer disappear from notes when Flashcards is off, or from interactive published wikis."
   },
   {
    "branch": "claude/srs-cloze-links",
-   "status": "draft PR open, not merged",
+   "status": "merged into main c90a9f2d",
    "pr": 1006,
    "base": "claude/srs-cloze-everywhere",
    "report": "fix(srs): read links and formatting inside clozes. Links inside a cloze now show up in backlinks and follow a rename, and formatting inside a cloze renders, in wikitext and Markdown notes."
   },
   {
    "branch": "claude/srs-decks",
-   "status": "draft PR open, not merged",
+   "status": "merged into main 46b1637c",
    "pr": 1007,
    "base": "main",
    "report": "fix(srs): edit and delete decks, and refuse duplicate deck names. A mistyped or duplicate deck can now be renamed, changed or deleted from the menu beside the selected deck. Deleting a deck keeps its notes and review history."
   },
   {
    "branch": "claude/srs-home-anki",
-   "status": "draft PR open, not merged",
+   "status": "merged into main 1455f1bc",
    "pr": 1008,
    "base": "claude/srs-decks",
    "report": "fix(srs): show cards due in Anki on the Home tile. Home now says how many cards are due in Anki, with Start review, instead of \"All caught up\". The \"All cards\" chip is now \"All notes\", since it never counted Anki decks."
   },
   {
    "branch": "claude/srs-day-and-scan",
-   "status": "draft PR open, not merged",
+   "status": "merged into main d14827ed",
    "pr": 1009,
    "base": "main",
    "report": "fix(srs): reset the new-card limit at local midnight. The daily limit of 20 new flashcards now resets at your local midnight, not at UTC midnight."
@@ -1555,6 +1555,24 @@
    "pr": 1181,
    "base": "claude/srs-apkg-safety",
    "report": "fix(import): stop links, filters and comma tags in Anki decks from running. Links, `((filters))`, citations and Markdown images in an imported Anki deck now show as text instead of running. Deck names and titles can no longer turn into `$:/` tags or notes when a Logseq graph is read again."
+  },
+  {
+   "branch": "claude/srs-apkg-allowlist",
+   "status": "draft PR open, not merged",
+   "pr": 1238,
+   "report": "Reads an Anki field with an allow list: a few plain tags and clozes, all else as text."
+  },
+  {
+   "branch": "claude/srs-apkg-allowlist-use",
+   "status": "draft PR open, not merged",
+   "pr": 1239,
+   "report": "Switches the Anki import to the allow list."
+  },
+  {
+   "branch": "claude/srs-apkg-limits",
+   "status": "draft PR open, not merged",
+   "pr": 1240,
+   "report": "Refuses an Anki package that unpacks to more than 512 MB or a million rows."
   },
   {
    "branch": "claude/srs-apkg-reimport",
@@ -1586,21 +1604,21 @@
   },
   {
    "branch": "claude/srs-editor-marker",
-   "status": "draft PR open, not merged",
+   "status": "merged into main 289d60d3",
    "pr": 1056,
    "base": "main",
    "report": "fix(editor): hide the flashcard review marker and keep it in the note. After a review, the note editor no longer shows the `<!--srs:…-->` code, and Markdown notes with reviewed cards open in the editor again. The code stays in the note, so the card keeps its schedule."
   },
   {
    "branch": "claude/srs-editor-lines",
-   "status": "draft PR open, not merged",
+   "status": "merged into main 46a25ddd",
    "pr": 1065,
    "base": "main",
    "report": "fix(editor): keep the line breaks of a paragraph in the rich editor. Editing a note no longer joins its lines into one, so flashcards written one per line keep their cards and schedules. The editor now shows each line on its own line."
   },
   {
    "branch": "claude/srs-editor-lines-markdown",
-   "status": "draft PR open, not merged",
+   "status": "merged into main 1dbfcc1b",
    "pr": 1066,
    "base": "claude/decide-paste-markdown",
    "report": "fix(editor): keep the line breaks of a Markdown paragraph. Editing a Markdown note no longer joins the lines of a paragraph into one, so flashcards written one per line stay separate. Stacked on #1020, which changes the same line break rule."
