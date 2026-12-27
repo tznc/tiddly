@@ -323,18 +323,18 @@ mod tests {
 
     #[test]
     fn a_missing_wiki_folder_records_and_writes_nothing() {
-        // The app's own save makes the folders again before the rescan in the last case.
+        // The last case also saves before the rescan. The save is refused, so no folder comes back.
         for (gone, save) in [("", false), ("tiddlers", false), ("", true)] {
             let mut wiki = Wiki::with(&[("Plan", "my plan")]);
             let folder = wiki.root.join(gone);
             std::fs::rename(&folder, wiki._temp.path().join("moved")).unwrap();
             if save {
                 let fields = crate::app_core::btree_map([("list", "Plan")]);
-                wiki.core.put_tiddler("$:/StoryList", fields).unwrap();
+                assert!(wiki.core.put_tiddler("$:/StoryList", fields).is_err());
             }
-            wiki.settle();
+            assert!(wiki.core.reload_and_record_external_edits(LABEL).is_err());
 
-            assert_eq!(folder.exists(), save);
+            assert!(!folder.exists());
             assert!(wiki.versions("Plan").is_empty());
             assert!(wiki.trash().is_empty());
         }

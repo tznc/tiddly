@@ -24,7 +24,7 @@ declare module "@tiptap/core" {
 type InsertKind = "link" | "image" | "embed";
 type FormProps = { editor: TiptapEditor; onClose: () => void; tiddlerTitle: string };
 
-const TOUCH_HEIGHT = "min-h-[44px] sm:min-h-9";
+export const TOUCH_HEIGHT = "min-h-[44px] sm:min-h-9";
 
 /** The command that opens the dialog. The slash menu passes the `range` it was typed in, which goes away first. */
 export function askFor(kind: InsertKind) {
@@ -61,6 +61,10 @@ function insertLink(editor: TiptapEditor, href: string, text: string, label: str
   }
   // What is typed next is not part of the link.
   steps.unsetMark("link").run();
+}
+
+export function removeLink(editor: TiptapEditor): void {
+  chain(editor).focus().extendMarkRange("link").unsetLink().setTextSelection(editor.state.selection).run();
 }
 
 function insertEmbed(editor: TiptapEditor, title: string): void {
@@ -160,8 +164,6 @@ function AddressForm({ editor, isLink, onClose, tiddlerTitle }: FormProps & { is
     !isWikitext(editor) && target.href.startsWith("#") ? decodeTitle(target.href.slice(1)) : target.href,
   );
   const [error, setError] = useState({ name: "", message: "" });
-  const unlink = () =>
-    chain(editor).focus().extendMarkRange("link").unsetLink().setTextSelection(editor.state.selection).run();
   const [textLabel, textHint] = isLink ? ["Text", "Same as the address"] : ["Description", "What the image shows"];
   const title = target.href ? "Edit link" : isLink ? "Add link" : "Add image";
 
@@ -226,7 +228,7 @@ function AddressForm({ editor, isLink, onClose, tiddlerTitle }: FormProps & { is
       </DialogBody>
       <DialogFooter className="mt-0">
         {target.href ? (
-          <DialogClose asChild onClick={unlink}>
+          <DialogClose asChild onClick={() => removeLink(editor)}>
             <Button className={`justify-center sm:mr-auto ${TOUCH_HEIGHT}`} type="button" variant="ghost">
               Remove link
             </Button>
