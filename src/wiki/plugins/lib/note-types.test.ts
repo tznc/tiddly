@@ -200,6 +200,7 @@ describe("built-in note types", () => {
       "Note",
       "Journal entry",
       "Event",
+      "Reminder",
       "Zettel",
       "Org note",
       "Drawing",

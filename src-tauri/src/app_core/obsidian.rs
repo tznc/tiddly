@@ -133,7 +133,7 @@ pub(crate) fn title_from_path(
 pub(crate) fn allocate_md_path(
     vault_root: &Path,
     title: &str,
-    in_use: &HashSet<PathBuf>,
+    taken: &dyn Fn(&Path) -> bool,
 ) -> PathBuf {
     let base_name = sanitize_note_filename(title);
     let mut counter = 0_u32;
@@ -144,7 +144,7 @@ pub(crate) fn allocate_md_path(
             format!("_{counter}")
         };
         let candidate = vault_root.join(format!("{base_name}{suffix}.md"));
-        if !candidate.exists() && !in_use.contains(&candidate) {
+        if !taken(&candidate) {
             return candidate;
         }
         counter += 1;
@@ -684,11 +684,11 @@ mod tests {
     #[test]
     fn allocate_md_path_lands_at_vault_root_with_suffix_on_collision() {
         let dir = tempfile::tempdir().unwrap();
-        let first = allocate_md_path(dir.path(), "My Note", &HashSet::new());
+        let first = allocate_md_path(dir.path(), "My Note", &Path::exists);
         assert_eq!(first, dir.path().join("My Note.md"));
         fs::write(&first, "x").unwrap();
 
-        let second = allocate_md_path(dir.path(), "My Note", &HashSet::new());
+        let second = allocate_md_path(dir.path(), "My Note", &Path::exists);
         assert_eq!(second, dir.path().join("My Note_1.md"));
     }
 
