@@ -59,6 +59,12 @@ describe("SyncPanel", () => {
     expect(screen.queryByText(/waiting to upload/)).toBeNull();
   });
 
+  it("names the file that sync waits for", () => {
+    renderPanel(withStatus({ linkedWikiId: "w1", unreadableFile: "tiddlers/A.tid" }));
+    expect(screen.getByText("Sync waits because tiddlers/A.tid cannot be read.")).toBeTruthy();
+    expect(screen.getByText("Sync paused")).toBeTruthy();
+  });
+
   it("signs in with Google in the browser", async () => {
     const { a, user } = renderPanel(withStatus({ signedIn: false, keysReady: false }));
     expect(screen.getByText("Sign in with your Google account to sync.")).toBeTruthy();
