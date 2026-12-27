@@ -944,7 +944,7 @@
    "branch": "claude/kanban-calendar-rename-links",
    "group": "calendar-rename-links",
    "pr": 913,
-   "state": "draft PR",
+   "state": "merged",
    "pictures": "results/kanban/html/913-calendar-rename.html"
   },
   {
@@ -958,56 +958,56 @@
    "branch": "claude/kanban-markdown-boards",
    "group": "markdown-boards",
    "pr": 934,
-   "state": "draft PR",
+   "state": "merged",
    "pictures": "results/kanban/html/934-markdown-boards.html"
   },
   {
    "branch": "claude/kanban-board-interaction",
    "group": "board-interaction",
    "pr": 938,
-   "state": "draft PR",
+   "state": "merged",
    "pictures": "results/kanban/html/938-board-interaction.html"
   },
   {
    "branch": "claude/kanban-board-controls",
    "group": "board-controls",
    "pr": 940,
-   "state": "draft PR",
+   "state": "merged",
    "pictures": "results/kanban/html/940-board-controls.html"
   },
   {
    "branch": "claude/kanban-hide-board-tag",
    "group": "hide-board-tag",
    "pr": 962,
-   "state": "draft PR",
+   "state": "merged",
    "pictures": "results/kanban/html/962-hide-board-tag.html"
   },
   {
    "branch": "claude/kanban-missing-note-hint",
    "group": "missing-note-hint",
    "pr": 969,
-   "state": "draft PR",
+   "state": "merged",
    "pictures": "results/kanban/html/969-missing-note.html"
   },
   {
    "branch": "claude/kanban-board-add-card",
    "group": "board-add-card",
    "pr": 1030,
-   "state": "draft PR",
+   "state": "merged",
    "pictures": "results/kanban/html/1030-board-add-card.html"
   },
   {
    "branch": "claude/kanban-graph-card-links",
    "group": "graph-card-links",
    "pr": 1083,
-   "state": "draft PR",
+   "state": "merged",
    "pictures": "results/kanban/html/1083-graph-links.html"
   },
   {
    "branch": "claude/kanban-board-style",
    "group": "board-style",
    "pr": 1086,
-   "state": "draft PR",
+   "state": "merged",
    "pictures": "results/kanban/html/1086-board-text-size.html"
   }
  ]
