@@ -17,7 +17,7 @@ Embed a title or body editor and control how wikitext reaches disk.
 | Widget | Inputs | Result |
 | --- | --- | --- |
 | `tiddly-editor` | `tiddler` defaults to `currentTiddler`. Set `readonly="yes"` for display. | Mounts the body editor |
-| `tiddly-title-editor` | `tiddler` defaults to `currentTiddler` | Edits the title. Confirming a rename can move the file. Links to the note in other wikitext notes, Markdown notes and drawings follow the new title. |
+| `tiddly-title-editor` | `tiddler` defaults to `currentTiddler` | Edits the title. Confirming a rename can move the file. Links to the note in other wikitext, Markdown and Org notes and drawings follow the new title. |
 
 ## Plain source
 

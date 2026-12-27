@@ -39,6 +39,10 @@ An unset or unrecognized `priority` becomes A. Further clicks advance to B, then
 
 On a disposable task with no priority, four clicks return the field to its original state.
 
+## Task line and commands
+
+The Scheduled and Due chips under a note's title say how often the date repeats. Cmd+K offers **Clear task** only for a note with a task field.
+
 ## With the plugin off
 
 Code blocks in the editor keep their language field but have no header arguments field and no Run button. The editor has no task slash commands or `Mod-Shift-T`. Calendar and Reminders show no deadline warnings, and Settings hides **Code blocks**. The task state and dates no longer show under a note's title. Note text and task fields stay as they are.
@@ -60,6 +64,10 @@ In the desktop app, the agenda and Today card also list the open headings of `.o
 An `.org` note keeps its tasks in its headings. Its note menu and Cmd+K have no commands that set a state, priority or date on the note itself.
 
 The task board shows every heading with a keyword, done ones too, in that keyword's column. Dropping a heading card on a column writes that keyword to the file. A keyword that the file does not have is not written.
+
+## Creation date of `.org` files
+
+A note's creation date comes from `#+DATE:` or a `:CREATED:` property. A file with neither shows its modification time. Your first edit in Tiddly adds a `#+DATE:` line with that time, in UTC, so later edits do not move the note. Opening a file or syncing a note adds nothing.
 
 ## Coordinate with outlines
 
