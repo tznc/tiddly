@@ -73,13 +73,17 @@ const ColumnView = memo(function ColumnView({ column, dropIndex, dragged, sorted
       data-kanban-droppable={column.droppable}
       data-tiddly-part={`board:column:${column.part}`}
     >
-      <div className="flex min-h-7 items-center gap-1 px-1 text-xs">
+      <div className="flex min-h-7 items-center gap-1 px-1 text-[14px] leading-snug">
         {column.title ?? <h3 className="min-w-0 flex-1 break-words font-medium">{column.name}</h3>}
-        <span className="text-muted-foreground">{column.cards.length}</span>
+        <span className="text-[12px] text-muted-foreground">{column.cards.length}</span>
         {column.actions}
       </div>
       {column.intro}
-      <div className="min-h-2 max-h-[calc(100dvh-16rem)] space-y-2 overflow-y-auto p-0.5" data-kanban-list role="list">
+      <div
+        className="min-h-2 max-h-[calc(100dvh-16rem)] space-y-2 overflow-y-auto px-0.5 py-1"
+        data-kanban-list
+        role="list"
+      >
         {column.cards.map((card) => {
           const line = !sorted && card.id !== dragged && place++ === dropIndex;
           return (
@@ -89,7 +93,7 @@ const ColumnView = memo(function ColumnView({ column, dropIndex, dragged, sorted
                 aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"
                 aria-label={card.name}
                 className={cn(
-                  "cursor-grab select-none rounded-lg border bg-card text-xs text-card-foreground shadow-sm outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring",
+                  "cursor-grab select-none rounded-lg border bg-card text-[14px] leading-snug text-card-foreground shadow-sm outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring",
                   card.className,
                   card.id === dragged && "opacity-40",
                 )}
@@ -123,7 +127,8 @@ export function Kanban({ columns, onMove, sorted = false, anchor, children }: Ka
   useLayoutEffect(() => {
     if (!refocus.current) return;
     const card = findCardElement(root.current, refocus.current);
-    if (!card || card === document.activeElement) return;
+    if (!card) return;
+    // Done even if the card kept its focus, or a later redraw would take focus from wherever it is then.
     refocus.current = null;
     card.focus();
   });
@@ -136,7 +141,10 @@ export function Kanban({ columns, onMove, sorted = false, anchor, children }: Ka
     const total = target.cards.filter((entry) => entry.id !== id).length + 1;
     setStatus(`${card.name} moved to ${target.name}${sorted ? "" : `, ${drop.index + 1} of ${total}`}`);
   };
-  const { drag, onPointerDown, takeClick } = useCardDrag(root, move);
+  const { drag, onPointerDown, takeClick } = useCardDrag(root, (id, drop) => {
+    refocus.current = id;
+    move(id, drop);
+  });
 
   const onClick = (event: MouseEvent) => {
     const target = event.target as Element;

@@ -46,7 +46,8 @@ import {
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { Toolbar } from "./Toolbar";
 import { TableToolbar } from "./TableToolbar";
-import { blockControlEvents, openInsertedBlock } from "./wikitext/useBlockFocus";
+import { openInsertedBlock } from "./wikitext/useBlockFocus";
+import { LinkPopover, noteClickEvents } from "./link-popover";
 import { wikitextExtensions } from "./wikitext/extensions";
 import { shiftIndent } from "./wikitext/nodes/indent";
 import { parseWikitextToDoc } from "./wikitext/parseWikitext";
@@ -59,12 +60,13 @@ import { createCitationChipsExtension } from "./citation-chips";
 import { EmbedChips } from "./embed-chips";
 import { createCitationExtension, keepCitations } from "./citation-picker";
 import { menuRowClass } from "./menu-row";
-import { createOrgShortcutExtension, ORG_SLASH_IDS, orgSlashItems } from "./org-commands";
+import { ORG_SLASH_IDS } from "./org-commands";
+import { orgParts } from "./org-gate";
 import { createDrawingTiddler, type DrawingTw, embedContent, hideDrawingWhenUnavailable } from "./drawing";
 import { askFor, InsertDialog } from "./insert-dialog";
 import { ListNesting } from "./list-nesting";
 import { EmbedBlock } from "./markdown-embed";
-import { BabelCodeBlock } from "./babel-codeblock-view";
+import { PluginWidget } from "./markdown-widget";
 import { selectTitle } from "./title-editor";
 
 declare const $tw: UnwrittenNoteTw & {
@@ -83,6 +85,8 @@ interface EditorProps {
   readonly?: boolean;
   /** Called with the text just before the editor saves it. */
   onSave?: (text: string) => void;
+  /** Opens the note a link points to. */
+  onOpenNote?: (title: string) => void;
 }
 
 const WIKI_BLOCK_SNIPPETS = [
@@ -575,12 +579,13 @@ const SelectedDividers = Extension.create({
   ],
 });
 
-export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensions =>
-  markdown
+export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensions => {
+  const org = orgParts(tiddlerTitle);
+  return markdown
     ? [
         // Markdown has no underline: the note would lose it on save.
         StarterKit.configure({ codeBlock: false, underline: false, link: { openOnClick: false, autolink: true } }),
-        BabelCodeBlock.configure({ title: tiddlerTitle }),
+        org.codeBlock,
         TaskList,
         TaskItem.configure({ nested: true }),
         // As a block of its own, an image is saved on the same line as the block after it.
@@ -590,11 +595,12 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
         SoftBreaksAsSpaces,
         EmbedBlock,
+        PluginWidget,
         SelectedDividers,
         ListNesting,
         TitleKey,
-        createSlashExtension([...SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
-        createOrgShortcutExtension(tiddlerTitle),
+        createSlashExtension([...SLASH_ITEMS, ...org.slashItems]),
+        ...org.shortcuts,
         createCitationExtension(),
         createCitationChipsExtension(),
         EmbedChips,
@@ -604,7 +610,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         StarterKit.configure({ codeBlock: false, code: false, link: { openOnClick: false, autolink: true } }),
         // Tiptap takes every other mark off code. TiddlyWiki has bold code, but no code in a link.
         Code.extend({ excludes: "link" }),
-        BabelCodeBlock.configure({ title: tiddlerTitle }),
+        org.codeBlock,
         TaskList,
         TaskItem.configure({ nested: true }),
         // TiddlyWiki images sit inside a line of text; as a block of its own, an image was not saved.
@@ -615,13 +621,14 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         SelectedDividers,
         ListNesting,
         TitleKey,
-        createSlashExtension([...WIKITEXT_SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
-        createOrgShortcutExtension(tiddlerTitle),
+        createSlashExtension([...WIKITEXT_SLASH_ITEMS, ...org.slashItems]),
+        ...org.shortcuts,
         createCitationExtension(),
         createCitationChipsExtension(),
         EmbedChips,
         KeepTab,
       ];
+};
 
 /** The Markdown serializer escapes `[[Note]]`, which stops it being a link. Code is not escaped, so it stays as it is. */
 export const keepWikiLinks = (markdown: string): string =>
@@ -686,20 +693,52 @@ function changedRange(from: ProseMirrorNode, to: ProseMirrorNode) {
   return { start, a: a + overlap, b: b + overlap };
 }
 
+/** The outside change as whole blocks, and how far they moved in the live `doc`, if nothing was typed
+ * in them. The one range of typing spans them when there is typing both above and below. */
+function changedBlocks(base: ProseMirrorNode, doc: ProseMirrorNode, next: ProseMirrorNode) {
+  const [from, live, to] = [base, doc, next].map((node) => node.content.content);
+  const size = (blocks: readonly ProseMirrorNode[]) => blocks.reduce((sum, block) => sum + block.nodeSize, 0);
+  let first = 0;
+  while (first < from.length && first < to.length && from[first].eq(to[first])) first++;
+  let tail = 0;
+  while (tail < Math.min(from.length, to.length) - first && from.at(-1 - tail)!.eq(to.at(-1 - tail)!)) tail++;
+  // The same blocks in the live document, found by the block above them and which copy of it that is.
+  let at = 0;
+  const above = from[first - 1];
+  // The text does not hold an empty line at the end of code.
+  const isAbove = (block: ProseMirrorNode) =>
+    block.eq(above) ||
+    (above.type.spec.code && block.sameMarkup(above) && block.textContent.trimEnd() === above.textContent.trimEnd());
+  let copies = from.slice(0, first).filter(isAbove).length;
+  while (copies && at < live.length) if (isAbove(live[at++])) copies--;
+  const old = from.slice(first, from.length - tail);
+  // Nor an empty paragraph.
+  const isEmpty = (block?: ProseMirrorNode) => block?.type.name === "paragraph" && !block.content.size;
+  while (old.length && isEmpty(live[at]) && !live[at].eq(old[0])) at++;
+  if (copies || !old.every((block, i) => live[at + i]?.eq(block))) return undefined;
+  const start = size(from.slice(0, first));
+  const b = size(to.slice(0, to.length - tail));
+  return { start, a: start + size(old), b, shift: size(live.slice(0, at)) - start };
+}
+
 /** Puts a note that changed outside into the live editor. Only the changed part is replaced, so the
- * cursor and the blocks around it stay, and Undo steps over it. `unsaved` is the document before the
- * typing that is not saved yet. That typing stays where the change does not overlap it, and then the
- * result is the document the note now holds. */
-function applyOutside(editor: TiptapEditor, content: JSONContent, unsaved: ProseMirrorNode | null) {
+ * cursor and the blocks around it stay, and Undo steps over it. `before` is the note as its text read
+ * until now. What the live document has on top of that is typing that the text does not hold yet, or
+ * cannot hold, such as a space at the end of a line. It stays where the change does not overlap it,
+ * and then the result is true. */
+function applyOutside(editor: TiptapEditor, content: JSONContent, before: JSONContent): boolean {
   const { doc, tr } = editor.state;
-  let next = editor.schema.nodeFromJSON(content);
-  // The live editor ends a list or a table with an empty line that a freshly read note lacks.
   const last = doc.lastChild!;
-  if (last.type.name === "paragraph" && !last.content.size && next.lastChild!.type !== last.type) {
-    next = next.copy(next.content.addToEnd(last));
-  }
-  let change = changedRange(unsaved ?? doc, next);
-  const typed = unsaved && changedRange(unsaved, doc);
+  // The live editor ends a list or a table with an empty line that a freshly read note lacks.
+  const read = (json: JSONContent) => {
+    const node = editor.schema.nodeFromJSON(json);
+    if (last.type.name !== "paragraph" || last.content.size || node.lastChild!.type === last.type) return node;
+    return node.copy(node.content.addToEnd(last));
+  };
+  const base = read(before);
+  const next = read(content);
+  let change = changedRange(base, next);
+  const typed = changedRange(base, doc);
   let shift = 0;
   let keeps = false;
   if (change && typed) {
@@ -707,37 +746,45 @@ function applyOutside(editor: TiptapEditor, content: JSONContent, unsaved: Prose
     else if (change.start >= typed.a) {
       shift = typed.b - typed.a;
       keeps = true;
-    } else change = changedRange(doc, next);
+    } else {
+      const blocks = changedBlocks(base, doc, next);
+      if (blocks) {
+        change = blocks;
+        shift = blocks.shift;
+        keeps = true;
+      } else change = changedRange(doc, next);
+    }
   }
-  if (!change) return typed ? next : null;
+  if (!change) return Boolean(typed);
   tr.replace(change.start + shift, change.a + shift, next.slice(change.start, change.b));
   // A cut through a list or a table can fit back another way.
   if (!keeps && !tr.doc.eq(next)) tr.replaceWith(0, tr.doc.content.size, next.content);
   editor.view.dispatch(closeHistory(tr.setMeta("addToHistory", false).setMeta("preventUpdate", true)));
-  return keeps ? next : null;
+  return keeps;
 }
 
-export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, onSave }: EditorProps) {
+export default function Editor(props: EditorProps) {
+  const { tiddlerTitle, tiddler, note, readonly = false, onSave, onOpenNote } = props;
   const [unwritten] = useState(() => (tiddler ? undefined : readUnwrittenNote($tw.wiki, tiddlerTitle)));
   const markdown = isMarkdownTiddler(tiddler?.fields);
-  // The document before the typing that is not saved yet.
-  const unsaved = useRef<ProseMirrorNode | null>(null);
+  const [opened] = useState(() => note ?? openNote(tiddlerTitle, tiddler?.fields));
+  // The text the note holds, and the text the editor last saved or is about to save.
+  const stored = useRef(opened.text);
+  const lastText = useRef(opened.text);
   const saver = useMemo(
     () =>
       createDebouncedSaver((text) => {
-        unsaved.current = null;
+        stored.current = text;
         onSave?.(text);
         saveText(tiddlerTitle, text, markdown, unwritten);
       }, 180),
     [tiddlerTitle, markdown, onSave, unwritten],
   );
   const [, forceToolbarUpdate] = useState(0);
-  const [opened] = useState(() => note ?? openNote(tiddlerTitle, tiddler?.fields));
-  const lastText = useRef(opened.text);
 
   const editor = useEditor({
     editorProps: {
-      handleDOMEvents: blockControlEvents,
+      handleDOMEvents: noteClickEvents(markdown, onOpenNote),
       // The toolbar sticks over the top of the story, so a caret that moves up must stop below it.
       scrollThreshold: { top: 64, right: 0, bottom: 0, left: 0 },
       scrollMargin: { top: 64, right: 5, bottom: 5, left: 5 },
@@ -747,14 +794,13 @@ export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, 
     autofocus: unwritten && !document.activeElement?.matches("input, textarea, [contenteditable]") ? "end" : false,
     extensions: noteExtensions(tiddlerTitle, markdown),
     content: opened.content,
-    onUpdate: ({ editor: nextEditor, transaction }) => {
+    onUpdate: ({ editor: nextEditor }) => {
       forceToolbarUpdate((n) => n + 1);
       if (readonly) return;
       const text = noteText(nextEditor, markdown);
       // A click can change the document (a last empty line) without changing the text.
       if (text === lastText.current) return;
       lastText.current = text;
-      unsaved.current ??= transaction.before;
       saver.schedule(text);
     },
     onSelectionUpdate: () => forceToolbarUpdate((n) => n + 1),
@@ -775,16 +821,19 @@ export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, 
       saver.clear();
       // A new editor takes over: this one must not save its old text on the way out.
       if (!changed) return;
-      lastText.current = changed.text;
-      unsaved.current = applyOutside(editor!, changed.content, unsaved.current);
-      if (!unsaved.current) return;
+      const type = markdown ? "text/x-markdown" : "text/vnd.tiddlywiki";
+      const before = openNote(tiddlerTitle, { text: stored.current, type }).content;
+      stored.current = lastText.current = changed.text;
+      if (!applyOutside(editor!, changed.content, before)) return;
+      const text = noteText(editor!, markdown);
+      if (text === changed.text) return;
       // Saved again, so that the note holds both.
-      lastText.current = noteText(editor!, markdown);
-      saver.schedule(lastText.current);
+      lastText.current = text;
+      saver.schedule(text);
     };
     editor?.on("outsideChange", show);
     return () => void editor?.off("outsideChange", show);
-  }, [editor, saver, markdown]);
+  }, [editor, saver, markdown, tiddlerTitle]);
 
   if (!editor) return null;
 
@@ -792,6 +841,7 @@ export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, 
     <div className={`group/editor relative w-full ${readonly ? "" : "mt-[calc(var(--icon-button)+--spacing(5)+2px)]"}`}>
       {!readonly ? <Toolbar editor={editor} /> : null}
       {!readonly ? <InsertDialog editor={editor} tiddlerTitle={tiddlerTitle} /> : null}
+      {!readonly ? <LinkPopover editor={editor} markdown={markdown} onOpenNote={onOpenNote} /> : null}
       <div className="tiddly-note-body">
         {!readonly ? <TableToolbar editor={editor} /> : null}
         <EditorContent

@@ -23,7 +23,15 @@ import { createRoot, type Root } from "react-dom/client";
 
 import { showNotice } from "../lib/notice";
 import { QUICK_PRESETS, REMINDERS_STORE_TITLE, REMINDERS_VIEW_TITLE, removeReminder } from "./reminders-core";
-import { createReminder, readStore, REMINDERS_CHANGED_EVENT, RemindersPage, writeStore } from "./reminders-ui";
+import {
+  createReminder,
+  defaultEditorState,
+  readStore,
+  REMINDERS_CHANGED_EVENT,
+  RemindersPage,
+  ScheduleEditorDialog,
+  writeStore,
+} from "./reminders-ui";
 
 const Widget = require("$:/core/modules/widgets/widget.js").widget;
 
@@ -68,7 +76,10 @@ RemindersManagerWidget.prototype.render = function (
 
 RemindersManagerWidget.prototype.execute = function () {};
 RemindersManagerWidget.prototype.refresh = function (changedTiddlers: Record<string, boolean>) {
-  if (changedTiddlers[REMINDERS_STORE_TITLE]) window.dispatchEvent(new CustomEvent(REMINDERS_CHANGED_EVENT));
+  const linkChanged = Object.values(readStore().items).some((r) => changedTiddlers[r.linkedTiddler ?? ""]);
+  if (changedTiddlers[REMINDERS_STORE_TITLE] || linkChanged) {
+    window.dispatchEvent(new CustomEvent(REMINDERS_CHANGED_EVENT));
+  }
   return false;
 };
 RemindersManagerWidget.prototype.onDestroy = function (this: WidgetInstance) {
@@ -116,6 +127,36 @@ CreateReminderWidget.prototype.invokeAction = function (this: WidgetInstance & C
   return true;
 };
 
+function NewReminderWidget(this: WidgetInstance, parseTreeNode: unknown, options: unknown) {
+  this.initialise(parseTreeNode, options);
+}
+NewReminderWidget.prototype = new Widget(undefined, undefined);
+
+NewReminderWidget.prototype.render = CreateReminderWidget.prototype.render;
+
+// The dialog has its own root, so it opens over whatever page is shown.
+NewReminderWidget.prototype.invokeAction = function () {
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const close = () => {
+    root.unmount();
+    container.remove();
+  };
+  root.render(
+    React.createElement(ScheduleEditorDialog, {
+      open: true,
+      title: "New reminder",
+      initial: defaultEditorState(),
+      onCancel: close,
+      onSave: (text, schedule) => {
+        createReminder(text, schedule);
+        close();
+      },
+    }),
+  );
+  return true;
+};
+
 function removeTitleFromStoryList(storyTitle: string, title: string): void {
   const wiki = $tw.wiki!;
   const storyList = wiki.getTiddlerList(storyTitle);
@@ -128,6 +169,7 @@ function removeTitleFromStoryList(storyTitle: string, title: string): void {
 if (typeof $tw !== "undefined" && $tw.browser) {
   exports["tiddly-reminders-manager"] = RemindersManagerWidget;
   exports["action-createreminder"] = CreateReminderWidget;
+  exports["action-new-reminder"] = NewReminderWidget;
   if ($tw.hooks) {
     $tw.hooks.addHook("th-navigating", function (event) {
       if (!event || !event.navigateTo || event.navigateTo === REMINDERS_VIEW_TITLE) {
