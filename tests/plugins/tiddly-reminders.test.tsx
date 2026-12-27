@@ -55,3 +55,23 @@ describe("reminders quick add late in the day", () => {
     expect(iframeQueries.queryByText("This evening")).toBeNull();
   });
 });
+
+describe("reminders page text", () => {
+  let wiki: TestWiki | undefined;
+
+  afterEach(() => {
+    wiki?.disposeWikiShellIframe();
+    wiki = undefined;
+  });
+
+  it("has no instructions, and an empty list says that no notifications are sent", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, iframeWin } = await wiki.open();
+    const frame = iframeWin as unknown as { $tw: { wiki: { addTiddler(fields: Record<string, unknown>): void } } };
+    frame.$tw.wiki.addTiddler({ title: "$:/StoryList", list: "$:/plugins/tiddly-reminders/ui/RemindersView" });
+
+    await iframeQueries.findByText("No reminders. Add one above. Tiddly does not send notifications yet.");
+    expect(iframeQueries.queryByText(/Schedule a one-off/)).toBeNull();
+  });
+});
