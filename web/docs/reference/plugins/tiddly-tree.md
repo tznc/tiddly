@@ -24,6 +24,8 @@ A tree is a note tagged `$:/tags/TreeRoot`. Choose **New…**, then **Tree** to 
 
 A card opened as a note shows **Card in** with a link to its tree, and its search row says which tree it is in.
 
+A card shows its text formatted, with links that you can follow and embeds. A task list shows on a card as `[ ]` and `[x]`, not as checkboxes. Click elsewhere on a card to select it, and double-click to edit its text.
+
 A new card is a Markdown note. When you edit a Markdown card, each line break that you type in a paragraph is saved as a hard break (two spaces at the end of the line), so the note view, the note editor and Markdown export keep it. A wikitext card stays as you type it.
 
 Moving a branch between trees requires updating root references throughout the branch. Use the tree UI to maintain those relationships.
