@@ -1,5 +1,5 @@
 import { Plus } from "lucide-react";
-import { useId, useRef, useState, type ReactElement } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -20,8 +20,11 @@ export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
-  const [active, setActive] = useState(0);
+  /** The row that the arrow keys went to; null until they do. */
+  const [moved, setMoved] = useState<number | null>(null);
   const [problem, setProblem] = useState("");
+  const [added, setAdded] = useState("");
+  const list = useRef<HTMLDivElement>(null);
   /** Escape closes the field and puts the focus back on the button. */
   const escaped = useRef(false);
   const typed = text.replace(/\s+/g, " ").trim();
@@ -32,7 +35,7 @@ export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
     if (!needle) return [];
     const found = titles.filter((title) => title !== board && title.toLowerCase().includes(needle));
     const rank = (title: string) =>
-      title.toLowerCase() === needle ? 0 : title.toLowerCase().startsWith(needle) ? 1 : 2;
+      title === typed ? -1 : title.toLowerCase() === needle ? 0 : title.toLowerCase().startsWith(needle) ? 1 : 2;
     found.sort((a, b) => rank(a) - rank(b));
     const existing = found.slice(0, SUGGESTIONS).map((title) => ({ title, isNew: false }));
     // Titles that differ only in case would be the same file on most disks.
@@ -40,14 +43,36 @@ export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
     return taken ? existing : [...existing, { title: typed, isNew: true }];
   };
   const options = findOptions();
+  // Enter takes a note only if its title starts with what was typed, and otherwise creates one.
+  const startsAsTyped = options[0]?.title.toLowerCase().startsWith(typed.toLowerCase());
+  const active = moved ?? (startsAsTyped ? 0 : options.findIndex((option) => option.isNew));
+
+  // The list scrolls to the highlighted row. scrollIntoView would move the page too.
+  useLayoutEffect(() => {
+    const box = list.current;
+    const row = box?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!box || !row) return;
+    box.scrollTop = Math.max(
+      Math.min(box.scrollTop, row.offsetTop),
+      row.offsetTop + row.offsetHeight - box.clientHeight,
+    );
+  }, [active, typed]);
   const message = problem || (typed.toLowerCase() === board.toLowerCase() ? "A board cannot be a card on itself." : "");
 
   const pick = (title: string | undefined) => {
     if (!title) return;
     const error = onAdd(title);
     setProblem(error ?? "");
+    setAdded(error ? "" : `“${title}” added.`);
     if (!error) setText("");
-    setActive(0);
+    setMoved(null);
+  };
+  const close = () => {
+    setOpen(false);
+    setText("");
+    setMoved(null);
+    setProblem("");
+    setAdded("");
   };
 
   if (!open) {
@@ -70,14 +95,11 @@ export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
   return (
     <div
       onBlur={(event) => {
-        if (event.currentTarget.contains(event.relatedTarget)) return;
-        setOpen(false);
-        setText("");
-        setProblem("");
+        if (!event.currentTarget.contains(event.relatedTarget)) close();
       }}
     >
       <Input
-        aria-activedescendant={options.length ? `${id}-${active}` : undefined}
+        aria-activedescendant={options[active] ? `${id}-${active}` : undefined}
         aria-controls={id}
         aria-expanded={options.length > 0}
         aria-label="Card title"
@@ -85,28 +107,30 @@ export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
         className="h-8 text-xs"
         onChange={(event) => {
           setText(event.target.value);
-          setActive(0);
+          setMoved(null);
           setProblem("");
+          setAdded("");
         }}
         onKeyDown={(event) => {
+          // These keys belong to an input method while it converts what was typed.
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
           if (step && options.length) {
             event.preventDefault();
-            setActive((active + step + options.length) % options.length);
+            // With no row highlighted, Up goes to the last one.
+            setMoved((Math.max(active, step < 0 ? 0 : -1) + step + options.length) % options.length);
           }
-          if (event.key === "Enter" && !event.nativeEvent.isComposing) pick(options[active]?.title);
+          if (event.key === "Enter") pick(options[active]?.title);
           if (event.key === "Escape") {
             escaped.current = true;
-            setOpen(false);
-            setText("");
-            setProblem("");
+            close();
           }
         }}
         placeholder="Find a note or type a new title"
         role="combobox"
         value={text}
       />
-      <div aria-label="Notes" className="mt-1 max-h-48 overflow-y-auto" id={id} role="listbox">
+      <div aria-label="Notes" className="relative mt-1 max-h-48 overflow-y-auto" id={id} ref={list} role="listbox">
         {options.map((option, index) => (
           <div
             aria-selected={index === active}
@@ -121,6 +145,9 @@ export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
           </div>
         ))}
       </div>
+      <p className="sr-only" role="status">
+        {added}
+      </p>
       {message && (
         <p className="px-1 py-1 text-xs text-destructive" role="alert">
           {message}
