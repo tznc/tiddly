@@ -167,7 +167,7 @@ describe("flashcard review", () => {
     expect(tw.wiki.getTiddlerBacklinks("Paris").sort()).toEqual(["Md", "Wiki"]);
     tw.wiki.relinkTiddler("Paris", "Lyon");
     expect(tw.wiki.getTiddlerText("Wiki")).toBe("See {{c1::[[Lyon]]}}, {{c2::[[the city|Lyon]]}}.");
-    expect(tw.wiki.getTiddlerText("Md")).toBe("{{c1::[[Lyon]]}} {{c2::[city](<#Lyon>)}}");
+    expect(tw.wiki.getTiddlerText("Md")).toBe("{{c1::[[Lyon]]}} {{c2::[city](#Lyon)}}");
 
     let from = "Lyon";
     tw.wiki.addTiddler({
@@ -183,7 +183,7 @@ describe("flashcard review", () => {
       tw.wiki.addTiddler({ title: from, text: "" });
       tw.wiki.relinkTiddler(from, to);
       expect(tw.wiki.getTiddlerText("Wiki")).toBe(`[[${to}]] and {{c1::[[${to}]]::a city}}`);
-      expect(tw.wiki.getTiddlerText("Md")).toBe(`[[${to}]] {{c1::[[${to}]]}} {{c2::[city](<#${to}>)}}`);
+      expect(tw.wiki.getTiddlerText("Md")).toBe(`[[${to}]] {{c1::[[${to}]]}} {{c2::[city](#${to})}}`);
       expect(tw.wiki.getTiddlerBacklinks(to).sort()).toEqual(["Md", "Wiki"]);
       for (const title of ["Wiki", "Md"]) {
         const type = title === "Md" ? "text/x-markdown" : "text/vnd.tiddlywiki";

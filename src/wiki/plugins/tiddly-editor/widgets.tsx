@@ -5,7 +5,7 @@ import type { JSONContent, Editor as TiptapEditor, TiptapEditorHTMLElement } fro
 import { Selection } from "@tiptap/pm/state";
 
 import Editor, { readRichNote } from "./Editor";
-import { SCHEME, targetTitle } from "./note-links";
+import { addressFor, targetTitle } from "./note-links";
 import { TaskLine } from "./task-line";
 import { TitleEditor } from "./title-editor";
 import { PreviewHost } from "./wikitext/WikitextPreview";
@@ -63,8 +63,9 @@ const relinkBody = (body: JSONContent, from: string, to: string, markdown: boole
     return mark.type === "link" && (markdown ? targetTitle(href) : href) === from;
   };
   const renamed = (mark: NonNullable<JSONContent["marks"]>[number]) => {
-    const hash = markdown && (String(mark.attrs?.href).startsWith("#") || SCHEME.test(to)) ? "#" : "";
-    return { ...mark, attrs: { ...mark.attrs, href: hash + to } };
+    const old = String(mark.attrs?.href);
+    // An address with a space came from `<…>`, which the editor writes again.
+    return { ...mark, attrs: { ...mark.attrs, href: markdown ? addressFor(old, to, /\s/.test(old)) : to } };
   };
   const isLink = body.marks?.some(linksFrom);
   return {
@@ -232,7 +233,10 @@ class TiddlyEditorWidget extends BaseWidget {
     drawThen(this.root, <PreviewHost.Provider value={this}>{editor}</PreviewHost.Provider>, () => {
       const target = textEditorIn(container);
       if (!target) return;
-      if (body && JSON.stringify(body) !== JSON.stringify(target.getJSON())) target.commands.setContent(body);
+      // The new body has the source as the relinker spelled it: keep it unless more than a spelling differs.
+      const read = (doc: JSONContent) =>
+        JSON.stringify(doc, (key, value) => (markdown && key === "href" ? (targetTitle(value) ?? value) : value));
+      if (body && read(body) !== read(target.getJSON())) target.commands.setContent(body);
       const { state, view } = target;
       if (caret !== undefined) {
         const at = state.doc.resolve(Math.min(caret, state.doc.content.size));
