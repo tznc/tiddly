@@ -73,8 +73,8 @@ describe("Board: every column shows every card", () => {
     seedCard(store, "Root/Card 1a", "Alpha one", "Root/Card 1", 1000);
     seedCard(store, "Root/Card 1b", "Alpha two", "Root/Card 1", 2000);
     seedCard(store, "Root/Card 3a", "Gamma one", "Root/Card 3", 1000);
-    render(<Board rootTitle="Root" />);
-    return { store, user: userEvent.setup() };
+    const { rerender } = render(<Board rootTitle="Root" />);
+    return { store, user: userEvent.setup(), rerender };
   };
   const cardOf = (text: string) => screen.getByText(text).closest<HTMLElement>("[data-card]");
   const selected = () => document.querySelector<HTMLElement>('[data-card][aria-current="true"]')?.dataset.card;
@@ -116,6 +116,57 @@ describe("Board: every column shows every card", () => {
     await user.keyboard("{Enter}");
     const added = document.activeElement?.closest<HTMLElement>("[data-card]")?.dataset.card ?? "";
     expect(store.get(added)?.fields[TREE_PARENT_FIELD]).toBe("Root/Card 1");
+  });
+
+  it.each(["{Enter}", " "])("adds a card by the keyboard (%j) after a card was clicked", async (key) => {
+    const { store, user } = setup();
+    await user.click(screen.getByText("Beta"));
+    const group = document.querySelector<HTMLElement>('[data-group="Root/Card 1"]') as HTMLElement;
+    within(group).getByRole("button", { name: "+ Add card" }).focus();
+    await user.keyboard(key);
+    expect(store.size).toBe(7);
+    expect(screen.getByRole("textbox", { name: "Card text" })).toBeTruthy();
+  });
+
+  it("names the board and announces the selected card to a screen reader", async () => {
+    const { user } = setup();
+    const board = screen.getByRole("group", { name: "Cards of Root" });
+    const live = document.querySelector('[aria-live="polite"]');
+    expect(live?.textContent).toBe("");
+    board.focus();
+    await user.keyboard("{ArrowDown}");
+    expect(live?.textContent).toBe("Alpha, card 1 of 3, 2 child cards");
+    await user.keyboard("{ArrowRight}{ArrowDown}");
+    expect(live?.textContent).toBe("Alpha two, card 2 of 3, 0 child cards");
+    await user.keyboard("{Escape}");
+    expect(live?.textContent).toBe("");
+  });
+
+  it("leaves the live region alone while a card is typed in and saved", async () => {
+    const { store, user, rerender } = setup();
+    const live = document.querySelector('[aria-live="polite"]');
+    screen.getByRole("group", { name: "Cards of Root" }).focus();
+    await user.keyboard("{ArrowDown}{Enter}");
+    const before = live?.textContent;
+    await user.keyboard(" more");
+    act(() => void window.dispatchEvent(new Event(SAVE_NOW_EVENT)));
+    expect(store.get("Root/Card 1")?.fields.text).toBe("Alpha more");
+    rerender(<Board rootTitle="Root" />);
+    expect(live?.textContent).toBe(before);
+    await user.keyboard("{Escape}");
+    expect(live?.textContent).toBe("Alpha more, card 1 of 3, 2 child cards");
+  });
+
+  it("keeps the board, and announces nothing, when a change from outside puts the selected card in a cycle", async () => {
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
+    seedCard(store, "Root/Card 1a", "Alpha one", "Root/Card 1", 1000);
+    const view = render(<Board rootTitle="Root" />);
+    await userEvent.setup().click(screen.getByText("Alpha one"));
+    seedCard(store, "Root/Card 1", "Alpha", "Root/Card 1a", 1000);
+    view.rerender(<Board rootTitle="Root" />);
+    expect(screen.getByRole("group", { name: "Cards of Root" })).toBeTruthy();
+    expect(document.querySelector('[aria-live="polite"]')?.textContent).toBe("");
   });
 
   it("moves up and down across groups, and left and right between parent and last visited child", async () => {
@@ -1239,7 +1290,7 @@ describe("Board: typed text is safe", () => {
     await user.click(screen.getByText(/eggs/, { selector: "[data-card] *" }));
     await user.click(screen.getByRole("button", { name: "Move up" }));
     expect(card()).toMatchObject({ type: "text/x-markdown", text: "- eggs\n- flour" });
-    await user.dblClick(screen.getByText(/eggs/, { selector: "[data-card] *" }));
+    await user.dblClick(screen.getByText(/eggs/, { ignore: "[aria-live]" }));
     await user.keyboard("!");
     Object.assign(card() ?? {}, { text: "- milk" });
     await user.keyboard("{Escape}");

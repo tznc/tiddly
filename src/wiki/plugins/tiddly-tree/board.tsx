@@ -539,6 +539,18 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
 
+  // The arrow keys move the selection, not the focus, so a screen reader hears the selected card from a live region.
+  let announcement = "";
+  // A card in a `tree-parent` cycle, made by a change from outside, is in no column.
+  const column = cardColumns[path.length - 1];
+  // Not while editing: each save would read the card again, over the typing.
+  if (!editingTitle && column?.includes(selected)) {
+    const count = childrenOf(nodes, selected).length;
+    const text =
+      toBoard($tw.wiki.getTiddlerText(selected, ""), $tw.wiki.getTiddler(selected)?.fields.type) || "Empty card";
+    announcement = `${text}, card ${column.indexOf(selected) + 1} of ${column.length}, ${count} child card${count === 1 ? "" : "s"}`;
+  }
+
   return (
     <div ref={rootRef} className="flex h-full flex-col overflow-hidden">
       <div className="@container shrink-0">
@@ -552,6 +564,8 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
       <div
         ref={setContainer}
         tabIndex={0}
+        role="group"
+        aria-label={`Cards of ${rootTitle}`}
         aria-description="Press Escape, then Tab to leave the board."
         onKeyDown={handleKeyDown}
         onMouseDownCapture={({ detail, target }) => {
@@ -561,7 +575,8 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
           pressedCardRef.current = card?.dataset.card ?? null;
         }}
         onClickCapture={(event) => {
-          if (pressedCardRef.current === null) return;
+          // A click from the keyboard or a screen reader has no press, so the last pressed card is not its target.
+          if (event.detail === 0 || pressedCardRef.current === null) return;
           event.stopPropagation();
           if (event.detail === 2) beginEdit(pressedCardRef.current);
           else select(pressedCardRef.current);
@@ -595,6 +610,9 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
             />
           ))
         )}
+      </div>
+      <div aria-live="polite" className="sr-only">
+        {announcement}
       </div>
       {toolbarTitle && (
         <CardToolbar
