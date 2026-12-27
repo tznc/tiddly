@@ -8,7 +8,7 @@
       ],
       "confirmed": true,
       "pullRequest": 909,
-      "gallery": null,
+      "gallery": "https://claude.ai/artifact/ATv7Kg2xy6u7ZMgAHkmvFX",
       "review": "pass in round 2",
       "numbers": [
         {
@@ -55,7 +55,7 @@
       ],
       "confirmed": true,
       "pullRequest": 925,
-      "gallery": null,
+      "gallery": "https://claude.ai/artifact/AwtnxKjbGmKbbm2mByYkVx",
       "review": "pass in round 1; the SVG regression that it found was fixed afterwards with a test",
       "numbers": [
         {
@@ -87,7 +87,7 @@
       "confirmed": true,
       "pullRequest": 1098,
       "gallery": "none: nothing visible changes",
-      "review": "pass in round 2; a small lock fix came after it, tested but not reviewed",
+      "review": "pass in round 2; the later commits passed a further review",
       "numbers": [
         {
           "what": "Time per save, 10,000 notes, debug build",
@@ -112,8 +112,8 @@
       ],
       "confirmed": true,
       "pullRequest": 1097,
-      "gallery": null,
-      "review": "pass in round 2; the merge with load-guard was tested but not reviewed",
+      "gallery": "https://claude.ai/artifact/TDPaex9PeeorZpTzMc5YQw",
+      "review": "pass in round 2; the later commits passed a further review",
       "numbers": [
         {
           "what": "Load tasks, 3,000 notes",
@@ -155,7 +155,7 @@
       ],
       "left": [
         "With Flashcards on, each change still builds the due queue",
-    "Meets #997 to #1004: there parseCards also takes the reviewed ids, so cardsIn must too. A cache by fields alone would show old cards after a first review. Whoever merges second does it, with a test"
+        "Meets #997 to #1004: there parseCards also takes the reviewed ids, so cardsIn must too. A cache by fields alone would show old cards after a first review. Whoever merges second does it, with a test"
       ]
     }
   },
