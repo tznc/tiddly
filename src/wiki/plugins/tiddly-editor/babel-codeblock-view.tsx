@@ -28,9 +28,10 @@ const BabelCodeBlockView = ({ node, updateAttributes, editor, getPos, extension 
   const info = String(node.attrs.language ?? "");
   const { lang, args } = splitInfo(info);
   const title = String(extension.options.title ?? "");
+  const org = extension.options.org !== false;
   const pos = typeof getPos === "function" ? getPos() : undefined;
   const index = pos === undefined ? -1 : babelIndexAt(editor.state.doc, pos);
-  const canRun = index >= 0 && title && (lang === "filter" || !isMobileUserAgent(navigator.userAgent));
+  const canRun = org && index >= 0 && title && (lang === "filter" || !isMobileUserAgent(navigator.userAgent));
 
   const run = async () => {
     setRunning(true);
@@ -60,18 +61,20 @@ const BabelCodeBlockView = ({ node, updateAttributes, editor, getPos, extension 
           placeholder="language"
           className="w-20 bg-transparent text-foreground outline-none"
         />
-        <input
-          aria-label="Header args"
-          value={args}
-          disabled={!editor.isEditable}
-          onChange={(event) =>
-            updateAttributes({
-              language: joinInfo(lang, event.target.value) || null,
-            })
-          }
-          placeholder={index >= 0 ? ":results output" : ""}
-          className="min-w-0 flex-1 bg-transparent text-muted-foreground outline-none"
-        />
+        {org ? (
+          <input
+            aria-label="Header args"
+            value={args}
+            disabled={!editor.isEditable}
+            onChange={(event) =>
+              updateAttributes({
+                language: joinInfo(lang, event.target.value) || null,
+              })
+            }
+            placeholder={index >= 0 ? ":results output" : ""}
+            className="min-w-0 flex-1 bg-transparent text-muted-foreground outline-none"
+          />
+        ) : null}
         {canRun ? (
           <button
             type="button"
@@ -91,10 +94,13 @@ const BabelCodeBlockView = ({ node, updateAttributes, editor, getPos, extension 
   );
 };
 
-/** Code block with a language + header-args line and a Run button for babel languages. */
-export const BabelCodeBlock = BabelCodeBlockBase.extend<{ title: string }>({
+/** Code block with a language line; with `org` also header args, and a Run button for babel languages. */
+export const BabelCodeBlock = BabelCodeBlockBase.extend<{ title: string; org: boolean }>({
   addOptions() {
-    return { ...this.parent?.(), title: "" } as ReturnType<NonNullable<typeof this.parent>> & { title: string };
+    return { ...this.parent?.(), title: "", org: true } as ReturnType<NonNullable<typeof this.parent>> & {
+      title: string;
+      org: boolean;
+    };
   },
   addNodeView() {
     return ReactNodeViewRenderer(BabelCodeBlockView);
