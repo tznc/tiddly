@@ -290,6 +290,9 @@ pub(crate) struct TwPutTiddlerResult {
     /// The note as saved, when its file differs from what the window sent.
     #[serde(skip_serializing_if = "Option::is_none")]
     fields: Option<TwFields>,
+    /// Set when a `.org` file changed on disk and what the window sent went to a copy.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    conflict: Option<org::OrgConflict>,
 }
 
 impl AppCore {
@@ -1424,6 +1427,7 @@ impl WikiStore {
         // Whether the file holds what the window sent, and so what the window goes on showing.
         let kept_as_sent;
         let mut saved_fields = None;
+        let mut conflict = None;
         if self.format == WikiFormat::Native && org::is_org_path(&path) {
             let previous = existing
                 .as_ref()
@@ -1439,7 +1443,14 @@ impl WikiStore {
             if let Some(previous) = previous {
                 self.drop_unedited(&path, &sent, &mut incoming_fields, previous);
             }
-            let stored = self.write_org_tiddler(&path, &incoming_fields, previous)?;
+            if let Some(outside) = disk.as_ref().filter(|text| {
+                previous.and_then(|fields| fields.get("text")) == Some(*text)
+                    && self.replaces_unseen(&path, &sent)
+            }) {
+                org::keep_copy(&path, outside)?;
+            }
+            let (stored, copy) = self.write_org_tiddler(&path, &incoming_fields, previous, true)?;
+            conflict = copy;
             kept_as_sent = stored == asked;
             if kept_as_sent {
                 self.org_sent.remove(&path);
@@ -1496,6 +1507,7 @@ impl WikiStore {
             revision,
             saved_path,
             fields: saved_fields,
+            conflict,
         })
     }
 

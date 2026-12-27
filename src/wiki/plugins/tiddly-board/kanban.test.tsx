@@ -160,9 +160,35 @@ describe("Kanban", () => {
     fireEvent.pointerUp(window, at(50, 75));
     fireEvent.click(card("d"));
     expect(cards("Todo")).toEqual(["a", "d", "b", "c"]);
+    expect(document.activeElement).toBe(card("d"));
     expect(onOpen).not.toHaveBeenCalled();
     fireEvent.click(card("a"));
     expect(onOpen).toHaveBeenCalledWith("a");
+  });
+
+  it("leaves focus elsewhere on a redraw after a drag that kept the card's focus", () => {
+    const view = (
+      <>
+        <input aria-label="Elsewhere" />
+        <Board start={start} />
+      </>
+    );
+    const { rerender } = render(view);
+    layOutColumns100WideCards40High();
+    card("c").focus();
+    fireEvent.pointerDown(card("c"), at(50, 110));
+    fireEvent.pointerMove(window, at(50, 25));
+    fireEvent.pointerUp(window, at(50, 25));
+    expect(cards("Todo")).toEqual(["c", "a", "b"]);
+    const input = screen.getByRole("textbox", { name: "Elsewhere" });
+    input.focus();
+    rerender(
+      <>
+        <input aria-label="Elsewhere" />
+        <Board start={start} />
+      </>,
+    );
+    expect(document.activeElement).toBe(input);
   });
 
   it("drops into the nearest column from the gaps and from the space after the last one", () => {
