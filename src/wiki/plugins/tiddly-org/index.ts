@@ -7,6 +7,7 @@
  *   <$tiddly-org-agenda/>, <$tiddly-org-today/>                     Agenda page, Home tile
  *
  * Also registers Cmd+K palette commands for the current tiddler.
+ *   <$org-link link="id:…"/>                      opens the note an Org link names (org-link.ts)
  *   <$org-cookie [tiddler=…] [kind="/"|"%"] [empty="show"] [class=…]/>  progress cookie `[2/5]`
  */
 // @ts-nocheck — TW widget prototype inheritance does not satisfy strict TypeScript.
@@ -29,8 +30,10 @@ import { TodayTile } from "./today-tile";
 import { AgendaTab } from "./todo-board-ui";
 import { type PaletteCommand, registerPaletteCommands } from "../tiddly-cmdk/commands";
 import { clearTaskPatch, dateOptions, hasTaskFields, keywordOptions } from "./org-commands";
+import { orgViewCommands } from "./org-views";
 import { DEADLINE_FIELD, type FieldPatch, type Fields, SCHEDULED_FIELD } from "./org-core";
 import { cookieKind, formatCookie, progressFor } from "./cookies";
+import { defineOrgLink } from "./org-link";
 import { nextPriorityPatch, nextTodoPatch, readTodoSequence, toFloating, TODO_KEYWORDS_CONFIG } from "./todo-actions";
 
 type Wiki = {
@@ -141,6 +144,7 @@ const readSeq = () => readTodoSequence($tw.wiki.getTiddlerText(TODO_KEYWORDS_CON
 const dateCommand = (id: string, label: string, field: string) => ({
   id,
   label,
+  keywords: "due date",
   placeholder: "Date: 2026-12-20 10:00 +1w, tomorrow, +3d…",
   options: (title: string, query: string) => {
     const current = $tw.wiki.getTiddler(title)?.fields[field];
@@ -157,6 +161,7 @@ if ($tw.browser) {
     {
       id: "org-set-state",
       label: "Set task state…",
+      keywords: "todo to do done",
       placeholder: "Task state",
       options: (_title, query) => keywordOptions(readSeq(), query),
       run: (title, value) =>
@@ -177,10 +182,10 @@ if ($tw.browser) {
       hidden: (title) => !hasTaskFields($tw.wiki.getTiddler(title)?.fields ?? {}),
     },
   ];
-  registerPaletteCommands(
-    $tw as unknown as Record<string, unknown>,
-    taskCommands.map((command) => ({ hidden: isOrgNote, ...command })),
-  );
+  registerPaletteCommands($tw as unknown as Record<string, unknown>, [
+    ...taskCommands.map((command) => ({ hidden: isOrgNote, ...command })),
+    ...orgViewCommands,
+  ]);
 }
 
 function OrgCookieWidget(parseTreeNode: unknown, options: unknown) {
@@ -223,3 +228,4 @@ OrgCookieWidget.prototype.refresh = function (changed: object) {
 };
 
 exports["org-cookie"] = OrgCookieWidget;
+exports["org-link"] = defineOrgLink(Widget);

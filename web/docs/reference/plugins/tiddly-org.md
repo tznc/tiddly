@@ -51,6 +51,10 @@ Code blocks in the editor keep their language field but have no header arguments
 
 `<$org-cookie kind="%" empty="show"/>` renders progress. `tiddler` defaults to the current title. Use `kind="/"` for a fraction. Omit `kind` to infer it. Without `empty="show"` a zero total hides the cookie. `class` appends CSS classes.
 
+## Links in Org notes
+
+A click on an `id:` or `denote:` link opens the note that holds that ID or identifier. A link to a heading's ID opens the note with that heading. A `file:` link to a denote-named `.org` file opens its note by the identifier in the file name. Other `file:` links open the note named like the file. These lookups need the desktop app.
+
 ## Other widgets
 
 `tiddly-org-agenda` and `tiddly-org-today` mount the agenda and Today card. The `text/x-org` parser and `org-source-editor` handle Org documents. The source editor changes only a draft, so closing, reloading or switching wikis asks first while that draft differs from its note. See [Org macros](./tiddly-org-macros.md) for substitutions. Review executable source blocks before granting execution access.
@@ -60,6 +64,8 @@ In the desktop app, the agenda and Today card also list the open headings of `.o
 An `.org` note keeps its tasks in its headings. Its note menu and Cmd+K have no commands that set a state, priority or date on the note itself.
 
 The task board shows every heading with a keyword, done ones too, in that keyword's column. Dropping a heading card on a column writes that keyword to the file. A keyword that the file does not have is not written.
+
+The command palette has **Open agenda** and **Open task board**, which open these two views of the Calendar page.
 
 ## Creation date of `.org` files
 

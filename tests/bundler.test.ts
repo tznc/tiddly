@@ -145,6 +145,7 @@ const widgetBundleCases: WidgetBundleCase[] = [
       "tiddly-org-agenda",
       "tiddly-org-today",
       "org-cookie",
+      "org-link",
     ],
   },
   {
