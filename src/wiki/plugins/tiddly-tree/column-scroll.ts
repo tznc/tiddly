@@ -40,7 +40,8 @@ export function alignColumns(
   keepTop?: number,
 ): void {
   const behavior = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
-  const columns = [...board.querySelectorAll<HTMLElement>("[data-column]")];
+  // A board drawn inside a card has columns of its own.
+  const columns = [...board.querySelectorAll<HTMLElement>(":scope > [data-column]")];
   const find = (column: HTMLElement, name: "card" | "group", title: string | undefined) =>
     [...column.querySelectorAll<HTMLElement>(`[data-${name}]`)].find((element) => element.dataset[name] === title);
 

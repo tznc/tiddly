@@ -20,6 +20,7 @@ import { cardsOf, savedCardsOf } from "../lib/tree-family";
 import { TRASH_STORE_TITLE, TRASH_VIEW_TITLE, parseStore } from "../tiddly-trash/trash-core";
 import { fromBoard, toBoard } from "./card-text";
 import { CardToolbar } from "./card-toolbar";
+import { CardView } from "./card-view";
 import { alignColumns, cardTop, usePaneHeight } from "./column-scroll";
 import {
   TREE_ORDER_FIELD,
@@ -125,6 +126,37 @@ function deleteCardCascade(title: string): void {
 const HOVER_DELAY_MS = 200;
 /** A pause in typing this long saves the card. */
 const SAVE_DELAY_MS = 800;
+/** What takes a click for itself: in a card, a click anywhere else selects the card. */
+const CONTROLS = [
+  "a, button, input, select, textarea, label, summary, audio, video",
+  "[contenteditable]:not([contenteditable=false]), .tc-eventcatcher, [data-card-view] [data-board]",
+].join();
+
+/** A board that is itself in a card still takes its own clicks: only what is inside it counts. */
+const inside = (board: Element, element: Element, selector: string): boolean => {
+  const match = element.closest(selector);
+  return !!match && match !== board && board.contains(match);
+};
+
+/** A widget's own cursor marks what takes clicks there: a kanban card, a canvas to pan, a row that opens. */
+const showsPointer = (element: Element): boolean => {
+  const card = element.closest("[data-card]");
+  if (!card) return false;
+  const { cursor } = getComputedStyle(element);
+  return /^(pointer|grab)$/.test(cursor) && cursor !== getComputedStyle(card).cursor;
+};
+
+const takesClick = (board: Element, element: Element): boolean =>
+  inside(board, element, CONTROLS) || showsPointer(element);
+
+const fitHeight = (editor: HTMLTextAreaElement): void => {
+  const column = editor.closest<HTMLElement>("[data-column]");
+  const top = column?.scrollTop ?? 0;
+  editor.style.height = "auto";
+  editor.style.height = `${editor.scrollHeight}px`;
+  // While it was one line high, the column could not stay scrolled this far.
+  if (column) column.scrollTop = top;
+};
 
 type Cursor = { start: number; end: number };
 type NewCard = { title: string; from: string };
@@ -458,7 +490,8 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
   };
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
-    if (editingTitle) return;
+    // Keys on a link, a checkbox or a nested board in a card are theirs, not the board's.
+    if (editingTitle || inside(event.currentTarget, event.target as Element, "[data-card-view]")) return;
     switch (event.key) {
       // Tab indents here, so the toolbar needs a key of its own.
       case "F10": {
@@ -580,17 +613,20 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
         tabIndex={0}
         role="group"
         aria-label={`Cards of ${rootTitle}`}
+        data-board
         aria-description="Press Escape, then Tab to leave the board."
         onKeyDown={handleKeyDown}
-        onMouseDownCapture={({ detail, target }) => {
+        onMouseDownCapture={({ detail, target, currentTarget }) => {
           if (detail !== 1) return;
           const element = target as Element;
-          const card = element.closest("button, textarea") ? null : element.closest<HTMLElement>("[data-card]");
+          const card = takesClick(currentTarget, element) ? null : element.closest<HTMLElement>("[data-card]");
           pressedCardRef.current = card?.dataset.card ?? null;
         }}
         onClickCapture={(event) => {
           // A click from the keyboard or a screen reader has no press, so the last pressed card is not its target.
           if (event.detail === 0 || pressedCardRef.current === null) return;
+          // A press on a card leaves its title behind.
+          if (event.detail < 2 && takesClick(event.currentTarget, event.target as Element)) return;
           event.stopPropagation();
           if (event.detail === 2) beginEdit(pressedCardRef.current);
           else select(pressedCardRef.current);
@@ -696,7 +732,7 @@ function Column({ groups, selectedTitle, editingTitle, branch, canAdd, handlersR
               <Card
                 key={title}
                 title={title}
-                text={toBoard($tw.wiki.getTiddlerText(title, ""), $tw.wiki.getTiddler(title)?.fields.type)}
+                empty={!$tw.wiki.getTiddlerText(title, "")}
                 selected={title === selectedTitle}
                 editing={title === editingTitle}
                 dimmed={selectedTitle !== "" && !branch.has(title)}
@@ -729,7 +765,7 @@ function Column({ groups, selectedTitle, editingTitle, branch, canAdd, handlersR
 
 interface CardProps {
   title: string;
-  text: string;
+  empty: boolean;
   selected: boolean;
   editing: boolean;
   dimmed: boolean;
@@ -737,7 +773,7 @@ interface CardProps {
 }
 
 /** Drawn again only when its own props change. `handlersRef` keeps the handlers current without a new prop. */
-const Card = memo(function Card({ title, text, selected, editing, dimmed, handlersRef }: CardProps): ReactElement {
+const Card = memo(function Card({ title, empty, selected, editing, dimmed, handlersRef }: CardProps): ReactElement {
   const board = () => handlersRef.current as CardHandlers;
 
   // Browsers focus a new textarea with the cursor at the start. Runs only when editing starts, so a later click
@@ -745,11 +781,16 @@ const Card = memo(function Card({ title, text, selected, editing, dimmed, handle
   useLayoutEffect(() => {
     const editor = handlersRef.current?.editorRef.current;
     if (!editing || !editor) return;
+    fitHeight(editor);
     const cursor = handlersRef.current?.cursorRef.current;
     // An action from the keyboard moved the card: the focus stays on its toolbar button.
     if (!cursor || !document.activeElement?.closest('[role="toolbar"]')) editor.focus();
     editor.setSelectionRange(cursor?.start ?? editor.value.length, cursor?.end ?? editor.value.length);
-    if (!cursor) editor.scrollTop = editor.scrollHeight;
+    // The column scrolls, not the editor: show the end of a long text, where the cursor is.
+    const column = editor.closest<HTMLElement>("[data-column]");
+    if (!cursor && column) {
+      column.scrollTop += Math.max(0, editor.getBoundingClientRect().bottom - column.getBoundingClientRect().bottom);
+    }
   }, [editing, handlersRef]);
 
   return (
@@ -777,6 +818,7 @@ const Card = memo(function Card({ title, text, selected, editing, dimmed, handle
           defaultValue={board().draftRef.current}
           onChange={(event) => {
             board().draftRef.current = event.target.value;
+            fitHeight(event.target);
             board().saveLater();
           }}
           onClick={(event) => event.stopPropagation()}
@@ -798,11 +840,11 @@ const Card = memo(function Card({ title, text, selected, editing, dimmed, handle
             }
           }}
           onBlur={(event) => board().editBlur(event)}
-          rows={4}
-          className="w-full resize-none border-0 bg-transparent p-0 text-[13px] leading-[1.45] text-foreground outline-none"
+          rows={1}
+          className="block w-full resize-none overflow-hidden border-0 bg-transparent p-0 text-[13px] leading-[1.45] text-foreground outline-none"
         />
-      ) : text ? (
-        <div className="whitespace-pre-wrap break-words">{text}</div>
+      ) : !empty ? (
+        <CardView title={title} />
       ) : (
         <div className="italic text-muted-foreground">Empty card</div>
       )}
