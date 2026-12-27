@@ -17,6 +17,7 @@ import { Button } from "../components/ui/button";
 import { confirmInWiki } from "../lib/confirm";
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { TRASH_STORE_TITLE, TRASH_VIEW_TITLE, parseStore } from "../tiddly-trash/trash-core";
+import { fromBoard, toBoard } from "./card-text";
 import { CardToolbar } from "./card-toolbar";
 import { alignColumns, cardTop, usePaneHeight } from "./column-scroll";
 import {
@@ -60,7 +61,8 @@ function loadNodes(rootTitle: string): TreeNodeMap {
   const titles = $tw.wiki.filterTiddlers("[all[tiddlers]]");
   const tiddlers = titles
     .map((title) => ({ title, fields: $tw.wiki.getTiddler(title)?.fields ?? {} }))
-    .filter((t) => String(t.fields[TREE_ROOT_FIELD] ?? "") === rootTitle);
+    // A draft of a card has the card's tree fields, but it is not a second card.
+    .filter((t) => String(t.fields[TREE_ROOT_FIELD] ?? "") === rootTitle && t.fields["draft.of"] === undefined);
   const nodes = buildNodeMap(tiddlers);
   // The parent can still be in Trash. Until it is back, the card shows in the first column instead of nowhere.
   for (const node of Object.values(nodes)) if (!nodes[node.parent]) node.parent = rootTitle;
@@ -77,14 +79,25 @@ function writeNodeFields(title: string, changes: Partial<{ text: string; parent:
   $tw.wiki.addTiddler(new $tw.Tiddler({ type: "text/vnd.tiddlywiki" }, prev, { title, ...fields }));
 }
 
-function createCard(rootTitle: string, placement: Placement, text = "", type?: unknown): string {
+/** Writes only the order, so a sibling keeps its parent (which can be in Trash) and its type. */
+function renumberSiblings({ renumber = [] }: Placement): void {
+  for (const { title, order } of renumber) {
+    $tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(title), { [TREE_ORDER_FIELD]: String(order) }));
+  }
+}
+
+function createCard(rootTitle: string, placement: Placement, text = "", type: unknown = "text/x-markdown"): string {
   // Trash keeps one entry for each title, so a new card must not take the title of a card in there.
-  const trashed = Object.keys(parseStore($tw.wiki.getTiddlerText(TRASH_STORE_TITLE, "")).items);
+  // That includes the nested cards of an entry: they come back under their titles too.
+  const trashed = Object.entries(parseStore($tw.wiki.getTiddlerText(TRASH_STORE_TITLE, "")).items).flatMap(
+    ([key, { fields, cards = [] }]) => [key, ...[fields, ...cards].map((card) => String(card.title))],
+  );
   const title = nextCardTitle(rootTitle, new Set([...$tw.wiki.filterTiddlers("[all[tiddlers]]"), ...trashed]));
+  renumberSiblings(placement);
   $tw.wiki.addTiddler(
     new $tw.Tiddler({
       title,
-      type: type ?? "text/vnd.tiddlywiki",
+      type,
       text,
       [TREE_ROOT_FIELD]: rootTitle,
       [TREE_PARENT_FIELD]: placement.parent,
@@ -115,13 +128,34 @@ type NewCard = { title: string; from: string };
 
 export type CardAction = "edit" | "addChild" | "addAfter" | "outdent" | "indent" | "moveUp" | "moveDown" | "delete";
 
+// A new name in a title box draws that note and its board again. What the user asked for waits here for the new
+// board of this tree in the note with this title.
+type HandOff = { tree: string; note: string; addCard: boolean };
+let handOff: HandOff | undefined;
+
+const handOver = (next: HandOff): void => {
+  handOff = next;
+  // A board opened much later must not take it.
+  setTimeout(() => {
+    if (handOff === next) handOff = undefined;
+  }, 2000);
+};
+
+const noteTitleOf = (board: Element | null): string =>
+  board?.closest<HTMLElement>(".tc-tiddler-frame")?.dataset.tiddlerTitle ?? "";
+
+const titleBoxOf = (board: Element | null): HTMLElement | null =>
+  board?.closest(".tc-tiddler-frame")?.querySelector<HTMLElement>(".tc-title[contenteditable]") ?? null;
+
+/** "+ Add first card", or the board once it has cards. */
+const focusStart = (board: HTMLElement): void =>
+  (board.querySelector<HTMLElement>(":scope > div > button") ?? board).focus();
+
 interface BoardProps {
   rootTitle: string;
-  /** Shows the title and a button back to the list of trees. Left out in a note, which has its own title. */
-  onBack?: () => void;
 }
 
-export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
+export function Board({ rootTitle }: BoardProps): ReactElement {
   const [selectedTitle, setSelectedTitle] = useState("");
   const [editingTitle, setEditingTitle] = useState<string | null>(null);
   const [hoveredTitle, setHoveredTitle] = useState<string | null>(null);
@@ -145,6 +179,9 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   const keepTopRef = useRef<number>();
   // Counts those moves. Selecting the selected card again commits nothing, so the effect below would not run.
   const [moves, setMoves] = useState(0);
+
+  // This board asked a new one to add the card.
+  const handedOverRef = useRef(false);
 
   const nodes = loadNodes(rootTitle);
   // A card deleted elsewhere (or by another window) cannot stay selected.
@@ -191,7 +228,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     newCardRef.current = null;
     setEditingTitle(title);
     savedTextRef.current = $tw.wiki.getTiddlerText(title, "");
-    draftRef.current = overrideText ?? savedTextRef.current;
+    draftRef.current = overrideText ?? toBoard(savedTextRef.current, $tw.wiki.getTiddler(title)?.fields.type);
   };
 
   const beginEdit = (title: string, overrideText?: string): void => {
@@ -203,14 +240,17 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     // A card deleted while it was being edited must not come back.
     if (!editingTitle || !$tw.wiki.getTiddler(editingTitle)) return;
     const stored = $tw.wiki.getTiddlerText(editingTitle, "");
-    if (draftRef.current === savedTextRef.current || draftRef.current === stored) return;
+    const type = $tw.wiki.getTiddler(editingTitle)?.fields.type;
+    const text = fromBoard(draftRef.current, type);
+    // Without typing, the card's text stays in whatever form it has.
+    if (draftRef.current === toBoard(savedTextRef.current, type) || text === stored) return;
     if (stored !== savedTextRef.current) {
       // The text also changed elsewhere, for example by a sync. Keep that version in a card below.
       const below = computeAddSiblingAfter(loadNodes(rootTitle), editingTitle);
-      if (below) createCard(rootTitle, below, stored, $tw.wiki.getTiddler(editingTitle)?.fields.type);
+      if (below) createCard(rootTitle, below, stored, type ?? "text/vnd.tiddlywiki");
     }
-    writeNodeFields(editingTitle, { text: draftRef.current });
-    savedTextRef.current = draftRef.current;
+    writeNodeFields(editingTitle, { text });
+    savedTextRef.current = text;
   };
 
   // Typed text must not wait for the editor to close: a reload, a wiki switch or a quit can come first.
@@ -292,9 +332,66 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     addChild(rootTitle);
   };
 
+  /** A click while the title box has the cursor: the name is saved first, and the card goes under that name. */
+  const clickFirstCard = (): void => {
+    // The second click of a double-click can reach this board before the new one is drawn.
+    if (handedOverRef.current) return;
+    const box = document.activeElement as HTMLElement;
+    const note = noteTitleOf(box);
+    // The title of this note, or of the tree itself in its own note. A new tree name moves the card to that note,
+    // because a note that embeds the tree can go on showing the old name.
+    if (box.matches(".tc-title[contenteditable]") && (note === noteTitleOf(container) || note === rootTitle)) {
+      const title = box.textContent?.trim() ?? "";
+      if (title && title !== note) {
+        const next = { tree: rootTitle === note ? title : rootTitle, note: title, addCard: true };
+        // Set before the blur, for a new board that is drawn during it.
+        handOver(next);
+        box.blur();
+        // A name that is taken goes back in the box, and nothing is drawn again.
+        handedOverRef.current = handOff !== next || box.textContent?.trim() === title;
+        if (handedOverRef.current) return;
+        handOff = undefined;
+      } else box.blur();
+    }
+    addFirstCard();
+  };
+
+  useEffect(() => {
+    if (!container) return;
+    // False when a body editor, or anything else, has the cursor.
+    const focusIsNowhere = (): boolean => !document.activeElement || document.activeElement === document.body;
+    if (handOff?.tree === rootTitle && handOff.note === noteTitleOf(container)) {
+      const { addCard } = handOff;
+      handOff = undefined;
+      if (addCard) addFirstCard();
+      else if (focusIsNowhere()) focusStart(container);
+    }
+    // Without a body editor, Enter in a tree's title box leaves the cursor nowhere. This runs after the box saved the
+    // name. A name that is taken keeps the cursor in the box.
+    const frame = container.closest(".tc-tiddler-frame");
+    const onEnter = (event: Event): void => {
+      const { key, target, defaultPrevented } = event as KeyboardEvent;
+      const box = titleBoxOf(container);
+      if (key !== "Enter" || !defaultPrevented || target !== box || !focusIsNowhere()) return;
+      // Not for a board further down in another note.
+      if (rootTitle !== noteTitleOf(container)) return;
+      const title = box?.textContent?.trim() ?? "";
+      if (!title || title === rootTitle) focusStart(container);
+      else handOver({ tree: title, note: title, addCard: false });
+    };
+    frame?.addEventListener("keydown", onEnter);
+    return () => frame?.removeEventListener("keydown", onEnter);
+    // Runs once for each board. A rename draws a new one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [container]);
+
   const placeCard = (title: string, placement: Placement | null): void => {
     if (!placement) return;
-    writeNodeFields(title, placement);
+    renumberSiblings(placement);
+    // The parent is written only when the card moves to another one. The first column also shows cards whose
+    // parent is in Trash, and moving one of them up or down must not take it from that parent.
+    const parent = placement.parent === nodes[title].parent ? undefined : placement.parent;
+    writeNodeFields(title, { parent, order: placement.order });
     select(title);
   };
 
@@ -442,20 +539,9 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   handlersRef.current = handlers;
 
   return (
-    // A note gives the board its height. The Trees page does not.
-    <div ref={rootRef} style={{ height: onBack && height }} className="flex h-full flex-col overflow-hidden">
+    <div ref={rootRef} className="flex h-full flex-col overflow-hidden">
       <div className="@container shrink-0">
-        <div
-          className={`flex items-center gap-3 border-b border-border px-5 py-2.5 ${onBack ? "" : "@max-[560px]:hidden"}`}
-        >
-          {onBack && (
-            <>
-              <Button type="button" variant="ghost" className="h-7 px-2 text-[12.5px]" onClick={onBack}>
-                ← Trees
-              </Button>
-              <span className="truncate text-[13.5px] font-semibold text-foreground">{rootTitle}</span>
-            </>
-          )}
+        <div className="flex items-center gap-3 border-b border-border px-5 py-2.5 @max-[560px]:hidden">
           <span className="ml-auto text-[11px] text-muted-foreground @max-[560px]:hidden">
             ↑↓←→ move · Enter edit · Esc save · ⌘Enter new card · Tab indent · ⇧Tab outdent · ⌥F10 actions
             <span className="@max-[760px]:hidden"> · Esc, then Tab leaves the board</span>
@@ -483,7 +569,16 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
       >
         {columns.length === 0 ? (
           <div className="flex w-full items-center justify-center">
-            <Button type="button" onClick={addFirstCard}>
+            {/* The press leaves the cursor in the title box: saving the name there would draw the board again. */}
+            <Button
+              type="button"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={(event) => {
+                // In a note's embed, the editor takes this click as one on the block, and opens its form.
+                event.stopPropagation();
+                clickFirstCard();
+              }}
+            >
               + Add first card
             </Button>
           </div>
@@ -564,7 +659,7 @@ function Column({ groups, selectedTitle, editingTitle, branch, handlersRef }: Co
               <Card
                 key={title}
                 title={title}
-                text={$tw.wiki.getTiddlerText(title, "")}
+                text={toBoard($tw.wiki.getTiddlerText(title, ""), $tw.wiki.getTiddler(title)?.fields.type)}
                 selected={title === selectedTitle}
                 editing={title === editingTitle}
                 dimmed={selectedTitle !== "" && !branch.has(title)}

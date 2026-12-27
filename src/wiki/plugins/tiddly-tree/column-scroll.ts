@@ -9,9 +9,6 @@ const TOOLBAR_EXTRA = 30;
 const EDGE = 8;
 /** The selected card stays above this part of the column, so there is room for its children below. */
 const LOWEST_LINE = 0.6;
-/** Room for the page around the board, in px. */
-const PANE_MARGIN = 96;
-const MIN_HEIGHT = 320;
 
 /** True when the board has no room for a column of `buttons` beside a card, so the toolbar is a row below it. */
 export function toolbarGoesBelow(width: number, height: number, buttons: number, buttonSize: number): boolean {
@@ -95,7 +92,7 @@ export function alignColumns(
   board.scrollTo?.({ left: board.scrollLeft + (past || before), behavior });
 }
 
-/** Height for the board: the scrolling pane it is in, so the columns scroll and not the page. */
+/** The height of the scrolling pane around the board. The columns line up again when it changes. */
 export function usePaneHeight(): { rootRef: RefObject<HTMLDivElement>; height: number | undefined } {
   const rootRef = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState<number>();
@@ -104,7 +101,7 @@ export function usePaneHeight(): { rootRef: RefObject<HTMLDivElement>; height: n
     while (pane && !/auto|scroll/.test(getComputedStyle(pane).overflowY)) pane = pane.parentElement;
     if (!pane) return;
     const scroller = pane;
-    const measure = () => setHeight(Math.max(MIN_HEIGHT, scroller.clientHeight - PANE_MARGIN));
+    const measure = () => setHeight(scroller.clientHeight);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(scroller);

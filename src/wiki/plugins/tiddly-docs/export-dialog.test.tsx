@@ -157,3 +157,51 @@ describe("ExportButton", () => {
     expect((screen.getByRole("button", { name: "Export" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
+describe("ExportButton with a drawing", () => {
+  it("sends its picture to every format but LaTeX, which gets its name", async () => {
+    const bridge = setup({
+      docs_formats: vi.fn(async () => ["pdf", "docx", "latex"].map((id) => ({ id, extension: id }))),
+    });
+    const fields: Record<string, Record<string, string>> = {
+      Note: { type: "application/vnd.excalidraw+json", text: '{"elements":[{"id":"a","type":"rectangle"}]}' },
+      "$:/plugins/tiddly-excalidraw/editor.js": {},
+    };
+    const renderPng = vi.fn(async () => new Blob(["png"], { type: "image/png" }));
+    const classes: Record<string, unknown> = {};
+    class Widget {
+      parentDomNode!: Element;
+      domNodes: Node[] = [];
+      document = document;
+      computeAttributes() {}
+      getVariable = () => "Note";
+      getAttribute = (_name: string, fallback: string) => fallback;
+    }
+    (globalThis as Host).$tw = {
+      wiki: {
+        getTiddler: (title: string) => (fields[title] ? { fields: fields[title] } : undefined),
+        renderText: () => {
+          const parent = document.createElement("div");
+          const Picture = classes.excalidraw as new () => { render(parent: Element, next: null): void };
+          new Picture().render(parent, null);
+          return parent.innerHTML;
+        },
+      },
+      modules: { execute: () => ({ renderPng }) },
+      rootWidget: { constructor: Widget, widgetClasses: classes },
+    };
+    await openDialog();
+    for (const label of [/PDF/, /Word/, /LaTeX/]) {
+      const format = await screen.findByRole("button", { name: label });
+      if (format.getAttribute("aria-pressed") !== "true") await userEvent.click(format);
+    }
+    await userEvent.click(screen.getByRole("button", { name: /Export 3 files/ }));
+    await waitFor(() => expect(bridge.docs_export).toHaveBeenCalledTimes(3));
+    for (const [request, [target]] of bridge.docs_export.mock.calls) {
+      const [{ source }] = (request as { sections: { source: string }[] }).sections;
+      expect(source).toContain(target === "latex" ? "<span>Drawing: Note</span>" : 'src="data:image/png;base64,');
+    }
+    expect(renderPng).toHaveBeenCalledTimes(1);
+    expect(classes).toEqual({});
+  });
+});
