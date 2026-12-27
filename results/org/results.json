@@ -1822,6 +1822,14 @@
         "Rename, or trash and restore, moves an .org file and drops its denote name"
       ],
       "state": "open"
+    },
+    {
+      "branch": "claude/org-task-undo",
+      "pullRequest": 1208,
+      "findings": [
+        "Finishing or clearing a task gives no message and no Undo"
+      ],
+      "state": "open"
     }
   ],
   "pullRequests": [
@@ -1862,7 +1870,8 @@
     1204,
     1205,
     1206,
-    1207
+    1207,
+    1208
   ],
   "gallery": "https://claude.ai/artifact/BRNB1cM8NGksWoQxMZvbLb"
 }
