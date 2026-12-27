@@ -1,7 +1,7 @@
 {
   "id": "org",
   "name": "Org-mode",
-  "status": "stopped early on request: rounds 1-3 confirmed by a sceptic agent (not re-checked by the session), round 4 partial and unconfirmed, no fixes started",
+  "status": "audit stopped early on request: rounds 1-3 confirmed by a sceptic agent, round 4 partial and unconfirmed. Fixes: see \"state\" of each entry in \"fixes\".",
   "summaries": [
     {
       "round": "confirm:1",
@@ -1588,7 +1588,8 @@
       "findings": [
         "A second field change on an .org note undoes the first one on disk",
         "A tag typed into #+FILETAGS does not show, and the next tag change deletes it from the file"
-      ]
+      ],
+      "state": "merged"
     },
     {
       "branch": "claude/org-drawer",
@@ -1599,14 +1600,16 @@
         "A byte-order mark hides #+TITLE and the drawer, and an edit writes a second drawer above",
         "A field I add to an Org note with a space in its name is gone after a restart",
         "An example inside my .org file becomes the note's name and tags, and a tag change rewrites the example"
-      ]
+      ],
+      "state": "merged"
     },
     {
       "branch": "claude/org-created-date",
       "pullRequest": 916,
       "findings": [
         "After one edit and a restart, a note from a .org file without #+DATE takes today as its creation date"
-      ]
+      ],
+      "state": "merged"
     },
     {
       "branch": "claude/org-date-values",
@@ -1614,7 +1617,8 @@
       "findings": [
         "The quick choices in Schedule and Set deadline delete the repeat",
         "A repeater of zero freezes the window when the task is marked done"
-      ]
+      ],
+      "state": "merged"
     },
     {
       "branch": "claude/org-editor-keys",
@@ -1623,28 +1627,32 @@
         "Ctrl+Enter in the Org source editor adds a blank line and detaches the deadline",
         "A CRLF .org file is rewritten with LF after one typed letter",
         "Backspace after a folded heading deletes hidden text"
-      ]
+      ],
+      "state": "merged"
     },
     {
       "branch": "claude/org-file-tasks-agenda",
       "pullRequest": 919,
       "findings": [
         "Tasks inside .org files never appear in the Agenda, Board or Today tile"
-      ]
+      ],
+      "state": "merged"
     },
     {
       "branch": "claude/org-file-tasks-board",
       "pullRequest": 920,
       "findings": [
         "Tasks inside .org files never appear in the Agenda, Board or Today tile"
-      ]
+      ],
+      "state": "merged"
     },
     {
       "branch": "claude/org-file-task-actions",
       "pullRequest": 921,
       "findings": [
         "Task actions on an .org note write a top drawer that Emacs does not treat as a task"
-      ]
+      ],
+      "state": "merged"
     },
     {
       "branch": "claude/org-agenda-repeats",
@@ -1652,21 +1660,24 @@
       "findings": [
         "Repeats on the 29th to 31st drift to other days in the Agenda for good",
         "A repeating task I missed does not look overdue on the days it repeats"
-      ]
+      ],
+      "state": "merged"
     },
     {
       "branch": "claude/org-import",
       "pullRequest": 967,
       "findings": [
         "Existing .org files cannot be imported"
-      ]
+      ],
+      "state": "merged"
     },
     {
       "branch": "claude/org-unsaved-source",
       "pullRequest": 975,
       "findings": [
         "Text typed in 'Edit Org source' is lost on reload or leaving, with no warning"
-      ]
+      ],
+      "state": "merged"
     },
     {
       "branch": "claude/org-off-gates",
@@ -1675,7 +1686,8 @@
         "With Org-mode off, code blocks still show Run and can still run",
         "With Org-mode off, task slash commands and Mod-Shift-T still write fields",
         "With Org-mode off, deadline warnings still appear in Calendar, Reminders and the badge"
-      ]
+      ],
+      "state": "merged"
     },
     {
       "branch": "claude/org-large-files",
@@ -1683,7 +1695,8 @@
       "findings": [
         "Larger .org files show as plain source",
         "One bare '* TODO' heading turns the whole note into raw source"
-      ]
+      ],
+      "state": "merged"
     },
     {
       "branch": "claude/org-render",
@@ -1692,7 +1705,8 @@
         "A half-done checkbox [-] shows as ticked in .org notes",
         "Inline footnote text does not show",
         "Code results and ': ' lines run together into one paragraph"
-      ]
+      ],
+      "state": "merged"
     },
     {
       "branch": "claude/org-links",
@@ -1700,7 +1714,8 @@
       "findings": [
         "id: and denote: links do nothing when clicked",
         "A file: link to an .org file with a #+TITLE or denote name is dead"
-      ]
+      ],
+      "state": "merged"
     },
     {
       "branch": "claude/org-macros-cookies",
@@ -1708,35 +1723,40 @@
       "findings": [
         ".org notes ignore their own #+MACRO and #+AUTHOR lines and never fill [/] or [%]",
         "[/], [%] and macros stay as raw symbols in normal notes"
-      ]
+      ],
+      "state": "open"
     },
     {
       "branch": "claude/org-new-note",
       "pullRequest": 1107,
       "findings": [
         "There is no visible way to create an Org note"
-      ]
+      ],
+      "state": "merged"
     },
     {
       "branch": "claude/org-pdf-quote",
       "pullRequest": 1132,
       "findings": [
         "'Quote into note' from a PDF writes TiddlyWiki code into an Org note"
-      ]
+      ],
+      "state": "merged"
     },
     {
       "branch": "claude/org-commands",
       "pullRequest": 1133,
       "findings": [
         "Searching 'todo', 'due' or 'agenda' finds nothing, and there is no command to open the Agenda"
-      ]
+      ],
+      "state": "merged"
     },
     {
       "branch": "claude/org-run-typing",
       "pullRequest": 1192,
       "findings": [
         "Typing while a code block runs loses the last words and the results"
-      ]
+      ],
+      "state": "merged"
     },
     {
       "branch": "claude/org-run-fences",
@@ -1744,28 +1764,32 @@
       "findings": [
         "Run never works when an earlier code block sits inside a list",
         "Run output containing ``` turns into live markup in wikitext notes"
-      ]
+      ],
+      "state": "merged"
     },
     {
       "branch": "claude/org-run-dialog",
       "pullRequest": 1200,
       "findings": [
         "The Run confirm box can hide commands below the visible area"
-      ]
+      ],
+      "state": "open"
     },
     {
       "branch": "claude/org-relink",
       "pullRequest": 1202,
       "findings": [
         "Renaming a note leaves links to it in .org notes dead"
-      ]
+      ],
+      "state": "merged"
     },
     {
       "branch": "claude/org-draft-fields",
       "pullRequest": 1203,
       "findings": [
         "Confirming an open Org source edit undoes a state change made from the Agenda"
-      ]
+      ],
+      "state": "merged"
     }
   ],
   "pullRequests": [
@@ -1782,6 +1806,16 @@
     975,
     983,
     984,
+    1015,
+    1016,
+    1028,
+    1029,
+    1054,
+    1075,
+    1080,
+    1081,
+    1100,
+    1101,
     1107,
     1111,
     1129,

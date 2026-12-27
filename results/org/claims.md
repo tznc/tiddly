@@ -18,13 +18,8 @@ Left alone: the two date box items (editor-27, design-a session; please also tak
 | board-narrow | components/column-board.tsx |
 | export-tasks, pdf-quote, new-note, commands | tiddly-docs/assemble.ts, tiddly-pdf/index.tsx, New menu, tiddly-cmdk/index.tsx |
 
-## Draft pull requests
+## Pull requests
 
-- #914 (merged) > #915 > #916: `.org` saving, drawers, creation date
-- #919 > #920 > #921: tasks of `.org` files in the Agenda, Today tile and Board
-- #917: date values (merged). #918: source editor keys (merged).
-- #975: a question before unsaved Org source is dropped.
-- #983: Org parts off when Org-mode is off. #984: large notes render (conflicts with #915 in `org-parser.ts`; this session resolves it).
-- #966: repeats in the Agenda. #967: import of dropped `.org` files.
-- `claude/org-tag-during-save`: a tag lost when the text changes during a save, being fixed.
-- `claude/org-run-typing` will be rebuilt on `main`, now that #874 is merged.
+- Merged: #914, #915, #916, #917, #918, #919, #920, #921, #966, #967, #975, #983, #984, #1015, #1016, #1028, #1029, #1054, #1075, #1080, #1081, #1100, #1101, #1107, #1111, #1129, #1132, #1133, #1192, #1199, #1202, #1203. Also #1198 and #1201 (CI).
+- Open: #1130, #1200
+- Not opened yet: `mark-done`, `outline-tasks`, `task-undo`, `file-paths`, `conflict-notice`.
