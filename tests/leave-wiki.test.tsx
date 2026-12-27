@@ -142,7 +142,7 @@ describe("changes made just before the wiki changes", () => {
 
   const editOrg = ({ iframeWin }: WikiOpenSession, typed: string, type = "text/x-org") => {
     const { $tw } = iframeWin as Window & { $tw?: any };
-    const textAsSaved = "#+TITLE: Org\n* A";
+    const textAsSaved = "#+TITLE: Org\n#+DATE: [2026-01-01 Thu]\n* A";
     $tw.wiki.addTiddler(new $tw.Tiddler({ title: "Org", type, text: textAsSaved }));
     $tw.wiki.addTiddler(
       new $tw.Tiddler({ title: "Draft of 'Org'", "draft.of": "Org", type, text: textAsSaved + typed }),
