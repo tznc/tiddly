@@ -742,7 +742,7 @@ describe("Board: Cmd+Enter while typing", () => {
   it("adds a card from its button while another card is being edited", async () => {
     const { store, user } = setup();
     const add = (group: string) =>
-      document.querySelector<HTMLElement>(`[data-group="${group}"] > button`) as HTMLElement;
+      document.querySelector<HTMLElement>(`[data-group="${group}"] > button:last-child`) as HTMLElement;
     await user.dblClick(screen.getByText("Alpha one"));
     await user.keyboard("!");
     expect(fireEvent.mouseDown(add("Root/Card 1"))).toBe(false);
@@ -1033,7 +1033,7 @@ describe("Board: deleting cards", () => {
     const groups = () =>
       [...document.querySelectorAll<HTMLElement>("[data-group]")].map((group) => [
         group.dataset.group,
-        ...[...group.querySelectorAll<HTMLElement>("[data-card]")].map((card) => card.textContent),
+        ...[...group.querySelectorAll<HTMLElement>("[data-card]")].map((card) => card.firstElementChild?.textContent),
       ]);
     const { rerender } = render(<Board rootTitle="Root" />);
     expect(groups()).toEqual([
@@ -1535,6 +1535,67 @@ describe("alignColumns", () => {
     });
     alignColumns(board, ["A", "B"], 1);
     expect(moved).toEqual([...board.children]);
+  });
+});
+
+describe("Board: which cards belong to which", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(Element.prototype, "scrollTo");
+  });
+
+  const setup = () => {
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1", "Saturday", "Root", 1000);
+    seedCard(store, "Root/Card 2", "\nSunday\nby the sea", "Root", 2000);
+    seedCard(store, "Root/Card 2a", "Ferry", "Root/Card 2", 1000);
+    seedCard(store, "Root/Card 2b", "Walk", "Root/Card 2", 2000);
+    render(<Board rootTitle="Root" />);
+    return userEvent.setup();
+  };
+  const selected = () => document.querySelector<HTMLElement>('[data-card][aria-current="true"]')?.dataset.card;
+
+  it("shows the number of child cards on a card that has them", () => {
+    setup();
+    const card = (title: string) => document.querySelector<HTMLElement>(`[data-card="${title}"]`) as HTMLElement;
+    expect(within(card("Root/Card 2")).getByText("2 child cards")).toBeTruthy();
+    expect(within(card("Root/Card 1")).queryByText(/child card/)).toBeNull();
+    expect(within(card("Root/Card 2a")).queryByText(/child card/)).toBeNull();
+  });
+
+  it("names the parent above a child group, and selects it from there", async () => {
+    const user = setup();
+    const lines = screen.getAllByRole("button", { name: /^Parent card:/ });
+    expect(lines.map((line) => line.textContent)).toEqual(["‹ Sunday"]);
+    await user.click(lines[0]);
+    expect(selected()).toBe("Root/Card 2");
+    expect(document.activeElement).toBe(document.querySelector("[data-column]")?.parentElement);
+  });
+
+  it("selects the parent from the keyboard, not the card clicked last", async () => {
+    const user = setup();
+    await user.click(screen.getByText("Walk"));
+    screen.getByRole("button", { name: "Parent card: Sunday" }).focus();
+    await user.keyboard("{Enter}");
+    expect(selected()).toBe("Root/Card 2");
+  });
+
+  it("puts the selected column at the left of a small board, so the next one shows", async () => {
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(330);
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return this.hasAttribute("data-column") ? new DOMRect(336, 0, 220, 500) : new DOMRect(0, 0, 330, 500);
+    });
+    const scrollTo = vi.fn();
+    Object.defineProperty(Element.prototype, "scrollTo", {
+      value: scrollTo,
+      configurable: true,
+    });
+    const user = setup();
+    await user.click(screen.getByText("Ferry"));
+    expect(scrollTo.mock.calls.map(([options]) => options).filter((options) => "left" in options)).toEqual([
+      { left: 316, behavior: "smooth" },
+    ]);
   });
 });
 

@@ -14,7 +14,9 @@ Use the All view to browse notes or reproduce its initial selection in a custom 
 
 ## tiddly-all-manager
 
-`<$tiddly-all-manager/>` mounts the interactive list in `$:/plugins/tiddly-all/ui/AllView`. The manager reads title, tags, creation time and modification time. It combines live titles with titles known to the syncer and removes duplicates. A note that matches a [note type](../plugin-api/anchors.md#note-types) shows the icon and name of that type.
+`<$tiddly-all-manager/>` mounts the interactive list in `$:/plugins/tiddly-all/ui/AllView`. The manager reads title, tags, creation time and modification time. It combines live titles with titles known to the syncer and removes duplicates. Select a title to open the note. Select the arrow before the title to show or hide its preview. A note that matches a [note type](../plugin-api/anchors.md#note-types) shows the icon and name of that type. The title filter, the chosen tags, the sort, the open previews and the scroll position stay when you leave All and come back. A reload or a wiki switch clears them. A chosen tag that no note has any more is dropped.
+
+The tag filters show the eight tags used by the most notes, plus each selected tag. With more than eight tags, **All tags** opens the full list and **Fewer tags** closes it.
 
 **Export these notes** writes one file of each chosen format for every listed note. The button is hidden when the [Documents](./tiddly-docs.md) plugin is off.
 

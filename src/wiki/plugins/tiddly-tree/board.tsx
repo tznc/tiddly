@@ -12,6 +12,7 @@ import {
   type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
+import { ChevronRight } from "lucide-react";
 
 import { Button } from "../components/ui/button";
 import { confirmInWiki } from "../lib/confirm";
@@ -227,6 +228,7 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
   const cardColumns = columns.map((groups) => groups.flatMap((group) => group.cards));
   const path = selected ? [...pathToRoot(nodes, rootTitle, selected), selected] : [];
   const branch = new Set(selected ? [...path, ...descendantsOf(nodes, selected)] : []);
+  const childCounts = new Map(columns.flat().map(({ parent, cards }) => [parent, cards.length]));
 
   // The card of each column that lines up with the selected one: its ancestors, then its first descendants.
   const lineUp = columns.map((_, depth) => path[depth] ?? cardColumns[depth].find((title) => branch.has(title)));
@@ -566,6 +568,11 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
       if (editingTitle && draftRef.current.trim() !== "") addSiblingAfter(editingTitle);
     },
     leaveEditor: focusBoard,
+    showParent: (parent) => {
+      // Leaving the text first ends an edit.
+      focusBoard();
+      select(parent);
+    },
     editBlur: handleEditBlur,
     leaveToToolbar: focusToolbar,
     hover,
@@ -593,13 +600,12 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
   // Not while editing: each save would read the card again, over the typing.
   if (!editingTitle && column?.includes(selected)) {
     const count = childrenOf(nodes, selected).length;
-    const text =
-      toBoard($tw.wiki.getTiddlerText(selected, ""), $tw.wiki.getTiddler(selected)?.fields.type) || "Empty card";
+    const text = boardText(selected) || "Empty card";
     announcement = `${text}, card ${column.indexOf(selected) + 1} of ${column.length}, ${count} child card${count === 1 ? "" : "s"}`;
   }
 
   return (
-    <div ref={rootRef} className="flex h-full flex-col overflow-hidden">
+    <div ref={rootRef} className="@container/tree flex h-full flex-col overflow-hidden">
       <div className="@container shrink-0">
         <div className="flex items-center gap-3 border-b border-border px-5 py-2.5 @max-[560px]:hidden">
           <span className="ml-auto text-[11px] text-muted-foreground @max-[560px]:hidden">
@@ -631,7 +637,7 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
           if (event.detail === 2) beginEdit(pressedCardRef.current);
           else select(pressedCardRef.current);
         }}
-        className="flex min-h-0 flex-1 gap-[56px] overflow-x-auto overflow-y-hidden bg-muted/25 py-4 pl-5 pr-[56px] outline-none"
+        className="@container flex min-h-0 flex-1 gap-[56px] overflow-x-auto overflow-y-hidden bg-muted/25 py-4 pl-5 pr-[56px] outline-none"
       >
         {columns.length === 0 ? (
           <div className="flex w-full items-center justify-center">
@@ -653,6 +659,8 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
             <Column
               key={depth}
               groups={groups}
+              rootTitle={rootTitle}
+              childCounts={childCounts}
               selectedTitle={selected}
               editingTitle={editingTitle}
               branch={branch}
@@ -699,6 +707,7 @@ interface CardHandlers {
   addChild: (parent: string) => void;
   addAfterEdited: () => void;
   leaveEditor: () => void;
+  showParent: (parent: string) => void;
   editBlur: (event: ReactFocusEvent<HTMLElement>) => void;
   leaveToToolbar: () => void;
   hover: (title: string | null) => void;
@@ -710,6 +719,8 @@ interface CardHandlers {
 
 interface ColumnProps {
   groups: CardGroup[];
+  rootTitle: string;
+  childCounts: ReadonlyMap<string, number>;
   selectedTitle: string;
   editingTitle: string | null;
   branch: ReadonlySet<string>;
@@ -717,22 +728,53 @@ interface ColumnProps {
   handlersRef: RefObject<CardHandlers>;
 }
 
-function Column({ groups, selectedTitle, editingTitle, branch, canAdd, handlersRef }: ColumnProps): ReactElement {
+/** The first line with text, to name a card by. */
+const firstLine = (title: string): string => boardText(title).trim().split("\n")[0] || "Empty card";
+
+/** A card's text as the board shows it, without the marks of a line break. */
+const boardText = (title: string): string =>
+  toBoard($tw.wiki.getTiddlerText(title, ""), $tw.wiki.getTiddler(title)?.fields.type);
+
+function Column({
+  groups,
+  rootTitle,
+  childCounts,
+  selectedTitle,
+  editingTitle,
+  branch,
+  canAdd,
+  handlersRef,
+}: ColumnProps): ReactElement {
   // The spacers let any card, first or last, line up with the selected one.
   return (
     <div
       data-column
-      className="relative w-[260px] shrink-0 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      className="relative w-[clamp(160px,calc(100cqw-34px),260px)] shrink-0 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       <div data-spacer aria-hidden className="h-[60%]" />
       <div className="flex flex-col gap-7">
         {groups.map(({ parent, cards }) => (
           <div key={parent} data-group={parent} className="flex flex-col gap-1.5">
+            {parent !== rootTitle && (
+              // A small board shows one column, so the parent of these cards is out of view.
+              <Button
+                type="button"
+                variant="ghost"
+                data-parent-line
+                aria-label={`Parent card: ${firstLine(parent)}`}
+                className="hidden h-6 justify-start px-1 text-[12px] font-normal text-muted-foreground @max-[560px]/tree:flex"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => handlersRef.current?.showParent(parent)}
+              >
+                <span className="truncate">‹ {firstLine(parent)}</span>
+              </Button>
+            )}
             {cards.map((title) => (
               <Card
                 key={title}
                 title={title}
                 empty={!$tw.wiki.getTiddlerText(title, "")}
+                childCount={childCounts.get(title) ?? 0}
                 selected={title === selectedTitle}
                 editing={title === editingTitle}
                 dimmed={selectedTitle !== "" && !branch.has(title)}
@@ -766,6 +808,7 @@ function Column({ groups, selectedTitle, editingTitle, branch, canAdd, handlersR
 interface CardProps {
   title: string;
   empty: boolean;
+  childCount: number;
   selected: boolean;
   editing: boolean;
   dimmed: boolean;
@@ -773,7 +816,8 @@ interface CardProps {
 }
 
 /** Drawn again only when its own props change. `handlersRef` keeps the handlers current without a new prop. */
-const Card = memo(function Card({ title, empty, selected, editing, dimmed, handlersRef }: CardProps): ReactElement {
+const Card = memo(function Card(props: CardProps): ReactElement {
+  const { title, empty, childCount, selected, editing, dimmed, handlersRef } = props;
   const board = () => handlersRef.current as CardHandlers;
 
   // Browsers focus a new textarea with the cursor at the start. Runs only when editing starts, so a later click
@@ -847,6 +891,15 @@ const Card = memo(function Card({ title, empty, selected, editing, dimmed, handl
         <CardView title={title} />
       ) : (
         <div className="italic text-muted-foreground">Empty card</div>
+      )}
+      {childCount > 0 && (
+        <div className="flex items-center justify-end gap-0.5 text-[11px] text-muted-foreground">
+          <span aria-hidden>{childCount}</span>
+          <span className="sr-only">
+            {childCount} child card{childCount === 1 ? "" : "s"}
+          </span>
+          <ChevronRight aria-hidden />
+        </div>
       )}
     </div>
   );
