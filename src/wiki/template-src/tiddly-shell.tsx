@@ -32,6 +32,7 @@ import {
 import { installCoreConfirm } from "./core-confirm";
 import { installTreeClone } from "./tree-clone";
 import { installDraftMerge } from "./draft-merge";
+import { installOrgTitle } from "./org-title";
 import { fitHeaderEnd } from "./header-fit";
 import { installNoteLinks } from "./note-links";
 import { installNoteMenu } from "./note-menu";
@@ -2908,6 +2909,7 @@ if ($tw.browser) {
   installNotice();
   installConflictNotice();
   installCoreConfirm($tw as unknown as Parameters<typeof installCoreConfirm>[0]);
+  installOrgTitle($tw as unknown as Parameters<typeof installOrgTitle>[0]);
   installTreeClone($tw as unknown as Parameters<typeof installTreeClone>[0]);
   installDraftMerge($tw as unknown as Parameters<typeof installDraftMerge>[0]);
   // The declared $tw type covers the shell only; the full wiki has allTitles/getPluginInfo.
