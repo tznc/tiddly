@@ -103,6 +103,55 @@ describe.each([
     await waitFor(() => expect(document.activeElement).toBe(editor.view.dom));
   };
 
+  describe("on a phone", () => {
+    const inserts = ["Link", "Image", "Table", "Asset / Tiddler Embed", "Divider"];
+    const more = () => screen.getByRole("button", { name: "More" });
+    const pick = async (name: string) => {
+      await userEvent.click(more());
+      await userEvent.click(screen.getByRole("menuitem", { name }));
+    };
+
+    beforeEach(() => {
+      cleanup();
+      vi.stubGlobal("matchMedia", (media: string) => ({
+        matches: media === "not all and (min-width: 40rem)",
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }));
+      mount();
+      openWithCursorIn(TEXT, TEXT);
+    });
+
+    it("keeps the insert commands in a More menu at the end of the row", async () => {
+      for (const name of inserts) expect(screen.queryByRole("button", { name })).toBeNull();
+      expect([...screen.getByRole("toolbar").querySelectorAll("button")].at(-1)).toBe(more());
+      await userEvent.click(more());
+      expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(inserts);
+    });
+
+    it("shortens the text style on the button, so that More does not cover Bold", async () => {
+      const face = () => screen.getByRole("button", { name: /^Text style/ });
+      expect(face().textContent).toBe("Text");
+      expect(face().getAttribute("aria-label")).toBe("Text style: Normal text");
+      await userEvent.click(face());
+      await userEvent.click(screen.getByRole("menuitemradio", { name: "Heading 2" }));
+      await waitFor(() => expect(face().textContent).toBe("H2"));
+    });
+
+    it("runs a command from the menu and returns to the text", async () => {
+      await pick("Divider");
+      await waitFor(() => expect(String(fields.text)).toContain("---"));
+      await waitFor(() => expect(document.activeElement).toBe(editor.view.dom));
+    });
+
+    it("leaves the focus in the dialog that Link opens", async () => {
+      await pick("Link");
+      const address = await screen.findByRole("textbox", { name: "Address" });
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+      expect(document.activeElement).toBe(address);
+    });
+  });
+
   it("puts the text style menu first in the toolbar", () => {
     expect(screen.getByRole("toolbar").querySelector("button")).toBe(style());
     expect(style().textContent).toBe("Normal text");
