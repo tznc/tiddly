@@ -14,6 +14,7 @@ import {
   DialogTrigger,
 } from "../components/ui/dialog";
 import { Progress } from "../components/ui/progress";
+import { showNotice } from "../lib/notice";
 import { noteMenuMore } from "../lib/note-menu-more";
 import type { DocWiki } from "./assemble";
 import { drawPicture, requestWithDrawings } from "./drawings";
@@ -186,6 +187,8 @@ function ExportForm({ titles }: { titles: string[] }): ReactElement {
             done: note * count + index,
             total: files,
           });
+        // The format that is being written: a note that fails has no file for it or for those after it.
+        let current = 0;
         try {
           // LaTeX would take a picture's data URI for a file name and not compile: it gets names only.
           const named = await requestWithDrawings($tw.wiki, title, null);
@@ -194,7 +197,12 @@ function ExportForm({ titles }: { titles: string[] }): ReactElement {
           const dataStem = freeStem(dataStems, title);
           // One format per call, so the progress bar moves between formats.
           for (const [index, id] of selected.entries()) {
-            if (many && !open.current) return;
+            if (many && !open.current) {
+              const saved = done.filter((r) => !r.error).length;
+              showNotice({ text: `Export stopped: ${saved} of ${files} files saved` });
+              return;
+            }
+            current = index;
             step(id, index);
             if (DATA_TARGETS.includes(id)) {
               add(title, [await saveData(title, id, target, dataStem)]);
@@ -206,7 +214,9 @@ function ExportForm({ titles }: { titles: string[] }): ReactElement {
           }
         } catch (e) {
           if (!many) throw e;
-          add(title, [{ target: title, path: null, error: message(e) }]);
+          const missing = selected.slice(current).map(targetLabel).join(", ");
+          const name = count > 1 ? `${title} (${missing})` : title;
+          add(name, [{ target: title, path: null, error: message(e) }]);
         }
       }
       setFolder(target);
