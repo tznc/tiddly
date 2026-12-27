@@ -46,7 +46,8 @@ import {
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { Toolbar } from "./Toolbar";
 import { TableToolbar } from "./TableToolbar";
-import { blockControlEvents, openInsertedBlock } from "./wikitext/useBlockFocus";
+import { openInsertedBlock } from "./wikitext/useBlockFocus";
+import { LinkPopover, noteClickEvents } from "./link-popover";
 import { wikitextExtensions } from "./wikitext/extensions";
 import { shiftIndent } from "./wikitext/nodes/indent";
 import { parseWikitextToDoc } from "./wikitext/parseWikitext";
@@ -64,6 +65,7 @@ import { orgParts } from "./org-gate";
 import { createDrawingTiddler, type DrawingTw, embedContent, hideDrawingWhenUnavailable } from "./drawing";
 import { askFor, InsertDialog } from "./insert-dialog";
 import { ListNesting } from "./list-nesting";
+import { createMissingLinks } from "./missing-links";
 import { EmbedBlock } from "./markdown-embed";
 import { PluginWidget } from "./markdown-widget";
 import { PasteMarkdown, readPasted, WIKITEXT_MARKS } from "./paste-markdown";
@@ -86,6 +88,8 @@ interface EditorProps {
   readonly?: boolean;
   /** Called with the text just before the editor saves it. */
   onSave?: (text: string) => void;
+  /** Opens the note a link points to. */
+  onOpenNote?: (title: string) => void;
 }
 
 const WIKI_BLOCK_SNIPPETS = [
@@ -601,6 +605,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         EmbedBlock,
         PluginWidget,
         SelectedDividers,
+        createMissingLinks(true),
         ListNesting,
         TitleKey,
         createSlashExtension([...SLASH_ITEMS, ...org.slashItems]),
@@ -624,6 +629,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         ...wikitextExtensions(tiddlerTitle),
         PasteMarkdown.configure({ toHtml: markdownToHtml(tiddlerTitle), keep: WIKITEXT_MARKS }),
         SelectedDividers,
+        createMissingLinks(false),
         ListNesting,
         TitleKey,
         createSlashExtension([...WIKITEXT_SLASH_ITEMS, ...org.slashItems]),
@@ -768,7 +774,8 @@ function applyOutside(editor: TiptapEditor, content: JSONContent, before: JSONCo
   return keeps;
 }
 
-export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, onSave }: EditorProps) {
+export default function Editor(props: EditorProps) {
+  const { tiddlerTitle, tiddler, note, readonly = false, onSave, onOpenNote } = props;
   const [unwritten] = useState(() => (tiddler ? undefined : readUnwrittenNote($tw.wiki, tiddlerTitle)));
   const markdown = isMarkdownTiddler(tiddler?.fields);
   const [opened] = useState(() => note ?? openNote(tiddlerTitle, tiddler?.fields));
@@ -788,7 +795,7 @@ export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, 
 
   const editor = useEditor({
     editorProps: {
-      handleDOMEvents: blockControlEvents,
+      handleDOMEvents: noteClickEvents(markdown, onOpenNote),
       // The toolbar sticks over the top of the story, so a caret that moves up must stop below it.
       scrollThreshold: { top: 64, right: 0, bottom: 0, left: 0 },
       scrollMargin: { top: 64, right: 5, bottom: 5, left: 5 },
@@ -845,11 +852,12 @@ export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, 
     <div className={`group/editor relative w-full ${readonly ? "" : "mt-[calc(var(--icon-button)+--spacing(5)+2px)]"}`}>
       {!readonly ? <Toolbar editor={editor} /> : null}
       {!readonly ? <InsertDialog editor={editor} tiddlerTitle={tiddlerTitle} /> : null}
+      {!readonly ? <LinkPopover editor={editor} markdown={markdown} onOpenNote={onOpenNote} /> : null}
       <div className="tiddly-note-body">
         {!readonly ? <TableToolbar editor={editor} /> : null}
         <EditorContent
           editor={editor}
-          className={`[&>.ProseMirror]:min-h-39 [&>.ProseMirror]:py-3.5 [&_.ProseMirror]:outline-none [&_.ProseMirror]:text-base [&_.ProseMirror]:leading-[1.65] [&_.ProseMirror]:text-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-muted-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-foreground/3 [&_th]:px-2 [&_th]:py-1 [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-primary [&_a]:underline [&_.ProseMirror-focused_hr.tiddly-selected]:border-primary [&_.ProseMirror-focused_hr.tiddly-selected]:outline-2 [&_.ProseMirror-focused_hr.tiddly-selected]:outline-primary [&_.ProseMirror-focused_hr.tiddly-selected]:rounded-full [&_.ProseMirror-focused_hr.tiddly-selected]:outline-offset-[-0.5px] ${TEXT_STYLES}`}
+          className={`[&>.ProseMirror]:min-h-39 [&>.ProseMirror]:py-3.5 [&_.ProseMirror]:outline-none [&_.ProseMirror]:text-base [&_.ProseMirror]:leading-[1.65] [&_.ProseMirror]:text-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-muted-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-foreground/3 [&_th]:px-2 [&_th]:py-1 [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-primary [&_a]:underline [&_a:has(.tiddly-missing-link)]:italic [&_a:has(.tiddly-missing-link)]:decoration-dashed [&_.ProseMirror-focused_hr.tiddly-selected]:border-primary [&_.ProseMirror-focused_hr.tiddly-selected]:outline-2 [&_.ProseMirror-focused_hr.tiddly-selected]:outline-primary [&_.ProseMirror-focused_hr.tiddly-selected]:rounded-full [&_.ProseMirror-focused_hr.tiddly-selected]:outline-offset-[-0.5px] ${TEXT_STYLES}`}
         />
       </div>
     </div>

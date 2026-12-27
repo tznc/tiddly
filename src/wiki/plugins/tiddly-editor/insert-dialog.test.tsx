@@ -47,6 +47,7 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal("$tw", {
     Wiki: { parsers: {} },
+    utils: { isLinkExternal: (to: string) => to.startsWith("https:"), decodeURIComponentSafe: decodeURIComponent },
     Tiddler: function (this: typeof note, { fields }: typeof note, changes: object) {
       this.fields = { ...fields, ...changes };
     },
