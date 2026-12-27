@@ -134,6 +134,23 @@ describe("Typing while a code block runs", () => {
     expect(saved()).toContain("Tail line. hello world");
   });
 
+  it.each(["- first\n\n  ```sh\n  echo done\n  ```", "> ```sh\n> echo done\n> ```"])(
+    "shows the results of a block in a list or quote and keeps the typing %#",
+    async (block) => {
+      const { saved, element } = await runNote(
+        "done\n",
+        (live) => type(live, " w0"),
+        "text/x-markdown",
+        `${block}\n\nTail line.`,
+      );
+      expect([...element.querySelectorAll("pre")].map((pre) => pre.textContent)).toEqual(["echo done", "done"]);
+      type(element, " w1");
+      await pastTheSaveDelay();
+      expect(saved()).toContain("Tail line. w0 w1");
+      expect(saved()).toMatch(/results\n(  |> )done\n(  |> )```/);
+    },
+  );
+
   const endOfCode = (live: Live) => {
     let at = -1;
     live.editor.state.doc.forEach((node, pos) => {
