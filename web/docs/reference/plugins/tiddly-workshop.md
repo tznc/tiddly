@@ -28,7 +28,7 @@ export default function Books({ wiki }) {
 }
 ```
 
-Export one component as the default. It is the widget `<$user-books/>`. A second exported component, such as `Shelf`, is `<$user-books.Shelf/>`. Import from `react` or from `tiddly`, the [UI kit](./tiddly-ui.md). Other packages are not available. TypeScript types are allowed, and Tiddly does not check them.
+Export one component as the default. It is the widget `<$user-books/>`. To show it in a note, type it on a line of its own, in a wikitext or a Markdown note. A second exported component, such as `Shelf`, is `<$user-books.Shelf/>`. Import from `react` or from `tiddly`, the [UI kit](./tiddly-ui.md). Other packages are not available. TypeScript types are allowed, and Tiddly does not check them.
 
 ## What your component gets
 
