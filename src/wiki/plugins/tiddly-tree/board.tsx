@@ -127,7 +127,7 @@ type NewCard = { title: string; from: string };
 
 export type CardAction = "edit" | "addChild" | "addAfter" | "outdent" | "indent" | "moveUp" | "moveDown" | "delete";
 
-// A new name in the title box draws the note and its board again. What the user asked for waits here for the new
+// A new name in a title box draws that note and its board again. What the user asked for waits here for the new
 // board of this tree in the note with this title.
 type HandOff = { tree: string; note: string; addCard: boolean };
 let handOff: HandOff | undefined;
@@ -328,9 +328,11 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   const clickFirstCard = (): void => {
     // The second click of a double-click can reach this board before the new one is drawn.
     if (handedOverRef.current) return;
-    const box = titleBoxOf(container);
-    if (box && box === document.activeElement) {
-      const note = noteTitleOf(container);
+    const box = document.activeElement as HTMLElement;
+    const note = noteTitleOf(box);
+    // The title of this note, or of the tree itself in its own note. A new tree name moves the card to that note,
+    // because a note that embeds the tree can go on showing the old name.
+    if (box.matches(".tc-title[contenteditable]") && (note === noteTitleOf(container) || note === rootTitle)) {
       const title = box.textContent?.trim() ?? "";
       if (title && title !== note) {
         const next = { tree: rootTitle === note ? title : rootTitle, note: title, addCard: true };
@@ -356,17 +358,18 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
       if (addCard) addFirstCard();
       else if (focusIsNowhere()) focusStart(container);
     }
-    // Without a body editor, Enter in the title box leaves the cursor nowhere. This runs after the box saved the
+    // Without a body editor, Enter in a tree's title box leaves the cursor nowhere. This runs after the box saved the
     // name. A name that is taken keeps the cursor in the box.
     const frame = container.closest(".tc-tiddler-frame");
     const onEnter = (event: Event): void => {
       const { key, target, defaultPrevented } = event as KeyboardEvent;
       const box = titleBoxOf(container);
       if (key !== "Enter" || !defaultPrevented || target !== box || !focusIsNowhere()) return;
-      const note = noteTitleOf(container);
+      // Not for a board further down in another note.
+      if (rootTitle !== noteTitleOf(container)) return;
       const title = box?.textContent?.trim() ?? "";
-      if (!title || title === note) focusStart(container);
-      else handOver({ tree: rootTitle === note ? title : rootTitle, note: title, addCard: false });
+      if (!title || title === rootTitle) focusStart(container);
+      else handOver({ tree: title, note: title, addCard: false });
     };
     frame?.addEventListener("keydown", onEnter);
     return () => frame?.removeEventListener("keydown", onEnter);

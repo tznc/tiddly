@@ -1018,6 +1018,16 @@ describe("Board: the first card of a tree that is being named", () => {
     });
   }
 
+  for (const typed of ["", " two"]) {
+    it(`does not jump to an embedded board on Enter in the title of its note, after typing "${typed}"`, async () => {
+      const { user } = openNote({ note: "Plan", tree: "Trip" });
+      await user.click(titleField());
+      await user.keyboard(`${typed}{Enter}`);
+      await later();
+      expect(document.activeElement).toBe(document.body);
+    });
+  }
+
   it("adds one card on a double-click in a renamed note that embeds a tree", async () => {
     const { store } = openNote({ note: "Plan", tree: "Trip" });
     const user = userEvent.setup({ delay: null });
@@ -1050,6 +1060,27 @@ describe("Board: the first card of a tree that is being named", () => {
     expect(document.activeElement).toBe(cardText());
     expect(cardsIn(store, "Trip")).toHaveLength(1);
   });
+
+  for (const click of ["click", "dblClick"] as const) {
+    it(`opens the card in the renamed tree on a ${click} in a note that keeps the old name`, async () => {
+      const { store } = openNote({ note: "Trip" });
+      const user = userEvent.setup({ delay: null });
+      const frame = document.body.appendChild(document.createElement("div"));
+      frame.className = "tc-tiddler-frame";
+      frame.dataset.tiddlerTitle = "Plan";
+      const embed = render(<Board rootTitle="Trip" />, { container: frame });
+      await user.clear(titleField());
+      await user.keyboard("Trip two");
+      await user[click](within(frame).getByRole("button", { name: "+ Add first card" }));
+      await later();
+      expect(document.activeElement).toBe(cardText());
+      await user.keyboard("typed");
+      embed.unmount();
+      act(() => (document.activeElement as HTMLElement).blur());
+      expect(cardsIn(store, "Trip two").map((card) => card.fields.text)).toEqual(["typed"]);
+      expect(cardsIn(store, "Trip")).toHaveLength(0);
+    });
+  }
 
   it("does not add the card in a board of the same tree in another frame, or in one opened much later", async () => {
     const { store, user } = openNote({ note: "Plan", tree: "Trip", redrawn: false });
