@@ -145,6 +145,7 @@ const widgetBundleCases: WidgetBundleCase[] = [
       "tiddly-org-agenda",
       "tiddly-org-today",
       "org-cookie",
+      "org-link",
     ],
   },
   {
@@ -153,7 +154,7 @@ const widgetBundleCases: WidgetBundleCase[] = [
   },
   {
     moduleTitle: "$:/plugins/tiddly-tree/tree.js",
-    browserExportKeys: ["tiddly-tree-page", "tiddly-tree-board"],
+    browserExportKeys: ["tiddly-tree-board"],
   },
   {
     moduleTitle: "$:/plugins/tiddly-browser/browser.js",
@@ -302,6 +303,10 @@ describe("bundler: tiddly-editor plugin pack", () => {
 
   it("ships the relinker that keeps links to a renamed note", () => {
     expect(tiddlers["$:/plugins/tiddly-editor/link-relinker.js"]["module-type"]).toBe("relinker");
+  });
+
+  it("ships the relinker that keeps a renamed note's tree cards", () => {
+    expect(tiddlers["$:/plugins/tiddly-editor/tree-relinker.js"]["module-type"]).toBe("relinker");
   });
 
   it("ships the startup module that shows ![[Title]] in the read view", () => {
@@ -604,6 +609,28 @@ describe("bundler: tiddly-org babel", () => {
       attributes: { code: { value: "echo hi" }, language: { value: "sh" } },
     });
     expect(text.slice(self.parser.pos)).toBe("\nafter");
+  });
+
+  it.each([
+    ["````results\n<$button>x</$button>\n```\nls\n```\n````", "<$button>x</$button>\n```\nls\n```"],
+    ["`````results\r\n````\r\n`````", "````"],
+    ["````results\n````", ""],
+  ])("keeps results in a longer fence as code %#", async (fence, code) => {
+    const source = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-org/babel-rule.js");
+    const rule: Record<string, unknown> = {};
+    new Function("exports", source)(rule);
+    const text = `${fence}\nafter`;
+    const self = {
+      parser: { pos: 0, source: text, sourceLength: text.length },
+      matchRegExp: /x/,
+      match: [] as unknown as RegExpExecArray,
+    };
+    (rule.init as (parser: unknown) => void).call(self, self.parser);
+    self.match = self.matchRegExp.exec(text)!;
+    expect(self.match.index).toBe(0);
+    const [node] = (rule.parse as () => Array<Record<string, unknown>>).call(self);
+    expect(node).toMatchObject({ attributes: { code: { value: code }, language: { value: "results" } } });
+    expect(text.slice(self.parser.pos).trim()).toBe("after");
   });
 });
 

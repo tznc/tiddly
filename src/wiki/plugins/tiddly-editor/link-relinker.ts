@@ -23,6 +23,7 @@ export const name = "tiddly-editor-links";
 
 const WIKITEXT = "text/vnd.tiddlywiki";
 const MARKDOWN = ["text/x-markdown", "text/markdown"];
+const ORG = "text/x-org";
 
 /** The links that TiddlyWiki reads in a text, in order. Code samples have none. */
 const linksIn = (wiki: RelinkWiki, type: string, text: string): Node[] => {
@@ -65,6 +66,34 @@ const relinkMarkdown = (text: string, from: string, to: string): string =>
     return MARKDOWN_SYNTAX.writeLink(to, link.label);
   });
 
+/**
+ * The Org parser gives no positions, so it judges each rewrite: one that moves no link is in a code sample and stays.
+ * `[[file:Old.org]]` names a file, which keeps its name.
+ */
+const relinkOrg = (wiki: RelinkWiki, text: string, from: string, to: string): string => {
+  const targets = (source: string) => linksIn(wiki, ORG, source).map(target);
+  const before = targets(text);
+  if (!before.includes(from) || targets(`[[${to}]]`)[0] !== to) return text;
+  const pieces = text.split(`[[${from}]`);
+  const write = (chosen: number[]) =>
+    pieces.reduce((all, piece, index) => `${all}[[${chosen.includes(index) ? to : from}]${piece}`);
+  // One use of a macro is one more link, so the number of links says nothing about the places.
+  const hasMacros = /^#\+macro:/im.test(text);
+  const pick = (places: number[]): number[] => {
+    if (!places.length) return [];
+    const after = targets(write(places));
+    const moved = after.filter((title, index) => title !== before[index]);
+    const right = after.length === before.length && moved.every((title) => title === to);
+    if (right && !moved.length) return [];
+    if (right && (places.length === 1 || (moved.length === places.length && !hasMacros))) return places;
+    if (places.length === 1) return [];
+    const half = places.length >> 1;
+    return [...pick(places.slice(0, half)), ...pick(places.slice(half))];
+  };
+  const isSampleLine = (index: number) => /(?:^|\n)[ \t]*: [^\n]*$/.test(pieces.slice(0, index).join(`[[${from}]`));
+  return write(pick(pieces.map((_, index) => index).filter((index) => index && !isSampleLine(index))));
+};
+
 const UNSAFE_IN_LINK = /[":\p{Cc}\u2000-\u200D\uFEFF]|&(#|colon;|newline;|tab;)/iu;
 
 /** Points a drawing's element links at a note's new title. Returns other text, and text that is no scene, unchanged. */
@@ -98,6 +127,7 @@ export const relinkText = (
 ): string => {
   const { text } = source;
   const type = source.type || WIKITEXT;
+  if (type === ORG) return relinkOrg(wiki, text, from, to);
   if (type === EXCALIDRAW_TYPE) return relinkDrawing(text, from, to);
   if (type !== WIKITEXT && !MARKDOWN.includes(type)) return text;
   const links = linksIn(wiki, type, text);
@@ -114,6 +144,10 @@ export const relink = (wiki: RelinkWiki, from: string, to: string): void => {
     if (!fields) continue;
     const text = String(fields.text ?? "");
     const next = relinkText(wiki, { text, type: String(fields.type ?? "") }, from, to);
-    if (next !== text) wiki.addTiddler({ ...fields, text: next, ...wiki.getModificationFields() });
+    if (next === text) continue;
+    const stamp = wiki.getModificationFields();
+    // An .org file states `modifier` in a drawer: the rename must not add one.
+    if (fields.type === ORG) delete stamp.modifier;
+    wiki.addTiddler({ ...fields, text: next, ...stamp });
   }
 };

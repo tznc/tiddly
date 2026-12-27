@@ -8,6 +8,8 @@ import { cn } from "../lib/utils";
 import { AgendaPage, useWikiVersion } from "./agenda-ui";
 import { effectiveTodo, type Fields } from "./org-core";
 import { useOrgHeadings } from "./org-headings";
+import { useOrgViewMode } from "./org-views";
+import { showTaskNotice } from "./task-notice";
 import { buildTodoBoard, cardName, TODO_ITEMS_FILTER } from "./todo-board";
 import { nextTodoPatch, readTodoSequence, TODO_KEYWORDS_CONFIG, toFloating } from "./todo-actions";
 
@@ -49,6 +51,7 @@ export function TodoBoard({ navigate }: { navigate: (title: string) => void }): 
     if (![...seq.active, ...seq.done].includes(keyword) && !items.some((i) => effectiveTodo(i.fields) === keyword))
       return setRefused(`The wiki has no ${keyword} state.`);
     $tw.wiki.addTiddler(new $tw.Tiddler(tiddler, nextTodoPatch(tiddler.fields, seq, toFloating(new Date()), keyword)));
+    showTaskNotice(title, tiddler.fields);
     $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
   };
   return (
@@ -102,9 +105,9 @@ export function TodoBoard({ navigate }: { navigate: (title: string) => void }): 
 
 /** The Calendar page's Agenda tab: the dated agenda or the TODO board. */
 export function AgendaTab({ navigate }: { navigate: (title: string) => void }): ReactElement {
-  const [mode, setMode] = useState<"agenda" | "board">("agenda");
+  const [mode, setMode, ref] = useOrgViewMode();
   return (
-    <div className="flex flex-col gap-3">
+    <div ref={ref} className="flex flex-col gap-3">
       <Tabs className="gap-1 self-start border-b border-border">
         <TabsTrigger active={mode === "agenda"} onClick={() => setMode("agenda")}>
           Agenda
