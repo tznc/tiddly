@@ -1,4 +1,4 @@
-import { textNode, type WikiMarkJSON, type WikiNodeJSON } from "./types";
+import { srsMarkerSource, textNode, type WikiMarkJSON, type WikiNodeJSON } from "./types";
 
 const DELIMITERS: Record<string, string> = {
   bold: "''",
@@ -30,6 +30,7 @@ const TOKEN_RE = new RegExp(
     `~?${ADDRESS}`,
     String.raw`\[ext\[[^]*?\]\]`,
     String.raw`\[img[^\[\]]*\[[^\]]+\]\]`,
+    String.raw`(?<srsSpace>[ \t]*)<!--srs:(?<srs>[0-9a-z]+)-->`,
     String.raw`<!--[^]*?-->`,
     String.raw`<<[^\s>"'=:][^]*?>>`,
     String.raw`<%[^]*?%>`,
@@ -49,6 +50,7 @@ const withMarks = (node: WikiNodeJSON, marks: WikiMarkJSON[]): WikiNodeJSON =>
 /** The node that a token stands for, or null when its source stays text. */
 function tokenNode(groups: Record<string, string | undefined>, marks: WikiMarkJSON[]): WikiNodeJSON | null {
   const { image, label, target, code = groups.wideCode, lineBreak } = groups;
+  if (groups.srs) return withMarks({ type: "srsMarker", attrs: { id: groups.srs, space: groups.srsSpace } }, marks);
   if (image !== undefined) {
     const sepIndex = image.indexOf("|");
     const alt = sepIndex === -1 ? "" : image.slice(0, sepIndex);
@@ -129,6 +131,7 @@ function leafText(node: WikiNodeJSON): string {
     return `[img[${alt ? `${alt}|${src}` : src}]]`;
   }
   if (node.type === "hardBreak") return "<br>";
+  if (node.type === "srsMarker") return srsMarkerSource(node.attrs);
   const text = node.text ?? "";
   const link = node.marks?.find((mark) => mark.type === "link");
   if (link) {
