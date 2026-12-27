@@ -14,7 +14,7 @@ import {
 } from "../components/ui/dialog";
 import { Progress } from "../components/ui/progress";
 import type { DocWiki } from "./assemble";
-import { drawPicture, requestWithDrawings } from "./drawings";
+import { drawPicture, redrawForLatex, requestWithDrawings } from "./drawings";
 import {
   defaultTargets,
   exportsFolder,
@@ -185,7 +185,7 @@ function ExportForm({ titles }: { titles: string[] }): ReactElement {
             total: files,
           });
         try {
-          // LaTeX would take a picture's data URI for a file name and not compile: it gets names only.
+          // Needs no drawing: it gives the name for the files.
           const named = await requestWithDrawings($tw.wiki, title, null);
           let pictured: DocRequest | null = null;
           const documentStem = freeStem(documentStems, named.title ?? title);
@@ -197,8 +197,8 @@ function ExportForm({ titles }: { titles: string[] }): ReactElement {
             if (DATA_TARGETS.includes(id)) {
               add(title, [await saveData(title, id, target, dataStem)]);
             } else {
-              const request =
-                id === "latex" ? named : (pictured ??= await requestWithDrawings($tw.wiki, title, drawPicture));
+              pictured ??= await requestWithDrawings($tw.wiki, title, drawPicture);
+              const request = id === "latex" ? await redrawForLatex(pictured) : pictured;
               add(title, await bridge().docs_export(request, [id], target, documentStem));
             }
           }
