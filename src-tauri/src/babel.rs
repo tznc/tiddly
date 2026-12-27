@@ -43,7 +43,8 @@ pub(crate) const OUTPUT_CAP: usize = 1024 * 1024;
 const ENV_ALLOWLIST: [&str; 4] = ["PATH", "HOME", "LANG", "TMPDIR"];
 /// Takes the working folder (`''`) off Python's import path, then runs the code from stdin,
 /// so that a file there such as `json.py` cannot stand in for a module. `PYTHONSAFEPATH`
-/// does this only from Python 3.11. The handler leaves this loader out of tracebacks.
+/// needs Python 3.11 and would reach the scripts a block starts. The handler leaves this
+/// loader out of tracebacks.
 const PYTHON_RUN: &str = r"import sys as _sys
 if '' in _sys.path: _sys.path.remove('')
 try: exec(compile(_sys.stdin.buffer.read(), '<stdin>', 'exec'))
@@ -157,9 +158,6 @@ pub fn run(root: &Path, request: BabelRequest) -> Result<BabelResponse, String> 
         if let Some(value) = std::env::var_os(name) {
             command.env(name, value);
         }
-    }
-    if request.lang == "python" {
-        command.env("PYTHONSAFEPATH", "1");
     }
     command
         .stdin(Stdio::piped())
@@ -356,24 +354,11 @@ mod tests {
         let out = run(temp.path(), req("python", code)).unwrap();
         assert_eq!(out.stdout, "\"caf\\u00e9\"\n", "{}", out.stderr);
 
-        // Without PYTHONSAFEPATH, as on a Python older than 3.11.
-        let (program, args) = interpreter("python").unwrap();
-        let mut child = Command::new(program)
-            .args(args)
-            .env_remove("PYTHONSAFEPATH")
-            .current_dir(temp.path())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(code.as_bytes())
-            .unwrap();
-        let out = child.wait_with_output().unwrap();
-        assert_eq!(String::from_utf8_lossy(&out.stdout), "\"caf\\u00e9\"\n");
+        std::fs::write(temp.path().join("helper.py"), "print('helped')").unwrap();
+        std::fs::write(temp.path().join("tool.py"), "import helper").unwrap();
+        let code = "import subprocess, sys\nsubprocess.run([sys.executable, 'tool.py'])";
+        let out = run(temp.path(), req("python", code)).unwrap();
+        assert_eq!(out.stdout, "helped\n", "{}", out.stderr);
     }
 
     #[test]
