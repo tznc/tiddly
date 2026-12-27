@@ -20,7 +20,9 @@ const NOW = new Date(2026, 11, 23, 9, 5);
 type Tw = NoteTypeTw &
   UnwrittenNoteTw & {
     boot: { argv: string[]; boot(done: () => void): void };
-    rootWidget: NoteTypeWidget;
+    rootWidget: NoteTypeWidget & {
+      addEventListener(type: string, listener: (event: Record<string, unknown>) => void): void;
+    };
     wiki: { addTiddler(fields: Record<string, unknown>): void; deleteTiddler(title: string): void };
   };
 
@@ -199,6 +201,7 @@ describe("built-in note types", () => {
       "Journal entry",
       "Event",
       "Zettel",
+      "Org note",
       "Drawing",
       "Tree",
       "Canvas",
@@ -229,6 +232,20 @@ describe("built-in note types", () => {
     create("Journal entry");
     expect(fields(today)?.text).toBe("dear diary");
     expect(fields(`${today} 1`)).toBeUndefined();
+  });
+
+  it("creates an empty Org note and opens its source editor", () => {
+    const events: [string, unknown][] = [];
+    tw.rootWidget.addEventListener("tm-navigate", (event) => events.push(["navigate", event.navigateTo]));
+    tw.rootWidget.addEventListener("tm-edit-tiddler", (event) => events.push(["edit", event.param]));
+    expect(named("Org note").focus).toBe("text");
+    expect(create("Org note")).toBeNull();
+    expect(fields("Untitled")).toMatchObject({ type: "text/x-org", text: "" });
+    expect(fields("Untitled")?.created).toBeDefined();
+    expect(events).toEqual([
+      ["navigate", "Untitled"],
+      ["edit", "Untitled"],
+    ]);
   });
 
   it("creates an empty drawing and an empty canvas", () => {
