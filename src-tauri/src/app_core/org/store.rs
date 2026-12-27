@@ -71,16 +71,23 @@ fn mtime(path: &Path) -> Option<SystemTime> {
     fs::metadata(path).and_then(|meta| meta.modified()).ok()
 }
 
+/// Whether `path` has the name [`keep_copy`] gives a copy, `<name>.conflict-<time>[-<count>]`.
+fn is_conflict_copy(path: &Path) -> bool {
+    let stem = path.file_stem().and_then(|stem| stem.to_str());
+    let Some((_, end)) = stem.and_then(|stem| stem.rsplit_once(CONFLICT_MARK)) else {
+        return false;
+    };
+    let (time, count) = end.split_once('-').unwrap_or((end, "1"));
+    // [`keep_copy`] writes the time in the form of a denote identifier.
+    is_denote_id(time) && count.parse::<u32>().is_ok()
+}
+
 /// An `.org` file, other than a conflict copy this store wrote.
 pub(crate) fn is_org_path(path: &Path) -> bool {
-    let name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or_default();
     path.extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case(EXTENSION))
-        && !name.contains(CONFLICT_MARK)
+        && !is_conflict_copy(path)
 }
 
 /// Emacs lock files (`.#name`), auto-save files (`#name#`) and backups (`name~`).
