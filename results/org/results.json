@@ -1798,6 +1798,14 @@
         "'Mark done' on a task note archives it and leaves the task open"
       ],
       "state": "open"
+    },
+    {
+      "branch": "claude/org-outline-tasks",
+      "pullRequest": 1205,
+      "findings": [
+        "I tick a task off in my outline, and it still shows as TODO and due in the Agenda"
+      ],
+      "state": "open"
     }
   ],
   "pullRequests": [
@@ -1835,7 +1843,8 @@
     1200,
     1202,
     1203,
-    1204
+    1204,
+    1205
   ],
   "gallery": "https://claude.ai/artifact/BRNB1cM8NGksWoQxMZvbLb"
 }
