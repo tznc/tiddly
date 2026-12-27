@@ -14,7 +14,7 @@ Query a tree by root, identify immediate children and preserve sibling order.
 
 ## Structure
 
-A tree is a note tagged `$:/tags/TreeRoot`. Choose **New…**, then **Tree** to make one. Wherever you open it, it shows its board in the river at full width, below any text of its own. `<$tiddly-tree-board tiddler="Thesis"/>` shows the same board inside another note. If no tree has that name, for example after a rename or a move to Trash, it says so instead. `<$tiddly-tree-page/>` lists every tree. Search and All mark each tree with its icon. Export and preview write the cards as one linear document, each card followed by its children.
+A tree is a note tagged `$:/tags/TreeRoot`. Choose **New…**, then **Tree** to make one. Wherever you open it, it shows its board in the river at full width, below any text of its own. `<$tiddly-tree-board tiddler="Thesis"/>` shows the same board inside another note. If no tree has that name, for example after a rename or a move to Trash, it says so instead. Search and All mark each tree with its icon. Export and preview write the cards as one linear document, each card followed by its children.
 
 | Card field | Meaning |
 | --- | --- |
@@ -22,9 +22,11 @@ A tree is a note tagged `$:/tags/TreeRoot`. Choose **New…**, then **Tree** to 
 | `tree-parent` | Immediate parent title, or root title for a top-level card |
 | `tree-order` | Fractional sibling key. Preserve as a string. Trees numbers a group again when no number is left between two cards. |
 
+A new card is a Markdown note. When you edit a Markdown card, each line break that you type in a paragraph is saved as a hard break (two spaces at the end of the line), so the note view, the note editor and Markdown export keep it. A wikitext card stays as you type it.
+
 Moving a branch between trees requires updating root references throughout the branch. Use the tree UI to maintain those relationships.
 
-Edit a tree's title to rename it: its cards follow. A tree goes to [Trash](./tiddly-trash.md) with its cards, and restoring it brings them back.
+Edit a tree's title to rename it: its cards follow. A tree goes to [Trash](./tiddly-trash.md) with its cards, and restoring it brings them back. With Trash off, **Delete** removes the cards too, and the question says how many. **Clone** on a tree or a card copies the cards under it when you save the clone. Restoring an older text of a card from [Version history](./tiddly-history.md) does not move the card.
 
 ## Example
 
