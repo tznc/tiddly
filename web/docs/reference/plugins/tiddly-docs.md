@@ -22,6 +22,8 @@ A transclusion on a line of its own, such as `{{Results}}` or `{{Results||Summar
 
 A note with task fields (`todo`, `priority`, `scheduled`, `deadline` or `closed`) gets one plain line with them above its text, also when another note transcludes it without a template. With Org-mode off, it gets no such line. In Org notes, planning lines and `:LOGBOOK:` entries are exported as plain text. The notes and `.org` files do not change.
 
+A drawing shows as its picture, a PNG inside the file. LaTeX export, and a drawing that cannot be drawn, give `Drawing: <title>` instead.
+
 ## Example
 
 ```text
