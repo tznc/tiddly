@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type ReactElement } from "react";
+import { useEffect, useId, useMemo, useState, type KeyboardEvent, type ReactElement } from "react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -122,6 +122,11 @@ function fromDatetimeLocalValue(value: string): string {
   return new Date(value).toISOString();
 }
 
+/** A key the input method uses, such as the Enter that picks a candidate. WebKit reports it as keyCode 229 only. */
+function isImeKey(e: KeyboardEvent): boolean {
+  return e.nativeEvent.isComposing || e.keyCode === 229;
+}
+
 function DateError(): ReactElement {
   return <span className="text-destructive">Pick a date and time</span>;
 }
@@ -197,6 +202,8 @@ export function ScheduleEditorDialog({
   const dateValue = state.mode === "weekly" ? null : state.at;
   const dateInvalid = dateValue !== null && Number.isNaN(new Date(dateValue).getTime());
   const noWeekday = state.mode === "weekly" && state.weeklyDays.size === 0;
+  const canSave = state.text.trim() !== "" && !dateInvalid && !noWeekday;
+  const save = () => onSave(state.text.trim(), editorStateToSchedule(state));
 
   return (
     <Dialog
@@ -210,7 +217,15 @@ export function ScheduleEditorDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>Schedule a one-off reminder, or make it repeat.</DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-3">
+        <div
+          className="flex flex-col gap-3"
+          onKeyDown={(e) => {
+            // Buttons keep Enter for their own click.
+            if (e.key !== "Enter" || isImeKey(e) || (e.target as Element).tagName !== "INPUT") return;
+            e.preventDefault();
+            if (canSave) save();
+          }}
+        >
           <Input
             autoFocus
             placeholder="Remind me to…"
@@ -332,11 +347,7 @@ export function ScheduleEditorDialog({
           <Button variant="ghost" type="button" onClick={onCancel}>
             Cancel
           </Button>
-          <Button
-            type="button"
-            disabled={!state.text.trim() || dateInvalid || noWeekday}
-            onClick={() => onSave(state.text.trim(), editorStateToSchedule(state))}
-          >
+          <Button type="button" disabled={!canSave} onClick={save}>
             Save
           </Button>
         </DialogFooter>
@@ -514,6 +525,7 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
   const [quickText, setQuickText] = useState("");
   const hintId = useId();
   const [editingReminder, setEditingReminder] = useState<ReminderV1 | null>(null);
+  const [newDraft, setNewDraft] = useState<EditorState | null>(null);
   const [pendingMulti, setPendingMulti] = useState<PendingMulti | null>(null);
   const [showCompleted, setShowCompleted] = useState(false);
 
@@ -602,6 +614,13 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
     refresh();
   };
 
+  const handleSaveNew = (text: string, schedule: ReminderSchedule) => {
+    createReminder(text, schedule);
+    setNewDraft(null);
+    setQuickText("");
+    refresh();
+  };
+
   const presets = quickPresets(new Date());
   const defaultLabel = presets[0].label.toLowerCase();
   const submitDefault = () => trySubmit(quickPresets(new Date())[0].build);
@@ -622,8 +641,7 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
             value={quickText}
             onChange={(e) => setQuickText(e.target.value)}
             onKeyDown={(e) => {
-              // The Enter that picks an input-method candidate. WebKit reports it as keyCode 229 only.
-              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (isImeKey(e)) return;
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 submitDefault();
@@ -651,6 +669,16 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
             {preset.label}
           </button>
         ))}
+        {/* The dialog has a one-line title, so it cannot take several reminders. */}
+        <Button
+          type="button"
+          variant="ghost"
+          className="h-7 px-2 text-xs"
+          disabled={splitLines(quickText).length > 1}
+          onClick={() => setNewDraft(defaultEditorState(quickText.trim()))}
+        >
+          More options…
+        </Button>
       </div>
 
       {deadlines.length > 0 && (
@@ -759,6 +787,16 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
           initial={defaultEditorState(editingReminder.text, editingReminder.schedule)}
           onCancel={() => setEditingReminder(null)}
           onSave={handleSaveEdit}
+        />
+      )}
+
+      {newDraft && (
+        <ScheduleEditorDialog
+          open
+          title="New reminder"
+          initial={newDraft}
+          onCancel={() => setNewDraft(null)}
+          onSave={handleSaveNew}
         />
       )}
 
