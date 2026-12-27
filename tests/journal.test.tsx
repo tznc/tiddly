@@ -1,4 +1,5 @@
 import { render, waitFor } from "@testing-library/react";
+import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
 import { twPutTiddler } from "../src/lib/api";
@@ -77,10 +78,14 @@ describe("journal", () => {
     (iframeWin as unknown as typeof globalThis).Element.prototype.scrollIntoView = () => {};
     const now = new Date();
     const daysAgo = (count: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - count, 12);
-    for (const count of [1, ...Array.from({ length: 13 }, (_, index) => index + 27)]) {
+    const missedLastMonthOnAnyDate = 33;
+    const written = [1, ...Array.from({ length: 14 }, (_, index) => index + 27)].filter(
+      (count) => count !== missedLastMonthOnAnyDate,
+    );
+    for (const count of written) {
       await twPutTiddler(titleOf(daysAgo(count)), { tags: "Journal", text: `Written ${count} days ago` });
     }
-    await waitForTiddlerSynced(iframeWin, titleOf(daysAgo(39)));
+    await waitForTiddlerSynced(iframeWin, titleOf(daysAgo(40)));
     await user.click(await iframeQueries.findByText("Journal", { selector: "button *" }));
     await iframeQueries.findByText("Written 1 days ago");
 
@@ -92,6 +97,28 @@ describe("journal", () => {
       return day as HTMLElement;
     });
     expect($tw.wiki.tiddlerExists(titleOf(new Date(`${missed.dataset.day}T12:00`)))).toBe(false);
+  });
+
+  it("keeps the editor when a field alone creates an entry that starts from a template, after an erase", async () => {
+    const { iframeQueries, user, $tw, days, titleOf } = await openWiki();
+    $tw.wiki.addTiddler(new $tw.Tiddler({ title: "$:/config/NewJournal/Text", text: "How was the day?" }));
+    await user.click(await iframeQueries.findByText("Journal", { selector: "button *" }));
+    const editor = await waitFor(() => {
+      const found = days()[0]?.querySelector(".ProseMirror");
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    const title = titleOf(new Date());
+    const tiptap = (editor as TiptapEditorHTMLElement).editor!;
+    tiptap.commands.insertContent("x");
+    await waitFor(() => expect($tw.wiki.tiddlerExists(title)).toBe(true));
+    tiptap.commands.undo();
+    await waitFor(() => expect($tw.wiki.tiddlerExists(title)).toBe(false));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const record = JSON.parse($tw.wiki.getTiddlerText(`$:/temp/tiddly-editor/unwritten/${title}`, ""));
+    $tw.wiki.addTiddler(new $tw.Tiddler({ ...record, todo: "TODO" }));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(days()[0].querySelector(".ProseMirror") === editor).toBe(true);
   });
 
   it("shows an entry that only has the tag instead of a second, blank one", async () => {
