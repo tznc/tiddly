@@ -15,9 +15,12 @@ import { Input } from "../components/ui/input";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { cn } from "../lib/utils";
 import {
+  computeDueDate,
+  editReminder,
   formatScheduleSummary,
   generateReminderId,
   groupReminders,
+  isRecurring,
   markReminderDone,
   parseStore,
   QUICK_PRESETS,
@@ -372,6 +375,8 @@ interface ReminderRowProps {
 
 function ReminderRow({ reminder, bucket, navigate, onEdit, onToggleDone, onDelete }: ReminderRowProps): ReactElement {
   const isCompleted = bucket === "completed";
+  // The schedule of a repeating reminder does not change when it is ticked, so the row needs its date.
+  const due = isRecurring(reminder.schedule) ? computeDueDate(reminder, new Date()) : null;
   return (
     <div className="flex items-start gap-2.5 border-b border-border/70 px-3 py-2.5 last:border-b-0">
       <input
@@ -391,6 +396,11 @@ function ReminderRow({ reminder, bucket, navigate, onEdit, onToggleDone, onDelet
           <Badge className={cn(bucket === "overdue" && "bg-destructive/15 text-destructive")}>
             {formatScheduleSummary(reminder.schedule)}
           </Badge>
+          {due && !Number.isNaN(due.getTime()) && (
+            <span className="text-[11px] text-muted-foreground">
+              Due {due.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
+            </span>
+          )}
           {reminder.linkedTiddler && (
             <button
               type="button"
@@ -486,7 +496,7 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
 
   const handleSaveEdit = (text: string, schedule: ReminderSchedule) => {
     if (!editingReminder) return;
-    writeStore(upsertReminder(readStore(), { ...editingReminder, text, schedule }));
+    writeStore(upsertReminder(readStore(), editReminder(editingReminder, text, schedule, new Date())));
     setEditingReminder(null);
     refresh();
   };
