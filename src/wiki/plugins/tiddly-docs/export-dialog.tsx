@@ -181,7 +181,7 @@ function ExportForm({ titles }: { titles: string[] }): ReactElement {
           const dataStem = freeStem(dataStems, title);
           // One format per call, so the progress bar moves between formats.
           for (const [index, id] of selected.entries()) {
-            if (!open.current) return;
+            if (many && !open.current) return;
             step(id, index);
             if (DATA_TARGETS.includes(id)) {
               add(title, [await saveData(title, id, target, dataStem)]);
