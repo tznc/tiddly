@@ -17,6 +17,7 @@ import { Button } from "../components/ui/button";
 import { confirmInWiki } from "../lib/confirm";
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { TRASH_STORE_TITLE, TRASH_VIEW_TITLE, parseStore } from "../tiddly-trash/trash-core";
+import { fromBoard, toBoard } from "./card-text";
 import { CardToolbar } from "./card-toolbar";
 import { alignColumns, usePaneHeight } from "./column-scroll";
 import {
@@ -85,7 +86,7 @@ function renumberSiblings({ renumber = [] }: Placement): void {
   }
 }
 
-function createCard(rootTitle: string, placement: Placement, text = "", type?: unknown): string {
+function createCard(rootTitle: string, placement: Placement, text = "", type: unknown = "text/x-markdown"): string {
   // Trash keeps one entry for each title, so a new card must not take the title of a card in there.
   // That includes the nested cards of an entry: they come back under their titles too.
   const trashed = Object.entries(parseStore($tw.wiki.getTiddlerText(TRASH_STORE_TITLE, "")).items).flatMap(
@@ -96,7 +97,7 @@ function createCard(rootTitle: string, placement: Placement, text = "", type?: u
   $tw.wiki.addTiddler(
     new $tw.Tiddler({
       title,
-      type: type ?? "text/vnd.tiddlywiki",
+      type,
       text,
       [TREE_ROOT_FIELD]: rootTitle,
       [TREE_PARENT_FIELD]: placement.parent,
@@ -221,7 +222,7 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
     newCardRef.current = null;
     setEditingTitle(title);
     savedTextRef.current = $tw.wiki.getTiddlerText(title, "");
-    draftRef.current = overrideText ?? savedTextRef.current;
+    draftRef.current = overrideText ?? toBoard(savedTextRef.current, $tw.wiki.getTiddler(title)?.fields.type);
   };
 
   const beginEdit = (title: string, overrideText?: string): void => {
@@ -233,14 +234,17 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
     // A card deleted while it was being edited must not come back.
     if (!editingTitle || !$tw.wiki.getTiddler(editingTitle)) return;
     const stored = $tw.wiki.getTiddlerText(editingTitle, "");
-    if (draftRef.current === savedTextRef.current || draftRef.current === stored) return;
+    const type = $tw.wiki.getTiddler(editingTitle)?.fields.type;
+    const text = fromBoard(draftRef.current, type);
+    // Without typing, the card's text stays in whatever form it has.
+    if (draftRef.current === toBoard(savedTextRef.current, type) || text === stored) return;
     if (stored !== savedTextRef.current) {
       // The text also changed elsewhere, for example by a sync. Keep that version in a card below.
       const below = computeAddSiblingAfter(loadNodes(rootTitle), editingTitle);
-      if (below) createCard(rootTitle, below, stored, $tw.wiki.getTiddler(editingTitle)?.fields.type);
+      if (below) createCard(rootTitle, below, stored, type ?? "text/vnd.tiddlywiki");
     }
-    writeNodeFields(editingTitle, { text: draftRef.current });
-    savedTextRef.current = draftRef.current;
+    writeNodeFields(editingTitle, { text });
+    savedTextRef.current = text;
   };
 
   // Typed text must not wait for the editor to close: a reload, a wiki switch or a quit can come first.
@@ -637,7 +641,7 @@ function Column({ groups, selectedTitle, editingTitle, branch, handlersRef }: Co
               <Card
                 key={title}
                 title={title}
-                text={$tw.wiki.getTiddlerText(title, "")}
+                text={toBoard($tw.wiki.getTiddlerText(title, ""), $tw.wiki.getTiddler(title)?.fields.type)}
                 selected={title === selectedTitle}
                 editing={title === editingTitle}
                 dimmed={selectedTitle !== "" && !branch.has(title)}

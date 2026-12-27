@@ -22,6 +22,8 @@ A tree is a note tagged `$:/tags/TreeRoot`. Choose **New…**, then **Tree** to 
 | `tree-parent` | Immediate parent title, or root title for a top-level card |
 | `tree-order` | Fractional sibling key. Preserve as a string. Trees numbers a group again when no number is left between two cards. |
 
+A new card is a Markdown note. When you edit a Markdown card, each line break that you type in a paragraph is saved as a hard break (two spaces at the end of the line), so the note view, the note editor and Markdown export keep it. A wikitext card stays as you type it.
+
 Moving a branch between trees requires updating root references throughout the branch. Use the tree UI to maintain those relationships.
 
 Edit a tree's title to rename it: its cards follow. A tree goes to [Trash](./tiddly-trash.md) with its cards, and restoring it brings them back. Restoring an older text of a card from [Version history](./tiddly-history.md) does not move the card.

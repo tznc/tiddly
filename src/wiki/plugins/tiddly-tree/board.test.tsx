@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import MarkdownIt from "markdown-it";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { installConfirmDialog } from "../components/confirm-dialog";
@@ -25,6 +26,7 @@ function installFakeWiki() {
   const store = new Map<string, FakeTiddler>();
   (globalThis as unknown as { $tw: unknown }).$tw = {
     Tiddler: FakeTiddler,
+    Wiki: { parsers: { "text/x-markdown": { prototype: { md: new MarkdownIt({ html: true }) } } } },
     wiki: {
       filterTiddlers: () => [...store.keys()],
       getTiddler: (title: string) => store.get(title),
@@ -1150,15 +1152,37 @@ describe("Board: typed text is safe", () => {
   it("keeps the type of a Markdown card when it moves, and in the copy of a text changed elsewhere", async () => {
     const { store, user } = setup();
     const card = () => store.get("Root/Card 2")?.fields;
-    await user.click(screen.getByText(/eggs/));
+    await user.click(screen.getByText(/eggs/, { selector: "[data-card] *" }));
     await user.click(screen.getByRole("button", { name: "Move up" }));
     expect(card()).toMatchObject({ type: "text/x-markdown", text: "- eggs\n- flour" });
-    await user.dblClick(screen.getByText(/eggs/));
+    await user.dblClick(screen.getByText(/eggs/, { selector: "[data-card] *" }));
     await user.keyboard("!");
     Object.assign(card() ?? {}, { text: "- milk" });
     await user.keyboard("{Escape}");
     const copy = [...store.values()].find((tiddler) => tiddler.fields.text === "- milk");
     expect(copy?.fields.type).toBe("text/x-markdown");
+  });
+
+  it("keeps the lines of a new card: a Markdown note with hard breaks, plain lines on the board", async () => {
+    const { store, user } = setup();
+    await user.click(screen.getByRole("button", { name: "+ Add card" }));
+    await user.keyboard("C1{Enter}C2{Enter}C3{Escape}");
+    const added = store.get("Root/Card 3")?.fields;
+    expect(added).toMatchObject({ type: "text/x-markdown", text: "C1  \nC2  \nC3" });
+    await user.dblClick(screen.getByText(/C1/, { selector: "[data-card] *" }));
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("C1\nC2\nC3");
+  });
+
+  it("leaves a wikitext card as it is", async () => {
+    const { store, user } = setup();
+    const card = () => store.get("Root/Card 1")?.fields;
+    Object.assign(card() ?? {}, { type: "text/vnd.tiddlywiki", text: "C1\nC2" });
+    await user.dblClick(screen.getByText("Alpha"));
+    await user.keyboard("{Escape}");
+    expect(card()?.text).toBe("C1\nC2");
+    await user.dblClick(screen.getByText(/C1/, { selector: "[data-card] *" }));
+    await user.keyboard("{Enter}C3{Escape}");
+    expect(card()).toMatchObject({ type: "text/vnd.tiddlywiki", text: "C1\nC2\nC3" });
   });
 });
 
