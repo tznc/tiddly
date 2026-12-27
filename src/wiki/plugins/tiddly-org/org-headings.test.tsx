@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { OrgItem } from "../../../lib/types";
+import { NOTICE_EVENT, type Notice } from "../lib/notice";
 import { AgendaPage } from "./agenda-ui";
 import { TodayTile } from "./today-tile";
 import { TodoBoard } from "./todo-board-ui";
@@ -98,6 +99,52 @@ describe("headings of .org notes", () => {
         todo: "WAIT",
       }),
     );
+  });
+
+  it("offers Undo for a finished heading, unless the file changed since", async () => {
+    const before = "* TODO Pay the water\n";
+    const after = "* DONE Pay the water\n";
+    let file = before;
+    const put = vi.fn(async (_title: string, fields: Record<string, string>) => void (file = fields.text));
+    Object.assign(window.__TW_TAURI_BRIDGE__!, {
+      tw_get_tiddler: async () => ({ title: "Home", text: file }),
+      tw_put_tiddler: put,
+    });
+    update.mockImplementation(async () => {
+      file = after;
+      return heading("Pay the water", { todo: "DONE", done: true });
+    });
+    const notices: Notice[] = [];
+    const heard = (event: Event) => notices.push((event as CustomEvent<Notice>).detail);
+    window.addEventListener(NOTICE_EVENT, heard);
+    render(<AgendaPage navigate={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "TODO" }));
+    await waitFor(() => expect(notices).toHaveLength(1));
+    expect(notices[0]).toMatchObject({ text: "Marked done", action: { label: "Undo" } });
+
+    file = `${after}typed since\n`;
+    await act(async () => notices[0].action!.run());
+    expect(put).not.toHaveBeenCalled();
+    expect(notices[1].text).toBe("“Home” has changed since, so nothing was undone.");
+
+    file = after;
+    await act(async () => notices[0].action!.run());
+    await waitFor(() => expect(file).toBe(before));
+    window.removeEventListener(NOTICE_EVENT, heard);
+  });
+
+  it("names the next date of a repeating heading, not its fixed deadline", async () => {
+    const dates = { scheduled: `${today} +1w`, deadline: today };
+    orgItems.mockResolvedValue([heading("Water plants", dates)]);
+    update.mockResolvedValue(heading("Water plants", { ...dates, scheduled: "2099-01-05 +1w" }));
+    window.__TW_TAURI_BRIDGE__!.tw_get_tiddler = async () => ({ text: "* TODO Water plants\n" });
+    const heard = vi.fn((event: Event) => (event as CustomEvent<Notice>).detail.text);
+    window.addEventListener(NOTICE_EVENT, heard);
+    render(<AgendaPage navigate={vi.fn()} />);
+    fireEvent.click((await screen.findAllByRole("button", { name: "TODO" }))[0]);
+    await waitFor(() => expect(heard).toHaveBeenCalled());
+    expect(heard.mock.results[0].value).toMatch(/^Done\. Next: .*2099/);
+    window.removeEventListener(NOTICE_EVENT, heard);
   });
 
   it("does not write while the note is being edited", async () => {

@@ -43,6 +43,8 @@ On a disposable task with no priority, four clicks return the field to its origi
 
 The Scheduled and Due chips under a note's title say how often the date repeats. Cmd+K offers **Clear task** only for a note with a task field.
 
+Finishing a task from the Agenda, the Board, Cmd+K, the toolbar or the editor shows a notice with **Undo** for 8 seconds. For a repeating task it names the next date. **Clear task** shows one too. Undo restores the task fields and leaves the rest of the note alone. For a heading in an `.org` file it restores the file, and only if the file has not changed since.
+
 ## With the plugin off
 
 Code blocks in the editor keep their language field but have no header arguments field and no Run button. The editor has no task slash commands or `Mod-Shift-T`. Calendar and Reminders show no deadline warnings, and Settings hides **Code blocks**. The task state and dates no longer show under a note's title. Note text and task fields stay as they are.
