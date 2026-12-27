@@ -11,7 +11,15 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 import { NoteKind } from "../components/note-type-icon";
-import { listNoteTypes, NEW_NOTE_EVENT, noteTypeOf, type NoteType, type NoteTypeWiki } from "../lib/note-types";
+import {
+  listNoteTypes,
+  NEW_NOTE_EVENT,
+  noteTypeOf,
+  typedTitle,
+  type NewNoteDetail,
+  type NoteType,
+  type NoteTypeWiki,
+} from "../lib/note-types";
 import { canPublish, openPublish, PUBLISH_LABEL } from "../lib/publish-entry";
 import type { TwRequire } from "../lib/tw-widget";
 import { GRAPH_VIEW_TITLE } from "../tiddly-graph/shared";
@@ -33,8 +41,9 @@ type SemanticSearchResult = {
 };
 
 /** The shell creates and opens the note, as its New… menu does. */
-const create = (type: NoteType): void => {
-  window.dispatchEvent(new CustomEvent(NEW_NOTE_EVENT, { detail: type.id }));
+const create = (type: NoteType, title = ""): void => {
+  const detail: NewNoteDetail = title ? { id: type.id, title } : type.id;
+  window.dispatchEvent(new CustomEvent(NEW_NOTE_EVENT, { detail }));
 };
 
 interface PaletteProps {
@@ -207,6 +216,11 @@ function Palette({ navigate }: PaletteProps): ReactElement {
     inGroups(below)
       .flat()
       .map((command) => command.id);
+  // Until the search for the typed text is over, it can still find a note.
+  const searched = searchQuery === query && !searching && (semanticFailed || semanticQuery === query.trim());
+  const nothingListed = listed.length + actions.length + notes.length === 0;
+  const offered = !pending && searched && nothingListed ? typedTitle(query) : "";
+  const offerValue = `create:${offered}`;
 
   // Every row's value, in the order shown.
   const actionValues = actions.map((action) => action.id);
@@ -214,10 +228,12 @@ function Palette({ navigate }: PaletteProps): ReactElement {
   const rowValues = (
     pending
       ? pendingOptions.map((option) => option.label)
-      : [
-          ...idsIn(false),
-          ...(notesFirst ? [...noteValues, ...idsIn(true), ...actionValues] : [...actionValues, ...noteValues]),
-        ]
+      : offered
+        ? [offerValue]
+        : [
+            ...idsIn(false),
+            ...(notesFirst ? [...noteValues, ...idsIn(true), ...actionValues] : [...actionValues, ...noteValues]),
+          ]
   ).map((value) => value.trim());
 
   // Keep the user's row while it is listed, else highlight the first one.
@@ -232,6 +248,7 @@ function Palette({ navigate }: PaletteProps): ReactElement {
     setQuery("");
     setPending(null);
     setSemanticResults([]);
+    setSemanticQuery("");
     setSearching(false);
     setSemanticFailed(false);
   };
@@ -431,13 +448,29 @@ function Palette({ navigate }: PaletteProps): ReactElement {
               <>
                 {commandGroups(false)}
                 {!notesFirst && actionsGroup}
-                <Command.Group heading="Notes" className={groupCls}>
-                  {visibleSemantic.length > 0
-                    ? visibleSemantic.map((entry) => noteRow(entry.title, entry.snippet))
-                    : visibleLexical.map((entry) => noteRow(entry.title))}
-                </Command.Group>
+                {notes.length > 0 && (
+                  <Command.Group heading="Notes" className={groupCls}>
+                    {visibleSemantic.length > 0
+                      ? visibleSemantic.map((entry) => noteRow(entry.title, entry.snippet))
+                      : visibleLexical.map((entry) => noteRow(entry.title))}
+                  </Command.Group>
+                )}
                 {commandGroups(true)}
                 {notesFirst && actionsGroup}
+                {offered && (
+                  <Command.Item
+                    className={itemCls}
+                    value={offerValue}
+                    onSelect={() => {
+                      create(noteTypes[0], offered);
+                      closeAndReset();
+                    }}
+                  >
+                    <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
+                      New note “{offered}”
+                    </span>
+                  </Command.Item>
+                )}
               </>
             )}
             {!pending && searching && (
@@ -450,17 +483,21 @@ function Palette({ navigate }: PaletteProps): ReactElement {
                 Semantic search unavailable, showing lexical matches.
               </div>
             )}
-            <Command.Empty className="py-2.5 px-2 text-[12.5px] text-muted-foreground text-center">
-              No results found.
-            </Command.Empty>
+            {(pending || searched) && (
+              <Command.Empty className="py-2.5 px-2 text-[12.5px] text-muted-foreground text-center">
+                No results found.
+              </Command.Empty>
+            )}
           </Command.List>
           <div className="flex items-center gap-3 px-3.5 h-9 border-t border-border shrink-0 max-md:hidden pointer-coarse:hidden">
-            <span className="inline-flex items-center gap-[5px] text-[11px] text-muted-foreground/80">
-              <span className="inline-flex items-center h-[18px] px-[5px] rounded bg-secondary border border-border text-[10.5px] text-muted-foreground/90 font-medium">
-                ↵
+            {rowValues.length > 0 && (
+              <span className="inline-flex items-center gap-[5px] text-[11px] text-muted-foreground/80">
+                <span className="inline-flex items-center h-[18px] px-[5px] rounded bg-secondary border border-border text-[10.5px] text-muted-foreground/90 font-medium">
+                  ↵
+                </span>
+                {offered ? "create" : "open"}
               </span>
-              open
-            </span>
+            )}
             <span className="inline-flex items-center gap-[5px] text-[11px] text-muted-foreground/80">
               <span className="inline-flex items-center h-[18px] px-[5px] rounded bg-secondary border border-border text-[10.5px] text-muted-foreground/90 font-medium">
                 esc

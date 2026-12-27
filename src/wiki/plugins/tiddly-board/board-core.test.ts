@@ -326,6 +326,20 @@ describe("a Markdown board as it is written", () => {
     }
   });
 
+  it.each([
+    ["**Done**", "**Doing**", "**Doing**"],
+    ["**Done** and [docs](#x) a\\_b", "**Done** and [docs](#x) a_c*", "**Done** and [docs](#x) a\\_c\\*"],
+    ["See [docs](<#My docs>)", "Read [docs](<#My docs>)", "Read [docs](<#My docs>)"],
+    ["Use `a_b` now", "Use `a_c_b` now", "Use `a_c_b` now"],
+    ["**Done**", "Plan *b*", "Plan \\*b*"],
+    ["aa \\*", "a \\*", "a \\\\\\*"],
+  ])("keeps the formatting of %s when it becomes %s", (heading, name, expected) => {
+    const source = markdown(`# ${heading}\n- [[x]]\n`);
+    const renamed = markdown(renameColumn(source, parseBoard(source).columns[0].key, name));
+    expect(renamed.text).toBe(`# ${expected}\n- [[x]]\n`);
+    expect(parseBoard(renamed).columns[0].name).toBe(name);
+  });
+
   it("reads cards in a list indented by up to 3 spaces, with deeper lines nested", () => {
     for (const pad of [" ", "  ", "   "]) {
       const source = markdown(`# A\n${pad}- [[x]]\n${pad}  - [[in x]]\n\n${pad}  more\n${pad}- [[y]]\n`);

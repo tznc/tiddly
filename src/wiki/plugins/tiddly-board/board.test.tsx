@@ -480,6 +480,15 @@ describe("BoardView", () => {
     await waitFor(() => expect(cards("Doing")).toEqual(["Sand"]));
   });
 
+  it("refuses a title that differs only in case from one in Trash, and names that one", async () => {
+    const user = await open();
+    await trash({ version: 1, items: { Gamma: item("Gamma") } });
+    await user.type(await openField(user, "Doing"), "gamma{Enter}");
+    expect(column("Doing").getByRole("alert").textContent).toBe("“Gamma” is in Trash. Restore it first.");
+    expect(tw.wiki.tiddlerExists("gamma")).toBe(false);
+    expect(text()).toBe(START);
+  });
+
   it.each([
     "{",
     "[]",
