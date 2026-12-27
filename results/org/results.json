@@ -1880,7 +1880,7 @@
       "findings": [
         "Rename, or trash and restore, moves an .org file and drops its denote name"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "branch": "claude/org-task-undo",
