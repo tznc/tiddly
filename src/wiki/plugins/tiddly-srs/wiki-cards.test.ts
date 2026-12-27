@@ -195,6 +195,8 @@ describe("wiki-cards: a line that ends up with several markers", () => {
     expect(saveReview(france, "good", NOW)).toBe(true);
     write("Trip", lines().join(" "));
     expect(scheduled().map((each) => each.cardId)).toEqual([france.cardId]);
+  });
+});
 
 describe("wiki-cards: the daily limit on new cards", () => {
   it.each([
