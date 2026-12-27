@@ -15,8 +15,10 @@ use chrono::{DateTime, NaiveDateTime, Utc};
 use super::moves::{PATH_FIELD, RENAMED_FROM};
 use super::{add_date, parse, set_file_property, set_keyword, Timestamp};
 use crate::app_core::{
-    markdown::write_atomic, obsidian::parse_tw_tags_field, AppResult, StoredTiddler, WikiFormat,
-    WikiStore,
+    line_breaks::{self, FOLDED_FIELD},
+    markdown::write_atomic,
+    obsidian::parse_tw_tags_field,
+    AppResult, StoredTiddler, WikiFormat, WikiStore,
 };
 use crate::TwFields;
 
@@ -96,6 +98,8 @@ pub(crate) fn is_side_file(path: &Path) -> bool {
 pub(crate) fn wants_org_file(title: &str, fields: &TwFields) -> bool {
     !title.starts_with("$:/")
         && !fields.contains_key("plugin-type")
+        // `#+TITLE` is one line, and only a `.tid` file can fold a title.
+        && !fields.get("title").is_some_and(|title| title.contains(['\n', '\r']))
         && fields.get("type").map(String::as_str) == Some(ORG_TYPE)
 }
 
@@ -216,6 +220,7 @@ pub(crate) fn derive_fields(path: &Path, text: &str) -> TwFields {
     fields.insert("title".into(), title);
     fields.insert("type".into(), ORG_TYPE.into());
     fields.insert("text".into(), text.into());
+    line_breaks::unfold(&mut fields);
     fields
 }
 
@@ -279,6 +284,32 @@ fn apply_fields(path: &Path, text: &str, fields: &TwFields, changed: &[String]) 
         }
     }
     text
+}
+
+/// The folded line of `text` has to follow the fields. It is rewritten with any field change,
+/// since a field can differ from the line without the line's value having changed. A new file
+/// (a copy or a rename) starts from an old text, so there every folded name has changed, to
+/// drop the lines that the fields no longer state.
+fn refold(text: &str, fields: &TwFields, new_file: bool, changed: &mut Vec<String>) {
+    let doc = parse(text);
+    let line = doc
+        .drawer
+        .iter()
+        .flat_map(|drawer| &drawer.properties)
+        .find(|property| property.key.eq_ignore_ascii_case(FOLDED_FIELD))
+        .and_then(|property| line_breaks::decode(&property.value));
+    if line.is_some() && (new_file || !changed.is_empty()) {
+        changed.push(FOLDED_FIELD.into());
+    }
+    if new_file {
+        let incoming = fields.get(FOLDED_FIELD);
+        let incoming = incoming.and_then(|value| line_breaks::decode(value));
+        let names = line
+            .into_iter()
+            .chain(incoming)
+            .flat_map(TwFields::into_keys);
+        changed.extend(names.filter(|name| !RESERVED.contains(&name.as_str())));
+    }
 }
 
 /// What `doc` states on the line that the field `name` is written to.
@@ -440,9 +471,14 @@ impl WikiStore {
         previous: Option<&TwFields>,
         dated: bool,
     ) -> AppResult<(TwFields, Option<OrgConflict>)> {
+        // Tags become `#+FILETAGS`, which splits them at any white space.
+        let fields = &*line_breaks::fold(fields, RESERVED);
+        let previous = previous.map(|old| line_breaks::fold(old, RESERVED));
+        let previous = previous.as_deref();
         let text_of = |fields: &TwFields| fields.get("text").cloned().unwrap_or_default();
-        let changed = changed_fields(fields, previous);
+        let mut changed = changed_fields(fields, previous);
         let body_edited = previous.is_none_or(|old| text_of(old) != text_of(fields));
+        refold(&text_of(fields), fields, previous.is_none(), &mut changed);
         let mine = apply_fields(path, &text_of(fields), fields, &changed);
 
         let disk = previous.and(fs::read_to_string(path).ok());
@@ -450,6 +486,7 @@ impl WikiStore {
         let base = match (previous, disk) {
             (Some(old), Some(disk)) if stamp.as_ref().is_some_and(|stamp| stamp.changed(&disk)) => {
                 let on_disk = derive_fields(path, &disk);
+                let on_disk = line_breaks::fold(&on_disk, RESERVED);
                 if body_edited
                     || changed
                         .iter()
