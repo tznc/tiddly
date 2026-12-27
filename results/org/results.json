@@ -1856,7 +1856,7 @@
       "findings": [
         "'Mark done' on a task note archives it and leaves the task open"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "branch": "claude/org-outline-tasks",
@@ -1864,7 +1864,7 @@
       "findings": [
         "I tick a task off in my outline, and it still shows as TODO and due in the Agenda"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "branch": "claude/org-conflict-notice",
@@ -1872,7 +1872,7 @@
       "findings": [
         "An outside change sends my typed text to a hidden conflict file without a word"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "branch": "claude/org-file-paths",
@@ -1888,7 +1888,7 @@
       "findings": [
         "Finishing or clearing a task gives no message and no Undo"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "branch": "claude/org-date-box",
@@ -1897,7 +1897,7 @@
         "The /schedule and /deadline box stays open over another note and changes the first one",
         "The /deadline and /schedule date box can open below the window"
       ],
-      "state": "open"
+      "state": "merged"
     }
   ],
   "pullRequests": [
