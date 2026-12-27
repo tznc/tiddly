@@ -24,9 +24,11 @@ export const BabelSettingsSection = ({ open, onError }: { open: boolean; onError
   }, [open]);
 
   const forget = () => {
-    setTrusted(0);
     babelTrustForget()
-      .then(setForgotten)
+      .then((count) => {
+        setTrusted(0);
+        setForgotten(count);
+      })
       .catch((err) => onError(String(err)));
   };
 
