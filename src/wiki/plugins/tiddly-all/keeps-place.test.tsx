@@ -29,16 +29,8 @@ describe("All page place", () => {
     main = document.body.appendChild(document.createElement("main"));
     Object.defineProperty(main, "scrollTop", { value: 0, writable: true });
     vi.stubGlobal("$tw", {
-      Tiddler: class {
-        constructor(...parts: Record<string, unknown>[]) {
-          return Object.assign({}, ...parts);
-        }
-      },
       wiki: {
         getTiddler: (title: string) => (notes[title] ? { fields: notes[title] } : undefined),
-        addTiddler: (fields: Record<string, unknown>) => {
-          notes[fields.title as string] = fields;
-        },
         getTiddlerList: () => story,
         filterTiddlers: (filter: string) => (filter.startsWith("[all[tiddlers]!is") ? Object.keys(notes) : []),
       },
