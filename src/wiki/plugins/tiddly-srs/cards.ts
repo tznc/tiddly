@@ -271,9 +271,17 @@ export function parseCards(
 
     const numbers = clozeNumbers(shown);
     if (numbers.length) {
+      const styled = !["text/plain", "text/x-org"].includes(String(fields.type));
       for (const n of numbers) {
         cards.push({
-          ...card(title, "cloze", maskCloze(content.trim(), n), revealCloze(content.trim(), n), i, id && `${id}-c${n}`),
+          ...card(
+            title,
+            "cloze",
+            maskCloze(content.trim(), n, styled),
+            revealCloze(content.trim(), n, styled),
+            i,
+            id && `${id}-c${n}`,
+          ),
           ...(id ? {} : { id: provisionalId(title, `${stripCloze(content)}\u0000c${n}`) }),
           clozeNumber: n,
         });
