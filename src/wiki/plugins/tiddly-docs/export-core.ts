@@ -33,3 +33,32 @@ export const toggleTarget = (selected: string[], id: string, available: string[]
   const next = selected.includes(id) ? selected.filter((t) => t !== id) : [...selected, id];
   return available.filter((t) => next.includes(t));
 };
+
+/**
+ * A file name that no other note of this export has. It compares names as the app writes them
+ * (`safe_file_stem` in docs.rs), and without case, as macOS and Windows do.
+ */
+export const freeStem = (taken: Set<string>, name: string): string => {
+  const safe = name
+    .replace(/[/\\:*?"<>|\p{Cc}]/gu, "_")
+    .trim()
+    .replace(/^\.+/, "")
+    .trim();
+  const stem = safe || "document";
+  let free = stem;
+  for (let n = 2; taken.has(free.toLowerCase()); n += 1) free = `${stem} ${n}`;
+  taken.add(free.toLowerCase());
+  return free;
+};
+
+/** It counts files, not errors: a note that failed as a whole has one error for all its files. */
+export const runSummary = (results: { error: string | null }[], files: number): string => {
+  const saved = results.filter((r) => !r.error).length;
+  const text = `${saved} ${saved === 1 ? "file" : "files"} saved`;
+  return saved < files ? `${text}, ${files - saved} not saved` : text;
+};
+
+export const failuresFirst = <T extends { error: string | null }>(results: T[]): T[] => [
+  ...results.filter((r) => r.error),
+  ...results.filter((r) => !r.error),
+];

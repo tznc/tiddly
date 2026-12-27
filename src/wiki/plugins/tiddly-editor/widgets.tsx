@@ -5,10 +5,13 @@ import type { JSONContent, Editor as TiptapEditor, TiptapEditorHTMLElement } fro
 import { Selection } from "@tiptap/pm/state";
 
 import Editor, { readRichNote, TEXT_STYLES } from "./Editor";
+import { TaskLine } from "./task-line";
 import { TitleEditor } from "./title-editor";
 import { PreviewHost } from "./wikitext/WikitextPreview";
 import type { TwRequire } from "../lib/tw-widget";
 import { NAME_NOTE_TITLE } from "../shared-utils";
+import { orgEnabled } from "../tiddly-org/enabled";
+import { readUnwrittenNote, type UnwrittenNoteTw } from "../unwritten-note";
 
 declare const require: TwRequire;
 
@@ -158,6 +161,8 @@ class TiddlyEditorWidget extends BaseWidget {
   title = "";
   // The text the editor holds: set at render and on each of its own saves.
   editorText = "";
+  // The type the editor was built for: Markdown and wikitext notes need different editors.
+  type: unknown;
   /** True while the user types in the note's plain source. */
   sourceOpen = false;
 
@@ -178,7 +183,8 @@ class TiddlyEditorWidget extends BaseWidget {
     const readonly = this.getAttribute("readonly") === "yes";
     const tiddler = title ? $tw.wiki.getTiddler(title) : undefined;
     this.title = title;
-    this.editorText = String(tiddler?.fields.text ?? "");
+    this.editorText = this.noteText();
+    this.type = tiddler?.fields.type;
 
     const note = this.sourceOpen ? undefined : readRichNote(title, tiddler?.fields);
     if (!note) {
@@ -188,12 +194,20 @@ class TiddlyEditorWidget extends BaseWidget {
       this.setVariable("tiddly-source-mode", this.sourceOpen ? "edit" : readonly ? "readonly" : "view");
       this.makeChildWidgets([SOURCE_NOTE]);
       this.renderChildren(container, null);
+      if (this.sourceOpen) container.addEventListener("keydown", this.onSourceKey);
       return;
     }
 
     this.root = createRoot(container);
     const editor = (
-      <Editor tiddlerTitle={title} tiddler={tiddler} note={note} readonly={readonly} onSave={this.onSave} />
+      <Editor
+        tiddlerTitle={title}
+        tiddler={tiddler}
+        note={note}
+        readonly={readonly}
+        onSave={this.onSave}
+        onOpenNote={this.openNote}
+      />
     );
     if (renaming?.to !== title) {
       this.root.render(<PreviewHost.Provider value={this}>{editor}</PreviewHost.Provider>);
@@ -216,8 +230,19 @@ class TiddlyEditorWidget extends BaseWidget {
     });
   }
 
+  /** A blank note's text is the template it was prepared with, so creating it is no outside change. */
+  noteText(): string {
+    const fields =
+      $tw.wiki.getTiddler(this.title)?.fields ?? readUnwrittenNote($tw.wiki as UnwrittenNoteTw["wiki"], this.title);
+    return String(fields?.text ?? "");
+  }
+
   onSave = (text: string) => {
     this.editorText = text;
+  };
+
+  openNote = (title: string) => {
+    this.dispatchEvent({ type: "tm-navigate", navigateTo: title, navigateFromTitle: this.title });
   };
 
   onSourceButton = ({ param }: { param?: string }): boolean => {
@@ -230,6 +255,15 @@ class TiddlyEditorWidget extends BaseWidget {
     return false;
   };
 
+  onSourceKey = (event: KeyboardEvent) => {
+    // An input method takes Escape to drop what it is composing.
+    // WebKit reports the Escape that ends a composition with keyCode 229.
+    if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.onSourceButton({ param: "close" });
+  };
+
   sourceField = () => (this.sourceOpen ? this.findFirstDomNode()?.querySelector("textarea") : undefined);
 
   refresh(changedTiddlers: Record<string, boolean>) {
@@ -237,13 +271,22 @@ class TiddlyEditorWidget extends BaseWidget {
     this.editorText = this.sourceField()?.value ?? this.editorText;
     // Re-render when the text changes from outside the editor: a sync from
     // disk, or the shadow tiddler that the file on disk replaces.
-    const changedOutside =
-      changedTiddlers[this.title] && String($tw.wiki.getTiddler(this.title)?.fields.text ?? "") !== this.editorText;
-    if (Object.keys(changedAttributes).length > 0 || changedOutside) {
+    const changedOutside = changedTiddlers[this.title] && this.noteText() !== this.editorText;
+    if (Object.keys(changedAttributes).length > 0 || (changedOutside && !this.showOutside())) {
       this.refreshSelf();
       return true;
     }
     return this.refreshChildren(changedTiddlers);
+  }
+
+  /** False when the note needs a new editor, or none. */
+  showOutside(): boolean {
+    const fields = $tw.wiki.getTiddler(this.title)?.fields;
+    const editor = this.root && textEditorIn(this.findFirstDomNode());
+    const note = editor && fields?.type === this.type ? readRichNote(this.title, fields) : undefined;
+    if (note) this.editorText = String(fields?.text ?? "");
+    if (editor) editor.emit("outsideChange", note);
+    return note !== undefined;
   }
 
   // The base destroy() calls this, then removes the container.
@@ -333,5 +376,40 @@ class TiddlyTitleEditorWidget extends BaseWidget {
 
 declare const exports: Record<string, unknown>;
 
+class TiddlyTaskLineWidget extends BaseWidget {
+  root: Root | undefined;
+  title = "";
+
+  render(parent: Element, nextSibling: Element | null): void {
+    this.computeAttributes();
+    const container = document.createElement("div");
+    parent.insertBefore(container, nextSibling);
+    this.domNodes.push(container);
+    this.title = String(this.getAttribute("tiddler") ?? "");
+    this.root = createRoot(container);
+    this.draw();
+  }
+
+  draw(): void {
+    const fields = orgEnabled($tw.wiki) ? $tw.wiki.getTiddler(this.title)?.fields : undefined;
+    this.root?.render(<TaskLine title={this.title} fields={fields ?? {}} />);
+  }
+
+  refresh(changedTiddlers: Record<string, boolean>) {
+    if (Object.keys(this.computeAttributes()).length > 0) {
+      this.refreshSelf();
+      return true;
+    }
+    if (changedTiddlers[this.title]) this.draw();
+    return false;
+  }
+
+  onDestroy(): void {
+    this.root?.unmount();
+    this.root = undefined;
+  }
+}
+
+exports["tiddly-task-line"] = TiddlyTaskLineWidget;
 exports["tiddly-editor"] = TiddlyEditorWidget;
 exports["tiddly-title-editor"] = TiddlyTitleEditorWidget;

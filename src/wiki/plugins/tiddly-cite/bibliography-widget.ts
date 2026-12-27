@@ -1,14 +1,15 @@
 /**
  * `<$tiddly-bibliography filter="..."/>` (and the `<<bibliography>>` procedure): the reference list
  * of the current tiddler, or of the tiddlers a filter selects, formatted by `cite_render`. Without
- * the Tauri bridge it shows the cached entries of the `@key` tiddlers, parsed as wikitext so
- * TiddlyWiki drops unsafe HTML.
+ * the Tauri bridge it shows the cached entries of the `@key` tiddlers. `entry="@key"` shows the
+ * cached entry of one reference tiddler (the Source panel).
  * Built to `$:/plugins/tiddly-cite/bibliography.js` (module-type: widget).
  */
 import type { TwRequire } from "../lib/tw-widget";
 import { bibliographyGroups, cachedEntries } from "./bibliography";
 import { savedReferences } from "./references";
 import { citeBridge } from "./bridge";
+import { safeCiteHtml } from "./safe-html";
 import { STYLE_CONFIG } from "./config";
 
 declare const $tw: { browser: boolean };
@@ -19,14 +20,11 @@ interface TwWiki {
   filterTiddlers(filter: string, widget?: unknown): string[];
   getTiddlerText(title: string, fallback?: string): string | null;
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
-  parseText(type: string, text: string): { tree: unknown[] };
 }
 
 const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 
 class BibliographyWidget extends BaseWidget {
-  declare makeChildWidgets: (parseTreeNodes: unknown[]) => void;
-  declare renderChildren: (parent: Element, nextSibling: Element | null) => void;
   private titles: string[] = [];
 
   render(parent: Element, nextSibling: Element | null): void {
@@ -39,6 +37,24 @@ class BibliographyWidget extends BaseWidget {
     parent.insertBefore(container, nextSibling);
     this.domNodes.push(container);
 
+    const show = (entries: string[]) =>
+      container.replaceChildren(
+        ...entries.map((html) => {
+          const entry = document.createElement("div");
+          entry.className = "tiddly-bibliography-entry";
+          entry.append(...safeCiteHtml(html));
+          return entry;
+        }),
+      );
+    const cached = (title: string) => wiki.getTiddler(title)?.fields["cite-entry"] as string | undefined;
+
+    const reference = this.getAttribute("entry", "");
+    if (reference) {
+      this.titles = [reference];
+      const html = cached(reference);
+      if (html) show([html]);
+      return;
+    }
     const filter = this.getAttribute("filter", "");
     this.titles = filter ? wiki.filterTiddlers(filter, this) : [this.getVariable("currentTiddler")];
     const groups = bibliographyGroups(this.titles.map((title) => wiki.getTiddlerText(title, "") ?? ""));
@@ -46,10 +62,7 @@ class BibliographyWidget extends BaseWidget {
 
     const showCached = () => {
       const keys = groups.flat().map((item) => item.key);
-      const entries = cachedEntries(keys, (title, name) => wiki.getTiddler(title)?.fields[name] as string | undefined);
-      const text = entries.map((entry) => `<div class="tiddly-bibliography-entry">${entry}</div>`).join("\n");
-      this.makeChildWidgets(wiki.parseText("text/vnd.tiddlywiki", text).tree);
-      this.renderChildren(container, null);
+      show(cachedEntries(keys, (title, name) => wiki.getTiddler(title)?.fields[name] as string | undefined));
     };
     const api = citeBridge();
     if (!api?.cite_render) {
@@ -66,12 +79,7 @@ class BibliographyWidget extends BaseWidget {
           (title) => wiki.getTiddler(title)?.fields["cite-csl"] as string | undefined,
         ),
       )
-      .then(({ bibliography }) => {
-        // Weavon's HTML writer escapes library text, so its output is safe to insert.
-        container.innerHTML = bibliography
-          .map((entry) => `<div class="tiddly-bibliography-entry">${entry.html}</div>`)
-          .join("");
-      })
+      .then(({ bibliography }) => show(bibliography.map((entry) => entry.html)))
       .catch(showCached);
   }
 
@@ -79,6 +87,7 @@ class BibliographyWidget extends BaseWidget {
     const changedAttributes = this.computeAttributes();
     if (
       changedAttributes.filter ||
+      changedAttributes.entry ||
       changedTiddlers[STYLE_CONFIG] ||
       this.titles.some((title) => changedTiddlers[title])
     ) {

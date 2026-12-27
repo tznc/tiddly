@@ -45,7 +45,13 @@ describe.each([
     return event.defaultPrevented;
   };
 
-  beforeEach(() => vi.stubGlobal("$tw", { Wiki: { parsers: {} }, wiki: {} }));
+  beforeEach(() => {
+    const none = () => undefined;
+    vi.stubGlobal("$tw", {
+      Wiki: { parsers: {} },
+      wiki: { getTiddler: none, addEventListener: none, removeEventListener: none },
+    });
+  });
 
   afterEach(() => {
     cleanup();

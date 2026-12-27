@@ -24,6 +24,9 @@ declare const $tw: {
     ): void;
   };
   Tiddler: new (fields: Record<string, unknown>) => Tiddler;
+  hooks?: {
+    addHook(name: string, hook: (tiddler: Tiddler, other: Tiddler) => Tiddler): void;
+  };
   syncer?: {
     storeTiddler(fields: Record<string, unknown>): void;
     syncadaptor?: {
@@ -43,6 +46,7 @@ interface Wiki {
   getTiddler(title: string): Tiddler | undefined;
   /** False for a shadow tiddler that nothing overrides. */
   tiddlerExists(title: string): boolean;
+  each(callback: (tiddler: Tiddler, title: string) => void): void;
   /** Goes up each time the tiddler is changed or deleted in this window. */
   getChangeCount(title: string): number;
   getTiddlerList(title: string): string[];
@@ -69,6 +73,8 @@ interface TwPutTiddlerResult {
   savedPath: string;
   /** The note as saved, when its file differs from what was sent. */
   fields?: TwFields;
+  /** The copy that kept what was sent, when the note's file had changed on disk. */
+  conflict?: { file: string; text: string };
 }
 
 type TwFields = Record<string, string>;
@@ -324,6 +330,40 @@ type PendingSaveEntry = {
     return result;
   }
 
+  /** New title to old title, for renames not yet saved. */
+  const renames = new Map<string, string>();
+
+  function noteRename(from: unknown, to: unknown): void {
+    const old = String(from ?? "");
+    const title = String(to ?? "");
+    // A note renamed twice before a save still has its file under the first title.
+    if (old && title && old !== title) renames.set(title, renames.get(old) ?? old);
+  }
+
+  // Saving a draft, and `wiki.renameTiddler`.
+  $tw.hooks?.addHook("th-saving-tiddler", (tiddler: Tiddler, draft: Tiddler) => {
+    noteRename(draft.fields["draft.of"], tiddler.fields.title);
+    return tiddler;
+  });
+  $tw.hooks?.addHook("th-renaming-tiddler", (tiddler: Tiddler, old: Tiddler) => {
+    noteRename(old.fields.title, tiddler.fields.title);
+    return tiddler;
+  });
+
+  /**
+   * `org-path` puts a restored note's file back. A copy of a note that is still here has it
+   * too, and must get a file of its own.
+   */
+  function dropCopiedOrgPath(title: string, fields: TwFields, wiki: Wiki): void {
+    const path = fields["org-path"];
+    if (!path) return;
+    wiki.each((other, otherTitle) => {
+      if (otherTitle !== title && !other.fields["draft.of"] && other.fields["org-path"] === path) {
+        delete fields["org-path"];
+      }
+    });
+  }
+
   function isDraftTiddler(fields: Record<string, unknown>): boolean {
     return Boolean(fields["draft.of"]);
   }
@@ -354,8 +394,11 @@ type PendingSaveEntry = {
     if (!current) return;
     const now = normalizeFields(current.fields);
     const fields = { ...current.fields };
+    // A text changed since it was sent lacks the lines the save patched in. Its old revision tells the store so.
+    const behind = now.text !== entry.fields.text && saved.text !== entry.fields.text;
     for (const name of new Set([...Object.keys(entry.fields), ...Object.keys(saved)])) {
       if (name === "title" || name === "bag" || now[name] !== entry.fields[name]) continue;
+      if (name === "revision" && behind) continue;
       if (saved[name] === undefined) delete fields[name];
       else fields[name] = saved[name];
     }
@@ -425,6 +468,11 @@ type PendingSaveEntry = {
             }
             // After the callbacks, which record the change count of what was sent.
             if (result.fields) takeSaved(instance, title, entry, result.fields);
+            // ORG_CONFLICT_EVENT; the shell draws the notice.
+            if (result.conflict) {
+              const detail = { title, ...result.conflict };
+              window.dispatchEvent(new CustomEvent("tiddly:org-conflict", { detail }));
+            }
           })
           .catch((error) => {
             failed[title] = {
@@ -703,12 +751,21 @@ type PendingSaveEntry = {
       callback(null, { bag: String(options?.tiddlerInfo?.adaptorInfo?.bag ?? DEFAULT_BAG) }, null);
       return;
     }
+    dropCopiedOrgPath(title, fields, this.wiki);
+    // Only this window may name a rename, so a note's own field of that name is dropped.
+    delete fields["org-renamed-from"];
+    const renamedFrom = renames.get(title);
+    if (renamedFrom) fields["org-renamed-from"] = renamedFrom;
+    const done: SaveTiddlerCallback = (error, ...saved) => {
+      if (!error) renames.delete(title);
+      callback(error, ...saved);
+    };
     const bag = String(fields.bag ?? options?.tiddlerInfo?.adaptorInfo?.bag ?? DEFAULT_BAG);
     const outgoing = applySaveTransforms(title, fields, this.wiki);
     // Taken now: an edit made while the copy is saved is not part of `outgoing`.
     const changeCount = this.wiki.getChangeCount(title);
     const queue = () => {
-      queuePendingSave(this, title, outgoing, bag, changeCount, callback);
+      queuePendingSave(this, title, outgoing, bag, changeCount, done);
       scheduleDebouncedFlush(this);
       this.logger.log("saveTiddler: queued", title, {
         pending: Object.keys(this.pendingSaveQueue).length,
@@ -720,7 +777,7 @@ type PendingSaveEntry = {
       queue();
       return;
     }
-    keepSavedCopy(this, title, outgoing.text).then(queue, (error) => callback(toError(error)));
+    keepSavedCopy(this, title, outgoing.text).then(queue, (error) => done(toError(error)));
   };
 
   LocalTauriAdaptor.prototype.loadTiddler = function (
