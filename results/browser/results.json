@@ -1191,7 +1191,7 @@
    "branch": "claude/browser-note-links",
    "pr": 1026,
    "url": "https://github.com/tznc/tiddly/pull/1026",
-   "gallery": "results/browser/html (artifact to follow)",
+   "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
    "status": "draft",
    "titles": [
     "Web links in notes do nothing: every reference on tiddly.app, and the source link of a picture clip or shared page in the app"
@@ -1201,7 +1201,7 @@
    "branch": "claude/browser-ref-click",
    "pr": 1027,
    "url": "https://github.com/tznc/tiddly/pull/1027",
-   "gallery": "results/browser/html (artifact to follow)",
+   "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
    "status": "draft",
    "titles": [
     "Selecting a reference in a Markdown note (any note open in the rich editor) does nothing"
@@ -1211,7 +1211,7 @@
    "branch": "claude/browser-layout",
    "pr": 1084,
    "url": "https://github.com/tznc/tiddly/pull/1084",
-   "gallery": "results/browser/html (artifact to follow)",
+   "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
    "status": "draft",
    "titles": [
     "On a phone held sideways the web page is a blank box"
@@ -1221,7 +1221,7 @@
    "branch": "claude/browser-org-images",
    "pr": 1085,
    "url": "https://github.com/tznc/tiddly/pull/1085",
-   "gallery": "results/browser/html (artifact to follow)",
+   "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
    "status": "draft",
    "titles": [
     "In an Org note, 'Add image' and 'Clip' show raw code instead of the picture"
@@ -1231,7 +1231,7 @@
    "branch": "claude/browser-org-clips",
    "pr": 1127,
    "url": "https://github.com/tznc/tiddly/pull/1127",
-   "gallery": "results/browser/html (artifact to follow)",
+   "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
    "status": "draft",
    "titles": [
     "In an Org note, 'Add image' and 'Clip' show raw code instead of the picture"
@@ -1241,7 +1241,7 @@
    "branch": "claude/browser-note-writes",
    "pr": 1088,
    "url": "https://github.com/tznc/tiddly/pull/1088",
-   "gallery": "results/browser/html (artifact to follow)",
+   "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
    "status": "draft",
    "titles": [
     "Quoting a page can destroy a drawing: the drawing is the preselected target and the quote is appended to its JSON",
@@ -1252,7 +1252,7 @@
    "branch": "claude/browser-pane-state",
    "pr": 1089,
    "url": "https://github.com/tznc/tiddly/pull/1089",
-   "gallery": "results/browser/html (artifact to follow)",
+   "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
    "status": "draft",
    "titles": [
     "On a phone, choosing a page or note in the menu while the browser shows the page changes nothing on screen",
@@ -1265,7 +1265,7 @@
    "branch": "claude/browser-quote-markup",
    "pr": 1090,
    "url": "https://github.com/tznc/tiddly/pull/1090",
-   "gallery": "results/browser/html (artifact to follow)",
+   "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
    "status": "draft",
    "titles": [
     "A share link can put wikitext (buttons, transclusions, remote images) into the saved note",
@@ -1278,7 +1278,7 @@
    "branch": "claude/browser-places",
    "pr": 1091,
    "url": "https://github.com/tznc/tiddly/pull/1091",
-   "gallery": "results/browser/html (artifact to follow)",
+   "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
    "status": "draft",
    "titles": [
     "On addresses with brackets, such as Mercury_(planet), quotes are not highlighted and the citing note is forgotten",
@@ -1290,7 +1290,7 @@
    "branch": "claude/browser-titles",
    "pr": 1092,
    "url": "https://github.com/tznc/tiddly/pull/1092",
-   "gallery": "results/browser/html (artifact to follow)",
+   "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
    "status": "draft",
    "titles": [
     "Length cuts split emoji and rare CJK: Quote or Link throws 'URI malformed', or the new note's title is broken",
@@ -1301,7 +1301,7 @@
    "branch": "claude/browser-address",
    "pr": 1093,
    "url": "https://github.com/tznc/tiddly/pull/1093",
-   "gallery": "results/browser/html (artifact to follow)",
+   "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
    "status": "draft",
    "titles": [
     "An address with a user part looks like another site, and passwords in it are written into notes",
@@ -1312,7 +1312,7 @@
    "branch": "claude/browser-clips",
    "pr": 1094,
    "url": "https://github.com/tznc/tiddly/pull/1094",
-   "gallery": "results/browser/html (artifact to follow)",
+   "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
    "status": "draft",
    "titles": [
     "A clip of a picture or chart has no place in its link and the note does not count as citing the page",
@@ -1323,7 +1323,7 @@
    "branch": "claude/browser-code-quotes",
    "pr": 1095,
    "url": "https://github.com/tznc/tiddly/pull/1095",
-   "gallery": "results/browser/html (artifact to follow)",
+   "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
    "status": "draft",
    "titles": [
     "Quoting code from a page loses the indentation and the code block"
@@ -1333,7 +1333,7 @@
    "branch": "claude/browser-pdf-beside",
    "pr": 1105,
    "url": "https://github.com/tznc/tiddly/pull/1105",
-   "gallery": "results/browser/html (artifact to follow)",
+   "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
    "status": "draft",
    "titles": [
     "With a PDF open beside and the web browser open, the notes column is 84 px wide"
