@@ -144,6 +144,16 @@ describe("runBlock", () => {
     });
     expect(texts.Note).toBe("```sh\necho changed\n```");
   });
+
+  it("keeps the old results when the run was stopped", async () => {
+    const note = "```sh\necho\n```\n\n```results\nold\n```";
+    const { deps, texts } = makeDeps(note, {
+      run: async () => response("half", { exitCode: null, stopped: true }),
+    });
+    expect(await runBlock("Note", 0, deps)).toEqual({ status: "stopped" });
+    expect(deps.setText).not.toHaveBeenCalled();
+    expect(texts.Note).toBe(note);
+  });
 });
 
 describe("formatOutput", () => {

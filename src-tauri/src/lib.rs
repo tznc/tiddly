@@ -1832,6 +1832,13 @@ async fn babel_run(
     Ok(response)
 }
 
+/// Stops the code block run with this id, and the programs it started.
+#[tauri::command]
+fn babel_stop(run_id: String) -> AppResult<()> {
+    babel::stop(&run_id);
+    Ok(())
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct BabelSettings {
@@ -3160,6 +3167,7 @@ pub fn run() {
         export_plugin,
         registry_search,
         babel_run,
+        babel_stop,
         babel_settings_get,
         babel_settings_set,
         babel_trust_check,
