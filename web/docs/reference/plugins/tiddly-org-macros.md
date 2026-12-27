@@ -43,6 +43,8 @@ Check the result in a note with a creator but no author. It should display the c
 
 Put `greet: Hello $1` on its own line in the current note’s `macros` field. `{{{greet(Lee\, Sam)}}}` expands to `Hello Lee, Sam`. Missing arguments become empty text. Local definitions take precedence over tagged global definitions named by `macro-name` or the `$:/org-macros/` suffix.
 
+An `.org` note can also define macros with its own `#+MACRO: name body` lines, and `#+AUTHOR:` sets `{{{author}}}`. These win over the other definitions, and their text is read as Org markup. The note editor shows macro calls as typed.
+
 Widget module in this build — `$:/plugins/tiddly-org/macro-widget.js`.
 
 [Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-org/macros-core.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-org/macros-core.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
