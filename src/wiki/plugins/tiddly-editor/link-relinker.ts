@@ -1,4 +1,5 @@
 import { MARKDOWN_SYNTAX, WIKITEXT_SYNTAX } from "../tiddly-board/board-core";
+import { EXCALIDRAW_TYPE, linkToTitle, titleToLink } from "../tiddly-excalidraw/excalidraw-core";
 
 type Fields = Record<string, unknown>;
 interface Node {
@@ -64,6 +65,30 @@ const relinkMarkdown = (text: string, from: string, to: string): string =>
     return MARKDOWN_SYNTAX.writeLink(to, link.label);
   });
 
+const UNSAFE_IN_LINK = /[":\p{Cc}\u2000-\u200D\uFEFF]|&(#|colon;|newline;|tab;)/iu;
+
+/** Points a drawing's element links at a note's new title. Returns other text, and text that is no scene, unchanged. */
+const relinkDrawing = (text: string, from: string, to: string): string => {
+  let scene: { elements?: ({ link?: unknown } | null)[] } | null;
+  try {
+    scene = JSON.parse(text.replace(/^\uFEFF/, ""));
+  } catch {
+    return text;
+  }
+  if (!Array.isArray(scene?.elements)) return text;
+  const links = scene.elements.filter(
+    (element): element is { link: string } => typeof element?.link === "string" && linkToTitle(element.link) === from,
+  );
+  if (!links.length) return text;
+  // The title as a user types it, or encoded where that would read back as another title,
+  // or where Excalidraw's URL sanitizer would change the link (`#Data: x` becomes `about:blank`).
+  const plain = linkToTitle(`#${to}`) === to && !UNSAFE_IN_LINK.test(to);
+  const link = plain ? `#${to}` : titleToLink(to);
+  for (const element of links) element.link = link;
+  const indent = /^\s*\{\r?\n([ \t]+)/.exec(text)?.[1];
+  return JSON.stringify(scene, null, indent) + (text.endsWith("\n") ? "\n" : "");
+};
+
 /** Points a text's links at a note's new title. Returns the text unchanged if any link would come out wrong. */
 export const relinkText = (
   wiki: RelinkWiki,
@@ -73,6 +98,7 @@ export const relinkText = (
 ): string => {
   const { text } = source;
   const type = source.type || WIKITEXT;
+  if (type === EXCALIDRAW_TYPE) return relinkDrawing(text, from, to);
   if (type !== WIKITEXT && !MARKDOWN.includes(type)) return text;
   const links = linksIn(wiki, type, text);
   const next = type === WIKITEXT ? relinkWikitext(text, links, from, to) : relinkMarkdown(text, from, to);
@@ -81,7 +107,7 @@ export const relinkText = (
   return found.length === expected.length && found.every((title, index) => title === expected[index]) ? next : text;
 };
 
-/** TiddlyWiki `relinker` module: links in other notes follow a renamed note. */
+/** TiddlyWiki `relinker` module: links in other notes and drawings follow a renamed note. */
 export const relink = (wiki: RelinkWiki, from: string, to: string): void => {
   for (const title of wiki.getTiddlerBacklinks(from)) {
     const fields = wiki.tiddlerExists(title) ? wiki.getTiddler(title)?.fields : undefined;

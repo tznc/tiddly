@@ -300,6 +300,10 @@ describe("bundler: tiddly-editor plugin pack", () => {
     expect(tiddlers["$:/plugins/tiddly-editor/tree-relinker.js"]["module-type"]).toBe("relinker");
   });
 
+  it("ships the startup module that shows ![[Title]] in the read view", () => {
+    expect(tiddlers["$:/plugins/tiddly-editor/markdown-read-embed.js"]["module-type"]).toBe("startup");
+  });
+
   it("ships the Markdown storage save transform", () => {
     const transform = tiddlers["$:/plugins/tiddly-editor/markdown-storage.js"];
     expect(transform["module-type"]).toBe("tiddly-save-transform");
