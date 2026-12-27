@@ -17,15 +17,17 @@ Create review cards from inline pairs, definition lists, cloze deletions or whol
 | Input | Result |
 | --- | --- |
 | `Question :: Answer` | Inline pair. Include whitespace on both sides of `::`. |
-| A `; question` line followed by `: answer` lines | Definition card |
+| A `; question` line followed by `: answer` lines. Blank lines between them are fine. After a blank line, a `: answer` line with a reviewed `::` or cloze card stays its own card. | Definition card |
 | `{{c1::hidden}}` | One card per distinct cloze number on a line |
 | `flashcard` field set to `yes` | Title as question and body as answer |
 
 Cards come only from wikitext, Markdown, Org and plain text notes. Other note types, such as drawings, JSON and code, have no cards.
 
+Code blocks, HTML comments, `<pre>`, `$$$` blocks and headings make no cards. A `::` in inline code or link text does not split a line, but a cloze there makes a card. A line that already has an `<!--srs:id-->` marker outside a ```` ``` ```` or `~~~` block keeps its cards.
+
 ## Identity and review
 
-`<$tiddly-srs-review/>` opens the review interface. `<$tiddly-srs-home/>` supplies the Home tile. Decks use `$:/tags/tiddly-srs/Deck`.
+`<$tiddly-srs-review/>` opens the review interface. `<$tiddly-srs-home/>` supplies the Home tile. Decks use `$:/tags/tiddly-srs/Deck`. A card can use its note's title and fields, such as `<<currentTiddler>>` and `{{!!capital}}`. A web link on a card opens in your browser, not in place of the app.
 
 The first review replaces provisional identity with a durable ID. Keep the `<!--srs:id-->` marker on the card's line, or the whole-note `srs-id` field, when editing; you can type after the marker. If a new card's question changes or goes away while it waits in the queue, its grade is not saved and the queue reloads. Copying the marker into a new card can conflate schedules.
 
