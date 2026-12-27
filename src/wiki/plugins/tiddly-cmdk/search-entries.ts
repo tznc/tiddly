@@ -42,3 +42,7 @@ export const buildSearchEntries = (wiki: SearchWiki): SearchEntry[] =>
     const tags = ((fields.tags as string[] | undefined) ?? []).filter((tag) => !tag.startsWith("$:/"));
     return { title, tags, text: searchableText(fields) };
   });
+
+/** The titles of the five last changed notes, newest first. TiddlyWiki compares the dates, not their text. */
+export const recentTitles = (wiki: Pick<SearchWiki, "filterTiddlers">): string[] =>
+  wiki.filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]has[modified]!sort[modified]limit[5]]");
