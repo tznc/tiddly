@@ -1,11 +1,12 @@
 title: $:/plugins/tiddly-org/ui/ButtonTodo
 tags: $:/tags/ViewToolbar
-toolbar-when: [has[todo]!is[system]]
+toolbar-when: [has[todo]!is[system]] [type[text/x-org]]
 caption: Task state
 description: Cycle this note's task state (none → TODO → NEXT → WAIT → DONE → CANCELLED)
 
 \whitespace trim
-<%if [<currentTiddler>!is[system]] %>
+<!-- An .org note keeps tasks in its headings. The second toolbar-when run keeps this button out of its More menu. -->
+<%if [<currentTiddler>!is[system]!type[text/x-org]] %>
 <%if [<currentTiddler>has[todo]] %>
 <$button tooltip="Cycle task state" aria-label="Cycle task state" class="tc-btn-invisible tiddly-org-chip">
 <$action-settodo $tiddler=<<currentTiddler>>/>

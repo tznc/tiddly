@@ -19,6 +19,25 @@ describe("Task line under a note's title", () => {
     wiki = undefined;
   });
 
+  it("does not show with Org-mode off", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeWin } = await wiki.open();
+    const tw = (iframeWin as unknown as { $tw: Tw }).$tw;
+    tw.wiki.addTiddler({ title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-org", text: "yes" });
+    tw.wiki.addTiddler({ title: "Ship it", text: "Send it", todo: "TODO", deadline: "2026-12-26" });
+    tw.wiki.addTiddler({ title: "$:/StoryList", list: "[[Ship it]]" });
+    const note = await waitFor(
+      () => {
+        const element = iframeBody.querySelector<HTMLElement>('[data-tiddler-title="Ship it"]');
+        expect(element?.textContent).toContain("Send it");
+        return element!;
+      },
+      { timeout: 15000 },
+    );
+    expect(within(note).queryByRole("group", { name: "Task" })).toBeNull();
+  });
+
   it("shows the task fields, cycles state and priority, and edits a date", async () => {
     render(<App />);
     wiki = new TestWiki();
