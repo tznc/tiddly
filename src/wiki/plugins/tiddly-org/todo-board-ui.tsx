@@ -8,6 +8,8 @@ import { cn } from "../lib/utils";
 import { AgendaPage, useWikiVersion } from "./agenda-ui";
 import { effectiveTodo, type Fields } from "./org-core";
 import { useOrgHeadings } from "./org-headings";
+import { useOrgViewMode } from "./org-views";
+import { showTaskNotice } from "./task-notice";
 import { buildTodoBoard, cardName, TODO_ITEMS_FILTER } from "./todo-board";
 import { nextTodoPatch, readTodoSequence, TODO_KEYWORDS_CONFIG, toFloating } from "./todo-actions";
 
@@ -49,6 +51,7 @@ export function TodoBoard({ navigate }: { navigate: (title: string) => void }): 
     if (![...seq.active, ...seq.done].includes(keyword) && !items.some((i) => effectiveTodo(i.fields) === keyword))
       return setRefused(`The wiki has no ${keyword} state.`);
     $tw.wiki.addTiddler(new $tw.Tiddler(tiddler, nextTodoPatch(tiddler.fields, seq, toFloating(new Date()), keyword)));
+    showTaskNotice(title, tiddler.fields);
     $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
   };
   return (
@@ -77,18 +80,18 @@ export function TodoBoard({ navigate }: { navigate: (title: string) => void }): 
                 data-todo-card={card.title}
                 {...dragCardProps(CARD_MIME, key)}
               >
-                <CardContent className="flex items-center gap-1.5 p-2.5">
+                <CardContent className="flex flex-wrap items-start gap-1.5 p-2.5">
                   {card.priority && <Badge>#{card.priority}</Badge>}
                   <button
                     type="button"
-                    className="group min-w-0 flex-1 text-left"
+                    className="group min-w-0 flex-1 basis-20 text-left break-words"
                     onClick={() => navigate(card.title)}
                     title={heading ? `${card.title}: ${heading.path.join(" / ")}` : card.title}
                   >
-                    <span className={cn("block truncate font-medium group-hover:underline", done && "line-through")}>
+                    <span className={cn("block font-medium group-hover:underline", done && "line-through")}>
                       {cardName(card)}
                     </span>
-                    {heading && <span className="block truncate text-muted-foreground">{card.title}</span>}
+                    {heading && <span className="block text-muted-foreground">{card.title}</span>}
                   </button>
                 </CardContent>
               </Card>
@@ -102,9 +105,9 @@ export function TodoBoard({ navigate }: { navigate: (title: string) => void }): 
 
 /** The Calendar page's Agenda tab: the dated agenda or the TODO board. */
 export function AgendaTab({ navigate }: { navigate: (title: string) => void }): ReactElement {
-  const [mode, setMode] = useState<"agenda" | "board">("agenda");
+  const [mode, setMode, ref] = useOrgViewMode();
   return (
-    <div className="flex flex-col gap-3">
+    <div ref={ref} className="flex flex-col gap-3">
       <Tabs className="gap-1 self-start border-b border-border">
         <TabsTrigger active={mode === "agenda"} onClick={() => setMode("agenda")}>
           Agenda

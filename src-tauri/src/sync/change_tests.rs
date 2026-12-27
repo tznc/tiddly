@@ -109,6 +109,13 @@ fn diff_lists_changed_and_removed_fields_only() {
 }
 
 #[test]
+fn the_place_of_an_org_file_stays_on_this_device() {
+    let old = fields(&[("org-path", "Trip.org")]);
+    let new = fields(&[("org-path", "sub/Trip.org")]);
+    assert!(diff_fields(Some(&old), &new).is_empty());
+}
+
+#[test]
 fn per_device_and_draft_tiddlers_are_not_synced() {
     for title in [
         "$:/StoryList",
