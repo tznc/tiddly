@@ -68,6 +68,8 @@ export const previewMessage = (
   // The added checks can break code that is fine without them.
   const compiled = guarded.ok ? guarded : compileJsx(draft.source);
   if (!compiled.ok) return { compiled, message: null };
+  // Now, as TiddlyWiki writes a date, so that filters on recent or new notes find the samples.
+  const now = new Date().toISOString().replace(/\D/g, "");
   return {
     compiled,
     message: {
@@ -76,7 +78,7 @@ export const previewMessage = (
       firstLine: CODE_LINE,
       widget: widgetName(draft.slug),
       attributes: draft.attributes ?? "",
-      notes: draft.notes.filter(({ title }) => title.trim()).map((note) => ({ ...note })),
+      notes: draft.notes.filter(({ title }) => title.trim()).map((note) => ({ created: now, modified: now, ...note })),
       ...options,
     },
   };

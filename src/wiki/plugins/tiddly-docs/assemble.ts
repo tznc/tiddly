@@ -1,5 +1,8 @@
 import type { DocRequest, DocSection } from "../../../lib/api";
 import { parseTwList } from "../shared-tags";
+import { EXCALIDRAW_TYPE } from "../tiddly-excalidraw/excalidraw-core";
+import { orgEnabled } from "../tiddly-org/enabled";
+import { orgTasksAsText, taskLine } from "./task-lines";
 import { TREE_ROOT_TAG } from "../tiddly-tree/tree-core";
 import { TREES_VARIABLE, treeCards } from "../tiddly-tree/cards";
 
@@ -7,6 +10,7 @@ import { TREES_VARIABLE, treeCards } from "../tiddly-tree/cards";
 export type DocWiki = {
   filterTiddlers(filter: string): string[];
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
+  getTiddlerText?(title: string): string | undefined;
   renderText(
     outputType: string,
     textType: string,
@@ -149,29 +153,35 @@ const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
       path.length ? `Transcluded tiddler not found: ${title} (in ${path.at(-1)})` : `Tiddler not found: ${title}`,
     );
   }
+  // A drawing's text is scene JSON: its widget writes the picture instead.
+  if (tiddler.fields.type === EXCALIDRAW_TYPE) return [renderWikitext(wiki, title, "<$excalidraw/>", path)];
   const body = String(tiddler.fields.text ?? "");
   const format = sectionFormat(tiddler.fields.type);
   const pragmas = format === "html" ? leadingPragmas(body) : "";
+  const task = orgEnabled(wiki) ? taskLine(tiddler.fields) : "";
   // A tree's writing is in its cards, which follow its own text unless that text places the board.
   const blocks = splitBlocks(body);
   const ownBoard = (block: Block): boolean => block.kind === "board" && block.title === title;
   const tree = isTree(tiddler.fields);
   if (tree && !blocks.some(ownBoard)) blocks.push({ kind: "board", title });
   const trees = tree ? inside : path;
-  return blocks.flatMap((block): DocSection[] => {
+  const sections = blocks.flatMap((block): DocSection[] => {
     if (block.kind === "board") return expandCards(wiki, block.title, ownBoard(block) ? path : inside);
     if (block.kind === "transclude") {
       if (block.template) return [renderWikitext(wiki, title, `{{${block.title}||${block.template}}}`, trees)];
       return expand(wiki, block.title, inside);
     }
     if (format !== "html") {
-      const source = format === "markdown" ? writeBoards(wiki, title, block.text, trees).trim() : block.text;
+      let source = block.text;
+      if (format === "markdown") source = writeBoards(wiki, title, source, trees).trim();
+      if (format === "org") source = orgTasksAsText(source);
       return [{ title: null, format, source }];
     }
     if (block.text === pragmas) return [];
     const text = pragmas && !block.text.startsWith(pragmas) ? `${pragmas}\n${block.text}` : block.text;
     return [renderWikitext(wiki, title, text, trees)];
   });
+  return task ? [{ title: null, format: "markdown", source: task }, ...sections] : sections;
 };
 
 /**
