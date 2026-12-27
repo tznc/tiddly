@@ -26,6 +26,7 @@
   "verdict": "pass",
   "stackedOn": null,
   "openProblems": [
+   "Merged.",
    "Does not search a trashed tree's cards.",
    "Field is 11.8px; iOS may zoom on focus (not tested)."
   ]
@@ -36,6 +37,7 @@
   "verdict": "pass",
   "stackedOn": null,
   "openProblems": [
+   "Merged.",
    "Open is slow to reach by Tab."
   ]
  },
@@ -43,8 +45,9 @@
   "pr": 882,
   "artifact": "https://claude.ai/artifact/4S9KAcnu43bd8cXZSqtajk",
   "verdict": "pass",
-  "stackedOn": 873,
+  "stackedOn": null,
   "openProblems": [
+   "Merged.",
    "A very long title makes a tall notice."
   ]
  },
@@ -54,6 +57,7 @@
   "verdict": "pass",
   "stackedOn": null,
   "openProblems": [
+   "Merged.",
    "Second tag can show as '...' at 390px.",
    "Reworked after review; the rework was not reviewed again."
   ]
@@ -64,8 +68,8 @@
   "verdict": "pass",
   "stackedOn": null,
   "openProblems": [
-   "Unsaved text is lost once the 8s notice goes.",
-   "Gallery waits for the daily artifact cap (resets 00:00 UTC)."
+   "Merged.",
+   "Unsaved text is lost once the 8s notice goes."
   ]
  },
  "trash-menu-item-apart": {
@@ -74,14 +78,10 @@
   "verdict": "pass",
   "stackedOn": null,
   "openProblems": [
+   "Merged.",
    "Owner chose option B (grouped menu); built in b5cecfba.",
-   "Other first-party buttons (Change note stage, AI actions, Task state) sit in the group before Move to trash.",
-   "A third-party button whose title holds ']]', or '[[' next to a title with a space, drops out of the menu (second review, minor)."
+   "Other first-party buttons (Change note stage, AI actions, Task state) sit in the group before Move to trash."
   ]
  },
- "_conflicts": [
-  "871 x 882/873 (index.ts, docs)",
-  "871 x 890 (base.css, docs)",
-  "890 x 882 (test, docs)"
- ]
+ "_conflicts": []
 }
