@@ -63,7 +63,6 @@ describe("the wiki frame stays on the wiki", () => {
   });
 
   it("lets tiddly.app's frames load the same links", () => {
-    // Read as text: web/ has its own dependencies, which these tests do not install.
     const policy = /"frame-src ([^"]+)"/.exec(read("web/src/lib/app-shell.ts"))?.[1]?.split(" ");
     expect(policy).toEqual(frameSources());
   });
