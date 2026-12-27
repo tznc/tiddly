@@ -171,15 +171,5 @@
    "page": "results/drawing/html/1197-tab-order.html"
   }
  ],
- "notStarted": [
-  "drawlinks",
-  "drawexporterror",
-  "drawnbsp",
-  "drawdocs",
-  "drawwikilink",
-  "drawbacklinks",
-  "drawrename",
-  "drawgrid",
-  "drawtheme"
- ]
+ "notStarted": []
 }
