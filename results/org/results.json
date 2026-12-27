@@ -1806,6 +1806,14 @@
         "I tick a task off in my outline, and it still shows as TODO and due in the Agenda"
       ],
       "state": "open"
+    },
+    {
+      "branch": "claude/org-conflict-notice",
+      "pullRequest": 1206,
+      "findings": [
+        "An outside change sends my typed text to a hidden conflict file without a word"
+      ],
+      "state": "open"
     }
   ],
   "pullRequests": [
@@ -1844,7 +1852,8 @@
     1202,
     1203,
     1204,
-    1205
+    1205,
+    1206
   ],
   "gallery": "https://claude.ai/artifact/BRNB1cM8NGksWoQxMZvbLb"
 }
