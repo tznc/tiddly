@@ -34,7 +34,10 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 const write = (title: string, text: string) => notes.set(title, { title, text });
 const marked = (title: string) => String(notes.get(title)?.text).replace(/srs:[0-9a-z]+/g, "srs:ID");
@@ -192,5 +195,17 @@ describe("wiki-cards: a line that ends up with several markers", () => {
     expect(saveReview(france, "good", NOW)).toBe(true);
     write("Trip", lines().join(" "));
     expect(scheduled().map((each) => each.cardId)).toEqual([france.cardId]);
+
+describe("wiki-cards: the daily limit on new cards", () => {
+  it.each([
+    ["America/Los_Angeles", "2026-12-01T15:00", "2026-12-01T17:00"],
+    ["Asia/Tokyo", "2026-12-01T08:00", "2026-12-01T10:00"],
+  ])("holds for the whole local day in %s", (zone, first, later) => {
+    vi.stubEnv("TZ", zone);
+    write("Words", Array.from({ length: 21 }, (_, i) => `word ${i} :: meaning`).join("\n"));
+    const newCards = (at: string) => loadDueCards(new Date(at)).filter((item) => item.state.phase === "new");
+    for (let next = newCards(first)[0]; next; next = newCards(first)[0]) saveReview(next, "easy", new Date(first));
+    expect(newCards(later)).toEqual([]);
+    expect(newCards("2026-12-02T00:30")).toHaveLength(1);
   });
 });

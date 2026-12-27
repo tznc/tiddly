@@ -2,4 +2,4 @@ title: $:/config/ViewTemplateTitleFilters/tiddly-caption
 tags: $:/tags/ViewTemplateTitleFilter
 list-before: $:/config/ViewTemplateTitleFilters/system
 
-[prefix[$:/plugins/tiddly-]has[caption]then[$:/plugins/tiddly-shell/ViewTemplate/title/caption]]
+[prefix[$:/plugins/tiddly-]has[caption]then[$:/plugins/tiddly-shell/ViewTemplate/title/caption]] [prefix[$:/plugins/user/]suffix[/page]has[caption]then[$:/plugins/tiddly-shell/ViewTemplate/title/caption]]
