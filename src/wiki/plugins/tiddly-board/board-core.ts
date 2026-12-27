@@ -297,10 +297,14 @@ const insertCard = (
     const isMoved = (line: number) => moved !== undefined && line >= moved.start && line < moved.end;
     at = column.end;
     while (at > column.start + 1 && (isBlank(lines[at - 1]) || isMoved(at - 1))) at--;
-    // A list line straight after a paragraph would be read as part of that paragraph.
-    if (at > column.start + 1) lead = [""];
     // Only the last column can end inside a code block that nothing closes.
     if (board.openFence && column.end === lines.length) lead = [board.openFence, ""];
+    else if (at > column.start + 1) {
+      // A list line straight after a paragraph would be read as part of that paragraph.
+      // A blank line that is already there does that: one more would stay when the card leaves.
+      if (at < lines.length && isBlank(lines[at])) at++;
+      else lead = [""];
+    }
   }
   // The card takes the indent of the list it goes into, or one of the two would end up inside the other.
   // Without cards there, a list of other items only takes a card that is not indented.

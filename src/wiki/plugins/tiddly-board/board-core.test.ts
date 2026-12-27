@@ -99,7 +99,7 @@ Limit: two at a time.
   it("starts a list of its own under a paragraph", () => {
     const source = wiki(WEEK);
     const text = moveCard(source, card(source, "Order wood"), column(source, "Doing"), 0);
-    expect(text).toContain("Limit: two at a time.\n\n* [[Order wood]]\n\n! Done");
+    expect(text).toContain("Limit: two at a time.\n\n* [[Order wood]]\n! Done");
   });
 
   it("counts positions without the moved card, and leaves the text alone when nothing moves", () => {
@@ -155,6 +155,61 @@ describe("card lines", () => {
         expect(shape({ text, type }), text).toEqual([["A", [title]]]);
         tw.wiki.addTiddler({ title: "Board", type, text });
         expect(tw.wiki.getTiddlerLinks("Board"), text).toEqual([title]);
+      }
+    }
+  });
+});
+
+describe("a card moved in and out of a column with text", () => {
+  const round = (source: BoardSource, to: string) => {
+    const inside = { ...source, text: moveCard(source, card(source, "x"), column(source, to), 0) };
+    return { ...inside, text: moveCard(inside, card(inside, "x"), column(inside, "A"), 0) };
+  };
+
+  it("leaves no blank lines behind", () => {
+    const start = "! A\n* [[x]]\n\n! B\nsome text\n\n! C\n";
+    let source = wiki(start);
+    for (let pass = 0; pass < 3; pass++) source = round(round(source, "B"), "C");
+    expect(source.text).toBe(start);
+  });
+
+  it.each([
+    ["several blank lines", "! A\n* [[x]]\n! B\nsome text\n\n\n\n! C\n"],
+    ["the end of the text", "! A\n* [[x]]\n! B\nsome text\n"],
+    ["the end of the text, after a blank line", "! A\n* [[x]]\n! B\nsome text\n\n"],
+    ["CRLF line endings", "! A\r\n* [[x]]\r\n! B\r\nsome text\r\n\r\n! C\r\n"],
+    ["CRLF line endings at the end", "! A\r\n* [[x]]\r\n! B\r\nsome text\r\n"],
+  ])("gives back the same text: %s", (_name, start) => {
+    expect(round(round(wiki(start), "B"), "B").text).toBe(start);
+  });
+
+  it.each([
+    ["no final newline", "! A\n* [[x]]\n! B\nsome text"],
+    ["an open code block", "! A\n* [[x]]\n! B\n```\nlog\n"],
+    ["an open code block without a final newline", "! A\n* [[x]]\n! B\n```\nlog"],
+  ])("grows the text only the first time: %s", (_name, start) => {
+    const once = round(wiki(start), "B");
+    expect(round(round(once, "B"), "B").text).toBe(once.text);
+    expect(once.text).not.toMatch(/\n\n\n/);
+  });
+
+  /** @vitest-environment node (boots real TiddlyWiki) */
+  it("is neither part of the text above nor swallows the heading below", async () => {
+    const tw = createRequire(import.meta.url)("tiddlywiki").TiddlyWiki();
+    tw.boot.argv = ["+plugins/tiddlywiki/markdown", "--version"];
+    await new Promise<void>((resolve) => tw.boot.boot(resolve));
+    for (const [type, mark, item] of [
+      ["", "!", "*"],
+      [MARKDOWN, "#", "-"],
+    ]) {
+      for (const tail of [`\n\n${mark} C\n`, `\n\n\n${mark} C\n`, "\n", "\n\n", ""]) {
+        const source = { type, text: `${mark} A\n${item} [[x]]\n${mark} B\nsome text${tail}` };
+        const text = moveCard(source, card(source, "x"), column(source, "B"), 0);
+        const html: string = tw.wiki.renderText("text/html", type || "text/vnd.tiddlywiki", text);
+        expect(html.replace(/\s+(class|href)="[^"]*"/g, ""), text).toMatch(
+          /some text\s*<\/p>\s*<ul>\s*<li>\s*<a>x<\/a>/,
+        );
+        expect(html.match(/<h1/g), text).toHaveLength(tail.includes("C") ? 3 : 2);
       }
     }
   });
