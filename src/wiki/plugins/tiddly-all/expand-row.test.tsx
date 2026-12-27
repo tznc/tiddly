@@ -51,16 +51,16 @@ describe("expanding a row in All", () => {
   });
 
   it("reads a note the wiki has not loaded from its file, again after it changes", async () => {
-    notes = { Apple: { fields: { _is_skinny: "" } } };
+    notes = { Pear: { fields: { _is_skinny: "" } } };
     const parse = vi.spyOn($tw.wiki, "parseText");
     const view = render(page(0));
-    await userEvent.click(screen.getByRole("button", { name: "Apple" }));
+    await userEvent.click(screen.getByRole("button", { name: "Pear" }));
     await vi.waitFor(() =>
       expect(parse).toHaveBeenLastCalledWith(expect.anything(), "from the file", expect.anything()),
     );
 
     getFile.mockResolvedValueOnce({ text: "file changed", type: "text/x-org" });
-    notes = { Apple: { fields: { _is_skinny: "", revision: "2" } } };
+    notes = { Pear: { fields: { _is_skinny: "", revision: "2" } } };
     view.rerender(page(1));
     await vi.waitFor(() =>
       expect(parse).toHaveBeenLastCalledWith(expect.anything(), "file changed", expect.anything()),
