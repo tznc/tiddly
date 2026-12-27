@@ -317,6 +317,39 @@ describe("plugin tool relay", () => {
     expect((await listPlugins()).disabled).toEqual(["$:/plugins/user/today"]);
   }, 30000);
 
+  it("turns a user plugin back on for the agent only after the user accepts", async () => {
+    const user = userEvent.setup();
+    const replies: unknown[] = [];
+    setCommandHandler("plugin_tool_reply", (args) => {
+      replies.push(args);
+    });
+    render(<App />);
+    wiki = new TestWiki();
+    await wiki.open();
+    const title = "$:/plugins/user/today";
+    await putPack(title);
+    await setPluginDisabled(title, true);
+    const ask = (id: number) =>
+      act(async () => {
+        emitEvent("plugin-tool-request", { id, name: "plugin_disable", arguments: { plugin: title, disabled: false } });
+      });
+    const question = () => screen.findByRole("alertdialog", { name: "Turn on plugin Today?" });
+
+    await ask(12);
+    await user.click(within(await question()).getByRole("button", { name: "Not now" }));
+    await waitFor(() => expect(replies).toEqual([{ id: 12, result: { disabled: true }, error: null }]));
+    expect((await listPlugins()).disabled).toEqual([title]);
+
+    await ask(13);
+    await question();
+    await ask(14);
+    expect((await listPlugins()).disabled).toEqual([title]);
+    await user.click(within(await question()).getByRole("button", { name: "Turn on and reload" }));
+    await waitFor(() => expect(replies).toContainEqual({ id: 13, result: { disabled: false }, error: null }));
+    expect(replies).toContainEqual({ id: 14, result: null, error: "The user has not answered the last question yet." });
+    expect((await listPlugins()).disabled).toEqual([]);
+  }, 30000);
+
   it("previews a draft in a sandboxed frame and returns its screenshot", async () => {
     const replies: unknown[] = [];
     setCommandHandler("plugin_tool_reply", (args) => {

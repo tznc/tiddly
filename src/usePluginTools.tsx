@@ -1,6 +1,16 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
 
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "./components/alert-dialog";
+import {
   pluginReview,
   pluginToolReply,
   registryInstall,
@@ -126,6 +136,9 @@ export const usePluginTools = ({
 }) => {
   const [review, setReview] = useState<{ id: number | null; title: string; decline?: () => void } | null>(null);
   const [publish, setPublish] = useState<{ id: number; title: string } | null>(null);
+  // The agent's open request to turn a plugin back on: its code runs again, so the user decides.
+  const [turnOn, setTurnOn] = useState<{ name: string; answer: (accepted: boolean) => void } | null>(null);
+  const asking = useRef(false);
   const approved = useRef(false);
   // The open review's call id; cleared on the first close so the agent gets one answer.
   const reviewId = useRef<number | null>(null);
@@ -165,6 +178,24 @@ export const usePluginTools = ({
           return;
         }
         const disabled = args.disabled !== false;
+        if (!disabled) {
+          if (asking.current) {
+            await reply(id, null, "The user has not answered the last question yet.");
+            return;
+          }
+          asking.current = true;
+          try {
+            const name = (await twGetTiddler(title))?.name || title.slice(USER_NAMESPACE.length);
+            const accepted = await new Promise<boolean>((answer) => setTurnOn({ name, answer }));
+            setTurnOn(null);
+            if (!accepted) {
+              await reply(id, { disabled: true });
+              return;
+            }
+          } finally {
+            asking.current = false;
+          }
+        }
         await setPluginDisabled(title, disabled);
         await reply(id, { disabled });
         changed.current();
@@ -233,6 +264,20 @@ export const usePluginTools = ({
 
   return (
     <>
+      <AlertDialog open={turnOn !== null} onOpenChange={(open) => !open && turnOn?.answer(false)}>
+        <AlertDialogContent className="wrap-anywhere">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Turn on plugin {turnOn?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              An agent asks to turn it on. The wiki reloads and the plugin's code runs again.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Not now</AlertDialogCancel>
+            <AlertDialogAction onClick={() => turnOn?.answer(true)}>Turn on and reload</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <PublishPluginDialog
         title={publish?.title ?? null}
         onDone={(published) => {

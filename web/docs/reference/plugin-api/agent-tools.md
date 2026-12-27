@@ -39,7 +39,7 @@ Only `plugin` is required. The default viewport is 1280 by 800 pixels. Check the
 | Tool | Inputs and effects |
 | --- | --- |
 | `plugin_request_enable` | `plugin` opens user review and returns `approved`. Approval reloads the wiki. |
-| `plugin_disable` | `plugin` and boolean `disabled`. True turns the pack off. A reload applies the change. |
+| `plugin_disable` | `plugin` and boolean `disabled`. True turns the pack off. False asks you before it turns the pack on. A reload applies the change. |
 | `plugin_history` | `plugin` lists saved versions, newest first. |
 | `plugin_revert` | `plugin` and numeric `versionId` from history. The restored code needs review. Changes to ordinary notes remain. |
 | `plugin_export` | `plugin` returns a filename and JSON for distribution. |
