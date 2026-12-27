@@ -1,5 +1,6 @@
 import type { DocRequest, DocSection } from "../../../lib/api";
 import { parseTwList } from "../shared-tags";
+import { EXCALIDRAW_TYPE } from "../tiddly-excalidraw/excalidraw-core";
 import { TREE_ROOT_TAG } from "../tiddly-tree/tree-core";
 import { TREES_VARIABLE, treeCards } from "../tiddly-tree/cards";
 
@@ -149,6 +150,8 @@ const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
       path.length ? `Transcluded tiddler not found: ${title} (in ${path.at(-1)})` : `Tiddler not found: ${title}`,
     );
   }
+  // A drawing's text is scene JSON: its widget writes the picture instead.
+  if (tiddler.fields.type === EXCALIDRAW_TYPE) return [renderWikitext(wiki, title, "<$excalidraw/>", path)];
   const body = String(tiddler.fields.text ?? "");
   const format = sectionFormat(tiddler.fields.type);
   const pragmas = format === "html" ? leadingPragmas(body) : "";
