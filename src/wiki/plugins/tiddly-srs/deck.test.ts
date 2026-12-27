@@ -69,7 +69,7 @@ describe("deck: cloze cards of one line", () => {
     toStateFields(id, "Geo", gradeCard(newCardState(at), "again", at, { fuzz: false }).state);
   const later = new Date(NOW.getTime() + 5 * 60_000);
   const ids = (states: Record<string, unknown>[], now = later, newLimit?: number) =>
-    buildQueue(notes, states, now, { newLimit }).map((item) => item.cardId);
+    buildReview(notes, states, now, { newLimit }).queue.map((item) => item.cardId);
 
   it("holds back the others for the day once one was reviewed", () => {
     expect(ids([grade("s1-c1")])).toEqual(["s1-c1", "r1-c1"]);
@@ -78,6 +78,10 @@ describe("deck: cloze cards of one line", () => {
 
   it("does not spend the new-card limit on a held back card", () => {
     expect(ids([grade("s1-c1")], later, 1)).toEqual(["s1-c1", "r1-c1"]);
+  });
+
+  it("does not count a held back card as over the new-card limit", () => {
+    expect(buildReview(notes, [grade("s1-c1")], later, { newLimit: 0 }).heldNew).toBe(1);
   });
 
   it("keeps cards that were both reviewed today", () => {

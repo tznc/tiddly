@@ -50,13 +50,14 @@ export function buildReview(
   const cloze = items.filter((item) => item.card.kind === "cloze");
   const started = new Set(cloze.filter(doneToday).map(lineOf));
   const held = new Set(cloze.filter((item) => !doneToday(item) && started.has(lineOf(item))));
-  const queue = dueQueue(items, now, options);
-  const soon = items
+  const open = items.filter((item) => !held.has(item));
+  const queue = dueQueue(open, now, options);
+  const soon = open
     .filter(({ state }) => !isDue(state, now) && state.due.getTime() - now.getTime() <= 3_600_000)
     .map(({ state }) => state.due)
     .sort((a, b) => a.getTime() - b.getTime());
   const isNew = (item: QueueItem) => item.state.phase === "new";
-  const heldNew = items.filter(isNew).length - queue.filter(isNew).length;
+  const heldNew = open.filter(isNew).length - queue.filter(isNew).length;
   return { queue, soon: soon.length, firstSoon: soon[0], lastSoon: soon.at(-1), heldNew };
 }
 

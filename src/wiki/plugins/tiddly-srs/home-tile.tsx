@@ -3,14 +3,7 @@ import { useCallback, useState, type ReactElement } from "react";
 import { ANKI_DECK_PREFIX, useAnkiDecks } from "./anki-review";
 import { pendingLines } from "./deck";
 import { useRecheck } from "./use-recheck";
-import {
-  listDecks,
-  loadDueCards,
-  loadReview,
-  NEW_CARDS_PER_DAY,
-  selectDeck,
-  selectedDeckTitle,
-} from "./wiki-cards";
+import { listDecks, loadDueCards, loadReview, NEW_CARDS_PER_DAY, selectDeck, selectedDeckTitle } from "./wiki-cards";
 
 /** Home grid tile: how many cards are due, per deck, and a button into the Review view when any are,
  * here or in Anki. */
