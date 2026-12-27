@@ -511,9 +511,9 @@ describe("bundler: tiddly-srs cloze wikirule", () => {
     });
 
     self.matchRegExp.lastIndex = 0;
-    self.match = self.matchRegExp.exec("{{c1::a &lt; b}}")!;
+    self.match = self.matchRegExp.exec("{{c1::a::b &lt; c}}")!;
     const [encoded] = (rule.parse as () => Array<Record<string, unknown>>).call(self);
-    expect(encoded).toMatchObject({ children: [{ type: "text", text: "a < b" }] });
+    expect(encoded).toMatchObject({ attributes: { title: { value: "b < c" } } });
   });
 });
 
