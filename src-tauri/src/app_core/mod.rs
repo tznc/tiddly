@@ -37,6 +37,8 @@ mod plugins;
 mod reload_tests;
 #[cfg(test)]
 mod revision_tests;
+#[cfg(test)]
+mod startup_tests;
 mod subwikis;
 mod sync;
 mod vfs;
@@ -136,6 +138,7 @@ pub struct SharedAppState {
     pub current_wiki: Option<WikiSummary>,
     pub recent_wikis: Vec<WikiSummary>,
     pub mobile_wikis: Vec<WikiSummary>,
+    pub startup_error: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -280,6 +283,8 @@ pub struct AppCore {
     window_main_root: BTreeMap<String, PathBuf>,
     /// Window/session -> active subwiki id (if any).
     window_active_subwiki: BTreeMap<String, String>,
+    /// Why the app started at onboarding, until a wiki opens.
+    startup_error: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -308,8 +313,20 @@ impl AppCore {
             window_wiki: BTreeMap::new(),
             window_main_root: BTreeMap::new(),
             window_active_subwiki: BTreeMap::new(),
+            startup_error: None,
         };
-        core.initialize()?;
+        if let Err(error) = core.initialize() {
+            // Mobile has no onboarding to say what happened.
+            if platform != PlatformMode::Desktop || !database_is_damaged(&core.db_path, &error) {
+                return Err(error);
+            }
+            let aside = set_database_aside(&core.db_path)?;
+            core.initialize()?;
+            core.startup_error = Some(format!(
+                "The app database was damaged and was moved to {}. Your wiki folders are not changed: open one again.",
+                aside.display()
+            ));
+        }
         Ok(core)
     }
 
@@ -356,6 +373,7 @@ impl AppCore {
             current_wiki,
             recent_wikis: self.recent_desktop_wikis()?,
             mobile_wikis: self.mobile_wiki_summaries()?,
+            startup_error: self.startup_error.clone(),
         })
     }
 
@@ -530,10 +548,15 @@ impl AppCore {
                 if let Some(record) = self.last_selected_record(PlatformMode::Desktop)? {
                     if record.root_path.exists() {
                         // A wiki that cannot be read in full stays closed; the app still starts.
+                        let root = record.root_path.display().to_string();
                         if let Err(error) =
                             self.open_record_for_window(record, DEFAULT_DESKTOP_WINDOW_LABEL)
                         {
-                            eprintln!("[tiddly] did not open the last wiki: {error}");
+                            if database_is_damaged(&self.db_path, &error) {
+                                return Err(error);
+                            }
+                            self.startup_error =
+                                Some(format!("Could not open the wiki at {root}: {error}"));
                         }
                     }
                 }
@@ -620,6 +643,7 @@ impl AppCore {
             );
         }
         self.window_wiki.insert(window, record.id);
+        self.startup_error = None;
         self.window_main_root.insert(
             self.wiki_window_key(webview_label).to_string(),
             record.root_path.clone(),
@@ -889,6 +913,52 @@ impl AppCore {
             .map(|records| records.into_iter().map(WikiRecord::into_summary).collect())
     }
 }
+/// Whether `error`, or reading the registry, says the file is no sound database. A fault
+/// elsewhere in it, or a locked or unwritable one, is not a reason to set it aside.
+fn database_is_damaged(path: &Path, error: &str) -> bool {
+    // What SQLite calls `NotADatabase` and `DatabaseCorrupt`; the errors arrive here as text.
+    let reported = [
+        "file is not a database",
+        "database disk image is malformed",
+        "malformed database schema",
+    ];
+    if reported.iter().any(|message| error.contains(message)) {
+        return true;
+    }
+    let registry = Connection::open(path).and_then(|connection| {
+        for table in ["wikis", "app_settings"] {
+            let mut statement = connection.prepare(&format!("SELECT * FROM {table}"))?;
+            let mut rows = statement.query([])?;
+            while rows.next()?.is_some() {}
+        }
+        Ok(())
+    });
+    matches!(
+        registry,
+        Err(rusqlite::Error::SqliteFailure(failure, _)) if matches!(
+            failure.code,
+            rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::DatabaseCorrupt
+        )
+    )
+}
+
+/// Renames the database and its journals, keeping them together. Returns the new path.
+fn set_database_aside(path: &Path) -> AppResult<PathBuf> {
+    let suffixed = |path: &Path, suffix: &str| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        PathBuf::from(name)
+    };
+    let aside = suffixed(path, &format!(".damaged-{}", tw_timestamp_now()));
+    for suffix in ["", "-journal", "-wal", "-shm"] {
+        let from = suffixed(path, suffix);
+        if from.exists() {
+            fs::rename(&from, suffixed(&aside, suffix)).map_err(|error| error.to_string())?;
+        }
+    }
+    Ok(aside)
+}
+
 impl WikiRecord {
     fn into_summary(self) -> WikiSummary {
         WikiSummary {
