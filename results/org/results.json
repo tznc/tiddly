@@ -1814,6 +1814,14 @@
         "An outside change sends my typed text to a hidden conflict file without a word"
       ],
       "state": "open"
+    },
+    {
+      "branch": "claude/org-file-paths",
+      "pullRequest": 1207,
+      "findings": [
+        "Rename, or trash and restore, moves an .org file and drops its denote name"
+      ],
+      "state": "open"
     }
   ],
   "pullRequests": [
@@ -1853,7 +1861,8 @@
     1203,
     1204,
     1205,
-    1206
+    1206,
+    1207
   ],
   "gallery": "https://claude.ai/artifact/BRNB1cM8NGksWoQxMZvbLb"
 }
