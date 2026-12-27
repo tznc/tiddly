@@ -14,7 +14,7 @@ Query a tree by root, identify immediate children and preserve sibling order.
 
 ## Structure
 
-A tree is a note tagged `$:/tags/TreeRoot`. Choose **New…**, then **Tree** to make one. Wherever you open it, it shows its board in the river at full width, below any text of its own. `<$tiddly-tree-board tiddler="Thesis"/>` shows the same board inside another note. `<$tiddly-tree-page/>` lists every tree. Search and All mark each tree with its icon.
+A tree is a note tagged `$:/tags/TreeRoot`. Choose **New…**, then **Tree** to make one. Wherever you open it, it shows its board in the river at full width, below any text of its own. `<$tiddly-tree-board tiddler="Thesis"/>` shows the same board inside another note. `<$tiddly-tree-page/>` lists every tree. Search and All mark each tree with its icon. Export and preview write the cards as one linear document, each card followed by its children.
 
 | Card field | Meaning |
 | --- | --- |
@@ -24,7 +24,7 @@ A tree is a note tagged `$:/tags/TreeRoot`. Choose **New…**, then **Tree** to 
 
 A card shows its text formatted, with links that you can follow and embeds. A task list shows on a card as `[ ]` and `[x]`, not as checkboxes. Click elsewhere on a card to select it, and double-click to edit its text.
 
-A new card is a Markdown note. When you edit a Markdown card, each line break that you type in a paragraph is saved as a hard break (`\` at the end of the line), so the note view, the note editor and Markdown export keep it. The board hides that `\`, and shows other Markdown source as stored. A wikitext card stays as you type it.
+A new card is a Markdown note. When you edit a Markdown card, each line break that you type in a paragraph is saved as a hard break (two spaces at the end of the line), so the note view, the note editor and Markdown export keep it. A wikitext card stays as you type it.
 
 Moving a branch between trees requires updating root references throughout the branch. Use the tree UI to maintain those relationships.
 
