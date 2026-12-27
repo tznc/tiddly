@@ -9,7 +9,6 @@ import type { ReactElement } from "react";
 import { HostWidget } from "../components/anchor";
 import { Board } from "./board";
 import { shownAbove } from "./card-view";
-import { TreePage } from "./tree-page";
 import { TREES_VARIABLE, treeCards, type CardWiki } from "./cards";
 import type { TwRequire } from "../lib/tw-widget";
 
@@ -80,14 +79,6 @@ abstract class ReactTreeWidget extends BaseWidget {
   }
 }
 
-class TreePageWidget extends ReactTreeWidget {
-  containerClass = "h-full";
-
-  view(): ReactElement {
-    return <TreePage />;
-  }
-}
-
 /** The body of a tree note. `tiddly-wide` gives it the full width of the river. */
 class TreeBoardWidget extends ReactTreeWidget {
   containerClass = "tiddly-wide h-[70vh] min-h-80";
@@ -116,6 +107,5 @@ class TreeBoardWidget extends ReactTreeWidget {
 }
 
 if ($tw.browser) {
-  exports["tiddly-tree-page"] = TreePageWidget;
   exports["tiddly-tree-board"] = TreeBoardWidget;
 }
