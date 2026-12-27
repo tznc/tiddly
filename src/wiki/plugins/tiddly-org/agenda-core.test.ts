@@ -71,7 +71,7 @@ describe("buildAgenda", () => {
   });
 
   it("shows each repeat occurrence in the range", () => {
-    const agenda = buildAgenda([item("Standup", { todo: "TODO", scheduled: "2026-12-14T09:30 +2d" })], opts);
+    const agenda = buildAgenda([item("Standup", { todo: "TODO", scheduled: "2026-12-18T09:30 +2d" })], opts);
     expect(agenda.filter((d) => d.entries.length).map((d) => d.date)).toEqual([
       "2026-12-18",
       "2026-12-20",
@@ -82,6 +82,40 @@ describe("buildAgenda", () => {
       kind: "scheduled",
       time: "09:30",
     });
+  });
+
+  it("counts repeats from the first date, keeping Org overflow but no drift", () => {
+    const dates = (scheduled: string, start: string, days: number) =>
+      buildAgenda([item("Rent", { scheduled })], { ...opts, start, days, today: "2020-01-01" })
+        .filter((d) => d.entries.length)
+        .map((d) => d.date);
+    expect(dates("2026-01-31 +1m", "2026-01-31", 151)).toEqual([
+      "2026-01-31",
+      "2026-03-03",
+      "2026-03-31",
+      "2026-05-01",
+      "2026-05-31",
+    ]);
+    expect(dates("2024-02-29 +1y", "2027-01-01", 500)).toEqual(["2027-03-01", "2028-02-29"]);
+  });
+
+  it("shows a missed repeating task, not a stateless note, as overdue on a repeat day", () => {
+    const agenda = buildAgenda(
+      [
+        item("Rent", { todo: "TODO", deadline: "2026-12-04 +1w" }),
+        item("Plants", { todo: "TODO", scheduled: "2026-12-08 +1d" }),
+        item("New", { todo: "TODO", scheduled: `${today} +1w` }),
+        item("Club", { scheduled: "2026-12-11 +1w" }),
+      ],
+      opts,
+    );
+    expect(agenda[0].entries.map((e) => `${e.kind}:${e.title}:${e.daysDelta}`)).toEqual([
+      "deadline-overdue:Rent:-14",
+      "scheduled-overdue:Plants:-10",
+      "scheduled:Club:0",
+      "scheduled:New:0",
+    ]);
+    expect(day(agenda, "2026-12-19")).toEqual(["scheduled:Plants"]);
   });
 
   it("sorts timed entries first, then by priority and title", () => {
