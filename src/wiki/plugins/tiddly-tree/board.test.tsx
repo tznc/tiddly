@@ -905,7 +905,7 @@ describe("Board: the first card of a tree that is being named", () => {
     Object.assign(wiki, {
       tiddlerExists: (title: string) => store.has(title),
       relinkTiddler: () => {},
-      getTiddlersWithTag: () => [],
+      getTiddlersWithTag: () => [...store.keys()],
     });
     const draw = (title: string, shown: string, toBody = false) => {
       store.set(title, store.get(title) ?? new FakeTiddler({ title }));
