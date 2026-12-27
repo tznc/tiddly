@@ -161,11 +161,29 @@ describe("Kanban", () => {
     fireEvent.pointerMove(window, at(140, 40));
     fireEvent.pointerMove(window, at(50, 75));
     fireEvent.pointerUp(window, at(50, 75));
-    fireEvent.click(card("d"));
+    fireEvent.click(card("d"), { detail: 1 });
     expect(cards("Todo")).toEqual(["a", "d", "b", "c"]);
     expect(document.activeElement).toBe(card("d"));
     expect(onOpen).not.toHaveBeenCalled();
     fireEvent.click(card("a"));
+    expect(onOpen).toHaveBeenCalledWith("a");
+  });
+
+  it("leaves a key press alone after a drop that no click followed", async () => {
+    const user = userEvent.setup();
+    render(<Board start={start} />);
+    layOutColumns100WideCards40High();
+    fireEvent.pointerDown(card("d"), at(150, 30));
+    fireEvent.pointerMove(window, at(50, 75));
+    fireEvent.pointerUp(window, at(50, 75));
+    const menu = screen.getByRole("button", { name: "Menu a" });
+    const pressed = vi.fn();
+    menu.addEventListener("click", pressed);
+    menu.focus();
+    await user.keyboard("{Enter}");
+    expect(pressed).toHaveBeenCalledTimes(1);
+    // The next pointer click is not taken for the end of that drag either.
+    fireEvent.click(card("a"), { detail: 1 });
     expect(onOpen).toHaveBeenCalledWith("a");
   });
 
