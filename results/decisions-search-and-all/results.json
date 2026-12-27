@@ -138,5 +138,17 @@
    "phone: long tags leave the title little width, also on main"
   ],
   "merge_first": "#1214"
+ },
+ "all-export-list": {
+  "pr": 1216,
+  "html": "results/decisions-search-and-all/html/1216-all-export-list.html",
+  "verdict": "pass",
+  "open": [
+   "errors sit among saved paths, no failure count",
+   "PDF and picture notes export as base64 text, as single export does",
+   "focus does not return to the button after Escape",
+   "on main too: a note with an outline widget fails to export"
+  ],
+  "merge_first": "#1215"
  }
 }
