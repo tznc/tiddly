@@ -978,10 +978,18 @@ fn a_changed_member_identity_blocks_key_changes_until_confirmed() {
     );
 
     // Confirming the new number trusts it; its devices must still be certified by it.
-    laptop
+    // The number that was on the screen before the swap verifies nothing.
+    let shown = laptop
         .session
-        .confirm_identity(&laptop.secrets, friend.id)
+        .confirm_identity(&laptop.secrets, friend.id, &before)
+        .unwrap()
         .unwrap();
+    assert_eq!(
+        laptop
+            .session
+            .confirm_identity(&laptop.secrets, friend.id, &shown),
+        Ok(None)
+    );
     assert!(matches!(
         laptop.session.rotate_wiki_key(&laptop.secrets, wiki),
         Err(SyncError::Corrupt(_))

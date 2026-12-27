@@ -947,6 +947,19 @@ fn tw_reload_wiki_store(state: State<'_, AppHost>, window_label: Option<String>)
     core.reload_wiki_from_disk_for_window(label.as_str())
 }
 
+/// What loading the wiki did about files that share a title.
+#[tauri::command]
+fn wiki_file_warnings(
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<Vec<String>> {
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    Ok(core
+        .wiki_store_for_invocation(label.as_str())?
+        .file_warnings())
+}
+
 #[tauri::command]
 fn tw_get_tiddler(
     title: String,
@@ -2707,6 +2720,19 @@ fn history_get_version(
     history::get_version(&connection, &wiki_root, &title, version_id)
 }
 
+/// A card of a tree keeps the place it has now, so restoring an older text does not move it.
+fn keep_tree_place(mut version: TwFields, current: Option<&TwFields>) -> TwFields {
+    if let Some(current) = current.filter(|fields| fields.contains_key("tree-root")) {
+        for key in ["tree-root", "tree-parent", "tree-order"] {
+            match current.get(key) {
+                Some(value) => version.insert(key.into(), value.clone()),
+                None => version.remove(key),
+            };
+        }
+    }
+    version
+}
+
 /// Restores tiddler `title` to the fields captured in history row `version_id`. The restore
 /// itself is written through the normal save path, so it becomes a new `save` history entry
 /// rather than mutating or removing the row it restored from -- a restore is always undoable.
@@ -2730,7 +2756,8 @@ fn history_restore_version(
     let (result, saved_fields, fields_before_save) = {
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
         let fields_before_save = store.get_tiddler(&title).ok();
-        let result = store.save_tiddler(&title, version_fields)?;
+        let fields = keep_tree_place(version_fields, fields_before_save.as_ref());
+        let result = store.save_tiddler(&title, fields)?;
         let saved_fields = store.get_tiddler(&title).ok();
         (result, saved_fields, fields_before_save)
     };
@@ -2929,6 +2956,10 @@ pub fn run() {
                 };
                 let _ = core.reload_and_record_external_edits(&target);
                 if let Ok(store) = core.wiki_store_for_invocation(&target) {
+                    // The index is written inside the folder, so a missing one would come back.
+                    if !store.wiki_root().is_dir() {
+                        return;
+                    }
                     let notes = store.search_snapshot();
                     let _ = rag::reindex(
                         store.wiki_root(),
@@ -3120,6 +3151,7 @@ pub fn run() {
         tw_get_status,
         tw_get_skinny_tiddlers,
         tw_reload_wiki_store,
+        wiki_file_warnings,
         tw_get_tiddler,
         tw_put_tiddler,
         tw_delete_tiddler,
