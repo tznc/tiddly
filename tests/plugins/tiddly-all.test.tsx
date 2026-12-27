@@ -48,6 +48,22 @@ describe("all integration", () => {
     expect(iframeQueries.queryByText("All View Note A")).toBeNull();
   });
 
+  it("does not rewrite a note whose row is expanded", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, iframeWin, user } = await wiki.open();
+    await twPutTiddler("Untouched", { text: "alpha" });
+    await waitForTiddlerSynced(iframeWin, "Untouched");
+    await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
+    const row = await iframeQueries.findByRole("button", { name: "Untouched" });
+    const { $tw } = iframeWin as unknown as { $tw: { wiki: { getChangeCount(title: string): number } } };
+    const changes = $tw.wiki.getChangeCount("Untouched");
+
+    await user.click(row);
+    await iframeQueries.findByText("alpha", {}, { timeout: 5000 });
+    expect($tw.wiki.getChangeCount("Untouched")).toBe(changes);
+  });
+
   it("shows what kind of note each one is, and lists trees by the name of their kind", async () => {
     render(<App />);
     wiki = new TestWiki();
