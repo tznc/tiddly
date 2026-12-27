@@ -6,14 +6,16 @@
 use std::collections::{hash_map::DefaultHasher, BTreeSet};
 use std::fs;
 use std::hash::{Hash, Hasher};
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDateTime, Utc};
 
-use super::{parse, set_file_property, set_keyword, Timestamp};
+use super::{add_date, parse, set_file_property, set_keyword, Timestamp};
 use crate::app_core::{
-    markdown::write_atomic, obsidian::parse_tw_tags_field, AppResult, WikiStore,
+    markdown::write_atomic, obsidian::parse_tw_tags_field, AppResult, StoredTiddler, WikiFormat,
+    WikiStore,
 };
 use crate::TwFields;
 
@@ -32,7 +34,13 @@ const RESERVED: &[&str] = &[
     "revision",
     "bag",
     "identifier",
+    // The window stamps these on every edit; they are not part of the note.
+    "creator",
+    "modifier",
 ];
+
+/// Org property names cannot hold spaces, so a field name's spaces are written this way.
+const SPACE: &str = "%20";
 
 /// Hash of the file as last read or written; writes compare it, never the (coarse) mtime.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -99,6 +107,30 @@ fn tw_time_of(time: SystemTime) -> String {
         .to_string()
 }
 
+/// Whether the file says when it was created, in a form Tiddly reads or not.
+fn states_date(text: &str) -> bool {
+    let doc = parse(text);
+    doc.keyword("date").is_some()
+        || doc
+            .drawer
+            .is_some_and(|drawer| drawer.get("created").is_some())
+}
+
+/// `text` with the `created` field as a `#+DATE` line, in UTC as [`derive_fields`] reads it.
+/// Without the line `created` is the file's modification time, which every edit moves.
+fn keep_created(text: String, created: Option<&String>) -> String {
+    let edit = created
+        .and_then(|created| NaiveDateTime::parse_from_str(created.get(..12)?, "%Y%m%d%H%M").ok())
+        .and_then(|at| {
+            let date = at.format("[%Y-%m-%d %a %H:%M]").to_string();
+            add_date(&text, &parse(&text), &date)
+        });
+    match edit {
+        Some(edit) => edit.apply(&text),
+        None => text,
+    }
+}
+
 /// Title and keywords from a denote file name, `20220610T043241--title-words__kw1_kw2`.
 fn denote_name(stem: &str) -> Option<(String, Vec<String>)> {
     let (id, rest) = stem.split_once("--")?;
@@ -132,7 +164,7 @@ pub(crate) fn derive_fields(path: &Path, text: &str) -> TwFields {
     let denote = denote_name(stem);
     let mut fields = TwFields::new();
     for property in doc.drawer.iter().flat_map(|drawer| &drawer.properties) {
-        let name = property.key.to_lowercase();
+        let name = property.key.to_lowercase().replace(SPACE, " ");
         if name == "created" {
             if let Some(ts) = Timestamp::parse(&property.value) {
                 fields.insert(name, tw_time(&ts));
@@ -207,8 +239,14 @@ fn changed_fields(fields: &TwFields, old: Option<&TwFields>) -> Vec<String> {
     changed
 }
 
-/// Patches `text` so the file states each of the `changed` fields.
-fn apply_fields(text: &str, fields: &TwFields, changed: &[String]) -> String {
+/// Patches `text` so the file at `path` states each of the `changed` fields.
+fn apply_fields(path: &Path, text: &str, fields: &TwFields, changed: &[String]) -> String {
+    // Without a `#+FILETAGS` line the tags come from a denote file name, so there
+    // "no tags" takes an empty line.
+    let tags_in_name = path
+        .file_stem()
+        .and_then(|stem| denote_name(stem.to_str()?))
+        .is_some_and(|(_, keywords)| !keywords.is_empty());
     let mut text = text.to_string();
     for name in changed {
         let value = fields.get(name).map(String::as_str);
@@ -221,10 +259,17 @@ fn apply_fields(text: &str, fields: &TwFields, changed: &[String]) -> String {
                     .iter()
                     .map(|tag| tag.replace(char::is_whitespace, "_"))
                     .collect();
-                let value = (!tags.is_empty()).then(|| format!(":{}:", tags.join(":")));
+                let value = if tags.is_empty() {
+                    tags_in_name.then(String::new)
+                } else {
+                    Some(format!(":{}:", tags.join(":")))
+                };
                 set_keyword(&text, &doc, "FILETAGS", value.as_deref())
             }
-            _ => set_file_property(&text, &doc, &name.to_uppercase(), value),
+            _ => {
+                let key = name.to_uppercase().replace(' ', SPACE);
+                set_file_property(&text, &doc, &key, value)
+            }
         };
         if let Some(edit) = edit {
             text = edit.apply(&text);
@@ -233,9 +278,85 @@ fn apply_fields(text: &str, fields: &TwFields, changed: &[String]) -> String {
     text
 }
 
+/// What `doc` states on the line that the field `name` is written to.
+fn line_value<'a>(doc: &'a super::OrgDoc, name: &str) -> Option<&'a str> {
+    let keyword = |key| doc.keyword(key).map(|keyword| keyword.value.as_str());
+    match name {
+        "title" => keyword("title"),
+        "tags" => keyword("filetags"),
+        _ => Some(&doc.drawer.as_ref()?.get(name)?.value),
+    }
+}
+
+/// The text in `fields` was typed over `sent`, which lacks the lines that the last save patched
+/// into `saved`. Patches in again each of those lines that the typing left alone.
+fn restore_lines(path: &Path, fields: &TwFields, sent: &TwFields, saved: &TwFields) -> String {
+    let text = |fields: &TwFields| fields.get("text").cloned().unwrap_or_default();
+    let [before, after, now] = [sent, saved, fields].map(|fields| parse(&text(fields)));
+    let properties: BTreeSet<String> = [&before, &after]
+        .iter()
+        .flat_map(|doc| doc.drawer.iter().flat_map(|drawer| &drawer.properties))
+        .map(|property| property.key.to_lowercase())
+        .filter(|name| !RESERVED.contains(&name.as_str()))
+        .collect();
+    let lost: Vec<String> = ["title".to_string(), "tags".to_string()]
+        .into_iter()
+        .chain(properties)
+        .filter(|name| {
+            let sent = line_value(&before, name);
+            sent == line_value(&now, name) && sent != line_value(&after, name)
+        })
+        .collect();
+    apply_fields(path, &text(fields), fields, &lost)
+}
+
 impl WikiStore {
-    /// A window that has not taken the saved version sends what it sent before. What it did not
-    /// change since then is stale, not an edit: replaces it in `fields` by what was saved.
+    /// Copies a dropped `.org` file into `tiddlers/` byte for byte. It never replaces a file or
+    /// a note: the user's text decides the title, so a taken name is refused, not renamed.
+    pub(crate) fn import_org(&mut self, source: &Path) -> AppResult<Vec<String>> {
+        if self.format != WikiFormat::Native {
+            return Err("Org files can only be imported into a Tiddly wiki folder.".into());
+        }
+        let name = source.file_name().ok_or("This is not a file.")?;
+        let path = self.tiddlers_dir.join(name);
+        if !is_org_path(&path) || is_side_file(&path) {
+            return Err("Tiddly does not open Emacs lock, backup or conflict copy files.".into());
+        }
+        let text = fs::read_to_string(source).map_err(|error| match error.kind() {
+            ErrorKind::InvalidData => "This file is not UTF-8 text.".to_string(),
+            _ => error.to_string(),
+        })?;
+        let title = derive_fields(&path, &text)
+            .remove("title")
+            .unwrap_or_default();
+        if title.starts_with("$:/") {
+            return Err("A note title cannot start with $:/".into());
+        }
+        if self.tiddlers.contains_key(&title) {
+            return Err(format!("A note named \"{title}\" already exists."));
+        }
+        let taken = || format!("A file named {} already exists.", name.to_string_lossy());
+        fs::create_dir_all(&self.tiddlers_dir).map_err(|error| error.to_string())?;
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .and_then(|mut file| file.write_all(text.as_bytes()))
+            .map_err(|error| match error.kind() {
+                ErrorKind::AlreadyExists => taken(),
+                _ => error.to_string(),
+            })?;
+        let fields = self.read_org_file(&path)?;
+        self.stamp(&path);
+        self.tiddlers
+            .insert(title.clone(), StoredTiddler { fields, path });
+        Ok(vec![title])
+    }
+
+    /// A window that has not taken the saved version sends the revision it sent before. What it
+    /// did not change since then is stale, not an edit: replaces it in `fields` by what was saved.
+    /// A text it did change gets the saved lines it cannot know, unless the file won over what
+    /// it sent: then the saved text is no patch of it, and its own lines are not stale.
     pub(crate) fn drop_unedited(
         &self,
         path: &Path,
@@ -244,11 +365,9 @@ impl WikiStore {
         saved: &TwFields,
     ) {
         let same = |last: &&TwFields, name: &str| last.get(name) == sent.get(name);
-        let Some(last) = self
-            .org_sent
-            .get(path)
-            .filter(|last| same(last, "text") && same(last, "revision"))
-        else {
+        let Some((last, _)) = self.org_sent.get(path).filter(|(last, took_text)| {
+            same(&last, "revision") && (*took_text || same(&last, "text"))
+        }) else {
             return;
         };
         let names: BTreeSet<String> = fields.keys().chain(saved.keys()).cloned().collect();
@@ -261,6 +380,21 @@ impl WikiStore {
                 None => fields.remove(&name),
             };
         }
+        // An unchanged text was replaced by the saved one above.
+        if !same(&last, "text") {
+            let text = restore_lines(path, fields, last, saved);
+            fields.insert("text".into(), text);
+        }
+    }
+
+    /// The file won over what the window last sent, and the window typed on without taking it. So
+    /// its text replaces an outside edit that the user has not seen.
+    pub(crate) fn replaces_unseen(&self, path: &Path, sent: &TwFields) -> bool {
+        self.org_sent.get(path).is_some_and(|(last, took_text)| {
+            !took_text
+                && last.get("revision") == sent.get("revision")
+                && last.get("text") != sent.get("text")
+        })
     }
 
     /// Reads an Org file and remembers its stamp. Files without a date take their
@@ -283,17 +417,19 @@ impl WikiStore {
     /// text as is; field edits patch their lines. When the file changed on disk since it was
     /// read, field patches are re-applied to the new contents, unless the same field (or the
     /// body) changed on both sides: then Tiddly's version goes to `<name>.conflict-<time>.org`
-    /// and the file on disk wins.
+    /// and the file on disk wins. `dated` is for the user's own edits, which may add a
+    /// `#+DATE` line; a synced note stays as the other device wrote it.
     pub(crate) fn write_org_tiddler(
         &mut self,
         path: &Path,
         fields: &TwFields,
         previous: Option<&TwFields>,
+        dated: bool,
     ) -> AppResult<TwFields> {
         let text_of = |fields: &TwFields| fields.get("text").cloned().unwrap_or_default();
         let changed = changed_fields(fields, previous);
         let body_edited = previous.is_none_or(|old| text_of(old) != text_of(fields));
-        let mine = apply_fields(&text_of(fields), fields, &changed);
+        let mine = apply_fields(path, &text_of(fields), fields, &changed);
 
         let disk = previous.and(fs::read_to_string(path).ok());
         let stamp = self.org_stamps.get(path).cloned();
@@ -305,8 +441,7 @@ impl WikiStore {
                         .iter()
                         .any(|name| on_disk.get(name) != old.get(name))
                 {
-                    let conflict = conflict_path(path);
-                    write_atomic(&conflict, &mine)?;
+                    let conflict = keep_copy(path, &mine)?;
                     eprintln!(
                         "[tiddly] org conflict: kept {} and wrote {}",
                         path.display(),
@@ -320,10 +455,14 @@ impl WikiStore {
             }
             (_, disk) => disk,
         };
-        let text = match base {
-            Some(base) if !body_edited => apply_fields(&base, fields, &changed),
+        let mut text = match &base {
+            Some(base) if !body_edited => apply_fields(path, base, fields, &changed),
             _ => mine,
         };
+        if dated && base.as_ref() != Some(&text) && !states_date(&text) {
+            let created = previous.and_then(|old| old.get("created"));
+            text = keep_created(text, created.or_else(|| fields.get("created")));
+        }
         if previous.map(text_of).as_deref() != Some(text.as_str()) || !path.exists() {
             write_atomic(path, &text)?;
         }
@@ -339,9 +478,9 @@ impl WikiStore {
     }
 }
 
-/// Keeps the store's own bookkeeping (title, revision, modified) from the incoming fields.
+/// Keeps the store's own bookkeeping (title, revision, who and when) from the incoming fields.
 fn keep_store_fields(mut stored: TwFields, incoming: &TwFields) -> TwFields {
-    for name in ["title", "revision", "modified"] {
+    for name in ["title", "revision", "modified", "creator", "modifier"] {
         if let Some(value) = incoming.get(name) {
             stored.insert(name.into(), value.clone());
         }
@@ -349,13 +488,24 @@ fn keep_store_fields(mut stored: TwFields, incoming: &TwFields) -> TwFields {
     stored
 }
 
-fn conflict_path(path: &Path) -> PathBuf {
+/// Writes `text` beside the note as `<name>.conflict-<time>.org`, never over an earlier copy.
+pub(crate) fn keep_copy(path: &Path, text: &str) -> AppResult<PathBuf> {
     let stem = path
         .file_stem()
         .and_then(|stem| stem.to_str())
         .unwrap_or("note");
     let time = Utc::now().format("%Y%m%dT%H%M%S");
-    path.with_file_name(format!("{stem}{CONFLICT_MARK}{time}.{EXTENSION}"))
+    let name =
+        |end: &str| path.with_file_name(format!("{stem}{CONFLICT_MARK}{time}{end}.{EXTENSION}"));
+    let mut copy = name("");
+    for count in 2.. {
+        if !copy.exists() {
+            break;
+        }
+        copy = name(&format!("-{count}"));
+    }
+    write_atomic(&copy, text)?;
+    Ok(copy)
 }
 
 #[cfg(test)]
