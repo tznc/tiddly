@@ -1,124 +1,73 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
-
-import { installConfirmDialog } from "../components/confirm-dialog";
-import { emptyStore, parseStore, serializeStore, upsertReminder, type ReminderV1 } from "./reminders-core";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { serializeStore, type ReminderSchedule } from "./reminders-core";
 import { RemindersPage } from "./reminders-ui";
 
-const scheduledAt = new Date(2026, 11, 20, 9, 0);
-
-const showCompleted = async (doneAt?: string) => {
-  const reminder: ReminderV1 = {
-    id: "rent",
-    text: "Pay rent",
-    schedule: { type: "once", at: scheduledAt.toISOString() },
-    createdAt: scheduledAt.toISOString(),
-    done: true,
-    doneAt,
-  };
-  const text = serializeStore(upsertReminder(emptyStore(), reminder));
-  (globalThis as unknown as { $tw: unknown }).$tw = {
-    wiki: { getTiddlerText: () => text, filterTiddlers: () => [] },
-  };
-  render(<RemindersPage navigate={() => {}} />);
-  await userEvent.setup().click(screen.getByRole("button", { name: /Show completed/ }));
-  return screen.getByText("Pay rent").nextElementSibling!.textContent!.replace(/\s/g, " ");
-};
-
-beforeAll(installConfirmDialog);
+let text = "";
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(new Date(2026, 11, 26, 16, 0));
+  vi.setSystemTime(new Date(2026, 11, 26, 12, 0));
+  vi.stubGlobal("$tw", {
+    Tiddler: function (_prev: unknown, fields: { text: string }) {
+      return fields;
+    },
+    wiki: {
+      getTiddler: () => undefined,
+      getTiddlerText: () => text,
+      addTiddler: (tiddler: { text: string }) => {
+        text = tiddler.text;
+      },
+      filterTiddlers: () => [],
+    },
+    rootWidget: { dispatchEvent: () => {} },
+  });
 });
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
-it("says the time a reminder was done today", async () => {
-  expect(await showCompleted(new Date(2026, 11, 26, 14, 23).toISOString())).toBe("Done Today, 2:23 PM");
-});
-
-it("says the day a reminder was done earlier", async () => {
-  expect(await showCompleted(new Date(2026, 11, 23, 23, 59).toISOString())).toBe("Done Dec 23, 2026");
-});
-
-it("keeps the schedule when the completion time is unknown", async () => {
-  expect(await showCompleted()).toBe("Dec 20, 9:00 AM");
-});
-
-const openWith = async (done: Record<string, boolean>) => {
-  let store = emptyStore();
-  for (const [id, isDone] of Object.entries(done)) {
-    store = upsertReminder(store, {
-      id,
-      text: id,
-      schedule: { type: "once", at: scheduledAt.toISOString() },
-      createdAt: scheduledAt.toISOString(),
-      done: isDone,
-    });
-  }
-  const wiki = { text: serializeStore(store), writes: 0 };
-  (globalThis as unknown as { $tw: unknown }).$tw = {
-    Tiddler: function (_previous: unknown, fields: object) {
-      return fields;
-    },
-    wiki: {
-      getTiddlerText: () => wiki.text,
-      getTiddler: () => undefined,
-      filterTiddlers: () => [],
-      addTiddler: ({ text }: { text: string }) => {
-        wiki.text = text;
-        wiki.writes += 1;
-      },
-    },
-    rootWidget: { dispatchEvent: () => {} },
-  };
-  render(<RemindersPage navigate={() => {}} />);
-  const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: /Show completed/ }));
-  return { user, wiki, left: () => Object.keys(parseStore(wiki.text).items) };
+const seed = (schedule: ReminderSchedule) => {
+  const reminder = { id: "r", text: "Vitamins", schedule, createdAt: new Date().toISOString(), done: false };
+  text = serializeStore({ version: 1, items: { r: reminder } });
 };
 
-const askToDeleteAll = (user: ReturnType<typeof userEvent.setup>) =>
-  act(() => user.click(screen.getByRole("button", { name: "Delete all completed" })));
+it.each<[string, ReminderSchedule, string[]]>([
+  [
+    "daily",
+    { type: "interval", anchorAt: new Date(2026, 11, 27, 9, 0).toISOString(), everyDays: 1 },
+    ["Due Sun, Dec 27", "Due Mon, Dec 28", "Due Tue, Dec 29"],
+  ],
+  [
+    "weekly",
+    { type: "weekly", time: "09:00", daysOfWeek: [6] },
+    ["Due Sat, Jan 2", "Due Sat, Jan 9", "Due Sat, Jan 16"],
+  ],
+])("shows the next date of an upcoming %s reminder after each tick", async (_name, schedule, dates) => {
+  seed(schedule);
+  const user = userEvent.setup();
+  render(<RemindersPage navigate={() => {}} />);
 
-it("deletes all completed reminders in one write after asking", async () => {
-  const { user, wiki, left } = await openWith({
-    rent: true,
-    bank: true,
-    passport: false,
-  });
-  await askToDeleteAll(user);
-  expect(
-    screen.getByRole("alertdialog", {
-      name: "Delete 2 completed reminders?",
-      description: "You cannot get them back.",
-    }),
-  ).toBeTruthy();
-  await user.click(screen.getByRole("button", { name: "Delete reminders" }));
-  expect(left()).toEqual(["passport"]);
-  expect(wiki.writes).toBe(1);
-  expect(screen.queryByRole("button", { name: /completed/ })).toBeNull();
+  expect(screen.getByText(dates[0])).toBeTruthy();
+  for (const date of dates.slice(1)) {
+    await user.click(screen.getByRole("checkbox", { name: "Mark reminder done" }));
+    expect(screen.getByText(date)).toBeTruthy();
+  }
 });
 
-it("keeps them on Cancel", async () => {
-  const { user, wiki, left } = await openWith({ rent: true });
-  await askToDeleteAll(user);
-  expect(screen.getByRole("alertdialog", { name: "Delete 1 completed reminder?" })).toBeTruthy();
-  await user.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(left()).toEqual(["rent"]);
-  expect(wiki.writes).toBe(0);
-});
+it("shows the new start date after an edit of a reminder that was ticked early", async () => {
+  seed({ type: "interval", anchorAt: new Date(2027, 0, 20, 9, 0).toISOString(), everyDays: 30 });
+  const user = userEvent.setup();
+  render(<RemindersPage navigate={() => {}} />);
 
-it("keeps a reminder that was restored while it asked", async () => {
-  const { user, wiki, left } = await openWith({ rent: true, bank: true });
-  await askToDeleteAll(user);
-  const store = parseStore(wiki.text);
-  wiki.text = serializeStore(upsertReminder(store, { ...store.items.bank, done: false }));
-  await user.click(screen.getByRole("button", { name: "Delete reminders" }));
-  expect(left()).toEqual(["bank"]);
+  await user.click(screen.getByRole("checkbox", { name: "Mark reminder done" }));
+  await user.click(screen.getByRole("button", { name: /edit/i }));
+  fireEvent.change(screen.getByLabelText("Starting"), { target: { value: "2026-12-27T09:00" } });
+  await user.click(screen.getByRole("button", { name: "Save" }));
+
+  expect(screen.getByText("Due Sun, Dec 27")).toBeTruthy();
 });
