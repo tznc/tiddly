@@ -40,6 +40,7 @@ describe("snoozing a due reminder", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(MORNING);
+    vi.stubGlobal("CSS", { escape: (value: string) => value });
     vi.stubGlobal("$tw", {
       Tiddler: class {
         text: string;
