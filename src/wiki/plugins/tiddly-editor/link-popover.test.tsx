@@ -24,7 +24,7 @@ describe.each(NOTES)("links in a %s note", (_kind, type, text) => {
         decodeURIComponentSafe: decodeURIComponent,
       },
       Tiddler: class {},
-      wiki: { getTiddler: () => ({ fields }), addTiddler: saved },
+      wiki: { getTiddler: () => ({ fields }), addTiddler: saved, filterTiddlers: () => [] },
     });
     vi.stubGlobal("__TW_TAURI_BRIDGE__", { open_url: opened });
     const { container } = render(<Editor tiddler={{ fields }} tiddlerTitle="Note" onOpenNote={onOpenNote} />);
@@ -77,7 +77,10 @@ describe.each(NOTES)("links in a %s note", (_kind, type, text) => {
     caretIn("web");
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     expect(screen.getByRole("dialog", { name: "Edit link" })).toBeTruthy();
-    expect(screen.getByLabelText("Address")).toHaveProperty("value", "https://example.com/a");
+    expect(screen.getByRole("combobox", { name: "Note or web address" })).toHaveProperty(
+      "value",
+      "https://example.com/a",
+    );
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(saved).not.toHaveBeenCalled();
 
