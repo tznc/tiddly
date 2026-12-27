@@ -203,7 +203,7 @@ pub fn merge_remote(
     fields.insert("title".into(), change.title.clone());
     let has_content = fields
         .keys()
-        .any(|name| !matches!(name.as_str(), "title" | "revision" | "bag"));
+        .any(|name| !matches!(name.as_str(), "title" | "revision" | "bag" | "org-path"));
     Ok(match (has_content, current.is_some()) {
         (true, _) => Merge::Write(fields),
         (false, true) => Merge::Delete,

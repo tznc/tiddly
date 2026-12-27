@@ -14,7 +14,7 @@ Display a PDF and connect it to a literature note for quoting and annotation.
 
 ## tiddly-pdf-viewer
 
-`tiddler` defaults to `currentTiddler` and should name a PDF. The optional `note` enables quoting into the named tiddler or its draft. For example, `<$tiddly-pdf-viewer tiddler="Paper.pdf" note="Paper notes"/>`.
+`tiddler` defaults to `currentTiddler` and should name a PDF. The optional `note` enables quoting into the named tiddler or its draft. An Org note gets the highlighted words in a `#+begin_quote` block with a link to the highlight; other notes transclude the annotation. For example, `<$tiddly-pdf-viewer tiddler="Paper.pdf" note="Paper notes"/>`.
 
 ## action-pdf-open-beside
 

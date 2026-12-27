@@ -15,9 +15,12 @@ import { Input } from "../components/ui/input";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { cn } from "../lib/utils";
 import {
+  computeDueDate,
+  editReminder,
   formatScheduleSummary,
   generateReminderId,
   groupReminders,
+  isRecurring,
   markReminderDone,
   parseStore,
   quickPresets,
@@ -88,10 +91,9 @@ type ScheduleMode = "once" | "interval" | "weekly";
 type EditorState = {
   text: string;
   mode: ScheduleMode;
-  onceAt: string;
-  intervalAt: string;
+  /** `datetime-local` value shared by all modes; "Days of week" uses only its time. */
+  at: string;
   everyDays: number;
-  weeklyTime: string;
   weeklyDays: Set<number>;
 };
 
@@ -110,41 +112,46 @@ function DateError(): ReactElement {
   return <span className="text-destructive">Pick a date and time</span>;
 }
 
+function withTime(at: string, time: string): string {
+  const date = at.slice(0, 10) || toDatetimeLocalValue(new Date().toISOString()).slice(0, 10);
+  return `${date}T${time}`;
+}
+
+const timeOf = (at: string) => at.slice(11, 16);
+
 export function defaultEditorState(text = "", schedule?: ReminderSchedule): EditorState {
   const inOneHour = new Date(Date.now() + 60 * 60 * 1000).toISOString();
   const base: EditorState = {
     text,
     mode: "once",
-    onceAt: toDatetimeLocalValue(inOneHour),
-    intervalAt: toDatetimeLocalValue(inOneHour),
+    at: toDatetimeLocalValue(inOneHour),
     everyDays: 1,
-    weeklyTime: "09:00",
     weeklyDays: new Set([new Date().getDay()]),
   };
   if (!schedule) return base;
-  if (schedule.type === "once") return { ...base, mode: "once", onceAt: toDatetimeLocalValue(schedule.at) };
+  if (schedule.type === "once") return { ...base, mode: "once", at: toDatetimeLocalValue(schedule.at) };
   if (schedule.type === "interval") {
     return {
       ...base,
       mode: "interval",
-      intervalAt: toDatetimeLocalValue(schedule.anchorAt),
+      at: toDatetimeLocalValue(schedule.anchorAt),
       everyDays: schedule.everyDays,
     };
   }
-  return { ...base, mode: "weekly", weeklyTime: schedule.time, weeklyDays: new Set(schedule.daysOfWeek) };
+  return { ...base, mode: "weekly", at: withTime(base.at, schedule.time), weeklyDays: new Set(schedule.daysOfWeek) };
 }
 
 function editorStateToSchedule(state: EditorState): ReminderSchedule {
-  if (state.mode === "once") return { type: "once", at: fromDatetimeLocalValue(state.onceAt) };
+  if (state.mode === "once") return { type: "once", at: fromDatetimeLocalValue(state.at) };
   if (state.mode === "interval") {
     return {
       type: "interval",
-      anchorAt: fromDatetimeLocalValue(state.intervalAt),
+      anchorAt: fromDatetimeLocalValue(state.at),
       everyDays: Math.max(1, state.everyDays),
     };
   }
   const days = [...state.weeklyDays].sort((a, b) => a - b);
-  return { type: "weekly", time: state.weeklyTime || "09:00", daysOfWeek: days.length ? days : [new Date().getDay()] };
+  return { type: "weekly", time: timeOf(state.at) || "09:00", daysOfWeek: days };
 }
 
 const WEEKDAY_TOGGLES = [
@@ -173,8 +180,9 @@ export function ScheduleEditorDialog({
   onSave,
 }: ScheduleEditorDialogProps): ReactElement {
   const [state, setState] = useState<EditorState>(initial);
-  const dateValue = state.mode === "once" ? state.onceAt : state.mode === "interval" ? state.intervalAt : null;
+  const dateValue = state.mode === "weekly" ? null : state.at;
   const dateInvalid = dateValue !== null && Number.isNaN(new Date(dateValue).getTime());
+  const noWeekday = state.mode === "weekly" && state.weeklyDays.size === 0;
 
   return (
     <Dialog
@@ -229,9 +237,9 @@ export function ScheduleEditorDialog({
               Date &amp; time
               <Input
                 type="datetime-local"
-                value={state.onceAt}
+                value={state.at}
                 aria-invalid={dateInvalid}
-                onChange={(e) => setState((s) => ({ ...s, onceAt: e.target.value }))}
+                onChange={(e) => setState((s) => ({ ...s, at: e.target.value }))}
               />
               {dateInvalid && <DateError />}
             </label>
@@ -243,9 +251,9 @@ export function ScheduleEditorDialog({
                 Starting
                 <Input
                   type="datetime-local"
-                  value={state.intervalAt}
+                  value={state.at}
                   aria-invalid={dateInvalid}
-                  onChange={(e) => setState((s) => ({ ...s, intervalAt: e.target.value }))}
+                  onChange={(e) => setState((s) => ({ ...s, at: e.target.value }))}
                 />
                 {dateInvalid && <DateError />}
               </label>
@@ -294,12 +302,13 @@ export function ScheduleEditorDialog({
                   );
                 })}
               </div>
+              {noWeekday && <p className="text-xs text-destructive">Pick at least one day.</p>}
               <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                 Time
                 <Input
                   type="time"
-                  value={state.weeklyTime}
-                  onChange={(e) => setState((s) => ({ ...s, weeklyTime: e.target.value }))}
+                  value={timeOf(state.at)}
+                  onChange={(e) => setState((s) => ({ ...s, at: withTime(s.at, e.target.value) }))}
                 />
               </label>
             </div>
@@ -311,7 +320,7 @@ export function ScheduleEditorDialog({
           </Button>
           <Button
             type="button"
-            disabled={!state.text.trim() || dateInvalid}
+            disabled={!state.text.trim() || dateInvalid || noWeekday}
             onClick={() => onSave(state.text.trim(), editorStateToSchedule(state))}
           >
             Save
@@ -372,6 +381,8 @@ interface ReminderRowProps {
 
 function ReminderRow({ reminder, bucket, navigate, onEdit, onToggleDone, onDelete }: ReminderRowProps): ReactElement {
   const isCompleted = bucket === "completed";
+  // The schedule of a repeating reminder does not change when it is ticked, so the row needs its date.
+  const due = isRecurring(reminder.schedule) ? computeDueDate(reminder, new Date()) : null;
   return (
     <div className="flex items-start gap-2.5 border-b border-border/70 px-3 py-2.5 last:border-b-0">
       <input
@@ -391,6 +402,11 @@ function ReminderRow({ reminder, bucket, navigate, onEdit, onToggleDone, onDelet
           <Badge className={cn(bucket === "overdue" && "bg-destructive/15 text-destructive")}>
             {formatScheduleSummary(reminder.schedule)}
           </Badge>
+          {due && !Number.isNaN(due.getTime()) && (
+            <span className="text-[11px] text-muted-foreground">
+              Due {due.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
+            </span>
+          )}
           {reminder.linkedTiddler && (
             <button
               type="button"
@@ -487,7 +503,7 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
 
   const handleSaveEdit = (text: string, schedule: ReminderSchedule) => {
     if (!editingReminder) return;
-    writeStore(upsertReminder(readStore(), { ...editingReminder, text, schedule }));
+    writeStore(upsertReminder(readStore(), editReminder(editingReminder, text, schedule, new Date())));
     setEditingReminder(null);
     refresh();
   };
