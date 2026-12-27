@@ -231,11 +231,7 @@ describe("flashcard review", () => {
         expect(iframeBody.querySelector(".tiddly-srs-answer .tiddly-cloze-answer")?.textContent).toBe("Mitochondria"),
       );
       await user.keyboard("3");
-      await waitFor(() =>
-        expect(iframeBody.querySelector(".tiddly-srs-question")?.textContent?.trim()).toBe(
-          "Mitochondria make [a molecule].",
-        ),
-      );
+      await waitFor(() => expect(iframeBody.querySelector(".tiddly-srs-done")).not.toBeNull());
 
       await waitFor(async () => {
         expect(String((await twGetTiddler("Cell"))?.text ?? "")).toMatch(/<!--srs:[0-9a-z]+-->$/);

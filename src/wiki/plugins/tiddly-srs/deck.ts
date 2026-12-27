@@ -32,7 +32,19 @@ export function buildQueue(
       items.push({ cardId: card.id, source: title, card, state: saved.get(card.id) ?? newCardState(now) });
     }
   }
-  return dueQueue(items, now, options);
+  // After one cloze card of a line, the line's others wait a day: each question shows their answers.
+  // Filtered before dueQueue, so that a card held back does not use up the new-card limit.
+  const today = now.toDateString();
+  const doneToday = ({ state }: QueueItem) => state.lastReview?.toDateString() === today;
+  const lineOf = ({ source, card }: QueueItem) => `${source}\n${card.line}`;
+  const cloze = items.filter((item) => item.card.kind === "cloze");
+  const started = new Set(cloze.filter(doneToday).map(lineOf));
+  const held = new Set(cloze.filter((item) => !doneToday(item) && started.has(lineOf(item))));
+  return dueQueue(
+    items.filter((item) => !held.has(item)),
+    now,
+    options,
+  );
 }
 
 /** Short label for the time from `from` to `to`, as shown on grade buttons. */
