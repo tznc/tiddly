@@ -88,16 +88,21 @@ describe("the More menu of a note", () => {
     expect(focused()).toBe("Move to trash");
   });
 
-  it("puts a button of another plugin in the group before Move to trash", async () => {
+  it("puts the buttons of other plugins before Move to trash, whatever their titles hold", async () => {
     const { groups, iframeWin } = await openMenu();
     const { $tw } = iframeWin as unknown as { $tw: { wiki: { addTiddler(fields: Record<string, string>): void } } };
-    $tw.wiki.addTiddler({
-      title: "$:/plugins/someone/ui/Frob Button",
-      tags: "$:/tags/ViewToolbar",
-      caption: "Frob",
-      text: '<$button aria-label="Frob">Frob</$button>',
-    });
-    await waitFor(() => expect(groups().slice(-2)).toEqual([expect.arrayContaining(["Frob"]), ["Move to trash"]]));
+    const others = { Frob: "$:/plugins/someone/ui/Frob Button", Close: "$:/x/br ]] acket", Open: "[[lead" };
+    for (const [caption, title] of Object.entries(others)) {
+      $tw.wiki.addTiddler({
+        title,
+        tags: "$:/tags/ViewToolbar",
+        caption,
+        text: `<$button aria-label="${caption}">${caption}</$button>`,
+      });
+    }
+    await waitFor(() =>
+      expect(groups().slice(-2)).toEqual([expect.arrayContaining(Object.keys(others)), ["Move to trash"]]),
+    );
   });
 
   it("has Delete in the place of Move to trash when the Trash plugin is off", async () => {
