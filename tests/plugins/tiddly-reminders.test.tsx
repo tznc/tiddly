@@ -45,7 +45,11 @@ describe("reminders quick add late in the day", () => {
       expect(items.map((item) => item.schedule.at)).toEqual([new RealDate(2026, 11, 27, 9, 0).toISOString()]);
     });
 
-    await iframeQueries.findByPlaceholderText("Remind me to… (Enter saves for tomorrow morning, or pick a time below)");
+    await waitFor(() => expect(box.getAttribute("placeholder")).toBe("Remind me to…"));
+    const hint = await iframeQueries.findByText("Enter saves for tomorrow morning");
+    expect(hint.classList).toContain("hidden");
+    expect(hint.classList).toContain("pointer-fine:block");
+    expect(box.getAttribute("aria-describedby")).toBe(hint.id);
     await iframeQueries.findByText("Save for tomorrow morning", { selector: "button" });
     expect(iframeQueries.queryByText("Later today")).toBeNull();
     expect(iframeQueries.queryByText("This evening")).toBeNull();
