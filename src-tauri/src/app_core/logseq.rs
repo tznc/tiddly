@@ -10,7 +10,7 @@
 //! `logseq/bak/`, `logseq/version-files/`, custom files, …) is left alone.
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
     time::SystemTime,
@@ -20,7 +20,7 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 
 use super::{
-    obsidian::{read_existing, write_like},
+    obsidian::write_like,
     vfs::{created, write_atomic},
     AppResult,
 };
@@ -366,7 +366,10 @@ pub(crate) fn allocate_page_path(
 
 // ---------- Page properties (`key:: value`) ----------
 
-pub(crate) fn read_page_file(path: &Path) -> AppResult<TwFields> {
+pub(crate) fn read_page_file(
+    path: &Path,
+    heads: &mut HashMap<PathBuf, String>,
+) -> AppResult<TwFields> {
     let contents = fs::read_to_string(path).map_err(|error| error.to_string())?;
     let normalized = contents.replace("\r\n", "\n");
     let (properties, body) = split_properties(&normalized);
@@ -400,20 +403,18 @@ pub(crate) fn read_page_file(path: &Path) -> AppResult<TwFields> {
             .or_insert_with(|| format_tw_timestamp(modified));
     }
 
+    let head = &normalized[..normalized.len() - body.len()];
+    heads.insert(path.to_path_buf(), head.to_string());
     fields.insert("text".to_string(), body.to_string());
     Ok(fields)
 }
 
-/// Saves a page. The property lines on disk stay as they are, except for those that changed.
-pub(crate) fn write_page_file(path: &Path, fields: &TwFields) -> AppResult<()> {
+/// Saves `head`, the property lines the store last read or wrote, edited, then the body as sent.
+pub(crate) fn write_page_file(path: &Path, fields: &TwFields, head: &mut String) -> AppResult<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
-    let disk = read_existing(path)?;
-    let normalized = disk.replace("\r\n", "\n");
-    // Split as a load does: the properties, at most one empty line, then the body.
-    let (properties, rest) = split_properties(&normalized);
-    let head = &normalized[..normalized.len() - rest.len()];
+    let (properties, _) = split_properties(head);
     let old: Vec<_> = head.split_inclusive('\n').zip(properties).collect();
 
     // The last line of a repeated key is the one the app shows.
@@ -472,7 +473,9 @@ pub(crate) fn write_page_file(path: &Path, fields: &TwFields) -> AppResult<()> {
             block.push('\n');
         }
     }
-    write_like(path, &disk, format!("{block}{body}"))
+    write_like(path, format!("{block}{body}"))?;
+    *head = block;
+    Ok(())
 }
 
 fn property_line(name: &str, value: &str) -> Option<String> {
@@ -642,7 +645,7 @@ mod tests {
     }
 
     #[test]
-    fn properties_round_trip_preserves_custom_fields_and_title() {
+    fn properties_round_trip_preserves_custom_fields_and_drops_title() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("Note.md");
         fs::write(
@@ -651,7 +654,7 @@ mod tests {
         )
         .unwrap();
 
-        let read = read_page_file(&path).unwrap();
+        let read = read_page_file(&path, &mut Default::default()).unwrap();
         assert_eq!(read.get("status").map(String::as_str), Some("draft"));
         assert_eq!(
             read.get("title"),
@@ -671,18 +674,18 @@ mod tests {
         to_write.insert("title".to_string(), "Note".to_string());
         to_write.insert("type".to_string(), "text/x-markdown".to_string());
         to_write.insert("revision".to_string(), "2".to_string());
-        write_page_file(&path, &to_write).unwrap();
+        write_page_file(&path, &to_write, &mut String::new()).unwrap();
 
         let rewritten = fs::read_to_string(&path).unwrap();
         assert!(
-            rewritten.contains("title:: Ignored Cosmetic Title"),
-            "the user's title stays as written"
+            !rewritten.contains("title::"),
+            "bookkeeping title must never be re-emitted"
         );
         assert!(!rewritten.contains("revision::"));
         assert!(rewritten.contains("status:: draft"));
         assert!(rewritten.ends_with("- First block with [[World]].\n- Second block."));
 
-        let reread = read_page_file(&path).unwrap();
+        let reread = read_page_file(&path, &mut Default::default()).unwrap();
         assert_eq!(reread.get("status").map(String::as_str), Some("draft"));
         assert_eq!(
             reread.get("tags").map(String::as_str),
@@ -696,7 +699,7 @@ mod tests {
         let path = dir.path().join("Plain.md");
         fs::write(&path, "- Just a plain block.").unwrap();
 
-        let read = read_page_file(&path).unwrap();
+        let read = read_page_file(&path, &mut Default::default()).unwrap();
         assert_eq!(
             read.get("text").map(String::as_str),
             Some("- Just a plain block.")
@@ -709,7 +712,7 @@ mod tests {
         ]);
         to_write.remove("title");
         to_write.insert("title".to_string(), "Plain".to_string());
-        write_page_file(&path, &to_write).unwrap();
+        write_page_file(&path, &to_write, &mut String::new()).unwrap();
 
         let rewritten = fs::read_to_string(&path).unwrap();
         assert_eq!(rewritten, "- Just a plain block.");

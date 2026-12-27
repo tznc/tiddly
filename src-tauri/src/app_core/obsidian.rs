@@ -8,9 +8,8 @@
 //! move off it.
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs,
-    io::ErrorKind,
     path::{Path, PathBuf},
     time::SystemTime,
 };
@@ -154,7 +153,10 @@ pub(crate) fn allocate_md_path(
 
 // ---------- Frontmatter (.md notes) ----------
 
-pub(crate) fn read_md_file(path: &Path) -> AppResult<TwFields> {
+pub(crate) fn read_md_file(
+    path: &Path,
+    heads: &mut HashMap<PathBuf, String>,
+) -> AppResult<TwFields> {
     let contents = fs::read_to_string(path).map_err(|error| error.to_string())?;
     let normalized = contents.replace("\r\n", "\n");
     let (frontmatter, body) = split_frontmatter(&normalized);
@@ -187,17 +189,17 @@ pub(crate) fn read_md_file(path: &Path) -> AppResult<TwFields> {
             .or_insert_with(|| format_tw_timestamp(modified));
     }
 
+    let head = &normalized[..normalized.len() - body.len()];
+    heads.insert(path.to_path_buf(), head.to_string());
     fields.insert("text".to_string(), body.to_string());
     Ok(fields)
 }
 
-/// Saves a note. The front matter on disk stays as it is, except for the properties that changed.
-pub(crate) fn write_md_file(path: &Path, fields: &TwFields) -> AppResult<()> {
+/// Saves `head`, the front matter the store last read or wrote, edited, then the body as sent.
+pub(crate) fn write_md_file(path: &Path, fields: &TwFields, head: &mut String) -> AppResult<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
-    let disk = read_existing(path)?;
-
     // A title is kept only when the path cannot give it back (`Tree/Card 1`, `Trip: Japan`).
     let keeps_title =
         |name: &str, value: &str| name == "title" && !path.with_extension("").ends_with(value);
@@ -218,18 +220,13 @@ pub(crate) fn write_md_file(path: &Path, fields: &TwFields) -> AppResult<()> {
         mapping.insert(Value::String(name.clone()), Value::String(value.clone()));
     }
 
-    let normalized = disk.replace("\r\n", "\n");
-    let (front, rest) = split_frontmatter(&normalized);
-    let head = &normalized[..normalized.len() - rest.len()];
     let body = fields.get("text").cloned().unwrap_or_default();
-    // A block that the body repeats, with no key loaded as a field, was typed there: not twice.
-    let loaded = |key: &Value| key.as_str().is_some_and(|key| fields.contains_key(key));
-    let front = front.map(|yaml| (yaml, parse_mapping(yaml).unwrap_or_default()));
-    let block = match front.filter(|(_, old)| !body.starts_with(head) || old.keys().any(loaded)) {
-        Some((yaml, old)) => {
+    let block = match split_frontmatter(head).0 {
+        Some(yaml) => {
+            let old = parse_mapping(yaml).unwrap_or_default();
             let changes = property_changes(&old, fields, mapping);
             if changes.is_empty() {
-                head.to_string()
+                head.clone()
             } else {
                 match edit_frontmatter(yaml, old, &changes)? {
                     yaml if yaml.trim().is_empty() => String::new(),
@@ -246,20 +243,14 @@ pub(crate) fn write_md_file(path: &Path, fields: &TwFields) -> AppResult<()> {
     } else {
         "\n"
     };
-    write_like(path, &disk, format!("{block}{gap}{body}"))
+    write_like(path, format!("{block}{gap}{body}"))?;
+    *head = block;
+    Ok(())
 }
 
-/// The file as it is now, empty when there is none. A save starts from this text.
-pub(super) fn read_existing(path: &Path) -> AppResult<String> {
-    match fs::read_to_string(path) {
-        Err(error) if error.kind() != ErrorKind::NotFound => Err(error.to_string()),
-        contents => Ok(contents.unwrap_or_default()),
-    }
-}
-
-/// Writes `text` with the line endings that `disk` has.
-pub(super) fn write_like(path: &Path, disk: &str, mut text: String) -> AppResult<()> {
-    if disk.contains("\r\n") {
+/// Writes `text` with the line endings the file has now.
+pub(super) fn write_like(path: &Path, mut text: String) -> AppResult<()> {
+    if fs::read_to_string(path).is_ok_and(|disk| disk.contains("\r\n")) {
         text = text.replace("\r\n", "\n").replace('\n', "\r\n");
     }
     write_atomic(path, text.as_bytes()).map_err(|error| error.to_string())
@@ -570,7 +561,7 @@ mod tests {
     }
 
     #[test]
-    fn frontmatter_round_trip_preserves_custom_fields_and_title() {
+    fn frontmatter_round_trip_preserves_custom_fields_and_drops_title() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("Note.md");
         fs::write(
@@ -579,7 +570,7 @@ mod tests {
         )
         .unwrap();
 
-        let read = read_md_file(&path).unwrap();
+        let read = read_md_file(&path, &mut Default::default()).unwrap();
         assert_eq!(read.get("status").map(String::as_str), Some("draft"));
         // `reload_vault` decides whether it names the tiddler.
         assert_eq!(
@@ -600,18 +591,18 @@ mod tests {
         to_write.insert("title".to_string(), "Note".to_string());
         to_write.insert("type".to_string(), "text/x-markdown".to_string());
         to_write.insert("revision".to_string(), "2".to_string());
-        write_md_file(&path, &to_write).unwrap();
+        write_md_file(&path, &to_write, &mut String::new()).unwrap();
 
         let rewritten = fs::read_to_string(&path).unwrap();
         assert!(
-            rewritten.contains("title: Ignored Cosmetic Title"),
-            "the user's title stays as written"
+            !rewritten.contains("title:"),
+            "bookkeeping title must never be re-emitted"
         );
         assert!(!rewritten.contains("revision:"));
         assert!(rewritten.contains("status: draft"));
         assert!(rewritten.ends_with("Hello [[World]]."));
 
-        let reread = read_md_file(&path).unwrap();
+        let reread = read_md_file(&path, &mut Default::default()).unwrap();
         assert_eq!(reread.get("status").map(String::as_str), Some("draft"));
         assert_eq!(
             reread.get("tags").map(String::as_str),
@@ -624,7 +615,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("Note.md");
         fs::write(&path, "---\ntags: alpha, beta\n---\nBody text.").unwrap();
-        let read = read_md_file(&path).unwrap();
+        let read = read_md_file(&path, &mut Default::default()).unwrap();
         assert_eq!(read.get("tags").map(String::as_str), Some("alpha beta"));
     }
 
@@ -634,7 +625,7 @@ mod tests {
         let path = dir.path().join("Plain.md");
         fs::write(&path, "Just a plain note.").unwrap();
 
-        let read = read_md_file(&path).unwrap();
+        let read = read_md_file(&path, &mut Default::default()).unwrap();
         assert_eq!(
             read.get("text").map(String::as_str),
             Some("Just a plain note.")
@@ -647,7 +638,7 @@ mod tests {
         ]);
         to_write.remove("title");
         to_write.insert("title".to_string(), "Plain".to_string());
-        write_md_file(&path, &to_write).unwrap();
+        write_md_file(&path, &to_write, &mut String::new()).unwrap();
 
         let rewritten = fs::read_to_string(&path).unwrap();
         assert_eq!(rewritten, "Just a plain note.");
