@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 
+import { markdownStorageFields } from "../tiddly-editor/wikitext/toMarkdown";
 import {
   addCard,
   addColumn,
@@ -157,6 +158,54 @@ describe("card lines", () => {
         expect(tw.wiki.getTiddlerLinks("Board"), text).toEqual([title]);
       }
     }
+  });
+});
+
+/** @vitest-environment node (boots real TiddlyWiki) */
+describe("a card for a title with |", () => {
+  it("is a labelled link, so Markdown storage can take the board", async () => {
+    const tw = createRequire(import.meta.url)("tiddlywiki").TiddlyWiki();
+    tw.boot.argv = ["+plugins/tiddlywiki/markdown", "--version"];
+    await new Promise<void>((resolve) => tw.boot.boot(resolve));
+    const render = (text: string, type: string) => tw.wiki.renderText("text/html", type, text);
+    for (const title of ["Report | Q3", "A|B", "a || b", "|", "x] | [y"]) {
+      const text = addCard(wiki("! A"), column(wiki("! A"), "A"), title);
+      expect(text).toContain(`[[${title.replaceAll("|", "-")}|${title}]]`);
+      const stored = markdownStorageFields("Board", { title: "Board", text }, render);
+      expect(stored?.type, text).toBe(MARKDOWN);
+      for (const source of [wiki(text), markdown(stored!.text)]) {
+        expect(shape(source), source.text).toEqual([["A", [title]]]);
+        tw.wiki.addTiddler({ title: "Board", ...source });
+        expect(tw.wiki.getTiddlerLinks("Board"), source.text).toEqual([title]);
+      }
+    }
+  });
+
+  it("never writes an empty label", () => {
+    expect(addCard(wiki("! A"), column(wiki("! A"), "A"), "|")).toBe("! A\n* [[-||]]");
+    const text = addCard(wiki("! A"), column(wiki("! A"), "A"), " | ");
+    expect(text).toBe("! A\n* [[ - | | ]]");
+    expect(shape(wiki(text))).toEqual([["A", [" | "]]]);
+  });
+
+  it("keeps the widget for a title that a labelled link cannot hold", () => {
+    for (const title of ["a | b]]", "a | [b]", "https://example.com/a|b"]) {
+      const text = addCard(wiki("! A"), column(wiki("! A"), "A"), title);
+      expect(text).toContain(`<$link to="${title}"/>`);
+    }
+  });
+
+  it("still reads a card written as a widget", () => {
+    expect(shape(wiki('! A\n* <$link to="Report | Q3"/>'))).toEqual([["A", ["Report | Q3"]]]);
+  });
+
+  it("does not keep the label it made when the note is renamed", () => {
+    const source = wiki("! A\n* [[Report - Q3|Report | Q3]] soon\n* [[mine|Report | Q3]]\n");
+    expect(relinkCards(source, "Report | Q3", "Plan")).toBe("! A\n* [[Plan]] soon\n* [[mine|Plan]]\n");
+    expect(relinkCards(source, "Report | Q3", "A | B")).toBe("! A\n* [[A - B|A | B]] soon\n* [[mine|A | B]]\n");
+    expect(relinkCards(wiki("! A\n* [[Old]]\n"), "Old", "A | B")).toBe("! A\n* [[A - B|A | B]]\n");
+    const stored = markdown("# A\n- [Report - Q3](<#Report | Q3>)\n");
+    expect(relinkCards(stored, "Report | Q3", "Plan")).toBe("# A\n- [Plan](<#Plan>)\n");
   });
 });
 
