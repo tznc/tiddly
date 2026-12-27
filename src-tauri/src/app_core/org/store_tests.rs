@@ -398,11 +398,14 @@ fn a_body_edit_over_an_external_change_writes_a_conflict_file() {
     let external = format!("{ROAM}* TODO Added in Emacs\n");
     fs::write(dir.join("roam.org"), &external).unwrap();
     let mine = format!("{ROAM}Edited in Tiddly.\n");
-    store
+    let result = store
         .save_tiddler("Gardening", with(fields, &[("text", &mine)]))
         .unwrap();
 
     assert_eq!(read(&dir.join("roam.org")), external);
+    let conflict = result.conflict.expect("the window is told about the copy");
+    assert_eq!(conflict.text, mine);
+    assert_eq!(read(&dir.join(&conflict.file)), mine);
     let conflicts = conflict_files(&dir);
     assert_eq!(conflicts.len(), 1, "{conflicts:?}");
     assert!(conflicts[0].starts_with("roam.conflict-"));
@@ -418,6 +421,25 @@ fn a_body_edit_over_an_external_change_writes_a_conflict_file() {
             .count(),
         1
     );
+}
+
+#[test]
+fn a_second_conflict_in_the_same_second_keeps_the_first_copy() {
+    let temp = tempdir().unwrap();
+    let (mut store, dir) = wiki(&temp, &[("roam.org", ROAM)]);
+    let mut copies = Vec::new();
+    for mine in ["First.\n", "Second.\n", "Third.\n"] {
+        let fields = store.get_tiddler("Gardening").unwrap();
+        fs::write(dir.join("roam.org"), format!("{ROAM}{mine}outside\n")).unwrap();
+        let result = store
+            .save_tiddler("Gardening", with(fields, &[("text", mine)]))
+            .unwrap();
+        copies.push((result.conflict.unwrap().file, mine));
+    }
+    assert_eq!(conflict_files(&dir).len(), 3, "{copies:?}");
+    for (file, mine) in copies {
+        assert_eq!(read(&dir.join(file)), mine);
+    }
 }
 
 fn conflict_files(dir: &Path) -> Vec<String> {

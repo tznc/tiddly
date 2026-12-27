@@ -2,6 +2,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+import { ORG_CONFLICT_EVENT } from "../src/wiki/plugins/lib/org-conflict";
+
 const ADAPTOR_TID = path.join(process.cwd(), "src/wiki/.generated/template/tiddlers/tauri-syncadaptor.tid");
 
 function stripTidHeader(source: string): string {
@@ -413,6 +415,27 @@ describe("syncadaptor saveTiddler", () => {
     });
 
     expect(bridge.tw_put_tiddler).not.toHaveBeenCalled();
+  });
+});
+
+describe("syncadaptor .org conflict", () => {
+  it("tells the window which note changed outside and where the typed version went", async () => {
+    vi.useFakeTimers();
+    const conflict = { file: "Shared.conflict-1.org", text: "mine\n" };
+    const bridge = makeBridge({
+      tw_put_tiddler: vi.fn().mockResolvedValue({ bag: "default", revision: "2", savedPath: "/w", conflict }),
+    });
+    const windowStub = { ...makeWindowStub(bridge), dispatchEvent: vi.fn() };
+    const adaptor = new (evalAdaptor(bridge, windowStub))({ wiki: stubWiki });
+
+    adaptor.saveTiddler({ fields: { title: "Shared", text: "mine\n" } }, () => {});
+    await vi.runAllTimersAsync();
+
+    expect(windowStub.dispatchEvent).toHaveBeenCalledOnce();
+    const event = windowStub.dispatchEvent.mock.calls[0][0] as CustomEvent;
+    expect(event.type).toBe(ORG_CONFLICT_EVENT);
+    expect(event.detail).toEqual({ title: "Shared", ...conflict });
+    vi.useRealTimers();
   });
 });
 

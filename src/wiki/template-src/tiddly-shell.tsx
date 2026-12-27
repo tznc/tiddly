@@ -39,6 +39,7 @@ import { runPreview } from "./plugin-preview";
 import { Anchor, HostWidget, Wikitext } from "../plugins/components/anchor";
 import { NewMenu } from "../plugins/components/new-menu";
 import { installConfirmDialog } from "../plugins/components/confirm-dialog";
+import { installConflictNotice } from "../plugins/components/conflict-notice";
 import { installNotice } from "../plugins/components/notice";
 import { choseToStay, installLeaveWiki, type LeaveWiki } from "./leave-wiki";
 import { installMarkdownConvert } from "./markdown-convert";
@@ -2856,6 +2857,7 @@ if ($tw.browser) {
   watchAgentBoard(installTiddlyAi($tw));
   installConfirmDialog();
   installNotice();
+  installConflictNotice();
   installCoreConfirm($tw as unknown as Parameters<typeof installCoreConfirm>[0]);
   installDraftMerge($tw as unknown as Parameters<typeof installDraftMerge>[0]);
   // The declared $tw type covers the shell only; the full wiki has allTitles/getPluginInfo.
