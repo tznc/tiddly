@@ -22,7 +22,10 @@ function Board({ start, locked, sorted }: { start: Lists; locked?: string; sorte
       name: title,
       content: (
         <>
-          {title} <button type="button">Menu {title}</button>
+          {title}{" "}
+          <button aria-haspopup="menu" type="button">
+            Menu {title}
+          </button>
         </>
       ),
       onOpen: () => onOpen(title),
@@ -189,6 +192,16 @@ describe("Kanban", () => {
       </>,
     );
     expect(document.activeElement).toBe(input);
+  });
+
+  it("does not drag a card by its menu button, which a press opens", () => {
+    render(<Board start={start} />);
+    layOutColumns100WideCards40High();
+    const menu = screen.getByRole("button", { name: "Menu a" });
+    fireEvent.pointerDown(menu, at(90, 30));
+    fireEvent.pointerMove(window, at(150, 80));
+    fireEvent.pointerUp(window, at(150, 80));
+    expect(onMove).not.toHaveBeenCalled();
   });
 
   it("drops into the nearest column from the gaps and from the space after the last one", () => {
