@@ -28,6 +28,7 @@ describe("sync commands", () => {
       pending: 0,
       nextRoundAt: null,
       queuePosition: null,
+      unreadableFile: null,
     });
     expect(await errorCodeOf(syncNow())).toBe("not_linked");
   });

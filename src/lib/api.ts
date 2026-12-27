@@ -652,6 +652,8 @@ export interface SyncStatus {
   nextRoundAt: string | null;
   /** Free plan: this wiki's place among wikis waiting for a round (1 = next). */
   queuePosition: number | null;
+  /** A file that cannot be read; sync waits for it. */
+  unreadableFile?: string | null;
 }
 
 export interface SyncReport {
