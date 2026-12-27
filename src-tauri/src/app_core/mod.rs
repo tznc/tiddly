@@ -23,10 +23,14 @@ mod excalidraw;
 mod exports;
 #[cfg(test)]
 mod file_name_tests;
+#[cfg(test)]
+mod line_break_tests;
+mod line_breaks;
 mod logseq;
 mod markdown;
 mod obsidian;
 mod org;
+mod outside_copies;
 mod plugin_approvals;
 mod plugins;
 #[cfg(test)]
@@ -47,6 +51,7 @@ pub(crate) use excalidraw::indexable_text;
 pub(crate) use exports::export_static_site_dir;
 pub(crate) use exports::{ExportMode, ExportSubwikiResponse, ExportTheme};
 pub(crate) use markdown::{MarkdownStorageState, SETTING_TITLE as MARKDOWN_STORAGE_SETTING};
+pub(crate) use obsidian::parse_tw_tags_field;
 pub(crate) use org::link_aliases as org_link_aliases;
 pub(crate) use org::{OrgItem, OrgItemUpdate};
 pub(crate) use plugin_approvals::{
@@ -173,6 +178,8 @@ pub(crate) struct WikiStore {
     format: WikiFormat,
     /// Native `.org` files as last read or written, to notice edits made in Emacs.
     org_stamps: BTreeMap<PathBuf, org::FileStamp>,
+    /// What the window last sent for each `.org` note that was saved differently.
+    org_sent: BTreeMap<PathBuf, (TwFields, bool)>,
     /// Every file as last read or written, for `window_revision`.
     file_stamps: HashMap<OsString, DiskStamp>,
     /// Every file as of the last reload, so the next one reads only the changed ones.
@@ -180,6 +187,7 @@ pub(crate) struct WikiStore {
     /// What loads did about files that share a title, for `file_warnings`.
     moved_files: Vec<String>,
     hidden_files: Vec<String>,
+    held: outside_copies::Held,
 }
 
 /// Size and modification time of a file and of its `.meta` sidecar.
@@ -285,6 +293,12 @@ pub(crate) struct TwPutTiddlerResult {
     bag: String,
     revision: String,
     saved_path: String,
+    /// The note as saved, when its file differs from what the window sent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fields: Option<TwFields>,
+    /// Set when a `.org` file changed on disk and what the window sent went to a copy.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    conflict: Option<org::OrgConflict>,
 }
 
 impl AppCore {
@@ -993,10 +1007,12 @@ impl WikiStore {
             tiddlers: BTreeMap::new(),
             format,
             org_stamps: BTreeMap::new(),
+            org_sent: BTreeMap::new(),
             file_stamps: HashMap::new(),
             disk_stamps: HashMap::new(),
             moved_files: Vec::new(),
             hidden_files: Vec::new(),
+            held: Default::default(),
         };
         store.reload()?;
         if store.tiddlers.is_empty() {
@@ -1200,11 +1216,20 @@ impl WikiStore {
                 else {
                     continue;
                 };
-                let title = obsidian::title_from_path(&self.root_dir, &path, &titles);
-                // `read_md_file` never sets `title` (it isn't round-tripped
-                // from frontmatter); TW's wiki store indexes every tiddler
-                // by this field, so it must always be present, same as the
-                // header-parsed `title` in `read_tid_file`. Likewise, a note
+                // A front matter `title` is cosmetic in Obsidian. It names the tiddler only
+                // when the file name is the one the app gave that title.
+                let title = fields
+                    .get("title")
+                    .filter(|title| {
+                        !titles.contains(*title)
+                            && !obsidian::is_state_title(title)
+                            && obsidian::is_file_name_of(&path, title)
+                    })
+                    .cloned()
+                    .unwrap_or_else(|| obsidian::title_from_path(&self.root_dir, &path, &titles));
+                // TW's wiki store indexes every tiddler by this field, so it must
+                // always be present, same as the header-parsed `title` in
+                // `read_tid_file`. Likewise, a note
                 // authored purely in Obsidian has no `type:` frontmatter key,
                 // so default it here (mirrors `save_tiddler`'s default for
                 // notes that *do* go through the app first).
@@ -1467,6 +1492,7 @@ impl WikiStore {
 
         incoming_fields.insert("title".to_string(), title.to_string());
         incoming_fields.remove("bag");
+        let window_revision = incoming_fields.get("revision").cloned();
         incoming_fields.insert("revision".to_string(), next_revision.to_string());
         let default_type = match self.format {
             WikiFormat::ObsidianVault if !obsidian::is_state_title(title) => "text/x-markdown",
@@ -1489,20 +1515,65 @@ impl WikiStore {
 
         // A note whose `.org`/`.md`/`.tid` format changed (its type, or the Markdown setting) moves
         // to a new file; the old one is removed only after the new one is written.
-        let (path, replaced_path) = self.path_for_write(title, &incoming_fields);
+        let claimed = self.claim_org_path(title, &mut incoming_fields)?;
+        let (path, replaced_path) = match &claimed {
+            Some((path, _)) => (path.clone(), None),
+            None => self.path_for_write(title, &incoming_fields),
+        };
         let saved_path = path
             .canonicalize()
             .map(|canonical| canonical.display().to_string())
             .unwrap_or_else(|_| path.display().to_string());
         // Whether the file holds what the window sent, and so what the window goes on showing.
         let kept_as_sent;
+        let mut saved_fields = None;
+        let mut conflict = None;
         if self.format == WikiFormat::Native && org::is_org_path(&path) {
             let previous = existing
                 .as_ref()
                 .filter(|stored| stored.path == path)
-                .map(|stored| &stored.fields);
-            let stored = self.write_org_tiddler(&path, &incoming_fields, previous)?;
-            kept_as_sent = stored == incoming_fields;
+                .map(|stored| &stored.fields)
+                .or(claimed.as_ref().map(|(_, before)| before));
+            let disk = fs::read_to_string(&path).ok();
+            let asked = incoming_fields.clone();
+            let mut sent = asked.clone();
+            match window_revision {
+                Some(revision) => sent.insert("revision".into(), revision),
+                None => sent.remove("revision"),
+            };
+            if let Some(previous) = previous {
+                self.drop_unedited(&path, &sent, &mut incoming_fields, previous);
+            }
+            if let Some(outside) = disk.as_ref().filter(|text| {
+                previous.and_then(|fields| fields.get("text")) == Some(*text)
+                    && self.replaces_unseen(&path, &sent)
+            }) {
+                org::keep_copy(&path, outside)?;
+            }
+            let (stored, copy) = self.write_org_tiddler(&path, &incoming_fields, previous, true)?;
+            conflict = copy;
+            kept_as_sent = stored == asked;
+            if kept_as_sent {
+                self.org_sent.remove(&path);
+            } else {
+                // False when the file won over the text, as in a conflict with an outside edit.
+                // The same send again keeps the first answer: its text is by now the file's.
+                let took_text = match self.org_sent.get(&path) {
+                    Some((last, took_text))
+                        if ["text", "revision"]
+                            .iter()
+                            .all(|name| last.get(*name) == sent.get(*name)) =>
+                    {
+                        *took_text
+                    }
+                    _ => {
+                        stored.get("text") == sent.get("text")
+                            || stored.get("text") != disk.as_ref()
+                    }
+                };
+                self.org_sent.insert(path.clone(), (sent, took_text));
+                saved_fields = Some(stored.clone());
+            }
             incoming_fields = stored;
         } else {
             self.write_tiddler_file(title, &path, &incoming_fields)?;
@@ -1536,6 +1607,8 @@ impl WikiStore {
             bag: DEFAULT_BAG.to_string(),
             revision,
             saved_path,
+            fields: saved_fields,
+            conflict,
         })
     }
 
@@ -1553,6 +1626,9 @@ impl WikiStore {
         }
         if extension.as_deref() == Some("pdf") {
             return self.import_pdf(path);
+        }
+        if extension.as_deref() == Some(org::EXTENSION) {
+            return self.import_org(path);
         }
         let contents = self
             .fs
@@ -1582,7 +1658,9 @@ impl WikiStore {
         };
 
         let mut titles = Vec::with_capacity(tiddlers.len());
-        for (index, fields) in tiddlers.into_iter().enumerate() {
+        for (index, mut fields) in tiddlers.into_iter().enumerate() {
+            // An imported file must not move a note's file.
+            fields.remove(org::RENAMED_FROM);
             let title = fields
                 .get("title")
                 .cloned()
@@ -2043,6 +2121,7 @@ pub(in crate::app_core) fn parse_tid_content(contents: &str) -> TwFields {
         }
     }
     fields.insert("text".to_string(), body.to_string());
+    line_breaks::unfold(&mut fields);
     fields
 }
 
@@ -2106,7 +2185,7 @@ fn write_pdf_with_meta(fs: &dyn Fs, path: &Path, fields: &TwFields) -> AppResult
         .decode(text.split_whitespace().collect::<String>())
         .map_err(|error| format!("PDF text is not base64: {error}"))?;
     fs.write(path, &bytes).map_err(|error| error.to_string())?;
-    let mut meta_fields = fields.clone();
+    let mut meta_fields = line_breaks::fold(fields, &[]).into_owned();
     meta_fields.remove("text");
     let mut header = Vec::new();
     if let Some(title) = meta_fields.remove("title") {
@@ -2177,11 +2256,12 @@ fn write_tid_file(fs: &dyn Fs, path: &Path, fields: &TwFields) -> AppResult<()> 
             .map_err(|error| error.to_string())?;
     }
 
+    let fields = line_breaks::fold(fields, &[]);
     let mut lines = Vec::new();
     if let Some(title) = fields.get("title") {
         lines.push(format!("title: {title}"));
     }
-    for (name, value) in fields {
+    for (name, value) in fields.iter() {
         if name == "title" || name == "text" || name == "bag" {
             continue;
         }
