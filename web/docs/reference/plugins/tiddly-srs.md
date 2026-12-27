@@ -28,7 +28,7 @@ Code blocks, HTML comments, `<pre>`, `$$$` blocks and headings make no cards. A 
 
 ## Identity and review
 
-`<$tiddly-srs-review/>` opens the review interface. `<$tiddly-srs-home/>` supplies the Home tile. Decks use `$:/tags/tiddly-srs/Deck`.
+`<$tiddly-srs-review/>` opens the review interface. `<$tiddly-srs-home/>` supplies the Home tile. Decks use `$:/tags/tiddly-srs/Deck`. A card can use its note's title and fields, such as `<<currentTiddler>>` and `{{!!capital}}`. A web link on a card opens in your browser, not in place of the app.
 
 The first review of a card in a note replaces the provisional identity of every card line there with a durable ID, in one change. An open draft of the note gets the same markers. The other cards stay new. Keep the `<!--srs:id-->` marker on the card's line, or the `srs-id` field of a whole-note or outline-line card, when editing; you can type after the marker. If a new card's question changes or goes away while it waits in the queue, its grade is not saved and the queue reloads. Copying the marker into a new card can conflate schedules.
 
