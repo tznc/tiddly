@@ -33,7 +33,15 @@ import {
 } from "./drafts";
 import { CodeEditor } from "./editor";
 import type { LeaveWiki } from "../../template-src/leave-wiki";
-import { buildWorkshopPack, innerTiddlers, slugify, widgetName, type WorkshopDraft } from "./pack";
+import {
+  buildWorkshopPack,
+  extraTitles,
+  innerTiddlers,
+  slugify,
+  widgetName,
+  withoutTiddlers,
+  type WorkshopDraft,
+} from "./pack";
 import { addFiles, Console, FilesPanel, NAME_LIMIT, nameOf, NotesPanel, SettingsPanel } from "./panels";
 import { useLivePreview } from "./preview";
 import { statusLabel, TurnOn } from "./turn-on";
@@ -52,6 +60,10 @@ export interface WorkshopStore {
   /** The installed plugin and its mark, when it did not come from this draft. */
   other: (draft: Draft) => { plugin: WorkshopDraft; mark: string } | null;
   save: (draft: Draft) => void;
+  /** Code in the installed plugin that the editor does not show, until the user chooses to keep it. */
+  extras: (draft: Draft) => string[];
+  keepExtras: (draft: Draft) => void;
+  removeExtras: (draft: Draft) => void;
   /** Writes the draft to the app at once. The wiki does that a moment after a save, which a reload would cut off. */
   write: (draft: Draft) => Promise<unknown>;
   /** The name of an installed plugin under this draft's tag that the workshop did not make. */
@@ -117,6 +129,12 @@ const markTurnedOn = (value: string | null) => {
   }
 };
 
+/** The hidden code the user chose to keep. Not in the wiki, where an import could bring the choice along. */
+const KEPT_KEY = "tiddly.workshop.kept:";
+
+/** Of the wiki's own tools: SHA-256, because a crafted pack must not match a choice the user made. */
+declare const $tw: { utils: { sha256: (text: string) => string } };
+
 /** What the app shell gives the wiki: the bridge, and the plugins this wiki booted with. */
 interface Shell {
   __TW_TAURI_BRIDGE__?: {
@@ -124,6 +142,12 @@ interface Shell {
   };
   __TIDDLY_BOOT_PLUGINS__?: Record<string, string>[];
 }
+
+// Both outlast a store: the widget makes a new one each time the wiki changes.
+/** By the fields of the pack, which the wiki replaces and never changes: a large pack is read once. */
+const readExtras = new WeakMap<object, { titles: string[]; mark: string }>();
+/** Choices made here, for when the browser cannot store one. */
+const kept = new Map<string, string>();
 
 /** Drafts kept as tiddlers in the user's wiki. `sync` reads back what the app saved. */
 export const wikiStore = (
@@ -144,6 +168,25 @@ export const wikiStore = (
     const fields = draftFields(draft);
     await shell.__TW_TAURI_BRIDGE__?.tw_put_tiddler(fields.title, fields);
   };
+  const extraTitlesOf = (slug: string) => {
+    const fields = wiki.getTiddler(packTitleOf(slug))?.fields;
+    const pack = packFields(wiki, slug);
+    if (!fields || !pack) return { titles: [], mark: "" };
+    let read = readExtras.get(fields);
+    if (!read) {
+      const titles = extraTitles(pack, slug);
+      let mark = "";
+      if (titles.length > 0) {
+        const { tiddlers = {} } = JSON.parse(pack.text) as { tiddlers?: Record<string, unknown> };
+        const code = JSON.stringify(titles.map((title) => [title, tiddlers[title]]));
+        // A digest: the code itself can be larger than the browser stores.
+        mark = `${code.length}-${$tw.utils.sha256(code)}`;
+      }
+      read = { titles, mark };
+      readExtras.set(fields, read);
+    }
+    return read;
+  };
   const foreign = ({ slug }: Draft) => foreignName(packFields(wiki, slug));
   /** The widget stays registered until a restart, which must not come before the deletion is saved. */
   const restart = async () => {
@@ -160,6 +203,23 @@ export const wikiStore = (
   };
   return {
     loading,
+    extras: ({ slug }) => {
+      const { titles, mark } = extraTitlesOf(slug);
+      return kept.get(slug) === mark || localStorage.getItem(KEPT_KEY + slug) === mark ? [] : titles;
+    },
+    keepExtras: ({ slug }) => {
+      const { mark } = extraTitlesOf(slug);
+      kept.set(slug, mark);
+      try {
+        localStorage.setItem(KEPT_KEY + slug, mark);
+      } catch {
+        // The choice then lasts until the wiki reloads.
+      }
+    },
+    removeExtras: ({ slug }) => {
+      const pack = packFields(wiki, slug);
+      if (pack) wiki.addTiddler(withoutTiddlers(pack, slug, extraTitlesOf(slug).titles));
+    },
     drafts: () => listDrafts(wiki),
     saved: (slug) => savedDraft(wiki, slug),
     mark: ({ slug }) => {
@@ -424,6 +484,13 @@ const Workspace = ({
     foreign === null
       ? blockedReason(preview, store.hasKit())
       : `“${foreign}” is another plugin with the tag <$${widgetName(draft.slug)}/>. It stays as it is.`;
+  // A plugin that is on was approved with what it holds, and one made elsewhere stays as it is.
+  const extras = foreign !== null || store.status(draft) === "on" ? [] : store.extras(draft);
+  const [, setChoice] = useState(0);
+  const choose = (choice: (draft: Draft) => void) => {
+    choice(draft);
+    setChoice((n) => n + 1);
+  };
   const [isWelcome, setWelcome] = useState(isTurnedOn);
 
   const add = async (files: File[]) => {
@@ -495,7 +562,7 @@ const Workspace = ({
         <TurnOn
           draft={draft}
           status={store.status}
-          ready={!problem && !conflict && !other && !reason && preview.isShown}
+          ready={!problem && !conflict && !other && extras.length === 0 && !reason && preview.isShown}
           reason={reason}
           turnOn={async (current) => {
             flush();
@@ -561,6 +628,20 @@ const Workspace = ({
           ]}
         >
           Another version of this plugin was installed after this draft. Which one do you want to edit?
+        </Notice>
+      )}
+      {!conflict && extras.length > 0 && (
+        <Notice
+          actions={[
+            ["Remove it", () => choose(store.removeExtras)],
+            ["Keep it", () => choose(store.keepExtras)],
+          ]}
+        >
+          This plugin also contains code that the editor does not show:{" "}
+          <code className="break-all">
+            {extras.map((title) => title.replace(`${packTitleOf(draft.slug)}/`, "")).join(", ")}
+          </code>
+          .
         </Notice>
       )}
       {/* Below md the panes keep their height and the page scrolls, so the preview does not shrink to a strip. */}
