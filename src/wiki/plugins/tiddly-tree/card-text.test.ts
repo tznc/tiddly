@@ -2,7 +2,7 @@
 import { createRequire } from "node:module";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { buildDocRequest } from "../tiddly-docs/assemble";
+import { buildDocRequest, type DocWiki } from "../tiddly-docs/assemble";
 import { readRichNote } from "../tiddly-editor/Editor";
 import { fromBoard, toBoard } from "./card-text";
 
@@ -80,7 +80,8 @@ describe("card text", () => {
     const wiki = {
       getTiddler: (title: string) => ({ fields: { text: texts[title], type: MD } }),
       renderText: (output: string, type: string, text: string) => tw.wiki.renderText(output, type, text),
-    };
+      filterTiddlers: () => [],
+    } as unknown as DocWiki;
     const sources = buildDocRequest(wiki, "Card").sections.map(({ source }) => source);
     expect(sources.slice(0, 2)).toEqual(["See below", "moved in"]);
     expect(sources.join("\n")).not.toMatch(/\\|\{\{|<\$/);
