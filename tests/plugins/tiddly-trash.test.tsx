@@ -347,6 +347,30 @@ describe("trash integration", () => {
     expect(box("Note 3").checked).toBe(true);
   });
 
+  it("says why a restored note got a new name", async () => {
+    const { iframeDoc, iframeQueries, user, $tw } = await openTrashWith(["Draft"]);
+    $tw.wiki.addTiddler({ title: "Draft", text: "a new note with the same title" });
+    await user.click(iframeQueries.getByRole("button", { name: "Restore" }));
+
+    const notice = (
+      await iframeQueries.findByText("Restored as “Draft (from trash)”. Another note is already named “Draft”.")
+    ).closest("[role=status]");
+    await user.click(within(notice as HTMLElement).getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(openTitles(iframeDoc)).toContain("Draft (from trash)"));
+  });
+
+  it.each([
+    [["Draft", "Plan"], "2 notes were restored under new names because their names were taken."],
+    [["Plan"], "Restored 2 notes. 1 has a new name because its name was taken."],
+  ])("counts the new names when %j are taken", async (taken, text) => {
+    const { iframeQueries, user, $tw } = await openTrashWith(["Draft", "Plan"]);
+    for (const title of taken) $tw.wiki.addTiddler({ title, text: "newer" });
+    for (const box of iframeQueries.getAllByRole("checkbox")) await user.click(box);
+    await user.click(iframeQueries.getByRole("button", { name: "Restore selected" }));
+
+    await iframeQueries.findByText(text);
+  });
+
   it("shows the first words or the kind of each trashed note, and its tags", async () => {
     const { iframeQueries, setTrash } = await openTrashWith(["Plan"]);
     const trashedAt = "2026-01-01T00:00:00Z";
