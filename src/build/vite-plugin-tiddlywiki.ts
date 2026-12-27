@@ -1637,6 +1637,11 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
             title: "$:/plugins/tiddly-editor/link-relinker.js",
             moduleType: "relinker",
           },
+          {
+            entryPoint: path.join(editorSourceDir, "markdown-read-embed.ts"),
+            title: "$:/plugins/tiddly-editor/markdown-read-embed.js",
+            moduleType: "startup",
+          },
         ],
         tailwindSources: [editorSourceDir],
       }),
