@@ -44,8 +44,11 @@ interface AgentStoreOptions {
   systemPrompt?: (chat: AgentChat) => string;
   /** Called after every turn settles, with the chat's final state (e.g. to persist it). */
   onTurnComplete?: (chat: AgentChat) => void;
-  /** Called for each call to one of Tiddly's chat tools, by its bare name, e.g. to write the board. */
-  onToolUse?: (chat: AgentChat, name: TiddlyTool, input: Record<string, unknown>) => void;
+  /**
+   * Called for each call to one of Tiddly's chat tools, by its bare name, e.g. to write the board.
+   * A returned string says why the call was refused: it labels the call and is sent to the chat.
+   */
+  onToolUse?: (chat: AgentChat, name: TiddlyTool, input: Record<string, unknown>) => string | void;
 }
 
 export const TIDDLY_TOOLS = ["open_chat", "send_message", "add_task", "update_task"] as const;
@@ -96,7 +99,7 @@ export const openChatRequest = (
  */
 export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = {}) => {
   let chats: AgentChat[] = [];
-  let nextId = 0;
+  let chatCount = 0;
   const listeners = new Set<() => void>();
   const controllers = new Map<string, AbortController>();
   /** Messages waiting for a busy chat's turn to end. */
@@ -151,12 +154,14 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
       messages = [],
       providerSessionId,
     }: NewChat): string => {
-      const id = kind === "orchestrator" ? "orchestrator" : `chat-${nextId++}`;
+      // Task cards keep their chat id across reloads, so an id is never reused.
+      const id = kind === "orchestrator" ? "orchestrator" : crypto.randomUUID();
+      if (kind !== "orchestrator") chatCount++;
       const previous = find(id);
       const chat: AgentChat = {
         id,
         kind,
-        title: title ?? `Chat ${nextId}`,
+        title: title ?? `Chat ${chatCount}`,
         provider,
         ...(model ? { model } : {}),
         messages,
@@ -227,6 +232,16 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
           { role: "assistant", text: "", tools: [] },
         ],
       }));
+      // Text that follows a tool call starts a new paragraph.
+      let afterTool = false;
+      const append = (text: string) => {
+        const gap = afterTool;
+        afterTool = false;
+        updateReply(id, (reply) => ({
+          ...reply,
+          text: gap && reply.text.trim() ? `${reply.text.trimEnd()}\n\n${text.replace(/^\n+/, "")}` : reply.text + text,
+        }));
+      };
       try {
         const result = await api.run({
           prompt,
@@ -237,10 +252,11 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
           chatTools: true,
           signal: controller.signal,
           onEvent: (event) => {
-            if (event.kind === "textDelta") updateReply(id, (reply) => ({ ...reply, text: reply.text + event.text }));
+            if (event.kind === "textDelta") append(event.text);
             if (event.kind === "quota" && event.upgradeRequired)
               update(id, (current) => ({ ...current, upgradeRequired: true }));
             if (event.kind !== "toolUse") return;
+            afterTool = true;
             const tool = tiddlyTool(event);
             const input = (event.input ?? {}) as Record<string, unknown>;
             let label = toolLabel(event);
@@ -258,8 +274,10 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
               label = delivered ? `Message to ${delivered}` : `Message to ${to} (no such chat)`;
             }
             if (tool === "add_task" || tool === "update_task") label = boardToolLabel(tool, input);
-            updateReply(id, (reply) => ({ ...reply, tools: [...reply.tools, label] }));
-            if (tool) options.onToolUse?.(find(id) ?? chat, tool, input);
+            const refused = tool && options.onToolUse?.(find(id) ?? chat, tool, input);
+            // The tool server has already answered the agent with success, so correct it in its next turn.
+            if (refused) inboxes.set(id, [...(inboxes.get(id) ?? []), refused]);
+            updateReply(id, (reply) => ({ ...reply, tools: [...reply.tools, refused || label] }));
           },
         });
         update(id, (current) => ({
@@ -267,7 +285,8 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
           upgradeRequired: false,
           providerSessionId: result.providerSessionId ?? current.providerSessionId,
         }));
-        updateReply(id, (reply) => ({ ...reply, text: result.text }));
+        // The result holds only the last message of a run, so keep what was streamed.
+        updateReply(id, (reply) => ({ ...reply, text: reply.text.trim() ? reply.text : result.text }));
       } catch (error) {
         updateReply(id, (reply) => ({ ...reply, error: error instanceof Error ? error.message : String(error) }));
       } finally {

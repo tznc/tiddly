@@ -19,8 +19,7 @@ import {
   selectedDeckTitle,
 } from "./wiki-cards";
 
-declare const window: Window &
-  typeof globalThis & { __TW_TAURI_BRIDGE__?: { open_external?: (url: string) => Promise<void> } };
+declare const window: Window & typeof globalThis & { __TW_TAURI_BRIDGE__?: { open_url?: (url: string) => void } };
 
 declare const $tw: {
   wiki: {
@@ -56,7 +55,7 @@ function openCardLink(event: MouseEvent) {
   if (href == null || href.startsWith("#")) return;
   event.preventDefault();
   if (/^\s*(https?|mailto):/i.test(href)) {
-    window.__TW_TAURI_BRIDGE__?.open_external?.(href.trim()).catch((error) => console.error(error));
+    window.__TW_TAURI_BRIDGE__?.open_url?.(href.trim());
   }
 }
 
