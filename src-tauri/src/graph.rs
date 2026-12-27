@@ -546,16 +546,11 @@ fn extract_bracket_links(text: &str) -> HashSet<String> {
 /// How far a reader got, and the target it found with the bytes that spell it.
 type Target = (usize, Option<(Range<usize>, String)>);
 
-/// Adds the target that `read` finds after each `marker` to `links`, and returns
-/// the text without the targets. The search goes on where `read` stopped.
-fn cut_targets(
-    text: &str,
-    marker: &str,
-    read: fn(&str) -> Target,
-    links: &mut HashSet<String>,
-) -> String {
-    let mut kept = String::with_capacity(text.len());
-    let (mut copied, mut from) = (0, 0);
+/// The targets that `read` finds after each `marker`, with the bytes that spell
+/// them. The search goes on where `read` stopped.
+fn find_targets(text: &str, marker: &str, read: fn(&str) -> Target) -> Vec<(Range<usize>, String)> {
+    let mut targets = Vec::new();
+    let mut from = 0;
     while let Some(found) = text[from..].find(marker) {
         let at = from + found;
         let after = at + marker.len();
@@ -568,16 +563,61 @@ fn cut_targets(
         let (read_to, target) = read(&text[after..]);
         from = after + read_to;
         if let Some((span, title)) = target {
-            kept.push_str(&text[copied..after + span.start]);
-            kept.push(' ');
-            copied = after + span.end;
-            if !title.is_empty() {
-                links.insert(title);
-            }
+            targets.push((after + span.start..after + span.end, title));
+        }
+    }
+    targets
+}
+
+/// Adds the targets to `links`, and returns the text without them.
+fn cut_targets(
+    text: &str,
+    marker: &str,
+    read: fn(&str) -> Target,
+    links: &mut HashSet<String>,
+) -> String {
+    let mut kept = String::with_capacity(text.len());
+    let mut copied = 0;
+    for (span, title) in find_targets(text, marker, read) {
+        kept.push_str(&text[copied..span.start]);
+        kept.push(' ');
+        copied = span.end;
+        if !title.is_empty() {
+            links.insert(title);
         }
     }
     kept.push_str(&text[copied..]);
     kept
+}
+
+/// The length of a macro, reference, filter or backtick value, none of which is a
+/// literal title: `None` for another value, `Some(None)` for one that does not end.
+fn computed_len(value: &str) -> Option<Option<usize>> {
+    // The limit keeps many unclosed values cheap.
+    let value = &value[..value.floor_char_boundary(1000)];
+    let ends = |text: &str, open: &str, close: &str| {
+        Some(open.len() + text[open.len()..].find(close)? + close.len())
+    };
+    let pairs = [("{{{", "}}}"), ("{{", "}}"), ("```", "```"), ("`", "`")];
+    if let Some((open, close)) = pairs.iter().find(|(open, _)| value.starts_with(open)) {
+        return Some(ends(value, open, close));
+    }
+    let mut rest = value.strip_prefix("<<")?;
+    while !rest.starts_with(">>") {
+        // A quoted macro parameter can hold `>>`.
+        let quotes = [("\"\"\"", "\"\"\""), ("\"", "\""), ("'", "'"), ("[[", "]]")];
+        let step = match quotes.iter().find(|(open, _)| rest.starts_with(open)) {
+            Some((open, close)) => ends(rest, open, close),
+            // The next widget ends the search too.
+            None if rest.starts_with("<$") => None,
+            None => rest.chars().next().map(char::len_utf8),
+        };
+        let Some(step) = step else {
+            return Some(None);
+        };
+        rest = &rest[step..];
+    }
+    Some(Some(value.len() - rest.len() + 2))
 }
 
 /// The literal `to` attribute of a `<$link` widget, read from just after the name.
@@ -601,17 +641,11 @@ fn widget_target(text: &str) -> Target {
         };
         let value = value.trim_start();
         at = text.len() - value.len();
-        // `<<macro>>` and `{{reference}}` values are not titles. They are skipped,
-        // and end no later than the next tag.
-        if let Some(close) = [('<', '>'), ('{', '}')]
-            .iter()
-            .find_map(|&(open, close)| value.starts_with([open, open]).then_some(close))
-        {
-            let Some(end) = value[2..].find([close, '<']) else {
-                return (text.len(), None);
+        if let Some(len) = computed_len(value) {
+            let Some(len) = len else {
+                return (at, None);
             };
-            let tail = &value[2 + end..];
-            at = text.len() - tail.trim_start_matches(close).len();
+            at += len;
             continue;
         }
         let quote = ["\"\"\"", "\"", "'", "[["]
@@ -861,7 +895,15 @@ fn build_backlink_snippet(text: &str, focused_title: &str) -> String {
         .find(&focused_title.to_lowercase())
         .or_else(|| lower.find(&label?.to_lowercase()))
         // `[here](#Title)` and `<$link to="Title"/>` do not show the title, so go by their place.
-        .or_else(|| Some(plain_words(&text[..text.find(focused_title)?]).len()))
+        .or_else(|| {
+            let place = text.find(focused_title).or_else(|| {
+                // The address may spell the title with escapes or `%20`.
+                find_targets(text, "](", markdown_target)
+                    .into_iter()
+                    .find_map(|(span, title)| (title == focused_title).then_some(span.start))
+            })?;
+            Some(plain_words(&text[..place]).len())
+        })
         .unwrap_or(0)
         .min(compact.len());
     let start = compact.floor_char_boundary(idx.saturating_sub(48));
@@ -1064,9 +1106,22 @@ mod tests {
             ("<$link to=Bare/>", "Bare"),
             ("<$link to=[[My Note]]>x</$link>", "My Note"),
             ("<$link to=[[Home]]>x</$link>", "Home"),
+            (r#"<$link class=<<c "a > b">> to="T"/>"#, "T"),
+            (
+                r#"<$link class=<<c 'x >> y' n:"""a "b" >""">> to="T"/>"#,
+                "T",
+            ),
+            (r#"<$link class=<<c a<b c>d>> to="T"/>"#, "T"),
+            (r#"<$link class={{{ [<v>get[x]] }}} to="T"/>"#, "T"),
+            (r#"<$link class=`a <b> "c" $(d)$` to="T"/>"#, "T"),
+            (r#"<$link class=<<never closed> <$link to="T"/>"#, "T"),
         ] {
             assert_eq!(extract_bracket_links(text), titles(&[title]), "{text}");
         }
+        assert_eq!(
+            extract_bracket_links(r#"<$link class=<<c [[x >> y]]>> to="T"/>"#),
+            titles(&["x >> y", "T"])
+        );
         assert_eq!(
             extract_bracket_links(
                 r#"<$link to=<<t>>/> <$link to={{!!f}}/> <$link tooltip="to=no"/> <$linkcatcher to="no">"#
@@ -1086,6 +1141,10 @@ mod tests {
             "<$link a=\"<$link a='",
             "#[[",
             "<$link a=[[",
+            "<$link a=<<m \"",
+            "<$link a=<<m 'x' ",
+            "<$link a={{{",
+            "<$link a=`",
         ] {
             let started = std::time::Instant::now();
             extract_bracket_links(&piece.repeat(100_000));
@@ -1229,6 +1288,23 @@ mod tests {
             "<$link to=[[Plan]]/>",
         ] {
             let snippet = build_backlink_snippet(&format!("{far}near {link} after {far}"), "Plan");
+            assert!(
+                snippet.contains("near") && snippet.contains("after"),
+                "{snippet}"
+            );
+        }
+    }
+
+    #[test]
+    fn backlink_snippet_finds_a_link_that_spells_its_title_differently() {
+        let far = "word ".repeat(100);
+        for (link, title) in [
+            ("[see here](#Wall%20tiles)", "Wall tiles"),
+            (r"[see here](<#a\<b\> 100%25>)", "a<b> 100%"),
+            (r"[see here](#Meeting%20\(Mon\))", "Meeting (Mon)"),
+        ] {
+            let text = format!("[other](#Other) {far}near {link} after {far}");
+            let snippet = build_backlink_snippet(&text, title);
             assert!(
                 snippet.contains("near") && snippet.contains("after"),
                 "{snippet}"

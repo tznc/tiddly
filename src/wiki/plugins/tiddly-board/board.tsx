@@ -93,7 +93,7 @@ const readSource = (wiki: BoardWiki, title: string): BoardSource => {
 };
 
 /** The titles of the notes that Trash holds, tree cards included. None while the Trash plugin is off. */
-const trashedTitles = (wiki: BoardWiki): Set<unknown> => {
+const trashedTitles = (wiki: BoardWiki): Set<string> => {
   if (wiki.getTiddler(TRASH_OFF)?.fields.text === "yes") return new Set();
   const { items } = parseStore(String(wiki.getTiddler(TRASH_STORE_TITLE)?.fields.text ?? ""));
   return new Set(
@@ -101,7 +101,9 @@ const trashedTitles = (wiki: BoardWiki): Set<unknown> => {
       // An entry without fields cannot be restored.
       if (!item?.fields) return [];
       const cards = Array.isArray(item.cards) ? item.cards : [];
-      return [item.fields.title || key, ...cards.map((card) => card?.title)];
+      return [item.fields.title || key, ...cards.map((card) => card?.title)].filter(
+        (title) => typeof title === "string",
+      );
     }),
   );
 };
@@ -337,7 +339,9 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
       return `“${name}” is already on this board.`;
     }
     const isNew = !wiki.tiddlerExists(name) && !wiki.isShadowTiddler(name);
-    if (isNew && trashedTitles(wiki).has(name)) return `“${name}” is in Trash. Restore it first.`;
+    // Titles that differ only in case would be the same file on most disks.
+    const trashed = isNew && [...trashedTitles(wiki)].find((entry) => entry.toLowerCase() === name.toLowerCase());
+    if (trashed) return `“${trashed}” is in Trash. Restore it first.`;
     if (isNew) {
       wiki.addTiddler(new Tiddler(wiki.getCreationFields(), { title: name, text: "" }, wiki.getModificationFields()));
     }
@@ -357,7 +361,7 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
     return null;
   };
 
-  const cardContent = (card: BoardCard, column: BoardColumn, trashed: Set<unknown>): ReactNode => {
+  const cardContent = (card: BoardCard, column: BoardColumn, trashed: Set<string>): ReactNode => {
     const note = wiki.getTiddler(card.title);
     const tags = note?.fields.tags;
     return (
