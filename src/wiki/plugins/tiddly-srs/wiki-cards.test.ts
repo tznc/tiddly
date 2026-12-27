@@ -157,6 +157,15 @@ describe("wiki-cards: the first grade from a note", () => {
   });
 });
 
+describe("wiki-cards: an outline line", () => {
+  it("is reviewed once, with its id stored on the line", () => {
+    notes.set("alpha :: one", { title: "alpha :: one", "outline-parent": "", text: "" });
+    expect(saveReview(loadDueCards(NOW)[0]!, "easy", NOW)).toBe(true);
+    expect(notes.get("alpha :: one")?.["srs-id"]).toMatch(/^\w{10}$/);
+    expect(loadDueCards(NOW)).toEqual([]);
+  });
+});
+
 describe("wiki-cards: a line that ends up with several markers", () => {
   const LATER = new Date("2027-06-01T10:00:00.000Z");
   const text = () => String(notes.get("Trip")?.text);

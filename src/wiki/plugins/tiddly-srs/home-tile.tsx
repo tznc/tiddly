@@ -1,12 +1,17 @@
 import type { ReactElement } from "react";
 
-import { listDecks, loadDueCards } from "./wiki-cards";
+import { listDecks, loadDueCards, selectDeck } from "./wiki-cards";
 
 /** Home grid tile: how many cards are due, per deck, and a button into the Review view when any are. */
 export function SrsHomeTile({ startReview }: { startReview: () => void }): ReactElement {
   const now = new Date();
   const due = loadDueCards(now).length;
   const decks = listDecks().map((deck) => ({ name: deck.name, due: loadDueCards(now, deck.filter).length }));
+  const review = () => {
+    // The tile counts every due card, so the review starts on "All cards".
+    selectDeck("");
+    startReview();
+  };
   return (
     <div>
       <p className="tiddly-tile-text">{due > 0 ? `${due} due` : "All caught up"}</p>
@@ -22,7 +27,7 @@ export function SrsHomeTile({ startReview }: { startReview: () => void }): React
       )}
       {due > 0 && (
         <div className="tiddly-tile-actions">
-          <button type="button" className="tiddly-tile-action" onClick={startReview}>
+          <button type="button" className="tiddly-tile-action" onClick={review}>
             Start review
           </button>
         </div>
