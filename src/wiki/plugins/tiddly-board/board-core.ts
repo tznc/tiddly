@@ -359,6 +359,24 @@ export const addColumn = (source: BoardSource, name: string): string => {
   return `${above ? `${above}\n\n` : ""}${syntax.marker.repeat(level)} ${syntax.escape(title)}\n`;
 };
 
+/** A heading that reads as `name`, with the markup of `raw` around the part of the name that changed. */
+const renameHeading = (syntax: Syntax, raw: string, name: string): string => {
+  const shown = syntax.plain(raw);
+  let head = 0;
+  while (head < Math.min(shown.length, name.length) && shown[head] === name[head]) head++;
+  let tail = 0;
+  while (tail < Math.min(shown.length, name.length) - head && shown.at(-1 - tail) === name.at(-1 - tail)) tail++;
+  // Where those parts end and start in `raw`, which also holds the escapes.
+  let start = raw.length;
+  while (start && syntax.plain(raw.slice(0, start)) !== name.slice(0, head)) start--;
+  let end = 0;
+  while (end < raw.length && syntax.plain(raw.slice(end)) !== name.slice(name.length - tail)) end++;
+  const changed = name.slice(head, name.length - tail);
+  // In a code span the new text goes in as typed. A name that would read differently is written without markup.
+  const written = [syntax.escape(changed), changed].map((text) => raw.slice(0, start) + text + raw.slice(end));
+  return written.find((text) => syntax.plain(text) === name) ?? syntax.escape(name);
+};
+
 export const renameColumn = (source: BoardSource, key: string, name: string): string => {
   const title = oneLine(name);
   const column = findColumn(parseBoard(source), key);
@@ -366,10 +384,10 @@ export const renameColumn = (source: BoardSource, key: string, name: string): st
   if (!title || !column || title === column.name) return source.text;
   const lines = linesOf(source);
   const syntax = syntaxOf(source);
-  lines[column.start] = rewrite(
-    lines[column.start],
-    (line) => `${syntax.heading.exec(line)![1]} ${syntax.escape(title)}`,
-  );
+  lines[column.start] = rewrite(lines[column.start], (line) => {
+    const [, marker, raw] = syntax.heading.exec(line)!;
+    return `${marker} ${renameHeading(syntax, oneLine(raw), title)}`;
+  });
   return lines.join("\n");
 };
 

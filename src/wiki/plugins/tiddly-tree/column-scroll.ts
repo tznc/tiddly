@@ -6,6 +6,10 @@ const TOOLBAR_ROOM = 56;
 export const MIN_BOARD_WIDTH = 320;
 /** What a column of toolbar buttons needs besides the buttons: 4 separators, the border and 4px off each edge. */
 const TOOLBAR_EXTRA = 30;
+/** Below this, the selected column goes to the left, so the next one shows beside it. The parent line uses it too. */
+const SMALL_BOARD_WIDTH = 560;
+/** The board's left padding, in px. */
+const BOARD_PADDING = 20;
 const EDGE = 8;
 /** The selected card stays above this part of the column, so there is room for its children below. */
 const LOWEST_LINE = 0.6;
@@ -40,7 +44,8 @@ export function alignColumns(
   keepTop?: number,
 ): void {
   const behavior = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
-  const columns = [...board.querySelectorAll<HTMLElement>("[data-column]")];
+  // A board drawn inside a card has columns of its own.
+  const columns = [...board.querySelectorAll<HTMLElement>(":scope > [data-column]")];
   const find = (column: HTMLElement, name: "card" | "group", title: string | undefined) =>
     [...column.querySelectorAll<HTMLElement>(`[data-${name}]`)].find((element) => element.dataset[name] === title);
 
@@ -74,7 +79,9 @@ export function alignColumns(
       column.scrollTop = from - back;
     }
   }
-  const line = keepTop ?? Math.min(Math.max(top, EDGE), own.clientHeight * LOWEST_LINE);
+  // The line that names the parent stays in view above a child group. It takes no room on a wide board.
+  const parentLine = board.querySelector<HTMLElement>("[data-parent-line]")?.offsetHeight ?? 0;
+  const line = keepTop ?? Math.min(Math.max(top, EDGE + parentLine), own.clientHeight * LOWEST_LINE);
   columns.forEach((column, depth) => {
     if (column === own && keepTop !== undefined) return;
     const target =
@@ -87,9 +94,11 @@ export function alignColumns(
   const view = board.getBoundingClientRect();
   const { left, right } = own.getBoundingClientRect();
   const narrow = board.clientWidth < MIN_BOARD_WIDTH;
-  const past = narrow ? 0 : Math.max(0, right + TOOLBAR_ROOM - view.right);
-  const before = narrow ? left - EDGE - view.left : Math.min(0, left - TOOLBAR_ROOM - view.left);
-  board.scrollTo?.({ left: board.scrollLeft + (past || before), behavior });
+  const past = Math.max(0, right + TOOLBAR_ROOM - view.right);
+  const before = Math.min(0, left - TOOLBAR_ROOM - view.left);
+  const move =
+    board.clientWidth < SMALL_BOARD_WIDTH ? left - view.left - (narrow ? EDGE : BOARD_PADDING) : past || before;
+  board.scrollTo?.({ left: board.scrollLeft + move, behavior });
 }
 
 /** The height of the scrolling pane around the board. The columns line up again when it changes. */
