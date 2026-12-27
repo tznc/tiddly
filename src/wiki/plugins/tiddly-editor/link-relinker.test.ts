@@ -174,11 +174,14 @@ describe("links in a drawing", () => {
     expect(tw.wiki.getTiddlerBacklinks("Gone")).toEqual([]);
   });
 
-  it("leave the drawing as it is when a linked note is renamed", () => {
-    const text = scene(box("a", "#Old"));
-    draw(text);
+  it("follow a renamed note, and the drawing keeps its fields", () => {
+    tw.wiki.addTiddler({ title: "L", type: DRAWING, text: scene(box("a", "#Old"), box("b", "#Old")), tags: "x" });
+    tw.wiki.addTiddler({ title: "Other", type: DRAWING, text: scene(box("a", "#Older")) });
+    const add = vi.spyOn(tw.wiki, "addTiddler");
     relink(tw.wiki, "Old", "New");
-    expect(tw.wiki.getTiddlerText("L")).toBe(text);
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(tw.wiki.getTiddlerText("L")).toBe(scene(box("a", "#New"), box("b", "#New")));
+    expect(tw.wiki.getTiddler("L")?.fields.tags).toEqual(["x"]);
   });
 
   it("are read once for a text, and not at all to show it", () => {
@@ -194,5 +197,63 @@ describe("links in a drawing", () => {
     expect(tw.wiki.getTiddlerBacklinks("Once")).toEqual(["L"]);
     expect(reads()).toBe(1);
     parse.mockRestore();
+  });
+});
+
+describe("drawing links to a renamed note", () => {
+  const TYPE = "application/vnd.excalidraw+json";
+  const scene = (link: string | null) => ({
+    type: "excalidraw",
+    version: 2,
+    later: { link: "#Old" },
+    elements: [
+      { id: "a", link, customData: { link: "#Old", label: "#Old" } },
+      { id: "b", link: "https://example.com/#Old" },
+      { id: "c", link: "#Older" },
+    ],
+    appState: { gridSize: null },
+    files: {},
+  });
+  const json = (link: string | null) => JSON.stringify(scene(link), null, 2);
+  const drawing = (text: string, from = "Old", to = "New") => relinkText(tw.wiki, { text, type: TYPE }, from, to);
+
+  it("point at the new title, and nothing else in the scene changes", () => {
+    expect(drawing(json("#Old"))).toBe(json("#New"));
+    const compact = JSON.stringify(scene("#Old"));
+    expect(drawing(`${compact}\n`)).toBe(`${JSON.stringify(scene("#New"))}\n`);
+  });
+
+  it.each([
+    ["#Old%20plan", "Old plan", "New plan", "#New plan"],
+    ["#&quot;Old&quot;", '"Old"', "New", "#New"],
+    ["#Old", "Old", 'Say "hi"', "#Say %22hi%22"],
+    ["#Old", "Old", "100%25", "#100%2525"],
+    ["#Caf%C3%A9", "Café", "Thé", "#Thé"],
+  ])("read and write the link %s", (link, from, to, written) => {
+    expect(drawing(json(link), from, to)).toBe(json(written));
+  });
+
+  const { sanitizeUrl: asExcalidrawStores } = createRequire(import.meta.url)("@braintree/sanitize-url");
+
+  it.each([
+    "JavaScript: The Good Parts",
+    "Database: schema",
+    "Data: Q3",
+    "vbscript: notes",
+    "Data&colon;Q3",
+    "a&#47;b",
+    "a&Tab;b",
+    "a&newline;b",
+    "Family \u{1F468}\u200D\u{1F469}",
+  ])("write a link to %j that Excalidraw keeps", (to) => {
+    const written = JSON.parse(drawing(json("#Old"), "Old", to)).elements[0].link;
+    expect(asExcalidrawStores(written)).toBe(written);
+    expect(decodeURIComponent(written.slice(1))).toBe(to);
+  });
+
+  it("leave a drawing that cannot be parsed, or has no such link, as it is", () => {
+    for (const text of ['{"elements":[{"link":"#Old"}', '{"link":"#Old"}', '{"elements":[null]}', json("#Other")]) {
+      expect(drawing(text)).toBe(text);
+    }
   });
 });
