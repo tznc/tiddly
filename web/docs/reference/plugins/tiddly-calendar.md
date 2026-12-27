@@ -22,6 +22,8 @@ Tag a tiddler `$:/tags/tiddly/anchor/calendar-views`. Each contribution adds a t
 
 `<$tiddly-calendar-page/>` displays the calendar. **New…**, then **Event** opens its dialog. Events carry the `CalendarEvent` tag. The title supplies the summary and the text supplies the description. If you give an event the name of an existing note, the calendar saves it with a number, such as `Name (2)`, and keeps the note.
 
+**Save** in the Edit event dialog writes only what you changed in the form. Changes made to the event meanwhile stay, as do its tags, note type and other fields. If the event was deleted or renamed meanwhile, the dialog stays open and nothing is saved.
+
 | Fields | Meaning |
 | --- | --- |
 | `calendar-start`, `calendar-end`, `calendar-all-day` | Event time range and all-day flag |

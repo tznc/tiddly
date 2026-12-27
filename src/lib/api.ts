@@ -79,6 +79,8 @@ export interface SharedAppState {
   currentWiki: WikiSummary | null;
   recentWikis: WikiSummary[];
   mobileWikis: WikiSummary[];
+  /** Why the app started at onboarding. */
+  startupError: string | null;
 }
 
 export const getSharedAppState = () => tauriInvoke<SharedAppState>("get_shared_app_state", withWindowLabel());
@@ -114,6 +116,9 @@ export const openSyncedWiki = (remoteWikiId: string) =>
 export const twGetStatus = () => tauriInvoke<TwStatus>("tw_get_status", withWindowLabel());
 
 export const twGetSkinnyTiddlers = () => tauriInvoke<TwFields[]>("tw_get_skinny_tiddlers", withWindowLabel());
+
+/** What loading the wiki did about files that share a title. */
+export const wikiFileWarnings = () => tauriInvoke<string[]>("wiki_file_warnings", withWindowLabel());
 
 export const twReloadWikiStore = () => tauriInvoke<void>("tw_reload_wiki_store", withWindowLabel());
 
@@ -647,6 +652,8 @@ export interface SyncStatus {
   nextRoundAt: string | null;
   /** Free plan: this wiki's place among wikis waiting for a round (1 = next). */
   queuePosition: number | null;
+  /** A file that cannot be read; sync waits for it. */
+  unreadableFile?: string | null;
 }
 
 export interface SyncReport {
@@ -656,6 +663,8 @@ export interface SyncReport {
   skipped: number;
   /** Local changes too large to upload, kept on this device. */
   rejected: number;
+  /** The member is a viewer: nothing was pushed. */
+  viewOnly?: boolean;
 }
 
 export type SyncErrorCode =
@@ -741,7 +750,8 @@ export const syncUnlinkDevice = (id: string) => tauriInvoke<void>("sync_unlink_d
 export const syncSafetyNumber = (userId: string) => tauriInvoke<string>("sync_safety_number", { userId });
 
 /** Trusts another account's current identity after comparing safety numbers. */
-export const syncConfirmIdentity = (userId: string) => tauriInvoke<void>("sync_confirm_identity", { userId });
+export const syncConfirmIdentity = (userId: string, number: string) =>
+  tauriInvoke<string | null>("sync_confirm_identity", { userId, number });
 
 /** --- Collaboration (shell commands; `collab_*` in `src-tauri/src/sync_commands.rs`) --- */
 

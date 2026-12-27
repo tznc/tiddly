@@ -5,7 +5,7 @@
  * (a plain `<$edit-text>`) instead.
  * Built to `$:/plugins/tiddly-org/org-editor.js` (module-type: widget).
  */
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { history } from "@codemirror/commands";
 import {
   codeFolding,
   HighlightStyle,
@@ -17,9 +17,11 @@ import {
 } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
-import { org, tags } from "@orgajs/cm-lang";
+import { tags } from "@orgajs/cm-lang";
 import type { TwRequire } from "../lib/tw-widget";
+import { orgLanguage } from "./highlight-parser";
 import { moveSubtree, type OutlineEdit, shiftHeading } from "./outline";
+import { lineSeparatorOf, sourceExtensions } from "./source-safety";
 
 declare const require: TwRequire;
 declare const exports: Record<string, unknown>;
@@ -65,7 +67,7 @@ const outline =
       changes: {
         from: doc.line(result.start + 1).from,
         to: doc.line(result.end).to,
-        insert: result.lines.join("\n"),
+        insert: result.lines.join(view.state.lineBreak),
       },
       selection: {
         anchor: anchor + Math.min(column, lines[result.cursor].length),
@@ -120,21 +122,25 @@ class OrgSourceEditorWidget extends BaseWidget {
     this.domNodes.push(host);
     this.view = new EditorView({
       parent: host,
-      state: EditorState.create({
-        doc: this.wiki.getTiddlerText(this.title) ?? "",
-        extensions: [
-          orgKeymap,
-          history(),
-          keymap.of([...defaultKeymap, ...historyKeymap]),
-          org(),
-          codeFolding(),
-          syntaxHighlighting(orgHighlight),
-          EditorView.lineWrapping,
-          EditorView.updateListener.of((update) => {
-            if (update.docChanged) this.wiki.setText(this.title, "text", undefined, update.state.doc.toString());
-          }),
-        ],
-      }),
+      state: this.createState(this.wiki.getTiddlerText(this.title) ?? ""),
+    });
+  }
+
+  private createState(doc: string): EditorState {
+    return EditorState.create({
+      doc,
+      extensions: [
+        orgKeymap,
+        history(),
+        sourceExtensions(doc),
+        orgLanguage(),
+        codeFolding(),
+        syntaxHighlighting(orgHighlight),
+        EditorView.lineWrapping,
+        EditorView.updateListener.of((update) => {
+          if (update.docChanged) this.wiki.setText(this.title, "text", undefined, update.state.sliceDoc());
+        }),
+      ],
     });
   }
 
@@ -144,10 +150,14 @@ class OrgSourceEditorWidget extends BaseWidget {
       return true;
     }
     const text = this.wiki.getTiddlerText(this.title) ?? "";
-    if (this.view && changedTiddlers[this.title] && text !== this.view.state.doc.toString())
-      this.view.dispatch({
-        changes: { from: 0, to: this.view.state.doc.length, insert: text },
-      });
+    if (this.view && changedTiddlers[this.title] && text !== this.view.state.sliceDoc()) {
+      // Line endings are fixed per state, so a change of them needs a new one.
+      if (lineSeparatorOf(text) !== this.view.state.lineBreak) this.view.setState(this.createState(text));
+      else
+        this.view.dispatch({
+          changes: { from: 0, to: this.view.state.doc.length, insert: text },
+        });
+    }
     return this.view ? false : this.refreshChildren(changedTiddlers);
   }
 

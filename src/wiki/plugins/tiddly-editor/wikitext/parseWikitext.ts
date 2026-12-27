@@ -301,13 +301,13 @@ function macroCallCandidate(trimmed: string): WikiNodeJSON | null {
 function transcludeCandidate(trimmed: string): WikiNodeJSON | null {
   if (!trimmed.startsWith("{{") || !trimmed.endsWith("}}")) return null;
   const inner = trimmed.slice(2, -2);
-  // Braces inside: a {{{ filter }}}, or several transclusions on one line.
-  if (!inner || /[{}]/.test(inner)) return null;
+  // Braces inside: a {{{ filter }}}, or several transclusions on one line. {{c1::...}} is a cloze deletion.
+  if (!inner || /[{}]/.test(inner) || /^c\d+::/.test(inner)) return null;
   const parts = inner.split("||");
   return { type: "transcludeBlock", attrs: { title: parts[0] ?? "", template: parts[1] ?? null } };
 }
 
-/** A paragraph is saved on one line. Between `"""`, `@@` or `$$$`, a line break is more than a space. */
+/** Between `"""`, `@@` or `$$$`, a line break is more than a space, so such a paragraph stays as typed. */
 const NEEDS_LINES_RE = /"""[^]*\n|\n(?:@@|\$\$\$)$/m;
 
 /**
@@ -430,7 +430,11 @@ export function parseBlocks(lines: string[], topLevel = false): WikiNodeJSON[] {
       continue;
     }
 
-    const macroCall = macroCallCandidate(trimmed);
+    // An empty Macro Call block, on a line of its own. It is not a block start: in a paragraph it stays text.
+    const emptyMacro = lines[i] === "<<>>" && !lines[i + 1]?.trim();
+    const macroCall = emptyMacro
+      ? { type: "macroCallBlock", attrs: { name: "", argsSource: "" } }
+      : macroCallCandidate(trimmed);
     if (macroCall) {
       nodes.push(macroCall);
       i++;
@@ -450,13 +454,32 @@ export function parseBlocks(lines: string[], topLevel = false): WikiNodeJSON[] {
       paragraphLines.push(lines[i]);
       i++;
     }
-    nodes.push(paragraph(parseInline(paragraphLines.join(" ").trim())));
+    nodes.push(paragraph(parseLines(paragraphLines)));
   }
   keepWhole();
   return nodes;
 }
 
-function isBlockStart(line: string): boolean {
+/** The nodes of a paragraph, with each line break in its text as a `softBreak` node. */
+function parseLines(lines: string[]): WikiNodeJSON[] {
+  const source = lines.join("\n").trim();
+  const nodes = parseInline(source);
+  // Code holds only text, so a break inside it cannot be kept. A comment or formula over several lines is
+  // nothing the editor knows. Such a paragraph is joined to one line, which keeps its note out of the editor.
+  const isCode = (node: WikiNodeJSON) => node.marks?.some((mark) => mark.type === "code");
+  const hidden = source.match(/<!--[^]*?-->|\$\$[^]*?\$\$/g)?.some((found) => found.includes("\n"));
+  if (hidden || nodes.some((node) => isCode(node) && node.text?.includes("\n")))
+    return parseInline(lines.join(" ").trim());
+  return nodes.flatMap((node) => {
+    if (node.text === undefined) return [node];
+    const softBreak = { type: "softBreak", ...(node.marks && { marks: node.marks }) };
+    return node.text
+      .split("\n")
+      .flatMap((text, i) => [...(i ? [softBreak] : []), ...(text ? [{ ...node, text }] : [])]);
+  });
+}
+
+export function isBlockStart(line: string): boolean {
   const trimmed = line.trim();
   return (
     /^<<<+/.test(trimmed) ||
