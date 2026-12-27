@@ -305,6 +305,10 @@ describe("bundler: tiddly-editor plugin pack", () => {
     expect(tiddlers["$:/plugins/tiddly-editor/link-relinker.js"]["module-type"]).toBe("relinker");
   });
 
+  it("ships the relinker that keeps a renamed note's tree cards", () => {
+    expect(tiddlers["$:/plugins/tiddly-editor/tree-relinker.js"]["module-type"]).toBe("relinker");
+  });
+
   it("ships the startup module that shows ![[Title]] in the read view", () => {
     expect(tiddlers["$:/plugins/tiddly-editor/markdown-read-embed.js"]["module-type"]).toBe("startup");
   });
