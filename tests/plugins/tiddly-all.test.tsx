@@ -55,11 +55,11 @@ describe("all integration", () => {
     await twPutTiddler("Untouched", { text: "alpha" });
     await waitForTiddlerSynced(iframeWin, "Untouched");
     await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
-    const row = await iframeQueries.findByRole("button", { name: "Untouched" });
+    await iframeQueries.findByRole("button", { name: "Untouched" });
     const { $tw } = iframeWin as unknown as { $tw: { wiki: { getChangeCount(title: string): number } } };
     const changes = $tw.wiki.getChangeCount("Untouched");
 
-    await user.click(row);
+    await togglePreview(iframeQueries, user, "Untouched");
     await iframeQueries.findByText("alpha", {}, { timeout: 5000 });
     expect($tw.wiki.getChangeCount("Untouched")).toBe(changes);
   });
