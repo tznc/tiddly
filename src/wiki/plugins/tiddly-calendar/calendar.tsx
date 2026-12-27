@@ -49,6 +49,8 @@ export interface CalendarWikiAdapter {
   /** Writes `fields` over those of the note `from`, and saves the result as `title`. */
   saveTiddler(title: string, fields: Record<string, string>, from?: string): void;
   deleteTiddler(title: string): void;
+  /** Points links in other notes at a renamed event. */
+  relinkTiddler(from: string, to: string): void;
   navigate(title: string): void;
   /** True once after the New… menu asks for an event. */
   takeNewRequest(): boolean;
@@ -208,7 +210,7 @@ function EventDialog({
         <DialogHeader>
           <DialogTitle>{isEditing ? "Edit event" : "New event"}</DialogTitle>
         </DialogHeader>
-        <form onSubmit={onSubmit}>
+        <form className="flex min-h-0 flex-col" onSubmit={onSubmit}>
           <DialogBody className="space-y-3">
             <div>
               <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-title">
@@ -603,7 +605,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
     const store = wiki.readReminders();
     const reminder: ReminderV1 =
       editingReminder && editingReminder !== "new"
-        ? editReminder(editingReminder, text, schedule)
+        ? editReminder(editingReminder, text, schedule, new Date())
         : { id: generateReminderId(), text, schedule, createdAt: new Date().toISOString(), done: false };
     wiki.writeReminders(upsertReminder(store, reminder));
     setEditingReminder(null);
@@ -653,7 +655,10 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
     // A renamed event keeps the UID that its old title gave it.
     if (title !== from) fields["calendar-uid"] = event.uid;
     wiki.saveTiddler(title, fields, from);
-    if (title !== from) wiki.deleteTiddler(from);
+    if (title !== from) {
+      wiki.deleteTiddler(from);
+      wiki.relinkTiddler(from, title);
+    }
     return true;
   };
 
