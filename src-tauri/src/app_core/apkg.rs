@@ -6,12 +6,12 @@
 //! `collection.anki2`. A newer export also holds a stub `collection.anki2`, so the newest
 //! name wins.
 
-use std::{collections::HashMap, fs, io::Read, path::Path, sync::LazyLock};
+use std::{collections::HashMap, fs, io::Read, path::Path};
 
 use rusqlite::{Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
 
-use super::AppResult;
+use super::{anki_html, AppResult};
 use crate::TwFields;
 
 const COLLECTION_NAMES: [&str; 3] = [
@@ -27,6 +27,18 @@ pub(crate) const NOTE_ID_FIELD: &str = "anki-note-id";
 /// Field that holds a hash of the imported text, so a second import can tell if the user edited it.
 const TEXT_HASH_FIELD: &str = "anki-text-hash";
 const MAX_TITLE_CHARS: usize = 60;
+/// What a package may unpack to, so that a small file cannot fill the memory or the disk.
+const LIMITS: Limits = Limits {
+    bytes: 512 * 1024 * 1024,
+    rows: 1_000_000,
+};
+
+struct Limits {
+    /// The bytes of the unpacked collection, and of the text read from its notes.
+    bytes: u64,
+    /// The rows of one table.
+    rows: usize,
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct AnkiNote {
@@ -38,6 +50,29 @@ pub(crate) struct AnkiNote {
 
 /// Reads every note in the package at `path`.
 pub(crate) fn read_notes(path: &Path) -> AppResult<Vec<AnkiNote>> {
+    read_notes_within(path, &LIMITS)
+}
+
+fn too_large(what: String) -> String {
+    format!("The Anki package is too large to import: {what}.")
+}
+
+fn read_capped(reader: impl Read, max: u64) -> AppResult<Vec<u8>> {
+    let mut bytes = Vec::new();
+    reader
+        .take(max + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| error.to_string())?;
+    if bytes.len() as u64 > max {
+        let megabytes = max / (1024 * 1024);
+        return Err(too_large(format!(
+            "its collection unpacks to more than {megabytes} MB"
+        )));
+    }
+    Ok(bytes)
+}
+
+fn read_notes_within(path: &Path, limits: &Limits) -> AppResult<Vec<AnkiNote>> {
     let file = fs::File::open(path).map_err(|error| error.to_string())?;
     let mut archive =
         zip::ZipArchive::new(file).map_err(|error| format!("Not an Anki package: {error}"))?;
@@ -45,39 +80,58 @@ pub(crate) fn read_notes(path: &Path) -> AppResult<Vec<AnkiNote>> {
         .iter()
         .find(|name| archive.by_name(name).is_ok())
         .ok_or_else(|| "Anki package has no collection".to_string())?;
-    let mut bytes = Vec::new();
-    archive
-        .by_name(name)
-        .and_then(|mut entry| entry.read_to_end(&mut bytes).map_err(Into::into))
-        .map_err(|error| error.to_string())?;
+    let entry = archive.by_name(name).map_err(|error| error.to_string())?;
+    let mut bytes = read_capped(entry, limits.bytes)?;
     if name.ends_with("21b") {
         #[cfg(not(target_arch = "wasm32"))]
-        let decoded = zstd::decode_all(bytes.as_slice());
+        let decoder = zstd::stream::read::Decoder::new(bytes.as_slice());
         // zstd-sys is C; the web build decodes with pure-Rust ruzstd.
         #[cfg(target_arch = "wasm32")]
-        let decoded = ruzstd::decoding::StreamingDecoder::new(bytes.as_slice())
-            .map_err(|error| error.to_string())
-            .and_then(|mut decoder| {
-                let mut out = Vec::new();
-                decoder
-                    .read_to_end(&mut out)
-                    .map(|_| out)
-                    .map_err(|error| error.to_string())
-            });
-        bytes = decoded.map_err(|error| error.to_string())?;
+        let decoder = ruzstd::decoding::StreamingDecoder::new(bytes.as_slice());
+        let decoder = decoder.map_err(|error| error.to_string())?;
+        bytes = read_capped(decoder, limits.bytes)?;
     }
 
     let db_path = std::env::temp_dir().join(format!("tiddly-apkg-{}.sqlite", uuid::Uuid::new_v4()));
     fs::write(&db_path, bytes).map_err(|error| error.to_string())?;
     let notes = Connection::open(&db_path)
         .map_err(|error| error.to_string())
-        .and_then(|conn| query_notes(&conn));
+        .and_then(|conn| query_notes(&conn, limits));
     let _ = fs::remove_file(&db_path);
     notes
 }
 
-fn query_notes(conn: &Connection) -> AppResult<Vec<AnkiNote>> {
-    let decks = deck_names(conn)?;
+/// Refuses a view, a virtual table and a generated column, which can give data without end,
+/// and a table with too many rows.
+fn check_table(conn: &Connection, name: &str, max: usize) -> AppResult<()> {
+    let real: bool = conn
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM pragma_table_list WHERE schema = 'main' AND type = 'table' \
+             AND name = ?1 COLLATE NOCASE) AND NOT EXISTS (SELECT 1 FROM pragma_table_xinfo(?1) WHERE hidden)",
+            [name],
+            |row| row.get(0),
+        )
+        .map_err(|error| error.to_string())?;
+    if !real {
+        return Err(format!("Not an Anki package: {name} is not a table"));
+    }
+    let rows: i64 = conn
+        .query_row(
+            &format!("SELECT count(*) FROM (SELECT 1 FROM {name} LIMIT ?1)"),
+            [max as i64 + 1],
+            |row| row.get(0),
+        )
+        .map_err(|error| error.to_string())?;
+    if rows > max as i64 {
+        return Err(too_large(format!("{name} has more than {max} rows")));
+    }
+    Ok(())
+}
+
+fn query_notes(conn: &Connection, limits: &Limits) -> AppResult<Vec<AnkiNote>> {
+    check_table(conn, "notes", limits.rows)?;
+    check_table(conn, "cards", limits.rows)?;
+    let decks = deck_names(conn, limits.rows)?;
     let mut statement = conn
         .prepare(
             "SELECT n.id, n.flds, n.tags, (SELECT c.did FROM cards c WHERE c.nid = n.id ORDER BY c.ord LIMIT 1) \
@@ -98,15 +152,25 @@ fn query_notes(conn: &Connection) -> AppResult<Vec<AnkiNote>> {
                 tags: tags.split_whitespace().map(str::to_string).collect(),
             })
         })
-        .map_err(|error| error.to_string())?
-        .collect::<Result<Vec<_>, _>>()
         .map_err(|error| error.to_string())?;
-    Ok(notes)
+    // Each note holds a copy of its deck's name, so the file's size does not bound this.
+    let mut size = 0;
+    notes
+        .map(|note| {
+            let note = note.map_err(|error| error.to_string())?;
+            let texts = note.fields.iter().chain(&note.tags).chain([&note.deck]);
+            size += texts.map(|text| text.len() as u64).sum::<u64>();
+            if size > limits.bytes {
+                return Err(too_large("its notes hold too much text".to_string()));
+            }
+            Ok(note)
+        })
+        .collect()
 }
 
 /// Deck names by id, with `::` between levels. Schema 18 has a `decks` table (levels split by
 /// 0x1f); older schemas keep a JSON map in `col.decks`.
-fn deck_names(conn: &Connection) -> AppResult<HashMap<i64, String>> {
+fn deck_names(conn: &Connection, max: usize) -> AppResult<HashMap<i64, String>> {
     let has_table: Option<String> = conn
         .query_row(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'decks'",
@@ -116,6 +180,7 @@ fn deck_names(conn: &Connection) -> AppResult<HashMap<i64, String>> {
         .optional()
         .map_err(|error| error.to_string())?;
     if has_table.is_some() {
+        check_table(conn, "decks", max)?;
         let mut statement = conn
             .prepare("SELECT id, name FROM decks")
             .map_err(|error| error.to_string())?;
@@ -129,6 +194,7 @@ fn deck_names(conn: &Connection) -> AppResult<HashMap<i64, String>> {
             .collect::<Result<_, _>>()
             .map_err(|error| error.to_string());
     }
+    check_table(conn, "col", max)?;
     let json: String = conn
         .query_row("SELECT decks FROM col", [], |row| row.get(0))
         .map_err(|error| error.to_string())?;
@@ -140,185 +206,36 @@ fn deck_names(conn: &Connection) -> AppResult<HashMap<i64, String>> {
         .collect())
 }
 
-/// Field HTML as lines of wikitext: block breaks become line breaks and inline HTML (bold, images)
-/// is kept, since wikitext renders it. A deck comes from anywhere, so its text must not run as
-/// wikitext: `&lt;`, `&gt;` and `&amp;` stay encoded, and what would start a widget, macro,
-/// transclusion or code span is encoded too. `cloze` keeps the `{{c1::` openers of a cloze field.
-pub(crate) fn html_lines(html: &str, cloze: bool) -> Vec<String> {
-    let mut text = html.to_string();
-    for (from, to) in [
-        ("<br>", "\n"),
-        ("<br/>", "\n"),
-        ("<br />", "\n"),
-        ("</div>", "\n"),
-        ("</p>", "\n"),
-    ] {
-        text = text.replace(from, to);
-    }
-    for tag in ["<div>", "<p>"] {
-        text = text.replace(tag, "");
-    }
-    text = text.replace("&nbsp;", " ").replace("&quot;", "\"");
-    text.lines()
-        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
-        .filter(|line| !line.is_empty())
-        .map(|line| neutralise(&line, cloze))
-        .collect()
-}
-
-/// Encodes what wikitext or Markdown would run or link, as entities that show the same. Every `{`
-/// goes, not only `{{`, because a card drops the cloze wrappers and could join two halves. For the
-/// same reason a cloze field loses every `(`, `[`, `$` and `|`.
-fn neutralise(line: &str, cloze: bool) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut index = 0;
-    while let Some(ch) = line[index..].chars().next() {
-        let rest = &line[index..];
-        // Entities do not work inside a tag or a web address, so `&amp;` is decoded there.
-        // The second `<` of `<<now>>` is no tag.
-        if let Some(mut part) = tag_or_url(rest).filter(|_| !line[..index].ends_with('<')) {
-            // A card drops the `}}` of a cloze wrapper, so no tag or address may hold one.
-            if cloze && !part.starts_with('<') {
-                part = part.split("}}").next().unwrap_or(part);
-            }
-            if !part.contains("{{") && !(cloze && (part.contains('|') || part.contains("}}"))) {
-                // A lone `{` could join another once a card drops the cloze wrappers. An entity
-                // would show as typed here, so it is percent encoded.
-                // Markdown can split an address, which would leave `$:/` as a system link.
-                let mut safe = part
-                    .replace("&amp;", "&")
-                    .replace('{', "%7B")
-                    .replace("$:", "%24:");
-                if !part.starts_with('<') {
-                    // TiddlyWiki ends a link at a brace, and would read what follows.
-                    safe = safe.replace('}', "%7D");
-                }
-                // An attribute such as `title=((x))` reads a variable. A space keeps a style such
-                // as `calc((1px) * 2)` valid, and a web address needs the percent encoding.
-                let open = if part.starts_with('<') { "( (" } else { "(%28" };
-                while safe.contains("((") {
-                    safe = safe.replace("((", open);
-                }
-                out.push_str(&safe.replace('`', "&#96;"));
-                index += part.len();
-                continue;
-            }
-        }
-        if let Some(opener) = cloze_opener(rest).filter(|_| cloze) {
-            out.push_str(opener);
-            index += opener.len();
-            continue;
-        }
-        let previous = line[..index].chars().next_back();
-        index += ch.len_utf8();
-        let next = &line[index..];
-        let encode = match ch {
-            // `<b`, `</b` and `<!--` stay: they cannot start a widget or a macro.
-            '<' => {
-                !next.starts_with(|c: char| c.is_ascii_alphabetic() || c == '/' || c == '!')
-                    || previous == Some('<')
-            }
-            // `\` starts a pragma or a Markdown escape, `@` a citation.
-            '{' | '`' | '\\' | '@' => true,
-            '|' => cloze,
-            // `((` runs as a filter or a variable, `](` starts a Markdown link or image.
-            '(' => cloze || matches!(previous, Some('(' | ']')),
-            // A link, an image, a progress cookie or a Markdown footnote.
-            '[' => {
-                cloze
-                    || previous == Some('^')
-                    || ["[", "img", "ext", "/]", "%]"]
-                        .iter()
-                        .any(|start| next.starts_with(start))
-            }
-            // `$:/` links to a system tiddler, `$$$` starts a typed block.
-            '$' => cloze || next.starts_with(':') || next.starts_with("$$"),
-            // A Markdown link definition. `::` may separate a cloze hint.
-            ':' => previous == Some(']') && !(cloze && next.starts_with(':')),
-            // In a tag, `a={{c1::x}}` would read another tiddler.
-            '=' => cloze && next.trim_start().starts_with("{{c"),
-            _ => false,
-        };
-        if ch == '<' && encode {
-            out.push_str("&lt;")
-        } else if encode {
-            out.push_str(&format!("&#{};", u32::from(ch)));
-        } else {
-            out.push(ch);
-        }
-    }
-    out
-}
-
-/// An HTML tag that TiddlyWiki reads as one, or a web address, at the start of `text`.
-fn tag_or_url(text: &str) -> Option<&str> {
-    if text.starts_with("http://") || text.starts_with("https://") {
-        // Where TiddlyWiki ends a link too: what follows must not pass as part of the address.
-        return text
-            .split(|ch| is_space(ch) || "<[]\"\\|^".contains(ch))
-            .next();
-    }
-    let end = 1 + text.strip_prefix('<')?.find(['<', '>'])?;
-    // Anything else, such as `<i/x="[[y]]">`, is text to TiddlyWiki, so what it holds would run.
-    static TAG: LazyLock<regex_lite::Regex> = LazyLock::new(|| {
-        regex_lite::Regex::new(concat!(
-            r#"^<(/[A-Za-z][A-Za-z0-9-]*\s*|[A-Za-z][A-Za-z0-9-]*"#,
-            r#"(\s+[^\s\x{FEFF}"'<>/=`]+(\s*=\s*("[^"]*"|'[^']*'|[^\s\x{FEFF}"'<>/=`]+))?)*\s*/?)>$"#
-        ))
-        .expect("valid regex")
-    });
-    let part = &text[..=end];
-    TAG.is_match(part).then_some(part)
-}
-
-/// The `{{c1::` at the start of `text`.
-fn cloze_opener(text: &str) -> Option<&str> {
-    let rest = text.strip_prefix("{{c")?;
-    let after = rest.trim_start_matches(|ch: char| ch.is_ascii_digit());
-    (after.len() < rest.len() && after.starts_with("::"))
-        .then(|| &text[..text.len() - after.len() + 2])
-}
-
-/// Keeps `a :: b` from becoming a card that Anki does not have.
-fn no_card(line: &str) -> String {
-    line.replace(" :: ", " &#58;&#58; ")
-}
-
-fn has_cloze(text: &str) -> bool {
-    text.contains("{{c") && text.contains("::")
-}
-
 /// The tiddler text for a note, with the card's srs id (`a` + the note id in base 36) already
 /// in its marker, so the card keeps one id across imports.
 pub(crate) fn note_text(note: &AnkiNote) -> String {
     let marker = format!("<!--srs:{}-->", card_id(note.id));
     let first = note.fields.first().map(String::as_str).unwrap_or_default();
-    if has_cloze(first) {
-        let mut question = html_lines(first, true).join(" ");
-        // An opener that nothing closes would run on into a `}}` of a later field.
-        let closed = question.rfind("}}").unwrap_or(0);
-        let open = question.split_off(closed).replace("{{", "&#123;&#123;");
-        let mut text = format!("{question}{open} {marker}");
+    if let Some((question, _)) = anki_html::cloze(first) {
+        let mut text = format!("{question} {marker}");
         for extra in note
             .fields
             .iter()
             .skip(1)
-            .flat_map(|field| html_lines(field, false))
+            .flat_map(|field| anki_html::lines(field))
         {
-            text.push_str(&format!("\n\n{}", no_card(&extra)));
+            text.push_str(&format!("\n\n{extra}"));
         }
         return text;
     }
-    let question = html_lines(first, false).join(" ");
+    let question = anki_html::lines(first).join(" ");
     let answer: Vec<String> = note
         .fields
         .iter()
         .skip(1)
-        .flat_map(|field| html_lines(field, false))
+        .flat_map(|field| anki_html::lines(field))
         .collect();
     match answer.as_slice() {
-        [] => no_card(&question),
-        [single] if !question.contains("::") && !single.contains("::") => {
+        [] => question,
+        // Nothing asks, such as a front that is only an image: no card.
+        _ if question.is_empty() => answer.join("\n\n"),
+        // A literal `::` is encoded, so only the one written here makes a card.
+        [single] => {
             format!("{question} :: {single} {marker}")
         }
         _ => {
@@ -349,31 +266,7 @@ pub(crate) fn card_id(note_id: i64) -> String {
 /// A short title from the note's first field: its text without HTML or cloze syntax.
 pub(crate) fn note_title(note: &AnkiNote) -> String {
     let first = note.fields.first().map(String::as_str).unwrap_or_default();
-    let line = html_lines(first, false).join(" ");
-    let mut plain = String::new();
-    let mut in_tag = false;
-    for ch in line.chars() {
-        match ch {
-            '<' => in_tag = true,
-            '>' if in_tag => in_tag = false,
-            _ if !in_tag => plain.push(ch),
-            _ => {}
-        }
-    }
-    // A title is not parsed, so it shows the characters themselves. `&amp;` goes last.
-    let number = regex_lite::Regex::new(r"&#([0-9]+);").expect("valid regex");
-    let plain = number.replace_all(&plain, |found: &regex_lite::Captures| {
-        match found[1].parse().ok().and_then(char::from_u32) {
-            Some(ch) => ch.to_string(),
-            None => found[0].to_string(),
-        }
-    });
-    let plain = [("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&")]
-        .iter()
-        .fold(plain.into_owned(), |text, (from, to)| {
-            text.replace(from, to)
-        });
-    let plain = strip_cloze(&plain);
+    let plain = anki_html::plain(first);
     clean_title(&plain, note.id)
 }
 
@@ -396,29 +289,6 @@ pub(crate) fn clean_title(plain: &str, note_id: i64) -> String {
     } else {
         title
     }
-}
-
-/// `{{c1::text::hint}}` → `text`.
-fn strip_cloze(text: &str) -> String {
-    let mut out = String::new();
-    let mut rest = text;
-    while let Some(start) = rest.find("{{c") {
-        out.push_str(&rest[..start]);
-        let body = &rest[start + 3..];
-        let Some(end) = body.find("}}") else {
-            out.push_str(&rest[start..]);
-            return out;
-        };
-        let inner = &body[..end];
-        let content = inner
-            .split_once("::")
-            .map(|(_, value)| value)
-            .unwrap_or(inner);
-        out.push_str(content.split("::").next().unwrap_or_default());
-        rest = &body[end + 2..];
-    }
-    out.push_str(rest);
-    out
 }
 
 /// Rust's white space plus U+FEFF, so all that Rust or JavaScript's `\s` splits on.
@@ -645,6 +515,71 @@ pub(crate) mod tests {
             .contains("Not an Anki package"));
     }
 
+    fn write_collection(path: &Path, sql: &str) {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("c.sqlite");
+        Connection::open(&db).unwrap().execute_batch(sql).unwrap();
+        let mut zip = zip::ZipWriter::new(fs::File::create(path).unwrap());
+        zip.start_file("collection.anki2", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(&fs::read(&db).unwrap()).unwrap();
+        zip.finish().unwrap();
+    }
+
+    #[test]
+    fn refuses_notes_that_are_not_a_real_table() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("deck.apkg");
+        for notes in [
+            "CREATE VIEW notes AS SELECT 1 AS id, 'a' AS flds, '' AS tags",
+            "CREATE VIRTUAL TABLE notes USING fts5(id, flds, tags)",
+            "CREATE TABLE notes (id integer, tags text, flds AS (zeroblob(1000000000)))",
+        ] {
+            write_collection(
+                &path,
+                &format!(
+                    "CREATE TABLE col (decks text); INSERT INTO col VALUES ('{{}}');
+                     CREATE TABLE cards (nid integer, did integer, ord integer); {notes};"
+                ),
+            );
+            let error = read_notes(&path).unwrap_err();
+            assert!(error.contains("notes is not a table"), "{error}");
+        }
+    }
+
+    #[test]
+    fn refuses_a_package_that_unpacks_to_too_much() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("deck.apkg");
+        let long = "a".repeat(100_000);
+        let notes: &[(i64, i64, &[&str], &str)] = &[(10, 2, &[&long], ""), (11, 1, &["b"], "")];
+        for modern in [false, true] {
+            write_apkg(&path, modern, notes);
+            let read = |bytes, rows| read_notes_within(&path, &Limits { bytes, rows });
+            assert!(read(1_000_000, 2).is_ok());
+            let error = read(50_000, 2).unwrap_err();
+            assert!(error.contains("collection unpacks to more than"), "{error}");
+            let error = read(1_000_000, 1).unwrap_err();
+            assert!(error.contains("has more than 1 rows"), "{error}");
+        }
+        write_collection(
+            &path,
+            "CREATE TABLE col (decks text);
+             INSERT INTO col VALUES (json_object('1', json_object('name', hex(zeroblob(10000)))));
+             CREATE TABLE cards (nid integer, did integer, ord integer);
+             CREATE TABLE notes (id integer, tags text, flds text);
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100)
+             INSERT INTO notes SELECT i, '', 'a' FROM n;
+             INSERT INTO cards SELECT id, 1, 0 FROM notes;",
+        );
+        let limits = Limits {
+            bytes: 1_000_000,
+            rows: 100,
+        };
+        let error = read_notes_within(&path, &limits).unwrap_err();
+        assert!(error.contains("too much text"), "{error}");
+    }
+
     #[test]
     fn basic_note_becomes_an_inline_card_with_its_id() {
         assert_eq!(
@@ -765,146 +700,71 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn no_double_parenthesis_survives() {
-        assert_eq!(
-            html_lines("((( [[Secret]get[text]] ))) f(x) &#40;(( x )))", false),
-            ["(&#40;&#40; &#91;[Secret]get[text]] ))) f(x) &#40;(&#40; x )))"]
-        );
-        assert_eq!(
-            html_lines("<b title=((x)) a='((( f )))'>http://x.test/((y))", false),
-            ["<b title=( (x)) a='( ( ( f )))'>http://x.test/(%28y))"]
-        );
-        // A card drops the cloze wrappers, so no half may keep a `(` or a wrapper in a tag.
-        for field in [
-            "({{c1::(x)}}",
-            "{{c1::a(}}{{c2::(b}}",
-            "{{c1::<b a='(}}('>}}",
-        ] {
-            let text = note_text(&note(&[field]));
-            let card = text
-                .replace("{{c1::", "")
-                .replace("{{c2::", "")
-                .replace("}}", "");
-            assert!(!card.contains("(("), "{card}");
-        }
-    }
-
-    fn line(field: &str) -> String {
-        html_lines(field, false).join(" ")
+    fn a_tilde_fence_stays_text() {
+        let text = note_text(&note(&["~~~&quot;/>{{$:/core/ui/PageTemplate}}"]));
+        assert!(!text.contains('~') && !text.contains('{'), "{text}");
     }
 
     #[test]
-    fn links_images_cookies_and_citations_stay_text() {
-        assert_eq!(
-            line("[[a|Secret]] [img[x]] [ext[a|javascript:x]] [/] [%] [1/2]"),
-            "&#91;[a|Secret]] &#91;img[x]] &#91;ext[a|javascript:x]] &#91;/] &#91;%] [1/2]"
-        );
-        assert_eq!(
-            line("$:/core [@key] a$$$ $5"),
-            "&#36;:/core [&#64;key] a&#36;$$ $5"
-        );
-    }
-
-    #[test]
-    fn no_pragma_or_markdown_link_survives() {
-        assert_eq!(
-            line("\\import x \\( [a](#b) ![c](d) [e]: #f ^[g]"),
-            "&#92;import x &#92;( [a]&#40;#b) ![c]&#40;d) [e]&#58; #f ^&#91;g]"
-        );
-    }
-
-    #[test]
-    fn a_footnote_definition_before_a_second_colon_stays_text() {
-        assert_eq!(line("[^1]::a"), "[^1]&#58;:a");
-    }
-
-    #[test]
-    fn what_is_no_tag_or_ends_a_link_does_not_run() {
-        assert_eq!(
-            line("<i/t:\"[[x]]\"> <b class=\"a\" hidden>"),
-            "<i/t:\"&#91;[x]]\"> <b class=\"a\" hidden>"
-        );
-        // A byte order mark is white space to JavaScript, but not between attributes.
-        assert_eq!(line("<i a\u{feff}[[y]]>"), "<i a\u{feff}&#91;[y]]>");
-        assert_eq!(
-            line("http://x.test/[[y]] http://x.test/a}}@k http://x.test/$:/z"),
-            "http://x.test/&#91;[y]] http://x.test/a%7D%7D@k http://x.test/%24:/z"
-        );
-    }
-
-    #[test]
-    fn a_cloze_wrapper_cannot_reach_out_of_its_line_or_attribute() {
-        assert_eq!(
-            note_text(&note(&["{{c1::a", "b}}"])),
-            "&#123;&#123;c1::a <!--srs:aloyw3v28-->\n\nb}}"
-        );
-        assert_eq!(
-            html_lines("<i a={{c1::x}}> http://x.test/}}[[y]]", true),
-            ["<i a&#61;{{c1::x}}> http://x.test/}}&#91;&#91;y]]"]
-        );
-    }
-
-    #[test]
-    fn field_text_is_not_wikitext() {
+    fn a_field_cannot_add_elements_of_its_own() {
         assert_eq!(
             note_text(&note(&[
-                "&lt;$button&gt;Press&lt;/$button&gt; &amp;amp; <b>bold</b>",
-                "see {{Plain note}} <<now>> <$list/> {{{[tag[x]]}}} `code`"
+                "<meta http-equiv=refresh content=0><base href=//x.test><style>p{}</style><iframe src=x></iframe>q",
+                "<a title=\"<pre x=\"\"></pre> [Open](#$:/ControlPanel)\">a</a>"
             ])),
-            "&lt;$button&gt;Press&lt;/$button&gt; &amp;amp; <b>bold</b> :: see &#123;&#123;Plain note}} &lt;&lt;now>> &lt;$list/> &#123;&#123;&#123;[tag[x]]}}} &#96;code&#96; <!--srs:aloyw3v28-->"
-        );
-        assert_eq!(
-            note_text(&note(&[
-                "{{c1::std}} {{c}} {{contacts}}",
-                "std::vector<br>a :: b"
-            ])),
-            "{{c1::std}} &#123;&#123;c}} &#123;&#123;contacts}} <!--srs:aloyw3v28-->\n\nstd::vector\n\na &#58;&#58; b"
-        );
-        assert_eq!(note_text(&note(&["a :: b"])), "a &#58;&#58; b");
-        assert_eq!(
-            note_title(&note(&["a &lt; b &amp;&amp; {c} `d`"])),
-            "a < b && c `d`"
+            "q :: &#91;Open&#93;&#40;&#35;&#36;&#58;/ControlPanel)&#34;&gt;a <!--srs:aloyw3v28-->"
         );
     }
 
     #[test]
-    fn only_a_cloze_field_keeps_braces() {
-        let marker = "<!--srs:aloyw3v28-->";
-        let extra = "&#123;&#123;c1::x||Plain note}}";
+    fn a_web_link_keeps_its_address_as_text() {
+        let link = "<a href=\"https://x.test/?a=1&amp;b=2\">here</a> <a href=javascript:x>no</a>";
         assert_eq!(
-            note_text(&note(&["{{c1::a}}", "{{c1::x||Plain note}}"])),
-            format!("{{{{c1::a}}}} {marker}\n\n{extra}")
+            anki_html::lines(link),
+            ["here (https&#58;&#47;&#47;x.test/?a=1&amp;b=2) no"]
         );
         assert_eq!(
-            note_text(&note(&["q", "{{c1::x||Plain note}}<br>b"])),
-            format!("; q {marker}\n: {extra}\n: b")
+            anki_html::lines("<a href=\"http://x.test\">http://x.test</a>"),
+            ["http&#58;&#47;&#47;x.test"]
         );
-        // No card side can put `{{`, `||`, a widget or a macro together once the clozes are gone.
         assert_eq!(
-            note_text(&note(&["{{c2::{}}{{c3::{N}}}} {{c2::<}}{{c3::$b <<}} {{c1::x|{{c2::y}}|N}}"])),
-            format!("{{{{c2::&#123;}}}}{{{{c3::&#123;N}}}}}}}} {{{{c2::&lt;}}}}{{{{c3::&#36;b &lt;&lt;}}}} {{{{c1::x&#124;{{{{c2::y}}}}&#124;N}}}} {marker}")
+            note_title(&note(&["<a href=\"https://x.test\">here</a>"])),
+            "here"
         );
-    }
-
-    #[test]
-    fn no_brace_survives_in_a_web_address_or_tag() {
-        let text = note_text(&note(&[
-            "{{c1::a}} {{c2::http://x.test/{}}{Plain note}} {{c2::<i =\"{}}{Plain note}}>",
-        ]));
         assert_eq!(
-            text,
-            "{{c1::a}} {{c2::http://x.test/%7B}}&#123;Plain note}} {{c2::<i =\"&#123;}}&#123;Plain note}}> <!--srs:aloyw3v28-->"
+            anki_html::lines("<a href=\"http://x.test/&#10;! a&#1;b\">c</a>"),
+            ["c (http&#58;&#47;&#47;x.test/ ! ab)"]
         );
     }
 
     #[test]
-    fn ampersands_stay_real_in_links() {
+    fn a_cloze_wrapper_is_the_only_braces_written() {
+        let cloze = |field| anki_html::cloze(field).unwrap();
         assert_eq!(
-            note_text(&note(&[
-                "a &amp; https://x.test/?a=1&amp;b=2",
-                "<a href=\"https://x.test/?a=1&amp;b=2\">l</a> <img src=\"i.png?x=1&amp;y=2\"> <!-- c -->"
-            ])),
-            "a &amp; https://x.test/?a=1&b=2 :: <a href=\"https://x.test/?a=1&b=2\">l</a> <img src=\"i.png?x=1&y=2\"> <!-- c --> <!--srs:aloyw3v28-->"
+            cloze("{{c1::a {{c2::b::h}} c}}"),
+            ("{{c1::a b c}}".into(), 1)
         );
+        assert_eq!(
+            cloze("{{c1::({{c2::x}}}} ({{c3::(}} {{c4::y::1/2 %}}"),
+            (
+                "{{c1::&#40;x}} &#40;{{c3::&#40;}} {{c4::y::1&#47;2 &#37;}}".into(),
+                3
+            )
+        );
+        assert_eq!(
+            cloze("{{c1::a}} {{c2::b").0,
+            "{{c1::a}} &#123;&#123;c2&#58;&#58;b"
+        );
+        assert!(anki_html::cloze("{{c1::a").is_none() && anki_html::cloze("{{c}}").is_none());
+        assert_eq!(
+            note_text(&note(&["{{c1::a}}", "{{c1::x||Plain note}}<br>b"])),
+            "{{c1::a}} <!--srs:aloyw3v28-->\n\n&#123;&#123;c1&#58;&#58;x&#124;&#124;Plain note&#125;&#125;\n\nb"
+        );
+        assert_eq!(note_title(&note(&["{{c1::Paris::city}} {{c}}"])), "Paris c");
+    }
+
+    #[test]
+    fn a_front_that_shows_nothing_makes_no_card() {
+        assert_eq!(note_text(&note(&["<img src=a.png>", "Paris"])), "Paris");
     }
 }
