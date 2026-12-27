@@ -123,6 +123,13 @@ describe("findCodeBlocks agrees with markdown-it on containers", () => {
     expect(findCodeBlocks(text).map((block) => block.code)).toEqual(code);
   });
 
+  it("keeps the spaces of earlier results in a quote written without a space", () => {
+    const code = ">```sh\n>echo\n>```";
+    const once = writeResults(code, findCodeBlocks(code)[0], "  4 a", "append");
+    const twice = writeResults(once, findCodeBlocks(once)[0], "  4 a", "append");
+    expect(findCodeBlocks(twice)[0].results?.text).toBe("  4 a\n  4 a");
+  });
+
   it("writes results into a quote on the marker line", () => {
     const text = "- > ```sh\n  > q\n  > ```";
     const next = writeResults(text, findCodeBlocks(text)[0], "x", "replace");

@@ -63,13 +63,14 @@ export const readTasks = (wiki: BoardWiki): TaskCard[] =>
     .filter((title) => wiki.getTiddler(title)?.fields[ARCHIVED_FIELD] !== "yes")
     .map((title) => {
       const fields = wiki.getTiddler(title)?.fields ?? {};
+      // A status the board does not know waits for the user: it must never start a run.
       const status = String(fields["agent-status"] ?? "todo") as TaskStatus;
       return {
         title,
         priority: TASK_PRIORITIES.find((priority) => priority === fields["agent-priority"]) ?? null,
         labels: parseTwList(fields["agent-labels"]),
         due: String(fields["agent-due"] ?? ""),
-        status: TASK_STATUSES.includes(status) ? status : "todo",
+        status: TASK_STATUSES.includes(status) ? status : "needs-input",
         provider: fields["agent-provider"] === "codex" ? "codex" : "claude",
         brief: String(fields.text ?? ""),
         result: String(fields["agent-result"] ?? ""),
@@ -79,6 +80,12 @@ export const readTasks = (wiki: BoardWiki): TaskCard[] =>
         lease: Number(fields["agent-lease"] ?? 0) || 0,
       };
     });
+
+/** True for a title the "Add task" form must not write: a system title, or a note that is not a card. */
+export const titleTaken = (wiki: BoardWiki, title: string) => {
+  const fields = wiki.getTiddler(title)?.fields;
+  return title.startsWith("$:/") || (Boolean(fields) && !parseTwList(fields?.tags).includes(AGENT_TASK_TAG));
+};
 
 /** The cards `task` needs that are not done yet, including ones missing from the board. */
 export const blockedBy = (task: TaskCard, tasks: TaskCard[]): string[] =>
@@ -217,7 +224,8 @@ export const createCoordinator = ({ wiki, Tiddler, store, now = Date.now }: Coor
         .map((chat) => chat.id),
     );
     for (const task of readTasks(wiki)) {
-      if (task.status === "needs-input" && running.has(task.chatId)) {
+      // The raw field: a card with an unknown status shows as needs-input but keeps its result.
+      if (wiki.getTiddler(task.title)?.fields["agent-status"] === "needs-input" && running.has(task.chatId)) {
         setTaskFields(wiki, Tiddler, task.title, { "agent-status": "running" });
       }
     }
@@ -226,10 +234,15 @@ export const createCoordinator = ({ wiki, Tiddler, store, now = Date.now }: Coor
   const text = (input: Record<string, unknown>, key: string) =>
     typeof input[key] === "string" ? (input[key] as string).trim() : "";
 
-  /** Applies a chat's board tool call: its own cards, and messages about a card, go on the board. */
+  /**
+   * Applies a chat's board tool call: its own cards, and messages about a card, go on the board.
+   * Returns why, when it refused to write.
+   */
   const applyTool = (chat: Pick<AgentChat, "title">, name: TiddlyTool, input: Record<string, unknown>) => {
     const title = text(input, "title");
     if (name === "add_task" && title) {
+      // A new card never writes over a tiddler, another card included.
+      if (title.startsWith("$:/") || wiki.getTiddler(title)) return `Card not added: a note named ${title} exists`;
       const needs = Array.isArray(input.needs)
         ? input.needs.filter((need): need is string => typeof need === "string")
         : [];

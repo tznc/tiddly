@@ -59,12 +59,12 @@ import { createCitationChipsExtension } from "./citation-chips";
 import { EmbedChips } from "./embed-chips";
 import { createCitationExtension, keepCitations } from "./citation-picker";
 import { menuRowClass } from "./menu-row";
-import { createOrgShortcutExtension, ORG_SLASH_IDS, orgSlashItems } from "./org-commands";
+import { ORG_SLASH_IDS } from "./org-commands";
+import { orgParts } from "./org-gate";
 import { createDrawingTiddler, type DrawingTw, embedContent, hideDrawingWhenUnavailable } from "./drawing";
 import { askFor, InsertDialog } from "./insert-dialog";
 import { ListNesting } from "./list-nesting";
 import { EmbedBlock } from "./markdown-embed";
-import { BabelCodeBlock } from "./babel-codeblock-view";
 import { selectTitle } from "./title-editor";
 
 declare const $tw: UnwrittenNoteTw & {
@@ -575,12 +575,13 @@ const SelectedDividers = Extension.create({
   ],
 });
 
-export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensions =>
-  markdown
+export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensions => {
+  const org = orgParts(tiddlerTitle);
+  return markdown
     ? [
         // Markdown has no underline: the note would lose it on save.
         StarterKit.configure({ codeBlock: false, underline: false, link: { openOnClick: false, autolink: true } }),
-        BabelCodeBlock.configure({ title: tiddlerTitle }),
+        org.codeBlock,
         TaskList,
         TaskItem.configure({ nested: true }),
         // As a block of its own, an image is saved on the same line as the block after it.
@@ -593,8 +594,8 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         SelectedDividers,
         ListNesting,
         TitleKey,
-        createSlashExtension([...SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
-        createOrgShortcutExtension(tiddlerTitle),
+        createSlashExtension([...SLASH_ITEMS, ...org.slashItems]),
+        ...org.shortcuts,
         createCitationExtension(),
         createCitationChipsExtension(),
         EmbedChips,
@@ -604,7 +605,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         StarterKit.configure({ codeBlock: false, code: false, link: { openOnClick: false, autolink: true } }),
         // Tiptap takes every other mark off code. TiddlyWiki has bold code, but no code in a link.
         Code.extend({ excludes: "link" }),
-        BabelCodeBlock.configure({ title: tiddlerTitle }),
+        org.codeBlock,
         TaskList,
         TaskItem.configure({ nested: true }),
         // TiddlyWiki images sit inside a line of text; as a block of its own, an image was not saved.
@@ -615,13 +616,14 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         SelectedDividers,
         ListNesting,
         TitleKey,
-        createSlashExtension([...WIKITEXT_SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
-        createOrgShortcutExtension(tiddlerTitle),
+        createSlashExtension([...WIKITEXT_SLASH_ITEMS, ...org.slashItems]),
+        ...org.shortcuts,
         createCitationExtension(),
         createCitationChipsExtension(),
         EmbedChips,
         KeepTab,
       ];
+};
 
 /** The Markdown serializer escapes `[[Note]]`, which stops it being a link. Code is not escaped, so it stays as it is. */
 export const keepWikiLinks = (markdown: string): string =>
@@ -697,9 +699,17 @@ function changedBlocks(base: ProseMirrorNode, doc: ProseMirrorNode, next: ProseM
   while (tail < Math.min(from.length, to.length) - first && from.at(-1 - tail)!.eq(to.at(-1 - tail)!)) tail++;
   // The same blocks in the live document, found by the block above them and which copy of it that is.
   let at = 0;
-  let copies = from.slice(0, first).filter((block) => block.eq(from[first - 1])).length;
-  while (copies && at < live.length) if (live[at++].eq(from[first - 1])) copies--;
+  const above = from[first - 1];
+  // The text does not hold an empty line at the end of code.
+  const isAbove = (block: ProseMirrorNode) =>
+    block.eq(above) ||
+    (above.type.spec.code && block.sameMarkup(above) && block.textContent.trimEnd() === above.textContent.trimEnd());
+  let copies = from.slice(0, first).filter(isAbove).length;
+  while (copies && at < live.length) if (isAbove(live[at++])) copies--;
   const old = from.slice(first, from.length - tail);
+  // Nor an empty paragraph.
+  const isEmpty = (block?: ProseMirrorNode) => block?.type.name === "paragraph" && !block.content.size;
+  while (old.length && isEmpty(live[at]) && !live[at].eq(old[0])) at++;
   if (copies || !old.every((block, i) => live[at + i]?.eq(block))) return undefined;
   const start = size(from.slice(0, first));
   const b = size(to.slice(0, to.length - tail));
