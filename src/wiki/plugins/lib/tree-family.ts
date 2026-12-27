@@ -1,4 +1,11 @@
-import { buildNodeMap, descendantsOf, TREE_PARENT_FIELD, TREE_ROOT_FIELD } from "../tiddly-tree/tree-core";
+import { parseTwList } from "../shared-tags";
+import {
+  buildNodeMap,
+  descendantsOf,
+  TREE_PARENT_FIELD,
+  TREE_ROOT_FIELD,
+  TREE_ROOT_TAG,
+} from "../tiddly-tree/tree-core";
 
 /** On the draft of a clone: the note whose cards the clone gets when it is saved. */
 export const CLONE_OF_FIELD = "tree-clone-of";
@@ -43,6 +50,12 @@ export function cardsOf(wiki: TreeWiki, title: string): string[] {
 /** The same without open drafts: the cards to count in a question. */
 export const savedCardsOf = (wiki: TreeWiki, title: string): string[] =>
   cardsOf(wiki, title).filter((card) => !wiki.getTiddler(card)?.fields["draft.of"]);
+
+/** The tree a card is in, or "" for a note that is no card or whose tree is gone. */
+export function treeOf(wiki: Pick<TreeWiki, "getTiddler">, title: string): string {
+  const root = String(wiki.getTiddler(title)?.fields[TREE_ROOT_FIELD] ?? "");
+  return parseTwList(wiki.getTiddler(root)?.fields.tags).includes(TREE_ROOT_TAG) ? root : "";
+}
 
 /** The tree fields to change on a card when the notes they name get new titles. */
 export function repointCard(
