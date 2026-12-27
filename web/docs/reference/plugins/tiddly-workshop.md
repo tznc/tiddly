@@ -28,7 +28,7 @@ export default function Books({ wiki }) {
 }
 ```
 
-Export one component as the default. It is the widget `<$user-books/>`. A second exported component, such as `Shelf`, is `<$user-books.Shelf/>`. Import from `react` or from `tiddly`, the [UI kit](./tiddly-ui.md). Other packages are not available. TypeScript types are allowed, and Tiddly does not check them.
+Export one component as the default. It is the widget `<$user-books/>`. To show it in a note, type it on a line of its own, in a wikitext or a Markdown note. A second exported component, such as `Shelf`, is `<$user-books.Shelf/>`. Import from `react` or from `tiddly`, the [UI kit](./tiddly-ui.md). Other packages are not available. TypeScript types are allowed, and Tiddly does not check them.
 
 ## What your component gets
 
@@ -49,7 +49,8 @@ Drop files on the workshop, or select **Add files**. It takes PNG, JPG, GIF, Web
 
 ## Test and debug
 
-- **Sample notes** are the only notes the preview can read. **Reset notes** brings them back after a test.
+- The preview starts with the **Sample notes**. You give each a title, tags and text. It has no other fields, except `created` and `modified`, set to when the preview loads it.
+- The preview keeps the notes your plugin saves until you change a sample note or select **Reset notes**.
 - The console lists logs, errors with their line, and the notes your plugin saves.
 - After a mistake, the preview keeps the last version that worked.
 - Forms run `onSubmit` and send nothing. `alert`, `confirm` and `prompt` show no dialog in the preview: the console says so.
@@ -63,6 +64,8 @@ The preview is a sandboxed frame. It cannot read or change your notes. A web lin
 Select **Turn on**. It is available once the plugin runs in the preview. It is not available for a plugin that stops with an error there. Tiddly saves the plugin and shows what it contains. After you approve it, the wiki reloads and the plugin runs with the same access as the app. Every update needs your approval again. If you select **Not now** on an update, Tiddly keeps the version that you approved before.
 
 **Delete** removes the draft and its plugin, with anything you saved over the plugin's page. If the plugin is running, the wiki restarts, and notes that use its tag show "Undefined widget". A plugin that was not made in the workshop can have the same tag as a draft. The workshop does not replace it, and **Delete** then removes only the draft.
+
+An imported or synced plugin can contain tiddlers that the editor does not show. The workshop lists them. Select **Remove it** or **Keep it** before you turn the plugin on.
 
 If a plugin stops the wiki from starting, the next start is in safe mode, with installed plugins off.
 

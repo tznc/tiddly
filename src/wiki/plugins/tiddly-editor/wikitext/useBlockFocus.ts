@@ -95,7 +95,10 @@ function openBlock(editor: TiptapEditor, pos: number): void {
   editor.view.focus();
   editor.commands.setNodeSelection(pos);
   // A form that is not there yet takes the focus when it appears.
-  if (!focusField(editor, pos)) wantsField.set(editor, pos);
+  if (focusField(editor, pos)) return;
+  wantsField.set(editor, pos);
+  // A selected drawing never gets a form: the wait must not pass to the block that takes its place.
+  editor.once("update", () => wantsField.delete(editor));
 }
 
 /** Opens the block of this type that the slash menu just put at or after `from`. */
@@ -157,7 +160,8 @@ export const fieldKeys = (editor: TiptapEditor, getPos: () => number | undefined
   if (next) editor.view.dispatch(editor.state.tr.setSelection(next).scrollIntoView());
 };
 
-const pressedButton = (event: Event) => (event.target as Element).closest<HTMLElement>("button, .tc-tiddlylink");
+const BUTTONS = "button, .tc-tiddlylink, .tiddly-excalidraw-preview a";
+const pressedButton = (event: Event) => (event.target as Element).closest<HTMLElement>(BUTTONS);
 // Fields count only in a block that shows a note or its own output, not in a widget's content.
 const pressedControl = (event: Event) =>
   pressedButton(event) ??
