@@ -61,6 +61,10 @@ An `.org` note keeps its tasks in its headings. Its note menu and Cmd+K have no 
 
 The task board shows every heading with a keyword, done ones too, in that keyword's column. Dropping a heading card on a column writes that keyword to the file. A keyword that the file does not have is not written.
 
+## Creation date of `.org` files
+
+A note's creation date comes from `#+DATE:` or a `:CREATED:` property. A file with neither shows its modification time. Your first edit in Tiddly adds a `#+DATE:` line with that time, in UTC, so later edits do not move the note. Opening a file or syncing a note adds nothing.
+
 ## Coordinate with outlines
 
 For an item with `outline-parent` or an existing `outline-done` field, a task state change also updates the outline completion flag. Test a nonrepeating item in [Bullets](./tiddly-bullets.md) by switching to DONE and back to TODO. Check both the checkbox and the `todo` field.
