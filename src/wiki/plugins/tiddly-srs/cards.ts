@@ -5,14 +5,17 @@
  * - cloze: a line with `{{c1::hidden}}` deletions, one card per cloze number;
  * - note: the whole tiddler (title asks, text answers) when its `flashcard` field is `yes`.
  * Only prose notes hold cards, see `PROSE_TYPES`. Code blocks, comments and headings hold none,
- * see `readableLines`, unless the line already has a marker: that card has been reviewed. Inline
+ * see `readableLines`, unless the line has a reviewed card's marker. Inline
  * code and link text can hold a cloze, but their `::` splits no line.
  *
- * A card's id is durable: once a card is first reviewed it gets a random id, kept in a hidden
- * `<!--srs:id-->` marker at the end of its line (or the `srs-id` field for a whole-tiddler card).
+ * A card's id is durable: at the first review of a card in a note, every card line there gets a
+ * random id, kept in a hidden `<!--srs:id-->` marker at the end of the line (or the `srs-id` field
+ * for a whole-tiddler card). One write, so a quick review session changes the note only once.
+ * The other lines get a pending id: its card counts as reviewed only once it has a state.
  * In a table row that is inside the last cell, and before a Markdown hard line break.
- * The marker is read anywhere on the line, because text can be typed after it. Edits to the
- * question or answer keep the id, so they keep the schedule. Before that, a card has a
+ * The marker is read anywhere on the line, because text can be typed after it. Of several, say after
+ * lines are joined, the first reviewed one counts. Edits to the question or answer keep the id, so
+ * they keep the schedule. Before that, a card has a
  * provisional id (`p…`), derived from its text, that nothing is stored under.
  */
 
@@ -42,6 +45,8 @@ const MARKER = /\s*<!--srs:([0-9a-z]+)-->(?!`)/g;
 const TABLE_ROW = /^[\s>]*\|/;
 const ROW_END = /\s*(?:\|\s*[<>~]\s*)*\|[cfhk]?\s*$/;
 const LINE_END = /(?:\s*(?<!\\)(?:\\\\)*\\|\s*)$/;
+// An id written for a card not graded yet: "n" and 10 more. No other id is that shape.
+const PENDING = /^n[0-9a-z]{10}$/;
 const INLINE = /^(.*\S)\s+::\s+(\S.*)$/;
 // A backtick fence has no backtick after it: "```a```" is inline code.
 const FENCE = /^\s*(`{3,}(?!.*`)|~{3,})/;
@@ -87,18 +92,35 @@ export function newCardId(): string {
   return Array.from(bytes, (byte) => (byte % 36).toString(36)).join("");
 }
 
-function splitMarker(line: string): { content: string; id?: string } {
-  const [first] = line.matchAll(MARKER);
-  return { content: line.replace(MARKER, ""), id: first?.[1] };
+export const pendingCardId = () => `n${newCardId()}`;
+
+/** The line ids of the cards that have a state: cloze cards share their line's id. */
+export function reviewedLineIds(cardIds: Iterable<string>): Set<string> {
+  return new Set(Array.from(cardIds, (id) => id.replace(/-c\d+$/, "")));
+}
+
+/** True for a marker that stands for a reviewed card. */
+function isReviewed(id: string | undefined, reviewed: ReadonlySet<string>): boolean {
+  return Boolean(id) && (!PENDING.test(id!) || reviewed.has(id!));
+}
+
+/** The first id of a reviewed card, else the first id. */
+function pickId(ids: (string | undefined)[], reviewed: ReadonlySet<string>): string | undefined {
+  return ids.find((id) => isReviewed(id, reviewed)) ?? ids.find(Boolean);
+}
+
+function splitMarker(line: string, reviewed: ReadonlySet<string> = new Set()): { content: string; id?: string } {
+  const ids = Array.from(line.matchAll(MARKER), (match) => match[1]);
+  return { content: line.replace(MARKER, ""), id: pickId(ids, reviewed) };
 }
 
 /**
  * What of each line, without its marker, can hold a card: the line with comments and <pre> blanked
  * out, cut where one opens that ends on a later line. Null for a line of code, a comment or a
- * heading. A line that already has a marker, outside a fence, is returned whole if it would
- * otherwise lose a card.
+ * heading. A reviewed card's line, outside a fence, is returned whole if it would otherwise lose a
+ * card.
  */
-function readableLines(lines: string[], type: string): (string | null)[] {
+function readableLines(lines: string[], type: string, reviewed: ReadonlySet<string> = new Set()): (string | null)[] {
   const markdown = type === "text/markdown" || type === "text/x-markdown";
   let heading: RegExp | undefined;
   if (markdown) heading = /^ {0,3}#{1,6}(?:\s|$)/;
@@ -157,13 +179,13 @@ function readableLines(lines: string[], type: string): (string | null)[] {
   return lines.map((line, i) => {
     const toggles = /^\s*(```|~~~)/.test(line);
     if (toggles) plainFence = !plainFence;
-    const { content, id } = splitMarker(line);
+    const { content, id } = splitMarker(line, reviewed);
     const shown = read(content, i);
     const lost =
       !shown ||
       clozeNumbers(shown).length < clozeNumbers(content).length ||
       !(shown.startsWith(";") || INLINE.test(shown) || clozeNumbers(shown).length);
-    return id && lost && !plainFence && !toggles ? content : shown;
+    return isReviewed(id, reviewed) && lost && !plainFence && !toggles ? content : shown;
   });
 }
 
@@ -178,7 +200,11 @@ function card(
   return { id: id ?? provisionalId(source, question), durable: Boolean(id), source, kind, question, answer, line };
 }
 
-export function parseCards(title: string, fields: Record<string, unknown>): ParsedCard[] {
+export function parseCards(
+  title: string,
+  fields: Record<string, unknown>,
+  reviewed: ReadonlySet<string> = new Set(),
+): ParsedCard[] {
   if (!PROSE_TYPES.has(String(fields.type ?? ""))) return [];
   const text = typeof fields.text === "string" ? fields.text : "";
   if (
@@ -192,19 +218,19 @@ export function parseCards(title: string, fields: Record<string, unknown>): Pars
 
   const cards: ParsedCard[] = [];
   const lines = text.split(/\r?\n/);
-  const readable = readableLines(lines, String(fields.type ?? ""));
+  const readable = readableLines(lines, String(fields.type ?? ""), reviewed);
   for (let i = 0; i < lines.length; i += 1) {
     const raw = lines[i] ?? "";
     const shown = readable[i];
     if (shown == null || !raw.trim()) continue;
-    const marked = splitMarker(raw);
+    const marked = splitMarker(raw, reviewed);
     const { id } = marked;
     const content = marked.content.slice(0, shown.length);
 
     if (content.startsWith(";")) {
       const [term = "", ...sameLine] = content.split(ANSWER_BREAK);
       const answer = sameLine.map((part) => part.slice(1).trim());
-      let answerId: string | undefined;
+      const ids = [id];
       const line = i;
       let gap = false;
       // The editor saves a blank line between the term and each answer.
@@ -216,13 +242,13 @@ export function parseCards(title: string, fields: Record<string, unknown>): Pars
         }
         if (!following.startsWith(":")) break;
         // After a blank line, a reviewed cloze or `::` card on a ":" line stays its own card.
-        const part = splitMarker(following.slice(1));
-        const reviewed = part.id && (INLINE.test(part.content) || clozeNumbers(part.content).length);
-        if (gap && reviewed) break;
+        const part = splitMarker(following.slice(1), reviewed);
+        const ownCard = INLINE.test(part.content) || clozeNumbers(part.content).length;
+        if (gap && ownCard && isReviewed(part.id, reviewed)) break;
         i = next;
         // An Anki import puts the marker after the last answer line.
         answer.push(part.content.trim());
-        answerId ??= part.id;
+        ids.push(part.id);
       }
       // The editor saves Shift+Enter as <br>, or as a backslash in Markdown.
       const question = term
@@ -230,15 +256,23 @@ export function parseCards(title: string, fields: Record<string, unknown>): Pars
         .replace(/(?:<br\s*\/?>|(?<![\\\s])\\)\s*$/i, "")
         .trim();
       if (question && answer.length)
-        cards.push(card(title, "definition", question, answer.join("\n\n"), line, id ?? answerId));
+        cards.push(card(title, "definition", question, answer.join("\n\n"), line, pickId(ids, reviewed)));
       continue;
     }
 
     const numbers = clozeNumbers(shown);
     if (numbers.length) {
+      const styled = !["text/plain", "text/x-org"].includes(String(fields.type));
       for (const n of numbers) {
         cards.push({
-          ...card(title, "cloze", maskCloze(content.trim(), n), revealCloze(content.trim(), n), i, id && `${id}-c${n}`),
+          ...card(
+            title,
+            "cloze",
+            maskCloze(content.trim(), n, styled),
+            revealCloze(content.trim(), n, styled),
+            i,
+            id && `${id}-c${n}`,
+          ),
           ...(id ? {} : { id: provisionalId(title, `${stripCloze(content)}\u0000c${n}`) }),
           clozeNumber: n,
         });
@@ -247,7 +281,7 @@ export function parseCards(title: string, fields: Record<string, unknown>): Pars
     }
 
     // A reviewed card keeps a `::` that is in code.
-    const inline = INLINE.exec(blank(shown)) ?? (id ? INLINE.exec(shown) : null);
+    const inline = INLINE.exec(blank(shown)) ?? (isReviewed(id, reviewed) ? INLINE.exec(shown) : null);
     if (inline) {
       // Matched on the blanked line, read from the real one: both are the same length.
       const question = content.slice(0, inline[1]!.length).trim();
@@ -271,6 +305,16 @@ export function withCardId(fields: Record<string, unknown>, target: ParsedCard, 
   lines[target.line] =
     `${content.slice(0, end).trimEnd()} <!--srs:${id}-->${content.slice(end)}${whole.slice(content.length)}`;
   return { ...fields, text: lines.join("\n") };
+}
+
+/** Each card with a key that a note and its draft share: its provisional id and place among equals. */
+export function keyedCards(cards: ParsedCard[]): [string, ParsedCard][] {
+  const seen = new Map<string, number>();
+  return cards.map((each) => {
+    const place = seen.get(each.id) ?? 0;
+    seen.set(each.id, place + 1);
+    return [`${each.id}/${place}`, each];
+  });
 }
 
 /** The id a card gets once `baseId` is stored for it (cloze cards share their line's id). */

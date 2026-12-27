@@ -22,15 +22,26 @@ describe("cloze: reading deletions", () => {
 describe("cloze: question and answer sides", () => {
   it("hides every deletion with the asked number and shows the rest", () => {
     expect(maskCloze(line, 1)).toBe(
-      "The @@.tiddly-cloze-blank [...]@@ makes ATP for the @@.tiddly-cloze-blank [...]@@.",
+      'The <span class="tiddly-cloze-blank">[...]</span> makes ATP for the <span class="tiddly-cloze-blank">[...]</span>.',
     );
   });
 
   it("shows a hint in place of the blank when there is one", () => {
-    expect(maskCloze(line, 2)).toBe("The mitochondria makes @@.tiddly-cloze-blank [a molecule]@@ for the cell.");
+    expect(maskCloze(line, 2)).toBe(
+      'The mitochondria makes <span class="tiddly-cloze-blank">[a molecule]</span> for the cell.',
+    );
   });
 
   it("highlights the asked deletions on the answer side", () => {
-    expect(revealCloze(line, 2)).toBe("The mitochondria makes @@.tiddly-cloze-answer ATP@@ for the cell.");
+    expect(revealCloze(line, 2)).toBe(
+      'The mitochondria makes <span class="tiddly-cloze-answer">ATP</span> for the cell.',
+    );
+  });
+
+  it("adds no markup where it would show as text: in code, or in a note type without HTML", () => {
+    expect(maskCloze("Run `git {{c1::rebase}}` now", 1)).toBe("Run `git [...]` now");
+    expect(revealCloze("Run `git {{c1::rebase}}` now", 1)).toBe("Run `git rebase` now");
+    expect(maskCloze(line, 2, false)).toBe("The mitochondria makes [a molecule] for the cell.");
+    expect(revealCloze(line, 2, false)).toBe("The mitochondria makes ATP for the cell.");
   });
 });
