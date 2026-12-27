@@ -6,6 +6,7 @@
 use std::collections::{hash_map::DefaultHasher, BTreeSet};
 use std::fs;
 use std::hash::{Hash, Hasher};
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -13,7 +14,8 @@ use chrono::{DateTime, Utc};
 
 use super::{parse, set_file_property, set_keyword, Timestamp};
 use crate::app_core::{
-    markdown::write_atomic, obsidian::parse_tw_tags_field, AppResult, WikiStore,
+    markdown::write_atomic, obsidian::parse_tw_tags_field, AppResult, StoredTiddler, WikiFormat,
+    WikiStore,
 };
 use crate::TwFields;
 
@@ -32,7 +34,13 @@ const RESERVED: &[&str] = &[
     "revision",
     "bag",
     "identifier",
+    // The window stamps these on every edit; they are not part of the note.
+    "creator",
+    "modifier",
 ];
+
+/// Org property names cannot hold spaces, so a field name's spaces are written this way.
+const SPACE: &str = "%20";
 
 /// Hash of the file as last read or written; writes compare it, never the (coarse) mtime.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -132,7 +140,7 @@ pub(crate) fn derive_fields(path: &Path, text: &str) -> TwFields {
     let denote = denote_name(stem);
     let mut fields = TwFields::new();
     for property in doc.drawer.iter().flat_map(|drawer| &drawer.properties) {
-        let name = property.key.to_lowercase();
+        let name = property.key.to_lowercase().replace(SPACE, " ");
         if name == "created" {
             if let Some(ts) = Timestamp::parse(&property.value) {
                 fields.insert(name, tw_time(&ts));
@@ -207,8 +215,14 @@ fn changed_fields(fields: &TwFields, old: Option<&TwFields>) -> Vec<String> {
     changed
 }
 
-/// Patches `text` so the file states each of the `changed` fields.
-fn apply_fields(text: &str, fields: &TwFields, changed: &[String]) -> String {
+/// Patches `text` so the file at `path` states each of the `changed` fields.
+fn apply_fields(path: &Path, text: &str, fields: &TwFields, changed: &[String]) -> String {
+    // Without a `#+FILETAGS` line the tags come from a denote file name, so there
+    // "no tags" takes an empty line.
+    let tags_in_name = path
+        .file_stem()
+        .and_then(|stem| denote_name(stem.to_str()?))
+        .is_some_and(|(_, keywords)| !keywords.is_empty());
     let mut text = text.to_string();
     for name in changed {
         let value = fields.get(name).map(String::as_str);
@@ -221,10 +235,17 @@ fn apply_fields(text: &str, fields: &TwFields, changed: &[String]) -> String {
                     .iter()
                     .map(|tag| tag.replace(char::is_whitespace, "_"))
                     .collect();
-                let value = (!tags.is_empty()).then(|| format!(":{}:", tags.join(":")));
+                let value = if tags.is_empty() {
+                    tags_in_name.then(String::new)
+                } else {
+                    Some(format!(":{}:", tags.join(":")))
+                };
                 set_keyword(&text, &doc, "FILETAGS", value.as_deref())
             }
-            _ => set_file_property(&text, &doc, &name.to_uppercase(), value),
+            _ => {
+                let key = name.to_uppercase().replace(' ', SPACE);
+                set_file_property(&text, &doc, &key, value)
+            }
         };
         if let Some(edit) = edit {
             text = edit.apply(&text);
@@ -234,6 +255,48 @@ fn apply_fields(text: &str, fields: &TwFields, changed: &[String]) -> String {
 }
 
 impl WikiStore {
+    /// Copies a dropped `.org` file into `tiddlers/` byte for byte. It never replaces a file or
+    /// a note: the user's text decides the title, so a taken name is refused, not renamed.
+    pub(crate) fn import_org(&mut self, source: &Path) -> AppResult<Vec<String>> {
+        if self.format != WikiFormat::Native {
+            return Err("Org files can only be imported into a Tiddly wiki folder.".into());
+        }
+        let name = source.file_name().ok_or("This is not a file.")?;
+        let path = self.tiddlers_dir.join(name);
+        if !is_org_path(&path) || is_side_file(&path) {
+            return Err("Tiddly does not open Emacs lock, backup or conflict copy files.".into());
+        }
+        let text = fs::read_to_string(source).map_err(|error| match error.kind() {
+            ErrorKind::InvalidData => "This file is not UTF-8 text.".to_string(),
+            _ => error.to_string(),
+        })?;
+        let title = derive_fields(&path, &text)
+            .remove("title")
+            .unwrap_or_default();
+        if title.starts_with("$:/") {
+            return Err("A note title cannot start with $:/".into());
+        }
+        if self.tiddlers.contains_key(&title) {
+            return Err(format!("A note named \"{title}\" already exists."));
+        }
+        let taken = || format!("A file named {} already exists.", name.to_string_lossy());
+        fs::create_dir_all(&self.tiddlers_dir).map_err(|error| error.to_string())?;
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .and_then(|mut file| file.write_all(text.as_bytes()))
+            .map_err(|error| match error.kind() {
+                ErrorKind::AlreadyExists => taken(),
+                _ => error.to_string(),
+            })?;
+        let fields = self.read_org_file(&path)?;
+        self.stamp(&path);
+        self.tiddlers
+            .insert(title.clone(), StoredTiddler { fields, path });
+        Ok(vec![title])
+    }
+
     /// A window that has not taken the saved version sends what it sent before. What it did not
     /// change since then is stale, not an edit: replaces it in `fields` by what was saved.
     pub(crate) fn drop_unedited(
@@ -293,7 +356,7 @@ impl WikiStore {
         let text_of = |fields: &TwFields| fields.get("text").cloned().unwrap_or_default();
         let changed = changed_fields(fields, previous);
         let body_edited = previous.is_none_or(|old| text_of(old) != text_of(fields));
-        let mine = apply_fields(&text_of(fields), fields, &changed);
+        let mine = apply_fields(path, &text_of(fields), fields, &changed);
 
         let disk = previous.and(fs::read_to_string(path).ok());
         let stamp = self.org_stamps.get(path).cloned();
@@ -321,7 +384,7 @@ impl WikiStore {
             (_, disk) => disk,
         };
         let text = match base {
-            Some(base) if !body_edited => apply_fields(&base, fields, &changed),
+            Some(base) if !body_edited => apply_fields(path, &base, fields, &changed),
             _ => mine,
         };
         if previous.map(text_of).as_deref() != Some(text.as_str()) || !path.exists() {
@@ -339,9 +402,9 @@ impl WikiStore {
     }
 }
 
-/// Keeps the store's own bookkeeping (title, revision, modified) from the incoming fields.
+/// Keeps the store's own bookkeeping (title, revision, who and when) from the incoming fields.
 fn keep_store_fields(mut stored: TwFields, incoming: &TwFields) -> TwFields {
-    for name in ["title", "revision", "modified"] {
+    for name in ["title", "revision", "modified", "creator", "modifier"] {
         if let Some(value) = incoming.get(name) {
             stored.insert(name.into(), value.clone());
         }
