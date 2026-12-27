@@ -79,6 +79,8 @@ export interface SharedAppState {
   currentWiki: WikiSummary | null;
   recentWikis: WikiSummary[];
   mobileWikis: WikiSummary[];
+  /** Why the app started at onboarding. */
+  startupError: string | null;
 }
 
 export const getSharedAppState = () => tauriInvoke<SharedAppState>("get_shared_app_state", withWindowLabel());
