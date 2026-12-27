@@ -8,6 +8,7 @@
  *
  * A card's id is durable: once a card is first reviewed it gets a random id, kept in a hidden
  * `<!--srs:id-->` marker at the end of its line (or the `srs-id` field for a whole-tiddler card).
+ * In a table row that is inside the last cell, and before a Markdown hard line break.
  * The marker is read anywhere on the line, because text can be typed after it. Edits to the
  * question or answer keep the id, so they keep the schedule. Before that, a card has a
  * provisional id (`p…`), derived from its text, that nothing is stored under.
@@ -34,6 +35,11 @@ export interface ParsedCard {
 
 // Not before a backtick: that is a marker quoted as code.
 const MARKER = /\s*<!--srs:([0-9a-z]+)-->(?!`)/g;
+// What must stay at the end of a line: a table row's closing pipe (with merged cells and the row
+// type), or else a hard line break (an odd backslash with the space before it, or spaces).
+const TABLE_ROW = /^[\s>]*\|/;
+const ROW_END = /\s*(?:\|\s*[<>~]\s*)*\|[cfhk]?\s*$/;
+const LINE_END = /(?:\s*(?<!\\)(?:\\\\)*\\|\s*)$/;
 const INLINE = /^(.*\S)\s+::\s+(\S.*)$/;
 const FENCE = /^\s*(```|~~~)/;
 /** Note types that hold prose. An id marker would break data such as JSON or a drawing. */
@@ -145,7 +151,10 @@ export function parseCards(title: string, fields: Record<string, unknown>): Pars
 export function withCardId(fields: Record<string, unknown>, target: ParsedCard, id: string): Record<string, unknown> {
   if (target.kind === "note") return { ...fields, [ID_FIELD]: id };
   const lines = String(fields.text ?? "").split(/\r?\n/);
-  lines[target.line] = `${splitMarker(lines[target.line] ?? "").content.trimEnd()} <!--srs:${id}-->`;
+  const { content } = splitMarker(lines[target.line] ?? "");
+  const rowEnd = TABLE_ROW.test(content) ? content.search(ROW_END) : -1;
+  const end = rowEnd < 0 ? content.search(LINE_END) : rowEnd;
+  lines[target.line] = `${content.slice(0, end).trimEnd()} <!--srs:${id}-->${content.slice(end)}`;
   return { ...fields, text: lines.join("\n") };
 }
 
