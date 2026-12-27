@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useEffect, useId, useMemo, useState, type ReactElement } from "react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -19,17 +19,21 @@ import {
 } from "../components/ui/dropdown-menu";
 import { Input } from "../components/ui/input";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
+import { confirmInWiki } from "../lib/confirm";
 import { cn } from "../lib/utils";
 import {
   activeSnooze,
   computeDueDate,
   editReminder,
+  formatDoneSummary,
   formatScheduleSummary,
   generateReminderId,
   groupReminders,
+  isRecurring,
   markReminderDone,
   parseStore,
   QUICK_PRESETS,
+  quickPresets,
   REMINDERS_STORE_TITLE,
   removeReminder,
   restoreReminder,
@@ -50,6 +54,8 @@ declare const $tw: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     getTiddlerText(title: string, defaultText?: string): string;
     addTiddler(tiddler: unknown): void;
+    tiddlerExists(title: string): boolean;
+    isShadowTiddler(title: string): boolean;
   };
   rootWidget: { dispatchEvent: (e: Record<string, unknown>) => void };
 };
@@ -99,10 +105,9 @@ type ScheduleMode = "once" | "interval" | "weekly";
 type EditorState = {
   text: string;
   mode: ScheduleMode;
-  onceAt: string;
-  intervalAt: string;
+  /** `datetime-local` value shared by all modes; "Days of week" uses only its time. */
+  at: string;
   everyDays: number;
-  weeklyTime: string;
   weeklyDays: Set<number>;
 };
 
@@ -121,41 +126,46 @@ function DateError(): ReactElement {
   return <span className="text-destructive">Pick a date and time</span>;
 }
 
+function withTime(at: string, time: string): string {
+  const date = at.slice(0, 10) || toDatetimeLocalValue(new Date().toISOString()).slice(0, 10);
+  return `${date}T${time}`;
+}
+
+const timeOf = (at: string) => at.slice(11, 16);
+
 export function defaultEditorState(text = "", schedule?: ReminderSchedule): EditorState {
   const inOneHour = new Date(Date.now() + 60 * 60 * 1000).toISOString();
   const base: EditorState = {
     text,
     mode: "once",
-    onceAt: toDatetimeLocalValue(inOneHour),
-    intervalAt: toDatetimeLocalValue(inOneHour),
+    at: toDatetimeLocalValue(inOneHour),
     everyDays: 1,
-    weeklyTime: "09:00",
     weeklyDays: new Set([new Date().getDay()]),
   };
   if (!schedule) return base;
-  if (schedule.type === "once") return { ...base, mode: "once", onceAt: toDatetimeLocalValue(schedule.at) };
+  if (schedule.type === "once") return { ...base, mode: "once", at: toDatetimeLocalValue(schedule.at) };
   if (schedule.type === "interval") {
     return {
       ...base,
       mode: "interval",
-      intervalAt: toDatetimeLocalValue(schedule.anchorAt),
+      at: toDatetimeLocalValue(schedule.anchorAt),
       everyDays: schedule.everyDays,
     };
   }
-  return { ...base, mode: "weekly", weeklyTime: schedule.time, weeklyDays: new Set(schedule.daysOfWeek) };
+  return { ...base, mode: "weekly", at: withTime(base.at, schedule.time), weeklyDays: new Set(schedule.daysOfWeek) };
 }
 
 function editorStateToSchedule(state: EditorState): ReminderSchedule {
-  if (state.mode === "once") return { type: "once", at: fromDatetimeLocalValue(state.onceAt) };
+  if (state.mode === "once") return { type: "once", at: fromDatetimeLocalValue(state.at) };
   if (state.mode === "interval") {
     return {
       type: "interval",
-      anchorAt: fromDatetimeLocalValue(state.intervalAt),
+      anchorAt: fromDatetimeLocalValue(state.at),
       everyDays: Math.max(1, state.everyDays),
     };
   }
   const days = [...state.weeklyDays].sort((a, b) => a - b);
-  return { type: "weekly", time: state.weeklyTime || "09:00", daysOfWeek: days.length ? days : [new Date().getDay()] };
+  return { type: "weekly", time: timeOf(state.at) || "09:00", daysOfWeek: days };
 }
 
 const WEEKDAY_TOGGLES = [
@@ -184,8 +194,9 @@ export function ScheduleEditorDialog({
   onSave,
 }: ScheduleEditorDialogProps): ReactElement {
   const [state, setState] = useState<EditorState>(initial);
-  const dateValue = state.mode === "once" ? state.onceAt : state.mode === "interval" ? state.intervalAt : null;
+  const dateValue = state.mode === "weekly" ? null : state.at;
   const dateInvalid = dateValue !== null && Number.isNaN(new Date(dateValue).getTime());
+  const noWeekday = state.mode === "weekly" && state.weeklyDays.size === 0;
 
   return (
     <Dialog
@@ -223,7 +234,7 @@ export function ScheduleEditorDialog({
           </Tabs>
 
           <div className="flex flex-wrap gap-1.5">
-            {QUICK_PRESETS.map((preset) => (
+            {quickPresets(new Date()).map((preset) => (
               <button
                 key={preset.id}
                 type="button"
@@ -240,9 +251,9 @@ export function ScheduleEditorDialog({
               Date &amp; time
               <Input
                 type="datetime-local"
-                value={state.onceAt}
+                value={state.at}
                 aria-invalid={dateInvalid}
-                onChange={(e) => setState((s) => ({ ...s, onceAt: e.target.value }))}
+                onChange={(e) => setState((s) => ({ ...s, at: e.target.value }))}
               />
               {dateInvalid && <DateError />}
             </label>
@@ -254,9 +265,9 @@ export function ScheduleEditorDialog({
                 Starting
                 <Input
                   type="datetime-local"
-                  value={state.intervalAt}
+                  value={state.at}
                   aria-invalid={dateInvalid}
-                  onChange={(e) => setState((s) => ({ ...s, intervalAt: e.target.value }))}
+                  onChange={(e) => setState((s) => ({ ...s, at: e.target.value }))}
                 />
                 {dateInvalid && <DateError />}
               </label>
@@ -305,12 +316,13 @@ export function ScheduleEditorDialog({
                   );
                 })}
               </div>
+              {noWeekday && <p className="text-xs text-destructive">Pick at least one day.</p>}
               <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                 Time
                 <Input
                   type="time"
-                  value={state.weeklyTime}
-                  onChange={(e) => setState((s) => ({ ...s, weeklyTime: e.target.value }))}
+                  value={timeOf(state.at)}
+                  onChange={(e) => setState((s) => ({ ...s, at: withTime(s.at, e.target.value) }))}
                 />
               </label>
             </div>
@@ -322,7 +334,7 @@ export function ScheduleEditorDialog({
           </Button>
           <Button
             type="button"
-            disabled={!state.text.trim() || dateInvalid}
+            disabled={!state.text.trim() || dateInvalid || noWeekday}
             onClick={() => onSave(state.text.trim(), editorStateToSchedule(state))}
           >
             Save
@@ -375,6 +387,7 @@ function MultiCreateConfirmDialog({ lines, onCancel, onConfirm }: MultiCreateCon
 interface ReminderRowProps {
   reminder: ReminderV1;
   bucket: ReminderBucket;
+  now: Date;
   navigate: (title: string) => void;
   onEdit: (reminder: ReminderV1) => void;
   onSnooze: (reminder: ReminderV1, until: string) => void;
@@ -408,6 +421,7 @@ function SnoozeItems({ reminder, onSnooze }: Pick<ReminderRowProps, "reminder" |
 function ReminderRow({
   reminder,
   bucket,
+  now,
   navigate,
   onEdit,
   onSnooze,
@@ -416,6 +430,11 @@ function ReminderRow({
 }: ReminderRowProps): ReactElement {
   const isCompleted = bucket === "completed";
   const snooze = activeSnooze(reminder);
+  // The schedule of a repeating reminder does not change when it is ticked, so the row needs its date.
+  const due = isRecurring(reminder.schedule) ? computeDueDate(reminder, now) : null;
+  const missed = !isCompleted && computeDueDate(reminder, now) < now;
+  const linked = reminder.linkedTiddler;
+  const linkFound = !!linked && ($tw.wiki.tiddlerExists(linked) || $tw.wiki.isShadowTiddler(linked));
   return (
     <div className="flex items-start gap-2.5 border-b border-border/70 px-3 py-2.5 last:border-b-0">
       <input
@@ -432,19 +451,27 @@ function ReminderRow({
           {reminder.text}
         </div>
         <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-          <Badge className={cn(bucket === "overdue" && "bg-destructive/15 text-destructive")}>
-            {formatScheduleSummary(reminder.schedule)}
+          <Badge className={cn(missed && "bg-destructive/15 text-destructive")}>
+            {(isCompleted && formatDoneSummary(reminder.doneAt, now)) || formatScheduleSummary(reminder.schedule)}
           </Badge>
           {snooze && <Badge>Snoozed to {formatScheduleSummary({ type: "once", at: snooze })}</Badge>}
-          {reminder.linkedTiddler && (
-            <button
-              type="button"
-              className="cursor-pointer text-[11px] text-muted-foreground underline-offset-2 hover:underline"
-              onClick={() => navigate(reminder.linkedTiddler!)}
-            >
-              {reminder.linkedTiddler}
-            </button>
+          {due && !snooze && !Number.isNaN(due.getTime()) && (
+            <span className="text-[11px] text-muted-foreground">
+              Due {due.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
+            </span>
           )}
+          {linked &&
+            (linkFound ? (
+              <button
+                type="button"
+                className="cursor-pointer text-[11px] text-muted-foreground underline-offset-2 hover:underline"
+                onClick={() => navigate(linked)}
+              >
+                {linked}
+              </button>
+            ) : (
+              <span className="text-[11px] text-muted-foreground">{linked} (not found)</span>
+            ))}
         </div>
       </div>
       <div className="flex shrink-0 gap-1">
@@ -485,6 +512,7 @@ type PendingMulti = { lines: string[]; scheduleBuilder: (now: Date) => ReminderS
 export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
   const [version, setVersion] = useState(0);
   const [quickText, setQuickText] = useState("");
+  const hintId = useId();
   const [editingReminder, setEditingReminder] = useState<ReminderV1 | null>(null);
   const [pendingMulti, setPendingMulti] = useState<PendingMulti | null>(null);
   const [showCompleted, setShowCompleted] = useState(false);
@@ -502,7 +530,14 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
   const refresh = () => setVersion((v) => v + 1);
   useEffect(() => {
     window.addEventListener(REMINDERS_CHANGED_EVENT, refresh);
-    return () => window.removeEventListener(REMINDERS_CHANGED_EVENT, refresh);
+    // Times pass while the page stays open. Timers stop while a computer sleeps, so focus checks too.
+    window.addEventListener("focus", refresh);
+    const clock = setInterval(refresh, 30_000);
+    return () => {
+      window.removeEventListener(REMINDERS_CHANGED_EVENT, refresh);
+      window.removeEventListener("focus", refresh);
+      clearInterval(clock);
+    };
   }, []);
 
   /** Enter, or the Save button, or a preset chip: creates immediately for a single line, else confirms a bulk create. */
@@ -546,12 +581,30 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
     refresh();
   };
 
+  const handleDeleteCompleted = async () => {
+    const ids = groups.completed.map((reminder) => reminder.id);
+    const confirmed = await confirmInWiki({
+      title: `Delete ${ids.length} completed ${ids.length === 1 ? "reminder" : "reminders"}?`,
+      text: "You cannot get them back.",
+      action: "Delete reminders",
+    });
+    if (!confirmed) return;
+    // Read again: a reminder can be restored while the dialog is open.
+    const current = readStore();
+    writeStore(ids.reduce((next, id) => (next.items[id]?.done ? removeReminder(next, id) : next), current));
+    refresh();
+  };
+
   const handleSaveEdit = (text: string, schedule: ReminderSchedule) => {
     if (!editingReminder) return;
-    writeStore(upsertReminder(readStore(), editReminder(editingReminder, text, schedule)));
+    writeStore(upsertReminder(readStore(), editReminder(editingReminder, text, schedule, new Date())));
     setEditingReminder(null);
     refresh();
   };
+
+  const presets = quickPresets(new Date());
+  const defaultLabel = presets[0].label.toLowerCase();
+  const submitDefault = () => trySubmit(quickPresets(new Date())[0].build);
 
   const activeCount = groups.overdue.length + groups.today.length;
   const orderedBuckets: ReminderBucket[] = ["overdue", "today", "upcoming"];
@@ -560,28 +613,34 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
     <div className="mx-auto flex max-w-2xl flex-col gap-4">
       {activeCount > 0 && <div className="text-sm text-muted-foreground">{activeCount} due</div>}
 
-      <div className="flex gap-2">
-        <textarea
-          rows={quickAddRows}
-          placeholder="Remind me to… (Enter to save, Shift+Enter for a new line)"
-          value={quickText}
-          onChange={(e) => setQuickText(e.target.value)}
-          onKeyDown={(e) => {
-            // The Enter that picks an input-method candidate. WebKit reports it as keyCode 229 only.
-            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              trySubmit(QUICK_PRESETS[0].build);
-            }
-          }}
-          className="flex w-full resize-none overflow-hidden rounded-md border border-input bg-background px-3 py-1.5 text-sm shadow-sm transition placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-        />
-        <Button type="button" disabled={!quickText.trim()} onClick={() => trySubmit(QUICK_PRESETS[0].build)}>
-          Save
-        </Button>
+      <div className="flex flex-col gap-1">
+        <div className="flex gap-2">
+          <textarea
+            rows={quickAddRows}
+            placeholder="Remind me to…"
+            aria-describedby={hintId}
+            value={quickText}
+            onChange={(e) => setQuickText(e.target.value)}
+            onKeyDown={(e) => {
+              // The Enter that picks an input-method candidate. WebKit reports it as keyCode 229 only.
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                submitDefault();
+              }
+            }}
+            className="flex w-full resize-none overflow-hidden rounded-md border border-input bg-background px-3 py-1.5 text-sm shadow-sm transition placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          />
+          <Button type="button" disabled={!quickText.trim()} onClick={submitDefault}>
+            Save for {defaultLabel}
+          </Button>
+        </div>
+        <div id={hintId} className="hidden text-xs text-muted-foreground pointer-fine:block">
+          Enter saves for {defaultLabel}
+        </div>
       </div>
       <div className="flex flex-wrap gap-1.5">
-        {QUICK_PRESETS.map((preset) => (
+        {presets.map((preset) => (
           <button
             key={preset.id}
             type="button"
@@ -636,6 +695,7 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
                   key={reminder.id}
                   reminder={reminder}
                   bucket={bucket}
+                  now={now}
                   navigate={navigate}
                   onEdit={(r) => setEditingReminder(r)}
                   onSnooze={handleSnooze}
@@ -649,7 +709,9 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
       })}
 
       {activeCount === 0 && groups.upcoming.length === 0 && deadlines.length === 0 && (
-        <p className="text-sm text-muted-foreground">No reminders. Add one above.</p>
+        <p className="text-sm text-muted-foreground">
+          No reminders. Add one above. Tiddly does not send notifications yet.
+        </p>
       )}
 
       {groups.completed.length > 0 && (
@@ -668,6 +730,7 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
                   key={reminder.id}
                   reminder={reminder}
                   bucket="completed"
+                  now={now}
                   navigate={navigate}
                   onEdit={(r) => setEditingReminder(r)}
                   onSnooze={handleSnooze}
@@ -676,6 +739,15 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
                 />
               ))}
             </Card>
+          )}
+          {showCompleted && (
+            <Button
+              type="button"
+              className="w-fit text-destructive hover:text-destructive"
+              onClick={handleDeleteCompleted}
+            >
+              Delete all completed
+            </Button>
           )}
         </div>
       )}

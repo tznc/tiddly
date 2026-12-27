@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ReminderSchedule } from "../src/wiki/plugins/tiddly-reminders/reminders-core";
+import { computeDueDate, type ReminderSchedule } from "../src/wiki/plugins/tiddly-reminders/reminders-core";
 import { RemindersPage } from "../src/wiki/plugins/tiddly-reminders/reminders-ui";
 
 const overdueDaily: ReminderSchedule = {
@@ -87,6 +87,17 @@ describe("snoozing a due reminder", () => {
     expect(new Date(stored().snoozedUntil).getTime()).toBeGreaterThan(Date.now() + 5 * 86_400_000);
     expect(screen.queryByText("Upcoming")).not.toBeNull();
     expect(screen.queryByText(/^Snoozed to /)).not.toBeNull();
+  });
+
+  it("comes back tomorrow when a snoozed daily reminder is ticked before its snooze ends", async () => {
+    seed(overdueDaily);
+    await snooze("Next week");
+    await userEvent.setup().click(screen.getByRole("checkbox", { name: "Mark reminder done" }));
+
+    expect(stored().snoozedUntil).toBeUndefined();
+    const due = computeDueDate(stored(), MORNING).getTime();
+    expect(due).toBeGreaterThan(MORNING.getTime());
+    expect(due - MORNING.getTime()).toBeLessThanOrEqual(86_400_000);
   });
 
   it("offers the four times", async () => {

@@ -11,6 +11,7 @@ import {
   markReminderDone,
   parseStore,
   QUICK_PRESETS,
+  quickPresets,
   removeReminder,
   restoreReminder,
   serializeStore,
@@ -137,9 +138,37 @@ describe("reminders-core: markReminderDone / restoreReminder", () => {
     const restored = restoreReminder(done);
     expect(restored.lastCompletedAt).toBeUndefined();
   });
+
+  const at = (day: number, hours: number) => new Date(2026, 7, day, hours);
+  const createdAt = at(12, 8).toISOString();
+  const repeating = [
+    {
+      kind: "interval",
+      schedule: { type: "interval" as const, anchorAt: at(13, 9).toISOString(), everyDays: 1 },
+      next: at(14, 9),
+    },
+    { kind: "weekly", schedule: { type: "weekly" as const, time: "09:00", daysOfWeek: [4] }, next: at(20, 9) },
+  ];
+
+  it.each(repeating)("$kind: a tick before the due time completes that occurrence", ({ schedule, next }) => {
+    const done = markReminderDone(makeReminder({ schedule, createdAt }), at(13, 8));
+    expect(computeDueDate(done, at(13, 8))).toEqual(next);
+  });
+
+  it.each(repeating)("$kind: a tick after the due time records the time of the tick", ({ schedule, next }) => {
+    const done = markReminderDone(makeReminder({ schedule, createdAt }), at(13, 10));
+    expect(done.lastCompletedAt).toBe(at(13, 10).toISOString());
+    expect(computeDueDate(done, at(13, 10))).toEqual(next);
+  });
+
+  it("records the time of the tick when the stored date can't be read", () => {
+    const reminder = makeReminder({ schedule: { type: "interval", anchorAt: "not a date", everyDays: 1 } });
+    expect(markReminderDone(reminder, at(13, 8)).lastCompletedAt).toBe(at(13, 8).toISOString());
+  });
 });
 
 describe("reminders-core: editReminder", () => {
+  const now = new Date("2026-08-13T15:00:00.000Z");
   const completed = makeReminder({
     schedule: { type: "once", at: "2026-08-13T12:00:35.120Z" },
     done: true,
@@ -147,20 +176,20 @@ describe("reminders-core: editReminder", () => {
   });
 
   it("makes a completed reminder due again when its date changes", () => {
-    const edited = editReminder(completed, "Pay rent", { type: "once", at: "2026-09-01T09:00:00.000Z" });
+    const edited = editReminder(completed, "Pay rent", { type: "once", at: "2026-09-01T09:00:00.000Z" }, now);
     expect(edited).toMatchObject({ text: "Pay rent", done: false });
     expect(edited.doneAt).toBeUndefined();
     expect(computeDueDate(edited, new Date()).toISOString()).toBe("2026-09-01T09:00:00.000Z");
   });
 
   it("counts from the completion when a completed reminder starts to repeat", () => {
-    const edited = editReminder(completed, "Pay rent", { type: "weekly", time: "09:00", daysOfWeek: [1] });
+    const edited = editReminder(completed, "Pay rent", { type: "weekly", time: "09:00", daysOfWeek: [1] }, now);
     expect(edited.done).toBe(false);
     expect(computeDueDate(edited, new Date()).getTime()).toBeGreaterThan(new Date(completed.doneAt!).getTime());
   });
 
   it("keeps a completed reminder completed when only its text changes", () => {
-    const edited = editReminder(completed, "Pay rent", { type: "once", at: "2026-08-13T12:00:00.000Z" });
+    const edited = editReminder(completed, "Pay rent", { type: "once", at: "2026-08-13T12:00:00.000Z" }, now);
     expect(edited).toMatchObject({ text: "Pay rent", done: true, doneAt: completed.doneAt });
   });
 
@@ -169,8 +198,25 @@ describe("reminders-core: editReminder", () => {
       schedule: { type: "weekly", time: "09:00", daysOfWeek: [1] },
       lastCompletedAt: "2026-08-10T10:00:00.000Z",
     });
-    const edited = editReminder(weekly, "Water ferns", { type: "weekly", time: "10:00", daysOfWeek: [1] });
+    const edited = editReminder(weekly, "Water ferns", { type: "weekly", time: "10:00", daysOfWeek: [1] }, now);
     expect(edited.lastCompletedAt).toBe(weekly.lastCompletedAt);
+  });
+
+  const tickedEarly = makeReminder({
+    schedule: { type: "interval", anchorAt: new Date(2027, 0, 20, 9, 0).toISOString(), everyDays: 30 },
+    lastCompletedAt: new Date(2027, 0, 20, 9, 0).toISOString(),
+  });
+  const ticked = new Date(2026, 11, 26, 12, 0);
+
+  it("counts a new schedule from now after an early tick", () => {
+    const anchorAt = new Date(2026, 11, 27, 9, 0).toISOString();
+    const edited = editReminder(tickedEarly, "Filter", { type: "interval", anchorAt, everyDays: 30 }, ticked);
+    expect(computeDueDate(edited, ticked).toISOString()).toBe(anchorAt);
+  });
+
+  it("keeps an early tick when only the text changes", () => {
+    const edited = editReminder(tickedEarly, "New filter", tickedEarly.schedule, ticked);
+    expect(edited.lastCompletedAt).toBe(tickedEarly.lastCompletedAt);
   });
 });
 
@@ -185,8 +231,8 @@ describe("reminders-core: snoozeReminder", () => {
   });
 
   it("keeps the snooze on a text edit and drops it on a new schedule", () => {
-    expect(editReminder(snoozed, "New name", weekly).snoozedUntil).toBe("2030-01-01T09:00:00.000Z");
-    expect(editReminder(snoozed, "New name", { ...weekly, time: "10:00" }).snoozedUntil).toBeUndefined();
+    expect(editReminder(snoozed, "New name", weekly, new Date()).snoozedUntil).toBe("2030-01-01T09:00:00.000Z");
+    expect(editReminder(snoozed, "New name", { ...weekly, time: "10:00" }, new Date()).snoozedUntil).toBeUndefined();
   });
 });
 
@@ -287,5 +333,25 @@ describe("reminders-core: QUICK_PRESETS", () => {
   it("weekdays preset fires Monday-Friday at 9am", () => {
     const schedule = QUICK_PRESETS.find((p) => p.id === "weekdays")!.build(now);
     expect(schedule).toEqual({ type: "weekly", time: "09:00", daysOfWeek: [1, 2, 3, 4, 5] });
+  });
+});
+
+describe("reminders-core: quickPresets", () => {
+  const at = (hours: number, minutes: number) => new Date(2026, 11, 26, hours, minutes);
+  const ids = (now: Date) => quickPresets(now).map((preset) => preset.id);
+
+  it("offers every preset in the afternoon", () => {
+    expect(ids(at(17, 59))).toEqual(QUICK_PRESETS.map((preset) => preset.id));
+  });
+
+  it("leaves out This evening from 18:00", () => {
+    expect(ids(at(18, 0)).slice(0, 2)).toEqual(["later-today", "tomorrow"]);
+    expect(ids(at(20, 59)).slice(0, 2)).toEqual(["later-today", "tomorrow"]);
+  });
+
+  it("also leaves out Later today once three hours from now is tomorrow", () => {
+    expect(ids(at(21, 0))[0]).toBe("tomorrow");
+    expect(ids(at(22, 40))[0]).toBe("tomorrow");
+    expect(ids(at(22, 40))).not.toContain("this-evening");
   });
 });

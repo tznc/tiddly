@@ -67,6 +67,14 @@ export function collectAllTags(notes: AllNoteSummary[]): string[] {
   return uniqueTags(notes.flatMap((note) => note.tags)).sort((a, b) => a.localeCompare(b));
 }
 
+export function mostUsedTags(notes: AllNoteSummary[], limit: number): string[] {
+  const uses = new Map<string, number>();
+  for (const tag of notes.flatMap((note) => uniqueTags(note.tags))) uses.set(tag, (uses.get(tag) ?? 0) + 1);
+  return collectAllTags(notes)
+    .sort((a, b) => uses.get(b)! - uses.get(a)!)
+    .slice(0, limit);
+}
+
 /** Title substring match (case-insensitive) AND-ed with "must have every selected tag". */
 export function filterNoteSummaries(notes: AllNoteSummary[], filter: AllFilterState): AllNoteSummary[] {
   const query = filter.query.trim().toLowerCase();
