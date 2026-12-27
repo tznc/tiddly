@@ -95,7 +95,7 @@ export const serializeScene = (scene: Scene, previous = ""): string => {
 /** Excalidraw stores a double quote in a link as `&quot;`. */
 const unquote = (link: string) => link.replace(/&quot;/g, '"');
 
-/** `#Title` element links point at tiddlers; anything else is an external link. */
+/** `#Title` element links point at tiddlers; `linkTarget` reads the rest. */
 export const linkToTitle = (link: string | null | undefined): string | null => {
   if (typeof link !== "string" || !link.startsWith("#") || link.length < 2) return null;
   const raw = unquote(link.slice(1));
@@ -103,6 +103,25 @@ export const linkToTitle = (link: string | null | undefined): string | null => {
     return decodeURIComponent(raw);
   } catch {
     return raw;
+  }
+};
+
+/** What a link opens: a note (`#Title`, or a note's title) or a web or mail address. Null for anything else. */
+export const linkTarget = (
+  link: string | null | undefined,
+  isNote: (title: string) => boolean,
+): { title: string } | { url: string } | null => {
+  const title = linkToTitle(link);
+  if (title) return { title };
+  if (!link) return null;
+  const text = unquote(link);
+  if (isNote(text)) return { title: text };
+  try {
+    const url = new URL(text);
+    return ["http:", "https:", "mailto:"].includes(url.protocol) ? { url: url.href } : null;
+  } catch {
+    // No scheme: Excalidraw does not read `google.com` as a web address either.
+    return null;
   }
 };
 

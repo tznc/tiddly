@@ -2,7 +2,14 @@
  * The heavy half of tiddly-excalidraw: React, Excalidraw and its stylesheet. Shipped as a
  * `module-type: library` tiddler, so TiddlyWiki only runs it the first time a drawing renders.
  */
-import { Excalidraw, exportToBlob, exportToSvg, MainMenu, restoreElements } from "@excalidraw/excalidraw";
+import {
+  Excalidraw,
+  exportToBlob,
+  exportToSvg,
+  isElementLink,
+  MainMenu,
+  restoreElements,
+} from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { useRef, useState } from "react";
 import type { LibraryItems } from "@excalidraw/excalidraw/types";
@@ -10,7 +17,7 @@ import { createRoot } from "react-dom/client";
 import excalidrawCss from "tiddly-excalidraw-css";
 import { useCloseButton } from "./drawing-close";
 import { EditorBoundary } from "./editor-boundary";
-import { type LibraryItem, linkToTitle, type Scene } from "./excalidraw-core";
+import type { LibraryItem, Scene } from "./excalidraw-core";
 
 export { showCopyNotice } from "./copy-notice";
 
@@ -56,7 +63,7 @@ export interface EditorProps {
   libraryItems: LibraryItem[];
   onChange(scene: Scene): void;
   onLibraryChange(items: LibraryItem[]): void;
-  onOpenTiddler(title: string): void;
+  onOpenLink(link: string | null): void;
   onExport(format: "png" | "svg", scene: Scene): void;
   onClose(): void;
   onError(error: Error): void;
@@ -68,7 +75,7 @@ const DrawingEditor = ({
   libraryItems,
   onChange,
   onLibraryChange,
-  onOpenTiddler,
+  onOpenLink,
   onExport,
   onClose,
 }: Omit<EditorProps, "onError">) => {
@@ -102,10 +109,10 @@ const DrawingEditor = ({
         onChange={(elements, appState, files) => onChange({ elements, appState, files } as unknown as Scene)}
         onLibraryChange={(items) => onLibraryChange(items as unknown as LibraryItem[])}
         onLinkOpen={(element, event) => {
-          const title = linkToTitle(element.link);
-          if (!title) return;
+          // Excalidraw opens what is not prevented here, some of it in this frame.
           event.preventDefault();
-          onOpenTiddler(title);
+          if (element.link && isElementLink(element.link)) api.current?.scrollToContent(element.link);
+          else onOpenLink(element.link);
         }}
         UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false } }}
         renderTopRightUI={() => closeButton}

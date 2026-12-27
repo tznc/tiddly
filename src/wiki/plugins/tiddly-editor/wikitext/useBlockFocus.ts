@@ -157,7 +157,8 @@ export const fieldKeys = (editor: TiptapEditor, getPos: () => number | undefined
   if (next) editor.view.dispatch(editor.state.tr.setSelection(next).scrollIntoView());
 };
 
-const pressedButton = (event: Event) => (event.target as Element).closest<HTMLElement>("button, .tc-tiddlylink");
+const BUTTONS = "button, .tc-tiddlylink, .tiddly-excalidraw-preview a";
+const pressedButton = (event: Event) => (event.target as Element).closest<HTMLElement>(BUTTONS);
 // Fields count only in a block that shows a note or its own output, not in a widget's content.
 const pressedControl = (event: Event) =>
   pressedButton(event) ??
