@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactElement } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronUp } from "lucide-react";
 import { Collapsible } from "radix-ui";
 
 import { Badge } from "../components/ui/badge";
@@ -13,17 +13,16 @@ import {
   collectAllTags,
   filterNoteSummaries,
   listAllNoteSummaries,
+  mostUsedTags,
   sortNoteSummaries,
   type AllNoteSummary,
   type AllSort,
 } from "./all-core";
 
 declare const $tw: {
-  Tiddler: new (...args: unknown[]) => unknown;
   syncer?: { tiddlerInfo?: Record<string, unknown> };
   wiki: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
-    addTiddler(tiddler: unknown): void;
     filterTiddlers(filter: string, widgetCtx?: unknown): string[];
   };
 };
@@ -32,6 +31,9 @@ type AllTiddlerFields = { text?: unknown; type?: unknown; [key: string]: unknown
 type AllBridge = { tw_get_tiddler: (title: string) => Promise<AllTiddlerFields> };
 
 declare const window: Window & typeof globalThis & { __TW_TAURI_BRIDGE__?: Partial<AllBridge> };
+
+const SHORT_TAG_COUNT = 8;
+const CHIP_CLASS = "h-7 px-2 py-0 text-xs";
 
 const BRIDGE_MISSING_ERROR = "All view bridge is unavailable: window.__TW_TAURI_BRIDGE__ is missing.";
 const BRIDGE_GET_TIDDLER_MISSING_ERROR = "All view bridge is unavailable: tw_get_tiddler API is missing.";
@@ -45,14 +47,9 @@ function requireAllBridge(): AllBridge {
 
 type NoteBody = { text: string; type: string };
 
-/** Fetches a note's full body on demand and caches it back into the wiki store. */
-async function loadNoteBody(title: string): Promise<NoteBody> {
-  const bridge = requireAllBridge();
-  const fetched = await bridge.tw_get_tiddler(title);
-  const text = typeof fetched.text === "string" ? fetched.text : "";
-  const type = typeof fetched.type === "string" ? fetched.type : "text/vnd.tiddlywiki";
-  const existing = $tw.wiki.getTiddler(title);
-  $tw.wiki.addTiddler(new $tw.Tiddler({ title }, existing, fetched));
+function bodyOf(fields: AllTiddlerFields): NoteBody {
+  const text = typeof fields.text === "string" ? fields.text : "";
+  const type = typeof fields.type === "string" ? fields.type : "text/vnd.tiddlywiki";
   return { text, type };
 }
 
@@ -64,18 +61,23 @@ interface AllListRowProps {
 
 function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
   const [open, setOpen] = useState(false);
-  const [body, setBody] = useState<NoteBody | null>(null);
+  const [fetched, setFetched] = useState<NoteBody | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Never write the body back to the store: the syncer would save it over the file, and over unsaved words.
+  const stored = $tw.wiki.getTiddler(note.title);
+  const loaded = stored && typeof stored.fields.text === "string" && !("_is_skinny" in stored.fields);
+  const body = loaded ? bodyOf(stored.fields) : fetched;
+
   useEffect(() => {
-    if (!open || body) return;
+    if (!open || loaded) return;
     let cancelled = false;
     setLoading(true);
     setError(null);
-    loadNoteBody(note.title)
+    (async () => bodyOf(await requireAllBridge().tw_get_tiddler(note.title)))()
       .then((result) => {
-        if (!cancelled) setBody(result);
+        if (!cancelled) setFetched(result);
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof Error ? err.message : String(err));
@@ -86,7 +88,8 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
     return () => {
       cancelled = true;
     };
-  }, [open, body, note.title]);
+    // `stored` is replaced when the note changes, so a fetched body is read again.
+  }, [open, loaded, stored, note.title]);
 
   return (
     <Collapsible.Root open={open} onOpenChange={setOpen} className="rounded-md border border-border bg-card">
@@ -122,8 +125,8 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
             Open
           </Button>
         </div>
-        {loading ? <div className="text-xs text-muted-foreground">Loading…</div> : null}
-        {error ? (
+        {loading && !body ? <div className="text-xs text-muted-foreground">Loading…</div> : null}
+        {error && !loaded ? (
           <div className="rounded border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
             {error}
           </div>
@@ -152,6 +155,7 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
   const [query, setQuery] = useState(keptQuery);
   const [activeTags, setActiveTags] = useState(keptTags);
   const [sort, setSort] = useState<AllSort>("changed");
+  const [showAllTags, setShowAllTags] = useState(false);
 
   useEffect(() => {
     const syncerTitles = Object.keys($tw.syncer?.tiddlerInfo ?? {});
@@ -169,6 +173,8 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
   }, [query, activeTags]);
 
   const allTags = useMemo(() => collectAllTags(notes), [notes]);
+  const topTags = useMemo(() => new Set(mostUsedTags(notes, SHORT_TAG_COUNT)), [notes]);
+  const shownTags = showAllTags ? allTags : allTags.filter((tag) => topTags.has(tag) || activeTags.includes(tag));
   const types = listNoteTypes($tw.wiki);
   const filtered = useMemo(
     () => sortNoteSummaries(filterNoteSummaries(notes, { query, tags: activeTags }), sort),
@@ -195,21 +201,32 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
         {allTags.length > 0 || filtering ? (
           <div className="flex flex-wrap items-center gap-1">
             {allTags.length > 0 ? <span className="text-xs text-muted-foreground">Tags:</span> : null}
-            {allTags.map((tag) => (
+            {shownTags.map((tag) => (
               <Button
                 key={tag}
                 type="button"
                 aria-pressed={activeTags.includes(tag)}
-                className="h-7 px-2 py-0 text-xs aria-pressed:border-transparent aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/90 aria-pressed:hover:text-primary-foreground"
+                className={`${CHIP_CLASS} aria-pressed:border-transparent aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/90 aria-pressed:hover:text-primary-foreground`}
                 onClick={() => toggleTag(tag)}
               >
                 {noteTypeOf(types, { tags: [tag] })?.name ?? tag}
               </Button>
             ))}
+            {allTags.length > SHORT_TAG_COUNT ? (
+              <Button
+                type="button"
+                aria-expanded={showAllTags}
+                className={CHIP_CLASS}
+                onClick={() => setShowAllTags((open) => !open)}
+              >
+                {showAllTags ? "Fewer tags" : `All tags (${allTags.length})`}
+                {showAllTags ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
+              </Button>
+            ) : null}
             {filtering ? (
               <Button
                 type="button"
-                className="ml-auto h-7 px-2 py-0 text-xs"
+                className={`ml-auto ${CHIP_CLASS}`}
                 onClick={() => {
                   setQuery("");
                   setActiveTags([]);
