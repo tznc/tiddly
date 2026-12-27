@@ -226,7 +226,14 @@ const KeyRow = ({
 };
 
 /** The Settings dialog's AI tab: Tiddly AI hosted models and prices, and the user's own keys. */
-export const AiSettings = () => {
+export const AiSettings = () =>
+  import.meta.env.MODE === "web" ? (
+    <p className="text-sm text-muted-foreground">AI Agents needs the desktop app</p>
+  ) : (
+    <DesktopAiSettings />
+  );
+
+const DesktopAiSettings = () => {
   const [usage, setUsage] = useState<AiUsage | null>(null);
   const [usageError, setUsageError] = useState<string | null>(null);
   const [models, setModels] = useState<HostedModel[]>([]);
