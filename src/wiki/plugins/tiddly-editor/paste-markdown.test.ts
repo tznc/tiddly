@@ -58,6 +58,13 @@ describe.each([
   const saved = (editor: TiptapEditor) =>
     markdown ? serializeEditorContent(editor) : serializeDocToWikitext(editor.getJSON() as WikiDocJSON);
 
+  it("keeps the review marker of a flashcard, out of sight", () => {
+    const editor = open(markdown);
+    paste(editor, "## Spanish\n\n- perro :: dog <!--srs:ab12-->");
+    expect(editor.getText()).not.toContain("srs");
+    expect(saved(editor)).toContain("perro :: dog <!--srs:ab12-->");
+  });
+
   it("becomes headings, lists, links, quotes and code", () => {
     const editor = open(markdown);
     paste(editor, PASTED);
