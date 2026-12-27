@@ -73,9 +73,9 @@ const ColumnView = memo(function ColumnView({ column, dropIndex, dragged, sorted
       data-kanban-droppable={column.droppable}
       data-tiddly-part={`board:column:${column.part}`}
     >
-      <div className="flex min-h-7 items-center gap-1 px-1 text-xs">
+      <div className="flex min-h-7 items-center gap-1 px-1 text-[14px] leading-snug">
         {column.title ?? <h3 className="min-w-0 flex-1 break-words font-medium">{column.name}</h3>}
-        <span className="text-muted-foreground">{column.cards.length}</span>
+        <span className="text-[12px] text-muted-foreground">{column.cards.length}</span>
         {column.actions}
       </div>
       {column.intro}
@@ -93,7 +93,7 @@ const ColumnView = memo(function ColumnView({ column, dropIndex, dragged, sorted
                 aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"
                 aria-label={card.name}
                 className={cn(
-                  "cursor-grab select-none rounded-lg border bg-card text-xs text-card-foreground shadow-sm outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring",
+                  "cursor-grab select-none rounded-lg border bg-card text-[14px] leading-snug text-card-foreground shadow-sm outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring",
                   card.className,
                   card.id === dragged && "opacity-40",
                 )}

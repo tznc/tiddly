@@ -20,6 +20,7 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 
 use super::{
+    line_breaks,
     vfs::{created, write_atomic},
     AppResult,
 };
@@ -400,6 +401,7 @@ pub(crate) fn read_page_file(path: &Path) -> AppResult<TwFields> {
     }
 
     fields.insert("text".to_string(), body.to_string());
+    line_breaks::unfold(&mut fields);
     Ok(fields)
 }
 
@@ -408,8 +410,10 @@ pub(crate) fn write_page_file(path: &Path, fields: &TwFields) -> AppResult<()> {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
 
+    // `tags` become a list, and the bookkeeping fields are not written.
+    let skip = [&BOOKKEEPING_FIELDS[..], &["tags"]].concat();
     let mut property_lines = Vec::new();
-    for (name, value) in fields {
+    for (name, value) in line_breaks::fold(fields, &skip).iter() {
         if BOOKKEEPING_FIELDS.contains(&name.as_str()) {
             continue;
         }

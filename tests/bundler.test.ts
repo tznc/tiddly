@@ -154,7 +154,7 @@ const widgetBundleCases: WidgetBundleCase[] = [
   },
   {
     moduleTitle: "$:/plugins/tiddly-tree/tree.js",
-    browserExportKeys: ["tiddly-tree-page", "tiddly-tree-board"],
+    browserExportKeys: ["tiddly-tree-board"],
   },
   {
     moduleTitle: "$:/plugins/tiddly-browser/browser.js",
@@ -303,6 +303,10 @@ describe("bundler: tiddly-editor plugin pack", () => {
 
   it("ships the relinker that keeps links to a renamed note", () => {
     expect(tiddlers["$:/plugins/tiddly-editor/link-relinker.js"]["module-type"]).toBe("relinker");
+  });
+
+  it("ships the relinker that keeps a renamed note's tree cards", () => {
+    expect(tiddlers["$:/plugins/tiddly-editor/tree-relinker.js"]["module-type"]).toBe("relinker");
   });
 
   it("ships the startup module that shows ![[Title]] in the read view", () => {
