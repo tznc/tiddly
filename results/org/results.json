@@ -1752,6 +1752,13 @@
       "findings": [
         "The Run confirm box can hide commands below the visible area"
       ]
+    },
+    {
+      "branch": "claude/org-relink",
+      "pullRequest": 1202,
+      "findings": [
+        "Renaming a note leaves links to it in .org notes dead"
+      ]
     }
   ],
   "pullRequests": [
@@ -1776,7 +1783,8 @@
     1133,
     1192,
     1199,
-    1200
+    1200,
+    1202
   ],
   "gallery": "https://claude.ai/artifact/BRNB1cM8NGksWoQxMZvbLb"
 }
