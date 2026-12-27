@@ -116,7 +116,7 @@ function tiddlerFieldsToSerializable(fields: Record<string, unknown>): Record<st
   return out;
 }
 
-function loadTree(rootTitle: string): BulletTree {
+export function loadTree(rootTitle: string): BulletTree {
   const wiki = $tw.wiki;
   const rootChildren = wiki.getTiddlerList(rootTitle, "list");
   const reachable = collectReachableTitles(rootChildren, (title) => wiki.getTiddlerList(title, "list"));
@@ -230,7 +230,7 @@ function navigateTo(title: string): void {
 }
 
 /** A new line's note is "Untitled" or "Untitled 2" until it is named; the line itself shows empty. */
-const UNNAMED = /^Untitled( \d+)?$/;
+export const UNNAMED = /^Untitled( \d+)?$/;
 
 type FocusRequest = { id: string; selectAll?: boolean };
 
