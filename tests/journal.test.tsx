@@ -78,10 +78,14 @@ describe("journal", () => {
     (iframeWin as unknown as typeof globalThis).Element.prototype.scrollIntoView = () => {};
     const now = new Date();
     const daysAgo = (count: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - count, 12);
-    for (const count of [1, ...Array.from({ length: 13 }, (_, index) => index + 27)]) {
+    const missedLastMonthOnAnyDate = 33;
+    const written = [1, ...Array.from({ length: 14 }, (_, index) => index + 27)].filter(
+      (count) => count !== missedLastMonthOnAnyDate,
+    );
+    for (const count of written) {
       await twPutTiddler(titleOf(daysAgo(count)), { tags: "Journal", text: `Written ${count} days ago` });
     }
-    await waitForTiddlerSynced(iframeWin, titleOf(daysAgo(39)));
+    await waitForTiddlerSynced(iframeWin, titleOf(daysAgo(40)));
     await user.click(await iframeQueries.findByText("Journal", { selector: "button *" }));
     await iframeQueries.findByText("Written 1 days ago");
 
