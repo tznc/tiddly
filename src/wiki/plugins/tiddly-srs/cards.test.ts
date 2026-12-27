@@ -195,3 +195,118 @@ describe("cards: cloze deletions", () => {
     expect(parseCards("Note", { text: "{{c1::A}} :: B" }).map((card) => card.kind)).toEqual(["cloze"]);
   });
 });
+
+describe("cards: text that only looks like a card", () => {
+  const found = (text: string, type = "text/vnd.tiddlywiki") =>
+    parseCards("Note", { type, text }).map(({ question }) => question);
+
+  it.each([
+    "`a :: b` is code",
+    "``a ` :: b`` is code",
+    "```inline :: code```",
+    "````\n```\nfenced :: inside\n```\n````",
+    "~~~~\n~~~\nfenced :: inside\n~~~~",
+    "<!-- note :: hidden -->",
+    "<!--\nnote :: hidden\n-->",
+    "<pre>x :: Int</pre>",
+    "<pre>\nx :: Int\n</pre>",
+    "$$$text/plain\nk :: v\n$$$",
+    "see [[Title :: with colons]]",
+    "[ext[doc :: page|https://example.com]]",
+    "[doc :: page](https://example.com)",
+  ])("finds no card in %j", (text) => {
+    expect(found(text)).toEqual([]);
+    expect(found(text, "text/x-markdown")).toEqual([]);
+  });
+
+  it("skips headings and Markdown indented code, by note type", () => {
+    expect(found("! Heading :: not a card")).toEqual([]);
+    expect(found("## Heading :: not a card", "text/x-markdown")).toEqual([]);
+    expect(found("Intro\n\n    x :: Int\n\n\ty :: Int", "text/markdown")).toEqual([]);
+    expect(found("# numbered :: item\n\n    indented :: wikitext")).toEqual(["# numbered", "indented"]);
+  });
+
+  it("still reads cards around them", () => {
+    const text = "- item\n\n    in a list :: yes\n    - nested :: yes\nsee [[a]] :: `b :: c`\n";
+    expect(found(text, "text/x-markdown")).toEqual(["in a list", "- nested", "see [[a]]"]);
+    expect(found("x <!-- y\n--> after :: yes\nA stray <!-- :: opener")).toEqual(["--> after", "A stray <!--"]);
+    const [card] = parseCards("Note", { text: "Q `a :: b` :: A `c :: d`" });
+    expect(card).toMatchObject({
+      question: "Q `a :: b`",
+      answer: "A `c :: d`",
+    });
+  });
+
+  it("reads the same card after it gets its marker", () => {
+    const fields = { text: "Signature :: `x :: Int`" };
+    const [card] = parseCards("Note", fields);
+    const [again] = parseCards("Note", withCardId(fields, card!, "c1"));
+    expect(again).toMatchObject({ id: "c1", question: "Signature", answer: "`x :: Int`" });
+  });
+
+  it("writes a marker before a comment that goes on to later lines", () => {
+    const fields = { text: "a :: b <!-- todo\nlater\n-->" };
+    const [card] = parseCards("Note", fields);
+    expect(card).toMatchObject({ question: "a", answer: "b" });
+    expect(withCardId(fields, card!, "c1").text).toBe("a :: b <!--srs:c1--> <!-- todo\nlater\n-->");
+  });
+
+  it.each(["## a :: b <!--srs:old-->", "`a :: b` <!--srs:old-->", "<!--\na :: b <!--srs:old-->\n-->"])(
+    "keeps a card that already has a marker: %j",
+    (text) => {
+      expect(parseCards("Note", { type: "text/x-markdown", text })).toMatchObject([{ id: "old", durable: true }]);
+    },
+  );
+
+  it.each([
+    "; Capital of Japan\n\n: Tokyo",
+    "; Capital of Japan\n<br>\n: Tokyo",
+    "; Capital of Japan<br>\n: Tokyo",
+    "; Capital of Japan<br />: Tokyo",
+    "; Capital of Japan\\\n: Tokyo",
+  ])("reads the definition %j", (text) => {
+    const [card] = parseCards("Note", { text });
+    expect(card).toMatchObject({
+      question: "Capital of Japan",
+      answer: "Tokyo",
+      line: 0,
+    });
+    expect(parseCards("Note", withCardId({ text }, card!, "jp"))).toMatchObject([{ id: "jp", answer: "Tokyo" }]);
+  });
+
+  it.each([
+    "Run `git {{c1::rebase}}` to replay commits",
+    "`{{c1::ls -la}}`",
+    "[{{c1::Paris}}](https://x.org) is the capital",
+    "[[{{c1::Paris}}|Paris]]",
+  ])("makes a cloze card from code or link text: %j", (text) => {
+    expect(parseCards("Note", { text })).toMatchObject([{ kind: "cloze" }]);
+    expect(parseCards("Note", { type: "text/x-markdown", text })).toMatchObject([{ kind: "cloze" }]);
+  });
+
+  const ids = (text: string) => parseCards("Note", { text }).map(({ id }) => id);
+
+  it.each(["{{c1::Rebase}} is `git {{c2::rebase}}` <!--srs:abc-->", "{{c1::a}} <!-- {{c2::b}} --> <!--srs:abc-->"])(
+    "keeps every cloze of a marked line: %j",
+    (text) => {
+      expect(ids(text)).toEqual(["abc-c1", "abc-c2"]);
+    },
+  );
+
+  it("leaves a reviewed card on a ':' line after a blank line as it was", () => {
+    expect(ids("; Energy\n\n: The {{c1::ATP}} molecule <!--srs:k1-->")).toEqual(["k1-c1"]);
+    expect(ids("; Energy\n\n: ATP :: energy <!--srs:k2-->\n\n: ADP :: less <!--srs:k3-->")).toEqual(["k2", "k3"]);
+    expect(ids("; Energy\n: fuel\n<br>\n: `a :: b` <!--srs:k4-->")).toEqual([expect.stringMatching(/^p/), "k4"]);
+    const made = expect.stringMatching(/^p/);
+    expect(ids("; Energy\n\n: intro\n: The {{c1::ATP}} molecule <!--srs:k5-->")).toEqual([made, "k5-c1"]);
+    for (const before of ["\n\n: plain", "\n<br>\n: plain", "\n\n: {{c1::ATP}} unreviewed"])
+      expect(ids(`; Energy${before}\n: ADP :: less <!--srs:k6-->`)).toEqual([made, "k6"]);
+  });
+
+  it("reads answers with blank lines between them", () => {
+    const [card] = parseCards("Note", {
+      text: "; Colours\n\n: red\n\n: blue <!--srs:aa-->\n\nMore",
+    });
+    expect(card).toMatchObject({ id: "aa", answer: "red\n\nblue", line: 0 });
+  });
+});
