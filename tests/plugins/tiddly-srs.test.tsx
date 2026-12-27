@@ -308,7 +308,7 @@ describe("flashcard review", () => {
     await user.click(await iframeQueries.findByRole("button", { name: "Review view" }));
     await iframeQueries.findByText("France");
 
-    await user.click(await iframeQueries.findByRole("button", { name: /All cards/ }));
+    await user.click(await iframeQueries.findByRole("button", { name: /All notes/ }));
     await user.keyboard(" ");
     await waitFor(() => expect(answer()).not.toBeNull());
 
