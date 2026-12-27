@@ -25,10 +25,6 @@ it("captures <<bibliography>> rendered inside the editor", async () => {
 
   await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
   await user.click(await iframeQueries.findByText("Paper draft"));
-  const openButtons = await iframeQueries.findAllByText("Open", {
-    selector: "button, button *",
-  });
-  await user.click(openButtons[openButtons.length - 1]);
   const block = await waitFor(
     () => {
       const element = iframeBody.querySelector(

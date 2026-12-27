@@ -13,13 +13,16 @@ import {
   toFloating,
   TODO_KEYWORDS_CONFIG,
 } from "../tiddly-org/todo-actions";
+import { showTaskNotice } from "../tiddly-org/task-notice";
+import { readUnwrittenNote, writeUnwrittenNote } from "../unwritten-note";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
   wiki: {
     getTiddler(title: string): { fields: Fields } | undefined;
-    getTiddlerText(title: string): string | undefined;
+    getTiddlerText(title: string, defaultText?: string): string;
     addTiddler(tiddler: unknown): void;
+    deleteTiddler(title: string): void;
   };
 };
 
@@ -44,25 +47,39 @@ export const orgCommandPatch = (
   return { [command]: DATE.test(current) ? current.replace(DATE, date) : date };
 };
 
-const runOrgCommand = (title: string, command: OrgCommand, date?: string): void => {
+export const runOrgCommand = (title: string, command: OrgCommand, date?: string): void => {
   const tiddler = $tw.wiki.getTiddler(title);
-  if (!tiddler) return;
+  const fields = tiddler?.fields ?? readUnwrittenNote($tw.wiki, title);
+  if (!fields) return;
   const seq = readTodoSequence($tw.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG));
-  const patch = orgCommandPatch(command, tiddler.fields, seq, toFloating(new Date()), date);
-  $tw.wiki.addTiddler(new $tw.Tiddler(tiddler.fields, patch));
+  const patch = orgCommandPatch(command, fields, seq, toFloating(new Date()), date);
+  if (tiddler) {
+    $tw.wiki.addTiddler(new $tw.Tiddler(tiddler.fields, patch));
+    showTaskNotice(title, tiddler.fields);
+  }
+  // A blank journal day has no note yet. Clearing a date there must not make one.
+  else if (Object.values(patch).some((value) => value !== undefined))
+    writeUnwrittenNote($tw, title, String(fields.text ?? ""), patch);
 };
 
+let closeDatePicker = () => {};
+
 /** A small date popover at the cursor; Set writes the field, Clear removes it. */
-const openDatePicker = (editor: TiptapEditor, title: string, field: "scheduled" | "deadline"): void => {
-  document.querySelector(".tiddly-org-date-picker")?.remove();
+export const openDatePicker = (
+  at: { left: number; top: number; bottom: number },
+  title: string,
+  field: "scheduled" | "deadline",
+  done: () => void,
+): void => {
+  closeDatePicker();
   const current = String($tw.wiki.getTiddler(title)?.fields[field] ?? "");
   const form = document.createElement("form");
   form.className =
     "tiddly-org-date-picker fixed z-[9999] flex items-center gap-1 rounded-[10px] border border-border bg-popover p-1.5 text-[13px] shadow-lg";
-  form.setAttribute("aria-label", field === "deadline" ? "Deadline" : "Scheduled");
-  const coords = editor.view.coordsAtPos(editor.state.selection.from);
-  form.style.top = `${coords.bottom + 6}px`;
-  form.style.left = `${coords.left}px`;
+  const name = document.createElement("span");
+  name.className = "px-1 text-muted-foreground";
+  name.textContent = field === "deadline" ? "Deadline" : "Scheduled";
+  form.setAttribute("aria-label", name.textContent);
   const input = document.createElement("input");
   input.type = "date";
   input.setAttribute("aria-label", field === "deadline" ? "Deadline date" : "Scheduled date");
@@ -76,10 +93,23 @@ const openDatePicker = (editor: TiptapEditor, title: string, field: "scheduled" 
   };
   const set = button("Set");
   const clear = button("Clear");
+  // Left open, it would change this note while another one shows.
+  const pressed = (event: Event) => {
+    if (!form.contains(event.target as Node)) closeDatePicker();
+  };
+  closeDatePicker = () => {
+    document.removeEventListener("pointerdown", pressed, true);
+    closeDatePicker = () => {};
+    form.remove();
+  };
+  document.addEventListener("pointerdown", pressed, true);
+  form.addEventListener("focusout", ({ relatedTarget }) => {
+    if (relatedTarget && !form.contains(relatedTarget as Node)) closeDatePicker();
+  });
   const close = (date?: string) => {
     if (date !== undefined) runOrgCommand(title, field, date);
-    form.remove();
-    editor.commands.focus();
+    closeDatePicker();
+    done();
   };
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -89,8 +119,12 @@ const openDatePicker = (editor: TiptapEditor, title: string, field: "scheduled" 
   form.addEventListener("keydown", (event) => {
     if (event.key === "Escape") close();
   });
-  form.append(input, set, clear);
+  form.append(name, input, set, clear);
   document.body.appendChild(form);
+  const below = at.bottom + 6;
+  const fits = below + form.offsetHeight <= window.innerHeight;
+  form.style.top = `${fits ? below : Math.max(8, at.top - 6 - form.offsetHeight)}px`;
+  form.style.left = `${Math.max(8, Math.min(at.left, window.innerWidth - form.offsetWidth - 8))}px`;
   input.focus();
 };
 
@@ -112,7 +146,8 @@ export const orgSlashItems = (title: string) => {
     run: (editor: TiptapEditor, range: { from: number; to: number }) => {
       editor.chain().focus().deleteRange(range).run();
       if (id === "schedule" || id === "deadline") {
-        openDatePicker(editor, title, id === "schedule" ? "scheduled" : "deadline");
+        const at = editor.view.coordsAtPos(editor.state.selection.from);
+        openDatePicker(at, title, id === "schedule" ? "scheduled" : "deadline", () => editor.commands.focus());
       } else {
         runOrgCommand(title, id);
       }

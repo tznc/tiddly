@@ -5,29 +5,12 @@
 import { Node } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import type MarkdownIt from "markdown-it";
+import { embedTitle, matchEmbed, type Syntax } from "./markdown-embed-match";
+import { useOpenNote, useTiddlerFields } from "./wikitext/nodes/transcludeBlock";
+import { cardSummary, showsAsCard, TransclusionCard } from "./wikitext/nodes/transclusionCard";
 import { WikitextPreview } from "./wikitext/WikitextPreview";
 
-type Syntax = "curly" | "wikilink";
-
-const CURLY = /^\{\{([^{}|]+)\}\}$/;
-const WIKILINK = /^!\[\[([^[\]|#^]+)\]\]$/;
-// `![[Photo.png]]` names a vault file, not a tiddler title; only drawings keep their extension.
-const FILE_EXTENSION = /\.[A-Za-z0-9]{1,5}$/;
-const DRAWING_EXTENSION = ".excalidraw";
-
-/** The tiddler an embed shows: Obsidian names drawings by file, `Flow.excalidraw` is tiddler `Flow`. */
-export const embedTitle = (target: string): string =>
-  target.endsWith(DRAWING_EXTENSION) ? target.slice(0, -DRAWING_EXTENSION.length) : target;
-
-const matchEmbed = (line: string): { title: string; syntax: Syntax } | null => {
-  const curly = CURLY.exec(line);
-  if (curly) return { title: curly[1].trim(), syntax: "curly" };
-  const wikilink = WIKILINK.exec(line);
-  if (!wikilink) return null;
-  const target = wikilink[1].trim();
-  if (FILE_EXTENSION.test(target) && !target.endsWith(DRAWING_EXTENSION)) return null;
-  return { title: target, syntax: "wikilink" };
-};
+export { embedTitle };
 
 const escapeAttr = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -64,6 +47,7 @@ export const EmbedBlockSchema = Node.create({
   name: "embedBlock",
   group: "block",
   atom: true,
+  draggable: true,
   addAttributes() {
     return {
       title: { default: "", parseHTML: (element) => element.getAttribute("data-title") ?? "" },
@@ -93,11 +77,29 @@ export const EmbedBlockSchema = Node.create({
   },
 });
 
-const EmbedBlockView = ({ node }: NodeViewProps) => (
-  <NodeViewWrapper data-block="embedBlock" contentEditable={false}>
-    <WikitextPreview text={`{{${embedTitle(String(node.attrs.title ?? ""))}}}`} />
-  </NodeViewWrapper>
-);
+const EmbedBlockView = ({ node }: NodeViewProps) => {
+  const title = embedTitle(String(node.attrs.title ?? ""));
+  const fields = useTiddlerFields(title);
+  const openNote = useOpenNote(title);
+  const preview = <WikitextPreview text={`{{${title}}}`} />;
+  // A field, an index or a cloze names no note, so it gets no card.
+  const namesNote = !/!!|##|::/.test(title);
+  return (
+    <NodeViewWrapper data-block="embedBlock" contentEditable={false}>
+      {namesNote && showsAsCard({ title, template: null, type: fields?.type }) ? (
+        <TransclusionCard
+          title={title}
+          summary={cardSummary(fields)}
+          preview={preview}
+          onOpen={openNote}
+          defaultExpanded
+        />
+      ) : (
+        preview
+      )}
+    </NodeViewWrapper>
+  );
+};
 
 export const EmbedBlock = EmbedBlockSchema.extend({
   addNodeView() {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { defaultTargets, exportsFolder, targetLabel, toggleTarget } from "./export-core";
+import { defaultTargets, exportsFolder, failuresFirst, runSummary, targetLabel, toggleTarget } from "./export-core";
 
 const available = ["pdf", "docx", "html", "latex", "markdown"];
 
@@ -37,5 +37,28 @@ describe("targetLabel", () => {
     expect(targetLabel("pdf")).toBe("PDF");
     expect(targetLabel("latex")).toBe("LaTeX");
     expect(targetLabel("something")).toBe("something");
+  });
+});
+
+describe("runSummary", () => {
+  const saved = { error: null };
+  const failed = { error: "no" };
+
+  it("counts the files that are missing, however many errors stand for them", () => {
+    expect(runSummary([saved, saved], 2)).toBe("2 files saved");
+    expect(runSummary([saved, failed], 2)).toBe("1 file saved, 1 not saved");
+    expect(runSummary([failed], 3)).toBe("0 files saved, 3 not saved");
+  });
+});
+
+describe("failuresFirst", () => {
+  it("moves the errors to the top and keeps each group's order", () => {
+    const results = [
+      { id: 1, error: null },
+      { id: 2, error: "a" },
+      { id: 3, error: null },
+      { id: 4, error: "b" },
+    ];
+    expect(failuresFirst(results).map((r) => r.id)).toEqual([2, 4, 1, 3]);
   });
 });
