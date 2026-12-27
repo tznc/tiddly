@@ -20,6 +20,8 @@ export interface TwPutTiddlerResult {
   savedPath: string;
   /** The note as saved, when its file differs from what was sent. */
   fields?: Record<string, string>;
+  /** The copy that kept what was sent, when the note's file had changed on disk. */
+  conflict?: { file: string; text: string };
 }
 
 export interface ImportedTiddlerFileError {
@@ -107,7 +109,7 @@ export interface GraphIndexStatus {
 
 export interface HistoryVersionSummary {
   id: number;
-  changeType: "save" | "delete";
+  changeType: "save" | "delete" | "outside";
   snapshotAt: string;
   revision: string | null;
   /** The member whose signed change this was; `null` when made on this device. */
@@ -118,7 +120,7 @@ export interface HistoryVersionSummary {
 export interface HistoryActivityEntry {
   id: number;
   title: string;
-  changeType: "save" | "delete";
+  changeType: "save" | "delete" | "outside";
   snapshotAt: string;
   /** The member whose signed change this was; `null` when made on this device. */
   author: string | null;
