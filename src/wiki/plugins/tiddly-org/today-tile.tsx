@@ -2,9 +2,8 @@ import type { ReactElement } from "react";
 
 import { buildAgenda } from "./agenda-core";
 import { loadAgendaItems, loadTodoSequence } from "./agenda-wiki";
-import { EntryRow, useWikiVersion } from "./agenda-ui";
+import { EntryRow, useToday, useWikiVersion } from "./agenda-ui";
 import { headingItems, useOrgHeadings } from "./org-headings";
-import { toFloating } from "./todo-actions";
 
 declare const $tw: { wiki: Parameters<typeof loadAgendaItems>[0] };
 
@@ -12,7 +11,7 @@ declare const $tw: { wiki: Parameters<typeof loadAgendaItems>[0] };
 export function TodayTile({ navigate }: { navigate: (title: string) => void }): ReactElement {
   useWikiVersion();
   const { headings, error, cycle } = useOrgHeadings();
-  const today = toFloating(new Date()).slice(0, 10);
+  const today = useToday();
   const [day] = buildAgenda([...loadAgendaItems($tw.wiki), ...headingItems(headings)], {
     start: today,
     days: 1,
