@@ -182,7 +182,6 @@ describe("Kanban", () => {
     menu.focus();
     await user.keyboard("{Enter}");
     expect(pressed).toHaveBeenCalledTimes(1);
-    // The next pointer click is not taken for the end of that drag either.
     fireEvent.click(card("a"), { detail: 1 });
     expect(onOpen).toHaveBeenCalledWith("a");
   });
