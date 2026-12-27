@@ -20,8 +20,8 @@ declare const $tw: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     getTiddlerText(title: string): string | undefined;
     addTiddler(tiddler: unknown): void;
-    addEventListener(type: "change", fn: () => void): void;
-    removeEventListener(type: "change", fn: () => void): void;
+    addEventListener(type: "change", fn: (changes: Record<string, unknown>) => void): void;
+    removeEventListener(type: "change", fn: (changes: Record<string, unknown>) => void): void;
   };
   rootWidget: { dispatchEvent: (e: Record<string, unknown>) => void };
 };
@@ -31,7 +31,10 @@ type Span = "day" | "week";
 export const useWikiVersion = (): number => {
   const [version, setVersion] = useState(0);
   useEffect(() => {
-    const onChange = () => setVersion((v) => v + 1);
+    // No task view reads a temporary or state tiddler.
+    const onChange = (changes: Record<string, unknown>) => {
+      if (Object.keys(changes).some((title) => !/^\$:\/(temp|state)\//.test(title))) setVersion((v) => v + 1);
+    };
     $tw.wiki.addEventListener("change", onChange);
     return () => $tw.wiki.removeEventListener("change", onChange);
   }, []);
