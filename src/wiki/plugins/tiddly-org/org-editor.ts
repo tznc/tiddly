@@ -17,8 +17,9 @@ import {
 } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
-import { org, tags } from "@orgajs/cm-lang";
+import { tags } from "@orgajs/cm-lang";
 import type { TwRequire } from "../lib/tw-widget";
+import { orgLanguage } from "./highlight-parser";
 import { moveSubtree, type OutlineEdit, shiftHeading } from "./outline";
 import { lineSeparatorOf, sourceExtensions } from "./source-safety";
 
@@ -132,7 +133,7 @@ class OrgSourceEditorWidget extends BaseWidget {
         orgKeymap,
         history(),
         sourceExtensions(doc),
-        org(),
+        orgLanguage(),
         codeFolding(),
         syntaxHighlighting(orgHighlight),
         EditorView.lineWrapping,

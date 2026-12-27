@@ -187,6 +187,36 @@ describe("cmdk integration", () => {
     expect(row("Bare").textContent).toBe("BareAbout Bare");
   });
 
+  it("Enter opens a note named like a command's other words; the command is listed below it", async () => {
+    const { input, rows, highlightedAndAnnounced, opened, iframeWin, user } = await openPaletteWithStubbedSearch({
+      Todo: "Milk.",
+      Agenda: "Monday.",
+    });
+    const command = (label: string, extra: object) => ({
+      id: label,
+      label,
+      run: () => undefined,
+      ...extra,
+    });
+    (iframeWin as Window & { $tw?: any }).$tw.tiddlyCmdkCommands = [
+      command("Set task state…", { keywords: "todo" }),
+      command("Open agenda", { keywords: "org", scope: "app" }),
+    ];
+    openNote(iframeWin, "Agenda");
+    await user.keyboard("{Meta>}k{/Meta}{Meta>}k{/Meta}");
+    const box = () => input.ownerDocument.querySelector("[cmdk-input]") as HTMLInputElement;
+    await waitFor(() => expect(box()).toBeTruthy());
+
+    await user.type(box(), "agenda");
+    await waitFor(() => expect(rows()).toEqual(["Agenda", "Open agenda"]));
+    await user.clear(box());
+    await user.type(box(), "todo");
+    await waitFor(() => expect(rows()).toEqual(["Todo", "Set task state…"]));
+    await waitFor(() => expect(highlightedAndAnnounced()).toBe("Todo"));
+    await user.keyboard("{Enter}");
+    await opened("Todo");
+  });
+
   it("calls the open note a note", async () => {
     render(<App />);
     wiki = new TestWiki();

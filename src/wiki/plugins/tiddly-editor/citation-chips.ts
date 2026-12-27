@@ -14,6 +14,7 @@ import { citeBridge } from "../tiddly-cite/bridge";
 import { findCitations } from "../tiddly-cite/citations";
 import { STYLE_CONFIG } from "../tiddly-cite/config";
 import { savedReferences } from "../tiddly-cite/references";
+import { safeCiteHtml } from "../tiddly-cite/safe-html";
 
 export interface CitationRange {
   from: number;
@@ -69,8 +70,7 @@ const chipsKey = new PluginKey<Formatted>("citationChips");
 const chip = (html: string, view: EditorView, from: number) => {
   const element = document.createElement("span");
   element.className = "tiddly-cite-chip cursor-text rounded-[4px] bg-foreground/5 px-0.5";
-  // Weavon's HTML writer escapes library text, so its output is safe to insert.
-  element.innerHTML = html;
+  element.append(...safeCiteHtml(html));
   element.addEventListener("mousedown", (event) => {
     event.preventDefault();
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from + 1)));
