@@ -63,7 +63,7 @@ import { menuRowClass } from "./menu-row";
 import { ORG_SLASH_IDS } from "./org-commands";
 import { orgParts } from "./org-gate";
 import { createDrawingTiddler, type DrawingTw, embedContent, hideDrawingWhenUnavailable } from "./drawing";
-import { askFor, InsertDialog } from "./insert-dialog";
+import { askFor, InsertDialog, LinkKey } from "./insert-dialog";
 import { ListNesting } from "./list-nesting";
 import { createMissingLinks } from "./missing-links";
 import { EmbedBlock } from "./markdown-embed";
@@ -607,6 +607,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         createCitationChipsExtension(),
         EmbedChips,
         KeepTab,
+        LinkKey,
       ]
     : [
         StarterKit.configure({ codeBlock: false, code: false, link: { openOnClick: false, autolink: true } }),
@@ -630,6 +631,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         createCitationChipsExtension(),
         EmbedChips,
         KeepTab,
+        LinkKey,
       ];
 };
 
