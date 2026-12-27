@@ -111,31 +111,35 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
       }}
       className="rounded-md border border-border bg-card"
     >
-      <Collapsible.Trigger asChild>
+      <div className="flex items-center px-3 text-sm">
+        <Collapsible.Trigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={open ? "Hide preview" : "Show preview"}
+            className="-ml-1 text-muted-foreground pointer-coarse:-ml-3"
+          >
+            <ChevronRight className={`transition-transform ${open ? "rotate-90" : ""}`} aria-hidden />
+          </Button>
+        </Collapsible.Trigger>
         <button
           type="button"
-          className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-sm"
+          className="min-w-0 flex-1 cursor-pointer self-stretch truncate rounded-sm px-1 py-2 text-left font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={() => navigate(note.title)}
         >
-          <span className="flex min-w-0 flex-1 items-center gap-2">
-            <span
-              className={`shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`}
-              aria-hidden
-            >
-              <ChevronRight />
-            </span>
-            <span className="truncate font-medium text-foreground">{note.title}</span>
-          </span>
-          <span className="flex shrink-0 items-center gap-1">
-            {note.tags
-              .filter((tag) => !kind || !tag.startsWith("$:/"))
-              .slice(0, 4)
-              .map((tag) => (
-                <Badge key={tag}>{tag}</Badge>
-              ))}
-            {kind && <NoteKind type={kind} />}
-          </span>
+          {note.title}
         </button>
-      </Collapsible.Trigger>
+        <span className="ml-1 flex shrink-0 items-center gap-1">
+          {note.tags
+            .filter((tag) => !kind || !tag.startsWith("$:/"))
+            .slice(0, 4)
+            .map((tag) => (
+              <Badge key={tag}>{tag}</Badge>
+            ))}
+          {kind && <NoteKind type={kind} />}
+        </span>
+      </div>
       <Collapsible.Content className="border-t border-border px-3 py-2">
         <div className="mb-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
           <span>{note.modified || note.created}</span>

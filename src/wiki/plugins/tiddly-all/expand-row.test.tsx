@@ -36,7 +36,7 @@ describe("expanding a row in All", () => {
     notes = { Apple: { fields: { text: "typed, not saved" } } };
     const parse = vi.spyOn($tw.wiki, "parseText");
     const view = render(page(0));
-    await userEvent.click(screen.getByRole("button", { name: "Apple" }));
+    await userEvent.click(screen.getByRole("button", { name: "Show preview" }));
     await vi.waitFor(() =>
       expect(parse).toHaveBeenLastCalledWith(expect.anything(), "typed, not saved", expect.anything()),
     );
@@ -54,7 +54,7 @@ describe("expanding a row in All", () => {
     notes = { Pear: { fields: { _is_skinny: "" } } };
     const parse = vi.spyOn($tw.wiki, "parseText");
     const view = render(page(0));
-    await userEvent.click(screen.getByRole("button", { name: "Pear" }));
+    await userEvent.click(screen.getByRole("button", { name: "Show preview" }));
     await vi.waitFor(() =>
       expect(parse).toHaveBeenLastCalledWith(expect.anything(), "from the file", expect.anything()),
     );

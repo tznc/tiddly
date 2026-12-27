@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -13,8 +13,9 @@ let notes: Record<string, { fields: Record<string, unknown> }>;
 let main: HTMLElement;
 let story: string[];
 
-const row = (title: string) => screen.getByRole("button", { name: title });
-const isOpen = (title: string) => row(title).getAttribute("aria-expanded") === "true";
+const chevron = (title: string) =>
+  within(screen.getByRole("button", { name: title }).parentElement!).getByRole("button", { name: /preview$/ });
+const isOpen = (title: string) => chevron(title).getAttribute("aria-expanded") === "true";
 const openAll = () =>
   render(<AllListPage navigate={() => {}} />, { container: main.appendChild(document.createElement("div")) });
 const scrollTo = (top: number) => {
@@ -49,10 +50,10 @@ describe("All page place", () => {
   it("keeps open previews, the sort and the scroll position when the page opens again", async () => {
     const first = openAll();
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Sort notes" }), "Title A-Z");
-    await userEvent.click(row("apple"));
-    await userEvent.click(row("leek"));
+    await userEvent.click(chevron("apple"));
+    await userEvent.click(chevron("leek"));
     await screen.findByText("about leek");
-    await userEvent.click(row("leek"));
+    await userEvent.click(chevron("leek"));
     scrollTo(420);
     story = ["apple"];
     scrollTo(0);
