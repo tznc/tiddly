@@ -1699,6 +1699,73 @@
       "state": "merged"
     },
     {
+      "branch": "claude/org-agenda-today",
+      "pullRequest": 1015,
+      "findings": [
+        "The Agenda can open with today below the screen, and the 'Today' button does nothing"
+      ],
+      "state": "merged"
+    },
+    {
+      "branch": "claude/org-blank-day-commands",
+      "pullRequest": 1016,
+      "findings": [
+        "On a journal day I have not written yet, /todo and /deadline delete what I typed and do nothing"
+      ],
+      "state": "merged"
+    },
+    {
+      "branch": "claude/org-view",
+      "pullRequest": 1054,
+      "findings": [
+        "Blank lines and comments draw empty grey bars; image links show as code boxes",
+        "The file property drawer is printed as body text",
+        "Email links lose mailto: and bare web addresses are not links"
+      ],
+      "state": "merged"
+    },
+    {
+      "branch": "claude/org-macro-limit",
+      "pullRequest": 1080,
+      "findings": [
+        "A note with a macro that calls itself twice freezes the window"
+      ],
+      "state": "merged"
+    },
+    {
+      "branch": "claude/org-export-tasks",
+      "pullRequest": 1081,
+      "findings": [
+        "Export drops task state, priority and dates"
+      ],
+      "state": "merged"
+    },
+    {
+      "branch": "claude/org-board-narrow",
+      "pullRequest": 1100,
+      "findings": [
+        "On narrow screens the Board shows no task names"
+      ],
+      "state": "merged"
+    },
+    {
+      "branch": "claude/org-note-dates",
+      "pullRequest": 1101,
+      "findings": [
+        "A task note does not show when it is scheduled, due or repeating",
+        "'Cycle priority' on a note that is not a task seems to do nothing, but it writes a priority"
+      ],
+      "state": "merged"
+    },
+    {
+      "branch": "claude/org-new-note",
+      "pullRequest": 1107,
+      "findings": [
+        "There is no visible way to create an Org note"
+      ],
+      "state": "merged"
+    },
+    {
       "branch": "claude/org-render",
       "pullRequest": 1111,
       "findings": [
@@ -1723,14 +1790,6 @@
       "findings": [
         ".org notes ignore their own #+MACRO and #+AUTHOR lines and never fill [/] or [%]",
         "[/], [%] and macros stay as raw symbols in normal notes"
-      ],
-      "state": "merged"
-    },
-    {
-      "branch": "claude/org-new-note",
-      "pullRequest": 1107,
-      "findings": [
-        "There is no visible way to create an Org note"
       ],
       "state": "merged"
     },
@@ -1830,6 +1889,15 @@
         "Finishing or clearing a task gives no message and no Undo"
       ],
       "state": "open"
+    },
+    {
+      "branch": "claude/org-date-box",
+      "pullRequest": 1209,
+      "findings": [
+        "The /schedule and /deadline box stays open over another note and changes the first one",
+        "The /deadline and /schedule date box can open below the window"
+      ],
+      "state": "open"
     }
   ],
   "pullRequests": [
@@ -1871,7 +1939,8 @@
     1205,
     1206,
     1207,
-    1208
+    1208,
+    1209
   ],
   "gallery": "https://claude.ai/artifact/BRNB1cM8NGksWoQxMZvbLb"
 }
