@@ -29,6 +29,7 @@ import { TodayTile } from "./today-tile";
 import { AgendaTab } from "./todo-board-ui";
 import { type PaletteCommand, registerPaletteCommands } from "../tiddly-cmdk/commands";
 import { clearTaskPatch, dateOptions, hasTaskFields, keywordOptions } from "./org-commands";
+import { orgViewCommands } from "./org-views";
 import { DEADLINE_FIELD, type FieldPatch, type Fields, SCHEDULED_FIELD } from "./org-core";
 import { cookieKind, formatCookie, progressFor } from "./cookies";
 import { nextPriorityPatch, nextTodoPatch, readTodoSequence, toFloating, TODO_KEYWORDS_CONFIG } from "./todo-actions";
@@ -141,6 +142,7 @@ const readSeq = () => readTodoSequence($tw.wiki.getTiddlerText(TODO_KEYWORDS_CON
 const dateCommand = (id: string, label: string, field: string) => ({
   id,
   label,
+  keywords: "due date",
   placeholder: "Date: 2026-12-20 10:00 +1w, tomorrow, +3d…",
   options: (title: string, query: string) => {
     const current = $tw.wiki.getTiddler(title)?.fields[field];
@@ -157,6 +159,7 @@ if ($tw.browser) {
     {
       id: "org-set-state",
       label: "Set task state…",
+      keywords: "todo to do done",
       placeholder: "Task state",
       options: (_title, query) => keywordOptions(readSeq(), query),
       run: (title, value) =>
@@ -177,10 +180,10 @@ if ($tw.browser) {
       hidden: (title) => !hasTaskFields($tw.wiki.getTiddler(title)?.fields ?? {}),
     },
   ];
-  registerPaletteCommands(
-    $tw as unknown as Record<string, unknown>,
-    taskCommands.map((command) => ({ hidden: isOrgNote, ...command })),
-  );
+  registerPaletteCommands($tw as unknown as Record<string, unknown>, [
+    ...taskCommands.map((command) => ({ hidden: isOrgNote, ...command })),
+    ...orgViewCommands,
+  ]);
 }
 
 function OrgCookieWidget(parseTreeNode: unknown, options: unknown) {
