@@ -280,10 +280,11 @@ export function parseCards(
         const after = lines.slice(i + 1, end).map((line) => splitMarker(line).content);
         extra = after.join("\n").replace(/^\s*\n|\s+$/g, "");
       }
+      const styled = !["text/plain", "text/x-org"].includes(String(fields.type));
       for (const n of numbers) {
-        const answer = revealCloze(content.trim(), n) + (extra && `\n\n${extra}`);
+        const answer = revealCloze(content.trim(), n, styled) + (extra && `\n\n${extra}`);
         cards.push({
-          ...card(title, "cloze", maskCloze(content.trim(), n), answer, i, id && `${id}-c${n}`),
+          ...card(title, "cloze", maskCloze(content.trim(), n, styled), answer, i, id && `${id}-c${n}`),
           ...(id ? {} : { id: provisionalId(title, `${stripCloze(content)}\u0000c${n}`) }),
           clozeNumber: n,
         });

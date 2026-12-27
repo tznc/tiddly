@@ -139,7 +139,7 @@ describe("runBlock", () => {
       return response("x");
     });
     expect(await runBlock("Note", 0, deps)).toEqual({
-      status: "error",
+      status: "changed",
       message: "The code block changed while it ran; results were not written.",
     });
     expect(texts.Note).toBe("```sh\necho changed\n```");
