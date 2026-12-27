@@ -7,7 +7,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{org, tw_timestamp_now, AppCore, AppResult, StoredTiddler, WikiFormat, WikiStore};
+use super::{
+    org, outside_copies, tw_timestamp_now, AppCore, AppResult, StoredTiddler, WikiFormat, WikiStore,
+};
 use crate::sync::change::Change;
 use crate::sync::engine::{encrypt_outbox, LocalSide, PushBatch, SyncError, WikiCrypto};
 #[cfg(test)]
@@ -70,8 +72,13 @@ impl AppCore {
         wiki_id: &str,
     ) -> AppResult<usize> {
         let store = self.wiki_store_by_id_mut(wiki_id)?;
-        let edits = store.reload_with_external_edits()?;
+        let mut edits = store.reload_with_external_edits()?;
         let wiki_root = store.wiki_root().display().to_string();
+        // A held delete needs a rescan with no edits too.
+        if !edits.is_empty() || !store.held.is_empty() {
+            let conn = self.connection()?;
+            outside_copies::keep(&conn, self.wiki_store_by_id_mut(wiki_id)?, &mut edits);
+        }
         self.record_edits(&wiki_root, edits)
     }
 
@@ -103,7 +110,11 @@ impl AppCore {
         Ok(outcome)
     }
 
-    fn record_edits(&self, wiki_root: &str, edits: Vec<ExternalEdit>) -> AppResult<usize> {
+    pub(super) fn record_edits(
+        &self,
+        wiki_root: &str,
+        edits: Vec<ExternalEdit>,
+    ) -> AppResult<usize> {
         let conn = self.connection()?;
         let wall_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
         let mut queued = 0;
