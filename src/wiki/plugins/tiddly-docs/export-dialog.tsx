@@ -15,7 +15,15 @@ import {
 import { Progress } from "../components/ui/progress";
 import type { DocWiki } from "./assemble";
 import { drawPicture, requestWithDrawings } from "./drawings";
-import { defaultTargets, exportsFolder, freeStem, targetLabel, toggleTarget } from "./export-core";
+import {
+  defaultTargets,
+  exportsFolder,
+  failuresFirst,
+  freeStem,
+  runSummary,
+  targetLabel,
+  toggleTarget,
+} from "./export-core";
 import { DATA_TARGETS, tiddlerData } from "./tiddler-data";
 
 type DocsBridge = {
@@ -94,6 +102,8 @@ function ExportForm({ titles }: { titles: string[] }): ReactElement {
   const [progress, setProgress] = useState<Progress | null>(null);
   const [results, setResults] = useState<DocExportResult[] | null>(null);
   const [folder, setFolder] = useState<string | null>(null);
+  // Set when a run ends.
+  const [summary, setSummary] = useState<{ text: string; files: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const open = useRef(true);
   const many = titles.length > 1;
@@ -147,6 +157,7 @@ function ExportForm({ titles }: { titles: string[] }): ReactElement {
   const run = async () => {
     setError(null);
     setResults(null);
+    setSummary(null);
     let target = wikiFolder;
     if (destination === "choose") {
       try {
@@ -202,7 +213,11 @@ function ExportForm({ titles }: { titles: string[] }): ReactElement {
     } finally {
       setProgress(null);
     }
+    setSummary({ text: runSummary(done, files), files });
   };
+
+  // The one or two files of a single note are all in sight: the count is for screen readers only.
+  const countShown = summary !== null && (many || summary.files > 2);
 
   return (
     <>
@@ -241,10 +256,14 @@ function ExportForm({ titles }: { titles: string[] }): ReactElement {
             <Progress className="h-2 bg-primary/20" value={(progress.done / Math.max(progress.total, 1)) * 100} />
           </div>
         )}
+        {/* Always there: a screen reader can miss a status region that arrives with its text. */}
+        <p role="status" className={countShown ? "text-sm font-medium" : "sr-only"}>
+          {summary?.text}
+        </p>
         {error && <p className="text-sm text-destructive">{error}</p>}
         {results && (
           <ul className="flex flex-col gap-1 text-sm">
-            {results.map((r, index) => (
+            {(summary ? failuresFirst(results) : results).map((r, index) => (
               <li key={index} className="flex min-w-0 items-start gap-2">
                 {r.error ? (
                   <CircleAlert className="mt-0.5 text-destructive" aria-label="Failed" />
