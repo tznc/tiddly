@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import path from "node:path";
 import { buildSync } from "esbuild";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -6,13 +7,28 @@ import { relink, relinkText, type RelinkWiki } from "./link-relinker";
 
 interface Tw {
   boot: { argv: string[]; boot(done: () => void): void };
+  preloadTiddlers: object[];
   wiki: RelinkWiki & { getTiddlerText(title: string): string };
 }
+
+const orgParser = {
+  title: "$:/plugins/tiddly-org/org-parser.js",
+  type: "application/javascript",
+  "module-type": "parser",
+  text: buildSync({
+    entryPoints: [path.join(__dirname, "../tiddly-org/org-parser.ts")],
+    bundle: true,
+    format: "cjs",
+    write: false,
+    external: ["$:/core/modules/widgets/widget.js"],
+  }).outputFiles[0].text,
+};
 
 let tw: Tw;
 
 beforeEach(async () => {
   tw = createRequire(import.meta.url)("tiddlywiki").TiddlyWiki() as Tw;
+  tw.preloadTiddlers = [orgParser];
   tw.boot.argv = ["+plugins/tiddlywiki/markdown", "--version"];
   await new Promise<void>((resolve) => tw.boot.boot(resolve));
 });
@@ -50,6 +66,65 @@ describe("links to a renamed note", () => {
   it("stay as they are when the link syntax cannot hold the new title", () => {
     expect(wikitext("[[x|Old]]", "A]]B")).toBe("[[x|Old]]");
     expect(wikitext("[[Old]]", "a|b")).toBe('<$link to="a|b"/>');
+  });
+
+  it("point at the new title in an Org note and keep every other byte", () => {
+    const org = (text: string) => `#+TITLE: Links
+* TODO ${text} :tag:
+${text} [[${text.slice(2, -2)}][my *label*]] [[Older]]
+- item ${text}
+| ${text} |
+#+BEGIN_QUOTE
+  quoted ${text}
+#+END_QUOTE
+`;
+    const kept = `=[[Old]]= ~[[Old]]~ [[file:Old.org]]
+# [[Old]]
+: [[Old]]
+#+BEGIN_SRC org
+[[Old]]
+#+END_SRC
+#+begin_example
+[[Old]]
+#+end_example
+`;
+    tw.wiki.addTiddler({
+      title: "Links",
+      text: org("[[Old]]") + kept,
+      type: "text/x-org",
+    });
+    tw.wiki.addTiddler({ title: "New note", text: "" });
+    tw.wiki.addTiddler({ title: "$:/status/UserName", text: "local" });
+    relink(tw.wiki, "Old", "New note");
+    expect(tw.wiki.getTiddlerText("Links")).toBe(org("[[New note]]") + kept);
+    expect(tw.wiki.getTiddler("Links")?.fields.modifier).toBeUndefined();
+  });
+
+  it("keep the CRLF line ends of an Org note", () => {
+    expect(relinkText(tw.wiki, { text: "a [[Old]]\r\n", type: "text/x-org" }, "Old", "New")).toBe("a [[New]]\r\n");
+  });
+
+  it("change next to an Org macro used twice, and not in code", () => {
+    const org = (title: string) =>
+      `#+MACRO: plan [[${title}]]\n\n{{{plan}}} and {{{plan}}} and [[${title}]]\n\n#+BEGIN_SRC org\n[[Old]]\n#+END_SRC\n`;
+    const next = relinkText(tw.wiki, { text: org("Old"), type: "text/x-org" }, "Old", "New");
+    expect(next.slice(next.indexOf("{{{"))).toBe(org("New").slice(org("New").indexOf("{{{")));
+  });
+
+  it("change quickly in a long Org note", () => {
+    const org = (title: string) => `- see [[${title}]]\n`.repeat(400) + "#+BEGIN_SRC org\n[[Old]]\n#+END_SRC\n";
+    let parses = 0;
+    const wiki: RelinkWiki = Object.create(tw.wiki, {
+      parseText: { value: (type: string, text: string) => (parses++, tw.wiki.parseText(type, text)) },
+    });
+    expect(relinkText(wiki, { text: org("Old"), type: "text/x-org" }, "Old", "New")).toBe(org("New"));
+    expect(parses).toBeLessThan(40);
+  });
+
+  it("stay as they are in an Org note when Org cannot hold the new title", () => {
+    for (const to of ["A]]B", "Project: plan"]) {
+      expect(relinkText(tw.wiki, { text: "[[Old]]", type: "text/x-org" }, "Old", to)).toBe("[[Old]]");
+    }
   });
 
   it("change in every note that links there, and in no other", () => {
