@@ -25,6 +25,7 @@ type Wiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
   addTiddler(tiddler: unknown): void;
   deleteTiddler(title: string): void;
+  relinkTiddler(from: string, to: string, options: Record<string, boolean>): void;
   allTitles(): string[];
   tiddlerExists(title: string): boolean;
   isShadowTiddler(title: string): boolean;
@@ -35,6 +36,7 @@ type Wiki = {
 type ViewWidget = {
   render(parent: Element, nextSibling: Element | null): void;
   refresh(changes: Record<string, boolean>): boolean;
+  destroy?(): void;
 };
 
 const VIEWS_FILTER = `[all[shadows+tiddlers]tag[${anchorTag("calendar-views")}]!has[draft.of]]`;
@@ -88,6 +90,7 @@ function buildAdapter(self: WidgetInstance): CalendarWikiAdapter {
     deleteTiddler: (title) => {
       if (wiki.tiddlerExists(title)) wiki.deleteTiddler(title);
     },
+    relinkTiddler: (from, to) => wiki.relinkTiddler(from, to, { dontRenameInTags: true, dontRenameInLists: true }),
     navigate: (title) => {
       self.dispatchEvent({ type: "tm-navigate", navigateTo: title });
     },
@@ -109,6 +112,7 @@ function buildAdapter(self: WidgetInstance): CalendarWikiAdapter {
       self.__views.add(view);
       return () => {
         self.__views.delete(view);
+        view.destroy?.();
         container.replaceChildren();
       };
     },
