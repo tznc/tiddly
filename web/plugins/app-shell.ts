@@ -80,7 +80,8 @@ export default function appShell(_context: LoadContext): Plugin {
         },
         plugins: [
           new currentBundler.instance.DefinePlugin({
-            "import.meta.env": JSON.stringify(importMetaEnv(process.env)),
+            // In parentheses, or `() => import.meta.env.MODE` becomes a function body.
+            "import.meta.env": `(${JSON.stringify(importMetaEnv(process.env))})`,
           }),
         ],
       };
