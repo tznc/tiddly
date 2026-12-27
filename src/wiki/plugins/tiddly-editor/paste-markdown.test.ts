@@ -163,7 +163,7 @@ it("reads the lines of a Markdown note as before after a paste", () => {
   const editor = open(true);
   paste(editor, "# a\nb");
   editor.commands.setContent("c\nd");
-  expect(serializeEditorContent(editor)).toBe("c d");
+  expect(serializeEditorContent(editor)).toBe("c\nd");
   editor.destroy();
 });
 
