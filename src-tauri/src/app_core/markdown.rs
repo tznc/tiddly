@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use crate::app_core::{parse_tid_content, vfs, AppResult, WikiFormat, WikiStore};
+use crate::app_core::{line_breaks, parse_tid_content, vfs, AppResult, WikiFormat, WikiStore};
 use crate::TwFields;
 
 pub(crate) const SETTING_TITLE: &str = "$:/config/tiddly/MarkdownStorage";
@@ -76,11 +76,12 @@ pub(crate) fn write_file(path: &Path, fields: &TwFields) -> AppResult<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
+    let fields = line_breaks::fold(fields, &[]);
     let mut lines = Vec::new();
     if let Some(title) = fields.get("title") {
         lines.push(format!("title: {title}"));
     }
-    for (name, value) in fields {
+    for (name, value) in fields.iter() {
         if !matches!(name.as_str(), "title" | "text" | "bag") {
             lines.push(format!("{name}: {value}"));
         }

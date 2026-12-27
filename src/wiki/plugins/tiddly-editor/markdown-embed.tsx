@@ -5,32 +5,12 @@
 import { Node } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import type MarkdownIt from "markdown-it";
+import { embedTitle, matchEmbed, type Syntax } from "./markdown-embed-match";
 import { useOpenNote, useTiddlerFields } from "./wikitext/nodes/transcludeBlock";
 import { cardSummary, showsAsCard, TransclusionCard } from "./wikitext/nodes/transclusionCard";
 import { WikitextPreview } from "./wikitext/WikitextPreview";
 
-type Syntax = "curly" | "wikilink";
-
-// Not `{{c1::...}}`, a cloze deletion.
-const CURLY = /^\{\{(?!c\d+::)([^{}|]+)\}\}$/;
-const WIKILINK = /^!\[\[([^[\]|#^]+)\]\]$/;
-// `![[Photo.png]]` names a vault file, not a tiddler title; only drawings keep their extension.
-const FILE_EXTENSION = /\.[A-Za-z0-9]{1,5}$/;
-const DRAWING_EXTENSION = ".excalidraw";
-
-/** The tiddler an embed shows: Obsidian names drawings by file, `Flow.excalidraw` is tiddler `Flow`. */
-export const embedTitle = (target: string): string =>
-  target.endsWith(DRAWING_EXTENSION) ? target.slice(0, -DRAWING_EXTENSION.length) : target;
-
-const matchEmbed = (line: string): { title: string; syntax: Syntax } | null => {
-  const curly = CURLY.exec(line);
-  if (curly) return { title: curly[1].trim(), syntax: "curly" };
-  const wikilink = WIKILINK.exec(line);
-  if (!wikilink) return null;
-  const target = wikilink[1].trim();
-  if (FILE_EXTENSION.test(target) && !target.endsWith(DRAWING_EXTENSION)) return null;
-  return { title: target, syntax: "wikilink" };
-};
+export { embedTitle };
 
 const escapeAttr = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");

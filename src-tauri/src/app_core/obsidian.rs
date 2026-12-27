@@ -8,7 +8,7 @@
 //! move off it.
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
     time::SystemTime,
@@ -16,7 +16,7 @@ use std::{
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use chrono::{DateTime, Utc};
-use serde_yaml::Value;
+use serde_yaml::{Mapping, Value};
 
 use super::{
     vfs::{created, write_atomic},
@@ -27,7 +27,8 @@ use crate::TwFields;
 const OBSIDIAN_MARKER_DIR: &str = ".obsidian";
 
 /// Tiddler fields that are TW-internal bookkeeping and must never leak into
-/// a note's visible YAML frontmatter block.
+/// a note's visible YAML frontmatter block. `title` is the exception when the
+/// path cannot give it back.
 const BOOKKEEPING_FIELDS: [&str; 7] = [
     "title", "text", "bag", "revision", "type", "created", "modified",
 ];
@@ -70,6 +71,21 @@ fn format_tw_timestamp(time: SystemTime) -> String {
 /// `.tid` sanitizer — same illegal-char/reserved-name/truncation rules).
 pub(crate) fn sanitize_note_filename(title: &str) -> String {
     super::sanitize_title_for_path(title)
+}
+
+/// Whether `path` has the name `allocate_md_path` gives `title`, so the front matter of that
+/// file may hold the title: a file renamed outside the app takes its new name instead.
+pub(crate) fn is_file_name_of(path: &Path, title: &str) -> bool {
+    let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) else {
+        return false;
+    };
+    stem.strip_prefix(&sanitize_note_filename(title))
+        .is_some_and(|suffix| {
+            suffix.is_empty()
+                || suffix
+                    .strip_prefix('_')
+                    .is_some_and(|n| n.parse::<u32>().is_ok())
+        })
 }
 
 /// Title for a note/attachment already on disk: basename by default (so
@@ -117,7 +133,7 @@ pub(crate) fn title_from_path(
 pub(crate) fn allocate_md_path(
     vault_root: &Path,
     title: &str,
-    in_use: &HashSet<PathBuf>,
+    taken: &dyn Fn(&Path) -> bool,
 ) -> PathBuf {
     let base_name = sanitize_note_filename(title);
     let mut counter = 0_u32;
@@ -128,7 +144,7 @@ pub(crate) fn allocate_md_path(
             format!("_{counter}")
         };
         let candidate = vault_root.join(format!("{base_name}{suffix}.md"));
-        if !candidate.exists() && !in_use.contains(&candidate) {
+        if !taken(&candidate) {
             return candidate;
         }
         counter += 1;
@@ -137,7 +153,10 @@ pub(crate) fn allocate_md_path(
 
 // ---------- Frontmatter (.md notes) ----------
 
-pub(crate) fn read_md_file(path: &Path) -> AppResult<TwFields> {
+pub(crate) fn read_md_file(
+    path: &Path,
+    heads: &mut HashMap<PathBuf, String>,
+) -> AppResult<TwFields> {
     let contents = fs::read_to_string(path).map_err(|error| error.to_string())?;
     let normalized = contents.replace("\r\n", "\n");
     let (frontmatter, body) = split_frontmatter(&normalized);
@@ -147,18 +166,14 @@ pub(crate) fn read_md_file(path: &Path) -> AppResult<TwFields> {
         if let Ok(Value::Mapping(map)) = serde_yaml::from_str::<Value>(raw_yaml) {
             for (key, value) in map {
                 let Value::String(key) = key else { continue };
-                if key == "title" {
-                    // Cosmetic in Obsidian; TW's `title` is load-bearing
-                    // (map key + filename source), so it isn't round-tripped.
-                    continue;
-                }
                 if key == "tags" {
                     if let Some(tags_field) = yaml_tags_to_tw_tags(&value) {
                         fields.insert("tags".to_string(), tags_field);
                     }
                     continue;
                 }
-                fields.insert(key, yaml_scalar_to_string(&value));
+                let text = field_text(&key, &value);
+                fields.insert(key, text);
             }
         }
     }
@@ -175,18 +190,23 @@ pub(crate) fn read_md_file(path: &Path) -> AppResult<TwFields> {
             .or_insert_with(|| format_tw_timestamp(modified));
     }
 
+    let head = &normalized[..normalized.len() - body.len()];
+    heads.insert(path.to_path_buf(), head.to_string());
     fields.insert("text".to_string(), body.to_string());
     Ok(fields)
 }
 
-pub(crate) fn write_md_file(path: &Path, fields: &TwFields) -> AppResult<()> {
+/// Saves `head`, the front matter the store last read or wrote, edited, then the body as sent.
+pub(crate) fn write_md_file(path: &Path, fields: &TwFields, head: &mut String) -> AppResult<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
-
-    let mut mapping = serde_yaml::Mapping::new();
+    // A title is kept only when the path cannot give it back (`Tree/Card 1`, `Trip: Japan`).
+    let keeps_title =
+        |name: &str, value: &str| name == "title" && !path.with_extension("").ends_with(value);
+    let mut mapping = Mapping::new();
     for (name, value) in fields {
-        if BOOKKEEPING_FIELDS.contains(&name.as_str()) {
+        if !keeps_title(name, value) && BOOKKEEPING_FIELDS.contains(&name.as_str()) {
             continue;
         }
         if value.is_empty() {
@@ -202,34 +222,211 @@ pub(crate) fn write_md_file(path: &Path, fields: &TwFields) -> AppResult<()> {
     }
 
     let body = fields.get("text").cloned().unwrap_or_default();
-    let output = if mapping.is_empty() {
-        body
-    } else {
-        let mut yaml =
-            serde_yaml::to_string(&Value::Mapping(mapping)).map_err(|error| error.to_string())?;
-        if let Some(stripped) = yaml.strip_prefix("---\n") {
-            yaml = stripped.to_string();
+    let block = match split_frontmatter(head).0 {
+        Some(yaml) => {
+            let old = parse_mapping(yaml).unwrap_or_default();
+            let changes = property_changes(&old, fields, mapping);
+            if changes.is_empty() {
+                head.clone()
+            } else {
+                match edit_frontmatter(yaml, old, &changes)? {
+                    yaml if yaml.trim().is_empty() => String::new(),
+                    yaml => format!("---\n{yaml}---\n"),
+                }
+            }
         }
-        if !yaml.ends_with('\n') {
-            yaml.push('\n');
-        }
-        format!("---\n{yaml}---\n{body}")
+        None if mapping.is_empty() => String::new(),
+        None => format!("---\n{}---\n", to_yaml(&mapping)?),
     };
 
-    write_atomic(path, output.as_bytes()).map_err(|error| error.to_string())
+    let gap = if block.is_empty() || block.ends_with('\n') || body.is_empty() {
+        ""
+    } else {
+        "\n"
+    };
+    write_like(path, format!("{block}{gap}{body}"))?;
+    *head = block;
+    Ok(())
 }
 
+/// Writes `text` with the line endings the file has now.
+pub(super) fn write_like(path: &Path, mut text: String) -> AppResult<()> {
+    if fs::read_to_string(path).is_ok_and(|disk| disk.contains("\r\n")) {
+        text = text.replace("\r\n", "\n").replace('\n', "\r\n");
+    }
+    write_atomic(path, text.as_bytes()).map_err(|error| error.to_string())
+}
+
+/// A key, its new value (`None` removes it), and whether to keep old lines the app never showed.
+type Change = (Value, Option<Value>, bool);
+
+fn property_changes(old: &Mapping, fields: &TwFields, mut wanted: Mapping) -> Vec<Change> {
+    let mut changes = Vec::new();
+    for (key, was) in old {
+        let new = wanted.shift_remove(key);
+        let Some(name) = key.as_str() else { continue };
+        let incoming = fields.get(name);
+        if name == "title" {
+            // A title that only Obsidian uses is never removed.
+            if new.is_some() && incoming != Some(&yaml_scalar_to_string(was)) {
+                changes.push((key.clone(), new, false));
+            }
+        } else if BOOKKEEPING_FIELDS.contains(&name) {
+            continue;
+        } else if name == "tags" {
+            let tags = |field: Option<&String>| field.map(|f| parse_tw_tags_field(f));
+            let shown = yaml_tags_to_tw_tags(was);
+            if tags(shown.as_ref()) != tags(incoming).filter(|tags| !tags.is_empty()) {
+                changes.push((key.clone(), new, shown.is_none() && !was.is_null()));
+            }
+        } else {
+            let shown = field_text(name, was);
+            let same = |v: &str| v == shown || name == "list" && titles(v) == titles(&shown);
+            match incoming {
+                Some(value) if same(value) => {}
+                Some(value) if name == "list" && was.is_sequence() => {
+                    let items = titles(value).into_iter().map(Value::String).collect();
+                    changes.push((key.clone(), Some(Value::Sequence(items)), false));
+                }
+                Some(value) => changes.push((key.clone(), Some(retype(was, value)), false)),
+                None if shown.is_empty() => {}
+                None => changes.push((key.clone(), None, false)),
+            }
+        }
+    }
+    changes.extend(wanted.into_iter().map(|(k, v)| (k, Some(v), false)));
+    changes
+}
+
+/// A number, boolean, list or mapping stays one only when the text is how one reads.
+fn retype(was: &Value, text: &str) -> Value {
+    match serde_yaml::from_str::<Value>(text) {
+        Ok(new)
+            if std::mem::discriminant(&new) == std::mem::discriminant(was)
+                && yaml_scalar_to_string(&new) == text =>
+        {
+            new
+        }
+        _ => Value::String(text.to_string()),
+    }
+}
+
+fn parse_mapping(yaml: &str) -> Option<Mapping> {
+    match serde_yaml::from_str::<Value>(yaml) {
+        Ok(Value::Mapping(map)) => Some(map),
+        Ok(Value::Null) => Some(Mapping::new()),
+        _ => None,
+    }
+}
+
+/// YAML that does not read back as `mapping` is never written: the save fails instead.
+fn to_yaml(mapping: &Mapping) -> AppResult<String> {
+    let yaml = serde_yaml::to_string(mapping).map_err(|error| error.to_string())?;
+    if parse_mapping(&yaml).as_ref() == Some(mapping) {
+        Ok(yaml)
+    } else {
+        Err("Cannot write these properties as YAML; the file is unchanged.".to_string())
+    }
+}
+
+/// The comments in one entry: each `#` that YAML reads as one, unlike one in a value or URL.
+fn comments<'a>(entry: &[&'a str]) -> Vec<&'a str> {
+    let value = parse_mapping(&entry.join("\n"));
+    let comment = |(index, line): (usize, &&'a str)| {
+        let (at, _) = line.match_indices('#').find(|&(at, _)| {
+            let mut cut = entry.to_vec();
+            cut[index] = &line[..at];
+            parse_mapping(&cut.join("\n")) == value
+        })?;
+        Some(&line[at..])
+    };
+    entry.iter().enumerate().filter_map(comment).collect()
+}
+
+/// Rewrites the changed lines only; if that fails (`{a: 1}`), comments out the old block instead.
+fn edit_frontmatter(yaml: &str, old: Mapping, changes: &[Change]) -> AppResult<String> {
+    let lines: Vec<&str> = yaml.lines().collect();
+    let is_gap = |line: &str| line.trim().is_empty() || line.starts_with('#');
+    let starts_entry = |line: &str| {
+        let item = line == "-" || line.starts_with("- ");
+        !is_gap(line) && !line.starts_with(char::is_whitespace) && !item
+    };
+    // Inside a comment, a character that YAML takes for a line break would end it.
+    let one_line = |text: &str| text.replace(['\r', '\u{85}', '\u{2028}', '\u{2029}'], " ");
+    let commented = |lines: &[&str]| -> String {
+        lines
+            .iter()
+            .map(|line| format!("# {}\n", one_line(line)))
+            .collect()
+    };
+
+    let mut expected = old;
+    let mut pending: Vec<&Change> = changes.iter().collect();
+    let mut output = String::new();
+    let mut start = 0;
+    while start < lines.len() {
+        let next = (start + 1..lines.len())
+            .find(|&i| starts_entry(lines[i]))
+            .unwrap_or(lines.len());
+        let mut end = next;
+        while end > start + 1 && is_gap(lines[end - 1]) {
+            end -= 1;
+        }
+        let entry = &lines[start..end];
+        let mut kept = start;
+        let change = parse_mapping(&entry.join("\n"))
+            .filter(|map| map.len() == 1)
+            .and_then(|map| pending.iter().position(|(key, ..)| map.contains_key(key)));
+        if let Some((key, new, keep)) = change.map(|i| pending.remove(i)) {
+            if *keep {
+                output += &commented(entry);
+            } else {
+                for comment in comments(entry) {
+                    output += &format!("{}\n", one_line(comment));
+                }
+            }
+            if let Some(new) = new {
+                output += &to_yaml(&Mapping::from_iter([(key.clone(), new.clone())]))?;
+            }
+            kept = end;
+        }
+        lines[kept..next]
+            .iter()
+            .for_each(|line| output += &format!("{line}\n"));
+        start = next;
+    }
+    for (key, new, _) in pending {
+        if let Some(new) = new {
+            output += &to_yaml(&Mapping::from_iter([(key.clone(), new.clone())]))?;
+        }
+    }
+
+    for (key, new, _) in changes {
+        match new {
+            Some(new) => expected.insert(key.clone(), new.clone()),
+            None => expected.shift_remove(key),
+        };
+    }
+    if parse_mapping(&output).as_ref() == Some(&expected) {
+        return Ok(output);
+    }
+    Ok(commented(&lines) + &to_yaml(&expected)?)
+}
+
+/// Only a mapping or nothing is front matter; other blocks stay in the body, where no save drops them.
+/// The YAML keeps its last newline, which is part of a block scalar's value.
 fn split_frontmatter(normalized: &str) -> (Option<&str>, &str) {
     let Some(after_marker) = normalized.strip_prefix("---\n") else {
         return (None, normalized);
     };
-    if let Some(end) = after_marker.find("\n---\n") {
-        return (Some(&after_marker[..end]), &after_marker[end + 5..]);
+    let (yaml, body) = match after_marker.find("\n---\n") {
+        Some(end) => (Some(&after_marker[..=end]), &after_marker[end + 5..]),
+        None => (after_marker.strip_suffix("---"), ""),
+    };
+    match yaml {
+        Some(text) if text.ends_with('\n') && parse_mapping(text).is_some() => (yaml, body),
+        _ => (None, normalized),
     }
-    if let Some(stripped) = after_marker.strip_suffix("\n---") {
-        return (Some(stripped), "");
-    }
-    (None, normalized)
 }
 
 fn yaml_scalar_to_string(value: &Value) -> String {
@@ -245,6 +442,22 @@ fn yaml_scalar_to_string(value: &Value) -> String {
     }
 }
 
+/// The field a property loads as. TiddlyWiki reads `list` as titles, so a YAML list loads as such.
+fn field_text(key: &str, value: &Value) -> String {
+    match value {
+        Value::Sequence(_) if key == "list" => yaml_tags_to_tw_tags(value).unwrap_or_default(),
+        _ => yaml_scalar_to_string(value),
+    }
+}
+
+/// The titles TiddlyWiki reads from a `list` field: it drops repeats and may rewrite the text.
+pub(super) fn titles(field: &str) -> Vec<String> {
+    let mut titles = parse_tw_tags_field(field);
+    let mut seen = HashSet::new();
+    titles.retain(|title| seen.insert(title.clone()));
+    titles
+}
+
 fn yaml_tags_to_tw_tags(value: &Value) -> Option<String> {
     let raw_tags: Vec<String> = match value {
         Value::Sequence(items) => items
@@ -252,6 +465,7 @@ fn yaml_tags_to_tw_tags(value: &Value) -> Option<String> {
             .map(yaml_scalar_to_string)
             .filter(|s| !s.is_empty())
             .collect(),
+        Value::Number(n) => vec![n.to_string()],
         Value::String(s) => s
             .split(|c: char| c == ',' || c.is_whitespace())
             .map(str::trim)
@@ -292,7 +506,7 @@ fn tw_tags_field_to_yaml(field: &str) -> Option<Value> {
 /// Parses TW's space-separated tags field, honoring `[[tag with spaces]]`
 /// bracket groups (unlike `graph.rs`'s simpler `parse_tag_list`, which only
 /// needs a best-effort scan for link indexing).
-pub(super) fn parse_tw_tags_field(field: &str) -> Vec<String> {
+pub(crate) fn parse_tw_tags_field(field: &str) -> Vec<String> {
     let mut tags = Vec::new();
     let mut rest = field;
     loop {
@@ -378,12 +592,12 @@ mod tests {
         )
         .unwrap();
 
-        let read = read_md_file(&path).unwrap();
+        let read = read_md_file(&path, &mut Default::default()).unwrap();
         assert_eq!(read.get("status").map(String::as_str), Some("draft"));
+        // `reload_vault` decides whether it names the tiddler.
         assert_eq!(
-            read.get("title"),
-            None,
-            "frontmatter title must not become a field"
+            read.get("title").map(String::as_str),
+            Some("Ignored Cosmetic Title")
         );
         assert_eq!(
             read.get("text").map(String::as_str),
@@ -399,7 +613,7 @@ mod tests {
         to_write.insert("title".to_string(), "Note".to_string());
         to_write.insert("type".to_string(), "text/x-markdown".to_string());
         to_write.insert("revision".to_string(), "2".to_string());
-        write_md_file(&path, &to_write).unwrap();
+        write_md_file(&path, &to_write, &mut String::new()).unwrap();
 
         let rewritten = fs::read_to_string(&path).unwrap();
         assert!(
@@ -410,7 +624,7 @@ mod tests {
         assert!(rewritten.contains("status: draft"));
         assert!(rewritten.ends_with("Hello [[World]]."));
 
-        let reread = read_md_file(&path).unwrap();
+        let reread = read_md_file(&path, &mut Default::default()).unwrap();
         assert_eq!(reread.get("status").map(String::as_str), Some("draft"));
         assert_eq!(
             reread.get("tags").map(String::as_str),
@@ -423,7 +637,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("Note.md");
         fs::write(&path, "---\ntags: alpha, beta\n---\nBody text.").unwrap();
-        let read = read_md_file(&path).unwrap();
+        let read = read_md_file(&path, &mut Default::default()).unwrap();
         assert_eq!(read.get("tags").map(String::as_str), Some("alpha beta"));
     }
 
@@ -433,7 +647,7 @@ mod tests {
         let path = dir.path().join("Plain.md");
         fs::write(&path, "Just a plain note.").unwrap();
 
-        let read = read_md_file(&path).unwrap();
+        let read = read_md_file(&path, &mut Default::default()).unwrap();
         assert_eq!(
             read.get("text").map(String::as_str),
             Some("Just a plain note.")
@@ -446,7 +660,7 @@ mod tests {
         ]);
         to_write.remove("title");
         to_write.insert("title".to_string(), "Plain".to_string());
-        write_md_file(&path, &to_write).unwrap();
+        write_md_file(&path, &to_write, &mut String::new()).unwrap();
 
         let rewritten = fs::read_to_string(&path).unwrap();
         assert_eq!(rewritten, "Just a plain note.");
@@ -470,11 +684,11 @@ mod tests {
     #[test]
     fn allocate_md_path_lands_at_vault_root_with_suffix_on_collision() {
         let dir = tempfile::tempdir().unwrap();
-        let first = allocate_md_path(dir.path(), "My Note", &HashSet::new());
+        let first = allocate_md_path(dir.path(), "My Note", &Path::exists);
         assert_eq!(first, dir.path().join("My Note.md"));
         fs::write(&first, "x").unwrap();
 
-        let second = allocate_md_path(dir.path(), "My Note", &HashSet::new());
+        let second = allocate_md_path(dir.path(), "My Note", &Path::exists);
         assert_eq!(second, dir.path().join("My Note_1.md"));
     }
 
