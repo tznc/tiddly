@@ -144,6 +144,8 @@
   "All galleries are published as private artifacts.",
   "Kit scripts were not run; pictures are jsdom pages rasterized in Chromium.",
   "Not checked on macOS (WebKit) or phones.",
-  "Flaky, also on main: tiddly-dashboard 'Inbox tile title on Home opens that page'."
+  "Flaky, also on main: tiddly-dashboard 'Inbox tile title on Home opens that page'.",
+  "CI: the web build fails to parse src/AiSettings.tsx (code from main).",
+  "CI: tests/journal.test.tsx 'goes to the day picked in the calendar...' also fails locally without the reminder changes (2026-12-27)."
  ]
 }
