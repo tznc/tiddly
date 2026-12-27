@@ -9,9 +9,13 @@ export type PaletteOption = { label: string; value: string };
 export type PaletteCommand = {
   id: string;
   label: string;
+  /** Other words that find the command, besides its label. */
+  keywords?: string;
   scope?: "app";
   /** Leaves the command out of the palette. */
   disabled?: boolean;
+  /** Leaves the command out while this note is the current one. */
+  hidden?: (title: string) => boolean;
   /** If set, the palette asks for one of these (re-run as the user types) before `run`. */
   options?: (title: string, query: string) => PaletteOption[];
   /** Input placeholder while `options` are shown. */
@@ -28,3 +32,14 @@ export const registerPaletteCommands = (host: Record<string, unknown>, commands:
 
 export const listPaletteCommands = (host: Record<string, unknown>): PaletteCommand[] =>
   (host[KEY] as PaletteCommand[] | undefined) ?? [];
+
+/** Whether the typed text (lower case) is part of the command's label or keywords. */
+export const matchesCommand = ({ label, keywords = "" }: PaletteCommand, typed: string): boolean =>
+  label.toLowerCase().includes(typed) || keywords.includes(typed);
+
+/**
+ * Whether the command goes below the notes when a note's title matches what is
+ * typed, so that Enter opens the note: it opens a page, or only its keywords match.
+ */
+export const yieldsToNotes = ({ label, scope }: PaletteCommand, typed: string): boolean =>
+  scope === "app" || !label.toLowerCase().includes(typed);

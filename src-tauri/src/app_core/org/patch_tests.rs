@@ -258,3 +258,37 @@ fn heading_property_patches_stay_in_the_heading_drawer() {
         }
     }
 }
+
+#[test]
+fn new_top_lines_go_after_an_emacs_cookie_line() {
+    const COOKIE: &str = "# -*- mode: org -*-";
+    for bom in ["", "\u{feff}"] {
+        for tail in ["\nText\n", "\r\nText\r\n", ""] {
+            let src = format!("{bom}{COOKIE}{tail}");
+            let doc = parse(&src);
+            for edit in [
+                add_date(&src, &doc, "[2026-12-26 Sat]"),
+                set_keyword(&src, &doc, "TITLE", Some("T")),
+                set_file_property(&src, &doc, "ID", Some("u-1")),
+            ] {
+                let out = edit.expect("an edit").apply(&src);
+                assert!(out.starts_with(&format!("{bom}{COOKIE}")), "{out:?}");
+            }
+            let out = set_file_property(&src, &doc, "ID", Some("u-1"))
+                .unwrap()
+                .apply(&src);
+            let drawer = parse(&out).drawer.expect("a drawer");
+            assert_eq!(drawer.get("ID").unwrap().value, "u-1", "{out:?}");
+        }
+    }
+}
+
+#[test]
+fn a_cookie_on_a_headline_or_in_text_is_not_skipped() {
+    for src in ["* Head -*- x -*-\n", "Text -*- x -*-\n", "# one -*- only\n"] {
+        let out = set_file_property(src, &parse(src), "ID", Some("u-1"))
+            .unwrap()
+            .apply(src);
+        assert!(out.starts_with(":PROPERTIES:\n"), "{out:?}");
+    }
+}

@@ -17,13 +17,17 @@ import { ChevronRight } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { confirmInWiki } from "../lib/confirm";
 import { SAVE_NOW_EVENT } from "../lib/save-now";
+import { cardsOf, savedCardsOf } from "../lib/tree-family";
 import { TRASH_STORE_TITLE, TRASH_VIEW_TITLE, parseStore } from "../tiddly-trash/trash-core";
+import { fromBoard, toBoard } from "./card-text";
 import { CardToolbar } from "./card-toolbar";
-import { alignColumns, usePaneHeight } from "./column-scroll";
+import { CardView } from "./card-view";
+import { alignColumns, cardTop, usePaneHeight } from "./column-scroll";
 import {
   TREE_ORDER_FIELD,
   TREE_PARENT_FIELD,
   TREE_ROOT_FIELD,
+  TREE_ROOT_TAG,
   buildNodeMap,
   childrenOf,
   computeAddChild,
@@ -50,6 +54,7 @@ declare const $tw: {
     addTiddler(tiddler: unknown): void;
     deleteTiddler(title: string): void;
     isShadowTiddler(title: string): boolean;
+    getTiddlersWithTag(tag: string): string[];
   };
   rootWidget: {
     invokeActionString(actions: string, widget: null, event: null, variables: Record<string, string>): void;
@@ -86,7 +91,7 @@ function renumberSiblings({ renumber = [] }: Placement): void {
   }
 }
 
-function createCard(rootTitle: string, placement: Placement, text = "", type?: unknown): string {
+function createCard(rootTitle: string, placement: Placement, text = "", type: unknown = "text/x-markdown"): string {
   // Trash keeps one entry for each title, so a new card must not take the title of a card in there.
   // That includes the nested cards of an entry: they come back under their titles too.
   const trashed = Object.entries(parseStore($tw.wiki.getTiddlerText(TRASH_STORE_TITLE, "")).items).flatMap(
@@ -97,7 +102,7 @@ function createCard(rootTitle: string, placement: Placement, text = "", type?: u
   $tw.wiki.addTiddler(
     new $tw.Tiddler({
       title,
-      type: type ?? "text/vnd.tiddlywiki",
+      type,
       text,
       [TREE_ROOT_FIELD]: rootTitle,
       [TREE_PARENT_FIELD]: placement.parent,
@@ -110,8 +115,8 @@ function createCard(rootTitle: string, placement: Placement, text = "", type?: u
 /** False when the Trash plugin is off. */
 const hasTrash = (): boolean => $tw.wiki.isShadowTiddler(TRASH_VIEW_TITLE);
 
-function deleteCardCascade(nodes: TreeNodeMap, title: string): void {
-  for (const card of [title, ...descendantsOf(nodes, title)]) {
+function deleteCardCascade(title: string): void {
+  for (const card of [title, ...cardsOf($tw.wiki, title)]) {
     if (hasTrash()) {
       $tw.rootWidget.invokeActionString("<$action-movetotrash $tiddler=<<card>>/>", null, null, { card });
     } else $tw.wiki.deleteTiddler(card);
@@ -122,19 +127,71 @@ function deleteCardCascade(nodes: TreeNodeMap, title: string): void {
 const HOVER_DELAY_MS = 200;
 /** A pause in typing this long saves the card. */
 const SAVE_DELAY_MS = 800;
+/** What takes a click for itself: in a card, a click anywhere else selects the card. */
+const CONTROLS = [
+  "a, button, input, select, textarea, label, summary, audio, video",
+  "[contenteditable]:not([contenteditable=false]), .tc-eventcatcher, [data-card-view] [data-board]",
+].join();
+
+/** A board that is itself in a card still takes its own clicks: only what is inside it counts. */
+const inside = (board: Element, element: Element, selector: string): boolean => {
+  const match = element.closest(selector);
+  return !!match && match !== board && board.contains(match);
+};
+
+/** A widget's own cursor marks what takes clicks there: a kanban card, a canvas to pan, a row that opens. */
+const showsPointer = (element: Element): boolean => {
+  const card = element.closest("[data-card]");
+  if (!card) return false;
+  const { cursor } = getComputedStyle(element);
+  return /^(pointer|grab)$/.test(cursor) && cursor !== getComputedStyle(card).cursor;
+};
+
+const takesClick = (board: Element, element: Element): boolean =>
+  inside(board, element, CONTROLS) || showsPointer(element);
+
+const fitHeight = (editor: HTMLTextAreaElement): void => {
+  const column = editor.closest<HTMLElement>("[data-column]");
+  const top = column?.scrollTop ?? 0;
+  editor.style.height = "auto";
+  editor.style.height = `${editor.scrollHeight}px`;
+  // While it was one line high, the column could not stay scrolled this far.
+  if (column) column.scrollTop = top;
+};
 
 type Cursor = { start: number; end: number };
 type NewCard = { title: string; from: string };
 
 export type CardAction = "edit" | "addChild" | "addAfter" | "outdent" | "indent" | "moveUp" | "moveDown" | "delete";
 
+// A new name in a title box draws that note and its board again. What the user asked for waits here for the new
+// board of this tree in the note with this title.
+type HandOff = { tree: string; note: string; addCard: boolean };
+let handOff: HandOff | undefined;
+
+const handOver = (next: HandOff): void => {
+  handOff = next;
+  // A board opened much later must not take it.
+  setTimeout(() => {
+    if (handOff === next) handOff = undefined;
+  }, 2000);
+};
+
+const noteTitleOf = (board: Element | null): string =>
+  board?.closest<HTMLElement>(".tc-tiddler-frame")?.dataset.tiddlerTitle ?? "";
+
+const titleBoxOf = (board: Element | null): HTMLElement | null =>
+  board?.closest(".tc-tiddler-frame")?.querySelector<HTMLElement>(".tc-title[contenteditable]") ?? null;
+
+/** "+ Add first card", or the board once it has cards. */
+const focusStart = (board: HTMLElement): void =>
+  (board.querySelector<HTMLElement>(":scope > div > button") ?? board).focus();
+
 interface BoardProps {
   rootTitle: string;
-  /** Shows the title and a button back to the list of trees. Left out in a note, which has its own title. */
-  onBack?: () => void;
 }
 
-export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
+export function Board({ rootTitle }: BoardProps): ReactElement {
   const [selectedTitle, setSelectedTitle] = useState("");
   const [editingTitle, setEditingTitle] = useState<string | null>(null);
   const [hoveredTitle, setHoveredTitle] = useState<string | null>(null);
@@ -154,8 +211,17 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   // The card under the first press of a click or double-click. Closing an editor and selecting a card both move the
   // cards, so another card can be under the pointer by the release or the second click.
   const pressedCardRef = useRef<string | null>(null);
+  // Where a card was before a toolbar button moved it up or down.
+  const keepTopRef = useRef<number>();
+  // Counts those moves. Selecting the selected card again commits nothing, so the effect below would not run.
+  const [moves, setMoves] = useState(0);
+
+  // This board asked a new one to add the card.
+  const handedOverRef = useRef(false);
 
   const nodes = loadNodes(rootTitle);
+  // A note can name a tree that is renamed or in Trash. A card added there would be in no tree.
+  const isTree = $tw.wiki.getTiddlersWithTag(TREE_ROOT_TAG).includes(rootTitle);
   // A card deleted elsewhere (or by another window) cannot stay selected.
   const selected = nodes[selectedTitle] ? selectedTitle : "";
   const columns = groupedColumns(nodes, rootTitle, selected);
@@ -171,10 +237,11 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   const position = selected ? `${path.join("\n")}\n${childrenOf(nodes, nodes[selected].parent).indexOf(selected)}` : "";
   useLayoutEffect(() => {
     for (const title of path) lastChildRef.current.set(nodes[title].parent, title);
-    if (container) alignColumns(container, lineUp, path.length - 1);
+    if (container) alignColumns(container, lineUp, path.length - 1, keepTopRef.current);
+    keepTopRef.current = undefined;
     // Runs when the selected card changes or moves, never while typing or when a sync changes other cards.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [container, height, position]);
+  }, [container, height, position, moves]);
 
   const focusBoard = (): void => {
     container?.focus();
@@ -200,7 +267,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     newCardRef.current = null;
     setEditingTitle(title);
     savedTextRef.current = $tw.wiki.getTiddlerText(title, "");
-    draftRef.current = overrideText ?? savedTextRef.current;
+    draftRef.current = overrideText ?? toBoard(savedTextRef.current, $tw.wiki.getTiddler(title)?.fields.type);
   };
 
   const beginEdit = (title: string, overrideText?: string): void => {
@@ -212,14 +279,17 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     // A card deleted while it was being edited must not come back.
     if (!editingTitle || !$tw.wiki.getTiddler(editingTitle)) return;
     const stored = $tw.wiki.getTiddlerText(editingTitle, "");
-    if (draftRef.current === savedTextRef.current || draftRef.current === stored) return;
+    const type = $tw.wiki.getTiddler(editingTitle)?.fields.type;
+    const text = fromBoard(draftRef.current, type);
+    // Without typing, the card's text stays in whatever form it has.
+    if (draftRef.current === toBoard(savedTextRef.current, type) || text === stored) return;
     if (stored !== savedTextRef.current) {
       // The text also changed elsewhere, for example by a sync. Keep that version in a card below.
       const below = computeAddSiblingAfter(loadNodes(rootTitle), editingTitle);
-      if (below) createCard(rootTitle, below, stored, $tw.wiki.getTiddler(editingTitle)?.fields.type);
+      if (below) createCard(rootTitle, below, stored, type ?? "text/vnd.tiddlywiki");
     }
-    writeNodeFields(editingTitle, { text: draftRef.current });
-    savedTextRef.current = draftRef.current;
+    writeNodeFields(editingTitle, { text });
+    savedTextRef.current = text;
   };
 
   // Typed text must not wait for the editor to close: a reload, a wiki switch or a quit can come first.
@@ -279,6 +349,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   };
 
   const startNewCard = (placement: Placement): void => {
+    if (!isTree) return;
     const unused = placement.parent === editingTitle ? null : unusedNewCard();
     if (!unused) saveDraft();
     const created = createCard(rootTitle, placement);
@@ -301,6 +372,59 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     addChild(rootTitle);
   };
 
+  /** A click while the title box has the cursor: the name is saved first, and the card goes under that name. */
+  const clickFirstCard = (): void => {
+    // The second click of a double-click can reach this board before the new one is drawn.
+    if (handedOverRef.current) return;
+    const box = document.activeElement as HTMLElement;
+    const note = noteTitleOf(box);
+    // The title of this note, or of the tree itself in its own note. A new tree name moves the card to that note,
+    // because a note that embeds the tree can go on showing the old name.
+    if (box.matches(".tc-title[contenteditable]") && (note === noteTitleOf(container) || note === rootTitle)) {
+      const title = box.textContent?.trim() ?? "";
+      if (title && title !== note) {
+        const next = { tree: rootTitle === note ? title : rootTitle, note: title, addCard: true };
+        // Set before the blur, for a new board that is drawn during it.
+        handOver(next);
+        box.blur();
+        // A name that is taken goes back in the box, and nothing is drawn again.
+        handedOverRef.current = handOff !== next || box.textContent?.trim() === title;
+        if (handedOverRef.current) return;
+        handOff = undefined;
+      } else box.blur();
+    }
+    addFirstCard();
+  };
+
+  useEffect(() => {
+    if (!container) return;
+    // False when a body editor, or anything else, has the cursor.
+    const focusIsNowhere = (): boolean => !document.activeElement || document.activeElement === document.body;
+    if (handOff?.tree === rootTitle && handOff.note === noteTitleOf(container)) {
+      const { addCard } = handOff;
+      handOff = undefined;
+      if (addCard) addFirstCard();
+      else if (focusIsNowhere()) focusStart(container);
+    }
+    // Without a body editor, Enter in a tree's title box leaves the cursor nowhere. This runs after the box saved the
+    // name. A name that is taken keeps the cursor in the box.
+    const frame = container.closest(".tc-tiddler-frame");
+    const onEnter = (event: Event): void => {
+      const { key, target, defaultPrevented } = event as KeyboardEvent;
+      const box = titleBoxOf(container);
+      if (key !== "Enter" || !defaultPrevented || target !== box || !focusIsNowhere()) return;
+      // Not for a board further down in another note.
+      if (rootTitle !== noteTitleOf(container)) return;
+      const title = box?.textContent?.trim() ?? "";
+      if (!title || title === rootTitle) focusStart(container);
+      else handOver({ tree: title, note: title, addCard: false });
+    };
+    frame?.addEventListener("keydown", onEnter);
+    return () => frame?.removeEventListener("keydown", onEnter);
+    // Runs once for each board. A rename draws a new one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [container]);
+
   const placeCard = (title: string, placement: Placement | null): void => {
     if (!placement) return;
     renumberSiblings(placement);
@@ -311,10 +435,19 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     select(title);
   };
 
+  /** A move up or down keeps the card, and so the toolbar, in place: Delete must not slide under the pointer. */
+  const moveCard = (title: string, placement: Placement | null): void => {
+    if (placement) {
+      keepTopRef.current = cardTop(container, title);
+      setMoves((count) => count + 1);
+    }
+    placeCard(title, placement);
+  };
+
   const deleteCard = async (title: string): Promise<void> => {
     // Trash must get the text as typed, not as it was last saved.
     saveDraft();
-    const count = descendantsOf(nodes, title).length;
+    const count = savedCardsOf($tw.wiki, title).length;
     // Without Trash there is no way back, so one card is asked about too.
     const ask = count > 0 || !hasTrash();
     if (ask) {
@@ -335,7 +468,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     const current = loadNodes(rootTitle);
     if (!current[title]) return;
     const fallback = nextSelectionAfterDelete(current, title);
-    deleteCardCascade(current, title);
+    deleteCardCascade(title);
     setEditingTitle(null);
     select(fallback ?? current[title].parent);
     focusBoard();
@@ -353,13 +486,14 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     else if (action === "addAfter") addSiblingAfter(title);
     else if (action === "outdent") placeCard(title, computeOutdent(nodes, title));
     else if (action === "indent") placeCard(title, computeIndent(nodes, title));
-    else if (action === "moveUp") placeCard(title, computeMoveUp(nodes, title));
-    else if (action === "moveDown") placeCard(title, computeMoveDown(nodes, title));
+    else if (action === "moveUp") moveCard(title, computeMoveUp(nodes, title));
+    else if (action === "moveDown") moveCard(title, computeMoveDown(nodes, title));
     else void deleteCard(title);
   };
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
-    if (editingTitle) return;
+    // Keys on a link, a checkbox or a nested board in a card are theirs, not the board's.
+    if (editingTitle || inside(event.currentTarget, event.target as Element, "[data-card-view]")) return;
     switch (event.key) {
       // Tab indents here, so the toolbar needs a key of its own.
       case "F10": {
@@ -450,25 +584,30 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
 
+  // The card being edited stays until its edit ends, so the typed text is saved.
+  if (!isTree && !nodes[editingTitle ?? ""]) {
+    return (
+      <div className="flex h-full items-center justify-center px-5 text-center text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
+        No tree named "{rootTitle}"
+      </div>
+    );
+  }
+
+  // The arrow keys move the selection, not the focus, so a screen reader hears the selected card from a live region.
+  let announcement = "";
+  // A card in a `tree-parent` cycle, made by a change from outside, is in no column.
+  const column = cardColumns[path.length - 1];
+  // Not while editing: each save would read the card again, over the typing.
+  if (!editingTitle && column?.includes(selected)) {
+    const count = childrenOf(nodes, selected).length;
+    const text = boardText(selected) || "Empty card";
+    announcement = `${text}, card ${column.indexOf(selected) + 1} of ${column.length}, ${count} child card${count === 1 ? "" : "s"}`;
+  }
+
   return (
-    // A note gives the board its height. The Trees page does not.
-    <div
-      ref={rootRef}
-      style={{ height: onBack && height }}
-      className="@container/tree flex h-full flex-col overflow-hidden"
-    >
+    <div ref={rootRef} className="@container/tree flex h-full flex-col overflow-hidden">
       <div className="@container shrink-0">
-        <div
-          className={`flex items-center gap-3 border-b border-border px-5 py-2.5 ${onBack ? "" : "@max-[560px]:hidden"}`}
-        >
-          {onBack && (
-            <>
-              <Button type="button" variant="ghost" className="h-7 px-2 text-[12.5px]" onClick={onBack}>
-                ← Trees
-              </Button>
-              <span className="truncate text-[13.5px] font-semibold text-foreground">{rootTitle}</span>
-            </>
-          )}
+        <div className="flex items-center gap-3 border-b border-border px-5 py-2.5 @max-[560px]:hidden">
           <span className="ml-auto text-[11px] text-muted-foreground @max-[560px]:hidden">
             ↑↓←→ move · Enter edit · Esc save · ⌘Enter new card · Tab indent · ⇧Tab outdent · ⌥F10 actions
             <span className="@max-[760px]:hidden"> · Esc, then Tab leaves the board</span>
@@ -478,18 +617,22 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
       <div
         ref={setContainer}
         tabIndex={0}
+        role="group"
+        aria-label={`Cards of ${rootTitle}`}
+        data-board
         aria-description="Press Escape, then Tab to leave the board."
         onKeyDown={handleKeyDown}
-        onMouseDownCapture={({ detail, target }) => {
+        onMouseDownCapture={({ detail, target, currentTarget }) => {
           if (detail !== 1) return;
           const element = target as Element;
-          const card = element.closest("button, textarea") ? null : element.closest<HTMLElement>("[data-card]");
+          const card = takesClick(currentTarget, element) ? null : element.closest<HTMLElement>("[data-card]");
           pressedCardRef.current = card?.dataset.card ?? null;
         }}
         onClickCapture={(event) => {
-          // A button worked from the keyboard has no press of its own, so the last pressed card does not count.
-          const fromKeys = event.detail === 0 && (event.target as Element).closest("button");
-          if (fromKeys || pressedCardRef.current === null) return;
+          // A click from the keyboard or a screen reader has no press, so the last pressed card is not its target.
+          if (event.detail === 0 || pressedCardRef.current === null) return;
+          // A press on a card leaves its title behind.
+          if (event.detail < 2 && takesClick(event.currentTarget, event.target as Element)) return;
           event.stopPropagation();
           if (event.detail === 2) beginEdit(pressedCardRef.current);
           else select(pressedCardRef.current);
@@ -498,7 +641,16 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
       >
         {columns.length === 0 ? (
           <div className="flex w-full items-center justify-center">
-            <Button type="button" onClick={addFirstCard}>
+            {/* The press leaves the cursor in the title box: saving the name there would draw the board again. */}
+            <Button
+              type="button"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={(event) => {
+                // In a note's embed, the editor takes this click as one on the block, and opens its form.
+                event.stopPropagation();
+                clickFirstCard();
+              }}
+            >
               + Add first card
             </Button>
           </div>
@@ -512,10 +664,14 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
               selectedTitle={selected}
               editingTitle={editingTitle}
               branch={branch}
+              canAdd={isTree}
               handlersRef={handlersRef}
             />
           ))
         )}
+      </div>
+      <div aria-live="polite" className="sr-only">
+        {announcement}
       </div>
       {toolbarTitle && (
         <CardToolbar
@@ -528,6 +684,8 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
           board={container}
           editing={toolbarTitle === editingTitle}
           disabled={{
+            addChild: !isTree,
+            addAfter: !isTree,
             edit: toolbarTitle === editingTitle,
             outdent: !computeOutdent(nodes, toolbarTitle),
             indent: !computeIndent(nodes, toolbarTitle),
@@ -566,11 +724,16 @@ interface ColumnProps {
   selectedTitle: string;
   editingTitle: string | null;
   branch: ReadonlySet<string>;
+  canAdd: boolean;
   handlersRef: RefObject<CardHandlers>;
 }
 
 /** The first line with text, to name a card by. */
-const firstLine = (text: string): string => text.trim().split("\n")[0] || "Empty card";
+const firstLine = (title: string): string => boardText(title).trim().split("\n")[0] || "Empty card";
+
+/** A card's text as the board shows it, without the marks of a line break. */
+const boardText = (title: string): string =>
+  toBoard($tw.wiki.getTiddlerText(title, ""), $tw.wiki.getTiddler(title)?.fields.type);
 
 function Column({
   groups,
@@ -579,11 +742,15 @@ function Column({
   selectedTitle,
   editingTitle,
   branch,
+  canAdd,
   handlersRef,
 }: ColumnProps): ReactElement {
   // The spacers let any card, first or last, line up with the selected one.
   return (
-    <div data-column className="relative w-[clamp(160px,calc(100cqw-34px),260px)] shrink-0 overflow-y-auto">
+    <div
+      data-column
+      className="relative w-[clamp(160px,calc(100cqw-34px),260px)] shrink-0 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
       <div data-spacer aria-hidden className="h-[60%]" />
       <div className="flex flex-col gap-7">
         {groups.map(({ parent, cards }) => (
@@ -594,19 +761,19 @@ function Column({
                 type="button"
                 variant="ghost"
                 data-parent-line
-                aria-label={`Parent card: ${firstLine($tw.wiki.getTiddlerText(parent, ""))}`}
+                aria-label={`Parent card: ${firstLine(parent)}`}
                 className="hidden h-6 justify-start px-1 text-[12px] font-normal text-muted-foreground @max-[560px]/tree:flex"
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => handlersRef.current?.showParent(parent)}
               >
-                <span className="truncate">‹ {firstLine($tw.wiki.getTiddlerText(parent, ""))}</span>
+                <span className="truncate">‹ {firstLine(parent)}</span>
               </Button>
             )}
             {cards.map((title) => (
               <Card
                 key={title}
                 title={title}
-                text={$tw.wiki.getTiddlerText(title, "")}
+                empty={!$tw.wiki.getTiddlerText(title, "")}
                 childCount={childCounts.get(title) ?? 0}
                 selected={title === selectedTitle}
                 editing={title === editingTitle}
@@ -614,20 +781,22 @@ function Column({
                 handlersRef={handlersRef}
               />
             ))}
-            <button
-              type="button"
-              className="flex justify-between rounded-md border border-dashed border-border px-3 py-2 text-left text-[12px] text-muted-foreground hover:border-foreground/30 hover:text-foreground"
-              // Keeps the editor open until the click. Closing it on the press would move the button away.
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => handlersRef.current?.addChild(parent)}
-            >
-              {cards.length > 0 ? "+ Add card" : "+ Add child card"}
-              {cards.includes(selectedTitle) && (
-                <kbd aria-hidden className="font-sans">
-                  ⌘Enter
-                </kbd>
-              )}
-            </button>
+            {canAdd && (
+              <button
+                type="button"
+                className="flex justify-between rounded-md border border-dashed border-border px-3 py-2 text-left text-[12px] text-muted-foreground hover:border-foreground/30 hover:text-foreground"
+                // Keeps the editor open until the click. Closing it on the press would move the button away.
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => handlersRef.current?.addChild(parent)}
+              >
+                {cards.length > 0 ? "+ Add card" : "+ Add child card"}
+                {cards.includes(selectedTitle) && (
+                  <kbd aria-hidden className="font-sans">
+                    ⌘Enter
+                  </kbd>
+                )}
+              </button>
+            )}
           </div>
         ))}
       </div>
@@ -638,7 +807,7 @@ function Column({
 
 interface CardProps {
   title: string;
-  text: string;
+  empty: boolean;
   childCount: number;
   selected: boolean;
   editing: boolean;
@@ -648,7 +817,7 @@ interface CardProps {
 
 /** Drawn again only when its own props change. `handlersRef` keeps the handlers current without a new prop. */
 const Card = memo(function Card(props: CardProps): ReactElement {
-  const { title, text, childCount, selected, editing, dimmed, handlersRef } = props;
+  const { title, empty, childCount, selected, editing, dimmed, handlersRef } = props;
   const board = () => handlersRef.current as CardHandlers;
 
   // Browsers focus a new textarea with the cursor at the start. Runs only when editing starts, so a later click
@@ -656,11 +825,16 @@ const Card = memo(function Card(props: CardProps): ReactElement {
   useLayoutEffect(() => {
     const editor = handlersRef.current?.editorRef.current;
     if (!editing || !editor) return;
+    fitHeight(editor);
     const cursor = handlersRef.current?.cursorRef.current;
     // An action from the keyboard moved the card: the focus stays on its toolbar button.
     if (!cursor || !document.activeElement?.closest('[role="toolbar"]')) editor.focus();
     editor.setSelectionRange(cursor?.start ?? editor.value.length, cursor?.end ?? editor.value.length);
-    if (!cursor) editor.scrollTop = editor.scrollHeight;
+    // The column scrolls, not the editor: show the end of a long text, where the cursor is.
+    const column = editor.closest<HTMLElement>("[data-column]");
+    if (!cursor && column) {
+      column.scrollTop += Math.max(0, editor.getBoundingClientRect().bottom - column.getBoundingClientRect().bottom);
+    }
   }, [editing, handlersRef]);
 
   return (
@@ -688,6 +862,7 @@ const Card = memo(function Card(props: CardProps): ReactElement {
           defaultValue={board().draftRef.current}
           onChange={(event) => {
             board().draftRef.current = event.target.value;
+            fitHeight(event.target);
             board().saveLater();
           }}
           onClick={(event) => event.stopPropagation()}
@@ -709,11 +884,11 @@ const Card = memo(function Card(props: CardProps): ReactElement {
             }
           }}
           onBlur={(event) => board().editBlur(event)}
-          rows={4}
-          className="w-full resize-none border-0 bg-transparent p-0 text-[13px] leading-[1.45] text-foreground outline-none"
+          rows={1}
+          className="block w-full resize-none overflow-hidden border-0 bg-transparent p-0 text-[13px] leading-[1.45] text-foreground outline-none"
         />
-      ) : text ? (
-        <div className="whitespace-pre-wrap break-words">{text}</div>
+      ) : !empty ? (
+        <CardView title={title} />
       ) : (
         <div className="italic text-muted-foreground">Empty card</div>
       )}
