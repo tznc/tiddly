@@ -9,7 +9,7 @@ vi.mock("../tiddly-editor/wikitext/WikitextPreview", () => ({
   WikitextPreview: ({ text }: { text: string }) => <div>{text}</div>,
 }));
 
-let notes: Record<string, Record<string, unknown>>;
+let notes: Record<string, { fields: Record<string, unknown> }>;
 let main: HTMLElement;
 let story: string[];
 
@@ -24,13 +24,13 @@ const scrollTo = (top: number) => {
 
 describe("All page place", () => {
   beforeEach(() => {
-    notes = { apple: {}, leek: {} };
+    notes = { apple: { fields: {} }, leek: { fields: {} } };
     story = [ALL_VIEW_TITLE];
     main = document.body.appendChild(document.createElement("main"));
     Object.defineProperty(main, "scrollTop", { value: 0, writable: true });
     vi.stubGlobal("$tw", {
       wiki: {
-        getTiddler: (title: string) => (notes[title] ? { fields: notes[title] } : undefined),
+        getTiddler: (title: string) => notes[title],
         getTiddlerList: () => story,
         filterTiddlers: (filter: string) => (filter.startsWith("[all[tiddlers]!is") ? Object.keys(notes) : []),
       },
@@ -58,7 +58,7 @@ describe("All page place", () => {
     scrollTo(0);
     first.unmount();
     story = [ALL_VIEW_TITLE];
-    notes.apple = { ...notes.apple, text: "edited apple" };
+    notes.apple = { fields: { text: "edited apple" } };
 
     openAll();
     expect(isOpen("apple")).toBe(true);
