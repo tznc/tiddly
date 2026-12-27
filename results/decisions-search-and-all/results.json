@@ -221,5 +221,16 @@
    "a single note that fails after its dialog is closed still says nothing"
   ],
   "base": "claude/fix-export-focus"
+ },
+ "export-pictures": {
+  "pr": 1241,
+  "html": "results/decisions-search-and-all/html/1241-export-pictures.html",
+  "verdict": "pass",
+  "open": [
+   "a picture written in Markdown is not fitted or turned",
+   "a picture in a PDF table is tiny, as before",
+   "checked in LibreOffice, not Microsoft Word"
+  ],
+  "base": "claude/fix-export-binary-notes"
  }
 }
