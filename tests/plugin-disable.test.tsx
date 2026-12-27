@@ -1,7 +1,7 @@
 import { render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
-import { TestWiki } from "./test-utils";
+import { openNote, TestWiki } from "./test-utils";
 
 type BootedTw = {
   wiki: {
@@ -35,7 +35,7 @@ describe("disabled first-party plugins", () => {
     const tw = twOf(iframeWin);
     expect(tw.wiki.isShadowTiddler("$:/plugins/tiddly-graph/ui/GraphView")).toBe(false);
     expect(tw.modules.titles["$:/plugins/tiddly-graph/graph.js"]).toBeUndefined();
-    expect(tw.wiki.isShadowTiddler("$:/plugins/tiddly-tree/ui/TreeView")).toBe(true);
+    expect(tw.wiki.isShadowTiddler("$:/plugins/tiddly-tree/tree.js")).toBe(true);
     expect(iframeQueries.queryByLabelText("Calendar view")).toBeNull();
   });
 
@@ -59,9 +59,32 @@ describe("disabled first-party plugins", () => {
     const { iframeWin, iframeQueries } = await wiki.open();
 
     await waitFor(() => expect(iframeQueries.getByLabelText("Calendar view")).toBeTruthy());
+    expect(iframeQueries.getByRole("button", { name: "Open command menu" })).toBeTruthy();
     const tw = twOf(iframeWin);
     expect(tw.wiki.isShadowTiddler("$:/plugins/tiddly-graph/ui/GraphView")).toBe(true);
     expect(tw.modules.titles["$:/plugins/tiddly-graph/graph.js"]).toBeDefined();
+  });
+
+  it("leaves no missing widget or dead search button while Command palette and Tag editor are off", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const disabled = ["$:/plugins/tiddly-cmdk", "$:/plugins/tiddly-tag-editor"];
+    const search = `?disabledPlugins=${encodeURIComponent(JSON.stringify(disabled))}`;
+    const { iframeWin, iframeBody, iframeQueries, user } = await wiki.open({ search });
+    await iframeQueries.findByText("Settings", { selector: "button *" });
+    const tw = twOf(iframeWin);
+    tw.wiki.addTiddler({ title: "Draft of 'Shelf'", "draft.of": "Shelf", tags: "old [[two words]]" });
+    openNote(iframeWin, "Draft of 'Shelf'");
+
+    const tags = await iframeQueries.findByRole("textbox", { name: "Tags" });
+    expect((tags as HTMLInputElement).value).toBe("old [[two words]]");
+    await user.type(tags, " new [[[[one more]]");
+    expect((tags as HTMLInputElement).value).toBe("old [[two words]] new [[one more]]");
+    await waitFor(() =>
+      expect(tw.wiki.getTiddler("Draft of 'Shelf'")?.fields.tags).toEqual(["old", "two words", "new", "one more"]),
+    );
+    expect(iframeBody.textContent).not.toContain("Undefined widget");
+    expect(iframeQueries.queryByRole("button", { name: "Open command menu" })).toBeNull();
   });
 
   const AGENT_BOARD = "$:/plugins/tiddly-ai/ui/BoardView";
