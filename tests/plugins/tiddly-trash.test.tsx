@@ -40,7 +40,6 @@ describe("trash integration", () => {
     twPutTiddler("ToTrash", { text: body });
     await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
     await user.click(await iframeQueries.findByText("ToTrash"));
-    await user.click(await iframeQueries.findByRole("button", { name: "Open" }));
     const note = await waitFor(() => within(iframeBody.querySelector<HTMLElement>('[data-tiddler-title="ToTrash"]')!));
     await user.click(await note.findByTitle("More actions"));
     await user.click(await note.findByTitle("Move to trash"));
