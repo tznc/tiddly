@@ -7,7 +7,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{org, tw_timestamp_now, AppCore, AppResult, StoredTiddler, WikiFormat, WikiStore};
+use super::{
+    org, outside_copies, tw_timestamp_now, AppCore, AppResult, StoredTiddler, WikiFormat, WikiStore,
+};
 use crate::sync::change::Change;
 use crate::sync::engine::{encrypt_outbox, LocalSide, PushBatch, SyncError, WikiCrypto};
 #[cfg(test)]
@@ -70,8 +72,13 @@ impl AppCore {
         wiki_id: &str,
     ) -> AppResult<usize> {
         let store = self.wiki_store_by_id_mut(wiki_id)?;
-        let edits = store.reload_with_external_edits()?;
+        let mut edits = store.reload_with_external_edits()?;
         let wiki_root = store.wiki_root().display().to_string();
+        // A held delete needs a rescan with no edits too.
+        if !edits.is_empty() || !store.held.is_empty() {
+            let conn = self.connection()?;
+            outside_copies::keep(&conn, self.wiki_store_by_id_mut(wiki_id)?, &mut edits);
+        }
         self.record_edits(&wiki_root, edits)
     }
 
@@ -103,7 +110,11 @@ impl AppCore {
         Ok(outcome)
     }
 
-    fn record_edits(&self, wiki_root: &str, edits: Vec<ExternalEdit>) -> AppResult<usize> {
+    pub(super) fn record_edits(
+        &self,
+        wiki_root: &str,
+        edits: Vec<ExternalEdit>,
+    ) -> AppResult<usize> {
         let conn = self.connection()?;
         let wall_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
         let mut queued = 0;
@@ -481,6 +492,8 @@ impl WikiStore {
         conn: &Connection,
         change: &Change,
     ) -> AppResult<Merge> {
+        // Before the merge, which records the change as applied.
+        self.check_folder()?;
         let wiki_root = self.wiki_root().display().to_string();
         let current = self.tiddlers.get(&change.title).map(|t| t.fields.clone());
         let merge = local::merge_remote(conn, &wiki_root, change, current.as_ref())?;
@@ -507,7 +520,7 @@ impl WikiStore {
                 .get(title)
                 .filter(|stored| stored.path == path)
                 .map(|stored| stored.fields.clone());
-            fields = self.write_org_tiddler(&path, &fields, previous.as_ref())?;
+            (fields, _) = self.write_org_tiddler(&path, &fields, previous.as_ref(), false)?;
         } else {
             self.write_tiddler_file(title, &path, &fields)?;
         }
@@ -871,6 +884,84 @@ mod round_tests {
         .unwrap();
         assert!(matches!(&texts[..], [Merge::Write(f)] if f["text"] == "written by vim"));
     }
+    #[test]
+    fn a_missing_folder_is_not_a_delete_of_every_note() {
+        for gone in ["", "tiddlers"] {
+            let (temp, mut core, root, crypto) = setup();
+            core.link_wiki_for_window(LABEL, crypto.wiki_id).unwrap();
+            let conn = core.connection().unwrap();
+            store::ack(&conn, &root, i64::MAX).unwrap();
+            let folder = std::path::Path::new(&root).join(gone);
+            let away = temp.path().join("away");
+            std::fs::rename(&folder, &away).unwrap();
+
+            let error = core.reload_and_record_external_edits(LABEL);
+            assert!(error.is_err(), "{gone:?}: reload of a missing folder");
+            assert_eq!(store::outbox(&conn, &root, 10).unwrap().len(), 0);
+            let store = core.wiki_store_for_invocation_mut(LABEL).unwrap();
+            let mut fields = store.get_tiddler("GettingStarted").unwrap();
+            fields.insert("text".into(), "typed while away".into());
+            assert!(store.save_tiddler("GettingStarted", fields).is_err());
+            assert!(store.save_tiddler("New", TwFields::new()).is_err());
+            assert!(store.delete_tiddler("GettingStarted").is_err());
+            assert!(store.get_tiddler("GettingStarted").is_ok());
+            let remote = MemoryRemote::default();
+            let phone = other_device(crypto.wiki_id);
+            other_device_saves(&phone, &remote, &crypto, "From Phone", "hello");
+            assert!(core.sync_wiki_for_window(LABEL, &remote, &crypto).is_err());
+            assert!(!folder.exists(), "{gone:?}: the folder was recreated");
+
+            std::fs::rename(&away, &folder).unwrap();
+            assert_eq!(core.reload_and_record_external_edits(LABEL).unwrap(), 0);
+            core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+            let store = core.wiki_store_for_invocation(LABEL).unwrap();
+            assert_eq!(store.get_tiddler("From Phone").unwrap()["text"], "hello");
+        }
+    }
+
+    /// Runs as a user that permissions bind: root reads the folder all the same.
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_subfolder_neither_stops_the_launch_nor_deletes() {
+        use std::{fs, os::unix::fs::PermissionsExt};
+        let (temp, mut core, root, crypto) = setup();
+        core.link_wiki_for_window(LABEL, crypto.wiki_id).unwrap();
+        let conn = core.connection().unwrap();
+        store::ack(&conn, &root, i64::MAX).unwrap();
+        drop(core);
+        let private = std::path::Path::new(&root).join("tiddlers/private");
+        fs::create_dir(&private).unwrap();
+        let mode = |bits| fs::set_permissions(&private, fs::Permissions::from_mode(bits)).unwrap();
+        mode(0o000);
+        let locked = fs::read_dir(&private).is_err();
+
+        let launched = AppCore::new(temp.path().join("data"), PlatformMode::Desktop);
+        mode(0o755);
+        let core = launched.expect("the app starts");
+        if locked {
+            assert!(
+                core.wiki_store_for_invocation(LABEL).is_err(),
+                "no wiki open"
+            );
+            assert_eq!(store::outbox(&conn, &root, 10).unwrap().len(), 0);
+        }
+    }
+
+    #[test]
+    fn a_byte_order_mark_does_not_delete_a_note() {
+        let (_temp, mut core, root, crypto) = setup();
+        core.link_wiki_for_window(LABEL, crypto.wiki_id).unwrap();
+        let conn = core.connection().unwrap();
+        store::ack(&conn, &root, i64::MAX).unwrap();
+        let path = std::path::Path::new(&root).join("tiddlers/GettingStarted.tid");
+        let written = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, format!("\u{feff}{written}")).unwrap();
+
+        assert_eq!(core.reload_and_record_external_edits(LABEL).unwrap(), 0);
+        let store = core.wiki_store_for_invocation(LABEL).unwrap();
+        assert!(store.get_tiddler("GettingStarted").is_ok());
+    }
+
     #[test]
     fn whatever_rescans_the_folder_first_queues_outside_edits() {
         type Rescan = fn(&mut AppCore, &str);
