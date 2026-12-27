@@ -94,9 +94,25 @@ describe("importing an Anki deck", () => {
 const stubWiki = () => {
   const notes = new Map<string, Record<string, unknown>>();
   const listeners = new Set<() => void>();
+  const change = () => {
+    for (const listener of listeners) listener();
+  };
   vi.stubGlobal("$tw", {
+    Tiddler: class {
+      fields: Record<string, unknown>;
+      constructor(...parts: { fields?: Record<string, unknown> }[]) {
+        this.fields = Object.assign({}, ...parts.map((part) => part?.fields ?? part));
+      }
+    },
+    rootWidget: { dispatchEvent: () => {} },
     wiki: {
+      addTiddler: ({ fields }: { fields: Record<string, unknown> }) => {
+        if (notes.has(String(fields.title))) notes.set(String(fields.title), fields);
+        change();
+      },
       filterTiddlers: (filter: string) => {
+        if (filter.includes("get[anki-text-hash]"))
+          return [...notes.values()].flatMap((fields) => (fields["anki-text-hash"] as string | undefined) ?? []);
         if (filter === "[has[anki-note-id]count[]]") return [String(notes.size)];
         return /^\[(all\[tiddlers\]|has\[anki-note-id\]\])/.test(filter) ? [...notes.keys()] : [];
       },
@@ -110,7 +126,7 @@ const stubWiki = () => {
   return (title: string, fields: Record<string, unknown>) =>
     act(() => {
       notes.set(title, fields);
-      for (const listener of listeners) listener();
+      change();
     });
 };
 
@@ -134,6 +150,35 @@ describe("the review view", () => {
     stubWiki();
     render(<ReviewPage navigate={() => {}} />);
     expect(screen.queryByRole("button", { name: "Import Anki deck" })).toBeNull();
+  });
+
+  it("has no such button on Android, where the picked deck cannot be read", async () => {
+    stubWiki();
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Linux; Android 14; Pixel 8)");
+    vi.resetModules();
+    const { installTauriBridge } = await import("../src/wiki/bridge");
+    installTauriBridge();
+    render(<ReviewPage navigate={() => {}} />);
+    expect(screen.queryByRole("button", { name: "Import Anki deck" })).toBeNull();
+  });
+
+  it("shows a corrected answer after an import, and keeps the session through other changes", async () => {
+    const add = stubWiki();
+    const perro = (answer: string, hash: string) =>
+      add("perro", { title: "perro", text: `perro :: ${answer}`, "anki-note-id": "1", "anki-text-hash": hash });
+    await perro("dgo", "old");
+    render(<ReviewPage navigate={() => {}} />);
+    await userEvent.click(screen.getByRole("button", { name: /Show answer/ }));
+    expect(screen.getByText("dgo")).toBeTruthy();
+
+    await perro("dog", "new");
+    expect(screen.queryByText("dgo")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /Show answer/ }));
+
+    await add("idea", { title: "idea", text: "an ordinary note" });
+    expect(screen.getByText("dog")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: /Good/ }));
+    expect(screen.getByText("1 reviewed")).toBeTruthy();
   });
 
   it("shows the cards of a deck that was imported while it was open", async () => {

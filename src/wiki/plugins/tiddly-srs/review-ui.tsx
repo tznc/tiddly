@@ -48,8 +48,12 @@ function renderCardText(source: string, text: string): string {
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
 
-// Cards, not notes: a second import can add a reverse card to a note that is there.
-const countAnkiCards = () => countDeckCards("[has[anki-note-id]]").cards;
+// What an Anki import changes: the cards, and the hash of a note's imported text. A grade or an
+// ordinary edit changes neither.
+const ankiVersion = () => {
+  const hashes = $tw.wiki.filterTiddlers("[has[anki-note-id]!has[draft.of]get[anki-text-hash]sort[]]");
+  return `${countDeckCards("[has[anki-note-id]]").cards} ${hashes.join()}`;
+};
 
 export function ReviewPage({ navigate }: { navigate: (title: string) => void }): ReactElement {
   const [decks, setDecks] = useState(() => listDecks());
@@ -58,9 +62,9 @@ export function ReviewPage({ navigate }: { navigate: (title: string) => void }):
   const ankiDeck = deckTitle.startsWith(ANKI_DECK_PREFIX) ? deckTitle.slice(ANKI_DECK_PREFIX.length) : null;
   const deck = decks.find((d) => d.title === deckTitle);
   // An Anki import can finish while this view is open: load its cards.
-  const [ankiCards, setAnkiCards] = useState(countAnkiCards);
+  const [anki, setAnki] = useState(ankiVersion);
   useEffect(() => {
-    const onChange = () => setAnkiCards(countAnkiCards());
+    const onChange = () => setAnki(ankiVersion());
     $tw.wiki.addEventListener("change", onChange);
     return () => $tw.wiki.removeEventListener("change", onChange);
   }, []);
@@ -83,7 +87,7 @@ export function ReviewPage({ navigate }: { navigate: (title: string) => void }):
       {ankiDeck ? (
         <AnkiReviewSession key={deckTitle} deck={ankiDeck} onAnswered={reloadAnkiDecks} />
       ) : (
-        <ReviewSession key={`${deck?.title ?? ""} ${ankiCards}`} filter={deck?.filter} navigate={navigate} />
+        <ReviewSession key={`${deck?.title ?? ""} ${anki}`} filter={deck?.filter} navigate={navigate} />
       )}
     </div>
   );
