@@ -194,3 +194,22 @@ fn a_list_property_survives_tiddlywiki_reading_it_as_titles() {
     let page = "list:: [[A]] [[B]]\n\n- Body.";
     assert_eq!(graph(page, set("list", "A B")), page);
 }
+
+#[test]
+fn a_page_property_leaves_no_old_line_behind() {
+    // A value with a line break goes to its own line, not beside the empty one.
+    let (_dir, mut store, path) = open("logseq", "pages/Note.md", "status:: \n- Body.");
+    let mut fields = store.get_tiddler("Note").unwrap();
+    fields.insert("status".to_string(), "one\ntwo".to_string());
+    store.save_tiddler("Note", fields).unwrap();
+    let read = super::logseq::read_page_file(&path, &mut Default::default()).unwrap();
+    assert_eq!(read["status"], "one\ntwo");
+    assert!(!read.contains_key("status-kept"));
+
+    // Emptied tags take every `tags::` line with them, and an empty one is no change.
+    let twice = "tags:: a\ntags:: b\n- Body.";
+    assert_eq!(graph(twice, set("tags", "")), "- Body.");
+    assert_eq!(graph(twice, remove("tags")), "- Body.");
+    let empty = "tags:: p\ntags::\n- x";
+    assert_eq!(graph(empty, |_| {}), empty);
+}

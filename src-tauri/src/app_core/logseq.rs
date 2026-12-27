@@ -418,28 +418,35 @@ pub(crate) fn write_page_file(path: &Path, fields: &TwFields, head: &mut String)
     }
     // `tags` become a list, and the bookkeeping fields are not written.
     let skip = [&BOOKKEEPING_FIELDS[..], &["tags"]].concat();
-    let fields = &*line_breaks::fold(fields, &skip);
+    let sent = fields;
+    let fields = &*line_breaks::fold(sent, &skip);
     let (properties, _) = split_properties(head);
     let old: Vec<_> = head.split_inclusive('\n').zip(properties).collect();
 
     // The last line of a repeated key is the one the app shows.
     let shown: TwFields = old.iter().map(|(_, property)| property.clone()).collect();
+    // The last `tags` line that names any gives the tags, and no tags means no line.
+    let named = |tags: &String| Some(parse_tw_tags_field(tags)).filter(|tags| !tags.is_empty());
+    let shown_tags = old.iter().rev().filter(|(_, (key, _))| key == "tags");
+    let shown_tags = shown_tags
+        .filter_map(|(_, (_, value))| properties_tags_to_tw_tags(value))
+        .find_map(|tags| named(&tags));
+    let tags = fields.get("tags").and_then(named);
     let mut block = String::new();
-    for (index, (line, (key, value))) in old.iter().enumerate() {
+    for (index, (line, (key, _))) in old.iter().enumerate() {
         let repeated = old[index + 1..].iter().any(|(_, (later, _))| later == key);
-        let incoming = fields.get(key).filter(|_| key != "title");
+        let incoming = fields
+            .get(key)
+            .filter(|_| key != "title" && (key != "tags" || tags.is_some()));
         let unchanged = if key == "title" || BOOKKEEPING_FIELDS.contains(&key.as_str()) {
             true
         } else if key == "tags" {
-            let was = properties_tags_to_tw_tags(value).map(|tags| parse_tw_tags_field(&tags));
-            was == incoming
-                .map(|tags| parse_tw_tags_field(tags))
-                .filter(|tags| !tags.is_empty())
+            shown_tags == tags
         } else {
             let same = |new: &String| {
                 *new == shown[key] || key == "list" && titles(new) == titles(&shown[key])
             };
-            incoming.map_or(shown[key].is_empty(), same)
+            incoming.map_or(shown[key].is_empty() && !sent.contains_key(key), same)
         };
         if unchanged || (repeated && incoming.is_some()) {
             block += line;
