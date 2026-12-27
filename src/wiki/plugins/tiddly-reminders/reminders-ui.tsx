@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type KeyboardEvent, type ReactElement } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -20,6 +20,7 @@ import {
 import { Input } from "../components/ui/input";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { confirmInWiki } from "../lib/confirm";
+import { showNotice } from "../lib/notice";
 import { cn } from "../lib/utils";
 import {
   activeSnooze,
@@ -92,6 +93,19 @@ function splitLines(value: string): string[] {
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
+}
+
+/** `tomorrow, 9:00 AM`, for the notice after a tick. */
+function formatNextDue(due: Date, now: Date): string {
+  const tomorrow = new Date(now);
+  tomorrow.setDate(now.getDate() + 1);
+  const day =
+    due.toDateString() === now.toDateString()
+      ? "today"
+      : due.toDateString() === tomorrow.toDateString()
+        ? "tomorrow"
+        : due.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  return `${day}, ${due.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
 }
 
 const BUCKET_LABELS: Record<ReminderBucket, string> = {
@@ -451,6 +465,7 @@ function ReminderRow({
     <div className="flex items-start gap-2.5 border-b border-border/70 px-3 py-2.5 last:border-b-0">
       <input
         type="checkbox"
+        data-reminder-id={reminder.id}
         className="mt-0.5 size-4 shrink-0 cursor-pointer accent-primary"
         checked={isCompleted}
         aria-label={isCompleted ? "Restore reminder" : "Mark reminder done"}
@@ -530,6 +545,9 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
   const [pendingMulti, setPendingMulti] = useState<PendingMulti | null>(null);
   const [showCompleted, setShowCompleted] = useState(false);
 
+  const pageRef = useRef<HTMLDivElement>(null);
+  // The row whose checkbox takes the focus after the next render.
+  const focusId = useRef<string | null>(null);
   const store = useMemo(() => readStore(), [version]);
   const now = useMemo(() => new Date(), [version]);
   const groups = useMemo(() => groupReminders(Object.values(store.items), now), [store, now]);
@@ -552,6 +570,12 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
       clearInterval(clock);
     };
   }, []);
+
+  useEffect(() => {
+    if (!focusId.current) return;
+    pageRef.current?.querySelector<HTMLElement>(`[data-reminder-id="${CSS.escape(focusId.current)}"]`)?.focus();
+    focusId.current = null;
+  }, [version]);
 
   /** Enter, or the Save button, or a preset chip: creates immediately for a single line, else confirms a bulk create. */
   const trySubmit = (scheduleBuilder: (now: Date) => ReminderSchedule) => {
@@ -577,11 +601,27 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
   };
 
   const handleToggleDone = (reminder: ReminderV1) => {
-    const store = readStore();
-    const isDoneAlready = reminder.done;
-    const next = isDoneAlready ? restoreReminder(reminder) : markReminderDone(reminder, new Date());
-    writeStore(upsertReminder(store, next));
+    if (reminder.done) {
+      writeStore(upsertReminder(readStore(), restoreReminder(reminder)));
+      refresh();
+      return;
+    }
+    const now = new Date();
+    const open = [...groups.overdue, ...groups.today, ...groups.upcoming].map((r) => r.id);
+    const index = open.indexOf(reminder.id);
+    focusId.current = open[index + 1] ?? open[index - 1] ?? reminder.id;
+    const next = markReminderDone(reminder, now);
+    writeStore(upsertReminder(readStore(), next));
     refresh();
+    const undo = () => {
+      // An edit, a deletion or another tick since this one wins over Undo.
+      if (JSON.stringify(readStore().items[reminder.id]) !== JSON.stringify(next)) return;
+      focusId.current = reminder.id;
+      writeStore(upsertReminder(readStore(), reminder));
+      refresh();
+    };
+    const due = isRecurring(reminder.schedule) ? `. Next: ${formatNextDue(computeDueDate(next, now), now)}` : "";
+    showNotice({ text: `Done: ${reminder.text}${due}`, action: { label: "Undo", run: undo } });
   };
 
   const handleSnooze = (reminder: ReminderV1, until: string) => {
@@ -630,7 +670,7 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
   const orderedBuckets: ReminderBucket[] = ["overdue", "today", "upcoming"];
 
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-4">
+    <div ref={pageRef} className="mx-auto flex max-w-2xl flex-col gap-4">
       {activeCount > 0 && <div className="text-sm text-muted-foreground">{activeCount} due</div>}
 
       <div className="flex flex-col gap-1">

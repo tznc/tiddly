@@ -9,6 +9,8 @@ let text = "";
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 11, 26, 12, 0));
+  // jsdom has no CSS.escape.
+  vi.stubGlobal("CSS", { escape: (value: string) => value });
   vi.stubGlobal("$tw", {
     Tiddler: function (_prev: unknown, fields: { text: string }) {
       return fields;
