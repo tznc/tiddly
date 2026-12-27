@@ -50,3 +50,15 @@ export const freeStem = (taken: Set<string>, name: string): string => {
   taken.add(free.toLowerCase());
   return free;
 };
+
+/** It counts files, not errors: a note that failed as a whole has one error for all its files. */
+export const runSummary = (results: { error: string | null }[], files: number): string => {
+  const saved = results.filter((r) => !r.error).length;
+  const text = `${saved} ${saved === 1 ? "file" : "files"} saved`;
+  return saved < files ? `${text}, ${files - saved} not saved` : text;
+};
+
+export const failuresFirst = <T extends { error: string | null }>(results: T[]): T[] => [
+  ...results.filter((r) => r.error),
+  ...results.filter((r) => !r.error),
+];

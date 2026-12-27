@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -110,6 +110,47 @@ describe("All page export", () => {
     expect(await screen.findByText("/wiki/exports/Fine.pdf")).toBeTruthy();
   });
 
+  const listed = () =>
+    screen
+      .getAllByRole("listitem")
+      .filter((item) => within(item).queryByLabelText(/^(Saved|Failed)$/))
+      .map((item) => item.textContent);
+
+  it("says how many files were saved and lists the failures first", async () => {
+    const bridge = setup({ Alpha: { text: "1" }, Odd: { text: "2" }, Zulu: { text: "3" } });
+    bridge.docs_export.mockImplementation(async (_request, [target], folder, stem) => [
+      stem === "Odd"
+        ? { target, path: null as unknown as string, error: "pdf: bad font" }
+        : { target, path: `${folder}/${stem}.${target}`, error: null },
+    ]);
+    await openDialog();
+    const summary = screen.getByRole("status");
+    expect(summary.textContent).toBe("");
+    await userEvent.click(screen.getByRole("button", { name: "Export 3 files" }));
+    await waitFor(() => expect(summary.textContent).toBe("2 files saved, 1 not saved"));
+    expect(summary.isConnected).toBe(true);
+    expect(listed()).toEqual(["Odd: pdf: bad font", "/wiki/exports/Alpha.pdf", "/wiki/exports/Zulu.pdf"]);
+  });
+
+  it("counts every file of a note that failed as a whole", async () => {
+    setup({ Broken: { text: "{{Missing}}" }, Fine: { text: "ok" } });
+    await openDialog();
+    await userEvent.click(screen.getByRole("button", { name: "JSON" }));
+    await userEvent.click(screen.getByRole("button", { name: "CSV" }));
+    await userEvent.click(screen.getByRole("button", { name: "Export 6 files" }));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("3 files saved, 3 not saved"));
+    expect(listed()).toHaveLength(4);
+    expect(listed()[0]).toMatch(/^Broken: /);
+  });
+
+  it("says how many files were saved when none failed", async () => {
+    setup({ One: { text: "1" }, Two: { text: "2" } });
+    await openDialog();
+    await userEvent.click(screen.getByRole("button", { name: "Export 2 files" }));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("2 files saved"));
+    expect(screen.getByRole("status").className).not.toContain("sr-only");
+  });
+
   it("stops writing when the dialog is closed", async () => {
     const bridge = setup({ One: { text: "1" }, Two: { text: "2" } });
     let finish = () => {};
@@ -122,6 +163,8 @@ describe("All page export", () => {
     finish();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(bridge.docs_export).toHaveBeenCalledOnce();
+    await openDialog();
+    expect(screen.getByRole("status").textContent).toBe("");
   });
 
   it("offers no export when nothing is listed", async () => {

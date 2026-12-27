@@ -165,6 +165,26 @@ describe("ExportButton", () => {
     expect(bridge.docs_export).not.toHaveBeenCalled();
   });
 
+  it("announces the count of one or two files of one note without showing it", async () => {
+    setup();
+    await openDialog();
+    const summary = screen.getByRole("status");
+    await userEvent.click(await screen.findByRole("button", { name: "Export 1 file" }));
+    await waitFor(() => expect(summary.textContent).toBe("1 file saved"));
+    expect(summary.className).toContain("sr-only");
+  });
+
+  it("shows the count of three files of one note that failed as a whole", async () => {
+    setup({ docs_export: vi.fn(async () => Promise.reject("boom")) });
+    await openDialog();
+    await userEvent.click(await screen.findByRole("button", { name: "HTML" }));
+    await userEvent.click(screen.getByRole("button", { name: "Word (DOCX)" }));
+    await userEvent.click(screen.getByRole("button", { name: "Export 3 files" }));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("0 files saved, 3 not saved"));
+    expect(screen.getByRole("status").className).not.toContain("sr-only");
+    expect(screen.getByText("boom")).toBeTruthy();
+  });
+
   it("disables export when no format is selected", async () => {
     setup();
     await openDialog();
