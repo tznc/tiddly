@@ -320,9 +320,10 @@ fn render(line: &[Atom]) -> Option<String> {
 
 fn write(pieces: &[Piece]) -> String {
     let mut out = String::new();
-    // The field's characters so far, without tags and wrappers, which a card may drop.
+    // The field's characters so far, without tags, wrappers and hints, which a card may drop.
     let mut text = String::new();
-    // Whether only tags come before, and whether only tags and digits do.
+    let mut hint_text = String::new();
+    // Whether a card could start with the next character, or with digits and then it.
     let (mut first, mut digits) = (true, true);
     for (at, piece) in pieces.iter().enumerate() {
         let (ch, hint) = match piece {
@@ -333,7 +334,7 @@ fn write(pieces: &[Piece]) -> String {
             }
             Piece::Wrapper(raw) => {
                 out.push_str(raw);
-                (first, digits) = (false, false);
+                hint_text.clear();
                 continue;
             }
         };
@@ -346,7 +347,9 @@ fn write(pieces: &[Piece]) -> String {
         let numbered = matches!(ch, '.' | ')') && !first && digits;
         let linked = ch == ':'
             && matches!(pieces.get(at + 1), Some(Piece::Text(next, _)) if *next != ' ')
-            && SCHEMES.iter().any(|scheme| text.ends_with(scheme));
+            && SCHEMES
+                .iter()
+                .any(|scheme| if hint { &hint_text } else { &text }.ends_with(scheme));
         let encode = ch.is_ascii_punctuation()
             && (special(ch)
                 || (first && !matches!(ch, '(' | '"'))
@@ -356,8 +359,15 @@ fn write(pieces: &[Piece]) -> String {
                 || linked
                 // `[/]` or `[%]` on a card would be a progress cookie.
                 || (hint && matches!(ch, '/' | '%')));
-        text.push(ch.to_ascii_lowercase());
-        (first, digits) = (false, digits && ch.is_ascii_digit());
+        if hint {
+            hint_text.push(ch.to_ascii_lowercase());
+        } else {
+            text.push(ch.to_ascii_lowercase());
+            // Wikitext and Markdown both skip spaces before a block.
+            if ch != ' ' {
+                (first, digits) = (false, digits && ch.is_ascii_digit());
+            }
+        }
         match ch {
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
@@ -481,5 +491,18 @@ mod tests {
             line("a -- b // c '' d :: e"),
             "a &#45;&#45; b &#47;&#47; c &#39;&#39; d &#58;&#58; e"
         );
+    }
+
+    #[test]
+    fn what_a_card_leaves_at_the_start_is_encoded() {
+        for (field, written) in [
+            ("{{c1::3) a}}", "{{c1::3&#41; a}}"),
+            ("{{c1:: - a}}", "{{c1:: &#45; a}}"),
+            ("{{c1::::hint}}- a", "{{c1::::hint}}&#45; a"),
+            ("{{c1::::12}}3. a", "{{c1::::12}}3&#46; a"),
+            ("ht{{c1::::x}}tp:a", "ht{{c1::::x}}tp&#58;a"),
+        ] {
+            assert_eq!(cloze(field).unwrap().0, written);
+        }
     }
 }
