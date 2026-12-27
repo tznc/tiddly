@@ -138,6 +138,9 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
   );
 }
 
+let keptQuery = "";
+let keptTags: string[] = [];
+
 interface AllListPageProps {
   navigate: (title: string) => void;
   /** Bump to force a re-scan of the wiki store (e.g. from the widget's TW `refresh`). */
@@ -146,16 +149,24 @@ interface AllListPageProps {
 
 export function AllListPage({ navigate, version }: AllListPageProps): ReactElement {
   const [notes, setNotes] = useState<AllNoteSummary[]>([]);
-  const [query, setQuery] = useState("");
-  const [activeTags, setActiveTags] = useState<string[]>([]);
+  const [query, setQuery] = useState(keptQuery);
+  const [activeTags, setActiveTags] = useState(keptTags);
   const [sort, setSort] = useState<AllSort>("changed");
 
   useEffect(() => {
     const syncerTitles = Object.keys($tw.syncer?.tiddlerInfo ?? {});
-    setNotes(listAllNoteSummaries($tw.wiki, syncerTitles));
+    const next = listAllNoteSummaries($tw.wiki, syncerTitles);
+    const tags = collectAllTags(next);
+    setNotes(next);
+    setActiveTags((prev) => prev.filter((tag) => tags.includes(tag)));
     // `version` is a re-scan trigger only; the effect always reads the latest wiki state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version]);
+
+  useEffect(() => {
+    keptQuery = query;
+    keptTags = activeTags;
+  }, [query, activeTags]);
 
   const allTags = useMemo(() => collectAllTags(notes), [notes]);
   const types = listNoteTypes($tw.wiki);
