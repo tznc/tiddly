@@ -25,6 +25,8 @@ export type ReminderV1 = {
   doneAt?: string;
   /** When a recurring reminder was marked done, or its due time if marked early; advances the next occurrence. */
   lastCompletedAt?: string;
+  /** When the current occurrence of a recurring reminder is due instead, after a snooze. */
+  snoozedUntil?: string;
 };
 
 export type ReminderStoreV1 = {
@@ -89,10 +91,23 @@ export function markReminderDone(reminder: ReminderV1, now: Date): ReminderV1 {
   if (reminder.schedule.type === "once") {
     return { ...reminder, done: true, doneAt: now.toISOString() };
   }
+  const { snoozedUntil: _snoozedUntil, ...rest } = reminder;
   // A tick before the due time completes the occurrence shown, so the next date must be after it.
-  const due = computeDueDate(reminder, now);
+  // The scheduled time counts here: a snoozed time would skip every occurrence before it.
+  const due = computeDueDate(rest, now);
   const completed = due.getTime() > now.getTime() ? due : now;
-  return { ...reminder, lastCompletedAt: completed.toISOString() };
+  return { ...rest, lastCompletedAt: completed.toISOString() };
+}
+
+/** Delays a `once` reminder, or only the current occurrence of a recurring one. */
+export function snoozeReminder(reminder: ReminderV1, until: string): ReminderV1 {
+  if (reminder.schedule.type === "once") return { ...reminder, schedule: { type: "once", at: until } };
+  return { ...reminder, snoozedUntil: until };
+}
+
+/** The snooze, unless a later tick ended it: an older app version ticks without removing `snoozedUntil`. */
+export function activeSnooze({ snoozedUntil, lastCompletedAt }: ReminderV1): string | undefined {
+  return snoozedUntil && lastCompletedAt && snoozedUntil < lastCompletedAt ? undefined : snoozedUntil;
 }
 
 /** Undo `markReminderDone` — restores a completed `once` reminder, or resets a recurring reminder's cycle. */
@@ -114,8 +129,9 @@ function scheduleKey(schedule: ReminderSchedule): string {
 
 /** Applies an edit. A new schedule counts from now, and makes a completed reminder due again. */
 export function editReminder(reminder: ReminderV1, text: string, schedule: ReminderSchedule, now: Date): ReminderV1 {
-  const edited = { ...reminder, text, schedule };
-  if (scheduleKey(schedule) === scheduleKey(reminder.schedule)) return edited;
+  if (scheduleKey(schedule) === scheduleKey(reminder.schedule)) return { ...reminder, text, schedule };
+  const { snoozedUntil: _snoozedUntil, ...rest } = reminder;
+  const edited = { ...rest, text, schedule };
   if (!reminder.done) {
     // An early tick stored the due time of the old schedule.
     const early = Date.parse(edited.lastCompletedAt ?? "") > now.getTime();
@@ -172,6 +188,8 @@ function nextWeeklyOccurrence(daysOfWeek: number[], hours: number, minutes: numb
  * ahead to "the next one after today".
  */
 export function computeDueDate(reminder: ReminderV1, _now: Date): Date {
+  const snooze = activeSnooze(reminder);
+  if (snooze) return new Date(snooze);
   const schedule = reminder.schedule;
   if (schedule.type === "once") {
     return new Date(schedule.at);

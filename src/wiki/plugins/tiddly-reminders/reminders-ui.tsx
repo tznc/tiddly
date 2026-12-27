@@ -11,11 +11,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu";
 import { Input } from "../components/ui/input";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { confirmInWiki } from "../lib/confirm";
 import { cn } from "../lib/utils";
 import {
+  activeSnooze,
   computeDueDate,
   editReminder,
   formatDoneSummary,
@@ -25,14 +32,17 @@ import {
   isRecurring,
   markReminderDone,
   parseStore,
+  QUICK_PRESETS,
   quickPresets,
   REMINDERS_STORE_TITLE,
   removeReminder,
   restoreReminder,
   serializeStore,
+  snoozeReminder,
   upsertReminder,
   type ReminderBucket,
   type ReminderSchedule,
+  type ReminderScheduleOnce,
   type ReminderV1,
 } from "./reminders-core";
 import { deadlineLabel } from "../tiddly-org/agenda-core";
@@ -380,8 +390,32 @@ interface ReminderRowProps {
   now: Date;
   navigate: (title: string) => void;
   onEdit: (reminder: ReminderV1) => void;
+  onSnooze: (reminder: ReminderV1, until: string) => void;
   onToggleDone: (reminder: ReminderV1) => void;
   onDelete: (reminder: ReminderV1) => void;
+}
+
+const presetTime = (id: string) => (now: Date) =>
+  (QUICK_PRESETS.find((preset) => preset.id === id)!.build(now) as ReminderScheduleOnce).at;
+
+const SNOOZE_OPTIONS = [
+  { label: "In 1 hour", until: (now: Date) => new Date(now.getTime() + 3_600_000).toISOString() },
+  // Today only: the preset moves on to tomorrow from 18:00, and then this time is past and not offered.
+  { label: "This evening", until: (now: Date) => new Date(new Date(now).setHours(18, 0, 0, 0)).toISOString() },
+  { label: "Tomorrow morning", until: presetTime("tomorrow") },
+  { label: "Next week", until: presetTime("next-week") },
+];
+
+/** Mounted when the menu opens, so the times it offers are current. */
+function SnoozeItems({ reminder, onSnooze }: Pick<ReminderRowProps, "reminder" | "onSnooze">): ReactElement[] {
+  const now = new Date();
+  const after = Math.max(now.getTime(), computeDueDate(reminder, now).getTime());
+  // Never empty on an overdue or today row: tomorrow morning is later than both.
+  return SNOOZE_OPTIONS.filter((option) => Date.parse(option.until(now)) > after).map((option) => (
+    <DropdownMenuItem key={option.label} onSelect={() => onSnooze(reminder, option.until(new Date()))}>
+      {option.label}
+    </DropdownMenuItem>
+  ));
 }
 
 function ReminderRow({
@@ -390,10 +424,12 @@ function ReminderRow({
   now,
   navigate,
   onEdit,
+  onSnooze,
   onToggleDone,
   onDelete,
 }: ReminderRowProps): ReactElement {
   const isCompleted = bucket === "completed";
+  const snooze = activeSnooze(reminder);
   // The schedule of a repeating reminder does not change when it is ticked, so the row needs its date.
   const due = isRecurring(reminder.schedule) ? computeDueDate(reminder, now) : null;
   const missed = !isCompleted && computeDueDate(reminder, now) < now;
@@ -418,7 +454,8 @@ function ReminderRow({
           <Badge className={cn(missed && "bg-destructive/15 text-destructive")}>
             {(isCompleted && formatDoneSummary(reminder.doneAt, now)) || formatScheduleSummary(reminder.schedule)}
           </Badge>
-          {due && !Number.isNaN(due.getTime()) && (
+          {snooze && <Badge>Snoozed to {formatScheduleSummary({ type: "once", at: snooze })}</Badge>}
+          {due && !snooze && !Number.isNaN(due.getTime()) && (
             <span className="text-[11px] text-muted-foreground">
               Due {due.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
             </span>
@@ -438,6 +475,18 @@ function ReminderRow({
         </div>
       </div>
       <div className="flex shrink-0 gap-1">
+        {(bucket === "overdue" || bucket === "today") && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" className="h-7 px-2 text-xs" type="button">
+                Snooze
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <SnoozeItems reminder={reminder} onSnooze={onSnooze} />
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
         {!isCompleted && (
           <Button variant="ghost" className="h-7 px-2 text-xs" type="button" onClick={() => onEdit(reminder)}>
             Edit
@@ -519,6 +568,11 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
     const isDoneAlready = reminder.done;
     const next = isDoneAlready ? restoreReminder(reminder) : markReminderDone(reminder, new Date());
     writeStore(upsertReminder(store, next));
+    refresh();
+  };
+
+  const handleSnooze = (reminder: ReminderV1, until: string) => {
+    writeStore(upsertReminder(readStore(), snoozeReminder(reminder, until)));
     refresh();
   };
 
@@ -644,6 +698,7 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
                   now={now}
                   navigate={navigate}
                   onEdit={(r) => setEditingReminder(r)}
+                  onSnooze={handleSnooze}
                   onToggleDone={handleToggleDone}
                   onDelete={handleDelete}
                 />
@@ -678,6 +733,7 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
                   now={now}
                   navigate={navigate}
                   onEdit={(r) => setEditingReminder(r)}
+                  onSnooze={handleSnooze}
                   onToggleDone={handleToggleDone}
                   onDelete={handleDelete}
                 />
