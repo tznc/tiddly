@@ -150,5 +150,32 @@
    "on main too: a note with an outline widget fails to export"
   ],
   "merge_first": "#1215"
+ },
+ "export-binary": {
+  "pr": 1221,
+  "html": "results/decisions-search-and-all/html/1221-export-binary.html",
+  "verdict": "pass",
+  "open": [
+   "LaTeX gets the picture's name only",
+   "small conflict expected with #1068"
+  ]
+ },
+ "export-failures": {
+  "pr": 1222,
+  "html": "results/decisions-search-and-all/html/1222-export-failures.html",
+  "verdict": "pass",
+  "open": [
+   "no real screen reader used"
+  ]
+ },
+ "all-long-tags": {
+  "pr": 1223,
+  "html": "results/decisions-search-and-all/html/1223-all-long-tags.html",
+  "verdict": "pass",
+  "open": [
+   "one tag and an icon-only kind mark on phones",
+   "3 or 4 short tags on desktop now show as 2 and +N",
+   "right-to-left text is cut at its start"
+  ]
  }
 }
