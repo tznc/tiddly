@@ -361,6 +361,28 @@ fn lines_typed_by_hand_stay_after_a_save_that_hit_an_outside_edit() {
 }
 
 #[test]
+fn typing_on_after_a_conflict_keeps_the_outside_version_in_a_conflict_file() {
+    let temp = tempdir().unwrap();
+    let (mut store, dir) = wiki(&temp, &[("Task.org", "Body.\n")]);
+    let path = dir.join("Task.org");
+    let sent = with(
+        store.window_tiddler("Task").unwrap(),
+        &[("text", "Body.\nA\n")],
+    );
+    fs::write(&path, "Body.\nOutside.\n").unwrap();
+    store.save_tiddler("Task", sent.clone()).unwrap();
+    let sent = save_typed(&mut store, &sent, "Body.\nAB\n");
+    save_typed(&mut store, &sent, "Body.\nABC\n");
+    assert_eq!(read(&path), "Body.\nABC\n");
+    let mut kept: Vec<String> = conflict_files(&dir)
+        .iter()
+        .map(|name| read(&dir.join(name)))
+        .collect();
+    kept.sort();
+    assert_eq!(kept, ["Body.\nA\n", "Body.\nOutside.\n"]);
+}
+
+#[test]
 fn a_body_edit_over_an_external_change_writes_a_conflict_file() {
     let temp = tempdir().unwrap();
     let (mut store, dir) = wiki(&temp, &[("roam.org", ROAM)]);
