@@ -34,6 +34,14 @@ export const exportDrawing = async ({ title, format, scene, renderers, save, dow
   return null;
 };
 
+/** What to tell the user. The app rejects with plain text, the renderers with an `Error`. */
+export const exportFailure = (format: ExportFormat, error: unknown): string => {
+  let reason = error instanceof Error ? error.message : String(error);
+  // Excalidraw's words for a canvas too large for the browser to encode.
+  if (reason === "couldn't export to blob") reason = "the drawing is too large. Try Export SVG.";
+  return `Could not export ${format.toUpperCase()}: ${reason}`;
+};
+
 export const browserDownload = (doc: Document) => (blob: Blob, fileName: string) => {
   const url = URL.createObjectURL(blob);
   const link = Object.assign(doc.createElement("a"), { href: url, download: fileName });

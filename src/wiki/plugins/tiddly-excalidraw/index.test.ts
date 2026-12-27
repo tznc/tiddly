@@ -19,7 +19,7 @@ const rect = { id: "a", type: "rectangle" };
 const damaged = JSON.stringify({ elements: [rect, null] });
 
 const renderWithStandInWiki = (text: string) => {
-  const { window } = new JSDOM("<div id=root></div>");
+  const { window } = new JSDOM("<div id=root></div>", { url: "http://localhost/" });
   vi.stubGlobal("window", window);
   vi.stubGlobal("MutationObserver", window.MutationObserver);
   vi.stubGlobal("HTMLButtonElement", window.HTMLButtonElement);
@@ -35,7 +35,12 @@ const renderWithStandInWiki = (text: string) => {
     getCreationFields: () => ({}),
     getModificationFields: () => ({}),
   };
-  const lib = { mountEditor: vi.fn(() => vi.fn()), renderSvg: vi.fn(() => new Promise(() => {})) };
+  const lib = {
+    mountEditor: vi.fn(() => vi.fn()),
+    renderSvg: vi.fn(() => new Promise(() => {})),
+    renderPng: vi.fn(async () => Promise.reject(new Error("canvas failed"))),
+    showExportError: vi.fn(),
+  };
   const notifier = { display: vi.fn() };
   const dispatchEvent = vi.fn();
   class Widget {
@@ -106,6 +111,16 @@ describe("drawing widget with a broken file", () => {
     vi.runAllTimers();
     expect(document.querySelector(".tiddly-excalidraw-overlay")).toBeNull();
     expect(notifier.display).toHaveBeenCalledWith("$:/plugins/tiddly-excalidraw/notifications/editor-error");
+  });
+
+  it("says why an export failed", async () => {
+    const { document, click, lib } = renderWithStandInWiki(damaged);
+    click(".tiddly-excalidraw-edit");
+    const [, props] = lib.mountEditor.mock.calls[0] as never as [unknown, Record<string, (...args: unknown[]) => void>];
+    vi.spyOn(console, "error").mockImplementationOnce(() => {});
+    props.onExport("png", { elements: [rect], appState: {}, files: {} });
+    await vi.runAllTimersAsync();
+    expect(lib.showExportError).toHaveBeenCalledWith(document, "Could not export PNG: canvas failed");
   });
 });
 

@@ -1,5 +1,5 @@
-/** Excalidraw draws its dialogs on the body, outside the overlay. */
-const EDITOR = ".tiddly-excalidraw-overlay, .excalidraw";
+/** Excalidraw draws its dialogs on the body, outside the overlay, and so do the editor's notices. */
+const EDITOR = ".tiddly-excalidraw-overlay, .excalidraw, .tiddly-excalidraw-notice";
 
 /** Excalidraw also listens for these on the document and window, and they run no wiki shortcut. */
 const forExcalidraw = ({ key, ctrlKey, metaKey }: KeyboardEvent): boolean =>
