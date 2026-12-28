@@ -63,6 +63,7 @@ import {
   INBOX_EMPTY_TEXT,
   addedLabel,
   effectiveInboxTags,
+  isInboxCandidate,
   listInboxTitles,
   listSnoozedTitles,
   pickedTags,
@@ -276,6 +277,9 @@ function triageSnooze(wiki: Wiki, title: string, untilIso?: string): void {
   wiki.addTiddler(new $tw.Tiddler(fields));
 }
 
+const inboxState = (fields: Record<string, unknown>): string =>
+  JSON.stringify([fields.tag, fields[SNOOZE_UNTIL_FIELD]]);
+
 /** Runs `apply` on each note, closes it, and says `message` with an Undo of both. */
 function triage(
   wiki: Wiki,
@@ -293,6 +297,7 @@ function triage(
     apply(title);
     removeTitleFromStoryList(wiki, storyTitle, title);
   }
+  const written = new Map(before.map(({ title }) => [title, inboxState(wiki.getTiddler(title)!.fields)]));
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
   if (!before.length) return;
   // Only what `apply` changed, so that Undo keeps later edits.
@@ -304,7 +309,9 @@ function triage(
   const undo = () => {
     for (const { title, state } of changed) {
       const latest = wiki.getTiddler(title);
-      if (latest) wiki.addTiddler(new $tw.Tiddler(latest, state));
+      // A state that changed since then is a later edit, which Undo keeps.
+      if (!latest || inboxState(latest.fields) !== written.get(title)) continue;
+      wiki.addTiddler(new $tw.Tiddler(latest, state));
     }
     reopen(wiki, storyTitle, story, titles);
     $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
@@ -323,7 +330,9 @@ function finishTask(wiki: Wiki, title: string): boolean {
 }
 
 function markDone(wiki: Wiki, storyTitle: string, titles: string[]): void {
-  triage(wiki, storyTitle, titles, "Marked done", (title) => {
+  const count = titles.filter((title) => wiki.getTiddler(title)).length;
+  const message = count > 1 ? `Marked ${count} notes done` : "Marked done";
+  triage(wiki, storyTitle, titles, message, (title) => {
     if (!finishTask(wiki, title)) triageToArchive(wiki, title);
   });
 }
@@ -637,9 +646,28 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
   } else {
     titleEl.textContent = `${inboxTitles.length} item${inboxTitles.length === 1 ? "" : "s"} in inbox`;
   }
-  titleEl.style.cssText = "margin:0 0 12px;color:var(--foreground);";
+  titleEl.style.cssText = "margin:0;color:var(--foreground);";
   titleEl.dataset.tiddlyPart = "inbox:count";
-  container.insertBefore(titleEl, oldList);
+  const head = document.createElement("div");
+  head.className = "tiddly-inbox-head";
+  head.appendChild(titleEl);
+  if (tab === "inbox" && titles.length > 1) {
+    const all = document.createElement("button");
+    all.type = "button";
+    all.className = "tc-btn";
+    all.textContent = "Mark all done";
+    all.dataset.inboxKey = "Mark all done";
+    all.onclick = () => {
+      // A listed note can have been snoozed or deleted since the list was drawn.
+      const now = new Date().toISOString();
+      const listed = titles.filter((title) => isInboxCandidate(wiki, title, now));
+      markDone(wiki, storyTitle, listed);
+      rerender();
+      focusInItem(container, undefined, `tab-${tab}`);
+    };
+    head.appendChild(all);
+  }
+  container.insertBefore(head, oldList);
   if (!titles.length) return void oldList?.remove();
 
   const list = oldList ?? document.createElement("ul");
