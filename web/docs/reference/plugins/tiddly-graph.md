@@ -1,12 +1,12 @@
 ---
-description: "Display links between tiddlers using the app’s graph service."
-title: "Graph plugin API for TiddlyWiki"
+description: "See how your notes link to each other on a map of every note, link and tag."
+title: "Graph plugin for TiddlyWiki"
 sidebar_label: "Graph"
 ---
 
 # Graph
 
-Display links between tiddlers using the app’s graph service.
+See how your notes link to each other on a map of every note, link and tag.
 
 **Plugin**  `$:/plugins/tiddly-graph`
 

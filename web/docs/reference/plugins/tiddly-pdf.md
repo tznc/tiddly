@@ -1,6 +1,6 @@
 ---
 description: "Display a PDF and connect it to a literature note for quoting and annotation."
-title: "PDF plugin API for TiddlyWiki"
+title: "PDF plugin for TiddlyWiki"
 sidebar_label: "PDF"
 ---
 

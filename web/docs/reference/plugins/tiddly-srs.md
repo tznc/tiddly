@@ -1,6 +1,6 @@
 ---
 description: "Create review cards from inline pairs, definition lists, cloze deletions or whole notes."
-title: "Flashcards plugin API for TiddlyWiki"
+title: "Flashcards plugin for TiddlyWiki"
 sidebar_label: "Flashcards"
 ---
 

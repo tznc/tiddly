@@ -1,6 +1,6 @@
 ---
 description: "Inspect the current-tiddler command contract used by built-in plugins."
-title: "Command palette plugin API for TiddlyWiki"
+title: "Command palette plugin for TiddlyWiki"
 sidebar_label: "Command palette"
 ---
 

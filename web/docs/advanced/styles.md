@@ -34,4 +34,4 @@ tags: $:/tags/Stylesheet
 
 Open a second note alongside the report. Switch appearances and tab through the report links. The colored edge and underlines should stay within the report. If a rule loses, inspect selector specificity and stylesheet order before increasing its scope. Strip the stylesheet tag to withdraw this customization.
 
-Use [theme and CSS hooks](../reference/plugin-api/themes.md) for controls outside your own report. Avoid replacing a complete theme to change a single template.
+To restyle the whole wiki, [install or write a TiddlyWiki theme](../concepts/themes.md). Use [theme and CSS hooks](../reference/plugin-api/themes.md) for controls outside your own report. Avoid replacing a complete theme to change a single template.
