@@ -128,6 +128,7 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
         </Collapsible.Trigger>
         <button
           type="button"
+          dir="auto"
           className="min-w-0 flex-1 cursor-pointer self-stretch truncate rounded-sm px-1 py-2 text-left font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
           onClick={() => navigate(note.title)}
         >
@@ -138,6 +139,7 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
             <Badge
               key={tag}
               title={tag}
+              dir="auto"
               className={`block max-w-[72px] min-w-0 truncate md:max-w-[120px] ${i ? "max-md:hidden" : ""}`}
             >
               {tag}
@@ -271,6 +273,7 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
               <Button
                 key={tag}
                 type="button"
+                dir="auto"
                 aria-pressed={activeTags.includes(tag)}
                 className={`${CHIP_CLASS} aria-pressed:border-transparent aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/90 aria-pressed:hover:text-primary-foreground`}
                 onClick={() => toggleTag(tag)}

@@ -1,4 +1,4 @@
-import { render, waitFor } from "@testing-library/react";
+import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import App from "../../src/App";
 import { twPutTiddler } from "../../src/lib/api";
@@ -72,6 +72,16 @@ describe("cmdk integration", () => {
     expect(rows()).toEqual(["Zettel one", "Spring jobs", "Zettelkasten", "New zettel"]);
     await user.keyboard("{Enter}");
     await opened("Zettel one");
+  });
+
+  it("lets a note row's title and tag take their own direction", async () => {
+    const { input, iframeQueries, user } = await openPaletteWithStubbedSearch({
+      "שלום עולם": { text: "An idea.", tags: "עבודה" },
+    });
+    await user.type(input, "שלום");
+    const row = await iframeQueries.findByRole("option", { name: /שלום עולם.*עבודה/ });
+    expect(row.querySelector(".lbl")?.getAttribute("dir")).toBe("auto");
+    expect(within(row).getByText("עבודה").getAttribute("dir")).toBe("auto");
   });
 
   it("scrolls back to the highlighted note when the notes move above the actions", async () => {
