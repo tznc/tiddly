@@ -25,6 +25,13 @@ it("captures the babel Run flow: off message, confirm dialog, results", async ()
     "tiddly-editor-skip": "yes",
   });
   const { iframeDoc, iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
+  Object.assign(iframeWin, {
+    IntersectionObserver: class AllOnScreenObserver {
+      constructor(private report: (entries: { isIntersecting: boolean }[]) => void) {}
+      observe = () => this.report([{ isIntersecting: true }]);
+      disconnect = () => {};
+    },
+  });
   const tw = (iframeWin as unknown as { $tw: TwStub }).$tw;
   await waitFor(() => expect(tw.wiki.getTiddler("Script")).toBeTruthy(), {
     timeout: 15000,
@@ -75,7 +82,7 @@ it("captures the babel Run flow: off message, confirm dialog, results", async ()
   await captureDocument(iframeDoc, {
     name: "babel-blocks-03-confirm",
     expectations: [
-      "A 'Run this code block?' dialog lists tiddler Script, language sh, interpreter sh and working folder 'wiki folder'.",
+      "A 'Run this code block?' dialog lists note Script, language sh, interpreter sh and working folder 'wiki folder'.",
       "The full code 'echo hello from babel' is shown in a code box.",
       "Buttons 'Cancel', 'Run once' and 'Trust this block' are visible.",
     ],

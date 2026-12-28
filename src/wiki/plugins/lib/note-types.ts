@@ -9,7 +9,7 @@ import { CANVAS_TAG } from "../tiddly-canvas/canvas-core";
 import { canvasNameTaken } from "../tiddly-canvas/canvas-wiki";
 
 export const NOTE_TYPE_TAG = "$:/tags/tiddly/note-type";
-/** Window event that asks the shell for a new note; `detail` is the kind's id. */
+/** Window event that asks the shell for a new note; `detail` is a `NewNoteDetail`. */
 export const NEW_NOTE_EVENT = "tiddly-ui-new-note";
 
 const FIELD_PREFIX = "new-";
@@ -22,6 +22,9 @@ const UNTITLED = "Untitled";
 const BLOCKED_FIELDS = new Set(["draft.of", "draft.title", "module-type", "plugin-type"]);
 
 type Fields = Record<string, unknown>;
+
+/** The kind's id, with the title if the user has typed one. */
+export type NewNoteDetail = string | { id: string; title: string };
 
 export interface NoteType {
   /** Title of the tiddler that offers this kind; "" for the plain note. */
@@ -160,6 +163,9 @@ const userTitle = (pattern: string, formatDate: (template: string) => string): s
   return title.startsWith("$:/") ? "" : title;
 };
 
+/** The title a note gets from a name that the user typed, or "" if no note can have it. */
+export const typedTitle = (name: string): string => userTitle(name, (braced) => braced);
+
 /** A plain note with no text and no tags. A note whose text has not loaded yet is not blank. */
 const isBlank = (fields: Fields | undefined): boolean =>
   typeof fields?.text === "string" &&
@@ -176,11 +182,15 @@ export const createNote = (
   widget: NoteTypeWidget,
   type: NoteType,
   now: Date = new Date(),
+  typed = "",
 ): string | null => {
   const { wiki } = tw;
   const formatDate = (template: string) => tw.utils.formatDateString(now, template);
   const base =
-    userTitle(type.titlePattern, formatDate) || (type.reuse === "any" && userTitle(type.name, formatDate)) || UNTITLED;
+    typedTitle(typed) ||
+    userTitle(type.titlePattern, formatDate) ||
+    (type.reuse === "any" && userTitle(type.name, formatDate)) ||
+    UNTITLED;
   const canvasTaken = parseTwList(type.fields.tags).includes(CANVAS_TAG) ? canvasNameTaken(wiki) : undefined;
   const taken = (title: string) =>
     wiki.tiddlerExists(title) || wiki.isShadowTiddler(title) || Boolean(canvasTaken?.(title));
