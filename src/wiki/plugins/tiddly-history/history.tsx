@@ -16,9 +16,10 @@ import { NativeSelect, NativeSelectOption } from "../components/ui/native-select
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { PreviewHost, WikitextPreview } from "../tiddly-editor/wikitext/WikitextPreview";
 import { useIsPhone } from "../hooks/use-mobile";
+import { TEXT_STYLES } from "../lib/text-styles";
 import { isMarkdownTiddlerType } from "../shared-utils";
 import { noteMenuMore } from "../lib/note-menu-more";
-import { buildChangeBlocks, type ChangeBlock, type CharDiffToken } from "./diff";
+import { buildChangeBlocks, summarizeChange, tagChanges, type ChangeBlock, type CharDiffToken } from "./diff";
 
 export type HistoryChangeType = "save" | "delete" | "outside";
 
@@ -39,11 +40,7 @@ type HistoryBridge = {
 };
 
 declare const $tw: {
-  Tiddler: new (...args: unknown[]) => unknown;
-  wiki: {
-    getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
-    addTiddler(tiddler: unknown): void;
-  };
+  syncer: { storeTiddler(fields: HistoryTiddlerFields): void };
 };
 
 declare const window: Window & typeof globalThis & { __TW_TAURI_BRIDGE__?: Partial<HistoryBridge> };
@@ -75,17 +72,13 @@ export const loadHistoryVersionFields = async (title: string, versionId: number)
 };
 
 /**
- * Restores `title` to `versionId` through the bridge (which re-saves through the normal
- * save path server-side, so the restore itself becomes a new history entry) and then pulls
- * the resulting fields back into the in-memory `$tw.wiki` so the wiki reflects it immediately
- * instead of waiting on the syncer's next poll.
+ * Restores `title` to `versionId` through the bridge, which saves the note and one new history entry, then
+ * takes the result into the wiki as saved. `addTiddler` would make the syncer save it a second time.
  */
 export const restoreHistoryVersion = async (title: string, versionId: number): Promise<void> => {
   const bridge = requireHistoryBridge();
   await bridge.history_restore_version(title, versionId);
-  const fetched = await bridge.tw_get_tiddler(title);
-  const existing = $tw.wiki.getTiddler(title);
-  $tw.wiki.addTiddler(new $tw.Tiddler({ title }, existing, fetched));
+  $tw.syncer.storeTiddler(await bridge.tw_get_tiddler(title));
 };
 
 const historyErrorMessage = (prefix: string, error: unknown): string => {
@@ -103,7 +96,7 @@ export function parseTwTimestamp(value: string): Date | null {
   );
 }
 
-export function formatSnapshotTimestamp(snapshotAt: string): string {
+export function formatSnapshotTimestamp(snapshotAt: string, seconds = false): string {
   const parsed = parseTwTimestamp(snapshotAt);
   if (!parsed) return snapshotAt;
   return parsed.toLocaleString(undefined, {
@@ -112,6 +105,7 @@ export function formatSnapshotTimestamp(snapshotAt: string): string {
     day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
+    second: seconds ? "2-digit" : undefined,
   });
 }
 
@@ -129,24 +123,21 @@ const changeLabel = (version: HistoryVersionLite): string => CHANGE_LABELS[versi
 const SHEET_CLASSES =
   "top-auto bottom-0 h-[92dvh] max-h-[92dvh] max-w-full rounded-t-xl rounded-b-none border-x-0 border-b-0 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom-10";
 
+/** A rendered Markdown version looks like the note: Tailwind's reset would leave it all plain text. */
+const MARKDOWN_CLASSES = `tiddly-history-markdown max-w-none text-sm ${TEXT_STYLES} [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-foreground/3 [&_th]:px-2 [&_th]:py-1 [&_pre]:border [&_pre]:border-border [&_pre]:rounded-md [&_pre]:p-2 [&_pre]:whitespace-pre-wrap [&_pre]:break-words [&_p]:my-2`;
+
 /** Renders `text` rich (rendered markdown) only when the version is genuinely markdown-typed;
  * code/HTML/wikitext/untyped content always shows as raw text, per `isMarkdownTiddlerType`. */
 function VersionContent({ fields }: { fields: HistoryTiddlerFields }): ReactElement {
   if (isMarkdownTiddlerType(fields)) {
-    return (
-      <WikitextPreview
-        type="text/x-markdown"
-        text={fields.text ?? ""}
-        className="tiddly-history-markdown max-w-none text-sm"
-      />
-    );
+    return <WikitextPreview type="text/x-markdown" text={fields.text ?? ""} className={MARKDOWN_CLASSES} />;
   }
   return <pre className="whitespace-pre-wrap font-mono text-sm">{fields.text || "(empty)"}</pre>;
 }
 
-/** Inline character-level highlight for a single changed line: unchanged characters plain,
- * removed characters struck through in red, added characters underlined in green -- pinpoints
- * exactly what changed within a modified line, as opposed to the whole-block coloring below. */
+/** Inline word-level highlight for a single changed line or paragraph: unchanged words plain,
+ * removed words struck through in red, added words tinted green -- shows
+ * what changed within it, as opposed to the whole-block coloring below. */
 function CharDiffSpans({ tokens }: { tokens: CharDiffToken[] }): ReactElement {
   return (
     <>
@@ -154,13 +145,13 @@ function CharDiffSpans({ tokens }: { tokens: CharDiffToken[] }): ReactElement {
         if (token.op === "equal") return <span key={index}>{token.text}</span>;
         if (token.op === "delete") {
           return (
-            <del key={index} className="bg-destructive/20 text-destructive no-underline line-through decoration-2">
+            <del key={index} data-changed className="bg-destructive/20 text-foreground line-through decoration-2">
               {token.text}
             </del>
           );
         }
         return (
-          <ins key={index} className="bg-emerald-600/20 text-emerald-800 no-underline dark:text-emerald-300">
+          <ins key={index} data-changed className="bg-success/20 text-foreground underline">
             {token.text}
           </ins>
         );
@@ -171,46 +162,73 @@ function CharDiffSpans({ tokens }: { tokens: CharDiffToken[] }): ReactElement {
 
 const BLOCK_STYLES: Record<ChangeBlock["kind"], string> = {
   context: "border-transparent",
-  added: "border-emerald-600/30 bg-emerald-600/10",
+  added: "border-success/30 bg-success/10",
   removed: "border-destructive/30 bg-destructive/10",
   modified: "border-border bg-muted/30",
 };
 
-/** Full-document, block-level diff for markdown: every line is shown (nothing omitted).
+const BLOCK_SIGNS = { added: ["+", "Added:"], removed: ["\u2212", "Removed:"] } as const;
+
+/** Full-document, block-level diff for markdown: all the text is shown (nothing omitted).
  * Untouched and wholly added/removed blocks render as rich text (not raw markdown syntax),
- * tinted green/red; a line that was edited in place renders once with inline character-level
- * highlighting so only the actual changed characters stand out. */
+ * tinted and signed +/−; a paragraph edited in place renders once with its changed words highlighted,
+ * and a changed code block, list or table shows its source lines. */
 function MarkdownChangeBlocks({ blocks }: { blocks: ChangeBlock[] }): ReactElement {
   return (
     <div className="flex flex-col gap-1.5">
-      {blocks.map((block, index) => (
-        <div key={index} className={`rounded-md border px-2 py-1 ${BLOCK_STYLES[block.kind]}`}>
-          {block.kind === "modified" ? (
-            <p className="text-sm leading-relaxed">
-              <CharDiffSpans tokens={block.chars} />
-            </p>
-          ) : (
-            <WikitextPreview
-              type="text/x-markdown"
-              text={block.text}
-              className="tiddly-history-markdown max-w-none text-sm"
-            />
-          )}
-        </div>
-      ))}
+      {blocks.map((block, index) => {
+        const box = `rounded-md border px-2 py-1 ${BLOCK_STYLES[block.kind]}`;
+        if (block.kind === "modified") {
+          return (
+            <div key={index} className={box}>
+              {block.lines ? (
+                <RawChangeBlocks blocks={block.lines} />
+              ) : (
+                <p className="whitespace-pre-wrap text-sm leading-relaxed">
+                  <CharDiffSpans tokens={block.chars} />
+                </p>
+              )}
+            </div>
+          );
+        }
+        if (block.kind === "context") {
+          return (
+            <div key={index} className={box}>
+              <WikitextPreview type="text/x-markdown" text={block.text} className={MARKDOWN_CLASSES} />
+            </div>
+          );
+        }
+        const [sign, label] = BLOCK_SIGNS[block.kind];
+        const struck = block.kind === "removed" ? "line-through" : "";
+        return (
+          <div key={index} data-changed className={`${box} flex gap-2`}>
+            <span aria-hidden="true" className="font-mono text-sm leading-relaxed select-none">
+              {sign}
+            </span>
+            <span className="sr-only">{label}</span>
+            <div className={`min-w-0 flex-1 ${struck}`}>
+              <WikitextPreview
+                type="text/x-markdown"
+                text={block.text}
+                className={`${MARKDOWN_CLASSES} [&_.markdown>:first-child]:mt-0 [&_.markdown>:last-child]:mb-0`}
+              />
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
 
 const RAW_LINE_BG: Record<"added" | "removed", string> = {
-  added: "bg-emerald-600/10",
+  added: "bg-success/10",
   removed: "bg-destructive/10",
 };
 const RAW_LINE_PREFIX: Record<"added" | "removed", string> = { added: "+", removed: "-" };
 
 /** Full-document, line-by-line raw diff for anything not detected as markdown (code, HTML,
  * wikitext, snippets): every line shown, with a per-line +/- highlight for whole added/removed
- * lines and inline character-level highlighting for a line that was edited in place. */
+ * lines and inline word-level highlighting for a line that was edited in place. */
 function RawChangeBlocks({ blocks }: { blocks: ChangeBlock[] }): ReactElement {
   return (
     <pre className="whitespace-pre-wrap font-mono text-xs leading-5">
@@ -231,7 +249,7 @@ function RawChangeBlocks({ blocks }: { blocks: ChangeBlock[] }): ReactElement {
         }
         const prefix = RAW_LINE_PREFIX[block.kind];
         return (
-          <div key={index} className={RAW_LINE_BG[block.kind]}>
+          <div key={index} data-changed className={RAW_LINE_BG[block.kind]}>
             {block.text.split("\n").map((line, lineIndex) => (
               <div key={lineIndex}>
                 {prefix} {line}
@@ -274,9 +292,9 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
 
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [tab, setTab] = useState<DetailTab>("preview");
-  const [selectedFields, setSelectedFields] = useState<HistoryTiddlerFields | null>(null);
-  const [previousFields, setPreviousFields] = useState<HistoryTiddlerFields | null>(null);
-  const [detailError, setDetailError] = useState<string | null>(null);
+  // Every listed version, at most 10: each row says how it differs from the one before it.
+  const [loaded, setLoaded] = useState<Record<number, HistoryTiddlerFields | Error>>({});
+  const previewBox = useRef<HTMLDivElement>(null);
 
   const refresh = useCallback(async () => {
     setLoadError(null);
@@ -296,9 +314,7 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
     setRestoredId(null);
     setRestoreError(null);
     setSelectedId(null);
-    setSelectedFields(null);
-    setPreviousFields(null);
-    setDetailError(null);
+    setLoaded({});
     setTab("preview");
     void refresh().then((loaded) => {
       if (loaded && loaded.length > 0) setSelectedId(loaded[0].id);
@@ -310,45 +326,66 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
   const previousVersion = versions && selectedIndex >= 0 ? (versions[selectedIndex + 1] ?? null) : null;
 
   useEffect(() => {
-    if (!open || selectedId === null) return;
-    let cancelled = false;
-    setSelectedFields(null);
-    setPreviousFields(null);
-    setDetailError(null);
+    if (!open) return;
+    for (const { id } of versions ?? []) {
+      const keep = (value: HistoryTiddlerFields | Error) => setLoaded((all) => ({ ...all, [id]: value }));
+      // By id, so an answer that comes late cannot land on another version.
+      void loadHistoryVersionFields(title, id).then(keep, (error: unknown) =>
+        keep(new Error(historyErrorMessage("Failed to load version", error))),
+      );
+    }
+  }, [open, title, versions]);
 
-    const load = async () => {
-      try {
-        const fields = await loadHistoryVersionFields(title, selectedId);
-        if (cancelled) return;
-        setSelectedFields(fields);
-      } catch (error) {
-        if (!cancelled) setDetailError(historyErrorMessage("Failed to load version", error));
-        return;
-      }
-      if (!previousVersion) {
-        if (!cancelled) setPreviousFields(null);
-        return;
-      }
-      try {
-        const fields = await loadHistoryVersionFields(title, previousVersion.id);
-        if (!cancelled) setPreviousFields(fields);
-      } catch {
-        // The diff tab degrades to "everything added" if the earlier snapshot can't load;
-        // the preview tab (already loaded above) still works, so this isn't fatal.
-        if (!cancelled) setPreviousFields(null);
-      }
-    };
-    void load();
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- previousVersion is derived from `versions` + `selectedId`, already deps here
-  }, [open, selectedId, title]);
+  const fieldsOf = (version: HistoryVersionLite | null | undefined): HistoryTiddlerFields | null => {
+    const value = version ? loaded[version.id] : undefined;
+    return value && !(value instanceof Error) ? (value as HistoryTiddlerFields) : null;
+  };
+  const selected = selectedVersion ? loaded[selectedVersion.id] : undefined;
+  const detailError = selected instanceof Error ? selected.message : null;
+  const selectedFields = fieldsOf(selectedVersion);
+  // If the earlier version cannot load, Changes shows everything as added.
+  const previousFields = fieldsOf(previousVersion);
+  const compared = !previousVersion || loaded[previousVersion.id] !== undefined;
 
   const changeBlocks = useMemo(() => {
-    if (!selectedFields) return null;
-    return buildChangeBlocks(previousFields?.text ?? "", selectedFields.text ?? "");
-  }, [previousFields, selectedFields]);
+    if (!selectedFields || !compared) return null;
+    const markdown = isMarkdownTiddlerType(selectedFields);
+    return buildChangeBlocks(previousFields?.text ?? "", selectedFields.text ?? "", markdown);
+  }, [compared, previousFields, selectedFields]);
+
+  const unchanged = previousFields && changeBlocks?.every((block) => block.kind === "context");
+  const tags = unchanged ? tagChanges(previousFields.tags, selectedFields?.tags) : null;
+
+  const summaries = useMemo(
+    () =>
+      versions?.map((version, index) => {
+        if (version.changeType === "delete") return null;
+        const older = versions[index + 1];
+        if (!older) return "Earliest saved version";
+        const [before, after] = [loaded[older.id], loaded[version.id]];
+        if (!before || !after || before instanceof Error || after instanceof Error) return null;
+        const [was, is] = [before, after] as HistoryTiddlerFields[];
+        return summarizeChange(was, is, isMarkdownTiddlerType(is));
+      }) ?? [],
+    [loaded, versions],
+  );
+
+  const minutes = versions?.map((version) => formatSnapshotTimestamp(version.snapshotAt)) ?? [];
+  const times = minutes.map((minute, index) =>
+    minutes.indexOf(minute) === minutes.lastIndexOf(minute)
+      ? minute
+      : formatSnapshotTimestamp((versions as HistoryVersionLite[])[index].snapshotAt, true),
+  );
+
+  // A change far down a long note would be out of view. Only the preview box scrolls.
+  useEffect(() => {
+    const box = previewBox.current;
+    const change = tab === "diff" ? box?.querySelector("[data-changed]") : null;
+    if (!box || !change) return;
+    const frame = box.getBoundingClientRect();
+    const mark = change.getBoundingClientRect();
+    if (mark.top < frame.top || mark.bottom > frame.bottom) box.scrollTop += mark.top - frame.top - 32;
+  }, [tab, changeBlocks]);
 
   const handleRestore = async (versionId: number) => {
     setRestoringId(versionId);
@@ -408,16 +445,30 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
         </dl>
       )}
       <PreviewHost.Provider value={closingHost}>
-        <div className="min-h-0 flex-1 overflow-y-auto rounded-md border border-border bg-muted/20 p-3">
+        <div
+          key={`${selectedId} ${tab}`}
+          ref={previewBox}
+          className="min-h-0 flex-1 overflow-y-auto rounded-md border border-border bg-muted/20 p-3"
+        >
           {detailError && <p className="text-sm text-destructive">{detailError}</p>}
           {!detailError && !selectedFields && <p className="text-sm text-muted-foreground">Loading version…</p>}
           {selectedFields && tab === "preview" && <VersionContent fields={selectedFields} />}
+          {selectedFields && tab === "diff" && !changeBlocks && (
+            <p className="text-sm text-muted-foreground">Loading version…</p>
+          )}
           {selectedFields && tab === "diff" && changeBlocks && (
             <>
               {!previousVersion && (
                 <p className="mb-2 text-xs text-muted-foreground">
                   Earliest saved version — showing full content as added.
                 </p>
+              )}
+              {tags && (
+                <div className="mb-2 text-xs wrap-break-word text-muted-foreground">
+                  <p>No text changes from the version before.</p>
+                  {tags.added.length > 0 && <p>Tags added: {tags.added.join(", ")}</p>}
+                  {tags.removed.length > 0 && <p>Tags removed: {tags.removed.join(", ")}</p>}
+                </div>
               )}
               {isMarkdownTiddlerType(selectedFields) ? (
                 <MarkdownChangeBlocks blocks={changeBlocks} />
@@ -473,9 +524,9 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
                   value={selectedId ?? ""}
                   onChange={(event) => setSelectedId(Number(event.target.value))}
                 >
-                  {versions.map((version) => (
+                  {versions.map((version, index) => (
                     <NativeSelectOption key={version.id} value={version.id}>
-                      {formatSnapshotTimestamp(version.snapshotAt)} · {changeLabel(version)}
+                      {times[index]} · {summaries[index] ?? changeLabel(version)}
                       {restoredId === version.id && " · Restored"}
                     </NativeSelectOption>
                   ))}
@@ -487,7 +538,7 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
           {!phone && versions !== null && versions.length > 0 && (
             <div className="flex h-[55vh] min-h-0 gap-4">
               <ul className="flex w-56 shrink-0 flex-col gap-1.5 overflow-y-auto pr-1" aria-label="Versions">
-                {versions.map((version) => (
+                {versions.map((version, index) => (
                   <li key={version.id}>
                     <button
                       type="button"
@@ -498,20 +549,20 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
                       }`}
                     >
                       <div className="flex items-center gap-2">
-                        <span className="text-sm font-medium">{formatSnapshotTimestamp(version.snapshotAt)}</span>
+                        <span className="text-sm font-medium">{times[index]}</span>
                         <Badge
                           className={version.changeType === "delete" ? "bg-destructive/10 text-destructive" : undefined}
                         >
                           {changeLabel(version)}
                         </Badge>
                       </div>
-                      {version.revision !== null && (
-                        <span className="text-xs text-muted-foreground">Revision {version.revision}</span>
+                      {summaries[index] && (
+                        <span data-summary className="block truncate text-xs text-muted-foreground">
+                          {summaries[index]}
+                        </span>
                       )}
                       {restoredId === version.id && (
-                        <span className="block text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                          Restored
-                        </span>
+                        <span className="block text-xs font-medium text-foreground">Restored</span>
                       )}
                     </button>
                   </li>

@@ -53,6 +53,7 @@ import { parseWikitextToDoc } from "./wikitext/parseWikitext";
 import { readsTheSame, showsSource, type ParseNode } from "./wikitext/roundTrip";
 import { serializeDocToWikitext, parseWiki } from "./wikitext/serializeWikitext";
 import type { WikiDocJSON, WikiNodeJSON } from "./wikitext/types";
+import { TEXT_STYLES } from "../lib/text-styles";
 import { isMarkdownTiddlerType } from "../shared-utils";
 import { eraseUnwrittenNote, readUnwrittenNote, type UnwrittenNoteTw, writeUnwrittenNote } from "../unwritten-note";
 import { createCitationChipsExtension } from "./citation-chips";
@@ -141,16 +142,6 @@ type SlashItem = {
   icon: IconNode;
   run: (editor: TiptapEditor, range: { from: number; to: number }) => void;
 };
-
-// Tailwind's reset makes headings, lists, quotes and code look like plain text; these give each its look back.
-export const TEXT_STYLES = [
-  "[&_.ProseMirror>:first-child]:mt-0 [&_h1]:mt-5 [&_h1]:mb-1.5 [&_h2]:mt-4 [&_h2]:mb-1 [&_h3]:mt-3 [&_h3]:mb-1",
-  "[&_h1]:text-[1.75em] [&_h2]:text-[1.4em] [&_h3]:text-[1.15em] [&_:is(h1,h2,h3)]:font-bold [&_:is(h1,h2,h3)]:leading-[1.3] [&_:is(h4,h5,h6)]:font-semibold",
-  "[&_:is(ul,ol)]:my-1 [&_li_:is(ul,ol)]:my-0 [&_:is(ul,ol)]:pl-6 [&_ul]:list-disc [&_ul_ul]:list-[circle] [&_ol]:list-decimal [&_li]:marker:text-muted-foreground",
-  "[&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:pl-0 [&_ul[data-type=taskList]>li]:flex [&_ul[data-type=taskList]>li]:gap-2 [&_ul[data-type=taskList]>li>div]:min-w-0 [&_ul[data-type=taskList]>li>div]:flex-1",
-  "[&_:is(blockquote,.tiddly-quoteblock)]:my-2 [&_:is(blockquote,.tiddly-quoteblock)]:border-l-2 [&_:is(blockquote,.tiddly-quoteblock)]:border-primary [&_:is(blockquote,.tiddly-quoteblock)]:pl-3 [&_:is(blockquote,.tiddly-quoteblock)]:text-muted-foreground",
-  "[&_:not(pre)>code]:rounded-[4px] [&_:not(pre)>code]:bg-foreground/8 [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:py-0.5 [&_mark]:rounded-[3px] [&_mark]:bg-accent [&_mark]:px-0! [&_mark]:text-inherit [&_hr]:my-4",
-].join(" ");
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyChain = Record<string, (...args: any[]) => AnyChain> & { run: () => boolean };
@@ -457,6 +448,8 @@ const KeepTab = Extension.create({
 });
 
 export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
+  const matches = (query: string) =>
+    filterSlashItems(query, hideDrawingWhenUnavailable(items, $tw as unknown as DrawingTw));
   return Extension.create({
     name: "slashCommands",
     addProseMirrorPlugins() {
@@ -464,8 +457,14 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
         Suggestion({
           editor: this.editor,
           char: "/",
-          allow: ({ state, range }) => canOpenSlashCommand(state, range),
-          items: ({ query }) => filterSlashItems(query, hideDrawingWhenUnavailable(items, $tw as unknown as DrawingTw)),
+          allowSpaces: true,
+          // Command names have spaces. After a space, "/ b" or a name that matches nothing is just text.
+          allow: ({ state, range }) => {
+            const query = state.doc.textBetween(range.from + 1, range.to);
+            const isName = !/\s/.test(query) || (!/^\s/.test(query) && matches(query).length > 0);
+            return canOpenSlashCommand(state, range) && isName;
+          },
+          items: ({ query }) => matches(query),
           command: ({ editor, range, props }) => props.run(editor, range),
           render: () => {
             let root: HTMLDivElement | null = null;
@@ -483,6 +482,8 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
               root.style.left = `${rect.left + window.scrollX}px`;
             };
 
+            const rowClass = (index: number) => `${menuRowClass(index === selectedIndex)} flex items-center gap-2`;
+
             const renderItems = () => {
               if (!root || !propsRef) return;
               const items = propsRef.items as SlashItem[];
@@ -497,11 +498,16 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
               items.forEach((item, index) => {
                 const button = document.createElement("button");
                 button.type = "button";
-                button.className = `${menuRowClass(index === selectedIndex)} flex items-center gap-2`;
+                button.className = rowClass(index);
                 button.append(createIcon(item.icon, { width: 16, height: 16, "aria-hidden": "true" }), item.title);
                 button.addEventListener("mousedown", (event) => {
                   event.preventDefault();
                   propsRef?.command(item);
+                });
+                // The mouse and the keys share one highlight. A redraw here would scroll the list under the mouse.
+                button.addEventListener("pointermove", () => {
+                  selectedIndex = index;
+                  container.querySelectorAll("button").forEach((row, i) => (row.className = rowClass(i)));
                 });
                 container.appendChild(button);
                 if (index === selectedIndex) button.scrollIntoView({ block: "nearest" });
