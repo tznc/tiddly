@@ -26,6 +26,10 @@ Cards come only from wikitext, Markdown, Org and plain text notes. Other note ty
 
 Code blocks, HTML comments, `<pre>`, `$$$` blocks and headings make no cards. A `::` in inline code or link text does not split a line, but a cloze there makes a card. A line with a reviewed card's `<!--srs:id-->` marker outside a ```` ``` ```` or `~~~` block keeps its cards.
 
+## Anki decks
+
+On desktop, select **Import Anki deck** in the review view, or drop an `.apkg` file on the window. Review progress from Anki is not imported. Cards already in this wiki keep their schedule. The web app cannot import `.apkg` files yet.
+
 ## Identity and review
 
 `<$tiddly-srs-review/>` opens the review interface. `<$tiddly-srs-home/>` supplies the Home tile. When only Anki has cards due, the tile says how many and **Start review** opens that Anki deck. A review shows at most 20 new cards a day. When no card is due, both say how many cards come back within the hour and how many new cards wait, and a card that comes back appears when it is due. Decks use `$:/tags/tiddly-srs/Deck`. To edit or delete a deck, select it and open the menu beside it. Deleting a deck keeps its notes and review history. A card can use its note's title and fields, such as `<<currentTiddler>>` and `{{!!capital}}`. A web link on a card opens in your browser, not in place of the app.

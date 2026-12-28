@@ -1,6 +1,7 @@
 import { render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../src/App";
+import { historyListVersions } from "../src/lib/api";
 import { TestWiki } from "./test-utils";
 
 /* A rename from the title swaps the card at once. Every other change to the story keeps its animation. */
@@ -118,6 +119,24 @@ describe("renaming a note from its title", () => {
       if (view === "zoomin") expect(card("Above")!.style.display).toBe("none");
     },
   );
+
+  it("takes the note's saved versions along to the new title", async () => {
+    const session = await openStory("classic");
+    const { $tw, user } = session;
+    const ids = async (title: string) => (await historyListVersions(title)).map(({ id }) => id);
+    await waitFor(async () => expect(await ids("My note")).toHaveLength(1), { timeout: 10_000 });
+    $tw.wiki.addTiddler({ title: "My note", text: "Second text" });
+    await waitFor(async () => expect(await ids("My note")).toHaveLength(2), { timeout: 10_000 });
+    const before = await ids("My note");
+
+    await typeTitle(session);
+    await user.keyboard("{Enter}");
+
+    await waitFor(async () => expect(await ids("My note")).toEqual([]), { timeout: 10_000 });
+    const after = await ids("Renamed");
+    expect(after).toEqual(expect.arrayContaining(before));
+    expect(after).toHaveLength(3);
+  }, 40_000);
 
   it("swaps the card at once when the title is left by a click elsewhere", async () => {
     const session = await openStory("classic");

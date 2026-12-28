@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { listen } from "@tauri-apps/api/event";
 
 import { pluginBootState, setPluginDisabled, setWorkflowsEnabled, twGetTiddler, wikiFileWarnings } from "./lib/api";
+import { focusWikiAfterDialogs } from "./lib/focus-wiki";
 import { choseToStay, leaveWiki } from "./lib/leave-wiki";
 import { listenInWindow } from "./lib/listen-in-window";
 import {
@@ -27,6 +28,7 @@ import { COLOR_SCHEME_TITLE, STYLE_CONFIG_TITLE, tiddlySlug } from "./themes/con
 import { THEME_CONFIG_TITLE } from "./themes/first-party";
 import { usePluginTools } from "./usePluginTools";
 import TiddlerImportDropzone from "./TiddlerImportDropzone";
+import { SRS_REVIEW_VIEW_TITLE } from "./wiki/plugins/tiddly-srs/srs-core";
 import { PublishHost } from "./publish/PublishHost";
 import { SaveToAccount } from "./sync/SaveToAccountBanner";
 import { BrowserWikisHost } from "./web/BrowserWikisHost";
@@ -37,6 +39,7 @@ import { SyncProvider } from "./sync/SyncProvider";
 import { applyThemeModeClass, THEME_MODE_STORAGE_KEY, THEME_TIDDLER_TITLE } from "./wiki/theme-mode";
 import { bridge, installTauriBridge, removeTauriBridge } from "./wiki/bridge";
 import { workshopAt } from "./workshop-at";
+import { installLinkClicks } from "./wiki/plugins/lib/link-clicks";
 import { onWikiMessage } from "./wiki/plugins/lib/messages";
 
 const goTo = (url: string, replace = false) => (replace ? window.location.replace(url) : window.location.assign(url));
@@ -45,6 +48,12 @@ const goTo = (url: string, replace = false) => (replace ? window.location.replac
 // is already set before any iframe element is created. This prevents a race where
 // TiddlyWiki's boot calls getStatus() before the onLoad handler fires.
 installTauriBridge();
+
+/** The wiki's frame may not open windows, so the shell opens its web links and its plugins'. */
+const openWebLink = (url: string) => {
+  if (import.meta.env.MODE === "web") window.open(url, "_blank", "noopener,noreferrer");
+  else void openUrl(url);
+};
 
 type IframeTw = Window & { $tw?: { wiki?: { getTiddlerText: (title: string) => string | undefined } } };
 
@@ -132,6 +141,8 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
     setSettingsOpen(true);
   };
 
+  useEffect(() => focusWikiAfterDialogs(() => iframeRef.current), [iframeRef]);
+
   useEffect(() => {
     // The shell shares the wiki's UI theme, read from the wiki's own config tiddler.
     let cancelled = false;
@@ -187,17 +198,13 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
   }, [wikiId, bootRequest, safeMode]);
 
   useEffect(() => {
-    const openExternal = (url: string) => {
-      if (import.meta.env.MODE === "web") window.open(url, "_blank", "noopener");
-      else void openUrl(url);
-    };
     return onWikiMessage(({ type, tab, url, message, stack }) => {
       if (type === "tiddly:open-settings") openSettings(typeof tab === "string" ? tab : undefined);
       if (type === "tiddly:open-workshop-guide") {
-        openExternal("https://tiddly.app/docs/reference/plugins/tiddly-workshop/");
+        openWebLink("https://tiddly.app/docs/reference/plugins/tiddly-workshop/");
       }
       // A plugin's web link. Only http(s) may reach the system browser.
-      if (type === "tiddly:open-link" && typeof url === "string" && /^https?:\/\//i.test(url)) openExternal(url);
+      if (type === "tiddly:open-link" && typeof url === "string" && /^https?:\/\//i.test(url)) openWebLink(url);
       if (type === "tiddly:boot-error" && window.__TIDDLY_BOOT_PLUGINS__?.length) {
         markStarted(wikiId);
         console.error("[tiddly] a plugin broke boot", message);
@@ -242,6 +249,11 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
     });
 
   const pluginReview = usePluginTools({ iframeRef, pending: pendingPlugins, onPluginsChanged: rebootForPlugins });
+
+  useEffect(() => {
+    if (!wikiDocument) return;
+    return installLinkClicks(wikiDocument, (href) => /^https?:\/\//i.test(href), openWebLink);
+  }, [wikiDocument]);
 
   useEffect(() => {
     // Re-install in case a previous cleanup removed it (e.g. wiki switch).
@@ -405,6 +417,15 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
         <TiddlerImportDropzone
           onImported={reloadFromDisk}
           onReviewPlugins={() => openSettings()}
+          onReviewCards={
+            disabledPlugins?.includes("$:/plugins/tiddly-srs")
+              ? undefined
+              : () =>
+                  iframeRef.current?.contentWindow?.postMessage(
+                    { type: "tiddly:navigate-open-solo", title: SRS_REVIEW_VIEW_TITLE },
+                    "*",
+                  )
+          }
           getWorkshop={(point) => workshopAt(iframeRef.current, point)}
           wikiDocument={wikiDocument}
         />

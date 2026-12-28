@@ -114,7 +114,7 @@ function __click(scope, q) {
   t.dispatchEvent(new W.MouseEvent('mouseover', o));
   t.dispatchEvent(new W.PointerEvent('pointerdown', Object.assign({ buttons: 1 }, p)));
   if (t.dispatchEvent(new W.MouseEvent('mousedown', Object.assign({ buttons: 1 }, o)))) {
-    var focusable = t.closest('button,a[href],input,textarea,select,[tabindex],[contenteditable=""],[contenteditable=true]');
+    var focusable = t.closest('button,a[href],input,textarea,select,[tabindex],[contenteditable=""],[contenteditable=true],[contenteditable=plaintext-only]');
     if (focusable) focusable.focus();
   }
   t.dispatchEvent(new W.PointerEvent('pointerup', p));

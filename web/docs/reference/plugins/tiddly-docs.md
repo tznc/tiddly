@@ -24,9 +24,11 @@ A transclusion on a line of its own, such as `{{Results}}` or `{{Results||Summar
 
 A note with task fields (`todo`, `priority`, `scheduled`, `deadline` or `closed`) gets one plain line with them above its text, also when another note transcludes it without a template. With Org-mode off, it gets no such line. In Org notes, planning lines and `:LOGBOOK:` entries are exported as plain text. The notes and `.org` files do not change.
 
-A drawing shows as its picture, a PNG inside the file. LaTeX export, and a drawing that cannot be drawn, give `Drawing: <title>` instead.
+A drawing shows as its picture, a PNG inside the file. A drawing that cannot be drawn gives `Drawing: <title>` instead.
 
-A picture note shows as the picture, at a size that fits the page. LaTeX export, a picture that cannot be read, and a picture that is only a `_canonical_uri` address give `Picture: <title>`. A note that holds another binary file, such as a PDF, audio, video or ZIP file, gives `File: <title>`. The same applies when a transclusion on a line of its own includes such a note. TID, JSON and CSV exports keep the file data.
+A picture note shows as the picture, at a size that fits the page, also when `[img[…]]` or a transclusion in a line, list or table places it. A width or height set in `[img[…]]` stays if it fits. A picture that cannot be read gives `Picture: <title>`. A picture that is only a `_canonical_uri` address is not fetched: it gives `Picture: <title>`, as a link if the address starts with `http` or `https`. A note that holds another binary file, such as a PDF, audio, video or ZIP file, gives `File: <title>`, also when it is transcluded or placed with `[img[…]]`. TID, JSON and CSV exports keep the file data. A picture written in Markdown, such as `![](Photo.jpg)`, goes in as it is, without this sizing.
+
+A LaTeX file cannot hold a picture, so LaTeX export writes each PNG and JPEG picture and drawing as a `picture-<hash>.png` or `.jpg` file beside the `.tex` file. Keep them together to compile it. SVG, GIF and WebP pictures become PNG. A picture is never wider than the text column or its table cell. A picture that the wiki does not hold, such as a web address, gives its words instead, as a link for `http` and `https`. The pictures of a note written in LaTeX stay as its author wrote them.
 
 ## Example
 
