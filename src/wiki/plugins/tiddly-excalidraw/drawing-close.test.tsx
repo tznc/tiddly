@@ -69,6 +69,14 @@ describe("useCloseButton", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it.each(["true", "plaintext-only"])("leaves Escape to a contenteditable=%s field", async (kind) => {
+    const field = document.body.appendChild(document.createElement("div"));
+    field.setAttribute("contenteditable", kind);
+    const event = await escape(field);
+    expect(event.defaultPrevented).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   const addCanvas = () => {
     const canvas = document.body.appendChild(document.createElement("div"));
     canvas.className = "excalidraw-container";
