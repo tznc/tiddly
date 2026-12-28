@@ -7,7 +7,8 @@ import { openNote, TestWiki } from "./test-utils";
 
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 
-type TwWindow = Window & { $tw: { wiki: { addTiddler(fields: Record<string, unknown>): void } } };
+type TwWiki = { addTiddler(fields: Record<string, unknown>): void; getTiddlerText(title: string): string | undefined };
+type TwWindow = Window & { $tw: { wiki: TwWiki } };
 
 const URL = "https://site.invalid/x";
 let wiki: TestWiki;
@@ -57,4 +58,13 @@ it("opens a new browser tab on tiddly.app", async () => {
   vi.stubEnv("MODE", "web");
   await user.click(link);
   expect(opened).toHaveBeenCalledWith(URL, "_blank", "noopener,noreferrer");
+});
+
+it("opens a reference of a Markdown note in the browser pane", async () => {
+  const ref = `${URL}#:~:text=words`;
+  const { link, iframeWin, user } = await openWith({ type: "text/x-markdown", text: `Read [Plain](${ref}).` });
+  await user.click(link);
+  const { wiki } = (iframeWin as unknown as TwWindow).$tw;
+  await waitFor(() => expect(wiki.getTiddlerText("$:/state/tiddly-browser/pane")).toBe(ref));
+  expect(openUrl).not.toHaveBeenCalled();
 });
