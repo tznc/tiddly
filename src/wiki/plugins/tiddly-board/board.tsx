@@ -112,6 +112,12 @@ interface BoardTextProps extends BoardSource {
   render: BoardViewProps["renderText"];
 }
 
+// The page's styles take the marks off lists and links. Wide code and pictures stay in their column.
+const TEXT_CLASS = [
+  "break-words px-1 text-[12px] text-foreground [&_a]:underline [&_pre]:overflow-x-auto [&_:is(img,svg)]:max-w-full",
+  "[&_:is(ul,ol)]:pl-5 [&_ul]:list-disc [&_ul_ul]:list-[circle] [&_ol]:list-decimal",
+].join(" ");
+
 function BoardText({ text, type, render }: BoardTextProps): ReactElement | null {
   const ref = useRef<HTMLDivElement>(null);
   const latest = useRef(render);
@@ -125,7 +131,7 @@ function BoardText({ text, type, render }: BoardTextProps): ReactElement | null 
       element.replaceChildren();
     };
   }, [text, type]);
-  return text ? <div className="break-words px-1 text-[12px] text-muted-foreground" ref={ref} /> : null;
+  return text ? <div className={TEXT_CLASS} ref={ref} /> : null;
 }
 
 /** A menu whose last entry, the destructive one, is set apart. */
