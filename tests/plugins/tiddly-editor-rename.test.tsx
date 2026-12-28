@@ -64,7 +64,9 @@ describe("typing on after a note gets its name", () => {
 
   it.each([
     ["[me](<#Shopping>)", "[me](<#Food bank>)"],
-    ["[me](Shopping)", "[me](<Food bank>)"],
+    ["[me](Shopping)", "[me](Food%20bank)"],
+    ["[me](#Shopping)", "[me](#Food%20bank)"],
+    ["[me](<Shopping>)", "[me](<Food bank>)"],
   ])("points a Markdown note's link to itself at its new title: %s", async (before, after) => {
     const { iframeBody, iframeWin, user } = await wiki.open();
     const { wiki: tw } = (iframeWin as unknown as TwWindow).$tw;
