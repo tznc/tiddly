@@ -670,7 +670,7 @@ describe("inbox integration", () => {
   it("finds or creates tags, keeps two added at once, and returns to the card on Escape", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeDoc, iframeWin, iframeQueries, user } = await wiki.open();
+    const { iframeDoc, iframeWin, iframeQueries, user } = await openWiki();
     const { $tw } = iframeWin as Window & { $tw?: any };
     $tw.wiki.addTiddler({ title: "Seeds", text: "basil", tag: "inbox" });
     $tw.wiki.addTiddler({ title: "Beds", text: "other", tags: "garden $:/tags/Keep" });
@@ -697,7 +697,7 @@ describe("inbox integration", () => {
   it("opens the next picker under its own button when the first save redraws the list", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeDoc, iframeWin, iframeQueries, user } = await wiki.open();
+    const { iframeDoc, iframeWin, iframeQueries, user } = await openWiki();
     const { $tw, HTMLElement: WikiElement } = iframeWin as unknown as Window & {
       $tw: any;
       HTMLElement: typeof HTMLElement;
@@ -738,7 +738,7 @@ describe("inbox integration", () => {
   it("closes the picker when its own button is clicked and the note leaves the Inbox", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeDoc, iframeWin, iframeQueries, user } = await wiki.open();
+    const { iframeDoc, iframeWin, iframeQueries, user } = await openWiki();
     const { $tw } = iframeWin as Window & { $tw?: any };
     $tw.wiki.addTiddler({ title: "Seeds", text: "basil" });
     await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
@@ -758,7 +758,7 @@ describe("inbox integration", () => {
   it("keeps a tag the note gets elsewhere while the picker is open", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeWin, iframeQueries, user } = await wiki.open();
+    const { iframeWin, iframeQueries, user } = await openWiki();
     const { $tw } = iframeWin as Window & { $tw?: any };
     const tags = () => $tw.wiki.getTiddler("Seeds").getFieldStrings().tags;
     const openPicker = async () => {
@@ -783,7 +783,7 @@ describe("inbox integration", () => {
   it("saves the picked tags on a click outside", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeDoc, iframeWin, iframeQueries, user } = await wiki.open();
+    const { iframeDoc, iframeWin, iframeQueries, user } = await openWiki();
     const { $tw } = iframeWin as Window & { $tw?: any };
     $tw.wiki.addTiddler({ title: "Seeds", text: "basil", tag: "inbox" });
     await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
