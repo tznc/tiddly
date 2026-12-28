@@ -100,9 +100,9 @@ describe("AgentDock", () => {
     expect(chat.getByRole("status", { name: "Working" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /^AI Agents/ }).querySelector('[role="status"]')).toBeTruthy();
     await act(async () =>
-      runs[0].resolve({ text: "Done.", providerSessionId: "s1", costUsd: null, editedFiles: false }),
+      runs[0].resolve({ text: "Partial", providerSessionId: "s1", costUsd: null, editedFiles: false }),
     );
-    expect(chat.getByText("Done.")).toBeTruthy();
+    expect(chat.getByText("Partial")).toBeTruthy();
     expect(screen.queryAllByRole("status")).toHaveLength(0);
   });
 
@@ -329,7 +329,7 @@ describe("AgentDock", () => {
   });
 
   describe("tasks that wait for the user", () => {
-    const waiting = (tasks: { title: string; chatId: string }[]) => {
+    const waiting = (tasks: (chatId: string) => { title: string; chatId: string }[] = () => []) => {
       const { api } = fakeApi();
       const store = createAgentStore(api);
       store.addChat({ kind: "orchestrator", title: "Orchestrator" });
@@ -339,7 +339,7 @@ describe("AgentDock", () => {
       render(
         <AgentDock
           api={api}
-          needsInput={[{ title: "Pick name", chatId }, ...tasks]}
+          needsInput={[{ title: "Pick name", chatId }, ...tasks(chatId)]}
           onOpenNote={onOpenNote}
           onOrchestratorProvider={vi.fn()}
           store={store}
@@ -349,7 +349,7 @@ describe("AgentDock", () => {
     };
 
     it("counts them in the collapsed bar and opens a task's chat from the list", async () => {
-      const { user } = waiting([]);
+      const { user } = waiting();
       expect(screen.getByRole("button", { name: /^AI Agents/ }).textContent).toContain("1 needs input");
       await expandDock(user);
       const tasks = within(screen.getByRole("list", { name: "Needs your input" }));
@@ -358,11 +358,10 @@ describe("AgentDock", () => {
     });
 
     it("opens the note of a task whose chat is gone, even if another chat has its id", async () => {
-      const { chatId, onOpenNote, user } = waiting([
+      const { onOpenNote, user } = waiting((chatId) => [
         { title: "Old task", chatId: "gone" },
-        { title: "Other task", chatId: "chat-0" },
+        { title: "Other task", chatId },
       ]);
-      expect(chatId).toBe("chat-0");
       await expandDock(user);
       await user.click(screen.getByRole("button", { name: "Old task" }));
       await user.click(screen.getByRole("button", { name: "Other task" }));
@@ -372,7 +371,7 @@ describe("AgentDock", () => {
 
     it("collapses on a phone when a note opens, because the dock would cover the note", async () => {
       vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
-      const { onOpenNote, user } = waiting([{ title: "Old task", chatId: "gone" }]);
+      const { onOpenNote, user } = waiting(() => [{ title: "Old task", chatId: "gone" }]);
       await expandDock(user);
       await user.click(screen.getByRole("button", { name: "Old task" }));
       expect(onOpenNote).toHaveBeenCalledWith("Old task");

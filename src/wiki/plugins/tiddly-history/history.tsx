@@ -17,9 +17,10 @@ import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { PreviewHost, WikitextPreview } from "../tiddly-editor/wikitext/WikitextPreview";
 import { useIsPhone } from "../hooks/use-mobile";
 import { isMarkdownTiddlerType } from "../shared-utils";
+import { noteMenuMore } from "../lib/note-menu-more";
 import { buildChangeBlocks, type ChangeBlock, type CharDiffToken } from "./diff";
 
-export type HistoryChangeType = "save" | "delete";
+export type HistoryChangeType = "save" | "delete" | "outside";
 
 export interface HistoryVersionLite {
   id: number;
@@ -121,7 +122,8 @@ interface HistoryPanelProps {
 
 type DetailTab = "preview" | "diff";
 
-const changeLabel = (version: HistoryVersionLite): string => (version.changeType === "delete" ? "Deleted" : "Saved");
+const CHANGE_LABELS = { save: "Saved", delete: "Deleted", outside: "Before outside change" };
+const changeLabel = (version: HistoryVersionLite): string => CHANGE_LABELS[version.changeType];
 
 /** On a phone the dialog is a sheet from the bottom, clear of the home indicator. */
 const SHEET_CLASSES =
@@ -447,19 +449,16 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
         className={phone ? SHEET_CLASSES : "sm:max-w-4xl"}
         onCloseAutoFocus={(event) => {
           // In a note's More menu the button is hidden with the menu by now, so "more" takes the focus.
-          const more = trigger.current
-            ?.closest(".tiddly-note-menu")
-            ?.closest(".tc-tiddler-frame")
-            ?.querySelector<HTMLElement>('[aria-haspopup="menu"]');
+          const more = noteMenuMore(trigger.current);
           if (leftByLink.current || more) event.preventDefault();
           if (!leftByLink.current) more?.focus({ preventScroll: true });
           leftByLink.current = false;
         }}
       >
-        <DialogHeader className="mb-4">
+        <DialogHeader>
           <DialogTitle>Version history · {title}</DialogTitle>
         </DialogHeader>
-        <DialogBody className={phone ? "-m-1 flex flex-col gap-2 p-1" : undefined}>
+        <DialogBody className={phone ? "flex flex-col gap-2" : undefined}>
           {loadError && <p className="text-sm text-destructive">{loadError}</p>}
           {restoreError && <p className="text-sm text-destructive">{restoreError}</p>}
           {!loadError && versions === null && <p className="text-sm text-muted-foreground">Loading versions…</p>}
@@ -525,7 +524,7 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
             </div>
           )}
         </DialogBody>
-        <DialogFooter className={phone ? "flex-row" : undefined}>
+        <DialogFooter className={phone ? "flex-row after:h-4" : undefined}>
           <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
             Close
           </Button>

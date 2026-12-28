@@ -30,3 +30,6 @@ export function paragraph(content: WikiNodeJSON[] = []): WikiNodeJSON {
 export function textNode(text: string, marks?: WikiMarkJSON[]): WikiNodeJSON {
   return marks && marks.length > 0 ? { type: "text", text, marks } : { type: "text", text };
 }
+
+export const srsMarkerSource = (attrs: Record<string, unknown> = {}): string =>
+  `${String(attrs.space)}<!--srs:${String(attrs.id)}-->`;
