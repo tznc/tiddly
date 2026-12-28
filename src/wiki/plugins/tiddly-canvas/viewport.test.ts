@@ -40,6 +40,8 @@ describe("viewport", () => {
     expect(view.x + (width / 2) * view.zoom).toBeCloseTo(320);
     expect(view.y + ((500 + CARD_HEIGHT) / 2) * view.zoom).toBeCloseTo(240);
     expect(fitView({ A: { x: 0, y: 0 } }, size, 40).zoom).toBe(1);
+    const grown = fitView({ A: { x: 0, y: 0, height: 188 }, B: { x: 0, y: 50 } }, size, 40);
+    expect(grown.y + (188 / 2) * grown.zoom).toBe(240);
   });
 
   it("returns the identity view for an empty canvas", () => {
@@ -51,6 +53,7 @@ describe("viewport", () => {
     expect(view.zoom).toBe(2);
     expect(view.x + (100 + CARD_WIDTH / 2) * 2).toBe(300);
     expect(view.y + (50 + CARD_HEIGHT / 2) * 2).toBe(200);
+    expect(centreOn(view, { x: 0, y: 0, height: 188 }, { width: 600, height: 400 }).y).toBe(200 - 188);
   });
 
   it("runs an edge between card borders, not centres", () => {
@@ -62,5 +65,10 @@ describe("viewport", () => {
       from: { x: CARD_WIDTH / 2, y: CARD_HEIGHT },
       to: { x: CARD_WIDTH / 2, y: 300 },
     });
+    const [tall, below] = [
+      { x: 0, y: 0, height: 188 },
+      { x: 0, y: 300 },
+    ];
+    expect([edgeEnds(tall, below).from.y, edgeEnds(below, tall).to.y]).toEqual([188, 188]);
   });
 });
