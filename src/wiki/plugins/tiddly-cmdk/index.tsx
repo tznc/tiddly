@@ -412,7 +412,9 @@ function Palette({ navigate }: PaletteProps): ReactElement {
           closeAndReset();
         }}
       >
-        <span className="lbl min-w-0 truncate">{title}</span>
+        <span dir="auto" className="lbl min-w-0 truncate">
+          {title}
+        </span>
         {kind && <NoteKind type={kind} />}
         {(tree || preview) && (
           // A phone has room for a card's tree only.
@@ -431,7 +433,11 @@ function Palette({ navigate }: PaletteProps): ReactElement {
         {tags.length > 0 && (
           <span className="ml-auto flex shrink-0 items-center gap-1">
             {tags.slice(0, 2).map((tag) => (
-              <Badge key={tag} className="block max-w-[72px] truncate px-1.5 py-0 text-[11px] md:max-w-[120px]">
+              <Badge
+                key={tag}
+                dir="auto"
+                className="block max-w-[72px] truncate px-1.5 py-0 text-[11px] md:max-w-[120px]"
+              >
                 {tag}
               </Badge>
             ))}
