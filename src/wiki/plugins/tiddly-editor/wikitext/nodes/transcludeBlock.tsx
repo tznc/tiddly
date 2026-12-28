@@ -6,6 +6,7 @@ import { cn } from "../../../lib/utils";
 import { PreviewHost, WikitextPreview } from "../WikitextPreview";
 import { fieldKeys, focusBlock, useBlockFocus } from "../useBlockFocus";
 import { cardSummary, showsAsCard, TransclusionCard } from "./transclusionCard";
+import { BlockPreview } from "./blockPreview";
 
 declare const $tw: {
   wiki: {
@@ -65,7 +66,12 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
           focused && "ring-3 ring-ring/50",
         )}
       >
-        <WikitextPreview text={transclusionSource(title, template)} title={host?.getVariable("storyTiddler")} />
+        <BlockPreview
+          editor={editor}
+          getPos={getPos}
+          text={transclusionSource(title, template)}
+          title={host?.getVariable("storyTiddler")}
+        />
       </NodeViewWrapper>
     );
   }
