@@ -3,6 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { LoadContext, Plugin } from "@docusaurus/types";
 import { APP_ROUTES } from "../../src/web/routes";
+import { markdownHeaders } from "../src/lib/markdown-pages";
 import { KIT_PREVIEW_PATH, kitPreviewHeaders } from "../src/lib/kit-preview";
 import {
   APP_SHELL_BASE,
@@ -38,7 +39,7 @@ const run = (script: string, out: string) =>
 
 const webPackage = (name: string) => path.dirname(require.resolve(`${name}/package.json`, { paths: [__dirname] }));
 
-export default function appShell(_context: LoadContext): Plugin {
+export default function appShell({ siteConfig }: LoadContext): Plugin {
   return {
     name: "app-shell",
     // The wiki iframe (/web/wiki/index.html) and the shell's stylesheet
@@ -64,7 +65,10 @@ export default function appShell(_context: LoadContext): Plugin {
       const shell = await readFile(path.join(outDir, APP_SHELL_BASE, "index.html"), "utf8");
       await writeFile(path.join(outDir, "_redirects"), pagesRedirects(APP_ROUTES) + docsRedirects(MOVED_DOCS));
       const hashes = await inlineScriptHashes(shell);
-      await writeFile(path.join(outDir, "_headers"), pagesHeaders(APP_ROUTES, hashes) + kitPreviewHeaders(hashes));
+      await writeFile(
+        path.join(outDir, "_headers"),
+        pagesHeaders(APP_ROUTES, hashes) + kitPreviewHeaders(hashes) + markdownHeaders(siteConfig.url),
+      );
     },
     configureWebpack(_config, _isServer, { currentBundler }) {
       return {

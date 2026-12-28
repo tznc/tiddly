@@ -28,11 +28,11 @@ test("lists the product pages with absolute links", () => {
 test("groups docs by section, each link with its description", () => {
   assert.match(
     text,
-    /## Get started\n\n- \[Overview\]\(https:\/\/tiddly\.app\/docs\/\): Start here\.\n- \[Install Tiddly\]/,
+    /## Get started\n\n- \[Overview\]\(https:\/\/tiddly\.app\/docs\.md\): Start here\.\n- \[Install Tiddly\]/,
   );
   assert.match(
     text,
-    /## Hosted service\n\n- \[Sync\]\(https:\/\/tiddly\.app\/docs\/service\/sync\/\): Keep a wiki on two devices\./,
+    /## Hosted service\n\n- \[Sync\]\(https:\/\/tiddly\.app\/docs\/service\/sync\.md\): Keep a wiki on two devices\./,
   );
   assert.match(text, /## Comparisons\n\n- \[Tiddly vs Obsidian\]/);
 });
@@ -42,11 +42,11 @@ test("puts sections in a fixed order", () => {
   assert.deepEqual(order, ["Product", "Get started", "Hosted service", "Comparisons"]);
 });
 
-test("links use the canonical trailing-slash form", () => {
+test("docs link to their Markdown copies, with or without a trailing slash", () => {
   const out = llmsTxt({
     siteUrl: "https://tiddly.app",
     tagline: "x",
     docs: [{ title: "Sync", permalink: "/docs/service/sync", description: "d" }],
   });
-  assert.match(out, /\(https:\/\/tiddly\.app\/docs\/service\/sync\/\)/);
+  assert.match(out, /\(https:\/\/tiddly\.app\/docs\/service\/sync\.md\)/);
 });
