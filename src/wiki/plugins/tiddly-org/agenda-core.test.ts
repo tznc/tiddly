@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { type AgendaEntry, buildAgenda, deadlineLabel, deadlineWarnings, entryLabel, startOfWeek } from "./agenda-core";
-import { DEFAULT_TODO_SEQUENCE, type Fields } from "./org-core";
+import { DEFAULT_TODO_SEQUENCE, type Fields, type RepeatUnit, shiftDate } from "./org-core";
 
 const today = "2026-12-18";
 const item = (title: string, fields: Fields) => ({ title, fields });
@@ -71,7 +71,7 @@ describe("buildAgenda", () => {
   });
 
   it("shows each repeat occurrence in the range", () => {
-    const agenda = buildAgenda([item("Standup", { todo: "TODO", scheduled: "2026-12-14T09:30 +2d" })], opts);
+    const agenda = buildAgenda([item("Standup", { todo: "TODO", scheduled: "2026-12-18T09:30 +2d" })], opts);
     expect(agenda.filter((d) => d.entries.length).map((d) => d.date)).toEqual([
       "2026-12-18",
       "2026-12-20",
@@ -82,6 +82,40 @@ describe("buildAgenda", () => {
       kind: "scheduled",
       time: "09:30",
     });
+  });
+
+  it("counts repeats from the first date, keeping Org overflow but no drift", () => {
+    const dates = (scheduled: string, start: string, days: number) =>
+      buildAgenda([item("Rent", { scheduled })], { ...opts, start, days, today: "2020-01-01" })
+        .filter((d) => d.entries.length)
+        .map((d) => d.date);
+    expect(dates("2026-01-31 +1m", "2026-01-31", 151)).toEqual([
+      "2026-01-31",
+      "2026-03-03",
+      "2026-03-31",
+      "2026-05-01",
+      "2026-05-31",
+    ]);
+    expect(dates("2024-02-29 +1y", "2027-01-01", 500)).toEqual(["2027-03-01", "2028-02-29"]);
+  });
+
+  it("shows a missed repeating task, not a stateless note, as overdue on a repeat day", () => {
+    const agenda = buildAgenda(
+      [
+        item("Rent", { todo: "TODO", deadline: "2026-12-04 +1w" }),
+        item("Plants", { todo: "TODO", scheduled: "2026-12-08 +1d" }),
+        item("New", { todo: "TODO", scheduled: `${today} +1w` }),
+        item("Club", { scheduled: "2026-12-11 +1w" }),
+      ],
+      opts,
+    );
+    expect(agenda[0].entries.map((e) => `${e.kind}:${e.title}:${e.daysDelta}`)).toEqual([
+      "deadline-overdue:Rent:-14",
+      "scheduled-overdue:Plants:-10",
+      "scheduled:Club:0",
+      "scheduled:New:0",
+    ]);
+    expect(day(agenda, "2026-12-19")).toEqual(["scheduled:Plants"]);
   });
 
   it("sorts timed entries first, then by priority and title", () => {
@@ -155,6 +189,57 @@ describe("deadlineWarnings", () => {
 
   it("honours a custom default warning period", () => {
     expect(deadlineWarnings(items, today, seq, 30).map((e) => e.title)).toContain("Outside default window");
+  });
+});
+
+describe("old repeats", () => {
+  const range = (start: string, days: number) => ({ start, days, today: "1900-01-01", seq: DEFAULT_TODO_SEQUENCE });
+  const hits = (scheduled: string, start: string, days = 7) =>
+    buildAgenda([item("x", { scheduled })], range(start, days))
+      .filter((d) => d.entries.length > 0)
+      .map((d) => d.date);
+  const stepped = (first: string, value: number, unit: RepeatUnit, from: string, to: string) => {
+    const out: string[] = [];
+    let date = first;
+    for (let n = 1; date <= to; n++) {
+      if (date >= from) out.push(date);
+      date = shiftDate(first, n * value, unit);
+    }
+    return out;
+  };
+
+  it("reaches today from a daily task older than 5000 days", () => {
+    expect(hits("2000-01-01 +1d", "2026-12-21", 2)).toEqual(["2026-12-21", "2026-12-22"]);
+  });
+
+  it("shows an hourly repeat on its first date only", () => {
+    expect(hits("2026-12-22 +1h", "2026-12-21")).toEqual(["2026-12-22"]);
+    expect(hits("2000-01-01 +1h", "2026-12-21")).toEqual([]);
+  });
+
+  it("gives the same dates as stepping from the first one", () => {
+    const starts = [
+      "1999-12-31",
+      "2000-01-29",
+      "2000-01-31",
+      "2000-02-29",
+      "2023-03-31",
+      "2024-02-29",
+      "2026-12-24",
+      "2028-07-15",
+    ];
+    const windows = ["1999-12-27", "2000-03-01", "2001-02-26", "2024-02-26", "2026-12-28", "2027-03-01", "2028-02-28"];
+    const wrong: string[] = [];
+    for (const unit of ["d", "w", "m", "y"] as const)
+      for (const value of [1, 2, 3, 5, 11, 12, 13, 48, 400])
+        for (const first of starts)
+          for (const from of windows) {
+            const to = shiftDate(from, 34, "d");
+            const rule = `${first} +${value}${unit}`;
+            if (`${hits(rule, from, 35)}` !== `${stepped(first, value, unit, from, to)}`)
+              wrong.push(`${rule} @ ${from}`);
+          }
+    expect(wrong).toEqual([]);
   });
 });
 
