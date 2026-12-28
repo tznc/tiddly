@@ -48,6 +48,13 @@ export const pageUrl = (href: string): string => {
   return url.href;
 };
 
+/** Reads the characters that a reference escapes the same, encoded or not. */
+const oneSpelling = (text: string): string =>
+  text.replace(/%(28|29|5B|5D|7B|7C|7D)/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+
+/** `pageUrl` in one spelling, whether or not a link's markup has encoded it. Only for comparing. */
+export const pageKey = (href: string): string => oneSpelling(pageUrl(href));
+
 export const buildRef = ({ url, quote, asset }: PageRef): string => {
   const directives: string[] = [];
   if (quote) {
@@ -61,9 +68,14 @@ export const buildRef = ({ url, quote, asset }: PageRef): string => {
     directives.push(`text=${parts.join(",")}`);
   }
   if (asset) directives.push(`asset=${encode(asset)}`);
-  const base = withoutDirective(url).replace(/[[\]()|<>"\s]/g, (char) =>
-    /[()]/.test(char) ? encode(char) : encodeURIComponent(char),
-  );
+  const plain = withoutDirective(url);
+  // The brackets of an IPv6 host are part of the address: encoded, it does not open.
+  const host = /^https?:\/\/\[[\da-f:.]+\]/i.exec(plain)?.[0] ?? "";
+  const rest = plain
+    .slice(host.length)
+    .replace(/[[\]{}()|<>"\s]/g, (char) => (/[()]/.test(char) ? encode(char) : encodeURIComponent(char)));
+  // Without a path, the bracket of the host would end a wikitext or Org link early.
+  const base = host + (host && !rest ? "/" : rest);
   if (directives.length === 0) return base;
   return `${base}${base.includes("#") ? "" : "#"}${DIRECTIVE}${directives.join("&")}`;
 };

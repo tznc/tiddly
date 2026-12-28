@@ -48,6 +48,16 @@ describe("page references", () => {
     expect(pageUrl("nope")).toBe("");
   });
 
+  it.each(["http://[::1]:3000/", "http://[::1]:3000/a?q=%5B1%5D", "http://[::1]"])(
+    "leaves the brackets of the IPv6 host of %s alone",
+    (url) => {
+      const href = buildRef({ url });
+      expect(new URL(href).href).toBe(new URL(url).href);
+      expect(href).toContain("//[::1]");
+      expect(href.endsWith("]")).toBe(false);
+    },
+  );
+
   it.each([
     ["example.com/a?b", "https://example.com/a?b"],
     [" HTTP://Example.com ", "http://example.com/"],
