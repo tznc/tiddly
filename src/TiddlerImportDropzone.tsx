@@ -5,9 +5,14 @@ import { toast } from "sonner";
 import { importCanvasFile, isCanvasPath } from "./canvas-import";
 import { importFiles } from "./file-import";
 import ImportDialog from "./ImportDialog";
-import { importTiddlerFiles, readPluginAssetFile, uiZoom } from "./lib/api";
+import { importTiddlerFiles, pickApkgFiles, readPluginAssetFile, uiZoom } from "./lib/api";
 import { useFileDrop } from "./useFileDrop";
-import { basenameForDisplay, filterImportableTiddlerPaths, importedPluginTitles } from "./wiki-import";
+import {
+  basenameForDisplay,
+  filterImportableTiddlerPaths,
+  IMPORT_ANKI_EVENT,
+  importedPluginTitles,
+} from "./wiki-import";
 import { cssPoint, type Point } from "./workshop-at";
 
 interface TiddlerImportDropzoneProps {
@@ -15,6 +20,8 @@ interface TiddlerImportDropzoneProps {
   onImported?: () => void;
   /** Called with imported plugin packs: they load only after the user reviews them. */
   onReviewPlugins?: () => void;
+  /** Opens the flashcard review. Left out while Flashcards is off. */
+  onReviewCards?: () => void;
   /** The plugin workshop's window when the point is on a plugin open there: dropped files then go to that plugin. */
   getWorkshop?: (point: Point) => Window | null;
   /** The wiki frame's document: on the web, files can be dropped there too. */
@@ -56,14 +63,30 @@ async function importAll(dropped: Dropped[]) {
   return result;
 }
 
-async function runImport(dropped: Dropped[], onImported: () => void, onReviewPlugins: () => void) {
+async function runImport(
+  dropped: Dropped[],
+  onImported: () => void,
+  onReviewPlugins: () => void,
+  onReviewCards?: () => void,
+) {
   const progress = toast.loading("Importing…");
   try {
     const result = await importAll(dropped);
     const plugins = importedPluginTitles(result.imported);
-    const notes = result.imported.filter((title) => !plugins.includes(title));
-    if (notes.length > 0) {
-      toast.success(notes.length === 1 ? `Imported "${notes[0]}"` : `Imported ${notes.length} tiddlers`);
+    const notes = result.imported.filter((title) => !plugins.includes(title) && !result.counted?.includes(title));
+    const cards = result.cards ?? 0;
+    const others = notes.length === 1 ? `"${notes[0]}"` : `${notes.length} tiddlers`;
+    if (notes.length > 0 && cards === 0) toast.success(`Imported ${others}`);
+    for (const notice of result.notices ?? []) toast.warning(notice, { duration: 10000 });
+    // After the warnings, so they do not cover its Review button.
+    if (cards > 0) {
+      const counted = cards === 1 ? "1 card" : `${cards} cards`;
+      toast.success(`Imported ${counted}${notes.length > 0 ? ` and ${others}` : ""}`, {
+        duration: 10000,
+        ...(onReviewCards
+          ? { action: { label: "Review", onClick: onReviewCards } }
+          : { description: "Turn on Flashcards in Settings > Plugins to review them." }),
+      });
     }
     // Last, so no other message covers its Review button.
     if (plugins.length > 0) {
@@ -95,7 +118,13 @@ async function runImport(dropped: Dropped[], onImported: () => void, onReviewPlu
  * calendar files are imported the same way (one tiddler per event, see tiddly-calendar). Obsidian
  * `.canvas` files become a tiddly-canvas (see `canvas-import.ts`).
  */
-function TiddlerImportDropzone({ onImported, onReviewPlugins, getWorkshop, wikiDocument }: TiddlerImportDropzoneProps) {
+function TiddlerImportDropzone({
+  onImported,
+  onReviewPlugins,
+  onReviewCards,
+  getWorkshop,
+  wikiDocument,
+}: TiddlerImportDropzoneProps) {
   const [dragging, setDragging] = useState<"import" | "plugin" | null>(null);
   const [pending, setPending] = useState<Dropped[] | null>(null);
   const isDraggingFile = useFileDrop(wikiDocument, setPending);
@@ -103,6 +132,16 @@ function TiddlerImportDropzone({ onImported, onReviewPlugins, getWorkshop, wikiD
   onImportedRef.current = onImported;
   const onReviewPluginsRef = useRef(onReviewPlugins);
   onReviewPluginsRef.current = onReviewPlugins;
+
+  useEffect(() => {
+    const pick = () =>
+      void pickApkgFiles().then(
+        (paths) => paths.length > 0 && setPending(paths),
+        (error) => toast.error("Could not open the file picker", { description: String(error) }),
+      );
+    window.addEventListener(IMPORT_ANKI_EVENT, pick);
+    return () => window.removeEventListener(IMPORT_ANKI_EVENT, pick);
+  }, []);
 
   const getWorkshopRef = useRef(getWorkshop);
   getWorkshopRef.current = getWorkshop;
@@ -207,6 +246,7 @@ function TiddlerImportDropzone({ onImported, onReviewPlugins, getWorkshop, wikiD
             pending,
             () => onImportedRef.current?.(),
             () => onReviewPluginsRef.current?.(),
+            onReviewCards,
           );
         }}
       />

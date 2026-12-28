@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 
+import { markdownStorageFields } from "../tiddly-editor/wikitext/toMarkdown";
 import {
   addCard,
   addColumn,
@@ -99,7 +100,7 @@ Limit: two at a time.
   it("starts a list of its own under a paragraph", () => {
     const source = wiki(WEEK);
     const text = moveCard(source, card(source, "Order wood"), column(source, "Doing"), 0);
-    expect(text).toContain("Limit: two at a time.\n\n* [[Order wood]]\n\n! Done");
+    expect(text).toContain("Limit: two at a time.\n\n* [[Order wood]]\n! Done");
   });
 
   it("counts positions without the moved card, and leaves the text alone when nothing moves", () => {
@@ -157,6 +158,54 @@ describe("card lines", () => {
         expect(tw.wiki.getTiddlerLinks("Board"), text).toEqual([title]);
       }
     }
+  });
+});
+
+/** @vitest-environment node (boots real TiddlyWiki) */
+describe("a card for a title with |", () => {
+  it("is a labelled link, so Markdown storage can take the board", async () => {
+    const tw = createRequire(import.meta.url)("tiddlywiki").TiddlyWiki();
+    tw.boot.argv = ["+plugins/tiddlywiki/markdown", "--version"];
+    await new Promise<void>((resolve) => tw.boot.boot(resolve));
+    const render = (text: string, type: string) => tw.wiki.renderText("text/html", type, text);
+    for (const title of ["Report | Q3", "A|B", "a || b", "|", "x] | [y"]) {
+      const text = addCard(wiki("! A"), column(wiki("! A"), "A"), title);
+      expect(text).toContain(`[[${title.replaceAll("|", "-")}|${title}]]`);
+      const stored = markdownStorageFields("Board", { title: "Board", text }, render);
+      expect(stored?.type, text).toBe(MARKDOWN);
+      for (const source of [wiki(text), markdown(stored!.text)]) {
+        expect(shape(source), source.text).toEqual([["A", [title]]]);
+        tw.wiki.addTiddler({ title: "Board", ...source });
+        expect(tw.wiki.getTiddlerLinks("Board"), source.text).toEqual([title]);
+      }
+    }
+  });
+
+  it("never writes an empty label", () => {
+    expect(addCard(wiki("! A"), column(wiki("! A"), "A"), "|")).toBe("! A\n* [[-||]]");
+    const text = addCard(wiki("! A"), column(wiki("! A"), "A"), " | ");
+    expect(text).toBe("! A\n* [[ - | | ]]");
+    expect(shape(wiki(text))).toEqual([["A", [" | "]]]);
+  });
+
+  it("keeps the widget for a title that a labelled link cannot hold", () => {
+    for (const title of ["a | b]]", "a | [b]", "https://example.com/a|b"]) {
+      const text = addCard(wiki("! A"), column(wiki("! A"), "A"), title);
+      expect(text).toContain(`<$link to="${title}"/>`);
+    }
+  });
+
+  it("still reads a card written as a widget", () => {
+    expect(shape(wiki('! A\n* <$link to="Report | Q3"/>'))).toEqual([["A", ["Report | Q3"]]]);
+  });
+
+  it("does not keep the label it made when the note is renamed", () => {
+    const source = wiki("! A\n* [[Report - Q3|Report | Q3]] soon\n* [[mine|Report | Q3]]\n");
+    expect(relinkCards(source, "Report | Q3", "Plan")).toBe("! A\n* [[Plan]] soon\n* [[mine|Plan]]\n");
+    expect(relinkCards(source, "Report | Q3", "A | B")).toBe("! A\n* [[A - B|A | B]] soon\n* [[mine|A | B]]\n");
+    expect(relinkCards(wiki("! A\n* [[Old]]\n"), "Old", "A | B")).toBe("! A\n* [[A - B|A | B]]\n");
+    const stored = markdown("# A\n- [Report - Q3](<#Report | Q3>)\n");
+    expect(relinkCards(stored, "Report | Q3", "Plan")).toBe("# A\n- [Plan](<#Plan>)\n");
   });
 });
 
@@ -407,6 +456,78 @@ describe("a Markdown board as it is written", () => {
           .columns.flatMap((entry) => entry.cards)
           .filter((entry) => entry.title === "x");
         expect(x.note, board.text).toBe("```\n<!-- C:\\_dir\n```");
+      }
+    }
+  });
+});
+
+describe("a card moved in and out of a column with text", () => {
+  const round = (source: BoardSource, to: string) => {
+    const inside = { ...source, text: moveCard(source, card(source, "x"), column(source, to), 0) };
+    return { ...inside, text: moveCard(inside, card(inside, "x"), column(inside, "A"), 0) };
+  };
+
+  it("leaves no blank lines behind", () => {
+    const start = "! A\n* [[x]]\n\n! B\nsome text\n\n! C\n";
+    let source = wiki(start);
+    for (let pass = 0; pass < 3; pass++) source = round(round(source, "B"), "C");
+    expect(source.text).toBe(start);
+  });
+
+  it.each([
+    ["several blank lines", "! A\n* [[x]]\n! B\nsome text\n\n\n\n! C\n"],
+    ["the end of the text, after a blank line", "! A\n* [[x]]\n! B\nsome text\n\n"],
+    ["CRLF line endings", "! A\r\n* [[x]]\r\n! B\r\nsome text\r\n\r\n! C\r\n"],
+  ])("gives back the same text: %s", (_name, start) => {
+    expect(round(round(wiki(start), "B"), "B").text).toBe(start);
+  });
+
+  it.each([
+    ["the end of the text", "! A\n* [[x]]\n! B\nsome text\n"],
+    ["CRLF line endings at the end", "! A\r\n* [[x]]\r\n! B\r\nsome text\r\n"],
+    ["an open code block", "! A\n* [[x]]\n! B\n```\nlog\n"],
+  ])("grows the text only the first time: %s", (_name, start) => {
+    const once = round(wiki(start), "B");
+    expect(round(round(once, "B"), "B").text).toBe(once.text);
+    expect(once.text).not.toMatch(/\n\n\n/);
+  });
+
+  it.each([
+    ["no final newline", "! A\n* [[x]]\n! B\nsome text"],
+    ["an open code block without a final newline", "! A\n* [[x]]\n! B\n```\nlog"],
+  ])("stops growing after the second time: %s", (_name, start) => {
+    const twice = round(round(wiki(start), "B"), "B");
+    expect(round(round(twice, "B"), "B").text).toBe(twice.text);
+    expect(twice.text).not.toMatch(/\n\n\n/);
+  });
+
+  it.each([
+    ["LF", "\n"],
+    ["CRLF", "\r\n"],
+  ])("keeps the final %s when the card ends the board", (_name, end) => {
+    const source = wiki(["! A", "* [[x]]", "! B", "some text", ""].join(end));
+    const moved = moveCard(source, card(source, "x"), column(source, "B"), 0);
+    expect(moved.endsWith(`* [[x]]${end}`), JSON.stringify(moved)).toBe(true);
+    const added = addCard(source, column(source, "B"), "y");
+    expect(added.endsWith(`* [[y]]${end}`), JSON.stringify(added)).toBe(true);
+  });
+
+  it("is neither part of the text above nor swallows the heading below", async () => {
+    const tw = createRequire(import.meta.url)("tiddlywiki").TiddlyWiki();
+    tw.boot.argv = ["+plugins/tiddlywiki/markdown", "--version"];
+    await new Promise<void>((resolve) => tw.boot.boot(resolve));
+    for (const [type, mark, item] of [
+      ["", "!", "*"],
+      [MARKDOWN, "#", "-"],
+    ]) {
+      for (const tail of [`\n\n${mark} C\n`, `\n\n\n${mark} C\n`, "\n", "\n\n", ""]) {
+        const source = { type, text: `${mark} A\n${item} [[x]]\n${mark} B\nsome text${tail}` };
+        const text = moveCard(source, card(source, "x"), column(source, "B"), 0);
+        const html: string = tw.wiki.renderText("text/html", type || "text/vnd.tiddlywiki", text);
+        expect(html.replace(/\s+(class|href)="[^"]*"/g, ""), text).toMatch(
+          /some text\s*<\/p>\s*<ul>\s*<li>\s*<a>x<\/a>/,
+        );
+        expect(html.match(/<h1/g), text).toHaveLength(tail.includes("C") ? 3 : 2);
       }
     }
   });

@@ -614,14 +614,16 @@ fn open_directory(path: String, app: tauri::AppHandle) -> AppResult<()> {
         .map_err(|error| error.to_string())
 }
 
-/// Native multi-file picker filtered to `.ics`, for the calendar plugin's "Import
-/// calendar" button. Returns an empty list if the user cancels.
-#[tauri::command]
-async fn pick_ics_files(app: tauri::AppHandle) -> AppResult<Vec<String>> {
+/// Native multi-file picker for one file type. Returns an empty list if the user cancels.
+async fn pick_files(
+    app: tauri::AppHandle,
+    name: &str,
+    extensions: &[&str],
+) -> AppResult<Vec<String>> {
     let (sender, mut receiver) = channel(1);
     app.dialog()
         .file()
-        .add_filter("iCalendar", &["ics"])
+        .add_filter(name, extensions)
         .pick_files(move |files| {
             let _ = sender.try_send(files);
         });
@@ -638,27 +640,22 @@ async fn pick_ics_files(app: tauri::AppHandle) -> AppResult<Vec<String>> {
         .collect()
 }
 
+/// For the calendar plugin's "Import calendar" button.
+#[tauri::command]
+async fn pick_ics_files(app: tauri::AppHandle) -> AppResult<Vec<String>> {
+    pick_files(app, "iCalendar", &["ics"]).await
+}
+
+/// For the flashcards "Import Anki deck" button.
+#[tauri::command]
+async fn pick_apkg_files(app: tauri::AppHandle) -> AppResult<Vec<String>> {
+    pick_files(app, "Anki deck", &["apkg"]).await
+}
+
 /// Lets the user choose bibliography files for tiddly-cite (BibTeX, BibLaTeX, RIS or CSL-JSON).
 #[tauri::command]
 async fn pick_bibliography_files(app: tauri::AppHandle) -> AppResult<Vec<String>> {
-    let (sender, mut receiver) = channel(1);
-    app.dialog()
-        .file()
-        .add_filter("Bibliography", &["bib", "bibtex", "ris", "json"])
-        .pick_files(move |files| {
-            let _ = sender.try_send(files);
-        });
-    let Some(files) = receiver.recv().await.flatten() else {
-        return Ok(Vec::new());
-    };
-    files
-        .into_iter()
-        .map(|file| {
-            file.into_path()
-                .map(|path| path.display().to_string())
-                .map_err(|error| error.to_string())
-        })
-        .collect()
+    pick_files(app, "Bibliography", &["bib", "bibtex", "ris", "json"]).await
 }
 
 /// Saves a copy of a PDF tiddler with its annotations written in (`specs` from
@@ -1365,6 +1362,9 @@ struct ImportedTiddlerFileError {
 struct ImportTiddlerFilesResult {
     imported: Vec<String>,
     errors: Vec<ImportedTiddlerFileError>,
+    notices: Vec<String>,
+    cards: usize,
+    counted: Vec<String>,
 }
 
 /// Reads a dropped Obsidian `.canvas` file. The shell converts it into canvas tiddlers in
@@ -1489,6 +1489,9 @@ fn import_tiddler_files(
     let mut imported: Vec<String> = Vec::new();
     let mut errors: Vec<ImportedTiddlerFileError> = Vec::new();
     let mut to_index: Vec<(String, TwFields)> = Vec::new();
+    let mut notices: Vec<String> = Vec::new();
+    let mut cards = 0;
+    let mut counted = Vec::new();
     let wiki_root = {
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
         for path in &paths {
@@ -1507,25 +1510,50 @@ fn import_tiddler_files(
                 }),
             }
         }
+        notices.append(&mut store.import_notices);
+        cards += std::mem::take(&mut store.import_cards);
+        counted.append(&mut store.import_counted);
         store.wiki_root().display().to_string()
     };
-    for (title, fields) in &to_index {
-        let now = tw_timestamp_now();
-        let _ = rag::incremental_upsert(PathBuf::from(&wiki_root).as_path(), title, fields, &now);
-        if let Ok(connection) = core.connection() {
-            let _ = graph::incremental_upsert(&connection, &wiki_root, title, fields, &now);
+    let now = tw_timestamp_now();
+    let _ = rag::incremental_upsert_all(Path::new(&wiki_root), &to_index, &now);
+    if let Ok(connection) = core.connection() {
+        record_imported(&connection, &wiki_root, &to_index, &now);
+    }
+    Ok(ImportTiddlerFilesResult {
+        imported,
+        errors,
+        notices,
+        cards,
+        counted,
+    })
+}
+
+/// The graph, history and sync records of imported notes, in one database transaction.
+fn record_imported(
+    connection: &rusqlite::Connection,
+    wiki_root: &str,
+    notes: &[(String, TwFields)],
+    now: &str,
+) {
+    let recorded = sync::store::atomic(connection, |connection| {
+        for (title, fields) in notes {
+            let _ = graph::incremental_upsert(connection, wiki_root, title, fields, now);
             let _ = history::record_snapshot(
-                &connection,
-                &wiki_root,
+                connection,
+                wiki_root,
                 title,
                 fields,
                 history::CHANGE_TYPE_SAVE,
-                &now,
+                now,
             );
-            record_sync_save(&connection, &wiki_root, title, None, fields);
+            record_sync_save(connection, wiki_root, title, None, fields);
         }
+        Ok(())
+    });
+    if let Err(error) = recorded {
+        eprintln!("[tiddly] import: could not record the imported notes: {error}");
     }
-    Ok(ImportTiddlerFilesResult { imported, errors })
 }
 
 /// Lists plugin tiddlers in the wiki folder and the titles marked disabled. Shell-only
@@ -1832,6 +1860,13 @@ async fn babel_run(
     Ok(response)
 }
 
+/// Stops the code block run with this id, and the programs it started.
+#[tauri::command]
+fn babel_stop(run_id: String) -> AppResult<()> {
+    babel::stop(&run_id);
+    Ok(())
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct BabelSettings {
@@ -1860,6 +1895,28 @@ fn babel_settings_set(enabled: bool, state: State<'_, AppHost>) -> AppResult<Bab
         .connection()?;
     babel_trust::set_enabled(&connection, enabled)?;
     Ok(BabelSettings { enabled })
+}
+
+/// Settings: how many blocks this device trusts.
+#[tauri::command]
+fn babel_trust_count(state: State<'_, AppHost>) -> AppResult<usize> {
+    let connection = state
+        .core
+        .lock()
+        .map_err(|error| error.to_string())?
+        .connection()?;
+    babel_trust::trusted_count(&connection)
+}
+
+/// Settings: drops the trust in every block. Returns how many were dropped.
+#[tauri::command]
+fn babel_trust_forget(state: State<'_, AppHost>) -> AppResult<usize> {
+    let connection = state
+        .core
+        .lock()
+        .map_err(|error| error.to_string())?
+        .connection()?;
+    babel_trust::forget_all(&connection)
 }
 
 #[derive(serde::Deserialize)]
@@ -2343,7 +2400,7 @@ fn semantic_search(
 ) -> AppResult<SemanticSearchResponse> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let (wiki_root, notes) = core.notes_on_disk(label.as_str())?;
+    let (wiki_root, notes) = core.search_notes_on_disk(label.as_str())?;
     let (hits, debug_info) = rag::search(
         &wiki_root,
         &notes,
@@ -2384,7 +2441,7 @@ fn rag_index_status(
 ) -> AppResult<RagIndexStatus> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let (wiki_root, notes) = core.notes_on_disk(label.as_str())?;
+    let (wiki_root, notes) = core.search_notes_on_disk(label.as_str())?;
     let status = rag::status(&wiki_root, &notes, &tw_timestamp_now())?;
     Ok(RagIndexStatus {
         ready: status.ready,
@@ -2403,7 +2460,7 @@ fn rag_reindex(
 ) -> AppResult<RagReindexResponse> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let (wiki_root, notes) = core.notes_on_disk(label.as_str())?;
+    let (wiki_root, notes) = core.search_notes_on_disk(label.as_str())?;
     let mode = if full.unwrap_or(false) {
         "manual_full"
     } else {
@@ -2704,6 +2761,24 @@ fn history_get_version(
     history::get_version(&connection, &wiki_root, &title, version_id)
 }
 
+/// Keeps a renamed note's versions with it. The wiki calls this once `from` is deleted.
+#[tauri::command]
+fn history_rename(
+    from: String,
+    to: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<()> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let wiki_root = core
+        .wiki_store_for_invocation_mut(label.as_str())?
+        .wiki_root()
+        .display()
+        .to_string();
+    history::rename(&core.connection()?, &wiki_root, &from, &to)
+}
+
 /// A card of a tree keeps the place it has now, so restoring an older text does not move it.
 fn keep_tree_place(mut version: TwFields, current: Option<&TwFields>) -> TwFields {
     if let Some(current) = current.filter(|fields| fields.contains_key("tree-root")) {
@@ -2770,6 +2845,9 @@ fn history_restore_version(
                 fields_before_save.as_ref(),
                 &saved_fields,
             );
+        }
+        if state.workflows_enabled.load(Ordering::Relaxed) {
+            run_due_onsave_workflows(&mut core, label.as_str(), &title, &saved_fields, &wiki_root);
         }
     }
     Ok(result)
@@ -2944,7 +3022,7 @@ pub fn run() {
                     if !store.wiki_root().is_dir() {
                         return;
                     }
-                    let notes = store.note_snapshot();
+                    let notes = store.search_snapshot();
                     let _ = rag::reindex(
                         store.wiki_root(),
                         &notes,
@@ -3107,6 +3185,7 @@ pub fn run() {
         open_directory,
         pick_folder,
         pick_ics_files,
+        pick_apkg_files,
         pick_bibliography_files,
         browser::browser_open,
         browser::browser_place,
@@ -3160,10 +3239,13 @@ pub fn run() {
         export_plugin,
         registry_search,
         babel_run,
+        babel_stop,
         babel_settings_get,
         babel_settings_set,
         babel_trust_check,
         babel_trust_grant,
+        babel_trust_count,
+        babel_trust_forget,
         babel_runs_list,
         registry_install,
         catalog_list,
@@ -3196,6 +3278,7 @@ pub fn run() {
         history_recent_activity,
         history_get_version,
         history_restore_version,
+        history_rename,
         set_workflows_enabled,
         workflow_run_now,
         workflow_history,
@@ -3411,6 +3494,33 @@ mod tests {
     use super::*;
     use crate::app_core::{btree_map, export_static_site_dir, ExportTheme};
     use tempfile::tempdir;
+
+    #[test]
+    fn an_import_records_all_its_notes_in_one_transaction() {
+        let dir = tempdir().expect("create temp dir");
+        let path = dir.path().join("tiddly.db");
+        let connection = rusqlite::Connection::open(&path).expect("open database");
+        graph::init_schema(&connection).expect("graph schema");
+        history::init_schema(&connection).expect("history schema");
+        sync::local::init_schema(&connection).expect("sync schema");
+        // SQLite's file change counter: one step for each committed write transaction.
+        let commits = || {
+            let header = fs::read(&path).expect("read database");
+            u32::from_be_bytes(header[24..28].try_into().expect("counter"))
+        };
+        let notes: Vec<(String, TwFields)> = ["A", "B", "C"]
+            .map(|title| (title.to_string(), btree_map([("text", "see [[A]]")])))
+            .into();
+        let before = commits();
+        record_imported(&connection, "wiki", &notes, "20260101000000000");
+        assert_eq!(commits() - before, 1);
+        for (title, _) in &notes {
+            let versions = history::list_versions(&connection, "wiki", title).expect("history");
+            assert_eq!(versions.len(), 1);
+        }
+        let network = graph::network(&connection, "wiki").expect("graph");
+        assert_eq!((network.nodes.len(), network.edges.len()), (3, 3));
+    }
 
     #[test]
     fn read_plugin_asset_reads_only_small_files_of_known_types() {

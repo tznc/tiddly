@@ -480,7 +480,7 @@ fn yaml_tags_to_tw_tags(value: &Value) -> Option<String> {
     Some(tw_tags_field_from_list(&raw_tags))
 }
 
-fn tw_tags_field_from_list(tags: &[String]) -> String {
+pub(crate) fn tw_tags_field_from_list(tags: &[String]) -> String {
     tags.iter()
         .map(|tag| {
             if tag.chars().any(char::is_whitespace) {

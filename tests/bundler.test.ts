@@ -313,6 +313,10 @@ describe("bundler: tiddly-editor plugin pack", () => {
     expect(tiddlers["$:/plugins/tiddly-editor/markdown-read-embed.js"]["module-type"]).toBe("startup");
   });
 
+  it("ships the module that reads old Markdown links to notes", () => {
+    expect(tiddlers["$:/plugins/tiddly-editor/note-links.js"]["module-type"]).toBe("startup");
+  });
+
   it("ships the Markdown storage save transform", () => {
     const transform = tiddlers["$:/plugins/tiddly-editor/markdown-storage.js"];
     expect(transform["module-type"]).toBe("tiddly-save-transform");
@@ -477,16 +481,31 @@ describe("bundler: Tiddly palette", () => {
 
 describe("bundler: tiddly-srs cloze wikirule", () => {
   it("renders {{c1::text}} as a span holding the text", async () => {
-    const source = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-srs/cloze-rule.js");
+    const source = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tauri-shim/cloze-rule.js");
     const rule: Record<string, unknown> = {};
-    new Function("exports", source)(rule);
+    const tw = { utils: { entityDecode: (entity: string) => (entity === "&lt;" ? "<" : entity) } };
+    new Function("exports", "$tw", source)(rule, tw);
     expect(rule.name).toBe("tiddlycloze");
-    expect(rule.types).toEqual({ inline: true });
+    expect(rule.types).toEqual({ inline: true, block: true });
 
-    const self = { parser: { pos: 0 }, matchRegExp: /x/, match: [] as unknown as RegExpExecArray };
+    const self = {
+      is: { inline: true },
+      parser: {
+        pos: 0,
+        source: "The {{c1::mitochondria::organelle}} works",
+        sourceLength: 41,
+        inlineRules: [],
+        blockRules: [],
+        parseInlineRun() {
+          return [{ type: "text", text: this.source.slice(this.pos) }];
+        },
+      },
+      matchRegExp: /x/,
+      match: [] as unknown as RegExpExecArray,
+    };
     (rule.init as (parser: { pos: number }) => void).call(self, self.parser);
     self.matchRegExp.lastIndex = 0;
-    self.match = self.matchRegExp.exec("The {{c1::mitochondria::organelle}} works")!;
+    self.match = self.matchRegExp.exec(self.parser.source)!;
     const [node] = (rule.parse as () => Array<Record<string, unknown>>).call(self);
     expect(self.parser.pos).toBe("The {{c1::mitochondria::organelle}}".length);
     expect(node).toMatchObject({
@@ -494,6 +513,11 @@ describe("bundler: tiddly-srs cloze wikirule", () => {
       attributes: { class: { value: "tiddly-cloze" }, title: { value: "organelle" } },
       children: [{ type: "text", text: "mitochondria" }],
     });
+
+    self.matchRegExp.lastIndex = 0;
+    self.match = self.matchRegExp.exec("{{c1::a::b &lt; c}}")!;
+    const [encoded] = (rule.parse as () => Array<Record<string, unknown>>).call(self);
+    expect(encoded).toMatchObject({ attributes: { title: { value: "b < c" } } });
   });
 });
 
@@ -757,6 +781,7 @@ describe("bundler: tiddly-cite text from a library", () => {
     const Widget = exports[name] as { prototype: object };
     const parent = document.createElement("div");
     const widget = Object.assign(Object.create(Widget.prototype), {
+      document,
       domNodes: [],
       getAttribute: (key: string, fallback?: string) => attributes[key] ?? fallback,
       getVariable: () => "Note",

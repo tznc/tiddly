@@ -93,7 +93,8 @@ describe("settings appearance", () => {
 
     const dialog = await openSettings();
     await user.click(within(dialog).getByRole("tab", { name: "Appearance" }));
-    await user.click(await within(dialog).findByRole("radio", { name: /Nord/ }));
+    await within(dialog).findByRole("radio", { name: /^Tiddly/, checked: true });
+    await user.click(within(dialog).getByRole("radio", { name: /Nord/ }));
 
     await waitFor(() => expect(document.documentElement.dataset.tiddlyTheme).toBe("nord"));
     expect(await textOf(STYLE_CONFIG_TITLE)).toBe(tiddlyStyleTitle("nord"));
@@ -152,7 +153,8 @@ describe("settings appearance", () => {
 
     const dialog = await openSettings();
     await user.click(within(dialog).getByRole("tab", { name: "Appearance" }));
-    await user.click(await within(dialog).findByRole("radio", { name: /^Vanilla/ }));
+    await within(dialog).findByRole("radio", { name: /^Tiddly/, checked: true });
+    await user.click(within(dialog).getByRole("radio", { name: /^Vanilla/ }));
     await waitFor(() => expect(iframeDoc.documentElement.dataset.tiddlyTheme).toBe("tiddlywiki"));
     expect(await textOf(STYLE_CONFIG_TITLE)).toBe("");
 

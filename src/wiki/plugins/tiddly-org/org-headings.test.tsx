@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { OrgItem } from "../../../lib/types";
 import { NOTICE_EVENT, type Notice } from "../lib/notice";
-import { AgendaPage } from "./agenda-ui";
+import { AgendaTab } from "./todo-board-ui";
 import { TodayTile } from "./today-tile";
 import { TodoBoard } from "./todo-board-ui";
 import { toFloating } from "./todo-actions";
@@ -78,7 +78,7 @@ describe("headings of .org notes", () => {
   it("lists them in the Agenda and the Today tile, without done ones, and opens the note", async () => {
     orgItems.mockResolvedValue([heading("Pay the water"), heading("Old bill", { done: true })]);
     const navigate = vi.fn();
-    render(<AgendaPage navigate={navigate} />);
+    render(<AgendaTab navigate={navigate} />);
     fireEvent.click(await screen.findByRole("button", { name: /Pay the water/ }));
     expect(navigate).toHaveBeenCalledWith("Home");
     expect(screen.queryByText("Old bill")).toBeNull();
@@ -88,7 +88,7 @@ describe("headings of .org notes", () => {
   });
 
   it("writes the next state of the file's own keywords to the file", async () => {
-    render(<AgendaPage navigate={vi.fn()} />);
+    render(<AgendaTab navigate={vi.fn()} />);
     fireEvent.click(await screen.findByRole("button", { name: "TODO" }));
     await waitFor(() => expect(sync).toHaveBeenCalled());
     expect(update).toHaveBeenCalledWith(
@@ -117,7 +117,7 @@ describe("headings of .org notes", () => {
     const notices: Notice[] = [];
     const heard = (event: Event) => notices.push((event as CustomEvent<Notice>).detail);
     window.addEventListener(NOTICE_EVENT, heard);
-    render(<AgendaPage navigate={vi.fn()} />);
+    render(<AgendaTab navigate={vi.fn()} />);
     fireEvent.click(await screen.findByRole("button", { name: "TODO" }));
     await waitFor(() => expect(notices).toHaveLength(1));
     expect(notices[0]).toMatchObject({ text: "Marked done", action: { label: "Undo" } });
@@ -140,7 +140,7 @@ describe("headings of .org notes", () => {
     window.__TW_TAURI_BRIDGE__!.tw_get_tiddler = async () => ({ text: "* TODO Water plants\n" });
     const heard = vi.fn((event: Event) => (event as CustomEvent<Notice>).detail.text);
     window.addEventListener(NOTICE_EVENT, heard);
-    render(<AgendaPage navigate={vi.fn()} />);
+    render(<AgendaTab navigate={vi.fn()} />);
     fireEvent.click((await screen.findAllByRole("button", { name: "TODO" }))[0]);
     await waitFor(() => expect(heard).toHaveBeenCalled());
     expect(heard.mock.results[0].value).toMatch(/^Done\. Next: .*2099/);
@@ -149,18 +149,18 @@ describe("headings of .org notes", () => {
 
   it("does not write while the note is being edited", async () => {
     draft = "Draft of 'Home'";
-    render(<AgendaPage navigate={vi.fn()} />);
+    render(<AgendaTab navigate={vi.fn()} />);
     fireEvent.click(await screen.findByRole("button", { name: "TODO" }));
     expect((await screen.findByRole("alert")).textContent).toContain("Finish editing");
     expect(update).not.toHaveBeenCalled();
   });
 
   it("reads the files again only when an .org note changes, also after a rebuild", async () => {
-    render(<AgendaPage navigate={vi.fn()} />);
+    render(<AgendaTab navigate={vi.fn()} />);
     await screen.findByRole("button", { name: /Pay the water/ });
     change("Plain");
     cleanup();
-    render(<AgendaPage navigate={vi.fn()} />);
+    render(<AgendaTab navigate={vi.fn()} />);
     expect(screen.getByRole("button", { name: /Pay the water/ })).toBeTruthy();
     change("Home");
     await waitFor(() => expect(orgItems).toHaveBeenCalledTimes(2));
@@ -242,7 +242,7 @@ describe("two quick changes of one heading", () => {
     let loaded!: (headings: OrgItem[]) => void;
     render(
       <>
-        <AgendaPage navigate={vi.fn()} />
+        <AgendaTab navigate={vi.fn()} />
         <TodayTile navigate={vi.fn()} />
       </>,
     );

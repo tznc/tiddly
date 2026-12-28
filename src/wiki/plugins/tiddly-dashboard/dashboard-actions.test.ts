@@ -138,11 +138,11 @@ describe("dashboard actions", () => {
   it("puts a removed tile back where it was, and keeps what changed since", () => {
     const written = '<!-- one -->\n<$tile note="A"/>\n!! Two\n<$tile note="B" z="1"/>\n<$tile note="C"/>';
     const undo = removeTile(wiki, "Reading", addReading(written), 1);
-    undo(readTiles(wiki.parseTiddler("Reading").tree, text("Reading")));
+    undo(readTiles(wiki.parseTiddler("Reading").tree, text("Reading")), "Reading");
     expect(text("Reading")).toBe(reading(written));
 
     const undoLater = removeTile(wiki, "Reading", addReading(written), 1);
-    undoLater(addReading('<$tile note="X"/>\n<$tile note="C"/>\nNew words'));
+    undoLater(addReading('<$tile note="X"/>\n<$tile note="C"/>\nNew words'), "Reading");
     expect(text("Reading")).toBe(reading('<$tile note="X"/>\n<$tile note="B" z="1"/>\nNew words\n<$tile note="C"/>'));
   });
 
