@@ -182,14 +182,6 @@ function removeTitleFromStoryList(wiki: Wiki, storyTitle: string, title: string)
   wiki.addTiddler(new $tw.Tiddler({ title: storyTitle }, storyTiddler, { list: next }));
 }
 
-function addTitleToStoryTop(wiki: Wiki, storyTitle: string, title: string): void {
-  const list = wiki.getTiddlerList(storyTitle);
-  const filtered = list.filter((t) => t !== title);
-  const next = [title, ...filtered];
-  const storyTiddler = wiki.getTiddler(storyTitle);
-  wiki.addTiddler(new $tw.Tiddler({ title: storyTitle }, storyTiddler, { list: next }));
-}
-
 type Draft = NonNullable<ReturnType<Wiki["getTiddler"]>>;
 
 function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[], draft?: Draft): void {
@@ -230,6 +222,12 @@ function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[], dra
   showNotice({ text: `Moved ${what} to Trash`, action: { label: "Undo", run: undo } });
 }
 
+/** Opens a restored note as a link would, so the river goes to it in every viewing style. */
+function openRestored(wiki: Wiki, storyTitle: string, title: string): void {
+  new $tw.Story({ wiki, storyTitle }).navigateTiddler(title);
+  wiki.addToHistory(title);
+}
+
 /** The title for a notice. A long one loses its middle, because its end can tell two notes apart. */
 function short(title: string): string {
   const chars = [...title];
@@ -267,7 +265,7 @@ function restoreTitles(wiki: Wiki, storyTitle: string, titles: string[], open = 
       wiki.addTiddler(new $tw.Tiddler(entry.draft, pointers));
     }
     restored.push({ from: title, to: target, draft });
-    if (open) addTitleToStoryTop(wiki, storyTitle, draft ?? target);
+    if (open) openRestored(wiki, storyTitle, draft ?? target);
     store = removeTitles(store, [key]);
   }
   writeStore(wiki, store);
@@ -298,7 +296,7 @@ function restoreInPlace(wiki: Wiki, storyTitle: string, keys: string[]): void {
   const openThem = () => {
     for (const { to, draft } of restored) {
       const title = [draft, to].find((each) => each && wiki.getTiddler(each));
-      if (title) addTitleToStoryTop(wiki, storyTitle, title);
+      if (title) openRestored(wiki, storyTitle, title);
     }
   };
   const unsaved = restored.some(({ draft }) => draft) ? ". Unsaved changes are back too." : "";

@@ -8,6 +8,7 @@ declare const $tw: {
   notifier: { display(title: string): void };
   syncer?: Parameters<typeof saveToFile>[0];
   Tiddler: new (...parts: unknown[]) => unknown;
+  Story: new () => { navigateTiddler(title: string): void };
 };
 declare const require: (title: string) => unknown;
 declare const exports: Record<string, unknown>;
@@ -31,6 +32,7 @@ import {
 import { saveToFile } from "./save-to-file";
 
 interface TwWiki {
+  addToHistory(title: string): void;
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
   getChangeCount(title: string): number;
   getTiddlerText(title: string, fallback?: string): string;
@@ -43,7 +45,6 @@ interface TwWiki {
 }
 
 const LIB_TITLE = "$:/plugins/tiddly-excalidraw/editor.js";
-const STORY_LIST_TITLE = "$:/StoryList";
 const EDITOR_ERROR_NOTIFICATION = "$:/plugins/tiddly-excalidraw/notifications/editor-error";
 const SAVE_DELAY_MS = 800;
 
@@ -58,10 +59,8 @@ const writeDrawing = (fields: Record<string, unknown>) => {
 
 // The overlay outlives the widget: each autosave re-renders the transclusion that owns it.
 const navigateFromOverlay = (title: string) => {
-  const list = $tw.wiki.getTiddlerList(STORY_LIST_TITLE).filter((entry) => entry !== title);
-  $tw.wiki.addTiddler(
-    new $tw.Tiddler($tw.wiki.getTiddler(STORY_LIST_TITLE), { title: STORY_LIST_TITLE, list: [title, ...list] }),
-  );
+  new $tw.Story().navigateTiddler(title);
+  $tw.wiki.addToHistory(title);
 };
 
 type SaveDrawingExport = NonNullable<ExportDrawingOptions["save"]>;

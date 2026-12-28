@@ -218,7 +218,13 @@ const followStory = (tw: Tw) => {
     if (style === "custom") return;
     // After the card has grown to its height: its editor comes a moment after it.
     setTimeout(
-      () => cardOf(opened)?.scrollIntoView({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" }),
+      () => {
+        const card = cardOf(opened);
+        // All and Inbox go back to the line that the reader left.
+        const kept = card?.querySelector("[data-kept-place]");
+        if (kept) return kept.removeAttribute("data-kept-place");
+        card?.scrollIntoView({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" });
+      },
       Math.max(tw.utils.getAnimationDuration(), 200),
     );
   });
