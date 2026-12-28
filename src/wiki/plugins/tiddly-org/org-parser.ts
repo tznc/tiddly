@@ -8,6 +8,10 @@ import { getSettings, parse } from "orga";
 import type { CiteItem } from "../../bridge";
 import type { TwRequire } from "../lib/tw-widget";
 import { parseCitationGroup } from "../tiddly-cite/citations";
+import type { Progress } from "./cookies";
+import { isEvalMacro } from "./macro-library";
+import { MAX_MACRO_DEPTH, substituteMacroArgs } from "./macros-core";
+import { COUNTER_COOKIE, fileMacros, fillCookies, isDoneState, type OrgNode, sectionProgress } from "./org-keywords";
 import { TODO_KEYWORDS_CONFIG } from "./todo-actions";
 
 declare const require: TwRequire;
@@ -17,13 +21,6 @@ declare const $tw: {
     registerFileType(type: string, encoding: string, ext: string): void;
   };
 };
-
-interface OrgNode {
-  type: string;
-  children?: OrgNode[];
-  position?: { start: { offset: number }; end: { offset: number } };
-  [key: string]: unknown;
-}
 
 type TwNode = Record<string, unknown>;
 type Attrs = Record<string, string | undefined>;
@@ -41,6 +38,19 @@ const el = (tag: string, children: TwNode[] = [], values: Attrs = {}): TwNode =>
   children,
 });
 const text = (value: string): TwNode => ({ type: "text", text: value });
+/** "[ ]", "[X]" or "[-]", half done. */
+const checkbox = (checked: boolean, partial: boolean): TwNode =>
+  el("input", [], {
+    type: "checkbox",
+    disabled: "true",
+    checked: checked && !partial ? "true" : undefined,
+    class: partial ? "tiddly-org-partial" : undefined,
+    "aria-checked": partial ? "mixed" : undefined,
+  });
+
+/** The number `[@5]` or `[@c]` gives its item. */
+const counterValue = (counter: string) =>
+  /\d/.test(counter) ? counter : String(counter.toLowerCase().charCodeAt(0) - 96);
 
 /** True when a widget module with this name is loaded (`tiddly-cite`, `org-macro` from #337). */
 const hasWidget = (name: string): boolean => {
@@ -52,7 +62,6 @@ const hasWidget = (name: string): boolean => {
   return !!classes && name in classes;
 };
 
-const DONE_KEYWORDS = new Set(["DONE", "CANCELLED", "CANCELED"]);
 const INLINE_SPECIALS = /\[cite(?:\/[\w/-]*)?:([^\]]*)\]|\{\{\{([A-Za-z][\w-]*)(?:\(([\s\S]*?)\))?\}\}\}/g;
 const STYLE_TAGS: Record<string, string> = {
   bold: "strong",
@@ -131,17 +140,39 @@ const FILE_DRAWER =
 
 // Nodes that orga leaves outside a paragraph, such as a link on its own line.
 const LOOSE_INLINES = new Set(["link", "text", "newline", "footnote.reference"]);
+// Fixed-width lines, the way Emacs writes code results. orga reads them as paragraph text.
+const FIXED_WIDTH = /((?:^[ \t]*:(?: .*)?$\n?)+)/m;
 const IMAGE_FILE = /\.(?:png|jpe?g|gif|svg|webp|avif|bmp)$/i;
 
+type Wiki = {
+  getTiddler?(title: string): unknown;
+  getTiddlerText(title: string): string | undefined;
+};
+
+/** The file's own macros, and how far expanding them has gone. */
+type FileMacros = { defs: Map<string, string>; depth: number; calls: number };
+// A macro can call itself, twice over or with ever longer arguments: these end it.
+const MAX_MACRO_CALLS = 1000; // Calls inside other macros, in the whole note.
+const MAX_EXPANSION = 10_000;
+
 /** Text, with `[cite:…]` and `{{{macro(…)}}}` turned into widgets where they exist. `plain` makes the rest. */
-const textWithSpecials = (value: string, plain = linkify): TwNode[] => {
+const textWithSpecials = (
+  value: string,
+  expand: (name: string, args: string[]) => TwNode[] | undefined,
+  plain = linkify,
+): TwNode[] => {
   const out: TwNode[] = [];
   let last = 0;
   for (const match of value.matchAll(INLINE_SPECIALS)) {
     const index = match.index ?? 0;
     if (index > last) out.push(...plain(value.slice(last, index)));
     last = index + match[0].length;
-    if (match[1] !== undefined) out.push(citation(match[0], parseCitationGroup(match[1])));
+    if (match[1] !== undefined) {
+      out.push(citation(match[0], parseCitationGroup(match[1])));
+      continue;
+    }
+    const expanded = expand(match[2], macroArgs(match[3]));
+    if (expanded) out.push(...expanded);
     else if (hasWidget("org-macro"))
       out.push({
         type: "org-macro",
@@ -164,8 +195,42 @@ const fileTarget = (path: string) =>
     .replace(/^.*\//, "")
     .replace(/\.org$/i, "");
 
+/** The identifier of a `file:` link to a denote-named `.org` file, whose note has another title. */
+const DENOTE_FILE = /(?:^|\/)(\d{8}T\d{6})--[^/]*\.org(?:::|$)/i;
+
 class Converter {
-  constructor(private source: string) {}
+  constructor(
+    private source: string,
+    private wiki?: Wiki,
+    private macros: FileMacros = { defs: new Map(), depth: 0, calls: 0 },
+  ) {}
+
+  /** A macro the file defines, its text read as Org; undefined leaves the call to `org-macro`. */
+  expand(name: string, args: string[]): TwNode[] | undefined {
+    const body = this.macros.defs.get(name);
+    if (body === undefined) return undefined;
+    if (isEvalMacro(body))
+      return [el("span", [text(`${name}: (eval …) not supported`)], { class: "tiddly-org-macro-unsupported" })];
+    const value = substituteMacroArgs(body, args).replace(/\n/g, " ");
+    const { depth, calls } = this.macros;
+    if (depth >= MAX_MACRO_DEPTH || calls >= MAX_MACRO_CALLS || value.length > MAX_EXPANSION)
+      return [text(`{{{${name}}}}`)];
+    if (depth) this.macros.calls++;
+    this.macros.depth++;
+    const out = this.line(value);
+    this.macros.depth--;
+    return out;
+  }
+
+  /** One line with its inline markup, whatever it starts with. */
+  line(value: string): TwNode[] {
+    if (!value) return [];
+    // "x " makes orga read the line as text.
+    const source = `x ${value}`;
+    const [first, ...others] = (parse(source).children as OrgNode[])[0].children ?? [];
+    const inlines = first ? [{ ...first, value: (first.value as string).slice(2) }, ...others] : [];
+    return new Converter(source, this.wiki, this.macros).inlines(inlines);
+  }
 
   raw(node: OrgNode): string {
     const pos = node.position;
@@ -185,7 +250,7 @@ class Converter {
       case "text": {
         const tag = STYLE_TAGS[node.style as string];
         const value = node.value as string;
-        if (!tag) return textWithSpecials(value);
+        if (!tag) return textWithSpecials(value, (name, args) => this.expand(name, args));
         return [el(tag, tag === "code" ? [text(value)] : linkify(value))];
       }
       case "newline":
@@ -193,11 +258,7 @@ class Converter {
       case "link":
         return [this.clip(node)];
       case "footnote.reference":
-        return [
-          el("sup", [text(node.label as string)], {
-            class: "tiddly-org-fnref",
-          }),
-        ];
+        return this.footnoteReference(node);
       case "opening":
       case "closing":
       case "link.path":
@@ -207,6 +268,18 @@ class Converter {
       default:
         return [el("span", [text(this.raw(node))], { class: "tiddly-org-raw" })];
     }
+  }
+
+  /** The mark, then the words of an inline `[fn:: …]` footnote. */
+  footnoteReference(node: OrgNode): TwNode[] {
+    const label = node.label as string | undefined;
+    const mark = label ? [el("sup", [text(label)], { class: "tiddly-org-fnref" })] : [];
+    const words = this.inlines(
+      (node.children ?? []).filter((child) => !["opening", "closing", "footnote.label"].includes(child.type)),
+    );
+    if (!words.length) return mark;
+    if (words[0].type === "text") words[0].text = (words[0].text as string).trimStart();
+    return [...mark, el("span", words, { class: "tiddly-org-fnnote" })];
   }
 
   /** A link with no description, as the Web browser's Clip writes, shows the image titled with its text. */
@@ -229,7 +302,13 @@ class Converter {
       if (child.type !== "text") return this.inline(child);
       const tag = STYLE_TAGS[child.style as string];
       const words = child.value as string;
-      return tag ? [el(tag, [text(words)])] : textWithSpecials(words, (rest) => [text(rest)]);
+      return tag
+        ? [el(tag, [text(words)])]
+        : textWithSpecials(
+            words,
+            (name, args) => this.expand(name, args),
+            (rest) => [text(rest)],
+          );
     });
     // As in Org, a link to an image with no label shows the image.
     const image = !label.length && IMAGE_FILE.test(web ? value.split(/[?#]/)[0] : value);
@@ -237,6 +316,16 @@ class Converter {
     const address = `${protocol}:${value}`;
     const bare = web || ["mailto", "internal", "file"].includes(protocol);
     const children = label.length ? label : [text(bare ? value : address)];
+    const denoteId = protocol === "file" ? DENOTE_FILE.exec(value)?.[1] : undefined;
+    if ((protocol === "id" || protocol === "denote" || denoteId) && hasWidget("org-link"))
+      return {
+        type: "org-link",
+        attributes: attrs({
+          link: denoteId ? `denote:${denoteId}` : address.replace(/::.*$/, ""),
+          to: denoteId ? fileTarget(value) : undefined,
+        }),
+        children,
+      };
     if (protocol === "internal" || protocol === "file") {
       const to = protocol === "file" ? fileTarget(value) : value;
       const link = { type: "link", attributes: attrs({ to }), children };
@@ -296,12 +385,14 @@ class Converter {
       case "keyword":
       case "emptyLine":
         return [];
-      case "section":
-        return this.blocks(node.children);
+      case "section": {
+        const progress = sectionProgress(node, (box) => this.raw(box));
+        return this.blocks(node.children?.map((child) => (child.type === "headline" ? { ...child, progress } : child)));
+      }
       case "headline":
         return [this.headline(node)];
       case "paragraph":
-        return [el("p", this.inlines(node.children))];
+        return this.paragraph(node);
       case "hr":
         return [el("hr")];
       case "list":
@@ -325,6 +416,17 @@ class Converter {
     }
   }
 
+  paragraph(node: OrgNode): TwNode[] {
+    // Every second part is a run of fixed-width lines.
+    const parts = this.raw(node).split(FIXED_WIDTH);
+    if (parts.length === 1) return [el("p", this.inlines(node.children))];
+    return parts.flatMap((part, index) => {
+      if (index % 2 === 0) return this.nested(part);
+      const value = part.replace(/^[ \t]*: ?/gm, "").replace(/\n$/, "");
+      return [el("pre", [text(value)], { class: "tiddly-org-example" })];
+    });
+  }
+
   headline(node: OrgNode): TwNode {
     const level = Math.min(node.level as number, 6);
     const children: TwNode[] = [];
@@ -333,7 +435,7 @@ class Converter {
       if (child.type === "stars") continue;
       if (child.type === "todo") {
         const keyword = child.keyword as string;
-        const done = DONE_KEYWORDS.has(keyword) || child.actionable === false;
+        const done = isDoneState(child);
         children.push(
           el("span", [text(keyword)], {
             class: `tiddly-org-chip tiddly-org-todo${done ? " tiddly-org-done" : ""}`,
@@ -357,6 +459,9 @@ class Converter {
             { class: "tiddly-org-tags" },
           ),
         );
+      } else if (child.type === "text" && !STYLE_TAGS[child.style as string]) {
+        const value = fillCookies(child.value as string, node.progress as Progress);
+        children.push(...this.inline({ ...child, value }));
       } else children.push(...this.inline(child));
     }
     return el(`h${level}`, [...children, ...tags], {
@@ -371,30 +476,39 @@ class Converter {
         const last = items[items.length - 1];
         if (last) (last.children as TwNode[]).push(this.list(child));
         else items.push(el("li", [this.list(child)]));
-      } else if (child.type === "list.item") items.push(this.listItem(child));
+      } else if (child.type === "list.item") items.push(this.listItem(child, !!node.ordered));
       else if (child.type !== "newline" && child.type !== "emptyLine") items.push(el("li", [this.rawBlock(child)]));
     }
     return el(node.ordered ? "ol" : "ul", items);
   }
 
-  listItem(node: OrgNode): TwNode {
+  listItem(node: OrgNode, ordered: boolean): TwNode {
     const children: TwNode[] = [];
-    for (const child of node.children ?? []) {
-      if (child.type === "list.item.checkbox")
-        children.push(
-          el("input", [], {
-            type: "checkbox",
-            disabled: "true",
-            checked: child.checked ? "true" : undefined,
-          }),
-        );
-      else if (child.type === "list.item.tag") children.push(el("strong", [text(child.value as string)]), text(" — "));
+    let counter: string | undefined;
+    let first = true; // Only the words right after the bullet can be a counter cookie.
+    for (let child of node.children ?? []) {
+      if (child.type === "list.item.bullet") continue;
+      const words = child.type === "list.item.tag" || (child.type === "text" && !STYLE_TAGS[child.style as string]);
+      const cookie = first && words ? COUNTER_COOKIE.exec(child.value as string) : null;
+      first = false;
+      if (cookie) {
+        const [whole, value, mark] = cookie;
+        counter = counterValue(value);
+        if (mark) children.push(checkbox(mark.toLowerCase() === "x", mark === "-"));
+        child = { ...child, value: (child.value as string).slice(whole.length) };
+      }
+      if (child.type === "list.item.checkbox") {
+        // orga calls "[-]", half done, checked.
+        children.push(checkbox(!!child.checked, this.raw(child).includes("-")));
+      } else if (child.type === "list.item.tag")
+        children.push(el("strong", [text(child.value as string)]), text(" — "));
       else if (child.type === "list") children.push(this.list(child));
       else children.push(...this.inline(child));
     }
     // Trailing newlines from the item's last line would leave a stray space.
     while (children.length && (children[children.length - 1] as { text?: string }).text === "\n") children.pop();
-    return el("li", children);
+    // As Org's HTML export: the number shows in an ordered list only.
+    return el("li", children, { value: ordered ? counter : undefined });
   }
 
   table(node: OrgNode): TwNode {
@@ -452,7 +566,7 @@ class Converter {
   }
 
   nested(source: string): TwNode[] {
-    return new Converter(source).blocks(parse(source).children as OrgNode[]);
+    return new Converter(source, this.wiki, this.macros).blocks(parse(source).children as OrgNode[]);
   }
 
   /** Lines and their indent as written, each with its inline markup. */
@@ -461,11 +575,7 @@ class Converter {
     const margin = Math.min(...lines.filter((line) => line.trim()).map((line) => line.search(/\S/)));
     const children = lines.flatMap((line, index) => {
       const [, indent, rest] = /^(\s*)(.*)$/.exec(line.slice(margin)) as RegExpExecArray;
-      // "x " makes orga read the line as text, whatever it starts with.
-      const source = `x ${rest}`;
-      const [first, ...others] = rest ? ((parse(source).children as OrgNode[])[0].children ?? []) : [];
-      const inlines = first ? [{ ...first, value: (first.value as string).slice(2) }, ...others] : [];
-      return [text(`${index ? "\n" : ""}${indent}`), ...new Converter(source).inlines(inlines)];
+      return [text(`${index ? "\n" : ""}${indent}`), ...this.line(rest)];
     });
     return el("p", children, { class: "tiddly-org-verse" });
   }
@@ -492,7 +602,8 @@ function OrgParser(
     const file = FILE_DRAWER.exec(org);
     const rest = org.slice(file?.[0].length ?? 0);
     const document = parse(rest, { settings }) as unknown as OrgNode;
-    body = new Converter(rest).blocks(document.children);
+    const macros = { defs: fileMacros(document), depth: 0, calls: 0 };
+    body = new Converter(rest, options?.wiki, macros).blocks(document.children);
     if (file) body.unshift(drawer("PROPERTIES", file[1]));
   } catch {
     // orga 5.0.0 throws on some input, such as "#+TODO: ( | DONE".

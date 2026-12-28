@@ -248,8 +248,8 @@ fn editing_a_vault_note_writes_frontmatter_back_to_the_md_file() {
         "TW bookkeeping never leaks into frontmatter"
     );
     assert!(
-        !on_disk.contains("title:"),
-        "title stays filename-derived, never re-added to frontmatter"
+        on_disk.contains("title: Ignored\n"),
+        "the user's own title line stays as written"
     );
     assert!(on_disk.ends_with("Updated body with [[Other Idea]]."));
 
@@ -324,5 +324,6 @@ fn titles_a_file_name_cannot_hold_survive_a_reopen() {
     let fields = reopened.get_tiddler("Kyoto").unwrap();
     reopened.put_tiddler("Kyoto", fields).unwrap();
     let kyoto = fs::read_to_string(vault_root.join("Kyoto.md")).unwrap();
-    assert!(!kyoto.contains("title:"), "{kyoto}");
+    assert!(kyoto.contains("Trip: Japan"), "{kyoto}");
+    assert_eq!(titles(&open("third")), titles(&reopened));
 }

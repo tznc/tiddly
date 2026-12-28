@@ -165,6 +165,55 @@ describe("text/x-org parser", () => {
     expect(own).not.toContain('data-keyword="NEXT"');
   });
 
+  it("numbers ordered items from a counter cookie, as Org does", () => {
+    const html = render(tw, "1. [@5] fifth\n2. sixth\n3. [@start:9] [X] ninth\n4. [@c] letter\n5. [@2]\n");
+    expect(html).toContain('<ol><li value="5">fifth</li><li>sixth</li><li value="9">');
+    expect(html).toMatch(/<li value="9"><input checked="true" disabled="true" type="checkbox"\/?>ninth<\/li>/);
+    expect(html).toContain('<li value="3">letter</li><li value="2"></li></ol>');
+  });
+
+  it("hides the counter cookie in unordered lists and counts a box after it", () => {
+    const html = render(tw, "* H [/]\n- [@3] one\n- [@4] [-] two\n- [@5] [x] three :: words\n");
+    expect(html).toContain("H [1/2]");
+    expect(html).toContain("<ul><li>one</li><li><input aria-checked=");
+    expect(html).toContain("<strong>three</strong>");
+    expect(html).not.toContain("[@");
+  });
+
+  it("keeps cookie-like text that is not a counter", () => {
+    const html = render(tw, "1. word [@5]\n2. =[@5]=\n3. [@5]th\n4. [ ] [@5] x\n");
+    expect(html.match(/\[@5\]/g)).toHaveLength(4);
+    expect(html).not.toContain("value=");
+  });
+
+  it("draws a half-done box unticked, with its own look", () => {
+    const html = render(tw, "- [-] half\n- [X] all\n");
+    expect(html).toMatch(/<li><input aria-checked="mixed" class="tiddly-org-partial" disabled="true"[^>]*>half<\/li>/);
+    expect(html).toContain('<input checked="true" disabled="true" type="checkbox">all');
+  });
+
+  it("shows the words of an inline footnote, and only the mark of a reference", () => {
+    const html = render(tw, "A[fn:: Deposit is *500*] B[fn:n1:Call Ana] C[fn:n1]\n");
+    const note = '<span class="tiddly-org-fnnote">';
+    expect(html).toContain(`A${note}Deposit is <strong>500</strong></span> B`);
+    expect(html).toContain(
+      `B<sup class="tiddly-org-fnref">n1</sup>${note}Call Ana</span> C<sup class="tiddly-org-fnref">n1</sup>`,
+    );
+    expect(html).not.toContain("tiddly-org-raw");
+  });
+
+  it("keeps the lines and spaces of code results and other ': ' lines", () => {
+    const pre = (value: string) => `<pre class="tiddly-org-example">${value}</pre>`;
+    expect(render(tw, "#+RESULTS:\n: name    qty\n: apple     2\n:\n:   end\n")).toContain(
+      pre("name    qty\napple     2\n\n  end"),
+    );
+    const mixed = render(tw, "* H\nSee *this*:\n  : a  *b\n  : c* d\nThen [[x]].\n:not one\n");
+    expect(mixed).toMatch(
+      /<p>See <strong>this<\/strong>:\s*<\/p><pre class="tiddly-org-example">a  \*b\nc\* d<\/pre><p>Then <a/,
+    );
+    expect(mixed).toContain(":not one");
+  });
+
   it("renders a heading that holds only a keyword", () => {
     const html = render(tw, "* TODO\n* DONE\n** TODO");
     expect(html).not.toContain("tiddly-org-raw");
@@ -270,6 +319,18 @@ describe("text/x-org parser", () => {
       '<details class="tiddly-org-drawer"><summary>PROPERTIES</summary><pre>:ID: r1</pre></details><p>Body.',
     );
     expect(html).not.toContain("<p>:ID:");
+  });
+
+  it("makes id:, denote: and denote file links open their note", async () => {
+    const linked = await bootWiki([stubWidget("org-link")]);
+    const html = render(
+      linked,
+      "[[id:r2::*Roses][garden]] [[denote:20220610T043241]] [[file:sub/20220610T043241--project-plan__work.org::*Now][plan]] [[file:dir/notes.org]]",
+    );
+    expect(html).toContain('<org-link-stub link="id:r2">');
+    expect(html).toContain('<org-link-stub link="denote:20220610T043241">');
+    expect(html).toContain('<org-link-stub link="denote:20220610T043241" to="20220610T043241--project-plan__work">');
+    expect(html).toMatch(/href="#notes">/);
   });
 
   it("links mail and web addresses, and shows other schemes as text", () => {
@@ -502,5 +563,63 @@ example text
         "<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>",
       );
     });
+  });
+
+  it("fills a file macro however often the note uses it, and in a link label", () => {
+    const html = render(tw, `#+MACRO: hi Hello $1\n${"{{{hi(Ana)}}}\n".repeat(1200)}\n[[Other][{{{hi(Ben)}}}]]\n`);
+    expect(html.match(/Hello Ana/g)).toHaveLength(1200);
+    expect(html).toContain('href="#Other">Hello Ben</a>');
+  });
+
+  it("fills the file's own #+MACRO and #+AUTHOR, leaving unknown and source-block ones as typed", () => {
+    const html = render(
+      tw,
+      [
+        "#+author: Ada",
+        "#+MACRO: greet Hello *$1*, from {{{author}}}",
+        "#+begin_src org",
+        "#+MACRO: no x",
+        "#+end_src",
+        "#+begin_quote",
+        "{{{greet(Sam)}}}",
+        "#+end_quote",
+        "{{{no}}}",
+      ].join("\n"),
+    );
+    expect(html).toContain("<blockquote><p>Hello <strong>Sam</strong>, from Ada");
+    expect(html).toContain("{{{no}}}");
+  });
+
+  it("stops a file macro that calls itself, and does not run eval macros", () => {
+    const html = render(
+      tw,
+      "#+MACRO: twice {{{twice}}}{{{twice}}}\n#+MACRO: grow {{{grow($1$1$1$1$1$1$1$1)}}}\n#+MACRO: e (eval (+ 1 2))\n{{{twice}}} {{{grow(x)}}} {{{e}}}",
+    );
+    expect(html).toContain("{{{twice}}}");
+    expect(html.length).toBeLessThan(100000);
+    expect(html).toContain("e: (eval …) not supported");
+  });
+
+  it("fills heading cookies from child states, else from the section's top-level boxes", () => {
+    const html = render(
+      tw,
+      [
+        "* Parts [%] [0/0]",
+        "** DONE a",
+        "** TODO b",
+        "** notes",
+        "* Boxes [/]",
+        "- [X] one",
+        "  - [ ] nested",
+        "- [-] half",
+        "- [ ] two",
+        "* Empty [/] [%]",
+        "* Part [1/2] of the story",
+      ].join("\n"),
+    );
+    expect(html).toContain("Parts [50%] [1/2]");
+    expect(html).toContain("Boxes [1/3]");
+    expect(html).toContain("Empty [0/0] [0%]");
+    expect(html).toContain("Part [1/2] of the story");
   });
 });
