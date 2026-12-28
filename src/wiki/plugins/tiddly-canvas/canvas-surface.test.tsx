@@ -227,6 +227,19 @@ describe("CanvasSurface", () => {
     expect(onMove).not.toHaveBeenCalled();
   });
 
+  it("paints the selected, the dragged and then the dropped card on top, without moving them in the DOM", async () => {
+    seed({ A: "0,0", B: "300,0", C: "600,0" }, { A: "", B: "", C: "" });
+    render(<CanvasSurface canvas="Map" onMove={vi.fn()} />);
+    const cards = [/^A/, /^B/, /^C/].map((name) => screen.getByRole("button", { name }));
+    await userEvent.click(cards[0]);
+    press("pointerdown", cards[1], 1);
+    press("pointermove", cards[1], 1, 50, 20);
+    expect(cards.map((card) => card.style.zIndex)).toEqual(["1", "2", ""]);
+    expect([...screen.getByTestId("canvas-world").querySelectorAll("button")]).toEqual(cards);
+    press("pointerup", cards[1], 1, 50, 20);
+    expect(cards.map((card) => card.style.zIndex)).toEqual(["", "1", ""]);
+  });
+
   it("saves nothing when the pointer is cancelled", () => {
     seed({ A: "0,0" }, { A: "" });
     const onMove = vi.fn();
