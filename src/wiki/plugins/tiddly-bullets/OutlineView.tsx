@@ -264,6 +264,16 @@ function linkNote(rootTitle: string, tree: BulletTree, id: string, name: string)
   if (UNNAMED.test(id) && !holdsContent(id) && !usedElsewhere(id, host)) wiki.deleteTiddler(id);
 }
 
+/** The undo or redo a key press asks for. On a layout without Latin letters, the physical key tells. */
+function historyKey(event: KeyboardEvent): "undo" | "redo" | undefined {
+  if (!(event.metaKey || event.ctrlKey) || event.altKey) return undefined;
+  const latin = /^\p{Script=Latin}$/u.test(event.key);
+  const letter = latin ? event.key.toLowerCase() : event.code.replace("Key", "").toLowerCase();
+  if (letter === "y") return "redo";
+  if (letter === "z") return event.shiftKey ? "redo" : "undo";
+  return undefined;
+}
+
 function CollapseToggle({
   hasChildren,
   collapsed,
@@ -330,7 +340,8 @@ function BulletRow(props: BulletRowProps): ReactElement {
   const [draft, setDraft] = useState(shown);
   const [error, setError] = useState<string>();
   const editingRef = useRef(false);
-  const typedRef = useRef(false);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const redoRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!editingRef.current) setDraft(shown);
@@ -340,6 +351,36 @@ function BulletRow(props: BulletRowProps): ReactElement {
     setDraft(shown);
     setError(undefined);
   }, [shown]);
+
+  // The line keeps its own history. The browser's covers the whole note, so it would undo the body too.
+  const stepHistory = useCallback(
+    (step: "undo" | "redo") => {
+      if (step === "undo" && draft !== shown) {
+        redoRef.current = draft;
+        restore();
+      } else if (step === "redo" && redoRef.current !== null) {
+        setDraft(redoRef.current);
+        redoRef.current = null;
+        setError(undefined);
+      }
+    },
+    [draft, shown, restore],
+  );
+
+  // The Edit menu's Undo and Redo send no key, and may aim at the body while a line has focus.
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    const onBeforeInput = (event: Event) => {
+      const { inputType } = event as InputEvent;
+      if (input.ownerDocument.activeElement !== input || !/^history(Undo|Redo)$/.test(inputType)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      stepHistory(inputType === "historyUndo" ? "undo" : "redo");
+    };
+    input.ownerDocument.addEventListener("beforeinput", onBeforeInput, true);
+    return () => input.ownerDocument.removeEventListener("beforeinput", onBeforeInput, true);
+  }, [stepHistory]);
 
   const commit = useCallback((): string | undefined => {
     const name = titleOf(draft);
@@ -382,17 +423,20 @@ function BulletRow(props: BulletRowProps): ReactElement {
           tabIndex={-1}
         />
         <input
-          ref={(el) => registerInput(id, el)}
+          ref={(el) => {
+            inputRef.current = el;
+            registerInput(id, el);
+          }}
           type="text"
           value={draft}
           data-bullet-id={id}
           onFocus={() => {
             editingRef.current = true;
-            typedRef.current = false;
+            redoRef.current = null;
           }}
           aria-invalid={error ? true : undefined}
           onChange={(event) => {
-            typedRef.current = true;
+            redoRef.current = null;
             setDraft(event.target.value);
             setError(undefined);
           }}
@@ -402,9 +446,11 @@ function BulletRow(props: BulletRowProps): ReactElement {
             restore();
           }}
           onKeyDown={(event) => {
-            // With no input since focus, undo and redo would change text elsewhere in the note.
-            const undo = (event.metaKey || event.ctrlKey) && /^[zy]$/i.test(event.key);
-            if (undo && !typedRef.current) return event.preventDefault();
+            const step = historyKey(event);
+            if (step) {
+              event.preventDefault();
+              return stepHistory(step);
+            }
             if (event.key !== "Escape") return onKeyDown(id, draft, commit, event);
             event.preventDefault();
             restore();
@@ -429,7 +475,7 @@ function BulletRow(props: BulletRowProps): ReactElement {
 
 export interface OutlineViewProps {
   rootTitle: string;
-  /** Focus the first line when drawn, after adding one to an empty outline. */
+  /** When drawn, add a first line to an empty outline and focus it. An outline with lines takes no focus. */
   autoFocus?: boolean;
 }
 
@@ -501,9 +547,8 @@ export function OutlineView({ rootTitle, autoFocus }: OutlineViewProps): ReactEl
     const timer = setTimeout(() => {
       // A note not yet saved must be written first, or the first line creates it without its template.
       window.dispatchEvent(new Event(SAVE_NOW_EVENT));
-      const first = treeRef.current[ROOT_ID]?.children[0];
-      if (first) inputsRef.current.get(first)?.focus();
-      else addFirstBullet();
+      // Never an existing line: the next words would rename its note.
+      if (!treeRef.current[ROOT_ID]?.children.length) addFirstBullet();
     });
     return () => clearTimeout(timer);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
