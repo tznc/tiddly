@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { NOTICE_EVENT, type Notice } from "../lib/notice";
@@ -11,6 +11,13 @@ const NoticeRegion = () => {
   const [notice, setNotice] = useState<Notice | null>(null);
   // The time does not run while the pointer or the focus is on the notice.
   const [held, setHeld] = useState(false);
+  const [byKeyboard, setByKeyboard] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const cameFrom = useRef<HTMLElement | null>(null);
+  const goBack = () => {
+    cameFrom.current?.focus();
+    cameFrom.current = null;
+  };
 
   useEffect(() => {
     const show = (event: Event) => {
@@ -27,6 +34,23 @@ const NoticeRegion = () => {
     return () => window.clearTimeout(timer);
   }, [notice, held]);
 
+  useEffect(() => {
+    const onPointer = () => setByKeyboard(false);
+    const onKey = (event: KeyboardEvent) => {
+      setByKeyboard(true);
+      if (event.key !== "F8" || !button.current || document.activeElement === button.current) return;
+      event.preventDefault();
+      cameFrom.current = document.activeElement as HTMLElement | null;
+      button.current.focus();
+    };
+    window.addEventListener("pointerdown", onPointer, true);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPointer, true);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, []);
+
   return (
     <div role="status" className="pointer-events-none fixed inset-x-4 bottom-4 z-[1000] flex justify-center">
       {notice && (
@@ -40,14 +64,25 @@ const NoticeRegion = () => {
           <span className="min-w-0 [overflow-wrap:anywhere]">{notice.text}</span>
           {notice.action && (
             <Button
+              ref={button}
+              aria-keyshortcuts="F8"
               className="shrink-0 pointer-coarse:min-h-[44px]"
+              onKeyDown={(event) => {
+                if (event.key === "Escape") goBack();
+              }}
               onClick={() => {
+                goBack();
                 setNotice(null);
                 setHeld(false);
                 notice.action?.run();
               }}
             >
               {notice.action.label}
+              {byKeyboard && (
+                <kbd aria-hidden="true" className="font-sans text-xs opacity-70">
+                  F8
+                </kbd>
+              )}
             </Button>
           )}
         </div>
