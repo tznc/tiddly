@@ -5,7 +5,7 @@ import { Badge } from "../components/ui/badge";
 import { Card, CardContent } from "../components/ui/card";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { cn } from "../lib/utils";
-import { AgendaPage, useWikiVersion } from "./agenda-ui";
+import { AgendaPage, useAgendaView, useWikiVersion } from "./agenda-ui";
 import { effectiveTodo, type Fields } from "./org-core";
 import { useOrgHeadings } from "./org-headings";
 import { useOrgViewMode } from "./org-views";
@@ -106,6 +106,7 @@ export function TodoBoard({ navigate }: { navigate: (title: string) => void }): 
 /** The Calendar page's Agenda tab: the dated agenda or the TODO board. */
 export function AgendaTab({ navigate }: { navigate: (title: string) => void }): ReactElement {
   const [mode, setMode, ref] = useOrgViewMode();
+  const view = useAgendaView();
   return (
     <div ref={ref} className="flex flex-col gap-3">
       <Tabs className="gap-1 self-start border-b border-border">
@@ -116,7 +117,7 @@ export function AgendaTab({ navigate }: { navigate: (title: string) => void }): 
           Board
         </TabsTrigger>
       </Tabs>
-      {mode === "board" ? <TodoBoard navigate={navigate} /> : <AgendaPage navigate={navigate} />}
+      {mode === "board" ? <TodoBoard navigate={navigate} /> : <AgendaPage navigate={navigate} view={view} />}
     </div>
   );
 }
