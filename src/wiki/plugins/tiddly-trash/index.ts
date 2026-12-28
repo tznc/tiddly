@@ -537,7 +537,7 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
     td1.appendChild(previewLine(store.items[title].fields));
 
     const td2 = document.createElement("td");
-    td2.style.cssText = "white-space:nowrap;padding-right:8px;";
+    td2.style.cssText = "padding-right:8px;";
     const trashedAt = store.items[title]?.trashedAt ?? "";
     const when = whenLabel(trashedAt);
     if (when === trashedAt) td2.textContent = trashedAt;
