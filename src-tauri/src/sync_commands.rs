@@ -47,6 +47,8 @@ pub struct SyncStatus {
     next_round_at: Option<String>,
     /// Free plan: this wiki's place among the wikis waiting for a round.
     queue_position: Option<usize>,
+    /// A file that cannot be read; sync waits for it.
+    unreadable_file: Option<String>,
 }
 
 #[tauri::command]
@@ -73,17 +75,16 @@ pub fn sync_status(
 }
 
 fn status(state: &AppHost, label: &str) -> SyncResult<SyncStatus> {
-    let (linked_wiki_id, pending) = {
+    let (linked_wiki_id, pending, unreadable_file) = {
         let mut core = state.core.lock().map_err(|error| error.to_string())?;
         let conn = core.connection()?;
-        let root = core
-            .wiki_store_for_invocation_mut(label)?
-            .wiki_root()
-            .display()
-            .to_string();
+        let wiki = core.wiki_store_for_invocation_mut(label)?;
+        let root = wiki.wiki_root().display().to_string();
+        let unreadable_file = wiki.unreadable_file();
         (
             local::linked_wiki(&conn, &root)?,
             store::outbox_len(&conn, &root)?,
+            unreadable_file,
         )
     };
     let mut session = lock(&state.sync)?;
@@ -99,6 +100,7 @@ fn status(state: &AppHost, label: &str) -> SyncResult<SyncStatus> {
         pending,
         next_round_at: next_round_at.map(|at| at.to_rfc3339()),
         queue_position,
+        unreadable_file,
     })
 }
 
@@ -429,6 +431,13 @@ fn now_ms() -> i64 {
 
 fn sync_round(state: &AppHost, label: &str) -> SyncResult<SyncReport> {
     let wiki_id = linked_wiki_id(state, label)?;
+    // Before the round starts, so that a free plan keeps its hourly round.
+    state
+        .core
+        .lock()
+        .map_err(|error| error.to_string())?
+        .wiki_store_for_invocation_mut(label)?
+        .readable_for_sync()?;
     lock(&state.sync)?.begin_round(wiki_id)?;
     match round_with_cached_key(state, label, wiki_id) {
         // The key was rotated (a device or member removed): fetch it again, once.
