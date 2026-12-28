@@ -4,10 +4,12 @@ import { createRoot, type Root } from "react-dom/client";
 import type { JSONContent, Editor as TiptapEditor, TiptapEditorHTMLElement } from "@tiptap/core";
 import { Selection } from "@tiptap/pm/state";
 
-import Editor, { readRichNote, TEXT_STYLES } from "./Editor";
+import Editor, { readRichNote } from "./Editor";
+import { SCHEME, targetTitle } from "./note-links";
 import { TaskLine } from "./task-line";
 import { TitleEditor } from "./title-editor";
 import { PreviewHost } from "./wikitext/WikitextPreview";
+import { TEXT_STYLES } from "../lib/text-styles";
 import type { TwRequire } from "../lib/tw-widget";
 import { NAME_NOTE_TITLE } from "../shared-utils";
 import { orgEnabled } from "../tiddly-org/enabled";
@@ -54,13 +56,22 @@ const textEditorIn = (element: Element | null): TiptapEditor | undefined =>
   element?.querySelector<TiptapEditorHTMLElement>(".ProseMirror")?.editor ?? undefined;
 
 /** Points the links in an editor's body at a note's new title, as `relinkText` does for its source. */
-const relinkBody = (body: JSONContent, from: string, to: string): JSONContent => {
-  const isLink = body.marks?.some((mark) => mark.type === "link" && mark.attrs?.href === from);
+const relinkBody = (body: JSONContent, from: string, to: string, markdown: boolean): JSONContent => {
+  // A Markdown note also has "#Title" and "My%20Title".
+  const linksFrom = (mark: { type: string; attrs?: Record<string, unknown> }) => {
+    const href = String(mark.attrs?.href);
+    return mark.type === "link" && (markdown ? targetTitle(href) : href) === from;
+  };
+  const renamed = (mark: NonNullable<JSONContent["marks"]>[number]) => {
+    const hash = markdown && (String(mark.attrs?.href).startsWith("#") || SCHEME.test(to)) ? "#" : "";
+    return { ...mark, attrs: { ...mark.attrs, href: hash + to } };
+  };
+  const isLink = body.marks?.some(linksFrom);
   return {
     ...body,
-    ...(body.content && { content: body.content.map((node) => relinkBody(node, from, to)) }),
+    ...(body.content && { content: body.content.map((node) => relinkBody(node, from, to, markdown)) }),
     ...(isLink && {
-      marks: body.marks!.map((mark) => (mark.type === "link" ? { ...mark, attrs: { ...mark.attrs, href: to } } : mark)),
+      marks: body.marks!.map((mark) => (linksFrom(mark) ? renamed(mark) : mark)),
       text: body.text === from ? to : body.text,
     }),
   };
@@ -213,7 +224,8 @@ class TiddlyEditorWidget extends BaseWidget {
       this.root.render(<PreviewHost.Provider value={this}>{editor}</PreviewHost.Provider>);
       return;
     }
-    const body = renaming.editor && relinkBody(renaming.editor.getJSON(), renaming.from, renaming.to);
+    const markdown = Boolean(this.type) && this.type !== "text/vnd.tiddlywiki";
+    const body = renaming.editor && relinkBody(renaming.editor.getJSON(), renaming.from, renaming.to, markdown);
     const caret = renaming.editor && caretIn(renaming.editor);
     // False when the user went from the title to the app around the wiki, or to another window.
     const takeFocus = renaming.toBody && document.hasFocus();

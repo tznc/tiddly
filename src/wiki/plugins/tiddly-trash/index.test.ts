@@ -14,7 +14,7 @@ const code = buildSync({
 }).outputFiles[0].text;
 
 const openTrash = (
-  notes: Record<string, { text: string; type?: string }>,
+  notes: Record<string, { text: string; title?: string; type?: string }>,
   trashedAt: Record<string, string | undefined> = {},
 ) => {
   const { window } = new JSDOM("<div id=root></div>");
@@ -63,6 +63,7 @@ const openTrash = (
   const search = () => root.querySelector("input[type=search]");
   return {
     dates: () => [...root.querySelectorAll("tbody tr td:nth-child(3)")] as HTMLElement[],
+    window,
     document: window.document,
     search,
     type: (value: string) => {
@@ -75,7 +76,11 @@ const openTrash = (
         .find((tr: Element) => tr.children[1].firstChild?.textContent === title)
         .querySelector("input")
         .click(),
-    click: (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label).click(),
+    click: (name: string, nth = 0) => root.querySelectorAll(`button[aria-label="${name}"]`)[nth].click(),
+    ticked: () =>
+      [...root.querySelectorAll("tbody tr")]
+        .filter((tr: Element) => tr.querySelector("input")?.checked)
+        .map((tr: Element) => tr.children[1].firstChild?.textContent),
     text: () => root.textContent as string,
   };
 };
@@ -113,23 +118,25 @@ describe("search in Trash", () => {
     expect(document.activeElement).toBe(field);
   });
 
-  it("acts only on the ticked rows that the search shows", () => {
-    const { type, rows, tick, click } = openTrash(notes(12));
-    tick("Note 1");
+  it("acts only on the ticked rows that the search shows, and keeps the other ticks", () => {
+    const { type, rows, tick, click, ticked } = openTrash(notes(12));
     tick("Note 2");
-    type("Note 2");
-    click("Restore selected");
+    tick("Note 10");
+    tick("Note 11");
+    type("Note 1");
+    click("Restore 2 selected notes");
     type("");
-    expect(rows()).toHaveLength(11);
-    expect(rows()).toContain("Note 1");
-    expect(rows()).not.toContain("Note 2");
+    expect(rows()).toHaveLength(10);
+    expect(rows()).toContain("Note 2");
+    expect(rows()).not.toContain("Note 10");
+    expect(rows()).not.toContain("Note 11");
+    expect(ticked()).toEqual(["Note 2"]);
   });
 
   it("drops the search when fewer than 10 notes remain", () => {
-    const { search, type, rows, tick, click } = openTrash(notes(10));
+    const { search, type, rows, click } = openTrash(notes(10));
     type("Note 3");
-    tick("Note 3");
-    click("Restore selected");
+    click("Restore “Note 3”");
     expect(search().hidden).toBe(true);
     expect(rows()).toHaveLength(9);
   });
@@ -162,5 +169,35 @@ describe("Trashed column", () => {
     const time = byTitle.today.querySelector("time");
     expect(time?.getAttribute("datetime")).toBe(at.today);
     expect(time?.title.replace(/\s/g, " ")).toBe("Saturday, December 26, 2026 at 4:15 PM");
+  });
+});
+
+describe("two trashed notes with one title", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("calls the second one by its own name, and says when it was deleted before it goes", () => {
+    const { document, window, rows, click, text } = openTrash(
+      { Plan: { text: "one" }, "Plan (from trash)": { title: "Plan", text: "two" } },
+      {
+        Plan: new Date(2025, 4, 18, 16, 40).toISOString(),
+        "Plan (from trash)": new Date(2025, 4, 20, 9, 5).toISOString(),
+      },
+    );
+    expect(rows()).toEqual(["Plan", "Plan"]);
+    expect(text()).not.toContain("from trash");
+    expect(document.querySelectorAll('[aria-label*="from trash"]')).toHaveLength(0);
+
+    let request: { title: string; text: string } | undefined;
+    window.addEventListener("tiddly:confirm", (event: CustomEvent) => {
+      event.preventDefault();
+      request = event.detail.request;
+    });
+    const times = [...document.querySelectorAll("tbody td:nth-child(3)")].map((td) =>
+      td.textContent?.replace(/\s/g, " "),
+    );
+    expect(times).toEqual(["May 20, 2025, 9:05 AM", "May 18, 2025, 4:40 PM"]);
+    click("Delete “Plan” forever", 1);
+    expect(request?.title).toBe("Delete “Plan” forever?");
+    expect(request?.text.replace(/\s/g, " ")).toMatch(`Deleted ${times[1]}. You cannot restore notes that are deleted`);
   });
 });

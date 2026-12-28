@@ -10,6 +10,7 @@ import { DeckBar } from "./deck-bar";
 import { inOtherNote, isReviewKey, watchPresses } from "./review-keys";
 import { useRecheck } from "./use-recheck";
 import {
+  countDeckCards,
   fieldsOf,
   listDecks,
   loadReview,
@@ -25,6 +26,7 @@ declare const $tw: {
   wiki: {
     addEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
     removeEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
+    filterTiddlers(filter: string): string[];
     renderText(outputType: string, textType: string, text: string, options: { variables: object }): string;
   };
   utils: { htmlEncode(text: string): string };
@@ -79,12 +81,26 @@ function focusOpenedNote(title: string, tries = 20) {
   note.focus({ preventScroll: true });
 }
 
+// What an Anki import changes: the cards, and the hash of a note's imported text. A grade or an
+// ordinary edit changes neither.
+const ankiVersion = () => {
+  const hashes = $tw.wiki.filterTiddlers("[has[anki-note-id]!has[draft.of]get[anki-text-hash]sort[]]");
+  return `${countDeckCards("[has[anki-note-id]]").cards} ${hashes.join()}`;
+};
+
 export function ReviewPage({ navigate }: { navigate: (title: string) => void }): ReactElement {
   const [decks, setDecks] = useState(() => listDecks());
   const [deckTitle, setDeckTitle] = useState(() => selectedDeckTitle());
   const [ankiDecks, reloadAnkiDecks] = useAnkiDecks();
   const ankiDeck = deckTitle.startsWith(ANKI_DECK_PREFIX) ? deckTitle.slice(ANKI_DECK_PREFIX.length) : null;
   const deck = decks.find((d) => d.title === deckTitle);
+  // An Anki import can finish while this view is open: load its cards.
+  const [anki, setAnki] = useState(ankiVersion);
+  useEffect(() => {
+    const onChange = () => setAnki(ankiVersion());
+    $tw.wiki.addEventListener("change", onChange);
+    return () => $tw.wiki.removeEventListener("change", onChange);
+  }, []);
   const choose = (title: string) => {
     selectDeck(title);
     setDeckTitle(title);
@@ -125,8 +141,8 @@ export function ReviewPage({ navigate }: { navigate: (title: string) => void }):
       {ankiDeck ? (
         <AnkiReviewSession key={deckTitle} deck={ankiDeck} onAnswered={reloadAnkiDecks} />
       ) : (
-        // A changed filter starts a new queue.
-        <ReviewSession key={`${deck?.title}\n${deck?.filter}`} filter={deck?.filter} navigate={navigate} />
+        // A changed filter or an Anki import starts a new queue.
+        <ReviewSession key={`${deck?.title}\n${deck?.filter}\n${anki}`} filter={deck?.filter} navigate={navigate} />
       )}
     </div>
   );

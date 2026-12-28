@@ -885,6 +885,13 @@ fn plain_words(text: &str) -> String {
     for (rule, to) in RULES.iter() {
         plain = rule.replace_all(&plain, *to).into_owned();
     }
+    // The codes that the Markdown editor saves for a space, or for a letter next to a mark.
+    static CODE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"&(?:#(\d+)|nbsp);").expect("valid pattern"));
+    let plain = CODE.replace_all(&plain, |found: &regex_lite::Captures| {
+        let code = found.get(1).and_then(|digits| digits.as_str().parse().ok());
+        code.and_then(char::from_u32).unwrap_or(' ').to_string()
+    });
     plain.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -1322,6 +1329,10 @@ mod tests {
 
     #[test]
     fn backlink_snippet_shows_words_not_marks() {
+        assert_eq!(
+            plain_words("&nbsp;&nbsp;in, **end.**&#110;ext\n\n- [ ] &#32;"),
+            "in, end.next"
+        );
         assert_eq!(
             build_backlink_snippet(
                 "! Plan\n* ''Idea:'' see [[Plain note]] for the <<now>> plan.\n{{Other}}<br/>",

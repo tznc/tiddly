@@ -19,6 +19,8 @@ doctest = false
 [dependencies]
 log = "0.4"
 regex-lite = "0.1"
+# Its tokenizer reads the HTML of Anki fields as a browser does.
+html5ever = "0.29"
 chrono = { version = "0.4", features = ["clock"] }
 # SQLite on wasm32: rusqlite >= 0.39 builds on wasm32-unknown-unknown with
 # `sqlite-wasm-rs` in place of libsqlite3-sys (picked by rusqlite itself).

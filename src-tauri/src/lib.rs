@@ -614,14 +614,16 @@ fn open_directory(path: String, app: tauri::AppHandle) -> AppResult<()> {
         .map_err(|error| error.to_string())
 }
 
-/// Native multi-file picker filtered to `.ics`, for the calendar plugin's "Import
-/// calendar" button. Returns an empty list if the user cancels.
-#[tauri::command]
-async fn pick_ics_files(app: tauri::AppHandle) -> AppResult<Vec<String>> {
+/// Native multi-file picker for one file type. Returns an empty list if the user cancels.
+async fn pick_files(
+    app: tauri::AppHandle,
+    name: &str,
+    extensions: &[&str],
+) -> AppResult<Vec<String>> {
     let (sender, mut receiver) = channel(1);
     app.dialog()
         .file()
-        .add_filter("iCalendar", &["ics"])
+        .add_filter(name, extensions)
         .pick_files(move |files| {
             let _ = sender.try_send(files);
         });
@@ -638,27 +640,22 @@ async fn pick_ics_files(app: tauri::AppHandle) -> AppResult<Vec<String>> {
         .collect()
 }
 
+/// For the calendar plugin's "Import calendar" button.
+#[tauri::command]
+async fn pick_ics_files(app: tauri::AppHandle) -> AppResult<Vec<String>> {
+    pick_files(app, "iCalendar", &["ics"]).await
+}
+
+/// For the flashcards "Import Anki deck" button.
+#[tauri::command]
+async fn pick_apkg_files(app: tauri::AppHandle) -> AppResult<Vec<String>> {
+    pick_files(app, "Anki deck", &["apkg"]).await
+}
+
 /// Lets the user choose bibliography files for tiddly-cite (BibTeX, BibLaTeX, RIS or CSL-JSON).
 #[tauri::command]
 async fn pick_bibliography_files(app: tauri::AppHandle) -> AppResult<Vec<String>> {
-    let (sender, mut receiver) = channel(1);
-    app.dialog()
-        .file()
-        .add_filter("Bibliography", &["bib", "bibtex", "ris", "json"])
-        .pick_files(move |files| {
-            let _ = sender.try_send(files);
-        });
-    let Some(files) = receiver.recv().await.flatten() else {
-        return Ok(Vec::new());
-    };
-    files
-        .into_iter()
-        .map(|file| {
-            file.into_path()
-                .map(|path| path.display().to_string())
-                .map_err(|error| error.to_string())
-        })
-        .collect()
+    pick_files(app, "Bibliography", &["bib", "bibtex", "ris", "json"]).await
 }
 
 /// Saves a copy of a PDF tiddler with its annotations written in (`specs` from
@@ -1365,6 +1362,9 @@ struct ImportedTiddlerFileError {
 struct ImportTiddlerFilesResult {
     imported: Vec<String>,
     errors: Vec<ImportedTiddlerFileError>,
+    notices: Vec<String>,
+    cards: usize,
+    counted: Vec<String>,
 }
 
 /// Reads a dropped Obsidian `.canvas` file. The shell converts it into canvas tiddlers in
@@ -1489,6 +1489,9 @@ fn import_tiddler_files(
     let mut imported: Vec<String> = Vec::new();
     let mut errors: Vec<ImportedTiddlerFileError> = Vec::new();
     let mut to_index: Vec<(String, TwFields)> = Vec::new();
+    let mut notices: Vec<String> = Vec::new();
+    let mut cards = 0;
+    let mut counted = Vec::new();
     let wiki_root = {
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
         for path in &paths {
@@ -1507,6 +1510,9 @@ fn import_tiddler_files(
                 }),
             }
         }
+        notices.append(&mut store.import_notices);
+        cards += std::mem::take(&mut store.import_cards);
+        counted.append(&mut store.import_counted);
         store.wiki_root().display().to_string()
     };
     let now = tw_timestamp_now();
@@ -1514,7 +1520,13 @@ fn import_tiddler_files(
     if let Ok(connection) = core.connection() {
         record_imported(&connection, &wiki_root, &to_index, &now);
     }
-    Ok(ImportTiddlerFilesResult { imported, errors })
+    Ok(ImportTiddlerFilesResult {
+        imported,
+        errors,
+        notices,
+        cards,
+        counted,
+    })
 }
 
 /// The graph, history and sync records of imported notes, in one database transaction.
@@ -2749,6 +2761,24 @@ fn history_get_version(
     history::get_version(&connection, &wiki_root, &title, version_id)
 }
 
+/// Keeps a renamed note's versions with it. The wiki calls this once `from` is deleted.
+#[tauri::command]
+fn history_rename(
+    from: String,
+    to: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<()> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let wiki_root = core
+        .wiki_store_for_invocation_mut(label.as_str())?
+        .wiki_root()
+        .display()
+        .to_string();
+    history::rename(&core.connection()?, &wiki_root, &from, &to)
+}
+
 /// A card of a tree keeps the place it has now, so restoring an older text does not move it.
 fn keep_tree_place(mut version: TwFields, current: Option<&TwFields>) -> TwFields {
     if let Some(current) = current.filter(|fields| fields.contains_key("tree-root")) {
@@ -2815,6 +2845,9 @@ fn history_restore_version(
                 fields_before_save.as_ref(),
                 &saved_fields,
             );
+        }
+        if state.workflows_enabled.load(Ordering::Relaxed) {
+            run_due_onsave_workflows(&mut core, label.as_str(), &title, &saved_fields, &wiki_root);
         }
     }
     Ok(result)
@@ -3152,6 +3185,7 @@ pub fn run() {
         open_directory,
         pick_folder,
         pick_ics_files,
+        pick_apkg_files,
         pick_bibliography_files,
         browser::browser_open,
         browser::browser_place,
@@ -3244,6 +3278,7 @@ pub fn run() {
         history_recent_activity,
         history_get_version,
         history_restore_version,
+        history_rename,
         set_workflows_enabled,
         workflow_run_now,
         workflow_history,
