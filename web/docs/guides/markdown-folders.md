@@ -29,7 +29,7 @@ site: north
 See [[Estuary]].
 ```
 
-Search for Marsh. Verify `site` and the two tags using `[tag[Field notes]field:site[north]]`. Check how two notes named Marsh in different folders are addressed. A collision can qualify a title with a folder name. The filename determines the title. A cosmetic YAML `title` can disappear on save.
+Search for Marsh. Verify `site` and the two tags using `[tag[Field notes]field:site[north]]`. Check how two notes named Marsh in different folders are addressed. A collision can qualify a title with a folder name. The filename determines the title. A title that a filename cannot hold, such as `Trip: Japan`, is also written to the YAML `title` and read from there until you rename the file. A cosmetic YAML `title` can disappear on save.
 
 In a Logseq graph, try `pages/Marsh.md` instead.
 

@@ -17,7 +17,7 @@ import { Button } from "../components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
 import { cn } from "../lib/utils";
 import type { CardAction } from "./board";
-import { MIN_BOARD_WIDTH } from "./column-scroll";
+import { toolbarGoesBelow } from "./column-scroll";
 
 type ActionItem = { id: CardAction; label: string; icon: LucideIcon; shortcut?: string };
 
@@ -60,7 +60,7 @@ interface CardToolbarProps {
   onBlur: (event: FocusEvent<HTMLElement>) => void;
 }
 
-/** Floating actions beside a card: right of it, left when the right has no room, below on a very narrow board. */
+/** Floating actions beside a card: right of it, left when the right has no room, below on a very narrow or short board. */
 export function CardToolbar({
   toolbarRef,
   getCard,
@@ -80,7 +80,10 @@ export function CardToolbar({
   const [narrow, setNarrow] = useState(false);
   useLayoutEffect(() => {
     if (!board) return;
-    const measure = () => setNarrow(board.clientWidth < MIN_BOARD_WIDTH);
+    const measure = () => {
+      const size = parseFloat(getComputedStyle(board).getPropertyValue("--icon-button"));
+      setNarrow(toolbarGoesBelow(board.clientWidth, board.clientHeight, GROUPS.flat().length, size));
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(board);
@@ -115,8 +118,9 @@ export function CardToolbar({
             orientation={narrow ? "horizontal" : "vertical"}
             aria-label="Card actions"
             className={cn(
-              "flex max-h-(--radix-popper-available-height) overflow-y-auto rounded-lg border border-border bg-background shadow-md",
-              narrow ? "max-w-(--radix-popper-available-width) flex-wrap" : "flex-col",
+              // No size that follows the room left: it resizes during a page change, and ResizeObserver then errors.
+              "flex rounded-lg border border-border bg-background shadow-md",
+              narrow ? "max-w-[260px] flex-wrap" : "flex-col",
             )}
           >
             {GROUPS.map((group, index) => (
