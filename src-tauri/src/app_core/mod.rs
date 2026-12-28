@@ -1869,10 +1869,11 @@ impl WikiStore {
         if self.format != WikiFormat::LogseqGraph {
             return title.to_string();
         }
-        // A root that does not exist, so no file adds a suffix to the name.
-        let root = std::env::temp_dir().join(format!("tiddly-probe-{}", uuid::Uuid::new_v4()));
-        let path = logseq::allocate_page_path(&root, title, &|_| false);
-        logseq::title_from_page_path(&root.join(logseq::PAGES_DIR), &path, &HashSet::new())
+        // No name counts as taken, so no file adds a suffix to it.
+        let path = logseq::allocate_page_path(&self.root_dir, title, &|_| false);
+        let pages_dir = self.root_dir.join(logseq::PAGES_DIR);
+        let triple_lowbar = logseq::uses_triple_lowbar(&self.root_dir);
+        logseq::title_from_page_path(&pages_dir, &path, &HashSet::new(), triple_lowbar)
     }
 
     /// `tags` as this wiki's format reads them back after a save, without system tags. A format
@@ -2688,10 +2689,17 @@ mod import_file_tests {
 
     #[test]
     fn an_anki_import_makes_no_system_tag_or_title_in_any_wiki_format() {
-        for marker in [None, Some(".obsidian"), Some("logseq")] {
+        for (marker, config) in [
+            (None, ""),
+            (Some(".obsidian"), ""),
+            (Some("logseq"), ""),
+            (Some("logseq"), "{:file/name-format :triple-lowbar}"),
+        ] {
             let temp = tempdir().expect("temp dir");
             if let Some(marker) = marker {
-                fs::create_dir_all(temp.path().join("wiki").join(marker)).unwrap();
+                let marker = temp.path().join("wiki").join(marker);
+                fs::create_dir_all(&marker).unwrap();
+                fs::write(marker.join("config.edn"), config).unwrap();
             }
             let mut store = store_in(&temp);
             for title in ["GettingStarted", "core"] {
