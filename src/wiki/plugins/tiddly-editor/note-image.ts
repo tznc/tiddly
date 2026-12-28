@@ -14,9 +14,11 @@ declare const $tw: {
 
 /** The title an image address names: the address itself, or `#caf%C3%A9.png` as the Markdown plugin reads it. */
 const imageTitle = (wiki: Wiki, src: string): string => {
-  if (wiki.getTiddler(src)) return src;
+  // `[img[A photo| Title ]]` keeps the spaces in its address.
+  const address = src.trim();
+  if (wiki.getTiddler(address)) return address;
   try {
-    return decodeURIComponent(src.replace(/^#/, ""));
+    return decodeURIComponent(address.replace(/^#/, ""));
   } catch {
     return src;
   }

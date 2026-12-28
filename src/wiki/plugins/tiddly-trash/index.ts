@@ -49,6 +49,7 @@ type Wiki = {
   addTiddler(tiddler: unknown): void;
   deleteTiddler(title: string): void;
   filterTiddlers(filter: string, widgetCtx?: unknown): string[];
+  isDraftModified(title: string): boolean;
 };
 
 interface WidgetInstance {
@@ -83,6 +84,8 @@ interface RestoreAttrs extends FilterAttrs {
 interface Restored {
   from: string;
   to: string;
+  /** Title of the draft that came back with it. */
+  draft?: string;
 }
 
 interface TrashManager extends WidgetInstance {
@@ -191,6 +194,12 @@ function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[], dra
   const before = readStore(wiki);
   const story = wiki.getTiddlerList(storyTitle);
   const { store, removed } = stashNotes(before, wiki, titles, tiddlerFieldsToSerializable);
+  const keys = Object.keys(store.items).filter((key) => !Object.keys(before.items).includes(key));
+  if (draft && wiki.isDraftModified(String(draft.fields.title))) {
+    const edited = keys.find((key) => store.items[key].fields.title === draft.fields["draft.of"]);
+    const unsaved = { ...tiddlerFieldsToSerializable(draft.fields), title: String(draft.fields.title) };
+    if (edited) store.items[edited] = { ...store.items[edited], draft: unsaved };
+  }
   if (removed.length) writeStore(wiki, store);
   // A page without a tiddler has nothing to keep, so trashing it only closes it.
   for (const title of new Set([...titles, ...removed])) removeTitleFromStoryList(wiki, storyTitle, title);
@@ -200,17 +209,24 @@ function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[], dra
     wiki.deleteTiddler(String(draft.fields.title));
   }
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
-  const keys = Object.keys(store.items).filter((key) => !Object.keys(before.items).includes(key));
   if (!keys.length) return;
-  const what = keys.length === 1 ? `“${store.items[keys[0]].fields.title}”` : `${keys.length} notes`;
+  const what = keys.length === 1 ? `“${short(String(store.items[keys[0]].fields.title))}”` : `${keys.length} notes`;
   const undo = () => {
     // A new note may have taken the title since: the draft would then save over it.
     const back = draft && !wiki.getTiddler(String(draft.fields["draft.of"])) ? draft : undefined;
-    restoreTitles(wiki, storyTitle, keys, false);
+    const drafts = restoreTitles(wiki, storyTitle, keys, false).flatMap((note) => note.draft ?? []);
     if (back) wiki.addTiddler(back);
-    reopen(wiki, storyTitle, story, back ? [...removed, String(back.fields.title)] : removed);
+    reopen(wiki, storyTitle, story, [
+      ...new Set([...removed, ...drafts, ...(back ? [String(back.fields.title)] : [])]),
+    ]);
   };
   showNotice({ text: `Moved ${what} to Trash`, action: { label: "Undo", run: undo } });
+}
+
+/** The title for a notice. A long one loses its middle, because its end can tell two notes apart. */
+function short(title: string): string {
+  const chars = [...title];
+  return chars.length > 64 ? `${chars.slice(0, 40).join("").trimEnd()}…${chars.slice(-20).join("")}` : title;
 }
 
 /** Puts trashed notes back with their tree cards. A title that is taken gets a new one, and the cards follow it. */
@@ -236,8 +252,15 @@ function restoreTitles(wiki: Wiki, storyTitle: string, titles: string[], open = 
       wiki.addTiddler(new $tw.Tiddler(card, { title: renamed.get(String(card.title)) }, repointCard(card, renamed)));
     }
     wiki.addTiddler(new $tw.Tiddler(entry.fields, { title: target }));
-    restored.push({ from: title, to: target });
-    if (open) addTitleToStoryTop(wiki, storyTitle, target);
+    let draft: string | undefined;
+    if (entry.draft) {
+      draft = claim(String(entry.draft.title));
+      const named = entry.draft["draft.title"];
+      const pointers = { title: draft, "draft.of": target, "draft.title": named === title ? target : named };
+      wiki.addTiddler(new $tw.Tiddler(entry.draft, pointers));
+    }
+    restored.push({ from: title, to: target, draft });
+    if (open) addTitleToStoryTop(wiki, storyTitle, draft ?? target);
     store = removeTitles(store, [key]);
   }
   writeStore(wiki, store);
@@ -251,7 +274,9 @@ function restoredText(restored: Restored[]): string {
   const renamed = restored.filter(({ from, to }) => from !== to).length;
   if (count === 1) {
     const [{ from, to }] = restored;
-    return renamed ? `Restored as “${to}”. Another note is already named “${from}”.` : `Restored “${to}”`;
+    return renamed
+      ? `Restored as “${short(to)}”. Another note is already named “${short(from)}”.`
+      : `Restored “${short(to)}”`;
   }
   if (!renamed) return `Restored ${count} notes`;
   if (renamed === count) return `${count} notes were restored under new names because their names were taken.`;
@@ -264,9 +289,14 @@ function restoreInPlace(wiki: Wiki, storyTitle: string, keys: string[]): void {
   const restored = restoreTitles(wiki, storyTitle, keys, false);
   if (!restored.length) return;
   const openThem = () => {
-    for (const { to } of restored) if (wiki.getTiddler(to)) addTitleToStoryTop(wiki, storyTitle, to);
+    for (const { to, draft } of restored) {
+      const title = [draft, to].find((each) => each && wiki.getTiddler(each));
+      if (title) addTitleToStoryTop(wiki, storyTitle, title);
+    }
   };
-  showNotice({ text: restoredText(restored), action: { label: "Open", run: openThem } });
+  const unsaved = restored.some(({ draft }) => draft) ? ". Unsaved changes are back too." : "";
+  const what = restoredText(restored);
+  showNotice({ text: unsaved ? what.replace(/\.$/, "") + unsaved : what, action: { label: "Open", run: openThem } });
 }
 
 function MoveToTrashWidget(this: WidgetInstance, parseTreeNode: unknown, options: unknown) {
@@ -429,9 +459,11 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
   // A second note with a taken title is stored under another key, which the user never sees.
   const nameOf = (key: string) => store.items[key]?.fields.title || key;
   const matches = (title: string) => {
-    const { text, type } = store.items[title].fields;
-    const binary = $tw.config.contentTypeInfo[type ?? ""]?.encoding === "base64";
-    return [nameOf(title), binary ? "" : (text ?? "")].some((value) => value.toLowerCase().includes(query));
+    const { fields, cards = [] } = store.items[title];
+    const words = [fields, ...cards].flatMap(({ title: name, text, type }) =>
+      $tw.config.contentTypeInfo[type ?? ""]?.encoding === "base64" ? [name] : [name, text],
+    );
+    return [nameOf(title), ...words].some((value) => value?.toLowerCase().includes(query));
   };
   const shown = query ? titles.filter(matches) : titles;
   container.replaceChildren();
