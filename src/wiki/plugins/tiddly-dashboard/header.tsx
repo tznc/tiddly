@@ -122,8 +122,12 @@ function TitleField({
     doc.addEventListener("pointercancel", release, options);
     doc.addEventListener("focusin", later, options);
     doc.addEventListener("focusout", later, options);
-    if (autoEdit) element.focus({ preventScroll: true });
-    if (autoEdit === "edit") doc.getSelection()?.selectAllChildren(element);
+    if (autoEdit) {
+      element.focus({ preventScroll: true });
+      doc.getSelection()?.selectAllChildren(element);
+    }
+    // After Enter the cursor goes on at the end of the name.
+    if (autoEdit === "focus") doc.getSelection()?.collapseToEnd();
     return () => {
       // The dashboard is going away, so this is the last chance to save.
       save.current();
@@ -195,6 +199,7 @@ export function DashboardHeader(props: HeaderProps): ReactElement {
   };
   const [resetting, setResetting] = useState(false);
   const editName = useRef(false);
+  const duplicated = useRef(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   return (
     <>
@@ -236,6 +241,11 @@ export function DashboardHeader(props: HeaderProps): ReactElement {
             <DropdownMenuContent
               // The menu returns focus to its button when it closes, but the cursor belongs in the title.
               onCloseAutoFocus={(event) => {
+                // The copy has the cursor already, and this page is still on screen while it leaves.
+                if (duplicated.current) {
+                  duplicated.current = false;
+                  return event.preventDefault();
+                }
                 if (!editName.current) return;
                 event.preventDefault();
                 editName.current = false;
@@ -249,7 +259,12 @@ export function DashboardHeader(props: HeaderProps): ReactElement {
                   <Pencil aria-hidden /> Rename
                 </DropdownMenuItem>
               )}
-              <DropdownMenuItem onSelect={saved(props.duplicate)}>
+              <DropdownMenuItem
+                onSelect={() => {
+                  duplicated.current = true;
+                  saved(props.duplicate)();
+                }}
+              >
                 <Copy aria-hidden /> Duplicate
               </DropdownMenuItem>
               <DropdownMenuItem disabled={isStart} onSelect={saved(props.openAtStart)}>

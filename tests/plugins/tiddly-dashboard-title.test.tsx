@@ -169,4 +169,55 @@ describe("a dashboard's title", () => {
     await waitFor(() => expect(iframeDoc.querySelector(".home-widget-card")?.textContent).toContain("Sand"));
     expect(titleExists(iframeWin, "Reading")).toBe(false);
   });
+
+  const renameByEnter = async (session: Awaited<ReturnType<typeof openReading>>, name: string) => {
+    const field = await titleField(session);
+    await session.user.clear(field);
+    await session.user.type(field, `${name}{Enter}`);
+    await waitFor(() => expect(storyList(session.iframeWin)).toEqual([name]));
+  };
+
+  it("puts removed tiles back after the dashboard is renamed", async () => {
+    const tiles = ['<$tile note="Dune"/>', '<$tile list="[title[Dune]]" title="Books"/>'];
+    const session = await openReading(...tiles);
+    const { iframeQueries, iframeWin, user } = session;
+    const click = async (name: string) => user.click(await iframeQueries.findByRole("button", { name }));
+    const tilesOf = (title: string) =>
+      (iframeWin as Window & { $tw: { wiki: { getTiddlerText(title: string): string } } }).$tw.wiki.getTiddlerText(
+        title,
+      );
+    await click("Edit tiles");
+    await click("Remove Dune");
+    await click("Remove Books");
+    await renameByEnter(session, "Shelf");
+    await renameByEnter(session, "Attic");
+    await click("Undo: put back Books");
+    await renameByEnter(session, "Loft");
+    await click("Undo: put back Dune");
+    await waitFor(() => expect(tilesOf("Loft")).toBe(dashboardText(...tiles)));
+    expect(["Reading", "Shelf", "Attic"].filter((title) => titleExists(iframeWin, title))).toEqual([]);
+  });
+
+  it("leaves the cursor at the end of a title renamed by Enter", async () => {
+    const session = await openReading();
+    await renameByEnter(session, "Shelf");
+    const field = await titleField(session);
+    await waitFor(() => expect(field.ownerDocument.activeElement).toBe(field));
+    await session.user.keyboard("!");
+    expect(field.textContent).toBe("Shelf!");
+  });
+
+  it("puts the cursor in the selected title of a duplicate", async () => {
+    const session = await openReading();
+    const { iframeQueries, iframeWin, user } = session;
+    await user.click(await iframeQueries.findByRole("button", { name: "Dashboard menu" }));
+    await user.click(await iframeQueries.findByRole("menuitem", { name: "Duplicate" }));
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["Reading copy"]));
+    const field = await titleField(session);
+    await waitFor(() => expect(field.textContent).toBe("Reading copy"));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(field.ownerDocument.activeElement === field).toBe(true);
+    await user.keyboard("Films{Enter}");
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["Films"]));
+  });
 });

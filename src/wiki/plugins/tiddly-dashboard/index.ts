@@ -459,7 +459,7 @@ interface EditSession {
   page: string;
   status: string;
   /** The tiles removed since editing began, the last one last. `run` puts one back among the tiles there are now. */
-  removed?: Array<{ index: number; name: string; show?: string; run: (tiles: Tile[]) => void }>;
+  removed?: Array<{ index: number; name: string; show?: string; run: (tiles: Tile[], page: string) => void }>;
   focus?: [index: number, tool: string];
 }
 let session: EditSession | undefined;
@@ -645,7 +645,7 @@ HomeGridWidget.prototype.renderHeader = function (
             const { index, run } = editing.removed.at(-1);
             const focus: EditSession["focus"] = [Math.min(index, tiles.length), "move"];
             session = { page, status: "Tile put back", focus, removed: editing.removed.slice(0, -1) };
-            run(tiles);
+            run(tiles, page);
           },
         }
       : undefined,
