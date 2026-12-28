@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import { CircleAlert, CircleCheck, FileDown, FolderOpen } from "lucide-react";
 
 import type { DocExportResult, DocRequest, DocTarget } from "../../../lib/api";
@@ -11,10 +11,22 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from "../components/ui/dialog";
 import { Progress } from "../components/ui/progress";
-import { buildDocRequest, type DocWiki } from "./assemble";
-import { defaultTargets, exportsFolder, targetLabel, toggleTarget } from "./export-core";
+import { showNotice } from "../lib/notice";
+import { noteMenuMore } from "../lib/note-menu-more";
+import type { DocWiki } from "./assemble";
+import { drawPicture, requestWithDrawings } from "./drawings";
+import {
+  defaultTargets,
+  exportsFolder,
+  failuresFirst,
+  freeStem,
+  runSummary,
+  targetLabel,
+  toggleTarget,
+} from "./export-core";
 import { DATA_TARGETS, tiddlerData } from "./tiddler-data";
 
 type DocsBridge = {
@@ -43,10 +55,13 @@ const message = (error: unknown): string => (error instanceof Error ? error.mess
 /** The sync adaptor adds these to each tiddler; they are not the note's own fields. */
 const SYNC_FIELDS = ["bag", "revision"];
 
+/** A wiki without this module has the Documents plugin turned off. */
+const DOCS_MODULE = "$:/plugins/tiddly-docs/docs.js";
+
 const PRIMARY = "border-primary bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground";
 
 type Destination = "wiki" | "choose";
-type Progress = { target: string; done: number; total: number };
+type Progress = { label: string; done: number; total: number };
 
 type FormatButtonsProps = {
   legend: string;
@@ -82,7 +97,7 @@ function FormatButtons({ legend, hint, ids, selected, disabled, onToggle }: Form
   );
 }
 
-function ExportForm({ title }: { title: string }): ReactElement {
+function ExportForm({ titles }: { titles: string[] }): ReactElement {
   const [formats, setFormats] = useState<string[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [wikiFolder, setWikiFolder] = useState<string | null>(null);
@@ -90,7 +105,20 @@ function ExportForm({ title }: { title: string }): ReactElement {
   const [progress, setProgress] = useState<Progress | null>(null);
   const [results, setResults] = useState<DocExportResult[] | null>(null);
   const [folder, setFolder] = useState<string | null>(null);
+  // Set when a run ends.
+  const [summary, setSummary] = useState<{ text: string; files: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const open = useRef(true);
+  const many = titles.length > 1;
+  // One note can name its own formats; a list of notes starts from the default.
+  const own = many ? null : titles[0];
+
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -99,14 +127,15 @@ function ExportForm({ title }: { title: string }): ReactElement {
         if (!live) return;
         const ids = targets.map((t) => t.id);
         setFormats(ids);
-        setSelected(defaultTargets($tw.wiki.getTiddler(title)?.fields ?? {}, [...ids, ...DATA_TARGETS]));
+        const fields = own === null ? {} : ($tw.wiki.getTiddler(own)?.fields ?? {});
+        setSelected(defaultTargets(fields, [...ids, ...DATA_TARGETS]));
         setWikiFolder(exportsFolder(status.wikiRootPath));
       })
       .catch((e) => live && setError(message(e)));
     return () => {
       live = false;
     };
-  }, [title]);
+  }, [own]);
 
   const running = progress !== null;
   const choice = {
@@ -115,13 +144,14 @@ function ExportForm({ title }: { title: string }): ReactElement {
     onToggle: (id: string) => setSelected(toggleTarget(selected, id, [...formats, ...DATA_TARGETS])),
   };
   const count = selected.length;
+  const files = count * titles.length;
 
-  const saveData = async (target: string, folder: string): Promise<DocExportResult> => {
+  const saveData = async (title: string, target: string, folder: string, stem: string): Promise<DocExportResult> => {
     try {
       const tiddler = $tw.wiki.getTiddler(title) as FieldStrings | undefined;
       if (!tiddler) throw new Error(`“${title}” is not saved yet.`);
       const data = tiddlerData(tiddler.getFieldStrings({ exclude: SYNC_FIELDS }), target);
-      return await bridge().docs_save_data(target, data, folder, title);
+      return await bridge().docs_save_data(target, data, folder, stem);
     } catch (e) {
       return { target, path: null, error: message(e) };
     }
@@ -130,6 +160,7 @@ function ExportForm({ title }: { title: string }): ReactElement {
   const run = async () => {
     setError(null);
     setResults(null);
+    setSummary(null);
     let target = wikiFolder;
     if (destination === "choose") {
       try {
@@ -140,18 +171,53 @@ function ExportForm({ title }: { title: string }): ReactElement {
       }
     }
     if (!target) return;
+    const done: DocExportResult[] = [];
+    const documentStems = new Set<string>();
+    const dataStems = new Set<string>();
+    // In a list of notes, each error must say which note it is about.
+    const add = (title: string, results: DocExportResult[]) => {
+      done.push(...results.map((r) => (many && r.error ? { ...r, error: `${title}: ${r.error}` } : r)));
+      setResults([...done]);
+    };
+    // Closing the dialog stops a list of notes; a single note's export goes on.
+    const closed = () => many && !open.current;
+    let cut = false;
     try {
-      const request = buildDocRequest($tw.wiki, title);
-      const done: DocExportResult[] = [];
-      // One format per call, so the progress bar moves between formats.
-      for (const [index, id] of selected.entries()) {
-        setProgress({ target: id, done: index, total: count });
-        done.push(
-          ...(DATA_TARGETS.includes(id)
-            ? [await saveData(id, target)]
-            : await bridge().docs_export(request, [id], target, request.title ?? title)),
-        );
-        setResults([...done]);
+      notes: for (const [note, title] of titles.entries()) {
+        if ((cut = closed())) break;
+        const step = (id: string, index: number) =>
+          setProgress({
+            label: many ? `${title} as ${targetLabel(id)} (note ${note + 1} of ${titles.length})` : targetLabel(id),
+            done: note * count + index,
+            total: files,
+          });
+        // The format that is being written: a note that fails has no file for it or for those after it.
+        let current = 0;
+        try {
+          // LaTeX would take a picture's data URI for a file name and not compile: it gets names only.
+          const named = await requestWithDrawings($tw.wiki, title, null);
+          let pictured: DocRequest | null = null;
+          const documentStem = freeStem(documentStems, named.title ?? title);
+          const dataStem = freeStem(dataStems, title);
+          // One format per call, so the progress bar moves between formats.
+          for (const [index, id] of selected.entries()) {
+            if ((cut = closed())) break notes;
+            current = index;
+            step(id, index);
+            if (DATA_TARGETS.includes(id)) {
+              add(title, [await saveData(title, id, target, dataStem)]);
+            } else {
+              const request =
+                id === "latex" ? named : (pictured ??= await requestWithDrawings($tw.wiki, title, drawPicture));
+              add(title, await bridge().docs_export(request, [id], target, documentStem));
+            }
+          }
+        } catch (e) {
+          if (!many) throw e;
+          const missing = selected.slice(current).map(targetLabel).join(", ");
+          const name = count > 1 ? `${title} (${missing})` : title;
+          add(name, [{ target: title, path: null, error: message(e) }]);
+        }
       }
       setFolder(target);
     } catch (e) {
@@ -159,7 +225,17 @@ function ExportForm({ title }: { title: string }): ReactElement {
     } finally {
       setProgress(null);
     }
+    const text = runSummary(done, files);
+    setSummary({ text, files });
+    // The dialog that would show the end of the run is gone.
+    if (closed()) {
+      const saved = done.filter((r) => !r.error).length;
+      showNotice({ text: cut ? `Export stopped: ${saved} of ${files} files saved` : `Export finished: ${text}` });
+    }
   };
+
+  // The one or two files of a single note are all in sight: the count is for screen readers only.
+  const countShown = summary !== null && (many || summary.files > 2);
 
   return (
     <>
@@ -194,15 +270,19 @@ function ExportForm({ title }: { title: string }): ReactElement {
         </fieldset>
         {progress && (
           <div className="flex flex-col gap-1 text-sm" role="status">
-            <span>Exporting {targetLabel(progress.target)}…</span>
+            <span className="min-w-0 break-all">Exporting {progress.label}…</span>
             <Progress className="h-2 bg-primary/20" value={(progress.done / Math.max(progress.total, 1)) * 100} />
           </div>
         )}
+        {/* Always there: a screen reader can miss a status region that arrives with its text. */}
+        <p role="status" className={countShown ? "text-sm font-medium" : "sr-only"}>
+          {summary?.text}
+        </p>
         {error && <p className="text-sm text-destructive">{error}</p>}
         {results && (
           <ul className="flex flex-col gap-1 text-sm">
-            {results.map((r) => (
-              <li key={r.target} className="flex min-w-0 items-start gap-2">
+            {(summary ? failuresFirst(results) : results).map((r, index) => (
+              <li key={index} className="flex min-w-0 items-start gap-2">
                 {r.error ? (
                   <CircleAlert className="mt-0.5 text-destructive" aria-label="Failed" />
                 ) : (
@@ -235,7 +315,7 @@ function ExportForm({ title }: { title: string }): ReactElement {
           disabled={running || count === 0 || !wikiFolder}
           onClick={run}
         >
-          {count === 0 ? "Export" : `Export ${count} ${count === 1 ? "file" : "files"}`}
+          {files === 0 ? "Export" : `Export ${files} ${files === 1 ? "file" : "files"}`}
         </Button>
       </DialogFooter>
     </>
@@ -245,24 +325,65 @@ function ExportForm({ title }: { title: string }): ReactElement {
 /** View toolbar button: exports this tiddler (or document tiddler) through Weavon. */
 export function ExportButton({ title }: { title: string }): ReactElement {
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <Button
-        type="button"
-        variant="ghost"
-        aria-label="Export"
-        title="Export as PDF, Word, TID…"
-        className="tc-btn-invisible !border-0 !bg-transparent !shadow-none"
-        onClick={() => setOpen(true)}
+      {/* Radix gives the focus back to the trigger only. */}
+      <DialogTrigger asChild>
+        <Button
+          ref={trigger}
+          type="button"
+          variant="ghost"
+          aria-label="Export"
+          title="Export as PDF, Word, TID…"
+          className="tc-btn-invisible !border-0 !bg-transparent !shadow-none"
+        >
+          <FileDown aria-hidden="true" />
+        </Button>
+      </DialogTrigger>
+      <DialogContent
+        className="sm:max-w-lg"
+        onCloseAutoFocus={(event) => {
+          const more = noteMenuMore(trigger.current);
+          if (!more) return;
+          event.preventDefault();
+          more.focus({ preventScroll: true });
+        }}
       >
-        <FileDown aria-hidden="true" />
-      </Button>
-      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Export · {title}</DialogTitle>
           <DialogDescription>Transclusions are included as they appear in the wiki.</DialogDescription>
         </DialogHeader>
-        {open && <ExportForm title={title} />}
+        {open && <ExportForm titles={[title]} />}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** All page button: exports each listed note to its own files. */
+export function ExportNotesButton({ titles }: { titles: string[] }): ReactElement | null {
+  // The notes listed when the dialog opened: the list behind it can change.
+  const [chosen, setChosen] = useState<string[] | null>(null);
+  if (!$tw.wiki.getTiddler(DOCS_MODULE)) return null;
+  const count = chosen?.length ?? 0;
+  return (
+    <Dialog open={chosen !== null} onOpenChange={(open) => setChosen(open ? titles : null)}>
+      <DialogTrigger asChild>
+        <Button type="button" className="h-8" disabled={titles.length === 0}>
+          <FileDown aria-hidden="true" />
+          Export these notes
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>
+            Export {count} {count === 1 ? "note" : "notes"}
+          </DialogTitle>
+          <DialogDescription>
+            Each note gets its own files. Transclusions are included as they appear in the wiki.
+          </DialogDescription>
+        </DialogHeader>
+        {chosen && <ExportForm titles={chosen} />}
       </DialogContent>
     </Dialog>
   );

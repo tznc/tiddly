@@ -47,7 +47,7 @@ type PendingRun = {
   reject: (error: Error) => void;
 };
 
-const setup = (clock = { now: 1_000_000 }) => {
+const setup = (clock = { now: 1_000_000 }, board = fakeWiki()) => {
   const runs: PendingRun[] = [];
   const api: TiddlyAiApi = {
     run: vi.fn(
@@ -57,7 +57,6 @@ const setup = (clock = { now: 1_000_000 }) => {
     complete: vi.fn(),
     status: vi.fn(),
   };
-  const board = fakeWiki();
   let coordinator: ReturnType<typeof createCoordinator> | null = null;
   const store = createAgentStore(api, { onTurnComplete: (chat) => coordinator?.handleTurnComplete(chat) });
   store.addChat({ kind: "orchestrator", title: "Orchestrator" });
@@ -93,7 +92,7 @@ describe("readTasks", () => {
         priority: null,
         labels: [],
         due: "",
-        status: "todo",
+        status: "needs-input",
         provider: "claude",
         brief: "Brief for Draft",
         result: "",
@@ -166,6 +165,16 @@ describe("createCoordinator", () => {
     expect(field("Mine", "agent-status")).toBe("todo");
   });
 
+  it.each(["Done", "cancelled", "completed", ""])("does not run a card whose status is %j", (status) => {
+    const { addTask, store, runs, coordinator, field } = setup();
+    addTask("Old job", { "agent-status": status, "agent-result": "Finished last week", "agent-chat": "chat-0" });
+    coordinator.tick();
+    void store.send(store.addChat({ kind: "task", title: "Another" }), "go");
+    expect(runs).toHaveLength(1);
+    expect(field("Old job", "agent-status")).toBe(status);
+    expect(field("Old job", "agent-result")).toBe("Finished last week");
+  });
+
   it("starts a card only once every card it needs is done", async () => {
     const { addTask, runs, coordinator, wiki } = setup();
     addTask("Outline");
@@ -203,6 +212,23 @@ describe("createCoordinator", () => {
     coordinator.tick();
     expect(runs.map((run) => run.options.prompt)).toEqual(["Brief for Stale"]);
     expect(field("Fresh", "agent-status")).toBe("running");
+  });
+
+  it("keeps a new run's result off a card from before a reload", async () => {
+    const before = setup();
+    before.addTask("Old");
+    before.coordinator.tick();
+    before.runs[0].resolve(ok("old result"));
+    await settle();
+
+    const { addTask, runs, coordinator, field } = setup(before.clock, before);
+    addTask("New");
+    coordinator.tick();
+    runs[0].resolve(ok("new result"));
+    await settle();
+    expect(field("Old", "agent-result")).toBe("old result");
+    expect(field("New", "agent-status")).toBe("done");
+    expect(field("New", "agent-result")).toBe("new result");
   });
 
   it("records each finished run in the card's thread", async () => {
@@ -257,6 +283,18 @@ describe("board tools", () => {
     expect(field("Shortlist", "text")).toBe("Pick five");
     coordinator.tick();
     expect(runs).toHaveLength(0);
+  });
+
+  it.each(["Plain note", "Old card", "$:/SiteTitle"])("add_task does not write over %s", (title) => {
+    const { store, coordinator, wiki, addTask, tiddlers } = setup();
+    wiki.addTiddler(new FakeTiddler({ title: "Plain note", tags: "work", text: "Mine" }));
+    addTask("Old card", { "agent-status": "done" });
+    const before = tiddlers.get(title)?.fields;
+    const chat = store.getSnapshot()[0];
+    expect(coordinator.applyTool(chat, "add_task", { title, brief: "Tidy it" })).toBe(
+      `Card not added: a note named ${title} exists`,
+    );
+    expect(tiddlers.get(title)?.fields).toEqual(before);
   });
 
   it("update_task moves the chat's own card and adds its note to the thread; other cards are left alone", () => {
