@@ -15,6 +15,7 @@ import { TranscludeBlock } from "./nodes/transcludeBlock";
 import { PragmaBlock } from "./nodes/pragmaBlock";
 import { OutlineBlock } from "./nodes/outlineBlock";
 import { Indent } from "./nodes/indent";
+import { SoftBreak } from "../soft-break";
 
 // Set by the parser on a list that had no blank line above it. Without it here, the editor drops it.
 const JoinedList = Extension.create({
@@ -52,5 +53,6 @@ export function wikitextExtensions(tiddlerTitle: string) {
     PragmaBlock,
     OutlineBlock.configure({ tiddlerTitle }),
     JoinedList,
+    SoftBreak,
   ];
 }

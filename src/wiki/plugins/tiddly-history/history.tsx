@@ -17,9 +17,10 @@ import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { PreviewHost, WikitextPreview } from "../tiddly-editor/wikitext/WikitextPreview";
 import { useIsPhone } from "../hooks/use-mobile";
 import { isMarkdownTiddlerType } from "../shared-utils";
+import { noteMenuMore } from "../lib/note-menu-more";
 import { buildChangeBlocks, type ChangeBlock, type CharDiffToken } from "./diff";
 
-export type HistoryChangeType = "save" | "delete";
+export type HistoryChangeType = "save" | "delete" | "outside";
 
 export interface HistoryVersionLite {
   id: number;
@@ -38,11 +39,7 @@ type HistoryBridge = {
 };
 
 declare const $tw: {
-  Tiddler: new (...args: unknown[]) => unknown;
-  wiki: {
-    getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
-    addTiddler(tiddler: unknown): void;
-  };
+  syncer: { storeTiddler(fields: HistoryTiddlerFields): void };
 };
 
 declare const window: Window & typeof globalThis & { __TW_TAURI_BRIDGE__?: Partial<HistoryBridge> };
@@ -74,17 +71,13 @@ export const loadHistoryVersionFields = async (title: string, versionId: number)
 };
 
 /**
- * Restores `title` to `versionId` through the bridge (which re-saves through the normal
- * save path server-side, so the restore itself becomes a new history entry) and then pulls
- * the resulting fields back into the in-memory `$tw.wiki` so the wiki reflects it immediately
- * instead of waiting on the syncer's next poll.
+ * Restores `title` to `versionId` through the bridge, which saves the note and one new history entry, then
+ * takes the result into the wiki as saved. `addTiddler` would make the syncer save it a second time.
  */
 export const restoreHistoryVersion = async (title: string, versionId: number): Promise<void> => {
   const bridge = requireHistoryBridge();
   await bridge.history_restore_version(title, versionId);
-  const fetched = await bridge.tw_get_tiddler(title);
-  const existing = $tw.wiki.getTiddler(title);
-  $tw.wiki.addTiddler(new $tw.Tiddler({ title }, existing, fetched));
+  $tw.syncer.storeTiddler(await bridge.tw_get_tiddler(title));
 };
 
 const historyErrorMessage = (prefix: string, error: unknown): string => {
@@ -121,7 +114,8 @@ interface HistoryPanelProps {
 
 type DetailTab = "preview" | "diff";
 
-const changeLabel = (version: HistoryVersionLite): string => (version.changeType === "delete" ? "Deleted" : "Saved");
+const CHANGE_LABELS = { save: "Saved", delete: "Deleted", outside: "Before outside change" };
+const changeLabel = (version: HistoryVersionLite): string => CHANGE_LABELS[version.changeType];
 
 /** On a phone the dialog is a sheet from the bottom, clear of the home indicator. */
 const SHEET_CLASSES =
@@ -142,9 +136,9 @@ function VersionContent({ fields }: { fields: HistoryTiddlerFields }): ReactElem
   return <pre className="whitespace-pre-wrap font-mono text-sm">{fields.text || "(empty)"}</pre>;
 }
 
-/** Inline character-level highlight for a single changed line: unchanged characters plain,
- * removed characters struck through in red, added characters underlined in green -- pinpoints
- * exactly what changed within a modified line, as opposed to the whole-block coloring below. */
+/** Inline word-level highlight for a single changed line or paragraph: unchanged words plain,
+ * removed words struck through in red, added words tinted green -- shows
+ * what changed within it, as opposed to the whole-block coloring below. */
 function CharDiffSpans({ tokens }: { tokens: CharDiffToken[] }): ReactElement {
   return (
     <>
@@ -174,17 +168,19 @@ const BLOCK_STYLES: Record<ChangeBlock["kind"], string> = {
   modified: "border-border bg-muted/30",
 };
 
-/** Full-document, block-level diff for markdown: every line is shown (nothing omitted).
+/** Full-document, block-level diff for markdown: all the text is shown (nothing omitted).
  * Untouched and wholly added/removed blocks render as rich text (not raw markdown syntax),
- * tinted green/red; a line that was edited in place renders once with inline character-level
- * highlighting so only the actual changed characters stand out. */
+ * tinted green/red; a paragraph edited in place renders once with its changed words highlighted,
+ * and a changed code block, list or table shows its source lines. */
 function MarkdownChangeBlocks({ blocks }: { blocks: ChangeBlock[] }): ReactElement {
   return (
     <div className="flex flex-col gap-1.5">
       {blocks.map((block, index) => (
         <div key={index} className={`rounded-md border px-2 py-1 ${BLOCK_STYLES[block.kind]}`}>
-          {block.kind === "modified" ? (
-            <p className="text-sm leading-relaxed">
+          {block.kind === "modified" && block.lines ? (
+            <RawChangeBlocks blocks={block.lines} />
+          ) : block.kind === "modified" ? (
+            <p className="whitespace-pre-wrap text-sm leading-relaxed">
               <CharDiffSpans tokens={block.chars} />
             </p>
           ) : (
@@ -208,7 +204,7 @@ const RAW_LINE_PREFIX: Record<"added" | "removed", string> = { added: "+", remov
 
 /** Full-document, line-by-line raw diff for anything not detected as markdown (code, HTML,
  * wikitext, snippets): every line shown, with a per-line +/- highlight for whole added/removed
- * lines and inline character-level highlighting for a line that was edited in place. */
+ * lines and inline word-level highlighting for a line that was edited in place. */
 function RawChangeBlocks({ blocks }: { blocks: ChangeBlock[] }): ReactElement {
   return (
     <pre className="whitespace-pre-wrap font-mono text-xs leading-5">
@@ -345,7 +341,8 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
 
   const changeBlocks = useMemo(() => {
     if (!selectedFields) return null;
-    return buildChangeBlocks(previousFields?.text ?? "", selectedFields.text ?? "");
+    const markdown = isMarkdownTiddlerType(selectedFields);
+    return buildChangeBlocks(previousFields?.text ?? "", selectedFields.text ?? "", markdown);
   }, [previousFields, selectedFields]);
 
   const handleRestore = async (versionId: number) => {
@@ -447,19 +444,16 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
         className={phone ? SHEET_CLASSES : "sm:max-w-4xl"}
         onCloseAutoFocus={(event) => {
           // In a note's More menu the button is hidden with the menu by now, so "more" takes the focus.
-          const more = trigger.current
-            ?.closest(".tiddly-note-menu")
-            ?.closest(".tc-tiddler-frame")
-            ?.querySelector<HTMLElement>('[aria-haspopup="menu"]');
+          const more = noteMenuMore(trigger.current);
           if (leftByLink.current || more) event.preventDefault();
           if (!leftByLink.current) more?.focus({ preventScroll: true });
           leftByLink.current = false;
         }}
       >
-        <DialogHeader className="mb-4">
+        <DialogHeader>
           <DialogTitle>Version history · {title}</DialogTitle>
         </DialogHeader>
-        <DialogBody className={phone ? "-m-1 flex flex-col gap-2 p-1" : undefined}>
+        <DialogBody className={phone ? "flex flex-col gap-2" : undefined}>
           {loadError && <p className="text-sm text-destructive">{loadError}</p>}
           {restoreError && <p className="text-sm text-destructive">{restoreError}</p>}
           {!loadError && versions === null && <p className="text-sm text-muted-foreground">Loading versions…</p>}
@@ -525,7 +519,7 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
             </div>
           )}
         </DialogBody>
-        <DialogFooter className={phone ? "flex-row" : undefined}>
+        <DialogFooter className={phone ? "flex-row after:h-4" : undefined}>
           <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
             Close
           </Button>

@@ -13,15 +13,21 @@ const code = buildSync({
   external: ["$:/core/modules/widgets/widget.js"],
 }).outputFiles[0].text;
 
-const openTrash = (notes: Record<string, { text: string; title?: string; type?: string; trashedAt?: string }>) => {
+const openTrash = (
+  notes: Record<string, { text: string; title?: string; type?: string }>,
+  trashedAt: Record<string, string | undefined> = {},
+) => {
   const { window } = new JSDOM("<div id=root></div>");
   vi.stubGlobal("window", window);
   vi.stubGlobal("CustomEvent", window.CustomEvent);
   vi.stubGlobal("document", window.document);
   const items = Object.fromEntries(
-    Object.entries(notes).map(([title, { trashedAt = "2026-01-01T00:00:00.000Z", ...fields }]) => [
+    Object.entries(notes).map(([title, fields]) => [
       title,
-      { fields: { title, ...fields }, trashedAt },
+      {
+        fields: { title, ...fields },
+        trashedAt: title in trashedAt ? trashedAt[title] : "2026-01-01T00:00:00.000Z",
+      },
     ]),
   );
   const tiddlers = new Map([["$:/TiddlyTrash", JSON.stringify({ version: 1, items })]]);
@@ -43,7 +49,7 @@ const openTrash = (notes: Record<string, { text: string; title?: string; type?: 
   const exports: Record<string, new () => { render(parent: Element, next: null): void }> = {};
   new Function("exports", "require", "$tw", code)(exports, () => ({ widget: Widget }), {
     browser: true,
-    utils: { each: () => {} },
+    utils: { each: () => {}, parseStringArray: () => null },
     config: { contentTypeInfo: { "image/png": { encoding: "base64" } } },
     Tiddler: class {
       constructor(...parts: object[]) {
@@ -56,6 +62,7 @@ const openTrash = (notes: Record<string, { text: string; title?: string; type?: 
   new exports["tiddly-trash-manager"]().render(root, null);
   const search = () => root.querySelector("input[type=search]");
   return {
+    dates: () => [...root.querySelectorAll("tbody tr td:nth-child(3)")] as HTMLElement[],
     window,
     document: window.document,
     search,
@@ -135,14 +142,47 @@ describe("search in Trash", () => {
   });
 });
 
+describe("Trashed column", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("shows words in local time, and the full date on hover", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 26, 18, 0));
+    const at = {
+      today: new Date(2026, 11, 26, 16, 15).toISOString(),
+      yesterday: new Date(2026, 11, 25, 15, 15).toISOString(),
+      older: new Date(2025, 11, 24, 14, 15).toISOString(),
+      broken: "tbd",
+      missing: undefined,
+    };
+    const trash = openTrash(Object.fromEntries(Object.keys(at).map((title) => [title, { text: "" }])), at);
+    const byTitle = Object.fromEntries(trash.rows().map((title, i) => [title, trash.dates()[i]]));
+    const words = (title: string) => byTitle[title].textContent?.replace(/\s/g, " ");
+    expect(words("today")).toBe("Today, 4:15 PM");
+    expect(words("yesterday")).toBe("Yesterday, 3:15 PM");
+    expect(words("older")).toBe("Dec 24, 2025, 2:15 PM");
+    expect(words("broken")).toBe("tbd");
+    expect(words("missing")).toBe("");
+    const time = byTitle.today.querySelector("time");
+    expect(time?.getAttribute("datetime")).toBe(at.today);
+    expect(time?.title.replace(/\s/g, " ")).toBe("Saturday, December 26, 2026 at 4:15 PM");
+  });
+});
+
 describe("two trashed notes with one title", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("calls the second one by its own name, and says when it was deleted before it goes", () => {
-    const { document, window, rows, click, text } = openTrash({
-      Plan: { text: "one", trashedAt: new Date(2025, 4, 18, 16, 40).toISOString() },
-      "Plan (from trash)": { title: "Plan", text: "two", trashedAt: new Date(2025, 4, 20, 9, 5).toISOString() },
-    });
+    const { document, window, rows, click, text } = openTrash(
+      { Plan: { text: "one" }, "Plan (from trash)": { title: "Plan", text: "two" } },
+      {
+        Plan: new Date(2025, 4, 18, 16, 40).toISOString(),
+        "Plan (from trash)": new Date(2025, 4, 20, 9, 5).toISOString(),
+      },
+    );
     expect(rows()).toEqual(["Plan", "Plan"]);
     expect(text()).not.toContain("from trash");
     expect(document.querySelectorAll('[aria-label*="from trash"]')).toHaveLength(0);
