@@ -113,7 +113,7 @@ describe("a drawing in a wikitext note", () => {
 
     fireEvent.click(preview);
     await select();
-    expect(screen.queryByPlaceholderText("Tiddler title")).toBeNull();
+    expect(screen.queryByPlaceholderText("Note title")).toBeNull();
     expect(screen.getByTestId("wikitext-preview")).toBe(preview);
     expect(preview.parentElement!.className).toContain("ring-3");
 
@@ -129,7 +129,7 @@ describe("a drawing in a wikitext note", () => {
     await act(async () => void fireEvent.click(preview));
 
     await act(async () => void editor.commands.keyboardShortcut("Backspace"));
-    screen.getByPlaceholderText("Tiddler title");
+    screen.getByPlaceholderText("Note title");
     expect(document.activeElement).toBe(editor.view.dom);
   });
 
@@ -139,10 +139,10 @@ describe("a drawing in a wikitext note", () => {
     await select();
     act(() => void editor.commands.updateAttributes("transcludeBlock", { title: "" }));
     await select();
-    const input = screen.getByPlaceholderText("Tiddler title");
+    const input = screen.getByPlaceholderText("Note title");
     act(() => input.focus());
     fireEvent.change(input, { target: { value: "Drawing" } });
-    expect(screen.getByPlaceholderText("Tiddler title")).toBe(input);
+    expect(screen.getByPlaceholderText("Note title")).toBe(input);
   });
 
   it("keeps the form of a field that names no note", async () => {
@@ -150,13 +150,13 @@ describe("a drawing in a wikitext note", () => {
     await screen.findByTestId("wikitext-preview");
     act(() => void editor.commands.command(({ tr }) => Boolean(tr.setNodeAttribute(0, "title", "!!caption"))));
     await select();
-    screen.getByPlaceholderText("Tiddler title");
+    screen.getByPlaceholderText("Note title");
   });
 
   it("keeps the form when it has a template", async () => {
     render(<NoteWithDrawing template="Frame" />);
     await screen.findByTestId("wikitext-preview");
     await select();
-    screen.getByPlaceholderText("Tiddler title");
+    screen.getByPlaceholderText("Note title");
   });
 });
