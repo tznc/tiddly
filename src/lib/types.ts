@@ -20,6 +20,7 @@ export interface TwPutTiddlerResult {
   savedPath: string;
   /** The note as saved, when its file differs from what was sent. */
   fields?: Record<string, string>;
+  modified: string;
   /** The copy that kept what was sent, when the note's file had changed on disk. */
   conflict?: { file: string; text: string };
 }

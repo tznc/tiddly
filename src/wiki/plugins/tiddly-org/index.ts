@@ -21,6 +21,7 @@ declare const $tw: {
   wiki: Wiki;
   Tiddler: new (...args: unknown[]) => unknown;
   rootWidget: { dispatchEvent: (e: Record<string, unknown>) => void };
+  utils: { nextTick: (run: () => void) => void };
 };
 
 import { createElement } from "react";
@@ -50,6 +51,7 @@ interface ActionWidget {
   refreshSelf(): void;
   refreshChildren(changed: Record<string, boolean>): boolean;
   wiki: Wiki;
+  document: Document;
   actionTiddler?: string;
   actionState?: string;
 }
@@ -93,11 +95,23 @@ const defineAction = (invoke: (widget: ActionWidget) => void) => {
   return ActionWidgetCtor;
 };
 
+/** The last state removes the chips, which would drop keyboard focus to the page: hand it to More. */
+const keepChipFocus = (doc: Document) => {
+  const chip = doc.activeElement;
+  if (!chip?.classList.contains("tiddly-org-chip")) return;
+  const bar = chip.closest(".tc-tiddler-controls");
+  // Queued behind the wiki's refresh, which was scheduled by the write.
+  $tw.utils.nextTick(() => {
+    if (!chip.isConnected) bar?.querySelector<HTMLElement>('[class*="more-tiddler-actions"]')?.focus();
+  });
+};
+
 exports["action-settodo"] = defineAction((widget) => {
   const seq = readTodoSequence(widget.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG));
   writePatch(widget.wiki, widget.actionTiddler!, (fields) =>
     nextTodoPatch(fields, seq, toFloating(new Date()), widget.actionState),
   );
+  keepChipFocus(widget.document);
 });
 
 exports["action-cyclepriority"] = defineAction((widget) => {

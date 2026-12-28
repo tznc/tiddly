@@ -33,6 +33,7 @@ import {
   aiUsage as ipcAiUsage,
   ankiAnswer as ipcAnkiAnswer,
   babelRun as ipcBabelRun,
+  babelStop as ipcBabelStop,
   orgResolveLink as ipcOrgResolveLink,
   babelSettingsGet as ipcBabelSettingsGet,
   babelTrustCheck as ipcBabelTrustCheck,
@@ -214,6 +215,7 @@ export interface TauriBridge {
   babel_trust_grant: (block: BabelBlockRef) => Promise<BabelTrust>;
   /** Runs a code block; only ever called from a user's Run click. */
   babel_run: (request: BabelRunRequest) => Promise<BabelRunResponse>;
+  babel_stop: (runId: string) => Promise<void>;
   /** The note an Org `id:` or `denote:` link names, as `Title` or `Title#Heading`. */
   org_resolve_link: (link: string) => Promise<string | null>;
   tw_get_status: () => Promise<TwStatus>;
@@ -428,6 +430,7 @@ export const bridge: TauriBridge = {
   babel_trust_check: (block) => ipcBabelTrustCheck(block),
   babel_trust_grant: (block) => ipcBabelTrustGrant(block),
   babel_run: (request) => ipcBabelRun(request),
+  babel_stop: (runId) => ipcBabelStop(runId),
   tw_get_status: async () => {
     console.info("[tiddly] tw_get_status →");
     try {

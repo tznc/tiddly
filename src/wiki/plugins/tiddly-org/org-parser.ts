@@ -11,7 +11,7 @@ import { parseCitationGroup } from "../tiddly-cite/citations";
 import type { Progress } from "./cookies";
 import { isEvalMacro } from "./macro-library";
 import { MAX_MACRO_DEPTH, substituteMacroArgs } from "./macros-core";
-import { fileMacros, fillCookies, isDoneState, type OrgNode, sectionProgress } from "./org-keywords";
+import { COUNTER_COOKIE, fileMacros, fillCookies, isDoneState, type OrgNode, sectionProgress } from "./org-keywords";
 import { TODO_KEYWORDS_CONFIG } from "./todo-actions";
 
 declare const require: TwRequire;
@@ -38,6 +38,19 @@ const el = (tag: string, children: TwNode[] = [], values: Attrs = {}): TwNode =>
   children,
 });
 const text = (value: string): TwNode => ({ type: "text", text: value });
+/** "[ ]", "[X]" or "[-]", half done. */
+const checkbox = (checked: boolean, partial: boolean): TwNode =>
+  el("input", [], {
+    type: "checkbox",
+    disabled: "true",
+    checked: checked && !partial ? "true" : undefined,
+    class: partial ? "tiddly-org-partial" : undefined,
+    "aria-checked": partial ? "mixed" : undefined,
+  });
+
+/** The number `[@5]` or `[@c]` gives its item. */
+const counterValue = (counter: string) =>
+  /\d/.test(counter) ? counter : String(counter.toLowerCase().charCodeAt(0) - 96);
 
 /** True when a widget module with this name is loaded (`tiddly-cite`, `org-macro` from #337). */
 const hasWidget = (name: string): boolean => {
@@ -76,6 +89,16 @@ const citation = (source: string, items: CiteItem[] | null): TwNode =>
 
 // A bare or `<…>` web address.
 const WEB_ADDRESS = /<(https?:\/\/[^<>\n]+)>|(?<!\w)https?:\/\/[^\s<>[\]"“”„«»。，、；：！？（）【】「」『』]+/g;
+
+/** An image where the filter finds a tiddler, else `otherwise`. Chosen as the note is drawn, so it follows the wiki. */
+const imageIf = (filter: string, title: string, otherwise: TwNode): TwNode => ({
+  type: "list",
+  attributes: attrs({ filter }),
+  children: [
+    { type: "image", attributes: attrs({ source: title }) },
+    { type: "list-empty", children: [otherwise] },
+  ],
+});
 
 const externalLink = (href: string, children: TwNode[]) =>
   el("a", children, { class: "tc-tiddlylink-external", href, target: "_blank", rel: "noopener noreferrer" });
@@ -233,7 +256,7 @@ class Converter {
       case "newline":
         return [text("\n")];
       case "link":
-        return [this.link(node)];
+        return [this.clip(node)];
       case "footnote.reference":
         return this.footnoteReference(node);
       case "opening":
@@ -259,6 +282,15 @@ class Converter {
     return [...mark, el("span", words, { class: "tiddly-org-fnnote" })];
   }
 
+  /** A link with no description, as the Web browser's Clip writes, shows the image titled with its text. */
+  clip(node: OrgNode): TwNode {
+    const link = this.link(node);
+    // The text as written: orga reads "Tides: clip.png" as a protocol, and "TCP/IP clip.png" as a path. A title
+    // with "]" would end the filter operand, and a link with a description holds one.
+    const title = /^\[\[([^\]]+)\]\]$/.exec(this.raw(node))?.[1];
+    return title ? imageIf(`[[${title}]get[type]prefix[image/]]`, title, link) : link;
+  }
+
   link(node: OrgNode): TwNode {
     const { protocol, value } = node.path as {
       protocol: string;
@@ -279,7 +311,7 @@ class Converter {
           );
     });
     // As in Org, a link to an image with no label shows the image.
-    const image = !label.length && IMAGE_FILE.test(value);
+    const image = !label.length && IMAGE_FILE.test(web ? value.split(/[?#]/)[0] : value);
     if (image && web) return { type: "image", attributes: attrs({ source: value }) };
     const address = `${protocol}:${value}`;
     const bare = web || ["mailto", "internal", "file"].includes(protocol);
@@ -298,15 +330,8 @@ class Converter {
       const to = protocol === "file" ? fileTarget(value) : value;
       const link = { type: "link", attributes: attrs({ to }), children };
       if (!image || protocol !== "file") return link;
-      // Chosen as the note is drawn: the image shows once a note holds it. An Org link cannot contain "]".
-      return {
-        type: "list",
-        attributes: attrs({ filter: `[[${to}]has[title]]` }),
-        children: [
-          { type: "image", attributes: attrs({ source: to }) },
-          { type: "list-empty", children: [link] },
-        ],
-      };
+      // An Org link cannot contain "]".
+      return imageIf(`[[${to}]has[title]]`, to, link);
     }
     if (protocol === "id" || protocol === "denote")
       return el("a", children, {
@@ -451,27 +476,30 @@ class Converter {
         const last = items[items.length - 1];
         if (last) (last.children as TwNode[]).push(this.list(child));
         else items.push(el("li", [this.list(child)]));
-      } else if (child.type === "list.item") items.push(this.listItem(child));
+      } else if (child.type === "list.item") items.push(this.listItem(child, !!node.ordered));
       else if (child.type !== "newline" && child.type !== "emptyLine") items.push(el("li", [this.rawBlock(child)]));
     }
     return el(node.ordered ? "ol" : "ul", items);
   }
 
-  listItem(node: OrgNode): TwNode {
+  listItem(node: OrgNode, ordered: boolean): TwNode {
     const children: TwNode[] = [];
-    for (const child of node.children ?? []) {
+    let counter: string | undefined;
+    let first = true; // Only the words right after the bullet can be a counter cookie.
+    for (let child of node.children ?? []) {
+      if (child.type === "list.item.bullet") continue;
+      const words = child.type === "list.item.tag" || (child.type === "text" && !STYLE_TAGS[child.style as string]);
+      const cookie = first && words ? COUNTER_COOKIE.exec(child.value as string) : null;
+      first = false;
+      if (cookie) {
+        const [whole, value, mark] = cookie;
+        counter = counterValue(value);
+        if (mark) children.push(checkbox(mark.toLowerCase() === "x", mark === "-"));
+        child = { ...child, value: (child.value as string).slice(whole.length) };
+      }
       if (child.type === "list.item.checkbox") {
         // orga calls "[-]", half done, checked.
-        const partial = this.raw(child).includes("-");
-        children.push(
-          el("input", [], {
-            type: "checkbox",
-            disabled: "true",
-            checked: child.checked && !partial ? "true" : undefined,
-            class: partial ? "tiddly-org-partial" : undefined,
-            "aria-checked": partial ? "mixed" : undefined,
-          }),
-        );
+        children.push(checkbox(!!child.checked, this.raw(child).includes("-")));
       } else if (child.type === "list.item.tag")
         children.push(el("strong", [text(child.value as string)]), text(" — "));
       else if (child.type === "list") children.push(this.list(child));
@@ -479,7 +507,8 @@ class Converter {
     }
     // Trailing newlines from the item's last line would leave a stray space.
     while (children.length && (children[children.length - 1] as { text?: string }).text === "\n") children.pop();
-    return el("li", children);
+    // As Org's HTML export: the number shows in an ordered list only.
+    return el("li", children, { value: ordered ? counter : undefined });
   }
 
   table(node: OrgNode): TwNode {
