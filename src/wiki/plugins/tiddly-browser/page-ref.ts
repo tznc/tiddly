@@ -72,6 +72,7 @@ export const routeUrl = (href: string): string => {
   return pageKey(href) + (/^#(\/.|!)/.test(hash) ? oneSpelling(hash) : "");
 };
 
+/** The directive is there even when empty: that is what makes a link a reference to the page. */
 export const buildRef = ({ url, quote, asset }: PageRef): string => {
   const directives: string[] = [];
   if (quote) {
@@ -93,7 +94,6 @@ export const buildRef = ({ url, quote, asset }: PageRef): string => {
     .replace(/[[\]{}()|<>"\s]/g, (char) => (/[()]/.test(char) ? encode(char) : encodeURIComponent(char)));
   // Without a path, the bracket of the host would end a wikitext or Org link early.
   const base = host + (host && !rest ? "/" : rest);
-  if (directives.length === 0) return base;
   return `${base}${base.includes("#") ? "" : "#"}${DIRECTIVE}${directives.join("&")}`;
 };
 

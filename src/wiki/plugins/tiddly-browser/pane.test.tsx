@@ -6,6 +6,7 @@ import type { BrowserEvent } from "../../../lib/api";
 import type { FakeTiddler } from "../tiddly-canvas/test-wiki";
 import { BROWSER_STATE_TITLE, openBrowser, readBrowser } from "./browser-state";
 import type { ToPage } from "./messages";
+import { notesCiting } from "./notes";
 import { BrowserPane } from "./pane";
 import { addClip, addToNote } from "./notes";
 import { buildRef } from "./page-ref";
@@ -318,6 +319,17 @@ describe("notes", () => {
     const restored = calls.invocationCallOrder[calls.calls.findIndex(isRead)] ?? 0;
     expect(restored).toBeGreaterThan(bridge.browser_snapshot.mock.invocationCallOrder[0]!);
     expect(fields).toMatchObject({ type: "image/png", text: "shot-cut", "web-source": REF });
+  });
+
+  it.each([
+    ["https://cdn.test/chart.png", `${PAGE}#:~:asset=https%3A%2F%2Fcdn.test%2Fchart.png`],
+    [undefined, `${PAGE}#:~:`],
+  ])("gives a clip without text a place, so the note cites the page: %s", async (asset, ref) => {
+    openPage();
+    await userEvent.click(button("Clip"));
+    say({ type: "clip", rect: { x: 0, y: 0, width: 50, height: 40, viewWidth: 300 }, place: null, asset });
+    await waitFor(() => expect(store.get("A page clip.png")?.fields["web-source"]).toBe(ref));
+    expect(notesCiting(PAGE)).toEqual([{ title: "A page", refs: [ref] }]);
   });
 
   it("offers only what was picked last, and says how to use the tool that is on", async () => {

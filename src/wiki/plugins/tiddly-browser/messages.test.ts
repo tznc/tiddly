@@ -12,6 +12,9 @@ describe("messages from a page", () => {
     expect(parse({ type: "selection", url: page, place: null })).toEqual({ type: "selection", url: page, place: null });
     const asset = { src: "https://cdn.test/i.png", name: "Cat", kind: "image" };
     expect(parse({ type: "asset", url: page, asset })).toEqual({ type: "asset", url: page, asset });
+    const rect = { x: 0, y: 0, width: 9, height: 9, viewWidth: 9 };
+    const clip = { type: "clip", url: page, rect, place: null, asset: "https://cdn.test/i.png" };
+    expect(parse(clip)).toEqual(clip);
   });
 
   it("follows a page that changes its own address, but not to another site", () => {
@@ -27,5 +30,7 @@ describe("messages from a page", () => {
     expect(parse({ type: "selection", url: page, place: { ...place, quote: { start: "" } } })).toBeNull();
     expect(parse({ type: "asset", url: page, asset: { src: "javascript:x", name: "", kind: "image" } })).toBeNull();
     expect(parse({ type: "clip", url: page, rect: { x: 0, y: 0, width: 1e9 }, place: null })).toBeNull();
+    const rect = { x: 0, y: 0, width: 9, height: 9, viewWidth: 9 };
+    expect(parse({ type: "clip", url: page, rect, place: null, asset: "javascript:x" })).toBeNull();
   });
 });
