@@ -113,4 +113,16 @@ describe("all integration", () => {
     expect(chip.getAttribute("aria-pressed")).toBe("false");
     expect(filterInput.value).toBe("");
   });
+
+  it("lets a long title and tag take their own direction, so they are cut at their end", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, iframeWin, user } = await wiki.open();
+    await seedNote(iframeWin, "שלום עולם", "alpha", "עבודה");
+    await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
+
+    expect((await iframeQueries.findByRole("button", { name: "שלום עולם" })).getAttribute("dir")).toBe("auto");
+    expect(iframeQueries.getByTitle("עבודה").getAttribute("dir")).toBe("auto");
+    expect(iframeQueries.getByRole("button", { name: "עבודה" }).getAttribute("dir")).toBe("auto");
+  });
 });

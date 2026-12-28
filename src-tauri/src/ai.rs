@@ -366,7 +366,7 @@ fn kill_descendants(cli: u32) {
 }
 
 /// Stops a CLI run together with the programs it started.
-fn stop_cli(mut child: Child) {
+pub(crate) fn stop_cli(mut child: Child) {
     #[cfg(unix)]
     kill_descendants(child.id());
     // Windows has no process group to signal: `taskkill /T` walks the child's tree.
