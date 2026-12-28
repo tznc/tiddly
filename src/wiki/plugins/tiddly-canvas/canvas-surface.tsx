@@ -309,6 +309,7 @@ export const CanvasSurface = ({
                   {exists
                     ? cardExcerpt({
                         type: $tw.wiki.getTiddler(title)?.fields.type,
+                        tags: $tw.wiki.getTiddler(title)?.fields.tags,
                         text: $tw.wiki.getTiddlerText(title, ""),
                       })
                     : "Missing tiddler"}

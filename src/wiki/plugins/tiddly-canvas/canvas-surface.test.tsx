@@ -172,6 +172,12 @@ describe("CanvasSurface", () => {
     expect(onPlace).toHaveBeenCalledWith("Note", { x: 290, y: 256 });
   });
 
+  it("previews a card that is itself a canvas by its kind", () => {
+    seed({ Map: "0,0" }, {});
+    render(<CanvasSurface canvas="Map" />);
+    expect(screen.getByRole("button", { name: /^Map/ }).textContent).toBe("MapCanvas");
+  });
+
   it("falls back to a plain-text title", () => {
     seed({}, { Note: "" });
     const onPlace = vi.fn();
