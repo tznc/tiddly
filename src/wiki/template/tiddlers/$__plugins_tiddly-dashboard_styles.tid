@@ -11,6 +11,9 @@ type: text/css
 .home-grid-page:has([data-editing]) .home-grid-header { position: sticky; top: 0; z-index: 10; margin: -8px -6px 8px; padding: 8px 6px; background: var(--card); }
 .home-grid-page:has([data-editing]) .home-grid-header h1 { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-grid-page:has([data-editing]) .home-grid-header h1 [contenteditable]:not(:focus) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A rename's message takes its own room where it would cover a button: while tiles are edited, and where the header wraps. */
+.home-grid-page:has([data-editing]) .home-grid-header [role="alert"] { position: static; margin-top: 4px; }
+@container (max-width: 575px) { .home-grid-header [role="alert"] { position: static; margin-top: 4px; } }
 /* Keyboard focus scrolls a tile's control clear of that header. */
 [data-editing] .home-widget-card :is(button, select) { scroll-margin-top: 112px; }
 .home-grid-body { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 16px; align-items: start; }
