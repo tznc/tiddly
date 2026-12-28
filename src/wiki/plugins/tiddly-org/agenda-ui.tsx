@@ -1,4 +1,4 @@
-import { type ReactElement, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactElement, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 import { Badge } from "../components/ui/badge";
@@ -20,8 +20,8 @@ declare const $tw: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     getTiddlerText(title: string): string | undefined;
     addTiddler(tiddler: unknown): void;
-    addEventListener(type: "change", fn: () => void): void;
-    removeEventListener(type: "change", fn: () => void): void;
+    addEventListener(type: "change", fn: (changes: Record<string, unknown>) => void): void;
+    removeEventListener(type: "change", fn: (changes: Record<string, unknown>) => void): void;
   };
   rootWidget: { dispatchEvent: (e: Record<string, unknown>) => void };
 };
@@ -31,11 +31,54 @@ type Span = "day" | "week";
 export const useWikiVersion = (): number => {
   const [version, setVersion] = useState(0);
   useEffect(() => {
-    const onChange = () => setVersion((v) => v + 1);
+    // No task view reads a temporary or state tiddler.
+    const onChange = (changes: Record<string, unknown>) => {
+      if (Object.keys(changes).some((title) => !/^\$:\/(temp|state)\//.test(title))) setVersion((v) => v + 1);
+    };
     $tw.wiki.addEventListener("change", onChange);
     return () => $tw.wiki.removeEventListener("change", onChange);
   }, []);
   return version;
+};
+
+const localDate = () => toFloating(new Date()).slice(0, 10);
+
+/** The local date; renders again when it changes. */
+export const useToday = (): string => {
+  const [, setDate] = useState(localDate);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const check = () => {
+      setDate(localDate());
+      const now = new Date();
+      clearTimeout(timer);
+      timer = setTimeout(check, +new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1) - +now);
+    };
+    check();
+    // A sleeping computer delays timers.
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, []);
+  return localDate();
+};
+
+/** What the Agenda shows; its owner keeps it while the Board is open. */
+export const useAgendaView = () => {
+  const today = useToday();
+  const [span, setSpan] = useState<Span>("week");
+  const [shown, setShown] = useState({ anchor: today, today });
+  // The current day or week moves on with the date; one the user paged to stays.
+  if (shown.today !== today) {
+    const period = span === "week" ? startOfWeek : (date: string) => date;
+    setShown({ anchor: period(shown.anchor) === period(shown.today) ? today : shown.anchor, today });
+  }
+  const setAnchor = (anchor: string) => setShown({ anchor, today });
+  return { today, span, setSpan, anchor: shown.anchor, setAnchor };
 };
 
 const cycleState = (title: string): void => {
@@ -59,23 +102,65 @@ const dayHeading = (date: string, today: string): string => {
 
 const urgent = (entry: AgendaEntry) => entry.kind === "deadline-overdue" || entry.kind === "deadline";
 
+/** The row that held focus and went away, then its neighbours, nearest first. */
+let lost: { view?: string; rows: string[] } | undefined;
+
+const rowsOf = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>("[data-row]")];
+
+const rememberRow = (row: HTMLElement) => {
+  const root = row.closest<HTMLElement>("[data-tiddly-part]")!;
+  const rows = rowsOf(root);
+  const at = rows.indexOf(row);
+  const near = [row, ...rows.slice(at + 1), ...rows.slice(0, at).reverse()];
+  const mine = { view: root.dataset.tiddlyPart, rows: near.map((r) => r.dataset.row!) };
+  lost = mine;
+  // Home draws its tiles again at once; a view opened later must not take focus.
+  setTimeout(() => lost === mine && (lost = undefined), 100);
+};
+
+/** Keeps the keyboard in the list when the focused row goes away. */
+export const useRowFocus = (ref: RefObject<HTMLDivElement | null>): void =>
+  useLayoutEffect(() => {
+    const root = ref.current!;
+    if (lost?.view !== root.dataset.tiddlyPart || document.activeElement !== document.body) return;
+    const rows = rowsOf(root);
+    const next = lost!.rows.map((id) => rows.find((r) => r.dataset.row === id)).find(Boolean);
+    lost = undefined;
+    const target = next?.querySelector("button") ?? root.querySelector<HTMLElement>("[data-today]");
+    target?.focus({ preventScroll: true });
+  });
+
 export function EntryRow({
   entry,
   navigate,
   cycle,
+  date,
   showNote = true,
   titleClassName = "min-w-0 cursor-pointer truncate text-left hover:underline",
 }: {
   entry: AgendaEntry;
   navigate: (title: string) => void;
   cycle: (heading: OrgItem) => void;
+  /** The Agenda day that holds the row. */
+  date?: string;
   /** Names a heading's note beside it; the narrow Home tile leaves it to the tooltip. */
   showNote?: boolean;
   titleClassName?: string;
 }): ReactElement {
   const { heading } = entry;
+  const row = useRef<HTMLLIElement>(null);
+  useLayoutEffect(() => {
+    const li = row.current!;
+    // Runs while the row is still on the page.
+    return () => void (li.contains(document.activeElement) && rememberRow(li));
+  }, []);
   return (
-    <li className="flex items-center gap-3 py-1.5" data-agenda-entry={entry.title}>
+    <li
+      ref={row}
+      className="flex items-center gap-3 py-1.5"
+      data-agenda-entry={entry.title}
+      data-row={[date, entry.kind, entry.title, heading?.path.join("/")].join("\n")}
+    >
       <span
         className={cn(
           "w-28 shrink-0 text-[12px] tabular-nums text-muted-foreground",
@@ -109,13 +194,19 @@ export function EntryRow({
   );
 }
 
-export function AgendaPage({ navigate }: { navigate: (title: string) => void }): ReactElement {
+export function AgendaPage({
+  navigate,
+  view,
+}: {
+  navigate: (title: string) => void;
+  view: ReturnType<typeof useAgendaView>;
+}): ReactElement {
   const version = useWikiVersion();
-  const today = toFloating(new Date()).slice(0, 10);
-  const [span, setSpan] = useState<Span>("week");
-  const [anchor, setAnchor] = useState(today);
+  const { today, span, setSpan, anchor, setAnchor } = view;
   const [jumps, setJumps] = useState(0);
   const todayRef = useRef<HTMLElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  useRowFocus(root);
 
   const { headings, error, cycle } = useOrgHeadings();
   const atOpen = useRef(headings);
@@ -157,7 +248,7 @@ export function AgendaPage({ navigate }: { navigate: (title: string) => void }):
   const empty = days.every((d) => d.entries.length === 0);
 
   return (
-    <div className="flex flex-col gap-3" data-tiddly-part="org-agenda">
+    <div ref={root} className="flex flex-col gap-3" data-tiddly-part="org-agenda">
       <div className="flex flex-wrap items-center gap-2">
         <Tabs className="gap-1 border-b border-border">
           <TabsTrigger active={span === "day"} onClick={() => setSpan("day")}>
@@ -178,6 +269,7 @@ export function AgendaPage({ navigate }: { navigate: (title: string) => void }):
           </Button>
           <Button
             variant="ghost"
+            data-today
             onClick={() => {
               setAnchor(today);
               setJumps((n) => n + 1);
@@ -215,6 +307,7 @@ export function AgendaPage({ navigate }: { navigate: (title: string) => void }):
               <EntryRow
                 key={`${entry.kind}:${entry.title}:${entry.heading?.start}`}
                 entry={entry}
+                date={day.date}
                 navigate={navigate}
                 cycle={cycle}
               />
