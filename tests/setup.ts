@@ -116,11 +116,14 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: tauriDispatch,
 }));
 
-/** Handlers whose `unlisten` ran; `emitEvent` skips them like Tauri would. */
-const unlistened = new WeakSet<object>();
-const listenMock = vi.fn((_event: string, handler: object) => Promise.resolve(() => unlistened.add(handler)));
+type EventHandler = (event: { payload: unknown }) => void;
+const listeners = new Set<{ event: string; handler: EventHandler }>();
 vi.mock("@tauri-apps/api/event", () => ({
-  listen: listenMock,
+  listen: async (event: string, handler: EventHandler) => {
+    const listener = { event, handler };
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  },
 }));
 
 /** The plugin bundles its own `@tauri-apps/api`, which the mocks above do not reach. */
@@ -128,6 +131,8 @@ vi.mock("@tauri-apps/plugin-deep-link", () => ({
   getCurrent: vi.fn(async () => null),
   onOpenUrl: vi.fn(async () => () => {}),
 }));
+
+type OriginWindow = { _currentOriginData: { windowsInSameOrigin: OriginWindow[] } };
 
 let prevGetElementError: ReturnType<typeof getConfig>["getElementError"];
 let prevAsyncUtilTimeout: number;
@@ -154,6 +159,9 @@ beforeEach(() => {
 afterEach(() => {
   // Testing Library does not unmount by itself here, and a tree left mounted fails the run once jsdom is gone.
   cleanup();
+  // jsdom lists each window of an origin for good, so the wiki of every test would stay in memory.
+  const page = (globalThis as unknown as { jsdom?: { window: OriginWindow } }).jsdom?.window;
+  page?._currentOriginData.windowsInSameOrigin.splice(0, Infinity, page);
   configure({
     getElementError: prevGetElementError,
     asyncUtilTimeout: prevAsyncUtilTimeout,
@@ -161,11 +169,7 @@ afterEach(() => {
 });
 
 export const emitEvent = (eventName: string, payload: unknown) => {
-  listenMock.mock.calls.map((call) => {
-    if (call[0] === eventName && !unlistened.has(call[1])) {
-      (call[1] as (event: { payload: unknown }) => void)({ payload });
-    }
-  });
+  for (const { event, handler } of [...listeners]) if (event === eventName) handler({ payload });
 };
 
 export function setCommandHandler(command: string, handler: CommandHandler) {
