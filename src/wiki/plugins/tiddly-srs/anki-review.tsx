@@ -5,6 +5,7 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card, CardContent } from "../components/ui/card";
 import { cardDocument, inlineMedia, mediaNames } from "./anki-html";
+import { isReviewKey } from "./review-keys";
 
 type AnkiBridge = Pick<
   TauriBridge,
@@ -59,9 +60,6 @@ async function withMedia(api: AnkiBridge, card: AnkiCard): Promise<AnkiCard> {
     answerHtml: inlineMedia(card.answerHtml, urls),
   };
 }
-
-const isTyping = (target: EventTarget | null) =>
-  target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
 
 /** Reviews an Anki deck in place: Anki schedules each answer and keeps the history. */
 export function AnkiReviewSession({ deck, onAnswered }: { deck: string; onAnswered: () => void }): ReactElement {
@@ -120,7 +118,7 @@ export function AnkiReviewSession({ deck, onAnswered }: { deck: string; onAnswer
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (!card || isTyping(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (!card || !isReviewKey(event)) return;
       if (event.key === " " && !revealed) {
         event.preventDefault();
         setRevealed(true);

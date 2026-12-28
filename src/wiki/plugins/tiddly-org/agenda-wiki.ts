@@ -1,5 +1,6 @@
 /** Reads agenda items out of a live wiki; shared by the Agenda page, Home tile and Reminders. */
 import { type AgendaEntry, deadlineWarnings } from "./agenda-core";
+import { orgEnabled } from "./enabled";
 import type { Fields } from "./org-core";
 import { readTodoSequence, TODO_KEYWORDS_CONFIG, toFloating } from "./todo-actions";
 
@@ -21,4 +22,4 @@ export const loadTodoSequence = (wiki: AgendaWiki) => readTodoSequence(wiki.getT
 
 /** Deadlines to surface next to reminders today (derived; nothing is stored). */
 export const loadDeadlineWarnings = (wiki: AgendaWiki, now: Date): AgendaEntry[] =>
-  deadlineWarnings(loadAgendaItems(wiki), toFloating(now).slice(0, 10), loadTodoSequence(wiki));
+  orgEnabled(wiki) ? deadlineWarnings(loadAgendaItems(wiki), toFloating(now).slice(0, 10), loadTodoSequence(wiki)) : [];
