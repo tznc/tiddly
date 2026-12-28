@@ -164,6 +164,27 @@ describe("text/x-org parser", () => {
     expect(own).not.toContain('data-keyword="NEXT"');
   });
 
+  it("numbers ordered items from a counter cookie, as Org does", () => {
+    const html = render(tw, "1. [@5] fifth\n2. sixth\n3. [@start:9] [X] ninth\n4. [@c] letter\n5. [@2]\n");
+    expect(html).toContain('<ol><li value="5">fifth</li><li>sixth</li><li value="9">');
+    expect(html).toMatch(/<li value="9"><input checked="true" disabled="true" type="checkbox"\/?>ninth<\/li>/);
+    expect(html).toContain('<li value="3">letter</li><li value="2"></li></ol>');
+  });
+
+  it("hides the counter cookie in unordered lists and counts a box after it", () => {
+    const html = render(tw, "* H [/]\n- [@3] one\n- [@4] [-] two\n- [@5] [x] three :: words\n");
+    expect(html).toContain("H [1/2]");
+    expect(html).toContain("<ul><li>one</li><li><input aria-checked=");
+    expect(html).toContain("<strong>three</strong>");
+    expect(html).not.toContain("[@");
+  });
+
+  it("keeps cookie-like text that is not a counter", () => {
+    const html = render(tw, "1. word [@5]\n2. =[@5]=\n3. [@5]th\n4. [ ] [@5] x\n");
+    expect(html.match(/\[@5\]/g)).toHaveLength(4);
+    expect(html).not.toContain("value=");
+  });
+
   it("draws a half-done box unticked, with its own look", () => {
     const html = render(tw, "- [-] half\n- [X] all\n");
     expect(html).toMatch(/<li><input aria-checked="mixed" class="tiddly-org-partial" disabled="true"[^>]*>half<\/li>/);
