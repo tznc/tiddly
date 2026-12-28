@@ -479,7 +479,8 @@ describe("bundler: tiddly-srs cloze wikirule", () => {
   it("renders {{c1::text}} as a span holding the text", async () => {
     const source = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tauri-shim/cloze-rule.js");
     const rule: Record<string, unknown> = {};
-    new Function("exports", source)(rule);
+    const tw = { utils: { entityDecode: (entity: string) => (entity === "&lt;" ? "<" : entity) } };
+    new Function("exports", "$tw", source)(rule, tw);
     expect(rule.name).toBe("tiddlycloze");
     expect(rule.types).toEqual({ inline: true, block: true });
 
@@ -508,6 +509,11 @@ describe("bundler: tiddly-srs cloze wikirule", () => {
       attributes: { class: { value: "tiddly-cloze" }, title: { value: "organelle" } },
       children: [{ type: "text", text: "mitochondria" }],
     });
+
+    self.matchRegExp.lastIndex = 0;
+    self.match = self.matchRegExp.exec("{{c1::a::b &lt; c}}")!;
+    const [encoded] = (rule.parse as () => Array<Record<string, unknown>>).call(self);
+    expect(encoded).toMatchObject({ attributes: { title: { value: "b < c" } } });
   });
 });
 
