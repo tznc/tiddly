@@ -51,6 +51,7 @@ type Wiki = {
   addTiddler(tiddler: unknown): void;
   deleteTiddler(title: string): void;
   filterTiddlers(filter: string, widgetCtx?: unknown): string[];
+  isDraftModified(title: string): boolean;
 };
 
 interface WidgetInstance {
@@ -85,6 +86,8 @@ interface RestoreAttrs extends FilterAttrs {
 interface Restored {
   from: string;
   to: string;
+  /** Title of the draft that came back with it. */
+  draft?: string;
 }
 
 interface TrashManager extends WidgetInstance {
@@ -193,6 +196,12 @@ function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[], dra
   const before = readStore(wiki);
   const story = wiki.getTiddlerList(storyTitle);
   const { store, removed } = stashNotes(before, wiki, titles, tiddlerFieldsToSerializable);
+  const keys = Object.keys(store.items).filter((key) => !Object.keys(before.items).includes(key));
+  if (draft && wiki.isDraftModified(String(draft.fields.title))) {
+    const edited = keys.find((key) => store.items[key].fields.title === draft.fields["draft.of"]);
+    const unsaved = { ...tiddlerFieldsToSerializable(draft.fields), title: String(draft.fields.title) };
+    if (edited) store.items[edited] = { ...store.items[edited], draft: unsaved };
+  }
   if (removed.length) writeStore(wiki, store);
   const start = removed.find((title) => isDashboard(wiki, title) && isStartPage(wiki, title));
   if (start) setStartPage(wiki, HOME_VIEW_TITLE);
@@ -204,7 +213,6 @@ function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[], dra
     wiki.deleteTiddler(String(draft.fields.title));
   }
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
-  const keys = Object.keys(store.items).filter((key) => !Object.keys(before.items).includes(key));
   if (!keys.length) return;
   const what = keys.length === 1 ? `“${store.items[keys[0]].fields.title}”` : `${keys.length} notes`;
   const undo = () => {
@@ -213,8 +221,11 @@ function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[], dra
     const restored = restoreTitles(wiki, storyTitle, keys, false);
     const page = restored.find(({ from }) => from === start);
     if (page && isStartPage(wiki, HOME_VIEW_TITLE)) setStartPage(wiki, page.to);
+    const drafts = restored.flatMap((note) => note.draft ?? []);
     if (back) wiki.addTiddler(back);
-    reopen(wiki, storyTitle, story, back ? [...removed, String(back.fields.title)] : removed);
+    reopen(wiki, storyTitle, story, [
+      ...new Set([...removed, ...drafts, ...(back ? [String(back.fields.title)] : [])]),
+    ]);
   };
   showNotice({ text: `Moved ${what} to Trash`, action: { label: "Undo", run: undo } });
 }
@@ -242,8 +253,15 @@ function restoreTitles(wiki: Wiki, storyTitle: string, titles: string[], open = 
       wiki.addTiddler(new $tw.Tiddler(card, { title: renamed.get(String(card.title)) }, repointCard(card, renamed)));
     }
     wiki.addTiddler(new $tw.Tiddler(entry.fields, { title: target }));
-    restored.push({ from: title, to: target });
-    if (open) addTitleToStoryTop(wiki, storyTitle, target);
+    let draft: string | undefined;
+    if (entry.draft) {
+      draft = claim(String(entry.draft.title));
+      const named = entry.draft["draft.title"];
+      const pointers = { title: draft, "draft.of": target, "draft.title": named === title ? target : named };
+      wiki.addTiddler(new $tw.Tiddler(entry.draft, pointers));
+    }
+    restored.push({ from: title, to: target, draft });
+    if (open) addTitleToStoryTop(wiki, storyTitle, draft ?? target);
     store = removeTitles(store, [key]);
   }
   writeStore(wiki, store);
@@ -270,9 +288,14 @@ function restoreInPlace(wiki: Wiki, storyTitle: string, keys: string[]): void {
   const restored = restoreTitles(wiki, storyTitle, keys, false);
   if (!restored.length) return;
   const openThem = () => {
-    for (const { to } of restored) if (wiki.getTiddler(to)) addTitleToStoryTop(wiki, storyTitle, to);
+    for (const { to, draft } of restored) {
+      const title = [draft, to].find((each) => each && wiki.getTiddler(each));
+      if (title) addTitleToStoryTop(wiki, storyTitle, title);
+    }
   };
-  showNotice({ text: restoredText(restored), action: { label: "Open", run: openThem } });
+  const unsaved = restored.some(({ draft }) => draft) ? ". Unsaved changes are back too." : "";
+  const what = restoredText(restored);
+  showNotice({ text: unsaved ? what.replace(/\.$/, "") + unsaved : what, action: { label: "Open", run: openThem } });
 }
 
 function MoveToTrashWidget(this: WidgetInstance, parseTreeNode: unknown, options: unknown) {
