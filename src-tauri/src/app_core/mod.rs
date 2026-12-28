@@ -642,7 +642,11 @@ impl AppCore {
         }
         let store = self.wiki_store_by_id(&record.id)?;
         let notes_for_graph = store.note_snapshot();
-        let _ = rag::ensure_index(store.wiki_root(), &notes_for_graph, &tw_timestamp_now());
+        let _ = rag::ensure_index(
+            store.wiki_root(),
+            &store.search_snapshot(),
+            &tw_timestamp_now(),
+        );
         let wiki_root_for_graph = store.wiki_root().display().to_string();
         if let Ok(connection) = self.connection() {
             let _ = graph::full_reindex(
@@ -2124,6 +2128,23 @@ impl WikiStore {
             .collect()
     }
 
+    /// Every tiddler for the search index, a file such as an image or PDF without its base64 text.
+    pub(crate) fn search_snapshot(&self) -> Vec<(String, TwFields)> {
+        self.tiddlers
+            .iter()
+            .map(|(title, stored)| {
+                let binary = crate::sync::change::has_binary_text(&stored.fields);
+                let fields = stored
+                    .fields
+                    .iter()
+                    .filter(|(name, _)| !(binary && name.as_str() == "text"))
+                    .map(|(name, value)| (name.clone(), value.clone()))
+                    .collect();
+                (title.clone(), fields)
+            })
+            .collect()
+    }
+
     /// Image tiddlers for publishing, with their file size as `_size` in place of the bytes.
     pub(crate) fn image_snapshot(&self) -> Vec<(String, TwFields)> {
         self.tiddlers
@@ -2815,6 +2836,18 @@ mod import_file_tests {
                 .expect("base64"),
             bytes
         );
+    }
+
+    #[test]
+    fn the_search_snapshot_lists_an_image_without_its_base64() {
+        let temp = tempdir().expect("create temp dir");
+        let mut store = WikiStore::new(temp.path().to_path_buf()).expect("open store");
+        let image = btree_map([("type", "image/png"), ("text", "iVBORw0KGgo=")]);
+        store.save_tiddler("Scan", image).expect("save image");
+        let listed = |notes: Vec<(String, TwFields)>| notes.into_iter().find(|(t, _)| t == "Scan");
+        assert!(listed(store.note_snapshot()).is_none());
+        let (_, fields) = listed(store.search_snapshot()).expect("listed for search");
+        assert!(!fields.contains_key("text"));
     }
 
     #[test]
