@@ -132,6 +132,23 @@ describe("a selection becomes a reference and back", () => {
     expect(found).toBe("Detailsshut the windowthe");
   });
 
+  it.each([
+    ["first", `${"a".repeat(59)}𠮷${"b".repeat(80)}z`],
+    ["last", `${"b".repeat(80)}𠮷${"a".repeat(59)}`],
+  ])("does not cut a character in two in the %s words of a long passage", (_, long) => {
+    const index = page(`<p>${long}</p>`);
+    const { found } = roundTrip(index, at(index, long));
+    expect(found).toBe(long);
+  });
+
+  it("does not cut a character in two in the lines around a passage", () => {
+    const index = page(`<p>Yes</p><p>𠮷${"a".repeat(29)}</p><p>Yes</p><p>${"b".repeat(29)}𠮷</p>`);
+    const range = at(index, "Yes", 1);
+    const { place } = roundTrip(index, range);
+    expect(place.quote).toEqual({ start: "Yes", prefix: "a".repeat(29), suffix: "b".repeat(29) });
+    expect(locate(index, { quote: place.quote })?.startContainer).toBe(range.startContainer);
+  });
+
   it("stays quick on a long page of repeated rows that lost the words after the passage", () => {
     const text = "from here up to there\n".repeat(40_000);
     const index = { text } as ReturnType<typeof indexPage>;

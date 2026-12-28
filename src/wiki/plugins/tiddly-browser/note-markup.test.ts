@@ -101,6 +101,11 @@ describe.each(["text/vnd.tiddlywiki", "text/x-markdown"])("in a %s note", (type)
     expect(box.querySelector("a")?.getAttribute("href")).toBe(REF);
   });
 
+  it("does not cut a long page title through the middle of an emoji", () => {
+    const box = render(linkMarkup(type, `${"a".repeat(119)}😀 more`, REF), type);
+    expect(box.querySelector("a")?.textContent).toBe("a".repeat(119));
+  });
+
   it("keeps the parts of a page title apart", () => {
     const box = render(linkMarkup(type, "Home | Tze Yiing", REF), type);
     expect(box.querySelector("a")?.textContent).toBe("Home - Tze Yiing");

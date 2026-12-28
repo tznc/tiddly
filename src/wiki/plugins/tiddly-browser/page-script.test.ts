@@ -114,6 +114,15 @@ it("picks the image under a click, and does not follow its link", () => {
   expect(next.defaultPrevented).toBe(false);
 });
 
+it("does not cut a long image name through the middle of an emoji", () => {
+  const image = document.querySelector("img")!;
+  image.alt = `${"a".repeat(199)}😀`;
+  document.elementsFromPoint = () => [image];
+  send({ type: "mode", mode: "pick" });
+  image.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  expect(last("asset")).toMatchObject({ asset: { name: "a".repeat(199) } });
+});
+
 it("keeps its marks out of a clip until the picture is taken", () => {
   const marksAreOff = () => (document.adoptedStyleSheets.at(-1) as CSSStyleSheet).disabled === true;
   send({ type: "mode", mode: "clip" });

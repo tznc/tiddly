@@ -17,6 +17,9 @@ export type PageRef = {
 
 const DIRECTIVE = ":~:";
 
+/** A cut by length can leave half of an emoji or rare character at an end, which no address or file name takes. */
+export const trimHalves = (text: string): string => text.replace(/^[\udc00-\udfff]|[\ud800-\udbff]$/g, "");
+
 /** Also escapes what `encodeURIComponent` keeps but a link's markup or the directive could end on. */
 const encode = (text: string): string =>
   encodeURIComponent(text).replace(/[-!'()*~]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);

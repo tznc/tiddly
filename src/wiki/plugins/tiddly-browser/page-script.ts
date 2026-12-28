@@ -3,7 +3,7 @@
  * elements, since a page that renders itself again would lose or trip over such changes.
  */
 import type { FromPage, PageMode, ToPage } from "./messages";
-import { parseRef } from "./page-ref";
+import { parseRef, trimHalves } from "./page-ref";
 import { describeRange, indexPage, locate, OWN_ATTRIBUTE, type PageIndex, type Place } from "./page-text";
 
 type Sent<T> = T extends unknown ? Omit<T, "url"> : never;
@@ -204,7 +204,8 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
     const src = media ? media.currentSrc || media.src : (link?.href ?? "");
     if (!/^https?:/.test(src)) return;
     const kind = media ? (media.tagName === "IMG" ? "image" : "media") : "link";
-    const name = (media?.alt || media?.title || link?.textContent || "").replace(/\s+/g, " ").trim().slice(0, 200);
+    const label = (media?.alt || media?.title || link?.textContent || "").replace(/\s+/g, " ").trim();
+    const name = trimHalves(label.slice(0, 200));
     setMode("read");
     send({ type: "asset", asset: { src, name, kind } });
   };
