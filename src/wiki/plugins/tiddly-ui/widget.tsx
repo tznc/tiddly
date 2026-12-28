@@ -1,5 +1,6 @@
 import { Component, type ComponentType, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { Button } from "../components/ui/button";
 import { WebLinks } from "./links";
 import { PluginAssets } from "./portals";
 import { explainError } from "./react-errors";
@@ -30,7 +31,6 @@ export interface PluginProps {
 declare const $tw: { Tiddler: new (...fields: unknown[]) => unknown };
 
 interface Host extends TwWidget {
-  document?: Document & { isTiddlyWikiFakeDom?: boolean };
   parseTreeNode?: { tag?: string };
   attributes: Record<string, string>;
   wiki: {
@@ -56,17 +56,61 @@ const fieldValue = (name: string, value: unknown) => {
   return name === "tags" || name === "list" ? members.filter((member) => member != null).map(String) : members;
 };
 
-class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+interface BoundaryProps {
+  children: ReactNode;
+  /** Counts the times the component was rendered. */
+  paint: number;
+  /** A new value tries the children again, so that a corrected note brings the plugin back. */
+  resetKey: number;
+  /** Whether a filter that the component used now finds other notes. */
+  hasNewTitles: () => boolean;
+  /** How often the component has changed the wiki. */
+  writes: () => number;
+}
+
+class ErrorBoundary extends Component<BoundaryProps, { error: Error | null }> {
   state = { error: null as Error | null };
   static getDerivedStateFromError = (error: Error) => ({ error });
   // Only the workshop's preview sets this.
   componentDidCatch = () => (window as { __workshopCrashed?: () => void }).__workshopCrashed?.();
+  /** `writes()` when the children last started or were last well. */
+  start = 0;
+  isPressed = false;
+  retry = () => {
+    this.start = this.props.writes();
+    this.setState({ error: null });
+  };
+  componentDidUpdate({ paint, resetKey }: BoundaryProps) {
+    if (!this.state.error) this.isPressed = false;
+    if (paint === this.props.paint) return;
+    const { writes, hasNewTitles } = this.props;
+    if (!this.state.error) this.start = writes();
+    // One that wrote and then stopped would write again, and that change would try it again for ever.
+    else if (writes() === this.start && (resetKey !== this.props.resetKey || hasNewTitles())) {
+      this.isPressed = false;
+      this.retry();
+    }
+  }
   render() {
     if (!this.state.error) return this.props.children;
     return (
-      <p role="alert" className="text-sm text-destructive">
-        This plugin stopped: {explainError(String(this.state.error.message ?? this.state.error))}
-      </p>
+      <div role="alert" className="flex flex-col items-start gap-2 text-sm">
+        <span className="text-destructive">This plugin stopped. Fix the note it reads, then try again.</span>
+        <Button
+          type="button"
+          // A failed try draws the button anew, and the focus would be lost.
+          autoFocus={this.isPressed}
+          onClick={() => {
+            this.isPressed = true;
+            this.retry();
+          }}
+        >
+          Try again
+        </Button>
+        <span className="text-muted-foreground">
+          {explainError(String(this.state.error.message ?? this.state.error))}
+        </span>
+      </div>
     );
   }
 }
@@ -95,9 +139,18 @@ export const widget = (Base: TwWidgetClass, View: ComponentType<PluginProps>, as
     }
 
     api: PluginWiki = {
-      filter: (filter) => this.host.wiki.filterTiddlers(filter, this),
-      get: (title) => this.host.wiki.getTiddler(title)?.fields,
+      filter: (filter) => {
+        const titles = this.host.wiki.filterTiddlers(filter, this);
+        for (const title of titles) this.read.add(title);
+        this.found.set(filter, titles.join("\n"));
+        return titles;
+      },
+      get: (title) => {
+        this.read.add(title);
+        return this.host.wiki.getTiddler(title)?.fields;
+      },
       save: (fields) => {
+        this.writes += 1;
         const { wiki } = this.host;
         const given = Object.fromEntries(
           Object.entries(fields).map(([name, value]) => [name, fieldValue(name, value)]),
@@ -105,7 +158,10 @@ export const widget = (Base: TwWidgetClass, View: ComponentType<PluginProps>, as
         const existing = wiki.getTiddler(String(given.title));
         wiki.addTiddler(new $tw.Tiddler(wiki.getCreationFields(), existing, given, wiki.getModificationFields()));
       },
-      open: (title) => void this.dispatchEvent({ type: "tm-navigate", navigateTo: title }),
+      open: (title) => {
+        this.writes += 1;
+        this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+      },
     };
 
     assets: Record<string, string> = {};
@@ -118,11 +174,27 @@ export const widget = (Base: TwWidgetClass, View: ComponentType<PluginProps>, as
       );
     }
 
+    paints = 0;
+    writes = 0;
+    /** The tiddlers that the component asked for, and how often one of them has changed. */
+    read = new Set<string>();
+    readChanges = 0;
+    /** What each filter that the component used has found. */
+    found = new Map<string, string>();
+    hasNewTitles = () =>
+      [...this.found].some(([filter, titles]) => this.host.wiki.filterTiddlers(filter, this).join("\n") !== titles);
+
     paint() {
       if (!this.node) return;
+      this.paints += 1;
       this.root?.render(
         <WebLinks into={this.node}>
-          <ErrorBoundary>
+          <ErrorBoundary
+            paint={this.paints}
+            resetKey={this.readChanges}
+            hasNewTitles={this.hasNewTitles}
+            writes={() => this.writes}
+          >
             <PluginAssets.Provider value={assetPrefix}>
               <View wiki={this.api} attributes={{ ...this.host.attributes }} assets={this.assets} />
             </PluginAssets.Provider>
@@ -159,7 +231,10 @@ export const widget = (Base: TwWidgetClass, View: ComponentType<PluginProps>, as
       const changed = Object.keys(changedTiddlers);
       if (changed.length === 0) return false;
       if (assetPrefix && changed.some((title) => title.startsWith(assetPrefix))) this.readAssets();
+      const before = JSON.stringify(this.host.attributes);
       this.computeAttributes();
+      if (changed.some((title) => this.read.has(title)) || JSON.stringify(this.host.attributes) !== before)
+        this.readChanges += 1;
       this.paint();
       return false;
     }

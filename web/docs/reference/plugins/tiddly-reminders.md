@@ -12,6 +12,10 @@ Create a tomorrow-morning reminder linked to a tiddler.
 
 **Current build** · Without the manager and creation widget, offer a plain link to the note. Never report a reminder as scheduled from the link alone.
 
+## New reminder
+
+**New…**, then **Reminder** opens the New reminder dialog over the current page. `<$action-new-reminder/>` opens the same dialog.
+
 ## action-createreminder
 
 Supply `$tiddler` explicitly. The action builds the label `Follow up: <title>` and uses the tomorrow preset relative to the local clock. An empty target is a no-op. The action returns true in either case. Repeated invocations can create additional reminders.

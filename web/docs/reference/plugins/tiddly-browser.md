@@ -45,7 +45,7 @@ https://example.com/page#:~:text=first%20words,last%20words
 
 Select a reference in a note to open the page at that place. If the text is no longer there, Tiddly tells you.
 
-A clip keeps its reference in the `web-source` field of the image tiddler.
+A clip keeps its reference in the `web-source` field of the image tiddler. The reference of a clip with no text names the picture or video in the middle of the box. With neither there, the reference ends in `#:~:` and names the page only.
 
 ## Share to Tiddly
 

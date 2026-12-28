@@ -8,6 +8,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
   type ReactElement,
+  type ReactNode,
 } from "react";
 
 import { Button } from "../components/ui/button";
@@ -83,6 +84,15 @@ const edgesOf = (canvas: string, layout: Layout): Edge[] =>
       ...[...new Set(linked)].map((to): Edge => ({ from, to, kind: "link" })),
     ];
   });
+
+/** A card's text preview: no height of its own, and the whole lines, two at most, that fit below the title. */
+const Preview = ({ children }: { children: ReactNode }): ReactElement => (
+  <span className="relative -mt-1 min-h-0 flex-1">
+    <span className="absolute inset-x-0 top-1 line-clamp-2 max-h-[round(down,100%_-_4px,1lh)] text-xs leading-snug text-muted-foreground">
+      {children}
+    </span>
+  </span>
+);
 
 type CardDrag = { pointerId: number; title: string; start: Point; origin: Point; moved: boolean };
 
@@ -275,10 +285,7 @@ export const CanvasSurface = ({
   const onCardPointerUp = (event: PointerEvent<HTMLButtonElement>) => {
     const drag = cardDrag.current;
     if (drag?.pointerId !== event.pointerId) return;
-    if (drag.moved && dragPos) {
-      onMove?.(drag.title, dragPos.point);
-      setSelected(drag.title); // A dropped card stays on top of the one under it.
-    }
+    if (drag.moved && dragPos) onMove?.(drag.title, dragPos.point);
     setDragPos(null);
     // Keep the drag until the click that follows this pointerup has been seen.
     setTimeout(() => {
@@ -514,32 +521,26 @@ export const CanvasSurface = ({
                 setSelected(title);
                 setRefused("");
                 if (connectFrom) {
-                  if (!canLinkTo(title)) setRefused(title);
+                  if (connectFrom !== title && !canLinkTo(title)) setRefused(title);
                   else if (connectFrom !== title) onConnect?.(connectFrom, title);
                   setConnectFrom("");
                   return;
                 }
                 onOpen?.(title);
               }}
-              className="pointer-events-auto absolute flex flex-col rounded-xl border border-border bg-card p-3 text-left wrap-anywhere shadow-sm aria-pressed:ring-2 aria-pressed:ring-ring"
-              style={{
-                left: `${x}px`,
-                top: `${y}px`,
-                width: `${CARD_WIDTH}px`,
-                minHeight: `${CARD_HEIGHT}px`,
-                zIndex: dragPos?.title === title ? 2 : selected === title ? 1 : undefined,
-              }}
+              className="pointer-events-auto absolute flex flex-col gap-1 rounded-xl border border-border bg-card p-3 text-left wrap-anywhere shadow-sm aria-pressed:ring-2 aria-pressed:ring-ring"
+              style={{ left: `${x}px`, top: `${y}px`, width: `${CARD_WIDTH}px`, minHeight: `${CARD_HEIGHT}px` }}
             >
               <span className="font-display text-[15px] leading-tight font-medium">{title}</span>
               {!titleOnly && (
-                // Takes no height of its own: the preview shows the whole lines, two at most, that fit under the title.
-                <span className="relative min-h-0 flex-1">
-                  <span className="absolute inset-x-0 top-1 line-clamp-2 max-h-[round(down,100%_-_4px,1lh)] text-xs leading-snug text-muted-foreground">
-                    {exists
-                      ? cardExcerpt({ ...$tw.wiki.getTiddler(title)?.fields, text: $tw.wiki.getTiddlerText(title, "") })
-                      : "Missing tiddler"}
-                  </span>
-                </span>
+                <Preview>
+                  {exists
+                    ? cardExcerpt({
+                        type: $tw.wiki.getTiddler(title)?.fields.type,
+                        text: $tw.wiki.getTiddlerText(title, ""),
+                      })
+                    : "Missing tiddler"}
+                </Preview>
               )}
             </button>,
             selected === title && buttons && actions,
@@ -568,7 +569,7 @@ export const CanvasSurface = ({
           className="absolute top-3 left-1/2 flex w-max max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-2 rounded-xl border border-border bg-card px-3 py-1 text-xs shadow-sm"
         >
           <span className="min-w-0 break-words">
-            Cannot link to {refused}. Rename it without [[, ]], | or &lt; first.
+            Cannot link to {refused}. Rename it first: it must not hold [[, ]], | or &lt;, or end with ].
           </span>
           <Button variant="ghost" className="h-6 px-2" onClick={() => setRefused("")}>
             Dismiss
