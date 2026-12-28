@@ -54,6 +54,23 @@ main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"], .tc-tiddler-frame
   scroll-padding-top: 60px;
 }
 
+/* Focused: one note on the page. The others stay open behind it, out of reach of Tab and screen readers. */
+.tiddly-focused-note .tc-story-river > .tc-tiddler-frame ~ .tc-tiddler-frame {
+  display: none;
+}
+
+/* A hidden wide page does not widen the toolbar. */
+.tiddly-focused-note
+  main:not(
+    :has(
+      .tc-tiddler-frame:nth-child(1 of .tc-tiddler-frame)[data-tiddler-title^="$:/plugins/"],
+      .tc-tiddler-frame:nth-child(1 of .tc-tiddler-frame) .tiddly-wide
+    )
+  )
+  .river-hd {
+  max-width: 800px;
+}
+
 .tc-titlebar {
   display: flex;
   /* A toolbar that does not fit beside the title moves above it, so it stays in the corner. */

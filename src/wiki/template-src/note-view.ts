@@ -1,8 +1,9 @@
 /* Makes the story river follow the note viewing style (plugins/lib/note-view.ts). */
-import { placeBehind, placeInStory, wikiStyle } from "../plugins/lib/note-view";
+import { lastVisited, placeBehind, placeInStory, wikiStyle } from "../plugins/lib/note-view";
 
 const STORY_TITLE = "$:/StoryList";
 const HISTORY_TITLE = "$:/HistoryList";
+const FOCUSED_CLASS = "tiddly-focused-note";
 
 interface ItemWidget {
   parseTreeNode: { itemTitle: string };
@@ -25,6 +26,8 @@ interface Wiki {
   getTiddlerText(title: string, defaultText?: string): string;
   getTiddlerList(title: string): string[];
   getTiddlerData(title: string, fallback: unknown[]): { title: string }[];
+  setTiddlerData(title: string, data: unknown[]): void;
+  addTiddler(fields: { title: string; text: string; list: string[] }): void;
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
   addEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
 }
@@ -117,12 +120,12 @@ const reorderCards = (list: ListWidget) => {
   list.children = kept;
 };
 
-/** Nothing moves for a reader who asks for less motion. */
+/** One card shows at a time when focused, and nothing moves for a reader who asks for less motion. */
 const still = <T>(list: ListWidget, run: () => T): T => {
   const view = list.storyview;
   // zoomin places its cards itself, so it cannot be left out.
   const skip = list.wiki.getTiddlerText("$:/view") !== "zoomin";
-  if (skip && reducedMotion()) list.storyview = undefined;
+  if (skip && (reducedMotion() || wikiStyle(list.wiki) === "focused")) list.storyview = undefined;
   try {
     return run();
   } finally {
@@ -133,14 +136,44 @@ const still = <T>(list: ListWidget, run: () => T): T => {
 const cardOf = (title: string) =>
   [...document.querySelectorAll<HTMLElement>(".tc-tiddler-frame")].find((card) => card.dataset.tiddlerTitle === title);
 
+/** A card that hides drops the focus to the page, so it goes on to the card that shows. */
+const keepFocus = (title: string) => {
+  const card = cardOf(title);
+  const active = document.activeElement;
+  const held = active?.closest(".tc-tiddler-frame");
+  // Focus in the app around the wiki stays there, as in the Settings dialog.
+  if (!card || !document.hasFocus() || (active !== document.body && (!held || held === card))) return;
+  card.tabIndex = -1;
+  card.setAttribute("aria-label", title);
+  const drop = () => {
+    card.removeAttribute("tabindex");
+    card.removeAttribute("aria-label");
+  };
+  card.addEventListener("blur", drop, { once: true });
+  card.focus({ preventScroll: true });
+};
+
 /** Scrolls the river to the note that was opened. TiddlyWiki scrolls the window, which here never moves. */
 const followStory = (tw: Tw) => {
   const { wiki } = tw;
   const visits = () => wiki.getTiddlerData(HISTORY_TITLE, []).length;
   let before = wiki.getTiddlerList(STORY_TITLE);
   let visited = visits();
+  let chosen = wikiStyle(wiki);
 
   wiki.addEventListener("change", (changes) => {
+    const style = wikiStyle(wiki);
+    document.body.classList.toggle(FOCUSED_CLASS, style === "focused");
+    // Bottom leaves the reader anywhere in the river. The other styles show the first note, so theirs goes first.
+    if (style !== "custom" && style !== chosen) {
+      const open = wiki.getTiddlerList(STORY_TITLE);
+      const read = chosen === "bottom" ? lastVisited(wiki, open) : undefined;
+      chosen = style;
+      if (read && read !== open[0]) {
+        const list = [read, ...open.filter((title) => title !== read)];
+        wiki.addTiddler({ title: STORY_TITLE, text: "", list });
+      }
+    }
     if (!changes[STORY_TITLE] && !changes[HISTORY_TITLE]) return;
     const story = wiki.getTiddlerList(STORY_TITLE);
     const previous = before;
@@ -159,11 +192,17 @@ const followStory = (tw: Tw) => {
     const newTop = top !== undefined && top !== previous[0];
     const visit = hasVisit ? wiki.getTiddlerData(HISTORY_TITLE, []).at(-1)?.title : undefined;
     const opened = visit ?? (newTop && !previous.includes(top) ? top : undefined);
-    const style = wikiStyle(wiki);
     const toTop = () => {
       const river = document.querySelector("main");
       if (river) river.scrollTop = 0;
     };
+    if (style === "focused" && newTop) {
+      return void setTimeout(() => {
+        toTop();
+        // Not at start, when the page has no focus to keep.
+        if (previous.length > 0) keepFocus(top);
+      });
+    }
     if (!opened || !story.includes(opened)) return;
     if (style !== "bottom" && opened === top) {
       // A first note that shows its start stays as the reader left it.
@@ -204,8 +243,14 @@ export const installNoteView = (tw: Tw) => {
   const addToStory = story.addToStory;
   story.addToStory = function (title, from, options) {
     const style = wikiStyle(this.wiki);
-    if (style === "custom") return addToStory.call(this, title, from, options);
     const open = this.getStoryList();
+    // An earlier visit would make it the current note, and the reader does not go to it.
+    if (quiet && !open.includes(title)) {
+      const visits = this.wiki.getTiddlerData(HISTORY_TITLE, []);
+      const others = visits.filter((visit) => visit.title !== title);
+      if (others.length < visits.length) this.wiki.setTiddlerData(HISTORY_TITLE, others);
+    }
+    if (style === "custom") return addToStory.call(this, title, from, options);
     const next = quiet && style !== "bottom" ? placeBehind(open, title, from) : placeInStory(open, title, style);
     if (next.join("\n") !== open.join("\n")) this.saveStoryList(next);
   };
