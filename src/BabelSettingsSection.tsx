@@ -1,20 +1,36 @@
 import { useEffect, useId, useState } from "react";
 
+import { Button } from "./components/button";
 import { Switch } from "./components/switch";
-import { babelSettingsGet, babelSettingsSet } from "./lib/api";
+import { babelSettingsGet, babelSettingsSet, babelTrustCount, babelTrustForget } from "./lib/api";
 import { RequiresPlugin } from "./RequiresPlugin";
 
 /** Device switch for running code blocks. Stored in the app database, never synced. */
 export const BabelSettingsSection = ({ open, onError }: { open: boolean; onError: (error: string) => void }) => {
   const id = useId();
   const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [trusted, setTrusted] = useState(0);
+  const [forgotten, setForgotten] = useState<number | null>(null);
 
   useEffect(() => {
     if (!open) return;
     babelSettingsGet()
       .then((settings) => setEnabled(settings.enabled))
       .catch((err) => onError(String(err)));
+    setForgotten(null);
+    babelTrustCount()
+      .then(setTrusted)
+      .catch((err) => onError(String(err)));
   }, [open]);
+
+  const forget = () => {
+    babelTrustForget()
+      .then((count) => {
+        setTrusted(0);
+        setForgotten(count);
+      })
+      .catch((err) => onError(String(err)));
+  };
 
   const toggle = (next: boolean) => {
     setEnabled(null);
@@ -38,6 +54,18 @@ export const BabelSettingsSection = ({ open, onError }: { open: boolean; onError
           </p>
         </div>
         <Switch id={id} checked={enabled ?? false} disabled={enabled === null} onCheckedChange={toggle} />
+      </div>
+      <div className="flex flex-col items-start gap-1">
+        <Button variant="outline" size="sm" disabled={!trusted} onClick={forget}>
+          Forget trusted code blocks
+        </Button>
+        {forgotten !== null && (
+          <p role="status" className="text-xs">
+            {forgotten === 1
+              ? "Forgot 1 trusted code block. It asks again before it runs."
+              : `Forgot ${forgotten} trusted code blocks. Each asks again before it runs.`}
+          </p>
+        )}
       </div>
     </section>
   );

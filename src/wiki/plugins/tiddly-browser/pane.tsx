@@ -104,6 +104,8 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
   const [title, setTitle] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [mode, setMode] = useState<PageMode>("read");
+  /** The tool the user chose and has no result from yet. A page can post a result that nobody asked for. */
+  const asked = useRef<PageMode>("read");
   const [selection, setSelection] = useState<Place | null>(null);
   const [asset, setAsset] = useState<Asset | null>(null);
   const [choice, setChoice] = useState<string | null>(null);
@@ -119,11 +121,18 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
 
   const send = useCallback((message: ToPage) => void bridge?.browser_send(message).catch(() => {}), [bridge]);
   const choose = (next: PageMode) => {
+    asked.current = next;
     setMode(next);
     setAsset(null);
     setStatus("");
     send({ type: "mode", mode: next });
   };
+  /** For a new page: the pane and the script in it both go back to reading. */
+  const stopTool = useCallback(() => {
+    asked.current = "read";
+    setMode("read");
+    send({ type: "mode", mode: "read" });
+  }, [send]);
 
   const error = useNativeView(bridge, place, state, script, (href) => {
     target.current = parseRef(href) ? href : "";
@@ -150,7 +159,7 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
       setUrl(message.url);
       setStatus("");
       setSelection(null);
-      setMode("read");
+      stopTool();
       send({ type: "marks", refs: notesCiting(message.url).flatMap(({ refs }) => refs) });
       shownUrl.current = message.url;
       if (target.current) send({ type: "goto", ref: target.current });
@@ -161,11 +170,13 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
       setSelection(message.place);
       if (message.place) setAsset(null);
     }
-    if (message.type === "asset") {
+    if (message.type === "asset" && asked.current === "pick") {
+      asked.current = "read";
       setMode("read");
       setAsset(message.asset);
     }
-    if (message.type === "clip" && bridge) {
+    if (message.type === "clip" && asked.current === "clip" && bridge) {
+      asked.current = "read";
       try {
         const picture = await bridge.browser_snapshot().finally(() => choose("read"));
         const png = await cropPng(picture, message.rect);
@@ -192,12 +203,13 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
         if (!pageUrl(event.url)) return;
         setUrl(event.url);
         if (event.type === "loading") {
+          stopTool();
           setTitle("");
           setSelection(null);
           setAsset(null);
         }
       }),
-    [bridge],
+    [bridge, stopTool],
   );
 
   // Quotes that were added or deleted in any note show up on the page.
