@@ -61,8 +61,9 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  if (editor) await waitFor(() => expect(editor.isDestroyed).toBe(true));
   store.clear();
   vi.unstubAllGlobals();
 });
