@@ -451,9 +451,11 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
   // A second note with a taken title is stored under another key, which the user never sees.
   const nameOf = (key: string) => store.items[key]?.fields.title || key;
   const matches = (title: string) => {
-    const { text, type } = store.items[title].fields;
-    const binary = $tw.config.contentTypeInfo[type ?? ""]?.encoding === "base64";
-    return [nameOf(title), binary ? "" : (text ?? "")].some((value) => value.toLowerCase().includes(query));
+    const { fields, cards = [] } = store.items[title];
+    const words = [fields, ...cards].flatMap(({ title: name, text, type }) =>
+      $tw.config.contentTypeInfo[type ?? ""]?.encoding === "base64" ? [name] : [name, text],
+    );
+    return [nameOf(title), ...words].some((value) => value?.toLowerCase().includes(query));
   };
   const shown = query ? titles.filter(matches) : titles;
   container.replaceChildren();
