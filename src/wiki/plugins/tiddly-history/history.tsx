@@ -40,11 +40,7 @@ type HistoryBridge = {
 };
 
 declare const $tw: {
-  Tiddler: new (...args: unknown[]) => unknown;
-  wiki: {
-    getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
-    addTiddler(tiddler: unknown): void;
-  };
+  syncer: { storeTiddler(fields: HistoryTiddlerFields): void };
 };
 
 declare const window: Window & typeof globalThis & { __TW_TAURI_BRIDGE__?: Partial<HistoryBridge> };
@@ -76,19 +72,15 @@ export const loadHistoryVersionFields = async (title: string, versionId: number)
 };
 
 /**
- * Restores `title` to `versionId` through the bridge (which re-saves through the normal
- * save path server-side, so the restore itself becomes a new history entry) and then pulls
- * the resulting fields back into the in-memory `$tw.wiki` so the wiki reflects it immediately
- * instead of waiting on the syncer's next poll. False means that the restore was saved but the
- * note on screen could not be updated.
+ * Restores `title` to `versionId` through the bridge, which saves the note and one new history entry, then
+ * takes the result into the wiki as saved. `addTiddler` would make the syncer save it a second time.
+ * False means that the restore was saved but the note on screen could not be updated.
  */
 export const restoreHistoryVersion = async (title: string, versionId: number): Promise<boolean> => {
   const bridge = requireHistoryBridge();
   await bridge.history_restore_version(title, versionId);
   try {
-    const fetched = await bridge.tw_get_tiddler(title);
-    const existing = $tw.wiki.getTiddler(title);
-    $tw.wiki.addTiddler(new $tw.Tiddler({ title }, existing, fetched));
+    $tw.syncer.storeTiddler(await bridge.tw_get_tiddler(title));
     return true;
   } catch (error) {
     console.error(error);
