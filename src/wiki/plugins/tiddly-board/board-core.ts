@@ -151,6 +151,12 @@ export const MARKDOWN_SYNTAX: Syntax = {
     `[${escapeMarkdown(label)}](<#${title.replace(/%/g, "%25").replace(/[\\<>&]/g, "\\$&")}>)`,
 };
 
+/** The label of a wikitext card for a title with `|`, which a label cannot hold. */
+const pipeLabel = (title: string) => (title.includes("|") ? title.replaceAll("|", "-") : undefined);
+/** The link of a card line. */
+const cardLink = (syntax: Syntax, title: string, label?: string) =>
+  syntax.writeLink(title, label || (syntax === WIKITEXT_SYNTAX ? pipeLabel(title) : undefined));
+
 const syntaxOf = (source: BoardSource) => (source.type === MARKDOWN ? MARKDOWN_SYNTAX : WIKITEXT_SYNTAX);
 const levelOf = (marker: string) => /^[!#]+/.exec(marker)?.[0].length ?? 0;
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
@@ -297,17 +303,24 @@ const insertCard = (
     const isMoved = (line: number) => moved !== undefined && line >= moved.start && line < moved.end;
     at = column.end;
     while (at > column.start + 1 && (isBlank(lines[at - 1]) || isMoved(at - 1))) at--;
-    // A list line straight after a paragraph would be read as part of that paragraph.
-    if (at > column.start + 1) lead = [""];
     // Only the last column can end inside a code block that nothing closes.
     if (board.openFence && column.end === lines.length) lead = [board.openFence, ""];
+    else if (at > column.start + 1) {
+      // A list line straight after a paragraph would be read as part of that paragraph.
+      // A blank line that is already there does that: one more would stay when the card leaves.
+      // The empty piece after the final newline is not a blank line: after it, the text would lose that newline.
+      if (at < lines.length - 1 && isBlank(lines[at])) at++;
+      else lead = [""];
+    }
   }
   // The card takes the indent of the list it goes into, or one of the two would end up inside the other.
   // Without cards there, a list of other items only takes a card that is not indented.
   const beside = others[index] ?? others[others.length - 1];
   const indent = beside ? indentOf(lines[beside.start]) : LIST_LINE.test(column.text) ? 0 : undefined;
   if (typeof card === "string") {
-    return [...lines.slice(0, at), ...lead, " ".repeat(indent ?? 0) + card, ...lines.slice(at)].join("\n");
+    // In CRLF text a new line needs its CR, or the text could end in a bare LF.
+    const cr = lines[column.start].endsWith("\r") ? "\r" : "";
+    return [...lines.slice(0, at), ...lead, " ".repeat(indent ?? 0) + card + cr, ...lines.slice(at)].join("\n");
   }
   if (at >= card.start && at <= card.end) return source.text;
   const shift = indent === undefined ? 0 : indent - indentOf(lines[card.start]);
@@ -332,7 +345,7 @@ export const addCard = (source: BoardSource, columnKey: string, title: string): 
   const column = findColumn(board, columnKey);
   const syntax = syntaxOf(source);
   if (!column) return source.text;
-  return insertCard(source, board, column, column.cards.length, `${syntax.bullet} ${syntax.writeLink(title)}`);
+  return insertCard(source, board, column, column.cards.length, `${syntax.bullet} ${cardLink(syntax, title)}`);
 };
 
 const withoutLines = (source: BoardSource, range: Lines | undefined): string =>
@@ -419,7 +432,9 @@ export const relinkCards = (source: BoardSource, from: string, to: string): stri
     lines[card.start] = rewrite(lines[card.start], (line) => {
       const [, bullet, rest] = syntax.item.exec(line)!;
       const link = syntax.readLink(rest)!;
-      return `${bullet} ${syntax.writeLink(to, link.label)}${link.rest}`;
+      // A label made from the old title is made anew; one the user typed stays.
+      const label = link.label === pipeLabel(from) ? undefined : link.label;
+      return `${bullet} ${cardLink(syntax, to, label)}${link.rest}`;
     });
   }
   return lines.join("\n");

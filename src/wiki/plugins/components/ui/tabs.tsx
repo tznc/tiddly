@@ -19,6 +19,8 @@ export function TabsTrigger({
           "text-foreground after:absolute after:right-1 after:bottom-0 after:left-1 after:h-[1.5px] after:rounded-t-[2px] after:bg-primary after:content-['']",
         className,
       )}
+      // A button with the tab role says this with aria-selected.
+      aria-pressed={props.role === "tab" ? undefined : active}
       {...props}
     />
   );

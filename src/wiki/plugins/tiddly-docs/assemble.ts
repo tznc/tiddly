@@ -12,6 +12,7 @@ export type DocWiki = {
   filterTiddlers(filter: string): string[];
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
   getTiddlerText(title: string): string | undefined;
+  isBinaryTiddler?(title: string): boolean | null;
   renderText(
     outputType: string,
     textType: string,
@@ -116,6 +117,10 @@ const renderWikitext = (wiki: DocWiki, owner: string, text: string, trees: strin
 
 const isTree = (fields: Record<string, unknown>): boolean => [fields.tags].flat().includes(TREE_ROOT_TAG);
 
+/** A note whose text is a file, not writing. SVG is one too, though a wiki holds it as text. */
+const isFile = (wiki: DocWiki, title: string, type: unknown): boolean =>
+  type === "image/svg+xml" || !!wiki.isBinaryTiddler?.(title);
+
 const enter = (path: string[], title: string): string[] => {
   if (path.includes(title)) throw new Error(`Circular transclusion: ${[...path, title].join(" → ")}`);
   return [...path, title];
@@ -166,7 +171,8 @@ const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
   }
   // A drawing's text is scene JSON: its widget writes the picture instead.
   if (tiddler.fields.type === EXCALIDRAW_TYPE) return [renderWikitext(wiki, title, "<$excalidraw/>", path)];
-  const body = String(tiddler.fields.text ?? "");
+  const file = isFile(wiki, title, tiddler.fields.type);
+  const body = file ? "" : String(tiddler.fields.text ?? "");
   const format = sectionFormat(tiddler.fields.type);
   const pragmas = format === "html" ? leadingPragmas(body) : "";
   const task = orgEnabled(wiki) ? taskLine(tiddler.fields) : "";
@@ -192,6 +198,8 @@ const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
     const text = pragmas && !block.text.startsWith(pragmas) ? `${pragmas}\n${block.text}` : block.text;
     return [renderWikitext(wiki, title, text, trees)];
   });
+  // The picture widget writes a picture, or else the note's name.
+  if (file) sections.unshift(renderWikitext(wiki, title, "<$excalidraw/>", path));
   return task ? [{ title: null, format: "markdown", source: task }, ...sections] : sections;
 };
 
