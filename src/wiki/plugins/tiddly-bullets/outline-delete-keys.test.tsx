@@ -25,7 +25,7 @@ beforeEach(async () => {
   vi.unstubAllGlobals();
   vi.stubGlobal("$tw", tw);
   tw.wiki.addTiddler({ title: "Root", list: "[[Call Anna]] Pay" });
-  tw.wiki.addTiddler({ title: "Call Anna" });
+  tw.wiki.addTiddler({ title: "Call Anna", "outline-made": "yes" });
   tw.wiki.addTiddler({ title: "Pay" });
 });
 afterEach(async () => {
