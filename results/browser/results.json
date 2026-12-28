@@ -1,7 +1,7 @@
 {
  "id": "browser",
  "name": "Web browser",
- "status": "All 5 high and 20 medium findings have a fix in 14 draft pull requests. Nothing merged. 50 low findings not started.",
+ "status": "All 5 high and 20 medium findings are fixed. 13 of 14 pull requests are merged; #1105 (web page and PDF side by side) waits for #1023. 50 low findings not started.",
  "summaries": [
   "Not ready for a release: quoting can corrupt a drawing, a web page can write clips into a note without any click, and a reference in a Markdown note does nothing when selected. Behind these are medium faults in references (brackets in addresses, #/ routes, multi-line quotes), a share link that puts wikitext into notes, and cuts that split emoji; the rest is small polish. All of this was tested in Chromium with a stubbed web view, so the real native view on each platform, Android sharing, the real Tauri IPC and the tiddly.app build are still untested.",
   "Web browser is not ready for a release: I confirmed that web links in notes without a text reference are blocked by the wiki frame (all references on tiddly.app, and the source link of a picture clip in the app), and that ordinary page text or titles (\"\"\", &, !!) can break the note a quote or clip goes into. The list you already have also holds serious open items, such as quoting into a drawing and a page writing into the open note, which I did not re-test. All runs were in Chromium with a stubbed native view, so the native WebKit and WebView2 views, real phones and the live tiddly.app site remain untested.",
@@ -1192,7 +1192,7 @@
    "pr": 1026,
    "url": "https://github.com/tznc/tiddly/pull/1026",
    "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
-   "status": "draft",
+   "status": "merged",
    "titles": [
     "Web links in notes do nothing: every reference on tiddly.app, and the source link of a picture clip or shared page in the app"
    ]
@@ -1202,7 +1202,7 @@
    "pr": 1027,
    "url": "https://github.com/tznc/tiddly/pull/1027",
    "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
-   "status": "draft",
+   "status": "merged",
    "titles": [
     "Selecting a reference in a Markdown note (any note open in the rich editor) does nothing"
    ]
@@ -1212,7 +1212,7 @@
    "pr": 1084,
    "url": "https://github.com/tznc/tiddly/pull/1084",
    "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
-   "status": "draft",
+   "status": "merged",
    "titles": [
     "On a phone held sideways the web page is a blank box"
    ]
@@ -1222,7 +1222,7 @@
    "pr": 1085,
    "url": "https://github.com/tznc/tiddly/pull/1085",
    "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
-   "status": "draft",
+   "status": "merged",
    "titles": [
     "In an Org note, 'Add image' and 'Clip' show raw code instead of the picture"
    ]
@@ -1232,7 +1232,7 @@
    "pr": 1127,
    "url": "https://github.com/tznc/tiddly/pull/1127",
    "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
-   "status": "draft",
+   "status": "merged",
    "titles": [
     "In an Org note, 'Add image' and 'Clip' show raw code instead of the picture"
    ]
@@ -1242,7 +1242,7 @@
    "pr": 1088,
    "url": "https://github.com/tznc/tiddly/pull/1088",
    "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
-   "status": "draft",
+   "status": "merged",
    "titles": [
     "Quoting a page can destroy a drawing: the drawing is the preselected target and the quote is appended to its JSON",
     "A web page can write pictures and links into the open note without any click"
@@ -1253,7 +1253,7 @@
    "pr": 1089,
    "url": "https://github.com/tznc/tiddly/pull/1089",
    "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
-   "status": "draft",
+   "status": "merged",
    "titles": [
     "On a phone, choosing a page or note in the menu while the browser shows the page changes nothing on screen",
     "While a page loads slowly the old address comes back and nothing says it is loading",
@@ -1266,7 +1266,7 @@
    "pr": 1090,
    "url": "https://github.com/tznc/tiddly/pull/1090",
    "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
-   "status": "draft",
+   "status": "merged",
    "titles": [
     "A share link can put wikitext (buttons, transclusions, remote images) into the saved note",
     "Quoting text that holds three double quotes (a Python docstring) swallows the rest of the note into the quote",
@@ -1279,7 +1279,7 @@
    "pr": 1091,
    "url": "https://github.com/tznc/tiddly/pull/1091",
    "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
-   "status": "draft",
+   "status": "merged",
    "titles": [
     "On addresses with brackets, such as Mercury_(planet), quotes are not highlighted and the citing note is forgotten",
     "A reference into a #/ single-page app never navigates and says 'The page changed'",
@@ -1291,7 +1291,7 @@
    "pr": 1092,
    "url": "https://github.com/tznc/tiddly/pull/1092",
    "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
-   "status": "draft",
+   "status": "merged",
    "titles": [
     "Length cuts split emoji and rare CJK: Quote or Link throws 'URI malformed', or the new note's title is broken",
     "A quote from a page titled 'constructor', 'toString' or '__proto__' says it was added but is never saved"
@@ -1302,7 +1302,7 @@
    "pr": 1093,
    "url": "https://github.com/tznc/tiddly/pull/1093",
    "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
-   "status": "draft",
+   "status": "merged",
    "titles": [
     "An address with a user part looks like another site, and passwords in it are written into notes",
     "A long host name shows only its start, so a look-alike sign-in page reads as the real site"
@@ -1313,7 +1313,7 @@
    "pr": 1094,
    "url": "https://github.com/tznc/tiddly/pull/1094",
    "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
-   "status": "draft",
+   "status": "merged",
    "titles": [
     "A clip of a picture or chart has no place in its link and the note does not count as citing the page",
     "After a pinch zoom, Clip saves a different area than the box drawn"
@@ -1324,7 +1324,7 @@
    "pr": 1095,
    "url": "https://github.com/tznc/tiddly/pull/1095",
    "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
-   "status": "draft",
+   "status": "merged",
    "titles": [
     "Quoting code from a page loses the indentation and the code block"
    ]
