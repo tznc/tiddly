@@ -375,6 +375,9 @@ export const historyListVersions = (title: string) =>
 export const historyGetVersion = (title: string, versionId: number) =>
   tauriInvoke<TwFields>("history_get_version", withWindowLabel({ title, versionId }));
 
+export const historyRename = (from: string, to: string) =>
+  tauriInvoke<void>("history_rename", withWindowLabel({ from, to }));
+
 export const historyRestoreVersion = (title: string, versionId: number) =>
   tauriInvoke<TwPutTiddlerResult>("history_restore_version", withWindowLabel({ title, versionId }));
 
@@ -450,6 +453,8 @@ export const openDirectory = (path: string) => tauriInvoke<void>("open_directory
 
 /** Native multi-file picker filtered to `.ics`. Empty array if cancelled. */
 export const pickIcsFiles = () => tauriInvoke<string[]>("pick_ics_files");
+
+export const pickApkgFiles = () => tauriInvoke<string[]>("pick_apkg_files");
 
 /** Native file dialog for tiddly-cite library files; `[]` when cancelled. */
 export const pickBibliographyFiles = () => tauriInvoke<string[]>("pick_bibliography_files");

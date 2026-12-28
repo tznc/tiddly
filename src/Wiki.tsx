@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { listen } from "@tauri-apps/api/event";
 
 import { pluginBootState, setPluginDisabled, setWorkflowsEnabled, twGetTiddler, wikiFileWarnings } from "./lib/api";
+import { focusWikiAfterDialogs } from "./lib/focus-wiki";
 import { choseToStay, leaveWiki } from "./lib/leave-wiki";
 import { listenInWindow } from "./lib/listen-in-window";
 import {
@@ -27,6 +28,7 @@ import { COLOR_SCHEME_TITLE, STYLE_CONFIG_TITLE, tiddlySlug } from "./themes/con
 import { THEME_CONFIG_TITLE } from "./themes/first-party";
 import { usePluginTools } from "./usePluginTools";
 import TiddlerImportDropzone from "./TiddlerImportDropzone";
+import { SRS_REVIEW_VIEW_TITLE } from "./wiki/plugins/tiddly-srs/srs-core";
 import { PublishHost } from "./publish/PublishHost";
 import { SaveToAccount } from "./sync/SaveToAccountBanner";
 import { BrowserWikisHost } from "./web/BrowserWikisHost";
@@ -138,6 +140,8 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
     setSettingsTab(tab);
     setSettingsOpen(true);
   };
+
+  useEffect(() => focusWikiAfterDialogs(() => iframeRef.current), [iframeRef]);
 
   useEffect(() => {
     // The shell shares the wiki's UI theme, read from the wiki's own config tiddler.
@@ -421,6 +425,15 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
         <TiddlerImportDropzone
           onImported={reloadFromDisk}
           onReviewPlugins={() => openSettings()}
+          onReviewCards={
+            disabledPlugins?.includes("$:/plugins/tiddly-srs")
+              ? undefined
+              : () =>
+                  iframeRef.current?.contentWindow?.postMessage(
+                    { type: "tiddly:navigate-open-solo", title: SRS_REVIEW_VIEW_TITLE },
+                    "*",
+                  )
+          }
           getWorkshop={(point) => workshopAt(iframeRef.current, point)}
           wikiDocument={wikiDocument}
         />
