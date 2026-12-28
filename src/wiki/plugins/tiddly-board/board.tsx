@@ -24,7 +24,7 @@ import { Input } from "../components/ui/input";
 import { confirmInWiki } from "../lib/confirm";
 import { cn } from "../lib/utils";
 import { parseStore, TRASH_STORE_TITLE } from "../tiddly-trash/trash-core";
-import { AddCard } from "./add-card";
+import { AddCard, titleKey } from "./add-card";
 import {
   addCard,
   addColumn,
@@ -340,7 +340,8 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
     }
     const isNew = !wiki.tiddlerExists(name) && !wiki.isShadowTiddler(name);
     // Titles that differ only in case would be the same file on most disks.
-    const trashed = isNew && [...trashedTitles(wiki)].find((entry) => entry.toLowerCase() === name.toLowerCase());
+    const wanted = titleKey(name);
+    const trashed = isNew && [...trashedTitles(wiki)].find((entry) => titleKey(entry) === wanted);
     if (trashed) return `“${trashed}” is in Trash. Restore it first.`;
     if (isNew) {
       wiki.addTiddler(new Tiddler(wiki.getCreationFields(), { title: name, text: "" }, wiki.getModificationFields()));

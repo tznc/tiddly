@@ -247,7 +247,7 @@ describe("ExportButton with a drawing", () => {
           return parent.innerHTML;
         },
       },
-      modules: { execute: () => ({ renderPng }) },
+      modules: { execute: () => ({ renderPng }), forEachModuleOfType: () => {} },
       rootWidget: { constructor: Widget, widgetClasses: classes },
     };
     await openDialog();

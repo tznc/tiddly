@@ -378,6 +378,39 @@ describe("BoardView", () => {
       .queryAllByRole("option")
       .find((option) => option.getAttribute("aria-selected") === "true")?.textContent;
 
+  it.each(["東京\u3000メモ", "two  spaces"])("finds a note by its own title and adds that note: %j", async (title) => {
+    tw.wiki.addTiddler({ title, text: "" });
+    const user = await open();
+    const input = await openField(user, "Doing");
+    fireEvent.change(input, { target: { value: title } });
+    expect(column("Doing").getAllByRole("option")).toHaveLength(1);
+    expect(selected("Doing")).toBe(title);
+    await user.type(input, "{Enter}");
+    expect(text()).toContain(`[[${title}]]`);
+  });
+
+  it("ranks first the title that is exactly what was typed, a double space too", async () => {
+    for (const title of ["two spaces", "two  spaces"]) tw.wiki.addTiddler({ title, text: "" });
+    const user = await open();
+    const input = await openField(user, "Doing");
+    for (const title of ["two spaces", "two  spaces"]) {
+      fireEvent.change(input, { target: { value: title } });
+      expect(selected("Doing")).toBe(title);
+    }
+  });
+
+  it("does not offer a board as its own card, whatever its spacing", async () => {
+    tw.wiki.addTiddler({ title: "My  Board", tags: BOARD_TAG, text: START });
+    render(
+      <BoardView Tiddler={tw.Tiddler} navigate={navigate} renderText={() => {}} title="My  Board" wiki={tw.wiki} />,
+    );
+    await act(async () => {});
+    const user = userEvent.setup();
+    await user.type(await openField(user, "Doing"), "my board");
+    expect(column("Doing").queryAllByRole("option")).toEqual([]);
+    expect(column("Doing").getByRole("alert").textContent).toBe("A board cannot be a card on itself.");
+  });
+
   it("preselects a note that starts with the typed text, else the Create row", async () => {
     tw.wiki.addTiddler({ title: "Travel plan", text: "" });
     const user = await open();
@@ -486,6 +519,15 @@ describe("BoardView", () => {
     await user.type(await openField(user, "Doing"), "gamma{Enter}");
     expect(column("Doing").getByRole("alert").textContent).toBe("“Gamma” is in Trash. Restore it first.");
     expect(tw.wiki.tiddlerExists("gamma")).toBe(false);
+    expect(text()).toBe(START);
+  });
+
+  it("refuses a title that differs only in spacing from one in Trash, and names that one", async () => {
+    const user = await open();
+    await trash({ version: 1, items: { x: item("Two  spaces") } });
+    await user.type(await openField(user, "Doing"), "two spaces{Enter}");
+    expect(column("Doing").getByRole("alert").textContent).toBe("“Two  spaces” is in Trash. Restore it first.");
+    expect(tw.wiki.tiddlerExists("two spaces")).toBe(false);
     expect(text()).toBe(START);
   });
 

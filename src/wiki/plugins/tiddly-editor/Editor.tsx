@@ -59,6 +59,7 @@ import { createCitationChipsExtension } from "./citation-chips";
 import { EmbedChips } from "./embed-chips";
 import { createCitationExtension, keepCitations } from "./citation-picker";
 import { menuRowClass } from "./menu-row";
+import { SrsMarker } from "./srs-marker";
 import { ORG_SLASH_IDS } from "./org-commands";
 import { orgParts } from "./org-gate";
 import { createDrawingTiddler, type DrawingTw, embedContent, hideDrawingWhenUnavailable } from "./drawing";
@@ -586,6 +587,7 @@ const markdownContent = (codeBlock: Extensions[number]): Extensions => [
   Placeholder.configure({ placeholder: "Type '/' for commands" }),
   Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
   MarkdownSoftBreak,
+  SrsMarker,
 ];
 
 /** Reads Markdown pasted into a wikitext note. No embeds: `{{Title}}` stays as wikitext has it. */
@@ -639,6 +641,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         createCitationChipsExtension(),
         EmbedChips,
         KeepTab,
+        SrsMarker,
         LinkKey,
       ];
 };

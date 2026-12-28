@@ -22,6 +22,8 @@ A board shows existing notes as cards in columns. The board itself is an ordinar
 
 Moving or removing a card never changes its note. **Remove from board** also removes the text after the card's link and the lines nested under it from the board. Deleting a column takes its cards off the board and keeps the notes, but deletes that text and other text in the column.
 
+A dashboard tile that shows one board draws it as a board, so you can move and add cards there.
+
 ## Board text
 
 A board has the tag `$:/tags/Board`. Each heading is a column. Each list line that starts with a link is a card:
