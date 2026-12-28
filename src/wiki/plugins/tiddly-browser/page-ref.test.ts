@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildRef, pageUrl, parseRef, type PageRef, typedAddress } from "./page-ref";
+import { buildRef, pageKey, pageUrl, parseRef, type PageRef, routeUrl, typedAddress } from "./page-ref";
 
 const URL_ = "https://example.com/a?b=1";
 
@@ -57,6 +57,28 @@ describe("page references", () => {
       expect(href.endsWith("]")).toBe(false);
     },
   );
+
+  it("compares a page as the browser names it with the same page as a link spells it", () => {
+    const live = "https://en.wikipedia.org/wiki/Mercury_(planet)?a[1]=x|y";
+    expect(pageKey(buildRef({ url: live, quote: { start: "a" } }))).toBe(pageKey(live));
+    expect(pageUrl(live)).toBe(live);
+  });
+
+  it.each([`${URL_}#/a(1)[2]{3}|4`, "http://[::1]:3000/#/a[1]"])(
+    "compares the route %s the same as a link spells it",
+    (live) => {
+      const linked = buildRef({ url: live, quote: { start: "a" } });
+      expect(routeUrl(linked)).toBe(routeUrl(live));
+      expect(new URL(linked).host).toBe(new URL(live).host);
+    },
+  );
+
+  it("keeps a route of a single-page app, but not an anchor", () => {
+    expect(routeUrl(`${URL_}#/two:~:text=a`)).toBe(`${URL_}#/two`);
+    expect(routeUrl(`${URL_}#!two`)).toBe(`${URL_}#!two`);
+    for (const same of ["#intro", "#/", "#:~:text=a"]) expect(routeUrl(URL_ + same)).toBe(URL_);
+    expect(routeUrl("nope")).toBe("");
+  });
 
   it.each([
     ["example.com/a?b", "https://example.com/a?b"],
