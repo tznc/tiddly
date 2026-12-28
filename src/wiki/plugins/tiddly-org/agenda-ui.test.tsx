@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AgendaPage } from "./agenda-ui";
+import { TodayTile } from "./today-tile";
+import { AgendaTab } from "./todo-board-ui";
 
 const headingsRequested = () => new Promise((resolve) => setTimeout(resolve));
 
@@ -40,7 +41,7 @@ const today = () => screen.getByRole("heading", { name: /^Today/ }).closest("sec
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 const open = (bottom: number) => {
   todayBottom = bottom;
-  render(<AgendaPage navigate={() => {}} />);
+  render(<AgendaTab navigate={() => {}} />);
 };
 
 describe("AgendaPage and today", () => {
@@ -112,5 +113,84 @@ describe("AgendaPage and today", () => {
       await publish();
       expect(scrolled).not.toHaveBeenCalled();
     });
+  });
+});
+
+const SUNDAY_NIGHT = new Date(2026, 11, 27, 23, 59);
+
+describe("over midnight", () => {
+  const headings = () => screen.getAllByRole("heading").map((h) => h.textContent);
+  const day = (date: number) =>
+    new Date(2026, 11, date, 12).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" });
+  const midnight = () => act(() => void vi.advanceTimersByTime(2 * 60_000));
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.setSystemTime(SUNDAY_NIGHT);
+  });
+  afterEach(() => void vi.useRealTimers());
+
+  it("moves the current week along", () => {
+    open(200);
+    midnight();
+    expect(headings()[0]).toBe(`Today · ${day(28)}`);
+  });
+
+  it("moves the current day along, night after night", () => {
+    open(200);
+    press("Day");
+    midnight();
+    act(() => void vi.advanceTimersByTime(24 * 3_600_000));
+    expect(headings()).toEqual([`Today · ${day(29)}`]);
+  });
+
+  it("leaves a day the user paged to", () => {
+    open(200);
+    press("Day");
+    press("Previous");
+    midnight();
+    expect(headings()).toEqual([day(26)]);
+  });
+
+  it.each([
+    ["the window gets focus", () => fireEvent.focus(window)],
+    ["the window becomes visible", () => fireEvent(document, new Event("visibilitychange"))],
+  ])("looks at the date again when %s", (_, wake) => {
+    open(200);
+    vi.setSystemTime(new Date(2026, 11, 29, 8));
+    act(() => void wake());
+    expect(headings()[1]).toBe(`Today · ${day(29)}`);
+  });
+
+  it("renders the Today tile for the new day", () => {
+    vi.stubGlobal("$tw", {
+      wiki: {
+        ...$tw.wiki,
+        filterTiddlers: (filter: string) => (filter.includes("scheduled") ? ["Call"] : []),
+        getTiddler: () => ({ fields: { scheduled: "2026-12-28" } }),
+      },
+    });
+    render(<TodayTile navigate={() => {}} />);
+    expect(screen.queryByText("Call")).toBeNull();
+    midnight();
+    expect(screen.getByText("Call")).toBeTruthy();
+  });
+
+  it("leaves no timer behind", () => {
+    open(200);
+    cleanup();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("a look at the Board", () => {
+  it("keeps the day or week the Agenda was on", () => {
+    open(200);
+    press("Day");
+    press("Next");
+    press("Next");
+    const before = screen.getByRole("heading").textContent;
+    press("Board");
+    press("Agenda");
+    expect(screen.getByRole("heading").textContent).toBe(before);
   });
 });

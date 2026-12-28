@@ -11,7 +11,7 @@ import { parseCitationGroup } from "../tiddly-cite/citations";
 import type { Progress } from "./cookies";
 import { isEvalMacro } from "./macro-library";
 import { MAX_MACRO_DEPTH, substituteMacroArgs } from "./macros-core";
-import { fileMacros, fillCookies, isDoneState, type OrgNode, sectionProgress } from "./org-keywords";
+import { COUNTER_COOKIE, fileMacros, fillCookies, isDoneState, type OrgNode, sectionProgress } from "./org-keywords";
 import { TODO_KEYWORDS_CONFIG } from "./todo-actions";
 
 declare const require: TwRequire;
@@ -38,6 +38,19 @@ const el = (tag: string, children: TwNode[] = [], values: Attrs = {}): TwNode =>
   children,
 });
 const text = (value: string): TwNode => ({ type: "text", text: value });
+/** "[ ]", "[X]" or "[-]", half done. */
+const checkbox = (checked: boolean, partial: boolean): TwNode =>
+  el("input", [], {
+    type: "checkbox",
+    disabled: "true",
+    checked: checked && !partial ? "true" : undefined,
+    class: partial ? "tiddly-org-partial" : undefined,
+    "aria-checked": partial ? "mixed" : undefined,
+  });
+
+/** The number `[@5]` or `[@c]` gives its item. */
+const counterValue = (counter: string) =>
+  /\d/.test(counter) ? counter : String(counter.toLowerCase().charCodeAt(0) - 96);
 
 /** True when a widget module with this name is loaded (`tiddly-cite`, `org-macro` from #337). */
 const hasWidget = (name: string): boolean => {
@@ -451,27 +464,30 @@ class Converter {
         const last = items[items.length - 1];
         if (last) (last.children as TwNode[]).push(this.list(child));
         else items.push(el("li", [this.list(child)]));
-      } else if (child.type === "list.item") items.push(this.listItem(child));
+      } else if (child.type === "list.item") items.push(this.listItem(child, !!node.ordered));
       else if (child.type !== "newline" && child.type !== "emptyLine") items.push(el("li", [this.rawBlock(child)]));
     }
     return el(node.ordered ? "ol" : "ul", items);
   }
 
-  listItem(node: OrgNode): TwNode {
+  listItem(node: OrgNode, ordered: boolean): TwNode {
     const children: TwNode[] = [];
-    for (const child of node.children ?? []) {
+    let counter: string | undefined;
+    let first = true; // Only the words right after the bullet can be a counter cookie.
+    for (let child of node.children ?? []) {
+      if (child.type === "list.item.bullet") continue;
+      const words = child.type === "list.item.tag" || (child.type === "text" && !STYLE_TAGS[child.style as string]);
+      const cookie = first && words ? COUNTER_COOKIE.exec(child.value as string) : null;
+      first = false;
+      if (cookie) {
+        const [whole, value, mark] = cookie;
+        counter = counterValue(value);
+        if (mark) children.push(checkbox(mark.toLowerCase() === "x", mark === "-"));
+        child = { ...child, value: (child.value as string).slice(whole.length) };
+      }
       if (child.type === "list.item.checkbox") {
         // orga calls "[-]", half done, checked.
-        const partial = this.raw(child).includes("-");
-        children.push(
-          el("input", [], {
-            type: "checkbox",
-            disabled: "true",
-            checked: child.checked && !partial ? "true" : undefined,
-            class: partial ? "tiddly-org-partial" : undefined,
-            "aria-checked": partial ? "mixed" : undefined,
-          }),
-        );
+        children.push(checkbox(!!child.checked, this.raw(child).includes("-")));
       } else if (child.type === "list.item.tag")
         children.push(el("strong", [text(child.value as string)]), text(" — "));
       else if (child.type === "list") children.push(this.list(child));
@@ -479,7 +495,8 @@ class Converter {
     }
     // Trailing newlines from the item's last line would leave a stray space.
     while (children.length && (children[children.length - 1] as { text?: string }).text === "\n") children.pop();
-    return el("li", children);
+    // As Org's HTML export: the number shows in an ordered list only.
+    return el("li", children, { value: ordered ? counter : undefined });
   }
 
   table(node: OrgNode): TwNode {

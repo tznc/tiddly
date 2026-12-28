@@ -1,7 +1,8 @@
 /** Reads cards and saves reviews through `$tw.wiki`. Shared by the review page and the sidebar badge. */
 import { durableIdFor, keyedCards, newCardId, parseCards, pendingCardId, reviewedLineIds, withCardId } from "./cards";
 import {
-  buildQueue,
+  buildReview,
+  cardsIn,
   DECK_TAG,
   deckSourceTitles,
   deckTitleForName,
@@ -9,6 +10,7 @@ import {
   SELECTED_DECK_STATE,
   type Deck,
   type QueueItem,
+  type Review,
 } from "./deck";
 import {
   appendLogEntry,
@@ -67,18 +69,21 @@ function reviewedIds(): Set<string> {
   return reviewedLineIds(titles.map((title) => title.slice(SRS_STATE_PREFIX.length)));
 }
 
-/** The cards due now, from every note or from a deck's filter. Also used for the sidebar badge. */
-export function loadDueCards(now = new Date(), filter?: string): QueueItem[] {
+/** The cards due now and still to come, from every note or from a deck's filter. */
+export function loadReview(now = new Date(), filter?: string): Review {
   const sources = sourceTitles(filter).map((title) => ({ title, fields: fieldsOf(title) }));
   const states = $tw.wiki.filterTiddlers(`[prefix[${SRS_STATE_PREFIX}]]`).map(fieldsOf);
-  return buildQueue(sources, states, now, { newLimit: newCardsLeftToday(now) });
+  return buildReview(sources, states, now, { newLimit: newCardsLeftToday(now) });
 }
+
+/** The cards due now. Also used for the sidebar badge. */
+export const loadDueCards = (now = new Date(), filter?: string): QueueItem[] => loadReview(now, filter).queue;
 
 /** How many cards and notes a filter would put in a deck (for the new-deck form). */
 export function countDeckCards(filter: string): { cards: number; notes: number } {
   const titles = sourceTitles(filter);
   const reviewed = reviewedIds();
-  const withCards = titles.map((title) => parseCards(title, fieldsOf(title), reviewed).length).filter(Boolean);
+  const withCards = titles.map((title) => cardsIn(title, fieldsOf(title), reviewed).length).filter(Boolean);
   return { cards: withCards.reduce((a, b) => a + b, 0), notes: withCards.length };
 }
 

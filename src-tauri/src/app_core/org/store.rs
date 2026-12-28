@@ -17,7 +17,7 @@ use super::{add_date, parse, set_file_property, set_keyword, Timestamp};
 use crate::app_core::{
     line_breaks::{self, FOLDED_FIELD},
     markdown::write_atomic,
-    obsidian::parse_tw_tags_field,
+    obsidian::{parse_tw_tags_field, tw_tags_field_from_list},
     AppResult, StoredTiddler, WikiFormat, WikiStore,
 };
 use crate::TwFields;
@@ -25,6 +25,8 @@ use crate::TwFields;
 pub(crate) const ORG_TYPE: &str = "text/x-org";
 pub(crate) const EXTENSION: &str = "org";
 const CONFLICT_MARK: &str = ".conflict-";
+/// The drawer property that keeps the exact tags when `#+FILETAGS` cannot, as JSON.
+const TAGS_PROPERTY: &str = "tiddly-tags";
 
 /// Fields that come from the file or the store, never from drawer properties.
 const RESERVED: &[&str] = &[
@@ -42,6 +44,7 @@ const RESERVED: &[&str] = &[
     "modifier",
     PATH_FIELD,
     RENAMED_FROM,
+    TAGS_PROPERTY,
 ];
 
 /// Org property names cannot hold spaces, so a field name's spaces are written this way.
@@ -71,16 +74,23 @@ fn mtime(path: &Path) -> Option<SystemTime> {
     fs::metadata(path).and_then(|meta| meta.modified()).ok()
 }
 
+/// Whether `path` has the name [`keep_copy`] gives a copy, `<name>.conflict-<time>[-<count>]`.
+fn is_conflict_copy(path: &Path) -> bool {
+    let stem = path.file_stem().and_then(|stem| stem.to_str());
+    let Some((_, end)) = stem.and_then(|stem| stem.rsplit_once(CONFLICT_MARK)) else {
+        return false;
+    };
+    let (time, count) = end.split_once('-').unwrap_or((end, "1"));
+    // [`keep_copy`] writes the time in the form of a denote identifier.
+    is_denote_id(time) && count.parse::<u32>().is_ok()
+}
+
 /// An `.org` file, other than a conflict copy this store wrote.
 pub(crate) fn is_org_path(path: &Path) -> bool {
-    let name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or_default();
     path.extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case(EXTENSION))
-        && !name.contains(CONFLICT_MARK)
+        && !is_conflict_copy(path)
 }
 
 /// Emacs lock files (`.#name`), auto-save files (`#name#`) and backups (`name~`).
@@ -161,6 +171,75 @@ pub(super) fn is_denote_id(id: &str) -> bool {
         && id.chars().filter(|c| *c != 'T').all(|c| c.is_ascii_digit())
 }
 
+/// A tag as `#+FILETAGS` can hold it.
+fn org_tag(tag: &str) -> String {
+    tag.replace(|c: char| c == ':' || c.is_whitespace(), "_")
+}
+
+/// The tags of all `#+FILETAGS` lines, `None` when there is no such line. The lines decide which
+/// tags there are, so an outside edit wins; [`TAGS_PROPERTY`] only restores how they are spelled.
+fn file_tags(doc: &super::OrgDoc) -> Option<Vec<String>> {
+    let mut lines = doc
+        .keywords
+        .iter()
+        .filter(|keyword| keyword.key.eq_ignore_ascii_case("filetags"))
+        .peekable();
+    lines.peek()?;
+    let property = doc
+        .drawer
+        .as_ref()
+        .and_then(|drawer| drawer.get(TAGS_PROPERTY));
+    let mut exact: Vec<String> = property
+        .and_then(|property| serde_json::from_str(&property.value).ok())
+        .unwrap_or_default();
+    let mut tags = Vec::new();
+    let split = lines.flat_map(|line| line.value.split(|c: char| c == ':' || c.is_whitespace()));
+    for tag in split.filter(|tag| !tag.is_empty()) {
+        let tag = match exact.iter().position(|exact| org_tag(exact) == tag) {
+            Some(at) => exact.remove(at),
+            None => tag.to_string(),
+        };
+        if !tags.contains(&tag) {
+            tags.push(tag);
+        }
+    }
+    Some(tags)
+}
+
+/// Patches `text` to state `tags`: one `#+FILETAGS` line, and [`TAGS_PROPERTY`] only when that
+/// line cannot hold a tag as typed.
+fn set_tags(text: &str, tags: &[String], tags_in_name: bool) -> String {
+    // Extra lines may stay as long as they already say these tags.
+    if file_tags(&parse(text)).is_some_and(|stated| stated == tags) {
+        return text.to_string();
+    }
+    let mut text = text.to_string();
+    let extra: Vec<_> = parse(&text)
+        .keywords
+        .into_iter()
+        .filter(|keyword| keyword.key.eq_ignore_ascii_case("filetags"))
+        .skip(1)
+        .collect();
+    for keyword in extra.into_iter().rev() {
+        text.replace_range(keyword.line, "");
+    }
+    let held: Vec<String> = tags.iter().map(|tag| org_tag(tag)).collect();
+    let value = if tags.is_empty() {
+        tags_in_name.then(String::new)
+    } else {
+        Some(format!(":{}:", held.join(":")))
+    };
+    if let Some(edit) = set_keyword(&text, &parse(&text), "FILETAGS", value.as_deref()) {
+        text = edit.apply(&text);
+    }
+    let exact = (held != tags).then(|| serde_json::to_string(tags).expect("strings are JSON"));
+    let key = TAGS_PROPERTY.to_uppercase();
+    match set_file_property(&text, &parse(&text), &key, exact.as_deref()) {
+        Some(edit) => edit.apply(&text),
+        None => text,
+    }
+}
+
 /// The tiddler fields an Org file stands for. `text` is the file unchanged.
 pub(crate) fn derive_fields(path: &Path, text: &str) -> TwFields {
     let doc = parse(text);
@@ -193,18 +272,11 @@ pub(crate) fn derive_fields(path: &Path, text: &str) -> TwFields {
     let title = title
         .or_else(|| denote.as_ref().map(|(title, _)| title.clone()))
         .unwrap_or_else(|| stem.to_string());
-    let tags: Option<Vec<String>> = doc.keyword("filetags").map(|tags| {
-        tags.value
-            .split(|c: char| c == ':' || c.is_whitespace())
-            .filter(|tag| !tag.is_empty())
-            .map(String::from)
-            .collect()
-    });
-    let tags = tags
+    let tags = file_tags(&doc)
         .or(denote.map(|(_, keywords)| keywords))
         .unwrap_or_default();
     if !tags.is_empty() {
-        fields.insert("tags".into(), tags.join(" "));
+        fields.insert("tags".into(), tw_tags_field_from_list(&tags));
     }
     let identifier = doc
         .keyword("identifier")
@@ -258,22 +330,14 @@ fn apply_fields(path: &Path, text: &str, fields: &TwFields, changed: &[String]) 
     let mut text = text.to_string();
     for name in changed {
         let value = fields.get(name).map(String::as_str);
+        if name == "tags" {
+            let tags = parse_tw_tags_field(value.unwrap_or_default());
+            text = set_tags(&text, &tags, tags_in_name);
+            continue;
+        }
         let doc = parse(&text);
         let edit = match name.as_str() {
             "title" => set_keyword(&text, &doc, "TITLE", value),
-            "tags" => {
-                let tags = parse_tw_tags_field(value.unwrap_or_default());
-                let tags: Vec<String> = tags
-                    .iter()
-                    .map(|tag| tag.replace(char::is_whitespace, "_"))
-                    .collect();
-                let value = if tags.is_empty() {
-                    tags_in_name.then(String::new)
-                } else {
-                    Some(format!(":{}:", tags.join(":")))
-                };
-                set_keyword(&text, &doc, "FILETAGS", value.as_deref())
-            }
             _ => {
                 let key = name.to_uppercase().replace(' ', SPACE);
                 set_file_property(&text, &doc, &key, value)
@@ -313,12 +377,12 @@ fn refold(text: &str, fields: &TwFields, new_file: bool, changed: &mut Vec<Strin
 }
 
 /// What `doc` states on the line that the field `name` is written to.
-fn line_value<'a>(doc: &'a super::OrgDoc, name: &str) -> Option<&'a str> {
-    let keyword = |key| doc.keyword(key).map(|keyword| keyword.value.as_str());
+fn line_value(doc: &super::OrgDoc, name: &str) -> Option<String> {
+    let property = |name| Some(doc.drawer.as_ref()?.get(name)?.value.clone());
     match name {
-        "title" => keyword("title"),
-        "tags" => keyword("filetags"),
-        _ => Some(&doc.drawer.as_ref()?.get(name)?.value),
+        "title" => doc.keyword("title").map(|keyword| keyword.value.clone()),
+        "tags" => file_tags(doc).map(|tags| tw_tags_field_from_list(&tags)),
+        _ => property(name),
     }
 }
 
