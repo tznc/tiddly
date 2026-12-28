@@ -196,6 +196,11 @@ function App() {
               <p className="mt-4 leading-relaxed text-muted-foreground">
                 Choose an existing TiddlyWiki folder or any empty folder to provision a new wiki in place.
               </p>
+              {sharedAppState.startupError && (
+                <p role="alert" className="mt-4 text-sm leading-relaxed break-all text-destructive">
+                  {sharedAppState.startupError}
+                </p>
+              )}
               <Button
                 className="mt-6 rounded-full border-0 bg-primary px-6 py-3 text-sm text-primary-foreground shadow-lg transition-all duration-150 hover:-translate-y-0.5 disabled:translate-y-0 disabled:opacity-60"
                 disabled={isMutating}
@@ -221,7 +226,7 @@ function App() {
                   {sharedAppState.recentWikis.map((wiki) => (
                     <li key={wiki.id}>
                       <Button
-                        className="grid w-full gap-1 rounded-2xl border border-border bg-secondary px-4 py-4 text-left text-sm text-foreground shadow-none"
+                        className="grid w-full justify-between gap-1 rounded-2xl border border-border bg-secondary px-4 py-4 text-left text-sm text-foreground shadow-none"
                         disabled={isMutating}
                         onClick={() => {
                           void runTransition(() => openRecentWiki(wiki.id));
@@ -307,7 +312,7 @@ function RecentWikisPickerModal({ wikis, onClose, onPick, isMutating }: RecentWi
               <li key={wiki.id}>
                 <Button
                   className={cn(
-                    "grid w-full gap-1 rounded-2xl border border-border",
+                    "grid w-full justify-between gap-1 rounded-2xl border border-border",
                     "bg-secondary px-4 py-4 text-left text-sm text-foreground shadow-none",
                   )}
                   disabled={isMutating}
