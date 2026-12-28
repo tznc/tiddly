@@ -42,4 +42,34 @@ describe("notice", () => {
     expect(undo).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
+
+  it("gives F8 the way to its button, and Escape or the action the way back", async () => {
+    const undo = vi.fn();
+    const field = document.body.appendChild(document.createElement("input"));
+    field.focus();
+    await show("Marked done", undo);
+    const button = screen.getByRole("button", { name: "Undo" });
+    expect(button.getAttribute("aria-keyshortcuts")).toBe("F8");
+    fireEvent.keyDown(field, { key: "F8" });
+    expect(document.activeElement).toBe(button);
+    fireEvent.keyDown(button, { key: "Escape" });
+    expect(document.activeElement).toBe(field);
+
+    fireEvent.keyDown(field, { key: "F8" });
+    fireEvent.click(button);
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(field);
+    field.remove();
+  });
+
+  it("shows the key only to someone who uses the keyboard", async () => {
+    const hint = () => screen.queryByText("F8");
+    fireEvent.pointerDown(document.body);
+    await show("Marked done", () => {});
+    expect(hint()).toBeNull();
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    expect(hint()).not.toBeNull();
+    await show("Nothing to undo");
+    expect(hint()).toBeNull();
+  });
 });

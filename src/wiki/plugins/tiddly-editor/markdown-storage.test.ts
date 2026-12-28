@@ -52,4 +52,22 @@ describe("markdown-storage save transform", () => {
     expect(wiki.getTiddler("Old Plain")?.fields.tags).toEqual(["Big Plans"]);
     expect(wiki.getTiddlerText("Old Rich")).toBe("Intro {{Other}}");
   });
+
+  it("keeps a note whose rendering throws as it is, and converts the rest", () => {
+    wiki.addTiddler({ title: "Broken", text: "''broken''" });
+    wiki.addTiddler({ title: "Fine", text: "''fine''" });
+    const failing = Object.create(wiki) as Wiki;
+    failing.renderText = (outputType, textType, text) => {
+      if (text.includes("broken")) throw new Error("widget failed");
+      return wiki.renderText(outputType, textType, text);
+    };
+
+    const result = convertExisting(failing);
+
+    expect(result.converted).toContain("Fine");
+    expect(result.converted).not.toContain("Broken");
+    expect(result.kept).toContain("Broken");
+    expect(wiki.getTiddlerText("Broken")).toBe("''broken''");
+    expect(wiki.getTiddlerText("Fine")).toBe("**fine**");
+  });
 });

@@ -49,6 +49,11 @@ main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"], .tc-tiddler-frame
   scroll-padding-top: calc(var(--icon-button) + 22px);
 }
 
+/* So does Done over a note's code: its row is up to 60px high on a narrow screen. */
+.tiddly-app main:has(.tiddly-source-note textarea:focus) {
+  scroll-padding-top: 60px;
+}
+
 .tc-titlebar {
   display: flex;
   /* A toolbar that does not fit beside the title moves above it, so it stays in the corner. */
@@ -108,7 +113,7 @@ main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"], .tc-tiddler-frame
   }
 
   .tc-title[contenteditable]:hover,
-  [data-title-hover] .tc-title[contenteditable] {
+  [data-title-hover] .tc-titlebar .tc-title[contenteditable] {
     --title-line: color-mix(in srgb, var(--muted-foreground) 60%, transparent);
   }
 }
@@ -995,6 +1000,19 @@ main:has(.tiddly-graph-page) {
 
 .tiddly-note-star[aria-checked="true"] svg path {
   fill: currentColor;
+}
+
+/* A line only between two groups that draw an entry. */
+.tiddly-note-menu-group:has(.tiddly-note-menu-entry button)
+  ~ .tiddly-note-menu-group:has(.tiddly-note-menu-entry button) {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--color-line);
+}
+
+/* The last group removes the note. */
+.tiddly-note-menu-group:last-child .tiddly-note-menu-entry button {
+  color: var(--color-danger);
 }
 
 /* A menu inside the menu, such as the export formats, opens in place. */

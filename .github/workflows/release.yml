@@ -184,7 +184,7 @@ jobs:
 
   # Signed when the Android secrets exist: the draft release gets a signed
   # universal APK, and the run keeps the signed AAB as an artifact for Google
-  # Play. Without them the APK is the unsigned debug build.
+  # Play. Without them the APK is a release build signed with a debug key.
   android:
     needs: prepare
     if: needs.prepare.outputs.should_run == 'true'
@@ -283,8 +283,10 @@ jobs:
             unzip -o -q "$RUNNER_TEMP/tiddly.apks" universal.apk -d "$RUNNER_TEMP"
             apk=$RUNNER_TEMP/universal.apk
           else
-            npm run tauri -- android build --debug --apk --target aarch64 --ci --config "$config"
-            apk=$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -n1)
+            # Gradle strips only with its own default NDK, so Cargo does it.
+            CARGO_PROFILE_RELEASE_STRIP=symbols \
+              npm run tauri -- android build --apk --target aarch64 --ci --config "$config"
+            apk=$(find src-tauri/gen/android/app/build/outputs/apk -name '*-release.apk' | head -n1)
           fi
           test -n "$apk"
           ls -la "$apk"
