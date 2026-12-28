@@ -17,7 +17,7 @@ import { Progress } from "../components/ui/progress";
 import { showNotice } from "../lib/notice";
 import { noteMenuMore } from "../lib/note-menu-more";
 import type { DocWiki } from "./assemble";
-import { drawPicture, requestWithDrawings } from "./drawings";
+import { drawPicture, redrawForLatex, requestWithDrawings } from "./drawings";
 import {
   defaultTargets,
   exportsFolder,
@@ -194,7 +194,7 @@ function ExportForm({ titles }: { titles: string[] }): ReactElement {
         // The format that is being written: a note that fails has no file for it or for those after it.
         let current = 0;
         try {
-          // LaTeX would take a picture's data URI for a file name and not compile: it gets names only.
+          // Needs no drawing: it gives the name for the files.
           const named = await requestWithDrawings($tw.wiki, title, null);
           let pictured: DocRequest | null = null;
           const documentStem = freeStem(documentStems, named.title ?? title);
@@ -207,8 +207,8 @@ function ExportForm({ titles }: { titles: string[] }): ReactElement {
             if (DATA_TARGETS.includes(id)) {
               add(title, [await saveData(title, id, target, dataStem)]);
             } else {
-              const request =
-                id === "latex" ? named : (pictured ??= await requestWithDrawings($tw.wiki, title, drawPicture));
+              pictured ??= await requestWithDrawings($tw.wiki, title, drawPicture);
+              const request = id === "latex" ? await redrawForLatex(pictured) : pictured;
               add(title, await bridge().docs_export(request, [id], target, documentStem));
             }
           }
