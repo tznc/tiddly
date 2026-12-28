@@ -482,12 +482,11 @@ describe("home integration", () => {
     expect(drawing("Dashboard")).not.toBe(drawing("Canvas"));
     expect(drawing("Dashboard")).not.toBe(drawing("Note"));
     await user.click(iframeQueries.getByRole("menuitem", { name: "Dashboard" }));
-    const name = (await iframeQueries.findByRole("textbox", { name: "Dashboard name" })) as HTMLInputElement;
+    const name = await iframeQueries.findByRole("textbox", { name: "Dashboard name" });
     await waitFor(() => expect(name.ownerDocument.activeElement).toBe(name));
-    expect([name.value, name.placeholder]).toEqual(["", "New dashboard"]);
+    expect([name.textContent, name.getAttribute("aria-placeholder")]).toEqual(["", "New dashboard"]);
     await user.keyboard("GettingStarted{Enter}");
     expect((await iframeQueries.findByRole("alert")).textContent).toMatch(/already exists/);
-    await user.clear(name);
     await user.keyboard("Reading{Enter}");
     await waitFor(() => expect(storyList(iframeWin)).toEqual(["Reading"]));
     expect(titleExists(iframeWin, "New dashboard")).toBe(false);
@@ -497,9 +496,10 @@ describe("home integration", () => {
 
     await user.click(await iframeQueries.findByRole("button", { name: "Dashboard menu" }));
     await user.click(await iframeQueries.findByRole("menuitem", { name: "Rename" }));
-    await iframeQueries.findByRole("textbox", { name: "Dashboard name" });
-    await user.keyboard("{Escape}");
     await waitFor(() => expect(focusedText(iframeWin)).toBe("Reading"));
+    expect(iframeWin.getSelection()?.toString()).toBe("Reading");
+    await user.keyboard("Other{Escape}");
+    expect((await iframeQueries.findByRole("textbox", { name: "Dashboard name" })).textContent).toBe("Reading");
 
     await user.click(await iframeQueries.findByRole("button", { name: "Dashboard menu" }));
     await user.click(await iframeQueries.findByRole("menuitem", { name: "Move to Trash" }));
@@ -521,7 +521,8 @@ describe("home integration", () => {
     const name = await iframeQueries.findByRole("textbox", { name: "Dashboard name" });
     await waitFor(() => expect(name.ownerDocument.activeElement).toBe(name));
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(focusedText(iframeWin)).toBe("New dashboard"));
+    expect([name.ownerDocument.activeElement, name.textContent]).toEqual([name, ""]);
+    expect(storyList(iframeWin)).toEqual(["New dashboard"]);
     expect(iframeQueries.queryByRole("alert")).toBeNull();
   });
 
