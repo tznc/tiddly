@@ -307,6 +307,8 @@ pub(crate) struct TwPutTiddlerResult {
     /// The note as saved, when its file differs from what the window sent.
     #[serde(skip_serializing_if = "Option::is_none")]
     fields: Option<TwFields>,
+    /// The `modified` date stored, for the window to show.
+    modified: String,
     /// Set when a `.org` file changed on disk and what the window sent went to a copy.
     #[serde(skip_serializing_if = "Option::is_none")]
     conflict: Option<org::OrgConflict>,
@@ -1677,6 +1679,7 @@ impl WikiStore {
         info!("saved tiddler {:?} -> {}", title, saved_path);
 
         self.stamp(&path);
+        let modified = incoming_fields.get("modified").cloned().unwrap_or(now);
         // The window goes on showing what it sent, so a reload must not split this file anew.
         let written = self.file_stamps.get(path.as_os_str()).copied();
         if let Some(stamp) = written.filter(|_| kept_as_sent && self.format != WikiFormat::Native) {
@@ -1699,6 +1702,7 @@ impl WikiStore {
             revision,
             saved_path,
             fields: saved_fields,
+            modified,
             conflict,
         })
     }
