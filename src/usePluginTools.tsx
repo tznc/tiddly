@@ -196,7 +196,9 @@ export const usePluginTools = ({
     );
 
     const onMessage = (event: MessageEvent) => {
+      // A frame that left the shell's origin is no longer the wiki. A test's hand-built message has no origin.
       if (event.source !== iframeRef.current?.contentWindow) return;
+      if (event.origin && event.origin !== window.location.origin) return;
       // The workshop asks for this. Nothing runs before the user approves it in the dialog.
       if (event.data?.type === "tiddly:review-plugin" && String(event.data.title).startsWith(USER_NAMESPACE)) {
         const title = String(event.data.title);
