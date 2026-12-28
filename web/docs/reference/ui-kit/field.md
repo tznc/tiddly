@@ -66,40 +66,40 @@ h(
 )
 ```
 
-### `Field`
+## `Field`
 
 | Prop | Type | Default | Description |
 | --- | --- | --- | --- |
 | `orientation` | `"horizontal" \| "vertical" \| null` | `vertical` | `horizontal` puts the label beside the control, for switches and checkboxes. |
 
-### `FieldContent`
+## `FieldContent`
 
 Takes the props of its HTML element.
 
-### `FieldDescription`
+## `FieldDescription`
 
 Takes the props of its HTML element.
 
-### `FieldError`
+## `FieldError`
 
 | Prop | Type | Default | Description |
 | --- | --- | --- | --- |
 | `errors` | `FieldErrorMessage[]` |  | Validation results; shows each distinct message. `children` replaces them. |
 
-### `FieldGroup`
+## `FieldGroup`
 
 Takes the props of its HTML element.
 
-### `FieldLabel`
+## `FieldLabel`
 
 Takes the props of its HTML element.
 
-### `FieldLegend`
+## `FieldLegend`
 
 | Prop | Type | Default | Description |
 | --- | --- | --- | --- |
 | `variant` | `"label" \| "legend"` | `legend` | `label` sizes the legend like a field label, for a fieldset inside a form. |
 
-### `FieldSet`
+## `FieldSet`
 
 Takes the props of its HTML element.

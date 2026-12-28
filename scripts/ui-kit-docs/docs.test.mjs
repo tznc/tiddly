@@ -66,11 +66,25 @@ test("renders each example as a live playground beside its plugin JavaScript", a
 
 test("describes a page to search engines with its first sentence", () => {
   const page =
-    "---\ntitle: Input\n---\n\n{/* Generated. */}\n\n# Input\n\nA [text](./a.md) field, see `kit.js`. More.\n";
+    "---\ntitle: Input\n---\n\n{/* Generated. */}\n\n# Input\n\nA [text](./a.md) field with its label and its error, see `kit.js`. More.\n";
   assert.equal(
     withDescription(page),
-    page.replace("title: Input\n", 'title: Input\ndescription: "A text field, see kit.js."\n'),
+    page.replace(
+      "title: Input\n",
+      'title: Input\ndescription: "A text field with its label and its error, see kit.js."\n',
+    ),
   );
+});
+
+test("adds sentences to a description that is too short for a search result", () => {
+  const page =
+    "---\ntitle: Input\n---\n\n# Input\n\nA one-line text control. Always label it: use a `Field`. A placeholder is not a label.\n";
+  assert.match(withDescription(page), /^description: "A one-line text control\. Always label it: use a Field\."$/m);
+});
+
+test("puts each component's props one heading level below the page title", async () => {
+  const { page } = await renderComponent("input");
+  assert.deepEqual(page.match(/^#+ .+$/gm), ["# Input", "## `Input`"]);
 });
 
 test("the committed docs match their sources (run `npm run docs:ui-kit`)", async () => {

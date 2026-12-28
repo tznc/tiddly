@@ -23,12 +23,12 @@ h(
 )
 ```
 
-### `NativeSelect`
+## `NativeSelect`
 
 | Prop | Type | Default | Description |
 | --- | --- | --- | --- |
 | `size` | `"sm" \| "default"` | `default` | `sm` has smaller text, for toolbars and headers. |
 
-### `NativeSelectOption`
+## `NativeSelectOption`
 
 Takes the props of its HTML element.
