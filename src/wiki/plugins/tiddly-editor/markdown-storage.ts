@@ -48,15 +48,20 @@ export const convertExisting = (wiki: EditableWiki): { converted: string[]; kept
     const tiddler = wiki.getTiddler(title)!;
     const text = String(tiddler.fields.text ?? "");
     const type = tiddler.fields.type ? String(tiddler.fields.type) : "";
-    const result = markdownStorageFields(title, { title, text, type }, (source, sourceType) =>
-      wiki.renderText("text/html", sourceType, source),
-    );
-    if (result === null) {
+    try {
+      const result = markdownStorageFields(title, { title, text, type }, (source, sourceType) =>
+        wiki.renderText("text/html", sourceType, source),
+      );
+      if (result === null) {
+        kept.push(title);
+        continue;
+      }
+      wiki.addTiddler({ ...tiddler.fields, text: result.text, type: result.type });
+      converted.push(title);
+    } catch (error) {
+      console.warn(`Markdown storage: "${title}" is kept as it is`, error);
       kept.push(title);
-      continue;
     }
-    wiki.addTiddler({ ...tiddler.fields, text: result.text, type: result.type });
-    converted.push(title);
   }
   return { converted, kept };
 };
