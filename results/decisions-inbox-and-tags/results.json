@@ -17,7 +17,7 @@
   },
   "inbox-one-line": {
    "pr": 922,
-   "state": "draft",
+   "state": "merged",
    "verdict": "second agent tried to break it; findings fixed",
    "merge_after": [],
    "open": [
@@ -26,18 +26,16 @@
   },
   "inbox-not-left-empty": {
    "pr": 931,
-   "state": "draft",
+   "state": "merged",
    "verdict": "second agent tried to break it; findings fixed",
    "merge_after": [],
    "open": []
   },
   "inbox-newest-first": {
    "pr": 1047,
-   "state": "draft",
+   "state": "merged",
    "verdict": "second agent tried to break it; findings fixed",
-   "merge_after": [
-    922
-   ],
+   "merge_after": [],
    "open": [
     "Vault notes with an ISO created date sort wrong until the loader converts it; the bugfix session has this.",
     "On a phone, a title of about 35 characters or more is shortened to make room for the date."
@@ -45,11 +43,9 @@
   },
   "inbox-keeps-place": {
    "pr": 1050,
-   "state": "draft",
+   "state": "merged",
    "verdict": "second agent tried to break it; findings fixed",
-   "merge_after": [
-    922
-   ],
+   "merge_after": [],
    "open": [
     "Switching to a sub wiki reloads the page, so the place is not kept.",
     "An expanded note taller than the screen comes back centred on its middle."
@@ -57,52 +53,41 @@
   },
   "tag-enter-picks-match": {
    "pr": 1076,
-   "state": "draft",
+   "state": "merged",
    "verdict": "second agent tried to break it; findings fixed",
    "merge_after": [],
    "open": []
   },
   "tag-add-without-edit": {
    "pr": 1077,
-   "state": "draft",
+   "state": "merged",
    "verdict": "second agent tried to break it; findings fixed",
-   "merge_after": [
-    976,
-    1076
-   ],
+   "merge_after": [],
    "open": [
     "In a vault or graph, tags on a PDF or image are not saved, as with Edit on main; the bugfix session fixes the store."
    ]
   },
   "inbox-snooze-back": {
    "pr": 1169,
-   "state": "draft",
+   "state": "merged",
    "verdict": "second agent tried to break it; no blocking finding",
-   "merge_after": [
-    922,
-    1047
-   ],
+   "merge_after": [],
    "open": []
   },
   "inbox-mark-all-done": {
    "pr": 1170,
-   "state": "draft",
+   "state": "merged",
    "verdict": "second agent tried to break it; no blocking finding",
-   "merge_after": [
-    922
-   ],
+   "merge_after": [],
    "open": [
     "Saving about 50 notes and their Undo to disk took about 45 s in a test."
    ]
   },
   "inbox-find-or-create-tag": {
    "pr": 1188,
-   "state": "draft",
+   "state": "merged",
    "verdict": "second agent tried to break it; findings fixed",
-   "merge_after": [
-    976,
-    1076
-   ],
+   "merge_after": [],
    "open": [
     "No Cancel: closing the picker saves.",
     "A typed $:/ name still shows a Create row, which adds nothing.",
@@ -114,18 +99,26 @@
  "extra": {
   "tag-field-polish": {
    "pr": 976,
-   "state": "draft",
+   "state": "merged",
    "verdict": "self-reviewed",
    "merge_after": [],
    "open": []
   },
   "inbox-undo-flake": {
    "pr": 989,
-   "state": "draft",
+   "state": "closed, not merged",
    "verdict": "test only; self-reviewed",
    "merge_after": [],
-   "open": []
+   "open": [
+    "Superseded by #1201 on main."
+   ]
   }
  },
- "conflicts": "#1047, #1050, #1169, #1170 and #1188 add tests at the same place in tests/plugins/tiddly-inbox.test.tsx; the rest are updated after each merge."
+ "conflicts": "None left: every PR is merged or closed.",
+ "found_not_fixed": [
+  "A click on an Inbox line is lost if any note changes while the pointer is down, because the list redraws.",
+  "The e2e helper tidFiles (e2e/disk.ts) lists files, then reads them. It fails if the app removes one in between. Seen once on #1188; the re-run passed.",
+  "The Inbox test 'comes back to the tab, the expanded note...' failed once in a slow local run. A pause over 2 seconds in it gives a failure too; the original error was not captured.",
+  "The Trash test 'restores from the list without opening the note' failed once in CI on #1188; not reproduced."
+ ]
 }
