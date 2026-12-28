@@ -59,8 +59,8 @@ a {
   color: var(--accent-foreground);
 }
 
-/* The text buttons of Trash, Zettelkasten and the Inbox tag picker look like the default Button. */
-:is(.tiddly-trash-manager, .tiddly-zettelkasten-manager, .tiddly-inbox-tag-popover) .tc-btn {
+/* The text buttons of Trash, Zettelkasten and the Inbox look like the default Button. */
+:is(.tiddly-trash-manager, .tiddly-zettelkasten-manager, .tiddly-inbox-head, .tiddly-inbox-tag-popover) .tc-btn {
   padding: calc((var(--control-h) - 1.25rem) / 2 - 1px) 0.75rem;
   font-size: 0.875rem;
   line-height: 1.25rem;
@@ -72,22 +72,24 @@ a {
   cursor: pointer;
 }
 
-:is(.tiddly-trash-manager, .tiddly-zettelkasten-manager, .tiddly-inbox-tag-popover) .tc-btn:hover {
+:is(.tiddly-trash-manager, .tiddly-zettelkasten-manager, .tiddly-inbox-head, .tiddly-inbox-tag-popover) .tc-btn:hover {
   color: var(--accent-foreground);
   background: var(--accent);
 }
 
-:is(.tiddly-trash-manager, .tiddly-zettelkasten-manager, .tiddly-inbox-tag-popover) .tc-btn:focus-visible {
+:is(.tiddly-trash-manager, .tiddly-zettelkasten-manager, .tiddly-inbox-head, .tiddly-inbox-tag-popover)
+  .tc-btn:focus-visible {
   outline: 2px solid var(--ring);
 }
 
-:is(.tiddly-trash-manager, .tiddly-zettelkasten-manager, .tiddly-inbox-tag-popover) .tc-btn[aria-selected="true"] {
+:is(.tiddly-trash-manager, .tiddly-zettelkasten-manager, .tiddly-inbox-head, .tiddly-inbox-tag-popover)
+  .tc-btn[aria-selected="true"] {
   color: var(--primary-foreground);
   background: var(--primary);
   border-color: transparent;
 }
 
-:is(.tiddly-trash-manager, .tiddly-zettelkasten-manager, .tiddly-inbox-tag-popover)
+:is(.tiddly-trash-manager, .tiddly-zettelkasten-manager, .tiddly-inbox-head, .tiddly-inbox-tag-popover)
   .tc-btn[data-variant="destructive"] {
   color: var(--destructive);
 }
