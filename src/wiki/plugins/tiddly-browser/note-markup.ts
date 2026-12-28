@@ -1,5 +1,6 @@
 /** What a quote, link or picture from a page looks like in a note. Page text is not trusted: it stays text. */
 import { parseRef, trimHalves } from "./page-ref";
+import type { Block } from "./page-text";
 
 type Format = "wikitext" | "markdown" | "org";
 
@@ -46,10 +47,34 @@ const link = (format: Format, title: string, ref: string): string => {
 
 export const linkMarkup = (type: string, title: string, ref: string): string => link(formatOf(type), title, ref);
 
-export const quoteMarkup = (type: string, text: string, title: string, ref: string): string => {
+const orgBlock = (code: string): string => {
+  // A headline or an end line would end the block. The app shows Org's comma escape, so it is not used.
+  const safe = code.replace(/^(?=\*+[ \t]|[ \t]*#\+end_)/gim, "\u200b");
+  // The Org view takes the indent of the first line off each line, which would flatten a line with less.
+  const [first, ...rest] = safe.split("\n");
+  const isDeeper = rest.some((line) => line.trim() && line.search(/\S/) < first.search(/\S/));
+  return `#+begin_src\n${isDeeper ? "\u200b" : ""}${safe}\n#+end_src`;
+};
+
+/** A code block that no line of the code can end. */
+const codeBlock = (format: Format, raw: string): string => {
+  const code = raw.replace(/\r\n?|[\u2028\u2029]/g, "\n");
+  if (format === "org") return orgBlock(code);
+  const longest = (code.match(/`+/g) ?? []).reduce((max, run) => Math.max(max, run.length), 2);
+  if (format === "markdown") return `${"`".repeat(longest + 1)}\n${code}\n${"`".repeat(longest + 1)}`;
+  // TiddlyWiki's fence is always three marks. A zero-width space keeps such a line of code from being one.
+  return `\`\`\`\n${code.replace(/^```$/gm, "\u200b```")}\n\`\`\``;
+};
+
+export const quoteMarkup = (type: string, quoted: string | Block[], title: string, ref: string): string => {
   const format = formatOf(type);
-  const lines = text.split("\n").filter((line) => line.trim());
-  const body = [...lines.map((line) => escapeLine(format, line)), link(format, title, ref)].join("\n\n");
+  const blocks = typeof quoted === "string" ? [{ text: quoted, isCode: false }] : quoted;
+  const parts = blocks.flatMap(({ text, isCode }) => {
+    if (isCode) return [codeBlock(format, text)];
+    const lines = text.split("\n").filter((line) => line.trim());
+    return lines.map((line) => escapeLine(format, line));
+  });
+  const body = [...parts, link(format, title, ref)].join("\n\n");
   if (format === "org") return `#+begin_quote\n${body}\n#+end_quote`;
   return format === "markdown" ? body.replace(/^/gm, "> ").replace(/ $/gm, "") : `<<<\n${body}\n<<<`;
 };

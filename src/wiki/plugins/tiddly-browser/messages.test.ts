@@ -22,11 +22,26 @@ describe("messages from a page", () => {
     expect(parse({ type: "ready", url: "https://bank.test/" })).toBeNull();
   });
 
+  it("makes the words of a place with code from its blocks, so the pane shows what it will save", () => {
+    const blocks = [
+      { text: "  ls  -l", isCode: true },
+      { text: "more", isCode: false },
+    ];
+    const read = (sent: object) => parse({ type: "selection", url: page, place: { quote: place.quote, ...sent } });
+    const made = { type: "selection", url: page, place: { text: "  ls  -l\nmore", quote: place.quote, blocks } };
+    expect(read({ blocks })).toEqual(made);
+    expect(read({ blocks, text: "rm -rf ~" })).toEqual(made);
+    expect(read({ blocks: [] })).toBeNull();
+    expect(read({})).toBeNull();
+  });
+
   it("drops anything else, since the page itself can post here too", () => {
     expect(parsePageMessage("hi", page)).toBeNull();
     expect(parsePageMessage("null", page)).toBeNull();
     expect(parse({ type: "run", url: page })).toBeNull();
     expect(parse({ type: "selection", url: page, place: { text: 1 } })).toBeNull();
+    for (const blocks of ["a", [null], [{ text: 1, isCode: true }]])
+      expect(parse({ type: "selection", url: page, place: { ...place, blocks } })).toBeNull();
     expect(parse({ type: "selection", url: page, place: { ...place, quote: { start: "" } } })).toBeNull();
     expect(parse({ type: "asset", url: page, asset: { src: "javascript:x", name: "", kind: "image" } })).toBeNull();
     expect(parse({ type: "clip", url: page, rect: { x: 0, y: 0, width: 1e9 }, place: null })).toBeNull();

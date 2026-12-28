@@ -251,3 +251,32 @@ it("names no asset for a video that could not be found again", async () => {
   document.elementsFromPoint = () => [document.querySelector("video")!];
   expect(await clip([0, 0], [100, 100])).not.toHaveProperty("asset");
 });
+
+const sentBytes = () => new TextEncoder().encode(JSON.stringify(posts.at(-1))).length;
+const selectCode = (code: string) => {
+  document.body.innerHTML = "<pre></pre>";
+  document.querySelector("pre")!.textContent = code;
+  select(document.querySelector("pre")!);
+  return last("selection")!;
+};
+
+it("sends the words of a long code selection once, so it stays under the limit", () => {
+  const code = "x = 1\n".repeat(30_000).trim();
+  const { place } = selectCode(code);
+  expect(place).toMatchObject({ blocks: [{ text: code, isCode: true }] });
+  expect(place).not.toHaveProperty("text");
+  expect(sentBytes()).toBeLessThan(256 * 1024);
+});
+
+it("says that nothing is selected when the selection is too long to send, counted in bytes", () => {
+  expect(selectCode("short")).toMatchObject({ place: { quote: { start: "short" } } });
+  expect(selectCode("€€€€ ".repeat(30_000))).toMatchObject({ place: null });
+});
+
+it("sends a clip of a long passage with its quote and without the words", async () => {
+  document.body.innerHTML = `<pre>${"y".repeat(300_000)}</pre>`;
+  document.elementsFromPoint = () => [];
+  const { place } = (await clip([0, 450], [100, 550]))!;
+  expect(place).toMatchObject({ quote: { start: expect.stringContaining("y") } });
+  expect(sentBytes()).toBeLessThan(256 * 1024);
+});
