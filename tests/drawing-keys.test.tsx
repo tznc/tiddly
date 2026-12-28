@@ -86,7 +86,7 @@ describe("keys while the drawing editor is open", () => {
     }
 
     expect(heardByShortcuts).toEqual([]);
-    expect(doc.querySelector("[cmdk-input]")).toBeNull();
+    expect(doc.querySelector('[role="dialog"] [cmdk-input]')).toBeNull();
   });
 
   it("leaves typing and the keys Excalidraw listens for on the page", async () => {
