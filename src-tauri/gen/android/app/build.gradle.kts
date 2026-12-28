@@ -15,7 +15,7 @@ val tauriProperties = Properties().apply {
 
 // Release signing. scripts/release/android-keystore.sh writes
 // keystore.properties and the upload keystore in CI. Without them the
-// release build is unsigned.
+// release build is signed with the debug key, so that it installs.
 val keystoreProperties = Properties().apply {
     val propFile = rootProject.file("keystore.properties")
     if (propFile.exists()) {
@@ -58,9 +58,7 @@ android {
             }
         }
         getByName("release") {
-            if (signsRelease) {
-                signingConfig = signingConfigs.getByName("release")
-            }
+            signingConfig = signingConfigs.getByName(if (signsRelease) "release" else "debug")
             isMinifyEnabled = true
             proguardFiles(
                 *fileTree(".") { include("**/*.pro") }

@@ -1,37 +1,76 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor, type JSONContent } from "@tiptap/react";
+import { closeHistory } from "@tiptap/pm/history";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
 import Code from "@tiptap/extension-code";
 import Placeholder from "@tiptap/extension-placeholder";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
-import Image from "@tiptap/extension-image";
 import { TableKit } from "@tiptap/extension-table";
 import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
 import { Extension, Editor as TiptapEditor, type Extensions } from "@tiptap/core";
+import { NodeSelection, Plugin, Selection } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { Markdown } from "tiptap-markdown";
-import { Plugin } from "@tiptap/pm/state";
+import {
+  createElement as createIcon,
+  type IconNode,
+  Blocks,
+  Braces,
+  CodeXml,
+  Database,
+  FileInput,
+  FileSymlink,
+  Heading1,
+  Heading2,
+  Heading3,
+  Image as ImageIcon,
+  Link as LinkIcon,
+  List,
+  ListChecks,
+  ListFilter,
+  ListOrdered,
+  ListTree,
+  Minus,
+  PenTool,
+  Pilcrow,
+  Puzzle,
+  Quote,
+  SquareCode,
+  Table as TableIcon,
+  TextQuote,
+} from "lucide";
 
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { Toolbar } from "./Toolbar";
 import { TableToolbar } from "./TableToolbar";
-import { blockControlEvents } from "./wikitext/useBlockFocus";
+import { openInsertedBlock } from "./wikitext/useBlockFocus";
+import { LinkPopover, noteClickEvents } from "./link-popover";
 import { wikitextExtensions } from "./wikitext/extensions";
+import { shiftIndent } from "./wikitext/nodes/indent";
 import { parseWikitextToDoc } from "./wikitext/parseWikitext";
 import { readsTheSame, showsSource, type ParseNode } from "./wikitext/roundTrip";
-import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
+import { serializeDocToWikitext, parseWiki } from "./wikitext/serializeWikitext";
 import type { WikiDocJSON, WikiNodeJSON } from "./wikitext/types";
 import { isMarkdownTiddlerType } from "../shared-utils";
 import { eraseUnwrittenNote, readUnwrittenNote, type UnwrittenNoteTw, writeUnwrittenNote } from "../unwritten-note";
 import { createCitationChipsExtension } from "./citation-chips";
+import { EmbedChips } from "./embed-chips";
 import { createCitationExtension, keepCitations } from "./citation-picker";
 import { menuRowClass } from "./menu-row";
-import { createOrgShortcutExtension, ORG_SLASH_IDS, orgSlashItems } from "./org-commands";
-import { createDrawingTiddler, type DrawingTw, drawingEmbedContent, hideDrawingWhenUnavailable } from "./drawing";
-import { askFor, InsertDialog } from "./insert-dialog";
+import { SrsMarker } from "./srs-marker";
+import { ORG_SLASH_IDS } from "./org-commands";
+import { orgParts } from "./org-gate";
+import { createDrawingTiddler, type DrawingTw, embedContent, hideDrawingWhenUnavailable } from "./drawing";
+import { askFor, InsertDialog, LinkKey } from "./insert-dialog";
+import { NoteImage } from "./note-image";
 import { ListNesting } from "./list-nesting";
+import { createMissingLinks } from "./missing-links";
 import { EmbedBlock } from "./markdown-embed";
-import { BabelCodeBlock } from "./babel-codeblock-view";
+import { PluginWidget } from "./markdown-widget";
+import { PasteMarkdown, readPasted, WIKITEXT_MARKS } from "./paste-markdown";
+import { MarkdownSoftBreak } from "./soft-break-markdown";
 import { selectTitle } from "./title-editor";
 
 declare const $tw: UnwrittenNoteTw & {
@@ -50,6 +89,8 @@ interface EditorProps {
   readonly?: boolean;
   /** Called with the text just before the editor saves it. */
   onSave?: (text: string) => void;
+  /** Opens the note a link points to. */
+  onOpenNote?: (title: string) => void;
 }
 
 const WIKI_BLOCK_SNIPPETS = [
@@ -97,6 +138,7 @@ export type SlashCommandId =
 type SlashItem = {
   id: SlashCommandId;
   title: string;
+  icon: IconNode;
   run: (editor: TiptapEditor, range: { from: number; to: number }) => void;
 };
 
@@ -126,7 +168,7 @@ function insertPlainBlock(editor: TiptapEditor, range: { from: number; to: numbe
 
 function insertDrawingBlock(editor: TiptapEditor, range: { from: number; to: number }): void {
   const title = createDrawingTiddler($tw as unknown as DrawingTw);
-  chain(editor).focus().deleteRange(range).insertContent(drawingEmbedContent(editor.schema.nodes, title)).run();
+  chain(editor).focus().deleteRange(range).insertContent(embedContent(editor, title)).run();
 }
 
 function insertTableBlock(editor: TiptapEditor, range: { from: number; to: number }): void {
@@ -136,83 +178,119 @@ function insertTableBlock(editor: TiptapEditor, range: { from: number; to: numbe
 export const SLASH_ITEMS: SlashItem[] = [
   {
     id: "paragraph",
+    icon: Pilcrow,
     title: "Paragraph",
     run: (editor, range) => chain(editor).focus().deleteRange(range).setParagraph().run(),
   },
   {
     id: "heading1",
+    icon: Heading1,
     title: "Heading 1",
     run: (editor, range) => chain(editor).focus().deleteRange(range).toggleHeading({ level: 1 }).run(),
   },
   {
     id: "heading2",
+    icon: Heading2,
     title: "Heading 2",
     run: (editor, range) => chain(editor).focus().deleteRange(range).toggleHeading({ level: 2 }).run(),
   },
   {
     id: "heading3",
+    icon: Heading3,
     title: "Heading 3",
     run: (editor, range) => chain(editor).focus().deleteRange(range).toggleHeading({ level: 3 }).run(),
   },
   {
     id: "bullet",
+    icon: List,
     title: "Bullet List",
     run: (editor, range) => chain(editor).focus().deleteRange(range).toggleBulletList().run(),
   },
   {
     id: "numbered",
+    icon: ListOrdered,
     title: "Numbered List",
     run: (editor, range) => chain(editor).focus().deleteRange(range).toggleOrderedList().run(),
   },
   {
     id: "task",
+    icon: ListChecks,
     title: "Task List",
     run: (editor, range) => chain(editor).focus().deleteRange(range).toggleTaskList().run(),
   },
   {
     id: "quote",
+    icon: Quote,
     title: "Quote",
     run: (editor, range) => chain(editor).focus().deleteRange(range).toggleBlockquote().run(),
   },
   {
     id: "code",
+    icon: SquareCode,
     title: "Code Block",
     run: (editor, range) => chain(editor).focus().deleteRange(range).toggleCodeBlock().run(),
   },
   {
     id: "divider",
+    icon: Minus,
     title: "Divider",
     run: (editor, range) => chain(editor).focus().deleteRange(range).setHorizontalRule().run(),
   },
-  { id: "link", title: "Link", run: askFor("link") },
-  { id: "image", title: "Image", run: askFor("image") },
-  { id: "table", title: "Table", run: insertTableBlock },
-  { id: "asset", title: "Asset / Tiddler Embed", run: askFor("embed") },
-  { id: "drawing", title: "Drawing", run: insertDrawingBlock },
+  { id: "link", icon: LinkIcon, title: "Link", run: askFor("link") },
+  { id: "image", icon: ImageIcon, title: "Image", run: askFor("image") },
+  { id: "table", icon: TableIcon, title: "Table", run: insertTableBlock },
+  { id: "asset", icon: FileSymlink, title: "Asset / Tiddler Embed", run: askFor("embed") },
+  { id: "drawing", icon: PenTool, title: "Drawing", run: insertDrawingBlock },
   {
     id: "custom",
+    icon: Blocks,
     title: WIKI_BLOCK_SNIPPETS[0].title,
     run: (editor, range) => insertPlainBlock(editor, range, WIKI_BLOCK_SNIPPETS[0].text),
   },
   {
     id: "snippet:data",
+    icon: Database,
     title: WIKI_BLOCK_SNIPPETS[1].title,
     run: (editor, range) => insertPlainBlock(editor, range, WIKI_BLOCK_SNIPPETS[1].text),
   },
   {
     id: "snippet:list",
+    icon: ListFilter,
     title: WIKI_BLOCK_SNIPPETS[2].title,
     run: (editor, range) => insertPlainBlock(editor, range, WIKI_BLOCK_SNIPPETS[2].text),
   },
 ];
 
+/** Inserts a block that is edited in fields, and puts the cursor in its first field. */
+function insertFieldBlock(editor: TiptapEditor, range: { from: number; to: number }, content: JSONContent): void {
+  chain(editor).focus().deleteRange(range).insertContent(content).run();
+  openInsertedBlock(editor, content.type!, range.from - 1);
+}
+
+const OUTLINE_ITEM: SlashItem = {
+  id: "outlineBlock",
+  icon: ListTree,
+  title: "Outline",
+  run: (editor, range) => {
+    (editor.storage as unknown as { outlineBlock: { focusNext: boolean } }).outlineBlock.focusNext = true;
+    chain(editor).focus().deleteRange(range).insertContent({ type: "outlineBlock" }).run();
+    // With nothing after it, the insert selects the block, and the next key would replace it.
+    const { selection, doc, tr } = editor.state;
+    const after = selection instanceof NodeSelection && Selection.findFrom(doc.resolve(selection.to), 1, true);
+    if (after) editor.view.dispatch(tr.setSelection(after));
+  },
+};
+
 // The wikitext pipeline has real structured node types for constructs the Markdown
 // pipeline only ever inserted as literal text snippets, so it gets its own slash menu
 // built on top of the shared paragraph/heading/list/table/link/image commands.
 export const WIKITEXT_SLASH_ITEMS: SlashItem[] = [
-  ...SLASH_ITEMS.filter((item) => !["custom", "snippet:data", "snippet:list"].includes(item.id)),
+  ...SLASH_ITEMS.filter((item) => !["custom", "snippet:data", "snippet:list"].includes(item.id)).flatMap((item) =>
+    item.id === "task" ? [item, OUTLINE_ITEM] : [item],
+  ),
   {
     id: "quoteblock",
+    icon: TextQuote,
     title: "Quoteblock",
     run: (editor, range) =>
       chain(editor)
@@ -223,52 +301,35 @@ export const WIKITEXT_SLASH_ITEMS: SlashItem[] = [
   },
   {
     id: "htmlBlock",
+    icon: CodeXml,
     title: "HTML Block",
     run: (editor, range) =>
-      chain(editor)
-        .focus()
-        .deleteRange(range)
-        .insertContent({ type: "htmlBlock", attrs: { source: "<div>\n\n</div>" } })
-        .run(),
+      insertFieldBlock(editor, range, { type: "htmlBlock", attrs: { source: "<div>\n\n</div>" } }),
   },
   {
     id: "widgetBlock",
+    icon: Puzzle,
     title: "Widget Block",
     run: (editor, range) =>
-      chain(editor)
-        .focus()
-        .deleteRange(range)
-        .insertContent({
-          type: "widgetBlock",
-          attrs: { tag: "list", attrsSource: 'filter="[tag[]]"' },
-          content: [{ type: "paragraph" }],
-        })
-        .run(),
+      insertFieldBlock(editor, range, {
+        type: "widgetBlock",
+        attrs: { tag: "list", attrsSource: 'filter="[tag[]]"' },
+        content: [{ type: "paragraph" }],
+      }),
   },
   {
     id: "macroCallBlock",
+    icon: Braces,
     title: "Macro Call",
     run: (editor, range) =>
-      chain(editor)
-        .focus()
-        .deleteRange(range)
-        .insertContent({ type: "macroCallBlock", attrs: { name: "", argsSource: "" } })
-        .run(),
+      insertFieldBlock(editor, range, { type: "macroCallBlock", attrs: { name: "", argsSource: "" } }),
   },
   {
     id: "transcludeBlock",
+    icon: FileInput,
     title: "Transclusion",
     run: (editor, range) =>
-      chain(editor)
-        .focus()
-        .deleteRange(range)
-        .insertContent({ type: "transcludeBlock", attrs: { title: "", template: null } })
-        .run(),
-  },
-  {
-    id: "outlineBlock",
-    title: "Outline",
-    run: (editor, range) => chain(editor).focus().deleteRange(range).insertContent({ type: "outlineBlock" }).run(),
+      insertFieldBlock(editor, range, { type: "transcludeBlock", attrs: { title: "", template: null } }),
   },
 ];
 
@@ -355,7 +416,8 @@ const TitleKey = Extension.create({
         const { $from } = this.editor.state.selection;
         const parents = Array.from({ length: $from.depth }, (_, depth) => $from.node(depth).type.name);
         const items = parents.filter((name) => name === "listItem" || name === "taskItem");
-        return items.length === 1 && selectTitle(this.editor.view.dom);
+        // A selection that goes on into an indented block outdents that block first.
+        return items.length === 1 && (shiftIndent(this.editor, -1) || selectTitle(this.editor.view.dom));
       },
     };
   },
@@ -381,6 +443,10 @@ const KeepTab = Extension.create({
             const { key, shiftKey, ctrlKey, altKey, metaKey, target } = event;
             if (key !== "Tab" || shiftKey || ctrlKey || altKey || metaKey || !view.editable) return;
             if (target instanceof HTMLTextAreaElement && !target.readOnly) event.preventDefault();
+            // From the last field of a block, such as a widget's attributes, the browser would leave the note.
+            const last = [...view.dom.querySelectorAll("input, textarea, select, button:enabled")].at(-1);
+            const field = "input:not([type=checkbox]), [data-block=babelCodeBlock] button";
+            if (target === last && last?.matches(field)) event.preventDefault();
           };
           view.dom.addEventListener("keydown", keep);
           return { destroy: () => view.dom.removeEventListener("keydown", keep) };
@@ -399,8 +465,7 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
           editor: this.editor,
           char: "/",
           allow: ({ state, range }) => canOpenSlashCommand(state, range),
-          items: ({ query }) =>
-            filterSlashItems(query, hideDrawingWhenUnavailable(items, $tw as unknown as DrawingTw)).slice(0, 12),
+          items: ({ query }) => filterSlashItems(query, hideDrawingWhenUnavailable(items, $tw as unknown as DrawingTw)),
           command: ({ editor, range, props }) => props.run(editor, range),
           render: () => {
             let root: HTMLDivElement | null = null;
@@ -432,8 +497,8 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
               items.forEach((item, index) => {
                 const button = document.createElement("button");
                 button.type = "button";
-                button.className = menuRowClass(index === selectedIndex);
-                button.textContent = item.title;
+                button.className = `${menuRowClass(index === selectedIndex)} flex items-center gap-2`;
+                button.append(createIcon(item.icon, { width: 16, height: 16, "aria-hidden": "true" }), item.title);
                 button.addEventListener("mousedown", (event) => {
                   event.preventDefault();
                   propsRef?.command(item);
@@ -449,7 +514,7 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
                 selectedIndex = 0;
                 root = document.createElement("div");
                 root.className =
-                  "fixed z-[9999] max-h-[300px] min-w-[220px] max-w-[320px] overflow-auto rounded-[10px] border border-border bg-popover p-1 shadow-lg";
+                  "fixed z-[9999] max-h-[300px] min-w-[220px] max-w-[320px] overflow-auto rounded-[10px] border border-border bg-popover py-1 shadow-lg";
                 document.body.appendChild(root);
                 renderItems();
                 setPosition();
@@ -465,8 +530,9 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
                 if (props.event.key === "Escape") {
                   return false;
                 }
+                // An open menu keeps Tab from indenting the block it is in.
+                if (props.event.key === "Tab") return items.length > 0 || !props.event.shiftKey;
                 if (items.length === 0) return false;
-                if (props.event.key === "Tab" && props.event.shiftKey) return true;
                 if (props.event.key === "ArrowDown" || props.event.key === "ArrowUp") {
                   selectedIndex = nextSlashIndex(selectedIndex, props.event.key, items.length);
                   renderItems();
@@ -492,66 +558,103 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
   });
 }
 
-// tiptap-markdown drops a line break after formatting, which joins the words on both sides.
-const softBreakAsSpace = (md: { renderer: { rules: Record<string, () => string> } }) => {
-  md.renderer.rules.softbreak = () => " ";
-};
-const SoftBreaksAsSpaces = Extension.create({
-  name: "softBreaksAsSpaces",
-  addStorage: () => ({ markdown: { parse: { setup: softBreakAsSpace } } }),
+// The browser paints nothing on a divider inside a text selection, so each selected divider gets a class.
+const SelectedDividers = Extension.create({
+  name: "selectedDividers",
+  addProseMirrorPlugins: () => [
+    new Plugin({
+      props: {
+        decorations: ({ doc, selection: { from, to } }) => {
+          const marks: Decoration[] = [];
+          doc.nodesBetween(from, to, (node, pos) => {
+            if (node.type.name === "horizontalRule" && pos >= from && pos < to) {
+              marks.push(Decoration.node(pos, pos + node.nodeSize, { class: "tiddly-selected" }));
+            }
+          });
+          return DecorationSet.create(doc, marks);
+        },
+      },
+    }),
+  ],
 });
 
-export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensions =>
-  markdown
+/** What a Markdown note is made of. */
+const markdownContent = (codeBlock: Extensions[number]): Extensions => [
+  // Markdown has no underline: the note would lose it on save.
+  StarterKit.configure({ codeBlock: false, underline: false, link: { openOnClick: false, autolink: true } }),
+  codeBlock,
+  TaskList,
+  TaskItem.configure({ nested: true }),
+  // As a block of its own, an image is saved on the same line as the block after it.
+  NoteImage.configure({ inline: true }),
+  TableKit.configure({ table: { resizable: false } }),
+  Placeholder.configure({ placeholder: "Type '/' for commands" }),
+  Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
+  MarkdownSoftBreak,
+  SrsMarker,
+];
+
+/** Reads Markdown pasted into a wikitext note. No embeds: `{{Title}}` stays as wikitext has it. */
+const markdownToHtml = (tiddlerTitle: string) => (text: string) => {
+  const reader = new TiptapEditor({ element: null, extensions: markdownContent(orgParts(tiddlerTitle).codeBlock) });
+  const html = readPasted(reader.storage, text);
+  reader.destroy();
+  return html;
+};
+
+export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensions => {
+  const org = orgParts(tiddlerTitle);
+  return markdown
     ? [
-        // Markdown has no underline: the note would lose it on save.
-        StarterKit.configure({ codeBlock: false, underline: false, link: { openOnClick: false, autolink: true } }),
-        BabelCodeBlock.configure({ title: tiddlerTitle }),
-        TaskList,
-        TaskItem.configure({ nested: true }),
-        // As a block of its own, an image is saved on the same line as the block after it.
-        Image.configure({ inline: true }),
-        TableKit.configure({ table: { resizable: false } }),
-        Placeholder.configure({ placeholder: "Type '/' for commands" }),
-        Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
-        SoftBreaksAsSpaces,
+        ...markdownContent(org.codeBlock),
+        PasteMarkdown,
         EmbedBlock,
+        PluginWidget,
+        SelectedDividers,
+        createMissingLinks(true),
         ListNesting,
         TitleKey,
-        createSlashExtension([...SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
-        createOrgShortcutExtension(tiddlerTitle),
+        createSlashExtension([...SLASH_ITEMS, ...org.slashItems]),
+        ...org.shortcuts,
         createCitationExtension(),
         createCitationChipsExtension(),
+        EmbedChips,
         KeepTab,
+        LinkKey,
       ]
     : [
         StarterKit.configure({ codeBlock: false, code: false, link: { openOnClick: false, autolink: true } }),
         // Tiptap takes every other mark off code. TiddlyWiki has bold code, but no code in a link.
         Code.extend({ excludes: "link" }),
-        BabelCodeBlock.configure({ title: tiddlerTitle }),
+        org.codeBlock,
         TaskList,
         TaskItem.configure({ nested: true }),
         // TiddlyWiki images sit inside a line of text; as a block of its own, an image was not saved.
-        Image.configure({ inline: true }),
+        NoteImage.configure({ inline: true }),
         TableKit.configure({ table: { resizable: false } }),
         Placeholder.configure({ placeholder: "Type '/' for commands" }),
         ...wikitextExtensions(tiddlerTitle),
+        PasteMarkdown.configure({ toHtml: markdownToHtml(tiddlerTitle), keep: WIKITEXT_MARKS }),
+        SelectedDividers,
+        createMissingLinks(false),
         ListNesting,
         TitleKey,
-        createSlashExtension([...WIKITEXT_SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
-        createOrgShortcutExtension(tiddlerTitle),
+        createSlashExtension([...WIKITEXT_SLASH_ITEMS, ...org.slashItems]),
+        ...org.shortcuts,
         createCitationExtension(),
         createCitationChipsExtension(),
+        EmbedChips,
         KeepTab,
+        SrsMarker,
+        LinkKey,
       ];
+};
 
 /** The Markdown serializer escapes `[[Note]]`, which stops it being a link. Code is not escaped, so it stays as it is. */
 export const keepWikiLinks = (markdown: string): string =>
   markdown.replace(/\\`|(`+)[^]+?\1|\\\[\\\[([^[\]\n]+?)\\\]\\\]/g, (match, _ticks, link?: string) =>
     link === undefined ? match : `[[${link.replace(/\\([\\*_`~])/g, "$1")}]]`,
   );
-
-const parseWiki = (source: string) => $tw.wiki.parseText("text/vnd.tiddlywiki", source).tree;
 
 const noteText = (editor: TiptapEditor, markdown: boolean): string =>
   markdown
@@ -595,23 +698,117 @@ export const readRichNote = (title: string, fields: Record<string, unknown> | un
   }
 };
 
-export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, onSave }: EditorProps) {
+declare module "@tiptap/core" {
+  interface EditorEvents {
+    outsideChange: RichNote | undefined;
+  }
+}
+
+/** The range of `from` that `to` replaces, and where it ends in `to`. */
+function changedRange(from: ProseMirrorNode, to: ProseMirrorNode) {
+  const start = from.content.findDiffStart(to.content);
+  if (start === null) return undefined;
+  const { a, b } = from.content.findDiffEnd(to.content)!;
+  const overlap = Math.max(0, start - Math.min(a, b));
+  return { start, a: a + overlap, b: b + overlap };
+}
+
+/** The outside change as whole blocks, and how far they moved in the live `doc`, if nothing was typed
+ * in them. The one range of typing spans them when there is typing both above and below. */
+function changedBlocks(base: ProseMirrorNode, doc: ProseMirrorNode, next: ProseMirrorNode) {
+  const [from, live, to] = [base, doc, next].map((node) => node.content.content);
+  const size = (blocks: readonly ProseMirrorNode[]) => blocks.reduce((sum, block) => sum + block.nodeSize, 0);
+  let first = 0;
+  while (first < from.length && first < to.length && from[first].eq(to[first])) first++;
+  let tail = 0;
+  while (tail < Math.min(from.length, to.length) - first && from.at(-1 - tail)!.eq(to.at(-1 - tail)!)) tail++;
+  // The same blocks in the live document, found by the block above them and which copy of it that is.
+  let at = 0;
+  const above = from[first - 1];
+  // The text does not hold an empty line at the end of code.
+  const isAbove = (block: ProseMirrorNode) =>
+    block.eq(above) ||
+    (above.type.spec.code && block.sameMarkup(above) && block.textContent.trimEnd() === above.textContent.trimEnd());
+  let copies = from.slice(0, first).filter(isAbove).length;
+  while (copies && at < live.length) if (isAbove(live[at++])) copies--;
+  const old = from.slice(first, from.length - tail);
+  // Nor an empty paragraph.
+  const isEmpty = (block?: ProseMirrorNode) => block?.type.name === "paragraph" && !block.content.size;
+  while (old.length && isEmpty(live[at]) && !live[at].eq(old[0])) at++;
+  if (copies || !old.every((block, i) => live[at + i]?.eq(block))) return undefined;
+  const start = size(from.slice(0, first));
+  const b = size(to.slice(0, to.length - tail));
+  return { start, a: start + size(old), b, shift: size(live.slice(0, at)) - start };
+}
+
+/** Puts a note that changed outside into the live editor. Only the changed part is replaced, so the
+ * cursor and the blocks around it stay, and Undo steps over it. `before` is the note as its text read
+ * until now. What the live document has on top of that is typing that the text does not hold yet, or
+ * cannot hold, such as a space at the end of a line. It stays where the change does not overlap it,
+ * and then the result is true. */
+function applyOutside(editor: TiptapEditor, content: JSONContent, before: JSONContent): boolean {
+  const { doc, tr } = editor.state;
+  const last = doc.lastChild!;
+  // The live editor ends a list or a table with an empty line that a freshly read note lacks.
+  const read = (json: JSONContent) => {
+    const node = editor.schema.nodeFromJSON(json);
+    if (last.type.name !== "paragraph" || last.content.size || node.lastChild!.type === last.type) return node;
+    return node.copy(node.content.addToEnd(last));
+  };
+  const base = read(before);
+  const next = read(content);
+  let change = changedRange(base, next);
+  const typed = changedRange(base, doc);
+  let shift = 0;
+  let keeps = false;
+  if (change && typed) {
+    if (change.a <= typed.start) keeps = true;
+    else if (change.start >= typed.a) {
+      shift = typed.b - typed.a;
+      keeps = true;
+    } else {
+      const blocks = changedBlocks(base, doc, next);
+      if (blocks) {
+        change = blocks;
+        shift = blocks.shift;
+        keeps = true;
+      } else change = changedRange(doc, next);
+    }
+  }
+  if (!change) return Boolean(typed);
+  tr.replace(change.start + shift, change.a + shift, next.slice(change.start, change.b));
+  // A cut through a list or a table can fit back another way.
+  if (!keeps && !tr.doc.eq(next)) tr.replaceWith(0, tr.doc.content.size, next.content);
+  editor.view.dispatch(closeHistory(tr.setMeta("addToHistory", false).setMeta("preventUpdate", true)));
+  return keeps;
+}
+
+export default function Editor(props: EditorProps) {
+  const { tiddlerTitle, tiddler, note, readonly = false, onSave, onOpenNote } = props;
   const [unwritten] = useState(() => (tiddler ? undefined : readUnwrittenNote($tw.wiki, tiddlerTitle)));
   const markdown = isMarkdownTiddler(tiddler?.fields);
+  const [opened] = useState(() => note ?? openNote(tiddlerTitle, tiddler?.fields));
+  // The text the note holds, and the text the editor last saved or is about to save.
+  const stored = useRef(opened.text);
+  const lastText = useRef(opened.text);
   const saver = useMemo(
     () =>
       createDebouncedSaver((text) => {
+        stored.current = text;
         onSave?.(text);
         saveText(tiddlerTitle, text, markdown, unwritten);
       }, 180),
     [tiddlerTitle, markdown, onSave, unwritten],
   );
   const [, forceToolbarUpdate] = useState(0);
-  const [opened] = useState(() => note ?? openNote(tiddlerTitle, tiddler?.fields));
-  const lastText = useRef(opened.text);
 
   const editor = useEditor({
-    editorProps: { handleDOMEvents: blockControlEvents },
+    editorProps: {
+      handleDOMEvents: noteClickEvents(markdown, onOpenNote),
+      // The toolbar sticks over the top of the story, so a caret that moves up must stop below it.
+      scrollThreshold: { top: 64, right: 0, bottom: 0, left: 0 },
+      scrollMargin: { top: 64, right: 5, bottom: 5, left: 5 },
+    },
     editable: !readonly,
     // Not while someone types elsewhere: the Journal adds the new day at midnight.
     autofocus: unwritten && !document.activeElement?.matches("input, textarea, [contenteditable]") ? "end" : false,
@@ -627,6 +824,17 @@ export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, 
       saver.schedule(text);
     },
     onSelectionUpdate: () => forceToolbarUpdate((n) => n + 1),
+    onCreate: ({ editor }) => {
+      // On the Journal page the toolbar sticks over the bottom of the story instead.
+      if (!editor.view.dom.closest("[data-toolbar-below]")) return;
+      editor.setOptions({
+        editorProps: {
+          ...editor.options.editorProps,
+          scrollThreshold: { top: 64, right: 0, bottom: 72, left: 0 },
+          scrollMargin: { top: 64, right: 5, bottom: 72, left: 5 },
+        },
+      });
+    },
     // Whatever takes the focus, such as New note, must find the text saved.
     onBlur: () => saver.flush(),
   });
@@ -639,17 +847,37 @@ export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, 
     };
   }, [saver]);
 
+  useEffect(() => {
+    const show = (changed: RichNote | undefined) => {
+      saver.clear();
+      // A new editor takes over: this one must not save its old text on the way out.
+      if (!changed) return;
+      const type = markdown ? "text/x-markdown" : "text/vnd.tiddlywiki";
+      const before = openNote(tiddlerTitle, { text: stored.current, type }).content;
+      stored.current = lastText.current = changed.text;
+      if (!applyOutside(editor!, changed.content, before)) return;
+      const text = noteText(editor!, markdown);
+      if (text === changed.text) return;
+      // Saved again, so that the note holds both.
+      lastText.current = text;
+      saver.schedule(text);
+    };
+    editor?.on("outsideChange", show);
+    return () => void editor?.off("outsideChange", show);
+  }, [editor, saver, markdown, tiddlerTitle]);
+
   if (!editor) return null;
 
   return (
     <div className={`group/editor relative w-full ${readonly ? "" : "mt-[calc(var(--icon-button)+--spacing(5)+2px)]"}`}>
       {!readonly ? <Toolbar editor={editor} /> : null}
       {!readonly ? <InsertDialog editor={editor} tiddlerTitle={tiddlerTitle} /> : null}
+      {!readonly ? <LinkPopover editor={editor} markdown={markdown} onOpenNote={onOpenNote} /> : null}
       <div className="tiddly-note-body">
         {!readonly ? <TableToolbar editor={editor} /> : null}
         <EditorContent
           editor={editor}
-          className={`[&>.ProseMirror]:min-h-39 [&>.ProseMirror]:px-4 [&>.ProseMirror]:py-3.5 [&_.ProseMirror]:outline-none [&_.ProseMirror]:text-base [&_.ProseMirror]:leading-[1.65] [&_.ProseMirror]:text-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-muted-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-foreground/3 [&_th]:px-2 [&_th]:py-1 [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-primary [&_a]:underline ${TEXT_STYLES}`}
+          className={`[&>.ProseMirror]:min-h-39 [&>.ProseMirror]:py-3.5 [&_.ProseMirror]:outline-none [&_.ProseMirror]:text-base [&_.ProseMirror]:leading-[1.65] [&_.ProseMirror]:text-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-muted-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-foreground/3 [&_th]:px-2 [&_th]:py-1 [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-primary [&_a]:underline [&_a:has(.tiddly-missing-link)]:italic [&_a:has(.tiddly-missing-link)]:decoration-dashed [&_.ProseMirror-focused_hr.tiddly-selected]:border-primary [&_.ProseMirror-focused_hr.tiddly-selected]:outline-2 [&_.ProseMirror-focused_hr.tiddly-selected]:outline-primary [&_.ProseMirror-focused_hr.tiddly-selected]:rounded-full [&_.ProseMirror-focused_hr.tiddly-selected]:outline-offset-[-0.5px] ${TEXT_STYLES}`}
         />
       </div>
     </div>

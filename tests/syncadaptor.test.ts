@@ -2,6 +2,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+import { ORG_CONFLICT_EVENT } from "../src/wiki/plugins/lib/org-conflict";
+
 const ADAPTOR_TID = path.join(process.cwd(), "src/wiki/.generated/template/tiddlers/tauri-syncadaptor.tid");
 
 function stripTidHeader(source: string): string {
@@ -19,6 +21,7 @@ type AdaptorInstance = {
   isAnonymous: boolean;
   isReady(): boolean;
   isLoading(): boolean;
+  openNotesLoaded: boolean;
   getStatus(callback: (err: Error | null, ...rest: unknown[]) => void): void;
   getSkinnyTiddlers(callback: (err: Error | null, tiddlers?: unknown[]) => void): void;
   loadTiddler(title: string, callback: (err: Error | null, fields?: unknown) => void): void;
@@ -32,7 +35,10 @@ type AdaptorInstance = {
     options?: { tiddlerInfo?: { adaptorInfo?: { bag?: string } } },
   ): void;
   getUpdatedTiddlers(
-    syncer: { tiddlerInfo: Record<string, { revision?: string | null; changeCount?: number }> },
+    syncer: {
+      tiddlerInfo: Record<string, { revision?: string | null; changeCount?: number }>;
+      storeTiddler?(fields: Record<string, string>): void;
+    },
     callback: (err: Error | null, updates?: { modifications: string[]; deletions: string[] }) => void,
   ): void;
 };
@@ -73,9 +79,16 @@ function makeBridge(overrides: Partial<MockBridge> = {}): MockBridge {
 
 type SaveTransform = (title: string, fields: Record<string, string>, wiki: unknown) => Record<string, string> | null;
 
+const stubHooks: Record<string, (tiddler: unknown, other: unknown) => unknown> = {};
+
 function makeStubTw(saveTransforms: SaveTransform[] = []) {
   return {
     browser: true,
+    hooks: {
+      addHook(name: string, hook: (tiddler: unknown, other: unknown) => unknown) {
+        stubHooks[name] = hook;
+      },
+    },
     modules: {
       forEachModuleOfType(moduleType: string, callback: (title: string, module: { transform: SaveTransform }) => void) {
         if (moduleType !== "tiddly-save-transform") return;
@@ -102,6 +115,9 @@ function makeStubTw(saveTransforms: SaveTransform[] = []) {
       },
       stringifyList(values: string[]): string {
         return values.join(" ");
+      },
+      parseStringArray(value: string): string[] {
+        return value.split(" ").filter(Boolean);
       },
       Logger: class {
         setSaveBuffer(_buf: unknown) {}
@@ -131,16 +147,26 @@ beforeAll(async () => {
   adaptorSource = stripTidHeader(raw);
 });
 
-function evalAdaptor(bridge: MockBridge, windowStub?: WindowStub, saveTransforms: SaveTransform[] = []): AdaptorClass {
+function evalAdaptor(
+  bridge: MockBridge,
+  windowStub?: WindowStub,
+  saveTransforms: SaveTransform[] = [],
+  tw: object = {},
+): AdaptorClass {
   const exports: Record<string, unknown> = {};
   const stubWindow = windowStub ?? makeWindowStub(bridge);
-  const $tw = makeStubTw(saveTransforms);
+  const $tw = { ...makeStubTw(saveTransforms), ...tw };
   const runner = new Function("exports", "$tw", "window", "src", "eval(src);");
   runner(exports, $tw, stubWindow, adaptorSource);
   return exports.adaptorClass as AdaptorClass;
 }
 
-const stubWiki = { getTiddler: (_title: string) => undefined, getChangeCount: (_title: string) => 0 };
+const stubWiki = {
+  getTiddler: (_title: string) => undefined,
+  tiddlerExists: (_title: string) => false,
+  getChangeCount: (_title: string) => 0,
+  getTiddlerList: (_title: string): string[] => [],
+};
 
 /* Checks the compiled syncadaptor's contracts in a sandbox with stub $tw, exports and bridge. */
 describe("compiled syncadaptor module shape", () => {
@@ -411,6 +437,72 @@ describe("syncadaptor saveTiddler", () => {
   });
 });
 
+describe("syncadaptor saveTiddler of an Org note", () => {
+  it("sends org-path only when no other note in the window has that file, so a clone gets its own", async () => {
+    vi.useFakeTimers();
+    const bridge = makeBridge();
+    const AdaptorClass = evalAdaptor(bridge);
+    const held = [{ fields: { "org-path": "sub/Trip.org" } }, "Trip"] as const;
+    const wiki = { ...stubWiki, each: (callback: (tiddler: unknown, title: string) => void) => callback(...held) };
+    const adaptor = new AdaptorClass({ wiki }) as AdaptorInstance;
+
+    for (const title of ["Trip", "Copy of Trip"]) {
+      adaptor.saveTiddler({ fields: { title, "org-path": "sub/Trip.org" } }, () => {});
+    }
+    await vi.advanceTimersByTimeAsync(1000);
+    vi.useRealTimers();
+
+    const sent = Object.fromEntries(bridge.tw_put_tiddler.mock.calls as [string, Record<string, string>][]);
+    expect(sent.Trip["org-path"]).toBe("sub/Trip.org");
+    expect(sent["Copy of Trip"]["org-path"]).toBeUndefined();
+  });
+});
+
+describe("syncadaptor saveTiddler of a renamed note", () => {
+  it("names the old title until the save succeeds, and never takes it from the note", async () => {
+    vi.useFakeTimers();
+    const bridge = makeBridge();
+    const AdaptorClass = evalAdaptor(bridge);
+    const adaptor = new AdaptorClass({ wiki: { ...stubWiki, each: () => {} } }) as AdaptorInstance;
+    const save = async (title: string) => {
+      adaptor.saveTiddler({ fields: { title, "org-renamed-from": "Smuggled" } }, () => {});
+      await vi.advanceTimersByTimeAsync(1000);
+      const call = bridge.tw_put_tiddler.mock.calls.at(-1) as unknown as [string, Record<string, string>];
+      return call[1]["org-renamed-from"];
+    };
+    const named = (title: string) => ({ fields: { title } });
+
+    stubHooks["th-saving-tiddler"](named("Journey"), { fields: { "draft.of": "Trip" } });
+    stubHooks["th-renaming-tiddler"](named("Voyage"), named("Journey"));
+
+    expect(await save("Voyage")).toBe("Trip");
+    expect(await save("Voyage")).toBeUndefined();
+    expect(await save("Other")).toBeUndefined();
+    vi.useRealTimers();
+  });
+});
+
+describe("syncadaptor .org conflict", () => {
+  it("tells the window which note changed outside and where the typed version went", async () => {
+    vi.useFakeTimers();
+    const conflict = { file: "Shared.conflict-1.org", text: "mine\n" };
+    const bridge = makeBridge({
+      tw_put_tiddler: vi.fn().mockResolvedValue({ bag: "default", revision: "2", savedPath: "/w", conflict }),
+    });
+    const windowStub = { ...makeWindowStub(bridge), dispatchEvent: vi.fn() };
+    const adaptor = new (evalAdaptor(bridge, windowStub))({ wiki: stubWiki });
+
+    adaptor.saveTiddler({ fields: { title: "Shared", text: "mine\n" } }, () => {});
+    await vi.runAllTimersAsync();
+
+    expect(windowStub.dispatchEvent).toHaveBeenCalledOnce();
+    const event = windowStub.dispatchEvent.mock.calls[0][0] as CustomEvent;
+    expect(event.type).toBe(ORG_CONFLICT_EVENT);
+    expect(event.detail).toEqual({ title: "Shared", ...conflict });
+    vi.useRealTimers();
+  });
+});
+
 describe("syncadaptor deleteTiddler", () => {
   it("calls tw_delete_tiddler when adaptorInfo bag is present", async () => {
     vi.useFakeTimers();
@@ -477,13 +569,15 @@ describe("syncadaptor unload flush", () => {
 });
 
 describe("syncadaptor isLoading", () => {
-  it("holds until every saved tiddler of the first sync is in the wiki", async () => {
+  it("holds until every saved tiddler is in the wiki, one edited while it was fetched included", async () => {
+    let changeCount = 0;
     const bridge = makeBridge({
       tw_get_skinny_tiddlers: vi.fn().mockResolvedValue([{ title: "A", revision: "1" }]),
-      tw_get_tiddler: vi.fn().mockResolvedValue({ title: "A", text: "a" }),
+      tw_get_tiddler: vi.fn(() => Promise.resolve({ title: "A", text: String(changeCount++) })),
     });
-    const adaptor = new (evalAdaptor(bridge))({ wiki: { getChangeCount: () => 0, getTiddler: () => undefined } });
+    const adaptor = new (evalAdaptor(bridge))({ wiki: { ...stubWiki, getChangeCount: () => changeCount } });
     expect(adaptor.isLoading()).toBe(true);
+    await new Promise((resolve) => adaptor.getStatus(resolve));
     await new Promise<void>((resolve) => adaptor.getUpdatedTiddlers({ tiddlerInfo: {} }, () => resolve()));
     expect(adaptor.isLoading()).toBe(true);
     await new Promise<void>((resolve) => adaptor.loadTiddler("A", () => resolve()));
@@ -508,6 +602,7 @@ describe("syncadaptor getUpdatedTiddlers", () => {
     const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
 
     const syncer = {
+      storeTiddler: vi.fn(),
       tiddlerInfo: {
         Unchanged: { revision: "5" },
         Changed: { revision: "3" },
@@ -522,60 +617,59 @@ describe("syncadaptor getUpdatedTiddlers", () => {
       });
     });
 
-    expect(updates.modifications).toContain("Changed");
-    expect(updates.modifications).toContain("New");
-    expect(updates.modifications).not.toContain("Unchanged");
+    expect(bridge.tw_get_tiddler.mock.calls).toEqual([["Changed"], ["New"]]);
+    expect(syncer.storeTiddler).toHaveBeenCalledTimes(2);
+    expect(updates.modifications).toEqual([]);
     expect(updates.deletions).toContain("Deleted");
     expect(updates.deletions).not.toContain("Unchanged");
   });
 
-  it("prefetches modified tiddlers so later loads finish without IPC before the next macrotask", async () => {
-    const skinny = [
-      { title: "A", revision: "1" },
-      { title: "B", revision: "1" },
-    ];
+  it.each([
+    ["a note window its note", "Ana", "", "Open", ["Ana"], true],
+    [
+      "the main window its open notes and start page",
+      undefined,
+      "Page",
+      "Open",
+      ["Open", "$:/DefaultTiddlers", "Page"],
+      true,
+    ],
+    ["nothing when the start page is a filter", undefined, "[tag[start]]", "Open", [], false],
+    ["no note to show when the open one is gone", undefined, "", "Gone", ["$:/DefaultTiddlers"], false],
+  ])("on the first load, stores ahead of the rest %s", async (_name, note, start, open, first, isShown) => {
+    const titles = ["$:/DefaultTiddlers", "Ana", "Open", "Page", "Zed"];
+    const events: string[] = [];
     const bridge = makeBridge({
-      tw_get_skinny_tiddlers: vi.fn().mockResolvedValue(skinny),
-      tw_get_tiddler: vi.fn((title: string) => Promise.resolve({ title, text: `${title} body` })),
+      tw_get_skinny_tiddlers: vi.fn().mockResolvedValue(titles.map((title) => ({ title, revision: "1" }))),
+      tw_get_tiddler: vi.fn((title: string) => {
+        events.push(`fetch ${title}`);
+        return Promise.resolve({ title, text: title === "$:/DefaultTiddlers" ? start : title });
+      }),
     });
-    const AdaptorClass = evalAdaptor(bridge);
-    const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
+    const windowStub = makeWindowStub(bridge);
+    Object.assign(windowStub.parent, { __TIDDLY_NOTE__: note });
+    const wiki = { ...stubWiki, getTiddlerList: () => [open] };
+    const adaptor = new (evalAdaptor(bridge, windowStub))({ wiki });
+    const storeTiddler = (fields: Record<string, string>) => void events.push(`store ${fields.title}`);
 
-    await new Promise<void>((resolve, reject) => {
-      adaptor.getUpdatedTiddlers({ tiddlerInfo: {} }, (err) => (err ? reject(err) : resolve()));
-    });
-    expect(bridge.tw_get_tiddler).toHaveBeenCalledTimes(2);
+    await new Promise((resolve) => adaptor.getUpdatedTiddlers({ tiddlerInfo: {}, storeTiddler }, resolve));
 
-    const loaded: unknown[] = [];
-    let macrotaskRan = false;
-    setTimeout(() => {
-      macrotaskRan = true;
-    }, 0);
-    const loadNext = (titles: string[], done: () => void) => {
-      const [title, ...rest] = titles;
-      if (!title) return done();
-      adaptor.loadTiddler(title, (err, fields) => {
-        if (err) throw err;
-        loaded.push({ fields, macrotaskRan });
-        loadNext(rest, done);
-      });
-    };
-    await new Promise<void>((resolve) => loadNext(["A", "B"], resolve));
-
-    expect(loaded).toEqual([
-      { fields: { title: "A", text: "A body" }, macrotaskRan: false },
-      { fields: { title: "B", text: "B body" }, macrotaskRan: false },
-    ]);
-    expect(bridge.tw_get_tiddler).toHaveBeenCalledTimes(2);
+    const beforeZed = events.slice(0, events.indexOf("fetch Zed")).filter((event) => event.startsWith("store "));
+    expect(beforeZed.sort()).toEqual(first.map((title) => `store ${title}`).sort());
+    expect(adaptor.openNotesLoaded).toBe(isShown);
+    expect(bridge.tw_get_tiddler).toHaveBeenCalledTimes(titles.length);
   });
 
-  it("uses each prefetched tiddler once, then loads from the bridge again", async () => {
+  it("uses a tiddler left to a load task once, then loads from the bridge again", async () => {
+    let changeCount = 0;
     const bridge = makeBridge({
       tw_get_skinny_tiddlers: vi.fn().mockResolvedValue([{ title: "A", revision: "1" }]),
-      tw_get_tiddler: vi.fn((title: string) => Promise.resolve({ title, text: "body" })),
+      tw_get_tiddler: vi.fn((title: string) => Promise.resolve({ title, text: String(changeCount++) })),
     });
     const AdaptorClass = evalAdaptor(bridge);
-    const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
+    const wiki = { ...stubWiki, getChangeCount: () => changeCount };
+    const adaptor = new AdaptorClass({ wiki }) as AdaptorInstance;
+    await new Promise((resolve) => adaptor.getStatus(resolve));
     await new Promise<void>((resolve, reject) => {
       adaptor.getUpdatedTiddlers({ tiddlerInfo: {} }, (err) => (err ? reject(err) : resolve()));
     });
@@ -617,24 +711,27 @@ describe("syncadaptor getUpdatedTiddlers", () => {
     const titles = Object.keys(changeCounts);
     const bridge = makeBridge({
       tw_get_skinny_tiddlers: vi.fn().mockResolvedValue(titles.map((title) => ({ title, revision: "2" }))),
-      tw_get_tiddler: vi.fn((title: string) => Promise.resolve({ title, text: "from disk" })),
+      tw_get_tiddler: vi.fn((title: string) => {
+        if (title === "Edited") changeCounts.Edited = 2;
+        return Promise.resolve({ title, text: "from disk" });
+      }),
     });
     const AdaptorClass = evalAdaptor(bridge);
     const wiki = { ...stubWiki, getChangeCount: (title: string) => changeCounts[title] ?? 0 };
     const adaptor = new AdaptorClass({ wiki }) as AdaptorInstance;
     const tiddlerInfo = Object.fromEntries(titles.map((title) => [title, { revision: "1", changeCount: 1 }]));
     await new Promise((resolve) => adaptor.getStatus(resolve));
-    await new Promise<void>((resolve, reject) => {
-      adaptor.getUpdatedTiddlers({ tiddlerInfo }, (err) => (err ? reject(err) : resolve()));
+    const storeTiddler = vi.fn();
+    const updates = await new Promise((resolve) => {
+      adaptor.getUpdatedTiddlers({ tiddlerInfo, storeTiddler }, (_err, result) => resolve(result));
     });
-
-    changeCounts.Edited = 2;
+    expect(updates).toEqual({ modifications: ["Edited", "Unsaved"], deletions: [] });
 
     const load = (title: string) =>
       new Promise((resolve, reject) => adaptor.loadTiddler(title, (err, f) => (err ? reject(err) : resolve(f))));
     expect(await load("Edited")).toBeUndefined();
     expect(await load("Unsaved")).toBeUndefined();
-    expect(await load("Untouched")).toEqual({ title: "Untouched", text: "from disk" });
+    expect(storeTiddler.mock.calls).toEqual([[{ title: "Untouched", text: "from disk" }]]);
     expect(bridge.tw_get_tiddler).toHaveBeenCalledTimes(titles.length);
   });
 
@@ -644,7 +741,7 @@ describe("syncadaptor getUpdatedTiddlers", () => {
     });
     const AdaptorClass = evalAdaptor(bridge);
     const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
-    const syncer = { tiddlerInfo: {}, forceSyncFromServer: true, syncFromServer: vi.fn() };
+    const syncer = { tiddlerInfo: {}, storeTiddler: vi.fn(), forceSyncFromServer: true, syncFromServer: vi.fn() };
     const syncThatForgetsRequests = () =>
       new Promise<void>((resolve) => {
         adaptor.getUpdatedTiddlers(syncer, (err) => {
@@ -677,9 +774,10 @@ describe("syncadaptor getUpdatedTiddlers", () => {
     const AdaptorClass = evalAdaptor(bridge);
     const adaptor = new AdaptorClass({ wiki: { ...stubWiki, getChangeCount: () => 2 } }) as AdaptorInstance;
     const tiddlerInfo = { Plan: { revision: "1", changeCount: 1 } };
+    const storeTiddler = vi.fn();
     const syncAndLoad = async () => {
       await new Promise<void>((resolve, reject) => {
-        adaptor.getUpdatedTiddlers({ tiddlerInfo }, (err) => (err ? reject(err) : resolve()));
+        adaptor.getUpdatedTiddlers({ tiddlerInfo, storeTiddler }, (err) => (err ? reject(err) : resolve()));
       });
       return new Promise((resolve, reject) =>
         adaptor.loadTiddler("Plan", (err, f) => (err ? reject(err) : resolve(f))),
@@ -689,62 +787,8 @@ describe("syncadaptor getUpdatedTiddlers", () => {
     await new Promise((resolve) => adaptor.getStatus(resolve));
     expect(await syncAndLoad()).toBeUndefined();
     bridge.tw_get_status.mockResolvedValue({ wikiRootPath: "/wiki/other" });
-    expect(await syncAndLoad()).toEqual({ title: "Plan", text: "from the other wiki" });
-  });
-
-  it("pauses a long run of prefetched loads so the window can handle input", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    const titles = ["A", "B", "C", "D"];
-    const bridge = makeBridge({
-      tw_get_skinny_tiddlers: vi.fn().mockResolvedValue(titles.map((title) => ({ title, revision: "1" }))),
-      tw_get_tiddler: vi.fn((title: string) => Promise.resolve({ title, text: "body" })),
-    });
-    const AdaptorClass = evalAdaptor(bridge);
-    const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
-    await new Promise<void>((resolve, reject) => {
-      adaptor.getUpdatedTiddlers({ tiddlerInfo: {} }, (err) => (err ? reject(err) : resolve()));
-    });
-
-    const loadedBeforeInput: string[] = [];
-    let inputHandled = false;
-    setTimeout(() => {
-      inputHandled = true;
-    }, 0);
-    for (const title of titles) {
-      await new Promise<void>((resolve) => adaptor.loadTiddler(title, () => resolve()));
-      if (!inputHandled) loadedBeforeInput.push(title);
-      vi.setSystemTime(Date.now() + 30);
-    }
-    vi.useRealTimers();
-
-    expect(loadedBeforeInput).toEqual(["A", "B"]);
-  });
-
-  it("reports a draft as deleted only after a switch to another wiki", async () => {
-    const live: Record<string, { fields: Record<string, unknown> }> = {
-      "Draft of 'Plan' by local": { fields: { title: "Draft of 'Plan' by local", "draft.of": "Plan" } },
-      Plan: { fields: { title: "Plan" } },
-    };
-    const bridge = makeBridge();
-    const AdaptorClass = evalAdaptor(bridge);
-    const adaptor = new AdaptorClass({ wiki: { getTiddler: (title: string) => live[title] } });
-    const tiddlerInfo = {
-      "Draft of 'Plan' by local": { revision: null },
-      "Draft of 'Closed' by local": { revision: null },
-      Plan: { revision: "2" },
-    };
-    const deletions = () =>
-      new Promise<string[]>((resolve, reject) => {
-        adaptor.getUpdatedTiddlers({ tiddlerInfo }, (err, updates) =>
-          err ? reject(err) : resolve(updates!.deletions),
-        );
-      });
-
-    await new Promise((resolve) => adaptor.getStatus(resolve));
-    expect(await deletions()).toEqual(["Draft of 'Closed' by local", "Plan"]);
-    bridge.tw_get_status.mockResolvedValue({ wikiRootPath: "/wiki/alpha" });
-    expect(await deletions()).toEqual(Object.keys(tiddlerInfo));
-    expect(await deletions()).toEqual(["Draft of 'Closed' by local", "Plan"]);
+    await syncAndLoad();
+    expect(storeTiddler.mock.calls).toEqual([[{ title: "Plan", text: "from the other wiki" }]]);
   });
 });
 
@@ -767,5 +811,67 @@ describe("syncadaptor in a window for one note", () => {
     const saved = vi.fn();
     adaptor.saveTiddler({ fields: { title: "$:/StoryList", list: ["Ana"] } }, saved);
     expect(saved).toHaveBeenCalledWith(null, { bag: "default" }, null);
+  });
+});
+
+describe("tauri-syncadaptor, a note saved differently from what was sent", () => {
+  async function save(editMeanwhile: Record<string, string> = {}, isUnloaded = false) {
+    vi.useFakeTimers();
+    const bridge = makeBridge({
+      tw_put_tiddler: vi.fn().mockResolvedValue({
+        bag: "default",
+        revision: "2",
+        savedPath: "/wiki/tiddlers/Task.org",
+        fields: { title: "Task", text: "saved", tags: "home urgent", revision: "2" },
+      }),
+      tw_get_status: vi.fn().mockRejectedValue(new Error("offline")),
+      tw_get_tiddler: vi.fn().mockResolvedValue({ title: "Task", text: "typed" }),
+    });
+    let changeCount = 1;
+    let note = { fields: { title: "Task", text: "typed", tags: "home", gone: "x" } as Record<string, string> };
+    const addTiddler = vi.fn((tiddler: typeof note) => void (note = tiddler));
+    const storeTiddler = vi.fn((fields: Record<string, string>) => void (note = { fields }));
+    const Adaptor = evalAdaptor(bridge, undefined, [], {
+      syncer: { storeTiddler },
+      Tiddler: class {
+        constructor(public fields: Record<string, string>) {}
+      },
+    });
+    const adaptor = new Adaptor({
+      wiki: { getTiddler: () => note, getChangeCount: () => changeCount, addTiddler },
+    });
+    if (isUnloaded) await new Promise<void>((resolve) => adaptor.getStatus(() => resolve()));
+    adaptor.saveTiddler(note, () => {});
+    if (Object.keys(editMeanwhile).length) {
+      note = { fields: { ...note.fields, ...editMeanwhile } };
+      changeCount++;
+    }
+    await vi.advanceTimersByTimeAsync(800);
+    vi.useRealTimers();
+    return { note: note.fields, addTiddler, storeTiddler };
+  }
+
+  it("takes the saved fields without saving them again", async () => {
+    const { note, addTiddler, storeTiddler } = await save();
+    expect(note).toEqual({ title: "Task", text: "saved", tags: "home urgent", revision: "2" });
+    expect(storeTiddler).toHaveBeenCalledOnce();
+    expect(addTiddler).not.toHaveBeenCalled();
+  });
+
+  it("keeps what was changed during the save, and leaves it to be saved", async () => {
+    const { note, storeTiddler } = await save({ tags: "home later", todo: "TODO" });
+    expect(note).toEqual({ title: "Task", text: "saved", tags: "home later", todo: "TODO", revision: "2" });
+    expect(storeTiddler).not.toHaveBeenCalled();
+  });
+
+  it("keeps what was changed while the note on disk was read first", async () => {
+    const { note, storeTiddler } = await save({ tags: "home later" }, true);
+    expect(note).toEqual({ title: "Task", text: "saved", tags: "home later", revision: "2" });
+    expect(storeTiddler).not.toHaveBeenCalled();
+  });
+
+  it("keeps the revision it sent with a text typed during the save, which lacks the saved lines", async () => {
+    const { note } = await save({ text: "typed more" });
+    expect(note).toEqual({ title: "Task", text: "typed more", tags: "home urgent" });
   });
 });

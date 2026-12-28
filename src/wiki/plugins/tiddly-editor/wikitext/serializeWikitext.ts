@@ -1,5 +1,5 @@
 import { serializeInline } from "./inline";
-import { parseBlocks } from "./parseWikitext";
+import { isBlockStart, parseBlocks } from "./parseWikitext";
 import { meaning, type ParseNode } from "./roundTrip";
 import { INDENT_TYPES, indentOf, type WikiDocJSON, type WikiNodeJSON } from "./types";
 
@@ -88,6 +88,14 @@ function nodeText(node: WikiNodeJSON): string {
   return (node.content ?? []).map((child) => child.text ?? "").join("");
 }
 
+/** The lines of a paragraph. A line that would be read as another block stays on the line above. */
+function paragraphText(node: WikiNodeJSON): string {
+  const text = serializeInline(node.content, "\n");
+  if (!text.includes("\n")) return text;
+  const lines = text.split("\n").filter((line) => line.trim() !== "");
+  return lines.reduce((all, line, i) => (i ? `${all}${isBlockStart(line) ? " " : "\n"}${line}` : line), "");
+}
+
 function blocksToLines(nodes: WikiNodeJSON[]): string[] {
   const lines: string[] = [];
   for (const [i, node] of nodes.entries()) {
@@ -95,7 +103,7 @@ function blocksToLines(nodes: WikiNodeJSON[]): string[] {
     if (node.attrs?.joined && STAR_LISTS.has(node.type) && STAR_LISTS.has(nodes[i - 1]?.type)) lines.pop();
     switch (node.type) {
       case "paragraph":
-        lines.push(serializeInline(node.content), "");
+        lines.push(paragraphText(node), "");
         break;
       case "heading":
         lines.push(`${"!".repeat(Number(node.attrs?.level) || 1)} ${serializeInline(node.content)}`, "");
@@ -168,6 +176,8 @@ function blocksToLines(nodes: WikiNodeJSON[]): string[] {
 
 /** TiddlyWiki's parser: `$tw.wiki.parseText(…).tree`. */
 export type Parse = (text: string) => ParseNode[];
+declare const $tw: { wiki: { parseText(type: string, text: string): { tree: ParseNode[] } } };
+export const parseWiki: Parse = (source) => $tw.wiki.parseText("text/vnd.tiddlywiki", source).tree;
 
 const marginOf = (level: number) => `margin-left:${level * 2}rem;`;
 
@@ -182,11 +192,15 @@ function topBlock(node: WikiNodeJSON) {
   const plain = { level: 0, empty, lines, inner: lines };
   const level = INDENT_TYPES.includes(node.type) ? indentOf(node) : 0;
   if (level === 0) return plain;
-  let inner = node.type === "paragraph" ? [lines.join("\n").replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "")] : lines;
+  // TiddlyWiki ends the wrapper at a line that starts with `@@`, so such a line stays on the one above.
+  const oneBlock = () => lines.join("\n").replace(/\n(?=@@)/g, " ");
+  let inner = node.type === "paragraph" ? [oneBlock().replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "")] : lines;
   // The editor must open the block again.
   const back = parseBlocks(inner.join("\n").split("\n"));
   if (back.length !== 1 || !INDENT_TYPES.includes(back[0].type)) return plain;
-  if (blocksToLines(back).slice(0, -1).join("\n") !== inner.join("\n")) return plain;
+  // The parser drops the space at the end of a line, such as the one typed before the next word.
+  const trimmed = (all: string[]) => all.join("\n").replace(/[ \t]+$/gm, "");
+  if (trimmed(blocksToLines(back).slice(0, -1)) !== trimmed(inner)) return plain;
   // TiddlyWiki ends the wrapper at a line that starts with `@@`. A comment in front of a highlight stops that.
   if (node.type === "paragraph" && inner[0].startsWith("@@")) inner = [`<!---->${inner[0]}`];
   return /^@@/m.test(inner.join("\n")) ? plain : { level, empty, lines, inner };
@@ -258,13 +272,18 @@ function levelsReadAsMeant(blocks: ReturnType<typeof topBlock>[], parse: Parse):
   return levels.map(() => 0);
 }
 
+// A key press saves the note and then draws it, so the levels of one note are read once.
+let last: { parse?: Parse; key?: string; levels?: number[] } = {};
+
 /** The top-level blocks, and the level each one is saved with. */
 function indentation(content: WikiNodeJSON[], parse?: Parse) {
   if (!content.some((node) => indentOf(node) && INDENT_TYPES.includes(node.type))) return { blocks: [], levels: [] };
   const blocks = content.map(topBlock);
   if (!parse) return { blocks, levels: blocks.map(({ level }) => level) };
   try {
-    return { blocks, levels: levelsReadAsMeant(blocks, parse) };
+    const key = JSON.stringify(blocks);
+    if (last.parse !== parse || last.key !== key) last = { parse, key, levels: levelsReadAsMeant(blocks, parse) };
+    return { blocks, levels: last.levels! };
   } catch {
     // TiddlyWiki's parser throws on some texts.
     return { blocks, levels: [] };

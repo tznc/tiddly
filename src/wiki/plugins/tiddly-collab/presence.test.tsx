@@ -57,6 +57,26 @@ describe("presence UI", () => {
     cleanup();
   });
 
+  it("asks the shell for the peers once it listens", async () => {
+    const post = vi.spyOn(window.parent, "postMessage");
+    const stop = showPeers(window);
+    expect(post).toHaveBeenCalledWith({ type: "tiddly:presence-request" }, "*");
+    post.mockRestore();
+    stop();
+  });
+
+  it("names peers that arrive before the shell puts its bridge on the wiki frame", async () => {
+    delete (window as BridgeHost).__TW_TAURI_BRIDGE__;
+    vi.stubGlobal("parent", { __TW_TAURI_BRIDGE__: { collab_members: async () => members }, postMessage: () => {} });
+    const stop = showPeers(window);
+    render(<PeerAvatars />);
+    await receive([peer("u-gina", null)], window);
+
+    expect(await screen.findByRole("group", { name: "Also here: Gina Google" })).toBeTruthy();
+    vi.unstubAllGlobals();
+    stop();
+  });
+
   it("shows who else is here, once per person, with their names", async () => {
     (window as BridgeHost).__TW_TAURI_BRIDGE__ = { collab_members: vi.fn(async () => members) };
     const stop = showPeers(window);

@@ -67,6 +67,12 @@ export const setStartPage = (wiki: ActionWiki, title: string): void =>
 
 const stringifyTitle = (title: string) => `[[${title}]]`;
 
+/** The sidebar and the breadcrumbs name these pages, which have other titles, so no dashboard can take one. */
+const PAGE_NAMES =
+  "home,inbox,reminders,review,journal,all,calendar,zettelkasten,workflows,workshop,web browser,graph,trees,board,archive,trash".split(
+    ",",
+  );
+
 /** Returns what is wrong with the name, or null after renaming. */
 export const renameDashboard = (wiki: ActionWiki, from: string, name: string): string | null => {
   const to = name.trim();
@@ -74,7 +80,8 @@ export const renameDashboard = (wiki: ActionWiki, from: string, name: string): s
   if (!to) return "Enter a name.";
   if (to.startsWith("$:/")) return "A name cannot start with $:/.";
   if (to.includes("]")) return "A name cannot contain ].";
-  if (wiki.tiddlerExists(to) || wiki.isShadowTiddler(to)) return `“${to}” already exists. Choose another name.`;
+  if (PAGE_NAMES.includes(to.toLowerCase()) || wiki.tiddlerExists(to) || wiki.isShadowTiddler(to))
+    return `“${to}” already exists. Choose another name.`;
   const wasStart = isStartPage(wiki, from);
   wiki.renameTiddler(from, to);
   if (wasStart) setStartPage(wiki, to);
