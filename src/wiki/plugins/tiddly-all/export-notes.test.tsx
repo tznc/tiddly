@@ -167,6 +167,14 @@ describe("All page export", () => {
     expect(screen.getByRole("status").textContent).toBe("");
   });
 
+  it("gives the focus back to its button after Escape", async () => {
+    setup({ Recipe: { text: "c" } });
+    await openDialog();
+    await userEvent.keyboard("{Escape}");
+    const button = screen.getByRole("button", { name: "Export these notes" });
+    await waitFor(() => expect(document.activeElement).toBe(button));
+  });
+
   it("offers no export when nothing is listed", async () => {
     setup({ Recipe: { text: "c" } });
     await userEvent.type(screen.getByRole("textbox", { name: "Filter notes by title" }), "trip");
