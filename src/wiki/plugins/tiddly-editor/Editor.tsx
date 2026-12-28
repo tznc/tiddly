@@ -820,6 +820,17 @@ export default function Editor(props: EditorProps) {
       saver.schedule(text);
     },
     onSelectionUpdate: () => forceToolbarUpdate((n) => n + 1),
+    onCreate: ({ editor }) => {
+      // On the Journal page the toolbar sticks over the bottom of the story instead.
+      if (!editor.view.dom.closest("[data-toolbar-below]")) return;
+      editor.setOptions({
+        editorProps: {
+          ...editor.options.editorProps,
+          scrollThreshold: { top: 64, right: 0, bottom: 72, left: 0 },
+          scrollMargin: { top: 64, right: 5, bottom: 72, left: 5 },
+        },
+      });
+    },
     // Whatever takes the focus, such as New note, must find the text saved.
     onBlur: () => saver.flush(),
   });
