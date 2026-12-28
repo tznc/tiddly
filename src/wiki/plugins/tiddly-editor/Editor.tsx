@@ -61,6 +61,7 @@ import { EmbedChips } from "./embed-chips";
 import { createCitationExtension, keepCitations } from "./citation-picker";
 import { menuRowClass } from "./menu-row";
 import { SrsMarker } from "./srs-marker";
+import { MarkdownImage, NoteLink } from "./editor-links";
 import { ORG_SLASH_IDS } from "./org-commands";
 import { orgParts } from "./org-gate";
 import { createDrawingTiddler, type DrawingTw, embedContent, hideDrawingWhenUnavailable } from "./drawing";
@@ -588,12 +589,13 @@ const SelectedDividers = Extension.create({
 /** What a Markdown note is made of. */
 const markdownContent = (codeBlock: Extensions[number]): Extensions => [
   // Markdown has no underline: the note would lose it on save.
-  StarterKit.configure({ codeBlock: false, underline: false, link: { openOnClick: false, autolink: true } }),
+  StarterKit.configure({ codeBlock: false, underline: false, link: false }),
+  NoteLink.configure({ openOnClick: false, autolink: true }),
   codeBlock,
   TaskList,
   TaskItem.configure({ nested: true }),
   // As a block of its own, an image is saved on the same line as the block after it.
-  NoteImage.configure({ inline: true }),
+  MarkdownImage.configure({ inline: true }),
   TableKit.configure({ table: { resizable: false, renderWrapper: true } }),
   Placeholder.configure({ placeholder: "Type '/' for commands" }),
   Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
