@@ -13,6 +13,7 @@ type Tw = {
   config: { fileExtensionInfo: Record<string, { type: string }> };
   wiki: {
     addTiddler(fields: Record<string, string>): void;
+    deleteTiddler(title: string): void;
     renderTiddler(type: string, title: string, options?: object): string;
     parseText(type: string, text: string): object;
     makeWidget(parser: object): {
@@ -411,6 +412,76 @@ describe("text/x-org parser", () => {
     tw.wiki.addTiddler({ title: "late.png", type: "image/png", text: "iVBORw0KGgo=" });
     widget.refresh({ "late.png": { modified: true } }, container, null);
     expect(container.innerHTML).toContain('src="data:image/png;base64,iVBORw0KGgo="');
+  });
+
+  describe("pictures", () => {
+    const sources = (html: string) => [...html.matchAll(/<img[^>]* src="([^"]*)"/g)].map((match) => match[1]);
+    const PNG = "data:image/png;base64,QUJD";
+    const image = (title: string) => ({ title, type: "image/png", text: "QUJD" });
+
+    const draw = (source: string) => {
+      const widget = tw.wiki.makeWidget(tw.wiki.parseText("text/x-org", source));
+      const container = tw.fakeDocument.createElement("div");
+      widget.render(container, null);
+      const refresh = (title: string) => widget.refresh({ [title]: { modified: true } }, container, null);
+      return { container, refresh };
+    };
+
+    it.each([
+      "Tides: a guide clip.png",
+      "Tides:guide clip.png",
+      "File: a clip.png",
+      "file: a clip.png",
+      "https: the story clip.png",
+      "TCP/IP - Wikipedia clip.png",
+      "A::B clip.png",
+      "#1 tip clip.png",
+      "... clip.png 1",
+    ])("shows the clip titled %s, inside a line, a list, a table and a quote", (title) => {
+      tw.wiki.addTiddler(image(title));
+      const link = `[[${title}]]`;
+      const html = render(tw, `see ${link} here\n\n- ${link}\n\n| ${link} |\n\n#+begin_quote\n${link}\n#+end_quote\n`);
+      expect(sources(html)).toEqual([PNG, PNG, PNG, PNG]);
+      expect(html).toMatch(/<p>see <img [^>]*> here\s*<\/p>/);
+      expect(html).toMatch(/<li><img [^>]*><\/li>/);
+      expect(html).toMatch(/<td><img [^>]*><\/td>/);
+      expect(html).toMatch(/<blockquote><p><img [^>]*>\s*<\/p><\/blockquote>/);
+    });
+
+    it.each(["late clip.png", "Late: a clip.png", "Late/Night clip.png", "https: late.png 1", "file:later.png"])(
+      "shows %s once the image is added, and the link again once it is deleted",
+      (title) => {
+        const { container, refresh } = draw(`[[${title}]]`);
+        const link = container.innerHTML;
+        expect(sources(link)).toEqual([]);
+        tw.wiki.addTiddler(image(title));
+        refresh(title);
+        expect(sources(container.innerHTML)).toEqual([PNG]);
+        tw.wiki.deleteTiddler(title);
+        refresh(title);
+        expect(container.innerHTML).toBe(link);
+      },
+    );
+
+    it("keeps a link to another kind of tiddler, or with a description, as a link", () => {
+      tw.wiki.addTiddler({ title: "Words: clip.png", text: "text" });
+      tw.wiki.addTiddler({ title: "Paper clip.pdf", type: "application/pdf", text: "QUJD" });
+      tw.wiki.addTiddler(image("Named clip.png"));
+      const html = render(
+        tw,
+        "[[Words: clip.png]] [[Paper clip.pdf]] [[Named clip.png][words]] [[https://e.com/a.png?w=2][cat]] [[https://e.com/page?f=a.png]] [[a] b]]",
+      );
+      expect(sources(html)).toEqual([]);
+      expect(html).not.toContain("<embed");
+      expect(html).not.toContain("Filter error");
+      expect(html).toContain('<span title="words: clip.png">words: clip.png</span>');
+      expect(html).toContain(">words</a>");
+    });
+
+    it("shows a web image whose address has a query or a fragment", () => {
+      const urls = ["https://e.com/i%281%29.PNG?w=2", "http://e.com/a.jpg#top"];
+      expect(sources(render(tw, urls.map((url) => `[[${url}]]`).join("\n\n")))).toEqual(urls);
+    });
   });
 
   it("keeps unknown elements as raw source", () => {
