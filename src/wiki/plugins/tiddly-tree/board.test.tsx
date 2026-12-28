@@ -32,6 +32,7 @@ function installFakeWiki() {
   trees.add("Root");
   (globalThis as unknown as { $tw: unknown }).$tw = {
     Tiddler: FakeTiddler,
+    hooks: { invokeHook: (_: string, value: unknown) => value },
     Wiki: { parsers: { "text/x-markdown": { prototype: { md: new MarkdownIt({ html: true }) } } } },
     wiki: {
       filterTiddlers: () => [...store.keys()],
