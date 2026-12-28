@@ -66,7 +66,7 @@ describe("tiddly-history bridge runtime", () => {
     expect(historyGetVersion).toHaveBeenCalledWith("Note", 2);
   });
 
-  it("restoreHistoryVersion restores then merges the refreshed fields into $tw.wiki", async () => {
+  it("restoreHistoryVersion restores then stores the refreshed fields as saved", async () => {
     const historyRestoreVersion = vi.fn().mockResolvedValue({ revision: "4" });
     const twGetTiddler = vi.fn().mockResolvedValue({ title: "Note", text: "two" });
     setBridge({
@@ -75,24 +75,15 @@ describe("tiddly-history bridge runtime", () => {
       history_restore_version: historyRestoreVersion,
       tw_get_tiddler: twGetTiddler,
     });
-
-    const addTiddler = vi.fn();
-    const getTiddler = vi.fn().mockReturnValue({ fields: { title: "Note", text: "three" } });
-    const TiddlerCtor = vi.fn(function (this: unknown, ...parts: unknown[]) {
-      Object.assign(this as object, ...parts);
-    });
-    setTw({ Tiddler: TiddlerCtor, wiki: { getTiddler, addTiddler } });
+    const tw = makeTw();
+    setTw(tw);
 
     await restoreHistoryVersion("Note", 2);
 
     expect(historyRestoreVersion).toHaveBeenCalledWith("Note", 2);
     expect(twGetTiddler).toHaveBeenCalledWith("Note");
-    expect(addTiddler).toHaveBeenCalledTimes(1);
-    expect(TiddlerCtor).toHaveBeenCalledWith(
-      { title: "Note" },
-      { fields: { title: "Note", text: "three" } },
-      { title: "Note", text: "two" },
-    );
+    expect(tw.syncer.storeTiddler).toHaveBeenCalledWith({ title: "Note", text: "two" });
+    expect(tw.wiki.addTiddler).not.toHaveBeenCalled();
   });
 });
 
@@ -114,6 +105,7 @@ describe("timestamp formatting", () => {
 
 function makeTw() {
   return {
+    syncer: { storeTiddler: vi.fn() },
     Tiddler: function (this: unknown, ...parts: unknown[]) {
       Object.assign(this as object, ...parts);
     },
