@@ -16,10 +16,10 @@ test("organization has a crawlable logo and only the official profiles", () => {
   assert.deepEqual(o.sameAs, ["https://github.com/tznc/tiddly", "https://discord.gg/cR2FM6GH6H"]);
 });
 
-test("software application lists every platform and the free price, with no ratings", () => {
+test("software application lists the platforms people can install today and the free price, with no ratings", () => {
   const app = softwareApplication();
   assert.equal(app["@type"], "SoftwareApplication");
-  assert.equal(app.operatingSystem, "macOS, Windows, Linux, iOS, Android");
+  assert.equal(app.operatingSystem, "macOS, Windows, Linux, Android");
   assert.deepEqual(app.offers, { "@type": "Offer", price: "0", priceCurrency: "USD" });
   assert.equal("aggregateRating" in app, false);
   assert.equal("review" in app, false);

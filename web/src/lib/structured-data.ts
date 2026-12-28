@@ -32,7 +32,8 @@ export const softwareApplication = () => ({
   name: "Tiddly",
   url: `${SITE_URL}/download/`,
   applicationCategory: "ProductivityApplication",
-  operatingSystem: "macOS, Windows, Linux, iOS, Android",
+  // No iOS until the App Store listing is live: there is nothing to install yet.
+  operatingSystem: "macOS, Windows, Linux, Android",
   offers: {
     "@type": "Offer",
     price: String(PLANS.find((p) => p.id === "free")!.price.month),
