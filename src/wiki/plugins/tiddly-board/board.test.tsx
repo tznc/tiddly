@@ -352,7 +352,7 @@ describe("BoardView", () => {
     await holdsFocus("one");
   });
 
-  it("keeps the focus on the dragged card, when a note is listed twice", async () => {
+  const mouseDrag = async (card: Element, from: number[], to: number[]) => {
     vi.stubGlobal(
       "PointerEvent",
       class extends MouseEvent {
@@ -360,18 +360,70 @@ describe("BoardView", () => {
         isPrimary = true;
       },
     );
-    await open(TWICE);
     const rects = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
       const at = [...document.querySelectorAll("[data-kanban-column]")].indexOf(this.closest("[data-kanban-column]")!);
       return at < 0 ? new DOMRect(0, 0, 200, 500) : new DOMRect(at * 100, 0, 100, 40);
     });
-    fireEvent.pointerDown(copy("B"), { clientX: 150, clientY: 10, button: 0 });
-    fireEvent.pointerMove(window, { clientX: 50, clientY: 5 });
-    await act(async () => void fireEvent.pointerUp(window, { clientX: 50, clientY: 5 }));
-    expect(cards("A")).toHaveLength(2);
-    await holdsFocus("two");
+    fireEvent.pointerDown(card, { clientX: from[0], clientY: from[1], button: 0 });
+    fireEvent.pointerMove(window, { clientX: to[0], clientY: to[1] });
+    await act(async () => void fireEvent.pointerUp(window, { clientX: to[0], clientY: to[1] }));
     rects.mockRestore();
     vi.unstubAllGlobals();
+  };
+
+  it("keeps the focus on the dragged card, when a note is listed twice", async () => {
+    await open(TWICE);
+    await mouseDrag(copy("B"), [150, 10], [50, 5]);
+    expect(cards("A")).toHaveLength(2);
+    await holdsFocus("two");
+  });
+
+  const said = () => screen.getByRole("status").textContent;
+
+  it("says what a menu move, a removal, a column change and an undo did", async () => {
+    const user = await open();
+    const undo = () => user.click(screen.getByRole("button", { name: "Undo" }));
+    await pick(user, "Card actions for Call Ana", "Move to Doing");
+    expect(said()).toBe("Call Ana moved to Doing, 1 of 1");
+    await waitFor(() => expect(focused()).toBe("Call Ana"));
+    await undo();
+    expect(said()).toBe("Change undone");
+    await pick(user, "Card actions for Buy paint", "Remove from board");
+    await waitFor(() => expect(said()).toBe("Buy paint removed from the board"));
+    await pick(user, "Column actions for Todo", "Move right");
+    await waitFor(() => expect(said()).toBe("Column Todo moved to 2 of 3"));
+    await pick(user, "Column actions for Todo", "Move left");
+    await waitFor(() => expect(said()).toBe("Column Todo moved to 1 of 3"));
+    await pick(user, "Column actions for Doing", "Delete column");
+    await waitFor(() => expect(said()).toBe("Column Doing deleted"));
+    await pick(user, "Column actions for Done", "Delete column");
+    const dialog = within(await screen.findByRole("alertdialog"));
+    await user.click(dialog.getByRole("button", { name: "Delete column" }));
+    await waitFor(() => expect(said()).toBe("Column Done deleted"));
+  });
+
+  it("says the same thing again when it happens again", async () => {
+    const user = await open();
+    await pick(user, "Card actions for Call Ana", "Move to Doing");
+    await pick(user, "Card actions for Buy paint", "Move to Doing");
+    const undo = screen.getByRole("button", { name: "Undo" });
+    await user.click(undo);
+    const first = screen.getByText("Change undone");
+    await user.click(undo);
+    expect(said()).toBe("Change undone");
+    expect(screen.getByText("Change undone")).not.toBe(first);
+  });
+
+  it("says nothing when nothing changed", async () => {
+    const user = await open();
+    await mouseDrag(column("Todo").getByRole("listitem", { name: "Buy paint" }), [50, 30], [50, 15]);
+    await user.keyboard("{Control>}z{/Control}");
+    await pick(user, "Column actions for Todo", "Delete column");
+    const dialog = within(await screen.findByRole("alertdialog"));
+    await user.click(dialog.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(focused()).toBe("Column actions for Todo"));
+    expect(text()).toBe(START);
+    expect(said()).toBe("");
   });
 
   it("walks a menu with the arrow keys, with the destructive entry set apart at the end", async () => {
