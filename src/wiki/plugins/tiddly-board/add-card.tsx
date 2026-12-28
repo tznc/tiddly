@@ -23,11 +23,13 @@ export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
-  /** The row that the arrow keys went to; null until they do. */
+  /** The row that the arrow keys or the mouse went to; null until they do. */
   const [moved, setMoved] = useState<number | null>(null);
   const [problem, setProblem] = useState("");
   const [added, setAdded] = useState("");
   const list = useRef<HTMLDivElement>(null);
+  /** The mouse picked the active row, so the list must not scroll from under it. */
+  const pointed = useRef(false);
   /** Escape closes the field and puts the focus back on the button. */
   const escaped = useRef(false);
   const typed = text.replace(/\s+/g, " ").trim();
@@ -53,6 +55,10 @@ export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
 
   // The list scrolls to the highlighted row. scrollIntoView would move the page too.
   useLayoutEffect(() => {
+    if (pointed.current) {
+      pointed.current = false;
+      return;
+    }
     const box = list.current;
     const row = box?.querySelector<HTMLElement>('[aria-selected="true"]');
     if (!box || !row) return;
@@ -143,6 +149,12 @@ export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
             key={`${option.isNew}${option.title}`}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => pick(option.title)}
+            // Not mouseenter, which a list sends when it scrolls or redraws under a resting mouse.
+            onMouseMove={() => {
+              if (index === active) return;
+              pointed.current = true;
+              setMoved(index);
+            }}
             role="option"
           >
             {option.isNew ? `Create “${option.title}”` : option.title}

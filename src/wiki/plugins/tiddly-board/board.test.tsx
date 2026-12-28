@@ -467,6 +467,40 @@ describe("BoardView", () => {
     expect(text()).toBe(START);
   });
 
+  it("makes the row under a moving mouse the one that Enter adds", async () => {
+    const user = await open();
+    const input = await openField(user, "Doing");
+    await user.type(input, "o");
+    const [first, second] = column("Doing").getAllByRole("option");
+    expect(selected("Doing")).toBe(first.textContent);
+    fireEvent.mouseOver(second);
+    fireEvent.mouseEnter(second);
+    expect(selected("Doing")).toBe(first.textContent);
+    await user.hover(second);
+    expect(selected("Doing")).toBe(second.textContent);
+    expect(input.getAttribute("aria-activedescendant")).toBe(second.id);
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(cards("Doing")).toEqual(["o"]));
+  });
+
+  it("does not scroll the suggestions under the mouse, but does for the arrow keys", async () => {
+    for (const title of ["Row 1", "Row 2", "Row 3"]) tw.wiki.addTiddler({ title, text: "" });
+    const user = await open();
+    await user.type(await openField(user, "Doing"), "row");
+    const list = column("Doing").getByRole("listbox");
+    Object.defineProperties(list, { clientHeight: { value: 50 }, scrollTop: { value: 0, writable: true } });
+    const rows = column("Doing").getAllByRole("option");
+    rows.forEach((row, index) => {
+      Object.defineProperties(row, { offsetHeight: { value: 30 }, offsetTop: { value: index * 30 } });
+    });
+    await user.hover(rows[1]);
+    expect(selected("Doing")).toBe("Row 2");
+    expect(list.scrollTop).toBe(0);
+    await user.keyboard("{ArrowDown}");
+    expect(selected("Doing")).toBe("Row 3");
+    expect(list.scrollTop).toBe(40);
+  });
+
   const trash = (value: unknown) =>
     add({
       title: "$:/TiddlyTrash",
