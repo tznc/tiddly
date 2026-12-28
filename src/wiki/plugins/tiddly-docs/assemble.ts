@@ -12,6 +12,7 @@ export type DocWiki = {
   filterTiddlers(filter: string): string[];
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
   getTiddlerText(title: string): string | undefined;
+  isBinaryTiddler?(title: string): boolean | null;
   renderText(
     outputType: string,
     textType: string,
@@ -34,6 +35,32 @@ const SOURCE_FORMATS: Record<string, string> = {
  * anything else (wikitext above all) is rendered to HTML by TiddlyWiki first.
  */
 export const sectionFormat = (type: unknown): string => (typeof type === "string" && SOURCE_FORMATS[type]) || "html";
+
+/** A link with no description, which Org shows as a picture when it names an image. */
+const ORG_PICTURE = /\[\[([^\][]+)\]\]/g;
+/** A link written as a path. In any other link, "/" is part of the title. */
+const ORG_PATH = /^(?:file:|\.{0,2}\/)/;
+
+/** The image tiddlers an Org body shows, by the link as written: the exporter cannot read the wiki. */
+const orgImages = (wiki: DocWiki, body: string): Record<string, string> => {
+  const images: Record<string, string> = {};
+  const dataUri = (title: string): string | undefined => {
+    const { type, text } = wiki.getTiddler(title)?.fields ?? {};
+    if (typeof type !== "string" || !type.startsWith("image/") || !text) return undefined;
+    return type === "image/svg+xml"
+      ? `data:${type},${encodeURIComponent(String(text))}`
+      : `data:${type};base64,${text}`;
+  };
+  for (const [, written] of body.matchAll(ORG_PICTURE)) {
+    const path = written.replace(/^file:/, "");
+    const data =
+      dataUri(written) ??
+      (ORG_PATH.test(written) ? dataUri(path.replace(/::.*$/, "").replace(/^.*\//, "")) : undefined);
+    // Keyed as the Org reader writes the target: it drops "file:" and adds "file://" to an absolute path.
+    if (data) images[path.startsWith("/") ? `file://${path}` : path] = data;
+  }
+  return images;
+};
 
 export type Block =
   | { kind: "text"; text: string }
@@ -116,6 +143,10 @@ const renderWikitext = (wiki: DocWiki, owner: string, text: string, trees: strin
 
 const isTree = (fields: Record<string, unknown>): boolean => [fields.tags].flat().includes(TREE_ROOT_TAG);
 
+/** A note whose text is a file, not writing. SVG is one too, though a wiki holds it as text. */
+const isFile = (wiki: DocWiki, title: string, type: unknown): boolean =>
+  type === "image/svg+xml" || !!wiki.isBinaryTiddler?.(title);
+
 const enter = (path: string[], title: string): string[] => {
   if (path.includes(title)) throw new Error(`Circular transclusion: ${[...path, title].join(" → ")}`);
   return [...path, title];
@@ -166,7 +197,8 @@ const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
   }
   // A drawing's text is scene JSON: its widget writes the picture instead.
   if (tiddler.fields.type === EXCALIDRAW_TYPE) return [renderWikitext(wiki, title, "<$excalidraw/>", path)];
-  const body = String(tiddler.fields.text ?? "");
+  const file = isFile(wiki, title, tiddler.fields.type);
+  const body = file ? "" : String(tiddler.fields.text ?? "");
   const format = sectionFormat(tiddler.fields.type);
   const pragmas = format === "html" ? leadingPragmas(body) : "";
   const task = orgEnabled(wiki) ? taskLine(tiddler.fields) : "";
@@ -186,12 +218,15 @@ const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
       let source = block.text;
       if (format === "markdown") source = withPictures(wiki, writeBoards(wiki, title, source, trees).trim());
       if (format === "org") source = orgTasksAsText(source);
-      return [{ title: null, format, source }];
+      const images = format === "org" ? orgImages(wiki, source) : {};
+      return [{ title: null, format, source, ...(Object.keys(images).length && { images }) }];
     }
     if (block.text === pragmas) return [];
     const text = pragmas && !block.text.startsWith(pragmas) ? `${pragmas}\n${block.text}` : block.text;
     return [renderWikitext(wiki, title, text, trees)];
   });
+  // The picture widget writes a picture, or else the note's name.
+  if (file) sections.unshift(renderWikitext(wiki, title, "<$excalidraw/>", path));
   return task ? [{ title: null, format: "markdown", source: task }, ...sections] : sections;
 };
 

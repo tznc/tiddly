@@ -11,10 +11,13 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from "../components/ui/dialog";
 import { Progress } from "../components/ui/progress";
+import { showNotice } from "../lib/notice";
+import { noteMenuMore } from "../lib/note-menu-more";
 import type { DocWiki } from "./assemble";
-import { drawPicture, requestWithDrawings } from "./drawings";
+import { drawPicture, redrawForLatex, requestWithDrawings } from "./drawings";
 import {
   defaultTargets,
   exportsFolder,
@@ -176,35 +179,44 @@ function ExportForm({ titles }: { titles: string[] }): ReactElement {
       done.push(...results.map((r) => (many && r.error ? { ...r, error: `${title}: ${r.error}` } : r)));
       setResults([...done]);
     };
+    // Closing the dialog stops a list of notes; a single note's export goes on.
+    const closed = () => many && !open.current;
+    let cut = false;
     try {
-      for (const [note, title] of titles.entries()) {
+      notes: for (const [note, title] of titles.entries()) {
+        if ((cut = closed())) break;
         const step = (id: string, index: number) =>
           setProgress({
             label: many ? `${title} as ${targetLabel(id)} (note ${note + 1} of ${titles.length})` : targetLabel(id),
             done: note * count + index,
             total: files,
           });
+        // The format that is being written: a note that fails has no file for it or for those after it.
+        let current = 0;
         try {
-          // LaTeX would take a picture's data URI for a file name and not compile: it gets names only.
+          // Needs no drawing: it gives the name for the files.
           const named = await requestWithDrawings($tw.wiki, title, null);
           let pictured: DocRequest | null = null;
           const documentStem = freeStem(documentStems, named.title ?? title);
           const dataStem = freeStem(dataStems, title);
           // One format per call, so the progress bar moves between formats.
           for (const [index, id] of selected.entries()) {
-            if (many && !open.current) return;
+            if ((cut = closed())) break notes;
+            current = index;
             step(id, index);
             if (DATA_TARGETS.includes(id)) {
               add(title, [await saveData(title, id, target, dataStem)]);
             } else {
-              const request =
-                id === "latex" ? named : (pictured ??= await requestWithDrawings($tw.wiki, title, drawPicture));
+              pictured ??= await requestWithDrawings($tw.wiki, title, drawPicture);
+              const request = id === "latex" ? await redrawForLatex(pictured) : pictured;
               add(title, await bridge().docs_export(request, [id], target, documentStem));
             }
           }
         } catch (e) {
           if (!many) throw e;
-          add(title, [{ target: title, path: null, error: message(e) }]);
+          const missing = selected.slice(current).map(targetLabel).join(", ");
+          const name = count > 1 ? `${title} (${missing})` : title;
+          add(name, [{ target: title, path: null, error: message(e) }]);
         }
       }
       setFolder(target);
@@ -213,7 +225,13 @@ function ExportForm({ titles }: { titles: string[] }): ReactElement {
     } finally {
       setProgress(null);
     }
-    setSummary({ text: runSummary(done, files), files });
+    const text = runSummary(done, files);
+    setSummary({ text, files });
+    // The dialog that would show the end of the run is gone.
+    if (closed()) {
+      const saved = done.filter((r) => !r.error).length;
+      showNotice({ text: cut ? `Export stopped: ${saved} of ${files} files saved` : `Export finished: ${text}` });
+    }
   };
 
   // The one or two files of a single note are all in sight: the count is for screen readers only.
@@ -307,19 +325,31 @@ function ExportForm({ titles }: { titles: string[] }): ReactElement {
 /** View toolbar button: exports this tiddler (or document tiddler) through Weavon. */
 export function ExportButton({ title }: { title: string }): ReactElement {
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <Button
-        type="button"
-        variant="ghost"
-        aria-label="Export"
-        title="Export as PDF, Word, TID…"
-        className="tc-btn-invisible !border-0 !bg-transparent !shadow-none"
-        onClick={() => setOpen(true)}
+      {/* Radix gives the focus back to the trigger only. */}
+      <DialogTrigger asChild>
+        <Button
+          ref={trigger}
+          type="button"
+          variant="ghost"
+          aria-label="Export"
+          title="Export as PDF, Word, TID…"
+          className="tc-btn-invisible !border-0 !bg-transparent !shadow-none"
+        >
+          <FileDown aria-hidden="true" />
+        </Button>
+      </DialogTrigger>
+      <DialogContent
+        className="sm:max-w-lg"
+        onCloseAutoFocus={(event) => {
+          const more = noteMenuMore(trigger.current);
+          if (!more) return;
+          event.preventDefault();
+          more.focus({ preventScroll: true });
+        }}
       >
-        <FileDown aria-hidden="true" />
-      </Button>
-      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Export · {title}</DialogTitle>
           <DialogDescription>Transclusions are included as they appear in the wiki.</DialogDescription>
@@ -337,11 +367,13 @@ export function ExportNotesButton({ titles }: { titles: string[] }): ReactElemen
   if (!$tw.wiki.getTiddler(DOCS_MODULE)) return null;
   const count = chosen?.length ?? 0;
   return (
-    <Dialog open={chosen !== null} onOpenChange={() => setChosen(null)}>
-      <Button type="button" className="h-8" disabled={titles.length === 0} onClick={() => setChosen(titles)}>
-        <FileDown aria-hidden="true" />
-        Export these notes
-      </Button>
+    <Dialog open={chosen !== null} onOpenChange={(open) => setChosen(open ? titles : null)}>
+      <DialogTrigger asChild>
+        <Button type="button" className="h-8" disabled={titles.length === 0}>
+          <FileDown aria-hidden="true" />
+          Export these notes
+        </Button>
+      </DialogTrigger>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
