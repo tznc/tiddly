@@ -6,8 +6,8 @@
   "stackedOn": null,
   "openProblems": [
    "Merged.",
-   "Undo is slow to reach by Tab.",
-   "Undo of a trashed dashboard reopens it above Home and does not restore the start page (reset on main already)."
+   "Undo is slow to reach by Tab. (fix in 1262-1266)",
+   "Undo of a trashed dashboard reopens it above Home and does not restore the start page (reset on main already). (fix in 1262-1266)"
   ]
  },
  "trash-newest-first": {
@@ -17,7 +17,7 @@
   "stackedOn": null,
   "openProblems": [
    "Merged.",
-   "Restoring two same-title copies together gives the newer one the plain title."
+   "Restoring two same-title copies together gives the newer one the plain title. (fix in 1262-1266)"
   ]
  },
  "trash-search": {
@@ -27,7 +27,7 @@
   "stackedOn": null,
   "openProblems": [
    "Merged.",
-   "Does not search a trashed tree's cards.",
+   "Does not search a trashed tree's cards. (fix in 1262-1266)",
    "Field is 11.8px; iOS may zoom on focus (not tested)."
   ]
  },
@@ -38,7 +38,7 @@
   "stackedOn": null,
   "openProblems": [
    "Merged.",
-   "Open is slow to reach by Tab."
+   "Open is slow to reach by Tab. (fix in 1262-1266)"
   ]
  },
  "trash-renamed-restore": {
@@ -48,7 +48,7 @@
   "stackedOn": null,
   "openProblems": [
    "Merged.",
-   "A very long title makes a tall notice."
+   "A very long title makes a tall notice. (fix in 1262-1266)"
   ]
  },
  "trash-preview-line": {
@@ -58,7 +58,7 @@
   "stackedOn": null,
   "openProblems": [
    "Merged.",
-   "Second tag can show as '...' at 390px.",
+   "Second tag can show as '...' at 390px. (fix in 1262-1266)",
    "Reworked after review; the rework was not reviewed again."
   ]
  },
@@ -69,7 +69,7 @@
   "stackedOn": null,
   "openProblems": [
    "Merged.",
-   "Unsaved text is lost once the 8s notice goes."
+   "Unsaved text is lost once the 8s notice goes. (fix in 1262-1266)"
   ]
  },
  "trash-menu-item-apart": {
@@ -83,5 +83,52 @@
    "Other first-party buttons (Change note stage, AI actions, Task state) sit in the group before Move to trash."
   ]
  },
- "_conflicts": []
+ "_conflicts": [
+  "1262 x 1263 (index.ts, Undo)"
+ ],
+ "trash-keep-unsaved-text": {
+  "pr": 1262,
+  "artifact": null,
+  "verdict": "pass",
+  "stackedOn": null,
+  "openProblems": [
+   "Draft."
+  ]
+ },
+ "trash-undo-start-page": {
+  "pr": 1263,
+  "artifact": null,
+  "verdict": "pass",
+  "stackedOn": null,
+  "openProblems": [
+   "Draft."
+  ]
+ },
+ "notice-keyboard": {
+  "pr": 1264,
+  "artifact": null,
+  "verdict": "pass",
+  "stackedOn": null,
+  "openProblems": [
+   "Draft."
+  ]
+ },
+ "trash-search-cards": {
+  "pr": 1265,
+  "artifact": null,
+  "verdict": "pass",
+  "stackedOn": null,
+  "openProblems": [
+   "Draft."
+  ]
+ },
+ "trash-long-and-same-titles": {
+  "pr": 1266,
+  "artifact": null,
+  "verdict": "pass",
+  "stackedOn": null,
+  "openProblems": [
+   "Draft."
+  ]
+ }
 }
