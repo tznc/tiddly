@@ -2,7 +2,7 @@ import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../../src/App";
 import { twGetTiddler, twPutTiddler } from "../../src/lib/api";
-import { openTitles, TestWiki } from "../test-utils";
+import { openTitles, TestWiki, waitForTiddlerSynced } from "../test-utils";
 
 const clickInboxItemAction = async (
   iframeBody: HTMLElement,
@@ -31,8 +31,9 @@ describe("inbox integration", () => {
     wiki = new TestWiki();
 
     const title = "Inbox Candidate";
-    const { iframeBody, iframeQueries, user } = await wiki.open();
+    const { iframeWin, iframeBody, iframeQueries, user } = await wiki.open();
     await twPutTiddler(title, { text: "needs triage", tag: "inbox" });
+    await waitForTiddlerSynced(iframeWin, title);
 
     await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
     await iframeQueries.findByText(title);
@@ -85,8 +86,9 @@ describe("inbox integration", () => {
     wiki = new TestWiki();
 
     const title = "Archived From Inbox";
-    const { iframeQueries, user } = await wiki.open();
+    const { iframeWin, iframeQueries, user } = await wiki.open();
     await twPutTiddler(title, { text: "archive target", tag: "inbox" });
+    await waitForTiddlerSynced(iframeWin, title);
 
     await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
     await iframeQueries.findByText(title);
@@ -101,8 +103,9 @@ describe("inbox integration", () => {
     wiki = new TestWiki();
 
     const title = "Inbox Trash Target";
-    const { iframeBody, iframeQueries, user } = await wiki.open();
+    const { iframeWin, iframeBody, iframeQueries, user } = await wiki.open();
     await twPutTiddler(title, { text: "trash me", tag: "inbox" });
+    await waitForTiddlerSynced(iframeWin, title);
 
     await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
     await iframeQueries.findByText(title);
@@ -117,8 +120,9 @@ describe("inbox integration", () => {
     wiki = new TestWiki();
 
     const title = "Inbox Snooze Target";
-    const { iframeBody, iframeQueries, user } = await wiki.open();
+    const { iframeWin, iframeBody, iframeQueries, user } = await wiki.open();
     await twPutTiddler(title, { text: "snooze me", tag: "inbox" });
+    await waitForTiddlerSynced(iframeWin, title);
 
     await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
     await iframeQueries.findByText(title);
@@ -131,8 +135,9 @@ describe("inbox integration", () => {
   it.each([["{Enter}"], [" "]])("expands and closes a line with the key %j", async (key) => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeDoc, iframeQueries, user } = await wiki.open();
+    const { iframeWin, iframeDoc, iframeQueries, user } = await wiki.open();
     await twPutTiddler("Inbox Keys", { text: "read me", tag: "inbox" });
+    await waitForTiddlerSynced(iframeWin, "Inbox Keys");
 
     await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
     const toggle = await iframeQueries.findByRole("button", { name: /^Inbox Keys/ });
@@ -147,8 +152,9 @@ describe("inbox integration", () => {
   it("shows the rendered note on click and opens it only with Open note", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeDoc, iframeQueries, user } = await wiki.open();
+    const { iframeWin, iframeDoc, iframeQueries, user } = await wiki.open();
     await twPutTiddler("Inbox Open Target", { text: "open ''me''", tag: "inbox", tags: "garden" });
+    await waitForTiddlerSynced(iframeWin, "Inbox Open Target");
 
     await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
     await user.click(await iframeQueries.findByText("open me"));
@@ -165,8 +171,9 @@ describe("inbox integration", () => {
   it("clicking a row in the Inbox tile on Home opens the note", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeDoc, iframeQueries, user } = await wiki.open();
+    const { iframeWin, iframeDoc, iframeQueries, user } = await wiki.open();
     await twPutTiddler("Inbox Open Target", { text: "open me", tag: "inbox" });
+    await waitForTiddlerSynced(iframeWin, "Inbox Open Target");
 
     await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
     await user.click(await iframeQueries.findByText("Inbox Open Target", { selector: ".home-inbox-widget *" }));
@@ -177,8 +184,9 @@ describe("inbox integration", () => {
   it("keeps a line open and focuses the next one when another item is triaged", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeDoc, iframeQueries, user } = await wiki.open();
+    const { iframeWin, iframeDoc, iframeQueries, user } = await wiki.open();
     for (const title of ["Item A", "Item B", "Item C"]) await twPutTiddler(title, { text: "x", tag: "inbox" });
+    await waitForTiddlerSynced(iframeWin, "Item C");
 
     await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
     await iframeQueries.findByText("3 items in inbox");

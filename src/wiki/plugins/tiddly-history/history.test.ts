@@ -66,7 +66,7 @@ describe("tiddly-history bridge runtime", () => {
     expect(historyGetVersion).toHaveBeenCalledWith("Note", 2);
   });
 
-  it("restoreHistoryVersion restores then merges the refreshed fields into $tw.wiki", async () => {
+  it("restoreHistoryVersion restores then stores the refreshed fields as saved", async () => {
     const historyRestoreVersion = vi.fn().mockResolvedValue({ revision: "4" });
     const twGetTiddler = vi.fn().mockResolvedValue({ title: "Note", text: "two" });
     setBridge({
@@ -75,24 +75,15 @@ describe("tiddly-history bridge runtime", () => {
       history_restore_version: historyRestoreVersion,
       tw_get_tiddler: twGetTiddler,
     });
-
-    const addTiddler = vi.fn();
-    const getTiddler = vi.fn().mockReturnValue({ fields: { title: "Note", text: "three" } });
-    const TiddlerCtor = vi.fn(function (this: unknown, ...parts: unknown[]) {
-      Object.assign(this as object, ...parts);
-    });
-    setTw({ Tiddler: TiddlerCtor, wiki: { getTiddler, addTiddler } });
+    const tw = makeTw();
+    setTw(tw);
 
     await restoreHistoryVersion("Note", 2);
 
     expect(historyRestoreVersion).toHaveBeenCalledWith("Note", 2);
     expect(twGetTiddler).toHaveBeenCalledWith("Note");
-    expect(addTiddler).toHaveBeenCalledTimes(1);
-    expect(TiddlerCtor).toHaveBeenCalledWith(
-      { title: "Note" },
-      { fields: { title: "Note", text: "three" } },
-      { title: "Note", text: "two" },
-    );
+    expect(tw.syncer.storeTiddler).toHaveBeenCalledWith({ title: "Note", text: "two" });
+    expect(tw.wiki.addTiddler).not.toHaveBeenCalled();
   });
 });
 
@@ -114,6 +105,7 @@ describe("timestamp formatting", () => {
 
 function makeTw() {
   return {
+    syncer: { storeTiddler: vi.fn() },
     Tiddler: function (this: unknown, ...parts: unknown[]) {
       Object.assign(this as object, ...parts);
     },
@@ -272,7 +264,7 @@ describe("HistoryPanel", () => {
       Promise.resolve({
         title: "Note",
         type: "text/x-markdown",
-        text: versionId === 3 ? "line one\nline two changed" : "line one\nline two",
+        text: versionId === 3 ? "line one\n\nline two changed" : "line one\n\nline two",
       }),
     );
     setBridge({
@@ -286,7 +278,7 @@ describe("HistoryPanel", () => {
     render(React.createElement(HistoryPanel, { title: "Note" }));
     fireEvent.click(screen.getByRole("button", { name: "Version history" }));
     await waitFor(() =>
-      expect(document.querySelector("[data-rendered-markdown]")?.textContent).toBe("line one\nline two changed"),
+      expect(document.querySelector("[data-rendered-markdown]")?.textContent).toBe("line one\n\nline two changed"),
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Changes" }));
@@ -324,6 +316,31 @@ describe("HistoryPanel", () => {
     await screen.findByText("three");
     expect(screen.getByText("changed").tagName).toBe("INS");
     expect(document.querySelector("[data-rendered-markdown]")).toBeNull();
+  });
+
+  it("shows a changed Markdown code block as source lines, not as broken Markdown", async () => {
+    const historyGetVersion = vi.fn((_title: string, versionId: number) =>
+      Promise.resolve({
+        title: "Note",
+        type: "text/x-markdown",
+        text: `\`\`\`\n${versionId === 3 ? "npm ci" : "yarn"}\n\`\`\`\n\nCall Sam.`,
+      }),
+    );
+    setBridge({
+      history_list_versions: vi.fn().mockResolvedValue(exampleVersions.slice(0, 2)),
+      history_get_version: historyGetVersion,
+      history_restore_version: vi.fn(),
+      tw_get_tiddler: vi.fn(),
+    });
+    setTw(makeTw());
+
+    render(React.createElement(HistoryPanel, { title: "Note" }));
+    fireEvent.click(screen.getByRole("button", { name: "Version history" }));
+    await waitFor(() => expect(historyGetVersion).toHaveBeenCalledWith("Note", 2));
+    fireEvent.click(screen.getByRole("button", { name: "Changes" }));
+    await waitFor(() => expect(document.querySelector("pre")?.textContent).toContain("- yarn"));
+    expect(document.querySelector("pre")?.textContent).toContain("+ npm ci");
+    expect(document.querySelector("[data-rendered-markdown]")?.textContent).toBe("Call Sam.");
   });
 
   it("notes there is no earlier snapshot when diffing the oldest version", async () => {

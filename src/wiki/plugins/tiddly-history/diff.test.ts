@@ -58,10 +58,21 @@ describe("diffChars", () => {
     ]);
   });
 
-  it("pinpoints a single-character typo fix instead of highlighting the whole word", () => {
-    const result = diffChars("I saw teh cat", "I saw the cat");
-    const changed = result.filter((token) => token.op !== "equal");
-    expect(changed.reduce((sum, token) => sum + token.text.length, 0)).toBeLessThan("teh".length + "the".length);
+  it("marks the whole word for a typo, not single letters", () => {
+    expect(diffChars("I saw teh cat", "I saw the cat")).toEqual([
+      { op: "equal", text: "I saw " },
+      { op: "delete", text: "teh" },
+      { op: "insert", text: "the" },
+      { op: "equal", text: " cat" },
+    ]);
+  });
+
+  it("splits text written without spaces into words", () => {
+    const result = diffChars("私は猫が好きです", "私は犬が好きです");
+    expect(result.filter((token) => token.op !== "equal")).toEqual([
+      { op: "delete", text: "猫" },
+      { op: "insert", text: "犬" },
+    ]);
   });
 
   it("returns a single insert token when diffing against empty text", () => {
@@ -110,13 +121,13 @@ describe("buildChangeBlocks", () => {
   });
 
   it("pairs replaced lines 1:1 and puts the extra deleted line into its own removed block", () => {
-    const blocks = buildChangeBlocks("a1\na2\na3", "b1");
+    const blocks = buildChangeBlocks("keep a1\na2\na3", "keep b1");
     expect(blocks).toEqual([
       {
         kind: "modified",
-        before: "a1",
-        after: "b1",
-        chars: diffChars("a1", "b1"),
+        before: "keep a1",
+        after: "keep b1",
+        chars: diffChars("keep a1", "keep b1"),
       },
       { kind: "removed", text: "a2\na3" },
     ]);
@@ -135,5 +146,82 @@ describe("buildChangeBlocks", () => {
       .join("");
     expect(rendered).toContain("brand new content");
     expect(blocks.some((block) => block.kind === "context")).toBe(false);
+  });
+
+  it("shows a rewritten line as the old line and the new line", () => {
+    expect(buildChangeBlocks("Book the hostel.", "Ask Ana about her flat.")).toEqual([
+      { kind: "removed", text: "Book the hostel." },
+      { kind: "added", text: "Ask Ana about her flat." },
+    ]);
+  });
+
+  it("keeps the inline highlight when words are only added to a short line", () => {
+    expect(buildChangeBlocks("2. eat", "2. eat well")[0].kind).toBe("modified");
+  });
+});
+
+describe("buildChangeBlocks for Markdown", () => {
+  const kinds = (before: string, after: string): string[] =>
+    buildChangeBlocks(before, after, true).map((block) => block.kind);
+
+  it("keeps a changed code block whole, blank lines included, and the text after it apart", () => {
+    const code = (command: string) => `\`\`\`sh\n${command}\n\nnpm run dev\n\`\`\``;
+    const blocks = buildChangeBlocks(`${code("npm install")}\nCall Sam.`, `${code("npm ci")}\nCall Sam.`, true);
+    expect(blocks).toMatchObject([
+      { kind: "modified", before: code("npm install"), after: code("npm ci") },
+      { kind: "context", text: "Call Sam." },
+    ]);
+    expect(blocks[0]).toHaveProperty("lines");
+  });
+
+  it("shows a changed table or list as its source lines", () => {
+    const table = "| Item | Price |\n| --- | --- |\n| Milk | 2 |";
+    const list = "1. wake\n2. eat\n\n3. leave";
+    const blocks = buildChangeBlocks(`${table}\n\n${list}`, `${table}\n| Bread | 3 |\n\n${list} home`, true);
+    expect(blocks).toMatchObject([
+      { kind: "modified", before: table },
+      { kind: "modified", before: list, after: `${list} home` },
+    ]);
+    expect(blocks.every((block) => "lines" in block)).toBe(true);
+  });
+
+  it("highlights words inside a changed paragraph", () => {
+    const blocks = buildChangeBlocks("Pack teh camera.", "Pack the camera.", true);
+    expect(blocks).toMatchObject([{ kind: "modified" }]);
+    expect(blocks[0]).not.toHaveProperty("lines");
+  });
+
+  it("still finds a one-word edit in a long paragraph of single-newline lines", () => {
+    const lines = Array.from({ length: 60 }, (_, i) => `Entry ${i} we met at the station and talked.`);
+    const before = lines.join("\n");
+    const after = before.replace("Entry 7 we met", "Entry 7 we saw");
+    const blocks = buildChangeBlocks(before, after, true);
+    expect(blocks).toMatchObject([{ kind: "modified", before, after }]);
+    const chars = blocks[0].kind === "modified" ? blocks[0].chars : [];
+    expect(chars.filter((token) => token.op !== "equal")).toEqual([
+      { op: "delete", text: "met" },
+      { op: "insert", text: "saw" },
+    ]);
+    const side = (skip: string) => chars.flatMap((token) => (token.op === skip ? [] : token.text)).join("");
+    expect([side("insert"), side("delete")]).toEqual([before, after]);
+  });
+
+  it("ends on a long single line inside a long paragraph", () => {
+    const long = "one two three ".repeat(300);
+    const blocks = buildChangeBlocks(`Title\n${long}`, `Title\n${long.replaceAll("two", "2")}\n`, true);
+    expect(blocks.length).toBeGreaterThan(0);
+  });
+
+  it("does not show blank lines as changes", () => {
+    expect(kinds("One.\n\nTwo.\n\n", "One.\n\n\nTwo.")).toEqual(["context"]);
+    expect(kinds("", "One.\n\nTwo.")).toEqual(["added"]);
+  });
+
+  it("does not pair a paragraph with a code block", () => {
+    expect(kinds("Run the build first.", "```\nRun the build first.\n```")).toEqual(["removed", "added"]);
+  });
+
+  it("does not take inline code in triple backticks for the start of a code block", () => {
+    expect(kinds("```x``` here.\n\nOne.", "```x``` here.\n\nOne.\n\nTwo.")).toEqual(["context", "added"]);
   });
 });
