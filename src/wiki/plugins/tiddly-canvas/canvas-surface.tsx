@@ -235,7 +235,7 @@ export const CanvasSurface = ({
     >
       <div
         data-testid="canvas-world"
-        className="pointer-events-none absolute top-0 left-0 origin-top-left"
+        className="pointer-events-none absolute top-0 left-0 origin-top-left [&>button:not([aria-pressed])]:z-3"
         style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}
       >
         <svg aria-hidden className="absolute top-0 left-0 overflow-visible" width="1" height="1">
