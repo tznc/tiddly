@@ -112,13 +112,20 @@
    "open": [
     "Superseded by #1201 on main."
    ]
+  },
+  "inbox-keeps-click": {
+   "pr": 1285,
+   "state": "draft",
+   "verdict": "self-reviewed",
+   "merge_after": [],
+   "open": [
+    "Pressing Space on the keyboard while a note changes is not covered."
+   ]
   }
  },
- "conflicts": "None left: every PR is merged or closed.",
+ "conflicts": "None.",
  "found_not_fixed": [
-  "A click on an Inbox line is lost if any note changes while the pointer is down, because the list redraws.",
   "The e2e helper tidFiles (e2e/disk.ts) lists files, then reads them. It fails if the app removes one in between. Seen once on #1188; the re-run passed.",
-  "The Inbox test 'comes back to the tab, the expanded note...' failed once in a slow local run. A pause over 2 seconds in it gives a failure too; the original error was not captured.",
   "The Trash test 'restores from the list without opening the note' failed once in CI on #1188; not reproduced."
  ]
 }
