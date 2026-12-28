@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { NOTICE_EVENT, type Notice } from "../lib/notice";
 import { AllListPage } from "./all-view";
 
 const DOCS_MODULE = "$:/plugins/tiddly-docs/docs.js";
@@ -140,7 +141,7 @@ describe("All page export", () => {
     await userEvent.click(screen.getByRole("button", { name: "Export 6 files" }));
     await waitFor(() => expect(screen.getByRole("status").textContent).toBe("3 files saved, 3 not saved"));
     expect(listed()).toHaveLength(4);
-    expect(listed()[0]).toMatch(/^Broken: /);
+    expect(listed()[0]).toMatch(/^Broken \(PDF, JSON, CSV\): Transcluded tiddler not found/);
   });
 
   it("says how many files were saved when none failed", async () => {
@@ -173,6 +174,90 @@ describe("All page export", () => {
     await userEvent.keyboard("{Escape}");
     const button = screen.getByRole("button", { name: "Export these notes" });
     await waitFor(() => expect(document.activeElement).toBe(button));
+  });
+
+  const notices = () => {
+    const said: string[] = [];
+    const hear = (event: Event) => said.push((event as CustomEvent<Notice>).detail.text);
+    window.addEventListener(NOTICE_EVENT, hear);
+    return { said, stop: () => window.removeEventListener(NOTICE_EVENT, hear) };
+  };
+
+  it("says how many files were saved when closing the dialog stops the export", async () => {
+    const bridge = setup({ One: { text: "1" }, Two: { text: "2" }, Three: { text: "3" } });
+    let finish = () => {};
+    bridge.docs_export
+      .mockImplementationOnce(async (_request, [target]) => [{ target, path: "/one.pdf", error: null }])
+      .mockImplementationOnce(
+        (_request, [target]) =>
+          new Promise((resolve) => (finish = () => resolve([{ target, path: "/two.pdf", error: null }]))),
+      );
+    const { said, stop } = notices();
+    await openDialog();
+    await userEvent.click(screen.getByRole("button", { name: "Export 3 files" }));
+    await waitFor(() => expect(bridge.docs_export).toHaveBeenCalledTimes(2));
+    await userEvent.keyboard("{Escape}");
+    finish();
+    await waitFor(() => expect(said).toEqual(["Export stopped: 2 of 3 files saved"]));
+    expect(bridge.docs_export).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  const closeDuringFirstCall = async (notes: Notes, results: { path: string | null; error: string | null }) => {
+    const bridge = setup(notes);
+    let finish = () => {};
+    bridge.docs_export.mockImplementation(
+      (_request, [target]) =>
+        new Promise((resolve) => (finish = () => resolve([{ target, ...(results as { path: string; error: null }) }]))),
+    );
+    await openDialog();
+    await userEvent.click(screen.getByRole("button", { name: /^Export \d+ files?$/ }));
+    await waitFor(() => expect(bridge.docs_export).toHaveBeenCalledOnce());
+    await userEvent.keyboard("{Escape}");
+    finish();
+    return bridge;
+  };
+
+  it("says how the export ended when the dialog closes during the last file", async () => {
+    const { said, stop } = notices();
+    await closeDuringFirstCall({ Broken: { text: "{{Missing}}" }, Fine: { text: "ok" } }, { path: "/f", error: null });
+    await waitFor(() => expect(said).toEqual(["Export finished: 1 file saved, 1 not saved"]));
+    stop();
+  });
+
+  it("starts no further note after the dialog closes", async () => {
+    const { said, stop } = notices();
+    const notes = { Fine: { text: "ok" }, Odd: { text: "{{Missing}}" }, Worse: { text: "{{Missing}}" } };
+    const bridge = await closeDuringFirstCall(notes, { path: "/f", error: null });
+    await waitFor(() => expect(said).toEqual(["Export stopped: 1 of 3 files saved"]));
+    expect(bridge.docs_export).toHaveBeenCalledOnce();
+    stop();
+  });
+
+  it("says nothing when the dialog closes after the export is done", async () => {
+    setup({ One: { text: "1" }, Two: { text: "2" } });
+    const { said, stop } = notices();
+    await openDialog();
+    await userEvent.click(screen.getByRole("button", { name: "Export 2 files" }));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("2 files saved"));
+    await userEvent.keyboard("{Escape}");
+    expect(said).toEqual([]);
+    stop();
+  });
+
+  it("names only the formats that a failed note did not save", async () => {
+    const bridge = setup({ Odd: { text: "1" }, Fine: { text: "2" } });
+    bridge.docs_formats.mockResolvedValue(["pdf", "docx", "html"].map((id) => ({ id, extension: id })));
+    bridge.docs_export.mockImplementation(async (_request, [target], folder, stem) => {
+      if (stem === "Odd" && target === "docx") throw new Error("boom");
+      return [{ target, path: `${folder}/${stem}.${target}`, error: null }];
+    });
+    await openDialog();
+    await userEvent.click(screen.getByRole("button", { name: "Word (DOCX)" }));
+    await userEvent.click(screen.getByRole("button", { name: "HTML" }));
+    await userEvent.click(screen.getByRole("button", { name: "Export 6 files" }));
+    expect(await screen.findByText("Odd (Word (DOCX), HTML): boom")).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("4 files saved, 2 not saved"));
   });
 
   it("offers no export when nothing is listed", async () => {
