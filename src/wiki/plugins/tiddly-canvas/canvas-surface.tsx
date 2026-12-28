@@ -7,6 +7,7 @@ import {
   type DragEvent,
   type PointerEvent,
   type ReactElement,
+  type ReactNode,
 } from "react";
 
 import { Button } from "../components/ui/button";
@@ -60,6 +61,15 @@ const edgesOf = (canvas: string, layout: Layout): Edge[] =>
       ...[...new Set(linked)].map((to): Edge => ({ from, to, kind: "link" })),
     ];
   });
+
+/** A card's text preview: no height of its own, and the whole lines, two at most, that fit below the title. */
+const Preview = ({ children }: { children: ReactNode }): ReactElement => (
+  <span className="relative min-h-0 flex-1">
+    <span className="absolute inset-x-0 top-1 line-clamp-2 max-h-[round(down,100%_-_4px,1lh)] text-xs leading-snug text-muted-foreground">
+      {children}
+    </span>
+  </span>
+);
 
 type CardDrag = { pointerId: number; title: string; start: Point; origin: Point; moved: boolean };
 
@@ -458,14 +468,14 @@ export const CanvasSurface = ({
             >
               <span className="font-display text-[15px] leading-tight font-medium">{title}</span>
               {!titleOnly && (
-                // Takes no height of its own: the preview shows the whole lines, two at most, that fit under the title.
-                <span className="relative min-h-0 flex-1">
-                  <span className="absolute inset-x-0 top-1 line-clamp-2 max-h-[round(down,100%_-_4px,1lh)] text-xs leading-snug text-muted-foreground">
-                    {exists
-                      ? cardExcerpt({ ...$tw.wiki.getTiddler(title)?.fields, text: $tw.wiki.getTiddlerText(title, "") })
-                      : "Missing tiddler"}
-                  </span>
-                </span>
+                <Preview>
+                  {exists
+                    ? cardExcerpt({
+                        type: $tw.wiki.getTiddler(title)?.fields.type,
+                        text: $tw.wiki.getTiddlerText(title, ""),
+                      })
+                    : "Missing tiddler"}
+                </Preview>
               )}
             </button>,
             selected === title && buttons && actions,
