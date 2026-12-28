@@ -381,7 +381,7 @@ describe("inbox integration", () => {
       ["inbox"],
       { tags: "garden", tag: "archive" },
     ],
-  ])("Save tags %s", async (_behaviour, before, clicks, after) => {
+  ])("closing the tag picker %s", async (_behaviour, before, clicks, after) => {
     render(<App />);
     wiki = new TestWiki();
     const { iframeWin, iframeQueries, user } = await openWiki();
@@ -393,11 +393,13 @@ describe("inbox integration", () => {
     const card = async () =>
       within((await iframeQueries.findByText("Seeds")).closest("[data-tiddly-title]") as HTMLElement);
     await user.click((await card()).getByRole("button", { name: "Tags" }));
-    for (const name of clicks) await user.click(iframeQueries.getByRole("checkbox", { name }));
-    await user.click(iframeQueries.getByRole("button", { name: "Save tags" }));
+    for (const name of clicks) await user.click(await iframeQueries.findByRole("option", { name }));
+    await user.keyboard("{Escape}{Escape}");
 
-    const fields = $tw.wiki.getTiddler("Seeds").getFieldStrings();
-    expect({ tags: fields.tags, tag: fields.tag }).toEqual(after);
+    await waitFor(() => {
+      const fields = $tw.wiki.getTiddler("Seeds").getFieldStrings();
+      expect({ tags: fields.tags, tag: fields.tag }).toEqual(after);
+    });
     if (after.tag !== "archive") {
       await user.click((await card()).getByRole("button", { name: /^Seeds/ }));
       for (const tag of $tw.utils.parseStringArray(after.tags).filter((t: string) => t !== "inbox")) {
@@ -663,5 +665,134 @@ describe("inbox integration", () => {
     await user.click(iframeQueries.getByRole("tab", { name: "Inbox" }));
 
     await iframeQueries.findByRole("button", { name: /^Seeds/ });
+  });
+
+  it("finds or creates tags, keeps two added at once, and returns to the card on Escape", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeWin, iframeQueries, user } = await openWiki();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    $tw.wiki.addTiddler({ title: "Seeds", text: "basil", tag: "inbox" });
+    $tw.wiki.addTiddler({ title: "Beds", text: "other", tags: "garden $:/tags/Keep" });
+    await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
+    const card = async () =>
+      within((await iframeQueries.findByText("Seeds")).closest("[data-tiddly-title]") as HTMLElement);
+    await user.click((await card()).getByRole("button", { name: "Tags" }));
+    await iframeQueries.findByRole("option", { name: "garden" });
+    expect(iframeQueries.queryByRole("option", { name: /\$:/ })).toBeNull();
+
+    await user.keyboard("$:/mine{Enter}gard{Enter}herbs{Enter}");
+    expect(iframeQueries.queryByRole("button", { name: "Remove $:/mine" })).toBeNull();
+    expect(iframeQueries.getByRole("button", { name: "Remove garden" })).toBeTruthy();
+    expect(iframeQueries.getByRole("button", { name: "Remove herbs" })).toBeTruthy();
+    await user.keyboard("{Escape}{Escape}");
+
+    await waitFor(() => expect($tw.wiki.getTiddler("Seeds").getFieldStrings().tags).toBe("garden herbs"));
+    expect(iframeDoc.querySelector(".tiddly-inbox-tag-popover")).toBeNull();
+    await waitFor(async () =>
+      expect(iframeDoc.activeElement).toBe((await card()).getByRole("button", { name: "Tags" })),
+    );
+  });
+
+  it("opens the next picker under its own button when the first save redraws the list", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeWin, iframeQueries, user } = await openWiki();
+    const { $tw, HTMLElement: WikiElement } = iframeWin as unknown as Window & {
+      $tw: any;
+      HTMLElement: typeof HTMLElement;
+    };
+    for (const title of ["Alpha", "Beta", "Gamma"]) $tw.wiki.addTiddler({ title, text: "x" });
+    await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
+    await iframeQueries.findByText("Gamma");
+
+    const cards = () =>
+      Array.from(iframeDoc.querySelectorAll<HTMLElement>(".tiddly-inbox-manager [data-tiddly-title]"));
+    const tagsButton = (card: HTMLElement) => within(card).getByRole("button", { name: "Tags" });
+    const original = WikiElement.prototype.getBoundingClientRect;
+    WikiElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      const card = this.closest("[data-tiddly-title]");
+      const row = card ? Array.from(card.parentElement!.children).indexOf(card) : 0;
+      return new DOMRect(0, row * 100, 20, 20);
+    };
+    try {
+      const [first, , last] = cards();
+      const target = last!.dataset.tiddlyTitle;
+      await user.click(tagsButton(first!));
+      await user.keyboard("garden{Enter}");
+      await user.click(tagsButton(last!));
+
+      await waitFor(() =>
+        expect(cards().map((card) => card.dataset.tiddlyTitle)).not.toContain(first!.dataset.tiddlyTitle),
+      );
+      await waitFor(() =>
+        expect(iframeDoc.querySelector<HTMLElement>(".tiddly-inbox-tag-popover")!.style.top).toBe("126px"),
+      );
+      await user.keyboard("herbs{Enter}{Escape}{Escape}");
+      await waitFor(() => expect($tw.wiki.getTiddler(target).getFieldStrings().tags).toBe("herbs"));
+    } finally {
+      WikiElement.prototype.getBoundingClientRect = original;
+    }
+  });
+
+  it("closes the picker when its own button is clicked and the note leaves the Inbox", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeWin, iframeQueries, user } = await openWiki();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    $tw.wiki.addTiddler({ title: "Seeds", text: "basil" });
+    await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
+    const button = await iframeQueries.findByRole("button", { name: "Tags" });
+    await user.click(button);
+    await user.keyboard("herbs{Enter}");
+    await user.click(button);
+
+    await waitFor(() =>
+      expect(iframeDoc.querySelector(".tiddly-inbox-manager [data-tiddly-title]") === null).toBe(true),
+    );
+    await waitFor(() => expect(iframeDoc.querySelector(".tiddly-inbox-tag-popover") === null).toBe(true));
+    const { tags, tag } = $tw.wiki.getTiddler("Seeds").getFieldStrings();
+    expect({ tags, tag }).toEqual({ tags: "herbs", tag: "archive" });
+  });
+
+  it("keeps a tag the note gets elsewhere while the picker is open", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeWin, iframeQueries, user } = await openWiki();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    const tags = () => $tw.wiki.getTiddler("Seeds").getFieldStrings().tags;
+    const openPicker = async () => {
+      const card = (await iframeQueries.findByText("Seeds")).closest("[data-tiddly-title]") as HTMLElement;
+      await user.click(within(card).getByRole("button", { name: "Tags" }));
+    };
+    $tw.wiki.addTiddler({ title: "Seeds", text: "basil", tags: "herbs dry", tag: "inbox" });
+    await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
+    await openPicker();
+    $tw.wiki.addTiddler({ title: "Seeds", text: "basil", tags: "herbs dry garden", tag: "inbox" });
+    await user.keyboard("{Escape}{Escape}");
+    await waitFor(() => expect(iframeQueries.queryByRole("combobox", { name: "Tags" })).toBeNull());
+    expect(tags()).toBe("herbs dry garden");
+
+    await openPicker();
+    $tw.wiki.addTiddler({ title: "Seeds", text: "basil", tags: "herbs dry garden shed", tag: "inbox" });
+    await user.click(iframeQueries.getByRole("button", { name: "Remove dry" }));
+    await user.keyboard("pots{Enter}{Escape}{Escape}");
+    await waitFor(() => expect(tags()).toBe("herbs garden shed pots"));
+  });
+
+  it("saves the picked tags on a click outside", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeWin, iframeQueries, user } = await openWiki();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    $tw.wiki.addTiddler({ title: "Seeds", text: "basil", tag: "inbox" });
+    await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
+    await user.click(await iframeQueries.findByRole("button", { name: "Tags" }));
+    await user.keyboard("herbs{Enter}");
+    await user.click(iframeQueries.getByRole("tab", { name: "Snoozed" }));
+
+    await iframeQueries.findByText("0 snoozed items");
+    expect($tw.wiki.getTiddler("Seeds").getFieldStrings().tags).toBe("herbs");
+    expect(iframeDoc.querySelector(".tiddly-inbox-tag-popover")).toBeNull();
   });
 });

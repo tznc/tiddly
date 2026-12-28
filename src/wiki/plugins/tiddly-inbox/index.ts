@@ -16,6 +16,7 @@ declare const $tw: {
   browser?: boolean;
   Tiddler: new (...args: unknown[]) => unknown;
   utils: {
+    nextTick(fn: () => void): void;
     each<T>(
       collection: Record<string, T> | T[] | null | undefined,
       callback: (value: T, key: string | number) => void,
@@ -52,6 +53,11 @@ import {
   serializeStore,
 } from "../tiddly-trash/trash-core";
 import { AlarmClock, Check, createElement as createIcon, type IconNode, Inbox, Tag, Trash2 } from "lucide";
+import { Tag as TagIcon } from "lucide-react";
+import { createElement } from "react";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
+import { MultiSelect } from "../components/multi-select";
 import { readTodoSequence, TODO_KEYWORDS_CONFIG } from "../tiddly-org/todo-actions";
 import { showNotice } from "../lib/notice";
 import { reopen } from "../lib/reopen";
@@ -184,74 +190,117 @@ function listSelectableTags(wiki: Wiki, currentTitle: string): string[] {
   return [...new Set([...tags, ...current, INBOX_LABEL])].sort((a, b) => a.localeCompare(b));
 }
 
+let closeTagPicker: ((returnFocus?: boolean, discard?: boolean) => void) | undefined;
+/** True from a picker's save until the list has redrawn. */
+let redrawDue = false;
+
 function openTagPicker(wiki: Wiki, title: string, anchor: HTMLElement, onSaved: () => void): void {
-  const existing = document.querySelector(".tiddly-inbox-tag-popover");
-  existing?.remove();
+  closeTagPicker?.();
   const tiddler = wiki.getTiddler(title);
   if (!tiddler) return;
-  const selected = new Set(pickedTags(tiddler.fields ?? {}));
-  const allTags = listSelectableTags(wiki, title);
+  const opened = pickedTags(tiddler.fields ?? {});
+  let selected = opened;
+  const options = listSelectableTags(wiki, title).map((tag) => ({ value: tag, label: tag }));
+  const manager = anchor.closest(".tiddly-inbox-manager");
+  const cards = () => Array.from(manager?.querySelectorAll<HTMLElement>("[data-tiddly-title]") ?? []);
+  const index = cards().findIndex((card) => card.dataset.tiddlyTitle === title);
   const pop = document.createElement("div");
   pop.className = "tiddly-inbox-tag-popover";
-  pop.style.cssText =
-    "position:fixed;z-index:1000;min-width:220px;max-width:280px;max-height:260px;overflow:auto;background:var(--popover);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-lg);padding:8px;";
-  const rect = anchor.getBoundingClientRect();
-  pop.style.left = `${Math.max(8, rect.left)}px`;
-  pop.style.top = `${rect.bottom + 6}px`;
+  pop.style.cssText = "position:fixed;z-index:1000;width:min(280px, 100vw - 16px);";
+  const root = createRoot(pop);
+  const draw = () =>
+    flushSync(() =>
+      root.render(
+        createElement(MultiSelect, {
+          options,
+          value: selected,
+          onValueChange: (next: string[]) => {
+            selected = next.filter((tag) => !tag.startsWith("$:/"));
+            draw();
+          },
+          creatable: true,
+          label: "Tags",
+          placeholder: "Search tags...",
+          createLabel: "Create tag",
+          emptyText: "No tags found.",
+          icon: createElement(TagIcon),
+        }),
+      ),
+    );
 
-  const list = document.createElement("div");
-  list.style.cssText = "display:flex;flex-direction:column;gap:6px;";
-  for (const tag of allTags) {
-    const row = document.createElement("label");
-    row.style.cssText =
-      "display:flex;gap:8px;align-items:center;cursor:pointer;font-size:12.5px;color:var(--foreground);";
-    const input = document.createElement("input");
-    input.type = "checkbox";
-    input.checked = selected.has(tag);
-    input.onchange = () => {
-      if (input.checked) selected.add(tag);
-      else selected.delete(tag);
-    };
-    const text = document.createElement("span");
-    text.textContent = tag;
-    row.appendChild(input);
-    row.appendChild(text);
-    list.appendChild(row);
-  }
-  pop.appendChild(list);
-
-  const actions = document.createElement("div");
-  actions.style.cssText = "display:flex;justify-content:flex-end;gap:8px;margin-top:8px;";
-  const cancel = document.createElement("button");
-  cancel.type = "button";
-  cancel.className = "tc-btn";
-  cancel.textContent = "Cancel";
-  cancel.onclick = () => pop.remove();
-  const save = document.createElement("button");
-  save.type = "button";
-  save.className = "tc-btn";
-  save.textContent = "Save tags";
-  save.onclick = () => {
+  const save = () => {
     const latest = wiki.getTiddler(title);
-    if (!latest) return;
-    wiki.addTiddler(new $tw.Tiddler(latest, savePickedTags(latest.fields ?? {}, selected)));
+    if (!latest) return false;
+    const fields = latest.fields ?? {};
+    // Only what changed here is applied, so a tag that the note got elsewhere meanwhile stays.
+    const kept = pickedTags(fields).filter((tag) => selected.includes(tag) || !opened.includes(tag));
+    const next = savePickedTags(fields, new Set([...kept, ...selected.filter((tag) => !opened.includes(tag))]));
+    const tags = stringifyTags(tagsToList(fields.tags)) || undefined;
+    if (next.tags === tags && next.tag === (fields.tag || undefined)) return false;
+    wiki.addTiddler(new $tw.Tiddler(latest, next));
     $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
-    pop.remove();
-    onSaved();
+    return true;
   };
-  actions.appendChild(cancel);
-  actions.appendChild(save);
-  pop.appendChild(actions);
-  document.body.appendChild(pop);
-
+  const ownCard = () => cards().find((card) => card.dataset.tiddlyTitle === title);
+  const tagsButton = (card?: HTMLElement) => card?.querySelector<HTMLElement>('[aria-label="Tags"]');
+  const focusLine = () => {
+    const list = cards();
+    tagsButton(ownCard() ?? list[Math.min(index, list.length - 1)])?.focus();
+  };
+  const close = (returnFocus?: boolean, discard?: boolean) => {
+    closeTagPicker = undefined;
+    document.removeEventListener("click", closeOnOutside, true);
+    const saved = !discard && save();
+    root.unmount();
+    pop.remove();
+    redrawDue ||= saved;
+    // The list redraws on the wiki's next tick. A redraw before then would swallow the click that closed the picker.
+    $tw.utils.nextTick(() => {
+      redrawDue = false;
+      if (saved) onSaved();
+      if (returnFocus) focusLine();
+    });
+  };
   const closeOnOutside = (event: MouseEvent) => {
-    const target = event.target as Node | null;
-    if (!target) return;
-    if (pop.contains(target) || anchor.contains(target)) return;
-    pop.remove();
-    document.removeEventListener("mousedown", closeOnOutside, true);
+    if (!pop.contains(event.target as Node)) close();
   };
-  document.addEventListener("mousedown", closeOnOutside, true);
+
+  document.body.appendChild(pop);
+  draw();
+  const place = (button: HTMLElement) => {
+    const rect = button.getBoundingClientRect();
+    // Near the bottom, the field goes above the button and grows upwards as chips wrap.
+    const above = rect.bottom + 120 > window.innerHeight;
+    pop.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - pop.offsetWidth - 8))}px`;
+    pop.style.top = above ? "" : `${rect.bottom + 6}px`;
+    pop.style.bottom = above ? `${window.innerHeight - rect.top + 6}px` : "";
+  };
+  place(anchor);
+  pop.onkeydown = (event) => {
+    // The first Escape closes the list and does not reach here. The next one closes the picker.
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      close(true);
+    } else if (event.key === "Tab") {
+      setTimeout(() => {
+        if (pop.isConnected && !pop.contains(document.activeElement)) close(true);
+      });
+    }
+  };
+  document.addEventListener("click", closeOnOutside, true);
+  closeTagPicker = close;
+  pop.querySelector("input")?.focus();
+  // The click that opened this picker saved another one, so this note's card is about to move.
+  if (redrawDue) {
+    $tw.utils.nextTick(() => {
+      if (!pop.isConnected) return;
+      const button = tagsButton(ownCard());
+      if (button) place(button);
+      // Its note left the list, so nothing was picked here, and a save would undo the one just made.
+      else close(false, true);
+    });
+  }
 }
 
 function triageToArchive(wiki: Wiki, title: string): void {
