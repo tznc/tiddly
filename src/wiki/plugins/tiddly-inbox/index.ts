@@ -280,13 +280,17 @@ function triageSnooze(wiki: Wiki, title: string, untilIso?: string): void {
 const inboxState = (fields: Record<string, unknown>): string =>
   JSON.stringify([fields.tag, fields[SNOOZE_UNTIL_FIELD]]);
 
-/** Runs `apply` on each note, closes it, and says `message` with an Undo of both. */
+/**
+ * Runs `apply` on each note, closes it, and says `message` with an Undo of both. If that closes the
+ * last open note, `widget` opens Inbox.
+ */
 function triage(
   wiki: Wiki,
   storyTitle: string,
   titles: string[],
   message: string,
   apply: (title: string) => void,
+  widget?: WidgetInstance,
 ): void {
   const story = wiki.getTiddlerList(storyTitle);
   const before = titles.flatMap((title) => {
@@ -306,6 +310,8 @@ function triage(
     const differs = (name: string) => String(fields[name]) !== String(wiki.getTiddler(title)?.fields[name]);
     return { title, state: Object.fromEntries(names.filter(differs).map((name) => [name, fields[name]])) };
   });
+  const emptied = !!widget && story.length > 0 && !wiki.getTiddlerList(storyTitle).length;
+  if (emptied) widget.dispatchEvent({ type: "tm-navigate", navigateTo: INBOX_VIEW_TITLE });
   const undo = () => {
     for (const { title, state } of changed) {
       const latest = wiki.getTiddler(title);
@@ -314,6 +320,7 @@ function triage(
       wiki.addTiddler(new $tw.Tiddler(latest, state));
     }
     reopen(wiki, storyTitle, story, titles);
+    if (emptied) removeTitleFromStoryList(wiki, storyTitle, INBOX_VIEW_TITLE);
     $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
   };
   showNotice({ text: message, action: { label: "Undo", run: undo } });
@@ -329,17 +336,24 @@ function finishTask(wiki: Wiki, title: string): boolean {
   return !done.includes(todo());
 }
 
-function markDone(wiki: Wiki, storyTitle: string, titles: string[]): void {
+function markDone(wiki: Wiki, storyTitle: string, titles: string[], widget?: WidgetInstance): void {
   const count = titles.filter((title) => wiki.getTiddler(title)).length;
   const message = count > 1 ? `Marked ${count} notes done` : "Marked done";
-  triage(wiki, storyTitle, titles, message, (title) => {
-    if (!finishTask(wiki, title)) triageToArchive(wiki, title);
-  });
+  triage(
+    wiki,
+    storyTitle,
+    titles,
+    message,
+    (title) => {
+      if (!finishTask(wiki, title)) triageToArchive(wiki, title);
+    },
+    widget,
+  );
 }
 
-function snooze(wiki: Wiki, storyTitle: string, titles: string[], until: string): void {
+function snooze(wiki: Wiki, storyTitle: string, titles: string[], until: string, widget?: WidgetInstance): void {
   const message = `Snoozed until ${whenLabel(until)}`;
-  triage(wiki, storyTitle, titles, message, (title) => triageSnooze(wiki, title, until));
+  triage(wiki, storyTitle, titles, message, (title) => triageSnooze(wiki, title, until), widget);
 }
 
 function backToInbox(wiki: Wiki, storyTitle: string, titles: string[]): void {
@@ -397,7 +411,7 @@ MarkDoneWidget.prototype.invokeAction = function (this: WidgetInstance & DoneAtt
   const wiki = this.wiki;
   const titles = [...new Set(collectActionTitles(wiki, this, this.actionFilter, this.actionTiddler))];
   const allowed = titles.filter((title) => !isProtectedTitle(title));
-  markDone(wiki, this.storyTitle, allowed);
+  markDone(wiki, this.storyTitle, allowed, this);
   return true;
 };
 
@@ -439,7 +453,7 @@ SnoozeInboxWidget.prototype.invokeAction = function (this: WidgetInstance & Snoo
   const titles = [...new Set(collectActionTitles(wiki, this, this.actionFilter, this.actionTiddler))];
   const until = this.until?.trim() || defaultSnoozeUntil();
   const allowed = titles.filter((title) => !isProtectedTitle(title));
-  snooze(wiki, this.storyTitle, allowed, until);
+  snooze(wiki, this.storyTitle, allowed, until, this);
   return true;
 };
 
