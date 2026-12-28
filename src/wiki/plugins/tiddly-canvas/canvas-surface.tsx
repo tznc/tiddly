@@ -293,7 +293,7 @@ export const CanvasSurface = ({
                 setSelected(title);
                 setRefused("");
                 if (connectFrom) {
-                  if (!canLinkTo(title)) setRefused(title);
+                  if (connectFrom !== title && !canLinkTo(title)) setRefused(title);
                   else if (connectFrom !== title) onConnect?.(connectFrom, title);
                   setConnectFrom("");
                   return;
@@ -339,7 +339,10 @@ export const CanvasSurface = ({
                 size="icon"
                 className="pointer-events-auto absolute"
                 style={{ left: `calc(${x + CARD_WIDTH - 8}px - 2 * var(--icon-button))`, top: `${y + 4}px` }}
-                onClick={() => setConnectFrom(title)}
+                onClick={() => {
+                  setRefused("");
+                  setConnectFrom(title);
+                }}
               >
                 <LinkIcon aria-hidden />
               </Button>
@@ -361,7 +364,7 @@ export const CanvasSurface = ({
           className="absolute top-3 left-1/2 flex w-max max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-2 rounded-xl border border-border bg-card px-3 py-1 text-xs shadow-sm"
         >
           <span className="min-w-0 break-words">
-            Cannot link to {refused}. Rename it without [[, ]], | or &lt; first.
+            Cannot link to {refused}. Rename it first: it must not hold [[, ]], | or &lt;, or end with ].
           </span>
           <Button variant="ghost" className="h-6 px-2" onClick={() => setRefused("")}>
             Dismiss
