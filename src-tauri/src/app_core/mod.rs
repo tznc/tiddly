@@ -307,6 +307,8 @@ pub(crate) struct TwPutTiddlerResult {
     /// The note as saved, when its file differs from what the window sent.
     #[serde(skip_serializing_if = "Option::is_none")]
     fields: Option<TwFields>,
+    /// The `modified` date stored, for the window to show.
+    modified: String,
     /// Set when a `.org` file changed on disk and what the window sent went to a copy.
     #[serde(skip_serializing_if = "Option::is_none")]
     conflict: Option<org::OrgConflict>,
@@ -1369,6 +1371,7 @@ impl WikiStore {
 
         let pages_dir = self.root_dir.join(logseq::PAGES_DIR);
         let paths = vfs::shallow_first(self.fs.walk_files(&pages_dir, &|_| true).0);
+        let triple_lowbar = logseq::uses_triple_lowbar(&self.root_dir);
         for (path, cached) in plan.pair(paths) {
             if excalidraw::is_excalidraw_path(&path) {
                 let read = cached.map_or_else(|| excalidraw::read_file(&path), Ok);
@@ -1392,7 +1395,7 @@ impl WikiStore {
             let Ok(mut fields) = self.listed(&path, read) else {
                 continue;
             };
-            let title = logseq::title_from_page_path(&pages_dir, &path, &titles);
+            let title = logseq::title_from_page_path(&pages_dir, &path, &titles, triple_lowbar);
             fields.insert("title".to_string(), title.clone());
             fields
                 .entry("type".to_string())
@@ -1421,8 +1424,10 @@ impl WikiStore {
                 .file_stem()
                 .and_then(|stem| stem.to_str())
                 .unwrap_or_default();
-            let title = logseq::journal_title_from_stem(stem, &journal_formats)
-                .unwrap_or_else(|| logseq::title_from_page_path(&journals_dir, &path, &titles));
+            let title =
+                logseq::journal_title_from_stem(stem, &journal_formats).unwrap_or_else(|| {
+                    logseq::title_from_page_path(&journals_dir, &path, &titles, false)
+                });
             fields.insert("title".to_string(), title.clone());
             fields
                 .entry("type".to_string())
@@ -1677,6 +1682,7 @@ impl WikiStore {
         info!("saved tiddler {:?} -> {}", title, saved_path);
 
         self.stamp(&path);
+        let modified = incoming_fields.get("modified").cloned().unwrap_or(now);
         // The window goes on showing what it sent, so a reload must not split this file anew.
         let written = self.file_stamps.get(path.as_os_str()).copied();
         if let Some(stamp) = written.filter(|_| kept_as_sent && self.format != WikiFormat::Native) {
@@ -1699,6 +1705,7 @@ impl WikiStore {
             revision,
             saved_path,
             fields: saved_fields,
+            modified,
             conflict,
         })
     }
