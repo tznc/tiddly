@@ -248,9 +248,8 @@ describe("wiki-cards: reading the text of notes", () => {
     expect([...reads]).toEqual(["Diary"]);
   });
 
-  it("reads an unchanged note again once a card with a pending id has its first review", () => {
+  it("reads an unchanged heading again once its card with a pending id has its first review", () => {
     const id = "n0123456789";
-    // A heading holds no card, unless the card was reviewed before.
     write("Trip", `! Hotel :: Ritz <!--srs:${id}-->`);
     expect(loadDueCards(NOW)).toEqual([]);
     const state = `$:/srs/state/${id}`;
