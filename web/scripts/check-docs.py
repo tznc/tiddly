@@ -20,6 +20,7 @@ class Page(HTMLParser):
         self.links = []
         self.canonicals = []
         self.markdown = []
+        self.data = {}
         self.descriptions = []
         self.titles = []
         self.headings = []
@@ -31,7 +32,7 @@ class Page(HTMLParser):
         attrs = dict(attrs)
         if "id" in attrs:
             self.ids.add(attrs["id"])
-        if tag in ("title", "h1"):
+        if tag in ("title", "h1") or attrs.get("type") == "application/ld+json":
             self.buffer = []
         if tag == "meta" and attrs.get("name") == "description":
             self.descriptions.append(attrs.get("content", "").strip())
@@ -49,6 +50,10 @@ class Page(HTMLParser):
             self.buffer.append(data)
 
     def handle_endtag(self, tag):
+        if tag == "script" and self.buffer is not None:
+            data = json.loads("".join(self.buffer))
+            self.data[data["@type"]] = data
+            self.buffer = None
         if tag in ("title", "h1") and self.buffer is not None:
             target = self.titles if tag == "title" else self.headings
             target.append("".join(self.buffer).strip())
@@ -64,9 +69,12 @@ def check():
     preview = os.environ.get("GITHUB_EVENT_NAME") == "pull_request"
     # Docusaurus omits the sitemap when every route is marked noindex.
     if not preview:
-        sitemap = {item.text for item in ElementTree.parse(BUILD / "sitemap.xml").findall(".//{*}loc")}
+        urls = ElementTree.parse(BUILD / "sitemap.xml").findall("{*}url")
+        sitemap = {url.find("{*}loc").text for url in urls}
+        dated = {url.find("{*}loc").text for url in urls if url.find("{*}lastmod") is not None}
         indexed = {url for url in sitemap if url.startswith(SITE + "/docs/")}
         assert indexed == {SITE + path for path in pages}, "Docs and sitemap disagree"
+        assert indexed <= dated, "A docs page has no lastmod in the sitemap"
     search = json.loads((WEB / ".docusaurus/tiddly-docs-search/default/docs.json").read_text())
     assert {doc["path"].rstrip("/") + "/" for doc in search} == pages.keys(), "Search index is incomplete"
 
@@ -98,6 +106,11 @@ def check():
     for path, page in pages.items():
         assert page.noindex == preview, (path, "unexpected robots metadata")
         assert page.canonicals == [SITE + path], (path, page.canonicals)
+        assert page.data["TechArticle"]["url"] == SITE + path, (path, "TechArticle")
+        assert page.data["TechArticle"].get("dateModified"), (path, "has no date")
+        trail = [step["item"] for step in page.data["BreadcrumbList"]["itemListElement"]]
+        assert trail[0] == SITE + "/" and trail[-1] == SITE + path, (path, trail)
+        assert all(url.removeprefix(SITE) in pages for url in trail[1:]), (path, trail)
         for name in ("titles", "headings", "descriptions"):
             values = getattr(page, name)
             assert len(values) == 1 and values[0], (path, name, values)

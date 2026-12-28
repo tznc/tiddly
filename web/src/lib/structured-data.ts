@@ -40,3 +40,52 @@ export const softwareApplication = () => ({
     priceCurrency: "USD",
   },
 });
+
+const pageUrl = (permalink: string): string => `${SITE_URL}${permalink.replace(/\/?$/, "/")}`;
+
+// The docs pages that head a section, under the sidebar's names for them.
+const SECTIONS: [permalink: string, name: string][] = [
+  ["/docs/", "Docs"],
+  ["/docs/advanced/", "Advanced TiddlyWiki"],
+  ["/docs/authoring/", "Plugin authoring"],
+  ["/docs/compare/", "Compare Tiddly"],
+  ["/docs/reference/plugins/", "Built-in plugins"],
+  ["/docs/reference/ui-kit/", "UI kit"],
+  ["/docs/service/", "Hosted service"],
+];
+
+/** Follows the page's address: most sidebar categories have no page, and each step needs one. */
+export const breadcrumbList = (permalink: string, title: string) => {
+  const url = pageUrl(permalink);
+  const sections = SECTIONS.map(([path, name]) => ({ name, item: pageUrl(path) }));
+  const above = sections.filter(({ item }) => url.startsWith(item) && url !== item);
+  return {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [{ name: "Tiddly", item: `${SITE_URL}/` }, ...above, { name: title, item: url }].map(
+      (step, i) => ({
+        "@type": "ListItem",
+        position: i + 1,
+        ...step,
+      }),
+    ),
+  };
+};
+
+export interface DocPage {
+  title: string;
+  description: string;
+  permalink: string;
+  /** Milliseconds, from the file's last commit. */
+  lastUpdatedAt?: number | null | undefined;
+}
+
+export const techArticle = ({ title, description, permalink, lastUpdatedAt }: DocPage) => ({
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  headline: title,
+  description,
+  url: pageUrl(permalink),
+  ...(lastUpdatedAt ? { dateModified: new Date(lastUpdatedAt).toISOString() } : {}),
+  publisher: { "@type": "Organization", name: "Tiddly", url: `${SITE_URL}/` },
+});

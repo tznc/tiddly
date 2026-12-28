@@ -69,8 +69,11 @@ const config: Config = {
         docs: {
           sidebarPath: "./sidebars.ts",
           editUrl: "https://github.com/tznc/tiddly/edit/main/web/",
+          // Git dates: on the page, in its TechArticle and in the sitemap.
+          showLastUpdateTime: true,
         },
         blog: false,
+        sitemap: { lastmod: "date" },
         gtag: gtagOptions(process.env),
         theme: {
           customCss: [
