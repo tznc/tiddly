@@ -1,7 +1,7 @@
 {
  "id": "browser",
  "name": "Web browser",
- "status": "All 5 high and 20 medium findings are fixed. 13 of 14 pull requests are merged; #1105 (web page and PDF side by side) waits for #1023. 50 low findings not started.",
+ "status": "All 5 high and 20 medium findings are fixed. All 14 pull requests are merged. 50 low findings not started.",
  "summaries": [
   "Not ready for a release: quoting can corrupt a drawing, a web page can write clips into a note without any click, and a reference in a Markdown note does nothing when selected. Behind these are medium faults in references (brackets in addresses, #/ routes, multi-line quotes), a share link that puts wikitext into notes, and cuts that split emoji; the rest is small polish. All of this was tested in Chromium with a stubbed web view, so the real native view on each platform, Android sharing, the real Tauri IPC and the tiddly.app build are still untested.",
   "Web browser is not ready for a release: I confirmed that web links in notes without a text reference are blocked by the wiki frame (all references on tiddly.app, and the source link of a picture clip in the app), and that ordinary page text or titles (\"\"\", &, !!) can break the note a quote or clip goes into. The list you already have also holds serious open items, such as quoting into a drawing and a page writing into the open note, which I did not re-test. All runs were in Chromium with a stubbed native view, so the native WebKit and WebView2 views, real phones and the live tiddly.app site remain untested.",
@@ -1334,7 +1334,7 @@
    "pr": 1105,
    "url": "https://github.com/tznc/tiddly/pull/1105",
    "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
-   "status": "draft",
+   "status": "merged",
    "titles": [
     "With a PDF open beside and the web browser open, the notes column is 84 px wide"
    ]
