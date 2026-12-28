@@ -36,13 +36,19 @@ export const notesCiting = (url: string): CitingNote[] => {
   return [...found].map(([title, refs]) => ({ title, refs }));
 };
 
+/** False for a drawing, JSON and the like, which text added at the end would break. */
+const takesText = (title: string): boolean => {
+  const fields = $tw.wiki.getTiddler($tw.wiki.findDraft(title) ?? title)?.fields;
+  return /^(text\/|$)/.test(String(fields?.type ?? ""));
+};
+
 /** Notes to offer for the next quote: those about this page, then the open ones. */
 export const notesToOffer = (url: string): string[] => {
   const open = $tw.wiki.getTiddlerList("$:/StoryList").filter((title) => {
     const fields = $tw.wiki.getTiddler(title)?.fields;
-    return fields && !title.startsWith("$:/") && !fields["draft.of"] && /^(text\/|$)/.test(String(fields.type ?? ""));
+    return fields && !title.startsWith("$:/") && !fields["draft.of"];
   });
-  return [...new Set([...notesCiting(url).map(({ title }) => title), ...open])];
+  return [...new Set([...notesCiting(url).map(({ title }) => title), ...open])].filter(takesText);
 };
 
 const noteTitle = (pageTitle: string): string =>
@@ -58,6 +64,7 @@ const noteTitle = (pageTitle: string): string =>
 export const addToNote = (note: string, pageTitle: string, markup: (type: string) => string): string => {
   const { wiki, Tiddler } = $tw;
   const title = note || wiki.generateNewTitle(noteTitle(pageTitle));
+  if (!takesText(title)) throw new Error(`${title} is not a text note`);
   // Text goes into the draft of a note that is being edited, or saving the draft would lose it.
   const target = wiki.findDraft(title) ?? title;
   const fields = wiki.getTiddler(target)?.fields ?? { ...wiki.getCreationFields(), title };
@@ -70,6 +77,8 @@ export const addToNote = (note: string, pageTitle: string, markup: (type: string
 /** Saves a picture of part of a page as its own image, and shows it in the note. */
 export const addClip = (note: string, pageTitle: string, png: string, ref: string): string => {
   const { wiki, Tiddler } = $tw;
+  // Checked before the picture is saved, so a refusal leaves nothing behind.
+  if (note && !takesText(note)) throw new Error(`${note} is not a text note`);
   const image = wiki.generateNewTitle(`${noteTitle(pageTitle)} clip.png`);
   const source = { title: image, type: "image/png", text: png, "web-source": ref };
   wiki.addTiddler(new Tiddler(wiki.getCreationFields(), source, wiki.getModificationFields()));
