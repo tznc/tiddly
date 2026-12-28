@@ -126,7 +126,7 @@ const BabelDialogs = () => {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{pending.title}</DialogTitle>
-            <DialogDescription>{pending.text}</DialogDescription>
+            <DialogDescription className="break-words whitespace-pre-wrap">{pending.text}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button onClick={() => close("cancel")}>OK</Button>
