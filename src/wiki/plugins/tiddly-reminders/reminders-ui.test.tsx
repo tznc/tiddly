@@ -1,8 +1,8 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { serializeStore, type ReminderSchedule } from "./reminders-core";
-import { RemindersPage } from "./reminders-ui";
+import { defaultEditorState, RemindersPage, ScheduleEditorDialog } from "./reminders-ui";
 
 let text = "";
 
@@ -74,4 +74,62 @@ it("shows the new start date after an edit of a reminder that was ticked early",
   await user.click(screen.getByRole("button", { name: "Save" }));
 
   expect(screen.getByText("Due Sun, Dec 27")).toBeTruthy();
+});
+
+const savedTimes = () =>
+  Object.values(JSON.parse(text).items as Record<string, { schedule: { at: string } }>).map((r) => r.schedule.at);
+
+it.each([
+  ["This evening", [17, 59, 50], [18, 0, 10], [18, 0, 0]],
+  ["Save for later today", [20, 59, 50], [21, 0, 10], [23, 59, 50]],
+])("%s saves the time it showed when that label ends before the click", async (label, shown, clicked, saved) => {
+  const at = ([h, m, s]: number[]) => new Date(2026, 11, 26, h, m, s);
+  text = "";
+  vi.setSystemTime(at(shown));
+  const user = userEvent.setup();
+  render(<RemindersPage navigate={() => {}} />);
+  await user.type(screen.getByPlaceholderText("Remind me to…"), "Water plants");
+  vi.setSystemTime(at(clicked));
+  await user.click(screen.getByRole("button", { name: label }));
+
+  expect(savedTimes()).toEqual([at(saved).toISOString()]);
+});
+
+it("saves several lines for the time picked, however late they are confirmed", async () => {
+  text = "";
+  vi.setSystemTime(new Date(2026, 11, 26, 17, 0));
+  const user = userEvent.setup();
+  render(<RemindersPage navigate={() => {}} />);
+  await user.type(screen.getByPlaceholderText("Remind me to…"), "Water plants{Shift>}{Enter}{/Shift}Call mum");
+  await user.click(screen.getByRole("button", { name: "This evening" }));
+  vi.setSystemTime(new Date(2026, 11, 26, 19, 0));
+  await user.click(screen.getByRole("button", { name: "Create 2 reminders" }));
+
+  const evening = new Date(2026, 11, 26, 18, 0).toISOString();
+  expect(savedTimes()).toEqual([evening, evening]);
+});
+
+it("fills in the time a preset in the form showed", async () => {
+  vi.setSystemTime(new Date(2026, 11, 26, 17, 0));
+  const user = userEvent.setup();
+  render(<RemindersPage navigate={() => {}} />);
+  await user.click(screen.getByRole("button", { name: "More options…" }));
+  const form = within(screen.getByRole("dialog"));
+  vi.setSystemTime(new Date(2026, 11, 26, 19, 0));
+  await user.click(form.getByRole("button", { name: "This evening" }));
+
+  expect(form.getByRole("button", { name: /^Date/ }).textContent).toContain("Dec 26");
+  expect(form.getByLabelText<HTMLInputElement>("Time").value).toBe("18:00");
+});
+
+it("a form left open drops a preset whose label stopped being true", async () => {
+  vi.setSystemTime(new Date(2026, 11, 26, 17, 0));
+  render(
+    <ScheduleEditorDialog open title="New" initial={defaultEditorState()} onCancel={() => {}} onSave={() => {}} />,
+  );
+  screen.getByRole("button", { name: "This evening" });
+  vi.setSystemTime(new Date(2026, 11, 26, 19, 0));
+  fireEvent.focus(window);
+
+  expect(screen.queryByRole("button", { name: "This evening" })).toBeNull();
 });

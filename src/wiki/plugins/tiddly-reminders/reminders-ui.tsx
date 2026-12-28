@@ -230,6 +230,18 @@ interface ScheduleEditorDialogProps {
   onSave: (text: string, schedule: ReminderSchedule) => void;
 }
 
+/** Times pass while a page or form stays open. Timers stop while a computer sleeps, so focus checks too. */
+function useClock(refresh: () => void): void {
+  useEffect(() => {
+    window.addEventListener("focus", refresh);
+    const clock = setInterval(refresh, 30_000);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      clearInterval(clock);
+    };
+  }, []);
+}
+
 export function ScheduleEditorDialog({
   open,
   initial,
@@ -242,6 +254,9 @@ export function ScheduleEditorDialog({
   const noWeekday = state.mode === "weekly" && state.weeklyDays.size === 0;
   const canSave = state.text.trim() !== "" && !dateInvalid && !noWeekday;
   const save = () => onSave(state.text.trim(), editorStateToSchedule(state));
+  // The presets and their times must be from the same moment.
+  const [now, setNow] = useState(() => new Date());
+  useClock(() => setNow(new Date()));
 
   return (
     <Dialog
@@ -287,12 +302,12 @@ export function ScheduleEditorDialog({
           </Tabs>
 
           <div className="flex flex-wrap gap-1.5">
-            {quickPresets(new Date()).map((preset) => (
+            {quickPresets(now).map((preset) => (
               <button
                 key={preset.id}
                 type="button"
                 className="cursor-pointer rounded-full border border-input bg-background px-2.5 py-1 text-xs text-foreground/80 hover:bg-accent"
-                onClick={() => setState((s) => ({ ...s, ...defaultEditorState(s.text, preset.build(new Date())) }))}
+                onClick={() => setState((s) => ({ ...s, ...defaultEditorState(s.text, preset.build(now)) }))}
               >
                 {preset.label}
               </button>
@@ -539,7 +554,7 @@ export interface RemindersPageProps {
 /** Sent on `window` when the store changes outside this page, such as from the Calendar header. */
 export const REMINDERS_CHANGED_EVENT = "tiddly-reminders:changed";
 
-type PendingMulti = { lines: string[]; scheduleBuilder: (now: Date) => ReminderSchedule };
+type PendingMulti = { lines: string[]; schedule: ReminderSchedule };
 
 export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
   const [version, setVersion] = useState(0);
@@ -566,15 +581,9 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
   const refresh = () => setVersion((v) => v + 1);
   useEffect(() => {
     window.addEventListener(REMINDERS_CHANGED_EVENT, refresh);
-    // Times pass while the page stays open. Timers stop while a computer sleeps, so focus checks too.
-    window.addEventListener("focus", refresh);
-    const clock = setInterval(refresh, 30_000);
-    return () => {
-      window.removeEventListener(REMINDERS_CHANGED_EVENT, refresh);
-      window.removeEventListener("focus", refresh);
-      clearInterval(clock);
-    };
+    return () => window.removeEventListener(REMINDERS_CHANGED_EVENT, refresh);
   }, []);
+  useClock(refresh);
 
   useEffect(() => {
     if (!focusId.current) return;
@@ -586,19 +595,21 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
   const trySubmit = (scheduleBuilder: (now: Date) => ReminderSchedule) => {
     const lines = splitLines(quickText);
     if (lines.length === 0) return;
+    // The time the preset had when it was shown, or its label could be wrong.
+    const schedule = scheduleBuilder(now);
     if (lines.length === 1) {
-      createReminder(lines[0], scheduleBuilder(new Date()));
+      createReminder(lines[0], schedule);
       setQuickText("");
       refresh();
       return;
     }
-    setPendingMulti({ lines, scheduleBuilder });
+    setPendingMulti({ lines, schedule });
   };
 
   const confirmMultiCreate = () => {
     if (!pendingMulti) return;
     for (const line of pendingMulti.lines) {
-      createReminder(line, pendingMulti.scheduleBuilder(new Date()));
+      createReminder(line, pendingMulti.schedule);
     }
     setPendingMulti(null);
     setQuickText("");
@@ -667,9 +678,9 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
     refresh();
   };
 
-  const presets = quickPresets(new Date());
+  const presets = quickPresets(now);
   const defaultLabel = presets[0].label.toLowerCase();
-  const submitDefault = () => trySubmit(quickPresets(new Date())[0].build);
+  const submitDefault = () => trySubmit(presets[0].build);
 
   const activeCount = groups.overdue.length + groups.today.length;
   const orderedBuckets: ReminderBucket[] = ["overdue", "today", "upcoming"];
