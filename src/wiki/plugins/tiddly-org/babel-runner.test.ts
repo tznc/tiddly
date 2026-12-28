@@ -132,6 +132,19 @@ describe("runBlock", () => {
     });
   });
 
+  it("reports a failing or timed out block with :results silent", async () => {
+    const failed = makeDeps("```sh :results silent\nfalse\n```", {
+      run: async () => response("", { stderr: "bad\n", exitCode: 1 }),
+    });
+    expect(await runBlock("Note", 0, failed.deps)).toEqual({ status: "error", message: "bad\n[exit 1]" });
+    expect(failed.deps.setText).not.toHaveBeenCalled();
+    const slow = makeDeps("```sh :results silent\nsleep 9\n```", {
+      run: async () => response("", { exitCode: null, timedOut: true }),
+    });
+    expect(await runBlock("Note", 0, slow.deps)).toEqual({ status: "error", message: "[timed out]" });
+    expect(slow.deps.setText).not.toHaveBeenCalled();
+  });
+
   it("does not write results if the block changed while it ran", async () => {
     const { deps, texts } = makeDeps("```sh\necho\n```");
     deps.run = vi.fn(async () => {
@@ -163,5 +176,20 @@ describe("formatOutput", () => {
     expect(formatOutput(response("x", { exitCode: null, timedOut: true, truncated: true }))).toBe(
       "x\n[timed out]\n[output truncated]",
     );
+  });
+
+  it("removes terminal escape sequences and keeps ordinary text", () => {
+    const coloured = "\x1b[1;31mred\x1b[0m \x1b[2K\x1b[1Gdone\x1b(B\x1b[m [31m";
+    expect(formatOutput(response(coloured))).toBe("red done [31m\n");
+    const link = "\x1b]8;;https://example.com\x07one\x1b]8;;\x07 \x1b]0;title\x1b\\two";
+    expect(formatOutput(response("", { stderr: link }))).toBe("one two");
+  });
+
+  it("reads very long unfinished sequences quickly", () => {
+    const start = performance.now();
+    formatOutput(response(`\x1b[${"1;".repeat(100_000)}`));
+    formatOutput(response("\x1b]".repeat(100_000)));
+    formatOutput(response(`\x1b${" ".repeat(200_000)}`));
+    expect(performance.now() - start).toBeLessThan(1000);
   });
 });

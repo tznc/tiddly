@@ -38,6 +38,46 @@ export const useWikiVersion = (): number => {
   return version;
 };
 
+const localDate = () => toFloating(new Date()).slice(0, 10);
+
+/** The local date; renders again when it changes. */
+export const useToday = (): string => {
+  const [, setDate] = useState(localDate);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const check = () => {
+      setDate(localDate());
+      const now = new Date();
+      clearTimeout(timer);
+      timer = setTimeout(check, +new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1) - +now);
+    };
+    check();
+    // A sleeping computer delays timers.
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, []);
+  return localDate();
+};
+
+/** What the Agenda shows; its owner keeps it while the Board is open. */
+export const useAgendaView = () => {
+  const today = useToday();
+  const [span, setSpan] = useState<Span>("week");
+  const [shown, setShown] = useState({ anchor: today, today });
+  // The current day or week moves on with the date; one the user paged to stays.
+  if (shown.today !== today) {
+    const period = span === "week" ? startOfWeek : (date: string) => date;
+    setShown({ anchor: period(shown.anchor) === period(shown.today) ? today : shown.anchor, today });
+  }
+  const setAnchor = (anchor: string) => setShown({ anchor, today });
+  return { today, span, setSpan, anchor: shown.anchor, setAnchor };
+};
+
 const cycleState = (title: string): void => {
   const tiddler = $tw.wiki.getTiddler(title);
   if (!tiddler) return;
@@ -109,11 +149,15 @@ export function EntryRow({
   );
 }
 
-export function AgendaPage({ navigate }: { navigate: (title: string) => void }): ReactElement {
+export function AgendaPage({
+  navigate,
+  view,
+}: {
+  navigate: (title: string) => void;
+  view: ReturnType<typeof useAgendaView>;
+}): ReactElement {
   const version = useWikiVersion();
-  const today = toFloating(new Date()).slice(0, 10);
-  const [span, setSpan] = useState<Span>("week");
-  const [anchor, setAnchor] = useState(today);
+  const { today, span, setSpan, anchor, setAnchor } = view;
   const [jumps, setJumps] = useState(0);
   const todayRef = useRef<HTMLElement>(null);
 

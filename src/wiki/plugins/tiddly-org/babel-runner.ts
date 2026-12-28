@@ -66,9 +66,15 @@ export const INTERPRETERS: Record<Exclude<BabelLanguage, "filter">, string> = {
 
 const joinLines = (a: string, b: string) => (!a || a.endsWith("\n") ? a + b : `${a}\n${b}`);
 
-/** stdout, then stderr, then one line per abnormal end. */
+// Terminal escape sequences: CSI (colours, cursor moves), OSC (links, titles) and charset choices (`tput sgr0`).
+// No two neighbouring parts match the same character, so long output stays linear.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: ESC and BEL are what it looks for.
+const ANSI = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[ -/]+[0-~])/g;
+const plainText = (output: string) => output.replace(ANSI, "");
+
+/** stdout, then stderr, without escape sequences, then one line per abnormal end. */
 export const formatOutput = (response: BabelRunResponse): string => {
-  let out = joinLines(response.stdout, response.stderr);
+  let out = joinLines(plainText(response.stdout), plainText(response.stderr));
   if (response.timedOut) out = joinLines(out, "[timed out]");
   else if (response.exitCode !== 0) out = joinLines(out, `[exit ${response.exitCode}]`);
   if (response.truncated) out = joinLines(out, "[output truncated]");
@@ -114,6 +120,9 @@ export const runBlock = async (title: string, index: number, deps: RunnerDeps): 
       const response = await deps.run({ ...ref, dir: args.dir, timeoutMs: args.timeoutMs });
       if (response.stopped) return { status: "stopped" };
       output = formatOutput(response);
+      // With no results block, the dialog is the only sign of a failure.
+      if (args.results.mode === "silent" && (response.timedOut || response.exitCode !== 0))
+        return { status: "error", message: output };
     }
 
     if (args.results.mode !== "silent") {

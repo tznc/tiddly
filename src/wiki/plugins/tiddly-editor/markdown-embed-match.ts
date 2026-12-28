@@ -2,7 +2,8 @@
 
 export type Syntax = "curly" | "wikilink";
 
-const CURLY = /^\{\{([^{}|]+)\}\}$/;
+// Not `{{c1::...}}`, a cloze deletion.
+const CURLY = /^\{\{(?!c\d+::)([^{}|]+)\}\}$/;
 const WIKILINK = /^!\[\[([^[\]|#^]+)\]\]$/;
 // `![[Photo.png]]` names a vault file, not a tiddler title; only drawings keep their extension.
 const FILE_EXTENSION = /\.[A-Za-z0-9]{1,5}$/;

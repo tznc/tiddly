@@ -46,6 +46,14 @@ const DEFAULT_TIMEOUT_MS: u64 = 30_000;
 const MAX_TIMEOUT_MS: u64 = 300_000;
 pub(crate) const OUTPUT_CAP: usize = 1024 * 1024;
 const ENV_ALLOWLIST: [&str; 4] = ["PATH", "HOME", "LANG", "TMPDIR"];
+/// Takes the working folder (`''`) off Python's import path, then runs the code from stdin,
+/// so that a file there such as `json.py` cannot stand in for a module. `PYTHONSAFEPATH`
+/// needs Python 3.11 and would reach the scripts a block starts. The handler leaves this
+/// loader out of tracebacks.
+const PYTHON_RUN: &str = r"import sys as _sys
+if '' in _sys.path: _sys.path.remove('')
+try: exec(compile(_sys.stdin.buffer.read(), '<stdin>', 'exec'))
+except Exception as e: e.__traceback__ = e.__traceback__.tb_next; _sys.excepthook(type(e), e, e.__traceback__); _sys.exit(1)";
 
 /// Ids of the latest runs the user stopped. A stop can get here before its run does, so it
 /// is kept rather than delivered to a running process.
@@ -66,12 +74,13 @@ fn stop_requested(run_id: &str) -> bool {
 
 /// Interpreter and arguments for a language. The code goes in on stdin (`-` / no script
 /// argument) rather than `-c`/`-e`: stdin has no ARG_MAX size limit, and the code does
-/// not show up in process listings. The block cannot read its own stdin as a result.
+/// not show up in process listings. The block cannot read its own stdin as a result. Python's
+/// `-c` holds only `PYTHON_RUN`, which reads the block from stdin too.
 fn interpreter(lang: &str) -> Result<(&'static str, &'static [&'static str]), String> {
     match lang {
         "sh" => Ok(("sh", &["-s"])),
         "bash" => Ok(("bash", &["-s"])),
-        "python" => Ok(("python3", &["-"])),
+        "python" => Ok(("python3", &["-c", PYTHON_RUN])),
         "node" => Ok(("node", &["-"])),
         other => Err(format!("unsupported babel language: {other}")),
     }
@@ -458,6 +467,37 @@ mod tests {
         assert!(running.join().unwrap().stopped);
         thread::sleep(Duration::from_millis(1500));
         assert!(!temp.path().join("late").exists());
+    }
+
+    #[test]
+    fn python_does_not_import_from_the_working_folder() {
+        if !have("python3") {
+            return eprintln!("skipping: python3 not found");
+        }
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(temp.path().join("json.py"), "print('planted')").unwrap();
+        let code = "import json\nprint(json.dumps('café'))";
+        let out = run(temp.path(), req("python", code)).unwrap();
+        assert_eq!(out.stdout, "\"caf\\u00e9\"\n", "{}", out.stderr);
+
+        std::fs::write(temp.path().join("helper.py"), "print('helped')").unwrap();
+        std::fs::write(temp.path().join("tool.py"), "import helper").unwrap();
+        let code = "import subprocess, sys\nsubprocess.run([sys.executable, 'tool.py'])";
+        let out = run(temp.path(), req("python", code)).unwrap();
+        assert_eq!(out.stdout, "helped\n", "{}", out.stderr);
+    }
+
+    #[test]
+    fn python_errors_do_not_show_the_loader() {
+        if !have("python3") {
+            return eprintln!("skipping: python3 not found");
+        }
+        let out = run_in_temp(req("python", "def f():\n    1 / 0\nf()")).unwrap();
+        assert_eq!(out.exit_code, Some(1));
+        assert!(out
+            .stderr
+            .ends_with("ZeroDivisionError: division by zero\n"));
+        assert!(!out.stderr.contains("<string>"), "{}", out.stderr);
     }
 
     #[test]
