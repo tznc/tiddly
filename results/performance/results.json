@@ -21,7 +21,8 @@
         "The cover hides the error if saving $:/StoryList keeps failing at start",
         "No cover on a sub-wiki switch",
         "A file that no sync has listed yet can still be overwritten"
-      ]
+      ],
+      "state": "merged"
     },
     "graph": {
       "findings": [
@@ -45,7 +46,8 @@
       ],
       "left": [
         "Not timed at 10,000 notes in the app"
-      ]
+      ],
+      "state": "merged"
     },
     "search-binary": {
       "findings": [
@@ -77,7 +79,8 @@
       "left": [
         "Workflow runs and rename still write the index once per note",
         "Every note save still rewrites the whole index: search-write"
-      ]
+      ],
+      "state": "merged"
     },
     "search-write": {
       "findings": [
@@ -103,7 +106,8 @@
       "left": [
         "Saves more than 2 s apart still write the whole index, in the background",
         "core6: the launch part is the launch job"
-      ]
+      ],
+      "state": "merged"
     },
     "load-batch": {
       "findings": [
@@ -129,7 +133,8 @@
       "left": [
         "Not measured at 10,000 notes",
         "A start page that is a filter stays covered until all notes are here"
-      ]
+      ],
+      "state": "merged"
     },
     "flashcards": {
       "findings": [
@@ -156,7 +161,8 @@
       "left": [
         "With Flashcards on, each change still builds the due queue",
         "Meets #997 to #1004: there parseCards also takes the reviewed ids, so cardsIn must too. A cache by fields alone would show old cards after a first review. Whoever merges second does it, with a test"
-      ]
+      ],
+      "state": "merged"
     }
   },
   "measuredAt": "origin/main e8fcca0",
