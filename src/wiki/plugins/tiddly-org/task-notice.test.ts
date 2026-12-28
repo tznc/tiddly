@@ -68,6 +68,14 @@ it("offers Undo for a cleared task", () => {
   expect(note).toEqual(before);
 });
 
+it("unticks a cleared outline item, and Undo ticks it again", () => {
+  const before = { title: "Task", todo: "DONE", closed: NOW, "outline-done": "yes" };
+  const notice = change(before, clearTaskPatch(before), true);
+  expect(note).toEqual({ title: "Task" });
+  notice.action!.run();
+  expect(note).toEqual(before);
+});
+
 it("says nothing for any other change, and Undo does not bring a deleted note back", () => {
   change({ todo: "TODO" }, { todo: "NEXT" });
   change({ todo: "TODO", scheduled: "2026-12-20" }, { scheduled: "2026-12-21" });

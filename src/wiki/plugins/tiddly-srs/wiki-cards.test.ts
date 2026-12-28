@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { loadDueCards, saveReview } from "./wiki-cards";
+import { newCardState, toStateFields } from "./srs-core";
+import { countDeckCards, loadDueCards, saveReview } from "./wiki-cards";
 
 declare const $tw: object;
 type Fields = Record<string, unknown>;
@@ -98,7 +99,7 @@ describe("wiki-cards: the first grade from a note", () => {
     });
     saveReview(loadDueCards(NOW)[0]!, "easy", NOW);
     const [, id] = /beta :: two <!--srs:(\w+)-->/.exec(notes.get("Trip")?.text as string)!;
-    notes.get("Trip")!.text = hidden.replace("ID", id!);
+    notes.set("Trip", { ...notes.get("Trip"), text: hidden.replace("ID", id!) });
     expect(loadDueCards(NOW)).toEqual([]);
   });
 
@@ -110,7 +111,7 @@ describe("wiki-cards: the first grade from a note", () => {
     saveReview(loadDueCards(NOW)[0]!, "easy", NOW);
     const [item] = loadDueCards(NOW);
     const [, id] = /beta :: two <!--srs:(\w+)-->/.exec(notes.get("Trip")?.text as string)!;
-    notes.get("Trip")!.text = text.replace("ID", id!);
+    notes.set("Trip", { ...notes.get("Trip"), text: text.replace("ID", id!) });
     const before = structuredClone([...notes]);
     expect(saveReview(item!, "good", NOW)).toBe(false);
     expect([...notes]).toEqual(before);
@@ -218,5 +219,43 @@ describe("wiki-cards: the daily limit on new cards", () => {
     for (let next = newCards(first)[0]; next; next = newCards(first)[0]) saveReview(next, "easy", new Date(first));
     expect(newCards(later)).toEqual([]);
     expect(newCards("2026-12-02T00:30")).toHaveLength(1);
+  });
+});
+
+describe("wiki-cards: reading the text of notes", () => {
+  it("reads a note again only after TiddlyWiki replaces its changed fields", () => {
+    const reads = new Set<string>();
+    const writeCounted = (title: string, text: string) =>
+      notes.set(title, {
+        title,
+        get text() {
+          reads.add(title);
+          return text;
+        },
+      });
+    writeCounted("Trip", "Hotel :: Ritz");
+    writeCounted("Diary", "No cards here");
+    expect(loadDueCards(NOW)).toHaveLength(1);
+    expect([...reads]).toEqual(["Trip", "Diary"]);
+
+    reads.clear();
+    expect(loadDueCards(NOW)).toHaveLength(1);
+    expect(countDeckCards("[all[tiddlers]]")).toEqual({ cards: 1, notes: 1 });
+    expect([...reads]).toEqual([]);
+
+    writeCounted("Diary", "Flight :: Friday");
+    expect(loadDueCards(NOW)).toHaveLength(2);
+    expect([...reads]).toEqual(["Diary"]);
+  });
+
+  it("reads an unchanged heading again once its card with a pending id has its first review", () => {
+    const id = "n0123456789";
+    write("Trip", `! Hotel :: Ritz <!--srs:${id}-->`);
+    expect(loadDueCards(NOW)).toEqual([]);
+    const state = `$:/srs/state/${id}`;
+    notes.set(state, toStateFields(id, "Trip", newCardState(NOW)));
+    expect(loadDueCards(NOW).map(({ cardId }) => cardId)).toEqual([id]);
+    notes.delete(state);
+    expect(loadDueCards(NOW)).toEqual([]);
   });
 });

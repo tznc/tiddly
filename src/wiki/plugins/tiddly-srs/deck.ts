@@ -14,6 +14,31 @@ export interface SourceTiddler {
   fields: Record<string, unknown>;
 }
 
+interface CachedCards {
+  cards: ParsedCard[];
+  /** Whether each id that `parseCards` asked about was reviewed. */
+  answers: Map<string, boolean>;
+}
+
+// TiddlyWiki replaces a tiddler's fields when it changes, so the same object holds the same cards,
+// unless a card with a pending id got its first review since: that changes no note.
+const cache = new WeakMap<object, CachedCards>();
+
+/** `parseCards`, run again only when the tiddler or the reviews of its cards have changed. */
+export function cardsIn(title: string, fields: Record<string, unknown>, reviewed: ReadonlySet<string>): ParsedCard[] {
+  const cached = cache.get(fields);
+  if (cached && [...cached.answers].every(([id, answer]) => reviewed.has(id) === answer)) return cached.cards;
+  const answers = new Map<string, boolean>();
+  const asked = new Set<string>();
+  asked.has = (id) => {
+    answers.set(id, reviewed.has(id));
+    return reviewed.has(id);
+  };
+  const cards = parseCards(title, fields, asked);
+  cache.set(fields, { cards, answers });
+  return cards;
+}
+
 export interface Review {
   queue: QueueItem[];
   /** Started cards, not due yet, that come back within the hour. */
@@ -38,7 +63,7 @@ export function buildReview(
   const items: QueueItem[] = [];
   const reviewed = reviewedLineIds(saved.keys());
   for (const { title, fields } of tiddlers) {
-    for (const card of parseCards(title, fields, reviewed)) {
+    for (const card of cardsIn(title, fields, reviewed)) {
       items.push({ cardId: card.id, source: title, card, state: saved.get(card.id) ?? newCardState(now) });
     }
   }
