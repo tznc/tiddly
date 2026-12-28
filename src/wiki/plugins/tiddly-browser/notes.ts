@@ -37,7 +37,7 @@ export const notesCiting = (url: string): CitingNote[] => {
 };
 
 /** False for a drawing, JSON and the like, which text added at the end would break. */
-const takesText = (title: string): boolean => {
+export const takesText = (title: string): boolean => {
   const fields = $tw.wiki.getTiddler($tw.wiki.findDraft(title) ?? title)?.fields;
   return /^(text\/|$)/.test(String(fields?.type ?? ""));
 };
@@ -84,5 +84,8 @@ export const addClip = (note: string, pageTitle: string, png: string, ref: strin
   wiki.addTiddler(new Tiddler(wiki.getCreationFields(), source, wiki.getModificationFields()));
   return addToNote(note, pageTitle, (type) => clipMarkup(type, image, pageTitle, ref));
 };
+
+/** Changes each time a note is navigated to. */
+export const lastNavigation = (): string => String($tw.wiki.getTiddler("$:/HistoryList")?.fields.text ?? "");
 
 export const isInRiver = (title: string): boolean => $tw.wiki.getTiddlerList("$:/StoryList").includes(title);
