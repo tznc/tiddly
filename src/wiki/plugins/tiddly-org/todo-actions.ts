@@ -8,6 +8,7 @@ import {
   cycleTodo,
   effectiveTodo,
   isDoneKeyword,
+  OUTLINE_DONE_FIELD,
   parseTodoSequence,
   PRIORITY_FIELD,
   TODO_FIELD,
@@ -19,7 +20,6 @@ import {
 export const TODO_KEYWORDS_CONFIG = "$:/config/tiddly-org/todo-keywords" as const;
 
 const OUTLINE_PARENT_FIELD = "outline-parent";
-const OUTLINE_DONE_FIELD = "outline-done";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 

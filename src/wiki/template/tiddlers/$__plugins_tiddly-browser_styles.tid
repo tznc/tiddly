@@ -20,6 +20,25 @@ type: text/css
   height: 100%;
 }
 
+/* The page hides under anything that lies over it, so it ends before the tab that opens the details. */
+:root {
+  --tiddly-edge-tab: 28px;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --tiddly-edge-tab: 44px;
+  }
+}
+
+/* The tabs for the details meet the page only where the page reaches the window's right edge. */
+@media (max-width: 1100px), (max-height: 500px) {
+  body:has([aria-label="Show details"]) .tiddly-browser-page,
+  body:has([aria-label="Details panel"][aria-expanded="false"]) .tiddly-browser-page {
+    margin-right: var(--tiddly-edge-tab);
+  }
+}
+
 .tiddly-browser-switch {
   display: none;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildRef, pageUrl, parseRef, type PageRef, typedAddress } from "./page-ref";
+import { buildRef, pageKey, pageUrl, parseRef, type PageRef, routeUrl, typedAddress } from "./page-ref";
 
 const URL_ = "https://example.com/a?b=1";
 
@@ -32,6 +32,14 @@ describe("page references", () => {
     expect(new URL(href).hostname).toBe("e.com");
   });
 
+  it("keeps a user name and password out of the box and out of notes", () => {
+    const url = "http://sam:test-password@127.0.0.1:3000/a";
+    expect(pageUrl(url)).toBe("http://127.0.0.1:3000/a");
+    expect(buildRef({ url, asset: "https://sam@cdn.test/i.png" })).toBe(
+      "http://127.0.0.1:3000/a#:~:asset=https%3A%2F%2Fcdn.test%2Fi.png",
+    );
+  });
+
   it("reads text fragments made by other browsers", () => {
     expect(parseRef(`${URL_}#:~:text=one&text=two`)).toEqual({ url: URL_, quote: { start: "one" } });
   });
@@ -46,6 +54,38 @@ describe("page references", () => {
   it("compares pages without their anchors", () => {
     expect(pageUrl(`${URL_}#a:~:text=b`)).toBe(URL_);
     expect(pageUrl("nope")).toBe("");
+  });
+
+  it.each(["http://[::1]:3000/", "http://[::1]:3000/a?q=%5B1%5D", "http://[::1]"])(
+    "leaves the brackets of the IPv6 host of %s alone",
+    (url) => {
+      const href = buildRef({ url });
+      expect(pageUrl(href)).toBe(new URL(url).href);
+      expect(href).toContain("//[::1]");
+      expect(href.endsWith("]")).toBe(false);
+    },
+  );
+
+  it("compares a page as the browser names it with the same page as a link spells it", () => {
+    const live = "https://en.wikipedia.org/wiki/Mercury_(planet)?a[1]=x|y";
+    expect(pageKey(buildRef({ url: live, quote: { start: "a" } }))).toBe(pageKey(live));
+    expect(pageUrl(live)).toBe(live);
+  });
+
+  it.each([`${URL_}#/a(1)[2]{3}|4`, "http://[::1]:3000/#/a[1]"])(
+    "compares the route %s the same as a link spells it",
+    (live) => {
+      const linked = buildRef({ url: live, quote: { start: "a" } });
+      expect(routeUrl(linked)).toBe(routeUrl(live));
+      expect(new URL(linked).host).toBe(new URL(live).host);
+    },
+  );
+
+  it("keeps a route of a single-page app, but not an anchor", () => {
+    expect(routeUrl(`${URL_}#/two:~:text=a`)).toBe(`${URL_}#/two`);
+    expect(routeUrl(`${URL_}#!two`)).toBe(`${URL_}#!two`);
+    for (const same of ["#intro", "#/", "#:~:text=a"]) expect(routeUrl(URL_ + same)).toBe(URL_);
+    expect(routeUrl("nope")).toBe("");
   });
 
   it.each([

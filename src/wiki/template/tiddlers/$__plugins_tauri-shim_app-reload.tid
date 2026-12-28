@@ -1,0 +1,22 @@
+title: $:/plugins/tauri-shim/app-reload.js
+type: application/javascript
+module-type: startup
+
+/* The one way to load the wiki anew. block-note-scripts cancels every other reload, such as a meta
+ * refresh in a note. Only script can set the info of a navigation, and HTML in a note runs none. */
+exports.name = "app-reload";
+exports.platforms = ["browser"];
+exports.after = ["story"];
+exports.synchronous = true;
+
+exports.startup = function() {
+	$tw.reloadWiki = function() {
+		if(window.navigation) {
+			window.navigation.reload({info: "tiddly:app-reload"});
+		} else {
+			window.location.reload();
+		}
+	};
+	// In place of the core's location.reload, for the refresh button and tm-browser-refresh.
+	$tw.rootWidget.eventListeners["tm-browser-refresh"] = [$tw.reloadWiki];
+};
