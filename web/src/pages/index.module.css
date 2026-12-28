@@ -150,6 +150,14 @@
   }
 }
 
+/* The h1 is the largest paint. It and the lead slide in without the fade, because
+   text at opacity 0 does not count as painted. */
+@keyframes slide {
+  from {
+    transform: translateY(14px);
+  }
+}
+
 .hero > * {
   animation: enter var(--dur-enter) var(--ease-out) both;
 }
@@ -168,6 +176,9 @@
 }
 .hero > :nth-child(6) {
   animation-delay: 300ms;
+}
+.hero > :is(.title, .lead) {
+  animation-name: slide;
 }
 .phone {
   animation: enter var(--dur-enter) var(--ease-out) 420ms both;
