@@ -1,6 +1,6 @@
 /** Notes about web pages in the live wiki. */
 import { clipMarkup, findRefs } from "./note-markup";
-import { pageUrl } from "./page-ref";
+import { pageKey, trimHalves } from "./page-ref";
 
 type Fields = Record<string, unknown>;
 declare const $tw: {
@@ -23,12 +23,12 @@ const NOTES = "[all[tiddlers]!is[system]!is[binary]search:text:literal[:~:]]";
 
 /** The notes that refer to a place on this page. A draft stands for its note. */
 export const notesCiting = (url: string): CitingNote[] => {
-  const page = pageUrl(url);
+  const page = pageKey(url);
   if (!page) return [];
   const found = new Map<string, string[]>();
   for (const title of $tw.wiki.filterTiddlers(NOTES)) {
     const fields = $tw.wiki.getTiddler(title)?.fields ?? {};
-    const refs = findRefs(String(fields.text ?? "")).filter((ref) => pageUrl(ref) === page);
+    const refs = findRefs(String(fields.text ?? "")).filter((ref) => pageKey(ref) === page);
     if (refs.length === 0) continue;
     const note = String(fields["draft.of"] ?? title);
     found.set(note, [...new Set([...(found.get(note) ?? []), ...refs])]);
@@ -37,7 +37,7 @@ export const notesCiting = (url: string): CitingNote[] => {
 };
 
 /** False for a drawing, JSON and the like, which text added at the end would break. */
-const takesText = (title: string): boolean => {
+export const takesText = (title: string): boolean => {
   const fields = $tw.wiki.getTiddler($tw.wiki.findDraft(title) ?? title)?.fields;
   return /^(text\/|$)/.test(String(fields?.type ?? ""));
 };
@@ -51,14 +51,20 @@ export const notesToOffer = (url: string): string[] => {
   return [...new Set([...notesCiting(url).map(({ title }) => title), ...open])].filter(takesText);
 };
 
-const noteTitle = (pageTitle: string): string =>
-  pageTitle
+const noteTitle = (pageTitle: string): string => {
+  const cleaned = pageTitle
     .replace(/\s+\|\s+/g, " - ")
     .replace(/[[\]{}|<>]/g, " ")
+    // `{{title}}` reads "!!" and "##" as the start of a field or an index.
+    .replace(/([!#])\1+/g, "$1")
     .replace(/\s+/g, " ")
     .trim()
     .replace(/^\$:\//, "")
-    .slice(0, 100) || "Web page";
+    .slice(0, 100);
+  const title = trimHalves(cleaned).trimEnd() || "Web page";
+  // TiddlyWiki's syncer keeps a plain object by title, and never saves a note named `constructor` or `__proto__`.
+  return title in {} ? `${title} (web page)` : title;
+};
 
 /** Adds what `markup` returns for the note's type at the end of the note. "" starts a note named after the page. */
 export const addToNote = (note: string, pageTitle: string, markup: (type: string) => string): string => {
@@ -84,5 +90,8 @@ export const addClip = (note: string, pageTitle: string, png: string, ref: strin
   wiki.addTiddler(new Tiddler(wiki.getCreationFields(), source, wiki.getModificationFields()));
   return addToNote(note, pageTitle, (type) => clipMarkup(type, image, pageTitle, ref));
 };
+
+/** Changes each time a note is navigated to. */
+export const lastNavigation = (): string => String($tw.wiki.getTiddler("$:/HistoryList")?.fields.text ?? "");
 
 export const isInRiver = (title: string): boolean => $tw.wiki.getTiddlerList("$:/StoryList").includes(title);
