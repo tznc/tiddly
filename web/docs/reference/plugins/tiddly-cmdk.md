@@ -20,6 +20,7 @@ Inspect the current-tiddler command contract used by built-in plugins.
 | --- | --- |
 | `id` | String. Built-in registration replaces earlier entries with matching IDs. Namespace yours. |
 | `label` | Searchable display string |
+| `keywords` | Optional lower-case string of other words that find the command. If a note's title matches what is typed, a command found only by these words is listed below the notes, as is an app command (`scope: "app"`). |
 | `options(title, query)` | Optional synchronous function. Returns an array of `{label, value}` string pairs as the query changes. |
 | `placeholder` | Optional prompt during option selection |
 | `run(title, value)` | Called with the active title and optional selected value. The return value is unused. |

@@ -52,6 +52,7 @@ import {
   serializeStore,
 } from "../tiddly-trash/trash-core";
 import { AlarmClock, Check, createElement as createIcon, type IconNode, Tag, Trash2 } from "lucide";
+import { readTodoSequence, TODO_KEYWORDS_CONFIG } from "../tiddly-org/todo-actions";
 import { showNotice } from "../lib/notice";
 import { reopen } from "../lib/reopen";
 import { notePreview } from "../lib/snippet";
@@ -77,6 +78,7 @@ type Wiki = {
   deleteTiddler(title: string): void;
   filterTiddlers(filter: string, widgetCtx?: unknown): string[];
   getTiddlerList(title: string, field?: string): string[];
+  makeTranscludeWidget(title: string, options: Record<string, unknown>): WidgetInstance;
 };
 
 interface WidgetInstance {
@@ -90,8 +92,12 @@ interface WidgetInstance {
   execute(): void;
   dispatchEvent(event: Record<string, unknown>): boolean;
   domNodes: Element[];
+  destroy(): void;
+  findNextSiblingDomNode(): Element | null;
   parentDomNode?: Element | null;
   invokeAction(triggeringWidget: unknown, event: unknown): boolean;
+  children: WidgetInstance[];
+  destroyChildren(): void;
   wiki: Wiki;
 }
 
@@ -287,12 +293,16 @@ function triage(
   }
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
   if (!before.length) return;
+  // Only what `apply` changed, so that Undo keeps later edits.
+  const changed = before.map(({ title, fields }) => {
+    const names = Object.keys({ ...fields, ...wiki.getTiddler(title)?.fields });
+    const differs = (name: string) => String(fields[name]) !== String(wiki.getTiddler(title)?.fields[name]);
+    return { title, state: Object.fromEntries(names.filter(differs).map((name) => [name, fields[name]])) };
+  });
   const undo = () => {
-    for (const { title, fields } of before) {
+    for (const { title, state } of changed) {
       const latest = wiki.getTiddler(title);
-      if (!latest) continue;
-      const state = { tag: fields.tag, [SNOOZE_UNTIL_FIELD]: fields[SNOOZE_UNTIL_FIELD] };
-      wiki.addTiddler(new $tw.Tiddler(latest, state));
+      if (latest) wiki.addTiddler(new $tw.Tiddler(latest, state));
     }
     reopen(wiki, storyTitle, story, titles);
     $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
@@ -300,8 +310,20 @@ function triage(
   showNotice({ text: message, action: { label: "Undo", run: undo } });
 }
 
+/** Moves an open task to done while Org is on. True when a repeat opened it again. */
+function finishTask(wiki: Wiki, title: string): boolean {
+  const todo = () => String(wiki.getTiddler(title)?.fields.todo ?? "");
+  const { done } = readTodoSequence(wiki.getTiddlerText(TODO_KEYWORDS_CONFIG, ""));
+  if (!todo() || done.includes(todo()) || !$tw.wiki.isShadowTiddler("$:/plugins/tiddly-org/org.js")) return false;
+  const action = "<$action-settodo $tiddler=<<card>> $state=<<state>>/>";
+  $tw.rootWidget.invokeActionString(action, null, null, { card: title, state: done[0] });
+  return !done.includes(todo());
+}
+
 function markDone(wiki: Wiki, storyTitle: string, titles: string[]): void {
-  triage(wiki, storyTitle, titles, "Marked done", (title) => triageToArchive(wiki, title));
+  triage(wiki, storyTitle, titles, "Marked done", (title) => {
+    if (!finishTask(wiki, title)) triageToArchive(wiki, title);
+  });
 }
 
 function snooze(wiki: Wiki, storyTitle: string, titles: string[], until: string): void {
@@ -406,11 +428,87 @@ SnoozeInboxWidget.prototype.invokeAction = function (this: WidgetInstance & Snoo
   return true;
 };
 
+function renderNote(manager: InboxManager, title: string, body: HTMLElement): void {
+  const content = document.createElement("div");
+  body.appendChild(content);
+  const view = manager.wiki.makeTranscludeWidget("$:/core/ui/ViewTemplate/body", {
+    document,
+    parentWidget: manager,
+    importPageMacros: true,
+    variables: {
+      currentTiddler: title,
+      storyTiddler: title,
+      "tiddly-reading": "yes",
+      "folded-state": "$:/temp/tiddly-inbox/folded",
+    },
+  });
+  // Each note has a box of its own, so a redraw inside one must not insert before a widget of the next.
+  view.findNextSiblingDomNode = () => null;
+  manager.children.push(view);
+  manager.notes.set(title, view);
+  view.render(content, null);
+  renderNoteFoot(manager, title, body);
+}
+
+function renderNoteFoot(manager: InboxManager, title: string, body: HTMLElement): void {
+  const foot = document.createElement("div");
+  foot.className = "tiddly-inbox-foot";
+  for (const tag of tagsToList(manager.wiki.getTiddler(title)?.fields.tags).filter((t) => !t.startsWith("$:/"))) {
+    const chip = document.createElement("span");
+    chip.className = "tiddly-inbox-chip";
+    chip.textContent = tag;
+    foot.appendChild(chip);
+  }
+  const open = document.createElement("button");
+  open.type = "button";
+  open.className = "tiddly-inbox-open";
+  open.textContent = "Open note";
+  open.dataset.inboxKey = "Open note";
+  open.onclick = () => manager.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+  foot.appendChild(open);
+  body.querySelector(":scope > .tiddly-inbox-foot")?.remove();
+  body.appendChild(foot);
+}
+
+function focusInItem(container: HTMLElement, title: string | undefined, key: string): void {
+  const scope = title
+    ? Array.from(container.querySelectorAll("li")).find((item) => item.dataset.tiddlyTitle === title)
+    : container;
+  scope?.querySelector<HTMLElement>(`[data-inbox-key="${key}"]`)?.focus({ preventScroll: true });
+}
+
+/** The tag picker lives in `body`, so the item it belongs to is marked until the picker is gone. */
+function keepActionsWhilePicking(manager: InboxManager, container: HTMLElement, item: HTMLElement): void {
+  const picker = document.querySelector<HTMLElement>(".tiddly-inbox-tag-popover");
+  if (!picker) return;
+  const rightmost = window.innerWidth - picker.offsetWidth - 8;
+  picker.style.left = `${Math.max(8, Math.min(parseFloat(picker.style.left), rightmost))}px`;
+  manager.picking = item.dataset.tiddlyTitle;
+  item.dataset.picking = "";
+  new MutationObserver((_records, observer) => {
+    if (picker.isConnected) return;
+    observer.disconnect();
+    if (document.querySelector(".tiddly-inbox-tag-popover")) return;
+    manager.picking = undefined;
+    container.querySelector("li[data-picking]")?.removeAttribute("data-picking");
+  }).observe(document.body, { childList: true });
+}
+
 interface InboxManager extends WidgetInstance {
   inboxTab: "inbox" | "snoozed";
+  expanded: Set<string>;
+  /** The drawn body of each expanded note. It stays in the page while the list changes around it. */
+  notes: Map<string, WidgetInstance>;
+  noteCount: number;
+  picking?: string;
+  rerender(container: HTMLElement): void;
+  renderList(container: HTMLElement): void;
 }
 function InboxManagerWidget(this: InboxManager, parseTreeNode: unknown, options: unknown) {
   this.inboxTab = "inbox";
+  this.expanded = new Set();
+  this.notes = new Map();
+  this.noteCount = 0;
   this.initialise(parseTreeNode, options);
 }
 InboxManagerWidget.prototype = new Widget(undefined, undefined);
@@ -429,15 +527,21 @@ InboxManagerWidget.prototype.render = function (this: InboxManager, parent, next
 InboxManagerWidget.prototype.execute = function () {};
 
 InboxManagerWidget.prototype.refresh = function (this: InboxManager, changedTiddlers: Record<string, boolean>) {
+  this.refreshChildren(changedTiddlers);
   const significant = Object.keys(changedTiddlers).some((title) => !title.startsWith("$:/temp/"));
   if (significant) {
     const container = this.domNodes[0] as HTMLElement | undefined;
-    if (container) {
-      container.replaceChildren();
-      this.renderList(container);
-    }
+    if (container) this.rerender(container);
   }
   return false;
+};
+
+InboxManagerWidget.prototype.rerender = function (this: InboxManager, container: HTMLElement) {
+  const active = document.activeElement as HTMLElement | null;
+  const focused = active && container.contains(active) ? active : null;
+  const focusedTitle = focused?.closest("li")?.dataset.tiddlyTitle;
+  this.renderList(container);
+  if (focused?.dataset.inboxKey) focusInItem(container, focusedTitle, focused.dataset.inboxKey);
 };
 
 InboxManagerWidget.prototype.renderList = function (this: InboxManager, container: HTMLElement) {
@@ -448,16 +552,29 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
   const snoozedTitles = listSnoozedTitles(wiki);
   const titles = [...new Set(tab === "inbox" ? inboxTitles : snoozedTitles)];
 
+  // Taking a note out of the page, even for a moment, loses the reader's place in it.
+  const oldList = container.querySelector<HTMLUListElement>(":scope > ul");
+  const kept = new Map<string, HTMLElement>();
+  for (const item of Array.from(oldList?.children ?? []) as HTMLElement[]) {
+    const title = item.dataset.tiddlyTitle!;
+    if (this.expanded.has(title) && this.notes.has(title) && titles.includes(title)) kept.set(title, item);
+    else item.remove();
+  }
+  for (const [title, view] of this.notes) {
+    if (kept.has(title)) continue;
+    view.destroy();
+    this.children.splice(this.children.indexOf(view), 1);
+    this.notes.delete(title);
+  }
+  for (const node of Array.from(container.children)) if (node !== oldList) node.remove();
+
   const tabRow = document.createElement("div");
   tabRow.setAttribute("role", "tablist");
   tabRow.setAttribute("aria-label", "Inbox views");
   tabRow.className = "river-tabs";
   tabRow.style.cssText = "display:inline-flex;margin-bottom:12px;";
 
-  const rerender = () => {
-    container.replaceChildren();
-    this.renderList(container);
-  };
+  const rerender = () => this.rerender(container);
 
   const mkTab = (id: "inbox" | "snoozed", label: string) => {
     const btn = document.createElement("button");
@@ -467,6 +584,7 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     btn.textContent = label;
     btn.className = "river-tab" + (tab === id ? " active" : "");
     btn.style.cssText = "border:0;cursor:pointer;font-family:inherit;" + (tab === id ? "" : "background:transparent;");
+    btn.dataset.inboxKey = `tab-${id}`;
     btn.onclick = () => {
       this.inboxTab = id;
       rerender();
@@ -477,7 +595,7 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
   tabRow.dataset.tiddlyPart = "inbox:tabs";
   tabRow.appendChild(mkTab("inbox", "Inbox"));
   tabRow.appendChild(mkTab("snoozed", "Snoozed"));
-  container.appendChild(tabRow);
+  container.insertBefore(tabRow, oldList);
 
   const titleEl = document.createElement("p");
   if (tab === "snoozed") {
@@ -489,113 +607,112 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
   }
   titleEl.style.cssText = "margin:0 0 12px;color:var(--foreground);";
   titleEl.dataset.tiddlyPart = "inbox:count";
-  container.appendChild(titleEl);
-  if (!titles.length) return;
+  container.insertBefore(titleEl, oldList);
+  if (!titles.length) return void oldList?.remove();
 
-  const list = document.createElement("div");
-  list.style.cssText = "display:flex;flex-direction:column;gap:10px;";
+  const list = oldList ?? document.createElement("ul");
+  list.className = "tiddly-inbox-list";
   list.dataset.tiddlyPart = "inbox:list";
   container.appendChild(list);
 
-  for (const title of titles) {
+  const advance = (index: number, action: () => void) => {
+    const next = titles[index + 1] ?? titles[index - 1];
+    action();
+    rerender();
+    if (container.querySelector("li")) focusInItem(container, next, "toggle");
+    else focusInItem(container, undefined, `tab-${tab}`);
+  };
+
+  let cursor = list.firstElementChild;
+  titles.forEach((title, index) => {
     const tiddler = wiki.getTiddler(title);
-    if (!tiddler) continue;
-    const fields = tiddler.fields ?? {};
-    const item = document.createElement("div");
-    item.style.cssText = "border:1px solid var(--border);border-radius:10px;padding:10px 12px;cursor:pointer;";
+    if (!tiddler) return;
+    const old = kept.get(title);
+    const item = old ?? document.createElement("li");
     item.dataset.tiddlyPart = "inbox:item";
     item.dataset.tiddlyTitle = title;
-    item.onclick = () => {
-      this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+    if (this.picking === title) item.dataset.picking = "";
+    const row = document.createElement("div");
+    row.className = "tiddly-inbox-row";
+
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "tiddly-inbox-toggle";
+    toggle.dataset.inboxKey = "toggle";
+    const name = document.createElement("span");
+    name.className = "tiddly-inbox-title";
+    name.textContent = title;
+    const preview = document.createElement("span");
+    preview.className = "tiddly-inbox-preview";
+    preview.textContent = notePreview(tiddler.fields ?? {}).slice(0, 220) || "(No text)";
+    toggle.append(name, " ", preview);
+    if (tab === "snoozed") {
+      const back = document.createElement("span");
+      back.className = "tiddly-inbox-back";
+      back.textContent = `Back ${whenLabel(String(tiddler.fields?.[SNOOZE_UNTIL_FIELD]))}`;
+      toggle.append(" ", back);
+    }
+
+    const body = old?.querySelector<HTMLElement>(":scope > .tiddly-inbox-note") ?? document.createElement("div");
+    body.id ||= `tiddly-inbox-note-${this.noteCount++}`;
+    body.className = "tiddly-inbox-note";
+    toggle.setAttribute("aria-controls", body.id);
+    const show = (open: boolean) => {
+      toggle.setAttribute("aria-expanded", String(open));
+      item.toggleAttribute("data-open", open);
+      body.hidden = !open;
     };
-    const head = document.createElement("div");
-    head.style.cssText = "display:flex;justify-content:space-between;gap:10px;align-items:flex-start;";
-    const hTitle = document.createElement("strong");
-    hTitle.textContent = title;
-    hTitle.style.cursor = "pointer";
-    hTitle.onclick = (event) => {
-      event.stopPropagation();
-      this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+    toggle.onclick = () => {
+      const open = !this.expanded.has(title);
+      show(open);
+      if (open) {
+        this.expanded.add(title);
+        renderNote(this, title, body);
+      } else {
+        this.expanded.delete(title);
+        rerender();
+      }
     };
+
     const actions = document.createElement("div");
-    actions.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";
+    actions.className = "tiddly-inbox-actions";
     const mkBtn = (label: string, icon: IconNode, onClick: () => void, danger?: boolean) => {
       const b = document.createElement("button");
       b.type = "button";
       b.setAttribute("aria-label", label);
       b.title = label;
+      b.dataset.inboxKey = label;
       b.appendChild(createIcon(icon, { width: 16, height: 16, "aria-hidden": "true" }));
       b.className = "tc-btn-invisible" + (danger ? " tc-popup-keep" : "");
-      b.style.cssText = "display:inline-flex;align-items:center;justify-content:center;padding:4px;";
-      b.onclick = (event) => {
-        event.stopPropagation();
-        onClick();
-      };
+      b.onclick = onClick;
       return b;
     };
 
+    actions.appendChild(
+      mkBtn("Trash", Trash2, () => advance(index, () => moveTitlesToTrash(wiki, storyTitle, [title])), true),
+    );
+    actions.appendChild(
+      mkBtn("Snooze", AlarmClock, () => advance(index, () => snooze(wiki, storyTitle, [title], defaultSnoozeUntil()))),
+    );
     const tagBtn = mkBtn("Tags", Tag, () => {
       openTagPicker(wiki, title, tagBtn, rerender);
+      keepActionsWhilePicking(this, container, item);
     });
     actions.appendChild(tagBtn);
+    actions.appendChild(mkBtn("Done", Check, () => advance(index, () => markDone(wiki, storyTitle, [title]))));
 
-    actions.appendChild(
-      mkBtn("Done", Check, () => {
-        markDone(wiki, storyTitle, [title]);
-        rerender();
-      }),
-    );
-
-    actions.appendChild(
-      mkBtn("Snooze", AlarmClock, () => {
-        snooze(wiki, storyTitle, [title], defaultSnoozeUntil());
-        rerender();
-      }),
-    );
-
-    actions.appendChild(
-      mkBtn(
-        "Trash",
-        Trash2,
-        () => {
-          moveTitlesToTrash(wiki, storyTitle, [title]);
-          rerender();
-        },
-        true,
-      ),
-    );
-
-    head.appendChild(hTitle);
-    head.appendChild(actions);
-    item.appendChild(head);
-
-    const body = document.createElement("div");
-    body.textContent = notePreview(fields).slice(0, 220) || "(No text)";
-    body.style.cssText = "margin-top:8px;color:var(--foreground);";
-    item.appendChild(body);
-
-    if (tab === "snoozed") {
-      const back = document.createElement("div");
-      back.textContent = `Back ${whenLabel(String(fields[SNOOZE_UNTIL_FIELD]))}`;
-      back.style.cssText = "margin-top:8px;font-size:12px;color:var(--muted-foreground);";
-      item.appendChild(back);
+    row.append(toggle, actions);
+    if (old) {
+      old.firstElementChild!.replaceWith(row);
+      renderNoteFoot(this, title, body);
+    } else {
+      item.append(row, body);
     }
-
-    const currentTags = tagsToList(fields.tags).filter((tag) => !tag.startsWith("$:/"));
-    if (currentTags.length > 0) {
-      const chips = document.createElement("div");
-      chips.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;";
-      for (const tag of currentTags) {
-        const chip = document.createElement("span");
-        chip.textContent = tag;
-        chip.style.cssText =
-          "display:inline-flex;align-items:center;height:18px;padding:0 7px;border-radius:4px;background:var(--muted);font-size:10.5px;color:var(--foreground);";
-        chips.appendChild(chip);
-      }
-      item.appendChild(chips);
-    }
-    list.appendChild(item);
-  }
+    if (item === cursor) cursor = item.nextElementSibling;
+    else list.insertBefore(item, cursor);
+    show(this.expanded.has(title));
+    if (!old && this.expanded.has(title)) renderNote(this, title, body);
+  });
 };
 
 // ─── Home widget: small Inbox summary tile for the Home grid ─────────────────

@@ -29,7 +29,7 @@ The library supplies tiddlers under `$:/org-macros/` tagged `$:/tags/Macro/Org`.
 
 ## Widget interface
 
-`org-macro` takes `name` and a JSON string array in `args`. Its replacement body can refer to positional arguments such as `$1`. `org-macro-value` implements dynamic values via `kind`, with `format` for times and `name` or `target` for lookups.
+`org-macro` takes `name` and a JSON string array in `args`. Its replacement body can refer to positional arguments such as `$1`. `org-macro-value` implements dynamic values via `kind`, with `format` for times and `name` or `target` for lookups. Expansion stops at a nesting depth of 20, and after 1000 macro calls inside one outermost call.
 
 ## Example
 
@@ -42,6 +42,8 @@ Check the result in a note with a creator but no author. It should display the c
 ## Override a definition locally
 
 Put `greet: Hello $1` on its own line in the current note’s `macros` field. `{{{greet(Lee\, Sam)}}}` expands to `Hello Lee, Sam`. Missing arguments become empty text. Local definitions take precedence over tagged global definitions named by `macro-name` or the `$:/org-macros/` suffix.
+
+An `.org` note can also define macros with its own `#+MACRO: name body` lines, and `#+AUTHOR:` sets `{{{author}}}`. These win over the other definitions, and their text is read as Org markup. The note editor shows macro calls as typed.
 
 Widget module in this build — `$:/plugins/tiddly-org/macro-widget.js`.
 
