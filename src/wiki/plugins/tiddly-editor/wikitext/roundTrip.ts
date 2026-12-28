@@ -89,7 +89,7 @@ export function showsSource(node: WikiNodeJSON, parseInline: (text: string) => P
   // A widget block draws its own content.
   if (node.type === "widgetBlock" || node.type === "codeBlock") return false;
   const content = node.content ?? [];
-  const text = content.filter(({ type }) => type === "text");
+  const text = content.filter(({ type }) => type === "text" || type === "softBreak");
   if (text.length === 0) return content.some((child) => showsSource(child, parseInline));
   const source = serializeInline(text);
   // Letters, digits and plain punctuation need no parser.

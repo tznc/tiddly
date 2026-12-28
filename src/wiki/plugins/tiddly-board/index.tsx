@@ -37,7 +37,7 @@ class BoardWidget extends BaseWidget {
     // A board whose text shows it again, directly or through another board, would draw itself without end.
     for (let above = this.parentWidget; above; above = (above as BoardWidget).parentWidget) {
       if (!(above instanceof BoardWidget) || above.title !== this.title) continue;
-      container.className = "text-xs text-muted-foreground";
+      container.className = "text-[12px] text-muted-foreground";
       container.textContent = "This board is already shown above.";
       return;
     }
@@ -84,7 +84,13 @@ class BoardWidget extends BaseWidget {
     const parser = $tw.wiki.parseText(type || "text/vnd.tiddlywiki", text);
     const widget = $tw.wiki.makeWidget(parser, { document, parentWidget: this });
     widget.render(element, null);
-    return () => widget.destroy?.();
+    // This tree is apart from the page's, so wiki changes do not reach it by themselves.
+    const onChange = (changes: Record<string, unknown>) => widget.refresh(changes as Record<string, boolean>);
+    $tw.wiki.addEventListener("change", onChange);
+    return () => {
+      $tw.wiki.removeEventListener("change", onChange);
+      widget.destroy?.();
+    };
   };
 
   // BoardView follows changes to the board and its notes itself.
