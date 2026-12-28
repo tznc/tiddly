@@ -13,7 +13,7 @@ type Bridge = {
 type TwWindow = Window & {
   __TW_TAURI_BRIDGE__: Bridge;
   $tw: {
-    syncer: { syncadaptor: { pendingSaveQueue: Record<string, unknown> } };
+    syncer: { isDirty(): boolean; syncadaptor: { pendingSaveQueue: Record<string, unknown> } };
     Tiddler: new (...fields: unknown[]) => unknown;
     wiki: {
       addTiddler(tiddler: unknown): void;
@@ -74,13 +74,15 @@ describe("restoring a version from history", () => {
     const edit = (text: string) =>
       win.$tw.wiki.addTiddler(new win.$tw.Tiddler(win.$tw.wiki.getTiddler("Plan"), { text }));
     const note = () => win.$tw.wiki.getTiddler("Plan")?.fields;
+    const waitForOtherSaves = () => waitFor(() => expect(win.$tw.syncer.isDirty()).toBe(false), SLOW);
     const saveHeldForDebounce = () => win.$tw.syncer.syncadaptor.pendingSaveQueue.Plan;
-    return { before, restoreAtOnce, versions, file, edit, note, saveHeldForDebounce };
+    return { before, restoreAtOnce, versions, file, edit, note, saveHeldForDebounce, waitForOtherSaves };
   };
 
   it("saves one new version with exactly the restored fields, and later edits still save", async () => {
-    const { before, restoreAtOnce, versions, file, edit, note } = await pickOldestOfTenVersions();
+    const { before, restoreAtOnce, versions, file, edit, note, waitForOtherSaves } = await pickOldestOfTenVersions();
 
+    await waitForOtherSaves();
     const tellsSync = vi.fn();
     window.addEventListener("tiddly:local-change", tellsSync, { signal: listening.signal });
     await restoreAtOnce();
