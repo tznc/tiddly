@@ -40,6 +40,7 @@ import { reopen } from "../lib/reopen";
 import { notePreview } from "../lib/snippet";
 import { isProtectedTitle } from "../shared-utils";
 import { whenLabel } from "../tiddly-inbox/inbox-core";
+import { ArchiveRestore, createElement as createIcon, type IconNode, Trash2 } from "lucide";
 
 type Wiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
@@ -443,6 +444,15 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
     return b;
   };
 
+  const mkIconBtn = (label: string, hint: string, icon: IconNode, onClick: () => void, danger?: boolean) => {
+    const b = mkBtn("", onClick, danger);
+    b.classList.replace("tc-btn", "tc-btn-invisible");
+    b.setAttribute("aria-label", label);
+    b.title = hint;
+    b.appendChild(createIcon(icon, { width: 16, height: 16, "aria-hidden": "true" }));
+    return b;
+  };
+
   const toolbar = document.createElement("div");
   toolbar.className = "tiddly-trash-manager-toolbar";
   toolbar.style.cssText = "display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;";
@@ -539,7 +549,7 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
     td1.appendChild(previewLine(store.items[title].fields));
 
     const td2 = document.createElement("td");
-    td2.style.cssText = "white-space:nowrap;padding-right:8px;";
+    td2.style.cssText = "padding-right:8px;";
     const trashedAt = store.items[title]?.trashedAt ?? "";
     const when = whenLabel(trashedAt);
     if (when === trashedAt) td2.textContent = trashedAt;
@@ -552,19 +562,18 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
     }
 
     const td3 = document.createElement("td");
-    td3.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";
+    td3.style.cssText = "white-space:nowrap;text-align:right;";
 
     td3.appendChild(
-      mkBtn("Restore", () => {
+      mkIconBtn(`Restore “${title}”`, "Restore", ArchiveRestore, () => {
         restoreInPlace(wiki, storyListTitle, [title]);
         delete self.selected[title];
         self.renderList(container);
       }),
     );
 
-    td3.appendChild(
-      mkBtn("Delete forever", () => void confirmDelete(`Delete “${title}” forever?`, "Delete forever", [title]), true),
-    );
+    const remove = () => void confirmDelete(`Delete “${title}” forever?`, "Delete forever", [title]);
+    td3.appendChild(mkIconBtn(`Delete “${title}” forever`, "Delete forever", Trash2, remove, true));
 
     row.appendChild(td0);
     row.appendChild(td1);
