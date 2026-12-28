@@ -50,6 +50,8 @@ const open = (mode: Mode): void => {
   );
 };
 
+export const openAgenda = () => open("agenda");
+
 export const orgViewCommands: PaletteCommand[] = [
   {
     id: "org-open-agenda",
