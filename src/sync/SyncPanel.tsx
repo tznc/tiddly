@@ -614,11 +614,13 @@ const freeRoundText = (status: SyncStatus) => {
 
 const statusTitle = (state: SyncDriverState) => {
   if (state.syncing) return "Syncing…";
-  if (state.lastError) return "Sync paused";
+  if (state.lastError || state.status?.unreadableFile) return "Sync paused";
   return "Sync is on";
 };
 
 const statusText = (state: SyncDriverState) => {
+  const file = state.status?.unreadableFile;
+  if (file) return `Sync waits because ${file} cannot be read.`;
   if (state.lastReport?.viewOnly && (!state.lastError || state.lastError === "network")) {
     return "View only: your changes stay on this device.";
   }
