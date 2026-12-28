@@ -484,7 +484,8 @@ describe("inbox integration", () => {
     $tw.wiki.addTiddler({ ...fields("Edited"), text: "new", tags: "garden" });
     $tw.wiki.addTiddler({ ...fields("Refiled"), tag: "someday" });
     $tw.wiki.deleteTiddler("Deleted");
-    await user.click(iframeQueries.getByRole("button", { name: "Undo" }));
+    const notice = iframeQueries.getByText("Marked 4 notes done").closest("[role=status]") as HTMLElement;
+    await user.click(within(notice).getByRole("button", { name: "Undo" }));
 
     await waitFor(() => expect(fields("Plain").tag).toBe("inbox"));
     expect(fields("Edited")).toEqual({ title: "Edited", text: "new", tags: "garden", tag: "inbox" });
