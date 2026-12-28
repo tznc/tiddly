@@ -277,7 +277,7 @@ describe("cmdk integration", () => {
     ];
     openNote(iframeWin, "Agenda");
     await user.keyboard("{Meta>}k{/Meta}{Meta>}k{/Meta}");
-    const box = () => input.ownerDocument.querySelector("[cmdk-input]") as HTMLInputElement;
+    const box = () => input.ownerDocument.querySelector('[role="dialog"] [cmdk-input]') as HTMLInputElement;
     await waitFor(() => expect(box()).toBeTruthy());
 
     await user.type(box(), "agenda");

@@ -109,7 +109,7 @@ describe("ExportButton", () => {
     setup();
     await openDialog();
     if (way === "Escape") await userEvent.keyboard("{Escape}");
-    else await userEvent.click(document.querySelector(".z-\\[999\\]") as Element);
+    else await userEvent.click(document.querySelector(".z-\\[1000\\]") as Element);
     const button = screen.getByRole("button", { name: "Export" });
     await waitFor(() => expect(document.activeElement).toBe(button));
     await userEvent.keyboard("{Enter}");
