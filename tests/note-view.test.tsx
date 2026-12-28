@@ -335,6 +335,31 @@ describe("note viewing style", () => {
     await waitFor(() => expect(story()).toEqual(after[0] === "Gone" ? ["Gone", ...open] : after));
   });
 
+  it.each([
+    ["top", {}],
+    ["bottom", { [INSIDE]: "bottom", [OUTSIDE]: "bottom" }],
+    ["focused", { [FOCUSED]: "yes" }],
+  ])("opens a restored draft once, without the note, %s style", async (style, config) => {
+    const { $tw, iframeBody, card, story, user } = await openStory(config);
+    const DRAFT = "Draft of 'Gone'";
+    const draft = { title: DRAFT, text: "unsaved words", "draft.of": "Gone", "draft.title": "Gone" };
+    const item = { fields: { title: "Gone", text: "saved" }, draft, trashedAt: "" };
+    $tw.wiki.addTiddler({ title: trashed.title, text: JSON.stringify({ version: 1, items: { Gone: item } }) });
+    $tw.wiki.addTiddler({ title: "$:/StoryList", list: ["A", "B", "C", TRASH] });
+    await waitFor(() => expect(card(TRASH)).not.toBeNull());
+
+    await user.click(await button(card(TRASH)!, "Restore “Gone”"));
+    await user.click(await button(iframeBody, "Open"));
+
+    await waitFor(() => expect(card(DRAFT)?.textContent).toContain("unsaved words"));
+    expect(story().filter((title) => title === DRAFT)).toHaveLength(1);
+    expect(story()).not.toContain("Gone");
+    expect(card("Gone")).toBeNull();
+    expect($tw.wiki.getTiddlerData("$:/HistoryList", []).at(-1).title).toBe(DRAFT);
+    expect(story()[style === "bottom" ? story().length - 1 : 0]).toBe(DRAFT);
+    expect(iframeBody.classList.contains("tiddly-focused-note")).toBe(style === "focused");
+  });
+
   it("goes back to the line kept on the Inbox page in the bottom style", async () => {
     const { $tw, card, shown, scrolled, user } = await openStory({ [INSIDE]: "bottom", [OUTSIDE]: "bottom" });
     const INBOX = "$:/plugins/tiddly-inbox/ui/InboxView";

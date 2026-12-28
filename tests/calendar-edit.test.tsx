@@ -82,7 +82,7 @@ describe("calendar Edit event dialog", () => {
     await save();
 
     await waitFor(() => expect(wiki.getTiddler("Wikitext note")!.fields.text).toBe("See [[Planning]]."));
-    expect(wiki.getTiddler("Markdown note")!.fields.text).toBe("See [notes](<#Planning>).");
+    expect(wiki.getTiddler("Markdown note")!.fields.text).toBe("See [notes](#Planning).");
     expect(wiki.getTiddler("Wikitext note")!.fields.tags).toEqual(["Team sync"]);
   });
 

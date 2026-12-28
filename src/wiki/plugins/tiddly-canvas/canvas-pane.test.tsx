@@ -183,6 +183,39 @@ describe("CanvasPane", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("drops the refusal when a new link is started from the refused card", async () => {
+    openAlpha('{"A":"0,0","Pros | Cons":"300,0"}', [{ title: "A" }, { title: "Pros | Cons" }]);
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link A to another card" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Pros/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link Pros | Cons to another card" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+  });
+
+  it("offers a link from a text/markdown note", async () => {
+    openAlpha('{"A":"0,0"}', [{ title: "A", text: "Body", type: "text/markdown" }]);
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    expect(screen.getByRole("button", { name: "Link A to another card" })).toBeTruthy();
+  });
+
+  it("names the closing ] when it refuses a title that ends in one", async () => {
+    openAlpha('{"A":"0,0","Note [1]":"300,0"}', [{ title: "A" }, { title: "Note [1]" }]);
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link A to another card" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Note/ }));
+    expect(screen.getByRole("alert").textContent).toContain("or end with ]");
+  });
+
+  it("only cancels the link when the source card is clicked again", async () => {
+    openAlpha('{"Note [1]":"0,0"}', [{ title: "Note [1]" }]);
+    await userEvent.click(screen.getByRole("button", { name: /^Note/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link Note [1] to another card" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Note \[1\]$/ }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(/Click a card to link/)).toBeNull();
+  });
+
   it("does not create a note that was deleted while it was being linked from", async () => {
     const store = openAlpha('{"A":"0,0","B":"300,0"}', [
       { title: "A", text: "Body" },
