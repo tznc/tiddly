@@ -64,6 +64,10 @@ let keptShowAllTags = false;
 let keptScroll = 0;
 const keptOpen = new Set<string>();
 
+/** How far down the page an element starts, without what is scrolled. */
+const pageTop = (element: HTMLElement | null): number =>
+  element ? element.offsetTop + pageTop(element.offsetParent as HTMLElement | null) : 0;
+
 interface AllListRowProps {
   note: AllNoteSummary;
   kind?: NoteType;
@@ -226,14 +230,19 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
     const section = sectionRef.current;
     const scroller = section?.closest("main");
     if (!section || !scroller || notes.length === 0) return;
+    // Kept from the top of this page, as the notes above it can change.
+    const start = () => pageTop(section) - pageTop(scroller);
     if (!scrollRestored.current) {
       scrollRestored.current = true;
-      scroller.scrollTop = keptScroll;
+      if (keptScroll > 0) {
+        scroller.scrollTop = keptScroll + start();
+        section.dataset.keptPlace = "";
+      }
     }
     // Opening another page scrolls to the top while this one is still drawn, so the story list decides.
     const keep = (): void => {
       if (section.isConnected && $tw.wiki.getTiddlerList("$:/StoryList").includes(ALL_VIEW_TITLE)) {
-        keptScroll = scroller.scrollTop;
+        keptScroll = scroller.scrollTop - start();
       }
     };
     scroller.addEventListener("scroll", keep);

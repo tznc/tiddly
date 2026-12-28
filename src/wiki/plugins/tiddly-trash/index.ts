@@ -177,14 +177,6 @@ function removeTitleFromStoryList(wiki: Wiki, storyTitle: string, title: string)
   wiki.addTiddler(new $tw.Tiddler({ title: storyTitle }, storyTiddler, { list: next }));
 }
 
-function addTitleToStoryTop(wiki: Wiki, storyTitle: string, title: string): void {
-  const list = wiki.getTiddlerList(storyTitle);
-  const filtered = list.filter((t) => t !== title);
-  const next = [title, ...filtered];
-  const storyTiddler = wiki.getTiddler(storyTitle);
-  wiki.addTiddler(new $tw.Tiddler({ title: storyTitle }, storyTiddler, { list: next }));
-}
-
 type Draft = NonNullable<ReturnType<Wiki["getTiddler"]>>;
 
 function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[], draft?: Draft): void {
@@ -213,6 +205,12 @@ function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[], dra
   showNotice({ text: `Moved ${what} to Trash`, action: { label: "Undo", run: undo } });
 }
 
+/** Opens a restored note as a link would, so the river goes to it in every viewing style. */
+function openRestored(wiki: Wiki, storyTitle: string, title: string): void {
+  new $tw.Story({ wiki, storyTitle }).navigateTiddler(title);
+  wiki.addToHistory(title);
+}
+
 /** Puts trashed notes back with their tree cards. A title that is taken gets a new one, and the cards follow it. */
 function restoreTitles(wiki: Wiki, storyTitle: string, titles: string[], open = true): Restored[] {
   const restored: Restored[] = [];
@@ -237,7 +235,7 @@ function restoreTitles(wiki: Wiki, storyTitle: string, titles: string[], open = 
     }
     wiki.addTiddler(new $tw.Tiddler(entry.fields, { title: target }));
     restored.push({ from: title, to: target });
-    if (open) addTitleToStoryTop(wiki, storyTitle, target);
+    if (open) openRestored(wiki, storyTitle, target);
     store = removeTitles(store, [key]);
   }
   writeStore(wiki, store);
@@ -264,7 +262,7 @@ function restoreInPlace(wiki: Wiki, storyTitle: string, keys: string[]): void {
   const restored = restoreTitles(wiki, storyTitle, keys, false);
   if (!restored.length) return;
   const openThem = () => {
-    for (const { to } of restored) if (wiki.getTiddler(to)) addTitleToStoryTop(wiki, storyTitle, to);
+    for (const { to } of restored) if (wiki.getTiddler(to)) openRestored(wiki, storyTitle, to);
   };
   showNotice({ text: restoredText(restored), action: { label: "Open", run: openThem } });
 }

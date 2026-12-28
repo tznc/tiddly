@@ -256,6 +256,110 @@ describe("note viewing style", () => {
     await waitFor(() => expect(story()).toEqual(["C", "A", "B"]));
   });
 
+  it("goes back to the place kept on the All page in the bottom style", async () => {
+    const { $tw, card, shown, scrolled, river, iframeWin } = await openStory({
+      [INSIDE]: "bottom",
+      [OUTSIDE]: "bottom",
+    });
+    const ALL = "$:/plugins/tiddly-all/ui/AllView";
+    const open = (title: string) => new $tw.Story().navigateTiddler(title);
+    let above = 0;
+    Object.defineProperty((iframeWin as unknown as typeof globalThis).HTMLElement.prototype, "offsetTop", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.tagName === "SECTION" ? above : 0;
+      },
+    });
+    open(ALL);
+    $tw.wiki.addToHistory(ALL);
+    await waitFor(() => expect(card(ALL)?.querySelector("section button[aria-expanded]")).not.toBeNull());
+    await waitFor(() => expect(scrolled).toHaveBeenLastCalledWith(ALL));
+    river().scrollTop = 300;
+    river().dispatchEvent(new (iframeWin as unknown as typeof globalThis).Event("scroll"));
+    $tw.wiki.addTiddler({ title: "$:/StoryList", list: ["A", "B", "C"] });
+    await waitFor(() => expect(shown()).toEqual(["A", "B", "C"]));
+    scrolled.mockClear();
+    river().scrollTop = 0;
+    above = 500;
+
+    open(ALL);
+    $tw.wiki.addToHistory(ALL);
+
+    await waitFor(() => expect(river().scrollTop).toBe(800));
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(scrolled).not.toHaveBeenCalled();
+  });
+
+  const TRASH = "$:/plugins/tiddly-trash/ui/TrashView";
+  const trashed = {
+    title: "$:/TiddlyTrash",
+    text: JSON.stringify({ version: 1, items: { Gone: { fields: { title: "Gone", text: "x" }, trashedAt: "" } } }),
+  };
+  const button = async (root: Element, name: string) => {
+    let found: HTMLElement | undefined;
+    await waitFor(() => {
+      found = [...root.querySelectorAll("button")].find((el) => (el.ariaLabel || el.textContent!.trim()) === name);
+      expect(found).toBeDefined();
+    });
+    return found!;
+  };
+
+  it.each([
+    ["a random Zettel", "random", "<$button><$action-randomzettel/>random</$button>"],
+    ["a line of an outline", "Open page", "<$tiddly-bullets-outline/>"],
+  ])("opens %s at the bottom in the bottom style", async (_, name, widget) => {
+    const { $tw, card, story, user, scrolled } = await openStory({ [INSIDE]: "bottom", [OUTSIDE]: "bottom" });
+    $tw.wiki.addTiddler({ title: "D", text: "D body", tags: "Zettel" });
+    $tw.wiki.addTiddler({ title: "A", text: widget, list: "D" });
+
+    await user.click(await button(card("A")!, name));
+
+    await waitFor(() => expect(story()).toEqual(["A", "B", "C", "D"]));
+    await waitFor(() => expect(scrolled).toHaveBeenLastCalledWith("D"));
+  });
+
+  it.each([
+    ["bottom", { [INSIDE]: "bottom", [OUTSIDE]: "bottom" }, ["A", "B", "C", TRASH, "Gone"]],
+    ["focused", { [FOCUSED]: "yes" }, ["Gone", "A", "B", "C", TRASH]],
+  ])("keeps the Trash page on Restore and then opens the note, %s style", async (_, config, after) => {
+    const { $tw, iframeBody, card, story, user } = await openStory(config);
+    $tw.wiki.addTiddler(trashed);
+    const open = after[0] === "Gone" ? [TRASH, "A", "B", "C"] : ["A", "B", "C", TRASH];
+    $tw.wiki.addTiddler({ title: "$:/StoryList", list: open });
+    await waitFor(() => expect(card(TRASH)).not.toBeNull());
+
+    await user.click(await button(card(TRASH)!, "Restore “Gone”"));
+    expect(story()).toEqual(open);
+    await user.click(await button(iframeBody, "Open"));
+
+    await waitFor(() => expect(story()).toEqual(after[0] === "Gone" ? ["Gone", ...open] : after));
+  });
+
+  it("goes back to the line kept on the Inbox page in the bottom style", async () => {
+    const { $tw, card, shown, scrolled, user } = await openStory({ [INSIDE]: "bottom", [OUTSIDE]: "bottom" });
+    const INBOX = "$:/plugins/tiddly-inbox/ui/InboxView";
+    const open = () => {
+      new $tw.Story().navigateTiddler(INBOX);
+      $tw.wiki.addToHistory(INBOX);
+    };
+    open();
+    const line = () => card(INBOX)?.querySelector<HTMLElement>('li[data-tiddly-title="D"]');
+    await waitFor(() => expect(line()).toBeTruthy());
+    await user.click(line()!.querySelector("button")!);
+    await user.click(await button(line()!, "Open note"));
+    $tw.wiki.addTiddler({ title: "$:/StoryList", list: ["A", "B", "C"] });
+    await waitFor(() => expect(shown()).toEqual(["A", "B", "C"]));
+    await waitFor(() => expect(scrolled).toHaveBeenLastCalledWith("D"));
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    scrolled.mockClear();
+
+    open();
+
+    await waitFor(() => expect(card(INBOX)).not.toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(scrolled).not.toHaveBeenCalledWith(INBOX);
+  });
+
   it("lets a scroll to a note move the river only", async () => {
     const { river } = await openStory();
     expect(river().closest(".tiddly-main")!.parentElement!.classList).toContain("overflow-clip");

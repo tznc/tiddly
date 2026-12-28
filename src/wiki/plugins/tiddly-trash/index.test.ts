@@ -57,6 +57,9 @@ const openTrash = (
       }
     },
     rootWidget: { dispatchEvent: () => {} },
+    Story: class {
+      navigateTiddler = () => {};
+    },
   });
   const root = window.document.getElementById("root");
   new exports["tiddly-trash-manager"]().render(root, null);
