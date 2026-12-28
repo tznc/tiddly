@@ -5,7 +5,7 @@ import { render, waitFor } from "@testing-library/react";
 import { expect, it } from "vitest";
 import App from "../../../src/App";
 import { citeAddSource, openDesktopPath, twPutTiddler } from "../../../src/lib/api";
-import { TestWiki, Verifier } from "../../../tests/test-utils";
+import { TestWiki, togglePreview, Verifier } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
 
 const BIB = `@book{lee2020, author = {Lee, Ann}, title = {Writing with Sources}, publisher = {Example Press}, date = {2020}}
@@ -34,8 +34,8 @@ const openWikiWithCitations = async (search = "") => {
   const session = await wiki.open({ search });
   const { user, iframeQueries } = session;
   await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
-  await user.click(await iframeQueries.findByText("Wikitext note"));
-  await user.click(await iframeQueries.findByText("Markdown note"));
+  await togglePreview(iframeQueries, user, "Wikitext note");
+  await togglePreview(iframeQueries, user, "Markdown note");
   return { wiki, ...session };
 };
 
@@ -100,8 +100,6 @@ it("captures the automatic reference list at the foot of an opened note", async 
 
   await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
   await user.click(await iframeQueries.findByText("Wikitext note"));
-  const openButtons = await iframeQueries.findAllByText("Open", { selector: "button, button *" });
-  await user.click(openButtons[openButtons.length - 1]);
   const frame = await waitFor(
     () => {
       const element = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Wikitext note"]');

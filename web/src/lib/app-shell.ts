@@ -80,7 +80,7 @@ export const contentSecurityPolicy = (scriptHashes: readonly string[]): string =
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
     "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
-    "frame-src 'self'",
+    "frame-src 'self' mailto: tel: sms: tiddly: zotero: obsidian:",
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",
