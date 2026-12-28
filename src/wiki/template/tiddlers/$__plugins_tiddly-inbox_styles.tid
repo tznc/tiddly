@@ -1,0 +1,45 @@
+title: $:/plugins/tiddly-inbox/styles
+tags: $:/tags/Stylesheet
+type: text/css
+
+.tiddly-inbox-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+.tiddly-inbox-list > li { border-bottom: 1px solid var(--border); }
+.tiddly-inbox-row { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+
+.tiddly-inbox-toggle {
+  display: flex; flex: 1; min-width: 0; align-items: baseline; gap: 8px; padding: 8px 4px;
+  border: 0; background: none; font: inherit; color: var(--foreground); text-align: left; cursor: pointer;
+}
+
+.tiddly-inbox-toggle > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tiddly-inbox-preview { flex: 1 1 0; }
+.tiddly-inbox-preview, .tiddly-inbox-back { font-size: 12.5px; color: var(--muted-foreground); }
+.tiddly-inbox-toggle > .tiddly-inbox-back { flex: none; }
+
+@media (max-width: 600px) {
+  .tiddly-inbox-toggle { flex-wrap: wrap; row-gap: 2px; }
+  .tiddly-inbox-toggle > .tiddly-inbox-back { flex-basis: 100%; }
+}
+.tiddly-inbox-actions { display: flex; gap: 6px; }
+.tiddly-inbox-actions button { display: inline-flex; padding: 4px; }
+
+/* The hidden actions keep their room, so the text does not move when they appear. */
+.tiddly-inbox-list li:not(:hover, [data-open], [data-picking], :has(:focus-visible)) button:is([aria-label="Trash"], [aria-label="Snooze"], [aria-label="Tags"]) {
+  opacity: 0;
+}
+
+@media (hover: none) {
+  .tiddly-inbox-list li:not([data-open], [data-picking]) button:is([aria-label="Trash"], [aria-label="Snooze"], [aria-label="Tags"]) {
+    display: none;
+  }
+}
+
+.tiddly-inbox-note { padding: 0 4px 12px; }
+.tiddly-inbox-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.tiddly-inbox-chip { padding: 0 7px; border-radius: 4px; background: var(--muted); font-size: 10.5px; }
+
+.tiddly-inbox-open {
+  margin-left: auto; padding: 4px 12px; border: 1px solid var(--input); border-radius: 6px;
+  background: var(--background); font: inherit; font-size: 12.5px; color: var(--foreground); cursor: pointer;
+}
+.tiddly-inbox-open:hover { background: var(--accent); color: var(--accent-foreground); }

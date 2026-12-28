@@ -5,24 +5,13 @@ import { openFromAll, TestWiki, waitForTiddlerSynced } from "../../../tests/test
 import { twPutTiddler } from "../../../src/lib/api";
 import { captureDocument } from "../capture";
 
-const openTreesPageAsOldLink = (iframeWin: Window): void => {
-  const { $tw } = iframeWin as unknown as { $tw: { wiki: { addTiddler(fields: unknown): void } } };
-  $tw.wiki.addTiddler({ title: "$:/StoryList", list: ["$:/plugins/tiddly-tree/ui/TreeView"] });
-};
-
 it("captures creating a tree and fanning out a child card", async () => {
   render(<App />);
   const wiki = new TestWiki();
-  const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
+  const { iframeDoc, iframeQueries, user } = await wiki.open();
 
-  openTreesPageAsOldLink(iframeWin);
-  await iframeQueries.findByText("No trees yet. Create one to start fanning out cards.");
-  await captureDocument(iframeDoc, {
-    name: "tiddly-tree-01-doc-list-empty",
-    expectations: ["A 'Trees' page with a '+ New tree' button and an empty-state message saying no trees exist yet."],
-  });
-
-  await user.click(await iframeQueries.findByRole("button", { name: "+ New tree" }));
+  await user.click(await iframeQueries.findByRole("button", { name: "New…" }));
+  await user.click(await iframeQueries.findByRole("menuitem", { name: "Tree" }));
   await iframeQueries.findByText("+ Add first card");
   await captureDocument(iframeDoc, {
     name: "tiddly-tree-02-board-empty",
@@ -49,13 +38,6 @@ it("captures creating a tree and fanning out a child card", async () => {
     expectations: [
       "Two side-by-side columns: the first with a card reading 'Root idea', the second (fanned out to its right) with a card reading 'Branching detail'.",
     ],
-  });
-
-  openTreesPageAsOldLink(iframeWin);
-  await iframeQueries.findByRole("button", { name: "Untitled" });
-  await captureDocument(iframeDoc, {
-    name: "tiddly-tree-04-doc-list-with-tree",
-    expectations: ["The 'Trees' doc list showing one entry titled 'Untitled' instead of the earlier empty state."],
   });
 
   wiki.disposeWikiShellIframe();
