@@ -601,11 +601,31 @@ function keepActionsWhilePicking(manager: InboxManager, container: HTMLElement, 
   }).observe(document.body, { childList: true });
 }
 
+/** A redraw replaces the buttons, so one between press and release would lose the click. */
+function holdRedrawsWhilePressed(manager: InboxManager, container: HTMLElement): void {
+  // A press that opens the context menu may never send pointerup.
+  const ends = ["pointerup", "pointercancel", "contextmenu"];
+  const release = () => {
+    for (const type of ends) window.removeEventListener(type, release, true);
+    // The click comes right after pointerup.
+    setTimeout(() => {
+      manager.pressed = false;
+      if (manager.redrawHeld && container.isConnected) manager.rerender(container);
+    });
+  };
+  container.addEventListener("pointerdown", () => {
+    manager.pressed = true;
+    for (const type of ends) window.addEventListener(type, release, true);
+  });
+}
+
 interface InboxManager extends WidgetInstance {
   /** The drawn body of each expanded note. It stays in the page while the list changes around it. */
   notes: Map<string, WidgetInstance>;
   noteCount: number;
   picking?: string;
+  pressed?: boolean;
+  redrawHeld?: boolean;
   rerender(container: HTMLElement): void;
   renderList(container: HTMLElement): void;
 }
@@ -625,6 +645,7 @@ InboxManagerWidget.prototype.render = function (this: InboxManager, parent, next
   parent.insertBefore(container, nextSibling);
   this.domNodes.push(container);
   this.renderList(container);
+  holdRedrawsWhilePressed(this, container);
   scrollToOpened(container);
 };
 
@@ -635,12 +656,14 @@ InboxManagerWidget.prototype.refresh = function (this: InboxManager, changedTidd
   const significant = Object.keys(changedTiddlers).some((title) => !title.startsWith("$:/temp/"));
   if (significant) {
     const container = this.domNodes[0] as HTMLElement | undefined;
-    if (container) this.rerender(container);
+    if (this.pressed) this.redrawHeld = true;
+    else if (container) this.rerender(container);
   }
   return false;
 };
 
 InboxManagerWidget.prototype.rerender = function (this: InboxManager, container: HTMLElement) {
+  this.redrawHeld = false;
   const active = document.activeElement as HTMLElement | null;
   const focused = active && container.contains(active) ? active : null;
   const focusedTitle = focused?.closest("li")?.dataset.tiddlyTitle;

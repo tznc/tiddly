@@ -1,4 +1,4 @@
-import { render, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../../src/App";
 import { twGetTiddler, twPutTiddler } from "../../src/lib/api";
@@ -520,6 +520,11 @@ describe("inbox integration", () => {
         new $tw.Tiddler({ title, text: "* one\n* two\n* three", tag: "inbox", "inbox-snooze-until": until }),
       );
     }
+    await waitFor(() => {
+      for (const title of ["Later A", "Later B", "Later C"]) {
+        expect($tw.wiki.getTiddler(title).fields.modified).toBeTruthy();
+      }
+    });
     const scrolled: string[] = [];
     (iframeWin as unknown as typeof globalThis).HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
       if (this.tagName === "LI") scrolled.push(this.dataset.tiddlyTitle ?? `bullet ${this.textContent}`);
@@ -571,6 +576,47 @@ describe("inbox integration", () => {
     $tw.wiki.deleteTiddler("Later B");
     await openInbox();
     await waitFor(() => expect(scrolled).toEqual(["Later B", "Later B", "Later C"]));
+  });
+
+  it("keeps a press on a line when another note changes before the release", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeWin, iframeQueries, user } = await openWiki();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    const add = (title: string) => $tw.wiki.addTiddler({ title, text: "* one", tag: "inbox" });
+    const redraw = () => new Promise((resolve) => setTimeout(resolve, 100));
+    const line = (name: RegExp) => iframeQueries.findByRole("button", { name });
+    add("Seeds");
+    await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
+
+    await user.pointer({ keys: "[MouseLeft>]", target: await line(/^Seeds/) });
+    add("Synced");
+    await redraw();
+    await user.pointer("[/MouseLeft]");
+    await line(/^Synced/);
+    expect((await line(/^Seeds/)).getAttribute("aria-expanded")).toBe("true");
+
+    await user.pointer({ keys: "[MouseLeft>]", target: await line(/^Seeds/) });
+    add("Dragged");
+    await redraw();
+    await user.pointer([{ target: iframeWin.document.body }, "[/MouseLeft]"]);
+    await line(/^Dragged/);
+    expect((await line(/^Seeds/)).getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("still updates the list after a press that opens the context menu", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeWin, iframeQueries, user } = await openWiki();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    $tw.wiki.addTiddler({ title: "Seeds", text: "basil", tag: "inbox" });
+    await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
+    const seeds = await iframeQueries.findByRole("button", { name: /^Seeds/ });
+
+    await user.pointer({ keys: "[MouseLeft>]", target: seeds });
+    fireEvent.contextMenu(seeds);
+    $tw.wiki.addTiddler({ title: "Synced", text: "late", tag: "inbox" });
+    await iframeQueries.findByRole("button", { name: /^Synced/ });
   });
 
   it("lists the newest note first and dates each line", async () => {
