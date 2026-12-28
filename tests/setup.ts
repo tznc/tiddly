@@ -116,13 +116,15 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: tauriDispatch,
 }));
 
-type EventHandler = (event: { payload: unknown }) => void;
-const listeners = new Set<{ event: string; handler: EventHandler }>();
+type Listener = [event: string, handler: (event: { payload: unknown }) => void];
+
+/** Listeners until their `unlisten` runs. Not a `vi.fn`, which keeps every handler, and with it each wiki. */
+const listeners = new Set<Listener>();
 vi.mock("@tauri-apps/api/event", () => ({
-  listen: async (event: string, handler: EventHandler) => {
-    const listener = { event, handler };
+  listen: (event: string, handler: Listener[1]) => {
+    const listener: Listener = [event, handler];
     listeners.add(listener);
-    return () => listeners.delete(listener);
+    return Promise.resolve(() => listeners.delete(listener));
   },
 }));
 
@@ -132,7 +134,20 @@ vi.mock("@tauri-apps/plugin-deep-link", () => ({
   onOpenUrl: vi.fn(async () => () => {}),
 }));
 
-type OriginWindow = { _currentOriginData: { windowsInSameOrigin: OriginWindow[] } };
+type JsdomWindow = { _document?: unknown; _currentOriginData: { windowsInSameOrigin: JsdomWindow[] } };
+
+/**
+ * jsdom lists every frame's window for `storage` events and never takes one off the list, so each
+ * wiki a test boots stayed in memory, about 80 MB, until the whole file ended.
+ */
+function forgetClosedFrameWindows() {
+  const { jsdom } = globalThis as unknown as { jsdom?: { window: JsdomWindow } };
+  /* Some test files run in Node. */
+  if (!jsdom) return;
+  const windows = jsdom.window._currentOriginData.windowsInSameOrigin;
+  /* `close()` deletes a window's document. */
+  windows.splice(0, windows.length, ...windows.filter((each) => each._document));
+}
 
 let prevGetElementError: ReturnType<typeof getConfig>["getElementError"];
 let prevAsyncUtilTimeout: number;
@@ -159,9 +174,7 @@ beforeEach(() => {
 afterEach(() => {
   // Testing Library does not unmount by itself here, and a tree left mounted fails the run once jsdom is gone.
   cleanup();
-  // jsdom lists each window of an origin for good, so the wiki of every test would stay in memory.
-  const page = (globalThis as unknown as { jsdom?: { window: OriginWindow } }).jsdom?.window;
-  page?._currentOriginData.windowsInSameOrigin.splice(0, Infinity, page);
+  forgetClosedFrameWindows();
   configure({
     getElementError: prevGetElementError,
     asyncUtilTimeout: prevAsyncUtilTimeout,
@@ -169,7 +182,7 @@ afterEach(() => {
 });
 
 export const emitEvent = (eventName: string, payload: unknown) => {
-  for (const { event, handler } of [...listeners]) if (event === eventName) handler({ payload });
+  for (const [event, handler] of Array.from(listeners)) if (event === eventName) handler({ payload });
 };
 
 export function setCommandHandler(command: string, handler: CommandHandler) {
