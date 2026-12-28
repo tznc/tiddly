@@ -1,7 +1,8 @@
-import { useContext, useSyncExternalStore } from "react";
+import { useContext, useState, useSyncExternalStore, type FocusEvent } from "react";
 import { Node } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 
+import { cn } from "../../../lib/utils";
 import { PreviewHost, WikitextPreview } from "../WikitextPreview";
 import { fieldKeys, focusBlock, useBlockFocus } from "../useBlockFocus";
 import { cardSummary, showsAsCard, TransclusionCard } from "./transclusionCard";
@@ -51,12 +52,19 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
   const fields = useTiddlerFields(noteTitle);
   const host = useContext(PreviewHost);
   const openNote = useOpenNote(noteTitle);
-  if (!focused && ((part && !noteTitle) || !showsAsCard({ title, template, type: fields?.type }))) {
+  // A selected drawing has no form to show. An open form stays while a title is typed into it.
+  const [inForm, setInForm] = useState(false);
+  const inline = (part && !noteTitle) || !showsAsCard({ title, template, type: fields?.type });
+  const drawing = inline && !part && !template;
+  if (inline && (!focused || (drawing && !inForm))) {
     return (
       <NodeViewWrapper
         data-block="transcludeBlock"
         onClick={() => focusBlock(editor, getPos)}
-        className="min-h-6 cursor-text rounded-[8px] outline-none [&:hover]:bg-foreground/2"
+        className={cn(
+          "min-h-6 cursor-text rounded-[8px] outline-none [&:hover]:bg-foreground/2",
+          focused && "ring-3 ring-ring/50",
+        )}
       >
         <BlockPreview
           editor={editor}
@@ -87,6 +95,10 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
       data-block="transcludeBlock"
       data-form=""
       onKeyDown={fieldKeys(editor, getPos)}
+      onFocus={() => setInForm(true)}
+      onBlur={(event: FocusEvent) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setInForm(false);
+      }}
       className="flex flex-col gap-1.5 rounded-[8px] border border-border bg-foreground/2 p-2 text-sm"
     >
       <label className="flex items-center gap-2">

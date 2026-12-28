@@ -46,6 +46,20 @@ describe("version history", () => {
     expect(versionsAfterRestore.length).toBe(versions.length + 1);
   });
 
+  it("restores an older text of a tree card without moving the card", async () => {
+    wiki = new TestWiki();
+    await openDesktopPath(wiki.rootPath);
+    const at = (parent: string, order: string) => ({ "tree-root": "Trip", "tree-parent": parent, "tree-order": order });
+
+    await twPutTiddler("Card", { text: "old", ...at("Trip", "1000") });
+    await twPutTiddler("Card", { text: "new", ...at("Hotel", "3000") });
+
+    const oldest = (await historyListVersions("Card")).at(-1)!;
+    await historyRestoreVersion("Card", oldest.id);
+
+    expect(await twGetTiddler("Card")).toMatchObject({ text: "old", ...at("Hotel", "3000") });
+  });
+
   it("snapshots a delete so the pre-delete fields can be recovered", async () => {
     wiki = new TestWiki();
     await openDesktopPath(wiki.rootPath);
