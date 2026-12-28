@@ -11,6 +11,7 @@ import {
   isDoneKeyword,
   parseTimestamp,
   PRIORITY_FIELD,
+  type Repeater,
   SCHEDULED_FIELD,
   shiftDate,
   type Timestamp,
@@ -50,12 +51,22 @@ const WARNING_UNIT_DAYS = { h: 0, d: 1, w: 7, m: 30, y: 365 } as const;
 /** Steps a repeating date forward; bounded so a bad repeater can't loop forever. */
 const MAX_STEPS = 5000;
 
+/** A repeat at or before the first one on or after `from`, so that old dates need no walk. */
+const repeatsBefore = (start: string, { value, unit }: Repeater, from: string): number => {
+  if (unit === "h" || value <= 0 || from <= start) return 0;
+  if (unit === "d" || unit === "w") return Math.ceil(daysBetween(start, from) / (value * (unit === "w" ? 7 : 1)));
+  const month = (date: string) => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7));
+  // One earlier, as a month's overflow can put a repeat in the month after its own.
+  return Math.max(0, Math.floor((month(from) - month(start)) / (value * (unit === "y" ? 12 : 1))) - 1);
+};
+
 /** Every date in [from, to] on which `ts` occurs. */
 const occurrences = (ts: Timestamp, from: string, to: string): string[] => {
   const out: string[] = [];
   const rep = ts.repeater;
-  let date = ts.date;
-  for (let n = 1; n <= MAX_STEPS && date <= to; n++) {
+  const skipped = rep ? repeatsBefore(ts.date, rep, from) : 0;
+  let date = rep && skipped ? shiftDate(ts.date, skipped * rep.value, rep.unit) : ts.date;
+  for (let n = skipped + 1; n <= skipped + MAX_STEPS && date <= to; n++) {
     if (date >= from) out.push(date);
     if (!rep || rep.unit === "h" || rep.value <= 0) break;
     // Counted from the first date: stepping from the last one would carry a month's overflow forward.
