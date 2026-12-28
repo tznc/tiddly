@@ -108,7 +108,10 @@ export default function DownloadPage(): ReactNode {
   const [focus, ...others] = listPlatforms(releaseAssets(version), current);
 
   return (
-    <Layout title="Download" description="Download Tiddly for macOS, Windows, Linux, iOS and Android.">
+    <Layout
+      title="Download Tiddly, the TiddlyWiki app"
+      description="Download Tiddly, a TiddlyWiki app for macOS, Windows, Linux, iOS and Android."
+    >
       <JsonLd data={[softwareApplication()]} />
       <main className={styles.page}>
         <header className={styles.intro}>
@@ -118,6 +121,8 @@ export default function DownloadPage(): ReactNode {
           <p className={styles.links}>
             <Link to="/docs/">Open an existing wiki</Link>
             <Link to="/docs/getting-started/installation/">Build it from source</Link>
+            <Link to="/docs/compare/tiddlydesktop/">Compare with TiddlyDesktop</Link>
+            <Link to="/docs/compare/obsidian/">Compare with Obsidian</Link>
             <a href={RELEASES_HREF} target="_blank" rel="noopener noreferrer">
               See every file on GitHub
             </a>

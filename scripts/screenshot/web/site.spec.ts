@@ -6,7 +6,7 @@ import { DISCORD_INVITE_URL } from "../../../web/src/discord";
 test("home: the hero", async ({ page }, info) => {
   await page.goto("/");
   const h1 = page.getByRole("heading", { level: 1 });
-  await expect(h1).toHaveText("Your knowledge base in every app and on every device");
+  await expect(h1).toHaveText("Tiddly: your knowledge base in every app and on every device");
   await expect(page.getByRole("list", { name: "Platforms" }).getByRole("listitem")).toHaveText([
     "macOS",
     "Windows",
@@ -237,6 +237,15 @@ test("home: questions and the close", async ({ page }, info) => {
   await expect(page.locator("#faq dt")).toHaveCount(6);
   await expect(page.locator("#faq dt").nth(2)).toHaveText("Does Tiddly work with Markdown and Obsidian?");
   await expect(page.locator("#faq dt").first()).toHaveText("Which devices does Tiddly run on?");
+  const faq = page.locator("#faq");
+  await expect(faq.getByRole("link", { name: "Compare TiddlyWiki and Obsidian" })).toHaveAttribute(
+    "href",
+    "/docs/compare/obsidian/",
+  );
+  await expect(faq.getByRole("link", { name: "compare it with TiddlyDesktop" })).toHaveAttribute(
+    "href",
+    "/docs/compare/tiddlydesktop/",
+  );
   await capture(page, {
     name: `home-06-faq-${info.project.name}`,
     expectations: [
@@ -294,7 +303,16 @@ test.describe("download: a macOS visitor", () => {
 
   test("download: macOS first", async ({ page }, info) => {
     await page.goto("/download/");
+    await expect(page).toHaveTitle("Download Tiddly, the TiddlyWiki app | Tiddly");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Download Tiddly");
+    for (const [name, slug] of [
+      ["Compare with TiddlyDesktop", "tiddlydesktop"],
+      ["Compare with Obsidian", "obsidian"],
+    ])
+      await expect(page.locator("main header").getByRole("link", { name })).toHaveAttribute(
+        "href",
+        `/docs/compare/${slug}/`,
+      );
     await expect(page.getByRole("heading", { level: 2, name: "Download for macOS" })).toBeVisible();
     await expect(page.locator("main header")).not.toContainText(".tid");
     await expect(page.locator('meta[name="description"]')).not.toHaveAttribute("content", /\.tid/);
