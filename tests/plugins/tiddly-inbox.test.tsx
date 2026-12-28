@@ -2,7 +2,7 @@ import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../../src/App";
 import { twGetTiddler, twPutTiddler } from "../../src/lib/api";
-import { openTitles, TestWiki, waitForTiddlerSynced } from "../test-utils";
+import { openTitles, TestWiki, waitForStartupSync, waitForTiddlerSynced } from "../test-utils";
 
 const clickInboxItemAction = async (
   iframeBody: HTMLElement,
@@ -26,12 +26,18 @@ describe("inbox integration", () => {
     wiki = undefined;
   });
 
+  const openWiki = async () => {
+    const session = await wiki!.open();
+    await waitForStartupSync(session.iframeWin);
+    return session;
+  };
+
   it("shows inbox items and triages one item as done", async () => {
     render(<App />);
     wiki = new TestWiki();
 
     const title = "Inbox Candidate";
-    const { iframeWin, iframeBody, iframeQueries, user } = await wiki.open();
+    const { iframeWin, iframeBody, iframeQueries, user } = await openWiki();
     await twPutTiddler(title, { text: "needs triage", tag: "inbox" });
     await waitForTiddlerSynced(iframeWin, title);
 
@@ -51,7 +57,7 @@ describe("inbox integration", () => {
   it.each(["Inbox", "Home"])("says on %s that the inbox of a new wiki is empty", async (page) => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeQueries, user } = await wiki.open();
+    const { iframeQueries, user } = await openWiki();
 
     await user.click(await iframeQueries.findByText(page, { selector: "button *" }));
 
@@ -61,7 +67,7 @@ describe("inbox integration", () => {
   it("lists the lines typed in an outline and not its empty lines", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeBody, iframeWin, iframeQueries, user } = await wiki.open();
+    const { iframeBody, iframeWin, iframeQueries, user } = await openWiki();
     const { $tw } = iframeWin as Window & { $tw?: any };
     $tw.wiki.addTiddler({ title: "Plan", text: "<$tiddly-bullets-outline/>" });
     $tw.wiki.addTiddler({ title: "$:/StoryList", list: ["Plan"] });
@@ -86,7 +92,7 @@ describe("inbox integration", () => {
     wiki = new TestWiki();
 
     const title = "Archived From Inbox";
-    const { iframeWin, iframeQueries, user } = await wiki.open();
+    const { iframeWin, iframeQueries, user } = await openWiki();
     await twPutTiddler(title, { text: "archive target", tag: "inbox" });
     await waitForTiddlerSynced(iframeWin, title);
 
@@ -103,7 +109,7 @@ describe("inbox integration", () => {
     wiki = new TestWiki();
 
     const title = "Inbox Trash Target";
-    const { iframeWin, iframeBody, iframeQueries, user } = await wiki.open();
+    const { iframeWin, iframeBody, iframeQueries, user } = await openWiki();
     await twPutTiddler(title, { text: "trash me", tag: "inbox" });
     await waitForTiddlerSynced(iframeWin, title);
 
@@ -120,7 +126,7 @@ describe("inbox integration", () => {
     wiki = new TestWiki();
 
     const title = "Inbox Snooze Target";
-    const { iframeWin, iframeBody, iframeQueries, user } = await wiki.open();
+    const { iframeWin, iframeBody, iframeQueries, user } = await openWiki();
     await twPutTiddler(title, { text: "snooze me", tag: "inbox" });
     await waitForTiddlerSynced(iframeWin, title);
 
@@ -135,7 +141,7 @@ describe("inbox integration", () => {
   it.each([["{Enter}"], [" "]])("expands and closes a line with the key %j", async (key) => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeWin, iframeDoc, iframeQueries, user } = await wiki.open();
+    const { iframeWin, iframeDoc, iframeQueries, user } = await openWiki();
     await twPutTiddler("Inbox Keys", { text: "read me", tag: "inbox" });
     await waitForTiddlerSynced(iframeWin, "Inbox Keys");
 
@@ -152,7 +158,7 @@ describe("inbox integration", () => {
   it("shows the rendered note on click and opens it only with Open note", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeWin, iframeDoc, iframeQueries, user } = await wiki.open();
+    const { iframeWin, iframeDoc, iframeQueries, user } = await openWiki();
     await twPutTiddler("Inbox Open Target", { text: "open ''me''", tag: "inbox", tags: "garden" });
     await waitForTiddlerSynced(iframeWin, "Inbox Open Target");
 
@@ -171,7 +177,7 @@ describe("inbox integration", () => {
   it("clicking a row in the Inbox tile on Home opens the note", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeWin, iframeDoc, iframeQueries, user } = await wiki.open();
+    const { iframeWin, iframeDoc, iframeQueries, user } = await openWiki();
     await twPutTiddler("Inbox Open Target", { text: "open me", tag: "inbox" });
     await waitForTiddlerSynced(iframeWin, "Inbox Open Target");
 
@@ -184,7 +190,7 @@ describe("inbox integration", () => {
   it("keeps a line open and focuses the next one when another item is triaged", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeWin, iframeDoc, iframeQueries, user } = await wiki.open();
+    const { iframeWin, iframeDoc, iframeQueries, user } = await openWiki();
     for (const title of ["Item A", "Item B", "Item C"]) await twPutTiddler(title, { text: "x", tag: "inbox" });
     await waitForTiddlerSynced(iframeWin, "Item C");
 
@@ -210,7 +216,7 @@ describe("inbox integration", () => {
   it("keeps expanded notes on the page when the list changes, and still updates them", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeWin, iframeDoc, iframeQueries, user } = await wiki.open();
+    const { iframeWin, iframeDoc, iframeQueries, user } = await openWiki();
     const { $tw } = iframeWin as Window & { $tw?: any };
     for (const title of ["Item A", "Item B", "Item C"]) $tw.wiki.addTiddler({ title, text: title, tag: "inbox" });
 
@@ -241,7 +247,7 @@ describe("inbox integration", () => {
   it("says what a binary note is when its line is expanded", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeWin, iframeQueries, user } = await wiki.open();
+    const { iframeWin, iframeQueries, user } = await openWiki();
     const { $tw } = iframeWin as Window & { $tw?: any };
     $tw.wiki.addTiddler({ title: "Backup", text: "UEsDBBQ=", type: "application/zip", tag: "inbox" });
 
@@ -255,7 +261,7 @@ describe("inbox integration", () => {
   it("marks only the open note as done when it is not in the inbox", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeBody, iframeWin, user } = await wiki.open();
+    const { iframeBody, iframeWin, user } = await openWiki();
 
     const { $tw } = iframeWin as Window & { $tw?: any };
 
@@ -278,7 +284,7 @@ describe("inbox integration", () => {
   it("stays with the other open notes after Mark done", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeBody, iframeDoc, iframeWin, user } = await wiki.open();
+    const { iframeBody, iframeDoc, iframeWin, user } = await openWiki();
     const { $tw } = iframeWin as Window & { $tw?: any };
     $tw.wiki.addTiddler({ title: "Seeds", text: "basil", tag: "inbox" });
     $tw.wiki.addTiddler({ title: "Soup", text: "a recipe" });
@@ -301,7 +307,7 @@ describe("inbox integration", () => {
   ])("%s on the only open note opens Inbox, and Undo goes back to the note", async (_name, button, message) => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeBody, iframeDoc, iframeWin, iframeQueries, user } = await wiki.open();
+    const { iframeBody, iframeDoc, iframeWin, iframeQueries, user } = await openWiki();
     const { $tw } = iframeWin as Window & { $tw?: any };
     $tw.wiki.addTiddler({ title: "Seeds", text: "basil", tag: "inbox" });
     $tw.wiki.addTiddler({ title: "$:/StoryList", list: ["Seeds"] });
@@ -329,7 +335,7 @@ describe("inbox integration", () => {
   ] as const)("%s says what happened, and Undo brings the card back", async (action, message) => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeBody, iframeDoc, iframeWin, iframeQueries, user } = await wiki.open();
+    const { iframeBody, iframeDoc, iframeWin, iframeQueries, user } = await openWiki();
     const { $tw } = iframeWin as Window & { $tw?: any };
     $tw.wiki.addTiddler({ title: "Seeds", text: "basil", tag: "inbox" });
     await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
@@ -347,7 +353,7 @@ describe("inbox integration", () => {
     await user.click(within(notice as HTMLElement).getByRole("button", { name: "Undo" }));
 
     await iframeQueries.findByText("1 item in inbox");
-    expect($tw.wiki.getTiddler("Seeds").getFieldStrings()).toEqual({
+    expect($tw.wiki.getTiddler("Seeds").getFieldStrings({ exclude: ["modified"] })).toEqual({
       title: "Seeds",
       text: "basil",
       tag: "inbox",
@@ -378,7 +384,7 @@ describe("inbox integration", () => {
   ])("Save tags %s", async (_behaviour, before, clicks, after) => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeWin, iframeQueries, user } = await wiki.open();
+    const { iframeWin, iframeQueries, user } = await openWiki();
     const { $tw } = iframeWin as Window & { $tw?: any };
     $tw.wiki.addTiddler({ title: "Seeds", text: "basil", ...before });
     $tw.wiki.addTiddler({ title: "Beds", text: "other", tags: "garden" });
@@ -403,9 +409,9 @@ describe("inbox integration", () => {
   const openInbox = async () => {
     render(<App />);
     wiki = new TestWiki();
-    const opened = await wiki.open();
+    const opened = await openWiki();
     const { $tw } = opened.iframeWin as Window & { $tw?: any };
-    const fields = (title: string) => $tw.wiki.getTiddler(title)?.getFieldStrings();
+    const fields = (title: string) => $tw.wiki.getTiddler(title)?.getFieldStrings({ exclude: ["modified"] });
     const show = () => opened.user.click(opened.iframeQueries.getByText("Inbox", { selector: "button *" }));
     await opened.iframeQueries.findByText("Inbox", { selector: "button *" });
     return { ...opened, $tw, fields, show };
@@ -477,7 +483,8 @@ describe("inbox integration", () => {
     $tw.wiki.addTiddler({ ...fields("Edited"), text: "new", tags: "garden" });
     $tw.wiki.addTiddler({ ...fields("Refiled"), tag: "someday" });
     $tw.wiki.deleteTiddler("Deleted");
-    await user.click(iframeQueries.getByRole("button", { name: "Undo" }));
+    const notice = iframeQueries.getByText("Marked 4 notes done").closest("[role=status]") as HTMLElement;
+    await user.click(within(notice).getByRole("button", { name: "Undo" }));
 
     await waitFor(() => expect(fields("Plain").tag).toBe("inbox"));
     expect(fields("Edited")).toEqual({ title: "Edited", text: "new", tags: "garden", tag: "inbox" });
@@ -503,7 +510,7 @@ describe("inbox integration", () => {
   it("comes back to the tab, the expanded note and the line you opened a note from", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeWin, iframeDoc, iframeQueries, user } = await wiki.open();
+    const { iframeWin, iframeDoc, iframeQueries, user } = await openWiki();
     const { $tw } = iframeWin as Window & { $tw?: any };
     const until = new Date(Date.now() + 86_400_000).toISOString();
     for (const title of ["Later A", "Later B", "Later C"]) {
@@ -567,7 +574,7 @@ describe("inbox integration", () => {
   it("lists the newest note first and dates each line", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeWin, iframeBody, iframeQueries, user } = await wiki.open();
+    const { iframeWin, iframeBody, iframeQueries, user } = await openWiki();
     const { $tw } = iframeWin as Window & { $tw?: any };
     const later = new Date(Date.now() + 86_400_000).toISOString();
     const add = (title: string, created?: string, extra = {}) =>
@@ -604,7 +611,7 @@ describe("inbox integration", () => {
   it("brings a snoozed note back to Inbox, and Undo restores its snooze time", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeDoc, iframeWin, iframeQueries, user } = await wiki.open();
+    const { iframeDoc, iframeWin, iframeQueries, user } = await openWiki();
     const { $tw } = iframeWin as Window & { $tw?: any };
     const until = "2099-03-04T05:06:07.008Z";
     for (const [title, created] of [
@@ -646,7 +653,7 @@ describe("inbox integration", () => {
   it("puts a snoozed note that lost its inbox tag back in Inbox", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeWin, iframeQueries, user } = await wiki.open();
+    const { iframeWin, iframeQueries, user } = await openWiki();
     const { $tw } = iframeWin as Window & { $tw?: any };
     $tw.wiki.addTiddler({ title: "Seeds", text: "basil", tag: "archive", "inbox-snooze-until": "2099-01-01" });
 

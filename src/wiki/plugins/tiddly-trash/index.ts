@@ -426,10 +426,12 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
   this.search.hidden = titles.length < 10;
   if (this.search.hidden) this.search.value = "";
   const query = this.search.value.trim().toLowerCase();
+  // A second note with a taken title is stored under another key, which the user never sees.
+  const nameOf = (key: string) => store.items[key]?.fields.title || key;
   const matches = (title: string) => {
     const { text, type } = store.items[title].fields;
     const binary = $tw.config.contentTypeInfo[type ?? ""]?.encoding === "base64";
-    return [title, binary ? "" : (text ?? "")].some((value) => value.toLowerCase().includes(query));
+    return [nameOf(title), binary ? "" : (text ?? "")].some((value) => value.toLowerCase().includes(query));
   };
   const shown = query ? titles.filter(matches) : titles;
   container.replaceChildren();
@@ -469,7 +471,9 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
   };
 
   const confirmDelete = async (title: string, action: string, picked: string[]) => {
-    const text = "You cannot restore notes that are deleted from the trash.";
+    const at = picked.length === 1 ? store.items[picked[0]]?.trashedAt : undefined;
+    // The time tells notes with one name apart.
+    const text = `${at ? `Deleted ${whenLabel(at)}. ` : ""}You cannot restore notes that are deleted from the trash.`;
     if (await confirmInWiki({ title, text, action })) deleteForever(picked);
   };
 
@@ -519,12 +523,13 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
   const tbody = document.createElement("tbody");
 
   for (const title of shown) {
+    const name = nameOf(title);
     const row = document.createElement("tr");
     const td0 = document.createElement("td");
     const cb = document.createElement("input");
     cb.type = "checkbox";
     cb.checked = !!self.selected[title];
-    cb.setAttribute("aria-label", `Select “${title}”`);
+    cb.setAttribute("aria-label", `Select “${name}”`);
     cb.onchange = () => {
       if (cb.checked) self.selected[title] = true;
       else delete self.selected[title];
@@ -533,7 +538,7 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
     td0.appendChild(cb);
 
     const td1 = document.createElement("td");
-    td1.textContent = title;
+    td1.textContent = name;
     td1.appendChild(previewLine(store.items[title].fields));
 
     const td2 = document.createElement("td");
@@ -567,7 +572,7 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
       Trash2,
       () => {
         const notes = picked();
-        const what = notes.length > 1 ? countOf(notes) : `“${title}”`;
+        const what = notes.length > 1 ? countOf(notes) : `“${name}”`;
         void confirmDelete(`Delete ${what} forever?`, "Delete forever", notes);
       },
       true,
@@ -576,9 +581,9 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
 
     relabels.push((count) => {
       const many = cb.checked && count > 1 ? `${count} selected notes` : "";
-      restore.setAttribute("aria-label", many ? `Restore ${many}` : `Restore “${title}”`);
+      restore.setAttribute("aria-label", many ? `Restore ${many}` : `Restore “${name}”`);
       restore.title = many ? `Restore ${many}` : "Restore";
-      remove.setAttribute("aria-label", many ? `Delete ${many} forever` : `Delete “${title}” forever`);
+      remove.setAttribute("aria-label", many ? `Delete ${many} forever` : `Delete “${name}” forever`);
       remove.title = many ? `Delete ${many} forever` : "Delete forever";
     });
 
