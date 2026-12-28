@@ -43,8 +43,8 @@ export interface HeaderProps {
   emptySlot?: HTMLElement;
   editing: boolean;
   setEditing: (editing: boolean) => void;
-  /** Puts back the tile that was removed last. */
-  undo?: () => void;
+  /** Puts back the tile that was removed last, while there is one. */
+  undo?: { name: string; run: () => void };
   /** Read out after each change. */
   status: string;
   /** The controls of each tile and the element in the tile that holds them. */
@@ -131,7 +131,15 @@ export function DashboardHeader(props: HeaderProps): ReactElement {
         </h1>
       )}
       <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-        {props.editing && props.undo && <Button onClick={props.undo}>Undo</Button>}
+        {props.editing && props.undo && (
+          <Button
+            aria-label={`Undo: put back ${props.undo.name}`}
+            title={`Undo: put back ${props.undo.name}`}
+            onClick={props.undo.run}
+          >
+            Undo
+          </Button>
+        )}
         {props.editing && props.canEdit && !props.emptySlot && <AddTile {...props.addTile} />}
         {props.hasMenu && props.canEdit && !props.emptySlot && (
           <Button aria-pressed={props.editing} onClick={() => props.setEditing(!props.editing)}>
@@ -202,12 +210,10 @@ export function DashboardHeader(props: HeaderProps): ReactElement {
           </DialogDescription>
           <DialogFooter>
             <DialogClose asChild>
-              <Button className="justify-center">Cancel</Button>
+              <Button>Cancel</Button>
             </DialogClose>
             <DialogClose asChild>
-              <Button className="justify-center" onClick={props.reset}>
-                Reset Home
-              </Button>
+              <Button onClick={props.reset}>Reset Home</Button>
             </DialogClose>
           </DialogFooter>
         </DialogContent>

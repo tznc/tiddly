@@ -66,6 +66,13 @@ describe("createDrawingSession", () => {
     expect(JSON.parse(String(wiki.get("Plan")?.text))).toMatchObject({ other: "kept", appState: { gridStep: 10 } });
   });
 
+  it("writes when turning the grid on is the only change", () => {
+    const session = openLoaded();
+    session.change({ ...scene("a"), appState: { gridModeEnabled: true } });
+    session.flush();
+    expect(parseScene(String(wiki.get("Plan")?.text)).appState).toEqual({ gridModeEnabled: true });
+  });
+
   it("flush writes a pending change at once and cancels the timer", () => {
     const session = openLoaded();
     session.change(scene("a", "b"));
@@ -155,6 +162,55 @@ describe("createDrawingSession", () => {
       expect(ids("Plan (your copy)")).toEqual(["a", "mine"]);
     },
   );
+
+  it.each(["", "\n"])(
+    "keeps the scene when the file is cut to nothing, and the next change writes it back: %j",
+    (cut) => {
+      const session = openLoaded();
+      put("Plan", cut, { tags: "house" });
+      session.sync();
+      session.change({ ...scene("a"), appState: { scrollX: 4 } });
+      session.flush();
+      expect(load).not.toHaveBeenCalled();
+      expect(write).not.toHaveBeenCalled();
+      session.change(scene("a", "b"));
+      session.flush();
+      expect(ids("Plan")).toEqual(["a", "b"]);
+      expect(wiki.get("Plan")).toMatchObject({ tags: "house" });
+      expect(onCopy).not.toHaveBeenCalled();
+    },
+  );
+
+  const box = (extra = {}) => ({ id: "a", type: "rectangle", version: 1, versionNonce: 1, updated: 1, ...extra });
+  const touched = (boundElements: unknown) => box({ boundElements, version: 3, versionNonce: 9, updated: 9 });
+  const emptyText = { id: "t", type: "text", text: "", containerId: "a" };
+  const openedUntypedTextBox = {
+    elements: [touched([{ type: "text", id: "t" }]), emptyText],
+    appState: { editingTextElement: emptyText },
+    files: {},
+  };
+  const closedUntypedTextBox = { elements: [touched([]), { ...emptyText, isDeleted: true }], appState: {}, files: {} };
+
+  it("makes no copy for a text box that was opened and not typed in", () => {
+    put("Plan", serializeScene({ elements: [box({ boundElements: null })], appState: {}, files: {} }));
+    const session = openLoaded();
+    session.change(openedUntypedTextBox);
+    put("Plan", drawing("theirs"));
+    session.sync();
+    session.change(closedUntypedTextBox);
+    session.flush();
+    expect(write).not.toHaveBeenCalled();
+    expect(onCopy).not.toHaveBeenCalled();
+    expect(load).toHaveBeenCalledWith(drawing("theirs"));
+  });
+
+  it("writes the bookkeeping of an element with the next real change", () => {
+    put("Plan", serializeScene({ elements: [box({ boundElements: null })], appState: {}, files: {} }));
+    const session = openLoaded();
+    session.change({ ...closedUntypedTextBox, elements: [touched([]), { id: "b", type: "rectangle" }] });
+    session.flush();
+    expect(parseScene(String(wiki.get("Plan")?.text)).elements[0]).toEqual(touched([]));
+  });
 
   it("brings a deleted drawing back whole, and only after a new stroke", () => {
     const session = openLoaded();
