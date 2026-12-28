@@ -117,7 +117,7 @@ describe("canvases as notes", () => {
     await waitForTiddlerSynced(iframeWin, "$:/TiddlyTrash");
 
     await user.click(await iframeQueries.findByText("Trash", { selector: "button *" }));
-    await user.click(await iframeQueries.findByRole("button", { name: "Restore" }));
+    await user.click(await iframeQueries.findByRole("button", { name: "Restore “Map”" }));
     await waitFor(() => expect(text("Map (from trash)")).toBe("{}"));
     expect(text("Plan")).toBe(block(expected));
   });
