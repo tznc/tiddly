@@ -16,6 +16,7 @@ const code = buildSync({
 const openTrash = (
   notes: Record<string, { text: string; title?: string; type?: string }>,
   trashedAt: Record<string, string | undefined> = {},
+  cards: Record<string, { title: string; text: string; type?: string }[]> = {},
 ) => {
   const { window } = new JSDOM("<div id=root></div>");
   vi.stubGlobal("window", window);
@@ -27,6 +28,7 @@ const openTrash = (
       {
         fields: { title, ...fields },
         trashedAt: title in trashedAt ? trashedAt[title] : "2026-01-01T00:00:00.000Z",
+        cards: cards[title],
       },
     ]),
   );
@@ -116,6 +118,25 @@ describe("search in Trash", () => {
     expect(rows()).toHaveLength(11);
     expect(search()).toBe(field);
     expect(document.activeElement).toBe(field);
+  });
+
+  it("finds a tree by the words on its cards", () => {
+    const { type, rows } = openTrash(
+      notes(10),
+      {},
+      {
+        "Note 4": [
+          { title: "Chapter one", text: "A quiet HARBOUR" },
+          { title: "Scan", text: "quay=", type: "image/png" },
+        ],
+      },
+    );
+    for (const query of ["harbour", "chapter one"]) {
+      type(query);
+      expect(rows()).toEqual(["Note 4"]);
+    }
+    type("quay");
+    expect(rows()).toEqual([]);
   });
 
   it("acts only on the ticked rows that the search shows, and keeps the other ticks", () => {

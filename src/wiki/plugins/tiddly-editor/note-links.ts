@@ -7,6 +7,16 @@ const OUTSIDE = /^(\/\/|(https?|mailto|ftp|tel|file|data):)/i;
 /** An address or title that reads as a scheme or a host, which only "#" makes a note's name. */
 export const SCHEME = /^([a-z][a-z0-9+.-]*:|\/\/)/i;
 
+/**
+ * An address of the note `title` in the form of `old`, the address it replaces: with "#" only if `old` has it,
+ * or if a plain address would not name the note. Between `<…>`, spaces and parentheses can stay.
+ */
+export const addressFor = (old: string, title: string, angle: boolean): string => {
+  const hash = old.startsWith("#") || SCHEME.test(title) || title.startsWith("$:/") ? "#" : "";
+  const unsafe = angle ? /[<>%#\\|`\p{Cc}]|&(?=#?\w+;)/gu : /[\s<>%#\\|`\p{Cc}]|&(?=#?\w+;)/gu;
+  return hash + title.replace(unsafe, encodeURIComponent);
+};
+
 /** `target` with its percent escapes read, or as it is if it has a stray "%". */
 const decodeTarget = (target: string): string => {
   try {

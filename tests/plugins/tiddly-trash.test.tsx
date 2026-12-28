@@ -460,6 +460,18 @@ describe("trash integration", () => {
     await iframeQueries.findByText(text);
   });
 
+  it("shortens a very long title in the notice, and keeps both its ends", async () => {
+    const long = `Minutes ${"of the long meeting ".repeat(10)}in March`;
+    const { iframeQueries, user, $tw } = await openTrashWith([long]);
+    $tw.wiki.addTiddler({ title: long, text: "newer" });
+    await user.click(iframeQueries.getByRole("button", { name: /^Restore “/ }));
+    await iframeQueries.findByText(
+      "Restored as “Minutes of the long meeting of the long…n March (from trash)”. Another note is already named “Minutes of the long meeting of the long…ong meeting in March”.",
+    );
+    $tw.rootWidget.invokeActionString(`<$action-movetotrash $tiddler="${long}"/>`);
+    await iframeQueries.findByText("Moved “Minutes of the long meeting of the long…ong meeting in March” to Trash");
+  });
+
   it("shows the first words or the kind of each trashed note, and its tags", async () => {
     const { iframeQueries, setTrash } = await openTrashWith(["Plan"]);
     const trashedAt = "2026-01-01T00:00:00Z";

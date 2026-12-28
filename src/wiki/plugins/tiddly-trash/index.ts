@@ -214,7 +214,7 @@ function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[], dra
   }
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
   if (!keys.length) return;
-  const what = keys.length === 1 ? `“${store.items[keys[0]].fields.title}”` : `${keys.length} notes`;
+  const what = keys.length === 1 ? `“${short(String(store.items[keys[0]].fields.title))}”` : `${keys.length} notes`;
   const undo = () => {
     // A new note may have taken the title since: the draft would then save over it.
     const back = draft && !wiki.getTiddler(String(draft.fields["draft.of"])) ? draft : undefined;
@@ -228,6 +228,12 @@ function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[], dra
     ]);
   };
   showNotice({ text: `Moved ${what} to Trash`, action: { label: "Undo", run: undo } });
+}
+
+/** The title for a notice. A long one loses its middle, because its end can tell two notes apart. */
+function short(title: string): string {
+  const chars = [...title];
+  return chars.length > 64 ? `${chars.slice(0, 40).join("").trimEnd()}…${chars.slice(-20).join("")}` : title;
 }
 
 /** Puts trashed notes back with their tree cards. A title that is taken gets a new one, and the cards follow it. */
@@ -275,7 +281,9 @@ function restoredText(restored: Restored[]): string {
   const renamed = restored.filter(({ from, to }) => from !== to).length;
   if (count === 1) {
     const [{ from, to }] = restored;
-    return renamed ? `Restored as “${to}”. Another note is already named “${from}”.` : `Restored “${to}”`;
+    return renamed
+      ? `Restored as “${short(to)}”. Another note is already named “${short(from)}”.`
+      : `Restored “${short(to)}”`;
   }
   if (!renamed) return `Restored ${count} notes`;
   if (renamed === count) return `${count} notes were restored under new names because their names were taken.`;
@@ -458,9 +466,11 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
   // A second note with a taken title is stored under another key, which the user never sees.
   const nameOf = (key: string) => store.items[key]?.fields.title || key;
   const matches = (title: string) => {
-    const { text, type } = store.items[title].fields;
-    const binary = $tw.config.contentTypeInfo[type ?? ""]?.encoding === "base64";
-    return [nameOf(title), binary ? "" : (text ?? "")].some((value) => value.toLowerCase().includes(query));
+    const { fields, cards = [] } = store.items[title];
+    const words = [fields, ...cards].flatMap(({ title: name, text, type }) =>
+      $tw.config.contentTypeInfo[type ?? ""]?.encoding === "base64" ? [name] : [name, text],
+    );
+    return [nameOf(title), ...words].some((value) => value?.toLowerCase().includes(query));
   };
   const shown = query ? titles.filter(matches) : titles;
   container.replaceChildren();
