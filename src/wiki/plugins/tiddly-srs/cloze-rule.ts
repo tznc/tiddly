@@ -9,6 +9,10 @@
 import { CLOZE_PATTERN } from "./cloze";
 
 declare const exports: Record<string, unknown>;
+declare const $tw: { utils: { entityDecode: (entity: string) => string } };
+
+// The hint is a tooltip, not wikitext, so `&lt;` (how an Anki import keeps `<`) is decoded here.
+const decode = (text: string) => text.replace(/&#?[a-zA-Z0-9]{2,8};/g, (entity) => $tw.utils.entityDecode(entity));
 
 interface Parser {
   pos: number;
@@ -51,7 +55,7 @@ exports.init = function (this: RuleThis, parser: Parser) {
 exports.parse = function (this: RuleThis) {
   const { match, parser } = this;
   const end = this.matchRegExp.lastIndex;
-  const hint = match[3]?.trim();
+  const hint = decode(match[3]?.trim() ?? "");
   const from = match.index + match[0].indexOf("::") + 2;
   const children = parseWithin(parser, from, from + (match[2] ?? "").length);
   parser.pos = end;

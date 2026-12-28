@@ -1,9 +1,9 @@
 import { Node } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
-import { useRef, type MouseEvent } from "react";
+import type { MouseEvent } from "react";
 
-import { WikitextPreview } from "../WikitextPreview";
 import { fieldKeys, focusBlock, useBlockFocus } from "../useBlockFocus";
+import { BlockPlaceholder, BlockPreview } from "./blockPreview";
 
 function macroCallSource(name: string, argsSource: string): string {
   return argsSource ? `<<${name} ${argsSource}>>` : `<<${name}>>`;
@@ -13,39 +13,10 @@ function MacroCallBlockView({ node, updateAttributes, editor, getPos, extension 
   const focused = useBlockFocus(editor, getPos, node);
   const name = String(node.attrs.name ?? "");
   const argsSource = String(node.attrs.argsSource ?? "");
-  // The placeholder is gone once it opens, so typing must go to the name field.
-  const toName = useRef(false);
-  const takeFocus = (input: HTMLInputElement | null) => {
-    if (!input || !toName.current) return;
-    toName.current = false;
-    input.focus();
-  };
   if (!focused && !name && !argsSource) {
-    const open = () => {
-      const pos = getPos();
-      if (pos === undefined) return;
-      toName.current = true;
-      // Not `focusBlock`: its focus lands a frame later, and would take the field's.
-      editor.view.focus();
-      editor.commands.setNodeSelection(pos);
-    };
     return (
       <NodeViewWrapper data-block="macroCallBlock">
-        <button
-          type="button"
-          contentEditable={false}
-          disabled={!editor.isEditable}
-          // On the press: an open form above closes on it, which would move this button from under the click.
-          onMouseDown={(event) => {
-            event.preventDefault();
-            open();
-          }}
-          // The keyboard.
-          onClick={open}
-          className="min-h-[44px] cursor-text rounded-[8px] text-sm text-muted-foreground outline-none hover:bg-foreground/2 focus-visible:ring-2 focus-visible:ring-ring md:min-h-0"
-        >
-          Empty macro
-        </button>
+        <BlockPlaceholder editor={editor} getPos={getPos} label="Empty macro" />
       </NodeViewWrapper>
     );
   }
@@ -57,7 +28,13 @@ function MacroCallBlockView({ node, updateAttributes, editor, getPos, extension 
         onClick={() => focusBlock(editor, getPos)}
         className="cursor-text rounded-[8px] outline-none [&:hover]:bg-foreground/2"
       >
-        <WikitextPreview text={macroCallSource(name, argsSource)} inline title={extension.options.tiddlerTitle} />
+        <BlockPreview
+          editor={editor}
+          getPos={getPos}
+          text={macroCallSource(name, argsSource)}
+          inline
+          title={extension.options.tiddlerTitle}
+        />
       </NodeViewWrapper>
     );
   }
@@ -75,7 +52,6 @@ function MacroCallBlockView({ node, updateAttributes, editor, getPos, extension 
     >
       <span className="text-muted-foreground">{"<<"}</span>
       <input
-        ref={takeFocus}
         value={name}
         onChange={(event) => updateAttributes({ name: event.target.value })}
         placeholder="macro name"

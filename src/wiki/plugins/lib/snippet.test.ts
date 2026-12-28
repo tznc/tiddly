@@ -11,6 +11,10 @@ describe("toPlainSnippet", () => {
     expect(toPlainSnippet("[[Readable Label|ActualTarget]]")).toBe("Readable Label");
   });
 
+  it("reads the character codes that the Markdown editor saves", () => {
+    expect(toPlainSnippet("&nbsp;&nbsp;in, **end.**&#110;ext\n\n- [ ] &#32;")).toBe("in, end.next");
+  });
+
   it("strips common inline formatting markers", () => {
     expect(toPlainSnippet("''bold'' //italics// __under__ ~~strike~~")).toBe("bold italics under strike");
     expect(toPlainSnippet("**bold** *it* _em_ `code` snake_case_name 2 * 3 * 4")).toBe(

@@ -19,7 +19,7 @@ title: $:/plugins/tiddly-editor/SourceNote
 <<source-button "Edit code" open "This note has formatting the editor cannot show. Edit it as code.">>
 <%endif%>
 <div class=<<tiddly-text-styles>>>
-<div class="-mx-1 overflow-x-auto px-1 text-base leading-[1.65] text-foreground [&>:first-child]:mt-0 [&_p]:my-1.5 [&_dt]:font-semibold [&_dd]:pl-6 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-foreground/8 [&_pre]:p-3 [&_table]:my-2 [&_table]:border-collapse [&_:is(td,th)]:border [&_:is(td,th)]:border-border [&_:is(td,th)]:px-2 [&_:is(td,th)]:py-1 [&_th]:bg-foreground/3 [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-primary [&_a]:underline">
+<div class="-m-1 overflow-x-auto p-1 text-base leading-[1.65] text-foreground [&>:first-child]:mt-0 [&_p]:my-1.5 [&_dt]:font-semibold [&_dd]:pl-6 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-foreground/8 [&_pre]:p-3 [&_table]:my-2 [&_table]:border-collapse [&_:is(td,th)]:border [&_:is(td,th)]:border-border [&_:is(td,th)]:px-2 [&_:is(td,th)]:py-1 [&_th]:bg-foreground/3 [&_span[class=tc-inline-style]:not([style])]:bg-[color-mix(in_srgb,var(--color-brand)_60%,transparent)] [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-primary [&_a]:underline">
 <$transclude $tiddler=<<currentTiddler>> $mode="block"/>
 </div>
 </div>

@@ -1,9 +1,9 @@
-import type { ReactElement } from "react";
+import { type ReactElement, useRef } from "react";
 
 import { Button } from "../components/ui/button";
 import { buildAgenda } from "./agenda-core";
 import { loadAgendaItems, loadTodoSequence } from "./agenda-wiki";
-import { EntryRow, useToday, useWikiVersion } from "./agenda-ui";
+import { EntryRow, useRowFocus, useToday, useWikiVersion } from "./agenda-ui";
 import { headingItems, useOrgHeadings } from "./org-headings";
 import { openAgenda } from "./org-views";
 
@@ -14,6 +14,8 @@ const ROWS = 10;
 /** Home grid tile: today's agenda (due, overdue and warned items) with state chips. */
 export function TodayTile({ navigate }: { navigate: (title: string) => void }): ReactElement {
   useWikiVersion();
+  const root = useRef<HTMLDivElement>(null);
+  useRowFocus(root);
   const { headings, error, cycle } = useOrgHeadings();
   const today = useToday();
   const [day] = buildAgenda([...loadAgendaItems($tw.wiki), ...headingItems(headings)], {
@@ -23,7 +25,7 @@ export function TodayTile({ navigate }: { navigate: (title: string) => void }): 
     seq: loadTodoSequence($tw.wiki),
   });
   return (
-    <div data-tiddly-part="org-today">
+    <div ref={root} data-tiddly-part="org-today">
       {error && (
         <p role="alert" className="tiddly-tile-text text-destructive">
           {error}
