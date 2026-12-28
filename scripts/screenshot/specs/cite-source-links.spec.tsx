@@ -5,7 +5,7 @@ import { render, waitFor, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 import App from "../../../src/App";
 import { citeAddSource, openDesktopPath, twPutTiddler } from "../../../src/lib/api";
-import { TestWiki } from "../../../tests/test-utils";
+import { TestWiki, togglePreview } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
 
 const BIB = `@article{smith2024, author = {Smith, Jane}, title = {Spaced Repetition at Scale}, journaltitle = {Nature}, date = {2024}, doi = {10.1000/xyz123}}`;
@@ -37,13 +37,9 @@ it("captures an @key source linked to its PDF, annotations and notes", async () 
   const { iframeDoc, iframeBody, iframeQueries, user } = await wiki.open();
 
   await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
-  await user.click(await iframeQueries.findByText("Essay"));
+  await togglePreview(iframeQueries, user, "Essay");
   await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
   await user.click(await iframeQueries.findByText("@smith2024", {}, { timeout: 15000 }));
-  const openButtons = await iframeQueries.findAllByText("Open", {
-    selector: "button, button *",
-  });
-  await user.click(openButtons[openButtons.length - 1]);
 
   const panel = await waitFor(
     () => {
