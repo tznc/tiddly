@@ -425,9 +425,11 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
   if (this.search.hidden) this.search.value = "";
   const query = this.search.value.trim().toLowerCase();
   const matches = (title: string) => {
-    const { text, type } = store.items[title].fields;
-    const binary = $tw.config.contentTypeInfo[type ?? ""]?.encoding === "base64";
-    return [title, binary ? "" : (text ?? "")].some((value) => value.toLowerCase().includes(query));
+    const { fields, cards = [] } = store.items[title];
+    const words = [fields, ...cards].flatMap(({ title: name, text, type }) =>
+      $tw.config.contentTypeInfo[type ?? ""]?.encoding === "base64" ? [name] : [name, text],
+    );
+    return [title, ...words].some((value) => value?.toLowerCase().includes(query));
   };
   const shown = query ? titles.filter(matches) : titles;
   container.replaceChildren();

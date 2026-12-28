@@ -13,7 +13,10 @@ const code = buildSync({
   external: ["$:/core/modules/widgets/widget.js"],
 }).outputFiles[0].text;
 
-const openTrash = (notes: Record<string, { text: string; type?: string }>) => {
+const openTrash = (
+  notes: Record<string, { text: string; type?: string }>,
+  cards: Record<string, { title: string; text: string; type?: string }[]> = {},
+) => {
   const { window } = new JSDOM("<div id=root></div>");
   vi.stubGlobal("window", window);
   vi.stubGlobal("CustomEvent", window.CustomEvent);
@@ -21,7 +24,7 @@ const openTrash = (notes: Record<string, { text: string; type?: string }>) => {
   const items = Object.fromEntries(
     Object.entries(notes).map(([title, fields]) => [
       title,
-      { fields: { title, ...fields }, trashedAt: "2026-01-01T00:00:00.000Z" },
+      { fields: { title, ...fields }, trashedAt: "2026-01-01T00:00:00.000Z", cards: cards[title] },
     ]),
   );
   const tiddlers = new Map([["$:/TiddlyTrash", JSON.stringify({ version: 1, items })]]);
@@ -104,6 +107,21 @@ describe("search in Trash", () => {
     expect(rows()).toHaveLength(11);
     expect(search()).toBe(field);
     expect(document.activeElement).toBe(field);
+  });
+
+  it("finds a tree by the words on its cards", () => {
+    const { type, rows } = openTrash(notes(10), {
+      "Note 4": [
+        { title: "Chapter one", text: "A quiet HARBOUR" },
+        { title: "Scan", text: "quay=", type: "image/png" },
+      ],
+    });
+    for (const query of ["harbour", "chapter one"]) {
+      type(query);
+      expect(rows()).toEqual(["Note 4"]);
+    }
+    type("quay");
+    expect(rows()).toEqual([]);
   });
 
   it("acts only on the ticked rows that the search shows", () => {
