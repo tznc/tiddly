@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { listen } from "@tauri-apps/api/event";
 
 import { pluginBootState, setPluginDisabled, setWorkflowsEnabled, twGetTiddler, wikiFileWarnings } from "./lib/api";
+import { choseToStay, leaveWiki } from "./lib/leave-wiki";
 import { listenInWindow } from "./lib/listen-in-window";
 import {
   didStartFreeze,
@@ -19,6 +20,7 @@ import {
 import { isFeatureEnabled, previewDisabledPlugins } from "./lib/feature-flags";
 import { Button } from "./components/button";
 import { NoteLinksHost } from "./NoteLinks";
+import { NotesLoading } from "./NotesLoading";
 import SettingsDialog, { type ConvertedNotes } from "./SettingsDialog";
 import { applyUiTheme, installThemeStyles } from "./themes/apply";
 import { COLOR_SCHEME_TITLE, STYLE_CONFIG_TITLE, tiddlySlug } from "./themes/contract";
@@ -34,6 +36,7 @@ import type { PresencePeer } from "./sync/realtime";
 import { SyncProvider } from "./sync/SyncProvider";
 import { applyThemeModeClass, THEME_MODE_STORAGE_KEY, THEME_TIDDLER_TITLE } from "./wiki/theme-mode";
 import { bridge, installTauriBridge, removeTauriBridge } from "./wiki/bridge";
+import { workshopAt } from "./workshop-at";
 import { onWikiMessage } from "./wiki/plugins/lib/messages";
 
 const goTo = (url: string, replace = false) => (replace ? window.location.replace(url) : window.location.assign(url));
@@ -70,6 +73,8 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
   const [disabledPlugins, setDisabledPlugins] = useState<string[] | null>(null);
   /** Counts the wiki's starts. As the frame's key it loads the wiki again, also with the same plugins off. */
   const [starts, setStarts] = useState(0);
+  /** Also counts the loads that the frame makes by itself. */
+  const [pageLoads, setPageLoads] = useState(0);
   // Bumped when Settings changes a plugin, to re-read the boot state and reboot the wiki.
   const [bootRequest, setBootRequest] = useState(0);
   /** Names of the plugins that were turned off because the wiki did not start with them. */
@@ -182,13 +187,17 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
   }, [wikiId, bootRequest, safeMode]);
 
   useEffect(() => {
-    return onWikiMessage(({ type, tab, message, stack }) => {
+    const openExternal = (url: string) => {
+      if (import.meta.env.MODE === "web") window.open(url, "_blank", "noopener");
+      else void openUrl(url);
+    };
+    return onWikiMessage(({ type, tab, url, message, stack }) => {
       if (type === "tiddly:open-settings") openSettings(typeof tab === "string" ? tab : undefined);
       if (type === "tiddly:open-workshop-guide") {
-        const guide = "https://tiddly.app/docs/reference/plugins/tiddly-workshop/";
-        if (import.meta.env.MODE === "web") window.open(guide, "_blank", "noopener");
-        else void openUrl(guide);
+        openExternal("https://tiddly.app/docs/reference/plugins/tiddly-workshop/");
       }
+      // A plugin's web link. Only http(s) may reach the system browser.
+      if (type === "tiddly:open-link" && typeof url === "string" && /^https?:\/\//i.test(url)) openExternal(url);
       if (type === "tiddly:boot-error" && window.__TIDDLY_BOOT_PLUGINS__?.length) {
         markStarted(wikiId);
         console.error("[tiddly] a plugin broke boot", message);
@@ -219,14 +228,20 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
     };
   }, [wikiId]);
 
-  const pluginReview = usePluginTools({
-    iframeRef,
-    pending: pendingPlugins,
-    onPluginsChanged: () => {
+  /** Loads the wiki again. That drops unsaved Org source, so the user is asked first, as on leaving. */
+  const reboot = (start: () => void) => {
+    const beforeAsk = () => setSettingsOpen(false); // It would cover the question, which the wiki draws.
+    leaveWiki(iframeRef.current, async () => start(), { beforeAsk }).catch((reason) => {
+      if (!choseToStay(reason)) toast.error(String(reason));
+    });
+  };
+  const rebootForPlugins = () =>
+    reboot(() => {
       forgetFailure();
       setBootRequest((n) => n + 1);
-    },
-  });
+    });
+
+  const pluginReview = usePluginTools({ iframeRef, pending: pendingPlugins, onPluginsChanged: rebootForPlugins });
 
   useEffect(() => {
     // Re-install in case a previous cleanup removed it (e.g. wiki switch).
@@ -351,8 +366,10 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
               variant="outline"
               onClick={() => {
                 if (!safeMode) return setTurnedOff([]);
-                forgetFailure();
-                setSafeMode(false);
+                reboot(() => {
+                  forgetFailure();
+                  setSafeMode(false);
+                });
               }}
             >
               {safeMode ? "Restart normally" : "Dismiss"}
@@ -362,32 +379,33 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
         <NoteLinksHost wikiId={wikiId} />
         <SaveToAccount frame={iframeRef} />
         {import.meta.env.MODE === "web" && <BrowserWikisHost frame={iframeRef} activeId={openedWiki.id} go={goTo} />}
-        {disabledPlugins && (
-          <iframe
-            className="block min-h-0 w-full flex-1 border-0 bg-background"
-            key={`${wikiId}:${starts}`}
-            ref={iframeRef}
-            onLoad={(event) => {
-              const frame = event.currentTarget as HTMLIFrameElement;
-              const hasWindow = !!frame.contentWindow;
-              console.info("[tiddly] iframe onLoad", { hasWindow });
-              if (frame.contentWindow) {
-                frame.contentWindow.__TW_TAURI_BRIDGE__ = bridge;
-              }
-              setWikiDocument(frame.contentDocument);
-            }}
-            sandbox="allow-scripts allow-same-origin allow-modals allow-forms"
-            src={wikiIframeSrc(disabledPlugins)}
-            aria-label="TiddlyWiki"
-          />
-        )}
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          {disabledPlugins && (
+            <iframe
+              className="block min-h-0 w-full flex-1 border-0 bg-background"
+              key={`${wikiId}:${starts}`}
+              ref={iframeRef}
+              onLoad={(event) => {
+                const frame = event.currentTarget as HTMLIFrameElement;
+                const hasWindow = !!frame.contentWindow;
+                console.info("[tiddly] iframe onLoad", { hasWindow });
+                if (frame.contentWindow) {
+                  frame.contentWindow.__TW_TAURI_BRIDGE__ = bridge;
+                }
+                setWikiDocument(frame.contentDocument);
+                setPageLoads((n) => n + 1);
+              }}
+              sandbox="allow-scripts allow-same-origin allow-modals allow-forms"
+              src={wikiIframeSrc(disabledPlugins)}
+              aria-label="TiddlyWiki"
+            />
+          )}
+          <NotesLoading key={`${wikiId}:${starts}:${pageLoads}`} frame={iframeRef} />
+        </div>
         <TiddlerImportDropzone
           onImported={reloadFromDisk}
           onReviewPlugins={() => openSettings()}
-          getWorkshop={() => {
-            const frame = iframeRef.current;
-            return frame?.contentDocument?.querySelector(".tiddly-workshop") ? frame.contentWindow : null;
-          }}
+          getWorkshop={(point) => workshopAt(iframeRef.current, point)}
           wikiDocument={wikiDocument}
         />
         {pluginReview}
@@ -398,10 +416,7 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
         open={settingsOpen}
         tab={settingsTab}
         onOpenChange={setSettingsOpen}
-        onPluginsChanged={() => {
-          forgetFailure();
-          setBootRequest((n) => n + 1);
-        }}
+        onPluginsChanged={rebootForPlugins}
         onStorageChanged={reloadFromDisk}
         onConvertExisting={convertExistingNotes}
         onOpenAdvanced={openAdvancedSettings}
