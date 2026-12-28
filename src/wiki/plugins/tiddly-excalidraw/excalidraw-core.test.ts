@@ -63,6 +63,14 @@ describe("scene load/save", () => {
     expect(parsed.appState).toEqual({ viewBackgroundColor: "#000", gridSize: null });
   });
 
+  it("keeps whether the grid is on, and its step", () => {
+    const appState = { gridSize: 20, gridStep: 10, gridModeEnabled: true };
+    const on = serializeScene({ elements: [], appState, files: {} });
+    expect(parseScene(on).appState).toEqual(appState);
+    const off = serializeScene({ elements: [], appState: { gridModeEnabled: false }, files: {} }, on);
+    expect(parseScene(off).appState).toEqual({ ...appState, gridModeEnabled: false });
+  });
+
   it("keeps only embedded image files that a live element still uses", () => {
     const file = (id: string) => ({ id, mimeType: "image/png", dataURL: "data:image/png;base64,AA", created: 1 });
     const text = serializeScene({
@@ -87,6 +95,11 @@ describe("tiddler links", () => {
     expect(linkToTitle("#My Note")).toBe("My Note");
     expect(linkToTitle("#My%20Note")).toBe("My Note");
     expect(linkToTitle("#$:/tags/Foo")).toBe("$:/tags/Foo");
+  });
+
+  it("reads the &quot; that Excalidraw stores for a double quote", () => {
+    expect(linkToTitle("#Say &quot;hi&quot;")).toBe('Say "hi"');
+    expect(linkToTitle("#a%26quot%3B")).toBe("a&quot;");
   });
 
   it("ignores external and empty links", () => {
