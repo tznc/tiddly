@@ -20,6 +20,8 @@ export function toPlainSnippet(input: string): string {
       .replace(/(?<![\w*])(\*{1,3})(?=[^\s*])(.*?[^\s*])\1(?![\w*])/g, "$2")
       .replace(/(?<![\w_])(_{1,3})(?=[^\s_])(.*?[^\s_])\1(?![\w_])/g, "$2")
       .replace(/''|`|(?<!:)\/\/+|__+|~~+/g, "")
+      // The codes that the Markdown editor saves for a space, or for a letter next to a mark.
+      .replace(/&(?:#(\d{1,6})|nbsp);/g, (_match, code?: string) => (code ? String.fromCodePoint(+code) : " "))
       .replace(/\s+/g, " ")
       .trim()
   );
