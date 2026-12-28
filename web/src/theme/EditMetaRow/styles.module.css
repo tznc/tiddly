@@ -1,0 +1,23 @@
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+}
+
+.updated {
+  color: var(--color-muted);
+  font-size: var(--t-small);
+}
+
+@media (min-width: 997px) {
+  .updated {
+    margin-left: auto;
+  }
+}
+
+@media print {
+  .row a {
+    display: none;
+  }
+}
