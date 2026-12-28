@@ -130,7 +130,7 @@ export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
             close();
           }
         }}
-        placeholder="Find a note or type a new title"
+        placeholder="Find or create a note"
         role="combobox"
         value={text}
       />
