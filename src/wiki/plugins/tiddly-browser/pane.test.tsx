@@ -134,6 +134,36 @@ describe("the native view", () => {
     expect(readBrowser()?.href).toBe("https://example.com/");
   });
 
+  it("leaves the address box on Enter, so the site of the next page is named", async () => {
+    openBrowser();
+    render(pane());
+    const input = screen.getByRole("textbox", { name: "Web address" });
+    await userEvent.type(input, "example{Enter}");
+    expect(document.activeElement).toBe(input);
+    await userEvent.type(input, ".com{Enter}");
+    expect(document.activeElement).not.toBe(input);
+  });
+
+  it("names the site apart from the address, so a long host keeps its end", () => {
+    const host = "www.mybank.example.com.secure-signin.evil.test";
+    openPage();
+    emit({ type: "loaded", url: `https://sam:test-password@${host}/login` });
+    const input = screen.getByRole("textbox", { name: "Web address" });
+    expect(input).toHaveProperty("value", `https://${host}/login`);
+    expect(screen.getByText(host).closest("[aria-hidden]")?.textContent).toBe(host);
+    emit({ type: "loaded", url: "http://example.com/a" });
+    expect(screen.getByText("example.com").closest("[aria-hidden]")?.textContent).toBe("http://example.com");
+  });
+
+  it("names the site of the address in the box, while that page is still loading", () => {
+    const { rerender } = openPage();
+    openBrowser("https://slow.test/");
+    rerender(pane());
+    expect(screen.getByRole("textbox", { name: "Web address" })).toHaveProperty("value", "https://slow.test/");
+    expect(screen.getByText("slow.test").closest("[aria-hidden]")).toBeTruthy();
+    expect(screen.queryByText("example.com")).toBeNull();
+  });
+
   it("says why a page did not open", async () => {
     bridge.browser_open.mockRejectedValueOnce("No view");
     openPage();
@@ -257,6 +287,23 @@ describe("notes", () => {
     ]);
     say({ type: "clip", rect, place: PLACE });
     expect(bridge.browser_snapshot).not.toHaveBeenCalled();
+  });
+
+  it("keeps a password in an image's address out of the note", async () => {
+    openPage();
+    await userEvent.click(button("Image or link"));
+    say({ type: "asset", asset: { src: "https://sam:test-password@cdn.test/cat.png", name: "Cat", kind: "image" } });
+    await userEvent.click(button("Add image"));
+    expect(textOf("A page")).toContain("[img[Cat|https://cdn.test/cat.png]]");
+    expect(textOf("A page")).not.toContain("test-password");
+  });
+
+  it("does not show a password in a picked image's address", async () => {
+    openPage();
+    await userEvent.click(button("Image or link"));
+    say({ type: "asset", asset: { src: "https://sam:test-password@cdn.test/cat.png", name: "", kind: "image" } });
+    expect(screen.getByText("https://cdn.test/cat.png")).toBeTruthy();
+    expect(screen.queryByText(/test-password/)).toBeNull();
   });
 
   it("saves a clip as an image that links back to its place", async () => {

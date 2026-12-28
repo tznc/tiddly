@@ -123,6 +123,17 @@ it("does not cut a long image name through the middle of an emoji", () => {
   expect(last("asset")).toMatchObject({ asset: { name: "a".repeat(199) } });
 });
 
+it("finds an image whose address holds a user name and password", () => {
+  const image = document.querySelector("img")!;
+  image.src = "http://sam:test-password@cdn.test/dog.png";
+  const refFromAnOlderVersion = (asset: string) => `${url()}#:~:asset=${encodeURIComponent(asset)}`;
+  for (const asset of [image.src, "http://cdn.test/dog.png"]) {
+    vi.mocked(image.scrollIntoView).mockClear();
+    send({ type: "goto", ref: refFromAnOlderVersion(asset) });
+    expect(image.scrollIntoView).toHaveBeenCalled();
+  }
+});
+
 it("keeps its marks out of a clip until the picture is taken", () => {
   const marksAreOff = () => (document.adoptedStyleSheets.at(-1) as CSSStyleSheet).disabled === true;
   send({ type: "mode", mode: "clip" });
