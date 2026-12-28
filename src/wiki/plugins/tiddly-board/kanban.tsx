@@ -149,7 +149,8 @@ export function Kanban({ columns, onMove, sorted = false, anchor, children }: Ka
   const onClick = (event: MouseEvent) => {
     const target = event.target as Element;
     const card = target.closest(CARD);
-    if (takeClick()) {
+    // A click from the keyboard has a detail of 0, and never ends a drag.
+    if (takeClick() && event.detail !== 0) {
       event.preventDefault();
       event.stopPropagation();
       return;
