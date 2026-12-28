@@ -20,6 +20,8 @@ export type TrashItemV1 = {
   trashedAt: string;
   /** Snapshots of the tree cards that went to trash with this tiddler. */
   cards?: Record<string, string | undefined>[];
+  /** Snapshot of the draft, when the tiddler went to trash with unsaved changes. */
+  draft?: Record<string, string | undefined>;
 };
 
 //@ skip
