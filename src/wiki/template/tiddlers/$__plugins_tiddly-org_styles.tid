@@ -103,9 +103,12 @@ type: text/css
 }
 
 /* text/x-org bodies render through core, not the rich editor, so they need their own prose styles. */
-.tiddly-org-body h1 { font-size: 1.35rem; }
-.tiddly-org-body h2 { font-size: 1.15rem; }
-.tiddly-org-body h3 { font-size: 1rem; }
+.tiddly-org-body h1 { font-size: 1.75em; }
+.tiddly-org-body h2 { font-size: 1.4em; }
+.tiddly-org-body h3 { font-size: 1.15em; }
+/* Levels 4 to 6 are the size of the text, so colour and slant tell them apart. */
+.tiddly-org-body :is(h5, h6) { color: var(--muted-foreground); }
+.tiddly-org-body h6 { font-style: italic; }
 .tiddly-org-body .tiddly-org-headline {
   margin: 1rem 0 0.25rem;
   font-weight: 600;
@@ -113,8 +116,12 @@ type: text/css
 .tiddly-org-body p,
 .tiddly-org-body pre,
 .tiddly-org-body blockquote,
-.tiddly-org-body table {
+.tiddly-org-body .tiddly-org-table {
   margin: 0.5rem 0;
+}
+.tiddly-org-body .tiddly-org-table {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
 }
 .tiddly-org-body ul,
 .tiddly-org-body ol {
