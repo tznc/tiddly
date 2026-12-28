@@ -17,6 +17,7 @@ declare const $tw: {
     ): void;
     stringifyDate(value: Date): string;
     stringifyList(values: string[]): string;
+    parseStringArray(value: string): string[] | null;
   };
   rootWidget: { dispatchEvent: (e: Record<string, unknown>) => void };
 };
@@ -36,7 +37,10 @@ import { repointCard } from "../lib/tree-family";
 import { confirmInWiki } from "../lib/confirm";
 import { showNotice } from "../lib/notice";
 import { reopen } from "../lib/reopen";
+import { notePreview } from "../lib/snippet";
 import { isProtectedTitle } from "../shared-utils";
+import { whenLabel } from "../tiddly-inbox/inbox-core";
+import { ArchiveRestore, createElement as createIcon, type IconNode, Trash2 } from "lucide";
 
 type Wiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
@@ -73,6 +77,12 @@ interface MoveAttrs extends FilterAttrs {
 
 interface RestoreAttrs extends FilterAttrs {
   storyTitle: string;
+}
+
+/** The title a note had when it was trashed, and the one it came back under. */
+interface Restored {
+  from: string;
+  to: string;
 }
 
 interface TrashManager extends WidgetInstance {
@@ -131,6 +141,26 @@ function collectActionTitles(wiki: Wiki, self: WidgetInstance, filterAttr?: stri
   return titles;
 }
 
+/** The first words of the note, then its tags, muted under its title. */
+function previewLine(fields: Record<string, string | undefined>): HTMLElement {
+  const span = (text: string, className = "") => {
+    const el = document.createElement("span");
+    el.textContent = text;
+    el.className = className;
+    return el;
+  };
+  const line = document.createElement("div");
+  line.className = "tiddly-trash-preview";
+  line.appendChild(span(notePreview(fields).slice(0, 200) || "(No text)"));
+  const tags = ($tw.utils.parseStringArray(fields.tags ?? "") ?? []).filter((tag) => !tag.startsWith("$:/"));
+  if (tags.length) {
+    const chips = span("", "tiddly-trash-preview-tags");
+    chips.append(...tags.map((tag) => span(tag)));
+    line.appendChild(chips);
+  }
+  return line;
+}
+
 function removeTitleFromStoryList(wiki: Wiki, storyTitle: string, title: string): void {
   const storyList = wiki.getTiddlerList(storyTitle);
   const next: string[] = [];
@@ -184,7 +214,8 @@ function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[], dra
 }
 
 /** Puts trashed notes back with their tree cards. A title that is taken gets a new one, and the cards follow it. */
-function restoreTitles(wiki: Wiki, storyTitle: string, titles: string[], open = true): void {
+function restoreTitles(wiki: Wiki, storyTitle: string, titles: string[], open = true): Restored[] {
+  const restored: Restored[] = [];
   let store = readStore(wiki);
   const existing = new Set(wiki.filterTiddlers("[all[tiddlers]]"));
   for (const key of titles) {
@@ -205,11 +236,37 @@ function restoreTitles(wiki: Wiki, storyTitle: string, titles: string[], open = 
       wiki.addTiddler(new $tw.Tiddler(card, { title: renamed.get(String(card.title)) }, repointCard(card, renamed)));
     }
     wiki.addTiddler(new $tw.Tiddler(entry.fields, { title: target }));
+    restored.push({ from: title, to: target });
     if (open) addTitleToStoryTop(wiki, storyTitle, target);
     store = removeTitles(store, [key]);
   }
   writeStore(wiki, store);
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
+  return restored;
+}
+
+/** Says what came back, and why when a name is new. */
+function restoredText(restored: Restored[]): string {
+  const count = restored.length;
+  const renamed = restored.filter(({ from, to }) => from !== to).length;
+  if (count === 1) {
+    const [{ from, to }] = restored;
+    return renamed ? `Restored as “${to}”. Another note is already named “${from}”.` : `Restored “${to}”`;
+  }
+  if (!renamed) return `Restored ${count} notes`;
+  if (renamed === count) return `${count} notes were restored under new names because their names were taken.`;
+  const why = renamed === 1 ? "has a new name because its name was" : "have new names because their names were";
+  return `Restored ${count} notes. ${renamed} ${why} taken.`;
+}
+
+/** Restores from the Trash list. The notes stay closed, so the next row is where the eye is. */
+function restoreInPlace(wiki: Wiki, storyTitle: string, keys: string[]): void {
+  const restored = restoreTitles(wiki, storyTitle, keys, false);
+  if (!restored.length) return;
+  const openThem = () => {
+    for (const { to } of restored) if (wiki.getTiddler(to)) addTitleToStoryTop(wiki, storyTitle, to);
+  };
+  showNotice({ text: restoredText(restored), action: { label: "Open", run: openThem } });
 }
 
 function MoveToTrashWidget(this: WidgetInstance, parseTreeNode: unknown, options: unknown) {
@@ -387,6 +444,15 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
     return b;
   };
 
+  const mkIconBtn = (label: string, hint: string, icon: IconNode, onClick: () => void, danger?: boolean) => {
+    const b = mkBtn("", onClick, danger);
+    b.classList.replace("tc-btn", "tc-btn-invisible");
+    b.setAttribute("aria-label", label);
+    b.title = hint;
+    b.appendChild(createIcon(icon, { width: 16, height: 16, "aria-hidden": "true" }));
+    return b;
+  };
+
   const toolbar = document.createElement("div");
   toolbar.className = "tiddly-trash-manager-toolbar";
   toolbar.style.cssText = "display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;";
@@ -397,7 +463,7 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
     mkBtn("Restore selected", () => {
       const sel = selectedTitles();
       if (!sel.length) return;
-      restoreTitles(wiki, storyListTitle, sel);
+      restoreInPlace(wiki, storyListTitle, sel);
       for (const title of sel) delete self.selected[title];
       self.renderList(container);
     }),
@@ -480,24 +546,34 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
 
     const td1 = document.createElement("td");
     td1.textContent = title;
+    td1.appendChild(previewLine(store.items[title].fields));
 
     const td2 = document.createElement("td");
-    td2.textContent = store.items[title]?.trashedAt?.slice(0, 19).replace("T", " ") ?? "";
+    td2.style.cssText = "padding-right:8px;";
+    const trashedAt = store.items[title]?.trashedAt ?? "";
+    const when = whenLabel(trashedAt);
+    if (when === trashedAt) td2.textContent = trashedAt;
+    else {
+      const time = document.createElement("time");
+      time.dateTime = trashedAt;
+      time.title = new Date(trashedAt).toLocaleString("en-US", { dateStyle: "full", timeStyle: "short" });
+      time.textContent = when[0].toUpperCase() + when.slice(1);
+      td2.appendChild(time);
+    }
 
     const td3 = document.createElement("td");
-    td3.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";
+    td3.style.cssText = "white-space:nowrap;text-align:right;";
 
     td3.appendChild(
-      mkBtn("Restore", () => {
-        restoreTitles(wiki, storyListTitle, [title]);
+      mkIconBtn(`Restore “${title}”`, "Restore", ArchiveRestore, () => {
+        restoreInPlace(wiki, storyListTitle, [title]);
         delete self.selected[title];
         self.renderList(container);
       }),
     );
 
-    td3.appendChild(
-      mkBtn("Delete forever", () => void confirmDelete(`Delete “${title}” forever?`, "Delete forever", [title]), true),
-    );
+    const remove = () => void confirmDelete(`Delete “${title}” forever?`, "Delete forever", [title]);
+    td3.appendChild(mkIconBtn(`Delete “${title}” forever`, "Delete forever", Trash2, remove, true));
 
     row.appendChild(td0);
     row.appendChild(td1);
