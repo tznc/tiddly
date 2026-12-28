@@ -194,6 +194,10 @@ pub(crate) struct WikiStore {
     disk_stamps: HashMap<OsString, DiskStamp>,
     /// What an import left out, to tell the user.
     pub(crate) import_notices: Vec<String>,
+    /// The flashcards that an Anki import made.
+    pub(crate) import_cards: usize,
+    /// The notes that an Anki import's card count or kept notice speaks for.
+    pub(crate) import_counted: Vec<String>,
     /// Files the last load could not read, with why. Never written without a copy; sync waits.
     unreadable: BTreeMap<PathBuf, String>,
     /// Set by such a file: the next round pulls before it pushes.
@@ -1046,6 +1050,8 @@ impl WikiStore {
             org_sent: BTreeMap::new(),
             file_stamps: HashMap::new(),
             import_notices: Vec::new(),
+            import_cards: 0,
+            import_counted: Vec::new(),
             disk_stamps: HashMap::new(),
             unreadable: BTreeMap::new(),
             pull_first: false,
@@ -1826,6 +1832,7 @@ impl WikiStore {
             })
             .collect();
         let mut titles = Vec::with_capacity(notes.len());
+        let (mut cards, mut skipped, mut kept) = (0, 0, 0);
         let mut tags_read = std::collections::HashMap::new();
         for note in &notes {
             let mut fields = apkg::note_fields(note);
@@ -1834,10 +1841,11 @@ impl WikiStore {
                 tags_read.insert(tags.clone(), self.imported_tags(&tags)?);
             }
             fields.insert("tags".to_string(), tags_read[&tags].clone());
+            let mut edited = false;
             let title = match existing.get(&note.id.to_string()) {
                 Some(title) => {
                     if let Some(stored) = self.tiddlers.get(title) {
-                        apkg::merge_stored(&mut fields, note.id, &stored.fields);
+                        edited = apkg::merge_stored(&mut fields, note.id, &stored.fields);
                     }
                     title.clone()
                 }
@@ -1864,22 +1872,42 @@ impl WikiStore {
             };
             fields.insert("title".to_string(), title.clone());
             self.save_tiddler(&title, fields)?;
+            let left_out = apkg::skipped_cards(note);
+            skipped += left_out;
+            let written = if edited {
+                0
+            } else {
+                note.ords.len() - left_out
+            };
+            kept += usize::from(edited);
+            cards += written;
+            if edited || written > 0 {
+                self.import_counted.push(title.clone());
+            }
             titles.push(title);
         }
         let file = path.file_name().unwrap_or_default().to_string_lossy();
-        let skipped: usize = notes.iter().map(apkg::skipped_cards).sum();
+        self.import_cards += cards;
         for (count, one, many) in [
-            (skipped, "Anki card was", "Anki cards were"),
+            (
+                skipped,
+                "Anki card was not imported",
+                "Anki cards were not imported",
+            ),
             (
                 media,
-                "picture or sound file was",
-                "picture or sound files were",
+                "picture or sound file was not imported",
+                "picture or sound files were not imported",
+            ),
+            (
+                kept,
+                "edited note was kept as it is",
+                "edited notes were kept as they are",
             ),
         ] {
             if count > 0 {
                 let what = if count == 1 { one } else { many };
-                self.import_notices
-                    .push(format!("{file}: {count} {what} not imported."));
+                self.import_notices.push(format!("{file}: {count} {what}."));
             }
         }
         Ok(titles)
@@ -2869,6 +2897,8 @@ mod import_file_tests {
             "; Capital of France <!--srs:ab-->\n: Paris\n: y\n\nParis :: Capital of France <!--srs:rb-->"
         );
         assert_eq!(text(&store, "a b"), "{{c1::a}} {{c2::b}} <!--srs:ad-->");
+        // Two each: the reverse cards and the two deletions count.
+        assert_eq!(store.import_cards, 8);
         // Only the third card type of "hello" has no card.
         assert_eq!(
             store.import_notices,
@@ -2877,6 +2907,47 @@ mod import_file_tests {
                 "deck.apkg: 2 picture or sound files were not imported."
             ]
         );
+    }
+
+    #[test]
+    fn anki_reimport_counts_only_the_notes_it_wrote() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let pkg = temp.path().join("deck.apkg");
+        apkg::tests::write_apkg(
+            &pkg,
+            false,
+            &[
+                (10, 1, &["perro", "dog"], ""),
+                (11, 1, &["gato", "cat"], ""),
+            ],
+        );
+        let import = |store: &mut WikiStore| {
+            store.import_file(&pkg).expect("import succeeds");
+            (
+                std::mem::take(&mut store.import_cards),
+                std::mem::take(&mut store.import_counted),
+                std::mem::take(&mut store.import_notices),
+            )
+        };
+        let edit = |store: &mut WikiStore, title: &str| {
+            let mut fields = store.get_tiddler(title).unwrap();
+            fields.insert("text".into(), "mine".into());
+            store.save_tiddler(title, fields).unwrap();
+        };
+        import(&mut store);
+        let both = vec!["perro".to_string(), "gato".to_string()];
+        assert_eq!(import(&mut store), (2, both.clone(), vec![]));
+
+        edit(&mut store, "perro");
+        let notice = "deck.apkg: 1 edited note was kept as it is.";
+        assert_eq!(import(&mut store), (1, both, vec![notice.to_string()]));
+
+        edit(&mut store, "gato");
+        let notice = "deck.apkg: 2 edited notes were kept as they are.";
+        let (cards, counted, notices) = import(&mut store);
+        assert_eq!((cards, counted.len()), (0, 2));
+        assert_eq!(notices, [notice]);
     }
 
     #[test]

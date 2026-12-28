@@ -299,15 +299,14 @@ fn reverse_card(note: &AnkiNote) -> Option<(String, Vec<String>)> {
     (!question.is_empty() && !answer.is_empty()).then_some((question, answer))
 }
 
-/// How many of the note's Anki cards `note_text` has no card for. A cloze note has one card per
-/// deletion, so none are left out.
+/// How many of the note's Anki cards `note_text` has no card for.
 pub(crate) fn skipped_cards(note: &AnkiNote) -> usize {
-    if note
+    if let Some((_, made)) = note
         .fields
         .first()
-        .is_some_and(|first| anki_html::cloze(first).is_some())
+        .and_then(|first| anki_html::cloze(first))
     {
-        return 0;
+        return note.ords.len().saturating_sub(made);
     }
     let has_answer = note
         .fields
@@ -420,12 +419,14 @@ fn text_hash(text: &str) -> String {
 
 /// Updates the fields of a second import with what the stored note must keep: text the user
 /// edited, the id in the first line's srs marker (its schedule), all tags and other fields.
-pub(crate) fn merge_stored(fields: &mut TwFields, note_id: i64, stored: &TwFields) {
+/// True if it kept the user's text, so the note's cards were not written.
+pub(crate) fn merge_stored(fields: &mut TwFields, note_id: i64, stored: &TwFields) -> bool {
     let old = stored.get("text").map(String::as_str).unwrap_or_default();
     let new = fields.get("text").cloned().unwrap_or_default();
     let old_hash = text_hash(old);
     // A note imported before the hash was stored counts as edited, unless it matches the deck.
-    if old_hash != text_hash(&new) && stored.get(TEXT_HASH_FIELD) != Some(&old_hash) {
+    let edited = old_hash != text_hash(&new) && stored.get(TEXT_HASH_FIELD) != Some(&old_hash);
+    if edited {
         fields.insert("text".to_string(), old.to_string());
         fields.remove(TEXT_HASH_FIELD);
     } else if let Some(id) = old.lines().next().and_then(|line| {
@@ -448,6 +449,7 @@ pub(crate) fn merge_stored(fields: &mut TwFields, note_id: i64, stored: &TwField
     for (name, value) in stored {
         fields.entry(name.clone()).or_insert_with(|| value.clone());
     }
+    edited
 }
 
 /// A tags field without the tags that TiddlyWiki reads as system tags.
@@ -846,6 +848,15 @@ pub(crate) mod tests {
             "What does CSS &#58;&#58;before do with &#123;&#123;content&#125;&#125;&#63; :: Adds it <!--srs:aloyw3v28-->"
         );
         assert_eq!(note_title(&n), "What does CSS ::before do with content?");
+    }
+
+    #[test]
+    fn a_nested_cloze_counts_the_one_card_the_parser_makes() {
+        let mut n = note(&["{{c1::a {{c2::b}} c}}"]);
+        n.ords = vec![0, 1];
+        assert_eq!(skipped_cards(&n), 1);
+        n.fields = vec!["{{c1::a}} {{c2::b::hint}} {{c1::d}}".into()];
+        assert_eq!(skipped_cards(&n), 0);
     }
 
     #[test]
