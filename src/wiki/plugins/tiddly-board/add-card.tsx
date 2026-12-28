@@ -16,10 +16,12 @@ interface AddCardProps {
   wiki: { filterTiddlers(filter: string): string[] };
   /** Returns what went wrong, or null. */
   onAdd: (title: string) => string | null;
+  /** Set on the button that Enter in this note's title goes to. */
+  titleNext?: string;
 }
 
 /** "Add card": type to find a note, or create one with that title. */
-export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
+export function AddCard({ board, wiki, onAdd, titleNext }: AddCardProps): ReactElement {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
@@ -84,6 +86,7 @@ export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
       <Button
         autoFocus={escaped.current}
         className="w-full justify-start gap-1 px-2 py-1 text-muted-foreground"
+        data-title-next={titleNext}
         onClick={() => {
           escaped.current = false;
           setOpen(true);
