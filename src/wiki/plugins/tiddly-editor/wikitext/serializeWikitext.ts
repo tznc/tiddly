@@ -1,5 +1,5 @@
 import { serializeInline } from "./inline";
-import { parseBlocks } from "./parseWikitext";
+import { isBlockStart, parseBlocks } from "./parseWikitext";
 import { meaning, type ParseNode } from "./roundTrip";
 import { INDENT_TYPES, indentOf, type WikiDocJSON, type WikiNodeJSON } from "./types";
 
@@ -88,6 +88,14 @@ function nodeText(node: WikiNodeJSON): string {
   return (node.content ?? []).map((child) => child.text ?? "").join("");
 }
 
+/** The lines of a paragraph. A line that would be read as another block stays on the line above. */
+function paragraphText(node: WikiNodeJSON): string {
+  const text = serializeInline(node.content, "\n");
+  if (!text.includes("\n")) return text;
+  const lines = text.split("\n").filter((line) => line.trim() !== "");
+  return lines.reduce((all, line, i) => (i ? `${all}${isBlockStart(line) ? " " : "\n"}${line}` : line), "");
+}
+
 function blocksToLines(nodes: WikiNodeJSON[]): string[] {
   const lines: string[] = [];
   for (const [i, node] of nodes.entries()) {
@@ -95,7 +103,7 @@ function blocksToLines(nodes: WikiNodeJSON[]): string[] {
     if (node.attrs?.joined && STAR_LISTS.has(node.type) && STAR_LISTS.has(nodes[i - 1]?.type)) lines.pop();
     switch (node.type) {
       case "paragraph":
-        lines.push(serializeInline(node.content), "");
+        lines.push(paragraphText(node), "");
         break;
       case "heading":
         lines.push(`${"!".repeat(Number(node.attrs?.level) || 1)} ${serializeInline(node.content)}`, "");
@@ -184,7 +192,9 @@ function topBlock(node: WikiNodeJSON) {
   const plain = { level: 0, empty, lines, inner: lines };
   const level = INDENT_TYPES.includes(node.type) ? indentOf(node) : 0;
   if (level === 0) return plain;
-  let inner = node.type === "paragraph" ? [lines.join("\n").replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "")] : lines;
+  // TiddlyWiki ends the wrapper at a line that starts with `@@`, so such a line stays on the one above.
+  const oneBlock = () => lines.join("\n").replace(/\n(?=@@)/g, " ");
+  let inner = node.type === "paragraph" ? [oneBlock().replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "")] : lines;
   // The editor must open the block again.
   const back = parseBlocks(inner.join("\n").split("\n"));
   if (back.length !== 1 || !INDENT_TYPES.includes(back[0].type)) return plain;
