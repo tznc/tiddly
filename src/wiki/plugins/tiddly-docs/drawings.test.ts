@@ -96,6 +96,8 @@ describe("drawings in a document", () => {
     await expect(source("Doc")).rejects.toThrow(/Gone/);
     expect(tw.rootWidget.widgetClasses.excalidraw).toBe(before.excalidraw);
     expect("excalidraw" in tw.rootWidget.widgetClasses).toBe("excalidraw" in before);
+    expect(tw.rootWidget.widgetClasses.image).toBe(before.image);
+    expect(tw.rootWidget.widgetClasses.transclude).toBe(before.transclude);
   });
 });
 
@@ -166,6 +168,96 @@ describe("notes that hold a file in a document", () => {
     expect(await request("Logo", null)).toMatch(/^<p><span>Picture: Logo<\/span><\/p>$/);
   });
 
+  const PHOTO = `data:image/jpeg;base64,${DATA}`;
+  const fitted: DrawPicture = async () => ({ src: "data:image/png;base64,NEW", width: 320, height: 160 });
+  const attrs = (html: string) => (/<img[^>]*>/.exec(html)?.[0] ?? "").match(/(width|height)="[^"]*"/g);
+
+  it.each([
+    ["[img[Photo]]", ['width="320"']],
+    ["[img[A tip|Photo]]", ['width="320"']],
+    ['[img class="x" [Photo]]', ['width="320"']],
+    ["[img width=100 [Photo]]", ['width="100"']],
+    ['[img width="200px" [Photo]]', ['width="200px"']],
+    ['[img width="50%" [Photo]]', ['width="50%"']],
+    ["[img width=900 [Photo]]", ['width="320"']],
+    ['[img width="150%" [Photo]]', ['width="320"']],
+    ["[img height=100 [Photo]]", ['width="200"']],
+    ["[img width=100 height=300 [Photo]]", ['height="300"', 'width="100"']],
+    ["[img width=100 height=900 [Photo]]", ['width="100"']],
+    ['<$image source="Photo"/>', ['width="320"']],
+    ["text {{Photo}} text", ['width="320"']],
+    ["* {{Photo}}", ['width="320"']],
+    ['<$transclude $tiddler="Photo" $mode="inline"/>', ['width="320"']],
+    [`[img[${PHOTO}]]`, ['width="320"']],
+  ])("fits the picture of %s", async (text, expected) => {
+    note("Photo", "image/jpeg", DATA);
+    note("Doc", "text/vnd.tiddlywiki", text);
+    const html = await request("Doc", fitted);
+    expect(html).toContain('src="data:image/png;base64,NEW"');
+    expect(html).not.toContain("QUJD");
+    expect(attrs(html)).toEqual(expected);
+  });
+
+  it.each([
+    ["|cell|[img[Photo]]|", ['width="240"']],
+    ["|cell|[img width=300 [Photo]]|", ['width="240"']],
+    ["|cell|[img width=90 [Photo]]|", ['width="90"']],
+    ['|cell|[img width="80%" [Photo]]|', ['width="240"']],
+    ["|cell|a {{Photo}}|", ['width="240"']],
+  ])("fits the picture of %s to its cell", async (text, expected) => {
+    note("Photo", "image/jpeg", DATA);
+    note("Doc", "text/vnd.tiddlywiki", text);
+    expect(attrs(await request("Doc", fitted))).toEqual(expected);
+  });
+
+  it.each(["[img[Photo]]", "text {{Photo}} text", `[img[${PHOTO}]]`])(
+    "names the picture of %s where the document takes no pictures",
+    async (text) => {
+      note("Photo", "image/jpeg", DATA);
+      note("Doc", "text/vnd.tiddlywiki", text);
+      const html = await request("Doc", null);
+      expect(html).toContain("Picture");
+      expect(html).not.toContain("QUJD");
+    },
+  );
+
+  it.each(["application/pdf", "application/zip", "audio/mpeg", "video/mp4"])(
+    "writes only the name of a %s note inside a line, a list or a picture",
+    async (type) => {
+      note("F", type, DATA);
+      for (const text of ["a {{F}} b", "* {{F}}", "|c|{{F}}|", "[img[F]]", '<$transclude $tiddler="F"/>']) {
+        note("Doc", "text/vnd.tiddlywiki", text);
+        const html = await request("Doc");
+        expect(html).toContain("File: F");
+        expect(html).not.toContain("QUJD");
+      }
+    },
+  );
+
+  it.each(["{{Away}}", "a {{Away}} b", "[img[Away]]", "See.\n\n{{Away}}"])(
+    "links the address of a picture that %s only points to",
+    async (text) => {
+      note("Away", "image/png", "", { _canonical_uri: "https://example.com/a.png?x=1&y=2" });
+      note("Doc", "text/vnd.tiddlywiki", text);
+      for (const picture of [fitted, null]) {
+        const html = await request("Doc", picture);
+        expect(html).toContain('<a href="https://example.com/a.png?x=1&amp;y=2">Picture: Away</a>');
+        expect(html).not.toContain("<img");
+      }
+    },
+  );
+
+  it.each(["javascript:alert(1)", "file:///etc/passwd", "images/a.png", "//example.com/a.png"])(
+    "only names a picture at %s",
+    async (address) => {
+      note("Away", "image/png", "", { _canonical_uri: address });
+      note("Doc", "text/vnd.tiddlywiki", "[img[Away]]");
+      const html = await request("Doc");
+      expect(html).toContain("Picture: Away");
+      expect(html).not.toMatch(/<a |<img/);
+    },
+  );
+
   it("names a picture that is only an address", async () => {
     note("Away", "image/png", "", { _canonical_uri: "https://example.com/a.png" });
     const html = await request("Away");
@@ -214,7 +306,8 @@ describe("the size of a picture note", () => {
   ])("fits a %o picture to the page", async (size, width) => {
     natural = size;
     const src = "data:image/png;base64,QUJD";
-    expect(await drawPicture(src)).toEqual({ src, width });
+    const height = Math.round((size.height * width) / size.width);
+    expect(await drawPicture(src)).toEqual({ src, width, height });
     expect(drawn).toEqual([]);
   });
 
@@ -223,7 +316,11 @@ describe("the size of a picture note", () => {
     ["image/webp", "image/png"],
   ])("redraws a %s picture as %s, which every document can show the right way up", async (from, to) => {
     natural = { width: 4000, height: 3000 };
-    expect(await drawPicture(`data:${from};base64,QUJD`)).toEqual({ src: `data:${to};base64,NEW`, width: 560 });
+    expect(await drawPicture(`data:${from};base64,QUJD`)).toEqual({
+      src: `data:${to};base64,NEW`,
+      width: 560,
+      height: 420,
+    });
     expect(drawn).toEqual([`${to} 1120x840`]);
   });
 });
