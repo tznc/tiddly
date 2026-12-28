@@ -1907,7 +1907,7 @@
         "A tag with a space comes back as a different tag",
         "Only the first #+FILETAGS line of a file counts"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "branch": "claude/org-skipped-files",
@@ -1915,7 +1915,7 @@
       "findings": [
         "An Org note with '.conflict-' in its title disappears after restart"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "branch": "claude/org-clear-outline",
@@ -1923,7 +1923,7 @@
       "findings": [
         "'Clear task' on a finished outline item leaves it ticked and struck through"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "branch": "claude/org-chip-focus",
@@ -1931,7 +1931,7 @@
       "findings": [
         "Pressing the state chip past CANCELLED with the keyboard drops focus to the top of the page"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "branch": "claude/org-title-rename",
@@ -1939,7 +1939,7 @@
       "findings": [
         "Changing #+TITLE in the source renames the note only after a restart"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "branch": "claude/org-run-output",
@@ -1948,7 +1948,7 @@
         "Coloured command output leaves escape codes in the note",
         "A failing code block with ':results silent' says nothing"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "branch": "claude/org-list-start",
@@ -1956,7 +1956,7 @@
       "findings": [
         "A list set to start at 5 is numbered 1 and shows '[@5]'"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "branch": "claude/org-tabs-state",
@@ -1964,7 +1964,7 @@
       "findings": [
         "The Events/Agenda, Agenda/Board and Day/Week tabs do not tell a screen reader which one is on"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "branch": "claude/org-agenda-day",
@@ -1973,7 +1973,7 @@
         "After midnight the Agenda and Today tile still show yesterday as today",
         "A look at the Board throws away the week I had paged to"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "branch": "claude/org-old-repeats",
@@ -1981,7 +1981,7 @@
       "findings": [
         "Old daily repeats are stepped one by one and break after 5000 steps"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "branch": "claude/org-task-limits",
@@ -1989,7 +1989,7 @@
       "findings": [
         "Today tile, Agenda and Board draw every task with no limit"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "branch": "claude/org-agenda-focus",
@@ -1997,7 +1997,7 @@
       "findings": [
         "Finishing a task from the Agenda with the keyboard drops focus to the top"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "branch": "claude/org-run-stop",
@@ -2005,7 +2005,7 @@
       "findings": [
         "A running code block cannot be stopped"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "branch": "claude/org-run-forget",
@@ -2013,7 +2013,7 @@
       "findings": [
         "'Trust this block' cannot be undone"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "branch": "claude/org-run-python-path",
@@ -2021,7 +2021,7 @@
       "findings": [
         "A python block imports files from the wiki folder that the confirm box never shows"
       ],
-      "state": "open"
+      "state": "merged"
     }
   ],
   "pullRequests": [
