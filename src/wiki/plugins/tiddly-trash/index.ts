@@ -39,6 +39,8 @@ import { showNotice } from "../lib/notice";
 import { reopen } from "../lib/reopen";
 import { notePreview } from "../lib/snippet";
 import { isProtectedTitle } from "../shared-utils";
+import { isDashboard, isStartPage, setStartPage } from "../tiddly-dashboard/dashboard-actions";
+import { HOME_VIEW_TITLE } from "../../template-src/shell-home";
 
 type Wiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
@@ -190,6 +192,8 @@ function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[], dra
   const story = wiki.getTiddlerList(storyTitle);
   const { store, removed } = stashNotes(before, wiki, titles, tiddlerFieldsToSerializable);
   if (removed.length) writeStore(wiki, store);
+  const start = removed.find((title) => isDashboard(wiki, title) && isStartPage(wiki, title));
+  if (start) setStartPage(wiki, HOME_VIEW_TITLE);
   // A page without a tiddler has nothing to keep, so trashing it only closes it.
   for (const title of new Set([...titles, ...removed])) removeTitleFromStoryList(wiki, storyTitle, title);
   for (const title of removed) wiki.deleteTiddler(title);
@@ -204,7 +208,9 @@ function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[], dra
   const undo = () => {
     // A new note may have taken the title since: the draft would then save over it.
     const back = draft && !wiki.getTiddler(String(draft.fields["draft.of"])) ? draft : undefined;
-    restoreTitles(wiki, storyTitle, keys, false);
+    const restored = restoreTitles(wiki, storyTitle, keys, false);
+    const page = restored.find(({ from }) => from === start);
+    if (page && isStartPage(wiki, HOME_VIEW_TITLE)) setStartPage(wiki, page.to);
     if (back) wiki.addTiddler(back);
     reopen(wiki, storyTitle, story, back ? [...removed, String(back.fields.title)] : removed);
   };

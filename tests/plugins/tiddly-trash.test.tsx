@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
 import { openTitles, TestWiki, Verifier, waitForTiddlerSynced } from "../test-utils";
 import { twPutTiddler } from "../../src/lib/api";
+import { HOME_VIEW_TITLE } from "../../src/wiki/template-src/shell-home";
 
+const HOME_START = `[[${HOME_VIEW_TITLE}]]`;
 const confirmOnMacOs = () => false;
 
 describe("trash integration", () => {
@@ -85,6 +87,27 @@ describe("trash integration", () => {
     expect($tw.wiki.getTiddlerText("ToTrash")).toBe("undo me");
     expect(JSON.parse($tw.wiki.getTiddlerText("$:/TiddlyTrash")).items).toEqual({});
     await waitFor(() => expect(Verifier.tiddlerContains(toTrashTidPath(), "undo me")).toBeTruthy());
+  });
+
+  it.each([
+    ["puts back the", "[[My dashboard]]", "[[My dashboard]]"],
+    ["does not replace a newer", "[[Another page]]", "[[Another page]]"],
+  ])("Undo of a trashed dashboard %s start page", async (_name, chosen, expected) => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, iframeWin, user } = await openWiki();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    const start = () => $tw.wiki.getTiddlerText("$:/DefaultTiddlers");
+    $tw.wiki.addTiddler({ title: "My dashboard", tags: "$:/tags/Dashboard", text: "<$tiddly-dashboard/>" });
+    $tw.wiki.addTiddler({ title: "$:/DefaultTiddlers", text: "[[My dashboard]]" });
+    $tw.rootWidget.invokeActionString('<$action-movetotrash $tiddler="My dashboard"/>');
+    expect(start()).toBe(HOME_START);
+    if (chosen !== "[[My dashboard]]") $tw.wiki.addTiddler({ title: "$:/DefaultTiddlers", text: chosen });
+
+    const notice = (await iframeQueries.findByText("Moved “My dashboard” to Trash")).closest("[role=status]");
+    await user.click(within(notice as HTMLElement).getByRole("button", { name: "Undo" }));
+    expect($tw.wiki.tiddlerExists("My dashboard")).toBe(true);
+    expect(start()).toBe(expected);
   });
 
   it("moves a note to Trash from edit mode without a question, and Undo brings back the unsaved edit", async () => {
