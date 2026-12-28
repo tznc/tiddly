@@ -20,7 +20,6 @@ it("captures deleting a tiddler through the real UI", async () => {
   });
 
   await user.click(await iframeQueries.findByText("ToDelete"));
-  await user.click(await iframeQueries.findByRole("button", { name: "Open" }));
   await user.click(await iframeQueries.findByTitle("More actions", { selector: "button" }));
   await user.click(await iframeQueries.findByTitle("Delete this tiddler", { selector: "button" }));
   await user.click(await iframeQueries.findByText("All", { selector: "button *" }));

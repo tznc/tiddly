@@ -14,6 +14,22 @@ exports.before = ["startup"];
 exports.synchronous = true;
 
 exports.startup = function() {
+	/* Nothing in a note may take the wiki's place: another page, or this one loaded anew. The shell's
+	 * frame-src stops another site, but Chromium then shows an error page, so cancel the navigation
+	 * here, whatever click handlers do. An engine without this API has only the shell's policy. */
+	if(window.navigation) {
+		window.navigation.addEventListener("navigate", function(event) {
+			// Anchors and history changes stay in the document. Of the reloads, only the app's own
+			// passes (app-reload): nothing that a note holds can ask for that one.
+			var stays = event.destination.sameDocument ||
+				(event.navigationType === "reload" && event.info === "tiddly:app-reload");
+			// Downloads and links for other programs leave the wiki in place. Keep the schemes as in
+			// the shell's index.html, which would show an error page for one that only this list has.
+			if(!stays && event.downloadRequest === null && !/^(mailto|tel|sms|tiddly|zotero|obsidian):/.test(event.destination.url)) {
+				event.preventDefault();
+			}
+		});
+	}
 	var meta = document.createElement("meta");
 	meta.httpEquiv = "Content-Security-Policy";
 	meta.content = "script-src 'unsafe-eval'; worker-src blob: data:";
