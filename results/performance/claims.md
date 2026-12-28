@@ -13,7 +13,7 @@ Finding ids are area plus position in `results.json`.
 | launch (on search-write) | start6 | app_core/mod.rs open_record_for_window | paused; meets #812, #814 |
 | watcher (on #814) | core3 | app_core/sync.rs | paused |
 | history-size | core4 | history.rs | paused |
-| web-saves | core10 | web.rs, src/web/core-host.ts, wiki-storage.ts | later; meets claude/fix-web-pdf-saves |
+| web-saves | core10 | web.rs, src/web/core-host.ts, wiki-storage.ts | later, after claude/fix-web-pdf-saves, which session_012MZ5afyfiZUtY913c2R8KH has taken back |
 | autosave-delay, editor-serialise, citations | type2 refresh5 type1 type7 type8 | tiddly-editor/Editor.tsx, citation-picker.ts, citation-chips.ts | later |
 | source-editor | type5 | SourceNote.tid | paused |
 | shell-scans (on flashcards) | type6 refresh4 | tiddly-shell.tsx (sidebar, river header, inspector) | later |
