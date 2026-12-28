@@ -24,6 +24,8 @@ A note with task fields (`todo`, `priority`, `scheduled`, `deadline` or `closed`
 
 A drawing shows as its picture, a PNG inside the file. LaTeX export, and a drawing that cannot be drawn, give `Drawing: <title>` instead.
 
+A picture note shows as the picture, at a size that fits the page. LaTeX export, a picture that cannot be read, and a picture that is only a `_canonical_uri` address give `Picture: <title>`. A note that holds another binary file, such as a PDF, audio, video or ZIP file, gives `File: <title>`. The same applies when a transclusion on a line of its own includes such a note. TID, JSON and CSV exports keep the file data.
+
 ## Example
 
 ```text
