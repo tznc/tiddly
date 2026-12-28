@@ -85,7 +85,8 @@ export function useCardDrag(root: RefObject<HTMLElement | null>, onDrop: (card: 
     const target = event.target as Element;
     const card = target.closest<HTMLElement>(CARD);
     if (!card || !root.current?.contains(card) || event.button !== 0 || !event.isPrimary) return;
-    if (target.closest("input, textarea, select")) return;
+    // A press on a menu button opens the menu, and the release can pick an entry.
+    if (target.closest("input, textarea, select, [aria-haspopup]")) return;
     cancelDrag.current?.();
 
     const board = root.current;

@@ -53,6 +53,14 @@ describe("SyncDriver", () => {
     expect(syncNow).toHaveBeenCalledTimes(2);
   });
 
+  it("runs no round while a file cannot be read", async () => {
+    const { driver, syncNow } = setup({ ...linked, unreadableFile: "tiddlers/A.tid" });
+    driver.start();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(syncNow).not.toHaveBeenCalled();
+    driver.stop();
+  });
+
   it("does nothing for a wiki that is not linked", async () => {
     const { driver, syncNow } = setup(unlinked);
     driver.start();
