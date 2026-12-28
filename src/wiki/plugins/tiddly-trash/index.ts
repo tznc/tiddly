@@ -39,6 +39,7 @@ import { showNotice } from "../lib/notice";
 import { reopen } from "../lib/reopen";
 import { notePreview } from "../lib/snippet";
 import { isProtectedTitle } from "../shared-utils";
+import { whenLabel } from "../tiddly-inbox/inbox-core";
 import { ArchiveRestore, createElement as createIcon, type IconNode, Trash2 } from "lucide";
 
 type Wiki = {
@@ -548,7 +549,17 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
     td1.appendChild(previewLine(store.items[title].fields));
 
     const td2 = document.createElement("td");
-    td2.textContent = store.items[title]?.trashedAt?.slice(0, 19).replace("T", " ") ?? "";
+    td2.style.cssText = "white-space:nowrap;padding-right:8px;";
+    const trashedAt = store.items[title]?.trashedAt ?? "";
+    const when = whenLabel(trashedAt);
+    if (when === trashedAt) td2.textContent = trashedAt;
+    else {
+      const time = document.createElement("time");
+      time.dateTime = trashedAt;
+      time.title = new Date(trashedAt).toLocaleString("en-US", { dateStyle: "full", timeStyle: "short" });
+      time.textContent = when[0].toUpperCase() + when.slice(1);
+      td2.appendChild(time);
+    }
 
     const td3 = document.createElement("td");
     td3.style.cssText = "white-space:nowrap;text-align:right;";
