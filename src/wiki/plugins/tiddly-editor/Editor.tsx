@@ -53,6 +53,7 @@ import { parseWikitextToDoc } from "./wikitext/parseWikitext";
 import { readsTheSame, showsSource, type ParseNode } from "./wikitext/roundTrip";
 import { serializeDocToWikitext, parseWiki } from "./wikitext/serializeWikitext";
 import type { WikiDocJSON, WikiNodeJSON } from "./wikitext/types";
+import { TEXT_STYLES } from "../lib/text-styles";
 import { isMarkdownTiddlerType } from "../shared-utils";
 import { eraseUnwrittenNote, readUnwrittenNote, type UnwrittenNoteTw, writeUnwrittenNote } from "../unwritten-note";
 import { createCitationChipsExtension } from "./citation-chips";
@@ -141,16 +142,6 @@ type SlashItem = {
   icon: IconNode;
   run: (editor: TiptapEditor, range: { from: number; to: number }) => void;
 };
-
-// Tailwind's reset makes headings, lists, quotes and code look like plain text; these give each its look back.
-export const TEXT_STYLES = [
-  "[&_.ProseMirror>:first-child]:mt-0 [&_h1]:mt-5 [&_h1]:mb-1.5 [&_h2]:mt-4 [&_h2]:mb-1 [&_h3]:mt-3 [&_h3]:mb-1",
-  "[&_h1]:text-[1.75em] [&_h2]:text-[1.4em] [&_h3]:text-[1.15em] [&_:is(h1,h2,h3)]:font-bold [&_:is(h1,h2,h3)]:leading-[1.3] [&_:is(h4,h5,h6)]:font-semibold",
-  "[&_:is(ul,ol)]:my-1 [&_li_:is(ul,ol)]:my-0 [&_:is(ul,ol)]:pl-6 [&_ul]:list-disc [&_ul_ul]:list-[circle] [&_ol]:list-decimal [&_li]:marker:text-muted-foreground",
-  "[&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:pl-0 [&_ul[data-type=taskList]>li]:flex [&_ul[data-type=taskList]>li]:gap-2 [&_ul[data-type=taskList]>li>div]:min-w-0 [&_ul[data-type=taskList]>li>div]:flex-1",
-  "[&_:is(blockquote,.tiddly-quoteblock)]:my-2 [&_:is(blockquote,.tiddly-quoteblock)]:border-l-2 [&_:is(blockquote,.tiddly-quoteblock)]:border-primary [&_:is(blockquote,.tiddly-quoteblock)]:pl-3 [&_:is(blockquote,.tiddly-quoteblock)]:text-muted-foreground",
-  "[&_:not(pre)>code]:rounded-[4px] [&_:not(pre)>code]:bg-foreground/8 [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:py-0.5 [&_mark]:rounded-[3px] [&_mark]:bg-accent [&_mark]:px-0! [&_mark]:text-inherit [&_hr]:my-4",
-].join(" ");
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyChain = Record<string, (...args: any[]) => AnyChain> & { run: () => boolean };
@@ -457,6 +448,8 @@ const KeepTab = Extension.create({
 });
 
 export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
+  const matches = (query: string) =>
+    filterSlashItems(query, hideDrawingWhenUnavailable(items, $tw as unknown as DrawingTw));
   return Extension.create({
     name: "slashCommands",
     addProseMirrorPlugins() {
@@ -464,8 +457,14 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
         Suggestion({
           editor: this.editor,
           char: "/",
-          allow: ({ state, range }) => canOpenSlashCommand(state, range),
-          items: ({ query }) => filterSlashItems(query, hideDrawingWhenUnavailable(items, $tw as unknown as DrawingTw)),
+          allowSpaces: true,
+          // Command names have spaces. After a space, "/ b" or a name that matches nothing is just text.
+          allow: ({ state, range }) => {
+            const query = state.doc.textBetween(range.from + 1, range.to);
+            const isName = !/\s/.test(query) || (!/^\s/.test(query) && matches(query).length > 0);
+            return canOpenSlashCommand(state, range) && isName;
+          },
+          items: ({ query }) => matches(query),
           command: ({ editor, range, props }) => props.run(editor, range),
           render: () => {
             let root: HTMLDivElement | null = null;
@@ -483,6 +482,8 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
               root.style.left = `${rect.left + window.scrollX}px`;
             };
 
+            const rowClass = (index: number) => `${menuRowClass(index === selectedIndex)} flex items-center gap-2`;
+
             const renderItems = () => {
               if (!root || !propsRef) return;
               const items = propsRef.items as SlashItem[];
@@ -497,11 +498,16 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
               items.forEach((item, index) => {
                 const button = document.createElement("button");
                 button.type = "button";
-                button.className = `${menuRowClass(index === selectedIndex)} flex items-center gap-2`;
+                button.className = rowClass(index);
                 button.append(createIcon(item.icon, { width: 16, height: 16, "aria-hidden": "true" }), item.title);
                 button.addEventListener("mousedown", (event) => {
                   event.preventDefault();
                   propsRef?.command(item);
+                });
+                // The mouse and the keys share one highlight. A redraw here would scroll the list under the mouse.
+                button.addEventListener("pointermove", () => {
+                  selectedIndex = index;
+                  container.querySelectorAll("button").forEach((row, i) => (row.className = rowClass(i)));
                 });
                 container.appendChild(button);
                 if (index === selectedIndex) button.scrollIntoView({ block: "nearest" });
@@ -587,7 +593,7 @@ const markdownContent = (codeBlock: Extensions[number]): Extensions => [
   TaskItem.configure({ nested: true }),
   // As a block of its own, an image is saved on the same line as the block after it.
   NoteImage.configure({ inline: true }),
-  TableKit.configure({ table: { resizable: false } }),
+  TableKit.configure({ table: { resizable: false, renderWrapper: true } }),
   Placeholder.configure({ placeholder: "Type '/' for commands" }),
   Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
   MarkdownSoftBreak,
@@ -631,7 +637,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         TaskItem.configure({ nested: true }),
         // TiddlyWiki images sit inside a line of text; as a block of its own, an image was not saved.
         NoteImage.configure({ inline: true }),
-        TableKit.configure({ table: { resizable: false } }),
+        TableKit.configure({ table: { resizable: false, renderWrapper: true } }),
         Placeholder.configure({ placeholder: "Type '/' for commands" }),
         ...wikitextExtensions(tiddlerTitle),
         PasteMarkdown.configure({ toHtml: markdownToHtml(tiddlerTitle), keep: WIKITEXT_MARKS }),
@@ -877,7 +883,7 @@ export default function Editor(props: EditorProps) {
         {!readonly ? <TableToolbar editor={editor} /> : null}
         <EditorContent
           editor={editor}
-          className={`[&>.ProseMirror]:min-h-39 [&>.ProseMirror]:py-3.5 [&_.ProseMirror]:outline-none [&_.ProseMirror]:text-base [&_.ProseMirror]:leading-[1.65] [&_.ProseMirror]:text-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-muted-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-foreground/3 [&_th]:px-2 [&_th]:py-1 [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-primary [&_a]:underline [&_a:has(.tiddly-missing-link)]:italic [&_a:has(.tiddly-missing-link)]:decoration-dashed [&_.ProseMirror-focused_hr.tiddly-selected]:border-primary [&_.ProseMirror-focused_hr.tiddly-selected]:outline-2 [&_.ProseMirror-focused_hr.tiddly-selected]:outline-primary [&_.ProseMirror-focused_hr.tiddly-selected]:rounded-full [&_.ProseMirror-focused_hr.tiddly-selected]:outline-offset-[-0.5px] ${TEXT_STYLES}`}
+          className={`[&>.ProseMirror]:min-h-39 [&>.ProseMirror]:py-3.5 [&_.ProseMirror]:outline-none [&_.ProseMirror]:text-base [&_.ProseMirror]:leading-[1.65] [&_.ProseMirror]:text-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-muted-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-foreground/3 [&_th]:px-2 [&_th]:py-1 [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-primary [&_a]:underline [&_a:has(.tiddly-missing-link)]:italic [&_a:has(.tiddly-missing-link)]:decoration-dashed [&_.ProseMirror-focused_hr.tiddly-selected]:border-primary [&_.ProseMirror-focused_hr.tiddly-selected]:outline-2 [&_.ProseMirror-focused_hr.tiddly-selected]:outline-primary [&_.ProseMirror-focused_hr.tiddly-selected]:rounded-full [&_.ProseMirror-focused_hr.tiddly-selected]:outline-offset-[-0.5px] [&_.tableWrapper]:my-2 [&_.tableWrapper_table]:my-0 [&_.tableWrapper]:overflow-x-auto [&_.tableWrapper]:overscroll-x-contain [&_.ProseMirror-focused_.ProseMirror-selectednode]:outline-2 [&_.ProseMirror-focused_.ProseMirror-selectednode]:outline-ring [&_.ProseMirror-focused_.ProseMirror-selectednode]:outline-offset-2 [&_.ProseMirror-focused_.ProseMirror-selectednode]:rounded-[8px] [&_.ProseMirror-selectednode:has(>.ring-3)]:outline-0! [&_.selectedCell]:bg-accent [&_.ProseMirror-gapcursor]:after:border-foreground! ${TEXT_STYLES}`}
         />
       </div>
     </div>

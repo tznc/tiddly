@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { noteExtensions, serializeEditorContent } from "./Editor";
 
 vi.stubGlobal("ClipboardEvent", Event);
+vi.stubGlobal("$tw", { Wiki: { parsers: {} }, wiki: { getTiddler: () => undefined } });
 
 let editor: Editor | null = null;
 afterEach(() => editor?.destroy());

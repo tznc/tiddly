@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { act } from "react";
+import { act, useEffect, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as kit from "./kit";
 import type { PluginWiki } from "./widget";
@@ -43,6 +43,123 @@ describe("kit.widget", () => {
       throw new Error("no such list");
     }, {});
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("no such list");
+    log.mockRestore();
+  });
+
+  it("tries a stopped component again when a note changes, without remounting a healthy one", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    let text = "not json";
+    const mounted = vi.fn();
+    const widget = mountWidget(
+      ({ wiki }) => {
+        useEffect(mounted, []);
+        return <p>{JSON.parse(String(wiki.get("Books")?.text))[0]}</p>;
+      },
+      { getTiddler: () => ({ fields: { text } }) },
+    );
+    act(() => void widget.refresh({ Other: true }));
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      "This plugin stopped. Fix the note it reads, then try again.",
+    );
+    for (const next of ['["Dune"]', '["Emma"]']) {
+      text = next;
+      act(() => void widget.refresh({ Books: true }));
+    }
+    expect(document.body.textContent).toBe("Emma");
+    expect(mounted).toHaveBeenCalledTimes(1);
+    log.mockRestore();
+  });
+
+  it("tries again from the button, with no note changed", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    let isBroken = true;
+    mountWidget(() => {
+      if (isBroken) throw new Error("offline");
+      return <p>Back</p>;
+    }, {});
+    isBroken = false;
+    const button = document.querySelector("button");
+    expect(button?.textContent).toBe("Try again");
+    act(() => button?.click());
+    expect(document.body.textContent).toBe("Back");
+    log.mockRestore();
+  });
+
+  it("does not run a stopped component again when a note that it never read changes", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    let tries = 0;
+    const widget = mountWidget(
+      ({ wiki }) => {
+        tries += 1;
+        throw new Error(String(wiki.get("Books")));
+      },
+      { getTiddler: () => undefined },
+    );
+    const before = tries;
+    const button = document.querySelector("button");
+    for (let i = 0; i < 5; i++) act(() => void widget.refresh({ Log: true }));
+    expect(tries).toBe(before);
+    expect(document.querySelector("button")).toBe(button);
+    log.mockRestore();
+  });
+
+  it("tries a stopped component again when its filter finds a new note", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    let books: string[] = [];
+    const widget = mountWidget(({ wiki }) => <p>{wiki.filter("[tag[Book]]")[0].toUpperCase()}</p>, {
+      filterTiddlers: () => books,
+    });
+    expect(document.querySelector('[role="alert"]')).not.toBeNull();
+    books = ["Dune"];
+    act(() => void widget.refresh({ Dune: true }));
+    expect(document.body.textContent).toBe("DUNE");
+    log.mockRestore();
+  });
+
+  it("does not take the focus when it stops later, after the button had helped", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    let isBroken = true;
+    const widget = mountWidget(() => {
+      if (isBroken) throw new Error("offline");
+      return <p>Back</p>;
+    }, {});
+    isBroken = false;
+    act(() => document.querySelector("button")?.click());
+    isBroken = true;
+    act(() => void widget.refresh({ Other: true }));
+    expect(document.querySelector("button")).not.toBeNull();
+    expect(document.activeElement).toBe(document.body);
+    log.mockRestore();
+  });
+
+  it("keeps the focus on the button when the component stops again", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    mountWidget(() => {
+      throw new Error("offline");
+    }, {});
+    act(() => document.querySelector("button")?.click());
+    expect(document.activeElement?.textContent).toBe("Try again");
+    log.mockRestore();
+  });
+
+  it("does not retry by itself a component that saves and then stops, which would never end", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal("$tw", { Tiddler: class {} });
+    const addTiddler = vi.fn();
+    const widget = mountWidget(
+      ({ wiki }) => {
+        const [isSaved, setSaved] = useState(false);
+        useEffect(() => {
+          wiki.save({ title: "Log" });
+          setSaved(true);
+        }, [wiki]);
+        if (isSaved) throw new Error("after saving");
+        return null;
+      },
+      { getTiddler: () => undefined, getCreationFields: () => ({}), getModificationFields: () => ({}), addTiddler },
+    );
+    for (let i = 0; i < 5; i++) act(() => void widget.refresh({ Log: true }));
+    expect(addTiddler.mock.calls.length).toBeLessThanOrEqual(2);
     log.mockRestore();
   });
 
