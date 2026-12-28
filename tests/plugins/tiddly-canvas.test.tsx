@@ -103,6 +103,32 @@ describe("canvases as notes", () => {
     expect(text("Notes")).toBe("Canvas links (Map): [Essay](<#Essay>)");
   });
 
+  it("rewrites each Markdown link to a renamed note once, on a canvas links line and off it", async () => {
+    const { frame, iframeQueries, iframeWin, text, user } = await openWiki();
+    const note = (to: string, address: string) =>
+      [
+        `See [${to}](<#${to}>) and [my words](#${address}).`,
+        `Canvas links (Map): [${to}](<#${to}>). Keep these words.`,
+        `Canvas links (Other): [the old one](<#${to}>) and more`,
+      ].join("\n\n");
+    const canvas = { tags: "$:/tags/Canvas", type: "application/json", text: '{"Draft":"1,2"}' };
+    await twPutTiddler("Draft", { text: "Chapter one" });
+    await twPutTiddler("Notes", { text: note("Draft", "Draft"), type: "text/x-markdown" } as never);
+    await twPutTiddler("Map", canvas as never);
+    await twPutTiddler("Other", canvas as never);
+    await waitForTiddlerSynced(iframeWin, "Other");
+
+    await user.keyboard("{Meta>}k{/Meta}");
+    await user.type(await iframeQueries.findByPlaceholderText("Search, jump, or run a command…"), "Draft");
+    await user.click(await iframeQueries.findByText("Draft", { selector: ".cmdk-item .lbl" }));
+    const title = (await frame("Draft")).getByText("Draft", { selector: ".tc-title" });
+    await user.clear(title);
+    await user.type(title, "Essay two{Enter}");
+
+    await waitFor(() => expect(text("Essay two")).toBe("Chapter one"));
+    await waitFor(() => expect(text("Notes")).toBe(note("Essay two", "Essay%20two")));
+  });
+
   it.each([
     ["moves a canvas's links with it when a note has taken its title", {}, "Map (from trash)"],
     ["leaves the links to the canvas that has taken the title", { tags: "$:/tags/Canvas" }, "Map"],
