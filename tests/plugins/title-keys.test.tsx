@@ -94,6 +94,28 @@ describe("title and body keys", () => {
     expect(textOf("List")).toBe("* one\n* two");
   });
 
+  it("outdents an indented block before it goes to the title", async () => {
+    await open();
+    cursorAfter(await openNote("Deep", { text: "@@margin-left:2rem;\none\n@@" }), "one");
+    await user.keyboard("{Shift>}{Tab}{/Shift}");
+    await waitFor(() => expect(textOf("Deep")).toBe("one"));
+    expect(cursorIn()).toBe("ProseMirror");
+    await user.keyboard("{Shift>}{Tab}{/Shift}");
+    expect(cursorIn()).toBe("tc-title");
+  });
+
+  it("outdents a paragraph that a selection from a list item reaches", async () => {
+    await open();
+    const note = await openNote("Mixed", { text: "* item\n\n@@margin-left:2rem;\npara\n@@" });
+    cursorAfter(note, "item");
+    const from = note.editor.state.selection.from - 2;
+    cursorAfter(note, "para");
+    note.editor.commands.setTextSelection({ from, to: note.editor.state.selection.from - 2 });
+    await user.keyboard("{Shift>}{Tab}{/Shift}");
+    await waitFor(() => expect(textOf("Mixed")).toBe("* item\n\npara"));
+    expect(cursorIn()).toBe("ProseMirror");
+  });
+
   it("goes back through the cells of a table before it goes to the title", async () => {
     await open();
     const table = await openNote("Table", { text: "|Oats|Milk|" });
@@ -138,12 +160,12 @@ describe("title and body keys", () => {
     expect(tw.wiki.getTiddler("Plan")).toBeUndefined();
   });
 
-  it("keeps the note's buttons and the way out in reach of the keyboard", async () => {
+  it("keeps Tab in the text, and the note's buttons in reach of the keyboard", async () => {
     await open();
     const body = await openNote("Shopping", { text: "milk" });
     cursorAfter(body, "milk");
     await user.keyboard("{Alt>}{F10}{/Alt}");
-    expect(doc.activeElement?.getAttribute("aria-label")).toBe("Undo");
+    expect(doc.activeElement?.getAttribute("aria-label")).toBe("Text style: Normal text");
 
     cursorAfter(body, "milk");
     await user.keyboard("{Shift>}{Tab}{/Shift}{Shift>}{Tab}{/Shift}");
@@ -151,7 +173,8 @@ describe("title and body keys", () => {
 
     cursorAfter(body, "milk");
     await user.keyboard("{Tab}");
-    expect(cursorIn()).toBeUndefined();
+    expect(cursorIn()).toBe("ProseMirror");
+    expect(body.textContent).toBe("milk");
   });
 
   it("has no title to go to in a read-only note", async () => {

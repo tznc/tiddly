@@ -35,7 +35,7 @@ test("the editor toolbar shows only while the editor has focus", async () => {
   await ui.click(undo);
   expect(await ui.count(undo), "a toolbar click keeps it open").toBe(1);
   await ui.click({ css: `${frame("Untitled")} .tc-title` });
-  expect(await ui.count(undo), "hidden after leaving the editor").toBe(0);
+  await expect.poll(() => ui.count(undo), { message: "hidden after leaving the editor" }).toBe(0);
 });
 
 test("a click on the empty space under the text starts editing", async () => {

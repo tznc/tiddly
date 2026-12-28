@@ -31,10 +31,17 @@ describe("trash-core", () => {
     let s = emptyStore();
     s = upsertItem(s, "N1", { title: "N1", text: "t" }, "t0");
     s = upsertItem(s, "N2", { title: "N2", text: "u" }, "t1");
-    expect(listTrashedTitles(s)).toEqual(["N1", "N2"]);
     s = removeTitles(s, ["N1"]);
     expect(Object.keys(s.items)).toEqual(["N2"]);
     expect(serializeStore(s)).toContain('"N2"');
+  });
+
+  it("lists the newest deletion first", () => {
+    let s = emptyStore();
+    s = upsertItem(s, "B", {}, "2026-12-02T09:00:00.000Z");
+    s = upsertItem(s, "C", {}, "2026-12-03T09:00:00.000Z");
+    s = upsertItem(s, "A", {}, "2026-12-01T09:00:00.000Z");
+    expect(listTrashedTitles(s)).toEqual(["C", "B", "A"]);
   });
 
   it("keeps an entry for each note trashed under the same title", () => {

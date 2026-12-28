@@ -10,6 +10,8 @@
  *   <div class="tiddly-canvas-links" data-canvas="Thesis map">[[A]] [[B]]</div>
  */
 
+import { notePreview } from "../lib/snippet";
+
 export const CANVAS_TAG = "$:/tags/Canvas" as const;
 export const CANVAS_LINKS_CLASS = "tiddly-canvas-links" as const;
 /** Holds the title of the canvas open beside the story river; empty when the pane is closed. */
@@ -23,14 +25,21 @@ export type Layout = Record<string, Point>;
 
 const POSITION_RE = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/;
 
-export const parseLayout = (text: string): Layout => {
-  let data: unknown;
+/** The data tiddler's entries, or null when the text is no JSON object. Blank text holds none. */
+const readEntries = (text: string): Record<string, unknown> | null => {
+  if (!text.trim()) return {};
   try {
-    data = JSON.parse(text);
+    const data: unknown = JSON.parse(text);
+    return data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : null;
   } catch {
-    return {};
+    return null;
   }
-  if (!data || typeof data !== "object" || Array.isArray(data)) return {};
+};
+
+/** Positions of the readable entries, or null when the text cannot be read at all. */
+export const parseLayout = (text: string): Layout | null => {
+  const data = readEntries(text);
+  if (!data) return null;
   const layout: Layout = {};
   for (const [title, value] of Object.entries(data)) {
     const match = typeof value === "string" ? value.match(POSITION_RE) : null;
@@ -43,6 +52,21 @@ export const serializeLayout = (layout: Layout): string => {
   const data: Record<string, string> = {};
   for (const [title, { x, y }] of Object.entries(layout)) data[title] = `${x},${y}`;
   return JSON.stringify(data, null, 2);
+};
+
+/**
+ * The text with `change` applied to its positions. Entries with no readable position stay as they
+ * are. Null when the text cannot be read, so that the caller does not write over it.
+ */
+export const rewriteLayout = (text: string, change: (layout: Layout) => Layout): string | null => {
+  const data = readEntries(text);
+  const before = parseLayout(text);
+  if (!data || !before) return null;
+  const after = change(before);
+  const next = { ...data };
+  for (const title of Object.keys(before)) if (!Object.hasOwn(after, title)) delete next[title];
+  for (const [title, { x, y }] of Object.entries(after)) next[title] = `${x},${y}`;
+  return JSON.stringify(next, null, 2);
 };
 
 export const placeNode = (layout: Layout, title: string, point: Point): Layout => ({
@@ -66,13 +90,24 @@ const BLOCK_RE = new RegExp(
   `<div class="${CANVAS_LINKS_CLASS}" data-canvas=(?:"([^"]*)"|'([^']*)')>([^<]*)</div>`,
   "g",
 );
-const LINK_RE = /\[\[([^\]]+)\]\]/g;
+const LINK_RE = /\[\[(.+?)\]\]/g;
+/** What would end or split a `[[title]]` link, or stop the block from matching. */
+const UNLINKABLE_RE = /\[\[|\]\]|\]$|[|<\r\n]/;
+/** Note types whose text can take a link block; in any other (PDF, drawing) it corrupts the file. */
+const LINKABLE_TYPES: unknown[] = [undefined, "", "text/vnd.tiddlywiki", "text/x-markdown"];
+
+export const canHoldLinks = (type: unknown): boolean => LINKABLE_TYPES.includes(type);
+export const canLinkTo = (title: string): boolean => !UNLINKABLE_RE.test(title);
 
 type Block = { start: number; end: number; links: string[] };
 
+/** The canvas title as written in `data-canvas`: only a title with both kinds of quote needs escaping. */
+const attributeValue = (canvas: string): string =>
+  canvas.includes('"') && canvas.includes("'") ? canvas.replaceAll('"', "&quot;") : canvas;
+
 const findBlock = (text: string, canvas: string): Block | undefined => {
   for (const match of text.matchAll(BLOCK_RE)) {
-    if ((match[1] ?? match[2]) !== canvas) continue;
+    if ((match[1] ?? match[2]) !== attributeValue(canvas)) continue;
     const links = Array.from(match[3].matchAll(LINK_RE), (link) => link[1]);
     return { start: match.index, end: match.index + match[0].length, links };
   }
@@ -80,13 +115,15 @@ const findBlock = (text: string, canvas: string): Block | undefined => {
 };
 
 const renderBlock = (canvas: string, links: string[]): string => {
-  const quoted = canvas.includes('"') ? `'${canvas}'` : `"${canvas}"`;
+  const value = attributeValue(canvas);
+  const quoted = value.includes('"') ? `'${value}'` : `"${value}"`;
   return `<div class="${CANVAS_LINKS_CLASS}" data-canvas=${quoted}>${links.map((link) => `[[${link}]]`).join(" ")}</div>`;
 };
 
 export const readCanvasLinks = (text: string, canvas: string): string[] => findBlock(text, canvas)?.links ?? [];
 
 export const addCanvasLink = (text: string, canvas: string, target: string): string => {
+  if (!canLinkTo(target)) return text;
   const block = findBlock(text, canvas);
   if (!block) {
     const body = text.trimEnd();
@@ -110,16 +147,9 @@ export const renameCanvasLinks = (text: string, from: string, to: string): strin
   return block ? text.slice(0, block.start) + renderBlock(to, block.links) + text.slice(block.end) : text;
 };
 
-/** Plain-text preview of a tiddler for a card: markup and canvas link blocks removed. */
-export const cardExcerpt = (text: string, max = 120): string => {
-  const plain = text
-    .replace(BLOCK_RE, "")
-    .replace(/\[\[([^\]|]+)\|[^\]]+\]\]/g, "$1")
-    .replace(/\[\[([^\]]+)\]\]/g, "$1")
-    .replace(/^\s*[!*#>]+\s*/gm, "")
-    .replace(/''|\/\/|__|~~|\^\^|,,/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
+/** Preview of a tiddler for a card: its words or its kind, without canvas link blocks. */
+export const cardExcerpt = (fields: { type?: unknown; text?: unknown }, max = 120): string => {
+  const plain = notePreview({ type: fields.type, text: String(fields.text ?? "").replace(BLOCK_RE, "") });
   if (plain.length <= max) return plain;
   const cut = plain.slice(0, max - 1);
   const space = cut.lastIndexOf(" ");

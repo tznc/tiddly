@@ -1,8 +1,9 @@
-import { render, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { fireEvent, render, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../src/App";
 import { twPutTiddler } from "../src/lib/api";
-import { openTitles, TestWiki } from "./test-utils";
+import { emitEvent } from "./setup";
+import { openTitles, TestWiki, togglePreview } from "./test-utils";
 
 type Fields = Record<string, string | string[]>;
 type PreviewWidget = { children: unknown[]; parentWidget: unknown };
@@ -62,6 +63,14 @@ describe("links and buttons in rendered blocks", () => {
     return link;
   };
 
+  const clickAfterTheViewRedraws = async (element: HTMLElement) => {
+    fireEvent.mouseDown(element);
+    fireEvent.mouseUp(element);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(element.isConnected, "the element is still there for the click").toBe(true);
+    fireEvent.click(element);
+  };
+
   it("opens the linked note below this one from each kind of block, and does not edit the block", async () => {
     const session = await openNote({
       text: [
@@ -86,6 +95,54 @@ describe("links and buttons in rendered blocks", () => {
     const session = await openNote({ text: "{{Linking}}", type: "text/x-markdown" });
     await press(session, "Target");
     await waitFor(() => expect(openTitles(session.iframeDoc)).toEqual([NOTE, "Target", "GettingStarted"]));
+  });
+
+  it("opens the editor from the placeholder of an empty drawing, and does not edit the block", async () => {
+    const session = await openNote({ text: "{{Sketch}}" });
+    const { $tw, editor, iframeDoc } = session;
+    const text = '{"type":"excalidraw","elements":[]}';
+    $tw.wiki.addTiddler(new $tw.Tiddler({ title: "Sketch", type: "application/vnd.excalidraw+json", text }));
+    const placeholder = await waitFor(() => {
+      const element = editor.querySelector<HTMLElement>(".tiddly-excalidraw-empty");
+      expect(element).toBeTruthy();
+      return element as HTMLElement;
+    });
+    iframeDoc.elementFromPoint = () => placeholder;
+
+    await clickAfterTheViewRedraws(placeholder);
+
+    await waitFor(() => expect(iframeDoc.querySelector(".tiddly-excalidraw-overlay")).toBeTruthy());
+    expect(editor.querySelector("input")).toBeNull();
+  });
+
+  it("switches the open drawing editor with the app's theme, and does not mount it again", async () => {
+    const session = await openNote({ text: "{{Sketch}}" });
+    const { $tw, editor, iframeDoc } = session;
+    const { modules } = $tw as unknown as { modules: { titles: Record<string, { exports?: unknown }> } };
+    const setDark = vi.fn();
+    const mountEditor = vi.fn((_overlay: Element, _props: { onClose(): void }) => ({ setDark, unmount() {} }));
+    modules.titles["$:/plugins/tiddly-excalidraw/editor.js"].exports = { mountEditor };
+    const text = '{"type":"excalidraw","elements":[]}';
+    $tw.wiki.addTiddler(new $tw.Tiddler({ title: "Sketch", type: "application/vnd.excalidraw+json", text }));
+    await session.user.click(
+      await waitFor(() => {
+        const element = editor.querySelector<HTMLElement>(".tiddly-excalidraw-empty");
+        expect(element).toBeTruthy();
+        return element as HTMLElement;
+      }),
+    );
+
+    emitEvent("toggle-theme", false);
+    await waitFor(() => expect(setDark).toHaveBeenLastCalledWith(true));
+    emitEvent("toggle-theme", true);
+    await waitFor(() => expect(setDark).toHaveBeenLastCalledWith(false));
+    expect(mountEditor).toHaveBeenCalledOnce();
+
+    mountEditor.mock.calls[0][1].onClose();
+    setDark.mockClear();
+    emitEvent("toggle-theme", false);
+    await waitFor(() => expect(iframeDoc.documentElement.classList.contains("dark")).toBe(true));
+    expect(setDark).not.toHaveBeenCalled();
   });
 
   it("opens a missing note, and Ctrl-click opens a note without going to it", async () => {
@@ -135,7 +192,7 @@ describe("links and buttons in rendered blocks", () => {
     await twPutTiddler("Linking", { text: "Read [[Target]] next" });
 
     await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
-    await user.click(await iframeQueries.findByText("Linking", { selector: ".tiddly-all-manager *" }));
+    await togglePreview(iframeQueries, user, "Linking");
     await user.click(await iframeQueries.findByRole("link", { name: "Target" }));
 
     await waitFor(() => expect(openTitles(iframeDoc)[0]).toBe("Target"));

@@ -69,6 +69,37 @@ describe("watchWiki", () => {
       expect(presence.open).not.toHaveBeenCalledWith("sealed-me");
     });
 
+    it("reports nobody when the connection is lost or on stop, and ignores late opens and the close after stop", async () => {
+      const { channel, client } = fakeChannel();
+      let status: (status: string) => void = () => {};
+      channel.subscribe.mockImplementation((cb) => {
+        status = cb!;
+        return channel;
+      });
+      const presence = options();
+      const { stop } = watchWiki(client, "w1", () => {}, presence);
+      status("SUBSCRIBED");
+      channel.state = { k1: [{ p: "gina" }] };
+
+      for (const lost of ["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"]) {
+        channel.emitSync();
+        await vi.waitFor(() => expect(presence.onPeers).toHaveBeenLastCalledWith([expect.anything()]));
+        status(lost);
+        expect(presence.onPeers).toHaveBeenLastCalledWith([]);
+      }
+
+      channel.emitSync();
+      status("CHANNEL_ERROR");
+      presence.onPeers.mockClear();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(presence.onPeers).not.toHaveBeenCalled();
+
+      stop();
+      expect(presence.onPeers).toHaveBeenCalledExactlyOnceWith([]);
+      status("CLOSED");
+      expect(presence.onPeers).toHaveBeenCalledOnce();
+    });
+
     it("tracks again on demand and on a timer, and stops the timer on stop", async () => {
       vi.useFakeTimers();
       try {

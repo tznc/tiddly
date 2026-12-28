@@ -1,4 +1,4 @@
-import { textNode, type WikiMarkJSON, type WikiNodeJSON } from "./types";
+import { srsMarkerSource, textNode, type WikiMarkJSON, type WikiNodeJSON } from "./types";
 
 const DELIMITERS: Record<string, string> = {
   bold: "''",
@@ -30,6 +30,7 @@ const TOKEN_RE = new RegExp(
     `~?${ADDRESS}`,
     String.raw`\[ext\[[^]*?\]\]`,
     String.raw`\[img[^\[\]]*\[[^\]]+\]\]`,
+    String.raw`(?<srsSpace>[ \t]*)<!--srs:(?<srs>[0-9a-z]+)-->`,
     String.raw`<!--[^]*?-->`,
     String.raw`<<[^\s>"'=:][^]*?>>`,
     String.raw`<%[^]*?%>`,
@@ -49,6 +50,7 @@ const withMarks = (node: WikiNodeJSON, marks: WikiMarkJSON[]): WikiNodeJSON =>
 /** The node that a token stands for, or null when its source stays text. */
 function tokenNode(groups: Record<string, string | undefined>, marks: WikiMarkJSON[]): WikiNodeJSON | null {
   const { image, label, target, code = groups.wideCode, lineBreak } = groups;
+  if (groups.srs) return withMarks({ type: "srsMarker", attrs: { id: groups.srs, space: groups.srsSpace } }, marks);
   if (image !== undefined) {
     const sepIndex = image.indexOf("|");
     const alt = sepIndex === -1 ? "" : image.slice(0, sepIndex);
@@ -129,6 +131,7 @@ function leafText(node: WikiNodeJSON): string {
     return `[img[${alt ? `${alt}|${src}` : src}]]`;
   }
   if (node.type === "hardBreak") return "<br>";
+  if (node.type === "srsMarker") return srsMarkerSource(node.attrs);
   const text = node.text ?? "";
   const link = node.marks?.find((mark) => mark.type === "link");
   if (link) {
@@ -150,7 +153,8 @@ function endAddress(part: string, rest: string): string {
   return `${part.slice(0, -last.length)}[[${address}]]${last.slice(address.length)}`;
 }
 
-export function serializeInline(nodes: WikiNodeJSON[] = []): string {
+/** `softBreak` is written for a line break inside a paragraph. Elsewhere the text has one line, so it is a space. */
+export function serializeInline(nodes: WikiNodeJSON[] = [], softBreak = " "): string {
   const marksAt = nodes.map((node) => (node.marks ?? []).map((mark) => mark.type));
   const reach = (type: string, index: number): number => {
     let end = index;
@@ -168,7 +172,10 @@ export function serializeInline(nodes: WikiNodeJSON[] = []): string {
       .reverse()
       .sort((a, b) => reach(b, index) - reach(a, index));
     open.push(...opening);
-    parts.push(...[...closing, ...opening].map((type) => DELIMITERS[type]), leafText(node));
+    parts.push(
+      ...[...closing, ...opening].map((type) => DELIMITERS[type]),
+      node.type === "softBreak" ? softBreak : leafText(node),
+    );
   });
   parts.push(...open.reverse().map((type) => DELIMITERS[type]));
   return parts.reduceRight((rest, part) => endAddress(part, rest) + rest, "");

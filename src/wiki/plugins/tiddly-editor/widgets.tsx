@@ -4,23 +4,29 @@ import { createRoot, type Root } from "react-dom/client";
 import type { JSONContent, Editor as TiptapEditor, TiptapEditorHTMLElement } from "@tiptap/core";
 import { Selection } from "@tiptap/pm/state";
 
-import Editor, { readRichNote, TEXT_STYLES } from "./Editor";
-import { targetTitle } from "./note-links";
+import Editor, { readRichNote } from "./Editor";
+import { TaskLine } from "./task-line";
 import { TitleEditor } from "./title-editor";
 import { PreviewHost } from "./wikitext/WikitextPreview";
+import { TEXT_STYLES } from "../lib/text-styles";
 import type { TwRequire } from "../lib/tw-widget";
 import { NAME_NOTE_TITLE } from "../shared-utils";
+import { orgEnabled } from "../tiddly-org/enabled";
+import { readUnwrittenNote, type UnwrittenNoteTw } from "../unwritten-note";
 
 declare const require: TwRequire;
 
 declare const $tw: {
   browser: boolean | Record<string, unknown>;
+  utils: { getAnimationDuration(): number };
   Tiddler: new (...parts: unknown[]) => unknown;
   wiki: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     getTiddlerText(title: string): string | undefined;
     addTiddler(tiddler: unknown): void;
     deleteTiddler(title: string): void;
+    getTiddlerList(title: string): string[];
+    getTiddlerDataCached(title: string, fallback: unknown[]): unknown[];
   };
 };
 
@@ -33,9 +39,9 @@ const SOURCE_NOTE = {
   attributes: { $tiddler: { type: "string", value: "$:/plugins/tiddly-editor/SourceNote" } },
 };
 
-// A rename draws the note again under its new title. The new body takes over from `editor`, the old one:
-// its cursor, and the keys it took before the page was drawn again.
-let renaming: { from: string; to: string; editor?: TiptapEditor } | undefined;
+// A rename draws the note again under its new title. If the cursor belongs in the body (`toBody`), the new body
+// takes over from `editor`, the old one: its cursor, and the keys it took before the page was drawn again.
+let renaming: { from: string; to: string; toBody: boolean; editor?: TiptapEditor } | undefined;
 
 /** Draws `node`, then runs `focus`, before the browser reads the next key. The widget is in the page once a refresh ends. */
 function drawThen(root: Root, node: ReactElement, focus: () => void): void {
@@ -50,19 +56,92 @@ const textEditorIn = (element: Element | null): TiptapEditor | undefined =>
 
 /** Points the links in an editor's body at a note's new title, as `relinkText` does for its source. */
 const relinkBody = (body: JSONContent, from: string, to: string): JSONContent => {
-  // A Markdown note also has "#Title" and "My%20Title".
-  const linksFrom = (mark: { type: string; attrs?: Record<string, unknown> }) =>
-    mark.type === "link" && targetTitle(String(mark.attrs?.href)) === from;
-  const isLink = body.marks?.some(linksFrom);
+  const isLink = body.marks?.some((mark) => mark.type === "link" && mark.attrs?.href === from);
   return {
     ...body,
     ...(body.content && { content: body.content.map((node) => relinkBody(node, from, to)) }),
     ...(isLink && {
-      marks: body.marks!.map((mark) => (linksFrom(mark) ? { ...mark, attrs: { ...mark.attrs, href: to } } : mark)),
+      marks: body.marks!.map((mark) => (mark.type === "link" ? { ...mark, attrs: { ...mark.attrs, href: to } } : mark)),
       text: body.text === from ? to : body.text,
     }),
   };
 };
+
+/** One card of the story, or of another list with a story view. */
+interface ListItem {
+  parseTreeNode: { itemTitle?: string };
+  parentWidget?: ListItem & Partial<List>;
+  findFirstDomNode(): HTMLElement;
+  removeChildDomNodes(): void;
+}
+
+interface StoryView {
+  currentTiddlerDomNode?: Element;
+  insert?(item: ListItem): void;
+  remove?(item: ListItem): void;
+  navigateTo?(history: { title: string }): void;
+  refreshStart?(...changes: unknown[]): void;
+  refreshEnd?(...changes: unknown[]): void;
+}
+
+interface List {
+  storyview: StoryView | null;
+  history: unknown[];
+  historyTitle?: string;
+  refresh(changedTiddlers: Record<string, boolean>): boolean;
+}
+
+/**
+ * A story view sees a rename as one note that closes and another that opens, and animates both. For the next
+ * refresh of the list around `widget`, the new card takes the old card's place without that.
+ */
+function swapAtOnce(widget: ListItem, from: string, to: string): void {
+  let item: ListItem = widget;
+  while (item.parentWidget && !(item.parentWidget.storyview && item.parseTreeNode.itemTitle === from)) {
+    item = item.parentWidget;
+  }
+  const list = item.parentWidget as (ListItem & List) | undefined;
+  const view = list?.storyview;
+  if (!list || !view) return;
+  const oldCard = item.findFirstDomNode();
+  // The browser would hold the old card or the one below it in place, and scroll as the new card goes in above.
+  const river = oldCard.parentElement!;
+  river.style.overflowAnchor = "none";
+  const still: StoryView = {
+    insert(added) {
+      if (added.parseTreeNode.itemTitle !== to) return view.insert?.(added);
+      // Zoomin and stacked place their cards with this class, and zoomin shows one of them.
+      if (!oldCard.classList.contains("tc-storyview-zoomin-tiddler")) return;
+      const card = added.findFirstDomNode();
+      card.classList.add("tc-storyview-zoomin-tiddler");
+      // Shown by name: zoomin animates the close of no other card.
+      card.style.display = oldCard.style.display || "block";
+      if (view.currentTiddlerDomNode === oldCard) view.currentTiddlerDomNode = card;
+    },
+    remove(removed) {
+      if (removed.parseTreeNode.itemTitle !== from && view.remove) view.remove(removed);
+      else removed.removeChildDomNodes();
+    },
+    navigateTo(history) {
+      if (history.title !== to) view.navigateTo?.(history);
+    },
+    refreshStart: (...changes) => view.refreshStart?.(...changes),
+    refreshEnd: (...changes) => view.refreshEnd?.(...changes),
+  };
+  // A list drawn after its history last changed would replay all of it, and end on an older note.
+  list.history = $tw.wiki.getTiddlerDataCached(list.historyTitle!, []);
+  list.storyview = still;
+  list.refresh = (changedTiddlers) => {
+    delete (list as Partial<List>).refresh;
+    try {
+      return list.refresh(changedTiddlers);
+    } finally {
+      list.storyview = view;
+      // Once the new card is drawn whole, and painted.
+      setTimeout(() => (river.style.overflowAnchor = ""), 100);
+    }
+  };
+}
 
 /** Where the browser's cursor is in the text. ProseMirror may not have read a new tap yet. */
 function caretIn({ view }: TiptapEditor): number | undefined {
@@ -83,6 +162,8 @@ class TiddlyEditorWidget extends BaseWidget {
   title = "";
   // The text the editor holds: set at render and on each of its own saves.
   editorText = "";
+  // The type the editor was built for: Markdown and wikitext notes need different editors.
+  type: unknown;
   /** True while the user types in the note's plain source. */
   sourceOpen = false;
 
@@ -103,7 +184,8 @@ class TiddlyEditorWidget extends BaseWidget {
     const readonly = this.getAttribute("readonly") === "yes";
     const tiddler = title ? $tw.wiki.getTiddler(title) : undefined;
     this.title = title;
-    this.editorText = String(tiddler?.fields.text ?? "");
+    this.editorText = this.noteText();
+    this.type = tiddler?.fields.type;
 
     const note = this.sourceOpen ? undefined : readRichNote(title, tiddler?.fields);
     if (!note) {
@@ -113,12 +195,20 @@ class TiddlyEditorWidget extends BaseWidget {
       this.setVariable("tiddly-source-mode", this.sourceOpen ? "edit" : readonly ? "readonly" : "view");
       this.makeChildWidgets([SOURCE_NOTE]);
       this.renderChildren(container, null);
+      if (this.sourceOpen) container.addEventListener("keydown", this.onSourceKey);
       return;
     }
 
     this.root = createRoot(container);
     const editor = (
-      <Editor tiddlerTitle={title} tiddler={tiddler} note={note} readonly={readonly} onSave={this.onSave} />
+      <Editor
+        tiddlerTitle={title}
+        tiddler={tiddler}
+        note={note}
+        readonly={readonly}
+        onSave={this.onSave}
+        onOpenNote={this.openNote}
+      />
     );
     if (renaming?.to !== title) {
       this.root.render(<PreviewHost.Provider value={this}>{editor}</PreviewHost.Provider>);
@@ -127,7 +217,7 @@ class TiddlyEditorWidget extends BaseWidget {
     const body = renaming.editor && relinkBody(renaming.editor.getJSON(), renaming.from, renaming.to);
     const caret = renaming.editor && caretIn(renaming.editor);
     // False when the user went from the title to the app around the wiki, or to another window.
-    const inWiki = document.hasFocus();
+    const takeFocus = renaming.toBody && document.hasFocus();
     drawThen(this.root, <PreviewHost.Provider value={this}>{editor}</PreviewHost.Provider>, () => {
       const target = textEditorIn(container);
       if (!target) return;
@@ -137,12 +227,23 @@ class TiddlyEditorWidget extends BaseWidget {
         const at = state.doc.resolve(Math.min(caret, state.doc.content.size));
         view.dispatch(state.tr.setSelection(Selection.near(at)));
       }
-      if (inWiki) view.focus();
+      if (takeFocus) view.focus();
     });
+  }
+
+  /** A blank note's text is the template it was prepared with, so creating it is no outside change. */
+  noteText(): string {
+    const fields =
+      $tw.wiki.getTiddler(this.title)?.fields ?? readUnwrittenNote($tw.wiki as UnwrittenNoteTw["wiki"], this.title);
+    return String(fields?.text ?? "");
   }
 
   onSave = (text: string) => {
     this.editorText = text;
+  };
+
+  openNote = (title: string) => {
+    this.dispatchEvent({ type: "tm-navigate", navigateTo: title, navigateFromTitle: this.title });
   };
 
   onSourceButton = ({ param }: { param?: string }): boolean => {
@@ -155,6 +256,15 @@ class TiddlyEditorWidget extends BaseWidget {
     return false;
   };
 
+  onSourceKey = (event: KeyboardEvent) => {
+    // An input method takes Escape to drop what it is composing.
+    // WebKit reports the Escape that ends a composition with keyCode 229.
+    if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.onSourceButton({ param: "close" });
+  };
+
   sourceField = () => (this.sourceOpen ? this.findFirstDomNode()?.querySelector("textarea") : undefined);
 
   refresh(changedTiddlers: Record<string, boolean>) {
@@ -162,13 +272,22 @@ class TiddlyEditorWidget extends BaseWidget {
     this.editorText = this.sourceField()?.value ?? this.editorText;
     // Re-render when the text changes from outside the editor: a sync from
     // disk, or the shadow tiddler that the file on disk replaces.
-    const changedOutside =
-      changedTiddlers[this.title] && String($tw.wiki.getTiddler(this.title)?.fields.text ?? "") !== this.editorText;
-    if (Object.keys(changedAttributes).length > 0 || changedOutside) {
+    const changedOutside = changedTiddlers[this.title] && this.noteText() !== this.editorText;
+    if (Object.keys(changedAttributes).length > 0 || (changedOutside && !this.showOutside())) {
       this.refreshSelf();
       return true;
     }
     return this.refreshChildren(changedTiddlers);
+  }
+
+  /** False when the note needs a new editor, or none. */
+  showOutside(): boolean {
+    const fields = $tw.wiki.getTiddler(this.title)?.fields;
+    const editor = this.root && textEditorIn(this.findFirstDomNode());
+    const note = editor && fields?.type === this.type ? readRichNote(this.title, fields) : undefined;
+    if (note) this.editorText = String(fields?.text ?? "");
+    if (editor) editor.emit("outsideChange", note);
+    return note !== undefined;
   }
 
   // The base destroy() calls this, then removes the container.
@@ -191,7 +310,9 @@ class TiddlyTitleEditorWidget extends BaseWidget {
     this.root = createRoot(container);
 
     this.title = String(this.getAttribute("tiddler") ?? this.getVariable?.("currentTiddler") ?? "").trim();
-    this.root.render(this.editor());
+    // After a rename the card is drawn whole at once, or it changes height on screen.
+    if (renaming?.to === this.title) drawThen(this.root, this.editor(), () => {});
+    else this.root.render(this.editor());
     this.nameNote();
   }
 
@@ -211,16 +332,32 @@ class TiddlyTitleEditorWidget extends BaseWidget {
   }
 
   // The story river's navigator is an ancestor of this widget, not of
-  // $tw.rootWidget: open the new title where the old one was, then close it.
+  // $tw.rootWidget: record the visit to the new title, and close the old one.
   renamed(oldTitle: string, newTitle: string, toBody: boolean): void {
-    if (toBody) {
-      const note = (this.domNodes[0] as Element).closest(".tc-tiddler-frame");
-      renaming = { from: oldTitle, to: newTitle, editor: textEditorIn(note) };
+    const note = (this.domNodes[0] as Element).closest(".tc-tiddler-frame");
+    renaming = { from: oldTitle, to: newTitle, toBody, editor: toBody ? textEditorIn(note) : undefined };
+    const storyTitle = String(this.getVariable?.("tv-story-list") ?? "");
+    const story = $tw.wiki.getTiddlerList(storyTitle);
+    // The new title can have a card already, from a link to a missing note. No card takes the old one's
+    // place then, and the story view closes the old card and goes to that one.
+    const open = story.includes(newTitle);
+    // Renames in place: navigating would move the note where the reader's settings open links.
+    if (story.includes(oldTitle) && !open) {
+      swapAtOnce(this as unknown as ListItem, oldTitle, newTitle);
+      const list = story.map((title) => (title === oldTitle ? newTitle : title));
+      $tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(storyTitle), { list }));
     }
     this.dispatchEvent({ type: "tm-navigate", navigateTo: newTitle, navigateFromTitle: oldTitle });
     this.dispatchEvent({ type: "tm-close-tiddler", tiddlerTitle: oldTitle });
     // Runs after the refresh, for a note whose body is not a text editor.
     setTimeout(() => (renaming = undefined));
+    // TiddlyWiki scrolls the window, and the river scrolls itself. Waits for the old card to close.
+    if (open) {
+      setTimeout(() => {
+        const cards = [...document.querySelectorAll<HTMLElement>(".tc-tiddler-frame")];
+        cards.find((card) => card.dataset.tiddlerTitle === newTitle)?.scrollIntoView?.({ block: "nearest" });
+      }, $tw.utils.getAnimationDuration());
+    }
   }
 
   refresh(changedTiddlers: Record<string, boolean>) {
@@ -240,5 +377,40 @@ class TiddlyTitleEditorWidget extends BaseWidget {
 
 declare const exports: Record<string, unknown>;
 
+class TiddlyTaskLineWidget extends BaseWidget {
+  root: Root | undefined;
+  title = "";
+
+  render(parent: Element, nextSibling: Element | null): void {
+    this.computeAttributes();
+    const container = document.createElement("div");
+    parent.insertBefore(container, nextSibling);
+    this.domNodes.push(container);
+    this.title = String(this.getAttribute("tiddler") ?? "");
+    this.root = createRoot(container);
+    this.draw();
+  }
+
+  draw(): void {
+    const fields = orgEnabled($tw.wiki) ? $tw.wiki.getTiddler(this.title)?.fields : undefined;
+    this.root?.render(<TaskLine title={this.title} fields={fields ?? {}} />);
+  }
+
+  refresh(changedTiddlers: Record<string, boolean>) {
+    if (Object.keys(this.computeAttributes()).length > 0) {
+      this.refreshSelf();
+      return true;
+    }
+    if (changedTiddlers[this.title]) this.draw();
+    return false;
+  }
+
+  onDestroy(): void {
+    this.root?.unmount();
+    this.root = undefined;
+  }
+}
+
+exports["tiddly-task-line"] = TiddlyTaskLineWidget;
 exports["tiddly-editor"] = TiddlyEditorWidget;
 exports["tiddly-title-editor"] = TiddlyTitleEditorWidget;

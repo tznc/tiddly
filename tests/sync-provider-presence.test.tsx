@@ -3,10 +3,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { PresenceOptions } from "../src/sync/realtime";
 
-vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
+let focusWindow = () => {};
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn(async (_event: string, handler: () => void) => {
+    focusWindow = handler;
+    return () => {};
+  }),
+}));
 vi.mock("../src/sync/auth", () => ({ supabase: {}, supabaseConfig: {}, connectAuth: () => () => {} }));
 const retrack = vi.fn();
-const watchWiki = vi.fn((..._args: unknown[]) => ({ stop: vi.fn(), retrack }));
+const stop = vi.fn<() => Promise<unknown>>(async () => "ok");
+const watchWiki = vi.fn((..._args: unknown[]) => ({ stop, retrack }));
 vi.mock("../src/sync/realtime", () => ({ watchWiki: (...args: unknown[]) => watchWiki(...args) }));
 const api = {
   syncStatus: vi.fn(async () => ({ signedIn: true, keysReady: true, linkedWikiId: "w1", pending: 0 })),
@@ -31,8 +38,15 @@ const presenceOptions = async () => {
 describe("SyncProvider presence", () => {
   afterEach(() => {
     cleanup();
+    localStorage.clear();
     vi.clearAllMocks();
   });
+
+  const provider = (onPeers: (peers: unknown[]) => void = () => {}) => (
+    <SyncProvider wikiId="local" onPulled={() => {}} onPeers={onPeers}>
+      <iframe aria-label="TiddlyWiki" />
+    </SyncProvider>
+  );
 
   it("seals what the wiki iframe, and no other frame, says this window edits", async () => {
     render(
@@ -74,5 +88,46 @@ describe("SyncProvider presence", () => {
     const peers = [{ key: "k", userId: "u-gina", deviceId: "d-gina", state: '{"editing":"Plan"}' }];
     presence.onPeers(peers);
     expect(onPeers).toHaveBeenCalledWith(peers);
+  });
+
+  it("does not share presence while Collaboration is off, and starts once it is on", async () => {
+    localStorage.setItem("tiddly.featurePreview.collab", "false");
+    const view = render(provider());
+    await vi.waitFor(() => expect(watchWiki).toHaveBeenCalled());
+    expect(watchWiki.mock.calls[0][3]).toBeUndefined();
+
+    let left = () => {};
+    stop.mockReturnValueOnce(new Promise<void>((resolve) => (left = resolve)));
+    localStorage.setItem("tiddly.featurePreview.collab", "true");
+    view.rerender(provider());
+    await act(async () => {});
+    expect(stop).toHaveBeenCalledOnce();
+    expect(watchWiki).toHaveBeenCalledOnce();
+    await act(async () => left());
+    expect(watchWiki).toHaveBeenCalledTimes(2);
+    expect(watchWiki.mock.calls[1][3]).toBeDefined();
+  });
+
+  it("stops watching once signed out", async () => {
+    render(provider());
+    await presenceOptions();
+    api.syncStatus.mockResolvedValueOnce({ signedIn: false, keysReady: false, linkedWikiId: "w1", pending: 0 });
+    await act(async () => focusWindow());
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce());
+    expect(watchWiki).toHaveBeenCalledOnce();
+  });
+
+  it("sends the last peers again when the wiki iframe asks for them", async () => {
+    const onPeers = vi.fn();
+    render(provider(onPeers));
+    const presence = await presenceOptions();
+    const peers = [{ key: "k", userId: "u-gina", deviceId: "d-gina", state: "{}" }];
+    presence.onPeers(peers);
+    onPeers.mockClear();
+
+    const source = screen.getByLabelText<HTMLIFrameElement>("TiddlyWiki").contentWindow;
+    const data = { type: "tiddly:presence-request" };
+    await act(async () => void window.dispatchEvent(new MessageEvent("message", { data, source })));
+    expect(onPeers).toHaveBeenCalledExactlyOnceWith(peers);
   });
 });

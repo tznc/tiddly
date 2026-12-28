@@ -5,7 +5,7 @@
  * Zotero is not yet a source of this wiki, a way to turn it on.
  */
 import { type Editor as TiptapEditor, Extension, type Range } from "@tiptap/core";
-import { PluginKey } from "@tiptap/pm/state";
+import { type NodeSelection, PluginKey } from "@tiptap/pm/state";
 import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
 
 import type { TauriBridge } from "../../bridge";
@@ -79,8 +79,9 @@ export const rankItems = (items: PickerItem[], query: string): PickerItem[] => {
  */
 export const keepCitations = (markdown: string): string =>
   markdown.replace(
-    /\\\[([^\[\]\n]*?-?@[^\[\]\n]*?)\\\]/g,
-    (_match, inner: string) => `[${inner.replace(/\\_/g, "_")}]`,
+    // Code is matched first and left alone: a `\[` there was typed.
+    /\\`|(`+)[^]+?\1|\\\[((?:[^\[\]\n]|\n(?!\n))*?-?@(?:[^\[\]\n]|\n(?!\n))*?)\\\]/g,
+    (match, _ticks, inner?: string) => (inner === undefined ? match : `[${inner.replace(/\\_/g, "_")}]`),
   );
 
 /** Replaces the typed trigger and query with citation text, as plain text the savers keep as is. */
@@ -146,7 +147,13 @@ export const createCitationExtension = () =>
   Extension.create({
     name: "citationPicker",
     addKeyboardShortcuts() {
-      return { "Mod-Shift-c": () => this.editor.commands.insertContent("[@") };
+      return {
+        "Mod-Shift-c": () => {
+          // The trigger would take a selected outline's place, and all its lines with it.
+          const { node } = this.editor.state.selection as NodeSelection;
+          return node?.type.name === "outlineBlock" || this.editor.commands.insertContent("[@");
+        },
+      };
     },
     addProseMirrorPlugins() {
       return [
@@ -199,7 +206,7 @@ export const createCitationExtension = () =>
                 selected = 0;
                 root = document.createElement("div");
                 root.className =
-                  "tiddly-citation-picker fixed z-[9999] max-h-[320px] min-w-[260px] max-w-[420px] overflow-auto rounded-[10px] border border-border bg-popover p-1 shadow-lg";
+                  "tiddly-citation-picker fixed z-[9999] max-h-[320px] min-w-[260px] max-w-[420px] overflow-auto rounded-[10px] border border-border bg-popover py-1 shadow-lg";
                 document.body.appendChild(root);
                 draw();
               },
@@ -209,7 +216,7 @@ export const createCitationExtension = () =>
                 draw();
               },
               onKeyDown: ({ event }) => {
-                if (event.key === "Tab" && event.shiftKey) return true;
+                if (event.key === "Tab") return true;
                 const entries = choosable();
                 if (event.key === "Escape" || entries.length === 0) return false;
                 if (event.key === "ArrowDown" || event.key === "ArrowUp") {

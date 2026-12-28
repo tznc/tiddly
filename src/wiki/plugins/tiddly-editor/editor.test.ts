@@ -10,6 +10,7 @@ import Editor, {
   isReadonlyEditor,
   keepWikiLinks,
   nextSlashIndex,
+  noteExtensions,
   SLASH_ITEMS,
   WIKITEXT_SLASH_ITEMS,
 } from "./Editor";
@@ -46,6 +47,11 @@ describe("tiddly-editor slash helpers", () => {
     expect(SLASH_ITEMS.some((item) => item.id === "outlineBlock")).toBe(false);
     const outline = WIKITEXT_SLASH_ITEMS.find((item) => item.id === "outlineBlock");
     expect(outline?.title).toBe("Outline");
+  });
+
+  it("lists Outline right after Task List", () => {
+    const titles = WIKITEXT_SLASH_ITEMS.map((item) => item.title);
+    expect(titles[titles.indexOf("Task List") + 1]).toBe("Outline");
   });
 
   it("Outline command inserts a real outlineBlock node into the document", () => {
@@ -148,5 +154,30 @@ describe("keepWikiLinks", () => {
     ["a \\` b \\[\\[c\\]\\] \\`", "a \\` b [[c]] \\`"],
   ])("undoes Markdown escaping in the links of %j, not in code or other brackets", (markdown, saved) => {
     expect(keepWikiLinks(markdown)).toBe(saved);
+  });
+});
+
+describe("selected divider", () => {
+  it.each([false, true])("marks the dividers inside the selection (markdown: %s)", (markdown) => {
+    const paragraph = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
+    const rule = { type: "horizontalRule" };
+    const editor = new TiptapEditor({
+      extensions: noteExtensions("Note", markdown),
+      content: { type: "doc", content: [paragraph("a"), rule, paragraph("b"), rule, paragraph("c")] },
+    });
+    const marked = () =>
+      [...editor.view.dom.querySelectorAll("hr")].map((hr) => hr.classList.contains("tiddly-selected"));
+
+    editor.commands.setTextSelection(2);
+    expect(marked()).toEqual([false, false]);
+    editor.commands.setNodeSelection(3);
+    expect(marked()).toEqual([true, false]);
+    editor.commands.setTextSelection({ from: 5, to: 9 });
+    expect(marked()).toEqual([false, true]);
+    editor.commands.selectAll();
+    expect(marked()).toEqual([true, true]);
+    editor.commands.setTextSelection(2);
+    expect(marked()).toEqual([false, false]);
+    editor.destroy();
   });
 });

@@ -8,6 +8,7 @@ const TASK_RE = /^\[([ x])\](?:\s(.*))?$/;
 const HEADING_RE = /^(!{1,6})\s?(.*)$/;
 const HR_RE = /^-{3,}$/;
 const TABLE_ROW_RE = /^\|.*\|([fhck]?)$/;
+const INDENT_RE = /^@@margin-left:(2|4|6|8|10|12)rem;$/;
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -300,13 +301,13 @@ function macroCallCandidate(trimmed: string): WikiNodeJSON | null {
 function transcludeCandidate(trimmed: string): WikiNodeJSON | null {
   if (!trimmed.startsWith("{{") || !trimmed.endsWith("}}")) return null;
   const inner = trimmed.slice(2, -2);
-  // Braces inside: a {{{ filter }}}, or several transclusions on one line.
-  if (!inner || /[{}]/.test(inner)) return null;
+  // Braces inside: a {{{ filter }}}, or several transclusions on one line. {{c1::...}} is a cloze deletion.
+  if (!inner || /[{}]/.test(inner) || /^c\d+::/.test(inner)) return null;
   const parts = inner.split("||");
   return { type: "transcludeBlock", attrs: { title: parts[0] ?? "", template: parts[1] ?? null } };
 }
 
-/** A paragraph is saved on one line. Between `"""`, `@@` or `$$$`, a line break is more than a space. */
+/** Between `"""`, `@@` or `$$$`, a line break is more than a space, so such a paragraph stays as typed. */
 const NEEDS_LINES_RE = /"""[^]*\n|\n(?:@@|\$\$\$)$/m;
 
 /**
@@ -327,11 +328,26 @@ function reading(source: string): string {
     .join("\n");
 }
 
-export function parseBlocks(lines: string[]): WikiNodeJSON[] {
+/** The blocks of an indent wrapper, only in the lines that the editor writes. Anything else stays as typed. */
+function parseIndented(lines: string[], startIdx: number) {
+  const level = Number(INDENT_RE.exec(lines[startIdx])?.[1] ?? 0) / 2;
+  if (!level) return null;
+  // Not `indexOf("@@")`: many openers with one far end would parse the same lines again and again.
+  let endIdx = startIdx + 1;
+  while (endIdx < lines.length && !lines[endIdx].startsWith("@@")) endIdx++;
+  if (lines[endIdx] !== "@@") return null;
+  const inner = lines.slice(startIdx + 1, endIdx).map((line) => line.replace(/^<!---->(?=@@)/, ""));
+  const nodes = parseBlocks(inner).map((node) => ({ ...node, attrs: { ...node.attrs, indent: level } }));
+  const same = serializeDocToWikitext({ content: nodes }) === lines.slice(startIdx, endIdx + 1).join("\n");
+  return same ? { nodes, level, endIdx } : null;
+}
+
+export function parseBlocks(lines: string[], topLevel = false): WikiNodeJSON[] {
   const nodes: WikiNodeJSON[] = [];
   let i = 0;
   let start = 0;
   let checked = 0;
+  let wrapper = { level: 0, endIdx: 0 };
   // The editor saves only what its nodes hold. A block that would not come back whole stays a block of its source.
   const keepWhole = () => {
     const added = nodes.slice(checked);
@@ -350,6 +366,19 @@ export function parseBlocks(lines: string[]): WikiNodeJSON[] {
 
     if (trimmed === "") {
       i++;
+      continue;
+    }
+
+    const indented = topLevel ? parseIndented(lines, i) : null;
+    // The editor writes neighbours of one level in one wrapper.
+    const twin = indented?.level === wrapper.level && lines.slice(wrapper.endIdx + 1, i).every((l) => l === "");
+    if (indented && !twin) {
+      nodes.push(...indented.nodes);
+      wrapper = indented;
+      i = indented.endIdx + 1;
+      // Its blocks were checked one by one.
+      checked = nodes.length;
+      start = i;
       continue;
     }
 
@@ -401,7 +430,11 @@ export function parseBlocks(lines: string[]): WikiNodeJSON[] {
       continue;
     }
 
-    const macroCall = macroCallCandidate(trimmed);
+    // An empty Macro Call block, on a line of its own. It is not a block start: in a paragraph it stays text.
+    const emptyMacro = lines[i] === "<<>>" && !lines[i + 1]?.trim();
+    const macroCall = emptyMacro
+      ? { type: "macroCallBlock", attrs: { name: "", argsSource: "" } }
+      : macroCallCandidate(trimmed);
     if (macroCall) {
       nodes.push(macroCall);
       i++;
@@ -421,13 +454,32 @@ export function parseBlocks(lines: string[]): WikiNodeJSON[] {
       paragraphLines.push(lines[i]);
       i++;
     }
-    nodes.push(paragraph(parseInline(paragraphLines.join(" ").trim())));
+    nodes.push(paragraph(parseLines(paragraphLines)));
   }
   keepWhole();
   return nodes;
 }
 
-function isBlockStart(line: string): boolean {
+/** The nodes of a paragraph, with each line break in its text as a `softBreak` node. */
+function parseLines(lines: string[]): WikiNodeJSON[] {
+  const source = lines.join("\n").trim();
+  const nodes = parseInline(source);
+  // Code holds only text, so a break inside it cannot be kept. A comment or formula over several lines is
+  // nothing the editor knows. Such a paragraph is joined to one line, which keeps its note out of the editor.
+  const isCode = (node: WikiNodeJSON) => node.marks?.some((mark) => mark.type === "code");
+  const hidden = source.match(/<!--[^]*?-->|\$\$[^]*?\$\$/g)?.some((found) => found.includes("\n"));
+  if (hidden || nodes.some((node) => isCode(node) && node.text?.includes("\n")))
+    return parseInline(lines.join(" ").trim());
+  return nodes.flatMap((node) => {
+    if (node.text === undefined) return [node];
+    const softBreak = { type: "softBreak", ...(node.marks && { marks: node.marks }) };
+    return node.text
+      .split("\n")
+      .flatMap((text, i) => [...(i ? [softBreak] : []), ...(text ? [{ ...node, text }] : [])]);
+  });
+}
+
+export function isBlockStart(line: string): boolean {
   const trimmed = line.trim();
   return (
     /^<<<+/.test(trimmed) ||
@@ -442,11 +494,12 @@ function isBlockStart(line: string): boolean {
   );
 }
 
-export function parseWikitextToDoc(text: string): WikiDocJSON {
+/** Without `indents`, an indent wrapper stays as typed. */
+export function parseWikitextToDoc(text: string, indents = true): WikiDocJSON {
   const lines = (text ?? "").split(/\r?\n/);
   const { source: pragmaSource, rest } = extractLeadingPragma(lines);
   const content: WikiNodeJSON[] = [];
   if (pragmaSource) content.push({ type: "pragmaBlock", attrs: { source: pragmaSource } });
-  content.push(...parseBlocks(rest));
+  content.push(...parseBlocks(rest, indents));
   return { type: "doc", content: content.length > 0 ? content : [paragraph()] };
 }

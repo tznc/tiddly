@@ -24,7 +24,11 @@ import { readStore, writeStore } from "../tiddly-reminders/reminders-ui";
 type Wiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
   addTiddler(tiddler: unknown): void;
+  getCreationFields(): Record<string, unknown>;
+  getModificationFields(): Record<string, unknown>;
   deleteTiddler(title: string): void;
+  relinkTiddler(from: string, to: string, options: Record<string, boolean>): void;
+  allTitles(): string[];
   tiddlerExists(title: string): boolean;
   isShadowTiddler(title: string): boolean;
   filterTiddlers(filter: string, widgetCtx?: unknown): string[];
@@ -34,6 +38,7 @@ type Wiki = {
 type ViewWidget = {
   render(parent: Element, nextSibling: Element | null): void;
   refresh(changes: Record<string, boolean>): boolean;
+  destroy?(): void;
 };
 
 const VIEWS_FILTER = `[all[shadows+tiddlers]tag[${anchorTag("calendar-views")}]!has[draft.of]]`;
@@ -77,15 +82,18 @@ function buildAdapter(self: WidgetInstance): CalendarWikiAdapter {
   const wiki = self.wiki;
   return {
     listEventTitles: () => wiki.filterTiddlers("[tag[CalendarEvent]!has[draft.of]sort[title]]", self),
+    listTitles: () => wiki.allTitles(),
     getFields: (title) => wiki.getTiddler(title)?.fields,
     tiddlerExists: (title) => wiki.tiddlerExists(title),
-    saveTiddler: (title, fields) => {
-      const previous = wiki.getTiddler(title);
-      wiki.addTiddler(new $tw.Tiddler(previous, { title }, fields));
+    saveTiddler: (title, fields, from = title) => {
+      const previous = wiki.getTiddler(from);
+      const base = previous ?? wiki.getCreationFields();
+      wiki.addTiddler(new $tw.Tiddler(base, { title }, fields, wiki.getModificationFields()));
     },
     deleteTiddler: (title) => {
       if (wiki.tiddlerExists(title)) wiki.deleteTiddler(title);
     },
+    relinkTiddler: (from, to) => wiki.relinkTiddler(from, to, { dontRenameInTags: true, dontRenameInLists: true }),
     navigate: (title) => {
       self.dispatchEvent({ type: "tm-navigate", navigateTo: title });
     },
@@ -107,6 +115,7 @@ function buildAdapter(self: WidgetInstance): CalendarWikiAdapter {
       self.__views.add(view);
       return () => {
         self.__views.delete(view);
+        view.destroy?.();
         container.replaceChildren();
       };
     },

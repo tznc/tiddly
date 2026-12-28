@@ -20,7 +20,9 @@ A board shows existing notes as cards in columns. The board itself is an ordinar
 - Select **Add card** and type. Pick a note from the list, or create one with that title.
 - Select **Undo**, or press Ctrl+Z or Cmd+Z, to take back a change to the board.
 
-Moving or removing a card never changes its note. Deleting a column takes its cards off the board and keeps the notes, but deletes other text in the column.
+Moving or removing a card never changes its note. **Remove from board** also removes the text after the card's link and the lines nested under it from the board. Deleting a column takes its cards off the board and keeps the notes, but deletes that text and other text in the column.
+
+A dashboard tile that shows one board draws it as a board, so you can move and add cards there.
 
 ## Board text
 
@@ -40,13 +42,17 @@ tags: $:/tags/Board
 * [[Measure walls]]
 ```
 
-Text after the link shows on the card. Other text stays where it is, above the columns or at the top of its column. Headings at a deeper level than the first one do not start a column. Markdown notes work the same way, with `#` headings and `-` lists.
+Text after the link shows on the card. Other text stays where it is, above the columns or at the top of its column. Headings at a deeper level than the first one do not start a column, and neither do headings or links in a code block or an HTML comment. Markdown notes work the same way, with `#` headings and `-` lists. There, indented paragraphs under a card belong to the card and move with it.
 
 Cards are ordinary links, so backlinks and the graph include them. When you change a note's title in Tiddly, its cards follow. If the title changes outside Tiddly, the card says **No note yet**.
 
 ## tiddly-board widget
 
-`<$tiddly-board tiddler="Kitchen"/>` draws a board inside another tiddler. Without the attribute, it draws the current tiddler.
+`<$tiddly-board tiddler="Kitchen"/>` draws a board inside another tiddler. Without the attribute, it draws the current tiddler. A board does not draw itself again inside its own text, also not through another board. It shows **This board is already shown above.** instead.
+
+In a preview or an export, an embedded board is plain text: a heading for each column and a list of its card titles.
+
+If there is no note with that title, it shows **There is no note called “…”.** with the title in place of the dots. If the note is not wikitext or Markdown, it shows **This note is not a board.**
 
 Each column has `data-tiddly-part="board:column:<name>"` for styling, with the name in lower case and hyphens for spaces.
 

@@ -3,9 +3,9 @@ import { TextSelection } from "@tiptap/pm/state";
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 
 import { serializeDocToWikitext } from "../serializeWikitext";
-import { WikitextPreview } from "../WikitextPreview";
-import { focusBlock, useBlockFocus } from "../useBlockFocus";
+import { fieldKeys, focusBlock, useBlockFocus } from "../useBlockFocus";
 import type { WikiNodeJSON } from "../types";
+import { BlockPreview } from "./blockPreview";
 
 function WidgetBlockView({ node, updateAttributes, editor, getPos }: NodeViewProps) {
   const focused = useBlockFocus(editor, getPos, node);
@@ -23,13 +23,18 @@ function WidgetBlockView({ node, updateAttributes, editor, getPos }: NodeViewPro
         onClick={() => focusBlock(editor, getPos)}
         className="cursor-text rounded-[8px] outline-none [&:hover]:bg-foreground/2"
       >
-        <WikitextPreview text={wikitext} />
+        <BlockPreview editor={editor} getPos={getPos} text={wikitext} />
       </NodeViewWrapper>
     );
   }
 
   return (
-    <NodeViewWrapper data-block="widgetBlock" className="rounded-[8px] border border-border bg-foreground/2 p-2">
+    <NodeViewWrapper
+      data-block="widgetBlock"
+      data-form=""
+      onKeyDown={fieldKeys(editor, getPos)}
+      className="rounded-[8px] border border-border bg-foreground/2 p-2"
+    >
       <div className="mb-1.5 flex items-center gap-2 font-mono text-sm">
         <span className="text-muted-foreground">{"<$"}</span>
         <input

@@ -72,8 +72,21 @@ describe("canvases as notes", () => {
     await user.click(await (await frame("Atlas")).findByTitle("Move to trash"));
     await waitFor(() => expect(pane()).toBeUndefined());
     await user.click(await iframeQueries.findByText("Trash", { selector: "button *" }));
-    await user.click(await iframeQueries.findByRole("button", { name: "Restore" }));
+    await user.click(await iframeQueries.findByRole("button", { name: "Restore “Atlas”" }));
     await waitFor(() => expect(pane()).toBe("Atlas"));
     await iframeQueries.findByTestId("edge Plan→Draft");
+  });
+
+  it("opens a canvas it cannot read for editing, with its text unchanged", async () => {
+    const { iframeQueries, iframeWin, text, user } = await openWiki();
+    const damaged = '{"Plan":"40,60",}';
+    await twPutTiddler("Map", { tags: "$:/tags/Canvas", type: "application/json", text: damaged } as never);
+    await waitForTiddlerSynced(iframeWin, "Map");
+    const { $tw } = iframeWin as unknown as { $tw: { wiki: { addTiddler(fields: object): void } } };
+    $tw.wiki.addTiddler({ title: "$:/state/tiddly-canvas/open", text: "Map" });
+
+    await user.click(await iframeQueries.findByRole("button", { name: "Edit note" }));
+    await iframeQueries.findByText(damaged);
+    expect(text("Map")).toBe(damaged);
   });
 });

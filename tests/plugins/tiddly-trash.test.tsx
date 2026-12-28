@@ -2,7 +2,7 @@ import path from "node:path";
 import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
-import { TestWiki, Verifier, waitForTiddlerSynced } from "../test-utils";
+import { openTitles, TestWiki, Verifier, waitForTiddlerSynced } from "../test-utils";
 import { twPutTiddler } from "../../src/lib/api";
 
 const confirmOnMacOs = () => false;
@@ -40,12 +40,13 @@ describe("trash integration", () => {
     twPutTiddler("ToTrash", { text: body });
     await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
     await user.click(await iframeQueries.findByText("ToTrash"));
-    await user.click(await iframeQueries.findByRole("button", { name: "Open" }));
     const note = await waitFor(() => within(iframeBody.querySelector<HTMLElement>('[data-tiddler-title="ToTrash"]')!));
     await user.click(await note.findByTitle("More actions"));
     await user.click(await note.findByTitle("Move to trash"));
     await user.click(await iframeQueries.findByText("Trash", { selector: "button *" }));
-    const restoreButton = await iframeQueries.findByRole("button", { name: "Restore" });
+    const restoreButton = await iframeQueries.findByRole("button", { name: "Restore “ToTrash”" });
+    expect(iframeQueries.getByRole("button", { name: "Delete “ToTrash” forever" }).dataset.variant).toBe("destructive");
+    expect(restoreButton.dataset.variant).toBeUndefined();
 
     await waitFor(() => {
       expect(Verifier.tiddlerContains(trashTidPath(), body)).toBeTruthy();
@@ -57,6 +58,91 @@ describe("trash integration", () => {
       expect(Verifier.tiddlerContains(toTrashTidPath(), body)).toBeTruthy();
       expect(Verifier.tiddlerContains(trashTidPath(), body)).toBeFalsy();
     });
+  });
+
+  it("says that it moved a note to Trash, and Undo puts it back where it was", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeDoc, iframeQueries, iframeWin, user } = await openWiki();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    $tw.wiki.addTiddler({ title: "ToTrash", text: "undo me" });
+    $tw.wiki.addTiddler({ title: "Keep me", text: "still open" });
+    $tw.wiki.addTiddler({ title: "$:/StoryList", list: ["Keep me", "ToTrash"] });
+    const note = await waitFor(() => {
+      const frame = iframeBody.querySelector<HTMLElement>('[data-tiddler-title="ToTrash"]');
+      expect(frame).toBeTruthy();
+      return within(frame!);
+    });
+    await user.click(await note.findByTitle("More actions"));
+    await user.click(await note.findByTitle("Move to trash"));
+
+    const notice = (await iframeQueries.findByText("Moved “ToTrash” to Trash")).closest("[role=status]");
+    await user.click(within(notice as HTMLElement).getByRole("button", { name: "Undo" }));
+
+    await waitFor(() => expect(openTitles(iframeDoc)).toEqual(["Keep me", "ToTrash"]));
+    expect($tw.wiki.getTiddlerText("ToTrash")).toBe("undo me");
+    expect(JSON.parse($tw.wiki.getTiddlerText("$:/TiddlyTrash")).items).toEqual({});
+    await waitFor(() => expect(Verifier.tiddlerContains(toTrashTidPath(), "undo me")).toBeTruthy());
+  });
+
+  it("moves a note to Trash from edit mode without a question, and Undo brings back the unsaved edit", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeQueries, iframeWin, user } = await openWiki();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    $tw.wiki.addTiddler({ title: "ToTrash", text: "saved body" });
+    $tw.wiki.addTiddler({ title: "Keep me", text: "still open" });
+    $tw.wiki.addTiddler({ title: "$:/StoryList", list: ["ToTrash", "Keep me"] });
+    const frame = (title: string) =>
+      waitFor(() => {
+        const found = iframeBody.querySelector<HTMLElement>(`[data-tiddler-title="${title}"]`);
+        expect(found).toBeTruthy();
+        return within(found!);
+      });
+    const note = await frame("ToTrash");
+    await user.click(await note.findByTitle("More actions"));
+    await user.click(await note.findByTitle("Edit this tiddler"));
+    const draft = await waitFor(() => {
+      const found = $tw.wiki.findDraft("ToTrash");
+      expect(found).toBeTruthy();
+      return found as string;
+    });
+    const editor = await frame(draft);
+    $tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(draft), { text: "unsaved edit" }));
+
+    await user.click(await editor.findByRole("button", { name: "Move to trash" }));
+
+    expect(iframeQueries.queryByRole("alertdialog")).toBeNull();
+    const notice = (await iframeQueries.findByText("Moved “ToTrash” to Trash")).closest("[role=status]");
+    expect($tw.wiki.tiddlerExists("ToTrash")).toBe(false);
+    expect($tw.wiki.tiddlerExists(draft)).toBe(false);
+    expect($tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["Keep me"]);
+    await waitFor(() => expect(Verifier.tiddlerContains(trashTidPath(), "saved body")).toBeTruthy());
+
+    await user.click(within(notice as HTMLElement).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect($tw.wiki.getTiddlerList("$:/StoryList")).toEqual([draft, "Keep me"]));
+    expect($tw.wiki.getTiddlerText("ToTrash")).toBe("saved body");
+    expect($tw.wiki.getTiddlerText(draft)).toBe("unsaved edit");
+  });
+
+  it("keeps Delete in edit mode for a note that was never saved and for a system note", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeWin } = await openWiki();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    for (const title of ["Brand new", "$:/config/Mine"]) {
+      const draft = `Draft of '${title}'`;
+      if (title.startsWith("$:/")) $tw.wiki.addTiddler({ title, text: "system" });
+      $tw.wiki.addTiddler({ title: draft, "draft.of": title, "draft.title": title, text: "typed" });
+      $tw.wiki.addTiddler({ title: "$:/StoryList", list: [draft] });
+      const editor = await waitFor(() => {
+        const found = iframeBody.querySelector<HTMLElement>(`[data-tiddler-title="${draft}"]`);
+        expect(found).toBeTruthy();
+        return within(found!);
+      });
+      expect(await editor.findByRole("button", { name: "Delete this tiddler" })).toBeTruthy();
+      expect(editor.queryByRole("button", { name: "Move to trash" })).toBeNull();
+    }
   });
 
   const TREE = {
@@ -93,7 +179,7 @@ describe("trash integration", () => {
     for (const title of Object.keys(TREE)) expect(fields(title)).toBeUndefined();
 
     await user.click(await iframeQueries.findByText("Trash", { selector: "button *" }));
-    await user.click(await iframeQueries.findByRole("button", { name: "Restore" }));
+    await user.click(await iframeQueries.findByRole("button", { name: "Restore “Book”" }));
     for (const [title, original] of Object.entries(TREE)) {
       expect(fields(title)).toMatchObject({ ...original, ...("tags" in original ? { tags: [original.tags] } : {}) });
     }
@@ -208,14 +294,131 @@ describe("trash integration", () => {
       });
     setTrash(items);
     await session.user.click(await session.iframeQueries.findByText("Trash", { selector: "button *" }));
-    await session.iframeQueries.findAllByRole("button", { name: "Restore" });
+    await session.iframeQueries.findAllByRole("button", { name: /^Restore “/ });
     const trashed = () => Object.keys(JSON.parse($tw.wiki.getTiddlerText("$:/TiddlyTrash")).items);
     return { ...session, $tw, items, setTrash, trashed };
   };
 
+  it("shows icon buttons on each row, named after the note", async () => {
+    const { iframeQueries, user, $tw, trashed } = await openTrashWith(["Draft", "Plan"]);
+    const restore = iframeQueries.getByRole("button", { name: "Restore “Draft”" });
+    const remove = iframeQueries.getByRole("button", { name: "Delete “Draft” forever" });
+    expect([restore.textContent, restore.title]).toEqual(["", "Restore"]);
+    expect([remove.textContent, remove.title]).toEqual(["", "Delete forever"]);
+
+    await user.click(remove);
+    const dialog = await iframeQueries.findByRole("alertdialog", { name: "Delete “Draft” forever?" });
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(trashed()).toEqual(["Draft", "Plan"]);
+
+    await user.click(restore);
+    expect(trashed()).toEqual(["Plan"]);
+    expect($tw.wiki.getTiddlerText("Draft")).toBe("body of Draft");
+  });
+
+  const tick = async (session: Awaited<ReturnType<typeof openTrashWith>>, ...titles: string[]) => {
+    for (const title of titles) {
+      await session.user.click(session.iframeQueries.getByRole("checkbox", { name: `Select “${title}”` }));
+    }
+  };
+
+  it("restores from the list without opening the note, and the notice offers to open it", async () => {
+    const { iframeDoc, iframeQueries, user, $tw, trashed } = await openTrashWith(["Draft", "Plan"]);
+    const story = $tw.wiki.getTiddlerList("$:/StoryList");
+    const open = openTitles(iframeDoc);
+    await user.click(iframeQueries.getAllByRole("button", { name: /^Restore “/ })[0]);
+
+    expect(trashed()).toEqual(["Plan"]);
+    expect($tw.wiki.getTiddlerText("Draft")).toBe("body of Draft");
+    expect($tw.wiki.getTiddlerList("$:/StoryList")).toEqual(story);
+    expect(openTitles(iframeDoc)).toEqual(open);
+
+    const notice = (await iframeQueries.findByText("Restored “Draft”")).closest("[role=status]");
+    await user.click(within(notice as HTMLElement).getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(openTitles(iframeDoc)).toContain("Draft"));
+  });
+
+  it("opens all the notes restored together from one notice", async () => {
+    const { iframeDoc, iframeQueries, user } = await openTrashWith(["Draft", "Plan"]);
+    for (const box of iframeQueries.getAllByRole("checkbox")) await user.click(box);
+    await user.click(iframeQueries.getAllByRole("button", { name: "Restore 2 selected notes" })[0]);
+
+    expect(openTitles(iframeDoc)).not.toContain("Draft");
+    const notice = (await iframeQueries.findByText("Restored 2 notes")).closest("[role=status]");
+    await user.click(within(notice as HTMLElement).getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(openTitles(iframeDoc)).toEqual(expect.arrayContaining(["Draft", "Plan"])));
+  });
+
+  it("keeps the search and the hidden selections when it restores", async () => {
+    const titles = Array.from({ length: 12 }, (_, i) => `Note ${i + 1}`);
+    const { iframeBody, iframeQueries, user, trashed } = await openTrashWith(titles);
+    const box = (title: string) =>
+      within(iframeQueries.getByText(title, { selector: "td" }).closest("tr")!).getByRole<HTMLInputElement>("checkbox");
+    await user.click(box("Note 3"));
+    const search = iframeQueries.getByRole("searchbox", { name: "Search trash" }) as HTMLInputElement;
+    await user.type(search, "Note 1");
+    await user.click(box("Note 1"));
+    await user.click(iframeQueries.getByRole("button", { name: "Restore “Note 1”" }));
+
+    expect(trashed()).toEqual(titles.slice(1));
+    expect(search.value).toBe("Note 1");
+    expect(iframeQueries.getAllByRole("searchbox")).toHaveLength(1);
+    expect(iframeBody.querySelectorAll("table.tiddly-trash-table")).toHaveLength(1);
+    await user.clear(search);
+    expect(box("Note 3").checked).toBe(true);
+  });
+
+  it("says why a restored note got a new name", async () => {
+    const { iframeDoc, iframeQueries, user, $tw } = await openTrashWith(["Draft"]);
+    $tw.wiki.addTiddler({ title: "Draft", text: "a new note with the same title" });
+    await user.click(iframeQueries.getByRole("button", { name: "Restore “Draft”" }));
+
+    const notice = (
+      await iframeQueries.findByText("Restored as “Draft (from trash)”. Another note is already named “Draft”.")
+    ).closest("[role=status]");
+    await user.click(within(notice as HTMLElement).getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(openTitles(iframeDoc)).toContain("Draft (from trash)"));
+  });
+
+  it.each([
+    [["Draft", "Plan"], "2 notes were restored under new names because their names were taken."],
+    [["Plan"], "Restored 2 notes. 1 has a new name because its name was taken."],
+  ])("counts the new names when %j are taken", async (taken, text) => {
+    const { iframeQueries, user, $tw } = await openTrashWith(["Draft", "Plan"]);
+    for (const title of taken) $tw.wiki.addTiddler({ title, text: "newer" });
+    for (const box of iframeQueries.getAllByRole("checkbox")) await user.click(box);
+    await user.click(iframeQueries.getAllByRole("button", { name: "Restore 2 selected notes" })[0]);
+
+    await iframeQueries.findByText(text);
+  });
+
+  it("shows the first words or the kind of each trashed note, and its tags", async () => {
+    const { iframeQueries, setTrash } = await openTrashWith(["Plan"]);
+    const trashedAt = "2026-01-01T00:00:00Z";
+    const note = (title: string, fields: object) => ({ fields: { title, ...fields }, trashedAt });
+    setTrash({
+      Plan: note("Plan", {
+        type: "text/x-markdown",
+        text: "# Budget\n\n**Cut** [costs](#Costs)",
+        tags: "[[two words]] $:/x",
+      }),
+      Scan: note("Scan", { type: "application/pdf", text: "JVBERi0=" }),
+      Blank: note("Blank", { text: "" }),
+    });
+    const line = (title: string) =>
+      [...iframeQueries.getByText(title, { selector: "td" }).querySelectorAll("span")]
+        .filter((part) => !part.childElementCount)
+        .map((part) => part.textContent);
+    await waitFor(() => expect(line("Plan")).toEqual(["Budget Cut costs", "two words"]));
+    expect(line("Scan")).toEqual(["PDF"]);
+    expect(line("Blank")).toEqual(["(No text)"]);
+  });
+
   it("empties trash from the Trash view", async () => {
-    const { iframeQueries, user } = await openTrashWith(["Plan", "Draft"]);
+    const session = await openTrashWith(["Plan", "Draft"]);
+    const { iframeQueries, user } = session;
     await waitFor(() => expect(Verifier.tiddlerContains(trashTidPath(), "body of Plan")).toBeTruthy());
+    await tick(session, "Plan", "Draft");
 
     await user.click(iframeQueries.getByRole("button", { name: "Empty trash" }));
     const dialog = await iframeQueries.findByRole("alertdialog", { name: "Delete 2 notes in the trash?" });
@@ -232,7 +435,7 @@ describe("trash integration", () => {
     const { iframeQueries, user, $tw, trashed } = await openTrashWith(["Draft", "Plan"]);
     $tw.wiki.addTiddler({ title: "Draft", text: "a new note with the same title" });
     const ask = async () => {
-      await user.click(iframeQueries.getAllByRole("button", { name: "Delete forever" })[0]);
+      await user.click(iframeQueries.getByRole("button", { name: "Delete “Draft” forever" }));
       return within(await iframeQueries.findByRole("alertdialog", { name: "Delete “Draft” forever?" }));
     };
 
@@ -245,30 +448,62 @@ describe("trash integration", () => {
     expect($tw.wiki.getTiddlerText("Draft")).toBe("a new note with the same title");
   });
 
-  it("asks before it deletes the selected notes forever", async () => {
-    const { iframeQueries, user, trashed } = await openTrashWith(["Draft", "Memo", "Plan"]);
-    const press = () => user.click(iframeQueries.getByRole("button", { name: "Delete forever (selected)" }));
-    await press();
-    expect(iframeQueries.queryByRole("alertdialog")).toBeNull();
+  it("offers Empty trash only while two or more notes are ticked, and no bulk buttons", async () => {
+    const session = await openTrashWith(["Draft", "Memo"]);
+    const { iframeQueries } = session;
+    const empty = () => iframeQueries.queryByRole("button", { name: "Empty trash" });
+    expect(iframeQueries.queryByRole("button", { name: /selected/ })).toBeNull();
+    expect(empty()).toBeNull();
+    const box = iframeQueries.getByRole("checkbox", { name: "Select “Draft”" });
+    await tick(session, "Draft");
+    expect(empty()).toBeNull();
+    await tick(session, "Memo");
+    expect(empty()?.dataset.variant).toBe("destructive");
+    expect(iframeQueries.getByRole("checkbox", { name: "Select “Draft”" })).toBe(box);
+    await tick(session, "Memo");
+    expect(empty()).toBeNull();
+    expect(session.iframeDoc.activeElement?.getAttribute("aria-label")).toBe("Select “Memo”");
+  });
 
-    const boxes = () => iframeQueries.getAllByRole("checkbox");
-    await user.click(boxes()[0]);
-    await user.click(boxes()[2]);
-    await press();
-    const question = { name: "Delete 2 notes forever?" };
-    const first = within(await iframeQueries.findByRole("alertdialog", question));
-    await user.click(first.getByRole("button", { name: "Cancel" }));
+  it("restores every ticked note from any of them, and a note that is not ticked alone", async () => {
+    const session = await openTrashWith(["Draft", "Memo", "Plan", "Recipe", "Song"]);
+    const { iframeQueries, user, trashed } = session;
+    await tick(session, "Draft", "Memo", "Plan");
+
+    await user.click(iframeQueries.getByRole("button", { name: "Restore “Song”" }));
+    expect(trashed()).toEqual(["Draft", "Memo", "Plan", "Recipe"]);
+
+    const restore = iframeQueries.getAllByRole("button", { name: "Restore 3 selected notes" });
+    expect(restore).toHaveLength(3);
+    expect(restore[1].title).toBe("Restore 3 selected notes");
+    await user.click(restore[1]);
+    expect(trashed()).toEqual(["Recipe"]);
+  });
+
+  it("asks before it deletes every ticked note forever", async () => {
+    const session = await openTrashWith(["Draft", "Memo", "Plan", "Recipe"]);
+    const { iframeQueries, user, trashed } = session;
+    await tick(session, "Draft", "Memo", "Plan");
+    const name = "Delete 3 selected notes forever";
+    const ask = async () => {
+      const button = iframeQueries.getAllByRole("button", { name })[2];
+      expect(button.title).toBe(name);
+      await user.click(button);
+      return within(await iframeQueries.findByRole("alertdialog", { name: "Delete 3 notes forever?" }));
+    };
+
+    await user.click((await ask()).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(iframeQueries.queryByRole("alertdialog")).toBeNull());
-    expect(trashed()).toEqual(["Draft", "Memo", "Plan"]);
+    expect(trashed()).toEqual(["Draft", "Memo", "Plan", "Recipe"]);
 
-    await press();
-    const second = within(await iframeQueries.findByRole("alertdialog", question));
-    await user.click(second.getByRole("button", { name: "Delete forever" }));
-    await waitFor(() => expect(trashed()).toEqual(["Memo"]));
+    await user.click((await ask()).getByRole("button", { name: "Delete forever" }));
+    await waitFor(() => expect(trashed()).toEqual(["Recipe"]));
   });
 
   it("deletes only what was in the trash when it asked and still is", async () => {
-    const { iframeQueries, user, items, setTrash, trashed } = await openTrashWith(["Draft", "Plan"]);
+    const session = await openTrashWith(["Draft", "Plan"]);
+    const { iframeQueries, user, items, setTrash, trashed } = session;
+    await tick(session, "Draft", "Plan");
     await user.click(iframeQueries.getByRole("button", { name: "Empty trash" }));
     const dialog = await iframeQueries.findByRole("alertdialog");
     setTrash({ Plan: items.Plan, "Trashed meanwhile": items.Plan });
@@ -309,18 +544,19 @@ describe("trash integration", () => {
       for (const body of ["first", "second"]) {
         add("Untitled", body);
         act('<$action-movetotrash $tiddler="Untitled"/>');
+        await new Promise((resolve) => setTimeout(resolve, 5));
       }
       await session.user.click(await session.iframeQueries.findByText("Trash", { selector: "button *" }));
-      await waitFor(() => expect(session.iframeQueries.getAllByRole("button", { name: "Restore" }).length).toBe(2));
+      await waitFor(() => expect(session.iframeQueries.getAllByRole("button", { name: /^Restore “/ }).length).toBe(2));
       return { ...session, text, add, act };
     };
 
     it("restores each one without touching the other or a live note", async () => {
       const { iframeQueries, user, text, add } = await openWithTwoTrashed();
-      await user.click(iframeQueries.getAllByRole("button", { name: "Restore" })[1]);
+      await user.click(iframeQueries.getAllByRole("button", { name: /^Restore “/ })[0]);
       expect(text("Untitled")).toBe("second");
       add("Untitled", "live");
-      await user.click(await iframeQueries.findByRole("button", { name: "Restore" }));
+      await user.click(await iframeQueries.findByRole("button", { name: /^Restore “/ }));
       expect(text("Untitled")).toBe("live");
       expect(text("Untitled (from trash)")).toBe("first");
       await iframeQueries.findByText("Trash is empty.");
@@ -338,10 +574,10 @@ describe("trash integration", () => {
       add("Untitled", "live");
       add("Untitled (from trash)", "also live");
       act('<$action-deleteforeverfromtrash $tiddler="Untitled (from trash)"/>');
-      await waitFor(() => expect(iframeQueries.getAllByRole("button", { name: "Restore" }).length).toBe(1));
-      await user.click(iframeQueries.getByRole("button", { name: "Empty trash" }));
+      await waitFor(() => expect(iframeQueries.getAllByRole("button", { name: /^Restore “/ }).length).toBe(1));
+      await user.click(iframeQueries.getByRole("button", { name: "Delete “Untitled” forever" }));
       const dialog = await iframeQueries.findByRole("alertdialog");
-      await user.click(within(dialog).getByRole("button", { name: "Empty trash" }));
+      await user.click(within(dialog).getByRole("button", { name: "Delete forever" }));
       await iframeQueries.findByText("Trash is empty.");
       expect(text("Untitled")).toBe("live");
       expect(text("Untitled (from trash)")).toBe("also live");

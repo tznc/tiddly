@@ -36,6 +36,7 @@ import {
   type ZettelType,
 } from "./zettel-core";
 import { tileButton, tileGroup, tileText } from "../lib/tile-dom";
+import { NAME_NOTE_TITLE } from "../shared-utils";
 
 type Wiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
@@ -147,6 +148,7 @@ NewZettelWidget.prototype.invokeAction = function (this: WidgetInstance & NewZet
   );
   addTitleToStoryTop(wiki, this.storyTitle, title);
   this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+  wiki.addTiddler(new $tw.Tiddler({ title: NAME_NOTE_TITLE, text: title }));
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
   return true;
 };

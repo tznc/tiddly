@@ -10,6 +10,7 @@ import {
   removeNode,
   renameCanvasLinks,
   renameNode,
+  rewriteLayout,
   serializeLayout,
 } from "./canvas-core";
 
@@ -18,11 +19,20 @@ describe("canvas layout", () => {
     expect(parseLayout('{"A":"10,20","Note: B":"-5,0"}')).toEqual({ A: { x: 10, y: 20 }, "Note: B": { x: -5, y: 0 } });
   });
 
-  it("skips malformed entries and bad JSON", () => {
+  it("skips malformed entries, and reports text it cannot read", () => {
     expect(parseLayout('{"A":"10","B":"x,1","C":3,"D":"4,5"}')).toEqual({ D: { x: 4, y: 5 } });
-    expect(parseLayout("not json")).toEqual({});
-    expect(parseLayout('["A"]')).toEqual({});
+    expect(parseLayout("not json")).toBeNull();
+    expect(parseLayout('{"A":"1,2",}')).toBeNull();
+    expect(parseLayout('["A"]')).toBeNull();
     expect(parseLayout("")).toEqual({});
+  });
+
+  it("keeps entries it cannot parse when it rewrites a layout", () => {
+    const text = rewriteLayout('{"A":"10","B":3,"C":"4,5","D":"6,7"}', (layout) =>
+      placeNode(removeNode(layout, "C"), "E", { x: 1, y: 2 }),
+    );
+    expect(JSON.parse(text ?? "")).toEqual({ A: "10", B: 3, D: "6,7", E: "1,2" });
+    expect(rewriteLayout('{"A":"1,2",}', (layout) => layout)).toBeNull();
   });
 
   it("serializes one entry per line and round-trips", () => {
@@ -75,6 +85,24 @@ describe("canvas links in tiddler text", () => {
     expect(readCanvasLinks(text, 'The "big" map')).toEqual(["A"]);
   });
 
+  it("keeps one block for a canvas title that has both quotes", () => {
+    const canvas = `The "big" map's`;
+    const text = addCanvasLink(addCanvasLink("Body", canvas, "A"), canvas, "B");
+    expect(readCanvasLinks(text, canvas)).toEqual(["A", "B"]);
+    expect(text.match(/<div/g)).toHaveLength(1);
+    expect(removeCanvasLink(removeCanvasLink(text, canvas, "A"), canvas, "B")).toBe("Body");
+  });
+
+  it("refuses targets that would not survive a [[link]]", () => {
+    for (const target of ["Pros | Cons", "a]]b", "a[[b", "Note [1]", "x < y", "two\nlines", "u]]<$button>"]) {
+      expect(addCanvasLink("Body", "Map", target)).toBe("Body");
+    }
+  });
+
+  it("reads back a target with a single bracket inside", () => {
+    expect(readCanvasLinks(addCanvasLink("", "Map", "[a] b"), "Map")).toEqual(["[a] b"]);
+  });
+
   it("removes a link, and the block when it is empty", () => {
     const text = addCanvasLink(addCanvasLink("Body", "Map", "A"), "Map", "B");
     const one = removeCanvasLink(text, "Map", "A");
@@ -101,10 +129,16 @@ describe("canvas links in tiddler text", () => {
 describe("cardExcerpt", () => {
   it("strips wikitext markup and canvas link blocks", () => {
     const text = addCanvasLink("! Heading\nSee [[the paper|Walker 2017]] and ''bold'' //it//.", "Map", "B");
-    expect(cardExcerpt(text)).toBe("Heading See the paper and bold it.");
+    expect(cardExcerpt({ text })).toBe("Heading See the paper and bold it.");
   });
 
   it("cuts long text on a word boundary", () => {
-    expect(cardExcerpt("one two three four", 12)).toBe("one two…");
+    expect(cardExcerpt({ text: "one two three four" }, 12)).toBe("one two…");
+  });
+
+  it("names the kind of a note whose text is data", () => {
+    const text = addCanvasLink("JVBERi0xLjcKJeLjz9MK".repeat(100), "Map", "B");
+    expect(cardExcerpt({ type: "application/pdf", text })).toBe("PDF");
+    expect(cardExcerpt({ type: "image/png", text: "iVBORw0KGgoAAAANSUhEUg==" })).toBe("Image");
   });
 });

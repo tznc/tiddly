@@ -48,7 +48,7 @@ const SCENE = JSON.stringify({
 const openFromPalette = async (title: string) => {
   const ui = wiki(app.page);
   await ui.click(button("Open command menu"));
-  await ui.fill({ css: "[cmdk-input]" }, title);
+  await ui.fill({ css: '[role="dialog"] [cmdk-input]' }, title);
   await ui.click({ role: "option", name: new RegExp(`^${title}`) });
 };
 
@@ -113,7 +113,7 @@ test("editing the drawing saves the scene back to the .excalidraw file", async (
     })
     .toBeGreaterThan(0);
   await capture(app.page, "drawings-03-editor", [
-    "The full-screen Excalidraw editor covers the wiki and shows the drawing, with a Done button at the top right.",
+    "The full-screen Excalidraw editor covers the wiki and shows the drawing, with a Close button at the top right.",
   ]);
 
   await ui.click({ css: '.tiddly-excalidraw-overlay [data-testid="main-menu-trigger"]' });
@@ -129,7 +129,7 @@ test("editing the drawing saves the scene back to the .excalidraw file", async (
   expect(existsSync(`${file}.meta`), "the other fields go to the .meta sidecar").toBe(true);
   expect(readFileSync(`${file}.meta`, "utf8")).toMatch(/^title: Architecture$/m);
 
-  await ui.click(button("Done"));
+  await ui.click(button("Close"));
   await expect.poll(() => ui.count({ css: ".tiddly-excalidraw-overlay" }), POLL).toBe(0);
   await expect
     .poll(() => ui.count({ css: `${frame("Architecture")} .tiddly-excalidraw-empty` }), {

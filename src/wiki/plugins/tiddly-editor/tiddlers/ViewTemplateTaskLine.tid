@@ -1,0 +1,5 @@
+title: $:/plugins/tiddly-editor/ViewTemplateTaskLine
+tags: $:/tags/ViewTemplate
+list-after: $:/core/ui/ViewTemplate/title
+
+<%if [all[current]!type[text/x-org]!field:editor.readonly[yes]] %><$tiddly-task-line tiddler=<<currentTiddler>>/><%endif%>

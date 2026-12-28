@@ -1,5 +1,5 @@
 import { MARKDOWN_SYNTAX, WIKITEXT_SYNTAX } from "../tiddly-board/board-core";
-import { targetTitle } from "./note-links";
+import { EXCALIDRAW_TYPE, linkToTitle, titleToLink } from "../tiddly-excalidraw/excalidraw-core";
 
 type Fields = Record<string, unknown>;
 interface Node {
@@ -13,7 +13,6 @@ interface Node {
 export interface RelinkWiki {
   parseText(type: string, text: string): { tree: Node[] };
   getTiddlerBacklinks(title: string): string[];
-  each(callback: (tiddler: { fields: Fields }, title: string) => void): void;
   tiddlerExists(title: string): boolean;
   getTiddler(title: string): { fields: Fields } | undefined;
   getModificationFields(): Fields;
@@ -24,25 +23,18 @@ export const name = "tiddly-editor-links";
 
 const WIKITEXT = "text/vnd.tiddlywiki";
 const MARKDOWN = ["text/x-markdown", "text/markdown"];
+const ORG = "text/x-org";
 
 /** The links that TiddlyWiki reads in a text, in order. Code samples have none. */
 const linksIn = (wiki: RelinkWiki, type: string, text: string): Node[] => {
   const collect = (nodes: Node[] = []): Node[] =>
     nodes.flatMap((node) => [
       ...(node.type === "link" && node.attributes?.to?.type === "string" ? [node] : []),
-      // A Markdown link without "#" to a title that no note has, such as the old one after a rename.
-      ...(String(node.attributes?.class?.value).includes("_codified_") && node.attributes?.href?.type === "string"
-        ? [node]
-        : []),
       ...collect(node.children),
     ]);
   return collect(wiki.parseText(type, text).tree);
 };
-const target = (link: Node) => {
-  if (link.type === "link") return link.attributes!.to.value;
-  const href = String(link.attributes!.href.value);
-  return targetTitle(href) ?? href;
-};
+const target = (link: Node) => link.attributes!.to.value;
 
 const relinkWikitext = (text: string, links: Node[], from: string, to: string): string => {
   let next = text;
@@ -62,53 +54,69 @@ const relinkWikitext = (text: string, links: Node[], from: string, to: string): 
   return next;
 };
 
-// Parts of a Markdown link. A target may hold escapes and one level of parentheses.
-const TARGET = String.raw`<(?:\\.|[^>\\\n])*>|(?:\\.|[^()<\\\s]|\((?:\\.|[^()\\\s])*\))+`;
-const TIP = String.raw`(?:[ \t]+(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\((?:\\.|[^()\\\n])*\)))?`;
-const PICTURE = String.raw`!\[(?:\\.|[^\]\\])*\]\((?:\\.|[^()\\\n]|\((?:\\.|[^()\\\n])*\))*\)`;
-const LABEL = String.raw`(?:${PICTURE}|\\.|\[(?:\\.|[^[\]\\])*\](?![([])|[^[\]\\])*`;
-
-/** Code blocks and code spans, which are skipped, or a link or image. The Markdown parser gives no positions. */
-const MARKDOWN_PARTS = new RegExp(
-  [
-    String.raw`^ {0,3}(\`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[\`~]*[ \t]*$|$(?![\s\S]))`,
-    String.raw`(?<!\`)(\`+)(?!\`)[\s\S]*?(?<!\`)\2(?!\`)`,
-    String.raw`\[\[[^\]\n]+\]\]`,
-    // The definition of a reference link: `[r]: Title`.
-    String.raw`^( {0,3}\[(?:\\.|[^[\]\\\n])+\]:[ \t]*)(${TARGET})(${TIP})(?=[ \t]*$)`,
-    String.raw`(!?)\[(${LABEL})\]\((?:[ \t]*\n)?[ \t]*(${TARGET})(${TIP})[ \t]*\)`,
-  ].join("|"),
-  "gm",
-);
-
-const unescapeMarkdown = (text: string) => text.replace(/\\([!-/:-@[-`{-~])/g, "$1");
-
-const addressTitle = (address: string) => targetTitle(unescapeMarkdown(address.replace(/^<|>$/g, "")));
-const noteAddress = (title: string) => MARKDOWN_SYNTAX.writeLink(title, "").slice(3, -1);
-/** A path without "#", which other Markdown tools can read, and which the next rename finds. */
-const plainAddress = (title: string) => title.replace(/[\s<>%#\\]/g, encodeURIComponent).replace(/[()]/g, "\\$&");
+/** Code blocks and code spans, which are skipped, or a link. The Markdown parser gives no positions. */
+const MARKDOWN_PARTS =
+  /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|$(?![\s\S]))|(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\2(?!`)|\[\[[^\]\n]+\]\]|\[(?:\\.|[^\]\\])*\]\((?:<#(?:\\.|[^>\\\n])*>|#[^)\s]*)\)/gm;
 
 const relinkMarkdown = (text: string, from: string, to: string): string =>
-  text.replace(MARKDOWN_PARTS, (part, ...groups: (string | undefined)[]) => {
-    const [, , definition, defined, definedTip, image, label, address, tip] = groups;
-    if (part.startsWith("[[")) {
-      const link = MARKDOWN_SYNTAX.readLink(part);
-      if (link?.title !== from) return part;
-      return link.label ? `[[${link.label}|${to}]]` : `[[${to}]]`;
-    }
-    if (definition !== undefined) {
-      if (addressTitle(defined!) !== from) return part;
-      // A picture can use the definition too, so a plain path stays plain.
-      return `${definition}${/^<?#/.test(defined!) ? noteAddress(to) : plainAddress(to)}${definedTip}`;
-    }
-    if (label === undefined) return part;
-    // A linked image: the picture inside the label may name the note too.
-    const inner = relinkMarkdown(label, from, to);
-    if (addressTitle(address!) !== from) return inner === label ? part : part.replace(label, () => inner);
-    if (image && !/^<?#/.test(address!)) return `![${inner}](${plainAddress(to)}${tip})`;
-    const named = unescapeMarkdown(label) === from ? MARKDOWN_SYNTAX.writeLink(to).split("](")[0].slice(1) : inner;
-    return `${image}[${named}](${noteAddress(to)}${tip})`;
+  text.replace(MARKDOWN_PARTS, (part) => {
+    const link = part.startsWith("[") ? MARKDOWN_SYNTAX.readLink(part) : null;
+    if (link?.title !== from) return part;
+    if (part.startsWith("[[")) return link.label ? `[[${link.label}|${to}]]` : `[[${to}]]`;
+    return MARKDOWN_SYNTAX.writeLink(to, link.label);
   });
+
+/**
+ * The Org parser gives no positions, so it judges each rewrite: one that moves no link is in a code sample and stays.
+ * `[[file:Old.org]]` names a file, which keeps its name.
+ */
+const relinkOrg = (wiki: RelinkWiki, text: string, from: string, to: string): string => {
+  const targets = (source: string) => linksIn(wiki, ORG, source).map(target);
+  const before = targets(text);
+  if (!before.includes(from) || targets(`[[${to}]]`)[0] !== to) return text;
+  const pieces = text.split(`[[${from}]`);
+  const write = (chosen: number[]) =>
+    pieces.reduce((all, piece, index) => `${all}[[${chosen.includes(index) ? to : from}]${piece}`);
+  // One use of a macro is one more link, so the number of links says nothing about the places.
+  const hasMacros = /^#\+macro:/im.test(text);
+  const pick = (places: number[]): number[] => {
+    if (!places.length) return [];
+    const after = targets(write(places));
+    const moved = after.filter((title, index) => title !== before[index]);
+    const right = after.length === before.length && moved.every((title) => title === to);
+    if (right && !moved.length) return [];
+    if (right && (places.length === 1 || (moved.length === places.length && !hasMacros))) return places;
+    if (places.length === 1) return [];
+    const half = places.length >> 1;
+    return [...pick(places.slice(0, half)), ...pick(places.slice(half))];
+  };
+  const isSampleLine = (index: number) => /(?:^|\n)[ \t]*: [^\n]*$/.test(pieces.slice(0, index).join(`[[${from}]`));
+  return write(pick(pieces.map((_, index) => index).filter((index) => index && !isSampleLine(index))));
+};
+
+const UNSAFE_IN_LINK = /[":\p{Cc}\u2000-\u200D\uFEFF]|&(#|colon;|newline;|tab;)/iu;
+
+/** Points a drawing's element links at a note's new title. Returns other text, and text that is no scene, unchanged. */
+const relinkDrawing = (text: string, from: string, to: string): string => {
+  let scene: { elements?: ({ link?: unknown } | null)[] } | null;
+  try {
+    scene = JSON.parse(text.replace(/^\uFEFF/, ""));
+  } catch {
+    return text;
+  }
+  if (!Array.isArray(scene?.elements)) return text;
+  const links = scene.elements.filter(
+    (element): element is { link: string } => typeof element?.link === "string" && linkToTitle(element.link) === from,
+  );
+  if (!links.length) return text;
+  // The title as a user types it, or encoded where that would read back as another title,
+  // or where Excalidraw's URL sanitizer would change the link (`#Data: x` becomes `about:blank`).
+  const plain = linkToTitle(`#${to}`) === to && !UNSAFE_IN_LINK.test(to);
+  const link = plain ? `#${to}` : titleToLink(to);
+  for (const element of links) element.link = link;
+  const indent = /^\s*\{\r?\n([ \t]+)/.exec(text)?.[1];
+  return JSON.stringify(scene, null, indent) + (text.endsWith("\n") ? "\n" : "");
+};
 
 /** Points a text's links at a note's new title. Returns the text unchanged if any link would come out wrong. */
 export const relinkText = (
@@ -119,31 +127,27 @@ export const relinkText = (
 ): string => {
   const { text } = source;
   const type = source.type || WIKITEXT;
+  if (type === ORG) return relinkOrg(wiki, text, from, to);
+  if (type === EXCALIDRAW_TYPE) return relinkDrawing(text, from, to);
   if (type !== WIKITEXT && !MARKDOWN.includes(type)) return text;
   const links = linksIn(wiki, type, text);
   const next = type === WIKITEXT ? relinkWikitext(text, links, from, to) : relinkMarkdown(text, from, to);
-  if (next === text) return text;
+  const expected = links.map((link) => (target(link) === from ? to : target(link)));
   const found = linksIn(wiki, type, next).map(target);
-  const right = links.every((link, index) => {
-    const was = target(link);
-    // A plain form that the rewrite does not read stays, and does not hold back the others.
-    return found[index] === (was === from ? to : was) || (link.type !== "link" && found[index] === was);
-  });
-  return right && found.length === links.length ? next : text;
+  return found.length === expected.length && found.every((title, index) => title === expected[index]) ? next : text;
 };
 
-/** TiddlyWiki `relinker` module: links in other notes follow a renamed note. */
+/** TiddlyWiki `relinker` module: links in other notes and drawings follow a renamed note. */
 export const relink = (wiki: RelinkWiki, from: string, to: string): void => {
-  const titles = new Set(wiki.getTiddlerBacklinks(from));
-  // The old title is gone by now, so TiddlyWiki no longer reads a link without "#" as one.
-  wiki.each((tiddler, title) => {
-    if (MARKDOWN.includes(String(tiddler.fields.type)) && !title.startsWith("$:/")) titles.add(title);
-  });
-  for (const title of titles) {
+  for (const title of wiki.getTiddlerBacklinks(from)) {
     const fields = wiki.tiddlerExists(title) ? wiki.getTiddler(title)?.fields : undefined;
     if (!fields) continue;
     const text = String(fields.text ?? "");
     const next = relinkText(wiki, { text, type: String(fields.type ?? "") }, from, to);
-    if (next !== text) wiki.addTiddler({ ...fields, text: next, ...wiki.getModificationFields() });
+    if (next === text) continue;
+    const stamp = wiki.getModificationFields();
+    // An .org file states `modifier` in a drawer: the rename must not add one.
+    if (fields.type === ORG) delete stamp.modifier;
+    wiki.addTiddler({ ...fields, text: next, ...stamp });
   }
 };
