@@ -103,6 +103,43 @@ describe("a selection becomes a reference and back", () => {
     expect(found).toBe(`${long}closing line`);
   });
 
+  it("finds a passage whose last words also occur inside it", () => {
+    const index = page("<p>Before you leave:</p><ul><li>shut the window</li><li>the door is locked</li></ul>");
+    const range = document.createRange();
+    range.setStart(document.querySelector("p")!.firstChild!, 0);
+    range.setEnd(document.querySelectorAll("li")[1].firstChild!, "the".length);
+    const { found } = roundTrip(index, range);
+    expect(found).toBe("Before you leave:shut the windowthe");
+  });
+
+  it("does not run on from one repeated block into the next", () => {
+    const card = (n: number) => `<h3>In stock</h3><p>Details</p><p>Colour red</p><p>Size M</p><p>Price ${n}</p>`;
+    const index = page(card(10) + card(20));
+    const range = document.createRange();
+    range.setStart(document.querySelectorAll("p")[4].firstChild!, 0);
+    range.setEnd(document.querySelectorAll("p")[6].firstChild!, "Size M".length);
+    const { found } = roundTrip(index, range);
+    expect(found).toBe("DetailsColour redSize M");
+  });
+
+  it("takes the shortest passage when its last words also occur inside it", () => {
+    const card = (n: number) => `<h3>In stock</h3><p>Details</p><p>shut the window</p><p>the door ${n}</p>`;
+    const index = page(card(10) + card(20));
+    const range = document.createRange();
+    range.setStart(document.querySelectorAll("p")[3].firstChild!, 0);
+    range.setEnd(document.querySelectorAll("p")[5].firstChild!, "the".length);
+    const { found } = roundTrip(index, range);
+    expect(found).toBe("Detailsshut the windowthe");
+  });
+
+  it("stays quick on a long page of repeated rows that lost the words after the passage", () => {
+    const text = "from here up to there\n".repeat(40_000);
+    const index = { text } as ReturnType<typeof indexPage>;
+    const began = performance.now();
+    expect(locate(index, { quote: { start: "from", end: "there", prefix: "there", suffix: "gone" } })).toBeNull();
+    expect(performance.now() - began).toBeLessThan(5000);
+  });
+
   it("finds nothing when the text is gone", () => {
     const index = page("<p>a</p><p>b</p>");
     expect(locate(index, { quote: { start: "gone" } })).toBeNull();

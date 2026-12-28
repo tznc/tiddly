@@ -4,11 +4,13 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use weavon::formats::{format_spec_with_mode, text_reader_with_mode, writer_with_mode};
 use weavon::{CompatMode, Context, ConversionLimits, ReaderOptions, Sources, WriterOptions};
-use weavon_ast::walk::walk_inlines_mut;
-use weavon_ast::{Attr, Block, Inline, MetaValue, Pandoc, Target};
+use weavon_ast::walk::{query_inlines, walk_blocks_mut, walk_inlines_mut};
+use weavon_ast::{Attr, Block, ColWidth, Inline, MetaValue, Pandoc, Row, Table, Target, Text};
 use weavon_templates::{Template, Val};
 
 /// One section of a document: the source text of one tiddler.
@@ -122,7 +124,10 @@ pub fn export_to_dir(
                 .iter()
                 .find(|(name, _)| name == target)
                 .ok_or_else(|| format!("unknown export target '{target}'"))
-                .and_then(|(_, ext)| write_file(dir, &stem, ext, &render(request, target)?));
+                .and_then(|(_, ext)| {
+                    let bytes = render_beside(request, target, Some(dir))?;
+                    write_file(dir, &stem, ext, &bytes)
+                });
             ExportResult::new(target, written)
         })
         .collect()
@@ -179,7 +184,11 @@ fn context() -> Context {
 
 /// Reads each section and joins them into one document with the
 /// document's title and authors as metadata, for one of [`TARGETS`].
-pub fn assemble(request: &DocRequest, target: &str) -> Result<Pandoc, String> {
+pub fn assemble(
+    request: &DocRequest,
+    target: &str,
+    folder: Option<&Path>,
+) -> Result<Pandoc, String> {
     let mut context = context();
     let mut doc = Pandoc {
         meta: Default::default(),
@@ -209,9 +218,9 @@ pub fn assemble(request: &DocRequest, target: &str) -> Result<Pandoc, String> {
                 .images
                 .clone()
                 .into_iter()
-                .partition(|(_, data)| holds_picture(target, data));
+                .partition(|(_, data)| holds_picture(target, data, folder));
             walk_inlines_mut(&mut blocks, |inline| {
-                // No file lies beside the export, so a picture it cannot hold is its name in words.
+                // A picture that the export cannot hold is its name in words.
                 if let Inline::Image(image) = inline {
                     if others.contains_key(image.2.url.as_str()) {
                         *inline = Inline::Emph(vec![Inline::Str(image.2.url.clone())]);
@@ -220,9 +229,21 @@ pub fn assemble(request: &DocRequest, target: &str) -> Result<Pandoc, String> {
                 show_image(inline, &images);
             });
         }
-        // A PDF shows the words of a picture that it cannot read by itself.
-        if matches!(target, "latex" | "typst") {
-            walk_inlines_mut(&mut blocks, |inline| name_picture(target, inline));
+        // The pictures of a LaTeX note stay: its author looks after those files.
+        if target == "latex" && spec.name != "latex" {
+            latex_pictures(&mut blocks, folder)?;
+        }
+        // Typst stops at a picture format that it cannot read.
+        if target == "typst" {
+            walk_inlines_mut(&mut blocks, |inline| {
+                let Inline::Image(image) = inline else {
+                    return;
+                };
+                let url = image.2.url.as_str();
+                if url.starts_with("data:") && !holds_picture(target, url, folder) {
+                    *inline = picture_words(&image.1, &image.2);
+                }
+            });
         }
         if let Some(title) = &section.title {
             shift_headings(&mut blocks);
@@ -247,36 +268,16 @@ pub fn assemble(request: &DocRequest, target: &str) -> Result<Pandoc, String> {
 }
 
 /// Whether the exported file works with this data URI in it.
-fn holds_picture(target: &str, data: &str) -> bool {
+fn holds_picture(target: &str, data: &str, folder: Option<&Path>) -> bool {
     match target {
-        // LaTeX reads the URI as a file name.
-        "latex" => false,
+        // LaTeX reads the URI as a file name, so `latex_pictures` writes a file for it.
+        "latex" => folder.is_some() && read_picture(data).is_some(),
         // Typst, which also makes the PDF, does not take every picture format.
         "typst" | "pdf" => ["png", "jpeg", "jpg", "gif", "webp", "svg+xml"]
             .iter()
             .any(|kind| data.starts_with(&format!("data:image/{kind}"))),
         _ => true,
     }
-}
-
-/// Writes the alt text or title of a picture in italics where the file cannot hold its data,
-/// which would stop the whole file from compiling.
-fn name_picture(target: &str, inline: &mut Inline) {
-    let Inline::Image(image) = inline else {
-        return;
-    };
-    let url = image.2.url.as_str();
-    if !url.starts_with("data:") || holds_picture(target, url) {
-        return;
-    }
-    let mut words = std::mem::take(&mut image.1);
-    if words.is_empty() {
-        words = inlines(&image.2.title);
-    }
-    if words.is_empty() {
-        words = inlines("[image]");
-    }
-    *inline = Inline::Emph(words);
 }
 
 /// Makes a link to an image tiddler a picture. The Org reader reads `[[Title]]` as a link that
@@ -317,10 +318,20 @@ fn show_image(inline: &mut Inline, images: &HashMap<String, String>) {
 
 /// Renders the document as a standalone file for one of [`TARGETS`].
 pub fn render(request: &DocRequest, target: &str) -> Result<Vec<u8>, String> {
+    render_beside(request, target, None)
+}
+
+/// [`render`] for a file in `folder`. A LaTeX file reads its pictures from there; without a
+/// folder it has their words.
+fn render_beside(
+    request: &DocRequest,
+    target: &str,
+    folder: Option<&Path>,
+) -> Result<Vec<u8>, String> {
     if !TARGETS.iter().any(|(name, _)| *name == target) {
         return Err(format!("unknown export target '{target}'"));
     }
-    let doc = assemble(request, target)?;
+    let doc = assemble(request, target, folder)?;
     let mut context = context();
     let mut options = WriterOptions::default();
     if target == "pdf" {
@@ -344,6 +355,212 @@ pub fn render(request: &DocRequest, target: &str) -> Result<Vec<u8>, String> {
         .write(&doc, &options, &mut context)
         .map(|output| output.into_bytes())
         .map_err(|error| format!("{target}: {error}"))
+}
+
+/// The text column of the `.tex` that Weavon writes (`article` at 10pt: 345pt), in CSS pixels.
+const COLUMN: f64 = 458.0;
+/// The space between two table columns, in CSS pixels.
+const GAP: f64 = 16.0;
+/// Marks a picture in a table cell with the width of the cell.
+const CELL: &str = "tiddly-cell";
+
+/// LaTeX cannot hold a picture inside its file, and stops at one that it cannot read. A PNG or
+/// JPEG becomes a file in `folder`, no wider than the text column or its table cell. Any other
+/// picture becomes its words. Nothing is fetched.
+fn latex_pictures(blocks: &mut Vec<Block>, folder: Option<&Path>) -> Result<(), String> {
+    walk_blocks_mut(blocks, |block| {
+        if let Block::Table(table) = block {
+            mark_cells(table);
+        }
+    });
+    walk_blocks_mut(blocks, |block| {
+        if let Block::Para(inlines) | Block::Plain(inlines) = block {
+            break_before_wide(inlines);
+        }
+    });
+    let mut failed = None;
+    walk_inlines_mut(blocks, |inline| {
+        let Inline::Image(image) = inline else {
+            return;
+        };
+        let picture = folder.zip(read_picture(&image.2.url));
+        let Some((folder, (ext, bytes, natural))) = picture else {
+            *inline = picture_words(&image.1, &image.2);
+            return;
+        };
+        let hash = format!("{:x}", Sha256::digest(&bytes));
+        let name = format!("picture-{}", &hash[..16]);
+        if let Err(error) = write_file(folder, &name, ext, &bytes) {
+            failed.get_or_insert(error);
+        }
+        let attributes = &mut image.0.attributes;
+        let cell = attributes.iter().find(|(key, _)| key == CELL);
+        let cell = cell.and_then(|(_, room)| room.parse::<f64>().ok());
+        let width = shown_width(attributes, natural).min(cell.unwrap_or(COLUMN));
+        // With a width alone, LaTeX keeps the proportions.
+        attributes.retain(|(key, _)| key != "width" && key != "height" && key != CELL);
+        // A cell takes pixels, which do not depend on how LaTeX lays out its columns. A share of
+        // the line elsewhere also narrows the picture in a list or a quote.
+        let width = match cell {
+            Some(_) => format!("{}px", width.floor()),
+            None => format!("{}%", (width / COLUMN * 1000.0).floor() / 10.0),
+        };
+        attributes.push(("width".into(), width.into()));
+        image.2.url = format!("{name}.{ext}").into();
+    });
+    // A lone picture is a figure with its alt text as the caption. As words, it needs them once.
+    walk_blocks_mut(blocks, |block| {
+        let Block::Figure(figure) = block else {
+            return;
+        };
+        let (Some([Block::Plain(line)]), Some([Block::Plain(caption)])) =
+            (Some(figure.2.as_slice()), Some(figure.1.long.as_slice()))
+        else {
+            return;
+        };
+        let words = match line.as_slice() {
+            [Inline::Emph(words)] => words,
+            [Inline::Link(link)] => &link.1,
+            _ => return,
+        };
+        if words == caption {
+            *block = Block::Para(line.clone());
+        }
+    });
+    failed.map_or(Ok(()), Err)
+}
+
+/// The extension, bytes and width in pixels of a PNG or JPEG data URI.
+fn read_picture(url: &str) -> Option<(&'static str, Vec<u8>, f64)> {
+    let (kind, data) = url.strip_prefix("data:image/")?.split_once(";base64,")?;
+    let bytes = STANDARD.decode(data).ok()?;
+    let number = |at: usize, length: usize| -> Option<usize> {
+        let digits = bytes.get(at..at + length)?;
+        Some(digits.iter().fold(0, |sum, &b| sum << 8 | usize::from(b)))
+    };
+    let (ext, width) = match kind {
+        "png" => ("png", number(16, 4)?),
+        "jpeg" | "jpg" => {
+            // Each segment has a marker and a length. A "start of frame" one holds the size.
+            let mut at = 2;
+            while !matches!(bytes.get(at + 1)?, 0xc0..=0xc3) {
+                at += 2 + number(at + 2, 2)?;
+            }
+            ("jpg", number(at + 7, 2)?)
+        }
+        _ => return None,
+    };
+    Some((ext, bytes, width as f64))
+}
+
+/// The width that the note asks for, in CSS pixels, or else the picture's own.
+fn shown_width(attributes: &[(Text, Text)], natural: f64) -> f64 {
+    let asked = attributes.iter().find(|(key, _)| key == "width");
+    let pixels = asked.and_then(|(_, value)| {
+        let (number, unit) = match value.strip_suffix('%') {
+            Some(share) => (share, COLUMN / 100.0),
+            None => match value.strip_suffix("in") {
+                Some(inches) => (inches, 96.0),
+                None => (value.trim_end_matches("px"), 1.0),
+            },
+        };
+        Some(number.parse::<f64>().ok()? * unit)
+    });
+    pixels.unwrap_or(natural)
+}
+
+/// Notes on each picture of a table the width of its cell.
+fn mark_cells(table: &mut Table) {
+    let columns = table.col_specs.len().max(1);
+    let shares: Vec<f64> = table
+        .col_specs
+        .iter()
+        .map(|column| match column.width {
+            ColWidth::ColWidth(share) => share,
+            ColWidth::ColWidthDefault => 1.0 / columns as f64,
+        })
+        .collect();
+    let mark = |row: &mut Row| {
+        let mut at = 0;
+        for cell in &mut row.cells {
+            let span = cell.col_span.max(1) as usize;
+            let share: f64 = shares.iter().skip(at).take(span).sum();
+            at += span;
+            let room = (share * COLUMN - GAP).to_string();
+            walk_inlines_mut(&mut cell.content, |inline| {
+                if let Inline::Image(image) = inline {
+                    // A table in a cell is marked first, and its cells are the narrower ones.
+                    if !image.0.attributes.iter().any(|(key, _)| key == CELL) {
+                        image.0.attributes.push((CELL.into(), room.as_str().into()));
+                    }
+                }
+            });
+        }
+    };
+    let bodies = table
+        .bodies
+        .iter_mut()
+        .flat_map(|body| body.head.iter_mut().chain(&mut body.body));
+    table
+        .head
+        .rows
+        .iter_mut()
+        .chain(bodies)
+        .chain(&mut table.foot.rows)
+        .for_each(mark);
+}
+
+/// LaTeX writes past the margin rather than leave a short line empty, so a picture wider than
+/// half the column starts a new line where something comes before it. Not in a table cell.
+fn break_before_wide(inlines: &mut Vec<Inline>) {
+    let wide = |inline: &Inline| {
+        let mut found = false;
+        query_inlines(&vec![inline.clone()], |inner| {
+            if let Inline::Image(image) = inner {
+                let in_cell = image.0.attributes.iter().any(|(key, _)| key == CELL);
+                found |= !in_cell
+                    && read_picture(&image.2.url).is_some_and(|(_, _, natural)| {
+                        shown_width(&image.0.attributes, natural) > COLUMN / 2.0
+                    });
+            }
+        });
+        found
+    };
+    let mut before = false;
+    let mut at = 0;
+    while at < inlines.len() {
+        if before && wide(&inlines[at]) {
+            inlines.insert(at, Inline::LineBreak);
+            at += 1;
+        }
+        before = match inlines[at] {
+            Inline::LineBreak => false,
+            Inline::Space | Inline::SoftBreak => before,
+            _ => true,
+        };
+        at += 1;
+    }
+}
+
+/// The words of a picture that the file cannot show, as a link to a web address.
+fn picture_words(alt: &[Inline], target: &Target) -> Inline {
+    let url = target.url.as_str();
+    let mut words = alt.to_vec();
+    if words.is_empty() {
+        words = inlines(&target.title);
+    }
+    if words.is_empty() && !url.starts_with("data:") {
+        words = inlines(url);
+    }
+    if words.is_empty() {
+        words = inlines("[image]");
+    }
+    let lower = url.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        Inline::link(Attr::default(), words, Target::new(url, ""))
+    } else {
+        Inline::Emph(words)
+    }
 }
 
 /// Weavon's built-in Pandoc template for a writer (makes output standalone).
@@ -413,6 +630,165 @@ mod tests {
 
     fn render_text(request: &DocRequest, target: &str) -> String {
         String::from_utf8(render(request, target).expect("render succeeds")).expect("utf-8")
+    }
+
+    /// A data URI with the header of a PNG or JPEG of this width.
+    fn picture(kind: &str, width: u16) -> String {
+        let [high, low] = width.to_be_bytes();
+        let bytes = if kind == "png" {
+            [
+                &b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0"[..],
+                &[high, low, 0, 0, 0, 9],
+            ]
+            .concat()
+        } else {
+            [&b"\xff\xd8\xff\xc0\0\x0b\x08\0\x09"[..], &[high, low]].concat()
+        };
+        format!("data:image/{kind};base64,{}", STANDARD.encode(bytes))
+    }
+
+    /// The `.tex` of a LaTeX export, with the folder that holds it.
+    fn latex(format: &str, source: &str) -> (String, tempfile::TempDir) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let request = request(vec![section(format, source)]);
+        let results = export_to_dir(&request, &["latex".into()], dir.path(), "Doc", |_| {});
+        assert_eq!(results[0].error, None);
+        let tex = std::fs::read_to_string(dir.path().join("Doc.tex")).expect("tex");
+        // The writer indents the lines of a list item.
+        (tex.replace("\n  ", "\n"), dir)
+    }
+
+    fn files(dir: &tempfile::TempDir) -> Vec<std::path::PathBuf> {
+        let entries = std::fs::read_dir(dir.path()).expect("folder");
+        let paths = entries.map(|entry| entry.expect("entry").path());
+        paths.filter(|path| !path.ends_with("Doc.tex")).collect()
+    }
+
+    #[test]
+    fn writes_the_pictures_of_a_latex_export_beside_it() {
+        let source = format!(
+            "![a]({0}) ![b]({1}) ![c]({0})",
+            picture("png", 20),
+            picture("jpeg", 30)
+        );
+        // The pictures of a LaTeX note stay: its author looks after those files.
+        let own = "\\includegraphics{a.png}\n\n\\includegraphics[width=5cm,height=2cm]{b.png}";
+        let both = request(vec![section("latex", own), section("markdown", &source)]);
+        let dir = tempfile::tempdir().expect("temp dir");
+        let targets = ["latex".into(), "html".into()];
+        let export = || export_to_dir(&both, &targets, dir.path(), "Doc", |_| {});
+        assert_eq!(export()[0].error, None);
+        let tex = std::fs::read_to_string(dir.path().join("Doc.tex")).expect("tex");
+        assert!(
+            tex.contains("[keepaspectratio,alt={image}]{a.png}}"),
+            "{tex}"
+        );
+        assert!(
+            tex.contains("[width=5cm,height=2cm,alt={image}]{b.png}"),
+            "{tex}"
+        );
+        std::fs::remove_file(dir.path().join("Doc.tex")).expect("remove");
+        std::fs::remove_file(dir.path().join("Doc.html")).expect("remove");
+        let written = files(&dir);
+        assert_eq!(written.len(), 2, "{written:?}");
+        for path in &written {
+            let name = path.file_name().expect("name").to_string_lossy();
+            assert!(name.starts_with("picture-"), "{name}");
+            assert!(tex.contains(&format!("{{{name}}}")), "{tex}");
+        }
+        // Without a folder, nothing is written.
+        let text = render_text(&request(vec![section("markdown", &source)]), "latex");
+        assert!(text.contains("\\emph{a}"), "{text}");
+        assert!(!text.contains("includegraphics"), "{text}");
+        // A picture that cannot be written fails LaTeX alone.
+        std::fs::remove_file(&written[0]).expect("remove");
+        std::fs::create_dir(&written[0]).expect("folder in the way");
+        let results = export();
+        assert!(results[0].error.is_some() && results[0].path.is_none());
+        assert_eq!(results[1].error, None);
+    }
+
+    #[test]
+    fn writes_words_and_no_file_for_what_is_no_picture_in_a_latex_export() {
+        let web = "![A cat](https://e.com/a_(b).png)";
+        let reference = "![A cat][r]\n\n[r]: https://e.com/r.png";
+        for (format, source, words) in [
+            ("markdown", web, "\\href{https://e.com/a_(b).png}{A cat}"),
+            ("markdown", "![A cat](<my pic.png>)", "\\emph{A cat}"),
+            ("markdown", reference, "\\href{https://e.com/r.png}{A cat}"),
+            ("html", "<img src=\"Missing.png\">", "\\emph{Missing.png}"),
+            ("html", "<img title=Dog src=file:///a>", "\\emph{Dog}"),
+            ("html", "<img src=\"\">", "\\emph{{[}image{]}}"),
+            ("html", "<img src=data:image/png;base64,!>", "{[}image{]}"),
+            // Raw HTML in Markdown is no picture to the writer, which leaves it out. Code stays code.
+            ("markdown", "<img src=\"Missing.png\">", ""),
+            ("markdown", "```\n|![](x.png)|\n```", "![](x.png)"),
+            ("markdown", "Text\n\n    ![](x.png)", "![](x.png)"),
+            ("markdown", "<!--\n![](x.png)\n-->", ""),
+        ] {
+            let (tex, dir) = latex(format, source);
+            assert!(tex.contains(words), "{source}: {tex}");
+            assert!(!tex.contains("\\includegraphics["), "{source}: {tex}");
+            // A lone picture is no figure, which would say its words again.
+            assert!(!tex.contains("\\begin{figure}"), "{source}: {tex}");
+            assert!(files(&dir).is_empty());
+        }
+    }
+
+    #[test]
+    fn fits_each_latex_picture_to_the_column_or_its_table_cell() {
+        let (wide, small) = (picture("png", 1000), picture("jpeg", 229));
+        let img = |data: &str, rest: &str| format!("<img src=\"{data}\" {rest}>");
+        let table = |cells: &str| format!("<table><tbody><tr>{cells}</tr></tbody></table>");
+        let cell = format!("<td>{}</td>", img(&wide, "width=\"560\""));
+        for (html, width) in [
+            (img(&wide, ""), "1\\linewidth"),
+            (img(&small, ""), "0.5\\linewidth"),
+            (img(&wide, "width=\"229\" height=\"900\""), "0.5\\linewidth"),
+            (img(&wide, "width=\"30%\""), "0.3\\linewidth"),
+            (table(&cell), "4.60417in"),
+            (table(&format!("<td>a</td>{cell}")), "2.21875in"),
+            (
+                table(&format!("<td colspan=\"3\">a</td>{cell}")),
+                "1.02083in",
+            ),
+        ] {
+            let (tex, _dir) = latex("html", &html);
+            let options = format!("[width={width},height=\\textheight,keepaspectratio]");
+            assert!(tex.contains(&options), "{html}: {tex}");
+        }
+        let markdown = format!("| a | b |\n|---|---|\n| ![]({wide}) | c |");
+        assert!(latex("markdown", &markdown).0.contains("[width=2.21875in,"));
+    }
+
+    #[test]
+    fn starts_a_new_line_for_a_wide_latex_picture_after_text() {
+        let wide = format!("<img src=\"{}\">", picture("png", 1000));
+        let narrow = format!("<img src=\"{}\">", picture("png", 100));
+        for (html, breaks) in [
+            (format!("<p>one {wide}</p>"), 1),
+            (format!("<ul><li>one <em>{wide}</em></li></ul>"), 1),
+            (format!("<p>{wide} {wide}</p>"), 1),
+            (format!("<p>{wide} and then words</p>"), 0),
+            (format!("<p>one {narrow}</p>"), 0),
+            (
+                format!("<table><tbody><tr><td>one {wide}</td></tr></tbody></table>"),
+                0,
+            ),
+        ] {
+            let (tex, _dir) = latex("html", &html);
+            let found = tex.matches("\\\\\n\\includegraphics").count()
+                + tex.matches("\\\\\n\\emph{").count();
+            assert_eq!(found, breaks, "{html}: {tex}");
+        }
+    }
+
+    #[test]
+    fn keeps_a_latex_caption_that_says_something_else() {
+        let own = "<figure><img src=a.png><figcaption>Rex</figcaption></figure>";
+        assert!(latex("html", own).0.contains("\\caption{Rex}"));
+        let written = format!("![A cat]({})", picture("png", 20));
+        assert!(latex("markdown", &written).0.contains("\\caption{A cat}"));
     }
 
     #[test]
@@ -495,6 +871,30 @@ mod tests {
     }
 
     #[test]
+    fn writes_the_pictures_of_an_org_note_beside_a_latex_export() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut note = section("org", "[[A clip]] [[file:b.png]] [[Drawing]]");
+        note.images = [
+            ("A clip", picture("png", 20)),
+            ("b.png", picture("png", 20)),
+            ("Drawing", "data:image/svg+xml,%3Csvg/%3E".into()),
+        ]
+        .map(|(name, url)| (name.to_string(), url))
+        .into();
+        export_to_dir(
+            &request(vec![note]),
+            &["latex".into()],
+            dir.path(),
+            "Doc",
+            |_| {},
+        );
+        let tex = std::fs::read_to_string(dir.path().join("Doc.tex")).expect("tex");
+        assert_eq!(tex.matches("{picture-").count(), 2, "{tex}");
+        assert!(tex.contains("\\emph{Drawing}"), "{tex}");
+        assert_eq!(files(&dir).len(), 1);
+    }
+
+    #[test]
     fn keeps_the_title_of_an_org_picture_where_a_file_cannot_hold_it() {
         let export = |kind: &str, target: &str| {
             let mut note = section("org", "[[A clip]]");
@@ -516,8 +916,8 @@ mod tests {
         let latex = render_text(&request(vec![note]), "latex");
         assert!(!latex.contains("\\includegraphics"), "{latex}");
         assert!(latex.contains("\\emph{b.png}"), "{latex}");
-        assert!(!holds_picture("pdf", "data:image/bmp;base64,QUJD"));
-        assert!(holds_picture("pdf", "data:image/png;base64,QUJD"));
+        assert!(!holds_picture("pdf", "data:image/bmp;base64,QUJD", None));
+        assert!(holds_picture("pdf", "data:image/png;base64,QUJD", None));
     }
 
     #[test]
@@ -579,38 +979,25 @@ mod tests {
     }
 
     #[test]
-    fn keeps_the_words_of_a_picture_that_latex_cannot_hold() {
-        let data = "data:image/png;base64,QUJD";
-        let html = format!(
-            r#"<p><img src="{data}"> <img alt="A cat" src="{data}"> <img title="My dog" src="{data}"></p>"#
-        );
-        for (format, source) in [
-            ("html", html),
-            (
-                "markdown",
-                format!("![]({data}) ![A cat]({data}) ![]({data} \"My dog\")"),
-            ),
-        ] {
-            let tex = render_text(&request(vec![section(format, &source)]), "latex");
-            assert!(!tex.contains("data:"), "{tex}");
-            assert!(tex.contains("\\emph{{[}image{]}}"), "{tex}");
-            assert!(tex.contains("\\emph{A cat}"), "{tex}");
-            assert!(tex.contains("\\emph{My dog}"), "{tex}");
-        }
-    }
-
-    #[test]
     fn keeps_the_words_of_a_picture_that_typst_cannot_read() {
-        let export = |kind: &str| {
-            let source = format!("![A cat](data:image/{kind};base64,QUJD)");
-            render_text(&request(vec![section("markdown", &source)]), "typst")
+        let export = |format: &str, source: String| {
+            render_text(&request(vec![section(format, &source)]), "typst")
         };
         for kind in ["bmp", "tiff", "avif"] {
-            let typst = export(kind);
-            assert!(typst.contains("#emph[A cat]"), "{typst}");
-            assert!(!typst.contains("image(bytes("), "{typst}");
+            let data = format!("data:image/{kind};base64,QUJD");
+            for typst in [
+                export("markdown", format!("Before ![A cat]({data})")),
+                export(
+                    "html",
+                    format!("<p>Before <img alt=\"A cat\" src=\"{data}\"></p>"),
+                ),
+            ] {
+                assert!(typst.contains("#emph[A cat]"), "{typst}");
+                assert!(!typst.contains("image(bytes("), "{typst}");
+            }
         }
-        assert!(export("png").contains("image(bytes("));
+        let typst = export("markdown", "![A cat](data:image/png;base64,QUJD)".into());
+        assert!(typst.contains("image(bytes("), "{typst}");
     }
 
     #[test]
@@ -640,7 +1027,7 @@ mod tests {
 
     #[test]
     fn unknown_formats_are_errors() {
-        let err = assemble(&request(vec![section("nope", "x")]), "html").unwrap_err();
+        let err = assemble(&request(vec![section("nope", "x")]), "html", None).unwrap_err();
         assert!(err.contains("nope"), "{err}");
         let err = render(&request(vec![section("markdown", "x")]), "nope").unwrap_err();
         assert!(err.contains("nope"), "{err}");
@@ -650,7 +1037,7 @@ mod tests {
     fn bad_section_source_names_the_section() {
         let mut s = section("json", "{not json");
         s.title = Some("Broken".into());
-        let err = assemble(&request(vec![s]), "html").unwrap_err();
+        let err = assemble(&request(vec![s]), "html", None).unwrap_err();
         assert!(err.contains("Broken"), "{err}");
     }
 
