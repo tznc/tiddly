@@ -43,18 +43,18 @@ describe("a transclusion card", () => {
 
   it("shows a note that is created, changed and deleted after the card was drawn", async () => {
     render(<NoteWithCard />);
-    await screen.findByText("Missing tiddler");
+    await screen.findByText("Note not found");
 
     wiki.addTiddler({ title: "Appendix", text: "Field notes", type: "text/x-markdown" });
     await screen.findByText("Field notes");
     expect(screen.getByText("Markdown")).toBeTruthy();
-    expect(screen.queryByText("Missing tiddler")).toBeNull();
+    expect(screen.queryByText("Note not found")).toBeNull();
 
     wiki.addTiddler({ title: "Appendix", text: "Site photos", type: "text/x-markdown" });
     await screen.findByText("Site photos");
 
     wiki.deleteTiddler("Appendix");
-    await screen.findByText("Missing tiddler");
+    await screen.findByText("Note not found");
   });
 
   it("shows the note as missing once it is renamed", async () => {
@@ -64,7 +64,7 @@ describe("a transclusion card", () => {
 
     wiki.renameTiddler("Appendix", "Annex");
     await waitFor(() => expect(screen.queryByText("Field notes")).toBeNull());
-    expect(screen.getByText("Missing tiddler")).toBeTruthy();
+    expect(screen.getByText("Note not found")).toBeTruthy();
   });
 });
 
@@ -113,9 +113,9 @@ describe("a drawing in a wikitext note", () => {
 
     fireEvent.click(preview);
     await select();
-    expect(screen.queryByPlaceholderText("Tiddler title")).toBeNull();
+    expect(screen.queryByPlaceholderText("Note title")).toBeNull();
     expect(screen.getByTestId("wikitext-preview")).toBe(preview);
-    expect(preview.parentElement!.className).toContain("ring-3");
+    expect(preview.closest('[data-block="transcludeBlock"]')!.className).toContain("ring-3");
 
     act(() => void editor.commands.keyboardShortcut("Backspace"));
     expect(screen.queryByTestId("wikitext-preview")).toBeNull();
@@ -129,7 +129,7 @@ describe("a drawing in a wikitext note", () => {
     await act(async () => void fireEvent.click(preview));
 
     await act(async () => void editor.commands.keyboardShortcut("Backspace"));
-    screen.getByPlaceholderText("Tiddler title");
+    screen.getByPlaceholderText("Note title");
     expect(document.activeElement).toBe(editor.view.dom);
   });
 
@@ -139,10 +139,10 @@ describe("a drawing in a wikitext note", () => {
     await select();
     act(() => void editor.commands.updateAttributes("transcludeBlock", { title: "" }));
     await select();
-    const input = screen.getByPlaceholderText("Tiddler title");
+    const input = screen.getByPlaceholderText("Note title");
     act(() => input.focus());
     fireEvent.change(input, { target: { value: "Drawing" } });
-    expect(screen.getByPlaceholderText("Tiddler title")).toBe(input);
+    expect(screen.getByPlaceholderText("Note title")).toBe(input);
   });
 
   it("keeps the form of a field that names no note", async () => {
@@ -150,13 +150,13 @@ describe("a drawing in a wikitext note", () => {
     await screen.findByTestId("wikitext-preview");
     act(() => void editor.commands.command(({ tr }) => Boolean(tr.setNodeAttribute(0, "title", "!!caption"))));
     await select();
-    screen.getByPlaceholderText("Tiddler title");
+    screen.getByPlaceholderText("Note title");
   });
 
   it("keeps the form when it has a template", async () => {
     render(<NoteWithDrawing template="Frame" />);
     await screen.findByTestId("wikitext-preview");
     await select();
-    screen.getByPlaceholderText("Tiddler title");
+    screen.getByPlaceholderText("Note title");
   });
 });
