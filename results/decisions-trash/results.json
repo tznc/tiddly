@@ -17,7 +17,7 @@
   "stackedOn": null,
   "openProblems": [
    "Merged.",
-   "Restoring two same-title copies together gives the newer one the plain title. (fix in 1262-1266)"
+   "Two notes of the same title restored together: the newer keeps the plain title. Left as it is, because Trash lists both under that title."
   ]
  },
  "trash-search": {
