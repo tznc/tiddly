@@ -6,7 +6,7 @@ import { DISCORD_INVITE_URL } from "../../../web/src/discord";
 test("home: the hero", async ({ page }, info) => {
   await page.goto("/");
   const h1 = page.getByRole("heading", { level: 1 });
-  await expect(h1).toHaveText("Tiddly: your knowledge base in every app and on every device");
+  await expect(h1).toHaveText("Your knowledge base in every app and on every device");
   await expect(page.getByRole("list", { name: "Platforms" }).getByRole("listitem")).toHaveText([
     "macOS",
     "Windows",
