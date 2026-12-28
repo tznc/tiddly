@@ -90,11 +90,12 @@ pub fn init() -> TauriPlugin<Wry> {
             macos::ask_before_quit(app);
             Ok(())
         })
-        .on_event(|app, event| {
+        .on_event(|app, event| match event {
             // The last window has closed.
-            if let RunEvent::ExitRequested { .. } = event {
-                answer_quit(app, true);
-            }
+            RunEvent::ExitRequested { .. } => answer_quit(app, true),
+            // Saves leave the search index for later: write it now, not at the next open.
+            RunEvent::Exit => crate::rag::flush(),
+            _ => {}
         })
         .build()
 }
