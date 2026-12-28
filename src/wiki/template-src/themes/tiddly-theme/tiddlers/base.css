@@ -110,6 +110,10 @@ a {
   color: var(--destructive);
 }
 
+.tiddly-trash-table td:first-child {
+  padding-right: 8px;
+}
+
 /* The title wraps. A wide window gives it the free space and keeps the date on one line. */
 .tiddly-trash-table td:nth-child(2) {
   overflow-wrap: anywhere;
