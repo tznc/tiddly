@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { parse } from "orga";
 import { beforeAll, describe, expect, it } from "vitest";
 import { clipMarkup, findRefs, imageMarkup, linkMarkup, quoteMarkup } from "./note-markup";
 import { addClip } from "./notes";
@@ -95,10 +96,37 @@ describe.each(["text/vnd.tiddlywiki", "text/x-markdown"])("in a %s note", (type)
     expect(render(String(store.get(note)?.fields.text), type).querySelectorAll("img")).toHaveLength(1);
   });
 
+  it.each([
+    "def f(x):\n    y = 1\n\n\treturn y",
+    "<<<\n<$button>go</$button>\n</pre>\n[[Note]] &amp; {{x}}\n> a",
+    'md = """\n````\n  ```\n"""',
+  ])("quotes code as a code block that reads as written: %j", (code) => {
+    const blocks = [
+      { text: "Try:", isCode: false },
+      { text: code, isCode: true },
+    ];
+    const quote = render(quoteMarkup(type, blocks, "Page", REF), type).querySelector("blockquote")!;
+    expect(quote.querySelector("pre")?.textContent?.replace(/\n$/, "")).toBe(code);
+    expect(quote.querySelector("button")).toBeNull();
+    expect(quote.querySelector("a")?.getAttribute("href")).toBe(REF);
+  });
+
+  it("does not let a line of code end the code block", () => {
+    const code = "a\n```\u2028<$button>go</$button>\r\n```\r\nb";
+    const box = render(quoteMarkup(type, [{ text: code, isCode: true }], "Page", REF), type);
+    expect(box.querySelector("button")).toBeNull();
+    expect(box.querySelector("blockquote pre")?.textContent).toContain("b");
+  });
+
   it("links with a page title that holds markup", () => {
     const box = render(linkMarkup(type, "A | b]] [x](y) <i>", REF), type);
     expect(box.querySelectorAll("a")).toHaveLength(1);
     expect(box.querySelector("a")?.getAttribute("href")).toBe(REF);
+  });
+
+  it("does not cut a long page title through the middle of an emoji", () => {
+    const box = render(linkMarkup(type, `${"a".repeat(119)}😀 more`, REF), type);
+    expect(box.querySelector("a")?.textContent).toBe("a".repeat(119));
   });
 
   it("keeps the parts of a page title apart", () => {
@@ -126,6 +154,36 @@ describe("in other formats", () => {
     );
     expect(findRefs(`[[${REF}][Page]]`)).toEqual([REF]);
   });
+
+  it("quotes code as an Org source block, with lines that would end it escaped", () => {
+    const blocks = [{ text: "  x = 1\n* y\n  #+END_src", isCode: true }];
+    expect(quoteMarkup("text/x-org", blocks, "Page", REF)).toBe(
+      `#+begin_quote\n#+begin_src\n\u200b  x = 1\n\u200b* y\n\u200b  #+END_src\n#+end_src\n\n[[${REF}][Page]]\n#+end_quote`,
+    );
+  });
+
+  const inOrgView = (code: string) => {
+    type Node = { type: string; value: string; children: Node[] };
+    const nodes = (text: string) =>
+      (parse(text) as unknown as Node).children.filter(({ type }) => type !== "emptyLine");
+    const [quote, ...outside] = nodes(quoteMarkup("text/x-org", [{ text: code, isCode: true }], "Page", REF));
+    const [block, ...after] = nodes(quote.value);
+    return { outside, after: after.map(({ type }) => type), code: block.value?.replace(/\u200b/g, "") };
+  };
+
+  it.each(["before\n*\tx\n{{{x}}}", "**\t[[https://a.test]]", "a\n*\t"])(
+    "keeps code with a star and a tab inside the Org block: %j",
+    (code) => {
+      expect(inOrgView(code)).toEqual({ outside: [], after: ["paragraph"], code: code.trimEnd() });
+    },
+  );
+
+  it.each(["        a\n    b\n        c", "    a\n\n\tb\nc", "    a\n        b\n    #+end_src\n      c", "\t\ta\n\tb"])(
+    "keeps the nesting of code whose first line is the deepest in the Org view: %j",
+    (code) => {
+      expect(inOrgView(code)).toEqual({ outside: [], after: ["paragraph"], code });
+    },
+  );
 
   it("embeds a clip by its title", () => {
     expect(clipMarkup("text/vnd.tiddlywiki", "Clip 1.png", "Page", REF)).toContain("[img[Clip 1.png]]");
