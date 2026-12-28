@@ -91,3 +91,43 @@ function ShelfSettings() {
 
 render(<ShelfSettings />);
 ```
+
+## Dialog: a long form
+
+A short window can cut off a long form. Put the fields in `DialogBody`: they scroll, while the title above them and the buttons below them stay in place.
+
+```jsx
+function EditShelf() {
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button>Edit shelf</Button>
+      </DialogTrigger>
+      <DialogContent aria-describedby={undefined}>
+        <DialogHeader>
+          <DialogTitle>Edit shelf</DialogTitle>
+        </DialogHeader>
+        <DialogBody>
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="dialog-shelf">Name</FieldLabel>
+              <Input id="dialog-shelf" defaultValue="Fiction" />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="dialog-note">Note</FieldLabel>
+              <Textarea id="dialog-note" />
+            </Field>
+          </FieldGroup>
+        </DialogBody>
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button>Done</Button>
+          </DialogClose>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+render(<EditShelf />);
+```

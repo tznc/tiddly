@@ -1,8 +1,8 @@
 import { Node } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 
-import { WikitextPreview } from "../WikitextPreview";
-import { focusBlock, useBlockFocus } from "../useBlockFocus";
+import { fieldKeys, focusBlock, useBlockFocus } from "../useBlockFocus";
+import { BlockPreview } from "./blockPreview";
 
 function HtmlBlockView({ node, updateAttributes, editor, getPos }: NodeViewProps) {
   const focused = useBlockFocus(editor, getPos, node);
@@ -15,13 +15,24 @@ function HtmlBlockView({ node, updateAttributes, editor, getPos }: NodeViewProps
         onClick={() => focusBlock(editor, getPos)}
         className="cursor-text rounded-[8px] outline-none [&:hover]:bg-foreground/2"
       >
-        <WikitextPreview text={source} />
+        <BlockPreview
+          editor={editor}
+          getPos={getPos}
+          // Only tags, as in the block that the slash menu makes.
+          label={source.replace(/<[^>]*>/g, "").trim() ? undefined : "Empty HTML block"}
+          text={source}
+        />
       </NodeViewWrapper>
     );
   }
 
   return (
-    <NodeViewWrapper data-block="htmlBlock" className="rounded-[8px] border border-border bg-foreground/2 p-2">
+    <NodeViewWrapper
+      data-block="htmlBlock"
+      data-form=""
+      onKeyDown={fieldKeys(editor, getPos)}
+      className="rounded-[8px] border border-border bg-foreground/2 p-2"
+    >
       <textarea
         value={source}
         onChange={(event) => updateAttributes({ source: event.target.value })}

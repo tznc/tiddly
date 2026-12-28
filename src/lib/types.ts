@@ -18,6 +18,11 @@ export interface TwPutTiddlerResult {
   revision: string;
   /** Absolute path to the written `.tid` file. */
   savedPath: string;
+  /** The note as saved, when its file differs from what was sent. */
+  fields?: Record<string, string>;
+  modified: string;
+  /** The copy that kept what was sent, when the note's file had changed on disk. */
+  conflict?: { file: string; text: string };
 }
 
 export interface ImportedTiddlerFileError {
@@ -29,6 +34,12 @@ export interface ImportTiddlerFilesResult {
   /** Titles of the tiddlers that were saved. */
   imported: string[];
   errors: ImportedTiddlerFileError[];
+  /** What a file held that was not imported, as sentences for the user. */
+  notices?: string[];
+  /** Flashcards that an Anki package made. */
+  cards?: number;
+  /** Anki notes that `cards` or a notice about edited notes speaks for. */
+  counted?: string[];
 }
 
 export interface SemanticSearchResult {
@@ -103,7 +114,7 @@ export interface GraphIndexStatus {
 
 export interface HistoryVersionSummary {
   id: number;
-  changeType: "save" | "delete";
+  changeType: "save" | "delete" | "outside";
   snapshotAt: string;
   revision: string | null;
   /** The member whose signed change this was; `null` when made on this device. */
@@ -114,7 +125,7 @@ export interface HistoryVersionSummary {
 export interface HistoryActivityEntry {
   id: number;
   title: string;
-  changeType: "save" | "delete";
+  changeType: "save" | "delete" | "outside";
   snapshotAt: string;
   /** The member whose signed change this was; `null` when made on this device. */
   author: string | null;

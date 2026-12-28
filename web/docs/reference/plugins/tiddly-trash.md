@@ -14,7 +14,7 @@ Move notes to Trash, restore them or permanently remove stored copies.
 
 ## Targets
 
-Supply `$tiddler` for one exact title or `$filter` for a selection. The actions combine both inputs and remove duplicates. Inspect a filter in a list before applying it. `action-movetotrash` skips protected titles, and only closes a title that has no note. Move and restore also accept `story`, defaulting to `$:/StoryList`.
+Supply `$tiddler` for one exact title or `$filter` for a selection. The actions combine both inputs and remove duplicates. Inspect a filter in a list before applying it. `action-movetotrash` skips protected titles, and only closes a title that has no note. It shows a notice with **Undo** for 8 seconds. Move and restore also accept `story`, defaulting to `$:/StoryList`.
 
 | Action | Effect |
 | --- | --- |
@@ -22,13 +22,15 @@ Supply `$tiddler` for one exact title or `$filter` for a selection. The actions 
 | `action-restorefromtrash` | Reinstates a stored copy. Title collisions can produce a `(from trash)` suffix with a number if needed. |
 | `action-deleteforeverfromtrash` | Removes the stored copy from Trash. A live note of the same name stays. Require explicit confirmation in your own UI before invoking this action. |
 
-Trash keeps every deletion. A second note with the same title is stored as `<title> (from trash)`; use that name to restore or delete it. It comes back under its own title when that title is free.
+While Trash is on, the trash can in edit mode also moves a saved note to Trash and drops its draft. **Undo** brings both back. A note that was never saved and a system note keep TiddlyWiki's **Delete**.
+
+Trash keeps every deletion. A second note with the same title is stored as `<title> (from trash)`; use that name to restore or delete it. The manager lists it under its own title, and it comes back under that title when the title is free.
 
 A [tree](./tiddly-tree.md) goes to Trash with all its cards, and a card with the cards under it. Restoring the entry brings them back.
 
 ## Manager
 
-`<$tiddly-trash-manager/>` lists trashed titles. Prefer its controls for interactive [recovery](../../guides/restore-tiddlers.md). Deleting a file outside Tiddly bypasses the move action.
+`<$tiddly-trash-manager/>` lists trashed titles, each with the first words of the note (or its kind, such as PDF or Drawing) and its tags. From 10 notes, **Search trash** filters the list by title and text, and the buttons on a ticked row act only on the ticked rows it shows. **Restore** there leaves you in Trash and shows a notice with **Open** for 8 seconds. Prefer its controls for interactive [recovery](../../guides/restore-tiddlers.md). Deleting a file outside Tiddly bypasses the move action.
 
 ## Example
 

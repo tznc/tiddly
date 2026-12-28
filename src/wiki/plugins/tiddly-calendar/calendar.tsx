@@ -9,10 +9,12 @@ import { Input } from "../components/ui/input";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { cn } from "../lib/utils";
 import {
+  applyEdits,
   buildGoogleCalendarUrl,
   buildIcsForEvent,
   type CalendarEvent,
   type CalendarEventDraft,
+  changedFields,
   colorForSource,
   dayKeyForEvent,
   formatDayKeyLocal,
@@ -37,6 +39,8 @@ import {
 } from "../tiddly-reminders/reminders-core";
 import { defaultEditorState, ScheduleEditorDialog } from "../tiddly-reminders/reminders-ui";
 
+const REMINDERS_TAB_TITLE = "$:/plugins/tiddly-reminders/ui/CalendarReminders";
+
 /** Read/write access to `CalendarEvent` tiddlers, supplied by the TW widget wrapper. */
 export interface CalendarWikiAdapter {
   listEventTitles(): string[];
@@ -44,8 +48,11 @@ export interface CalendarWikiAdapter {
   listTitles(): string[];
   getFields(title: string): Record<string, unknown> | undefined;
   tiddlerExists(title: string): boolean;
-  saveTiddler(title: string, fields: Record<string, string>): void;
+  /** Writes `fields` over those of the note `from`, and saves the result as `title`. */
+  saveTiddler(title: string, fields: Record<string, string>, from?: string): void;
   deleteTiddler(title: string): void;
+  /** Points links in other notes at a renamed event. */
+  relinkTiddler(from: string, to: string): void;
   navigate(title: string): void;
   /** True once after the New… menu asks for an event. */
   takeNewRequest(): boolean;
@@ -182,6 +189,7 @@ interface EventDialogProps {
   open: boolean;
   form: EventFormState;
   isEditing: boolean;
+  error: string | null;
   onChange: (form: EventFormState) => void;
   onCancel: () => void;
   onSubmit: (event: FormEvent) => void;
@@ -192,6 +200,7 @@ function EventDialog({
   open,
   form,
   isEditing,
+  error,
   onChange,
   onCancel,
   onSubmit,
@@ -203,7 +212,7 @@ function EventDialog({
         <DialogHeader>
           <DialogTitle>{isEditing ? "Edit event" : "New event"}</DialogTitle>
         </DialogHeader>
-        <form onSubmit={onSubmit}>
+        <form className="flex min-h-0 flex-col" onSubmit={onSubmit}>
           <DialogBody className="space-y-3">
             <div>
               <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-title">
@@ -305,6 +314,12 @@ function EventDialog({
                 placeholder="e.g. Work, Personal"
               />
             </div>
+
+            {error ? (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            ) : null}
           </DialogBody>
           <DialogFooter>
             {isEditing && onDelete ? (
@@ -526,6 +541,9 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingTitle, setEditingTitle] = useState<string | null>(null);
   const [form, setForm] = useState<EventFormState>(blankForm());
+  /** The form as the Edit dialog opened it, to tell the user's changes from those made meanwhile. */
+  const [openedForm, setOpenedForm] = useState(form);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [pendingImportPaths, setPendingImportPaths] = useState<string[] | null>(null);
   const [importMessage, setImportMessage] = useState<string | null>(null);
   const [activeSource, setActiveSource] = useState<string | "all">("all");
@@ -589,7 +607,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
     const store = wiki.readReminders();
     const reminder: ReminderV1 =
       editingReminder && editingReminder !== "new"
-        ? editReminder(editingReminder, text, schedule)
+        ? editReminder(editingReminder, text, schedule, new Date())
         : { id: generateReminderId(), text, schedule, createdAt: new Date().toISOString(), done: false };
     wiki.writeReminders(upsertReminder(store, reminder));
     setEditingReminder(null);
@@ -599,6 +617,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
   const openCreateDialog = () => {
     setEditingTitle(null);
     setForm(blankForm());
+    setSaveError(null);
     setDialogOpen(true);
   };
 
@@ -608,23 +627,50 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
 
   const openEditDialog = (event: CalendarEvent) => {
     setEditingTitle(event.title);
-    setForm(formFromEvent(event));
+    const opened = formFromEvent(event);
+    setForm(opened);
+    setOpenedForm(opened);
+    setSaveError(null);
     setDialogOpen(true);
   };
 
   const closeDialog = () => setDialogOpen(false);
 
+  const createEvent = () => {
+    const draft = formToDraft(form);
+    const title = uniqueEventTitle(draft.title, new Set(wiki.listTitles()));
+    wiki.saveTiddler(title, toTiddlerFields({ ...draft, title }));
+  };
+
+  /** Writes only what the user changed in the form; false when the event is gone. */
+  const updateEvent = (from: string): boolean => {
+    const event = parseCalendarEvent(from, wiki.getFields(from) ?? {});
+    if (!event) return false;
+    const current = formFromEvent(event);
+    const draft = formToDraft(applyEdits(openedForm, form, current), event);
+    const title =
+      form.title === openedForm.title ? from : uniqueEventTitle(draft.title, new Set(wiki.listTitles()), from);
+    const fields = changedFields(
+      toTiddlerFields({ ...formToDraft(current, event), uid: event.uid }),
+      toTiddlerFields({ ...draft, uid: event.uid }),
+    );
+    // A renamed event keeps the UID that its old title gave it.
+    if (title !== from) fields["calendar-uid"] = event.uid;
+    wiki.saveTiddler(title, fields, from);
+    if (title !== from) {
+      wiki.deleteTiddler(from);
+      wiki.relinkTiddler(from, title);
+    }
+    return true;
+  };
+
   const handleSubmit = (formEvent: FormEvent) => {
     formEvent.preventDefault();
-    const previous = editingTitle ? parseCalendarEvent(editingTitle, wiki.getFields(editingTitle) ?? {}) : null;
-    const draft = formToDraft(form, previous);
-    const existingTitles = new Set(wiki.listTitles());
-    const previousUid = editingTitle && editingTitle !== draft.title ? previous?.uid : undefined;
-    const previousFields = editingTitle ? wiki.getFields(editingTitle) : undefined;
-    const uid = typeof previousFields?.["calendar-uid"] === "string" ? previousFields["calendar-uid"] : previousUid;
-    const title = uniqueEventTitle(draft.title, existingTitles, editingTitle);
-    wiki.saveTiddler(title, toTiddlerFields({ ...draft, title, uid }));
-    if (editingTitle && editingTitle !== title) wiki.deleteTiddler(editingTitle);
+    if (!editingTitle) createEvent();
+    else if (!updateEvent(editingTitle)) {
+      setSaveError("This event was deleted or renamed while you were editing it. Nothing was saved.");
+      return;
+    }
     setDialogOpen(false);
     setRefreshToken((token) => token + 1);
   };
@@ -687,7 +733,8 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
           <Button type="button" variant="ghost" onClick={() => void startImport()}>
             Import .ics
           </Button>
-          {remindersEnabled ? (
+          {/* The Reminders tab has its own form. */}
+          {remindersEnabled && shownView !== REMINDERS_TAB_TITLE ? (
             <Button type="button" variant="ghost" onClick={() => setEditingReminder("new")}>
               New reminder
             </Button>
@@ -786,6 +833,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
         open={dialogOpen}
         form={form}
         isEditing={editingTitle !== null}
+        error={saveError}
         onChange={setForm}
         onCancel={closeDialog}
         onSubmit={handleSubmit}

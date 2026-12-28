@@ -93,7 +93,8 @@ export const NotesPanel = ({ notes, onChange }: { notes: SampleNote[]; onChange:
     <div className="flex flex-col gap-3 p-3">
       <div className="flex items-center justify-between gap-3">
         <p className="m-0 text-sm text-muted-foreground">
-          The preview sees only these notes. Your own notes stay out of it.
+          The preview starts with these notes. Notes your plugin saves are not listed here, and a change here or Reset
+          notes removes them.
         </p>
         <Button className="shrink-0" onClick={() => onChange({ notes: [...notes, { title: "", tags: "", text: "" }] })}>
           Add note
@@ -187,7 +188,11 @@ export const Console = ({ logs, onClear }: { logs: LogEntry[]; onClear: () => vo
     if (list.current && following.current) list.current.scrollTop = list.current.scrollHeight;
   }, [logs]);
   return (
-    <section aria-label="Console" className="flex h-40 shrink-0 flex-col border-t border-border">
+    <section
+      aria-label="Console"
+      // Below md an empty console is only its title row.
+      className={`flex shrink-0 flex-col border-t border-border md:h-40 ${logs.length > 0 ? "h-40" : ""}`}
+    >
       <div className="flex items-center justify-between px-3 py-1 text-xs font-medium text-muted-foreground">
         Console
         <Button
