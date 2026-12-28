@@ -16,9 +16,11 @@ Snooze or archive Inbox items and contribute content above or below the list.
 
 The action archives the supplied titles, in the Inbox or not, clears `inbox-snooze-until` and removes the titles from the story. The triage code writes the singular `tag` field. Check this separately from the standard `tags` field.
 
+While the [Org preview](./tiddly-org.md) is on, an open task also moves to the first done state. A repeating task advances its dates and opens again, so the action does not archive it. It stays in the Inbox if it was there.
+
 ## action-snoozeinbox
 
-Both actions combine `$filter` results with `$tiddler`, remove duplicate titles and skip protected titles. `story` defaults to `$:/StoryList`. Snooze sets `inbox-snooze-until` and closes the selected items. Its optional `until` takes an ISO timestamp. Omitting it advances the local clock by 24 hours. Done and Snooze show a notice with **Undo** for 8 seconds.
+Both actions combine `$filter` results with `$tiddler`, remove duplicate titles and skip protected titles. `story` defaults to `$:/StoryList`. Snooze sets `inbox-snooze-until` and closes the selected items. Its optional `until` takes an ISO timestamp. Omitting it advances the local clock by 24 hours. Done and Snooze show a notice with **Undo** for 8 seconds. If they close the last open note from its menu, Inbox opens.
 
 ## Views
 

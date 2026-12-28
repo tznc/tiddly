@@ -39,7 +39,7 @@ describe("keys while the drawing editor is open", () => {
         modal = doc.body.appendChild(doc.createElement("div"));
         modal.className = "excalidraw excalidraw-modal-container";
         modal.innerHTML = "<input />";
-        return () => modal?.remove();
+        return { setDark: () => {}, unmount: () => modal?.remove() };
       },
     };
     const add = (fields: Record<string, string | string[]>) => win.$tw.wiki.addTiddler(new win.$tw.Tiddler(fields));

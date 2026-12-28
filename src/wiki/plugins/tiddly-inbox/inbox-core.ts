@@ -92,21 +92,32 @@ export function isInboxCandidate(wiki: InboxWiki, title: string, nowIso: string)
   return effectiveInboxTags(fields).includes(INBOX_LABEL);
 }
 
+const NOTES = "[all[tiddlers]!is[system]!has[draft.of]sort[title]]";
+
+/** Newest first. Notes with no valid `created` date come last, in the order given. */
+function newestFirst(wiki: InboxWiki, titles: string[]): string[] {
+  const time = (title: string) => {
+    const created = wiki.getTiddler(title)?.fields?.created;
+    return (created instanceof Date && created.getTime()) || Number.MIN_SAFE_INTEGER;
+  };
+  return titles.sort((a, b) => time(b) - time(a));
+}
+
 export function listInboxTitles(wiki: InboxWiki): string[] {
   const nowIso = new Date().toISOString();
-  return wiki
-    .filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]")
-    .filter((title) => isInboxCandidate(wiki, title, nowIso));
+  const titles = wiki.filterTiddlers(NOTES).filter((title) => isInboxCandidate(wiki, title, nowIso));
+  return newestFirst(wiki, titles);
 }
 
 export function listSnoozedTitles(wiki: InboxWiki): string[] {
   const nowIso = new Date().toISOString();
-  return wiki.filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]").filter((title) => {
+  const titles = wiki.filterTiddlers(NOTES).filter((title) => {
     if (isProtectedTitle(title)) return false;
     const tiddler = wiki.getTiddler(title);
     if (!tiddler) return false;
     return isSnoozedUntilFuture(tiddler.fields?.[SNOOZE_UNTIL_FIELD], nowIso);
   });
+  return newestFirst(wiki, titles);
 }
 
 /** `today, 3:05 PM`, `tomorrow, 10:52 AM` or `Jan 3, 9:00 AM`. A value that is no date stays as it is. */
@@ -123,4 +134,11 @@ export function whenLabel(iso: string, now = new Date()): string {
       ? "tomorrow"
       : date.toLocaleDateString("en-US", { month: "short", day: "numeric", year });
   return `${day}, ${date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+}
+
+/** `Today, 1:07 PM` or `Dec 23, 2026`. Empty for a note with no valid `created` date. */
+export function addedLabel(created: unknown, now = new Date()): string {
+  if (!(created instanceof Date) || Number.isNaN(created.getTime())) return "";
+  if (created.toDateString() === now.toDateString()) return whenLabel(created.toISOString(), now).replace("t", "T");
+  return created.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }

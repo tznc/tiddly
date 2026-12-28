@@ -63,14 +63,16 @@ export function MultiSelect({
   const candidate = query.trim();
   const needle = candidate.toLowerCase();
   const isExact = (text: string) => text.toLowerCase() === needle;
-  const closeness = (text: string) => Number(isExact(text)) + Number(text === candidate);
+  const wordStart = new RegExp(`(^|[^\\p{L}\\p{M}\\p{N}])${needle.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&")}`, "u");
+  const startsWord = (text: string) => wordStart.test(text.toLowerCase());
+  const closeness = (text: string) =>
+    [text === candidate, isExact(text), text.toLowerCase().startsWith(needle)].filter(Boolean).length;
   const unlisted = selected.filter((item) => !options.some((option) => option.value === item));
   const all: MultiSelectOption[] = [...options, ...unlisted.map((item) => ({ value: item, label: item }))];
   const matches = all
     .filter((option) => !(hideSelected && selected.includes(option.value)))
     .filter((option) => option.label.toLowerCase().includes(needle))
     .sort((a, b) => closeness(b.label) - closeness(a.label));
-  const groups = [...new Set(matches.map((option) => option.group))];
   const canCreate =
     creatable && candidate !== "" && !all.some((option) => isExact(option.label) || isExact(option.value));
 
@@ -86,11 +88,47 @@ export function MultiSelect({
     setQuery("");
   };
 
-  const unaimed = candidate === "" && !moved;
+  const named = all.filter((option) => isExact(option.label));
+  const same = named.filter((option) => option.label === candidate);
+  const alreadyChosen =
+    named.length > 0 && (same.length > 0 ? same : named).every((option) => selected.includes(option.value));
+  const unaimed = (candidate === "" || alreadyChosen) && !moved;
   // cmdk highlights its first item by itself, so take that back until the user types or moves.
   useEffect(() => {
     if (unaimed) setHighlight(noRow);
   }, [unaimed, highlight]);
+
+  // While typing, matches inside a word and then chosen ones go below Create, so Enter does not pick them by surprise.
+  const place = (option: MultiSelectOption) => {
+    if (candidate === "") return "top";
+    if (selected.includes(option.value)) return "chosen";
+    return startsWord(option.label) ? "top" : "inside";
+  };
+  const renderMatches = (where: ReturnType<typeof place>) => {
+    const rows = matches.filter((option) => place(option) === where);
+    return [...new Set(rows.map((option) => option.group))].map((group) => (
+      <Command.Group
+        key={group ?? ""}
+        heading={group}
+        className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:text-muted-foreground"
+      >
+        {rows
+          .filter((option) => option.group === group)
+          .map((option) => (
+            <Command.Item
+              className={itemClass}
+              key={option.value}
+              value={option.value}
+              onSelect={() => choose(option.value)}
+            >
+              {option.icon}
+              <span className="min-w-0 flex-1 truncate">{option.label}</span>
+              {selected.includes(option.value) ? <CheckIcon /> : null}
+            </Command.Item>
+          ))}
+      </Command.Group>
+    ));
+  };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) return;
@@ -197,6 +235,7 @@ export function MultiSelect({
             onMouseDown={(event) => event.preventDefault()}
           >
             <Command.List className="max-h-60 overflow-y-auto p-1">
+              {renderMatches("top")}
               {canCreate ? (
                 <Command.Item className={itemClass} value={`create:${candidate}`} onSelect={() => choose(candidate)}>
                   <PlusIcon />
@@ -205,28 +244,8 @@ export function MultiSelect({
                   </span>
                 </Command.Item>
               ) : null}
-              {groups.map((group) => (
-                <Command.Group
-                  key={group ?? ""}
-                  heading={group}
-                  className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:text-muted-foreground"
-                >
-                  {matches
-                    .filter((option) => option.group === group)
-                    .map((option) => (
-                      <Command.Item
-                        className={itemClass}
-                        key={option.value}
-                        value={option.value}
-                        onSelect={() => choose(option.value)}
-                      >
-                        {option.icon}
-                        <span className="min-w-0 flex-1 truncate">{option.label}</span>
-                        {selected.includes(option.value) ? <CheckIcon /> : null}
-                      </Command.Item>
-                    ))}
-                </Command.Group>
-              ))}
+              {renderMatches("inside")}
+              {renderMatches("chosen")}
               {matches.length === 0 && !canCreate ? (
                 <div className="px-2 py-3 text-sm text-muted-foreground">{emptyText}</div>
               ) : null}
