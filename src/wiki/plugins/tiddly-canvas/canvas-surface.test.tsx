@@ -45,13 +45,33 @@ describe("CanvasSurface", () => {
     expect(screen.getByRole("button", { name: /Missing/ }).textContent).toContain("Missing tiddler");
   });
 
-  it("keeps a card at its fixed height, with the full title on hover", () => {
+  it("shows a card's whole title, and lets the preview take only the room that is left", () => {
     const title = "A title much too long for one line of a card";
     seed({ [title]: "0,0" }, { [title]: "Body" });
     render(<CanvasSurface canvas="Map" />);
-    expect(screen.getByRole("button", { name: /^A title/ }).style.height).toBe("88px");
-    expect(screen.getByTitle(title).className).toContain("truncate");
-    expect(screen.getByText("Body").className).toContain("line-clamp-2");
+    const card = screen.getByRole("button", { name: /^A title/ });
+    expect([card.style.height, card.style.minHeight]).toEqual(["", "88px"]);
+    expect(card.firstElementChild!.className).not.toMatch(/truncate|clamp/);
+  });
+
+  it("uses a grown card's real height, keeps buttons off its title, and renders once per pan", async () => {
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+      if (this.hasAttribute("aria-pressed")) return 150;
+      return this.matches("[aria-pressed] > :first-child") ? 120 : 0;
+    });
+    seed({ A: "0,0", B: "0,140", C: "0,600" }, { A: addCanvasLink("", "Map", "C"), B: "", C: "" });
+    const onRender = vi.fn();
+    render(
+      <Profiler id="surface" onRender={onRender}>
+        <CanvasSurface canvas="Map" onRemove={vi.fn()} />
+      </Profiler>,
+    );
+    expect(screen.getByTestId("edge A→C").getAttribute("y1")).toBe("150");
+    await userEvent.click(screen.getByRole("button", { name: /^B/ }));
+    expect(screen.getByRole("button", { name: "Remove B from canvas" }).style.top).toBe("294px");
+    onRender.mockClear();
+    fireEvent.wheel(screen.getByTestId("canvas-background"), { deltaX: 1 });
+    expect(onRender).toHaveBeenCalledTimes(1);
   });
 
   it("zooms in and out with the zoom buttons", async () => {
@@ -226,25 +246,17 @@ describe("CanvasSurface", () => {
     expect(world()).toBe("translate(0px, 0px) scale(1)");
   });
 
-  it("paints the selected and the dragged card on top, without moving them in the DOM", async () => {
+  it("paints the selected, the dragged and then the dropped card on top, without moving them in the DOM", async () => {
     seed({ A: "0,0", B: "300,0", C: "600,0" }, { A: "", B: "", C: "" });
-    render(<CanvasSurface canvas="Map" />);
+    render(<CanvasSurface canvas="Map" onMove={vi.fn()} />);
     const cards = [/^A/, /^B/, /^C/].map((name) => screen.getByRole("button", { name }));
     await userEvent.click(cards[0]);
     press("pointerdown", cards[1], 1);
     press("pointermove", cards[1], 1, 50, 20);
     expect(cards.map((card) => card.style.zIndex)).toEqual(["1", "2", ""]);
     expect([...screen.getByTestId("canvas-world").querySelectorAll("button")]).toEqual(cards);
-  });
-
-  it("keeps a dropped card on top", () => {
-    seed({ A: "0,0", B: "300,0" }, { A: "", B: "" });
-    render(<CanvasSurface canvas="Map" onMove={vi.fn()} />);
-    const card = screen.getByRole("button", { name: /^A/ });
-    press("pointerdown", card, 1);
-    press("pointermove", card, 1, 50, 20);
-    press("pointerup", card, 1, 50, 20);
-    expect(card.style.zIndex).toBe("1");
+    press("pointerup", cards[1], 1, 50, 20);
+    expect(cards.map((card) => card.style.zIndex)).toEqual(["", "1", ""]);
   });
 
   it("pinches when a second finger lands before the card under the first has moved", () => {
@@ -504,6 +516,19 @@ describe("CanvasSurface", () => {
     fireEvent.wheel(screen.getByTestId("canvas-background"), { deltaX: 3000 });
     fireEvent.keyDown(b, { key: "ArrowRight" });
     expect(world()).toContain(`translate(${400 - 2120 * zoom}px, `);
+  });
+
+  it("brings the lower part of a grown card into view when it takes the focus", () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute("aria-pressed") ? 150 : 0;
+    });
+    seed({ A: "0,0" }, { A: "" });
+    render(<CanvasSurface canvas="Map" />);
+    fireEvent.wheel(screen.getByTestId("canvas-background"), { deltaY: -215 });
+    act(() => screen.getByRole("button", { name: /^A/ }).focus());
+    expect(world()).toBe("translate(290px, 225px) scale(1)");
   });
 
   it("ends link mode when the card it started from leaves the canvas", async () => {
