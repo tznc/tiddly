@@ -101,6 +101,45 @@ fn emacs_side_files_are_ignored() {
 }
 
 #[test]
+fn only_the_names_of_conflict_copies_are_left_out() {
+    let temp = tempdir().unwrap();
+    let copies = [
+        ("a.conflict-20260101T120000.org", "#+TITLE: Copy 1\n"),
+        ("a.conflict-20260101T120000-2.org", "#+TITLE: Copy 2\n"),
+    ];
+    let notes = [
+        ("Merge.conflict-resolution.org", "Body.\n"),
+        ("b.conflict-20260101T120000-notes.org", "Body.\n"),
+    ];
+    let (store, _) = wiki(&temp, &[copies, notes].concat());
+    assert!(store.get_tiddler("Copy 1").is_err());
+    assert!(store.get_tiddler("Copy 2").is_err());
+    for (file, _) in notes {
+        assert!(store.get_tiddler(file.trim_end_matches(".org")).is_ok());
+    }
+}
+
+#[test]
+fn a_note_titled_like_a_conflict_copy_is_still_there_after_a_restart() {
+    let temp = tempdir().unwrap();
+    let (mut store, dir) = wiki(&temp, &[]);
+    let titles = ["Merge.conflict-resolution", "Plan.conflict-20260101T120000"];
+    for title in titles {
+        let fields = btree_map([("type", "text/x-org"), ("text", "Body.\n")]);
+        store.save_tiddler(title, fields).unwrap();
+    }
+    assert!(dir.join("Plan.conflict-20260101T120000_1.org").exists());
+    let store = WikiStore::new(temp.path().join("wiki")).unwrap();
+    for title in titles {
+        assert_eq!(
+            field(&store, title, "type").as_deref(),
+            Some("text/x-org"),
+            "{title}"
+        );
+    }
+}
+
+#[test]
 fn field_edits_patch_only_their_lines() {
     let temp = tempdir().unwrap();
     let (mut store, dir) = wiki(&temp, &[("roam.org", ROAM)]);
@@ -952,4 +991,127 @@ fn a_restore_leaves_a_twin_with_the_same_identifier_alone() {
 
     assert_eq!(read(&dir.join(alpha)), "#+DATE: 2022-06-10\nalpha body\n");
     assert_eq!(read(&dir.join(beta)), "#+DATE: 2022-06-10\nbeta body\n");
+}
+
+fn reloaded_tags(store: &mut WikiStore, title: &str) -> Option<String> {
+    store.reload_from_disk().unwrap();
+    assert_eq!(field(store, title, "tiddly-tags"), None);
+    field(store, title, "tags")
+}
+
+fn set_tags(store: &mut WikiStore, title: &str, tags: &str) {
+    let fields = store.get_tiddler(title).unwrap();
+    store
+        .save_tiddler(title, with(fields, &[("tags", tags)]))
+        .unwrap();
+}
+
+#[test]
+fn a_tag_that_filetags_cannot_hold_comes_back_as_typed() {
+    let temp = tempdir().unwrap();
+    let (mut store, dir) = wiki(&temp, &[("Task.org", "Body.\n")]);
+    set_tags(&mut store, "Task", "[[two words]] read-later two_words a:b");
+    let path = dir.join("Task.org");
+    assert!(read(&path).contains("\n#+FILETAGS: :two_words:read-later:two_words:a_b:\n"));
+    assert_eq!(
+        reloaded_tags(&mut store, "Task").as_deref(),
+        Some("[[two words]] read-later two_words a:b")
+    );
+
+    set_tags(&mut store, "Task", "read-later two_words");
+    assert!(!read(&path).contains("TIDDLY-TAGS"));
+    assert_eq!(
+        reloaded_tags(&mut store, "Task").as_deref(),
+        Some("read-later two_words")
+    );
+}
+
+#[test]
+fn an_outside_edit_of_filetags_wins_over_the_exact_tags() {
+    let temp = tempdir().unwrap();
+    let (mut store, dir) = wiki(&temp, &[("Task.org", "Body.\n")]);
+    set_tags(&mut store, "Task", "[[two words]] home");
+    let path = dir.join("Task.org");
+    let saved = read(&path);
+    for (line, tags) in [
+        (":home:two_words:new:", "home [[two words]] new"),
+        (":home:", "home"),
+        (":two-words:", "two-words"),
+    ] {
+        fs::write(&path, saved.replace(":two_words:home:", line)).unwrap();
+        assert_eq!(reloaded_tags(&mut store, "Task").as_deref(), Some(tags));
+    }
+    let start = saved.find("#+FILETAGS").unwrap();
+    let end = start + saved[start..].find('\n').unwrap() + 1;
+    fs::write(&path, format!("{}{}", &saved[..start], &saved[end..])).unwrap();
+    assert_eq!(reloaded_tags(&mut store, "Task"), None);
+}
+
+#[test]
+fn a_typed_filetags_line_wins_over_the_exact_tags() {
+    let temp = tempdir().unwrap();
+    let (mut store, dir) = wiki(&temp, &[("Task.org", "Body.\n")]);
+    set_tags(&mut store, "Task", "[[two words]]");
+    let fields = store.get_tiddler("Task").unwrap();
+    let typed = fields["text"].replace(":two_words:", ":other:");
+    store
+        .save_tiddler("Task", with(fields, &[("text", &typed)]))
+        .unwrap();
+    assert_eq!(read(&dir.join("Task.org")), typed);
+    assert_eq!(reloaded_tags(&mut store, "Task").as_deref(), Some("other"));
+}
+
+#[test]
+fn every_filetags_line_counts_and_a_tag_edit_leaves_one() {
+    let file = "#+FILETAGS: :garden:home:\n#+TITLE: Task\n#+filetags: :spring:home:\nBody.\n";
+    let temp = tempdir().unwrap();
+    let (mut store, dir) = wiki(&temp, &[("Task.org", file)]);
+    let path = dir.join("Task.org");
+    assert_eq!(
+        field(&store, "Task", "tags").as_deref(),
+        Some("garden home spring")
+    );
+    let fields = store.get_tiddler("Task").unwrap();
+    store.save_tiddler("Task", fields).unwrap();
+    assert_eq!(read(&path), file);
+
+    set_tags(&mut store, "Task", "home spring");
+    assert_eq!(
+        read_dated(&path),
+        "#+FILETAGS: :home:spring:\n#+TITLE: Task\nBody.\n"
+    );
+    set_tags(&mut store, "Task", "");
+    assert_eq!(read_dated(&path), "#+TITLE: Task\nBody.\n");
+}
+
+#[test]
+fn a_second_filetags_line_added_outside_stays_when_a_field_is_edited() {
+    let temp = tempdir().unwrap();
+    let (mut store, dir) = wiki(&temp, &[("Task.org", "#+FILETAGS: :a:\nBody.\n")]);
+    let fields = store.get_tiddler("Task").unwrap();
+    let path = dir.join("Task.org");
+    fs::write(&path, "#+FILETAGS: :a:\n#+FILETAGS: :b:\nBody.\n").unwrap();
+    store
+        .save_tiddler("Task", with(fields, &[("source", "web")]))
+        .unwrap();
+    assert!(read(&path).contains("#+FILETAGS: :a:\n#+FILETAGS: :b:\n"));
+    assert_eq!(field(&store, "Task", "tags").as_deref(), Some("a b"));
+}
+
+#[test]
+fn a_note_from_another_device_is_written_as_it_is() {
+    let files = [
+        "#+TITLE: Task\n#+FILETAGS: :a:\n#+FILETAGS: :b:\nBody.\n",
+        ":PROPERTIES:\n:TIDDLY-TAGS: [\"two words\"]\n:END:\n#+TITLE: Task\n#+FILETAGS: :two_words:\nBody.\n",
+    ];
+    for file in files {
+        let temp = tempdir().unwrap();
+        let (mut store, dir) = wiki(&temp, &[]);
+        let path = dir.join("Task.org");
+        let fields = super::derive_fields(&path, file);
+        store
+            .write_org_tiddler(&path, &fields, None, false)
+            .unwrap();
+        assert_eq!(read(&path), file);
+    }
 }

@@ -7,6 +7,9 @@ import { cn } from "../lib/utils";
 
 const SUGGESTIONS = 6;
 
+/** Titles that look alike: they differ only in case, or in the kind or number of spaces. */
+export const titleKey = (title: string) => title.replace(/\s+/g, " ").trim().toLowerCase();
+
 interface AddCardProps {
   /** The board's own title, which is not offered as a card. */
   board: string;
@@ -30,21 +33,22 @@ export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
   const typed = text.replace(/\s+/g, " ").trim();
 
   const titles = open ? wiki.filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]") : [];
+  const needle = typed.toLowerCase();
   const findOptions = () => {
-    const needle = typed.toLowerCase();
     if (!needle) return [];
-    const found = titles.filter((title) => title !== board && title.toLowerCase().includes(needle));
-    const rank = (title: string) =>
-      title === typed ? -1 : title.toLowerCase() === needle ? 0 : title.toLowerCase().startsWith(needle) ? 1 : 2;
+    const keyed = titles.map((title) => ({ title, key: titleKey(title) }));
+    const found = keyed.filter(({ title, key }) => title !== board && key.includes(needle));
+    const rank = ({ title, key }: (typeof keyed)[number]) =>
+      title === text.trim() ? -1 : key === needle ? 0 : key.startsWith(needle) ? 1 : 2;
     found.sort((a, b) => rank(a) - rank(b));
-    const existing = found.slice(0, SUGGESTIONS).map((title) => ({ title, isNew: false }));
+    const existing = found.slice(0, SUGGESTIONS).map(({ title }) => ({ title, isNew: false }));
     // Titles that differ only in case would be the same file on most disks.
-    const taken = titles.some((title) => title.toLowerCase() === needle);
+    const taken = keyed.some(({ key }) => key === needle);
     return taken ? existing : [...existing, { title: typed, isNew: true }];
   };
   const options = findOptions();
   // Enter takes a note only if its title starts with what was typed, and otherwise creates one.
-  const startsAsTyped = options[0]?.title.toLowerCase().startsWith(typed.toLowerCase());
+  const startsAsTyped = options[0] && titleKey(options[0].title).startsWith(needle);
   const active = moved ?? (startsAsTyped ? 0 : options.findIndex((option) => option.isNew));
 
   // The list scrolls to the highlighted row. scrollIntoView would move the page too.
@@ -57,7 +61,7 @@ export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
       row.offsetTop + row.offsetHeight - box.clientHeight,
     );
   }, [active, typed]);
-  const message = problem || (typed.toLowerCase() === board.toLowerCase() ? "A board cannot be a card on itself." : "");
+  const message = problem || (needle === titleKey(board) ? "A board cannot be a card on itself." : "");
 
   const pick = (title: string | undefined) => {
     if (!title) return;
