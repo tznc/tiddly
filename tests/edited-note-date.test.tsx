@@ -235,7 +235,7 @@ describe("the date of an edited note", () => {
 
     const kept = date("Task");
     add({ tags: "[[two words]]" });
-    await waitFor(() => expect(String(note().tags)).toBe("two_words"), { timeout: 8000 });
+    await waitFor(() => expect(String(note().text)).toContain("#+FILETAGS: :two_words:"), { timeout: 8000 });
     expect(date("Task")).not.toBe(kept);
     await sleep(3000);
     expect(puts).toEqual(["Task", "Task"]);

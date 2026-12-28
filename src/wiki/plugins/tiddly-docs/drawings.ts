@@ -6,7 +6,7 @@
  */
 import type { DocRequest } from "../../../lib/api";
 import type * as EditorLib from "../tiddly-excalidraw/editor-lib";
-import { readScene } from "../tiddly-excalidraw/excalidraw-core";
+import { EXCALIDRAW_TYPE, readScene } from "../tiddly-excalidraw/excalidraw-core";
 import type { TwWidget, TwWidgetClass } from "../lib/tw-widget";
 import { buildDocRequest, type DocWiki } from "./assemble";
 import { withGuardedWidgets } from "./widget-guard";
@@ -38,10 +38,10 @@ const dataUrl = (blob: Blob): Promise<string> =>
   });
 
 /**
- * A picture note at a width that fits the page. PNG, GIF and SVG files go in as they are. A JPEG is redrawn,
+ * A picture note at a width that fits the page. The kinds in `keep` go in as they are. A JPEG is redrawn,
  * because PDF and Word ignore its rotation tag, and other kinds, such as WebP, become PNG.
  */
-const fitPicture = async (src: string): Promise<Picture> => {
+export const fitPicture = async (src: string, keep = /^data:image\/(png|gif|svg\+xml)[;,]/): Promise<Picture> => {
   const image = new Image();
   image.src = src;
   await image.decode();
@@ -49,7 +49,7 @@ const fitPicture = async (src: string): Promise<Picture> => {
   const fit = Math.min(1, MAX_WIDTH / w, MAX_HEIGHT / h);
   const width = Math.round(w * fit) || MAX_WIDTH;
   const height = Math.round(h * fit);
-  if (/^data:image\/(png|gif|svg\+xml)[;,]/.test(src)) return { src, width, height };
+  if (keep.test(src)) return { src, width, height };
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(w * Math.min(1, 2 * fit));
   canvas.height = Math.round(h * Math.min(1, 2 * fit));
@@ -180,8 +180,11 @@ const withPictureWidgets = <T>(picture: (source: string) => Picture | undefined,
       this.computeAttributes();
       const source = this.getAttribute("source");
       const data = source.startsWith("data:image/");
-      if (!data && !isFileNote(source)) return super.render(parent, nextSibling);
-      const note = data ? { source, name: "Picture" } : shown(source, () => "");
+      // A drawing is no image to TiddlyWiki, which would leave the address empty: LaTeX cannot compile that.
+      const fields = $tw.wiki.getTiddler(source)?.fields;
+      const drawing = fields?.type === EXCALIDRAW_TYPE;
+      if (!data && !drawing && !isFileNote(source)) return super.render(parent, nextSibling);
+      const note = data ? { source, name: "Picture" } : shown(source, () => String(fields?.text ?? ""));
       write(this, parent, nextSibling, note, found(note.source), {
         width: this.getAttribute("width"),
         height: this.getAttribute("height"),
@@ -245,4 +248,36 @@ export const requestWithDrawings = async (
     (scene) => pictures.get(scene),
     () => buildDocRequest(wiki, title),
   );
+};
+
+/** pdflatex reads PNG and JPEG alone, and ignores a JPEG's rotation tag. */
+const redrawn = async (src: string): Promise<string> => (await fitPicture(src, /^data:image\/png/)).src;
+
+/**
+ * The request with every other picture redrawn. Rust then writes each picture to a file, or its words
+ * where the data is still of another kind.
+ */
+export const redrawForLatex = async (request: DocRequest, redraw = redrawn): Promise<DocRequest> => {
+  const pictures = new Map<string, string>();
+  const sections = [];
+  for (const section of request.sections) {
+    // The pictures of a LaTeX note stay as its author wrote them.
+    if (section.format === "latex") {
+      sections.push(section);
+      continue;
+    }
+    // In HTML the address ends at its quote; Markdown addresses have their brackets encoded.
+    const address = section.format === "html" ? /data:image\/(?!png)[^"\s<>]+/g : /data:image\/(?!png)[^()"\s<>]+/g;
+    for (const [src] of section.source.matchAll(address)) {
+      if (pictures.has(src)) continue;
+      try {
+        pictures.set(src, await redraw(src));
+      } catch (error) {
+        console.warn("[tiddly-docs] picture left out of the LaTeX files:", error);
+        pictures.set(src, src);
+      }
+    }
+    sections.push({ ...section, source: section.source.replace(address, (src) => pictures.get(src)!) });
+  }
+  return { ...request, sections };
 };
