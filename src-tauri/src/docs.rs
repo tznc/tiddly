@@ -1,6 +1,7 @@
 //! tiddly-docs: assembles a document from section sources and renders it
 //! with Weavon (a Pandoc-compatible converter).
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -23,6 +24,9 @@ pub struct DocSection {
     /// `html` (wikitext rendered by TiddlyWiki, so transclusions resolve).
     pub format: String,
     pub source: String,
+    /// For `org`: a data URI for each link target that names an image tiddler.
+    #[serde(default)]
+    pub images: HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -179,7 +183,7 @@ fn context() -> Context {
 }
 
 /// Reads each section and joins them into one document with the
-/// document's title and authors as metadata.
+/// document's title and authors as metadata, for one of [`TARGETS`].
 pub fn assemble(
     request: &DocRequest,
     target: &str,
@@ -209,6 +213,22 @@ pub fn assemble(
             )
             .map_err(|error| format!("{name}: {error}"))?;
         let mut blocks = part.blocks;
+        if !section.images.is_empty() {
+            let (images, others): (HashMap<_, _>, HashMap<_, _>) = section
+                .images
+                .clone()
+                .into_iter()
+                .partition(|(_, data)| holds_picture(target, data, folder));
+            walk_inlines_mut(&mut blocks, |inline| {
+                // A picture that the export cannot hold is its name in words.
+                if let Inline::Image(image) = inline {
+                    if others.contains_key(image.2.url.as_str()) {
+                        *inline = Inline::Emph(vec![Inline::Str(image.2.url.clone())]);
+                    }
+                }
+                show_image(inline, &images);
+            });
+        }
         // The pictures of a LaTeX note stay: its author looks after those files.
         if target == "latex" && spec.name != "latex" {
             latex_pictures(&mut blocks, folder)?;
@@ -233,6 +253,55 @@ pub fn assemble(
         doc.meta.insert("author", MetaValue::MetaList(authors));
     }
     Ok(doc)
+}
+
+/// Whether the exported file works with this data URI in it.
+fn holds_picture(target: &str, data: &str, folder: Option<&Path>) -> bool {
+    match target {
+        // LaTeX reads the URI as a file name, so `latex_pictures` writes a file for it.
+        "latex" => folder.is_some() && read_picture(data).is_some(),
+        // Typst, which also makes the PDF, does not take every picture format.
+        "typst" | "pdf" => ["png", "jpeg", "jpg", "gif", "webp", "svg+xml"]
+            .iter()
+            .any(|kind| data.starts_with(&format!("data:image/{kind}"))),
+        _ => true,
+    }
+}
+
+/// Makes a link to an image tiddler a picture. The Org reader reads `[[Title]]` as a link that
+/// leads nowhere (`spurious-link`), and `[[file:Title]]` as an image with no data.
+fn show_image(inline: &mut Inline, images: &HashMap<String, String>) {
+    match inline {
+        Inline::Image(image) => {
+            if let Some(data) = images.get(image.2.url.as_str()) {
+                image.2.url = data.as_str().into();
+            }
+        }
+        // A title such as "#1 tip" reads as a link to an anchor. With a description, it stays.
+        Inline::Link(link) if matches!(&link.1[..], [Inline::Str(s)] if s.as_str() == link.2.url.as_str()) => {
+            if let Some(data) = images.get(link.2.url.as_str()) {
+                *inline = Inline::image(Attr::default(), vec![], Target::new(data.as_str(), ""));
+            }
+        }
+        // With no description the text is the target. Words that the user wrote stay.
+        Inline::Span(span) if span.0.classes.iter().any(|c| c.as_str() == "spurious-link") => {
+            let target = span
+                .0
+                .attributes
+                .iter()
+                .find(|(k, _)| k.as_str() == "target");
+            let (Some((_, target)), [Inline::Emph(text)]) = (target, &span.1[..]) else {
+                return;
+            };
+            if !matches!(&text[..], [Inline::Str(s)] if s == target) {
+                return;
+            }
+            if let Some(data) = images.get(target.as_str()) {
+                *inline = Inline::image(Attr::default(), vec![], Target::new(data.as_str(), ""));
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Renders the document as a standalone file for one of [`TARGETS`].
@@ -536,6 +605,7 @@ mod tests {
             title: None,
             format: format.into(),
             source: source.into(),
+            images: Default::default(),
         }
     }
 
@@ -732,6 +802,110 @@ mod tests {
         );
         assert!(html.contains("<h1 id=\"intro\">Intro</h1>"), "{html}");
         assert!(html.contains("<em>world</em>"), "{html}");
+    }
+
+    #[test]
+    fn exports_the_image_tiddlers_of_an_org_section_as_pictures() {
+        let data = "data:image/png;base64,QUJD";
+        let mut note = section(
+            "org",
+            "[[A clip.png]]\n\n[[file:b.png]] [[file:/c.png]] and [[Other]]",
+        );
+        note.images = [
+            ("A clip.png", data),
+            ("b.png", data),
+            ("file:///c.png", data),
+        ]
+        .map(|(name, url)| (name.to_string(), url.to_string()))
+        .into();
+        let markdown = render_text(&request(vec![note]), "markdown");
+        assert_eq!(
+            markdown.matches(&format!("![]({data})")).count(),
+            3,
+            "{markdown}"
+        );
+        assert!(markdown.contains("[*Other*]"), "{markdown}");
+    }
+
+    #[test]
+    fn exports_an_org_image_link_that_reads_as_an_address() {
+        let data = "data:image/png;base64,QUJD";
+        let mut note = section("org", "[[#1 tip clip.png]] and [[#1 tip clip.png][words]]");
+        note.images = [("#1 tip clip.png".to_string(), data.to_string())].into();
+        let markdown = render_text(&request(vec![note]), "markdown");
+        assert!(markdown.contains(&format!("![]({data})")), "{markdown}");
+        assert!(markdown.contains("[words]"), "{markdown}");
+    }
+
+    #[test]
+    fn keeps_the_words_of_a_link_to_an_org_image_tiddler() {
+        let data = "data:image/png;base64,QUJD";
+        let mut note = section(
+            "org",
+            "[[A.png]] and [[A.png][words]], [[A clip.png]] and [[A clip.png][more words]]",
+        );
+        note.images = [("A.png", data), ("A clip.png", data)]
+            .map(|(name, url)| (name.to_string(), url.to_string()))
+            .into();
+        let markdown = render_text(&request(vec![note]), "markdown");
+        assert_eq!(
+            markdown.matches(&format!("![]({data})")).count(),
+            2,
+            "{markdown}"
+        );
+        let words = markdown.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(words.contains("[*words*]"), "{markdown}");
+        assert!(words.contains("[*more words*]"), "{markdown}");
+    }
+
+    #[test]
+    fn writes_the_pictures_of_an_org_note_beside_a_latex_export() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut note = section("org", "[[A clip]] [[file:b.png]] [[Drawing]]");
+        note.images = [
+            ("A clip", picture("png", 20)),
+            ("b.png", picture("png", 20)),
+            ("Drawing", "data:image/svg+xml,%3Csvg/%3E".into()),
+        ]
+        .map(|(name, url)| (name.to_string(), url))
+        .into();
+        export_to_dir(
+            &request(vec![note]),
+            &["latex".into()],
+            dir.path(),
+            "Doc",
+            |_| {},
+        );
+        let tex = std::fs::read_to_string(dir.path().join("Doc.tex")).expect("tex");
+        assert_eq!(tex.matches("{picture-").count(), 2, "{tex}");
+        assert!(tex.contains("\\emph{Drawing}"), "{tex}");
+        assert_eq!(files(&dir).len(), 1);
+    }
+
+    #[test]
+    fn keeps_the_title_of_an_org_picture_where_a_file_cannot_hold_it() {
+        let export = |kind: &str, target: &str| {
+            let mut note = section("org", "[[A clip]]");
+            let data = format!("data:image/{kind};base64,QUJD");
+            note.images = [("A clip".to_string(), data)].into();
+            render_text(&request(vec![note]), target)
+        };
+        let latex = export("png", "latex");
+        assert!(!latex.contains("\\includegraphics{data:"), "{latex}");
+        assert!(latex.contains("\\emph{A clip}"), "{latex}");
+        let typst = export("bmp", "typst");
+        assert!(typst.contains("#emph[A clip]"), "{typst}");
+        let typst = export("png", "typst");
+        assert!(typst.contains("image(bytes("), "{typst}");
+        let mut note = section("org", "[[file:b.png]]");
+        note.images = [("b.png", "data:image/png;base64,QUJD")]
+            .map(|(name, url)| (name.to_string(), url.to_string()))
+            .into();
+        let latex = render_text(&request(vec![note]), "latex");
+        assert!(!latex.contains("\\includegraphics"), "{latex}");
+        assert!(latex.contains("\\emph{b.png}"), "{latex}");
+        assert!(!holds_picture("pdf", "data:image/bmp;base64,QUJD", None));
+        assert!(holds_picture("pdf", "data:image/png;base64,QUJD", None));
     }
 
     #[test]
