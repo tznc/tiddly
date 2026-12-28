@@ -101,6 +101,45 @@ fn emacs_side_files_are_ignored() {
 }
 
 #[test]
+fn only_the_names_of_conflict_copies_are_left_out() {
+    let temp = tempdir().unwrap();
+    let copies = [
+        ("a.conflict-20260101T120000.org", "#+TITLE: Copy 1\n"),
+        ("a.conflict-20260101T120000-2.org", "#+TITLE: Copy 2\n"),
+    ];
+    let notes = [
+        ("Merge.conflict-resolution.org", "Body.\n"),
+        ("b.conflict-20260101T120000-notes.org", "Body.\n"),
+    ];
+    let (store, _) = wiki(&temp, &[copies, notes].concat());
+    assert!(store.get_tiddler("Copy 1").is_err());
+    assert!(store.get_tiddler("Copy 2").is_err());
+    for (file, _) in notes {
+        assert!(store.get_tiddler(file.trim_end_matches(".org")).is_ok());
+    }
+}
+
+#[test]
+fn a_note_titled_like_a_conflict_copy_is_still_there_after_a_restart() {
+    let temp = tempdir().unwrap();
+    let (mut store, dir) = wiki(&temp, &[]);
+    let titles = ["Merge.conflict-resolution", "Plan.conflict-20260101T120000"];
+    for title in titles {
+        let fields = btree_map([("type", "text/x-org"), ("text", "Body.\n")]);
+        store.save_tiddler(title, fields).unwrap();
+    }
+    assert!(dir.join("Plan.conflict-20260101T120000_1.org").exists());
+    let store = WikiStore::new(temp.path().join("wiki")).unwrap();
+    for title in titles {
+        assert_eq!(
+            field(&store, title, "type").as_deref(),
+            Some("text/x-org"),
+            "{title}"
+        );
+    }
+}
+
+#[test]
 fn field_edits_patch_only_their_lines() {
     let temp = tempdir().unwrap();
     let (mut store, dir) = wiki(&temp, &[("roam.org", ROAM)]);
