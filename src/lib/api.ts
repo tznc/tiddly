@@ -79,6 +79,8 @@ export interface SharedAppState {
   currentWiki: WikiSummary | null;
   recentWikis: WikiSummary[];
   mobileWikis: WikiSummary[];
+  /** Why the app started at onboarding. */
+  startupError: string | null;
 }
 
 export const getSharedAppState = () => tauriInvoke<SharedAppState>("get_shared_app_state", withWindowLabel());
@@ -198,6 +200,8 @@ export type BabelRunRequest = {
   code: string;
   dir?: string;
   timeoutMs?: number;
+  /** Names this run for `babelStop`. */
+  runId?: string;
 };
 
 export type BabelRunResponse = {
@@ -205,6 +209,7 @@ export type BabelRunResponse = {
   stderr: string;
   exitCode: number | null;
   timedOut: boolean;
+  stopped: boolean;
   truncated: boolean;
   durationMs: number;
 };
@@ -212,6 +217,9 @@ export type BabelRunResponse = {
 /** Runs a code block with a local interpreter in the wiki folder. Desktop only; refused unless allowed on this device. */
 export const babelRun = (request: BabelRunRequest) =>
   tauriInvoke<BabelRunResponse>("babel_run", withWindowLabel({ request }));
+
+/** Stops the run with this id, and the programs it started. */
+export const babelStop = (runId: string) => tauriInvoke<void>("babel_stop", { runId });
 
 export type BabelSettings = { enabled: boolean };
 
@@ -231,6 +239,12 @@ export const babelTrustCheck = (block: BabelBlockRef) =>
 /** Trusts the block as written; any edit asks again. */
 export const babelTrustGrant = (block: BabelBlockRef) =>
   tauriInvoke<BabelTrust>("babel_trust_grant", withWindowLabel({ block }));
+
+/** How many code blocks this device trusts. */
+export const babelTrustCount = () => tauriInvoke<number>("babel_trust_count");
+
+/** Drops the trust in every code block; resolves with how many were dropped. */
+export const babelTrustForget = () => tauriInvoke<number>("babel_trust_forget");
 
 export type BabelRunRecord = {
   title: string;
@@ -650,6 +664,8 @@ export interface SyncStatus {
   nextRoundAt: string | null;
   /** Free plan: this wiki's place among wikis waiting for a round (1 = next). */
   queuePosition: number | null;
+  /** A file that cannot be read; sync waits for it. */
+  unreadableFile?: string | null;
 }
 
 export interface SyncReport {

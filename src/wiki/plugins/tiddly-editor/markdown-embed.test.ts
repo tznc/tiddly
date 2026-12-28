@@ -37,6 +37,13 @@ describe("Markdown embeds", () => {
     expect((e.getJSON().content ?? []).some((node) => node.type === "embedBlock")).toBe(false);
   });
 
+  it("keeps a cloze alone on its line as text", () => {
+    const source = "Capital?\n\n{{c1::Cairo}}";
+    const e = load(source);
+    expect((e.getJSON().content ?? []).map((node) => node.type)).toEqual(["paragraph", "paragraph"]);
+    expect(markdownOf(e)).toBe(source);
+  });
+
   it("maps Obsidian's ![[Flow.excalidraw]] to the drawing tiddler Flow", () => {
     expect(embedTitle("Flow.excalidraw")).toBe("Flow");
     expect(embedTitle("Architecture")).toBe("Architecture");

@@ -1,12 +1,16 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import MarkdownIt from "markdown-it";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { installConfirmDialog } from "../components/confirm-dialog";
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { TRASH_STORE_TITLE, serializeStore } from "../tiddly-trash/trash-core";
+import { TitleEditor } from "../tiddly-editor/title-editor";
 import { TREE_ORDER_FIELD, TREE_PARENT_FIELD, TREE_ROOT_FIELD } from "./tree-core";
 import { Board } from "./board";
+import { shownAbove } from "./card-view";
+import { alignColumns } from "./column-scroll";
 
 class FakeTiddler {
   fields: Record<string, unknown>;
@@ -20,10 +24,15 @@ class FakeTiddler {
   }
 }
 
+const trees = new Set<string>();
+
 function installFakeWiki() {
   const store = new Map<string, FakeTiddler>();
+  trees.clear();
+  trees.add("Root");
   (globalThis as unknown as { $tw: unknown }).$tw = {
     Tiddler: FakeTiddler,
+    Wiki: { parsers: { "text/x-markdown": { prototype: { md: new MarkdownIt({ html: true }) } } } },
     wiki: {
       filterTiddlers: () => [...store.keys()],
       getTiddler: (title: string) => store.get(title),
@@ -35,6 +44,20 @@ function installFakeWiki() {
         store.delete(title);
       },
       isShadowTiddler: () => false,
+      getTiddlersWithTag: () => [...trees],
+      makeTranscludeWidget: (title: string) => ({
+        render: (parent: Element) => {
+          const parts = String(store.get(title)?.fields.text ?? "").split(/\[\[(.*?)\]\]/);
+          parent.append(
+            ...parts.map((part, i) =>
+              i % 2 ? Object.assign(document.createElement("a"), { href: "#", textContent: part }) : part,
+            ),
+          );
+        },
+        refresh: () => false,
+      }),
+      addEventListener: () => {},
+      removeEventListener: () => {},
     },
   };
   return store;
@@ -55,6 +78,51 @@ function seedCard(store: Map<string, FakeTiddler>, title: string, text: string, 
 
 beforeAll(installConfirmDialog);
 
+describe("Board: the named note is not a tree", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("says so and offers no way to add a card, also when cards are left", async () => {
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
+    const view = render(<Board rootTitle="Root" />);
+    trees.clear();
+    view.rerender(<Board rootTitle="Root" />);
+    expect(screen.getByText('No tree named "Root"')).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+    store.clear();
+    view.rerender(<Board rootTitle="Root" />);
+    expect(screen.queryByRole("button")).toBeNull();
+    trees.add("Root");
+    view.rerender(<Board rootTitle="Root" />);
+    expect(screen.getByRole("button", { name: "+ Add first card" })).toBeTruthy();
+  });
+
+  it("keeps the editor and saves its text when the tree goes away mid-edit", async () => {
+    const store = installFakeWiki();
+    window.HTMLElement.prototype.scrollIntoView = vi.fn();
+    stubLayout();
+    seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
+    const user = userEvent.setup();
+    const view = render(<Board rootTitle="Root" />);
+    await user.dblClick(screen.getByText("Alpha"));
+    await user.keyboard(" more");
+    trees.clear();
+    view.rerender(<Board rootTitle="Root" />);
+    expect(screen.queryAllByRole("button", { name: /^\+ Add/ })).toEqual([]);
+    for (const name of ["Add child card", "Add card after"]) {
+      expect(action(name).getAttribute("aria-disabled")).toBe("true");
+    }
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    expect(store.size).toBe(1);
+    await user.keyboard("{Escape}");
+    expect(store.get("Root/Card 1")?.fields.text).toBe("Alpha more");
+    expect(screen.getByText('No tree named "Root"')).toBeTruthy();
+  });
+});
+
 describe("Board: every column shows every card", () => {
   afterEach(() => {
     cleanup();
@@ -70,8 +138,8 @@ describe("Board: every column shows every card", () => {
     seedCard(store, "Root/Card 1a", "Alpha one", "Root/Card 1", 1000);
     seedCard(store, "Root/Card 1b", "Alpha two", "Root/Card 1", 2000);
     seedCard(store, "Root/Card 3a", "Gamma one", "Root/Card 3", 1000);
-    render(<Board rootTitle="Root" />);
-    return { store, user: userEvent.setup() };
+    const { rerender } = render(<Board rootTitle="Root" />);
+    return { store, user: userEvent.setup(), rerender };
   };
   const cardOf = (text: string) => screen.getByText(text).closest<HTMLElement>("[data-card]");
   const selected = () => document.querySelector<HTMLElement>('[data-card][aria-current="true"]')?.dataset.card;
@@ -113,6 +181,57 @@ describe("Board: every column shows every card", () => {
     await user.keyboard("{Enter}");
     const added = document.activeElement?.closest<HTMLElement>("[data-card]")?.dataset.card ?? "";
     expect(store.get(added)?.fields[TREE_PARENT_FIELD]).toBe("Root/Card 1");
+  });
+
+  it.each(["{Enter}", " "])("adds a card by the keyboard (%j) after a card was clicked", async (key) => {
+    const { store, user } = setup();
+    await user.click(screen.getByText("Beta"));
+    const group = document.querySelector<HTMLElement>('[data-group="Root/Card 1"]') as HTMLElement;
+    within(group).getByRole("button", { name: "+ Add card" }).focus();
+    await user.keyboard(key);
+    expect(store.size).toBe(7);
+    expect(screen.getByRole("textbox", { name: "Card text" })).toBeTruthy();
+  });
+
+  it("names the board and announces the selected card to a screen reader", async () => {
+    const { user } = setup();
+    const board = screen.getByRole("group", { name: "Cards of Root" });
+    const live = document.querySelector('[aria-live="polite"]');
+    expect(live?.textContent).toBe("");
+    board.focus();
+    await user.keyboard("{ArrowDown}");
+    expect(live?.textContent).toBe("Alpha, card 1 of 3, 2 child cards");
+    await user.keyboard("{ArrowRight}{ArrowDown}");
+    expect(live?.textContent).toBe("Alpha two, card 2 of 3, 0 child cards");
+    await user.keyboard("{Escape}");
+    expect(live?.textContent).toBe("");
+  });
+
+  it("leaves the live region alone while a card is typed in and saved", async () => {
+    const { store, user, rerender } = setup();
+    const live = document.querySelector('[aria-live="polite"]');
+    screen.getByRole("group", { name: "Cards of Root" }).focus();
+    await user.keyboard("{ArrowDown}{Enter}");
+    const before = live?.textContent;
+    await user.keyboard(" more");
+    act(() => void window.dispatchEvent(new Event(SAVE_NOW_EVENT)));
+    expect(store.get("Root/Card 1")?.fields.text).toBe("Alpha more");
+    rerender(<Board rootTitle="Root" />);
+    expect(live?.textContent).toBe(before);
+    await user.keyboard("{Escape}");
+    expect(live?.textContent).toBe("Alpha more, card 1 of 3, 2 child cards");
+  });
+
+  it("keeps the board, and announces nothing, when a change from outside puts the selected card in a cycle", async () => {
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
+    seedCard(store, "Root/Card 1a", "Alpha one", "Root/Card 1", 1000);
+    const view = render(<Board rootTitle="Root" />);
+    await userEvent.setup().click(screen.getByText("Alpha one"));
+    seedCard(store, "Root/Card 1", "Alpha", "Root/Card 1a", 1000);
+    view.rerender(<Board rootTitle="Root" />);
+    expect(screen.getByRole("group", { name: "Cards of Root" })).toBeTruthy();
+    expect(document.querySelector('[aria-live="polite"]')?.textContent).toBe("");
   });
 
   it("moves up and down across groups, and left and right between parent and last visited child", async () => {
@@ -172,7 +291,7 @@ describe("Board: the cursor when editing starts", () => {
     const store = installFakeWiki();
     seedCard(store, "Root/Card 1", text, "Root", 1000);
     seedCard(store, "Root/Card 2", "Beta", "Root", 2000);
-    render(<Board rootTitle="Root" onBack={() => {}} />);
+    render(<Board rootTitle="Root" />);
     return {
       store,
       user: userEvent.setup(),
@@ -231,11 +350,13 @@ describe("Board: the cursor when editing starts", () => {
     expect(screen.getByText("Beta").closest("[data-card]")?.className).toContain("border-l-primary");
   });
 
-  it("scrolls long text to the cursor", async () => {
-    vi.spyOn(HTMLTextAreaElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+  it("scrolls the column to the cursor at the end of long text", async () => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return new DOMRect(0, 0, 100, this.tagName === "TEXTAREA" ? 900 : 500);
+    });
     const { user, card } = setup(long);
     await user.dblClick(card());
-    expect(editor().scrollTop).toBe(900);
+    expect(editor().closest<HTMLElement>("[data-column]")?.scrollTop).toBe(400);
     vi.restoreAllMocks();
   });
 
@@ -278,7 +399,7 @@ describe("Board: card actions", () => {
     seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
     seedCard(store, "Root/Card 2", "Beta", "Root", 2000);
     seedCard(store, "Root/Card 2a", "Beta child", "Root/Card 2", 1000);
-    render(<Board rootTitle="Root" onBack={() => {}} />);
+    render(<Board rootTitle="Root" />);
     const user = userEvent.setup();
 
     await user.click(screen.getByText("Beta"));
@@ -311,7 +432,7 @@ describe("Board: card toolbar", () => {
     seedCard(store, "Root/Card 2", "Beta", "Root", 2000);
     seedCard(store, "Root/Card 3", "Gamma", "Root", 3000);
     seedCard(store, "Root/Card 3a", "Delta", "Root/Card 3", 1000);
-    render(<Board rootTitle="Root" onBack={() => {}} />);
+    render(<Board rootTitle="Root" />);
     return { store, user: userEvent.setup() };
   };
 
@@ -365,6 +486,56 @@ describe("Board: card toolbar", () => {
     const { user } = setup();
     await user.click(screen.getByText("Beta"));
     expect(screen.getByRole("toolbar").getAttribute("aria-orientation")).toBe("horizontal");
+  });
+
+  it("keeps a moved card, and so the buttons, where it was on the screen", async () => {
+    const scrolled = new WeakMap<Element, number>();
+    vi.spyOn(Element.prototype, "scrollTop", "get").mockImplementation(function (this: Element) {
+      return scrolled.get(this) ?? 200;
+    });
+    vi.spyOn(Element.prototype, "scrollTop", "set").mockImplementation(function (this: Element, top: number) {
+      scrolled.set(this, top);
+    });
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const column = this.closest("[data-column]");
+      if (!column || column === this) return new DOMRect(0, 0, 260, 600);
+      const index = [...column.querySelectorAll("[data-card]")].indexOf(this);
+      return new DOMRect(0, 300 + index * 50 - column.scrollTop, 260, 40);
+    });
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(600);
+    const store = installFakeWiki();
+    for (const n of [1, 2, 3]) seedCard(store, `Root/Card ${n}`, `Text ${n}`, "Root", n * 1000);
+    const view = render(<Board rootTitle="Root" />);
+    const user = userEvent.setup();
+    const top = () => screen.getByText("Text 3").closest("[data-card]")?.getBoundingClientRect().top;
+    await user.click(screen.getByText("Text 3"));
+    const before = top();
+    await user.click(action("Move up"));
+    const refreshAsTheWidgetDoes = () => view.rerender(<Board rootTitle="Root" />);
+    refreshAsTheWidgetDoes();
+    expect([...document.querySelectorAll("[data-card]")][1]?.textContent).toBe("Text 3");
+    expect(top()).toBe(before);
+    const restOnToolbarUntilTheBoardIsDrawnAgain = () => act(() => new Promise((resolve) => setTimeout(resolve, 250)));
+    await restOnToolbarUntilTheBoardIsDrawnAgain();
+    await user.click(action("Move up"));
+    refreshAsTheWidgetDoes();
+    expect([...document.querySelectorAll("[data-card]")][0]?.textContent).toBe("Text 3");
+    expect(top()).toBe(before);
+  });
+
+  it("is a row below the card on a short board, with a width that does not follow the room left", async () => {
+    const read = CSSStyleDeclaration.prototype.getPropertyValue;
+    const jsdomDoesNotInheritCustomProperties = vi.spyOn(CSSStyleDeclaration.prototype, "getPropertyValue");
+    jsdomDoesNotInheritCustomProperties.mockImplementation(function (this: CSSStyleDeclaration, name) {
+      return name === "--icon-button" ? "24px" : read.call(this, name);
+    });
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1000);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(200);
+    const { user } = setup();
+    await user.click(screen.getByText("Beta"));
+    const toolbar = screen.getByRole("toolbar", { name: "Card actions" });
+    expect(toolbar.getAttribute("aria-orientation")).toBe("horizontal");
+    expect(toolbar.className).not.toContain("--radix-popper-available");
   });
 
   it("keeps the edit, the typed text and the cursor when an action moves the card", async () => {
@@ -481,7 +652,7 @@ describe("Board: typing", () => {
     stubLayout();
     const store = installFakeWiki();
     seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
-    const { rerender } = render(<Board rootTitle="Root" onBack={() => {}} />);
+    const { rerender } = render(<Board rootTitle="Root" />);
     const user = userEvent.setup();
     await user.dblClick(screen.getByText("Alpha"));
     const editor = screen.getByRole<HTMLTextAreaElement>("textbox");
@@ -491,7 +662,7 @@ describe("Board: typing", () => {
     expect(reads).not.toHaveBeenCalled();
 
     seedCard(store, "Root/Card 1", "Alpha from another device", "Root", 1000);
-    rerender(<Board rootTitle="Root" onBack={() => {}} />);
+    rerender(<Board rootTitle="Root" />);
     await user.keyboard(" two");
     expect(screen.getByRole("textbox")).toBe(editor);
     expect(editor.value).toBe("Alpha one two");
@@ -571,7 +742,7 @@ describe("Board: Cmd+Enter while typing", () => {
   it("adds a card from its button while another card is being edited", async () => {
     const { store, user } = setup();
     const add = (group: string) =>
-      document.querySelector<HTMLElement>(`[data-group="${group}"] > button`) as HTMLElement;
+      document.querySelector<HTMLElement>(`[data-group="${group}"] > button:last-child`) as HTMLElement;
     await user.dblClick(screen.getByText("Alpha one"));
     await user.keyboard("!");
     expect(fireEvent.mouseDown(add("Root/Card 1"))).toBe(false);
@@ -622,13 +793,13 @@ describe("Board: inside a note", () => {
     vi.restoreAllMocks();
   });
 
-  const setup = (onBack?: () => void) => {
+  const setup = () => {
     const store = installFakeWiki();
     seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
     vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(900);
     const { container } = render(
       <main style={{ overflowY: "auto" }}>
-        <Board rootTitle="Root" onBack={onBack} />
+        <Board rootTitle="Root" />
       </main>,
     );
     return container.querySelector<HTMLElement>("main > div");
@@ -637,11 +808,6 @@ describe("Board: inside a note", () => {
   it("fills the height the note gives it and does not repeat the note's title", () => {
     expect(setup()?.style.height).toBe("");
     expect(screen.queryByText("Root")).toBeNull();
-  });
-
-  it("takes the height of the pane and shows the title on the Trees page", () => {
-    expect(setup(() => {})?.style.height).toBe("804px");
-    expect(screen.getByText("Root")).toBeTruthy();
   });
 });
 
@@ -657,7 +823,7 @@ describe("Board: leaving a card and the board", () => {
     seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
     seedCard(store, "Root/Card 2", "Beta", "Root", 2000);
     seedCard(store, "Root/Card 3", "Gamma", "Root", 3000);
-    render(<Board rootTitle="Root" onBack={() => {}} />);
+    render(<Board rootTitle="Root" />);
     const user = userEvent.setup();
     const board = screen.getByText("Alpha").closest<HTMLElement>("[tabindex]") as HTMLElement;
     await user.click(screen.getByText("Alpha"));
@@ -782,6 +948,40 @@ describe("Board: deleting cards", () => {
     expect(store.has("Root/Card 2")).toBe(true);
   });
 
+  it("counts and deletes the cards of a tree inside the card too", async () => {
+    const { store, user } = setup(false);
+    const deep = { title: "Deep", text: "deep", [TREE_ROOT_FIELD]: "Root/Card 2", [TREE_PARENT_FIELD]: "Root/Card 2" };
+    store.set("Deep", new FakeTiddler(deep));
+    await remove(user, "Beta");
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("Delete this card and its 1 nested card?");
+    await user.click(within(dialog).getByRole("button", { name: "Delete cards" }));
+    await waitFor(() => expect([...store.keys()]).toEqual(["Root/Card 1", "Root/Card 1a"]));
+  });
+
+  it.each([true, false])(
+    "counts no drafts, and leaves the draft of a card that moved away (Trash: %s)",
+    async (trash) => {
+      const { store, trashed, user } = setup(trash);
+      const draft = (of: string, text: string) => {
+        const title = `Draft of '${of}'`;
+        seedCard(store, title, text, "Root/Card 1", 1000);
+        store.set(title, new FakeTiddler(store.get(title), { "draft.of": of }));
+      };
+      seedCard(store, "Moved", "moved", "Root/Card 2", 1000);
+      draft("Moved", "typed in the moved card");
+      draft("Root/Card 1a", "typed in the nested card");
+      await remove(user, "Alpha");
+      const dialog = await screen.findByRole("alertdialog");
+      expect(dialog.textContent).toMatch(/this card and its 1 nested card( to Trash)?\?/);
+      await user.click(within(dialog).getByRole("button", { name: trash ? "Move to Trash" : "Delete cards" }));
+      await waitFor(() => expect(store.has("Root/Card 1")).toBe(false));
+      const left = [...store.keys()].filter((title) => title !== TRASH_STORE_TITLE);
+      expect(left).toEqual(["Root/Card 2", "Moved", "Draft of 'Moved'"]);
+      expect(trashed).not.toContain("Draft of 'Moved'");
+    },
+  );
+
   it("does not leave the focus on the delete button, where Enter would delete the next card", async () => {
     const { trashed, user } = setup(true);
     await user.click(screen.getByText("Alpha"));
@@ -833,7 +1033,7 @@ describe("Board: deleting cards", () => {
     const groups = () =>
       [...document.querySelectorAll<HTMLElement>("[data-group]")].map((group) => [
         group.dataset.group,
-        ...[...group.querySelectorAll<HTMLElement>("[data-card]")].map((card) => card.textContent),
+        ...[...group.querySelectorAll<HTMLElement>("[data-card]")].map((card) => card.firstElementChild?.textContent),
       ]);
     const { rerender } = render(<Board rootTitle="Root" />);
     expect(groups()).toEqual([
@@ -886,6 +1086,217 @@ describe("Board: deleting cards", () => {
     await waitFor(() => expect(store.has("Root/Card 1")).toBe(false));
     expect(trashed).toEqual([]);
     expect([...store.keys()]).toEqual(["Root/Card 2"]);
+  });
+});
+
+/** A note as the wiki draws it: title, body editor and board in roots of their own, all drawn again on a rename. */
+describe("Board: the first card of a tree that is being named", () => {
+  const roots: Array<ReturnType<typeof render>> = [];
+  afterEach(() => {
+    cleanup();
+    roots.length = 0;
+    document.body.replaceChildren();
+  });
+
+  const openNote = ({ note = "Untitled", tree = "", body = false, redrawn = true, atOnce = false } = {}) => {
+    const store = installFakeWiki();
+    const { wiki } = (globalThis as unknown as { $tw: { wiki: Record<string, unknown> } }).$tw;
+    Object.assign(wiki, {
+      tiddlerExists: (title: string) => store.has(title),
+      relinkTiddler: () => {},
+      getTiddlersWithTag: () => [...store.keys()],
+    });
+    const draw = (title: string, shown: string, toBody = false) => {
+      store.set(title, store.get(title) ?? new FakeTiddler({ title }));
+      store.set(shown, store.get(shown) ?? new FakeTiddler({ title: shown }));
+      const frame = document.body.appendChild(document.createElement("div"));
+      frame.className = "tc-tiddler-frame";
+      frame.dataset.tiddlerTitle = title;
+      const [titleRoot, bodyRoot, boardRoot] = [0, 1, 2].map(() => frame.appendChild(document.createElement("div")));
+      if (body) {
+        bodyRoot.className = "ProseMirror";
+        bodyRoot.tabIndex = 0;
+      }
+      const redraw = (oldTitle: string, newTitle: string, toBody: boolean) => {
+        if (!redrawn) return;
+        const swap = () => {
+          if (!atOnce) roots.splice(0).forEach((root) => root.unmount());
+          frame.remove();
+          draw(newTitle, shown === oldTitle ? newTitle : shown, toBody);
+        };
+        if (atOnce) swap();
+        else setTimeout(swap);
+      };
+      roots.push(render(<TitleEditor tiddlerTitle={title} onRenamed={redraw} />, { container: titleRoot }));
+      if (body && toBody) bodyRoot.focus();
+      roots.push(render(<Board rootTitle={shown} />, { container: boardRoot }));
+    };
+    draw(note, tree || note);
+    return { store, user: userEvent.setup() };
+  };
+  const openNewTree = () => openNote();
+  const bodyEditor = () => document.querySelector<HTMLElement>(".ProseMirror");
+  const cardText = () => screen.getByRole("textbox", { name: "Card text" });
+  const later = (ms = 50) => act(() => new Promise<void>((done) => setTimeout(done, ms)));
+  const titleField = () => screen.getByRole("textbox", { name: "Title" });
+  const firstCard = () => screen.getByRole("button", { name: "+ Add first card" });
+  const cardsIn = (store: Map<string, FakeTiddler>, root: string) =>
+    [...store.values()].filter((t) => t.fields[TREE_ROOT_FIELD] === root);
+
+  it("adds one card with an open editor on one click while the title box still has the name", async () => {
+    const { store, user } = openNewTree();
+    await user.click(titleField());
+    await user.keyboard("Book");
+    await user.click(firstCard());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Card text" })));
+    expect(cardsIn(store, "Book")).toHaveLength(1);
+    expect(store.has("Untitled")).toBe(false);
+  });
+
+  it("leaves no card under the old name on a double-click while the title box has a new name", async () => {
+    const { store } = openNewTree();
+    const user = userEvent.setup({ delay: null });
+    await user.click(titleField());
+    await user.keyboard("Book");
+    await user.dblClick(firstCard());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Card text" })));
+    expect(cardsIn(store, "Book")).toHaveLength(1);
+    expect(cardsIn(store, "Untitled")).toHaveLength(0);
+  });
+
+  it("adds one card on one click when the title box was not changed", async () => {
+    const { store, user } = openNewTree();
+    await user.click(titleField());
+    await user.click(firstCard());
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Card text" }));
+    expect(cardsIn(store, "Untitled")).toHaveLength(1);
+  });
+
+  for (const [name, typed] of [
+    ["a new name", "Book"],
+    ["no name", ""],
+  ]) {
+    it(`moves the focus to the first card button on Enter after ${name}`, async () => {
+      const { store, user } = openNewTree();
+      await user.click(titleField());
+      await user.keyboard(`${typed}{Enter}`);
+      await waitFor(() => expect(document.activeElement).toBe(firstCard()));
+      expect(store.has(typed || "Untitled")).toBe(true);
+      expect(cardsIn(store, typed || "Untitled")).toHaveLength(0);
+    });
+  }
+
+  for (const [name, options, typed] of [
+    ["a tree note with text, not renamed", { note: "Trip", body: true }, ""],
+    ["a tree note with text, renamed", { note: "Trip", body: true }, " two"],
+    ["a note that embeds a tree, not renamed", { note: "Plan", tree: "Trip", body: true }, ""],
+    ["a note that embeds a tree, renamed", { note: "Plan", tree: "Trip", body: true }, " two"],
+  ] as const) {
+    it(`leaves the cursor in the body on Enter in ${name}`, async () => {
+      const { user } = openNote(options);
+      await user.click(titleField());
+      await user.keyboard(`${typed}{Enter}`);
+      await later();
+      expect(document.activeElement).toBe(bodyEditor());
+    });
+  }
+
+  for (const [name, options] of [
+    ["later", {}],
+    ["during the blur", { atOnce: true }],
+    ["later, beside a body editor", { body: true }],
+  ] as const) {
+    it(`adds one card with an open editor when a note that embeds a tree is renamed and drawn ${name}`, async () => {
+      const { store, user } = openNote({ note: "Plan", tree: "Trip", ...options });
+      await user.click(titleField());
+      await user.keyboard(" two");
+      await user.click(firstCard());
+      await later();
+      expect(document.activeElement).toBe(cardText());
+      expect(cardsIn(store, "Trip")).toHaveLength(1);
+    });
+  }
+
+  for (const typed of ["", " two"]) {
+    it(`does not jump to an embedded board on Enter in the title of its note, after typing "${typed}"`, async () => {
+      const { user } = openNote({ note: "Plan", tree: "Trip" });
+      await user.click(titleField());
+      await user.keyboard(`${typed}{Enter}`);
+      await later();
+      expect(document.activeElement).toBe(document.body);
+    });
+  }
+
+  it("adds one card on a double-click in a renamed note that embeds a tree", async () => {
+    const { store } = openNote({ note: "Plan", tree: "Trip" });
+    const user = userEvent.setup({ delay: null });
+    await user.click(titleField());
+    await user.keyboard(" two");
+    await user.dblClick(firstCard());
+    await later();
+    expect(document.activeElement).toBe(cardText());
+    expect(cardsIn(store, "Trip")).toHaveLength(1);
+  });
+
+  it("keeps the click from the editor's embed block around the board", async () => {
+    const { user } = openNote({ note: "Plan", tree: "Trip", redrawn: false });
+    const clicked = vi.fn();
+    document.querySelector(".tc-tiddler-frame")?.addEventListener("click", clicked);
+    await user.click(titleField());
+    clicked.mockClear();
+    await user.keyboard(" two");
+    await user.click(firstCard());
+    expect(clicked).not.toHaveBeenCalled();
+  });
+
+  it("adds one card when the new name of the note is taken", async () => {
+    const { store, user } = openNote({ note: "Plan", tree: "Trip" });
+    store.set("Taken", new FakeTiddler({ title: "Taken" }));
+    await user.click(titleField());
+    await user.clear(titleField());
+    await user.keyboard("Taken");
+    await user.click(firstCard());
+    expect(document.activeElement).toBe(cardText());
+    expect(cardsIn(store, "Trip")).toHaveLength(1);
+  });
+
+  for (const click of ["click", "dblClick"] as const) {
+    it(`opens the card in the renamed tree on a ${click} in a note that keeps the old name`, async () => {
+      const { store } = openNote({ note: "Trip" });
+      const user = userEvent.setup({ delay: null });
+      const frame = document.body.appendChild(document.createElement("div"));
+      frame.className = "tc-tiddler-frame";
+      frame.dataset.tiddlerTitle = "Plan";
+      const embed = render(<Board rootTitle="Trip" />, { container: frame });
+      await user.clear(titleField());
+      await user.keyboard("Trip two");
+      await user[click](within(frame).getByRole("button", { name: "+ Add first card" }));
+      await later();
+      expect(document.activeElement).toBe(cardText());
+      await user.keyboard("typed");
+      embed.unmount();
+      act(() => (document.activeElement as HTMLElement).blur());
+      expect(cardsIn(store, "Trip two").map((card) => card.fields.text)).toEqual(["typed"]);
+      expect(cardsIn(store, "Trip")).toHaveLength(0);
+    });
+  }
+
+  it("does not add the card in a board of the same tree in another frame, or in one opened much later", async () => {
+    const { store, user } = openNote({ note: "Plan", tree: "Trip", redrawn: false });
+    await user.click(titleField());
+    await user.keyboard(" two");
+    await user.click(firstCard());
+    const openBoard = (note: string) => {
+      const frame = document.body.appendChild(document.createElement("div"));
+      frame.className = "tc-tiddler-frame";
+      frame.dataset.tiddlerTitle = note;
+      roots.push(render(<Board rootTitle="Trip" />, { container: frame.appendChild(document.createElement("div")) }));
+    };
+    openBoard("Other note");
+    await later(2100);
+    openBoard("Plan two");
+    await later();
+    expect(cardsIn(store, "Trip")).toHaveLength(0);
   });
 });
 
@@ -943,15 +1354,248 @@ describe("Board: typed text is safe", () => {
   it("keeps the type of a Markdown card when it moves, and in the copy of a text changed elsewhere", async () => {
     const { store, user } = setup();
     const card = () => store.get("Root/Card 2")?.fields;
-    await user.click(screen.getByText(/eggs/));
+    await user.click(screen.getByText(/eggs/, { selector: "[data-card] *" }));
     await user.click(screen.getByRole("button", { name: "Move up" }));
     expect(card()).toMatchObject({ type: "text/x-markdown", text: "- eggs\n- flour" });
-    await user.dblClick(screen.getByText(/eggs/));
+    await user.dblClick(screen.getByText(/eggs/, { selector: "[data-card] *" }));
     await user.keyboard("!");
     Object.assign(card() ?? {}, { text: "- milk" });
     await user.keyboard("{Escape}");
     const copy = [...store.values()].find((tiddler) => tiddler.fields.text === "- milk");
     expect(copy?.fields.type).toBe("text/x-markdown");
+  });
+
+  it("keeps the lines of a new card: a Markdown note with hard breaks, plain lines on the board", async () => {
+    const { store, user } = setup();
+    await user.click(screen.getByRole("button", { name: "+ Add card" }));
+    await user.keyboard("C1{Enter}C2{Enter}C3{Escape}");
+    const added = store.get("Root/Card 3")?.fields;
+    expect(added).toMatchObject({ type: "text/x-markdown", text: "C1  \nC2  \nC3" });
+    await user.dblClick(screen.getByText(/C1/, { selector: "[data-card] *" }));
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("C1\nC2\nC3");
+  });
+
+  it("leaves a wikitext card as it is", async () => {
+    const { store, user } = setup();
+    const card = () => store.get("Root/Card 1")?.fields;
+    Object.assign(card() ?? {}, { type: "text/vnd.tiddlywiki", text: "C1\nC2" });
+    await user.dblClick(screen.getByText("Alpha"));
+    await user.keyboard("{Escape}");
+    expect(card()?.text).toBe("C1\nC2");
+    await user.dblClick(screen.getByText(/C1/, { selector: "[data-card] *" }));
+    await user.keyboard("{Enter}C3{Escape}");
+    expect(card()).toMatchObject({ type: "text/vnd.tiddlywiki", text: "C1\nC2\nC3" });
+  });
+});
+
+describe("Board: a card shows its note", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  const setup = () => {
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
+    seedCard(store, "Root/Card 2", "See [[Other]]", "Root", 2000);
+    render(<Board rootTitle="Root" />);
+    return { store, user: userEvent.setup() };
+  };
+  const selected = () => document.querySelector<HTMLElement>('[data-card][aria-current="true"]')?.dataset.card;
+
+  it("lets a link be followed by mouse or keyboard, while a click elsewhere selects and a double-click edits", async () => {
+    const { user } = setup();
+    await user.click(screen.getByText("Alpha"));
+    const followed = vi.fn((event: Event) => event.preventDefault());
+    const link = screen.getByRole("link", { name: "Other" });
+    link.addEventListener("click", followed);
+    await user.click(link);
+    fireEvent.click(link);
+    expect(followed).toHaveBeenCalledTimes(2);
+    expect(selected()).toBe("Root/Card 1");
+    await user.click(screen.getByText("See", { exact: false, selector: "[data-card] *" }));
+    expect(selected()).toBe("Root/Card 2");
+    await user.dblClick(screen.getByText("See", { exact: false, selector: "[data-card] *" }));
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("See [[Other]]");
+  });
+
+  it("keeps keys pressed on something inside a card away from the board", async () => {
+    const { store, user } = setup();
+    await user.click(screen.getByText("Alpha"));
+    screen.getByRole("link", { name: "Other" }).focus();
+    await user.keyboard("{Backspace}{Delete}");
+    expect(store.has("Root/Card 1")).toBe(true);
+  });
+
+  it("leaves a click, a double-click and keys to what a widget in a card draws as clickable", async () => {
+    const opened = vi.fn();
+    const store = installFakeWiki();
+    Object.assign((globalThis as unknown as { $tw: { wiki: object } }).$tw.wiki, {
+      makeTranscludeWidget: () => ({
+        render: (parent: Element) => {
+          const item = Object.assign(document.createElement("div"), { textContent: "Note", tabIndex: 0 });
+          item.style.cursor = "grab";
+          item.addEventListener("click", opened);
+          parent.append("Heading", item);
+        },
+        refresh: () => false,
+      }),
+    });
+    seedCard(store, "Root/Card 1", "board", "Root", 1000);
+    render(<Board rootTitle="Root" />);
+    const user = userEvent.setup();
+    await user.click(screen.getByText("Note"));
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(selected()).toBeUndefined();
+    await user.dblClick(screen.getByText("Note"));
+    await user.keyboard("{Backspace}{Enter}");
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(store.has("Root/Card 1")).toBe(true);
+    await user.click(screen.getByText("Heading", { exact: false }));
+    expect(selected()).toBe("Root/Card 1");
+    await user.dblClick(screen.getByText("Heading", { exact: false }));
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("board");
+  });
+
+  it.each([
+    ["a text editor", { contenteditable: "true" }],
+    ["an event catcher", { class: "tc-eventcatcher" }],
+  ])("leaves a click and a double-click to %s in a card", async (_, attributes: Record<string, string>) => {
+    const clicked = vi.fn();
+    const store = installFakeWiki();
+    Object.assign((globalThis as unknown as { $tw: { wiki: object } }).$tw.wiki, {
+      makeTranscludeWidget: () => ({
+        render: (parent: Element) => {
+          const widget = document.createElement("div");
+          for (const [name, value] of Object.entries(attributes)) widget.setAttribute(name, value);
+          const word = Object.assign(document.createElement("span"), { textContent: "Word" });
+          widget.addEventListener("click", clicked);
+          widget.append(word);
+          parent.append(widget);
+        },
+        refresh: () => false,
+      }),
+    });
+    seedCard(store, "Root/Card 1", "widget", "Root", 1000);
+    render(<Board rootTitle="Root" />);
+    const user = userEvent.setup();
+    await user.dblClick(screen.getByText("Word"));
+    expect(clicked).toHaveBeenCalledTimes(2);
+    expect(selected()).toBeUndefined();
+    expect(screen.queryByRole("textbox", { name: "Card text" })).toBeNull();
+  });
+
+  it("still selects and takes keys as a board that is itself in a card", async () => {
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
+    render(
+      <div data-card-view>
+        <Board rootTitle="Root" />
+      </div>,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByText("Alpha"));
+    expect(selected()).toBe("Root/Card 1");
+    await user.keyboard("{Escape}");
+    expect(selected()).toBeUndefined();
+  });
+
+  it("sizes the editor to its text, when it opens and while typing", async () => {
+    vi.spyOn(HTMLTextAreaElement.prototype, "scrollHeight", "get").mockImplementation(function (
+      this: HTMLTextAreaElement,
+    ) {
+      return 20 * this.value.split("\n").length;
+    });
+    const { user } = setup();
+    await user.dblClick(screen.getByText("Alpha"));
+    const editor = screen.getByRole<HTMLTextAreaElement>("textbox");
+    expect(editor.style.height).toBe("20px");
+    await user.keyboard("{Enter}two{Enter}three");
+    expect(editor.style.height).toBe("60px");
+  });
+});
+
+describe("shownAbove", () => {
+  it("finds the same tree further up, such as in a card that embeds its own tree", () => {
+    const outer = { treeRoot: "Root" };
+    const card = { parentWidget: outer };
+    expect(shownAbove({ parentWidget: card }, "Root")).toBe(true);
+    expect(shownAbove({ parentWidget: card }, "Other")).toBe(false);
+  });
+});
+
+describe("alignColumns", () => {
+  it("moves only the board's own columns, not those of a board drawn in a card", () => {
+    const board = document.createElement("div");
+    board.innerHTML = `<div data-column><div data-card="A"><div data-board><div data-column></div></div></div></div>
+      <div data-column><div data-card="B"></div></div>`;
+    const moved: Element[] = [];
+    board.querySelectorAll("[data-column]").forEach((column) => {
+      column.scrollTo = () => void moved.push(column);
+    });
+    alignColumns(board, ["A", "B"], 1);
+    expect(moved).toEqual([...board.children]);
+  });
+});
+
+describe("Board: which cards belong to which", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(Element.prototype, "scrollTo");
+  });
+
+  const setup = () => {
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1", "Saturday", "Root", 1000);
+    seedCard(store, "Root/Card 2", "\nSunday\nby the sea", "Root", 2000);
+    seedCard(store, "Root/Card 2a", "Ferry", "Root/Card 2", 1000);
+    seedCard(store, "Root/Card 2b", "Walk", "Root/Card 2", 2000);
+    render(<Board rootTitle="Root" />);
+    return userEvent.setup();
+  };
+  const selected = () => document.querySelector<HTMLElement>('[data-card][aria-current="true"]')?.dataset.card;
+
+  it("shows the number of child cards on a card that has them", () => {
+    setup();
+    const card = (title: string) => document.querySelector<HTMLElement>(`[data-card="${title}"]`) as HTMLElement;
+    expect(within(card("Root/Card 2")).getByText("2 child cards")).toBeTruthy();
+    expect(within(card("Root/Card 1")).queryByText(/child card/)).toBeNull();
+    expect(within(card("Root/Card 2a")).queryByText(/child card/)).toBeNull();
+  });
+
+  it("names the parent above a child group, and selects it from there", async () => {
+    const user = setup();
+    const lines = screen.getAllByRole("button", { name: /^Parent card:/ });
+    expect(lines.map((line) => line.textContent)).toEqual(["‹ Sunday"]);
+    await user.click(lines[0]);
+    expect(selected()).toBe("Root/Card 2");
+    expect(document.activeElement).toBe(document.querySelector("[data-column]")?.parentElement);
+  });
+
+  it("selects the parent from the keyboard, not the card clicked last", async () => {
+    const user = setup();
+    await user.click(screen.getByText("Walk"));
+    screen.getByRole("button", { name: "Parent card: Sunday" }).focus();
+    await user.keyboard("{Enter}");
+    expect(selected()).toBe("Root/Card 2");
+  });
+
+  it("puts the selected column at the left of a small board, so the next one shows", async () => {
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(330);
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return this.hasAttribute("data-column") ? new DOMRect(336, 0, 220, 500) : new DOMRect(0, 0, 330, 500);
+    });
+    const scrollTo = vi.fn();
+    Object.defineProperty(Element.prototype, "scrollTo", {
+      value: scrollTo,
+      configurable: true,
+    });
+    const user = setup();
+    await user.click(screen.getByText("Ferry"));
+    expect(scrollTo.mock.calls.map(([options]) => options).filter((options) => "left" in options)).toEqual([
+      { left: 316, behavior: "smooth" },
+    ]);
   });
 });
 
