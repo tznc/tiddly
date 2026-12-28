@@ -49,24 +49,86 @@ it.each([
   expect(fireEvent.keyDown(line(), event)).toBe(false);
 });
 
-it("keeps the line's own undo once something is typed", () => {
-  const input = line();
+const typed = () => {
+  const input = line() as HTMLInputElement;
   fireEvent.change(input, { target: { value: "Call Bob" } });
-  expect(fireEvent.keyDown(input, { key: "z", ctrlKey: true })).toBe(true);
+  return input;
+};
+
+const press = (input: HTMLInputElement, key: string, more: KeyboardEventInit = {}) =>
+  fireEvent.keyDown(input, { key, ctrlKey: true, ...more });
+
+it("undoes the typing in the line once, then does nothing", () => {
+  const input = typed();
+  expect(press(input, "z")).toBe(false);
+  expect(input.value).toBe("Call Anna");
+  expect(press(input, "z")).toBe(false);
+  expect(input.value).toBe("Call Anna");
 });
 
-it("keeps redo after everything typed is undone", () => {
-  const input = line();
-  fireEvent.change(input, { target: { value: "Call Bob" } });
-  fireEvent.change(input, { target: { value: "Call Anna" } });
-  expect(fireEvent.keyDown(input, { key: "z", ctrlKey: true, shiftKey: true })).toBe(true);
+it.each([{ key: "y" }, { key: "Z", shiftKey: true }])(
+  "redoes the typing in the line once with $key, then does nothing",
+  ({ key, ...more }) => {
+    const input = typed();
+    press(input, "z");
+    expect(press(input, key, more)).toBe(false);
+    expect(input.value).toBe("Call Bob");
+    expect(press(input, key, more)).toBe(false);
+    expect(input.value).toBe("Call Bob");
+  },
+);
+
+it.each(["Backspace", "Escape"])("keeps undo in the line after %s", (key) => {
+  const input = typed();
+  fireEvent.keyDown(input, { key });
+  expect(press(input, "z")).toBe(false);
+  expect(press(input, "z")).toBe(false);
 });
 
-it("stops undo again after the line is focused anew", () => {
-  const input = line();
-  fireEvent.change(input, { target: { value: "Call Bob" } });
-  fireEvent.change(input, { target: { value: "Call Anna" } });
-  fireEvent.blur(input);
-  fireEvent.focus(input);
-  expect(fireEvent.keyDown(input, { key: "z", ctrlKey: true })).toBe(false);
+it("keeps undo in the line after a refused name", () => {
+  const input = line() as HTMLInputElement;
+  fireEvent.change(input, { target: { value: "Pay" } });
+  fireEvent.keyDown(input, { key: "Tab" });
+  expect(screen.getByRole("alert")).toBeTruthy();
+  expect(press(input, "z")).toBe(false);
+  expect(input.value).toBe("Call Anna");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(press(input, "z")).toBe(false);
+  expect(input.value).toBe("Call Anna");
+});
+
+it("uses the physical key on a layout without Latin letters", () => {
+  const input = typed();
+  expect(press(input, "\u044f", { code: "KeyZ" })).toBe(false);
+  expect(input.value).toBe("Call Anna");
+  expect(press(input, "\u043d", { code: "KeyY" })).toBe(false);
+  expect(input.value).toBe("Call Bob");
+});
+
+it("leaves a Latin letter on the Z position alone", () => {
+  expect(press(typed(), "w", { code: "KeyZ" })).toBe(true);
+});
+
+const menu = (inputType: string) => {
+  const body = document.body.appendChild(document.createElement("div"));
+  const reached = vi.fn();
+  body.addEventListener("beforeinput", reached);
+  const event = new InputEvent("beforeinput", { inputType, bubbles: true, cancelable: true });
+  const allowed = fireEvent(body, event);
+  body.remove();
+  return { allowed, reached: reached.mock.calls.length > 0 };
+};
+
+it("keeps the Edit menu's undo and redo in the focused line", () => {
+  const input = typed();
+  input.focus();
+  expect(menu("historyUndo")).toEqual({ allowed: false, reached: false });
+  expect(input.value).toBe("Call Anna");
+  expect(menu("historyRedo")).toEqual({ allowed: false, reached: false });
+  expect(input.value).toBe("Call Bob");
+});
+
+it("leaves the Edit menu's undo alone outside a line", () => {
+  typed().blur();
+  expect(menu("historyUndo")).toEqual({ allowed: true, reached: true });
 });

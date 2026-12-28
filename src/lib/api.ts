@@ -79,6 +79,8 @@ export interface SharedAppState {
   currentWiki: WikiSummary | null;
   recentWikis: WikiSummary[];
   mobileWikis: WikiSummary[];
+  /** Why the app started at onboarding. */
+  startupError: string | null;
 }
 
 export const getSharedAppState = () => tauriInvoke<SharedAppState>("get_shared_app_state", withWindowLabel());
@@ -198,6 +200,8 @@ export type BabelRunRequest = {
   code: string;
   dir?: string;
   timeoutMs?: number;
+  /** Names this run for `babelStop`. */
+  runId?: string;
 };
 
 export type BabelRunResponse = {
@@ -205,6 +209,7 @@ export type BabelRunResponse = {
   stderr: string;
   exitCode: number | null;
   timedOut: boolean;
+  stopped: boolean;
   truncated: boolean;
   durationMs: number;
 };
@@ -212,6 +217,9 @@ export type BabelRunResponse = {
 /** Runs a code block with a local interpreter in the wiki folder. Desktop only; refused unless allowed on this device. */
 export const babelRun = (request: BabelRunRequest) =>
   tauriInvoke<BabelRunResponse>("babel_run", withWindowLabel({ request }));
+
+/** Stops the run with this id, and the programs it started. */
+export const babelStop = (runId: string) => tauriInvoke<void>("babel_stop", { runId });
 
 export type BabelSettings = { enabled: boolean };
 
@@ -231,6 +239,12 @@ export const babelTrustCheck = (block: BabelBlockRef) =>
 /** Trusts the block as written; any edit asks again. */
 export const babelTrustGrant = (block: BabelBlockRef) =>
   tauriInvoke<BabelTrust>("babel_trust_grant", withWindowLabel({ block }));
+
+/** How many code blocks this device trusts. */
+export const babelTrustCount = () => tauriInvoke<number>("babel_trust_count");
+
+/** Drops the trust in every code block; resolves with how many were dropped. */
+export const babelTrustForget = () => tauriInvoke<number>("babel_trust_forget");
 
 export type BabelRunRecord = {
   title: string;
@@ -361,6 +375,9 @@ export const historyListVersions = (title: string) =>
 export const historyGetVersion = (title: string, versionId: number) =>
   tauriInvoke<TwFields>("history_get_version", withWindowLabel({ title, versionId }));
 
+export const historyRename = (from: string, to: string) =>
+  tauriInvoke<void>("history_rename", withWindowLabel({ from, to }));
+
 export const historyRestoreVersion = (title: string, versionId: number) =>
   tauriInvoke<TwPutTiddlerResult>("history_restore_version", withWindowLabel({ title, versionId }));
 
@@ -437,6 +454,8 @@ export const openDirectory = (path: string) => tauriInvoke<void>("open_directory
 /** Native multi-file picker filtered to `.ics`. Empty array if cancelled. */
 export const pickIcsFiles = () => tauriInvoke<string[]>("pick_ics_files");
 
+export const pickApkgFiles = () => tauriInvoke<string[]>("pick_apkg_files");
+
 /** Native file dialog for tiddly-cite library files; `[]` when cancelled. */
 export const pickBibliographyFiles = () => tauriInvoke<string[]>("pick_bibliography_files");
 
@@ -488,7 +507,13 @@ export const pdfSyncAnnotations = (title: string, specs: AnnotSpec[], stamp: str
 /** --- Documents (tiddly-docs) ------------------------------------------- */
 
 /** One section of a document; `format` is a Weavon reader (`json` = Pandoc AST). */
-export type DocSection = { title?: string | null; format: string; source: string };
+export type DocSection = {
+  title?: string | null;
+  format: string;
+  source: string;
+  /** For `org`: a data URI for each link target that names an image tiddler. */
+  images?: Record<string, string>;
+};
 export type DocRequest = { title?: string | null; authors?: string[]; sections: DocSection[] };
 export type DocTarget = { id: string; extension: string };
 export type DocExportResult = { target: string; path: string | null; error: string | null };
@@ -650,6 +675,8 @@ export interface SyncStatus {
   nextRoundAt: string | null;
   /** Free plan: this wiki's place among wikis waiting for a round (1 = next). */
   queuePosition: number | null;
+  /** A file that cannot be read; sync waits for it. */
+  unreadableFile?: string | null;
 }
 
 export interface SyncReport {
