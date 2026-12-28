@@ -2,9 +2,17 @@ import { parseTwList, stringifyTwList } from "../shared-tags";
 import { ARCHIVE_LABEL, INBOX_LABEL, SNOOZE_UNTIL_FIELD } from "../tiddly-trash/trash-core";
 import { isProtectedTitle } from "../shared-utils";
 import { AGENT_TASK_TAG } from "../tiddly-ai/orchestrator";
+import { BOARD_TAG } from "../tiddly-board/board-core";
 import { CANVAS_TAG } from "../tiddly-canvas/canvas-core";
 import { REFERENCE_TAG } from "../tiddly-cite/config";
+import { OUTLINE_PARENT_FIELD } from "../tiddly-bullets/bullets-core";
+import { CALENDAR_EVENT_TAG } from "../tiddly-calendar/calendar-core";
+import { ANNOTATION_TAG } from "../tiddly-pdf/pdf-core";
 import { DASHBOARD_TAG } from "../../template-src/shell-home";
+
+export const INBOX_EMPTY_TEXT = "Inbox is empty. New notes appear here until you sort them.";
+
+const APP_NOTE_TAGS = ["Journal", CALENDAR_EVENT_TAG, ANNOTATION_TAG];
 
 export type InboxWiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
@@ -63,32 +71,53 @@ export function isSnoozedUntilFuture(raw: unknown, nowIso: string): boolean {
   return value > nowIso;
 }
 
+/** A note the app made. It has nothing to sort unless the user puts it in Inbox. */
+function isAppNote(title: string, fields: Record<string, unknown>): boolean {
+  if (title === "GettingStarted") return true;
+  if (tagsToList(fields.tags).some((tag) => APP_NOTE_TAGS.includes(tag))) return true;
+  if (fields["pdf-annotation-of"]) return true;
+  // An outline line's words are its title, and a top-level line has an empty parent.
+  return OUTLINE_PARENT_FIELD in fields && /^Untitled( \d+)?$/.test(title) && !String(fields.text ?? "").trim();
+}
+
 export function isInboxCandidate(wiki: InboxWiki, title: string, nowIso: string): boolean {
   const tiddler = wiki.getTiddler(title);
   if (!tiddler || isProtectedTitle(title)) return false;
   const fields = tiddler.fields ?? {};
   const systemTags = parseTwList(fields.tags);
-  if ([AGENT_TASK_TAG, CANVAS_TAG, DASHBOARD_TAG, REFERENCE_TAG].some((tag) => systemTags.includes(tag))) return false;
+  if ([AGENT_TASK_TAG, BOARD_TAG, CANVAS_TAG, DASHBOARD_TAG, REFERENCE_TAG].some((tag) => systemTags.includes(tag)))
+    return false;
   if (isSnoozedUntilFuture(fields[SNOOZE_UNTIL_FIELD], nowIso)) return false;
-  const tags = effectiveInboxTags(fields);
-  return tags.includes(INBOX_LABEL);
+  if (isAppNote(title, fields)) return tagsFromFields(fields).includes(INBOX_LABEL);
+  return effectiveInboxTags(fields).includes(INBOX_LABEL);
+}
+
+const NOTES = "[all[tiddlers]!is[system]!has[draft.of]sort[title]]";
+
+/** Newest first. Notes with no valid `created` date come last, in the order given. */
+function newestFirst(wiki: InboxWiki, titles: string[]): string[] {
+  const time = (title: string) => {
+    const created = wiki.getTiddler(title)?.fields?.created;
+    return (created instanceof Date && created.getTime()) || Number.MIN_SAFE_INTEGER;
+  };
+  return titles.sort((a, b) => time(b) - time(a));
 }
 
 export function listInboxTitles(wiki: InboxWiki): string[] {
   const nowIso = new Date().toISOString();
-  return wiki
-    .filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]")
-    .filter((title) => isInboxCandidate(wiki, title, nowIso));
+  const titles = wiki.filterTiddlers(NOTES).filter((title) => isInboxCandidate(wiki, title, nowIso));
+  return newestFirst(wiki, titles);
 }
 
 export function listSnoozedTitles(wiki: InboxWiki): string[] {
   const nowIso = new Date().toISOString();
-  return wiki.filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]").filter((title) => {
+  const titles = wiki.filterTiddlers(NOTES).filter((title) => {
     if (isProtectedTitle(title)) return false;
     const tiddler = wiki.getTiddler(title);
     if (!tiddler) return false;
     return isSnoozedUntilFuture(tiddler.fields?.[SNOOZE_UNTIL_FIELD], nowIso);
   });
+  return newestFirst(wiki, titles);
 }
 
 /** `today, 3:05 PM`, `tomorrow, 10:52 AM` or `Jan 3, 9:00 AM`. A value that is no date stays as it is. */
@@ -105,4 +134,11 @@ export function whenLabel(iso: string, now = new Date()): string {
       ? "tomorrow"
       : date.toLocaleDateString("en-US", { month: "short", day: "numeric", year });
   return `${day}, ${date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+}
+
+/** `Today, 1:07 PM` or `Dec 23, 2026`. Empty for a note with no valid `created` date. */
+export function addedLabel(created: unknown, now = new Date()): string {
+  if (!(created instanceof Date) || Number.isNaN(created.getTime())) return "";
+  if (created.toDateString() === now.toDateString()) return whenLabel(created.toISOString(), now).replace("t", "T");
+  return created.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }

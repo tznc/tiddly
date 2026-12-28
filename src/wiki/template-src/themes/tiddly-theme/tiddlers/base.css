@@ -59,8 +59,8 @@ a {
   color: var(--accent-foreground);
 }
 
-/* The text buttons of Trash, Zettelkasten and the Inbox tag picker look like the default Button. */
-:is(.tiddly-trash-manager, .tiddly-zettelkasten-manager, .tiddly-inbox-tag-popover) .tc-btn {
+/* The text buttons of Trash, Zettelkasten and the Inbox look like the default Button. */
+:is(.tiddly-trash-manager, .tiddly-zettelkasten-manager, .tiddly-inbox-head, .tiddly-inbox-tag-popover) .tc-btn {
   padding: calc((var(--control-h) - 1.25rem) / 2 - 1px) 0.75rem;
   font-size: 0.875rem;
   line-height: 1.25rem;
@@ -72,24 +72,103 @@ a {
   cursor: pointer;
 }
 
-:is(.tiddly-trash-manager, .tiddly-zettelkasten-manager, .tiddly-inbox-tag-popover) .tc-btn:hover {
+:is(.tiddly-trash-manager, .tiddly-zettelkasten-manager, .tiddly-inbox-head, .tiddly-inbox-tag-popover) .tc-btn:hover {
   color: var(--accent-foreground);
   background: var(--accent);
 }
 
-:is(.tiddly-trash-manager, .tiddly-zettelkasten-manager, .tiddly-inbox-tag-popover) .tc-btn:focus-visible {
+:is(.tiddly-trash-manager, .tiddly-zettelkasten-manager, .tiddly-inbox-head, .tiddly-inbox-tag-popover)
+  .tc-btn:focus-visible {
   outline: 2px solid var(--ring);
 }
 
-:is(.tiddly-trash-manager, .tiddly-zettelkasten-manager, .tiddly-inbox-tag-popover) .tc-btn[aria-selected="true"] {
+:is(.tiddly-trash-manager, .tiddly-zettelkasten-manager, .tiddly-inbox-head, .tiddly-inbox-tag-popover)
+  .tc-btn[aria-selected="true"] {
   color: var(--primary-foreground);
   background: var(--primary);
   border-color: transparent;
 }
 
-:is(.tiddly-trash-manager, .tiddly-zettelkasten-manager, .tiddly-inbox-tag-popover)
+:is(.tiddly-trash-manager, .tiddly-zettelkasten-manager, .tiddly-inbox-head, .tiddly-inbox-tag-popover)
   .tc-btn[data-variant="destructive"] {
   color: var(--destructive);
+}
+
+/* The Trash search field looks like the shadcn Input. */
+.tiddly-trash-manager input[type="search"] {
+  width: 100%;
+  height: var(--control-h);
+  margin-bottom: 12px;
+  padding: 4px 10px;
+  font-size: 0.875rem;
+  color: var(--foreground);
+  background: transparent;
+  border: 1px solid var(--input);
+  border-radius: 8px;
+  outline: none;
+}
+
+.tiddly-trash-manager input[type="search"]::placeholder {
+  color: var(--muted-foreground);
+}
+
+.tiddly-trash-manager input[type="search"]:focus-visible {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
+}
+
+/* A trashed note's first words and tags, under its title. */
+.tiddly-trash-preview {
+  display: flex;
+  gap: 0 6px;
+  /* No width of its own, so a long note cannot widen the column. */
+  width: 0;
+  min-width: 100%;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--muted-foreground);
+}
+
+.tiddly-trash-preview > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tiddly-trash-preview > .tiddly-trash-preview-tags {
+  flex: none;
+  max-width: 60%;
+}
+
+.tiddly-trash-preview-tags > span {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--muted);
+}
+
+/* Room for the words beside the title. A phone has none to spare. */
+@media (min-width: 640px) {
+  .tiddly-trash-table td:nth-child(2) {
+    width: 50%;
+  }
+}
+
+/* On a phone the tags would leave the words no room, so they go below. */
+@media (max-width: 639px) {
+  .tiddly-trash-preview {
+    flex-wrap: wrap;
+  }
+
+  .tiddly-trash-preview > span {
+    flex: 1 0 100%;
+  }
+
+  .tiddly-trash-preview > .tiddly-trash-preview-tags {
+    max-width: 100%;
+  }
 }
 
 /* TiddlyWiki's tabs, in its sidebar and the control panel. */
