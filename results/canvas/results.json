@@ -1326,6 +1326,18 @@
       "group": "canvas-layout",
       "gallery": "https://claude.ai/artifact/5YsquUrg13jzHocikcHMCq",
       "review": "reviewed, no open blocking finding"
+    },
+    {
+      "pr": "https://github.com/tznc/tiddly/pull/1305",
+      "group": "canvas-card-preview",
+      "gallery": null,
+      "review": "reviewed, no open blocking finding"
+    },
+    {
+      "pr": "https://github.com/tznc/tiddly/pull/1306",
+      "group": "canvas-card-order",
+      "gallery": null,
+      "review": "reviewed, no open blocking finding"
     }
   ],
   "unfinishedBranches": [
@@ -1338,5 +1350,5 @@
       "lacks": "No full test run of all branches merged together."
     }
   ],
-  "mergeOrder": "#810 and #811 are merged. Links: #1057, #1058, #1059, #1083 (boards), #1060, #1068. Cards: #1022, #1064, #1067, #1190. Import: #1061, #1062. Layout: #1023. Links and #1064 conflict in canvas-surface.tsx, canvas-core.test.ts and canvas-pane.test.tsx: bring main into the second group once the first is merged."
+  "mergeOrder": "Merged: #810, #811, #1022, #1023, #1057, #1083. Links: #1058, #1059, #1060, #1068. Cards: #1064, #1067, #1190. On their own: #1305, #1306. Import: #1061, #1062."
 }
