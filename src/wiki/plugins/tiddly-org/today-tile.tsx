@@ -42,7 +42,7 @@ export function TodayTile({ navigate }: { navigate: (title: string) => void }): 
               navigate={navigate}
               cycle={cycle}
               showNote={false}
-              titleClassName="tiddly-tile-row"
+              titleClassName="tiddly-tile-row -ml-1.5 basis-full @lg:ml-0 @lg:basis-0 @lg:grow"
             />
           ))}
         </ul>
