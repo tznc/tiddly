@@ -124,6 +124,7 @@ describe("TiddlyWiki themes in the app layout", () => {
     await user.click(within(dialog).getByRole("tab", { name: "Appearance" }));
     const looks = await within(dialog).findByRole("radiogroup", { name: "Style" });
     expect(within(looks).getByRole("radio", { name: /^Vanilla/ })).toBeTruthy();
+    await within(dialog).findByRole("radio", { name: /^Tiddly/, checked: true });
 
     await user.click(within(looks).getByRole("radio", { name: /^Snow White/ }));
     await waitFor(async () => expect((await twGetTiddler("$:/theme")).text).toBe(SNOW_WHITE));
