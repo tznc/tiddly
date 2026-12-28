@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { listen } from "@tauri-apps/api/event";
 
 import { pluginBootState, setPluginDisabled, setWorkflowsEnabled, twGetTiddler, wikiFileWarnings } from "./lib/api";
+import { focusWikiAfterDialogs } from "./lib/focus-wiki";
 import { choseToStay, leaveWiki } from "./lib/leave-wiki";
 import { listenInWindow } from "./lib/listen-in-window";
 import {
@@ -139,6 +140,8 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
     setSettingsTab(tab);
     setSettingsOpen(true);
   };
+
+  useEffect(() => focusWikiAfterDialogs(() => iframeRef.current), [iframeRef]);
 
   useEffect(() => {
     // The shell shares the wiki's UI theme, read from the wiki's own config tiddler.
