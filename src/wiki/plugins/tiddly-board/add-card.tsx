@@ -14,6 +14,8 @@ interface AddCardProps {
   /** The board's own title, which is not offered as a card. */
   board: string;
   wiki: { filterTiddlers(filter: string): string[] };
+  /** The titles of the board's cards, which are not offered again. */
+  onBoard: string[];
   /** Returns what went wrong, or null. */
   onAdd: (title: string) => string | null;
   /** Set on the button that Enter in this note's title goes to. */
@@ -21,7 +23,7 @@ interface AddCardProps {
 }
 
 /** "Add card": type to find a note, or create one with that title. */
-export function AddCard({ board, wiki, onAdd, titleNext }: AddCardProps): ReactElement {
+export function AddCard({ board, wiki, onBoard, onAdd, titleNext }: AddCardProps): ReactElement {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
@@ -36,22 +38,28 @@ export function AddCard({ board, wiki, onAdd, titleNext }: AddCardProps): ReactE
 
   const titles = open ? wiki.filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]") : [];
   const needle = typed.toLowerCase();
+  // The card that the typed title reads like, unless it is exactly the title of another note.
+  const exact = text.trim();
+  const already =
+    needle && (onBoard.includes(exact) || !titles.includes(exact))
+      ? (onBoard.find((title) => title === exact) ?? onBoard.find((title) => titleKey(title) === needle))
+      : undefined;
   const findOptions = () => {
     if (!needle) return [];
     const keyed = titles.map((title) => ({ title, key: titleKey(title) }));
-    const found = keyed.filter(({ title, key }) => title !== board && key.includes(needle));
+    const found = keyed.filter(({ title, key }) => title !== board && !onBoard.includes(title) && key.includes(needle));
     const rank = ({ title, key }: (typeof keyed)[number]) =>
       title === text.trim() ? -1 : key === needle ? 0 : key.startsWith(needle) ? 1 : 2;
     found.sort((a, b) => rank(a) - rank(b));
     const existing = found.slice(0, SUGGESTIONS).map(({ title }) => ({ title, isNew: false }));
     // Titles that differ only in case would be the same file on most disks.
-    const taken = keyed.some(({ key }) => key === needle);
+    const taken = already !== undefined || keyed.some(({ key }) => key === needle);
     return taken ? existing : [...existing, { title: typed, isNew: true }];
   };
   const options = findOptions();
   // Enter takes a note only if its title starts with what was typed, and otherwise creates one.
   const startsAsTyped = options[0] && titleKey(options[0].title).startsWith(needle);
-  const active = moved ?? (startsAsTyped ? 0 : options.findIndex((option) => option.isNew));
+  const active = moved ?? (already ? -1 : startsAsTyped ? 0 : options.findIndex((option) => option.isNew));
 
   // The list scrolls to the highlighted row. scrollIntoView would move the page too.
   useLayoutEffect(() => {
@@ -63,7 +71,10 @@ export function AddCard({ board, wiki, onAdd, titleNext }: AddCardProps): ReactE
       row.offsetTop + row.offsetHeight - box.clientHeight,
     );
   }, [active, typed]);
-  const message = problem || (needle === titleKey(board) ? "A board cannot be a card on itself." : "");
+  const message =
+    problem ||
+    (needle === titleKey(board) ? "A board cannot be a card on itself." : "") ||
+    (already ? `“${already}” is already on this board.` : "");
 
   const pick = (title: string | undefined) => {
     if (!title) return;

@@ -335,12 +335,13 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
 
   const add = (column: BoardColumn, name: string): string | null => {
     const now = parseBoard(readSource(wiki, title));
-    if (now.columns.some((entry) => entry.cards.some((card) => card.title === name))) {
-      return `“${name}” is already on this board.`;
-    }
     const isNew = !wiki.tiddlerExists(name) && !wiki.isShadowTiddler(name);
     // Titles that differ only in case would be the same file on most disks.
     const wanted = titleKey(name);
+    const there = now.columns
+      .flatMap((entry) => entry.cards)
+      .find((card) => card.title === name || (isNew && titleKey(card.title) === wanted));
+    if (there) return `“${there.title}” is already on this board.`;
     const trashed = isNew && [...trashedTitles(wiki)].find((entry) => titleKey(entry) === wanted);
     if (trashed) return `“${trashed}” is in Trash. Restore it first.`;
     if (isNew) {
@@ -443,6 +444,7 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
   // Dragging redraws the columns under the pointer only, so their contents are built once per change.
   const columns = useMemo(() => {
     const trashed = trashedTitles(wiki);
+    const onBoard = board.columns.flatMap((column) => column.cards.map((card) => card.title));
     return board.columns.map((column, index) => ({
       id: column.key,
       part: column.name.toLowerCase().replace(/\s+/g, "-"),
@@ -455,7 +457,13 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
       actions: <Menu items={columnMenu(column, index)} label={`Column actions for ${column.name}`} />,
       intro: <BoardText render={renderText} text={column.text} type={type} />,
       footer: (
-        <AddCard board={title} onAdd={(name) => add(column, name)} titleNext={index ? undefined : title} wiki={wiki} />
+        <AddCard
+          board={title}
+          onAdd={(name) => add(column, name)}
+          onBoard={onBoard}
+          titleNext={index ? undefined : title}
+          wiki={wiki}
+        />
       ),
       cards: column.cards.map((card) => ({
         id: card.key,
