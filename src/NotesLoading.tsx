@@ -1,5 +1,6 @@
 import { LoaderCircleIcon } from "lucide-react";
 import { type RefObject, useEffect, useState } from "react";
+import { focusWiki } from "./lib/focus-wiki";
 import { cn } from "./lib/utils";
 
 type Adaptor = { hasStatus: boolean; loadFailed: boolean; openNotesLoaded: boolean; isLoading(): boolean };
@@ -38,7 +39,10 @@ export function NotesLoading({ frame }: { frame: RefObject<HTMLIFrameElement> })
       // `inert` also keeps the keyboard out.
       frame.current?.toggleAttribute("inert", !isDone);
       setState(next);
-      if (isDone) window.clearInterval(timer);
+      if (isDone) {
+        window.clearInterval(timer);
+        focusWiki(frame.current);
+      }
     };
     timer = window.setInterval(check, 100);
     check();
