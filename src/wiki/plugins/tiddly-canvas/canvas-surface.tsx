@@ -64,7 +64,7 @@ const edgesOf = (canvas: string, layout: Layout): Edge[] =>
 
 /** A card's text preview: no height of its own, and the whole lines, two at most, that fit below the title. */
 const Preview = ({ children }: { children: ReactNode }): ReactElement => (
-  <span className="relative min-h-0 flex-1">
+  <span className="relative -mt-1 min-h-0 flex-1">
     <span className="absolute inset-x-0 top-1 line-clamp-2 max-h-[round(down,100%_-_4px,1lh)] text-xs leading-snug text-muted-foreground">
       {children}
     </span>
@@ -454,7 +454,7 @@ export const CanvasSurface = ({
                 }
                 onOpen?.(title);
               }}
-              className="pointer-events-auto absolute flex flex-col rounded-xl border border-border bg-card p-3 text-left wrap-anywhere shadow-sm aria-pressed:ring-2 aria-pressed:ring-ring"
+              className="pointer-events-auto absolute flex flex-col gap-1 rounded-xl border border-border bg-card p-3 text-left wrap-anywhere shadow-sm aria-pressed:ring-2 aria-pressed:ring-ring"
               style={{ left: `${x}px`, top: `${y}px`, width: `${CARD_WIDTH}px`, minHeight: `${CARD_HEIGHT}px` }}
             >
               <span className="font-display text-[15px] leading-tight font-medium">{title}</span>
