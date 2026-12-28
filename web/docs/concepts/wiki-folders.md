@@ -37,7 +37,7 @@ Started //The Dispossessed//. Notes go in [[Le Guin]].
 | Location | Contents |
 | --- | --- |
 | Wiki root | Project configuration in `tiddlywiki.info` and notes in `tiddlers/` |
-| `.tiddly/rag-index.json` inside the wiki | Semantic search index when built |
+| `.tiddly/rag-index.json` inside the wiki | Semantic search index. Written after saving pauses, and built again from your notes if missing |
 | `tiddly.db` in app data | Wiki registry, version history and workflow runs |
 
 | System | Default app data location |

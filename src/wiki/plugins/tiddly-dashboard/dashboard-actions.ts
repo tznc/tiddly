@@ -104,10 +104,16 @@ export const removeTile = (wiki: ActionWiki, title: string, tiles: Tile[], index
   const before = wiki.getTiddlerText(title, "");
   saveTiles(wiki, title, [...tiles.slice(0, index), ...tiles.slice(index + 1)]);
   const after = wiki.getTiddlerText(title, "");
-  return (now: Tile[]): void => {
-    if (wiki.getTiddlerText(title, "") === after) {
-      wiki.addTiddler({ ...wiki.getTiddler(title)?.fields, ...wiki.getModificationFields(), title, text: before });
-    } else saveTiles(wiki, title, [...now.slice(0, index), tiles[index], ...now.slice(index)]);
+  // `current` is the dashboard's title by now, which a rename can have changed.
+  return (now: Tile[], current: string): void => {
+    if (wiki.getTiddlerText(current, "") === after) {
+      wiki.addTiddler({
+        ...wiki.getTiddler(current)?.fields,
+        ...wiki.getModificationFields(),
+        title: current,
+        text: before,
+      });
+    } else saveTiles(wiki, current, [...now.slice(0, index), tiles[index], ...now.slice(index)]);
   };
 };
 

@@ -82,7 +82,7 @@ describe("plugin anchors", () => {
 
     await user.click(await iframeQueries.findByLabelText("Agent board"));
     await waitFor(() => expect(iframeDoc.querySelector('[data-tiddly-anchor="board-top"]')).toBeTruthy());
-    expect(iframeDoc.querySelector('[data-tiddly-part="board:column:todo"]')).toBeTruthy();
+    await waitFor(() => expect(iframeDoc.querySelector('[data-tiddly-part="board:column:todo"]')).toBeTruthy());
     await waitFor(() =>
       expect(iframeDoc.querySelector('[data-tiddly-anchor="board-columns"] .probe-column')?.textContent).toBe("Review"),
     );

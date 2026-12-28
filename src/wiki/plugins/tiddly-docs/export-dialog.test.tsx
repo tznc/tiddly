@@ -109,7 +109,7 @@ describe("ExportButton", () => {
     setup();
     await openDialog();
     if (way === "Escape") await userEvent.keyboard("{Escape}");
-    else await userEvent.click(document.querySelector(".z-\\[999\\]") as Element);
+    else await userEvent.click(document.querySelector(".z-\\[1000\\]") as Element);
     const button = screen.getByRole("button", { name: "Export" });
     await waitFor(() => expect(document.activeElement).toBe(button));
     await userEvent.keyboard("{Enter}");
@@ -219,7 +219,7 @@ describe("ExportButton", () => {
 });
 
 describe("ExportButton with a drawing", () => {
-  it("sends its picture to every format but LaTeX, which gets its name", async () => {
+  it("sends its picture to every format", async () => {
     const bridge = setup({
       docs_formats: vi.fn(async () => ["pdf", "docx", "latex"].map((id) => ({ id, extension: id }))),
     });
@@ -257,9 +257,9 @@ describe("ExportButton with a drawing", () => {
     }
     await userEvent.click(screen.getByRole("button", { name: /Export 3 files/ }));
     await waitFor(() => expect(bridge.docs_export).toHaveBeenCalledTimes(3));
-    for (const [request, [target]] of bridge.docs_export.mock.calls) {
+    for (const [request] of bridge.docs_export.mock.calls) {
       const [{ source }] = (request as { sections: { source: string }[] }).sections;
-      expect(source).toContain(target === "latex" ? "<span>Drawing: Note</span>" : 'src="data:image/png;base64,');
+      expect(source).toContain('src="data:image/png;base64,');
     }
     expect(renderPng).toHaveBeenCalledTimes(1);
     expect(classes).toEqual({});

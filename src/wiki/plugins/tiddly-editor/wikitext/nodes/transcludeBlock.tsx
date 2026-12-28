@@ -6,6 +6,7 @@ import { cn } from "../../../lib/utils";
 import { PreviewHost, WikitextPreview } from "../WikitextPreview";
 import { fieldKeys, focusBlock, useBlockFocus } from "../useBlockFocus";
 import { cardSummary, showsAsCard, TransclusionCard } from "./transclusionCard";
+import { BlockPreview } from "./blockPreview";
 
 declare const $tw: {
   wiki: {
@@ -65,7 +66,12 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
           focused && "ring-3 ring-ring/50",
         )}
       >
-        <WikitextPreview text={transclusionSource(title, template)} title={host?.getVariable("storyTiddler")} />
+        <BlockPreview
+          editor={editor}
+          getPos={getPos}
+          text={transclusionSource(title, template)}
+          title={host?.getVariable("storyTiddler")}
+        />
       </NodeViewWrapper>
     );
   }
@@ -96,11 +102,11 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
       className="flex flex-col gap-1.5 rounded-[8px] border border-border bg-foreground/2 p-2 text-sm"
     >
       <label className="flex items-center gap-2">
-        <span className="w-16 shrink-0 text-muted-foreground">Tiddler</span>
+        <span className="w-16 shrink-0 text-muted-foreground">Note</span>
         <input
           value={title}
           onChange={(event) => updateAttributes({ title: event.target.value })}
-          placeholder="Tiddler title"
+          placeholder="Note title"
           className="flex-1 bg-transparent text-foreground outline-none"
         />
       </label>
