@@ -18,6 +18,8 @@ use serde_json::Value;
 use crate::TwFields;
 use crate::{graph, history, ics, rag, workflows};
 
+#[allow(dead_code)]
+mod anki_html;
 mod apkg;
 mod duplicates;
 mod excalidraw;
