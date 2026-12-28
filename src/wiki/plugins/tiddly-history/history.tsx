@@ -17,6 +17,7 @@ import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { PreviewHost, WikitextPreview } from "../tiddly-editor/wikitext/WikitextPreview";
 import { useIsPhone } from "../hooks/use-mobile";
 import { isMarkdownTiddlerType } from "../shared-utils";
+import { noteMenuMore } from "../lib/note-menu-more";
 import { buildChangeBlocks, type ChangeBlock, type CharDiffToken } from "./diff";
 
 export type HistoryChangeType = "save" | "delete" | "outside";
@@ -440,10 +441,7 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
         className={phone ? SHEET_CLASSES : "sm:max-w-4xl"}
         onCloseAutoFocus={(event) => {
           // In a note's More menu the button is hidden with the menu by now, so "more" takes the focus.
-          const more = trigger.current
-            ?.closest(".tiddly-note-menu")
-            ?.closest(".tc-tiddler-frame")
-            ?.querySelector<HTMLElement>('[aria-haspopup="menu"]');
+          const more = noteMenuMore(trigger.current);
           if (leftByLink.current || more) event.preventDefault();
           if (!leftByLink.current) more?.focus({ preventScroll: true });
           leftByLink.current = false;
