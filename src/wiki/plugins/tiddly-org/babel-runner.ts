@@ -23,6 +23,7 @@ export type BabelRunResponse = {
   stderr: string;
   exitCode: number | null;
   timedOut: boolean;
+  stopped?: boolean;
   truncated: boolean;
   durationMs: number;
 };
@@ -43,13 +44,14 @@ export type RunnerDeps = {
   settings: () => Promise<{ enabled: boolean }>;
   trustCheck: (block: BabelBlockRef) => Promise<{ hash: string; trusted: boolean }>;
   trustGrant: (block: BabelBlockRef) => Promise<unknown>;
-  run: (request: BabelBlockRef & { dir?: string; timeoutMs?: number }) => Promise<BabelRunResponse>;
+  run: (request: BabelBlockRef & { dir?: string; timeoutMs?: number; runId?: string }) => Promise<BabelRunResponse>;
   confirm: (prompt: ConfirmPrompt) => Promise<"once" | "trust" | "cancel">;
 };
 
 export type RunOutcome =
   | { status: "disabled" }
   | { status: "cancelled" }
+  | { status: "stopped" }
   | { status: "done"; output: string }
   | { status: "changed"; message: string }
   | { status: "error"; message: string };
@@ -116,6 +118,7 @@ export const runBlock = async (title: string, index: number, deps: RunnerDeps): 
         if (choice === "trust") await deps.trustGrant(ref);
       }
       const response = await deps.run({ ...ref, dir: args.dir, timeoutMs: args.timeoutMs });
+      if (response.stopped) return { status: "stopped" };
       output = formatOutput(response);
       // With no results block, the dialog is the only sign of a failure.
       if (args.results.mode === "silent" && (response.timedOut || response.exitCode !== 0))
