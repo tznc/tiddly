@@ -24,7 +24,7 @@ Supply `$tiddler` for one exact title or `$filter` for a selection. The actions 
 
 While Trash is on, the trash can in edit mode also moves a saved note to Trash and drops its draft. **Undo** brings both back. A note that was never saved and a system note keep TiddlyWiki's **Delete**.
 
-Trash keeps every deletion. A second note with the same title is stored as `<title> (from trash)`; use that name to restore or delete it. It comes back under its own title when that title is free.
+Trash keeps every deletion. A second note with the same title is stored as `<title> (from trash)`; use that name to restore or delete it. The manager lists it under its own title, and it comes back under that title when the title is free.
 
 A [tree](./tiddly-tree.md) goes to Trash with all its cards, and a card with the cards under it. Restoring the entry brings them back.
 

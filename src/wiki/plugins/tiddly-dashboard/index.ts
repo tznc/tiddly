@@ -459,7 +459,7 @@ interface EditSession {
   page: string;
   status: string;
   /** The tiles removed since editing began, the last one last. `run` puts one back among the tiles there are now. */
-  removed?: Array<{ index: number; name: string; show?: string; run: (tiles: Tile[]) => void }>;
+  removed?: Array<{ index: number; name: string; show?: string; run: (tiles: Tile[], page: string) => void }>;
   focus?: [index: number, tool: string];
 }
 let session: EditSession | undefined;
@@ -608,10 +608,16 @@ HomeGridWidget.prototype.renderHeader = function (
     nameOnOpen,
     rename: (name, keepFocus) => {
       const next = name.trim();
+      // Another device or a menu can have removed it while the name was being typed.
+      if (!wiki.tiddlerExists(page) || next === page) return null;
       const problem = renameDashboard(wiki, page, name);
-      if (problem || next === page) return problem;
+      if (problem) return problem;
       if (keepFocus) arriving = { page: next, name: "focus" };
-      openAlone(next);
+      if (session?.page === page) session.page = next;
+      // The click that ended the typing can have opened something else.
+      if (wiki.getTiddlerList("$:/StoryList").includes(page)) openAlone(next);
+      // The controls on screen act on the new name until the dashboard is drawn again.
+      page = next;
       return null;
     },
     duplicate: () => openForNaming(duplicateDashboard(wiki, page, tiles)),
@@ -639,7 +645,7 @@ HomeGridWidget.prototype.renderHeader = function (
             const { index, run } = editing.removed.at(-1);
             const focus: EditSession["focus"] = [Math.min(index, tiles.length), "move"];
             session = { page, status: "Tile put back", focus, removed: editing.removed.slice(0, -1) };
-            run(tiles);
+            run(tiles, page);
           },
         }
       : undefined,

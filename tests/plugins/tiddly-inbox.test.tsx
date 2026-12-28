@@ -562,7 +562,7 @@ describe("inbox integration", () => {
 
     grow();
     expect(scrolled).toEqual(["Later B", "Later B"]);
-    await user.click(iframeQueries.getByText("3 snoozed items"));
+    await user.click(iframeDoc.querySelector(".tiddly-inbox-manager")!);
     grow();
     expect(scrolled).toHaveLength(2);
 
