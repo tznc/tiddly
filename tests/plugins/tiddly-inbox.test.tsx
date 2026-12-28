@@ -26,7 +26,6 @@ describe("inbox integration", () => {
     wiki = undefined;
   });
 
-  /** The Inbox draws its list again on each change, so a click during the startup sync can be lost. */
   const openWiki = async () => {
     const session = await wiki!.open();
     await waitForStartupSync(session.iframeWin);

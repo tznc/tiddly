@@ -771,6 +771,7 @@ describe("bundler: tiddly-cite text from a library", () => {
     const Widget = exports[name] as { prototype: object };
     const parent = document.createElement("div");
     const widget = Object.assign(Object.create(Widget.prototype), {
+      document,
       domNodes: [],
       getAttribute: (key: string, fallback?: string) => attributes[key] ?? fallback,
       getVariable: () => "Note",
