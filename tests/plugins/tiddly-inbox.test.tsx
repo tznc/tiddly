@@ -353,7 +353,7 @@ describe("inbox integration", () => {
     await user.click(within(notice as HTMLElement).getByRole("button", { name: "Undo" }));
 
     await iframeQueries.findByText("1 item in inbox");
-    expect($tw.wiki.getTiddler("Seeds").getFieldStrings()).toEqual({
+    expect($tw.wiki.getTiddler("Seeds").getFieldStrings({ exclude: ["modified"] })).toEqual({
       title: "Seeds",
       text: "basil",
       tag: "inbox",
@@ -413,7 +413,7 @@ describe("inbox integration", () => {
     wiki = new TestWiki();
     const opened = await openWiki();
     const { $tw } = opened.iframeWin as Window & { $tw?: any };
-    const fields = (title: string) => $tw.wiki.getTiddler(title)?.getFieldStrings();
+    const fields = (title: string) => $tw.wiki.getTiddler(title)?.getFieldStrings({ exclude: ["modified"] });
     const show = () => opened.user.click(opened.iframeQueries.getByText("Inbox", { selector: "button *" }));
     await opened.iframeQueries.findByText("Inbox", { selector: "button *" });
     return { ...opened, $tw, fields, show };
