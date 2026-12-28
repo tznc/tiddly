@@ -309,6 +309,8 @@ pub(crate) struct TwPutTiddlerResult {
     /// The note as saved, when its file differs from what the window sent.
     #[serde(skip_serializing_if = "Option::is_none")]
     fields: Option<TwFields>,
+    /// The `modified` date stored, for the window to show.
+    modified: String,
     /// Set when a `.org` file changed on disk and what the window sent went to a copy.
     #[serde(skip_serializing_if = "Option::is_none")]
     conflict: Option<org::OrgConflict>,
@@ -644,7 +646,11 @@ impl AppCore {
         }
         let store = self.wiki_store_by_id(&record.id)?;
         let notes_for_graph = store.note_snapshot();
-        let _ = rag::ensure_index(store.wiki_root(), &notes_for_graph, &tw_timestamp_now());
+        let _ = rag::ensure_index(
+            store.wiki_root(),
+            &store.search_snapshot(),
+            &tw_timestamp_now(),
+        );
         let wiki_root_for_graph = store.wiki_root().display().to_string();
         if let Ok(connection) = self.connection() {
             let _ = graph::full_reindex(
@@ -1367,6 +1373,7 @@ impl WikiStore {
 
         let pages_dir = self.root_dir.join(logseq::PAGES_DIR);
         let paths = vfs::shallow_first(self.fs.walk_files(&pages_dir, &|_| true).0);
+        let triple_lowbar = logseq::uses_triple_lowbar(&self.root_dir);
         for (path, cached) in plan.pair(paths) {
             if excalidraw::is_excalidraw_path(&path) {
                 let read = cached.map_or_else(|| excalidraw::read_file(&path), Ok);
@@ -1390,7 +1397,7 @@ impl WikiStore {
             let Ok(mut fields) = self.listed(&path, read) else {
                 continue;
             };
-            let title = logseq::title_from_page_path(&pages_dir, &path, &titles);
+            let title = logseq::title_from_page_path(&pages_dir, &path, &titles, triple_lowbar);
             fields.insert("title".to_string(), title.clone());
             fields
                 .entry("type".to_string())
@@ -1419,8 +1426,10 @@ impl WikiStore {
                 .file_stem()
                 .and_then(|stem| stem.to_str())
                 .unwrap_or_default();
-            let title = logseq::journal_title_from_stem(stem, &journal_formats)
-                .unwrap_or_else(|| logseq::title_from_page_path(&journals_dir, &path, &titles));
+            let title =
+                logseq::journal_title_from_stem(stem, &journal_formats).unwrap_or_else(|| {
+                    logseq::title_from_page_path(&journals_dir, &path, &titles, false)
+                });
             fields.insert("title".to_string(), title.clone());
             fields
                 .entry("type".to_string())
@@ -1675,6 +1684,7 @@ impl WikiStore {
         info!("saved tiddler {:?} -> {}", title, saved_path);
 
         self.stamp(&path);
+        let modified = incoming_fields.get("modified").cloned().unwrap_or(now);
         // The window goes on showing what it sent, so a reload must not split this file anew.
         let written = self.file_stamps.get(path.as_os_str()).copied();
         if let Some(stamp) = written.filter(|_| kept_as_sent && self.format != WikiFormat::Native) {
@@ -1697,6 +1707,7 @@ impl WikiStore {
             revision,
             saved_path,
             fields: saved_fields,
+            modified,
             conflict,
         })
     }
@@ -2166,7 +2177,9 @@ impl WikiStore {
                 format!("_{counter}")
             };
             let candidate = dir.join(format!("{base_name}{suffix}.{extension}"));
-            if !self.taken(&candidate) {
+            // A note must not get the name of a conflict copy, which is not loaded.
+            let is_copy = extension == org::EXTENSION && !org::is_org_path(&candidate);
+            if !is_copy && !self.taken(&candidate) {
                 return candidate;
             }
             counter += 1;
@@ -2186,6 +2199,23 @@ impl WikiStore {
                     .unwrap_or(false)
             })
             .map(|(title, stored)| (title.clone(), stored.fields.clone()))
+            .collect()
+    }
+
+    /// Every tiddler for the search index, a file such as an image or PDF without its base64 text.
+    pub(crate) fn search_snapshot(&self) -> Vec<(String, TwFields)> {
+        self.tiddlers
+            .iter()
+            .map(|(title, stored)| {
+                let binary = crate::sync::change::has_binary_text(&stored.fields);
+                let fields = stored
+                    .fields
+                    .iter()
+                    .filter(|(name, _)| !(binary && name.as_str() == "text"))
+                    .map(|(name, value)| (name.clone(), value.clone()))
+                    .collect();
+                (title.clone(), fields)
+            })
             .collect()
     }
 
@@ -2997,6 +3027,18 @@ mod import_file_tests {
                 .expect("base64"),
             bytes
         );
+    }
+
+    #[test]
+    fn the_search_snapshot_lists_an_image_without_its_base64() {
+        let temp = tempdir().expect("create temp dir");
+        let mut store = WikiStore::new(temp.path().to_path_buf()).expect("open store");
+        let image = btree_map([("type", "image/png"), ("text", "iVBORw0KGgo=")]);
+        store.save_tiddler("Scan", image).expect("save image");
+        let listed = |notes: Vec<(String, TwFields)>| notes.into_iter().find(|(t, _)| t == "Scan");
+        assert!(listed(store.note_snapshot()).is_none());
+        let (_, fields) = listed(store.search_snapshot()).expect("listed for search");
+        assert!(!fields.contains_key("text"));
     }
 
     #[test]
