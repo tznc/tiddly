@@ -49,7 +49,7 @@ const openTrash = (
   const exports: Record<string, new () => { render(parent: Element, next: null): void }> = {};
   new Function("exports", "require", "$tw", code)(exports, () => ({ widget: Widget }), {
     browser: true,
-    utils: { each: () => {} },
+    utils: { each: () => {}, parseStringArray: () => null },
     config: { contentTypeInfo: { "image/png": { encoding: "base64" } } },
     Tiddler: class {
       constructor(...parts: object[]) {

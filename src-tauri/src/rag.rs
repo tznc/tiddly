@@ -9,12 +9,14 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
+use crate::sync::change::has_binary_text;
 use crate::TwFields;
 
 const RAG_DIR: &str = ".tiddly";
 const RAG_INDEX_FILE: &str = "rag-index.json";
-/// Bumped when indexed text changes, so stored indexes rebuild (2: drawings index their labels, not JSON).
-const RAG_VERSION: u32 = 2;
+/// Bumped when indexed text or tags change, so stored indexes rebuild (2: drawings index their
+/// labels, not JSON; 3: a tag with spaces is one tag; 4: images, PDFs and other files index no text).
+const RAG_VERSION: u32 = 4;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RagDoc {
@@ -74,8 +76,11 @@ pub fn ensure_index(
     notes: &[(String, TwFields)],
     now: &str,
 ) -> Result<RagStatus, String> {
-    if let Ok(index) = read_index(root) {
-        return Ok(status_from_index(&index.index));
+    match read_index(root) {
+        Ok(index) if index.index.version == RAG_VERSION => {
+            return Ok(status_from_index(&index.index));
+        }
+        _ => {}
     }
     let index = build_index(notes, now, "startup");
     let index = write_index(root, index)?;
@@ -99,36 +104,57 @@ pub fn incremental_upsert(
     fields: &TwFields,
     now: &str,
 ) -> Result<RagStatus, String> {
-    let doc = doc_from_fields(title, fields);
-    let mut index = take_index(root).unwrap_or_else(|_| RagIndex {
-        version: RAG_VERSION,
-        mode: "incremental".to_string(),
-        last_indexed_at: now.to_string(),
-        docs: Vec::new(),
-    });
-    if doc.is_none() && !index.docs.iter().any(|doc| doc.title == title) {
-        let status = status_from_index(&index);
-        put_back_index(root, index);
-        return Ok(status);
-    }
-    index.docs.retain(|doc| doc.title != title);
-    if let Some(doc) = doc {
-        index.docs.push(doc);
-    }
-    index.last_indexed_at = now.to_string();
-    index.mode = "incremental".to_string();
-    let index = write_index(root, index)?;
-    Ok(status_from_index(&index.index))
+    update_docs(
+        root,
+        BTreeMap::from([(title, doc_from_fields(title, fields))]),
+        now,
+    )
+}
+
+/// `incremental_upsert` for many notes, with one write of the index file.
+pub fn incremental_upsert_all(
+    root: &Path,
+    notes: &[(String, TwFields)],
+    now: &str,
+) -> Result<RagStatus, String> {
+    let changes = notes
+        .iter()
+        .map(|(title, fields)| (title.as_str(), doc_from_fields(title, fields)))
+        .collect();
+    update_docs(root, changes, now)
 }
 
 pub fn incremental_delete(root: &Path, title: &str, now: &str) -> Result<RagStatus, String> {
-    let mut index = take_index(root).unwrap_or_else(|_| RagIndex {
+    update_docs(root, BTreeMap::from([(title, None)]), now)
+}
+
+/// Replaces each title's doc, or drops it for `None`. When no title has or had a doc (a state
+/// tiddler, a draft), the file and what searching prepared from it stay as they are.
+fn update_docs(
+    root: &Path,
+    changes: BTreeMap<&str, Option<RagDoc>>,
+    now: &str,
+) -> Result<RagStatus, String> {
+    let empty = || RagIndex {
         version: RAG_VERSION,
         mode: "incremental".to_string(),
         last_indexed_at: now.to_string(),
         docs: Vec::new(),
-    });
-    index.docs.retain(|doc| doc.title != title);
+    };
+    if changes.values().all(Option::is_none) {
+        let Ok(current) = read_index(root) else {
+            return Ok(status_from_index(&empty()));
+        };
+        let indexed = |doc: &RagDoc| changes.contains_key(doc.title.as_str());
+        if !current.index.docs.iter().any(indexed) {
+            return Ok(status_from_index(&current.index));
+        }
+    }
+    let mut index = take_index(root).unwrap_or_else(|_| empty());
+    index
+        .docs
+        .retain(|doc| !changes.contains_key(doc.title.as_str()));
+    index.docs.extend(changes.into_values().flatten());
     index.last_indexed_at = now.to_string();
     index.mode = "incremental".to_string();
     let index = write_index(root, index)?;
@@ -170,7 +196,12 @@ fn doc_from_fields(title: &str, fields: &TwFields) -> Option<RagDoc> {
     if !is_user_note(title, fields) {
         return None;
     }
-    let text = crate::app_core::indexable_text(fields);
+    // A file such as an image or PDF is found by its title and tags: its text is base64.
+    let text = if has_binary_text(fields) {
+        String::new()
+    } else {
+        crate::app_core::indexable_text(fields)
+    };
     let modified = fields.get("modified").cloned().unwrap_or_default();
     let tags = parse_tag_list(fields.get("tags"));
     let links = extract_bracket_links(&text).into_iter().collect();
@@ -196,14 +227,35 @@ fn is_user_note(title: &str, fields: &TwFields) -> bool {
 }
 
 fn parse_tag_list(value: Option<&String>) -> Vec<String> {
-    value
-        .map(|raw| {
-            raw.split_whitespace()
-                .filter(|tag| !tag.is_empty() && !tag.starts_with("$:/"))
-                .map(ToOwned::to_owned)
-                .collect()
-        })
-        .unwrap_or_default()
+    let mut tags = crate::app_core::parse_tw_tags_field(value.map_or("", String::as_str));
+    tags.retain(|tag| !tag.starts_with("$:/"));
+    tags
+}
+
+/// Whether every word of the query starts a word of the note, in any order:
+/// 3 in the title, 2 in the title and tags, 1 only with the text, 0 not all found.
+/// All arguments are lowercase. `matchRank` in search-entries.ts is the same rule;
+/// both run search-match.cases.json.
+fn match_rank(query: &str, title: &str, tags: &str, text: &str) -> u8 {
+    let starts_word = |haystack: &str, word: &str| {
+        haystack
+            .match_indices(word)
+            .any(|(at, _)| !haystack[..at].ends_with(char::is_alphanumeric))
+    };
+    let found = |haystacks: &[&str]| {
+        query
+            .split_whitespace()
+            .all(|word| haystacks.iter().any(|hay| starts_word(hay, word)))
+    };
+    if query.trim().is_empty() {
+        0
+    } else if found(&[title]) {
+        3
+    } else if found(&[title, tags]) {
+        2
+    } else {
+        u8::from(found(&[title, tags, text]))
+    }
 }
 
 fn search_index(
@@ -232,6 +284,8 @@ fn search_index(
         docs: prepared,
         graph,
     } = searchable.prepared();
+    // Notes with every word in their title (3) or title and tags (2) lead the results.
+    let mut leading: HashMap<&str, u8> = HashMap::new();
     let sparse_ranked: Vec<(String, f64, String, Vec<String>)> = index
         .docs
         .iter()
@@ -261,6 +315,14 @@ fn search_index(
             if overlap > 0 {
                 score += (overlap as f64) * 1.2;
                 kinds.push("token_overlap".to_string());
+            }
+            let rank = match_rank(&q, &lower.title, &lower.tags, &lower.text);
+            if rank > 0 {
+                score += 1.0;
+                kinds.push(["token_overlap", "tag", "title"][usize::from(rank - 1)].to_string());
+            }
+            if rank > 1 {
+                leading.insert(&doc.title, rank);
             }
             (score > 0.0).then(|| {
                 (
@@ -322,7 +384,12 @@ fn search_index(
             row.3.push("graph".to_string());
         }
     }
-    ranked.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(Ordering::Equal));
+    let lead = |title: &str| leading.get(title).copied().unwrap_or(0);
+    ranked.sort_by(|a, b| {
+        lead(&b.0)
+            .cmp(&lead(&a.0))
+            .then_with(|| b.1.partial_cmp(&a.1).unwrap_or(Ordering::Equal))
+    });
 
     let results = ranked
         .into_iter()
@@ -451,19 +518,13 @@ fn take_index(root: &Path) -> Result<RagIndex, String> {
     Ok(Arc::try_unwrap(index).map_or_else(|shared| shared.index.clone(), |owned| owned.index))
 }
 
-/// Caches an index taken with `take_index` again, unchanged.
-fn put_back_index(root: &Path, index: RagIndex) {
-    let path = index_path(root);
-    if let (Some(stamp), Ok(mut cache)) = (index_stamp(&path), index_cache().lock()) {
-        cache.insert(path, (stamp, Arc::new(Searchable::new(index))));
-    }
-}
-
 fn write_index(root: &Path, index: RagIndex) -> Result<Arc<Searchable>, String> {
     let path = index_path(root);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
+    #[cfg(test)]
+    tests::WRITES.with(|writes| writes.set(writes.get() + 1));
     let body = serde_json::to_string(&index).map_err(|error| error.to_string())?;
     fs::write(&path, format!("{body}\n")).map_err(|error| error.to_string())?;
     let index = Arc::new(Searchable::new(index));
@@ -681,6 +742,88 @@ mod tests {
 
     const NOW: &str = "20260101000000000";
 
+    thread_local! {
+        /// How often this test wrote an index file.
+        pub(super) static WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    fn writes() -> usize {
+        WRITES.with(std::cell::Cell::get)
+    }
+
+    #[test]
+    fn an_image_or_pdf_is_found_by_its_title_and_its_base64_is_not_indexed() {
+        for type_ in ["image/png", "application/pdf", "audio/mpeg"] {
+            let temp = tempdir().unwrap();
+            let binary = fields(&[("type", type_), ("text", "iVBORw0KGgo")]);
+            incremental_upsert(temp.path(), "Scan", &binary, NOW).unwrap();
+            let raw = fs::read_to_string(index_path(temp.path())).unwrap();
+            assert!(!raw.contains("iVBORw0KGgo"), "{raw}");
+            let (hits, _) = search(temp.path(), &[], "scan", 5, NOW).unwrap();
+            assert_eq!(hits.len(), 1);
+            assert_eq!(hits[0].snippet, "");
+        }
+    }
+
+    #[test]
+    fn an_svg_is_found_by_its_words_because_its_text_is_xml() {
+        let temp = tempdir().unwrap();
+        let svg = fields(&[
+            ("type", "image/svg+xml"),
+            ("text", "<svg><text>heron</text></svg>"),
+        ]);
+        incremental_upsert(temp.path(), "Drawing", &svg, NOW).unwrap();
+        let (hits, _) = search(temp.path(), &[], "heron", 5, NOW).unwrap();
+        assert_eq!(hits.len(), 1);
+    }
+
+    #[test]
+    fn opening_the_wiki_rebuilds_an_index_that_holds_base64() {
+        let temp = tempdir().unwrap();
+        let mut old = build_index(&[note("Scan", "iVBORw0KGgo")], NOW, "incremental");
+        old.version = 2;
+        write_index(temp.path(), old).unwrap();
+        let binary = fields(&[("type", "image/png"), ("text", "iVBORw0KGgo")]);
+        ensure_index(temp.path(), &[("Scan".to_string(), binary)], NOW).unwrap();
+        let raw = fs::read_to_string(index_path(temp.path())).unwrap();
+        assert!(!raw.contains("iVBORw0KGgo"), "{raw}");
+    }
+
+    #[test]
+    fn a_change_to_nothing_indexed_writes_nothing_and_keeps_what_search_prepared() {
+        let temp = tempdir().unwrap();
+        let draft = fields(&[("text", "typing"), ("draft.of", "Note")]);
+        incremental_delete(temp.path(), "Draft of 'Note'", NOW).unwrap();
+        assert!(!index_path(temp.path()).exists());
+        incremental_upsert(temp.path(), "Note", &fields(&[("text", "hello")]), NOW).unwrap();
+        search(temp.path(), &[], "hello", 5, NOW).unwrap();
+        let (cached, before) = (read_index(temp.path()).unwrap(), writes());
+        incremental_upsert(
+            temp.path(),
+            "$:/StoryList",
+            &fields(&[("list", "Note")]),
+            NOW,
+        )
+        .unwrap();
+        incremental_upsert(temp.path(), "Draft of 'Note'", &draft, NOW).unwrap();
+        incremental_delete(temp.path(), "Draft of 'Note'", NOW).unwrap();
+        assert_eq!(writes() - before, 0);
+        assert!(Arc::ptr_eq(&cached, &read_index(temp.path()).unwrap()));
+        assert!(cached.prepared.get().is_some());
+    }
+
+    #[test]
+    fn many_notes_are_indexed_with_one_write() {
+        let temp = tempdir().unwrap();
+        incremental_upsert(temp.path(), "A", &fields(&[("text", "old")]), NOW).unwrap();
+        let before = writes();
+        let notes = [note("A", "new"), note("B", "two"), note("$:/C", "system")];
+        let status = incremental_upsert_all(temp.path(), &notes, NOW).unwrap();
+        assert_eq!(writes() - before, 1);
+        assert_eq!(status.docs_indexed, 2);
+        assert_eq!(search(temp.path(), &[], "old", 5, NOW).unwrap().0.len(), 0);
+    }
+
     #[test]
     fn search_sees_an_index_file_replaced_on_disk() {
         let temp = tempdir().unwrap();
@@ -861,5 +1004,57 @@ mod tests {
         assert_eq!(status.mode, "manual_full");
         assert_eq!(status.docs_indexed, 1);
         assert!(status.chunks_indexed >= 2);
+    }
+
+    #[test]
+    fn words_rank_by_where_they_are_found() {
+        #[derive(Deserialize)]
+        struct Case {
+            query: String,
+            title: String,
+            tags: Vec<String>,
+            text: String,
+            rank: u8,
+        }
+        let cases: Vec<Case> = serde_json::from_str(include_str!(
+            "../../src/wiki/plugins/tiddly-cmdk/search-match.cases.json"
+        ))
+        .unwrap();
+        for case in cases {
+            let rank = match_rank(
+                &case.query.to_lowercase(),
+                &case.title.to_lowercase(),
+                &case.tags.join(" ").to_lowercase(),
+                &case.text.to_lowercase(),
+            );
+            assert_eq!(rank, case.rank, "{:?} on {:?}", case.query, case.title);
+        }
+    }
+
+    #[test]
+    fn notes_with_every_word_in_title_or_tags_come_first() {
+        let tagged = |title: &str, tags: &str, text: &str| {
+            let (title, mut fields) = note(title, text);
+            fields.insert("tags".to_string(), tags.to_string());
+            (title, fields)
+        };
+        let notes = vec![
+            note("Shed", "The heavy shelf holds spice jars."),
+            note("Market", "He sells spice there."),
+            tagged("Hello", "spice $:/secret", "A greeting."),
+            tagged("Trip", "[[spice route]] [[heritage walk]]", "Ferry."),
+            note("Spice heap", "Compost."),
+        ];
+        let temp = tempdir().unwrap();
+        let titles = |query: &str| -> Vec<String> {
+            let hits = search(temp.path(), &notes, query, 10, NOW).unwrap().0;
+            hits.into_iter().map(|hit| hit.title).collect()
+        };
+        assert_eq!(titles("spice he")[0], "Spice heap");
+        let mut tagged_next = titles("spice he")[1..3].to_vec();
+        tagged_next.sort();
+        assert_eq!(tagged_next, ["Hello", "Trip"]);
+        assert_eq!(titles("route herit"), ["Trip"]);
+        assert!(titles("secret").is_empty());
     }
 }
