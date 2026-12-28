@@ -7,8 +7,8 @@ import { effectiveTodo, isDoneKeyword, type Fields, type TodoSequence } from "./
 export type Progress = { done: number; total: number };
 export type CookieKind = "/" | "%";
 
-// A list item (Markdown `-`/`+`/`*`/`1.`, wikitext `*`/`#` runs) opening with a box.
-const CHECKBOX_LINE = /^\s*(?:[-+]|[*#]+|\d+[.)])\s+\[([ xX-])\]/;
+// A list item (Markdown `-`/`+`/`*`/`1.`, wikitext `*`/`#` runs) opening with a box, after Org's `[@5]` if any.
+const CHECKBOX_LINE = /^\s*(?:[-+]|[*#]+|\d+[.)])\s+(?:\[@(?:start:)?(?:\d+|[A-Za-z])\]\s+)?\[([ xX-])\]/;
 const FENCE = /^\s*(```|~~~)/;
 
 export const countCheckboxes = (text: string | undefined): Progress => {

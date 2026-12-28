@@ -133,6 +133,11 @@ impl WikiStore {
             disabled: list.disabled.clone(),
             ..PluginBootState::default()
         };
+        // An unreadable file among the tiddlers may be a pack's off switch, so run none.
+        let held = self
+            .unreadable
+            .keys()
+            .any(|path| path.starts_with(&self.tiddlers_dir));
         for plugin in &list.installed {
             let Ok(fields) = self.get_tiddler(&plugin.title) else {
                 continue;
@@ -145,6 +150,8 @@ impl WikiStore {
             });
             if !approved {
                 state.pending.push(plugin.title.clone());
+            }
+            if !approved || held {
                 if !state.disabled.contains(&plugin.title) {
                     state.disabled.push(plugin.title.clone());
                 }

@@ -52,6 +52,7 @@ import {
   serializeStore,
 } from "../tiddly-trash/trash-core";
 import { AlarmClock, Check, createElement as createIcon, type IconNode, Tag, Trash2 } from "lucide";
+import { readTodoSequence, TODO_KEYWORDS_CONFIG } from "../tiddly-org/todo-actions";
 import { showNotice } from "../lib/notice";
 import { reopen } from "../lib/reopen";
 import { notePreview } from "../lib/snippet";
@@ -293,12 +294,16 @@ function triage(
   }
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
   if (!before.length) return;
+  // Only what `apply` changed, so that Undo keeps later edits.
+  const changed = before.map(({ title, fields }) => {
+    const names = Object.keys({ ...fields, ...wiki.getTiddler(title)?.fields });
+    const differs = (name: string) => String(fields[name]) !== String(wiki.getTiddler(title)?.fields[name]);
+    return { title, state: Object.fromEntries(names.filter(differs).map((name) => [name, fields[name]])) };
+  });
   const undo = () => {
-    for (const { title, fields } of before) {
+    for (const { title, state } of changed) {
       const latest = wiki.getTiddler(title);
-      if (!latest) continue;
-      const state = { tag: fields.tag, [SNOOZE_UNTIL_FIELD]: fields[SNOOZE_UNTIL_FIELD] };
-      wiki.addTiddler(new $tw.Tiddler(latest, state));
+      if (latest) wiki.addTiddler(new $tw.Tiddler(latest, state));
     }
     reopen(wiki, storyTitle, story, titles);
     $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
@@ -306,8 +311,20 @@ function triage(
   showNotice({ text: message, action: { label: "Undo", run: undo } });
 }
 
+/** Moves an open task to done while Org is on. True when a repeat opened it again. */
+function finishTask(wiki: Wiki, title: string): boolean {
+  const todo = () => String(wiki.getTiddler(title)?.fields.todo ?? "");
+  const { done } = readTodoSequence(wiki.getTiddlerText(TODO_KEYWORDS_CONFIG, ""));
+  if (!todo() || done.includes(todo()) || !$tw.wiki.isShadowTiddler("$:/plugins/tiddly-org/org.js")) return false;
+  const action = "<$action-settodo $tiddler=<<card>> $state=<<state>>/>";
+  $tw.rootWidget.invokeActionString(action, null, null, { card: title, state: done[0] });
+  return !done.includes(todo());
+}
+
 function markDone(wiki: Wiki, storyTitle: string, titles: string[]): void {
-  triage(wiki, storyTitle, titles, "Marked done", (title) => triageToArchive(wiki, title));
+  triage(wiki, storyTitle, titles, "Marked done", (title) => {
+    if (!finishTask(wiki, title)) triageToArchive(wiki, title);
+  });
 }
 
 function snooze(wiki: Wiki, storyTitle: string, titles: string[], until: string): void {
