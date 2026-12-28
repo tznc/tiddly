@@ -3,19 +3,22 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, OnceLock},
-    time::SystemTime,
+    sync::{mpsc, Arc, Mutex, OnceLock, PoisonError},
+    time::{Duration, SystemTime},
 };
 
 use serde::{Deserialize, Serialize};
 
+use crate::sync::change::has_binary_text;
 use crate::TwFields;
 
 const RAG_DIR: &str = ".tiddly";
 const RAG_INDEX_FILE: &str = "rag-index.json";
-/// Bumped when indexed text or tags change, so stored indexes rebuild
-/// (2: drawings index their labels, not JSON; 3: a tag with spaces is one tag).
-const RAG_VERSION: u32 = 3;
+/// Bumped when indexed text or tags change, so stored indexes rebuild (2: drawings index their
+/// labels, not JSON; 3: a tag with spaces is one tag; 4: images, PDFs and other files index no text).
+const RAG_VERSION: u32 = 4;
+/// How long saving must pause before the changed index is written.
+const WRITE_AFTER: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RagDoc {
@@ -75,8 +78,11 @@ pub fn ensure_index(
     notes: &[(String, TwFields)],
     now: &str,
 ) -> Result<RagStatus, String> {
-    if let Ok(index) = read_index(root) {
-        return Ok(status_from_index(&index.index));
+    match read_index(root) {
+        Ok(index) if index.index.version == RAG_VERSION => {
+            return Ok(status_from_index(&index.index));
+        }
+        _ => {}
     }
     let index = build_index(notes, now, "startup");
     let index = write_index(root, index)?;
@@ -100,39 +106,64 @@ pub fn incremental_upsert(
     fields: &TwFields,
     now: &str,
 ) -> Result<RagStatus, String> {
-    let doc = doc_from_fields(title, fields);
-    let mut index = take_index(root).unwrap_or_else(|_| RagIndex {
-        version: RAG_VERSION,
-        mode: "incremental".to_string(),
-        last_indexed_at: now.to_string(),
-        docs: Vec::new(),
-    });
-    if doc.is_none() && !index.docs.iter().any(|doc| doc.title == title) {
-        let status = status_from_index(&index);
-        put_back_index(root, index);
-        return Ok(status);
-    }
-    index.docs.retain(|doc| doc.title != title);
-    if let Some(doc) = doc {
-        index.docs.push(doc);
-    }
-    index.last_indexed_at = now.to_string();
-    index.mode = "incremental".to_string();
-    let index = write_index(root, index)?;
-    Ok(status_from_index(&index.index))
+    update_docs(
+        root,
+        BTreeMap::from([(title, doc_from_fields(title, fields))]),
+        now,
+    )
+}
+
+/// `incremental_upsert` for many notes, with one write of the index file.
+pub fn incremental_upsert_all(
+    root: &Path,
+    notes: &[(String, TwFields)],
+    now: &str,
+) -> Result<RagStatus, String> {
+    let changes = notes
+        .iter()
+        .map(|(title, fields)| (title.as_str(), doc_from_fields(title, fields)))
+        .collect();
+    update_docs(root, changes, now)
 }
 
 pub fn incremental_delete(root: &Path, title: &str, now: &str) -> Result<RagStatus, String> {
-    let mut index = take_index(root).unwrap_or_else(|_| RagIndex {
+    update_docs(root, BTreeMap::from([(title, None)]), now)
+}
+
+/// Replaces each title's doc, or drops it for `None`. When no title has or had a doc (a state
+/// tiddler, a draft), the index and what searching prepared from it stay as they are. Without
+/// an index there is nothing to change: the next open or search builds one from all notes,
+/// where one made here would hold only these.
+fn update_docs(
+    root: &Path,
+    changes: BTreeMap<&str, Option<RagDoc>>,
+    now: &str,
+) -> Result<RagStatus, String> {
+    let empty = || RagIndex {
         version: RAG_VERSION,
         mode: "incremental".to_string(),
         last_indexed_at: now.to_string(),
         docs: Vec::new(),
-    });
-    index.docs.retain(|doc| doc.title != title);
+    };
+    if changes.values().all(Option::is_none) {
+        let Ok(current) = read_index(root) else {
+            return Ok(status_from_index(&empty()));
+        };
+        let indexed = |doc: &RagDoc| changes.contains_key(doc.title.as_str());
+        if !current.index.docs.iter().any(indexed) {
+            return Ok(status_from_index(&current.index));
+        }
+    }
+    let Ok(mut index) = take_index(root) else {
+        return Ok(status_from_index(&empty()));
+    };
+    index
+        .docs
+        .retain(|doc| !changes.contains_key(doc.title.as_str()));
+    index.docs.extend(changes.into_values().flatten());
     index.last_indexed_at = now.to_string();
     index.mode = "incremental".to_string();
-    let index = write_index(root, index)?;
+    let index = write_later(root, index)?;
     Ok(status_from_index(&index.index))
 }
 
@@ -171,7 +202,12 @@ fn doc_from_fields(title: &str, fields: &TwFields) -> Option<RagDoc> {
     if !is_user_note(title, fields) {
         return None;
     }
-    let text = crate::app_core::indexable_text(fields);
+    // A file such as an image or PDF is found by its title and tags: its text is base64.
+    let text = if has_binary_text(fields) {
+        String::new()
+    } else {
+        crate::app_core::indexable_text(fields)
+    };
     let modified = fields.get("modified").cloned().unwrap_or_default();
     let tags = parse_tag_list(fields.get("tags"));
     let links = extract_bracket_links(&text).into_iter().collect();
@@ -445,8 +481,9 @@ impl Searchable {
 }
 
 /// Parsed index files by path, with the stamp of the file each was read
-/// from or written to, so a search does not parse the file again.
-type IndexCache = Mutex<HashMap<PathBuf, (IndexStamp, Arc<Searchable>)>>;
+/// from or written to, so a search does not parse the file again. Without
+/// a stamp, the index has changed and only memory holds it.
+type IndexCache = Mutex<HashMap<PathBuf, (Option<IndexStamp>, Arc<Searchable>)>>;
 
 fn index_cache() -> &'static IndexCache {
     static CACHE: OnceLock<IndexCache> = OnceLock::new();
@@ -460,10 +497,11 @@ fn index_stamp(path: &Path) -> Option<IndexStamp> {
 
 fn read_index(root: &Path) -> Result<Arc<Searchable>, String> {
     let path = index_path(root);
-    let stamp = index_stamp(&path);
     let mut cache = index_cache().lock().map_err(|error| error.to_string())?;
+    // Under the lock: the writer thread replaces the file and its stamp together.
+    let stamp = index_stamp(&path);
     if let Some((cached, index)) = cache.get(&path) {
-        if Some(*cached) == stamp {
+        if cached.is_none() || *cached == stamp {
             return Ok(index.clone());
         }
     }
@@ -473,7 +511,7 @@ fn read_index(root: &Path) -> Result<Arc<Searchable>, String> {
         serde_json::from_str(&raw).map_err(|error| error.to_string())?,
     ));
     if let Some(stamp) = stamp {
-        cache.insert(path, (stamp, index.clone()));
+        cache.insert(path, (Some(stamp), index.clone()));
     }
     Ok(index)
 }
@@ -488,26 +526,104 @@ fn take_index(root: &Path) -> Result<RagIndex, String> {
     Ok(Arc::try_unwrap(index).map_or_else(|shared| shared.index.clone(), |owned| owned.index))
 }
 
-/// Caches an index taken with `take_index` again, unchanged.
-fn put_back_index(root: &Path, index: RagIndex) {
-    let path = index_path(root);
-    if let (Some(stamp), Ok(mut cache)) = (index_stamp(&path), index_cache().lock()) {
-        cache.insert(path, (stamp, Arc::new(Searchable::new(index))));
-    }
+fn write_file(path: &Path, index: &RagIndex) -> Result<(), String> {
+    #[cfg(test)]
+    tests::WRITES.with(|writes| writes.set(writes.get() + 1));
+    let body = serde_json::to_string(index).map_err(|error| error.to_string())?;
+    fs::write(path, format!("{body}\n")).map_err(|error| error.to_string())
 }
 
+/// Held while an index file is replaced, so an older index never lands on a newer one.
+static WRITING: Mutex<()> = Mutex::new(());
+
 fn write_index(root: &Path, index: RagIndex) -> Result<Arc<Searchable>, String> {
+    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
     let path = index_path(root);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
-    let body = serde_json::to_string(&index).map_err(|error| error.to_string())?;
-    fs::write(&path, format!("{body}\n")).map_err(|error| error.to_string())?;
+    write_file(&path, &index)?;
     let index = Arc::new(Searchable::new(index));
     if let (Some(stamp), Ok(mut cache)) = (index_stamp(&path), index_cache().lock()) {
-        cache.insert(path, (stamp, index.clone()));
+        cache.insert(path, (Some(stamp), index.clone()));
     }
     Ok(index)
+}
+
+/// Keeps a changed index in memory for the writer thread, so a save does not wait for the
+/// whole file. The old file is removed first: after a crash, or a quit before the write,
+/// the next open or search finds none and builds it from the notes.
+fn write_later(root: &Path, index: RagIndex) -> Result<Arc<Searchable>, String> {
+    let path = index_path(root);
+    match fs::remove_file(&path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            return write_index(root, index);
+        }
+        _ => {}
+    }
+    let index = Arc::new(Searchable::new(index));
+    index_cache()
+        .lock()
+        .map_err(|error| error.to_string())?
+        .insert(path, (None, index.clone()));
+    wake_writer();
+    Ok(index)
+}
+
+fn wake_writer() {
+    static WRITER: OnceLock<mpsc::Sender<()>> = OnceLock::new();
+    let writer = WRITER.get_or_init(|| {
+        let (sender, changes) = mpsc::channel();
+        std::thread::spawn(move || {
+            while changes.recv().is_ok() {
+                while changes.recv_timeout(WRITE_AFTER).is_ok() {}
+                flush();
+            }
+        });
+        sender
+    });
+    let _ = writer.send(());
+}
+
+/// Writes the indexes that only memory holds. The app also calls this as it exits.
+pub fn flush() {
+    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
+    let Ok(cache) = index_cache().lock() else {
+        return;
+    };
+    let unwritten: Vec<_> = cache
+        .iter()
+        .filter(|(_, (stamp, _))| stamp.is_none())
+        .map(|(path, (_, index))| (path.clone(), index.clone()))
+        .collect();
+    drop(cache);
+    for (path, index) in unwritten {
+        // Not `create_dir_all`: a wiki folder that is gone stays gone.
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir(parent);
+        }
+        // Renamed into place, so a crash leaves no half-written index.
+        let temp = path.with_extension("json.tmp");
+        let written = write_file(&temp, &index.index);
+        let Ok(mut cache) = index_cache().lock() else {
+            return;
+        };
+        // A save during the write made this one stale: the writer comes back for the newer.
+        let latest = cache
+            .get(&path)
+            .is_some_and(|(_, latest)| Arc::ptr_eq(latest, &index));
+        if written.is_ok() && latest && fs::rename(&temp, &path).is_ok() {
+            if let Some(stamp) = index_stamp(&path) {
+                cache.insert(path, (Some(stamp), index));
+            }
+        } else {
+            // The wiki folder is gone. Another one at this path must not get this index.
+            if latest && !path.parent().is_some_and(Path::is_dir) {
+                cache.remove(&path);
+            }
+            let _ = fs::remove_file(&temp);
+        }
+    }
 }
 
 fn status_from_index(index: &RagIndex) -> RagStatus {
@@ -718,6 +834,154 @@ mod tests {
 
     const NOW: &str = "20260101000000000";
 
+    /// An empty index, as opening an empty wiki leaves it.
+    fn indexed() -> tempfile::TempDir {
+        let temp = tempdir().unwrap();
+        reindex(temp.path(), &[], NOW, "manual").unwrap();
+        temp
+    }
+
+    /// Until dropped, no other test's flush writes this test's index.
+    fn no_flush() -> std::sync::MutexGuard<'static, ()> {
+        WRITING.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    thread_local! {
+        /// How often this test's thread wrote an index file.
+        pub(super) static WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    fn writes() -> usize {
+        WRITES.with(std::cell::Cell::get)
+    }
+
+    #[test]
+    fn an_image_or_pdf_is_found_by_its_title_and_its_base64_is_not_indexed() {
+        for type_ in ["image/png", "application/pdf", "audio/mpeg"] {
+            let temp = indexed();
+            let binary = fields(&[("type", type_), ("text", "iVBORw0KGgo")]);
+            incremental_upsert(temp.path(), "Scan", &binary, NOW).unwrap();
+            flush();
+            let raw = fs::read_to_string(index_path(temp.path())).unwrap();
+            assert!(!raw.contains("iVBORw0KGgo"), "{raw}");
+            let (hits, _) = search(temp.path(), &[], "scan", 5, NOW).unwrap();
+            assert_eq!(hits.len(), 1);
+            assert_eq!(hits[0].snippet, "");
+        }
+    }
+
+    #[test]
+    fn an_svg_is_found_by_its_words_because_its_text_is_xml() {
+        let temp = indexed();
+        let svg = fields(&[
+            ("type", "image/svg+xml"),
+            ("text", "<svg><text>heron</text></svg>"),
+        ]);
+        incremental_upsert(temp.path(), "Drawing", &svg, NOW).unwrap();
+        let (hits, _) = search(temp.path(), &[], "heron", 5, NOW).unwrap();
+        assert_eq!(hits.len(), 1);
+    }
+
+    #[test]
+    fn opening_the_wiki_rebuilds_an_index_that_holds_base64() {
+        let temp = tempdir().unwrap();
+        let mut old = build_index(&[note("Scan", "iVBORw0KGgo")], NOW, "incremental");
+        old.version = 2;
+        write_index(temp.path(), old).unwrap();
+        let binary = fields(&[("type", "image/png"), ("text", "iVBORw0KGgo")]);
+        ensure_index(temp.path(), &[("Scan".to_string(), binary)], NOW).unwrap();
+        let raw = fs::read_to_string(index_path(temp.path())).unwrap();
+        assert!(!raw.contains("iVBORw0KGgo"), "{raw}");
+    }
+
+    #[test]
+    fn a_change_to_nothing_indexed_writes_nothing_and_keeps_what_search_prepared() {
+        let temp = tempdir().unwrap();
+        let draft = fields(&[("text", "typing"), ("draft.of", "Note")]);
+        incremental_delete(temp.path(), "Draft of 'Note'", NOW).unwrap();
+        assert!(!index_path(temp.path()).exists());
+        reindex(temp.path(), &[], NOW, "manual").unwrap();
+        incremental_upsert(temp.path(), "Note", &fields(&[("text", "hello")]), NOW).unwrap();
+        search(temp.path(), &[], "hello", 5, NOW).unwrap();
+        let (cached, before) = (read_index(temp.path()).unwrap(), writes());
+        incremental_upsert(
+            temp.path(),
+            "$:/StoryList",
+            &fields(&[("list", "Note")]),
+            NOW,
+        )
+        .unwrap();
+        incremental_upsert(temp.path(), "Draft of 'Note'", &draft, NOW).unwrap();
+        incremental_delete(temp.path(), "Draft of 'Note'", NOW).unwrap();
+        assert_eq!(writes() - before, 0);
+        assert!(Arc::ptr_eq(&cached, &read_index(temp.path()).unwrap()));
+        assert!(cached.prepared.get().is_some());
+    }
+
+    #[test]
+    fn saving_notes_does_not_write_the_index_file() {
+        let temp = tempdir().unwrap();
+        reindex(temp.path(), &[note("A", "old")], NOW, "manual").unwrap();
+        let before = writes();
+        for round in 0..20 {
+            let text = fields(&[("text", &format!("round {round}"))]);
+            incremental_upsert(temp.path(), "A", &text, NOW).unwrap();
+        }
+        assert_eq!(writes() - before, 0);
+        flush();
+        let raw = fs::read_to_string(index_path(temp.path())).unwrap();
+        assert!(raw.contains("round 19"), "{raw}");
+    }
+
+    #[test]
+    fn a_crash_before_the_write_leaves_no_stale_index() {
+        let temp = tempdir().unwrap();
+        let notes = [note("A", "heron")];
+        reindex(temp.path(), &[note("A", "egret")], NOW, "manual").unwrap();
+        let no_flush = no_flush();
+        incremental_upsert(temp.path(), "A", &notes[0].1, NOW).unwrap();
+        // The crash: memory is lost.
+        index_cache()
+            .lock()
+            .unwrap()
+            .remove(&index_path(temp.path()));
+        assert!(!index_path(temp.path()).exists());
+        // A save before any search must not start an index that holds only its note.
+        incremental_upsert(temp.path(), "B", &fields(&[("text", "ibis")]), NOW).unwrap();
+        assert!(!index_path(temp.path()).exists());
+        drop(no_flush);
+        let found = |query| search(temp.path(), &notes, query, 5, NOW).unwrap().0.len();
+        assert_eq!((found("heron"), found("egret")), (1, 0));
+    }
+
+    #[test]
+    fn a_wiki_folder_that_is_gone_is_not_made_again() {
+        let temp = tempdir().unwrap();
+        let root = temp.path().join("wiki");
+        reindex(&root, &[], NOW, "manual").unwrap();
+        let no_flush = no_flush();
+        incremental_upsert(&root, "A", &fields(&[("text", "heron")]), NOW).unwrap();
+        fs::remove_dir_all(&root).unwrap();
+        drop(no_flush);
+        flush();
+        assert!(!root.exists());
+        // Another wiki at the same path does not get the old one's index.
+        fs::create_dir(&root).unwrap();
+        let notes = [note("B", "egret")];
+        let found = |query| search(&root, &notes, query, 5, NOW).unwrap().0.len();
+        assert_eq!((found("heron"), found("egret")), (0, 1));
+    }
+
+    #[test]
+    fn many_notes_are_indexed_at_once() {
+        let temp = indexed();
+        incremental_upsert(temp.path(), "A", &fields(&[("text", "old")]), NOW).unwrap();
+        let notes = [note("A", "new"), note("B", "two"), note("$:/C", "system")];
+        let status = incremental_upsert_all(temp.path(), &notes, NOW).unwrap();
+        assert_eq!(status.docs_indexed, 2);
+        assert_eq!(search(temp.path(), &[], "old", 5, NOW).unwrap().0.len(), 0);
+    }
+
     #[test]
     fn search_sees_an_index_file_replaced_on_disk() {
         let temp = tempdir().unwrap();
@@ -746,8 +1010,9 @@ mod tests {
 
     #[test]
     fn saving_a_state_tiddler_leaves_the_index_file_alone() {
-        let temp = tempdir().unwrap();
+        let temp = indexed();
         incremental_upsert(temp.path(), "Note", &fields(&[("text", "hello")]), NOW).unwrap();
+        flush();
         let before = fs::metadata(index_path(temp.path()))
             .unwrap()
             .modified()
@@ -769,7 +1034,7 @@ mod tests {
 
     #[test]
     fn upserts_and_deletes_are_searchable_at_once() {
-        let temp = tempdir().unwrap();
+        let temp = indexed();
         incremental_upsert(
             temp.path(),
             "Owl",

@@ -6,6 +6,7 @@ import {
   type Fields,
   formatTimestamp,
   LAST_REPEAT_FIELD,
+  OUTLINE_DONE_FIELD,
   parseTimestamp,
   PRIORITY_FIELD,
   SCHEDULED_FIELD,
@@ -77,6 +78,8 @@ const TASK_FIELDS = [TODO_FIELD, PRIORITY_FIELD, SCHEDULED_FIELD, DEADLINE_FIELD
 
 export const hasTaskFields = (fields: Fields): boolean => TASK_FIELDS.some((f) => Boolean(fields[f]));
 
-/** Removes every Org task field (state, priority, dates, closing stamps). */
-export const clearTaskPatch = (_fields: Fields): FieldPatch =>
-  Object.fromEntries(TASK_FIELDS.map((f) => [f, undefined]));
+/** Removes every Org task field (state, priority, dates, closing stamps) and the outline's done mark. */
+export const clearTaskPatch = (fields: Fields): FieldPatch =>
+  Object.fromEntries(
+    [...TASK_FIELDS, ...(OUTLINE_DONE_FIELD in fields ? [OUTLINE_DONE_FIELD] : [])].map((f) => [f, undefined]),
+  );

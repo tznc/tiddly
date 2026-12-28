@@ -25,6 +25,7 @@ const savedAs = async (title: string, index: number, info: string, code: string)
 
 const BabelCodeBlockView = ({ node, updateAttributes, editor, getPos, extension }: NodeViewProps) => {
   const [running, setRunning] = useState(false);
+  const [stop, setStop] = useState<(() => void) | null>(null);
   const info = String(node.attrs.language ?? "");
   const { lang, args } = splitInfo(info);
   const title = String(extension.options.title ?? "");
@@ -36,10 +37,12 @@ const BabelCodeBlockView = ({ node, updateAttributes, editor, getPos, extension 
   const run = async () => {
     setRunning(true);
     try {
-      if (await savedAs(title, index, info, node.textContent)) await runAndReport(title, index);
+      if (await savedAs(title, index, info, node.textContent))
+        await runAndReport(title, index, (next) => setStop(() => next));
       else await showMessage("Code block not saved yet", "Wait a moment and click Run again.");
     } finally {
       setRunning(false);
+      setStop(null);
     }
   };
 
@@ -78,12 +81,16 @@ const BabelCodeBlockView = ({ node, updateAttributes, editor, getPos, extension 
         {canRun ? (
           <button
             type="button"
-            disabled={running}
-            onClick={() => void run()}
-            title={`Run this ${lang} block`}
+            disabled={running && !stop}
+            onClick={() => {
+              if (!stop) return void run();
+              stop();
+              setStop(null);
+            }}
+            title={`${stop ? "Stop" : "Run"} this ${lang} block`}
             className="rounded border border-border bg-background px-2 py-0.5 font-sans text-xs shadow-sm"
           >
-            {running ? "Running…" : "Run"}
+            {stop ? "Stop" : running ? "Running…" : "Run"}
           </button>
         ) : null}
       </div>
