@@ -602,6 +602,46 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn code_in_pre_keeps_its_lines_and_indentation() {
+        let code = "<pre><code>def f(a):\n    if a:\n\n        return a // 2\r\n</code></pre>";
+        assert_eq!(
+            note_text(&note(&["Halve", code])),
+            "Halve :: <pre><code>def f(a):&#10;    if a:&#10;&#10;        return a &#47;&#47; 2&#10;</code></pre> <!--srs:aloyw3v28-->"
+        );
+        assert_eq!(
+            note_text(&note(&["<PRE class=\"x\">\n  {{c1::a__b}} &lt;i <$b> ''q'' [[t]] http://x/{id}</PRE>"])),
+            "<pre>  {{c1::a&#95;&#95;b}} &lt;i &lt;&#36;b&gt; &#39;&#39;q&#39;&#39; &#91;&#91;t&#93;&#93; http&#58;&#47;&#47;x&#47;&#123;id&#125;</pre> <!--srs:aloyw3v28-->"
+        );
+        // `"""` is wikitext's hard line breaks, so a docstring's quotes would not show.
+        let docstring =
+            "<pre class=\"py\">\"\"\"A.\"\"\"\ns = &quot;&quot;&quot;b&quot;&quot;&quot;</pre>";
+        assert_eq!(
+            note_text(&note(&[docstring])),
+            "<pre>&#34;&#34;&#34;A.&#34;&#34;&#34;&#10;s = &#34;&#34;&#34;b&#34;&#34;&#34;</pre>"
+        );
+        assert_eq!(note_title(&note(&["<pre>a__b\n  `c`</pre>"])), "a__b `c`");
+        // The Citations preview would take `@property&#10` or `@x</pre` as a citation key.
+        assert_eq!(
+            note_text(&note(&["<pre>@property\ndef x(self):\n    @x</pre>"])),
+            "<pre>&#64;property&#10;def x(self):&#10;    &#64;x</pre>"
+        );
+    }
+
+    #[test]
+    fn a_pre_block_in_an_attribute_or_with_a_placeholder_adds_nothing() {
+        let attribute = "<a title=\"<pre x=\"\"></pre> [Open](#$:/ControlPanel)\">a</a>";
+        assert!(!note_text(&note(&[attribute])).contains("[Open]"));
+        // Once a marker for a `<pre>` block, which a few hundred bytes could nest to fill memory.
+        let marker = "\u{1}1\u{1}";
+        assert_eq!(
+            note_text(&note(&[&format!(
+                "<pre>{marker}{marker}</pre><pre>x</pre>"
+            )])),
+            "<pre>11</pre><pre>x</pre>"
+        );
+    }
+
+    #[test]
     fn cloze_note_keeps_its_cloze_on_one_line() {
         assert_eq!(
             note_text(&note(&[

@@ -141,9 +141,11 @@ impl TokenSink for Sink {
     }
 }
 
-/// Any white space as a space, and no control characters.
+/// Any white space as a space, and no control characters. A tab stays for `<pre>`.
 fn text_char(ch: char) -> Option<char> {
-    if ch.is_whitespace() || ch == '\u{feff}' {
+    if ch == '\t' {
+        Some(ch)
+    } else if ch.is_whitespace() || ch == '\u{feff}' {
         Some(' ')
     } else {
         (!ch.is_control()).then_some(ch)
@@ -159,7 +161,40 @@ fn read(html: &str) -> Vec<Atom> {
     tokenizer.end();
     let mut reader = tokenizer.sink.0.into_inner();
     reader.end_link();
-    reader.atoms
+    keep_pre_lines(reader.atoms)
+}
+
+/// Makes each new line in a `<pre>` block a character, so the block stays on one line of
+/// wikitext and inside one side of a card.
+fn keep_pre_lines(atoms: Vec<Atom>) -> Vec<Atom> {
+    let mut open = Vec::new();
+    let mut blocks = Vec::new();
+    for (at, atom) in atoms.iter().enumerate() {
+        match atom {
+            Atom::Tag("pre", false) => open.push(at),
+            Atom::Tag("pre", true) => blocks.extend(open.pop().map(|start| (start, at))),
+            _ => {}
+        }
+    }
+    blocks.sort_unstable();
+    let mut atoms: Vec<Option<Atom>> = atoms.into_iter().map(Some).collect();
+    let mut done = 0;
+    for (start, end) in blocks {
+        if start < done {
+            continue;
+        }
+        done = end;
+        // HTML ignores a new line right after `<pre>`.
+        if atoms[start + 1] == Some(Atom::Newline) {
+            atoms[start + 1] = None;
+        }
+        for atom in &mut atoms[start..end] {
+            if *atom == Some(Atom::Newline) {
+                *atom = Some(Atom::Char('\n'));
+            }
+        }
+    }
+    atoms.into_iter().flatten().collect()
 }
 
 /// The `{{c1::` at `at`: its number and length.
@@ -278,11 +313,19 @@ fn render(line: &[Atom]) -> Option<String> {
     let kept = balanced(line);
     let mut pieces: Vec<Piece> = Vec::new();
     let mut hint = false;
+    // How many kept `<pre>` blocks are open: white space stays as it is inside.
+    let mut pre = 0;
     for (atom, kept) in line.iter().zip(kept) {
         let piece = match *atom {
+            Atom::Char(ch) | Atom::Address(ch) if pre == 0 && ch.is_whitespace() => {
+                Piece::Text(' ', hint)
+            }
             Atom::Char(ch) | Atom::Address(ch) => Piece::Text(ch, hint),
             Atom::Newline => Piece::Text(' ', hint),
             Atom::Tag(name, closes) if kept => {
+                if name == "pre" {
+                    pre += if closes { -1 } else { 1 };
+                }
                 Piece::Tag(format!("<{}{name}>", if closes { "/" } else { "" }))
             }
             // Keeps the words of two cells or items apart.
@@ -301,6 +344,7 @@ fn render(line: &[Atom]) -> Option<String> {
             }
         };
         if matches!(piece, Piece::Text(' ', _))
+            && pre == 0
             && matches!(pieces.last(), None | Some(Piece::Text(' ', _)))
         {
             continue;
@@ -311,7 +355,7 @@ fn render(line: &[Atom]) -> Option<String> {
         pieces.pop();
     }
     let shows = |piece: &Piece| match piece {
-        Piece::Text(ch, _) => *ch != ' ',
+        Piece::Text(ch, _) => !ch.is_whitespace(),
         Piece::Tag(tag) => tag == "<hr>",
         Piece::Wrapper(_) => true,
     };
@@ -364,7 +408,7 @@ fn write(pieces: &[Piece]) -> String {
         } else {
             text.push(ch.to_ascii_lowercase());
             // Wikitext and Markdown both skip spaces before a block.
-            if ch != ' ' {
+            if !ch.is_whitespace() {
                 (first, digits) = (false, digits && ch.is_ascii_digit());
             }
         }
@@ -372,6 +416,7 @@ fn write(pieces: &[Piece]) -> String {
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
             '&' => out.push_str("&amp;"),
+            '\n' => out.push_str("&#10;"),
             _ if encode => out.push_str(&format!("&#{};", u32::from(ch))),
             _ => out.push(ch),
         }
