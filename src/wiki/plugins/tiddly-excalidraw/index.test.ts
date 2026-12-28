@@ -138,6 +138,8 @@ describe("links on shapes", () => {
     lib.renderSvg.mockResolvedValue(svg as never);
     const open = vi.fn();
     window.__TW_TAURI_BRIDGE__ = { open_url: open };
+    const redrawn = JSON.stringify({ elements: [rect], appState: {} });
+    tiddlers.set("D", { fields: { title: "D", type: EXCALIDRAW_TYPE, text: redrawn } });
     notify();
     await vi.waitFor(() => expect(anchor.isConnected).toBe(true));
     const fire = (target: Element, type = "click", init = {}) =>
