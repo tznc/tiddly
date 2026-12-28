@@ -1069,6 +1069,54 @@
    "group": "blank-lines",
    "pr": 1229,
    "state": "merged"
+  },
+  {
+   "branch": "claude/kanban-moved-copy",
+   "group": "moved-copy",
+   "pr": 1290,
+   "state": "draft"
+  },
+  {
+   "branch": "claude/kanban-announce-changes",
+   "group": "announce-changes",
+   "pr": 1291,
+   "state": "draft"
+  },
+  {
+   "branch": "claude/kanban-already-on-board",
+   "group": "already-on-board",
+   "pr": 1292,
+   "state": "draft"
+  },
+  {
+   "branch": "claude/kanban-suggestion-hover",
+   "group": "suggestion-hover",
+   "pr": 1293,
+   "state": "draft"
+  },
+  {
+   "branch": "claude/kanban-short-placeholder",
+   "group": "short-placeholder",
+   "pr": 1294,
+   "state": "draft"
+  },
+  {
+   "branch": "claude/kanban-text-style",
+   "group": "text-style",
+   "pr": 1295,
+   "state": "draft"
+  },
+  {
+   "branch": "claude/kanban-new-board-focus",
+   "group": "new-board-focus",
+   "pr": 1296,
+   "state": "draft"
+  },
+  {
+   "branch": "claude/kanban-column-names",
+   "group": "column-names",
+   "pr": 1297,
+   "state": "draft"
   }
  ]
 }
