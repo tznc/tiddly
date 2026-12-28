@@ -1365,6 +1365,7 @@ struct ImportedTiddlerFileError {
 struct ImportTiddlerFilesResult {
     imported: Vec<String>,
     errors: Vec<ImportedTiddlerFileError>,
+    notices: Vec<String>,
 }
 
 /// Reads a dropped Obsidian `.canvas` file. The shell converts it into canvas tiddlers in
@@ -1489,6 +1490,7 @@ fn import_tiddler_files(
     let mut imported: Vec<String> = Vec::new();
     let mut errors: Vec<ImportedTiddlerFileError> = Vec::new();
     let mut to_index: Vec<(String, TwFields)> = Vec::new();
+    let mut notices: Vec<String> = Vec::new();
     let wiki_root = {
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
         for path in &paths {
@@ -1507,6 +1509,7 @@ fn import_tiddler_files(
                 }),
             }
         }
+        notices.append(&mut store.import_notices);
         store.wiki_root().display().to_string()
     };
     let now = tw_timestamp_now();
@@ -1514,7 +1517,11 @@ fn import_tiddler_files(
     if let Ok(connection) = core.connection() {
         record_imported(&connection, &wiki_root, &to_index, &now);
     }
-    Ok(ImportTiddlerFilesResult { imported, errors })
+    Ok(ImportTiddlerFilesResult {
+        imported,
+        errors,
+        notices,
+    })
 }
 
 /// The graph, history and sync records of imported notes, in one database transaction.
