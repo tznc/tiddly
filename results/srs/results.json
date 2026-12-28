@@ -1,7 +1,7 @@
 {
  "id": "srs",
  "name": "Flashcards",
- "note": "All findings passed the sceptic (4 rounds). Every high and medium finding has a fix. All are merged except the Anki import group, which is in draft PRs. The low findings are open unless a fix covers them.",
+ "note": "All findings passed the sceptic (4 rounds). Every high and medium finding has a fix. All are merged, the Anki import group included. The low findings are open unless a fix covers them.",
  "summaries": [
   "Flashcards is not ready for release: a drawing with \"::\" blanks the Review page, reviewing writes markers into JSON, tables and code, ordinary edits lose schedules, and an Anki deck can overwrite system notes and blank the app. Cloze cards in Markdown notes and definition cards typed in the app editor do not work, so fix the parser, marker and .apkg groups first. Checks ran in Chromium on Linux or were settled in code; nothing was tried on macOS, phones, tiddly.app or a real Anki.",
   "Flashcards is not ready for release. The worst new fault is that any small edit in the app editor joins adjacent card lines into one card and orphans their schedules; quick reviews can also be lost on reload, confirming an open edit undoes a review, and the items on your existing list (not re-checked here) stand as well. One more needs your attention although I dropped it as already planned: with Markdown storage, a review turns the .md note into a .tid file, so make sure planned Markdown item 11 keeps the srs comment (all tests ran in Chromium on Linux, not the native app or a phone).",
@@ -1544,60 +1544,60 @@
   },
   {
    "branch": "claude/srs-apkg-safety",
-   "status": "draft PR open, not merged",
+   "status": "merged into main 8b42b4b1",
    "pr": 1041,
    "base": "main",
    "report": "fix(srs): keep imported Anki decks out of system notes and wikitext. An imported Anki deck can no longer replace or restyle the app through `$:/` titles and tags. Code and `{{...}}` in card fields now show as text instead of running."
   },
   {
    "branch": "claude/srs-apkg-hardening",
-   "status": "draft PR open, not merged",
+   "status": "merged into main 95de9e0d",
    "pr": 1181,
    "base": "claude/srs-apkg-safety",
    "report": "fix(import): stop links, filters and comma tags in Anki decks from running. Links, `((filters))`, citations and Markdown images in an imported Anki deck now show as text instead of running. Deck names and titles can no longer turn into `$:/` tags or notes when a Logseq graph is read again."
   },
   {
    "branch": "claude/srs-apkg-allowlist",
-   "status": "draft PR open, not merged",
+   "status": "merged into main a5de1089",
    "pr": 1238,
    "report": "Reads an Anki field with an allow list: a few plain tags and clozes, all else as text."
   },
   {
    "branch": "claude/srs-apkg-allowlist-use",
-   "status": "draft PR open, not merged",
+   "status": "merged into main b68483d8",
    "pr": 1239,
    "report": "Switches the Anki import to the allow list."
   },
   {
    "branch": "claude/srs-apkg-limits",
-   "status": "draft PR open, not merged",
+   "status": "merged into main c5265758",
    "pr": 1240,
    "report": "Refuses an Anki package that unpacks to more than 512 MB or a million rows."
   },
   {
    "branch": "claude/srs-apkg-reimport",
-   "status": "draft PR open, not merged",
+   "status": "merged into main fc2b71a5",
    "pr": 1042,
    "base": "claude/srs-apkg-hardening",
    "report": "fix(srs): keep schedules, edits and tags when an Anki deck is imported again. Importing an Anki deck again no longer overwrites notes you edited or removes your tags, and cards keep their review schedule."
   },
   {
    "branch": "claude/srs-apkg-text",
-   "status": "draft PR open, not merged",
+   "status": "merged into main da72f4e5",
    "pr": 1043,
    "base": "claude/srs-apkg-reimport",
    "report": "fix(srs): keep the lines and indentation of code in imported Anki cards. Code in `<pre>` on imported Anki cards now keeps its indentation and line breaks, and shows as written, so imported Python is no longer wrong."
   },
   {
    "branch": "claude/srs-apkg-reverse",
-   "status": "draft PR open, not merged",
+   "status": "merged into main 11a93d59",
    "pr": 1044,
    "base": "claude/srs-apkg-text",
    "report": "fix(srs): import Anki reverse cards and say what an import left out. Anki notes with a reverse card now import both cards, and sounds show as \"(sound left out)\". The import says how many media files and other cards it did not bring in."
   },
   {
    "branch": "claude/srs-apkg-entry",
-   "status": "draft PR open, not merged",
+   "status": "merged into main 7089ed8e",
    "pr": 1045,
    "base": "claude/srs-apkg-reverse",
    "report": "fix(srs): add an Import Anki deck button and say what an Anki import does. You can import an Anki deck from the review view on desktop, and see how many cards arrived and where to review them. The import dialog now says that Anki review progress is not imported."
