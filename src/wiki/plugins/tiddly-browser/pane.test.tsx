@@ -6,6 +6,7 @@ import type { BrowserEvent } from "../../../lib/api";
 import type { FakeTiddler } from "../tiddly-canvas/test-wiki";
 import { BROWSER_STATE_TITLE, openBrowser, readBrowser } from "./browser-state";
 import type { ToPage } from "./messages";
+import { notesCiting } from "./notes";
 import { BrowserPane } from "./pane";
 import { addClip, addToNote } from "./notes";
 import { buildRef } from "./page-ref";
@@ -107,6 +108,16 @@ describe("the native view", () => {
     expect(bridge.browser_send).toHaveBeenCalledWith({ type: "goto", ref });
   });
 
+  it("loads another route of a single-page app, then goes to the place", () => {
+    const { rerender } = openPage();
+    const ref = buildRef({ url: `${PAGE}#/two`, quote: PLACE.quote });
+    openBrowser(ref);
+    rerender(pane());
+    expect(bridge.browser_open).toHaveBeenLastCalledWith(ref, expect.anything(), "S");
+    say({ type: "ready", url: `${PAGE}#/two` });
+    expect(bridge.browser_send).toHaveBeenLastCalledWith({ type: "goto", ref });
+  });
+
   it("goes to the place once a new page is there", () => {
     openPage(REF);
     expect(bridge.browser_send).toHaveBeenCalledWith({ type: "goto", ref: REF });
@@ -122,6 +133,36 @@ describe("the native view", () => {
     await userEvent.clear(input);
     await userEvent.type(input, "example.com{Enter}");
     expect(readBrowser()?.href).toBe("https://example.com/");
+  });
+
+  it("leaves the address box on Enter, so the site of the next page is named", async () => {
+    openBrowser();
+    render(pane());
+    const input = screen.getByRole("textbox", { name: "Web address" });
+    await userEvent.type(input, "example{Enter}");
+    expect(document.activeElement).toBe(input);
+    await userEvent.type(input, ".com{Enter}");
+    expect(document.activeElement).not.toBe(input);
+  });
+
+  it("names the site apart from the address, so a long host keeps its end", () => {
+    const host = "www.mybank.example.com.secure-signin.evil.test";
+    openPage();
+    emit({ type: "loaded", url: `https://sam:test-password@${host}/login` });
+    const input = screen.getByRole("textbox", { name: "Web address" });
+    expect(input).toHaveProperty("value", `https://${host}/login`);
+    expect(screen.getByText(host).closest("[aria-hidden]")?.textContent).toBe(host);
+    emit({ type: "loaded", url: "http://example.com/a" });
+    expect(screen.getByText("example.com").closest("[aria-hidden]")?.textContent).toBe("http://example.com");
+  });
+
+  it("names the site of the address in the box, while that page is still loading", () => {
+    const { rerender } = openPage();
+    openBrowser("https://slow.test/");
+    rerender(pane());
+    expect(screen.getByRole("textbox", { name: "Web address" })).toHaveProperty("value", "https://slow.test/");
+    expect(screen.getByText("slow.test").closest("[aria-hidden]")).toBeTruthy();
+    expect(screen.queryByText("example.com")).toBeNull();
   });
 
   it("says why a page did not open", async () => {
@@ -160,6 +201,13 @@ describe("notes", () => {
     expect(onOpenNote).toHaveBeenCalledWith("A page");
     expect(bridge.browser_send).toHaveBeenLastCalledWith({ type: "marks", refs: [REF] });
     expect(screen.getByRole("combobox", { name: "Add to note" })).toHaveProperty("value", "A page");
+  });
+
+  it("quotes code as a code block", async () => {
+    openPage();
+    say({ type: "selection", place: { ...PLACE, blocks: [{ text: "  two words", isCode: true }] } });
+    await userEvent.click(button("Quote"));
+    expect(textOf("A page")).toContain("```\n  two words\n```");
   });
 
   it("adds to the draft of a note that is being edited, and keeps its fields", async () => {
@@ -249,6 +297,23 @@ describe("notes", () => {
     expect(bridge.browser_snapshot).not.toHaveBeenCalled();
   });
 
+  it("keeps a password in an image's address out of the note", async () => {
+    openPage();
+    await userEvent.click(button("Image or link"));
+    say({ type: "asset", asset: { src: "https://sam:test-password@cdn.test/cat.png", name: "Cat", kind: "image" } });
+    await userEvent.click(button("Add image"));
+    expect(textOf("A page")).toContain("[img[Cat|https://cdn.test/cat.png]]");
+    expect(textOf("A page")).not.toContain("test-password");
+  });
+
+  it("does not show a password in a picked image's address", async () => {
+    openPage();
+    await userEvent.click(button("Image or link"));
+    say({ type: "asset", asset: { src: "https://sam:test-password@cdn.test/cat.png", name: "", kind: "image" } });
+    expect(screen.getByText("https://cdn.test/cat.png")).toBeTruthy();
+    expect(screen.queryByText(/test-password/)).toBeNull();
+  });
+
   it("saves a clip as an image that links back to its place", async () => {
     openPage();
     await userEvent.click(button("Clip"));
@@ -261,6 +326,17 @@ describe("notes", () => {
     const restored = calls.invocationCallOrder[calls.calls.findIndex(isRead)] ?? 0;
     expect(restored).toBeGreaterThan(bridge.browser_snapshot.mock.invocationCallOrder[0]!);
     expect(fields).toMatchObject({ type: "image/png", text: "shot-cut", "web-source": REF });
+  });
+
+  it.each([
+    ["https://cdn.test/chart.png", `${PAGE}#:~:asset=https%3A%2F%2Fcdn.test%2Fchart.png`],
+    [undefined, `${PAGE}#:~:`],
+  ])("gives a clip without text a place, so the note cites the page: %s", async (asset, ref) => {
+    openPage();
+    await userEvent.click(button("Clip"));
+    say({ type: "clip", rect: { x: 0, y: 0, width: 50, height: 40, viewWidth: 300 }, place: null, asset });
+    await waitFor(() => expect(store.get("A page clip.png")?.fields["web-source"]).toBe(ref));
+    expect(notesCiting(PAGE)).toEqual([{ title: "A page", refs: [ref] }]);
   });
 
   it("offers only what was picked last, and says how to use the tool that is on", async () => {

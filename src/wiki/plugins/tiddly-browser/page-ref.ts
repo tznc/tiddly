@@ -17,6 +17,9 @@ export type PageRef = {
 
 const DIRECTIVE = ":~:";
 
+/** A cut by length can leave half of an emoji or rare character at an end, which no address or file name takes. */
+export const trimHalves = (text: string): string => text.replace(/^[\udc00-\udfff]|[\ud800-\udbff]$/g, "");
+
 /** Also escapes what `encodeURIComponent` keeps but a link's markup or the directive could end on. */
 const encode = (text: string): string =>
   encodeURIComponent(text).replace(/[-!'()*~]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
@@ -40,9 +43,17 @@ const webUrl = (href: string): URL | null => {
 
 const withoutDirective = (href: string): string => href.split(DIRECTIVE)[0].replace(/#$/, "");
 
+/** A user name in an address can pass for the site, and a password must not reach a note. */
+export const withoutUser = (href: string): string => {
+  const url = webUrl(href);
+  if (!url || !(url.username || url.password)) return href;
+  url.username = url.password = "";
+  return url.href;
+};
+
 /** The page's address without any anchor, or "" when it is no web address. */
 export const pageUrl = (href: string): string => {
-  const url = webUrl(href);
+  const url = webUrl(withoutUser(href));
   if (!url) return "";
   url.hash = "";
   return url.href;
@@ -55,6 +66,13 @@ const oneSpelling = (text: string): string =>
 /** `pageUrl` in one spelling, whether or not a link's markup has encoded it. Only for comparing. */
 export const pageKey = (href: string): string => oneSpelling(pageUrl(href));
 
+/** `pageKey` with the route (`#/…`, `#!…`) of a single-page app, which shows another page for each. */
+export const routeUrl = (href: string): string => {
+  const hash = webUrl(withoutDirective(href))?.hash ?? "";
+  return pageKey(href) + (/^#(\/.|!)/.test(hash) ? oneSpelling(hash) : "");
+};
+
+/** The directive is there even when empty: that is what makes a link a reference to the page. */
 export const buildRef = ({ url, quote, asset }: PageRef): string => {
   const directives: string[] = [];
   if (quote) {
@@ -67,8 +85,8 @@ export const buildRef = ({ url, quote, asset }: PageRef): string => {
     ];
     directives.push(`text=${parts.join(",")}`);
   }
-  if (asset) directives.push(`asset=${encode(asset)}`);
-  const plain = withoutDirective(url);
+  if (asset) directives.push(`asset=${encode(withoutUser(asset))}`);
+  const plain = withoutDirective(withoutUser(url));
   // The brackets of an IPv6 host are part of the address: encoded, it does not open.
   const host = /^https?:\/\/\[[\da-f:.]+\]/i.exec(plain)?.[0] ?? "";
   const rest = plain
@@ -76,7 +94,6 @@ export const buildRef = ({ url, quote, asset }: PageRef): string => {
     .replace(/[[\]{}()|<>"\s]/g, (char) => (/[()]/.test(char) ? encode(char) : encodeURIComponent(char)));
   // Without a path, the bracket of the host would end a wikitext or Org link early.
   const base = host + (host && !rest ? "/" : rest);
-  if (directives.length === 0) return base;
   return `${base}${base.includes("#") ? "" : "#"}${DIRECTIVE}${directives.join("&")}`;
 };
 

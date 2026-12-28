@@ -51,7 +51,7 @@ import {
   parseStore,
   serializeStore,
 } from "../tiddly-trash/trash-core";
-import { AlarmClock, Check, createElement as createIcon, type IconNode, Tag, Trash2 } from "lucide";
+import { AlarmClock, Check, createElement as createIcon, type IconNode, Inbox, Tag, Trash2 } from "lucide";
 import { readTodoSequence, TODO_KEYWORDS_CONFIG } from "../tiddly-org/todo-actions";
 import { showNotice } from "../lib/notice";
 import { reopen } from "../lib/reopen";
@@ -61,7 +61,9 @@ import { tileButton, tileGroup, tileText } from "../lib/tile-dom";
 import { isProtectedTitle } from "../shared-utils";
 import {
   INBOX_EMPTY_TEXT,
+  addedLabel,
   effectiveInboxTags,
+  isInboxCandidate,
   listInboxTitles,
   listSnoozedTitles,
   pickedTags,
@@ -263,7 +265,8 @@ function triageToArchive(wiki: Wiki, title: string): void {
   wiki.addTiddler(new $tw.Tiddler(fields));
 }
 
-function triageSnooze(wiki: Wiki, title: string, untilIso: string): void {
+/** Keeps the note in Inbox, hidden until `untilIso`. With no time, it shows there now. */
+function triageSnooze(wiki: Wiki, title: string, untilIso?: string): void {
   const tiddler = wiki.getTiddler(title);
   if (!tiddler) return;
   const fields = { ...(tiddler.fields ?? {}) };
@@ -274,13 +277,20 @@ function triageSnooze(wiki: Wiki, title: string, untilIso: string): void {
   wiki.addTiddler(new $tw.Tiddler(fields));
 }
 
-/** Runs `apply` on each note, closes it, and says `message` with an Undo of both. */
+const inboxState = (fields: Record<string, unknown>): string =>
+  JSON.stringify([fields.tag, fields[SNOOZE_UNTIL_FIELD]]);
+
+/**
+ * Runs `apply` on each note, closes it, and says `message` with an Undo of both. If that closes the
+ * last open note, `widget` opens Inbox.
+ */
 function triage(
   wiki: Wiki,
   storyTitle: string,
   titles: string[],
   message: string,
   apply: (title: string) => void,
+  widget?: WidgetInstance,
 ): void {
   const story = wiki.getTiddlerList(storyTitle);
   const before = titles.flatMap((title) => {
@@ -291,6 +301,7 @@ function triage(
     apply(title);
     removeTitleFromStoryList(wiki, storyTitle, title);
   }
+  const written = new Map(before.map(({ title }) => [title, inboxState(wiki.getTiddler(title)!.fields)]));
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
   if (!before.length) return;
   // Only what `apply` changed, so that Undo keeps later edits.
@@ -299,12 +310,17 @@ function triage(
     const differs = (name: string) => String(fields[name]) !== String(wiki.getTiddler(title)?.fields[name]);
     return { title, state: Object.fromEntries(names.filter(differs).map((name) => [name, fields[name]])) };
   });
+  const emptied = !!widget && story.length > 0 && !wiki.getTiddlerList(storyTitle).length;
+  if (emptied) widget.dispatchEvent({ type: "tm-navigate", navigateTo: INBOX_VIEW_TITLE });
   const undo = () => {
     for (const { title, state } of changed) {
       const latest = wiki.getTiddler(title);
-      if (latest) wiki.addTiddler(new $tw.Tiddler(latest, state));
+      // A state that changed since then is a later edit, which Undo keeps.
+      if (!latest || inboxState(latest.fields) !== written.get(title)) continue;
+      wiki.addTiddler(new $tw.Tiddler(latest, state));
     }
     reopen(wiki, storyTitle, story, titles);
+    if (emptied) removeTitleFromStoryList(wiki, storyTitle, INBOX_VIEW_TITLE);
     $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
   };
   showNotice({ text: message, action: { label: "Undo", run: undo } });
@@ -320,15 +336,28 @@ function finishTask(wiki: Wiki, title: string): boolean {
   return !done.includes(todo());
 }
 
-function markDone(wiki: Wiki, storyTitle: string, titles: string[]): void {
-  triage(wiki, storyTitle, titles, "Marked done", (title) => {
-    if (!finishTask(wiki, title)) triageToArchive(wiki, title);
-  });
+function markDone(wiki: Wiki, storyTitle: string, titles: string[], widget?: WidgetInstance): void {
+  const count = titles.filter((title) => wiki.getTiddler(title)).length;
+  const message = count > 1 ? `Marked ${count} notes done` : "Marked done";
+  triage(
+    wiki,
+    storyTitle,
+    titles,
+    message,
+    (title) => {
+      if (!finishTask(wiki, title)) triageToArchive(wiki, title);
+    },
+    widget,
+  );
 }
 
-function snooze(wiki: Wiki, storyTitle: string, titles: string[], until: string): void {
+function snooze(wiki: Wiki, storyTitle: string, titles: string[], until: string, widget?: WidgetInstance): void {
   const message = `Snoozed until ${whenLabel(until)}`;
-  triage(wiki, storyTitle, titles, message, (title) => triageSnooze(wiki, title, until));
+  triage(wiki, storyTitle, titles, message, (title) => triageSnooze(wiki, title, until), widget);
+}
+
+function backToInbox(wiki: Wiki, storyTitle: string, titles: string[]): void {
+  triage(wiki, storyTitle, titles, "Moved back to Inbox", (title) => triageSnooze(wiki, title));
 }
 
 interface FilterAttrs {
@@ -382,7 +411,7 @@ MarkDoneWidget.prototype.invokeAction = function (this: WidgetInstance & DoneAtt
   const wiki = this.wiki;
   const titles = [...new Set(collectActionTitles(wiki, this, this.actionFilter, this.actionTiddler))];
   const allowed = titles.filter((title) => !isProtectedTitle(title));
-  markDone(wiki, this.storyTitle, allowed);
+  markDone(wiki, this.storyTitle, allowed, this);
   return true;
 };
 
@@ -424,9 +453,34 @@ SnoozeInboxWidget.prototype.invokeAction = function (this: WidgetInstance & Snoo
   const titles = [...new Set(collectActionTitles(wiki, this, this.actionFilter, this.actionTiddler))];
   const until = this.until?.trim() || defaultSnoozeUntil();
   const allowed = titles.filter((title) => !isProtectedTitle(title));
-  snooze(wiki, this.storyTitle, allowed, until);
+  snooze(wiki, this.storyTitle, allowed, until, this);
   return true;
 };
+
+/** Outlives the widget, so the Inbox comes back where you left it. Another wiki loads in a new iframe. */
+const place: { tab: "inbox" | "snoozed"; expanded: Set<string>; opened?: { title: string; index: number } } = {
+  tab: "inbox",
+  expanded: new Set(),
+};
+
+/** Scrolls to the line that a note was opened from, or to the line now at its position. */
+function scrollToOpened(container: HTMLElement): void {
+  const opened = place.opened;
+  if (!opened) return;
+  place.opened = undefined;
+  // Expanded notes draw after this, so the line stays centred while the list grows, until you act.
+  const observer = new ResizeObserver(() => {
+    const items = Array.from(container.querySelectorAll<HTMLElement>(".tiddly-inbox-list > li"));
+    const item = items.find((li) => li.dataset.tiddlyTitle === opened.title) ?? items[opened.index] ?? items.at(-1);
+    item?.scrollIntoView({ block: "center" });
+  });
+  observer.observe(container);
+  const stop = () => observer.disconnect();
+  setTimeout(stop, 2000);
+  for (const type of ["wheel", "pointerdown", "keydown"]) {
+    window.addEventListener(type, stop, { capture: true, once: true });
+  }
+}
 
 function renderNote(manager: InboxManager, title: string, body: HTMLElement): void {
   const content = document.createElement("div");
@@ -464,7 +518,11 @@ function renderNoteFoot(manager: InboxManager, title: string, body: HTMLElement)
   open.className = "tiddly-inbox-open";
   open.textContent = "Open note";
   open.dataset.inboxKey = "Open note";
-  open.onclick = () => manager.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+  open.onclick = () => {
+    const item = open.closest("li")!;
+    place.opened = { title, index: Array.from(item.parentElement!.children).indexOf(item) };
+    manager.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+  };
   foot.appendChild(open);
   body.querySelector(":scope > .tiddly-inbox-foot")?.remove();
   body.appendChild(foot);
@@ -495,8 +553,6 @@ function keepActionsWhilePicking(manager: InboxManager, container: HTMLElement, 
 }
 
 interface InboxManager extends WidgetInstance {
-  inboxTab: "inbox" | "snoozed";
-  expanded: Set<string>;
   /** The drawn body of each expanded note. It stays in the page while the list changes around it. */
   notes: Map<string, WidgetInstance>;
   noteCount: number;
@@ -505,8 +561,6 @@ interface InboxManager extends WidgetInstance {
   renderList(container: HTMLElement): void;
 }
 function InboxManagerWidget(this: InboxManager, parseTreeNode: unknown, options: unknown) {
-  this.inboxTab = "inbox";
-  this.expanded = new Set();
   this.notes = new Map();
   this.noteCount = 0;
   this.initialise(parseTreeNode, options);
@@ -522,6 +576,7 @@ InboxManagerWidget.prototype.render = function (this: InboxManager, parent, next
   parent.insertBefore(container, nextSibling);
   this.domNodes.push(container);
   this.renderList(container);
+  scrollToOpened(container);
 };
 
 InboxManagerWidget.prototype.execute = function () {};
@@ -547,7 +602,7 @@ InboxManagerWidget.prototype.rerender = function (this: InboxManager, container:
 InboxManagerWidget.prototype.renderList = function (this: InboxManager, container: HTMLElement) {
   const wiki = this.wiki;
   const storyTitle = "$:/StoryList";
-  const tab = this.inboxTab ?? "inbox";
+  const tab = place.tab;
   const inboxTitles = listInboxTitles(wiki);
   const snoozedTitles = listSnoozedTitles(wiki);
   const titles = [...new Set(tab === "inbox" ? inboxTitles : snoozedTitles)];
@@ -557,7 +612,7 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
   const kept = new Map<string, HTMLElement>();
   for (const item of Array.from(oldList?.children ?? []) as HTMLElement[]) {
     const title = item.dataset.tiddlyTitle!;
-    if (this.expanded.has(title) && this.notes.has(title) && titles.includes(title)) kept.set(title, item);
+    if (place.expanded.has(title) && this.notes.has(title) && titles.includes(title)) kept.set(title, item);
     else item.remove();
   }
   for (const [title, view] of this.notes) {
@@ -586,7 +641,7 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     btn.style.cssText = "border:0;cursor:pointer;font-family:inherit;" + (tab === id ? "" : "background:transparent;");
     btn.dataset.inboxKey = `tab-${id}`;
     btn.onclick = () => {
-      this.inboxTab = id;
+      place.tab = id;
       rerender();
     };
     return btn;
@@ -605,9 +660,28 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
   } else {
     titleEl.textContent = `${inboxTitles.length} item${inboxTitles.length === 1 ? "" : "s"} in inbox`;
   }
-  titleEl.style.cssText = "margin:0 0 12px;color:var(--foreground);";
+  titleEl.style.cssText = "margin:0;color:var(--foreground);";
   titleEl.dataset.tiddlyPart = "inbox:count";
-  container.insertBefore(titleEl, oldList);
+  const head = document.createElement("div");
+  head.className = "tiddly-inbox-head";
+  head.appendChild(titleEl);
+  if (tab === "inbox" && titles.length > 1) {
+    const all = document.createElement("button");
+    all.type = "button";
+    all.className = "tc-btn";
+    all.textContent = "Mark all done";
+    all.dataset.inboxKey = "Mark all done";
+    all.onclick = () => {
+      // A listed note can have been snoozed or deleted since the list was drawn.
+      const now = new Date().toISOString();
+      const listed = titles.filter((title) => isInboxCandidate(wiki, title, now));
+      markDone(wiki, storyTitle, listed);
+      rerender();
+      focusInItem(container, undefined, `tab-${tab}`);
+    };
+    head.appendChild(all);
+  }
+  container.insertBefore(head, oldList);
   if (!titles.length) return void oldList?.remove();
 
   const list = oldList ?? document.createElement("ul");
@@ -646,6 +720,13 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     preview.className = "tiddly-inbox-preview";
     preview.textContent = notePreview(tiddler.fields ?? {}).slice(0, 220) || "(No text)";
     toggle.append(name, " ", preview);
+    const added = tab === "inbox" ? addedLabel(tiddler.fields?.created) : "";
+    if (added) {
+      const date = document.createElement("span");
+      date.className = "tiddly-inbox-date";
+      date.textContent = added;
+      toggle.append(" ", date);
+    }
     if (tab === "snoozed") {
       const back = document.createElement("span");
       back.className = "tiddly-inbox-back";
@@ -663,13 +744,13 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
       body.hidden = !open;
     };
     toggle.onclick = () => {
-      const open = !this.expanded.has(title);
+      const open = !place.expanded.has(title);
       show(open);
       if (open) {
-        this.expanded.add(title);
+        place.expanded.add(title);
         renderNote(this, title, body);
       } else {
-        this.expanded.delete(title);
+        place.expanded.delete(title);
         rerender();
       }
     };
@@ -691,14 +772,21 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     actions.appendChild(
       mkBtn("Trash", Trash2, () => advance(index, () => moveTitlesToTrash(wiki, storyTitle, [title])), true),
     );
-    actions.appendChild(
-      mkBtn("Snooze", AlarmClock, () => advance(index, () => snooze(wiki, storyTitle, [title], defaultSnoozeUntil()))),
-    );
     const tagBtn = mkBtn("Tags", Tag, () => {
       openTagPicker(wiki, title, tagBtn, rerender);
       keepActionsWhilePicking(this, container, item);
     });
-    actions.appendChild(tagBtn);
+    if (tab === "inbox") {
+      const snoozeNote = () => snooze(wiki, storyTitle, [title], defaultSnoozeUntil());
+      actions.appendChild(mkBtn("Snooze", AlarmClock, () => advance(index, snoozeNote)));
+      actions.appendChild(tagBtn);
+    } else {
+      // Not one of the labels the stylesheet hides: bringing a note back is what this tab is for.
+      actions.appendChild(tagBtn);
+      actions.appendChild(
+        mkBtn("Back to inbox", Inbox, () => advance(index, () => backToInbox(wiki, storyTitle, [title]))),
+      );
+    }
     actions.appendChild(mkBtn("Done", Check, () => advance(index, () => markDone(wiki, storyTitle, [title]))));
 
     row.append(toggle, actions);
@@ -710,8 +798,8 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     }
     if (item === cursor) cursor = item.nextElementSibling;
     else list.insertBefore(item, cursor);
-    show(this.expanded.has(title));
-    if (!old && this.expanded.has(title)) renderNote(this, title, body);
+    show(place.expanded.has(title));
+    if (!old && place.expanded.has(title)) renderNote(this, title, body);
   });
 };
 

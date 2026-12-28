@@ -2,8 +2,8 @@
  * Runs inside each web page, built on its own to one script. It changes nothing in the page's own
  * elements, since a page that renders itself again would lose or trip over such changes.
  */
-import type { FromPage, PageMode, ToPage } from "./messages";
-import { parseRef } from "./page-ref";
+import { type FromPage, MAX_MESSAGE_BYTES, type PageMode, type ToPage } from "./messages";
+import { parseRef, trimHalves, withoutUser } from "./page-ref";
 import { describeRange, indexPage, locate, OWN_ATTRIBUTE, type PageIndex, type Place } from "./page-text";
 
 type Sent<T> = T extends unknown ? Omit<T, "url"> : never;
@@ -40,7 +40,15 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
   let layer: ShadowRoot | null = null;
 
   const { highlights } = CSS as unknown as { highlights?: Highlights };
-  const send = (message: Sent<FromPage>) => post(JSON.stringify({ ...message, url: location.href }));
+  const encoded = (message: object) => JSON.stringify({ ...message, url: location.href });
+  const send = (message: Sent<FromPage>) => post(encoded(message));
+  /** The words go once: the pane makes `text` from `blocks`. */
+  const sendSelection = (place: Place | null) => {
+    const text = encoded({ type: "selection", place: place?.blocks ? { ...place, text: undefined } : place });
+    // A message over the limit is dropped, and the pane would go on offering the selection before this one.
+    const isDropped = new TextEncoder().encode(text).length > MAX_MESSAGE_BYTES;
+    post(isDropped ? encoded({ type: "selection", place: null }) : text);
+  };
   const page = () => (index ??= indexPage(document.body));
 
   const sheet = new CSSStyleSheet();
@@ -66,13 +74,45 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
     }
   };
 
-  /** Elements that show the asset at `src`, as a selector on their own attribute. */
-  const assetElements = (src: string) =>
-    [...document.querySelectorAll<HTMLElement>("img[src],video[src],audio[src],a[href]")].filter(
-      (element) =>
-        absolute(element.getAttribute(element.tagName === "A" ? "href" : "src")) === src ||
-        (element as HTMLImageElement).currentSrc === src,
-    );
+  /** The addresses an element names, loaded or not, each with a selector for the element by that attribute. */
+  const named = (element: Element) => {
+    const by = (node: Element, attribute: string, wrap = (own: string) => own) => {
+      const value = node.getAttribute(attribute);
+      if (!value) return [];
+      const selector = wrap(`${node.localName}[${attribute}="${CSS.escape(value)}"]`);
+      // In a `srcset`, each address is followed by nothing, a comma, or a size and then a comma.
+      const values =
+        attribute === "srcset"
+          ? Array.from(value.matchAll(/[\s,]*(\S*[^\s,])(?:\s+[^,]*)?/g), (match) => match[1])
+          : [value];
+      return values.map((one) => ({ address: absolute(one), selector }));
+    };
+    if (element.localName === "a") return by(element, "href");
+    const sources = [...(element.parentElement?.localName === "picture" ? element.parentElement : element).children];
+    return [
+      ...by(element, "src"),
+      ...by(element, "srcset"),
+      ...sources
+        .filter((child) => child.localName === "source")
+        .flatMap((source) =>
+          element.localName === "img"
+            ? by(source, "srcset", (own) => `picture:has(>${own})>img`)
+            : by(source, "src", (own) => `${element.localName}:has(>${own})`),
+        ),
+    ];
+  };
+
+  /** Elements that show the asset at `src`, each with its selector. */
+  const assetElements = (src: string) => {
+    // References carry no user name or password, but the page's addresses can.
+    const wanted = withoutUser(src);
+    return [...document.querySelectorAll<HTMLElement>("img,video,audio,a[href]")].flatMap((element) => {
+      const names = named(element);
+      let found = names.find(({ address }) => withoutUser(address) === wanted);
+      if (!found && withoutUser((element as HTMLImageElement).currentSrc ?? "") === wanted) found = names[0];
+      return found ? [{ element, selector: found.selector }] : [];
+    });
+  };
 
   const highlight = (name: string, ranges: Range[]) => {
     const { Highlight } = window as unknown as { Highlight?: new (...ranges: Range[]) => unknown };
@@ -89,11 +129,7 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
     );
     const outlines = places
       .flatMap(({ asset }) => (asset ? assetElements(asset) : []))
-      .map((element) => {
-        const name = element.tagName === "A" ? "href" : "src";
-        const value = CSS.escape(element.getAttribute(name) ?? "");
-        return `${element.tagName}[${name}="${value}"]{outline:3px solid #facc15!important;outline-offset:2px}`;
-      });
+      .map(({ selector }) => `${selector}{outline:3px solid #facc15!important;outline-offset:2px}`);
     styleMarks([...new Set(outlines)].join(""));
   };
 
@@ -106,7 +142,7 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
     const look = () => {
       index = null;
       const range = ref.asset ? null : locate(page(), ref);
-      const target = ref.asset ? assetElements(ref.asset)[0] : range?.startContainer.parentElement;
+      const target = ref.asset ? assetElements(ref.asset)[0]?.element : range?.startContainer.parentElement;
       if (target) {
         target.scrollIntoView({ block: "center" });
         if (range) highlight(FOUND, [range]);
@@ -143,6 +179,36 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
     return first < 0 ? null : describeRange(page(), range(first, last));
   };
 
+  /** The part of the page that a picture of the screen holds. A pinch zoom shows, and pictures, less. */
+  const shown = () => {
+    const view = window.visualViewport;
+    // Unzoomed, `innerWidth` also counts a scrollbar, which is in the picture. It counts much more on a
+    // phone whose page is wider than its screen.
+    if (!view || (view.scale === 1 && innerWidth - view.width < 30))
+      return { left: 0, top: 0, width: innerWidth, height: innerHeight };
+    return { left: view.offsetLeft, top: view.offsetTop, width: view.width, height: view.height };
+  };
+
+  /** The box as the picture holds it, from its top left. */
+  const onScreen = ({ x, y, width, height }: { x: number; y: number; width: number; height: number }) => {
+    const view = shown();
+    return { x: x - view.left, y: y - view.top, width, height, viewWidth: view.width };
+  };
+
+  /** The address of the picture or video in the middle of a box, for a reference to a box with no text. */
+  const assetIn = ({ x, y, width, height }: { x: number; y: number; width: number; height: number }) => {
+    const media = document
+      .elementsFromPoint(x + width / 2, y + height / 2)
+      .find((element) => element.matches("img,video")) as HTMLImageElement | undefined;
+    if (!media) return;
+    // Its own address comes first: a lazy picture that is not loaded yet shows no other one. An address that
+    // does not lead back to it is left out, so the reference names the page only.
+    const [own, ...others] = [absolute(media.getAttribute("src")), ...named(media).map(({ address }) => address)];
+    return [own, media.currentSrc, ...others].find(
+      (url) => /^https?:/.test(url) && assetElements(url).some(({ element }) => element === media),
+    );
+  };
+
   const startClip = () => {
     // Marks would be in the picture. They come back with the pane's next mode, after it took the picture.
     sheet.disabled = true;
@@ -153,10 +219,13 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
     let from: PointerEvent | null = null;
     const rectTo = (event: PointerEvent) => {
       const start = from as PointerEvent;
-      const [x, y] = [Math.min(start.clientX, event.clientX), Math.min(start.clientY, event.clientY)];
-      const right = Math.min(innerWidth, Math.max(start.clientX, event.clientX));
-      const bottom = Math.min(innerHeight, Math.max(start.clientY, event.clientY));
-      return { x: Math.max(0, x), y: Math.max(0, y), width: right - Math.max(0, x), height: bottom - Math.max(0, y) };
+      const view = shown();
+      // A finger can leave what the picture holds, so the box stops at its edges.
+      const x = Math.max(view.left, Math.min(start.clientX, event.clientX));
+      const y = Math.max(view.top, Math.min(start.clientY, event.clientY));
+      const right = Math.min(view.left + view.width, Math.max(start.clientX, event.clientX));
+      const bottom = Math.min(view.top + view.height, Math.max(start.clientY, event.clientY));
+      return { x, y, width: right - x, height: bottom - y };
     };
     cover.addEventListener("pointerdown", (event) => {
       from = event;
@@ -179,10 +248,13 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
       box.remove();
       if (rect.width < MIN_CLIP || rect.height < MIN_CLIP) return;
       setMode("read");
-      const place = placeIn(rect);
+      const found = placeIn(rect);
+      // The pane takes the reference from a clip, not the words, which could make the message too long.
+      const place = found && { text: "", quote: found.quote };
+      const asset = place ? undefined : assetIn(rect);
       // The picture is taken of the screen, so the box has to be gone from it first.
       requestAnimationFrame(() =>
-        requestAnimationFrame(() => send({ type: "clip", rect: { ...rect, viewWidth: innerWidth }, place })),
+        requestAnimationFrame(() => send({ type: "clip", rect: onScreen(rect), place, asset })),
       );
     });
     layerRoot().replaceChildren(cover);
@@ -204,7 +276,8 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
     const src = media ? media.currentSrc || media.src : (link?.href ?? "");
     if (!/^https?:/.test(src)) return;
     const kind = media ? (media.tagName === "IMG" ? "image" : "media") : "link";
-    const name = (media?.alt || media?.title || link?.textContent || "").replace(/\s+/g, " ").trim().slice(0, 200);
+    const label = (media?.alt || media?.title || link?.textContent || "").replace(/\s+/g, " ").trim();
+    const name = trimHalves(label.slice(0, 200));
     setMode("read");
     send({ type: "asset", asset: { src, name, kind } });
   };
@@ -220,7 +293,7 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
       setMode("read");
     }
     send({ type: "ready" });
-    send({ type: "selection", place: selected() });
+    sendSelection(selected());
   };
 
   const begin = () => {
@@ -234,7 +307,7 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
     }).observe(document.documentElement, { childList: true, characterData: true, subtree: true });
     document.addEventListener(
       "selectionchange",
-      debounce(() => send({ type: "selection", place: selected() }), WAIT_MS),
+      debounce(() => sendSelection(selected()), WAIT_MS),
     );
     document.addEventListener("click", pick, true);
     // A page that swaps its content itself changes its address without loading.
