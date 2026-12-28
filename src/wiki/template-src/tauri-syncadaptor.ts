@@ -23,11 +23,12 @@ declare const $tw: {
       callback: (title: string, module: { adaptorClass?: unknown; transform?: SaveTransform }) => void,
     ): void;
   };
-  Tiddler: new (fields: Record<string, unknown>) => Tiddler;
+  Tiddler: new (...fields: unknown[]) => Tiddler;
   hooks?: {
     addHook(name: string, hook: (tiddler: Tiddler, other: Tiddler) => Tiddler): void;
   };
   syncer?: {
+    tiddlerInfo: Record<string, TiddlerInfoForSync>;
     storeTiddler(fields: Record<string, unknown>): void;
     syncadaptor?: {
       name?: string;
@@ -73,6 +74,7 @@ interface TwPutTiddlerResult {
   savedPath: string;
   /** The note as saved, when its file differs from what was sent. */
   fields?: TwFields;
+  modified: string;
   /** The copy that kept what was sent, when the note's file had changed on disk. */
   conflict?: { file: string; text: string };
 }
@@ -471,8 +473,9 @@ type PendingSaveEntry = {
             for (const cb of entry.callbacks) {
               cb(null, { bag: result.bag || entry.bag }, result.revision);
             }
-            // After the callbacks, which record the change count of what was sent.
+            // After the callbacks, which record what the syncer saved. The saved fields carry the date too.
             if (result.fields) takeSaved(instance, title, entry, result.fields);
+            else showSavedDate(instance.wiki, title, result.modified);
             // ORG_CONFLICT_EVENT; the shell draws the notice.
             if (result.conflict) {
               const detail = { title, ...result.conflict };
@@ -513,6 +516,20 @@ type PendingSaveEntry = {
         instance.flushInProgress = null;
       });
     return instance.flushInProgress;
+  }
+
+  /**
+   * Gives the wiki the date the file now has, so lists sorted by date follow without a reload. The syncer is
+   * told that this change is saved. A note changed during the save gets its date from the next one.
+   */
+  function showSavedDate(wiki: Wiki, title: string, modified: string): void {
+    const { syncer, Tiddler } = $tw;
+    const info = syncer?.tiddlerInfo[title];
+    const tiddler = wiki.getTiddler(title);
+    if (title.startsWith("$:/") || !modified || !info || !tiddler || wiki.getChangeCount(title) !== info.changeCount)
+      return;
+    wiki.addTiddler(new Tiddler(tiddler, { modified }));
+    info.changeCount = wiki.getChangeCount(title);
   }
 
   function scheduleDebouncedFlush(instance: LocalAdaptorInstance): void {
