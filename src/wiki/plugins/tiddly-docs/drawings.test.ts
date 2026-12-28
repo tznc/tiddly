@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DocWiki } from "./assemble";
-import { drawPicture, requestWithDrawings, type DrawPicture } from "./drawings";
+import { drawPicture, redrawForLatex, requestWithDrawings, type DrawPicture } from "./drawings";
 
 type Tw = {
   boot: { boot(): void };
@@ -49,6 +49,7 @@ describe("drawings in a document", () => {
     ["in a list", "* one {{D}}", "text/vnd.tiddlywiki"],
     ["in a table", "|cell|{{D}}|", "text/vnd.tiddlywiki"],
     ["through the widget", '<$excalidraw tiddler="D"/>', "text/vnd.tiddlywiki"],
+    ["placed as an image", "[img[D]]", "text/vnd.tiddlywiki"],
   ])("shows the picture of a drawing %s", async (_name, text, type) => {
     note("Doc", text, type);
     const html = await source("Doc");
@@ -322,5 +323,29 @@ describe("the size of a picture note", () => {
       height: 420,
     });
     expect(drawn).toEqual([`${to} 1120x840`]);
+  });
+});
+
+describe("the pictures of a LaTeX request", () => {
+  it("are redrawn where pdflatex cannot read them as they are, and nothing else changes", async () => {
+    const svg = "data:image/svg+xml,%3Csvg%20a%3D'rotate(9)'%3E";
+    const section = (format: string, source: string) => ({ title: null, format, source });
+    const own = section("latex", `\\includegraphics{${svg}}`);
+    const request = (first: string, second: string) => ({
+      title: "Doc",
+      authors: [],
+      sections: [section("html", first), section("markdown", second), own],
+    });
+    const kept = "data:image/png;base64,AA== https://a.co/x.gif data:image/gif;base64,BROKEN";
+    const redraw = async (src: string) => {
+      if (src.endsWith("BROKEN")) throw new Error("no");
+      return "data:image/png;base64,NEW";
+    };
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const before = request(`<img src="${svg}"> ${kept}`, `![](data:image/jpeg;base64,AA==) ${kept}`);
+    expect(await redrawForLatex(before, redraw)).toEqual(
+      request(`<img src="data:image/png;base64,NEW"> ${kept}`, `![](data:image/png;base64,NEW) ${kept}`),
+    );
+    vi.restoreAllMocks();
   });
 });
