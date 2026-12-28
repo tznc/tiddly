@@ -5,7 +5,7 @@ import { Badge } from "../components/ui/badge";
 import { Card, CardContent } from "../components/ui/card";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { cn } from "../lib/utils";
-import { AgendaPage, useAgendaView, useWikiVersion } from "./agenda-ui";
+import { AgendaPage, howToAdd, useAgendaView, useWikiVersion } from "./agenda-ui";
 import { effectiveTodo, type Fields } from "./org-core";
 import { useOrgHeadings } from "./org-headings";
 import { useOrgViewMode } from "./org-views";
@@ -34,7 +34,7 @@ export function TodoBoard({ navigate }: { navigate: (title: string) => void }): 
     const tiddler = $tw.wiki.getTiddler(title);
     return tiddler ? [{ title, fields: tiddler.fields }] : [];
   });
-  const { headings, error, cycle } = useOrgHeadings();
+  const { headings, loaded, error, cycle } = useOrgHeadings();
   // A note title has no line break, so a heading's drag key cannot be taken for one.
   const headingKey = (file: string, start: number) => `${start}\n${file}`;
   const [refused, setRefused] = useState("");
@@ -54,6 +54,7 @@ export function TodoBoard({ navigate }: { navigate: (title: string) => void }): 
     showTaskNotice(title, tiddler.fields);
     $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
   };
+  const columns = buildTodoBoard(items, seq, headings);
   return (
     <div data-tiddly-part="org-board" className="flex flex-col gap-2">
       {(refused || error) && (
@@ -61,10 +62,13 @@ export function TodoBoard({ navigate }: { navigate: (title: string) => void }): 
           {refused || error}
         </p>
       )}
+      {loaded && columns.every((column) => column.cards.length === 0) && (
+        <p className="text-sm text-muted-foreground">{howToAdd("Set task state…")}</p>
+      )}
       <ColumnBoard
         mime={CARD_MIME}
         onDrop={setState}
-        columns={buildTodoBoard(items, seq, headings).map((column) => ({
+        columns={columns.map((column) => ({
           id: column.keyword,
           name: column.keyword,
           droppable: true,

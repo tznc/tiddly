@@ -9,7 +9,7 @@ import { type AgendaEntry, buildAgenda, entryLabel, startOfWeek } from "./agenda
 import { loadAgendaItems, loadTodoSequence } from "./agenda-wiki";
 import type { OrgItem } from "../../../lib/types";
 import { headingItems, useOrgHeadings } from "./org-headings";
-import { shiftDate } from "./org-core";
+import { DEADLINE_FIELD, type Fields, SCHEDULED_FIELD, shiftDate } from "./org-core";
 import { showTaskNotice } from "./task-notice";
 import { nextTodoPatch, readTodoSequence, TODO_KEYWORDS_CONFIG, toFloating } from "./todo-actions";
 
@@ -99,6 +99,20 @@ const dayHeading = (date: string, today: string): string => {
   });
   return date === today ? `Today · ${label}` : label;
 };
+
+const rangeLabel = (from: string, to: string): string =>
+  new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).formatRange(
+    new Date(`${from}T12:00Z`),
+    new Date(`${to}T12:00Z`),
+  );
+
+export const howToAdd = (commands: string) =>
+  `To add a task, open a note and choose ${commands} in the command menu (Cmd/Ctrl+K).`;
+
+export const ADD_DATED_TASK = howToAdd("Schedule… or Set deadline…");
+
+export const hasDate = (items: { fields: Fields }[]) =>
+  items.some(({ fields }) => fields[SCHEDULED_FIELD] || fields[DEADLINE_FIELD]);
 
 const urgent = (entry: AgendaEntry) => entry.kind === "deadline-overdue" || entry.kind === "deadline";
 
@@ -208,7 +222,7 @@ export function AgendaPage({
   const root = useRef<HTMLDivElement>(null);
   useRowFocus(root);
 
-  const { headings, error, cycle } = useOrgHeadings();
+  const { headings, loaded, error, cycle } = useOrgHeadings();
   const atOpen = useRef(headings);
   const settled = useRef(false);
 
@@ -231,20 +245,16 @@ export function AgendaPage({
     if (jumps) todayRef.current?.scrollIntoView({ block: "start" });
   }, [jumps]);
 
-  const days = useMemo(() => {
+  const step = span === "week" ? 7 : 1;
+  const start = span === "week" ? startOfWeek(anchor) : anchor;
+
+  const { days, dated } = useMemo(() => {
     const seq = loadTodoSequence($tw.wiki);
     const items = [...loadAgendaItems($tw.wiki), ...headingItems(headings)];
-    const start = span === "week" ? startOfWeek(anchor) : anchor;
-    return buildAgenda(items, {
-      start,
-      days: span === "week" ? 7 : 1,
-      today,
-      seq,
-    });
+    return { days: buildAgenda(items, { start, days: step, today, seq }), dated: hasDate(items) };
     // `version` re-runs the query after any wiki change.
-  }, [anchor, span, today, version, headings]);
+  }, [start, step, today, version, headings]);
 
-  const step = span === "week" ? 7 : 1;
   const empty = days.every((d) => d.entries.length === 0);
 
   return (
@@ -258,7 +268,8 @@ export function AgendaPage({
             Week
           </TabsTrigger>
         </Tabs>
-        <div className="ml-auto flex gap-1">
+        <div className="ml-auto flex items-center gap-1">
+          <span className="text-sm font-semibold">{rangeLabel(start, shiftDate(start, step - 1, "d"))}</span>
           <Button
             variant="ghost"
             size="icon"
@@ -287,10 +298,9 @@ export function AgendaPage({
           {error}
         </p>
       )}
-      {empty && (
+      {loaded && empty && (
         <p className="text-sm text-muted-foreground">
-          Nothing scheduled. Give a note or an <code>.org</code> heading a <code>scheduled</code> or{" "}
-          <code>deadline</code> date to see it here.
+          {dated ? `Nothing ${span === "week" ? "in this week" : "on this day"}.` : ADD_DATED_TASK}
         </p>
       )}
       {days.map((day) => (
