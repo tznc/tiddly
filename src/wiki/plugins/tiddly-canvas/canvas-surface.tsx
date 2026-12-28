@@ -124,19 +124,40 @@ export const CanvasSurface = ({
   const [refused, setRefused] = useState("");
   const cardDrag = useRef<CardDrag | null>(null);
   const [dragPos, setDragPos] = useState<{ title: string; point: Point } | null>(null);
-  const [, setResizes] = useState(0);
+  const [, setRenders] = useState(0);
+  const worldRef = useRef<HTMLDivElement>(null);
+  /** The cards with a title that needs more room than usual: their height, and where the title ends. */
+  const grown = useRef<Record<string, { height: number; titleEnd: number }>>({});
   const barRef = useRef<HTMLDivElement>(null);
   const [bar, setBar] = useState({ key: "", height: 0 });
 
   const size = () => ({ width: surfaceRef.current?.clientWidth ?? 0, height: surfaceRef.current?.clientHeight ?? 0 });
   const centre = () => ({ x: size().width / 2, y: size().height / 2 });
-  const fit = () => setView(fitView(layout, size()));
   const focusOn = (element?: HTMLElement | null) => element?.focus({ preventScroll: true });
   /** For a focused button that is about to leave: the selected card takes the focus, else the surface. */
   const keepFocus = () =>
     focusOn(surfaceRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? surfaceRef.current);
   // Its card can leave the canvas during link mode, and a link must not be written into it then.
   if (connectFrom && !(connectFrom in layout)) setConnectFrom("");
+  /** The cards with their real height, for geometry. */
+  const boxes = (at: Layout) =>
+    Object.fromEntries(Object.entries(at).map(([title, point]) => [title, { ...point, ...grown.current[title] }]));
+  const fit = () => setView(fitView(boxes(layout), size()));
+
+  // A card's height follows its title only, so measuring again after the render it causes settles at once.
+  useLayoutEffect(() => {
+    const cards = worldRef.current!.querySelectorAll<HTMLElement>("button[aria-pressed]");
+    const next: typeof grown.current = {};
+    Object.keys(layout).forEach((title, i) => {
+      const name = cards[i].firstElementChild as HTMLElement;
+      const [height, titleEnd] = [cards[i].offsetHeight, name.offsetTop + name.offsetHeight];
+      if (height > CARD_HEIGHT || titleEnd > CARD_HEIGHT / 2)
+        next[title] = { height: Math.max(CARD_HEIGHT, height), titleEnd };
+    });
+    if (JSON.stringify(next) === JSON.stringify(grown.current)) return;
+    grown.current = next;
+    setRenders((n) => n + 1);
+  });
 
   // Fit once per canvas, when the surface has a size to fit into.
   useEffect(() => {
@@ -145,7 +166,7 @@ export const CanvasSurface = ({
   }, [canvas]);
 
   useEffect(() => {
-    const card = locate ? layout[locate] : undefined;
+    const card = locate ? boxes(layout)[locate] : undefined;
     if (!locate || !card) return;
     setView((v) => centreOn(v, card, size()));
     setSelected(locate);
@@ -153,10 +174,12 @@ export const CanvasSurface = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- run once per locate request.
   }, [locate]);
 
-  // The buttons stay inside the pane, so a resize must place them again.
+  // The buttons stay inside the pane, so a resize must place them again. A font that arrives late rewraps titles.
   useEffect(() => {
+    const render = () => setRenders((n) => n + 1);
+    document.fonts?.ready.then(render);
     if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => setResizes((n) => n + 1));
+    const observer = new ResizeObserver(render);
     observer.observe(surfaceRef.current!);
     return () => observer.disconnect();
   }, []);
@@ -269,11 +292,11 @@ export const CanvasSurface = ({
   };
 
   /** Centres a card that is not wholly in the pane above the bottom bar. */
-  const reveal = (card: Point) => {
+  const reveal = (card: Point & { height?: number }) => {
     if (!size().width) return; // No size yet, so nothing to judge by.
     setView((v) => {
       const [left, top] = [v.x + card.x * v.zoom, v.y + card.y * v.zoom];
-      const [right, bottom] = [left + CARD_WIDTH * v.zoom, top + CARD_HEIGHT * v.zoom];
+      const [right, bottom] = [left + CARD_WIDTH * v.zoom, top + (card.height ?? CARD_HEIGHT) * v.zoom];
       const shown = left >= 0 && top >= 0 && right <= size().width && bottom <= size().height - barHeight - 16;
       return shown ? v : centreOn(v, card, size());
     });
@@ -285,7 +308,7 @@ export const CanvasSurface = ({
     const to = { x: from.x + by.x, y: from.y + by.y };
     onMove(title, to);
     setSelected(title);
-    reveal(to);
+    reveal({ ...cards[title], ...to });
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape" && (connectFrom || selected)) {
@@ -304,6 +327,7 @@ export const CanvasSurface = ({
 
   const titleOnly = view.zoom < TITLE_ONLY_BELOW;
   const positions: Layout = dragPos ? { ...layout, [dragPos.title]: dragPos.point } : layout;
+  const cards = boxes(positions);
   const edges = edgesOf(canvas, layout);
 
   // Buttons live in the world, but are sized and placed in screen px on the pane.
@@ -338,11 +362,12 @@ export const CanvasSurface = ({
   const clear = ({ x, y }: Point, width: number) =>
     !(inPane(x, y, width, icon) && y + icon > barTop) &&
     taken.every((box) => x + width <= box.x || x >= box.x + box.width || y + icon <= box.y || y >= box.y + icon) &&
-    Object.values(positions).every((card) => {
+    Object.entries(positions).every(([title, card]) => {
       const left = view.x + (card.x + 12) * view.zoom;
       const top = view.y + (card.y + 12) * view.zoom;
-      const [right, middle] = [left + (CARD_WIDTH - 24) * view.zoom, top + (CARD_HEIGHT / 2 - 12) * view.zoom];
-      return x + width <= left || x >= right || y + icon <= top || y > middle;
+      const keep = Math.max(CARD_HEIGHT / 2, grown.current[title]?.titleEnd ?? 0) - 12;
+      const [right, bottom] = [left + (CARD_WIDTH - 24) * view.zoom, top + keep * view.zoom];
+      return x + width <= left || x >= right || y + icon <= top || y > bottom;
     });
   /** Style for a button that keeps its screen size at every zoom, above all cards. */
   const pinned = (x: number, y: number) => ({
@@ -356,12 +381,12 @@ export const CanvasSurface = ({
   const linkable =
     onConnect && $tw.wiki.tiddlerExists(selected) && canHoldLinks($tw.wiki.getTiddler(selected)?.fields.type);
   const group = 2 * icon + 4;
-  const card = connectFrom ? undefined : positions[selected];
+  const card = connectFrom ? undefined : cards[selected];
   let buttons: Point | undefined;
   if (card) {
     const left = view.x + card.x * view.zoom;
     const top = view.y + card.y * view.zoom;
-    const [width, height] = [CARD_WIDTH * view.zoom, CARD_HEIGHT * view.zoom];
+    const [width, height] = [CARD_WIDTH * view.zoom, (card.height ?? CARD_HEIGHT) * view.zoom];
     buttons = [top - 4 - icon, top + height + 4]
       .filter((at, below) => below || at >= 0)
       .map((at) => place(left + width - group, at, group, inPane(left, top, width, height)))
@@ -369,47 +394,38 @@ export const CanvasSurface = ({
     if (buttons) taken.push({ ...buttons, width: group });
   }
   /** Link and Remove for the selected card: beside it, or without a place in the bottom bar. */
-  const actions = (at?: Point) => [
-    linkable && (
-      <Button
-        key={`${selected}-connect`}
-        aria-label={`Link ${selected} to another card`}
-        data-leaves
-        size="icon"
-        className={at && "pointer-events-auto absolute origin-top-left transition-colors"}
-        style={at && pinned(at.x, at.y)}
-        onClick={() => {
-          setRefused("");
-          setConnectFrom(selected);
-          // This button leaves with link mode, and the keys must stay on the canvas.
-          keepFocus();
-        }}
-      >
-        <LinkIcon aria-hidden />
-      </Button>
-    ),
-    onRemove && (
-      <Button
-        key={`${selected}-remove`}
-        aria-label={`Remove ${selected} from canvas`}
-        data-leaves
-        size="icon"
-        className={at && "pointer-events-auto absolute origin-top-left transition-colors"}
-        style={at && pinned(at.x + icon + 4, at.y)}
-        onClick={() => {
-          setSelected("");
-          focusOn(surfaceRef.current);
-          onRemove(selected);
-        }}
-      >
-        <XIcon aria-hidden />
-      </Button>
-    ),
+  const action = (label: string, Icon: typeof XIcon, dx: number, onClick: () => void) => (
+    <Button
+      key={label}
+      aria-label={label}
+      data-leaves
+      size="icon"
+      className={buttons && "pointer-events-auto absolute origin-top-left transition-colors"}
+      style={buttons && pinned(buttons.x + dx, buttons.y)}
+      onClick={onClick}
+    >
+      <Icon aria-hidden />
+    </Button>
+  );
+  const actions = [
+    linkable &&
+      action(`Link ${selected} to another card`, LinkIcon, 0, () => {
+        setRefused("");
+        setConnectFrom(selected);
+        // This button leaves with link mode, and the keys must stay on the canvas.
+        keepFocus();
+      }),
+    onRemove &&
+      action(`Remove ${selected} from canvas`, XIcon, icon + 4, () => {
+        setSelected("");
+        focusOn(surfaceRef.current);
+        onRemove(selected);
+      }),
   ];
   const unlinks = edges
     .filter((edge) => edge.kind === "canvas" && edge.from === selected && onDisconnect && !connectFrom)
     .map(({ from, to }) => {
-      const ends = edgeEnds(positions[from], positions[to]);
+      const ends = edgeEnds(cards[from], cards[to]);
       const x = view.x + ((ends.from.x + ends.to.x) / 2) * view.zoom;
       const y = view.y + ((ends.from.y + ends.to.y) / 2) * view.zoom;
       const at = place(x - icon / 2, y - icon / 2, icon, inPane(x, y));
@@ -431,7 +447,7 @@ export const CanvasSurface = ({
       onClick={() => onDisconnect?.(from, to)}
     >
       {at ? <XIcon aria-hidden /> : <UnlinkIcon aria-hidden />}
-      {!at && <span className="max-w-32 truncate">{to}</span>}
+      {!at && <span className="min-w-0 wrap-anywhere">{to}</span>}
     </Button>
   );
 
@@ -453,13 +469,14 @@ export const CanvasSurface = ({
       onKeyDown={onKeyDown}
     >
       <div
+        ref={worldRef}
         data-testid="canvas-world"
         className="pointer-events-none absolute top-0 left-0 origin-top-left"
         style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}
       >
         <svg aria-hidden className="absolute top-0 left-0 overflow-visible" width="1" height="1">
           {edges.map(({ from, to, kind }) => {
-            const ends = edgeEnds(positions[from], positions[to]);
+            const ends = edgeEnds(cards[from], cards[to]);
             return (
               <line
                 key={`${from}→${to}`}
@@ -491,7 +508,7 @@ export const CanvasSurface = ({
               onPointerUp={onCardPointerUp}
               onPointerCancel={onCardPointerCancel}
               onKeyDown={onCardKeyDown(title, placed)}
-              onFocus={(event) => event.currentTarget.matches(":focus-visible") && reveal(placed)}
+              onFocus={(event) => event.currentTarget.matches(":focus-visible") && reveal(cards[title])}
               onClick={() => {
                 if (cardDrag.current?.moved) return;
                 setSelected(title);
@@ -504,31 +521,28 @@ export const CanvasSurface = ({
                 }
                 onOpen?.(title);
               }}
-              className="pointer-events-auto absolute flex flex-col gap-1 rounded-xl border border-border bg-card p-3 text-left wrap-anywhere shadow-sm aria-pressed:ring-2 aria-pressed:ring-ring"
+              className="pointer-events-auto absolute flex flex-col rounded-xl border border-border bg-card p-3 text-left wrap-anywhere shadow-sm aria-pressed:ring-2 aria-pressed:ring-ring"
               style={{
                 left: `${x}px`,
                 top: `${y}px`,
                 width: `${CARD_WIDTH}px`,
-                height: `${CARD_HEIGHT}px`,
+                minHeight: `${CARD_HEIGHT}px`,
                 zIndex: dragPos?.title === title ? 2 : selected === title ? 1 : undefined,
               }}
             >
-              <span className="truncate font-display text-[15px] leading-tight font-medium" title={title}>
-                {title}
-              </span>
+              <span className="font-display text-[15px] leading-tight font-medium">{title}</span>
               {!titleOnly && (
-                <span className="line-clamp-2 text-xs leading-snug text-muted-foreground">
-                  {exists
-                    ? cardExcerpt({
-                        type: $tw.wiki.getTiddler(title)?.fields.type,
-                        tags: $tw.wiki.getTiddler(title)?.fields.tags,
-                        text: $tw.wiki.getTiddlerText(title, ""),
-                      })
-                    : "Missing tiddler"}
+                // Takes no height of its own: the preview shows the whole lines, two at most, that fit under the title.
+                <span className="relative min-h-0 flex-1">
+                  <span className="absolute inset-x-0 top-1 line-clamp-2 max-h-[round(down,100%_-_4px,1lh)] text-xs leading-snug text-muted-foreground">
+                    {exists
+                      ? cardExcerpt({ ...$tw.wiki.getTiddler(title)?.fields, text: $tw.wiki.getTiddlerText(title, "") })
+                      : "Missing tiddler"}
+                  </span>
                 </span>
               )}
             </button>,
-            selected === title && buttons && actions(buttons),
+            selected === title && buttons && actions,
           ];
         })}
       </div>
@@ -575,13 +589,10 @@ export const CanvasSurface = ({
         <Button onClick={fit}>Fit</Button>
         {card && !buttons && (linkable || onRemove) && (
           <>
-            <span
-              className="ml-3 max-w-32 truncate rounded-md border border-input bg-background px-2 py-1 text-xs shadow-sm"
-              title={selected}
-            >
+            <span className="ml-3 min-w-0 rounded-md border border-input bg-background px-2 py-1 text-xs wrap-anywhere shadow-sm">
               {selected}
             </span>
-            {actions()}
+            {actions}
           </>
         )}
         {unlinks.filter((link) => !link.at).map(unlink)}
