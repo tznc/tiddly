@@ -16,6 +16,8 @@ Assemble sections from transclusions and expose document preview and export cont
 
 Pass `tiddler` explicitly to both widgets. `<$tiddly-docs-preview tiddler="Report"/>` mounts a preview. `<$tiddly-docs-export-button tiddler="Report"/>` opens the document export controls. File conversion needs the app's export service.
 
+An export cannot run a widget that needs the app, such as a calendar. A line in its place names it, and a button or similar control leaves nothing.
+
 ## Assembly
 
 A transclusion on a line of its own, such as `{{Results}}` or `{{Results||Summary}}`, separates sections. Inline transclusions stay in the surrounding text. Markdown, LaTeX, Typst and Org sections can pass through in source format. TiddlyWiki renders wikitext sections to HTML first. A [tree](./tiddly-tree.md) becomes one linear document: the text of the note, then each card followed by its children. A `<$tiddly-tree-board/>` on a line of its own becomes the same text.
@@ -23,6 +25,8 @@ A transclusion on a line of its own, such as `{{Results}}` or `{{Results||Summar
 A note with task fields (`todo`, `priority`, `scheduled`, `deadline` or `closed`) gets one plain line with them above its text, also when another note transcludes it without a template. With Org-mode off, it gets no such line. In Org notes, planning lines and `:LOGBOOK:` entries are exported as plain text. The notes and `.org` files do not change.
 
 A drawing shows as its picture, a PNG inside the file. LaTeX export, and a drawing that cannot be drawn, give `Drawing: <title>` instead.
+
+A picture note shows as the picture, at a size that fits the page. LaTeX export, a picture that cannot be read, and a picture that is only a `_canonical_uri` address give `Picture: <title>`. A note that holds another binary file, such as a PDF, audio, video or ZIP file, gives `File: <title>`. The same applies when a transclusion on a line of its own includes such a note. TID, JSON and CSV exports keep the file data.
 
 ## Example
 

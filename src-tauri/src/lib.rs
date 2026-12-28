@@ -1878,6 +1878,28 @@ fn babel_settings_set(enabled: bool, state: State<'_, AppHost>) -> AppResult<Bab
     Ok(BabelSettings { enabled })
 }
 
+/// Settings: how many blocks this device trusts.
+#[tauri::command]
+fn babel_trust_count(state: State<'_, AppHost>) -> AppResult<usize> {
+    let connection = state
+        .core
+        .lock()
+        .map_err(|error| error.to_string())?
+        .connection()?;
+    babel_trust::trusted_count(&connection)
+}
+
+/// Settings: drops the trust in every block. Returns how many were dropped.
+#[tauri::command]
+fn babel_trust_forget(state: State<'_, AppHost>) -> AppResult<usize> {
+    let connection = state
+        .core
+        .lock()
+        .map_err(|error| error.to_string())?
+        .connection()?;
+    babel_trust::forget_all(&connection)
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct BabelBlockRef {
@@ -3180,6 +3202,8 @@ pub fn run() {
         babel_settings_set,
         babel_trust_check,
         babel_trust_grant,
+        babel_trust_count,
+        babel_trust_forget,
         babel_runs_list,
         registry_install,
         catalog_list,

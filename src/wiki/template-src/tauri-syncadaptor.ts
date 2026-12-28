@@ -180,6 +180,8 @@ type LocalAdaptorInstance = SyncAdaptor & {
   loadsStartedAt: number;
   /** Until the wiki's saved tiddlers are here. A preloaded plugin is, but its unsaved work may not be. */
   loading: boolean;
+  /** The last status or list request failed. */
+  loadFailed: boolean;
 };
 
 type PrefetchedTiddler = {
@@ -234,7 +236,8 @@ type PendingSaveEntry = {
     sameWiki: boolean,
   ): Promise<void> {
     const bridge = getBridge();
-    instance.prefetched.clear();
+    // Swapped in when complete. A sync can come during a load, and an emptied map would read as loaded.
+    const prefetched = new Map<string, PrefetchedTiddler>();
     return Promise.all(
       titles.map((title) => {
         const changeCount = sameWiki
@@ -242,12 +245,13 @@ type PendingSaveEntry = {
           : Infinity;
         return bridge.tw_get_tiddler(title).then(
           (fields) => {
-            instance.prefetched.set(title, { fields, changeCount });
+            prefetched.set(title, { fields, changeCount });
           },
           () => undefined,
         );
       }),
     ).then(() => {
+      instance.prefetched = prefetched;
       instance.loadsStartedAt = Date.now();
     });
   }
@@ -320,6 +324,26 @@ type PendingSaveEntry = {
 
   function isDraftTiddler(fields: Record<string, unknown>): boolean {
     return Boolean(fields["draft.of"]);
+  }
+
+  /**
+   * The window is saving a note that it never loaded over one on disk: New, Journal or rename under
+   * its title before it arrived. The one on disk is first saved under another title, so both stay.
+   */
+  async function keepSavedCopy(instance: LocalAdaptorInstance, title: string, newText = ""): Promise<void> {
+    const bridge = getBridge();
+    const read = async (name: string) =>
+      instance.prefetched.get(name)?.fields ?? (await bridge.tw_get_tiddler(name).catch(() => undefined));
+    const saved = await read(title);
+    // The load that is still to come must not put the old copy back over the new one.
+    const waiting = instance.prefetched.get(title);
+    if (waiting) waiting.changeCount = -1;
+    if (!saved || (saved.text ?? "") === newText) return;
+    let copy = `${title} (saved copy)`;
+    for (let n = 2; instance.wiki.getTiddler(copy) || (await read(copy)); n++) copy = `${title} (saved copy ${n})`;
+    const { bag, revision: _revision, ...fields } = saved;
+    const result = await bridge.tw_put_tiddler(copy, { ...fields, title: copy });
+    $tw.syncer?.storeTiddler({ ...fields, title: copy, bag: bag ?? DEFAULT_BAG, revision: result.revision });
   }
 
   /** Gives the window what was saved, except where it changed the note since it sent it. */
@@ -474,6 +498,7 @@ type PendingSaveEntry = {
     this.hasPendingEdits = false;
     this.prefetched = new Map();
     this.loadsStartedAt = 0;
+    this.loadFailed = false;
     try {
       this.loading = Boolean(getBridge());
     } catch {
@@ -535,6 +560,8 @@ type PendingSaveEntry = {
     b.tw_get_status()
       .then((status) => {
         this.hasStatus = true;
+        // The bridge can come after the constructor ran.
+        this.loading = this.loadsStartedAt === 0;
         this.wikiRootPath = status.wikiRootPath;
         this.recipe = status.space.recipe;
         this.isLoggedIn = status.username !== "GUEST";
@@ -553,6 +580,7 @@ type PendingSaveEntry = {
       .catch((error) => {
         const err = toError(error);
         this.logger.log("getStatus: error", err);
+        this.loadFailed = true;
         callback(err);
       });
   };
@@ -631,6 +659,7 @@ type PendingSaveEntry = {
         // dispatches a "change" event and refreshes the page once per tiddler, which freezes
         // the UI on startup. Fetch them all now so `loadTiddler` can answer from memory.
         return prefetchTiddlers(this, syncer, modifications, sameWiki).then(() => {
+          this.loadFailed = false;
           // At the end of a sync the syncer forgets a request made during it, such as a window
           // focus after an outside edit. The fetch makes that likely, so ask again.
           const askedAgain = syncer.forceSyncFromServer;
@@ -641,6 +670,7 @@ type PendingSaveEntry = {
       .catch((error) => {
         const err = toError(error);
         this.logger.log("getUpdatedTiddlers: error", err);
+        this.loadFailed = true;
         syncer.forceSyncFromServer = true;
         callback(err);
       });
@@ -689,12 +719,23 @@ type PendingSaveEntry = {
       callback(error, ...saved);
     };
     const bag = String(fields.bag ?? options?.tiddlerInfo?.adaptorInfo?.bag ?? DEFAULT_BAG);
-    const sent = applySaveTransforms(title, fields, this.wiki);
-    queuePendingSave(this, title, sent, bag, this.wiki.getChangeCount(title), done);
-    scheduleDebouncedFlush(this);
-    this.logger.log("saveTiddler: queued", title, {
-      pending: Object.keys(this.pendingSaveQueue).length,
-    });
+    const outgoing = applySaveTransforms(title, fields, this.wiki);
+    // Taken now: an edit made while the copy is saved is not part of `outgoing`.
+    const changeCount = this.wiki.getChangeCount(title);
+    const queue = () => {
+      queuePendingSave(this, title, outgoing, bag, changeCount, done);
+      scheduleDebouncedFlush(this);
+      this.logger.log("saveTiddler: queued", title, {
+        pending: Object.keys(this.pendingSaveQueue).length,
+      });
+    };
+    // The syncer has no info for a note that this window never loaded or saved.
+    const isUnloaded = this.prefetched.has(title) || (this.loadFailed && this.loadsStartedAt === 0);
+    if (options?.tiddlerInfo || !isUnloaded || OPEN_NOTES_TITLES.includes(title)) {
+      queue();
+      return;
+    }
+    keepSavedCopy(this, title, outgoing.text).then(queue, (error) => done(toError(error)));
   };
 
   LocalTauriAdaptor.prototype.loadTiddler = function (
@@ -704,10 +745,12 @@ type PendingSaveEntry = {
   ) {
     const prefetched = this.prefetched.get(title);
     if (prefetched) {
-      this.prefetched.delete(title);
       // An edit or delete made here since the last sync is newer than the prefetched copy.
-      const answer = () =>
+      const answer = () => {
+        // Only now, so that `isLoading` stays true until the last note is in the wiki.
+        this.prefetched.delete(title);
         callback(null, this.wiki.getChangeCount(title) > prefetched.changeCount ? undefined : prefetched.fields);
+      };
       if (Date.now() - this.loadsStartedAt >= MAX_LOAD_RUN_MS) {
         setTimeout(() => {
           this.loadsStartedAt = Date.now();
@@ -737,7 +780,7 @@ type PendingSaveEntry = {
 
   LocalTauriAdaptor.prototype.isLoading = function (this: LocalAdaptorInstance) {
     if (this.loadsStartedAt > 0 && this.prefetched.size === 0) this.loading = false;
-    return this.loading;
+    return this.loading && !this.loadFailed;
   };
 
   LocalTauriAdaptor.prototype.flush = async function (this: LocalAdaptorInstance) {

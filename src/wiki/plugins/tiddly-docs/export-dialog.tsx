@@ -11,8 +11,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from "../components/ui/dialog";
 import { Progress } from "../components/ui/progress";
+import { noteMenuMore } from "../lib/note-menu-more";
 import type { DocWiki } from "./assemble";
 import { drawPicture, requestWithDrawings } from "./drawings";
 import {
@@ -307,19 +309,31 @@ function ExportForm({ titles }: { titles: string[] }): ReactElement {
 /** View toolbar button: exports this tiddler (or document tiddler) through Weavon. */
 export function ExportButton({ title }: { title: string }): ReactElement {
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <Button
-        type="button"
-        variant="ghost"
-        aria-label="Export"
-        title="Export as PDF, Word, TID…"
-        className="tc-btn-invisible !border-0 !bg-transparent !shadow-none"
-        onClick={() => setOpen(true)}
+      {/* Radix gives the focus back to the trigger only. */}
+      <DialogTrigger asChild>
+        <Button
+          ref={trigger}
+          type="button"
+          variant="ghost"
+          aria-label="Export"
+          title="Export as PDF, Word, TID…"
+          className="tc-btn-invisible !border-0 !bg-transparent !shadow-none"
+        >
+          <FileDown aria-hidden="true" />
+        </Button>
+      </DialogTrigger>
+      <DialogContent
+        className="sm:max-w-lg"
+        onCloseAutoFocus={(event) => {
+          const more = noteMenuMore(trigger.current);
+          if (!more) return;
+          event.preventDefault();
+          more.focus({ preventScroll: true });
+        }}
       >
-        <FileDown aria-hidden="true" />
-      </Button>
-      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Export · {title}</DialogTitle>
           <DialogDescription>Transclusions are included as they appear in the wiki.</DialogDescription>
@@ -337,11 +351,13 @@ export function ExportNotesButton({ titles }: { titles: string[] }): ReactElemen
   if (!$tw.wiki.getTiddler(DOCS_MODULE)) return null;
   const count = chosen?.length ?? 0;
   return (
-    <Dialog open={chosen !== null} onOpenChange={() => setChosen(null)}>
-      <Button type="button" className="h-8" disabled={titles.length === 0} onClick={() => setChosen(titles)}>
-        <FileDown aria-hidden="true" />
-        Export these notes
-      </Button>
+    <Dialog open={chosen !== null} onOpenChange={(open) => setChosen(open ? titles : null)}>
+      <DialogTrigger asChild>
+        <Button type="button" className="h-8" disabled={titles.length === 0}>
+          <FileDown aria-hidden="true" />
+          Export these notes
+        </Button>
+      </DialogTrigger>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>

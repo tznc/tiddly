@@ -234,6 +234,12 @@ export const babelTrustCheck = (block: BabelBlockRef) =>
 export const babelTrustGrant = (block: BabelBlockRef) =>
   tauriInvoke<BabelTrust>("babel_trust_grant", withWindowLabel({ block }));
 
+/** How many code blocks this device trusts. */
+export const babelTrustCount = () => tauriInvoke<number>("babel_trust_count");
+
+/** Drops the trust in every code block; resolves with how many were dropped. */
+export const babelTrustForget = () => tauriInvoke<number>("babel_trust_forget");
+
 export type BabelRunRecord = {
   title: string;
   hash: string;

@@ -2103,7 +2103,9 @@ impl WikiStore {
                 format!("_{counter}")
             };
             let candidate = dir.join(format!("{base_name}{suffix}.{extension}"));
-            if !self.taken(&candidate) {
+            // A note must not get the name of a conflict copy, which is not loaded.
+            let is_copy = extension == org::EXTENSION && !org::is_org_path(&candidate);
+            if !is_copy && !self.taken(&candidate) {
                 return candidate;
             }
             counter += 1;
