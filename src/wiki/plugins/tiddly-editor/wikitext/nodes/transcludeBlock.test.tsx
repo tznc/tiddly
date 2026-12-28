@@ -115,7 +115,7 @@ describe("a drawing in a wikitext note", () => {
     await select();
     expect(screen.queryByPlaceholderText("Tiddler title")).toBeNull();
     expect(screen.getByTestId("wikitext-preview")).toBe(preview);
-    expect(preview.parentElement!.className).toContain("ring-3");
+    expect(preview.closest('[data-block="transcludeBlock"]')!.className).toContain("ring-3");
 
     act(() => void editor.commands.keyboardShortcut("Backspace"));
     expect(screen.queryByTestId("wikitext-preview")).toBeNull();
