@@ -114,6 +114,26 @@ it("picks the image under a click, and does not follow its link", () => {
   expect(next.defaultPrevented).toBe(false);
 });
 
+it("does not cut a long image name through the middle of an emoji", () => {
+  const image = document.querySelector("img")!;
+  image.alt = `${"a".repeat(199)}😀`;
+  document.elementsFromPoint = () => [image];
+  send({ type: "mode", mode: "pick" });
+  image.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  expect(last("asset")).toMatchObject({ asset: { name: "a".repeat(199) } });
+});
+
+it("finds an image whose address holds a user name and password", () => {
+  const image = document.querySelector("img")!;
+  image.src = "http://sam:test-password@cdn.test/dog.png";
+  const refFromAnOlderVersion = (asset: string) => `${url()}#:~:asset=${encodeURIComponent(asset)}`;
+  for (const asset of [image.src, "http://cdn.test/dog.png"]) {
+    vi.mocked(image.scrollIntoView).mockClear();
+    send({ type: "goto", ref: refFromAnOlderVersion(asset) });
+    expect(image.scrollIntoView).toHaveBeenCalled();
+  }
+});
+
 it("keeps its marks out of a clip until the picture is taken", () => {
   const marksAreOff = () => (document.adoptedStyleSheets.at(-1) as CSSStyleSheet).disabled === true;
   send({ type: "mode", mode: "clip" });
@@ -121,4 +141,16 @@ it("keeps its marks out of a clip until the picture is taken", () => {
   expect(marksAreOff()).toBe(true);
   send({ type: "mode", mode: "read" });
   expect(marksAreOff()).toBe(false);
+});
+
+it("leaves the tool that was on, and says what is selected, when the page changes its own address", () => {
+  select(document.querySelectorAll("p")[1]);
+  send({ type: "mode", mode: "pick" });
+  send({ type: "mode", mode: "clip" });
+  posts.length = 0;
+  history.replaceState(null, "", "/moved");
+  vi.advanceTimersByTime(1000);
+  expect((document.adoptedStyleSheets.at(-1) as CSSStyleSheet).disabled).toBe(false);
+  expect(posts.map((post) => post.type)).toEqual(["ready", "selection"]);
+  expect(last("selection")).toMatchObject({ place: { text: "two words" } });
 });
