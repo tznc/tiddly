@@ -1,5 +1,5 @@
 /** The text of a page, one line per block, and the way from a selection to a reference and back. */
-import type { PageRef, Quote } from "./page-ref";
+import { trimHalves, type PageRef, type Quote } from "./page-ref";
 
 /** Marks our own elements on a page. */
 export const OWN_ATTRIBUTE = "data-tiddly-browser";
@@ -100,17 +100,41 @@ const flat = (text: string): string => text.replace(/\n/g, " ");
 
 const findQuote = (index: PageIndex, { start, end, prefix, suffix }: Quote): [number, number] | null => {
   const text = flat(index.text);
+  // A page can be long and repeat itself, so nothing here copies the text or searches a part of it twice.
+  const isSpace = (at: number) => /\s/.test(text.charAt(at));
+  const isPreceded = (from: number) => {
+    let at = from;
+    while (at > 0 && isSpace(at - 1)) at--;
+    return !prefix || text.endsWith(prefix, at);
+  };
+  const isFollowed = (to: number) => {
+    let at = to;
+    while (isSpace(at)) at++;
+    return !suffix || text.startsWith(suffix, at);
+  };
+  // The end words may also occur inside the passage. Only a start whose first end does not fit looks further, and
+  // the shortest such passage wins, so that it does not run on from an earlier block of the page.
+  let longer: [number, number] | null = null;
+  // Where `end` comes next after a start, and where it next comes with the suffix after it. Both only move forward.
+  let next = -1;
+  let fit = -2;
   for (let from = text.indexOf(start); from >= 0; from = text.indexOf(start, from + 1)) {
-    if (prefix && !text.slice(0, from).trimEnd().endsWith(prefix)) continue;
-    let to = from + start.length;
-    if (end) {
-      const last = text.indexOf(end, to);
-      if (last < 0) return null;
-      to = last + end.length;
+    if (!isPreceded(from)) continue;
+    const to = from + start.length;
+    if (!end) {
+      if (isFollowed(to)) return [from, to];
+      continue;
     }
-    if (!suffix || text.slice(to).trimStart().startsWith(suffix)) return [from, to];
+    if (next < to) next = text.indexOf(end, to);
+    if (next < 0) break;
+    if (fit !== -1 && fit < next) {
+      fit = next;
+      while (fit >= 0 && !isFollowed(fit + end.length)) fit = text.indexOf(end, fit + 1);
+    }
+    if (fit === next) return [from, fit + end.length];
+    if (fit >= 0 && (!longer || fit + end.length - from < longer[1] - longer[0])) longer = [from, fit + end.length];
   }
-  return null;
+  return longer;
 };
 
 /** Where a reference points on this page. */
@@ -138,12 +162,12 @@ const wordAround = (text: string, offset: number): [number, number] => {
 const head = (text: string, max: number): string => {
   if (text.length <= max) return text;
   const cut = text.lastIndexOf(" ", max);
-  return text.slice(0, cut > 0 ? cut : max);
+  return trimHalves(text.slice(0, cut > 0 ? cut : max));
 };
 const tail = (text: string, max: number): string => {
   if (text.length <= max) return text;
   const cut = text.indexOf(" ", text.length - max);
-  return cut >= 0 ? text.slice(cut + 1) : text.slice(-max);
+  return trimHalves(cut >= 0 ? text.slice(cut + 1) : text.slice(-max));
 };
 
 export type Place = { text: string; quote: Quote };

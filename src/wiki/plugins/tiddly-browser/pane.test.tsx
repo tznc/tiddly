@@ -6,6 +6,7 @@ import type { BrowserEvent } from "../../../lib/api";
 import type { FakeTiddler } from "../tiddly-canvas/test-wiki";
 import { BROWSER_STATE_TITLE, openBrowser, readBrowser } from "./browser-state";
 import type { ToPage } from "./messages";
+import { notesCiting } from "./notes";
 import { BrowserPane } from "./pane";
 import { addClip, addToNote } from "./notes";
 import { buildRef } from "./page-ref";
@@ -92,6 +93,31 @@ describe("the native view", () => {
     expect(bridge.browser_send).toHaveBeenCalledWith({ type: "goto", ref: REF });
   });
 
+  it.each([
+    ["https://example.com/a?q={x}", buildRef({ url: "https://example.com/a?q={x}", quote: PLACE.quote })],
+    ["https://example.com/a?q=[1]|(2)", buildRef({ url: "https://example.com/a?q=[1]|(2)", quote: PLACE.quote })],
+    ["http://[::1]:3000/a", "http://[::1]:3000/a#:~:text=two%20words"],
+  ])("does not reload %s, however a link to it spells its brackets", (url, ref) => {
+    openBrowser(url);
+    const { rerender } = render(pane());
+    emit({ type: "loading", url });
+    emit({ type: "message", url, text: JSON.stringify({ type: "ready", url }) });
+    openBrowser(ref);
+    rerender(pane());
+    expect(bridge.browser_open).toHaveBeenCalledTimes(1);
+    expect(bridge.browser_send).toHaveBeenCalledWith({ type: "goto", ref });
+  });
+
+  it("loads another route of a single-page app, then goes to the place", () => {
+    const { rerender } = openPage();
+    const ref = buildRef({ url: `${PAGE}#/two`, quote: PLACE.quote });
+    openBrowser(ref);
+    rerender(pane());
+    expect(bridge.browser_open).toHaveBeenLastCalledWith(ref, expect.anything(), "S");
+    say({ type: "ready", url: `${PAGE}#/two` });
+    expect(bridge.browser_send).toHaveBeenLastCalledWith({ type: "goto", ref });
+  });
+
   it("goes to the place once a new page is there", () => {
     openPage(REF);
     expect(bridge.browser_send).toHaveBeenCalledWith({ type: "goto", ref: REF });
@@ -107,6 +133,36 @@ describe("the native view", () => {
     await userEvent.clear(input);
     await userEvent.type(input, "example.com{Enter}");
     expect(readBrowser()?.href).toBe("https://example.com/");
+  });
+
+  it("leaves the address box on Enter, so the site of the next page is named", async () => {
+    openBrowser();
+    render(pane());
+    const input = screen.getByRole("textbox", { name: "Web address" });
+    await userEvent.type(input, "example{Enter}");
+    expect(document.activeElement).toBe(input);
+    await userEvent.type(input, ".com{Enter}");
+    expect(document.activeElement).not.toBe(input);
+  });
+
+  it("names the site apart from the address, so a long host keeps its end", () => {
+    const host = "www.mybank.example.com.secure-signin.evil.test";
+    openPage();
+    emit({ type: "loaded", url: `https://sam:test-password@${host}/login` });
+    const input = screen.getByRole("textbox", { name: "Web address" });
+    expect(input).toHaveProperty("value", `https://${host}/login`);
+    expect(screen.getByText(host).closest("[aria-hidden]")?.textContent).toBe(host);
+    emit({ type: "loaded", url: "http://example.com/a" });
+    expect(screen.getByText("example.com").closest("[aria-hidden]")?.textContent).toBe("http://example.com");
+  });
+
+  it("names the site of the address in the box, while that page is still loading", () => {
+    const { rerender } = openPage();
+    openBrowser("https://slow.test/");
+    rerender(pane());
+    expect(screen.getByRole("textbox", { name: "Web address" })).toHaveProperty("value", "https://slow.test/");
+    expect(screen.getByText("slow.test").closest("[aria-hidden]")).toBeTruthy();
+    expect(screen.queryByText("example.com")).toBeNull();
   });
 
   it("says why a page did not open", async () => {
@@ -234,6 +290,23 @@ describe("notes", () => {
     expect(bridge.browser_snapshot).not.toHaveBeenCalled();
   });
 
+  it("keeps a password in an image's address out of the note", async () => {
+    openPage();
+    await userEvent.click(button("Image or link"));
+    say({ type: "asset", asset: { src: "https://sam:test-password@cdn.test/cat.png", name: "Cat", kind: "image" } });
+    await userEvent.click(button("Add image"));
+    expect(textOf("A page")).toContain("[img[Cat|https://cdn.test/cat.png]]");
+    expect(textOf("A page")).not.toContain("test-password");
+  });
+
+  it("does not show a password in a picked image's address", async () => {
+    openPage();
+    await userEvent.click(button("Image or link"));
+    say({ type: "asset", asset: { src: "https://sam:test-password@cdn.test/cat.png", name: "", kind: "image" } });
+    expect(screen.getByText("https://cdn.test/cat.png")).toBeTruthy();
+    expect(screen.queryByText(/test-password/)).toBeNull();
+  });
+
   it("saves a clip as an image that links back to its place", async () => {
     openPage();
     await userEvent.click(button("Clip"));
@@ -248,6 +321,17 @@ describe("notes", () => {
     expect(fields).toMatchObject({ type: "image/png", text: "shot-cut", "web-source": REF });
   });
 
+  it.each([
+    ["https://cdn.test/chart.png", `${PAGE}#:~:asset=https%3A%2F%2Fcdn.test%2Fchart.png`],
+    [undefined, `${PAGE}#:~:`],
+  ])("gives a clip without text a place, so the note cites the page: %s", async (asset, ref) => {
+    openPage();
+    await userEvent.click(button("Clip"));
+    say({ type: "clip", rect: { x: 0, y: 0, width: 50, height: 40, viewWidth: 300 }, place: null, asset });
+    await waitFor(() => expect(store.get("A page clip.png")?.fields["web-source"]).toBe(ref));
+    expect(notesCiting(PAGE)).toEqual([{ title: "A page", refs: [ref] }]);
+  });
+
   it("offers only what was picked last, and says how to use the tool that is on", async () => {
     openPage();
     say({ type: "selection", place: PLACE });
@@ -257,6 +341,63 @@ describe("notes", () => {
     await userEvent.click(button("Clip"));
     expect(screen.queryByRole("button", { name: "Add image" })).toBeNull();
     expect(screen.getByRole("status").textContent).toContain("Drag a box");
+  });
+
+  it("goes back to the page's own note, among the notes open beside the page", async () => {
+    const { wiki } = (
+      globalThis as unknown as {
+        $tw: { wiki: { addTiddler(fields: object): void } };
+      }
+    ).$tw;
+    wiki.addTiddler({ title: "$:/StoryList", list: ["A page", "B page"] });
+    openPage();
+    const quoteNewNote = async () => {
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Add to note" }), "New note");
+      say({ type: "selection", place: PLACE });
+      await userEvent.click(button("Quote"));
+    };
+    const picked = () =>
+      (
+        screen.getByRole("combobox", {
+          name: "Add to note",
+        }) as HTMLSelectElement
+      ).value;
+    await quoteNewNote();
+    emit({ type: "title", title: "B page" });
+    say({ type: "ready", url: "https://example.com/b" });
+    await quoteNewNote();
+    say({ type: "ready" });
+    expect(picked()).toBe("A page");
+  });
+
+  it("keeps the picked note on coming back, when it is about the page too", async () => {
+    const { wiki } = (globalThis as unknown as { $tw: { wiki: { addTiddler(fields: object): void } } }).$tw;
+    wiki.addTiddler({ title: "Old", type: "text/x-markdown", text: `[old](${REF})` });
+    wiki.addTiddler({ title: "Research", type: "text/x-markdown", text: "" });
+    wiki.addTiddler({ title: "$:/StoryList", list: ["Research"] });
+    openPage();
+    const list = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Add to note" });
+    await userEvent.selectOptions(list(), "Research");
+    say({ type: "selection", place: PLACE });
+    await userEvent.click(button("Quote"));
+    say({ type: "ready", url: "https://example.com/b" });
+    say({ type: "ready" });
+    expect(list().value).toBe("Research");
+  });
+
+  it("keeps the picked note on a page that only a drawing cites", async () => {
+    const { wiki } = (globalThis as unknown as { $tw: { wiki: { addTiddler(fields: object): void } } }).$tw;
+    const link = buildRef({ url: "https://example.com/b", quote: PLACE.quote });
+    wiki.addTiddler({ title: "Sketch", type: "application/vnd.excalidraw+json", text: `{"link":"${link}"}` });
+    wiki.addTiddler({ title: "First", type: "text/x-markdown", text: "" });
+    wiki.addTiddler({ title: "Research", type: "text/x-markdown", text: "" });
+    wiki.addTiddler({ title: "$:/StoryList", list: ["First", "Research"] });
+    openPage();
+    const list = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Add to note" });
+    await userEvent.selectOptions(list(), "Research");
+    say({ type: "ready", url: "https://example.com/b" });
+    expect(list().value).toBe("Research");
+    expect(bridge.browser_send).toHaveBeenCalledWith({ type: "marks", refs: [link] });
   });
 
   it("does not carry what it said over to the next page", async () => {
@@ -272,6 +413,124 @@ describe("notes", () => {
     openPage();
     say({ type: "selection", place: PLACE }, "https://evil.test/");
     expect(screen.queryByRole("button", { name: "Quote" })).toBeNull();
+  });
+});
+
+it("shows the note on a phone once the user opens one, not when the pane does", async () => {
+  const { wiki } = (
+    globalThis as unknown as {
+      $tw: { wiki: { addTiddler(fields: object): void } };
+    }
+  ).$tw;
+  const navigate = (title: string) =>
+    wiki.addTiddler({
+      title: "$:/HistoryList",
+      text: `${Math.random()}${title}`,
+    });
+  onOpenNote.mockImplementationOnce(navigate);
+  const { rerender } = openPage();
+  const next = (version: number) =>
+    rerender(
+      <BrowserPane bridge={bridge} script="S" state={readBrowser()!} wikiVersion={version} onOpenNote={onOpenNote} />,
+    );
+  const view = () => screen.getByRole("region", { name: "Web browser" }).dataset.view;
+  say({ type: "selection", place: PLACE });
+  await userEvent.click(button("Quote"));
+  next(1);
+  expect(view()).toBe("page");
+  navigate("All");
+  next(2);
+  expect(view()).toBe("note");
+});
+
+it("shows the asked address and says it is loading until the page is there", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const { rerender } = openPage();
+  const address = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Web address" }).value;
+  const ask = (href: string) => {
+    openBrowser(href);
+    rerender(pane());
+  };
+  ask("https://slow.test/");
+  expect(address()).toBe("https://slow.test/");
+  expect(screen.getByRole("status").textContent).toBe("Loading...");
+  expect(button("Clip")).toHaveProperty("disabled", true);
+  expect(button("Image or link")).toHaveProperty("disabled", true);
+  const oldPageAnnouncesItself = () => say({ type: "ready" });
+  oldPageAnnouncesItself();
+  expect(address()).toBe("https://slow.test/");
+  emit({ type: "loading", url: "https://slow.test/" });
+  expect(screen.getByRole("status").textContent).toBe("Loading...");
+  emit({ type: "loaded", url: "https://slow.test/" });
+  expect(button("Clip")).toHaveProperty("disabled", false);
+  const askForAPageThatNeverArrives = () => ask("https://gone.test/");
+  askForAPageThatNeverArrives();
+  act(() => void vi.advanceTimersByTime(30_000));
+  expect(screen.getByRole("status").textContent).toContain("did not load");
+  expect(address()).toBe("https://slow.test/");
+  expect(button("Clip")).toHaveProperty("disabled", false);
+  vi.useRealTimers();
+});
+
+describe("waiting for a page", () => {
+  afterEach(() => void vi.useRealTimers());
+  const status = () => screen.getByRole("status").textContent;
+  const address = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Web address" }).value;
+  const ask = (rerender: (ui: React.ReactElement) => void, href: string) => {
+    openBrowser(href);
+    rerender(pane());
+  };
+
+  it("gives the tools once the page's script runs, though the load has not finished", () => {
+    openPage();
+    expect(button("Clip")).toHaveProperty("disabled", false);
+    expect(status()).toContain("Select text");
+  });
+
+  it("gives the tools back when it gives up, though the page before was still loading", () => {
+    vi.useFakeTimers();
+    openBrowser(PAGE);
+    const { rerender } = render(pane());
+    emit({ type: "loading", url: PAGE });
+    ask(rerender, "https://gone.test/");
+    act(() => void vi.advanceTimersByTime(30_000));
+    expect(status()).toContain("did not load");
+    expect(button("Clip")).toHaveProperty("disabled", false);
+  });
+
+  it("keeps waiting when the page before reports that it finished", () => {
+    const { rerender } = openPage();
+    ask(rerender, "https://slow.test/");
+    emit({ type: "loaded", url: PAGE });
+    expect(address()).toBe("https://slow.test/");
+    expect(status()).toBe("Loading...");
+    expect(button("Clip")).toHaveProperty("disabled", true);
+  });
+
+  it.each(["Clip", "Image or link"])("turns %s off when a new address is asked for", async (name) => {
+    const { rerender } = openPage();
+    await userEvent.click(button(name));
+    bridge.browser_send.mockClear();
+    ask(rerender, "https://slow.test/");
+    expect(button(name).getAttribute("aria-pressed")).toBe("false");
+    expect(bridge.browser_send).toHaveBeenCalledWith({ type: "mode", mode: "read" });
+  });
+
+  it("knows the asked page is there, however it spells its brackets", () => {
+    const { rerender } = openPage();
+    ask(rerender, "https://slow.test/?q=%5B1%5D");
+    const url = "https://slow.test/?q=[1]";
+    say({ type: "ready", url }, url);
+    expect(status()).toContain("Select text");
+  });
+
+  it("does not wait for a load when the open page is asked for at an anchor", () => {
+    const { rerender } = openPage();
+    ask(rerender, "https://slow.test/");
+    ask(rerender, `${PAGE}#part`);
+    expect(bridge.browser_open).toHaveBeenLastCalledWith(`${PAGE}#part`, expect.anything(), "S");
+    expect(status()).toContain("Select text");
+    expect(button("Clip")).toHaveProperty("disabled", false);
   });
 });
 
