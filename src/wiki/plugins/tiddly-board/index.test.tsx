@@ -1,4 +1,4 @@
-import { act, cleanup, screen } from "@testing-library/react";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -64,9 +64,10 @@ const bootWithBoards = async (boards: Record<string, string>) => {
 };
 
 const drawFirstBoard = async (boards: Record<string, string>) => {
-  const { newWidget } = await bootWithBoards(boards);
+  const { tw, newWidget } = await bootWithBoards(boards);
   const host = document.body.appendChild(document.createElement("div"));
   await act(async () => newWidget().render(host, null));
+  return tw;
 };
 
 const drawn = () => screen.queryAllByRole("button", { name: "Add column" }).length;
@@ -116,5 +117,18 @@ describe("tiddly-board widget", () => {
     });
     expect(await screen.findByText("This board is already shown above.")).toBeTruthy();
     expect(drawn()).toBe(2);
+  });
+
+  it("keeps the text on a board up to date with the notes it shows", async () => {
+    const intro = '{{Info}} <$button set="$:/state/more" setTo="yes">More</$button>';
+    const more = '<$reveal state="$:/state/more" type="match" text="yes">Details</$reveal>';
+    const tw = await drawFirstBoard({ Plan: `${intro}${more}\n\n! Todo\n{{Info}}\n` });
+    expect(screen.queryByText("Details")).toBeNull();
+
+    await act(async () => tw.wiki.addTiddler({ title: "Info", text: "Fresh news" }));
+    await waitFor(() => expect(screen.getAllByText("Fresh news")).toHaveLength(2));
+
+    await act(async () => screen.getByRole("button", { name: "More" }).click());
+    expect(await screen.findByText("Details")).toBeTruthy();
   });
 });
