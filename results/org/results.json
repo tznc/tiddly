@@ -2022,6 +2022,44 @@
         "A python block imports files from the wiki folder that the confirm box never shows"
       ],
       "state": "merged"
+    },
+    {
+      "branch": "claude/org-agenda-labels",
+      "pullRequest": 1301,
+      "findings": [
+        "Agenda labels are shorthand and do not say what is due",
+        "On a phone the Agenda cuts task names to a few words"
+      ],
+      "state": "open"
+    },
+    {
+      "branch": "claude/org-agenda-empty",
+      "pullRequest": 1302,
+      "findings": [
+        "The agenda never shows the year or date range",
+        "Empty agenda, board and tile do not say how to add a task, and use field names",
+        "An empty week says 'Nothing scheduled' and asks for dates although dated tasks exist"
+      ],
+      "state": "open"
+    },
+    {
+      "branch": "claude/org-note-look",
+      "pullRequest": 1303,
+      "findings": [
+        "An .org note's title is smaller than the headings inside it",
+        "Heading levels 3 to 5 look the same, at body-text size",
+        "A wide .org table overflows the note on a phone"
+      ],
+      "state": "open"
+    },
+    {
+      "branch": "claude/org-editor-focus",
+      "pullRequest": 1304,
+      "findings": [
+        "The Org source editor opens without focus and has no accessible name",
+        "The focused Org editor is invisible in dark theme"
+      ],
+      "state": "open"
     }
   ],
   "pullRequests": [
@@ -2079,7 +2117,11 @@
     1254,
     1255,
     1256,
-    1257
+    1257,
+    1301,
+    1302,
+    1303,
+    1304
   ],
   "gallery": "https://claude.ai/artifact/BRNB1cM8NGksWoQxMZvbLb"
 }
