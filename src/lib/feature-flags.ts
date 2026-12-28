@@ -105,7 +105,7 @@ export const featureDefault = (id: PreviewFeatureId, env: FlagEnv = buildEnv): b
 /** Where the "ai" preview kept its override while its id was "boards". */
 const OLD_AI_KEY = "tiddly.featurePreview.boards";
 
-/** Previews the web app does not offer: its core has no `cite_*` commands. */
+/** Previews that stay off in the web app: its core has no `cite_*` commands. */
 const DESKTOP_ONLY: readonly PreviewFeatureId[] = ["cite"];
 
 export const isFeatureAvailable = (id: PreviewFeatureId): boolean =>

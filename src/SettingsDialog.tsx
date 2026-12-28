@@ -279,7 +279,7 @@ const SettingsDialog = ({
             )}
             <PluginSection
               heading="Built-in plugins"
-              rows={firstPartyRows.filter((row) => !row.preview || isFeatureAvailable(row.preview))}
+              rows={firstPartyRows}
               disabled={disabled}
               pending={pending}
               loading={!list}
@@ -514,6 +514,7 @@ interface PluginRowItemProps {
 
 const PluginRowItem = ({ row, enabled, busy, onToggle, onReview, onExport, onPublish }: PluginRowItemProps) => {
   const id = useId();
+  const desktopOnly = row.preview !== undefined && !isFeatureAvailable(row.preview);
   return (
     <li>
       <Card size="sm" className="h-full">
@@ -525,6 +526,11 @@ const PluginRowItem = ({ row, enabled, busy, onToggle, onReview, onExport, onPub
             {row.preview && (
               <Badge variant="secondary" className="ml-2">
                 Preview
+              </Badge>
+            )}
+            {desktopOnly && (
+              <Badge variant="outline" className="ml-2">
+                Desktop only
               </Badge>
             )}
             <p className="text-xs text-muted-foreground">{row.description}</p>
@@ -582,7 +588,7 @@ const PluginRowItem = ({ row, enabled, busy, onToggle, onReview, onExport, onPub
                 id={id}
                 size="sm"
                 checked={enabled}
-                disabled={busy}
+                disabled={busy || desktopOnly}
                 onCheckedChange={(checked) => onToggle(row.title, checked)}
               />
             )}

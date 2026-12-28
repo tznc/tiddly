@@ -72,11 +72,15 @@ describe("plugin settings on the web", () => {
     expect(dialog.queryByRole("alert")).toBeNull();
   });
 
-  it("offers no Citations: no switch, plugin or editor commands", async () => {
+  it("shows Citations as desktop only: its switch is off and disabled, and no plugin or editor commands load", async () => {
     localStorage.setItem("tiddly.featurePreview.cite", "true");
     const dialog = await openSettings();
-    expect(dialog.queryByRole("switch", { name: "Citations" })).toBeNull();
-    expect(dialog.getByRole("switch", { name: "Boards" })).toBeTruthy();
+    const citations = dialog.getByRole<HTMLButtonElement>("switch", { name: "Citations" });
+    expect(citations.disabled).toBe(true);
+    expect(citations.getAttribute("aria-checked")).toBe("false");
+    expect(within(citations.closest("li")!).getByText("Desktop only")).toBeTruthy();
+    expect(dialog.getAllByText("Desktop only")).toHaveLength(1);
+    expect(dialog.getByRole<HTMLButtonElement>("switch", { name: "Boards" }).disabled).toBe(false);
     expect(previewDisabledPlugins()).toContain("$:/plugins/tiddly-cite");
     vi.resetModules();
     const { bridge } = await import("../src/wiki/bridge");

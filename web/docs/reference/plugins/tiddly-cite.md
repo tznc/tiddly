@@ -10,7 +10,7 @@ Cite sources from Zotero or library files, format them in a citation style and b
 
 **Plugin**  `$:/plugins/tiddly-cite`
 
-Citations is in the desktop app only. The web app on tiddly.app does not offer it, and notes there show the citation syntax as you wrote it.
+Citations is in the desktop app only. On tiddly.app its switch in Settings is disabled, and notes there show the citation syntax as you wrote it.
 
 **Current build** · The citation syntax needs the parser. Keep the original keys when you move notes to a wiki without it.
 
