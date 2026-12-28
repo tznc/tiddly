@@ -5,6 +5,7 @@ from urllib.parse import unquote, urljoin, urlsplit
 from xml.etree import ElementTree
 import json
 import os
+import re
 
 SITE = "https://tiddly.app"
 WEB = Path(__file__).resolve().parents[1]
@@ -18,6 +19,7 @@ class Page(HTMLParser):
         self.noindex = False
         self.links = []
         self.canonicals = []
+        self.markdown = []
         self.descriptions = []
         self.titles = []
         self.headings = []
@@ -37,6 +39,8 @@ class Page(HTMLParser):
             self.noindex = "noindex" in attrs.get("content", "").lower()
         if tag == "link" and attrs.get("rel") == "canonical":
             self.canonicals.append(attrs.get("href"))
+        if tag == "link" and attrs.get("type") == "text/markdown":
+            self.markdown.append(attrs.get("href"))
         if tag == "a" and attrs.get("href"):
             self.links.append(attrs["href"])
 
@@ -78,6 +82,18 @@ def check():
     missing = pages.keys() - reachable
     assert not missing, f"More than two links from the homepage: {sorted(missing)}"
 
+    # Every page has a Markdown copy, linked in its head and by a button.
+    markdown = {path.rstrip("/") + ".md" for path in pages}
+    for path, page in pages.items():
+        copy = path.rstrip("/") + ".md"
+        assert (BUILD / copy.lstrip("/")).is_file(), (path, "has no Markdown copy")
+        assert page.markdown == [copy] and copy in page.links, (path, "does not link its Markdown copy")
+        text = re.sub(r"```.*?```|`[^`]*`", "", (BUILD / copy.lstrip("/")).read_text(encoding="utf8"), flags=re.S)
+        assert text.startswith("# "), (copy, "does not start with its title")
+        assert not re.search(r"^(import |<[A-Z])|\]\((?!https?://|#)", text, re.M), (copy, "holds text that only the site build reads")
+        for link in re.findall(re.escape(SITE) + r"(/docs[^)#\s\"]*)", text):
+            assert link in markdown or link in pages, (copy, link)
+
     seen = {}
     for path, page in pages.items():
         assert page.noindex == preview, (path, "unexpected robots metadata")
@@ -94,7 +110,7 @@ def check():
                 continue
             if target.path.startswith("/examples/"):
                 assert (BUILD / target.path.lstrip("/")).is_file(), (path, link)
-            if target.path.startswith("/docs/"):
+            if target.path.startswith("/docs/") and target.path not in markdown:
                 assert target.path in pages, (path, link)
                 if target.fragment:
                     assert unquote(target.fragment) in pages[target.path].ids, (path, link)
