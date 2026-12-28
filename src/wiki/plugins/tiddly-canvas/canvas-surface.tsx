@@ -256,10 +256,7 @@ export const CanvasSurface = ({
   const onCardPointerUp = (event: PointerEvent<HTMLButtonElement>) => {
     const drag = cardDrag.current;
     if (drag?.pointerId !== event.pointerId) return;
-    if (drag.moved && dragPos) {
-      onMove?.(drag.title, dragPos.point);
-      setSelected(drag.title); // A dropped card stays on top of the one under it.
-    }
+    if (drag.moved && dragPos) onMove?.(drag.title, dragPos.point);
     setDragPos(null);
     // Keep the drag until the click that follows this pointerup has been seen.
     setTimeout(() => {
@@ -458,13 +455,7 @@ export const CanvasSurface = ({
                 onOpen?.(title);
               }}
               className="pointer-events-auto absolute flex flex-col rounded-xl border border-border bg-card p-3 text-left wrap-anywhere shadow-sm aria-pressed:ring-2 aria-pressed:ring-ring"
-              style={{
-                left: `${x}px`,
-                top: `${y}px`,
-                width: `${CARD_WIDTH}px`,
-                minHeight: `${CARD_HEIGHT}px`,
-                zIndex: dragPos?.title === title ? 2 : selected === title ? 1 : undefined,
-              }}
+              style={{ left: `${x}px`, top: `${y}px`, width: `${CARD_WIDTH}px`, minHeight: `${CARD_HEIGHT}px` }}
             >
               <span className="font-display text-[15px] leading-tight font-medium">{title}</span>
               {!titleOnly && (
