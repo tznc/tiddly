@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
+use super::org::PATH_FIELD;
 use super::sync::ExternalEdit;
 use super::{tw_timestamp_now, AppResult, WikiStore};
 use crate::{history, TwFields};
@@ -88,10 +89,11 @@ pub(super) fn keep(conn: &Connection, store: &mut WikiStore, edits: &mut Vec<Ext
     }
 }
 
-/// The fields without what a save stamps.
+/// The fields without what a save stamps, and without the place of an Org file.
 fn content(fields: &TwFields) -> TwFields {
     let mut fields = fields.clone();
-    fields.retain(|name, _| !["bag", "created", "modified", "revision"].contains(&name.as_str()));
+    let stamped = ["bag", "created", "modified", "revision", PATH_FIELD];
+    fields.retain(|name, _| !stamped.contains(&name.as_str()));
     fields.entry("text".into()).or_default();
     fields
 }
@@ -275,6 +277,24 @@ mod tests {
     }
 
     #[test]
+    fn an_org_file_moved_or_renamed_outside_is_the_same_note() {
+        let mut wiki = Wiki::with(&[]);
+        let dir = wiki.root.join("tiddlers");
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("Trip.org"), "* pack\n").unwrap();
+        std::fs::write(dir.join("Plan.org"), "#+TITLE: Plan\n").unwrap();
+        wiki.settle();
+
+        std::fs::rename(dir.join("Trip.org"), dir.join("Journey.org")).unwrap();
+        std::fs::rename(dir.join("Plan.org"), dir.join("sub/Plan.org")).unwrap();
+        wiki.settle();
+
+        assert_eq!(wiki.trash(), []);
+        assert!(wiki.versions("Trip").is_empty());
+        assert!(wiki.versions("Plan").is_empty());
+    }
+
+    #[test]
     fn a_checkout_of_many_files_floods_neither_history_nor_trash() {
         let names: Vec<String> = (0..=super::BULK_LIMIT).map(|n| format!("N{n}")).collect();
         let notes: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "text")).collect();
@@ -303,18 +323,18 @@ mod tests {
 
     #[test]
     fn a_missing_wiki_folder_records_and_writes_nothing() {
-        // The app's own save makes the folders again before the rescan in the last case.
+        // The last case also saves before the rescan. The save is refused, so no folder comes back.
         for (gone, save) in [("", false), ("tiddlers", false), ("", true)] {
             let mut wiki = Wiki::with(&[("Plan", "my plan")]);
             let folder = wiki.root.join(gone);
             std::fs::rename(&folder, wiki._temp.path().join("moved")).unwrap();
             if save {
                 let fields = crate::app_core::btree_map([("list", "Plan")]);
-                wiki.core.put_tiddler("$:/StoryList", fields).unwrap();
+                assert!(wiki.core.put_tiddler("$:/StoryList", fields).is_err());
             }
-            wiki.settle();
+            assert!(wiki.core.reload_and_record_external_edits(LABEL).is_err());
 
-            assert_eq!(folder.exists(), save);
+            assert!(!folder.exists());
             assert!(wiki.versions("Plan").is_empty());
             assert!(wiki.trash().is_empty());
         }

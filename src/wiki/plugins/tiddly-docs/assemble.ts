@@ -1,5 +1,9 @@
 import type { DocRequest, DocSection } from "../../../lib/api";
 import { parseTwList } from "../shared-tags";
+import { imageSource } from "../tiddly-editor/note-image";
+import { EXCALIDRAW_TYPE } from "../tiddly-excalidraw/excalidraw-core";
+import { orgEnabled } from "../tiddly-org/enabled";
+import { orgTasksAsText, taskLine } from "./task-lines";
 import { TREE_ROOT_TAG } from "../tiddly-tree/tree-core";
 import { TREES_VARIABLE, treeCards } from "../tiddly-tree/cards";
 
@@ -7,6 +11,8 @@ import { TREES_VARIABLE, treeCards } from "../tiddly-tree/cards";
 export type DocWiki = {
   filterTiddlers(filter: string): string[];
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
+  getTiddlerText(title: string): string | undefined;
+  isBinaryTiddler?(title: string): boolean | null;
   renderText(
     outputType: string,
     textType: string,
@@ -90,6 +96,16 @@ export const leadingPragmas = (text: string): string => {
   return kept.join("\n").trim();
 };
 
+// Code comes first, so that an image written in code stays as it is.
+const CODE_OR_IMAGE = /(`+|~~~)[^]*?\1|(!\[(?:\\.|[^\]\\])*\]\()([^()\s]+)/g;
+
+/** An exported file is read outside the wiki, so it carries the pictures of the image notes it shows. */
+const withPictures = (wiki: DocWiki, markdown: string): string =>
+  markdown.replace(CODE_OR_IMAGE, (match, _code, open?: string, src?: string) => {
+    const source = open && imageSource(wiki, src!);
+    return source && source !== src ? `${open}${source}` : match;
+  });
+
 /** `trees` are the trees that the document already writes, so a board of one of them adds nothing. */
 const renderWikitext = (wiki: DocWiki, owner: string, text: string, trees: string[]): DocSection => ({
   title: null,
@@ -100,6 +116,10 @@ const renderWikitext = (wiki: DocWiki, owner: string, text: string, trees: strin
 });
 
 const isTree = (fields: Record<string, unknown>): boolean => [fields.tags].flat().includes(TREE_ROOT_TAG);
+
+/** A note whose text is a file, not writing. SVG is one too, though a wiki holds it as text. */
+const isFile = (wiki: DocWiki, title: string, type: unknown): boolean =>
+  type === "image/svg+xml" || !!wiki.isBinaryTiddler?.(title);
 
 const enter = (path: string[], title: string): string[] => {
   if (path.includes(title)) throw new Error(`Circular transclusion: ${[...path, title].join(" → ")}`);
@@ -149,29 +169,38 @@ const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
       path.length ? `Transcluded tiddler not found: ${title} (in ${path.at(-1)})` : `Tiddler not found: ${title}`,
     );
   }
-  const body = String(tiddler.fields.text ?? "");
+  // A drawing's text is scene JSON: its widget writes the picture instead.
+  if (tiddler.fields.type === EXCALIDRAW_TYPE) return [renderWikitext(wiki, title, "<$excalidraw/>", path)];
+  const file = isFile(wiki, title, tiddler.fields.type);
+  const body = file ? "" : String(tiddler.fields.text ?? "");
   const format = sectionFormat(tiddler.fields.type);
   const pragmas = format === "html" ? leadingPragmas(body) : "";
+  const task = orgEnabled(wiki) ? taskLine(tiddler.fields) : "";
   // A tree's writing is in its cards, which follow its own text unless that text places the board.
   const blocks = splitBlocks(body);
   const ownBoard = (block: Block): boolean => block.kind === "board" && block.title === title;
   const tree = isTree(tiddler.fields);
   if (tree && !blocks.some(ownBoard)) blocks.push({ kind: "board", title });
   const trees = tree ? inside : path;
-  return blocks.flatMap((block): DocSection[] => {
+  const sections = blocks.flatMap((block): DocSection[] => {
     if (block.kind === "board") return expandCards(wiki, block.title, ownBoard(block) ? path : inside);
     if (block.kind === "transclude") {
       if (block.template) return [renderWikitext(wiki, title, `{{${block.title}||${block.template}}}`, trees)];
       return expand(wiki, block.title, inside);
     }
     if (format !== "html") {
-      const source = format === "markdown" ? writeBoards(wiki, title, block.text, trees).trim() : block.text;
+      let source = block.text;
+      if (format === "markdown") source = withPictures(wiki, writeBoards(wiki, title, source, trees).trim());
+      if (format === "org") source = orgTasksAsText(source);
       return [{ title: null, format, source }];
     }
     if (block.text === pragmas) return [];
     const text = pragmas && !block.text.startsWith(pragmas) ? `${pragmas}\n${block.text}` : block.text;
     return [renderWikitext(wiki, title, text, trees)];
   });
+  // The picture widget writes a picture, or else the note's name.
+  if (file) sections.unshift(renderWikitext(wiki, title, "<$excalidraw/>", path));
+  return task ? [{ title: null, format: "markdown", source: task }, ...sections] : sections;
 };
 
 /**
