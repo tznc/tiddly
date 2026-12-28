@@ -6,7 +6,9 @@ type Fields = Record<string, unknown>;
 
 function fakeWiki(tiddlers: Record<string, Fields>): DocWiki {
   return {
+    filterTiddlers: () => [],
     getTiddler: (title) => (tiddlers[title] ? { fields: { title, ...tiddlers[title] } } : undefined),
+    getTiddlerText: (title) => tiddlers[title]?.text as string | undefined,
     renderText: (_out, _type, text, options) =>
       `<html of="${String(options?.variables?.currentTiddler)}">${text}</html>`,
   };
@@ -47,6 +49,20 @@ describe("leadingPragmas", () => {
 });
 
 describe("buildDocRequest", () => {
+  it("puts the picture of an image note into an exported Markdown note", () => {
+    const wiki = fakeWiki({
+      "cat.png": { type: "image/png", text: "AAAA" },
+      "café (1).svg": { type: "image/svg+xml", text: "<svg/>" },
+      Note: {
+        type: "text/x-markdown",
+        text: "![Cat](cat.png) ![](#caf%C3%A9%20%281%29.svg) ![](https://a.co/b.png) `![](cat.png)`\n\n```\n![](cat.png)\n```",
+      },
+    });
+    expect(buildDocRequest(wiki, "Note").sections[0].source).toBe(
+      "![Cat](data:image/png;base64,AAAA) ![](data:image/svg+xml,%3Csvg%2F%3E) ![](https://a.co/b.png) `![](cat.png)`\n\n```\n![](cat.png)\n```",
+    );
+  });
+
   it("exports a plain tiddler as one section in its own format", () => {
     const wiki = fakeWiki({ Note: { type: "text/x-markdown", text: "# Hi" } });
     expect(buildDocRequest(wiki, "Note")).toEqual({
@@ -180,6 +196,16 @@ describe("buildDocRequest", () => {
         source: '<html of="Book">{{Fig||ImageTemplate}}</html>',
       },
     ]);
+  });
+
+  it("never prints a drawing's scene, transcluded or exported itself", () => {
+    const wiki = fakeWiki({
+      Paper: { type: "text/x-markdown", text: "{{D}}" },
+      D: { type: "application/vnd.excalidraw+json", text: '{"elements":[]}' },
+    });
+    const drawing = [{ title: null, format: "html", source: '<html of="D"><$excalidraw/></html>' }];
+    expect(buildDocRequest(wiki, "Paper").sections).toEqual(drawing);
+    expect(buildDocRequest(wiki, "D").sections).toEqual(drawing);
   });
 
   it("names missing and circular transclusions in the error", () => {

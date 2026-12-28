@@ -156,10 +156,18 @@ const ENTRY = cn(
   "[&_[class*='group/editor']]:mt-0 [&_.tiddly-note-body_.ProseMirror]:min-h-0 [&_.tiddly-note-body_.ProseMirror]:px-0 [&_.tiddly-note-body_.ProseMirror]:pb-0",
   // flow-root keeps that line out of the editor's height, and so out of the toolbar's position.
   "[&_.tiddly-note-body_.ProseMirror]:flow-root",
-  "[&_.ProseMirror>p:last-child:not(:only-child):has(>br:only-child)]:-mb-[1lh]",
+  "[&_.ProseMirror:not(.ProseMirror-focused)>p:last-child:not(:only-child):has(>br:only-child)]:-mb-[1lh]",
   "[&_.ProseMirror>:has(+p:last-child>br:only-child)]:mb-0",
-  // The toolbar floats over the next day's date: above, it would hide this day's, and room for it would be a gap.
-  "[&_.bottom-full]:top-full [&_.bottom-full]:bottom-auto [&_.bottom-full]:mt-7 [&_.bottom-full]:mb-0 [&_.bottom-full]:shadow-lg",
+  // The toolbar goes below the text, and sticks to the bottom of the screen in a long entry. Its box opens only while
+  // you write, by what the gap before the next day lacks: days at rest stay close, and the line you write does not move.
+  "[&_[class*='group/editor']]:flex [&_[class*='group/editor']]:flex-col",
+  "[&_[class*='group/editor']>.sticky]:order-last [&_[class*='group/editor']>.sticky]:top-auto [&_[class*='group/editor']>.sticky]:bottom-8",
+  "[&_[aria-label=Formatting]]:top-1 [&_[aria-label=Formatting]]:bottom-auto [&_[aria-label=Formatting]]:mb-0 [&_[aria-label=Formatting]]:shadow-lg",
+  // It closes late: a day further down must not move between the two clicks of a double-click.
+  "[&_[class*='group/editor']>.sticky]:delay-300 [&_[class*='group/editor']>.sticky]:motion-safe:transition-[height]",
+  "[&_[class*='group/editor']:focus-within>.sticky]:h-[calc(var(--icon-button)-6px)] [&_[class*='group/editor']:focus-within>.sticky]:delay-0",
+  // A toolbar menu takes the focus out of the editor.
+  "[&_[class*='group/editor']>.sticky:has([aria-expanded=true])]:h-[calc(var(--icon-button)-6px)]",
 );
 
 interface EntryProps {
@@ -170,7 +178,7 @@ interface EntryProps {
 function Entry({ title, mount }: EntryProps): ReactElement {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => (ref.current ? mount(ref.current, title) : undefined), [mount, title]);
-  return <div ref={ref} className={ENTRY} />;
+  return <div ref={ref} data-toolbar-below className={ENTRY} />;
 }
 
 /** Loads by itself just before it scrolls into view. It is a button for the keyboard. */

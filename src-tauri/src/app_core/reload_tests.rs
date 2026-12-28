@@ -5,7 +5,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc,
     },
 };
@@ -16,6 +16,7 @@ use super::{vfs::FsMetadata, Fs, MemFs, WikiStore};
 struct CountingFs {
     inner: MemFs,
     reads: AtomicUsize,
+    unreadable_folder: AtomicBool,
 }
 
 impl CountingFs {
@@ -44,7 +45,14 @@ impl Fs for CountingFs {
     fn read_dir(&self, path: &Path) -> io::Result<Vec<PathBuf>> {
         self.inner.read_dir(path)
     }
-    fn walk_files(&self, root: &Path, keep: &dyn Fn(&Path) -> bool) -> Vec<PathBuf> {
+    fn walk_files(
+        &self,
+        root: &Path,
+        keep: &dyn Fn(&Path) -> bool,
+    ) -> (Vec<PathBuf>, io::Result<()>) {
+        if self.unreadable_folder.load(Ordering::SeqCst) {
+            return (Vec::new(), Err(io::ErrorKind::PermissionDenied.into()));
+        }
         self.inner.walk_files(root, keep)
     }
     fn metadata(&self, path: &Path) -> io::Result<FsMetadata> {
@@ -136,27 +144,25 @@ fn a_save_from_the_app_is_not_reported_as_an_external_edit() {
 }
 
 #[test]
-fn a_failed_reload_keeps_the_tiddlers_and_reads_everything_next_time() {
-    let (fs, mut store) = store_with(&["A", "B"]);
-    fs.write(&note_path("Broken"), &[0xff, 0xfe]).unwrap();
-    assert!(store.reload_from_disk().is_err());
-    assert_eq!(store.get_tiddler("A").unwrap()["text"], "first");
-    fs.remove_file(&note_path("Broken")).unwrap();
-    fs.take_reads();
-    store.reload_from_disk().unwrap();
-    assert!(fs.take_reads() >= 2);
-}
-
-#[test]
-fn changes_beside_an_unreadable_file_are_reported_once_it_is_gone() {
-    let (fs, mut store) = store_with(&["A", "C"]);
+fn changes_beside_an_unreadable_file_are_reported_and_it_is_read_again() {
+    let (fs, mut store) = store_with(&["A"]);
     write_note(&fs, "A", "edited elsewhere");
     write_note(&fs, "Added", "hello");
     fs.write(&note_path("Broken"), &[0xff, 0xfe]).unwrap();
-    assert!(store.reload_with_external_edits().is_err());
-    assert_eq!(store.get_tiddler("C").unwrap()["text"], "first");
-    fs.remove_file(&note_path("Broken")).unwrap();
     assert_eq!(edited_titles(&mut store), vec!["A", "Added"]);
+    fs.take_reads();
+    store.reload_from_disk().unwrap();
+    assert_eq!(fs.take_reads(), 1);
+}
+
+#[test]
+fn a_folder_that_cannot_be_walked_keeps_the_tiddlers() {
+    let (fs, mut store) = store_with(&["A"]);
+    fs.unreadable_folder.store(true, Ordering::SeqCst);
+    assert!(store.reload_with_external_edits().is_err());
+    assert!(store.get_tiddler("A").is_ok());
+    fs.unreadable_folder.store(false, Ordering::SeqCst);
+    assert!(edited_titles(&mut store).is_empty());
 }
 
 #[test]
