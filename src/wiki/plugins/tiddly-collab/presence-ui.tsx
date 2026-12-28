@@ -4,7 +4,8 @@ import type { CollabMember } from "../../../lib/api";
 import { getPeers, subscribePeers, type Peer } from "./presence";
 
 type MembersBridge = { collab_members?: () => Promise<CollabMember[]> };
-declare const window: Window & typeof globalThis & { __TW_TAURI_BRIDGE__?: MembersBridge };
+declare const window: Window &
+  typeof globalThis & { __TW_TAURI_BRIDGE__?: MembersBridge; parent: { __TW_TAURI_BRIDGE__?: MembersBridge } };
 
 const usePeers = () => useSyncExternalStore(subscribePeers, getPeers);
 
@@ -13,7 +14,8 @@ const useMembers = (peers: Peer[]) => {
   const [members, setMembers] = useState<Map<string, CollabMember>>(new Map());
   const missing = peers.some((peer) => !members.has(peer.userId));
   useEffect(() => {
-    const load = window.__TW_TAURI_BRIDGE__?.collab_members;
+    // Peers can arrive while the frame still loads, before it has its own bridge.
+    const load = (window.__TW_TAURI_BRIDGE__ ?? window.parent.__TW_TAURI_BRIDGE__)?.collab_members;
     if (!missing || !load) return;
     let live = true;
     load().then(

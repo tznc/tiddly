@@ -122,7 +122,7 @@ describe("markdown storage setting", () => {
 
   it.each([
     ["ping @alice today", "ping @alice today"],
-    ["<$tiddly-bullets-outline/>", "Bullet outline"],
+    ['<$tiddler tiddler="Essay"><$tiddly-bullets-outline/></$tiddler>', "Outline line"],
     ['<$excalidraw tiddler="Sketch"/>', "Drawing: Sketch"],
     ['<$tiddly-bibliography filter="Essay"/>', "Lee, A. (2020)"],
   ])(
@@ -132,7 +132,8 @@ describe("markdown storage setting", () => {
       wiki = new TestWiki();
       const { iframeWin } = await wiki.open();
       const tw = (iframeWin as unknown as IframeTw).$tw;
-      tw.wiki.addTiddler({ title: "Essay", text: "See [@lee2020]." });
+      tw.wiki.addTiddler({ title: "Essay", text: "See [@lee2020].", list: "[[Outline line]]" });
+      tw.wiki.addTiddler({ title: "Outline line", text: "" });
       tw.wiki.addTiddler({ title: "@lee2020", "cite-entry": "Lee, A. (2020)" });
 
       const html = tw.wiki.renderText("text/html", "text/vnd.tiddlywiki", source);

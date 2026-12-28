@@ -3,7 +3,7 @@
  * drawing scene to SVG markup and passes the map (scene text → SVG) to `subwiki_export`.
  */
 import type * as EditorLib from "./editor-lib";
-import { parseScene } from "./excalidraw-core";
+import { readScene } from "./excalidraw-core";
 
 export type RenderScene = (sceneText: string) => Promise<string>;
 
@@ -21,7 +21,11 @@ export const loadSceneRenderer = (require: (title: string) => unknown): RenderSc
   }
   // Exports use the light theme, like the exported pages. `outerHTML` would write HTML, such as
   // `&nbsp;`, which stops the whole picture from showing.
-  return async (sceneText) => new XMLSerializer().serializeToString(await lib.renderSvg(parseScene(sceneText), false));
+  return async (sceneText) => {
+    const scene = readScene(sceneText);
+    if (!scene) throw new Error("this drawing cannot be read");
+    return new XMLSerializer().serializeToString(await lib.renderSvg(scene, false));
+  };
 };
 
 export const collectDrawingSvgs = async (

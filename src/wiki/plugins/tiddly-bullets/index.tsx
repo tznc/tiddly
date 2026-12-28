@@ -12,7 +12,8 @@
 // @ts-nocheck — TW widget prototype inheritance does not satisfy strict TypeScript.
 
 import { createRoot, type Root } from "react-dom/client";
-import { OutlineView } from "./OutlineView";
+import { ROOT_ID } from "./bullets-core";
+import { loadTree, OutlineView, UNNAMED } from "./OutlineView";
 
 declare const require: (path: string) => { widget: new (a?: unknown, b?: unknown) => unknown };
 declare const exports: Record<string, unknown>;
@@ -25,9 +26,9 @@ interface WidgetInstance {
   computeAttributes(): Record<string, boolean>;
   getVariable?(name: string): string | undefined;
   execute(): void;
+  document: Document;
   domNodes: Element[];
   parentDomNode?: Element | null;
-  document: Document & { isTiddlyWikiFakeDom?: boolean };
 }
 
 function BulletsOutlineWidget(this: WidgetInstance & { __root?: Root }, parseTreeNode: unknown, options: unknown) {
@@ -44,18 +45,44 @@ BulletsOutlineWidget.prototype.render = function (
   this.computeAttributes();
   this.execute();
   const rootTitle = String(this.getVariable?.("currentTiddler") ?? "");
-  const container = this.document.createElement("div");
-  parent.insertBefore(container, nextSibling);
-  this.domNodes.push(container);
-  // React cannot mount into TiddlyWiki's fake DOM.
-  if (this.document.isTiddlyWikiFakeDom) {
-    container.textContent = "Bullet outline";
+  // Exports and previews render into TiddlyWiki's fake document, where React cannot draw.
+  if (this.document !== document) {
+    const list = rootTitle && writeOutline(this.document, rootTitle);
+    if (!list) return;
+    parent.insertBefore(list, nextSibling);
+    this.domNodes.push(list);
     return;
   }
+  const container = document.createElement("div");
+  parent.insertBefore(container, nextSibling);
+  this.domNodes.push(container);
   if (!rootTitle) return;
   this.__root = createRoot(container);
   this.__root.render(<OutlineView rootTitle={rootTitle} />);
 };
+
+/**
+ * The outline as nested lists, with the lines under a closed line too. No wrapper: Markdown export shows
+ * a <div> as ":::". TiddlyWiki's fake `appendChild` returns nothing.
+ */
+function writeOutline(page: Document, rootTitle: string): Element | undefined {
+  const tree = loadTree(rootTitle);
+  const write = (ids: string[]): Element => {
+    const list = page.createElement("ul");
+    for (const id of ids) {
+      const { children, done } = tree[id];
+      const item = page.createElement("li");
+      list.appendChild(item);
+      const line = done ? page.createElement("s") : item;
+      if (done) item.appendChild(line);
+      line.appendChild(page.createTextNode(UNNAMED.test(id) ? "" : id));
+      if (children.length) item.appendChild(write(children));
+    }
+    return list;
+  };
+  const { children } = tree[ROOT_ID];
+  return children.length ? write(children) : undefined;
+}
 
 BulletsOutlineWidget.prototype.execute = function () {};
 

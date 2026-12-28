@@ -79,6 +79,8 @@ export interface SharedAppState {
   currentWiki: WikiSummary | null;
   recentWikis: WikiSummary[];
   mobileWikis: WikiSummary[];
+  /** Why the app started at onboarding. */
+  startupError: string | null;
 }
 
 export const getSharedAppState = () => tauriInvoke<SharedAppState>("get_shared_app_state", withWindowLabel());
@@ -114,6 +116,9 @@ export const openSyncedWiki = (remoteWikiId: string) =>
 export const twGetStatus = () => tauriInvoke<TwStatus>("tw_get_status", withWindowLabel());
 
 export const twGetSkinnyTiddlers = () => tauriInvoke<TwFields[]>("tw_get_skinny_tiddlers", withWindowLabel());
+
+/** What loading the wiki did about files that share a title. */
+export const wikiFileWarnings = () => tauriInvoke<string[]>("wiki_file_warnings", withWindowLabel());
 
 export const twReloadWikiStore = () => tauriInvoke<void>("tw_reload_wiki_store", withWindowLabel());
 
@@ -195,6 +200,8 @@ export type BabelRunRequest = {
   code: string;
   dir?: string;
   timeoutMs?: number;
+  /** Names this run for `babelStop`. */
+  runId?: string;
 };
 
 export type BabelRunResponse = {
@@ -202,6 +209,7 @@ export type BabelRunResponse = {
   stderr: string;
   exitCode: number | null;
   timedOut: boolean;
+  stopped: boolean;
   truncated: boolean;
   durationMs: number;
 };
@@ -209,6 +217,9 @@ export type BabelRunResponse = {
 /** Runs a code block with a local interpreter in the wiki folder. Desktop only; refused unless allowed on this device. */
 export const babelRun = (request: BabelRunRequest) =>
   tauriInvoke<BabelRunResponse>("babel_run", withWindowLabel({ request }));
+
+/** Stops the run with this id, and the programs it started. */
+export const babelStop = (runId: string) => tauriInvoke<void>("babel_stop", { runId });
 
 export type BabelSettings = { enabled: boolean };
 
@@ -228,6 +239,12 @@ export const babelTrustCheck = (block: BabelBlockRef) =>
 /** Trusts the block as written; any edit asks again. */
 export const babelTrustGrant = (block: BabelBlockRef) =>
   tauriInvoke<BabelTrust>("babel_trust_grant", withWindowLabel({ block }));
+
+/** How many code blocks this device trusts. */
+export const babelTrustCount = () => tauriInvoke<number>("babel_trust_count");
+
+/** Drops the trust in every code block; resolves with how many were dropped. */
+export const babelTrustForget = () => tauriInvoke<number>("babel_trust_forget");
 
 export type BabelRunRecord = {
   title: string;
@@ -647,6 +664,8 @@ export interface SyncStatus {
   nextRoundAt: string | null;
   /** Free plan: this wiki's place among wikis waiting for a round (1 = next). */
   queuePosition: number | null;
+  /** A file that cannot be read; sync waits for it. */
+  unreadableFile?: string | null;
 }
 
 export interface SyncReport {
@@ -656,6 +675,8 @@ export interface SyncReport {
   skipped: number;
   /** Local changes too large to upload, kept on this device. */
   rejected: number;
+  /** The member is a viewer: nothing was pushed. */
+  viewOnly?: boolean;
 }
 
 export type SyncErrorCode =
@@ -741,7 +762,8 @@ export const syncUnlinkDevice = (id: string) => tauriInvoke<void>("sync_unlink_d
 export const syncSafetyNumber = (userId: string) => tauriInvoke<string>("sync_safety_number", { userId });
 
 /** Trusts another account's current identity after comparing safety numbers. */
-export const syncConfirmIdentity = (userId: string) => tauriInvoke<void>("sync_confirm_identity", { userId });
+export const syncConfirmIdentity = (userId: string, number: string) =>
+  tauriInvoke<string | null>("sync_confirm_identity", { userId, number });
 
 /** --- Collaboration (shell commands; `collab_*` in `src-tauri/src/sync_commands.rs`) --- */
 
@@ -764,6 +786,8 @@ export interface CollabWikiInvite {
   role: CollabRole;
   /** Accepted, waiting for the owner's app to share the key. */
   accepted: boolean;
+  /** The account that accepted. */
+  acceptedBy: string | null;
 }
 
 /** An invite addressed to the signed-in account. */
@@ -794,8 +818,14 @@ export const collabWikiInvites = () => tauriInvoke<CollabWikiInvite[]>("collab_w
 export const collabInvite = (email: string, role: "editor" | "viewer") =>
   tauriInvoke<string>("collab_invite", withWindowLabel({ email, role }));
 export const collabCancelInvite = (id: string) => tauriInvoke<void>("collab_cancel_invite", { id });
-/** Owner: shares the key with everyone who accepted. Resolves to how many were added. */
-export const collabAddAccepted = () => tauriInvoke<number>("collab_add_accepted", withWindowLabel());
+export interface CollabSharedKey {
+  added: number;
+  /** Accounts left out because their safety number changed. */
+  changed: string[];
+}
+
+/** Owner: shares the key with everyone who accepted. */
+export const collabAddAccepted = () => tauriInvoke<CollabSharedKey>("collab_add_accepted", withWindowLabel());
 /** Owner: removes a member and rotates the wiki key. */
 export const collabRemoveMember = (userId: string) =>
   tauriInvoke<void>("collab_remove_member", withWindowLabel({ userId }));

@@ -14,6 +14,7 @@ import {
   ACTION_TYPE_LABELS,
   defaultActionFor,
   emptyWorkflow,
+  FIELD_ENABLED,
   parseWorkflowTiddler,
   PLACEHOLDER_HINT,
   TRIGGER_LABELS,
@@ -30,7 +31,7 @@ import {
 export const NEW_WORKFLOW_TITLE = "$:/temp/tiddly-workflows/new";
 
 export interface WikiTiddler {
-  fields: Record<string, unknown>;
+  getFieldStrings(): Record<string, string>;
 }
 
 export interface WorkflowWiki {
@@ -95,18 +96,10 @@ interface WorkflowRow {
   definition: WorkflowDefinition;
 }
 
-function stringField(fields: Record<string, unknown>, key: string): string {
-  const value = fields[key];
-  return typeof value === "string" ? value : "";
-}
-
 function listWorkflows(wiki: WorkflowWiki): WorkflowRow[] {
   const titles = wiki.filterTiddlers(`[tag[${WORKFLOW_TAG}]!has[draft.of]sort[title]]`);
   return titles.map((title) => {
-    const raw = wiki.getTiddler(title)?.fields ?? { title };
-    const fields: Record<string, string> = {};
-    for (const key of Object.keys(raw)) fields[key] = stringField(raw, key);
-    fields.title = title;
+    const fields = { ...wiki.getTiddler(title)?.getFieldStrings(), title };
     return { title, fields, definition: parseWorkflowTiddler(fields) };
   });
 }
@@ -147,7 +140,12 @@ interface ActionRowProps {
 }
 
 function ActionRow({ action, onChange, onRemove, onMove, canMoveUp, canMoveDown }: ActionRowProps): ReactElement {
-  const setType = (type: WorkflowActionType) => onChange(defaultActionFor(type));
+  const setType = (type: WorkflowActionType) => {
+    const next = defaultActionFor(type);
+    next.title = action.title;
+    if ("text" in next && "text" in action) next.text = action.text ?? "";
+    onChange(next);
+  };
   const setTitle = (title: string) => onChange({ ...action, title });
 
   return (
@@ -261,11 +259,17 @@ interface EditorDialogProps {
 function WorkflowEditorDialog({ wiki, Tiddler, editing, onClose }: EditorDialogProps): ReactElement {
   const [draft, setDraft] = useState<WorkflowDefinition>(() => (editing ? editing.definition : emptyWorkflow()));
   const [titleError, setTitleError] = useState<string | null>(null);
+  // Text while editing, so the field can be empty. Save checks and converts it.
+  const [interval, setIntervalText] = useState(() => String(draft.intervalMinutes));
+  const [intervalError, setIntervalError] = useState<string | null>(null);
   const isNew = !editing;
 
   useEffect(() => {
-    setDraft(editing ? editing.definition : emptyWorkflow());
+    const next = editing ? editing.definition : emptyWorkflow();
+    setDraft(next);
     setTitleError(null);
+    setIntervalText(String(next.intervalMinutes));
+    setIntervalError(null);
   }, [editing]);
 
   const save = () => {
@@ -278,8 +282,15 @@ function WorkflowEditorDialog({ wiki, Tiddler, editing, onClose }: EditorDialogP
       setTitleError("A tiddler with this title already exists.");
       return;
     }
+    const minutes = Number(interval);
+    const validMinutes = Number.isInteger(minutes) && minutes >= 1;
+    if (draft.trigger === "interval" && !validMinutes) {
+      setIntervalError("Enter a whole number of minutes, 1 or more.");
+      return;
+    }
     const existingFields = editing?.fields ?? {};
-    const fields = workflowToFields({ ...draft, title: trimmedTitle }, existingFields);
+    const intervalMinutes = validMinutes ? minutes : draft.intervalMinutes;
+    const fields = workflowToFields({ ...draft, title: trimmedTitle, intervalMinutes }, existingFields);
     wiki.addTiddler(new Tiddler(fields));
     onClose();
   };
@@ -311,7 +322,10 @@ function WorkflowEditorDialog({ wiki, Tiddler, editing, onClose }: EditorDialogP
             <Input
               value={draft.title}
               disabled={!isNew}
-              onChange={(event) => setDraft((prev) => ({ ...prev, title: event.currentTarget.value }))}
+              onChange={(event) => {
+                const title = event.currentTarget.value;
+                setDraft((prev) => ({ ...prev, title }));
+              }}
               placeholder="Daily Standup Reminder"
             />
             {titleError && <p className="mt-1 text-xs text-destructive">{titleError}</p>}
@@ -321,7 +335,10 @@ function WorkflowEditorDialog({ wiki, Tiddler, editing, onClose }: EditorDialogP
             <input
               type="checkbox"
               checked={draft.enabled}
-              onChange={(event) => setDraft((prev) => ({ ...prev, enabled: event.currentTarget.checked }))}
+              onChange={(event) => {
+                const enabled = event.currentTarget.checked;
+                setDraft((prev) => ({ ...prev, enabled }));
+              }}
             />
             Enabled
           </label>
@@ -330,9 +347,10 @@ function WorkflowEditorDialog({ wiki, Tiddler, editing, onClose }: EditorDialogP
             <label className="mb-1 block text-xs font-semibold text-muted-foreground">Trigger</label>
             <NativeSelect
               value={draft.trigger}
-              onChange={(event) =>
-                setDraft((prev) => ({ ...prev, trigger: event.currentTarget.value as WorkflowDefinition["trigger"] }))
-              }
+              onChange={(event) => {
+                const trigger = event.currentTarget.value as WorkflowDefinition["trigger"];
+                setDraft((prev) => ({ ...prev, trigger }));
+              }}
             >
               {TRIGGER_TYPES.map((trigger) => (
                 <NativeSelectOption key={trigger} value={trigger}>
@@ -348,11 +366,13 @@ function WorkflowEditorDialog({ wiki, Tiddler, editing, onClose }: EditorDialogP
               <Input
                 type="number"
                 min={1}
-                value={draft.intervalMinutes}
-                onChange={(event) =>
-                  setDraft((prev) => ({ ...prev, intervalMinutes: Number(event.currentTarget.value) || 1 }))
-                }
+                value={interval}
+                onChange={(event) => {
+                  setIntervalText(event.currentTarget.value);
+                  setIntervalError(null);
+                }}
               />
+              {intervalError && <p className="mt-1 text-xs text-destructive">{intervalError}</p>}
             </div>
           )}
           {draft.trigger === "daily" && (
@@ -361,7 +381,10 @@ function WorkflowEditorDialog({ wiki, Tiddler, editing, onClose }: EditorDialogP
               <Input
                 type="time"
                 value={draft.dailyTime}
-                onChange={(event) => setDraft((prev) => ({ ...prev, dailyTime: event.currentTarget.value }))}
+                onChange={(event) => {
+                  const dailyTime = event.currentTarget.value;
+                  setDraft((prev) => ({ ...prev, dailyTime }));
+                }}
               />
             </div>
           )}
@@ -371,7 +394,10 @@ function WorkflowEditorDialog({ wiki, Tiddler, editing, onClose }: EditorDialogP
               <Input
                 value={draft.onSaveFilter}
                 placeholder="Exact tiddler title, or tag:SomeTag"
-                onChange={(event) => setDraft((prev) => ({ ...prev, onSaveFilter: event.currentTarget.value }))}
+                onChange={(event) => {
+                  const onSaveFilter = event.currentTarget.value;
+                  setDraft((prev) => ({ ...prev, onSaveFilter }));
+                }}
               />
             </div>
           )}
@@ -522,8 +548,8 @@ export function WorkflowsPage({ wiki, Tiddler }: WorkflowsPageProps): ReactEleme
   };
 
   const toggleEnabled = (row: WorkflowRow) => {
-    const fields = workflowToFields({ ...row.definition, enabled: !row.definition.enabled }, row.fields);
-    wiki.addTiddler(new Tiddler(fields));
+    const enabled = row.definition.enabled ? "no" : "yes";
+    wiki.addTiddler(new Tiddler(wiki.getTiddler(row.title), { [FIELD_ENABLED]: enabled }));
   };
 
   const remove = (title: string) => {
@@ -586,9 +612,14 @@ export function WorkflowsPage({ wiki, Tiddler }: WorkflowsPageProps): ReactEleme
                       {row.definition.enabled ? "enabled" : "disabled"}
                     </Badge>
                     <span>{triggerSummary(row.definition)}</span>
-                    <span>· {row.definition.actions.length} action(s)</span>
+                    {!row.definition.unreadable && <span>· {row.definition.actions.length} action(s)</span>}
                     <StatusBadge definition={row.definition} />
                   </div>
+                  {row.definition.unreadable && (
+                    <div className="mt-1 text-xs text-destructive">
+                      The steps cannot be read, so Edit is off. Fix the JSON in the note.
+                    </div>
+                  )}
                   {row.definition.lastMessage && (
                     <div className="mt-1 text-[11px] text-muted-foreground">{row.definition.lastMessage}</div>
                   )}
@@ -606,7 +637,13 @@ export function WorkflowsPage({ wiki, Tiddler }: WorkflowsPageProps): ReactEleme
                   >
                     {runningTitle === row.title ? "Running…" : "Run now"}
                   </Button>
-                  <Button type="button" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setEditing(row)}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="h-7 px-2 text-xs"
+                    disabled={row.definition.unreadable}
+                    onClick={() => setEditing(row)}
+                  >
                     Edit
                   </Button>
                   <Button

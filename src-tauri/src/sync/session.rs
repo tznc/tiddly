@@ -213,6 +213,9 @@ impl Auth {
     }
 }
 
+/// How often presence may make the app fetch a wiki key again.
+const PRESENCE_REFRESH_MS: i64 = 60_000;
+
 #[derive(Default)]
 pub struct SyncSession {
     auth: Option<Auth>,
@@ -221,6 +224,8 @@ pub struct SyncSession {
     /// This device's keys and code while it waits to be linked.
     pending_link: Option<(Uuid, DeviceKeys, LinkCode)>,
     wiki_keys: HashMap<Uuid, Arc<WikiCrypto>>,
+    /// When presence last dropped each wiki's key.
+    presence_refreshes: HashMap<Uuid, i64>,
     rounds: RoundQueue,
 }
 
@@ -692,6 +697,20 @@ impl SyncSession {
         self.wiki_keys.remove(&wiki_id);
     }
 
+    /// [`Self::forget_wiki_key`] for presence, at most once a minute per wiki.
+    /// The key version in front of a sealed presence is not authenticated, so
+    /// any member could otherwise make this app fetch keys without end.
+    pub fn forget_wiki_key_for_presence(&mut self, wiki_id: Uuid, now_ms: i64) {
+        let recent = self
+            .presence_refreshes
+            .get(&wiki_id)
+            .is_some_and(|at| (now_ms - at).abs() < PRESENCE_REFRESH_MS);
+        if !recent {
+            self.presence_refreshes.insert(wiki_id, now_ms);
+            self.forget_wiki_key(wiki_id);
+        }
+    }
+
     /// Every live device of every member, each certified by its member's
     /// identity key (this account's own from this device).
     fn member_devices(
@@ -956,18 +975,21 @@ impl SyncSession {
         }
     }
 
-    /// Trusts the identity the server now shows for `user_id`, after the
-    /// user compared safety numbers.
+    /// Trusts the identity the server now shows for `user_id`, but only if it
+    /// gives `shown`, the safety number the user compared. Otherwise nothing
+    /// is remembered and the number it gives now is returned.
     pub fn confirm_identity(
         &mut self,
         secrets: &dyn SecretStore,
         user_id: Uuid,
-    ) -> Result<(), SyncError> {
-        let current = self
-            .remote()?
-            .fetch_identity(user_id)?
-            .ok_or_else(|| SyncError::Corrupt(format!("account {user_id} has no identity")))?;
-        self.pin(secrets, user_id, current)
+        shown: &str,
+    ) -> Result<Option<String>, SyncError> {
+        let (theirs, number) = self.identity_with_number(secrets, user_id)?;
+        if number != shown {
+            return Ok(Some(number));
+        }
+        self.pin(secrets, user_id, theirs)?;
+        Ok(None)
     }
 
     /// The safety number between this account and `user_id`, from the
@@ -977,16 +999,24 @@ impl SyncSession {
         secrets: &dyn SecretStore,
         user_id: Uuid,
     ) -> Result<String, SyncError> {
+        Ok(self.identity_with_number(secrets, user_id)?.1)
+    }
+
+    /// The identity the server shows for `user_id` now, and the safety number
+    /// it gives.
+    fn identity_with_number(
+        &mut self,
+        secrets: &dyn SecretStore,
+        user_id: Uuid,
+    ) -> Result<([u8; KEY_LEN], String), SyncError> {
         let keys = self.local_keys(secrets)?;
         let me = self.user_id()?;
         let theirs = self
             .remote()?
             .fetch_identity(user_id)?
             .ok_or_else(|| SyncError::Corrupt(format!("account {user_id} has no identity")))?;
-        Ok(safety_number(
-            (me, &keys.identity.public()),
-            (user_id, &theirs),
-        ))
+        let number = safety_number((me, &keys.identity.public()), (user_id, &theirs));
+        Ok((theirs, number))
     }
 
     /// Checks the key log: it only grew since the head this device last
@@ -1066,20 +1096,28 @@ impl SyncSession {
     /// Owner: adds every member who accepted an invite to `wiki_id`, with
     /// the wiki key wrapped to each device their identity certified. Their
     /// identity is remembered on first use (see [`Self::trusted_identity`]).
-    /// Returns how many were added.
+    /// An invitee whose identity changed is left out until the owner confirms
+    /// it; the others are still added.
     pub fn add_accepted_members(
         &mut self,
         secrets: &dyn SecretStore,
         wiki_id: Uuid,
-    ) -> Result<usize, SyncError> {
+    ) -> Result<SharedKey, SyncError> {
         let remote = self.remote()?;
         let accepted = remote.fetch_accepted_invites(wiki_id)?;
+        let mut shared = SharedKey::default();
         if accepted.is_empty() {
-            return Ok(0);
+            return Ok(shared);
         }
         let crypto = self.wiki_crypto(secrets, wiki_id)?;
         for (user_id, role) in &accepted {
-            let identity = self.trusted_identity(secrets, *user_id)?;
+            let identity = match self.trusted_identity(secrets, *user_id) {
+                Err(SyncError::IdentityChanged(user)) => {
+                    shared.changed.push(user);
+                    continue;
+                }
+                identity => identity?,
+            };
             let devices = remote.fetch_devices(*user_id)?;
             let mut wraps = Vec::with_capacity(devices.len());
             for cert in &devices {
@@ -1101,11 +1139,20 @@ impl SyncSession {
             }
             let ids: Vec<Uuid> = devices.iter().map(|c| c.device_id).collect();
             remote.add_member(wiki_id, *user_id, role, crypto.key_version, &ids, &wraps)?;
+            shared.added += 1;
         }
         // The new members' devices sign changes too.
         self.forget_wiki_key(wiki_id);
-        Ok(accepted.len())
+        Ok(shared)
     }
+}
+
+/// What [`SyncSession::add_accepted_members`] did.
+#[derive(Debug, Default, serde::Serialize)]
+pub struct SharedKey {
+    pub added: usize,
+    /// Invitees left out because their safety number changed.
+    pub changed: Vec<Uuid>,
 }
 
 /// Slugs for a wiki named `name`: its slug form, then `-2`, `-3`, … Each is

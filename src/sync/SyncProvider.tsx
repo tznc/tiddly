@@ -2,13 +2,17 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import { listen } from "@tauri-apps/api/event";
 
 import { collabOpenPresence, collabSealPresence, syncNow, syncStatus } from "../lib/api";
+import { isFeatureEnabled } from "../lib/feature-flags";
 import { onWikiMessage } from "../wiki/plugins/lib/messages";
 import { connectAuth, supabase, supabaseConfig } from "./auth";
 import { SyncDriver, type SyncDriverState } from "./driver";
-import { watchWiki, type PresencePeer } from "./realtime";
+import { watchWiki, type PresenceOptions, type PresencePeer } from "./realtime";
 
 /** Posted by the wiki iframe with the title this window edits, or `null`. */
 export const PRESENCE_STATE_MESSAGE = "tiddly:presence-state";
+
+/** Posted by the wiki iframe once it listens for peers, so none are lost while it starts. */
+export const PRESENCE_REQUEST_MESSAGE = "tiddly:presence-request";
 
 /** Dispatched on `window` by the bridge after each local save, delete or rename. */
 export const LOCAL_CHANGE_EVENT = "tiddly:local-change";
@@ -59,13 +63,19 @@ export const SyncProvider = ({
   }, [driver]);
 
   // Pull as soon as another device pushes to this wiki, and share presence.
-  const linkedWikiId = state.status?.linkedWikiId ?? null;
+  const watchedWikiId = state.status?.signedIn ? state.status.linkedWikiId : null;
+  const sharesPresence = isFeatureEnabled("collab");
   const editing = useRef<string | null>(null);
   const peersTo = useRef(onPeers);
   peersTo.current = onPeers;
+  const leaving = useRef<Promise<unknown>>(Promise.resolve());
   useEffect(() => {
-    if (!supabase || !linkedWikiId) return;
-    const { stop, retrack } = watchWiki(supabase, linkedWikiId, driver.requestNow, {
+    const client = supabase;
+    if (!client || !watchedWikiId) return;
+    let peers: PresencePeer[] = [];
+    let cancelled = false;
+    let watch: ReturnType<typeof watchWiki> | undefined;
+    const presence: PresenceOptions = {
       key: crypto.randomUUID(),
       seal: () => collabSealPresence(JSON.stringify({ editing: editing.current })),
       open: async (sealed) => {
@@ -76,20 +86,30 @@ export const SyncProvider = ({
           return null;
         }
       },
-      onPeers: (peers) => peersTo.current(peers),
+      onPeers: (next) => {
+        peers = next;
+        peersTo.current(next);
+      },
+    };
+    // The same topic can be joined again only after the last watch has left it.
+    void leaving.current.then(() => {
+      if (cancelled) return;
+      watch = watchWiki(client, watchedWikiId, driver.requestNow, sharesPresence ? presence : undefined);
     });
     const stopMessages = onWikiMessage((message) => {
+      if (message.type === PRESENCE_REQUEST_MESSAGE) peersTo.current(peers);
       if (message.type !== PRESENCE_STATE_MESSAGE) return;
       const next = typeof message.editing === "string" ? message.editing : null;
       if (next === editing.current) return;
       editing.current = next;
-      retrack();
+      watch?.retrack();
     });
     return () => {
+      cancelled = true;
       stopMessages();
-      stop();
+      if (watch) leaving.current = watch.stop();
     };
-  }, [driver, linkedWikiId]);
+  }, [driver, watchedWikiId, sharesPresence]);
 
   const value = useMemo(() => ({ driver, state }), [driver, state]);
   return <SyncContext.Provider value={supabase ? value : null}>{children}</SyncContext.Provider>;

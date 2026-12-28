@@ -31,15 +31,17 @@ const REFRESH_MS = 60_000;
  * Calls `onChange` whenever another device pushes to the wiki. The server
  * broadcasts on the private topic `wiki:<id>` (see the sync_realtime
  * migration), and only paid members can join it. With `presence`, also
- * tracks this device's sealed state there and reports the other devices'.
- * The client keeps one channel per topic, so both share it.
+ * tracks this device's sealed state there and reports the other devices',
+ * or nobody while the channel is down and once stopped. The client keeps one
+ * channel per topic, so both share it, and hands out that channel again until
+ * the promise of `stop` resolves.
  */
 export const watchWiki = (client: RealtimeClient, wikiId: string, onChange: () => void, presence?: PresenceOptions) => {
   const config = presence ? { private: true, presence: { key: presence.key } } : { private: true };
   const channel = client.channel(`wiki:${wikiId}`, { config }).on("broadcast", { event: "changes" }, () => onChange());
   if (!presence) {
     channel.subscribe();
-    return { stop: () => void client.removeChannel(channel), retrack: () => {} };
+    return { stop: () => client.removeChannel(channel), retrack: () => {} };
   }
 
   let stopped = false;
@@ -65,16 +67,23 @@ export const watchWiki = (client: RealtimeClient, wikiId: string, onChange: () =
     if (!stopped && current === generation) presence.onPeers(peers);
   };
 
+  const clear = () => {
+    generation++;
+    presence.onPeers([]);
+  };
+
   channel.on("presence", { event: "sync" }, () => void report());
   channel.subscribe((status: string) => {
     if (status === "SUBSCRIBED") void track();
+    else if (!stopped) clear();
   });
   const timer = setInterval(() => void track(), presence.refreshMs ?? REFRESH_MS);
   return {
     stop: () => {
       stopped = true;
       clearInterval(timer);
-      void client.removeChannel(channel);
+      clear();
+      return client.removeChannel(channel);
     },
     retrack: () => void track(),
   };

@@ -1,16 +1,33 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useState, type MouseEvent, type ReactElement } from "react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card, CardContent } from "../components/ui/card";
 import { ANKI_DECK_PREFIX, AnkiReviewSession, useAnkiDecks } from "./anki-review";
-import { formatInterval, type QueueItem } from "./deck";
+import { formatInterval, pendingLines, SELECTED_DECK_STATE } from "./deck";
 import { gradeCard, type SrsGrade } from "./srs-core";
 import { DeckBar } from "./deck-bar";
-import { fieldsOf, listDecks, loadDueCards, saveReview, selectDeck, selectedDeckTitle } from "./wiki-cards";
+import { inOtherNote, isReviewKey, watchPresses } from "./review-keys";
+import { useRecheck } from "./use-recheck";
+import {
+  fieldsOf,
+  listDecks,
+  loadReview,
+  NEW_CARDS_PER_DAY,
+  saveReview,
+  selectDeck,
+  selectedDeckTitle,
+} from "./wiki-cards";
+
+declare const window: Window & typeof globalThis & { __TW_TAURI_BRIDGE__?: { open_url?: (url: string) => void } };
 
 declare const $tw: {
-  wiki: { renderText(outputType: string, textType: string, text: string): string };
+  wiki: {
+    addEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
+    removeEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
+    renderText(outputType: string, textType: string, text: string, options: { variables: object }): string;
+  };
+  utils: { htmlEncode(text: string): string };
 };
 
 const GRADES: { grade: SrsGrade; label: string; key: string }[] = [
@@ -22,11 +39,45 @@ const GRADES: { grade: SrsGrade; label: string; key: string }[] = [
 
 function renderCardText(source: string, text: string): string {
   const type = String(fieldsOf(source).type || "text/vnd.tiddlywiki");
-  return $tw.wiki.renderText("text/html", type, text);
+  try {
+    return $tw.wiki.renderText("text/html", type, text, { variables: { currentTiddler: source } });
+  } catch (error) {
+    // A widget that throws here would empty the whole Review page.
+    console.error(error);
+    return $tw.utils.htmlEncode(text);
+  }
 }
 
-const isTyping = (target: EventTarget | null) =>
-  target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+// A card is plain HTML: a followed link would load its page in place of the whole app.
+function openCardLink(event: MouseEvent) {
+  const link = (event.target as Element).closest("a, area");
+  const href = link?.getAttribute("href") ?? link?.getAttribute("xlink:href");
+  if (href == null || href.startsWith("#")) return;
+  event.preventDefault();
+  if (/^\s*(https?|mailto):/i.test(href)) {
+    window.__TW_TAURI_BRIDGE__?.open_url?.(href.trim());
+  }
+}
+
+// A button clicked with the mouse would keep the focus, and Space would press it again instead of revealing.
+function blurClickedButton(event: globalThis.MouseEvent) {
+  const button = event.detail > 0 ? (event.target as Element).closest("button") : null;
+  if (button && !inOtherNote(button)) button.blur();
+}
+
+/** Focuses the note that O opened once it has rendered, so the review keys leave it alone. */
+function focusOpenedNote(title: string, tries = 20) {
+  const note = [...document.querySelectorAll<HTMLElement>(".tc-tiddler-frame")].find(
+    (frame) => frame.dataset.tiddlerTitle === title,
+  );
+  if (!note) {
+    if (tries > 0) setTimeout(() => focusOpenedNote(title, tries - 1), 50);
+    return;
+  }
+  note.tabIndex = -1;
+  note.style.outline = "none";
+  note.focus({ preventScroll: true });
+}
 
 export function ReviewPage({ navigate }: { navigate: (title: string) => void }): ReactElement {
   const [decks, setDecks] = useState(() => listDecks());
@@ -38,6 +89,23 @@ export function ReviewPage({ navigate }: { navigate: (title: string) => void }):
     selectDeck(title);
     setDeckTitle(title);
   };
+  // The button that opened this page keeps the focus, and Space would press it instead of revealing.
+  useEffect(() => {
+    const opener = document.activeElement;
+    if (opener instanceof HTMLButtonElement && !opener.closest(".tc-tiddler-frame")) opener.blur();
+    // On the document, because the sidebar's "Review" button is outside this page.
+    document.addEventListener("click", blurClickedButton);
+    return () => document.removeEventListener("click", blurClickedButton);
+  }, []);
+  // Home's "Start review" changes the deck while this page can already be open.
+  useEffect(() => {
+    const follow = (changes: Record<string, unknown>) => {
+      if (changes[SELECTED_DECK_STATE]) setDeckTitle(selectedDeckTitle());
+    };
+    $tw.wiki.addEventListener("change", follow);
+    return () => $tw.wiki.removeEventListener("change", follow);
+  }, []);
+  useEffect(watchPresses, []);
   return (
     <div className="flex flex-col gap-3">
       <DeckBar
@@ -45,25 +113,34 @@ export function ReviewPage({ navigate }: { navigate: (title: string) => void }):
         ankiDecks={ankiDecks}
         selected={ankiDeck ? deckTitle : (deck?.title ?? "")}
         onSelect={choose}
-        onCreated={(created) => {
+        onSaved={(saved) => {
           setDecks(listDecks());
-          choose(created.title);
+          choose(saved.title);
+        }}
+        onDeleted={() => {
+          setDecks(listDecks());
+          choose("");
         }}
       />
       {ankiDeck ? (
         <AnkiReviewSession key={deckTitle} deck={ankiDeck} onAnswered={reloadAnkiDecks} />
       ) : (
-        <ReviewSession key={deck?.title ?? ""} filter={deck?.filter} navigate={navigate} />
+        // A changed filter starts a new queue.
+        <ReviewSession key={`${deck?.title}\n${deck?.filter}`} filter={deck?.filter} navigate={navigate} />
       )}
     </div>
   );
 }
 
 function ReviewSession({ navigate, filter }: { navigate: (title: string) => void; filter?: string }): ReactElement {
-  const [queue, setQueue] = useState<QueueItem[]>(() => loadDueCards(new Date(), filter));
+  const [review, setReview] = useState(() => loadReview(new Date(), filter));
   const [revealed, setRevealed] = useState(false);
   const [reviewed, setReviewed] = useState(0);
+  const { queue } = review;
   const current = queue[0];
+  const reload = useCallback(() => setReview(loadReview(new Date(), filter)), [filter]);
+  // Not while a card is on screen: a reload could swap it for another one.
+  useRecheck(current ? null : review, reload);
 
   const previews = useMemo(() => {
     if (!current) return {} as Record<SrsGrade, string>;
@@ -79,22 +156,29 @@ function ReviewSession({ navigate, filter }: { navigate: (title: string) => void
   const grade = useCallback(
     (value: SrsGrade) => {
       if (!current || !revealed) return;
-      saveReview(current, value, new Date());
-      setReviewed((n) => n + 1);
+      if (saveReview(current, value, new Date())) setReviewed((n) => n + 1);
       setRevealed(false);
-      setQueue(loadDueCards(new Date(), filter));
+      reload();
     },
-    [current, revealed, filter],
+    [current, revealed, reload],
+  );
+
+  const openSource = useCallback(
+    (title: string) => {
+      navigate(title);
+      focusOpenedNote(title);
+    },
+    [navigate],
   );
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (!current || isTyping(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (!current || !isReviewKey(event)) return;
       if (event.key === " " && !revealed) {
         event.preventDefault();
         setRevealed(true);
       } else if (event.key === "o") {
-        navigate(current.source);
+        openSource(current.source);
       } else {
         const match = GRADES.find((g) => g.key === event.key);
         if (match) grade(match.grade);
@@ -102,18 +186,24 @@ function ReviewSession({ navigate, filter }: { navigate: (title: string) => void
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [current, revealed, grade, navigate]);
+  }, [current, revealed, grade, openSource]);
 
   if (!current) {
+    const pending = pendingLines(review, new Date(), NEW_CARDS_PER_DAY);
     return (
       <Card className="tiddly-srs-done">
         <CardContent className="flex flex-col items-start gap-3 p-6">
-          <p className="text-base font-medium">All caught up</p>
+          <p className="text-base font-medium">{pending.length ? "Done for now" : "All caught up"}</p>
+          {pending.map((line) => (
+            <p key={line} className="text-sm">
+              {line}
+            </p>
+          ))}
           <p className="text-sm text-muted-foreground">
             {reviewed > 0 ? `You reviewed ${reviewed} card${reviewed === 1 ? "" : "s"}. ` : ""}
             Add cards to any note with a <code>question :: answer</code> line.
           </p>
-          <Button onClick={() => setQueue(loadDueCards(new Date(), filter))}>Check again</Button>
+          <Button onClick={reload}>Check again</Button>
         </CardContent>
       </Card>
     );
@@ -126,7 +216,7 @@ function ReviewSession({ navigate, filter }: { navigate: (title: string) => void
         {reviewed > 0 && <span>{reviewed} reviewed</span>}
       </div>
       <Card>
-        <CardContent className="flex flex-col gap-4 p-6">
+        <CardContent className="flex flex-col gap-4 p-6" onClick={openCardLink}>
           <div
             className="tiddly-srs-question text-lg"
             dangerouslySetInnerHTML={{ __html: renderCardText(current.source, current.card.question) }}
@@ -143,9 +233,10 @@ function ReviewSession({ navigate, filter }: { navigate: (title: string) => void
           <button
             type="button"
             className="self-start text-xs text-muted-foreground underline-offset-2 hover:underline"
-            onClick={() => navigate(current.source)}
+            onClick={() => openSource(current.source)}
           >
-            From {current.source} (O)
+            {/* An outline line's title holds the answer. */}
+            {current.card.kind === "outline" ? "From an outline line" : `From ${current.source}`} (O)
           </button>
         </CardContent>
       </Card>

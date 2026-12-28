@@ -2,7 +2,9 @@ import { Editor as TiptapEditor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createSlashExtension } from "./Editor";
+import { EXCALIDRAW_TYPE } from "../tiddly-excalidraw/excalidraw-core";
+import { createSlashExtension, SLASH_ITEMS, WIKITEXT_SLASH_ITEMS } from "./Editor";
+import { orgSlashItems } from "./org-commands";
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 const rows = () => [...document.querySelectorAll<HTMLButtonElement>("body > div.fixed button")];
@@ -39,6 +41,32 @@ describe("slash menu", () => {
     expect(selected().map((row) => row.textContent)).toEqual(["Heading 2"]);
     expect(selected()[0].classList.contains("bg-transparent")).toBe(false);
     expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts.at(-1)).toBe(selected()[0]);
+  });
+
+  it("lists every block before a query is typed", async () => {
+    editor.destroy();
+    vi.stubGlobal("$tw", { Wiki: { parsers: { [EXCALIDRAW_TYPE]: true } } });
+    editor = new TiptapEditor({
+      element: document.body.appendChild(document.createElement("main")),
+      extensions: [StarterKit, createSlashExtension(WIKITEXT_SLASH_ITEMS)],
+    });
+    editor.commands.insertContent("/");
+    await flush();
+    expect(rows().map((row) => row.textContent)).toEqual(WIKITEXT_SLASH_ITEMS.map((item) => item.title));
+  });
+
+  it("puts an icon before every entry", async () => {
+    editor.destroy();
+    vi.stubGlobal("$tw", { Wiki: { parsers: { [EXCALIDRAW_TYPE]: true } } });
+    const items = [...WIKITEXT_SLASH_ITEMS, ...SLASH_ITEMS, ...orgSlashItems("Note")];
+    editor = new TiptapEditor({
+      element: document.body.appendChild(document.createElement("main")),
+      extensions: [StarterKit, createSlashExtension(items)],
+    });
+    editor.commands.insertContent("/");
+    await flush();
+    expect(rows()).toHaveLength(items.length);
+    expect(rows().filter((row) => row.firstElementChild?.tagName !== "svg")).toEqual([]);
   });
 
   it("says so when no command matches", async () => {

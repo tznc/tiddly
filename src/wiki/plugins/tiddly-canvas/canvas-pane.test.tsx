@@ -59,6 +59,22 @@ describe("CanvasPane", () => {
     expect(screen.getByText(/drag a tiddler from the story river/i)).toBeTruthy();
   });
 
+  it("says a damaged canvas could not be read, and leaves its data alone", async () => {
+    const store = installFakeWiki();
+    const damaged = '{"Note":"0,0",}';
+    seedCanvas(store, "Alpha", damaged);
+    store.set(CANVAS_OPEN_STATE_TITLE, new FakeTiddler({ title: CANVAS_OPEN_STATE_TITLE, text: "Alpha" }));
+    const onEdit = vi.fn();
+    render(<CanvasPane onEdit={onEdit} />);
+    expect(screen.getByRole("alert").textContent).toMatch(/could not be read/i);
+    expect(screen.queryByText(/0 cards/)).toBeNull();
+    expect(screen.queryByText(/drag a tiddler from the story river/i)).toBeNull();
+    expect(screen.queryByTestId("canvas-background")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Edit note" }));
+    expect(onEdit).toHaveBeenCalledWith("Alpha");
+    expect(store.get("Alpha")?.fields.text).toBe(damaged);
+  });
+
   it("shows the open canvas's cards", () => {
     const store = installFakeWiki();
     seedCanvas(store, "Alpha", '{"Note":"0,0"}');
@@ -131,5 +147,51 @@ describe("CanvasPane", () => {
     await userEvent.click(screen.getByRole("button", { name: /^A/ }));
     await userEvent.click(screen.getByRole("button", { name: "Remove link from A to B" }));
     expect(store.get("A")?.fields.text).toBe("Body of A.");
+  });
+
+  const openAlpha = (layout: string, notes: Array<{ title: string; text?: string; type?: string }>) => {
+    const store = installFakeWiki();
+    seedCanvas(store, "Alpha", layout);
+    for (const note of notes) store.set(note.title, new FakeTiddler(note));
+    store.set(CANVAS_OPEN_STATE_TITLE, new FakeTiddler({ title: CANVAS_OPEN_STATE_TITLE, text: "Alpha" }));
+    render(<CanvasPane />);
+    return store;
+  };
+
+  it.each([
+    ["a PDF", [{ title: "A", text: "JVBERi0=", type: "application/pdf" }]],
+    ["a drawing", [{ title: "A", text: "{}", type: "application/vnd.excalidraw+json" }]],
+    ["a missing note", []],
+  ])("offers no link from %s", async (_name, notes) => {
+    openAlpha('{"A":"0,0"}', notes);
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    expect(screen.getByRole("button", { name: "Remove A from canvas" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Link A to another card" })).toBeNull();
+  });
+
+  it("says why it cannot link to a title that a link cannot hold", async () => {
+    const store = openAlpha('{"A":"0,0","Pros | Cons":"300,0"}', [
+      { title: "A", text: "Body" },
+      { title: "Pros | Cons", text: "" },
+    ]);
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link A to another card" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Pros/ }));
+    expect(screen.getByRole("alert").textContent).toContain("Cannot link to Pros | Cons");
+    expect(store.get("A")?.fields.text).toBe("Body");
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("does not create a note that was deleted while it was being linked from", async () => {
+    const store = openAlpha('{"A":"0,0","B":"300,0"}', [
+      { title: "A", text: "Body" },
+      { title: "B", text: "" },
+    ]);
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link A to another card" }));
+    store.delete("A");
+    await userEvent.click(screen.getByRole("button", { name: /^B/ }));
+    expect(store.has("A")).toBe(false);
   });
 });

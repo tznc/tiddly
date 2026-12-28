@@ -1,4 +1,4 @@
-import { render, waitFor } from "@testing-library/react";
+import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
 import { twPutTiddler } from "../../src/lib/api";
@@ -56,6 +56,77 @@ describe("calendar reminders", () => {
 
   const STORE = "$:/plugins/tiddly-reminders/Store";
   const inHours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+
+  it("does not save a weekly reminder until a day is picked", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, user } = await wiki.open();
+
+    await user.click(await iframeQueries.findByLabelText("Calendar view"));
+    await user.click(await iframeQueries.findByText("New reminder", { selector: "button" }));
+    await user.type(await iframeQueries.findByPlaceholderText("Remind me to…"), "Stretch");
+    await user.click(await iframeQueries.findByText("Days of week", { selector: "button" }));
+    const today = await iframeQueries.findByLabelText(`Toggle day ${new Date().getDay()}`);
+    const save = await iframeQueries.findByText("Save", { selector: "button" });
+    expect(iframeQueries.queryByText("Pick at least one day.")).toBeNull();
+
+    await user.click(today);
+    await iframeQueries.findByText("Pick at least one day.");
+    expect(save.closest("button")?.disabled).toBe(true);
+
+    await user.click(today);
+    expect(iframeQueries.queryByText("Pick at least one day.")).toBeNull();
+    expect(save.closest("button")?.disabled).toBe(false);
+  }, 30000);
+
+  it("keeps the date and time when the repeat type changes", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
+    const field = (type: string) => iframeDoc.querySelector(`input[type="${type}"]`) as HTMLInputElement;
+    const tab = async (name: string) => user.click(await iframeQueries.findByText(name, { selector: "button" }));
+
+    await user.click(await iframeQueries.findByLabelText("Calendar view"));
+    await user.click(await iframeQueries.findByText("New reminder", { selector: "button" }));
+    await user.type(await iframeQueries.findByPlaceholderText("Remind me to…"), "Stretch");
+    await user.clear(field("datetime-local"));
+    await user.type(field("datetime-local"), "2031-05-20T14:35");
+
+    await tab("Recurring");
+    expect(field("datetime-local").value).toBe("2031-05-20T14:35");
+    await tab("Days of week");
+    expect(field("time").value).toBe("14:35");
+    await user.clear(field("time"));
+    await user.type(field("time"), "16:10");
+    await tab("Once");
+    expect(field("datetime-local").value).toBe("2031-05-20T16:10");
+    await tab("Recurring");
+    await tab("Save");
+
+    const tw = (iframeWin as unknown as { $tw: { wiki: { getTiddlerText(t: string): string } } }).$tw;
+    await waitFor(() => expect(tw.wiki.getTiddlerText(STORE)).toContain(new Date("2031-05-20T16:10").toISOString()));
+  }, 30000);
+
+  it("cannot save a reminder due now after the weekly time is cleared", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeQueries, user } = await wiki.open();
+    const field = (type: string) => iframeDoc.querySelector(`input[type="${type}"]`) as HTMLInputElement;
+    const tab = async (name: string) => user.click(await iframeQueries.findByText(name, { selector: "button" }));
+
+    await user.click(await iframeQueries.findByLabelText("Calendar view"));
+    await user.click(await iframeQueries.findByText("New reminder", { selector: "button" }));
+    await user.type(await iframeQueries.findByPlaceholderText("Remind me to…"), "Stretch");
+    await tab("Days of week");
+    await user.clear(field("time"));
+    await tab("Once");
+
+    await iframeQueries.findByText("Pick a date and time");
+    expect(field("datetime-local").value).toBe("");
+    expect((await iframeQueries.findByText("Save", { selector: "button" })).closest("button")?.disabled).toBe(true);
+    await tab("Recurring");
+    expect((await iframeQueries.findByText("Save", { selector: "button" })).closest("button")?.disabled).toBe(true);
+  }, 30000);
 
   it("shows reminders on their due day, and creates, edits and completes them in place", async () => {
     render(<App />);
@@ -244,12 +315,47 @@ describe("reminders inside the calendar", () => {
       expect(iframeDoc.querySelector('[data-tiddly-part="calendar:view"]')?.textContent).toContain("Pay invoice"),
     );
 
-    await user.click(await iframeQueries.findByText("New reminder", { selector: "button" }));
-    await user.type(await iframeQueries.findByPlaceholderText("Remind me to…"), "Book dentist");
+    await user.click(await iframeQueries.findByText("More options…", { selector: "button" }));
+    const dialog = within(await iframeQueries.findByRole("dialog"));
+    await user.type(dialog.getByPlaceholderText("Remind me to…"), "Book dentist");
     await user.click(await iframeQueries.findByText("Save", { selector: "[role=dialog] button" }));
     await waitFor(() =>
       expect(iframeDoc.querySelector('[data-tiddly-part="calendar:view"]')?.textContent).toContain("Book dentist"),
     );
+  }, 30000);
+
+  it("has one reminder form on the Reminders tab, whose full dialog takes the typed text and saves on Enter", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeQueries, user } = await wiki.open();
+    const headerButton = () => iframeQueries.queryByText("New reminder", { selector: "button" });
+
+    await user.click(await iframeQueries.findByLabelText("Calendar view"));
+    await waitFor(() => expect(headerButton()).toBeTruthy());
+    await user.click(
+      await iframeQueries.findByText("Reminders", {
+        selector: '[data-tiddly-part="calendar:tabs"] button',
+      }),
+    );
+    const box = (await iframeQueries.findByPlaceholderText("Remind me to…")) as HTMLTextAreaElement;
+    expect(headerButton()).toBeNull();
+
+    await user.type(box, "one{Shift>}{Enter}{/Shift}two");
+    const more = iframeQueries.getByText("More options…", { selector: "button" }) as HTMLButtonElement;
+    expect(more.disabled).toBe(true);
+
+    await user.clear(box);
+    await user.type(box, "Book dentist");
+    await user.click(more);
+    const dialog = within(await iframeQueries.findByRole("dialog"));
+    const title = dialog.getByPlaceholderText("Remind me to…") as HTMLInputElement;
+    expect(title.value).toBe("Book dentist");
+    await user.keyboard("{Enter}");
+
+    await waitFor(() => expect(iframeQueries.queryByRole("dialog")).toBeNull());
+    const view = iframeDoc.querySelector('[data-tiddly-part="calendar:view"]')!;
+    await waitFor(() => expect(view.textContent).toContain("Book dentist"));
+    expect(box.value).toBe("");
   }, 30000);
 
   it("keeps the Reminders sidebar entry and its badge while the Calendar plugin is off", async () => {
@@ -266,5 +372,57 @@ describe("reminders inside the calendar", () => {
 
     await user.click(entry.querySelector("button")!);
     await iframeQueries.findByText("Pay invoice");
+  }, 30000);
+});
+
+describe("calendar event names", () => {
+  let wiki: TestWiki | undefined;
+
+  afterEach(() => {
+    wiki?.disposeWikiShellIframe();
+    wiki = undefined;
+  });
+
+  type Fields = Record<string, unknown> | undefined;
+  const openCalendarWithNote = async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const opened = await wiki.open();
+    await twPutTiddler("Plain note", { tags: "work", text: "Keep me" });
+    await waitForTiddlerSynced(opened.iframeWin, "Plain note");
+    const fields = (title: string): Fields =>
+      (
+        opened.iframeWin as unknown as { $tw: { wiki: { getTiddler(t: string): { fields: Fields } | undefined } } }
+      ).$tw.wiki.getTiddler(title)?.fields as Fields;
+    await opened.user.click(await opened.iframeQueries.findByLabelText("Calendar view"));
+    return { ...opened, fields };
+  };
+
+  it("does not overwrite a note when a new event has its name", async () => {
+    const { iframeQueries, user, fields } = await openCalendarWithNote();
+
+    await user.click(await iframeQueries.findByText("New event", { selector: "button" }));
+    await user.type(await iframeQueries.findByPlaceholderText("Team sync"), "Plain note");
+    await user.click(await iframeQueries.findByText("Create", { selector: "button" }));
+
+    await iframeQueries.findByText("Plain note (2)", { selector: "button" });
+    expect(fields("Plain note")).toMatchObject({ text: "Keep me", tags: ["work"] });
+    expect(fields("Plain note (2)")?.tags).toEqual(["CalendarEvent"]);
+  }, 30000);
+
+  it("does not overwrite a note when an event is renamed to its name", async () => {
+    const { iframeWin, iframeQueries, user, fields } = await openCalendarWithNote();
+    await twPutTiddler("Standup", { tags: "CalendarEvent", "calendar-start": "2030-01-01T09:00:00" });
+    await waitForTiddlerSynced(iframeWin, "Standup");
+
+    await user.click(await iframeQueries.findByText("Standup", { selector: "button" }));
+    const input = await iframeQueries.findByDisplayValue("Standup");
+    await user.clear(input);
+    await user.type(input, "Plain note");
+    await user.click(await iframeQueries.findByText("Save", { selector: "button" }));
+
+    await iframeQueries.findByText("Plain note (2)", { selector: "button" });
+    expect(fields("Plain note")).toMatchObject({ text: "Keep me", tags: ["work"] });
+    expect(fields("Standup")).toBeUndefined();
   }, 30000);
 });
