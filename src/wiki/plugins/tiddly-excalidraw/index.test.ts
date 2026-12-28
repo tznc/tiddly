@@ -45,6 +45,7 @@ const renderWithStandInWiki = (text: string) => {
   const dispatchEvent = vi.fn();
   class Widget {
     domNodes: Node[] = [];
+    document = window.document;
     dispatchEvent = dispatchEvent;
     computeAttributes = () => ({});
     getAttribute = (name: string) => (name === "tiddler" ? "D" : undefined);
