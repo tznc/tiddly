@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import App from "../../../src/App";
 import { citeAddSource, openDesktopPath, twPutTiddler } from "../../../src/lib/api";
 import { startFakeZotero } from "../../../tests/fake-zotero";
-import { TestWiki, Verifier } from "../../../tests/test-utils";
+import { TestWiki, togglePreview, Verifier } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
 
 const SMITH = {
@@ -28,7 +28,7 @@ it("captures a Zotero citation that still formats after Zotero closes", async ()
   const { iframeDoc, iframeBody, iframeQueries, user } = await wiki.open();
 
   await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
-  await user.click(await iframeQueries.findByText("Reading note"));
+  await togglePreview(iframeQueries, user, "Reading note");
   await waitFor(() => expect(iframeBody.textContent).toContain("(Smith, 2024)"), { timeout: 15000 });
   await waitFor(
     () =>
@@ -43,8 +43,8 @@ it("captures a Zotero citation that still formats after Zotero closes", async ()
   });
 
   await zotero.close();
-  await user.click(await iframeQueries.findByText("Reading note"));
-  await user.click(await iframeQueries.findByText("Reading note"));
+  await togglePreview(iframeQueries, user, "Reading note");
+  await togglePreview(iframeQueries, user, "Reading note");
   const saved = await waitFor(
     () => {
       const element = iframeBody.querySelector(".tiddly-cite-saved") as HTMLElement | null;
