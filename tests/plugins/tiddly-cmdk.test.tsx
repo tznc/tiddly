@@ -1,4 +1,4 @@
-import { render, waitFor } from "@testing-library/react";
+import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import App from "../../src/App";
 import { twPutTiddler } from "../../src/lib/api";
@@ -40,7 +40,8 @@ describe("cmdk integration", () => {
       iframeQueries.queryAllByRole("option").map((row: HTMLElement) => row.querySelector(".lbl")?.textContent);
     const highlightedAndAnnounced = () => {
       const row = iframeQueries.queryByRole("option", { selected: true });
-      expect(input.getAttribute("aria-activedescendant") ?? row?.id).toBe(row?.id);
+      const shownInput = iframeQueries.getByRole("combobox");
+      expect(shownInput.getAttribute("aria-activedescendant")).toBe(row?.id);
       return row?.querySelector(".lbl")?.textContent;
     };
     const opened = (title: string) =>
@@ -65,12 +66,22 @@ describe("cmdk integration", () => {
     await user.clear(input);
 
     await user.type(input, "zettel");
-    await waitFor(() => expect(rows()).toEqual(["Zettel one", "Spring jobs", "New zettel"]));
+    await waitFor(() => expect(rows()).toEqual(["Zettel one", "Spring jobs", "Zettelkasten", "New zettel"]));
     await waitFor(() => expect(highlightedAndAnnounced()).toBe("Zettel one"));
     await answer("zettel", ["Spring jobs", "Zettel one"]);
-    expect(rows()).toEqual(["Zettel one", "Spring jobs", "New zettel"]);
+    expect(rows()).toEqual(["Zettel one", "Spring jobs", "Zettelkasten", "New zettel"]);
     await user.keyboard("{Enter}");
     await opened("Zettel one");
+  });
+
+  it("lets a note row's title and tag take their own direction", async () => {
+    const { input, iframeQueries, user } = await openPaletteWithStubbedSearch({
+      "שלום עולם": { text: "An idea.", tags: "עבודה" },
+    });
+    await user.type(input, "שלום");
+    const row = await iframeQueries.findByRole("option", { name: /שלום עולם.*עבודה/ });
+    expect(row.querySelector(".lbl")?.getAttribute("dir")).toBe("auto");
+    expect(within(row).getByText("עבודה").getAttribute("dir")).toBe("auto");
   });
 
   it("scrolls back to the highlighted note when the notes move above the actions", async () => {
@@ -81,8 +92,42 @@ describe("cmdk integration", () => {
     await user.clear(input);
     list.scrollTop = 300;
     await user.type(input, "zettel");
-    await waitFor(() => expect(rows()).toEqual(["Zettel one", "New zettel"]));
+    await waitFor(() => expect(rows()).toEqual(["Zettel one", "Zettelkasten", "New zettel"]));
     await waitFor(() => expect(list.scrollTop).toBe(0));
+  });
+
+  it("offers a new note with the typed name once the search finds nothing", async () => {
+    const { input, answer, rows, highlightedAndAnnounced, opened, user, iframeQueries, iframeBody, iframeWin } =
+      await openPaletteWithStubbedSearch({ "Zettel one": "An idea." });
+    const headings = () =>
+      [...input.closest("[cmdk-root]")!.querySelectorAll("[cmdk-group-heading]")].map((node) => node.textContent);
+    await user.type(input, "Qqqzz plan");
+    await waitFor(() => expect(rows()).toEqual([]));
+    expect(headings()).toEqual([]);
+    expect(iframeQueries.queryByText("No results found.")).toBeNull();
+    expect(iframeQueries.queryByText("↵")).toBeNull();
+
+    await answer("Qqqzz plan", []);
+    await waitFor(() => expect(rows()).toEqual(["New note “Qqqzz plan”"]));
+    await waitFor(() => expect(highlightedAndAnnounced()).toBe("New note “Qqqzz plan”"));
+    expect(iframeQueries.getByText("create")).toBeTruthy();
+
+    await user.keyboard("{Enter}");
+    await opened("Qqqzz plan");
+    const { fields } = (iframeWin as unknown as { $tw: any }).$tw.wiki.getTiddler("Qqqzz plan");
+    expect(fields.type).toBe("text/vnd.tiddlywiki");
+    expect(fields.tags ?? []).toEqual([]);
+    await waitFor(() => expect(iframeBody.ownerDocument.activeElement?.closest(".ProseMirror")).toBeTruthy());
+    expect(iframeQueries.queryByRole("dialog", { name: "Command Menu" })).toBeNull();
+  });
+
+  it("offers no new note for a name that no note can have", async () => {
+    const { input, answer, rows, iframeQueries, user } = await openPaletteWithStubbedSearch({});
+    await user.type(input, "$:/nope");
+    await answer("$:/nope", []);
+    await iframeQueries.findByText("No results found.");
+    expect(rows()).toEqual([]);
+    expect(iframeQueries.queryByText("↵")).toBeNull();
   });
 
   it("Enter opens the highlighted note before and after the semantic search returns", async () => {
@@ -151,6 +196,109 @@ describe("cmdk integration", () => {
     await answer("h", ["Shed", "Bare"]);
     expect(row("Shed").textContent).toBe("ShedAbout Shedhomerepair+1");
     expect(row("Bare").textContent).toBe("BareAbout Bare");
+  });
+
+  it("says when more notes match than the 25 it lists, after either search", async () => {
+    const titles = Array.from({ length: 27 }, (_, i) => `Meeting ${String(i + 1).padStart(2, "0")}`);
+    const { input, answer, rows, user, iframeQueries } = await openPaletteWithStubbedSearch(
+      Object.fromEntries(titles.map((title) => [title, "agenda"])),
+    );
+    const line = () => iframeQueries.queryByText("Showing the first 25 notes. Type more to narrow the list.");
+    const listed = () => rows().filter((title: string) => title.startsWith("Meeting"));
+    expect(line()).toBeNull();
+
+    await user.type(input, "meeting");
+    await waitFor(() => expect(listed()).toHaveLength(25));
+    expect(line()).toBeTruthy();
+    expect(line()?.closest('[role="option"]')).toBeNull();
+    await answer("meeting", titles.slice(0, 25));
+    expect(line()).toBeTruthy();
+
+    await user.type(input, " 0");
+    await answer("meeting 0", titles.slice(0, 9));
+    expect(listed()).toHaveLength(9);
+    expect(line()).toBeNull();
+
+    await user.clear(input);
+    await user.type(input, "weekly sync");
+    await answer("weekly sync", titles.slice(0, 26));
+    expect(listed()).toEqual(titles.slice(0, 25));
+    expect(line()).toBeTruthy();
+  });
+
+  it("with nothing typed, lists the five last changed notes first, with the newest highlighted", async () => {
+    const { input, rows, highlightedAndAnnounced, opened, user, iframeBody, iframeQueries } =
+      await openPaletteWithStubbedSearch({
+        Birch: "x",
+        Elm: "x",
+        Ash: "x",
+        Oak: "x",
+        Fir: "x",
+        Cedar: "x",
+      });
+    const headings = (): string[] =>
+      [...iframeBody.ownerDocument.querySelectorAll("[cmdk-group-heading]")].map(
+        (heading) => (heading as Element).textContent ?? "",
+      );
+
+    await waitFor(() => expect(rows().slice(0, 5)).toEqual(["Cedar", "Fir", "Oak", "Ash", "Elm"]));
+    await waitFor(() => expect(highlightedAndAnnounced()).toBe("Cedar"));
+    expect(headings().filter((name) => !name.startsWith("This note"))).toEqual(["Recent", "Actions", "View", "Notes"]);
+    expect(rows().filter((title: string) => title === "Cedar")).toHaveLength(1);
+    expect(rows()).toContain("Birch");
+
+    const highlighted = () => iframeQueries.queryByRole("option", { selected: true })?.textContent;
+    await user.keyboard("{ArrowDown}");
+    await waitFor(() => expect(highlightedAndAnnounced()).toBe("Fir"));
+    await user.type(input, "fi");
+    await waitFor(() => expect(headings()).not.toContain("Recent"));
+    expect(highlighted()).toMatch(/^Fir/);
+    await user.clear(input);
+    await waitFor(() => expect(headings()).toContain("Recent"));
+    expect(highlighted()).toMatch(/^Fir/);
+    await user.keyboard("{Enter}");
+    await opened("Fir");
+  });
+
+  it("Enter opens a note named like a command's other words; the command is listed below it", async () => {
+    const { input, rows, highlightedAndAnnounced, opened, iframeWin, user } = await openPaletteWithStubbedSearch({
+      Todo: "Milk.",
+      Agenda: "Monday.",
+    });
+    const command = (label: string, extra: object) => ({
+      id: label,
+      label,
+      run: () => undefined,
+      ...extra,
+    });
+    (iframeWin as Window & { $tw?: any }).$tw.tiddlyCmdkCommands = [
+      command("Set task state…", { keywords: "todo" }),
+      command("Open agenda", { keywords: "org", scope: "app" }),
+    ];
+    openNote(iframeWin, "Agenda");
+    await user.keyboard("{Meta>}k{/Meta}{Meta>}k{/Meta}");
+    const box = () => input.ownerDocument.querySelector("[cmdk-input]") as HTMLInputElement;
+    await waitFor(() => expect(box()).toBeTruthy());
+
+    await user.type(box(), "agenda");
+    await waitFor(() => expect(rows()).toEqual(["Agenda", "Open agenda"]));
+    await user.clear(box());
+    await user.type(box(), "todo");
+    await waitFor(() => expect(rows()).toEqual(["Todo", "Set task state…"]));
+    await waitFor(() => expect(highlightedAndAnnounced()).toBe("Todo"));
+    await user.keyboard("{Enter}");
+    await opened("Todo");
+  });
+
+  it("a page whose whole name is typed comes before the notes; part of its name keeps the notes first", async () => {
+    const { input, rows, highlightedAndAnnounced, user } = await openPaletteWithStubbedSearch({ "Trash talk": "x" });
+    await user.type(input, "tras");
+    await waitFor(() => expect(rows()).toEqual(["Trash talk", "Trash"]));
+    await user.type(input, "H");
+    await waitFor(() => expect(rows()).toEqual(["Trash", "Trash talk"]));
+    await user.clear(input);
+    await user.type(input, "TRASH");
+    await waitFor(() => expect(highlightedAndAnnounced()).toBe("Trash"));
   });
 
   it("calls the open note a note", async () => {
