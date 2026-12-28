@@ -224,9 +224,7 @@ function restoreTitles(wiki: Wiki, storyTitle: string, titles: string[], open = 
   const restored: Restored[] = [];
   let store = readStore(wiki);
   const existing = new Set(wiki.filterTiddlers("[all[tiddlers]]"));
-  // A note stored under its own title takes it, so notes of the same name come back as the list shows them.
-  const ownTitle = (key: string) => Number(store.items[key]?.fields.title === key);
-  for (const key of [...titles].sort((a, b) => ownTitle(b) - ownTitle(a))) {
+  for (const key of titles) {
     const entry = store.items[key];
     if (!entry) continue;
     const renamed = new Map<string, string>();

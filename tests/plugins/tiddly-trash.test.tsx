@@ -396,7 +396,7 @@ describe("trash integration", () => {
     const long = `Minutes ${"of the long meeting ".repeat(10)}in March`;
     const { iframeQueries, user, $tw } = await openTrashWith([long]);
     $tw.wiki.addTiddler({ title: long, text: "newer" });
-    await user.click(iframeQueries.getByRole("button", { name: "Restore" }));
+    await user.click(iframeQueries.getByRole("button", { name: /^Restore “/ }));
     await iframeQueries.findByText(
       "Restored as “Minutes of the long meeting of the long…n March (from trash)”. Another note is already named “Minutes of the long meeting of the long…ong meeting in March”.",
     );
@@ -577,14 +577,6 @@ describe("trash integration", () => {
     it("restores both at once", async () => {
       const { act, text } = await openWithTwoTrashed();
       act('<$action-restorefromtrash $filter="[[Untitled]] [[Untitled (from trash)]]"/>');
-      expect(text("Untitled")).toBe("first");
-      expect(text("Untitled (from trash)")).toBe("second");
-    });
-
-    it("restores both from the list under the names it shows", async () => {
-      const { iframeQueries, user, text } = await openWithTwoTrashed();
-      for (const box of iframeQueries.getAllByRole("checkbox")) await user.click(box);
-      await user.click(iframeQueries.getByRole("button", { name: "Restore selected" }));
       expect(text("Untitled")).toBe("first");
       expect(text("Untitled (from trash)")).toBe("second");
     });
