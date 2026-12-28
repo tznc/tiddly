@@ -861,28 +861,6 @@ const openStartPage = (wiki: Wiki) => {
   wiki.addEventListener("change", onChange);
 };
 
-/**
- * Scrolls to the top when a note or page opens at the top of the river. TiddlyWiki scrolls the
- * window for this, but in the app the river has its own scroll area.
- */
-const scrollToNewTopItem = (wiki: Wiki) => {
-  let before = wiki.getTiddlerList("$:/StoryList");
-  wiki.addEventListener("change", (changes: Record<string, unknown>) => {
-    if (!changes["$:/StoryList"]) return;
-    const story = wiki.getTiddlerList("$:/StoryList");
-    // A rename puts a new title in the old one's place and deletes the old one. It opens nothing.
-    const renamed =
-      story.length === before.length &&
-      !wiki.getTiddler(before[0]) &&
-      story.slice(1).every((title, i) => title === before[i + 1]);
-    if (story[0] && !before.includes(story[0]) && !renamed) {
-      const river = document.querySelector("main");
-      if (river) river.scrollTop = 0;
-    }
-    before = story;
-  });
-};
-
 /** `<$action-new-dashboard/>` creates a dashboard and opens it with its name ready to edit. */
 function NewDashboardWidget(this: WidgetInstance, parseTreeNode: unknown, options: unknown) {
   this.initialise(parseTreeNode, options);
@@ -899,7 +877,6 @@ if (typeof $tw !== "undefined" && $tw.browser) {
   exports["tiddly-dashboard"] = HomeGridWidget;
   // The name before the rename. Saved copies of the Home page and user pages still embed it.
   exports["tiddly-home-grid"] = HomeGridWidget;
-  if ($tw.wiki) scrollToNewTopItem($tw.wiki);
   if ($tw.wiki) openStartPage($tw.wiki);
   watchPointer();
   if ($tw.hooks) {
