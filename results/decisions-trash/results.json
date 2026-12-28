@@ -5,9 +5,7 @@
   "verdict": "pass",
   "stackedOn": null,
   "openProblems": [
-   "Merged.",
-   "Undo is slow to reach by Tab. (fix in 1262-1266)",
-   "Undo of a trashed dashboard reopens it above Home and does not restore the start page (reset on main already). (fix in 1262-1266)"
+   "Merged."
   ]
  },
  "trash-newest-first": {
@@ -27,7 +25,6 @@
   "stackedOn": null,
   "openProblems": [
    "Merged.",
-   "Does not search a trashed tree's cards. (fix in 1262-1266)",
    "Field is 11.8px; iOS may zoom on focus (not tested)."
   ]
  },
@@ -37,8 +34,7 @@
   "verdict": "pass",
   "stackedOn": null,
   "openProblems": [
-   "Merged.",
-   "Open is slow to reach by Tab. (fix in 1262-1266)"
+   "Merged."
   ]
  },
  "trash-renamed-restore": {
@@ -47,8 +43,7 @@
   "verdict": "pass",
   "stackedOn": null,
   "openProblems": [
-   "Merged.",
-   "A very long title makes a tall notice. (fix in 1262-1266)"
+   "Merged."
   ]
  },
  "trash-preview-line": {
@@ -58,7 +53,6 @@
   "stackedOn": null,
   "openProblems": [
    "Merged.",
-   "Second tag can show as '...' at 390px. (fix in 1262-1266)",
    "Reworked after review; the rework was not reviewed again."
   ]
  },
@@ -68,8 +62,7 @@
   "verdict": "pass",
   "stackedOn": null,
   "openProblems": [
-   "Merged.",
-   "Unsaved text is lost once the 8s notice goes. (fix in 1262-1266)"
+   "Merged."
   ]
  },
  "trash-menu-item-apart": {
@@ -83,16 +76,14 @@
    "Other first-party buttons (Change note stage, AI actions, Task state) sit in the group before Move to trash."
   ]
  },
- "_conflicts": [
-  "1262 x 1263 (index.ts, Undo)"
- ],
+ "_conflicts": [],
  "trash-keep-unsaved-text": {
   "pr": 1262,
   "artifact": null,
   "verdict": "pass",
   "stackedOn": null,
   "openProblems": [
-   "Draft."
+   "Merged."
   ]
  },
  "trash-undo-start-page": {
@@ -101,7 +92,7 @@
   "verdict": "pass",
   "stackedOn": null,
   "openProblems": [
-   "Draft."
+   "Merged."
   ]
  },
  "notice-keyboard": {
@@ -110,7 +101,7 @@
   "verdict": "pass",
   "stackedOn": null,
   "openProblems": [
-   "Draft."
+   "Merged."
   ]
  },
  "trash-search-cards": {
@@ -119,7 +110,7 @@
   "verdict": "pass",
   "stackedOn": null,
   "openProblems": [
-   "Draft."
+   "Merged."
   ]
  },
  "trash-long-and-same-titles": {
@@ -128,7 +119,7 @@
   "verdict": "pass",
   "stackedOn": null,
   "openProblems": [
-   "Draft."
+   "Merged."
   ]
  }
 }
