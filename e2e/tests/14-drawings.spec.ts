@@ -48,7 +48,7 @@ const SCENE = JSON.stringify({
 const openFromPalette = async (title: string) => {
   const ui = wiki(app.page);
   await ui.click(button("Open command menu"));
-  await ui.fill({ css: "[cmdk-input]" }, title);
+  await ui.fill({ css: '[role="dialog"] [cmdk-input]' }, title);
   await ui.click({ role: "option", name: new RegExp(`^${title}`) });
 };
 
