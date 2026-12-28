@@ -5,7 +5,7 @@ import { createTree, insertChild, renameNode, ROOT_ID, treeToTiddlerPatches } fr
 import { CANVAS_TAG } from "../tiddly-canvas/canvas-core";
 import { REFERENCE_TAG } from "../tiddly-cite/config";
 import { snapshotFields, snapshotTitle } from "../tiddly-pdf/region-core";
-import { listInboxTitles, type InboxWiki, whenLabel } from "./inbox-core";
+import { addedLabel, listInboxTitles, type InboxWiki, whenLabel } from "./inbox-core";
 
 const wikiOf = (tiddlers: Record<string, Record<string, unknown>>): InboxWiki => ({
   getTiddler: (title) => (tiddlers[title] ? { fields: tiddlers[title] } : undefined),
@@ -13,6 +13,18 @@ const wikiOf = (tiddlers: Record<string, Record<string, unknown>>): InboxWiki =>
 });
 
 describe("listInboxTitles", () => {
+  it("lists the newest note first, and notes with no valid created date last", () => {
+    const wiki = wikiOf({
+      "1 old": { created: new Date("2020-01-01") },
+      "2 junk": { created: new Date("junk") },
+      "3 new": { created: new Date("2026-01-01") },
+      "4 none": {},
+      "5 mid": { created: new Date("2024-01-01") },
+      "6 mid": { created: new Date("2024-01-01") },
+    });
+    expect(listInboxTitles(wiki)).toEqual(["3 new", "5 mid", "6 mid", "1 old", "2 junk", "4 none"]);
+  });
+
   it("leaves agent task cards out of the inbox", () => {
     const wiki = wikiOf({
       Note: { title: "Note" },
@@ -96,5 +108,18 @@ describe("whenLabel", () => {
 
   it("shows a value that is no date as it is", () => {
     expect(whenLabel("later", now)).toBe("later");
+  });
+});
+
+describe("addedLabel", () => {
+  const now = new Date(2026, 11, 31, 23, 0);
+
+  it.each([
+    [new Date(2026, 11, 31, 13, 7), /^Today, 1:07\sPM$/],
+    [new Date(2026, 11, 23, 9, 0), /^Dec 23, 2026$/],
+    [undefined, /^$/],
+    [new Date("junk"), /^$/],
+  ])("dates a note created %s", (created, label) => {
+    expect(addedLabel(created, now)).toMatch(label);
   });
 });

@@ -51,7 +51,8 @@ import {
   parseStore,
   serializeStore,
 } from "../tiddly-trash/trash-core";
-import { AlarmClock, Check, createElement as createIcon, type IconNode, Tag, Trash2 } from "lucide";
+import { AlarmClock, Check, createElement as createIcon, type IconNode, Inbox, Tag, Trash2 } from "lucide";
+import { readTodoSequence, TODO_KEYWORDS_CONFIG } from "../tiddly-org/todo-actions";
 import { showNotice } from "../lib/notice";
 import { reopen } from "../lib/reopen";
 import { notePreview } from "../lib/snippet";
@@ -60,6 +61,7 @@ import { tileButton, tileGroup, tileText } from "../lib/tile-dom";
 import { isProtectedTitle } from "../shared-utils";
 import {
   INBOX_EMPTY_TEXT,
+  addedLabel,
   effectiveInboxTags,
   listInboxTitles,
   listSnoozedTitles,
@@ -262,7 +264,8 @@ function triageToArchive(wiki: Wiki, title: string): void {
   wiki.addTiddler(new $tw.Tiddler(fields));
 }
 
-function triageSnooze(wiki: Wiki, title: string, untilIso: string): void {
+/** Keeps the note in Inbox, hidden until `untilIso`. With no time, it shows there now. */
+function triageSnooze(wiki: Wiki, title: string, untilIso?: string): void {
   const tiddler = wiki.getTiddler(title);
   if (!tiddler) return;
   const fields = { ...(tiddler.fields ?? {}) };
@@ -292,12 +295,16 @@ function triage(
   }
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
   if (!before.length) return;
+  // Only what `apply` changed, so that Undo keeps later edits.
+  const changed = before.map(({ title, fields }) => {
+    const names = Object.keys({ ...fields, ...wiki.getTiddler(title)?.fields });
+    const differs = (name: string) => String(fields[name]) !== String(wiki.getTiddler(title)?.fields[name]);
+    return { title, state: Object.fromEntries(names.filter(differs).map((name) => [name, fields[name]])) };
+  });
   const undo = () => {
-    for (const { title, fields } of before) {
+    for (const { title, state } of changed) {
       const latest = wiki.getTiddler(title);
-      if (!latest) continue;
-      const state = { tag: fields.tag, [SNOOZE_UNTIL_FIELD]: fields[SNOOZE_UNTIL_FIELD] };
-      wiki.addTiddler(new $tw.Tiddler(latest, state));
+      if (latest) wiki.addTiddler(new $tw.Tiddler(latest, state));
     }
     reopen(wiki, storyTitle, story, titles);
     $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
@@ -305,13 +312,29 @@ function triage(
   showNotice({ text: message, action: { label: "Undo", run: undo } });
 }
 
+/** Moves an open task to done while Org is on. True when a repeat opened it again. */
+function finishTask(wiki: Wiki, title: string): boolean {
+  const todo = () => String(wiki.getTiddler(title)?.fields.todo ?? "");
+  const { done } = readTodoSequence(wiki.getTiddlerText(TODO_KEYWORDS_CONFIG, ""));
+  if (!todo() || done.includes(todo()) || !$tw.wiki.isShadowTiddler("$:/plugins/tiddly-org/org.js")) return false;
+  const action = "<$action-settodo $tiddler=<<card>> $state=<<state>>/>";
+  $tw.rootWidget.invokeActionString(action, null, null, { card: title, state: done[0] });
+  return !done.includes(todo());
+}
+
 function markDone(wiki: Wiki, storyTitle: string, titles: string[]): void {
-  triage(wiki, storyTitle, titles, "Marked done", (title) => triageToArchive(wiki, title));
+  triage(wiki, storyTitle, titles, "Marked done", (title) => {
+    if (!finishTask(wiki, title)) triageToArchive(wiki, title);
+  });
 }
 
 function snooze(wiki: Wiki, storyTitle: string, titles: string[], until: string): void {
   const message = `Snoozed until ${whenLabel(until)}`;
   triage(wiki, storyTitle, titles, message, (title) => triageSnooze(wiki, title, until));
+}
+
+function backToInbox(wiki: Wiki, storyTitle: string, titles: string[]): void {
+  triage(wiki, storyTitle, titles, "Moved back to Inbox", (title) => triageSnooze(wiki, title));
 }
 
 interface FilterAttrs {
@@ -655,6 +678,13 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     preview.className = "tiddly-inbox-preview";
     preview.textContent = notePreview(tiddler.fields ?? {}).slice(0, 220) || "(No text)";
     toggle.append(name, " ", preview);
+    const added = tab === "inbox" ? addedLabel(tiddler.fields?.created) : "";
+    if (added) {
+      const date = document.createElement("span");
+      date.className = "tiddly-inbox-date";
+      date.textContent = added;
+      toggle.append(" ", date);
+    }
     if (tab === "snoozed") {
       const back = document.createElement("span");
       back.className = "tiddly-inbox-back";
@@ -700,14 +730,21 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     actions.appendChild(
       mkBtn("Trash", Trash2, () => advance(index, () => moveTitlesToTrash(wiki, storyTitle, [title])), true),
     );
-    actions.appendChild(
-      mkBtn("Snooze", AlarmClock, () => advance(index, () => snooze(wiki, storyTitle, [title], defaultSnoozeUntil()))),
-    );
     const tagBtn = mkBtn("Tags", Tag, () => {
       openTagPicker(wiki, title, tagBtn, rerender);
       keepActionsWhilePicking(this, container, item);
     });
-    actions.appendChild(tagBtn);
+    if (tab === "inbox") {
+      const snoozeNote = () => snooze(wiki, storyTitle, [title], defaultSnoozeUntil());
+      actions.appendChild(mkBtn("Snooze", AlarmClock, () => advance(index, snoozeNote)));
+      actions.appendChild(tagBtn);
+    } else {
+      // Not one of the labels the stylesheet hides: bringing a note back is what this tab is for.
+      actions.appendChild(tagBtn);
+      actions.appendChild(
+        mkBtn("Back to inbox", Inbox, () => advance(index, () => backToInbox(wiki, storyTitle, [title]))),
+      );
+    }
     actions.appendChild(mkBtn("Done", Check, () => advance(index, () => markDone(wiki, storyTitle, [title]))));
 
     row.append(toggle, actions);

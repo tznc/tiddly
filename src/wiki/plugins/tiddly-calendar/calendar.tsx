@@ -39,6 +39,8 @@ import {
 } from "../tiddly-reminders/reminders-core";
 import { defaultEditorState, ScheduleEditorDialog } from "../tiddly-reminders/reminders-ui";
 
+const REMINDERS_TAB_TITLE = "$:/plugins/tiddly-reminders/ui/CalendarReminders";
+
 /** Read/write access to `CalendarEvent` tiddlers, supplied by the TW widget wrapper. */
 export interface CalendarWikiAdapter {
   listEventTitles(): string[];
@@ -49,6 +51,8 @@ export interface CalendarWikiAdapter {
   /** Writes `fields` over those of the note `from`, and saves the result as `title`. */
   saveTiddler(title: string, fields: Record<string, string>, from?: string): void;
   deleteTiddler(title: string): void;
+  /** Points links in other notes at a renamed event. */
+  relinkTiddler(from: string, to: string): void;
   navigate(title: string): void;
   /** True once after the New… menu asks for an event. */
   takeNewRequest(): boolean;
@@ -603,7 +607,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
     const store = wiki.readReminders();
     const reminder: ReminderV1 =
       editingReminder && editingReminder !== "new"
-        ? editReminder(editingReminder, text, schedule)
+        ? editReminder(editingReminder, text, schedule, new Date())
         : { id: generateReminderId(), text, schedule, createdAt: new Date().toISOString(), done: false };
     wiki.writeReminders(upsertReminder(store, reminder));
     setEditingReminder(null);
@@ -653,7 +657,10 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
     // A renamed event keeps the UID that its old title gave it.
     if (title !== from) fields["calendar-uid"] = event.uid;
     wiki.saveTiddler(title, fields, from);
-    if (title !== from) wiki.deleteTiddler(from);
+    if (title !== from) {
+      wiki.deleteTiddler(from);
+      wiki.relinkTiddler(from, title);
+    }
     return true;
   };
 
@@ -726,7 +733,8 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
           <Button type="button" variant="ghost" onClick={() => void startImport()}>
             Import .ics
           </Button>
-          {remindersEnabled ? (
+          {/* The Reminders tab has its own form. */}
+          {remindersEnabled && shownView !== REMINDERS_TAB_TITLE ? (
             <Button type="button" variant="ghost" onClick={() => setEditingReminder("new")}>
               New reminder
             </Button>
