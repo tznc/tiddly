@@ -203,6 +203,13 @@ describe("notes", () => {
     expect(screen.getByRole("combobox", { name: "Add to note" })).toHaveProperty("value", "A page");
   });
 
+  it("quotes code as a code block", async () => {
+    openPage();
+    say({ type: "selection", place: { ...PLACE, blocks: [{ text: "  two words", isCode: true }] } });
+    await userEvent.click(button("Quote"));
+    expect(textOf("A page")).toContain("```\n  two words\n```");
+  });
+
   it("adds to the draft of a note that is being edited, and keeps its fields", async () => {
     store = installWiki();
     const { wiki } = (globalThis as unknown as { $tw: { wiki: { addTiddler(fields: object): void } } }).$tw;
