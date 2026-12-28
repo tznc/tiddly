@@ -303,7 +303,9 @@ impl WebCore {
     pub fn export_files(&self) -> Result<String, String> {
         let root = Path::new(WIKI_ROOT);
         let mut files = BTreeMap::new();
-        for path in self.fs.walk_files(root, &|_| true) {
+        let (paths, walked) = self.fs.walk_files(root, &|_| true);
+        walked.map_err(|error| error.to_string())?;
+        for path in paths {
             let text = self
                 .fs
                 .read_to_string(&path)
@@ -359,6 +361,7 @@ impl WebCore {
 
     /// One sync round (push, then pull), as desktop's `sync_now`.
     fn sync_round(&mut self, wiki_id: Uuid) -> Result<SyncReport, SyncError> {
+        self.store.readable_for_sync()?;
         self.sync.begin_round(wiki_id)?;
         match self.round_with_cached_key(wiki_id) {
             // The key was rotated (a device or member removed): fetch it again, once.
@@ -417,6 +420,7 @@ impl WebCore {
             "pending": pending,
             "nextRoundAt": next_round_at.map(|at| at.to_rfc3339()),
             "queuePosition": queue_position,
+            "unreadableFile": self.store.unreadable_file(),
         }))
     }
 
@@ -611,6 +615,7 @@ impl WebCore {
             current_wiki: Some(wiki.clone()),
             recent_wikis: vec![wiki],
             mobile_wikis: Vec::new(),
+            startup_error: None,
         }
     }
 }
