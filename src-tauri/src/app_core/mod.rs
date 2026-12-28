@@ -18,6 +18,7 @@ use serde_json::Value;
 use crate::TwFields;
 use crate::{graph, history, ics, rag, workflows};
 
+mod anki_html;
 mod apkg;
 mod duplicates;
 mod excalidraw;
@@ -191,6 +192,12 @@ pub(crate) struct WikiStore {
     file_stamps: HashMap<OsString, DiskStamp>,
     /// Every file as of the last reload, so the next one reads only the changed ones.
     disk_stamps: HashMap<OsString, DiskStamp>,
+    /// What an import left out, to tell the user.
+    pub(crate) import_notices: Vec<String>,
+    /// The flashcards that an Anki import made.
+    pub(crate) import_cards: usize,
+    /// The notes that an Anki import's card count or kept notice speaks for.
+    pub(crate) import_counted: Vec<String>,
     /// Files the last load could not read, with why. Never written without a copy; sync waits.
     unreadable: BTreeMap<PathBuf, String>,
     /// Set by such a file: the next round pulls before it pushes.
@@ -307,6 +314,8 @@ pub(crate) struct TwPutTiddlerResult {
     /// The note as saved, when its file differs from what the window sent.
     #[serde(skip_serializing_if = "Option::is_none")]
     fields: Option<TwFields>,
+    /// The `modified` date stored, for the window to show.
+    modified: String,
     /// Set when a `.org` file changed on disk and what the window sent went to a copy.
     #[serde(skip_serializing_if = "Option::is_none")]
     conflict: Option<org::OrgConflict>,
@@ -642,7 +651,11 @@ impl AppCore {
         }
         let store = self.wiki_store_by_id(&record.id)?;
         let notes_for_graph = store.note_snapshot();
-        let _ = rag::ensure_index(store.wiki_root(), &notes_for_graph, &tw_timestamp_now());
+        let _ = rag::ensure_index(
+            store.wiki_root(),
+            &store.search_snapshot(),
+            &tw_timestamp_now(),
+        );
         let wiki_root_for_graph = store.wiki_root().display().to_string();
         if let Ok(connection) = self.connection() {
             let _ = graph::full_reindex(
@@ -1036,6 +1049,9 @@ impl WikiStore {
             heads: HashMap::new(),
             org_sent: BTreeMap::new(),
             file_stamps: HashMap::new(),
+            import_notices: Vec::new(),
+            import_cards: 0,
+            import_counted: Vec::new(),
             disk_stamps: HashMap::new(),
             unreadable: BTreeMap::new(),
             pull_first: false,
@@ -1365,6 +1381,7 @@ impl WikiStore {
 
         let pages_dir = self.root_dir.join(logseq::PAGES_DIR);
         let paths = vfs::shallow_first(self.fs.walk_files(&pages_dir, &|_| true).0);
+        let triple_lowbar = logseq::uses_triple_lowbar(&self.root_dir);
         for (path, cached) in plan.pair(paths) {
             if excalidraw::is_excalidraw_path(&path) {
                 let read = cached.map_or_else(|| excalidraw::read_file(&path), Ok);
@@ -1388,7 +1405,7 @@ impl WikiStore {
             let Ok(mut fields) = self.listed(&path, read) else {
                 continue;
             };
-            let title = logseq::title_from_page_path(&pages_dir, &path, &titles);
+            let title = logseq::title_from_page_path(&pages_dir, &path, &titles, triple_lowbar);
             fields.insert("title".to_string(), title.clone());
             fields
                 .entry("type".to_string())
@@ -1417,8 +1434,10 @@ impl WikiStore {
                 .file_stem()
                 .and_then(|stem| stem.to_str())
                 .unwrap_or_default();
-            let title = logseq::journal_title_from_stem(stem, &journal_formats)
-                .unwrap_or_else(|| logseq::title_from_page_path(&journals_dir, &path, &titles));
+            let title =
+                logseq::journal_title_from_stem(stem, &journal_formats).unwrap_or_else(|| {
+                    logseq::title_from_page_path(&journals_dir, &path, &titles, false)
+                });
             fields.insert("title".to_string(), title.clone());
             fields
                 .entry("type".to_string())
@@ -1673,6 +1692,7 @@ impl WikiStore {
         info!("saved tiddler {:?} -> {}", title, saved_path);
 
         self.stamp(&path);
+        let modified = incoming_fields.get("modified").cloned().unwrap_or(now);
         // The window goes on showing what it sent, so a reload must not split this file anew.
         let written = self.file_stamps.get(path.as_os_str()).copied();
         if let Some(stamp) = written.filter(|_| kept_as_sent && self.format != WikiFormat::Native) {
@@ -1695,6 +1715,7 @@ impl WikiStore {
             revision,
             saved_path,
             fields: saved_fields,
+            modified,
             conflict,
         })
     }
@@ -1790,13 +1811,19 @@ impl WikiStore {
     }
 
     /// Imports every note in an Anki package as a tiddler. A note imported before (same
-    /// `anki-note-id`) updates its tiddler in place; a new note gets a title from its first
-    /// field, deduped against the wiki.
+    /// `anki-note-id`) updates its tiddler in place and keeps the user's edits (see
+    /// `apkg::merge_stored`); a new note gets a title from its first field, deduped against the
+    /// wiki.
     fn import_apkg(&mut self, path: &Path) -> AppResult<Vec<String>> {
         let notes = apkg::read_notes(path)?;
+        let media = apkg::media_count(path)?;
         let mut existing: std::collections::HashMap<String, String> = self
             .tiddlers
             .iter()
+            // An earlier import could make a system tiddler: never write to one again.
+            .filter(|(title, _)| !title.starts_with("$:/"))
+            // A draft holds its note's id too.
+            .filter(|(_, stored)| !stored.fields.contains_key("draft.of"))
             .filter_map(|(title, stored)| {
                 Some((
                     stored.fields.get(apkg::NOTE_ID_FIELD)?.clone(),
@@ -1805,19 +1832,34 @@ impl WikiStore {
             })
             .collect();
         let mut titles = Vec::with_capacity(notes.len());
+        let (mut cards, mut skipped, mut kept) = (0, 0, 0);
+        let mut tags_read = std::collections::HashMap::new();
         for note in &notes {
             let mut fields = apkg::note_fields(note);
+            let tags = fields["tags"].clone();
+            if !tags_read.contains_key(&tags) {
+                tags_read.insert(tags.clone(), self.imported_tags(&tags)?);
+            }
+            fields.insert("tags".to_string(), tags_read[&tags].clone());
+            let mut edited = false;
             let title = match existing.get(&note.id.to_string()) {
                 Some(title) => {
                     if let Some(stored) = self.tiddlers.get(title) {
-                        for (name, value) in &stored.fields {
-                            fields.entry(name.clone()).or_insert_with(|| value.clone());
-                        }
+                        edited = apkg::merge_stored(&mut fields, note.id, &stored.fields);
                     }
                     title.clone()
                 }
                 None => {
-                    let base = apkg::note_title(note);
+                    let mut base = apkg::note_title(note);
+                    // A title that the next load reads differently could be a system title,
+                    // or the title of another note.
+                    loop {
+                        let read = self.title_read_back(&base);
+                        if read == base {
+                            break;
+                        }
+                        base = apkg::clean_title(&read, note.id);
+                    }
                     let mut title = base.clone();
                     let mut n = 2;
                     while self.tiddlers.contains_key(&title) {
@@ -1830,9 +1872,94 @@ impl WikiStore {
             };
             fields.insert("title".to_string(), title.clone());
             self.save_tiddler(&title, fields)?;
+            let left_out = apkg::skipped_cards(note);
+            skipped += left_out;
+            let written = if edited {
+                0
+            } else {
+                note.ords.len() - left_out
+            };
+            kept += usize::from(edited);
+            cards += written;
+            if edited || written > 0 {
+                self.import_counted.push(title.clone());
+            }
             titles.push(title);
         }
+        let file = path.file_name().unwrap_or_default().to_string_lossy();
+        self.import_cards += cards;
+        for (count, one, many) in [
+            (
+                skipped,
+                "Anki card was not imported",
+                "Anki cards were not imported",
+            ),
+            (
+                media,
+                "picture or sound file was not imported",
+                "picture or sound files were not imported",
+            ),
+            (
+                kept,
+                "edited note was kept as it is",
+                "edited notes were kept as they are",
+            ),
+        ] {
+            if count > 0 {
+                let what = if count == 1 { one } else { many };
+                self.import_notices.push(format!("{file}: {count} {what}."));
+            }
+        }
         Ok(titles)
+    }
+
+    /// The title that the next load gives a new note saved as `title`. A Logseq graph takes it
+    /// from the file name and decodes `%XX`; the other formats keep it in the file.
+    fn title_read_back(&self, title: &str) -> String {
+        if self.format != WikiFormat::LogseqGraph {
+            return title.to_string();
+        }
+        // No name counts as taken, so no file adds a suffix to it.
+        let path = logseq::allocate_page_path(&self.root_dir, title, &|_| false);
+        let pages_dir = self.root_dir.join(logseq::PAGES_DIR);
+        let triple_lowbar = logseq::uses_triple_lowbar(&self.root_dir);
+        logseq::title_from_page_path(&pages_dir, &path, &HashSet::new(), triple_lowbar)
+    }
+
+    /// `tags` as this wiki's format reads them back after a save, without system tags. A format
+    /// can split a tag (a Logseq graph does at a comma), and a part can then be a system tag.
+    fn imported_tags(&mut self, tags: &str) -> AppResult<String> {
+        let dir = std::env::temp_dir().join(format!("tiddly-probe-{}", uuid::Uuid::new_v4()));
+        let native = self.format == WikiFormat::Native;
+        let path = dir.join(if native { "probe.tid" } else { "probe.md" });
+        self.fs
+            .create_dir_all(&dir)
+            .map_err(|error| error.to_string())?;
+        let mut tags = tags.to_string();
+        let read = loop {
+            let fields = btree_map([("title", "probe"), ("tags", &tags), ("text", "")]);
+            let read = self
+                .write_tiddler_file("probe", &path, &fields)
+                .and_then(|()| match self.format {
+                    WikiFormat::Native => read_tid_file(self.fs.as_ref(), &path),
+                    WikiFormat::ObsidianVault => obsidian::read_md_file(&path, &mut HashMap::new()),
+                    WikiFormat::LogseqGraph => logseq::read_page_file(&path, &mut HashMap::new()),
+                });
+            let read = match read {
+                Ok(fields) => apkg::without_system_tags(
+                    fields.get("tags").map(String::as_str).unwrap_or_default(),
+                ),
+                Err(error) => break Err(error),
+            };
+            if read == tags {
+                break Ok(tags);
+            }
+            tags = read;
+        };
+        self.heads.remove(&path);
+        let _ = self.fs.remove_file(&path);
+        let _ = self.fs.remove_dir(&dir);
+        read
     }
 
     /// Parses every `VEVENT` in an `.ics` file into tiddler field maps, each with
@@ -2121,6 +2248,23 @@ impl WikiStore {
                     .unwrap_or(false)
             })
             .map(|(title, stored)| (title.clone(), stored.fields.clone()))
+            .collect()
+    }
+
+    /// Every tiddler for the search index, a file such as an image or PDF without its base64 text.
+    pub(crate) fn search_snapshot(&self) -> Vec<(String, TwFields)> {
+        self.tiddlers
+            .iter()
+            .map(|(title, stored)| {
+                let binary = crate::sync::change::has_binary_text(&stored.fields);
+                let fields = stored
+                    .fields
+                    .iter()
+                    .filter(|(name, _)| !(binary && name.as_str() == "text"))
+                    .map(|(name, value)| (name.clone(), value.clone()))
+                    .collect();
+                (title.clone(), fields)
+            })
             .collect()
     }
 
@@ -2572,6 +2716,115 @@ mod import_file_tests {
         WikiStore::new(temp.path().join("wiki")).expect("create wiki store")
     }
 
+    /// Gives the second deck of a legacy package the name `deck`.
+    fn rename_deck(pkg: &Path, deck: &str) {
+        let db = pkg.with_extension("sqlite");
+        let mut zip = zip::ZipArchive::new(fs::File::open(pkg).unwrap()).unwrap();
+        let mut entry = zip.by_name("collection.anki2").unwrap();
+        std::io::copy(&mut entry, &mut fs::File::create(&db).unwrap()).unwrap();
+        drop(entry);
+        rusqlite::Connection::open(&db)
+            .unwrap()
+            .execute(
+                "UPDATE col SET decks = ?1",
+                [serde_json::json!({"2": {"name": deck}}).to_string()],
+            )
+            .unwrap();
+        let mut zip = zip::ZipWriter::new(fs::File::create(pkg).unwrap());
+        zip.start_file("collection.anki2", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::copy(&mut fs::File::open(&db).unwrap(), &mut zip).unwrap();
+        zip.finish().unwrap();
+    }
+
+    #[test]
+    fn an_anki_import_makes_no_system_tag_or_title_in_any_wiki_format() {
+        for (marker, config) in [
+            (None, ""),
+            (Some(".obsidian"), ""),
+            (Some("logseq"), ""),
+            (Some("logseq"), "{:file/name-format :triple-lowbar}"),
+        ] {
+            let temp = tempdir().expect("temp dir");
+            if let Some(marker) = marker {
+                let marker = temp.path().join("wiki").join(marker);
+                fs::create_dir_all(&marker).unwrap();
+                fs::write(marker.join("config.edn"), config).unwrap();
+            }
+            let mut store = store_in(&temp);
+            for title in ["GettingStarted", "core"] {
+                let note = btree_map([("title", title), ("text", "mine")]);
+                store.save_tiddler(title, note).unwrap();
+            }
+            store.reload_from_disk().unwrap();
+            let before = store.tiddlers.clone();
+            let pkg = temp.path().join("deck.apkg");
+            apkg::tests::write_apkg(
+                &pkg,
+                false,
+                &[
+                    (
+                        10,
+                        2,
+                        &["%24:/core/ui/PageTemplate", "a"],
+                        "x,$:/tags/Stylesheet",
+                    ),
+                    (11, 2, &["%2524:/core/ui/ViewTemplate", "b"], ""),
+                    (12, 2, &["%47ettingStarted", "c"], ""),
+                    (13, 2, &["50% of 100%", "d"], ""),
+                ],
+            );
+            rename_deck(&pkg, "a,$:/tags/Stylesheet");
+
+            let titles = store.import_file(&pkg).expect("import succeeds");
+            store.reload_from_disk().unwrap();
+
+            for (title, stored) in &before {
+                let after = &store.tiddlers[title];
+                assert_eq!(
+                    after.fields.get("text"),
+                    stored.fields.get("text"),
+                    "{marker:?} {title}"
+                );
+            }
+            assert_eq!(store.tiddlers.len(), before.len() + 4, "{marker:?}");
+            for title in &titles {
+                assert!(!title.starts_with("$:/"), "{marker:?} {title}");
+                assert!(!before.contains_key(title), "{marker:?} {title}");
+                let fields = &store.tiddlers.get(title).expect(title).fields;
+                let tags = obsidian::parse_tw_tags_field(&fields["tags"]);
+                assert!(
+                    !tags.iter().any(|tag| tag.starts_with("$:/")),
+                    "{marker:?} {tags:?}"
+                );
+            }
+            assert_eq!(titles[3], "50% of 100%");
+        }
+    }
+
+    #[test]
+    fn an_anki_deck_with_a_comma_stays_usable_in_any_wiki_format() {
+        for (marker, expected) in [
+            (None, "Anki [[Anki/Spanish, basic]]"),
+            (Some(".obsidian"), "Anki [[Anki/Spanish, basic]]"),
+            // A comma separates tags in a Logseq page.
+            (Some("logseq"), "Anki Anki/Spanish basic"),
+        ] {
+            let temp = tempdir().expect("temp dir");
+            if let Some(marker) = marker {
+                fs::create_dir_all(temp.path().join("wiki").join(marker)).unwrap();
+            }
+            let mut store = store_in(&temp);
+            let pkg = temp.path().join("deck.apkg");
+            apkg::tests::write_apkg(&pkg, false, &[(10, 2, &["perro", "dog"], "")]);
+            rename_deck(&pkg, "Spanish, basic");
+            store.import_file(&pkg).expect("import succeeds");
+            assert_eq!(store.tiddlers["perro"].fields["tags"], expected);
+            store.reload_from_disk().unwrap();
+            assert_eq!(store.tiddlers["perro"].fields["tags"], expected);
+        }
+    }
+
     #[test]
     fn imports_an_anki_package_and_updates_it_on_reimport() {
         let temp = tempdir().expect("temp dir");
@@ -2610,6 +2863,246 @@ mod import_file_tests {
         assert_eq!(
             fields.get("text").map(String::as_str),
             Some("perro :: dog (animal) <!--srs:aa-->")
+        );
+    }
+
+    #[test]
+    fn anki_import_adds_reverse_cards_and_names_what_it_left_out() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let pkg = temp.path().join("deck.apkg");
+        apkg::tests::write_package(
+            &pkg,
+            false,
+            &[
+                (10, 2, &["el perro [sound:perro.mp3]", "the dog"], ""),
+                (11, 2, &["Capital of France", "Paris", "y"], ""),
+                (12, 2, &["hello", "hola"], ""),
+                (13, 2, &["{{c1::a}} {{c2::b}}"], ""),
+            ],
+            &[(10, 1), (11, 1), (12, 1), (12, 2), (13, 1)],
+            2,
+        );
+
+        store.import_file(&pkg).expect("import succeeds");
+        let text =
+            |store: &WikiStore, title: &str| store.get_tiddler(title).unwrap()["text"].clone();
+        assert_eq!(
+            text(&store, "el perro"),
+            "el perro (sound left out) :: the dog <!--srs:aa-->\n\nthe dog :: el perro (sound left out) <!--srs:ra-->"
+        );
+        // The reverse card asks the second field alone, not the "add reverse" one.
+        assert_eq!(
+            text(&store, "Capital of France"),
+            "; Capital of France <!--srs:ab-->\n: Paris\n: y\n\nParis :: Capital of France <!--srs:rb-->"
+        );
+        assert_eq!(text(&store, "a b"), "{{c1::a}} {{c2::b}} <!--srs:ad-->");
+        // Two each: the reverse cards and the two deletions count.
+        assert_eq!(store.import_cards, 8);
+        // Only the third card type of "hello" has no card.
+        assert_eq!(
+            store.import_notices,
+            [
+                "deck.apkg: 1 Anki card was not imported.",
+                "deck.apkg: 2 picture or sound files were not imported."
+            ]
+        );
+    }
+
+    #[test]
+    fn anki_reimport_counts_only_the_notes_it_wrote() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let pkg = temp.path().join("deck.apkg");
+        apkg::tests::write_apkg(
+            &pkg,
+            false,
+            &[
+                (10, 1, &["perro", "dog"], ""),
+                (11, 1, &["gato", "cat"], ""),
+            ],
+        );
+        let import = |store: &mut WikiStore| {
+            store.import_file(&pkg).expect("import succeeds");
+            (
+                std::mem::take(&mut store.import_cards),
+                std::mem::take(&mut store.import_counted),
+                std::mem::take(&mut store.import_notices),
+            )
+        };
+        let edit = |store: &mut WikiStore, title: &str| {
+            let mut fields = store.get_tiddler(title).unwrap();
+            fields.insert("text".into(), "mine".into());
+            store.save_tiddler(title, fields).unwrap();
+        };
+        import(&mut store);
+        let both = vec!["perro".to_string(), "gato".to_string()];
+        assert_eq!(import(&mut store), (2, both.clone(), vec![]));
+
+        edit(&mut store, "perro");
+        let notice = "deck.apkg: 1 edited note was kept as it is.";
+        assert_eq!(import(&mut store), (1, both, vec![notice.to_string()]));
+
+        edit(&mut store, "gato");
+        let notice = "deck.apkg: 2 edited notes were kept as they are.";
+        let (cards, counted, notices) = import(&mut store);
+        assert_eq!((cards, counted.len()), (0, 2));
+        assert_eq!(notices, [notice]);
+    }
+
+    #[test]
+    fn anki_reimport_adds_the_reverse_card_and_keeps_the_reviewed_id() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let pkg = temp.path().join("deck.apkg");
+        let notes: &[(i64, i64, &[&str], &str)] = &[(10, 1, &["perro", "dog"], "")];
+        apkg::tests::write_apkg(&pkg, false, notes);
+        store.import_file(&pkg).unwrap();
+        let mut fields = store.get_tiddler("perro").unwrap();
+        fields.insert("text".into(), "perro :: dog <!--srs:reviewed-->".into());
+        store.save_tiddler("perro", fields).unwrap();
+
+        apkg::tests::write_package(&pkg, false, notes, &[(10, 1)], 0);
+        store.import_file(&pkg).unwrap();
+        assert_eq!(
+            store.get_tiddler("perro").unwrap()["text"],
+            "perro :: dog <!--srs:reviewed-->\n\ndog :: perro <!--srs:ra-->"
+        );
+    }
+
+    #[test]
+    fn anki_reimport_keeps_edits_tags_and_the_reviewed_marker() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let pkg = temp.path().join("deck.apkg");
+        let import = |store: &mut WikiStore, answer: &str| {
+            let notes: &[(i64, i64, &[&str], &str)] = &[(10, 2, &["colours", answer], "new")];
+            apkg::tests::write_apkg(&pkg, false, notes);
+            store.import_file(&pkg).expect("import");
+            store.get_tiddler("colours").expect("note")
+        };
+        let edit = |store: &mut WikiStore, name: &str, value: String| {
+            let mut fields = store.get_tiddler("colours").expect("note");
+            fields.insert(name.to_string(), value);
+            store.save_tiddler("colours", fields).expect("save");
+        };
+
+        let fields = import(&mut store, "red<br>blue");
+        assert_eq!(fields["text"], "; colours <!--srs:aa-->\n: red\n: blue");
+
+        // A review under an older parser left the card's schedule under a question line marker.
+        edit(
+            &mut store,
+            "text",
+            "; colours <!--srs:k1-->\r\n: red\r\n: blue <!--srs:aa-->\n".into(),
+        );
+        edit(&mut store, "tags", "Anki mine [[two words]]".into());
+        let fields = import(&mut store, "red<br>green");
+        assert_eq!(fields["text"], "; colours <!--srs:k1-->\n: red\n: green");
+        assert_eq!(
+            fields["tags"],
+            "Anki mine [[two words]] Anki/Lang/Spanish new"
+        );
+
+        let mine = format!("{}\n\nMy note", fields["text"]);
+        edit(&mut store, "text", mine.clone());
+        assert_eq!(import(&mut store, "red<br>pink")["text"], mine);
+        assert_eq!(import(&mut store, "red<br>grey")["text"], mine);
+    }
+
+    #[test]
+    fn anki_reimport_of_a_note_without_a_text_hash_keeps_changed_text() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let pkg = temp.path().join("deck.apkg");
+        let old = "; q\n: a\n: b <!--srs:aa-->";
+        let note = btree_map([("title", "q"), ("text", old), ("anki-note-id", "10")]);
+        store.save_tiddler("q", note).expect("save");
+        let import = |store: &mut WikiStore, answer: &str| {
+            apkg::tests::write_apkg(&pkg, false, &[(10, 1, &["q", answer], "")]);
+            store.import_file(&pkg).expect("import");
+            store.get_tiddler("q").expect("note")["text"].clone()
+        };
+
+        assert_eq!(import(&mut store, "a<br>c"), old);
+        // The same text as the deck adopts the note, so later changes arrive.
+        assert_eq!(import(&mut store, "a<br>b"), "; q <!--srs:aa-->\n: a\n: b");
+        assert_eq!(import(&mut store, "a<br>c"), "; q <!--srs:aa-->\n: a\n: c");
+    }
+
+    #[test]
+    fn anki_reimport_of_an_unchanged_deck_counts_no_note_as_edited() {
+        for marker in [None, Some(".obsidian"), Some("logseq")] {
+            let temp = tempdir().expect("temp dir");
+            let root = temp.path().join("vault");
+            fs::create_dir_all(root.join("pages")).expect("pages");
+            if let Some(marker) = marker {
+                fs::create_dir_all(root.join(marker)).expect("vault");
+            }
+            let pkg = temp.path().join("deck.apkg");
+            let notes: &[(i64, i64, &[&str], &str)] = &[
+                (10, 1, &["{{c1::a (b)}}<br>- c", "1. d<br>`e` &amp; f"], ""),
+                (11, 1, &["g: [h]", "<ul><li>i_j</li></ul><br>  k &lt;"], ""),
+            ];
+            apkg::tests::write_apkg(&pkg, false, notes);
+            for _ in 0..3 {
+                let mut store = WikiStore::new(root.clone()).expect("open");
+                for title in store.import_file(&pkg).expect("import") {
+                    let fields = store.get_tiddler(&title).expect("note");
+                    assert!(fields.contains_key("anki-text-hash"), "{marker:?} {title}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn anki_reimport_updates_untouched_notes_in_vaults_after_a_reopen() {
+        for marker in [".obsidian", "logseq"] {
+            let temp = tempdir().expect("temp dir");
+            let root = temp.path().join("vault");
+            fs::create_dir_all(root.join(marker)).expect("vault");
+            fs::create_dir_all(root.join("pages")).expect("pages");
+            let pkg = temp.path().join("deck.apkg");
+            for answer in ["red<br>blue", "red<br>green"] {
+                apkg::tests::write_apkg(&pkg, false, &[(10, 1, &["colours", answer], "")]);
+                let mut store = WikiStore::new(root.clone()).expect("open");
+                store.import_file(&pkg).expect("import");
+            }
+            let store = WikiStore::new(root.clone()).expect("open");
+            let text = store.get_tiddler("colours").expect("note")["text"].clone();
+            assert!(text.contains(": green"), "{marker}: {text}");
+        }
+    }
+
+    #[test]
+    fn anki_reimport_leaves_a_draft_of_the_note_alone() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let pkg = temp.path().join("deck.apkg");
+        apkg::tests::write_apkg(&pkg, false, &[(10, 1, &["Alpha", "one"], "")]);
+        store.import_file(&pkg).unwrap();
+        let mut draft = store.get_tiddler("Alpha").unwrap();
+        draft.insert("draft.of".into(), "Alpha".into());
+        store.save_tiddler("Draft of 'Alpha'", draft).unwrap();
+        let draft = store.get_tiddler("Draft of 'Alpha'").unwrap();
+
+        apkg::tests::write_apkg(&pkg, false, &[(10, 1, &["Alpha", "two"], "")]);
+        assert_eq!(store.import_file(&pkg).unwrap(), ["Alpha"]);
+        assert_eq!(store.get_tiddler("Draft of 'Alpha'").unwrap(), draft);
+    }
+
+    #[test]
+    fn anki_reimport_never_writes_to_a_system_tiddler() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let title = "$:/core/ui/PageTemplate";
+        let old = btree_map([("title", title), ("text", "old"), ("anki-note-id", "10")]);
+        store.save_tiddler(title, old).expect("save");
+        let pkg = temp.path().join("deck.apkg");
+        apkg::tests::write_apkg(&pkg, false, &[(10, 1, &[title, "new"], "")]);
+        assert_eq!(
+            store.import_file(&pkg).expect("import"),
+            vec!["core/ui/PageTemplate".to_string()]
         );
     }
 
@@ -2815,6 +3308,18 @@ mod import_file_tests {
                 .expect("base64"),
             bytes
         );
+    }
+
+    #[test]
+    fn the_search_snapshot_lists_an_image_without_its_base64() {
+        let temp = tempdir().expect("create temp dir");
+        let mut store = WikiStore::new(temp.path().to_path_buf()).expect("open store");
+        let image = btree_map([("type", "image/png"), ("text", "iVBORw0KGgo=")]);
+        store.save_tiddler("Scan", image).expect("save image");
+        let listed = |notes: Vec<(String, TwFields)>| notes.into_iter().find(|(t, _)| t == "Scan");
+        assert!(listed(store.note_snapshot()).is_none());
+        let (_, fields) = listed(store.search_snapshot()).expect("listed for search");
+        assert!(!fields.contains_key("text"));
     }
 
     #[test]

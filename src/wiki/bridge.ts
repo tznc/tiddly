@@ -33,6 +33,7 @@ import {
   aiUsage as ipcAiUsage,
   ankiAnswer as ipcAnkiAnswer,
   babelRun as ipcBabelRun,
+  babelStop as ipcBabelStop,
   orgResolveLink as ipcOrgResolveLink,
   babelSettingsGet as ipcBabelSettingsGet,
   babelTrustCheck as ipcBabelTrustCheck,
@@ -71,6 +72,7 @@ import {
   historyGetVersion as ipcHistoryGetVersion,
   historyListVersions as ipcHistoryListVersions,
   historyRecentActivity as ipcHistoryRecentActivity,
+  historyRename as ipcHistoryRename,
   historyRestoreVersion as ipcHistoryRestoreVersion,
   ragIndexStatus as ipcRagIndexStatus,
   ragReindex as ipcRagReindex,
@@ -147,6 +149,8 @@ import {
   type WorkflowRunRecord,
   type ZoteroStatus,
 } from "../lib/api";
+import { IMPORT_ANKI_EVENT } from "../wiki-import";
+import { isMobileUserAgent } from "./plugins/lib/mobile";
 import { listenInWindow } from "../lib/listen-in-window";
 import type { OrgItem, OrgItemUpdate } from "../lib/types";
 import { supabase } from "../sync/auth";
@@ -212,6 +216,7 @@ export interface TauriBridge {
   babel_trust_grant: (block: BabelBlockRef) => Promise<BabelTrust>;
   /** Runs a code block; only ever called from a user's Run click. */
   babel_run: (request: BabelRunRequest) => Promise<BabelRunResponse>;
+  babel_stop: (runId: string) => Promise<void>;
   /** The note an Org `id:` or `denote:` link names, as `Title` or `Title#Heading`. */
   org_resolve_link: (link: string) => Promise<string | null>;
   tw_get_status: () => Promise<TwStatus>;
@@ -266,6 +271,7 @@ export interface TauriBridge {
   sync_confirm_identity: (userId: string, number: string) => Promise<string | null>;
   history_get_version: (title: string, versionId: number) => Promise<TwFields>;
   history_restore_version: (title: string, versionId: number) => Promise<TwPutTiddlerResult>;
+  history_rename: (from: string, to: string) => Promise<void>;
   /** Runs a workflow tiddler's action list immediately and records the result to history. */
   workflow_run_now: (title: string) => Promise<WorkflowRunRecord>;
   /** Rust/SQLite-owned run history; omit `title` for every workflow's recent runs. */
@@ -302,6 +308,8 @@ export interface TauriBridge {
   import_tiddler_files: (paths: string[]) => Promise<ImportTiddlerFilesResult>;
   /** Native multi-file picker filtered to `.ics`. Empty array if cancelled. */
   pick_ics_files: () => Promise<string[]>;
+  /** Picks Anki decks and asks to import them. Desktop only: a phone's picker gives no file path. */
+  import_anki_deck?: () => void;
   /** tiddly-cite: choose library files (BibTeX, BibLaTeX, RIS, CSL-JSON). */
   pick_bibliography_files: () => Promise<string[]>;
   /** Opens an `https://` URL in the system browser. */
@@ -424,6 +432,7 @@ export const bridge: TauriBridge = {
   babel_trust_check: (block) => ipcBabelTrustCheck(block),
   babel_trust_grant: (block) => ipcBabelTrustGrant(block),
   babel_run: (request) => ipcBabelRun(request),
+  babel_stop: (runId) => ipcBabelStop(runId),
   tw_get_status: async () => {
     console.info("[tiddly] tw_get_status →");
     try {
@@ -536,11 +545,13 @@ export const bridge: TauriBridge = {
   sync_safety_number: (userId) => ipcSyncSafetyNumber(userId),
   sync_confirm_identity: (userId, number) => ipcSyncConfirmIdentity(userId, number),
   history_get_version: (title, versionId) => ipcHistoryGetVersion(title, versionId),
+  history_rename: (from, to) => ipcHistoryRename(from, to),
   history_restore_version: async (title, versionId) => {
     console.info("[tiddly] history_restore_version →", { title, versionId });
     try {
       const result = await ipcHistoryRestoreVersion(title, versionId);
       console.info("[tiddly] history_restore_version ok", { title, versionId, revision: result.revision });
+      notifyLocalChange();
       return result;
     } catch (error) {
       console.error("[tiddly] history_restore_version err", { title, versionId, error });
@@ -570,6 +581,10 @@ export const bridge: TauriBridge = {
   open_directory: (path) => ipcOpenDirectory(path),
   import_tiddler_files: (paths) => ipcImportTiddlerFiles(paths),
   pick_ics_files: () => ipcPickIcsFiles(),
+  import_anki_deck:
+    import.meta.env.MODE === "web" || isMobileUserAgent(navigator.userAgent)
+      ? undefined
+      : () => void window.dispatchEvent(new Event(IMPORT_ANKI_EVENT)),
   pick_bibliography_files: () => ipcPickBibliographyFiles(),
   calendar_open_url: (url) => ipcCalendarOpenUrl(url),
   has_browser: import.meta.env.MODE !== "web",
