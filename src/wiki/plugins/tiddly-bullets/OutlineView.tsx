@@ -47,7 +47,9 @@ import {
 } from "./bullets-core";
 import { stringifyTwList } from "../shared-tags";
 import { cookieKind, formatCookie, progressFor } from "../tiddly-org/cookies";
-import { readTodoSequence, TODO_KEYWORDS_CONFIG } from "../tiddly-org/todo-actions";
+import { orgEnabled } from "../tiddly-org/enabled";
+import { type FieldPatch, isDoneKeyword, TODO_FIELD } from "../tiddly-org/org-core";
+import { nextTodoPatch, readTodoSequence, TODO_KEYWORDS_CONFIG, toFloating } from "../tiddly-org/todo-actions";
 import { followRename } from "../lib/follow-rename";
 import { stashNotes } from "../lib/stash-notes";
 import { cardsOf } from "../lib/tree-family";
@@ -114,7 +116,7 @@ function tiddlerFieldsToSerializable(fields: Record<string, unknown>): Record<st
   return out;
 }
 
-function loadTree(rootTitle: string): BulletTree {
+export function loadTree(rootTitle: string): BulletTree {
   const wiki = $tw.wiki;
   const rootChildren = wiki.getTiddlerList(rootTitle, "list");
   const reachable = collectReachableTitles(rootChildren, (title) => wiki.getTiddlerList(title, "list"));
@@ -123,6 +125,16 @@ function loadTree(rootTitle: string): BulletTree {
     .filter((entry): entry is { title: string; tiddler: { fields: Record<string, unknown> } } => !!entry.tiddler)
     .map(({ title, tiddler }) => ({ ...tiddler.fields, title }));
   return buildTreeFromTiddlers(rootChildren, snapshots);
+}
+
+/** A tick or untick of a task also moves its state: it closes or repeats the task as the Agenda does. */
+function taskPatch(title: string, done: boolean, parent: string): FieldPatch {
+  const fields = $tw.wiki.getTiddler(title)?.fields;
+  if (!fields?.[TODO_FIELD] || !orgEnabled($tw.wiki)) return {};
+  const seq = readTodoSequence($tw.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG));
+  const target = (done ? seq.done : seq.active)[0];
+  if (!target || isDoneKeyword(String(fields[TODO_FIELD]), seq) === done) return {};
+  return nextTodoPatch({ [OUTLINE_PARENT_FIELD]: parent, ...fields }, seq, toFloating(new Date()), target);
 }
 
 function persist(rootTitle: string, prevTree: BulletTree, nextTree: BulletTree): void {
@@ -134,7 +146,10 @@ function persist(rootTitle: string, prevTree: BulletTree, nextTree: BulletTree):
   const changedSet = new Set(diff.changed);
   for (const patch of nodes) {
     if (!changedSet.has(patch.title)) continue;
-    wiki.addTiddler(new $tw.Tiddler(wiki.getTiddler(patch.title), { title: patch.title, ...patch.fields }));
+    const { done, parent } = nextTree[patch.title];
+    const ticked = prevTree[patch.title] && prevTree[patch.title].done !== done;
+    const task = ticked ? taskPatch(patch.title, done, parent) : {};
+    wiki.addTiddler(new $tw.Tiddler(wiki.getTiddler(patch.title), { title: patch.title, ...patch.fields, ...task }));
   }
   if (diff.rootChanged) {
     wiki.addTiddler(new $tw.Tiddler(wiki.getTiddler(rootTitle), { title: rootTitle, list: stringifyTwList(rootList) }));
@@ -215,7 +230,7 @@ function navigateTo(title: string): void {
 }
 
 /** A new line's note is "Untitled" or "Untitled 2" until it is named; the line itself shows empty. */
-const UNNAMED = /^Untitled( \d+)?$/;
+export const UNNAMED = /^Untitled( \d+)?$/;
 
 type FocusRequest = { id: string; selectAll?: boolean };
 
@@ -247,6 +262,16 @@ function linkNote(rootTitle: string, tree: BulletTree, id: string, name: string)
     update(id, { list: "" });
   }
   if (UNNAMED.test(id) && !holdsContent(id) && !usedElsewhere(id, host)) wiki.deleteTiddler(id);
+}
+
+/** The undo or redo a key press asks for. On a layout without Latin letters, the physical key tells. */
+function historyKey(event: KeyboardEvent): "undo" | "redo" | undefined {
+  if (!(event.metaKey || event.ctrlKey) || event.altKey) return undefined;
+  const latin = /^\p{Script=Latin}$/u.test(event.key);
+  const letter = latin ? event.key.toLowerCase() : event.code.replace("Key", "").toLowerCase();
+  if (letter === "y") return "redo";
+  if (letter === "z") return event.shiftKey ? "redo" : "undo";
+  return undefined;
 }
 
 function CollapseToggle({
@@ -315,7 +340,8 @@ function BulletRow(props: BulletRowProps): ReactElement {
   const [draft, setDraft] = useState(shown);
   const [error, setError] = useState<string>();
   const editingRef = useRef(false);
-  const typedRef = useRef(false);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const redoRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!editingRef.current) setDraft(shown);
@@ -325,6 +351,36 @@ function BulletRow(props: BulletRowProps): ReactElement {
     setDraft(shown);
     setError(undefined);
   }, [shown]);
+
+  // The line keeps its own history. The browser's covers the whole note, so it would undo the body too.
+  const stepHistory = useCallback(
+    (step: "undo" | "redo") => {
+      if (step === "undo" && draft !== shown) {
+        redoRef.current = draft;
+        restore();
+      } else if (step === "redo" && redoRef.current !== null) {
+        setDraft(redoRef.current);
+        redoRef.current = null;
+        setError(undefined);
+      }
+    },
+    [draft, shown, restore],
+  );
+
+  // The Edit menu's Undo and Redo send no key, and may aim at the body while a line has focus.
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    const onBeforeInput = (event: Event) => {
+      const { inputType } = event as InputEvent;
+      if (input.ownerDocument.activeElement !== input || !/^history(Undo|Redo)$/.test(inputType)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      stepHistory(inputType === "historyUndo" ? "undo" : "redo");
+    };
+    input.ownerDocument.addEventListener("beforeinput", onBeforeInput, true);
+    return () => input.ownerDocument.removeEventListener("beforeinput", onBeforeInput, true);
+  }, [stepHistory]);
 
   const commit = useCallback((): string | undefined => {
     const name = titleOf(draft);
@@ -367,17 +423,20 @@ function BulletRow(props: BulletRowProps): ReactElement {
           tabIndex={-1}
         />
         <input
-          ref={(el) => registerInput(id, el)}
+          ref={(el) => {
+            inputRef.current = el;
+            registerInput(id, el);
+          }}
           type="text"
           value={draft}
           data-bullet-id={id}
           onFocus={() => {
             editingRef.current = true;
-            typedRef.current = false;
+            redoRef.current = null;
           }}
           aria-invalid={error ? true : undefined}
           onChange={(event) => {
-            typedRef.current = true;
+            redoRef.current = null;
             setDraft(event.target.value);
             setError(undefined);
           }}
@@ -387,9 +446,11 @@ function BulletRow(props: BulletRowProps): ReactElement {
             restore();
           }}
           onKeyDown={(event) => {
-            // With no input since focus, undo and redo would change text elsewhere in the note.
-            const undo = (event.metaKey || event.ctrlKey) && /^[zy]$/i.test(event.key);
-            if (undo && !typedRef.current) return event.preventDefault();
+            const step = historyKey(event);
+            if (step) {
+              event.preventDefault();
+              return stepHistory(step);
+            }
             if (event.key !== "Escape") return onKeyDown(id, draft, commit, event);
             event.preventDefault();
             restore();
@@ -414,7 +475,7 @@ function BulletRow(props: BulletRowProps): ReactElement {
 
 export interface OutlineViewProps {
   rootTitle: string;
-  /** Focus the first line when drawn, after adding one to an empty outline. */
+  /** When drawn, add a first line to an empty outline and focus it. An outline with lines takes no focus. */
   autoFocus?: boolean;
 }
 
@@ -486,9 +547,8 @@ export function OutlineView({ rootTitle, autoFocus }: OutlineViewProps): ReactEl
     const timer = setTimeout(() => {
       // A note not yet saved must be written first, or the first line creates it without its template.
       window.dispatchEvent(new Event(SAVE_NOW_EVENT));
-      const first = treeRef.current[ROOT_ID]?.children[0];
-      if (first) inputsRef.current.get(first)?.focus();
-      else addFirstBullet();
+      // Never an existing line: the next words would rename its note.
+      if (!treeRef.current[ROOT_ID]?.children.length) addFirstBullet();
     });
     return () => clearTimeout(timer);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps

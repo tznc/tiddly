@@ -1,7 +1,7 @@
 import { render } from "@testing-library/react";
 import { it } from "vitest";
 import App from "../../../src/App";
-import { TestWiki } from "../../../tests/test-utils";
+import { TestWiki, togglePreview } from "../../../tests/test-utils";
 import { twPutTiddler } from "../../../src/lib/api";
 import { captureDocument } from "../capture";
 
@@ -37,7 +37,7 @@ it("captures the All view: collapsible rows, lazy-loaded body, and title filteri
     ],
   });
 
-  await user.click(await iframeQueries.findByText("Coffee Brewing Notes"));
+  await togglePreview(iframeQueries, user, "Coffee Brewing Notes");
   await iframeQueries.findByText("Pour-over ratio is 1:16, water at 96C.", {}, { timeout: 5000 });
   await captureDocument(iframeDoc, {
     name: "all-view-02-expanded",
