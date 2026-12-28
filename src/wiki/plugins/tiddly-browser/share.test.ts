@@ -1,6 +1,7 @@
 import { beforeEach, expect, it } from "vitest";
 import type { FakeTiddler } from "../tiddly-canvas/test-wiki";
 import { readBrowser } from "./browser-state";
+import { notesCiting } from "./notes";
 import { installShare } from "./share";
 import { installWiki } from "./test-wiki";
 
@@ -22,4 +23,14 @@ it("opens a shared page, saves one as a note, and takes web pages only", () => {
   expect(store.get("Shared")?.fields.text).toContain("[ext[Shared|https://a.test/]]");
   expect(store.get("Shared")?.fields.text).not.toContain("<$button");
   expect(store.get("$:/StoryList")?.fields.list).toEqual(["Shared"]);
+});
+
+it("keeps wikitext in a shared address out of the note, which the page still finds", () => {
+  const url = "https://a.test/x?q=]]<$button>Press</$button>{{Secret}}#:~:text=a%20b";
+  shareAsTheShell({ action: "save", url, title: "Link" });
+  shareAsTheShell({ action: "save", url, title: "Quote", text: "words" });
+  const safe = "https://a.test/x?q=%5D%5D%3C$button%3EPress%3C/$button%3E%7B%7BSecret%7D%7D#:~:text=a%20b";
+  expect(store.get("Link")?.fields.text).toBe(`[ext[Link|${safe}]]\n`);
+  expect(store.get("Quote")?.fields.text).toContain(`[ext[Quote|${safe}]]`);
+  expect(notesCiting(url).map(({ title }) => title)).toEqual(["Link", "Quote"]);
 });
