@@ -2749,6 +2749,24 @@ fn history_get_version(
     history::get_version(&connection, &wiki_root, &title, version_id)
 }
 
+/// Keeps a renamed note's versions with it. The wiki calls this once `from` is deleted.
+#[tauri::command]
+fn history_rename(
+    from: String,
+    to: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<()> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let wiki_root = core
+        .wiki_store_for_invocation_mut(label.as_str())?
+        .wiki_root()
+        .display()
+        .to_string();
+    history::rename(&core.connection()?, &wiki_root, &from, &to)
+}
+
 /// A card of a tree keeps the place it has now, so restoring an older text does not move it.
 fn keep_tree_place(mut version: TwFields, current: Option<&TwFields>) -> TwFields {
     if let Some(current) = current.filter(|fields| fields.contains_key("tree-root")) {
@@ -3247,6 +3265,7 @@ pub fn run() {
         history_recent_activity,
         history_get_version,
         history_restore_version,
+        history_rename,
         set_workflows_enabled,
         workflow_run_now,
         workflow_history,
