@@ -50,6 +50,63 @@ describe("indexPage", () => {
   });
 });
 
+describe("quoted code", () => {
+  const whole = (selector: string) => {
+    const range = document.createRange();
+    range.selectNodeContents(document.querySelector(selector)!);
+    return range;
+  };
+  const blocks = (html: string, selector = "div") => {
+    const index = page(`<div>${html}</div>`);
+    return describeRange(index, whole(selector))?.blocks;
+  };
+
+  it("is kept as written, apart from the text around it", () => {
+    const code = "def f(x):\n    y = x  +  1\n\n    return y";
+    expect(blocks(`<p>Try  this:</p>\n  <pre>${code}\n</pre>\n  <p>Done.</p>`)).toEqual([
+      { text: "Try this:", isCode: false },
+      { text: code, isCode: true },
+      { text: "Done.", isCode: false },
+    ]);
+  });
+
+  it("keeps the indent of its first line, but not from the middle of a line", () => {
+    const index = page("<pre>if a:\n    b = 1\n    c = 2</pre>");
+    expect(describeRange(index, at(index, "b = 1\nc"))?.blocks).toEqual([{ text: "    b = 1\n    c", isCode: true }]);
+    expect(describeRange(index, at(index, "1\nc = 2"))?.blocks).toEqual([{ text: "1\n    c = 2", isCode: true }]);
+  });
+
+  it("has one line for each line that a highlighter draws", () => {
+    const spans = "<span>a:<br></span><span>    <b>b</b><br></span><span><br></span><span>c<br></span>";
+    expect(blocks(`<pre>${spans}</pre>`)).toEqual([{ text: "a:\n    b\n\nc", isCode: true }]);
+    expect(blocks("<pre><div>a</div><div>&nbsp;&nbsp;b</div></pre>")).toEqual([{ text: "a\n  b", isCode: true }]);
+  });
+
+  it.each([
+    ["a space", "<div> </div>", "\n"],
+    ["a line break", "<div><br></div>", "\n"],
+    ["two of them", "<div> </div><div> </div>", "\n\n"],
+    ["nothing, which takes no height", "<div></div>", ""],
+  ])("keeps a blank line that is a block of its own with %s", (_, blank, lines) => {
+    expect(blocks(`<pre><div>a:</div>${blank}<div>  b</div></pre>`)).toEqual([
+      { text: `a:\n${lines}  b`, isCode: true },
+    ]);
+  });
+
+  it("stays in two blocks when it was in two", () => {
+    expect(blocks("<pre>a</pre><pre>b</pre>")).toEqual([
+      { text: "a", isCode: true },
+      { text: "b", isCode: true },
+    ]);
+  });
+
+  it("is not there for text without code, and matching still ignores the spacing", () => {
+    expect(blocks("<p>a</p><p>b</p>")).toBeUndefined();
+    const index = page("<pre>x  =  1\n    y</pre>");
+    expect(locate(index, { quote: { start: "x = 1", end: "y" } })?.toString()).toBe("x  =  1\n    y");
+  });
+});
+
 describe("a selection becomes a reference and back", () => {
   const roundTrip = (index: ReturnType<typeof indexPage>, range: Range) => {
     const place = describeRange(index, range);
@@ -130,6 +187,23 @@ describe("a selection becomes a reference and back", () => {
     range.setEnd(document.querySelectorAll("p")[5].firstChild!, "the".length);
     const { found } = roundTrip(index, range);
     expect(found).toBe("Detailsshut the windowthe");
+  });
+
+  it.each([
+    ["first", `${"a".repeat(59)}𠮷${"b".repeat(80)}z`],
+    ["last", `${"b".repeat(80)}𠮷${"a".repeat(59)}`],
+  ])("does not cut a character in two in the %s words of a long passage", (_, long) => {
+    const index = page(`<p>${long}</p>`);
+    const { found } = roundTrip(index, at(index, long));
+    expect(found).toBe(long);
+  });
+
+  it("does not cut a character in two in the lines around a passage", () => {
+    const index = page(`<p>Yes</p><p>𠮷${"a".repeat(29)}</p><p>Yes</p><p>${"b".repeat(29)}𠮷</p>`);
+    const range = at(index, "Yes", 1);
+    const { place } = roundTrip(index, range);
+    expect(place.quote).toEqual({ start: "Yes", prefix: "a".repeat(29), suffix: "b".repeat(29) });
+    expect(locate(index, { quote: place.quote })?.startContainer).toBe(range.startContainer);
   });
 
   it("stays quick on a long page of repeated rows that lost the words after the passage", () => {
