@@ -233,6 +233,18 @@ pub fn assemble(
         if target == "latex" && spec.name != "latex" {
             latex_pictures(&mut blocks, folder)?;
         }
+        // Typst stops at a picture format that it cannot read.
+        if target == "typst" {
+            walk_inlines_mut(&mut blocks, |inline| {
+                let Inline::Image(image) = inline else {
+                    return;
+                };
+                let url = image.2.url.as_str();
+                if url.starts_with("data:") && !holds_picture(target, url, folder) {
+                    *inline = picture_words(&image.1, &image.2);
+                }
+            });
+        }
         if let Some(title) = &section.title {
             shift_headings(&mut blocks);
             doc.blocks
@@ -964,6 +976,28 @@ mod tests {
         let tex = render_text(&request(vec![section("markdown", "Hello")]), "latex");
         assert!(tex.contains("\\documentclass"), "{tex}");
         assert!(tex.contains("Hello"), "{tex}");
+    }
+
+    #[test]
+    fn keeps_the_words_of_a_picture_that_typst_cannot_read() {
+        let export = |format: &str, source: String| {
+            render_text(&request(vec![section(format, &source)]), "typst")
+        };
+        for kind in ["bmp", "tiff", "avif"] {
+            let data = format!("data:image/{kind};base64,QUJD");
+            for typst in [
+                export("markdown", format!("Before ![A cat]({data})")),
+                export(
+                    "html",
+                    format!("<p>Before <img alt=\"A cat\" src=\"{data}\"></p>"),
+                ),
+            ] {
+                assert!(typst.contains("#emph[A cat]"), "{typst}");
+                assert!(!typst.contains("image(bytes("), "{typst}");
+            }
+        }
+        let typst = export("markdown", "![A cat](data:image/png;base64,QUJD)".into());
+        assert!(typst.contains("image(bytes("), "{typst}");
     }
 
     #[test]
