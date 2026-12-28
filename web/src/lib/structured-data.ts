@@ -41,7 +41,8 @@ export const softwareApplication = () => ({
   },
 });
 
-const pageUrl = (permalink: string): string => `${SITE_URL}${permalink.replace(/\/?$/, "/")}`;
+/** A page's final address: Docusaurus leaves the last slash off its permalinks. */
+export const pageUrl = (permalink: string): string => `${SITE_URL}${permalink.replace(/\/?$/, "/")}`;
 
 // The docs pages that head a section, under the sidebar's names for them.
 const SECTIONS: [permalink: string, name: string][] = [

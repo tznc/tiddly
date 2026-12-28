@@ -200,6 +200,14 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           # The site is static: _redirects and _headers come from the build.
           command: pages deploy web/build --project-name=tiddly --branch=main
+      # Tells Bing and the other IndexNow engines which pages this push changed.
+      # The site is live by now, so a failure here does not fail the deploy.
+      - name: Send the changed pages to IndexNow
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        run: node scripts/indexnow.mts "$BEFORE" "$GITHUB_SHA"
+        env:
+          BEFORE: ${{ github.event.before }}
       # A fork PR gets no secrets, so it builds and typechecks but skips the preview.
       - name: Publish Preview
         id: preview
