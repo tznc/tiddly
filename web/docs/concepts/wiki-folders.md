@@ -37,7 +37,7 @@ Started //The Dispossessed//. Notes go in [[Le Guin]].
 | Location | Contents |
 | --- | --- |
 | Wiki root | Project configuration in `tiddlywiki.info` and notes in `tiddlers/` |
-| `.tiddly/rag-index.json` inside the wiki | Semantic search index when built |
+| `.tiddly/rag-index.json` inside the wiki | Semantic search index. Written after saving pauses, and built again from your notes if missing |
 | `tiddly.db` in app data | Wiki registry, version history and workflow runs |
 
 | System | Default app data location |
@@ -46,5 +46,9 @@ Started //The Dispossessed//. Notes go in [[Le Guin]].
 | Windows | `%APPDATA%\com.tiddly.app\` |
 | Linux | `~/.local/share/com.tiddly.app/` |
 | iOS and Android | Private app storage, with wiki folders under `wikis/` |
+
+Tiddly leaves out a file that it cannot read, for example one that is not UTF-8, and names it in a warning. Before a save or a delete replaces such a file, Tiddly copies it to the `conflicts` folder, with `.unreadable` at the end of its name. If it cannot copy the file, it changes nothing. Sync waits until Tiddly can read every file.
+
+If the desktop app cannot open your last wiki, it starts at the wiki chooser and shows why. It renames a damaged `tiddly.db` to `tiddly.db.damaged-<time>` and makes a new one, so the list of recent wikis and the version history start empty.
 
 See [external edits](../guides/external-edits.md) for refresh behavior and [backup and recovery](../guides/back-up-wiki.md) for what to copy.

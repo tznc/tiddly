@@ -196,12 +196,19 @@ export const usePluginTools = ({
     );
 
     const onMessage = (event: MessageEvent) => {
+      // A frame that left the shell's origin is no longer the wiki. A test's hand-built message has no origin.
       if (event.source !== iframeRef.current?.contentWindow) return;
+      if (event.origin && event.origin !== window.location.origin) return;
       // The workshop asks for this. Nothing runs before the user approves it in the dialog.
       if (event.data?.type === "tiddly:review-plugin" && String(event.data.title).startsWith(USER_NAMESPACE)) {
         const title = String(event.data.title);
         const decline = event.data.keep ? keepRunning(title, iframeRef) : undefined;
         setReview({ id: null, title, decline });
+        return;
+      }
+      // The workshop deleted a plugin that was running, and has saved that.
+      if (event.data?.type === "tiddly:restart-wiki") {
+        changed.current();
         return;
       }
       if (event.data?.type !== "tiddly:plugin-tool-result") return;
