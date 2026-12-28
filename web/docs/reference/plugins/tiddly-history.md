@@ -18,7 +18,7 @@ Pass `tiddler` explicitly. The button opens a dialog scoped to that title in the
 
 ## Effects and limits
 
-**Restore this version** writes the selected fields as a new save. Opening the dialog alone leaves the tiddler untouched. The history service requires Tiddly and its local database. Copying only the wiki folder to another computer does not copy that history.
+**Restore this version** writes the selected fields as a new save. Opening the dialog alone leaves the tiddler untouched. When you rename a note in Tiddly, its versions move to the new title, up to the limit of 10. The history service requires Tiddly and its local database. Copying only the wiki folder to another computer does not copy that history.
 
 ## Example
 

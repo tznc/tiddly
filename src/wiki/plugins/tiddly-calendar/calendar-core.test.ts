@@ -149,6 +149,17 @@ describe("relativeDayLabel", () => {
   it("falls back to a short date beyond a week", () => {
     expect(relativeDayLabel("2026-09-01", today)).toMatch(/^\w{3}, \w{3} \d+$/);
   });
+
+  it("names the year of a date outside this year", () => {
+    expect(relativeDayLabel("2025-12-31", today)).toBe("Wed, Dec 31, 2025");
+    expect(relativeDayLabel("2027-12-31", today)).toBe("Fri, Dec 31, 2027");
+  });
+
+  it("keeps the relative words across a new year", () => {
+    const newYearsEve = new Date(2026, 11, 31, 9);
+    expect(relativeDayLabel("2027-01-01", newYearsEve)).toBe("Tomorrow");
+    expect(relativeDayLabel("2027-01-04", newYearsEve)).toBe("Monday");
+  });
 });
 
 describe("formatEventTimeRange", () => {

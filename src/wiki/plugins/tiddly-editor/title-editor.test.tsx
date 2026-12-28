@@ -17,6 +17,7 @@ class FakeTiddler {
 
 const store = new Map<string, FakeTiddler>();
 const onRenamed = vi.fn();
+const invokeHook = vi.fn((_name: string, value: FakeTiddler, _old: FakeTiddler) => value);
 
 function openNote(title: string): HTMLElement {
   store.set(title, new FakeTiddler({ title, text: "milk" }));
@@ -36,6 +37,7 @@ describe("title field", () => {
   beforeEach(() => {
     vi.stubGlobal("$tw", {
       Tiddler: FakeTiddler,
+      hooks: { invokeHook },
       wiki: {
         getTiddler: (title: string) => store.get(title),
         tiddlerExists: (title: string) => store.has(title),
@@ -70,6 +72,7 @@ describe("title field", () => {
     await user.keyboard("Groceries{Enter}");
     expect([...store.keys()]).toEqual(["Groceries"]);
     expect(store.get("Groceries")?.fields.text).toBe("milk");
+    expect(invokeHook).toHaveBeenCalledWith("th-renaming-tiddler", store.get("Groceries"), expect.any(FakeTiddler));
   });
 
   it("shows the placeholder again once a name is deleted, and puts the name back on leaving", async () => {

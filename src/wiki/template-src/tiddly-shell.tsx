@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 
 import { installCoreConfirm } from "./core-confirm";
+import { installHistoryRename } from "./history-rename";
 import { installTreeClone } from "./tree-clone";
 import { installDraftMerge } from "./draft-merge";
 import { installOrgTitle } from "./org-title";
@@ -2909,6 +2910,7 @@ if ($tw.browser) {
   installNotice();
   installConflictNotice();
   installCoreConfirm($tw as unknown as Parameters<typeof installCoreConfirm>[0]);
+  installHistoryRename(window, $tw as unknown as Parameters<typeof installHistoryRename>[1]);
   installOrgTitle($tw as unknown as Parameters<typeof installOrgTitle>[0]);
   installTreeClone($tw as unknown as Parameters<typeof installTreeClone>[0]);
   installDraftMerge($tw as unknown as Parameters<typeof installDraftMerge>[0]);
