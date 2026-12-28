@@ -851,7 +851,7 @@ describe("syncadaptor in a window for one note", () => {
 });
 
 describe("tauri-syncadaptor, a note saved differently from what was sent", () => {
-  async function save(editMeanwhile: Record<string, string> = {}) {
+  async function save(editMeanwhile: Record<string, string> = {}, isUnloaded = false) {
     vi.useFakeTimers();
     const bridge = makeBridge({
       tw_put_tiddler: vi.fn().mockResolvedValue({
@@ -860,6 +860,8 @@ describe("tauri-syncadaptor, a note saved differently from what was sent", () =>
         savedPath: "/wiki/tiddlers/Task.org",
         fields: { title: "Task", text: "saved", tags: "home urgent", revision: "2" },
       }),
+      tw_get_status: vi.fn().mockRejectedValue(new Error("offline")),
+      tw_get_tiddler: vi.fn().mockResolvedValue({ title: "Task", text: "typed" }),
     });
     let changeCount = 1;
     let note = { fields: { title: "Task", text: "typed", tags: "home", gone: "x" } as Record<string, string> };
@@ -874,6 +876,7 @@ describe("tauri-syncadaptor, a note saved differently from what was sent", () =>
     const adaptor = new Adaptor({
       wiki: { getTiddler: () => note, getChangeCount: () => changeCount, addTiddler },
     });
+    if (isUnloaded) await new Promise<void>((resolve) => adaptor.getStatus(() => resolve()));
     adaptor.saveTiddler(note, () => {});
     if (Object.keys(editMeanwhile).length) {
       note = { fields: { ...note.fields, ...editMeanwhile } };
@@ -894,6 +897,12 @@ describe("tauri-syncadaptor, a note saved differently from what was sent", () =>
   it("keeps what was changed during the save, and leaves it to be saved", async () => {
     const { note, storeTiddler } = await save({ tags: "home later", todo: "TODO" });
     expect(note).toEqual({ title: "Task", text: "saved", tags: "home later", todo: "TODO", revision: "2" });
+    expect(storeTiddler).not.toHaveBeenCalled();
+  });
+
+  it("keeps what was changed while the note on disk was read first", async () => {
+    const { note, storeTiddler } = await save({ tags: "home later" }, true);
+    expect(note).toEqual({ title: "Task", text: "saved", tags: "home later", revision: "2" });
     expect(storeTiddler).not.toHaveBeenCalled();
   });
 
