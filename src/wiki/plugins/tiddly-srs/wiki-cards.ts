@@ -117,25 +117,27 @@ export function selectDeck(title: string): void {
 }
 
 /**
- * Sends a tiddler to disk ahead of the syncer, which saves one tiddler at a time and takes "$:/..."
- * titles first: in a fast session the states and logs would keep a marked note waiting until a reload
- * loses it. Records the save as the syncer's own save task does, so that it is not written twice.
+ * Sends tiddlers to disk ahead of the syncer, which saves one tiddler at a time: in a fast session a
+ * reload would lose the grades still waiting. Records each save as the syncer's own save task does,
+ * so that it is not written twice.
  */
-function saveNow(title: string): void {
+function saveNow(titles: string[]): void {
   const syncer = $tw.syncer;
-  if (!syncer?.syncadaptor) return;
-  const changeCount = $tw.wiki.getChangeCount(title);
-  syncer.syncadaptor.saveTiddler(
-    $tw.wiki.getTiddler(title),
-    (error, adaptorInfo, revision) => {
-      // After an error the syncer still has the note to save.
-      if (!error) syncer.tiddlerInfo[title] = { changeCount, adaptorInfo, revision, timestampLastSaved: new Date() };
-    },
-    { tiddlerInfo: syncer.tiddlerInfo[title] },
-  );
+  const adaptor = syncer?.syncadaptor;
+  if (!adaptor) return;
+  for (const title of titles) {
+    const changeCount = $tw.wiki.getChangeCount(title);
+    adaptor.saveTiddler(
+      $tw.wiki.getTiddler(title),
+      (error, adaptorInfo, revision) => {
+        // After an error the syncer still has the tiddler to save.
+        if (!error) syncer.tiddlerInfo[title] = { changeCount, adaptorInfo, revision, timestampLastSaved: new Date() };
+      },
+      { tiddlerInfo: syncer.tiddlerInfo[title] },
+    );
+  }
   // Write now: each save restarts the adaptor's 800 ms wait, so quick grades would hold back every
-  // write. A flush that is already running does not take this note, so flush again after it.
-  const adaptor = syncer.syncadaptor;
+  // write. A flush that is already running does not take these, so flush again after it.
   void adaptor
     .flush()
     .finally(() => adaptor.flush())
@@ -178,7 +180,6 @@ function assignDurableIds(item: QueueItem): string | undefined {
       marked.add(each.line);
     }
     if (marked.size) $tw.wiki.addTiddler(new $tw.Tiddler(tiddler, fields));
-    if (title === item.source) saveNow(title);
   }
   return durableIdFor(card, lineIds.get(card.line)!);
 }
@@ -197,10 +198,12 @@ export function saveReview(item: QueueItem, grade: SrsGrade, now: Date): boolean
   const cardId = item.card.durable ? item.cardId : assignDurableIds(item);
   if (!cardId) return false;
   const { state, entry } = gradeCard(item.state, grade, now);
-  $tw.wiki.addTiddler(new $tw.Tiddler(toStateFields(cardId, item.source, state)));
+  const stateFields = toStateFields(cardId, item.source, state);
+  $tw.wiki.addTiddler(new $tw.Tiddler(stateFields));
   const title = logTitle(now);
   const text = appendLogEntry($tw.wiki.getTiddlerText(title, ""), { ...entry, cardId });
   $tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(title), { title, type: "text/plain", text }));
+  saveNow([...(item.card.durable ? [] : [item.source]), stateFields.title!, title]);
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
   return true;
 }

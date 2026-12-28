@@ -117,15 +117,15 @@ describe("wiki-cards: the first grade from a note", () => {
     expect([...notes]).toEqual(before);
   });
 
-  it("writes each marked note without waiting for the adaptor, also while a flush runs", async () => {
+  it("writes notes, schedules and the log without waiting for the syncer, also while a flush runs", async () => {
     write("One", "alpha :: one");
     write("Two", "beta :: two");
     let queued: (() => void)[] = [];
     let running: Promise<void> | undefined;
-    const disk: unknown[] = [];
+    const disk = new Map<unknown, Fields>();
     const saveTiddler = ({ fields }: { fields: Fields }, done: (error: null) => void) => {
       queued.push(() => {
-        disk.push(fields.text);
+        disk.set(fields.title, fields);
         done(null);
       });
     };
@@ -140,8 +140,16 @@ describe("wiki-cards: the first grade from a note", () => {
     });
     Object.assign(($tw as { wiki: object }).wiki, { getChangeCount: () => 3 });
     loadDueCards(NOW).forEach((item) => saveReview(item, "easy", NOW));
-    await vi.waitFor(() => expect(disk).toEqual([notes.get("One")?.text, notes.get("Two")?.text]), { timeout: 100 });
+    await vi.waitFor(() => expect(disk).toEqual(notes), { timeout: 100 });
+    expect([...disk.keys()].filter((title) => String(title).startsWith("$:/srs/"))).toHaveLength(3);
     expect(tiddlerInfo.Two).toMatchObject({ changeCount: 3 });
+
+    // The next review of a marked card changes only its schedule and the log.
+    disk.clear();
+    const later = new Date("2027-01-01T10:00:00.000Z");
+    saveReview(loadDueCards(later)[0]!, "good", later);
+    await vi.waitFor(() => expect(disk.size).toBe(2), { timeout: 100 });
+    disk.forEach((fields, title) => expect(fields).toEqual(notes.get(String(title))));
   });
 
   it("puts the same markers in an open draft, so confirming it keeps them", () => {
