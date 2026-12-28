@@ -60,7 +60,7 @@ describe("page references", () => {
     "leaves the brackets of the IPv6 host of %s alone",
     (url) => {
       const href = buildRef({ url });
-      expect(new URL(href).href).toBe(new URL(url).href);
+      expect(pageUrl(href)).toBe(new URL(url).href);
       expect(href).toContain("//[::1]");
       expect(href.endsWith("]")).toBe(false);
     },
