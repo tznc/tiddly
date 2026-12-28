@@ -256,7 +256,7 @@ export function parseCards(
         const ownCard = INLINE.test(part.content) || clozeNumbers(part.content).length;
         if (gap && ownCard && isReviewed(part.id, reviewed)) break;
         i = next;
-        // An Anki import puts the marker after the last answer line.
+        // An earlier Anki import put the marker after the last answer line.
         answer.push(part.content.trim());
         ids.push(part.id);
       }

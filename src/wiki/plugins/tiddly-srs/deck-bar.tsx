@@ -19,10 +19,12 @@ import {
 import { Input } from "../components/ui/input";
 import { confirmInWiki } from "../lib/confirm";
 import { cn } from "../lib/utils";
-import type { AnkiDeck } from "../../bridge";
+import type { AnkiDeck, TauriBridge } from "../../bridge";
 import { ANKI_DECK_PREFIX } from "./anki-review";
 import type { Deck } from "./deck";
 import { countDeckCards, deleteDeck, loadDueCards, saveDeck } from "./wiki-cards";
+
+declare const window: Window & typeof globalThis & { __TW_TAURI_BRIDGE__?: Partial<TauriBridge> };
 
 interface DeckBarProps {
   decks: Deck[];
@@ -175,6 +177,7 @@ export function DeckBar({ decks, ankiDecks, selected, onSelect, onSaved, onDelet
   // The deck in the open dialog: null for a new one, undefined while the dialog is closed.
   const [editing, setEditing] = useState<Deck | null | undefined>(undefined);
   const now = new Date();
+  const importAnki = window.__TW_TAURI_BRIDGE__?.import_anki_deck;
   return (
     <div className="tiddly-srs-decks flex flex-wrap items-center gap-2">
       <DeckChip
@@ -206,6 +209,11 @@ export function DeckBar({ decks, ankiDecks, selected, onSelect, onSaved, onDelet
       <Button variant="ghost" className="h-8 px-2 text-xs" onClick={() => setEditing(null)}>
         New deck
       </Button>
+      {importAnki && (
+        <Button variant="ghost" className="h-8 px-2 text-xs" onClick={importAnki}>
+          Import Anki deck
+        </Button>
+      )}
       {editing !== undefined && (
         <DeckDialog deck={editing ?? undefined} decks={decks} onClose={() => setEditing(undefined)} onSaved={onSaved} />
       )}

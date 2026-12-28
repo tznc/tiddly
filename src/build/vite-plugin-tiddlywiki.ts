@@ -872,6 +872,8 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
       legalComments: "none",
       write: false,
       external: ["$:/core/modules/widgets/widget.js"],
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
     });
 
     const code = result.outputFiles[0].text;
@@ -1644,6 +1646,11 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
             entryPoint: path.join(editorSourceDir, "markdown-storage.ts"),
             title: "$:/plugins/tiddly-editor/markdown-storage.js",
             moduleType: "tiddly-save-transform",
+          },
+          {
+            entryPoint: path.join(editorSourceDir, "note-links.ts"),
+            title: "$:/plugins/tiddly-editor/note-links.js",
+            moduleType: "startup",
           },
           {
             entryPoint: path.join(editorSourceDir, "link-relinker.ts"),

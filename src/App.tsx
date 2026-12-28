@@ -41,7 +41,6 @@ function App() {
   const [wikiRebuildVersion, setWikiRebuildVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [isMutating, setIsMutating] = useState(false);
-  const [unlistens, setUnlistens] = useState<(() => void)[]>([]);
   // Set by the native "Recent Wikis" menu item. Null keeps the picker closed.
   const [recentPickerWikis, setRecentPickerWikis] = useState<WikiSummary[] | null>(null);
   // The event listeners outlive the render that added them.
@@ -51,7 +50,7 @@ function App() {
     const state = await getSharedAppState();
     setSharedAppState(state);
 
-    const toUnlisten = await Promise.all([
+    return Promise.all([
       listenInWindow<SharedAppState>("app-state-changed", (event) => setSharedAppState(event.payload)),
       listenInWindow<string>("open-folder", (event) => {
         void latestTransition.current(() => openDesktopPath(event.payload));
@@ -59,14 +58,11 @@ function App() {
       listenInWindow<Leave>("leave-window", (event) => void saveAndLeave(event.payload)),
       listenInWindow<WikiSummary[]>("open-recent-wikis", (event) => setRecentPickerWikis(event.payload)),
     ]);
-    setUnlistens(toUnlisten);
   };
 
   useEffect(() => {
-    startup();
-    return () => {
-      unlistens.forEach((unlisten) => unlisten?.());
-    };
+    const listening = startup();
+    return () => void listening.then((unlistens) => unlistens.forEach((unlisten) => unlisten()));
   }, []);
 
   // "Open in app" on the tiddly.app dashboard, and permalinks.
@@ -226,7 +222,7 @@ function App() {
                   {sharedAppState.recentWikis.map((wiki) => (
                     <li key={wiki.id}>
                       <Button
-                        className="grid w-full gap-1 rounded-2xl border border-border bg-secondary px-4 py-4 text-left text-sm text-foreground shadow-none"
+                        className="grid w-full justify-between gap-1 rounded-2xl border border-border bg-secondary px-4 py-4 text-left text-sm text-foreground shadow-none"
                         disabled={isMutating}
                         onClick={() => {
                           void runTransition(() => openRecentWiki(wiki.id));
@@ -312,7 +308,7 @@ function RecentWikisPickerModal({ wikis, onClose, onPick, isMutating }: RecentWi
               <li key={wiki.id}>
                 <Button
                   className={cn(
-                    "grid w-full gap-1 rounded-2xl border border-border",
+                    "grid w-full justify-between gap-1 rounded-2xl border border-border",
                     "bg-secondary px-4 py-4 text-left text-sm text-foreground shadow-none",
                   )}
                   disabled={isMutating}

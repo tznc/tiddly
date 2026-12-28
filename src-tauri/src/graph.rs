@@ -6,6 +6,7 @@ use regex_lite::Regex;
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::app_core::{indexable_text, org_link_aliases};
+use crate::sync::store::atomic;
 use crate::TwFields;
 
 const GRAPH_SCHEMA_VERSION: i64 = 1;
@@ -178,62 +179,61 @@ pub fn incremental_upsert(
     fields: &TwFields,
     now: &str,
 ) -> Result<(), String> {
-    let tx = connection
-        .unchecked_transaction()
-        .map_err(|error| error.to_string())?;
-    tx.execute(
-        "DELETE FROM graph_edges WHERE wiki_root = ?1 AND source_title = ?2",
-        params![wiki_root, title],
-    )
-    .map_err(|error| error.to_string())?;
-    tx.execute(
-        "DELETE FROM graph_nodes WHERE wiki_root = ?1 AND title = ?2",
-        params![wiki_root, title],
-    )
-    .map_err(|error| error.to_string())?;
-    tx.execute(
-        "DELETE FROM graph_aliases WHERE wiki_root = ?1 AND title = ?2",
-        params![wiki_root, title],
-    )
-    .map_err(|error| error.to_string())?;
-
-    if is_user_note(title, fields) {
-        insert_aliases(&tx, wiki_root, title, fields)?;
+    // A savepoint inside a caller's transaction, as an import opens.
+    atomic(connection, |tx| {
         tx.execute(
-            "INSERT INTO graph_nodes (wiki_root, title, node_type) VALUES (?1, ?2, 'note')",
+            "DELETE FROM graph_edges WHERE wiki_root = ?1 AND source_title = ?2",
+            params![wiki_root, title],
+        )
+        .map_err(|error| error.to_string())?;
+        tx.execute(
+            "DELETE FROM graph_nodes WHERE wiki_root = ?1 AND title = ?2",
+            params![wiki_root, title],
+        )
+        .map_err(|error| error.to_string())?;
+        tx.execute(
+            "DELETE FROM graph_aliases WHERE wiki_root = ?1 AND title = ?2",
             params![wiki_root, title],
         )
         .map_err(|error| error.to_string())?;
 
-        for tag in parse_tag_list(fields.get("tags")) {
+        if is_user_note(title, fields) {
+            insert_aliases(tx, wiki_root, title, fields)?;
             tx.execute(
+                "INSERT INTO graph_nodes (wiki_root, title, node_type) VALUES (?1, ?2, 'note')",
+                params![wiki_root, title],
+            )
+            .map_err(|error| error.to_string())?;
+
+            for tag in parse_tag_list(fields.get("tags")) {
+                tx.execute(
                 "INSERT OR IGNORE INTO graph_edges (wiki_root, source_title, target_title, relation_type) VALUES (?1, ?2, ?3, 'tag')",
                 params![wiki_root, title, tag],
             )
             .map_err(|error| error.to_string())?;
-        }
+            }
 
-        for linked in extract_bracket_links(&indexable_text(fields)) {
-            let linked = resolve_alias(&tx, wiki_root, &linked)?;
-            let target_exists: bool = tx
+            for linked in extract_bracket_links(&indexable_text(fields)) {
+                let linked = resolve_alias(tx, wiki_root, &linked)?;
+                let target_exists: bool = tx
                 .query_row(
                     "SELECT EXISTS(SELECT 1 FROM graph_nodes WHERE wiki_root = ?1 AND title = ?2)",
                     params![wiki_root, linked],
                     |row| row.get(0),
                 )
                 .map_err(|error| error.to_string())?;
-            if target_exists {
-                tx.execute(
+                if target_exists {
+                    tx.execute(
                     "INSERT OR IGNORE INTO graph_edges (wiki_root, source_title, target_title, relation_type) VALUES (?1, ?2, ?3, 'wikilink')",
                     params![wiki_root, title, linked],
                 )
                 .map_err(|error| error.to_string())?;
+                }
             }
         }
-    }
 
-    write_meta(&tx, wiki_root, now, "incremental")?;
-    tx.commit().map_err(|error| error.to_string())
+        write_meta(tx, wiki_root, now, "incremental")
+    })
 }
 
 pub fn incremental_delete(
@@ -885,6 +885,13 @@ fn plain_words(text: &str) -> String {
     for (rule, to) in RULES.iter() {
         plain = rule.replace_all(&plain, *to).into_owned();
     }
+    // The codes that the Markdown editor saves for a space, or for a letter next to a mark.
+    static CODE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"&(?:#(\d+)|nbsp);").expect("valid pattern"));
+    let plain = CODE.replace_all(&plain, |found: &regex_lite::Captures| {
+        let code = found.get(1).and_then(|digits| digits.as_str().parse().ok());
+        code.and_then(char::from_u32).unwrap_or(' ').to_string()
+    });
     plain.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -1322,6 +1329,10 @@ mod tests {
 
     #[test]
     fn backlink_snippet_shows_words_not_marks() {
+        assert_eq!(
+            plain_words("&nbsp;&nbsp;in, **end.**&#110;ext\n\n- [ ] &#32;"),
+            "in, end.next"
+        );
         assert_eq!(
             build_backlink_snippet(
                 "! Plan\n* ''Idea:'' see [[Plain note]] for the <<now>> plan.\n{{Other}}<br/>",
