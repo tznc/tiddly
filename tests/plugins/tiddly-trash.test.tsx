@@ -145,7 +145,7 @@ describe("trash integration", () => {
     if (taken) $tw.wiki.addTiddler({ title: "ToTrash", text: "a newer note" });
 
     await user.click(await iframeQueries.findByText("Trash", { selector: "button *" }));
-    await user.click(await iframeQueries.findByRole("button", { name: "Restore" }));
+    await user.click(await iframeQueries.findByRole("button", { name: /^Restore “/ }));
 
     const notice = (await iframeQueries.findByText(text)).closest("[role=status]");
     expect($tw.wiki.getTiddlerText(title)).toBe("saved body");
