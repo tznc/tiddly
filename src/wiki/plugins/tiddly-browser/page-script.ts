@@ -3,7 +3,7 @@
  * elements, since a page that renders itself again would lose or trip over such changes.
  */
 import type { FromPage, PageMode, ToPage } from "./messages";
-import { parseRef } from "./page-ref";
+import { parseRef, trimHalves, withoutUser } from "./page-ref";
 import { describeRange, indexPage, locate, OWN_ATTRIBUTE, type PageIndex, type Place } from "./page-text";
 
 type Sent<T> = T extends unknown ? Omit<T, "url"> : never;
@@ -67,12 +67,15 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
   };
 
   /** Elements that show the asset at `src`, as a selector on their own attribute. */
-  const assetElements = (src: string) =>
-    [...document.querySelectorAll<HTMLElement>("img[src],video[src],audio[src],a[href]")].filter(
+  const assetElements = (src: string) => {
+    // References carry no user name or password, but the page's addresses can.
+    const wanted = withoutUser(src);
+    return [...document.querySelectorAll<HTMLElement>("img[src],video[src],audio[src],a[href]")].filter(
       (element) =>
-        absolute(element.getAttribute(element.tagName === "A" ? "href" : "src")) === src ||
-        (element as HTMLImageElement).currentSrc === src,
+        withoutUser(absolute(element.getAttribute(element.tagName === "A" ? "href" : "src"))) === wanted ||
+        withoutUser((element as HTMLImageElement).currentSrc ?? "") === wanted,
     );
+  };
 
   const highlight = (name: string, ranges: Range[]) => {
     const { Highlight } = window as unknown as { Highlight?: new (...ranges: Range[]) => unknown };
@@ -204,7 +207,8 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
     const src = media ? media.currentSrc || media.src : (link?.href ?? "");
     if (!/^https?:/.test(src)) return;
     const kind = media ? (media.tagName === "IMG" ? "image" : "media") : "link";
-    const name = (media?.alt || media?.title || link?.textContent || "").replace(/\s+/g, " ").trim().slice(0, 200);
+    const label = (media?.alt || media?.title || link?.textContent || "").replace(/\s+/g, " ").trim();
+    const name = trimHalves(label.slice(0, 200));
     setMode("read");
     send({ type: "asset", asset: { src, name, kind } });
   };
@@ -214,7 +218,13 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
     if (location.href === sentUrl) return;
     sentUrl = location.href;
     index = null;
+    // The pane starts over, so a tool that is on has to go off here too.
+    if (mode !== "read") {
+      sheet.disabled = false;
+      setMode("read");
+    }
     send({ type: "ready" });
+    send({ type: "selection", place: selected() });
   };
 
   const begin = () => {
