@@ -35,6 +35,9 @@ export const fileMacros = (document: OrgNode): Map<string, string> => {
 export const isDoneState = (todo: OrgNode): boolean =>
   ["DONE", "CANCELLED", "CANCELED"].includes(todo.keyword as string) || todo.actionable === false;
 
+// A list counter, "[@5]" or "[@c]", and the box that may follow it. orga reads both as text.
+export const COUNTER_COOKIE = /^\[@(?:start:)?(\d+|[A-Za-z])\](?:[ \t]+\[([ xX-])\])?(?:[ \t]+|$)/;
+
 /** As Org counts: the direct subheadings that have a state, else the section's top-level boxes. */
 export const sectionProgress = (section: OrgNode, raw: (node: OrgNode) => string): Progress => {
   const children = section.children ?? [];
@@ -43,15 +46,19 @@ export const sectionProgress = (section: OrgNode, raw: (node: OrgNode) => string
     .flatMap((child) => child.children?.find((n) => n.type === "headline")?.children ?? [])
     .filter((n) => n.type === "todo");
   if (states.length) return { done: states.filter(isDoneState).length, total: states.length };
+  // True for each ticked box, false for each other one.
   const boxes = children
     .filter((child) => child.type === "list")
     .flatMap((list) => list.children ?? [])
-    .flatMap((item) => item.children?.find((n) => n.type === "list.item.checkbox") ?? []);
-  // orga calls "[-]", half done, checked.
-  return {
-    done: boxes.filter((box) => box.checked && !raw(box).includes("-")).length,
-    total: boxes.length,
-  };
+    .flatMap((item) => {
+      const box = item.children?.find((n) => n.type === "list.item.checkbox");
+      // orga calls "[-]", half done, checked.
+      if (box) return !!box.checked && !raw(box).includes("-");
+      const words = item.children?.find((n) => n.type === "text" || n.type === "list.item.tag");
+      const mark = COUNTER_COOKIE.exec((words?.value as string | undefined) ?? "")?.[2];
+      return mark === undefined ? [] : mark.toLowerCase() === "x";
+    });
+  return { done: boxes.filter(Boolean).length, total: boxes.length };
 };
 
 /** Fills `[/]` and `[%]`. With nothing to count, numbers typed by hand stay as they are. */
