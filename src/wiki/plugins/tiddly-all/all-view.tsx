@@ -1,22 +1,32 @@
-import { useEffect, useMemo, useState, type ReactElement } from "react";
-import { ChevronRight } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { ChevronDown, ChevronRight, ChevronUp } from "lucide-react";
 import { Collapsible } from "radix-ui";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
 import { NoteKind } from "../components/note-type-icon";
 import { listNoteTypes, noteTypeOf, type NoteType } from "../lib/note-types";
+import { ExportNotesButton } from "../tiddly-docs/export-dialog";
 import { WikitextPreview } from "../tiddly-editor/wikitext/WikitextPreview";
-import { collectAllTags, filterNoteSummaries, listAllNoteSummaries, type AllNoteSummary } from "./all-core";
+import {
+  ALL_VIEW_TITLE,
+  collectAllTags,
+  filterNoteSummaries,
+  listAllNoteSummaries,
+  mostUsedTags,
+  sortNoteSummaries,
+  type AllNoteSummary,
+  type AllSort,
+} from "./all-core";
 
 declare const $tw: {
-  Tiddler: new (...args: unknown[]) => unknown;
   syncer?: { tiddlerInfo?: Record<string, unknown> };
   wiki: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
-    addTiddler(tiddler: unknown): void;
     filterTiddlers(filter: string, widgetCtx?: unknown): string[];
+    getTiddlerList(title: string): string[];
   };
 };
 
@@ -24,6 +34,9 @@ type AllTiddlerFields = { text?: unknown; type?: unknown; [key: string]: unknown
 type AllBridge = { tw_get_tiddler: (title: string) => Promise<AllTiddlerFields> };
 
 declare const window: Window & typeof globalThis & { __TW_TAURI_BRIDGE__?: Partial<AllBridge> };
+
+const SHORT_TAG_COUNT = 8;
+const CHIP_CLASS = "h-7 px-2 py-0 text-xs";
 
 const BRIDGE_MISSING_ERROR = "All view bridge is unavailable: window.__TW_TAURI_BRIDGE__ is missing.";
 const BRIDGE_GET_TIDDLER_MISSING_ERROR = "All view bridge is unavailable: tw_get_tiddler API is missing.";
@@ -37,16 +50,19 @@ function requireAllBridge(): AllBridge {
 
 type NoteBody = { text: string; type: string };
 
-/** Fetches a note's full body on demand and caches it back into the wiki store. */
-async function loadNoteBody(title: string): Promise<NoteBody> {
-  const bridge = requireAllBridge();
-  const fetched = await bridge.tw_get_tiddler(title);
-  const text = typeof fetched.text === "string" ? fetched.text : "";
-  const type = typeof fetched.type === "string" ? fetched.type : "text/vnd.tiddlywiki";
-  const existing = $tw.wiki.getTiddler(title);
-  $tw.wiki.addTiddler(new $tw.Tiddler({ title }, existing, fetched));
+function bodyOf(fields: AllTiddlerFields): NoteBody {
+  const text = typeof fields.text === "string" ? fields.text : "";
+  const type = typeof fields.type === "string" ? fields.type : "text/vnd.tiddlywiki";
   return { text, type };
 }
+
+// Module state lasts until the wiki loads again.
+let keptQuery = "";
+let keptTags: string[] = [];
+let keptSort: AllSort = "changed";
+let keptShowAllTags = false;
+let keptScroll = 0;
+const keptOpen = new Set<string>();
 
 interface AllListRowProps {
   note: AllNoteSummary;
@@ -55,19 +71,24 @@ interface AllListRowProps {
 }
 
 function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
-  const [open, setOpen] = useState(false);
-  const [body, setBody] = useState<NoteBody | null>(null);
+  const [open, setOpen] = useState(() => keptOpen.has(note.title));
+  const [fetched, setFetched] = useState<NoteBody | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Never write the body back to the store: the syncer would save it over the file, and over unsaved words.
+  const stored = $tw.wiki.getTiddler(note.title);
+  const loaded = stored && typeof stored.fields.text === "string" && !("_is_skinny" in stored.fields);
+  const body = loaded ? bodyOf(stored.fields) : fetched;
+
   useEffect(() => {
-    if (!open || body) return;
+    if (!open || loaded) return;
     let cancelled = false;
     setLoading(true);
     setError(null);
-    loadNoteBody(note.title)
+    (async () => bodyOf(await requireAllBridge().tw_get_tiddler(note.title)))()
       .then((result) => {
-        if (!cancelled) setBody(result);
+        if (!cancelled) setFetched(result);
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof Error ? err.message : String(err));
@@ -78,35 +99,73 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
     return () => {
       cancelled = true;
     };
-  }, [open, body, note.title]);
+    // `stored` is replaced when the note changes, so a fetched body is read again.
+  }, [open, loaded, stored, note.title]);
+
+  const tags = note.tags.filter((tag) => !kind || !tag.startsWith("$:/"));
 
   return (
-    <Collapsible.Root open={open} onOpenChange={setOpen} className="rounded-md border border-border bg-card">
-      <Collapsible.Trigger asChild>
+    <Collapsible.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (next) keptOpen.add(note.title);
+        else keptOpen.delete(note.title);
+        setOpen(next);
+      }}
+      className="rounded-md border border-border bg-card"
+    >
+      <div className="flex items-center px-3 text-sm">
+        <Collapsible.Trigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={open ? "Hide preview" : "Show preview"}
+            className="-ml-1 text-muted-foreground pointer-coarse:-ml-3"
+          >
+            <ChevronRight className={`transition-transform ${open ? "rotate-90" : ""}`} aria-hidden />
+          </Button>
+        </Collapsible.Trigger>
         <button
           type="button"
-          className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-sm"
+          dir="auto"
+          className="min-w-0 flex-1 cursor-pointer self-stretch truncate rounded-sm px-1 py-2 text-left font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={() => navigate(note.title)}
         >
-          <span className="flex min-w-0 flex-1 items-center gap-2">
-            <span
-              className={`shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`}
-              aria-hidden
-            >
-              <ChevronRight />
-            </span>
-            <span className="truncate font-medium text-foreground">{note.title}</span>
-          </span>
-          <span className="flex shrink-0 items-center gap-1">
-            {note.tags
-              .filter((tag) => !kind || !tag.startsWith("$:/"))
-              .slice(0, 4)
-              .map((tag) => (
-                <Badge key={tag}>{tag}</Badge>
-              ))}
-            {kind && <NoteKind type={kind} />}
-          </span>
+          {note.title}
         </button>
-      </Collapsible.Trigger>
+        <span className="ml-1 flex max-w-[33%] min-w-0 items-center justify-end gap-1 md:max-w-[50%]">
+          {tags.slice(0, 2).map((tag, i) => (
+            <Badge
+              key={tag}
+              title={tag}
+              dir="auto"
+              className={`block max-w-[72px] min-w-0 truncate md:max-w-[120px] ${i ? "max-md:hidden" : ""}`}
+            >
+              {tag}
+            </Badge>
+          ))}
+          {/* A phone has room for one tag, so it counts from the second. */}
+          {[1, 2].map(
+            (shown) =>
+              tags.length > shown && (
+                <span
+                  key={shown}
+                  title={tags.slice(shown).join(", ")}
+                  className={`shrink-0 text-xs text-muted-foreground ${shown === 1 ? "md:hidden" : "max-md:hidden"}`}
+                >
+                  +{tags.length - shown}
+                </span>
+              ),
+          )}
+          {kind && (
+            // The kind's name is as wide as a tag, so a phone shows its icon only.
+            <span className="flex shrink-0 max-md:*:gap-0 max-md:*:text-[0px]">
+              <NoteKind type={kind} />
+            </span>
+          )}
+        </span>
+      </div>
       <Collapsible.Content className="border-t border-border px-3 py-2">
         <div className="mb-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
           <span>{note.modified || note.created}</span>
@@ -114,8 +173,8 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
             Open
           </Button>
         </div>
-        {loading ? <div className="text-xs text-muted-foreground">Loading…</div> : null}
-        {error ? (
+        {loading && !body ? <div className="text-xs text-muted-foreground">Loading…</div> : null}
+        {error && !loaded ? (
           <div className="rounded border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
             {error}
           </div>
@@ -138,19 +197,57 @@ interface AllListPageProps {
 
 export function AllListPage({ navigate, version }: AllListPageProps): ReactElement {
   const [notes, setNotes] = useState<AllNoteSummary[]>([]);
-  const [query, setQuery] = useState("");
-  const [activeTags, setActiveTags] = useState<string[]>([]);
+  const [query, setQuery] = useState(keptQuery);
+  const [activeTags, setActiveTags] = useState(keptTags);
+  const [sort, setSort] = useState(keptSort);
+  const [showAllTags, setShowAllTags] = useState(keptShowAllTags);
+  const sectionRef = useRef<HTMLElement>(null);
+  const scrollRestored = useRef(false);
 
   useEffect(() => {
     const syncerTitles = Object.keys($tw.syncer?.tiddlerInfo ?? {});
-    setNotes(listAllNoteSummaries($tw.wiki, syncerTitles));
+    const next = listAllNoteSummaries($tw.wiki, syncerTitles);
+    const tags = collectAllTags(next);
+    setNotes(next);
+    setActiveTags((prev) => prev.filter((tag) => tags.includes(tag)));
     // `version` is a re-scan trigger only; the effect always reads the latest wiki state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version]);
 
+  useEffect(() => {
+    keptQuery = query;
+    keptTags = activeTags;
+    keptSort = sort;
+    keptShowAllTags = showAllTags;
+  }, [query, activeTags, sort, showAllTags]);
+
+  // Runs after the rows and their previews are drawn: an effect of a child runs before its parent's.
+  useEffect(() => {
+    const section = sectionRef.current;
+    const scroller = section?.closest("main");
+    if (!section || !scroller || notes.length === 0) return;
+    if (!scrollRestored.current) {
+      scrollRestored.current = true;
+      scroller.scrollTop = keptScroll;
+    }
+    // Opening another page scrolls to the top while this one is still drawn, so the story list decides.
+    const keep = (): void => {
+      if (section.isConnected && $tw.wiki.getTiddlerList("$:/StoryList").includes(ALL_VIEW_TITLE)) {
+        keptScroll = scroller.scrollTop;
+      }
+    };
+    scroller.addEventListener("scroll", keep);
+    return () => scroller.removeEventListener("scroll", keep);
+  }, [notes]);
+
   const allTags = useMemo(() => collectAllTags(notes), [notes]);
+  const topTags = useMemo(() => new Set(mostUsedTags(notes, SHORT_TAG_COUNT)), [notes]);
+  const shownTags = showAllTags ? allTags : allTags.filter((tag) => topTags.has(tag) || activeTags.includes(tag));
   const types = listNoteTypes($tw.wiki);
-  const filtered = useMemo(() => filterNoteSummaries(notes, { query, tags: activeTags }), [notes, query, activeTags]);
+  const filtered = useMemo(
+    () => sortNoteSummaries(filterNoteSummaries(notes, { query, tags: activeTags }), sort),
+    [notes, query, activeTags, sort],
+  );
 
   const filtering = query !== "" || activeTags.length > 0;
 
@@ -159,7 +256,7 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
   };
 
   return (
-    <section className="mx-auto w-full max-w-[900px] bg-transparent p-4">
+    <section ref={sectionRef} className="mx-auto w-full max-w-[900px] bg-transparent p-4">
       <div className="mb-3 text-lg font-semibold text-foreground">All</div>
 
       <div className="mb-3 flex flex-col gap-2">
@@ -172,21 +269,33 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
         {allTags.length > 0 || filtering ? (
           <div className="flex flex-wrap items-center gap-1">
             {allTags.length > 0 ? <span className="text-xs text-muted-foreground">Tags:</span> : null}
-            {allTags.map((tag) => (
+            {shownTags.map((tag) => (
               <Button
                 key={tag}
                 type="button"
+                dir="auto"
                 aria-pressed={activeTags.includes(tag)}
-                className="h-7 px-2 py-0 text-xs aria-pressed:border-transparent aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/90 aria-pressed:hover:text-primary-foreground"
+                className={`${CHIP_CLASS} aria-pressed:border-transparent aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/90 aria-pressed:hover:text-primary-foreground`}
                 onClick={() => toggleTag(tag)}
               >
                 {noteTypeOf(types, { tags: [tag] })?.name ?? tag}
               </Button>
             ))}
+            {allTags.length > SHORT_TAG_COUNT ? (
+              <Button
+                type="button"
+                aria-expanded={showAllTags}
+                className={CHIP_CLASS}
+                onClick={() => setShowAllTags((open) => !open)}
+              >
+                {showAllTags ? "Fewer tags" : `All tags (${allTags.length})`}
+                {showAllTags ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
+              </Button>
+            ) : null}
             {filtering ? (
               <Button
                 type="button"
-                className="ml-auto h-7 px-2 py-0 text-xs"
+                className={`ml-auto ${CHIP_CLASS}`}
                 onClick={() => {
                   setQuery("");
                   setActiveTags([]);
@@ -199,8 +308,23 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
         ) : null}
       </div>
 
-      <div className="mb-3 text-sm text-muted-foreground">
-        Showing {filtered.length} of {notes.length} notes
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+        <span>
+          Showing {filtered.length} of {notes.length} notes
+        </span>
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          <ExportNotesButton titles={filtered.map((note) => note.title)} />
+          <NativeSelect
+            size="sm"
+            aria-label="Sort notes"
+            value={sort}
+            onChange={(e) => setSort(e.target.value as AllSort)}
+          >
+            <NativeSelectOption value="changed">Recently changed</NativeSelectOption>
+            <NativeSelectOption value="newest">Newest</NativeSelectOption>
+            <NativeSelectOption value="title">Title A-Z</NativeSelectOption>
+          </NativeSelect>
+        </div>
       </div>
 
       <div className="flex flex-col gap-2">

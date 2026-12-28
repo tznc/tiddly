@@ -58,6 +58,8 @@ If you already have a note with that title, Tiddly keeps its text and tags, and 
 
 Reference tiddlers do not appear in the inbox.
 
+Text from a library is shown as plain text with its citation formatting. It is not read as wikitext. Only `http` and `https` links stay links, and they never open in place of the wiki.
+
 ## Source panel
 
 Each reference tiddler shows a **Source** panel under its body:

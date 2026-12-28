@@ -4,10 +4,12 @@ import {
   historyGetVersion,
   historyListVersions,
   historyRestoreVersion,
+  setWorkflowsEnabled,
   openDesktopPath,
   twDeleteTiddler,
   twGetTiddler,
   twPutTiddler,
+  workflowHistory,
 } from "../src/lib/api";
 import { TestWiki } from "./test-utils";
 
@@ -46,6 +48,20 @@ describe("version history", () => {
     expect(versionsAfterRestore.length).toBe(versions.length + 1);
   });
 
+  it("restores an older text of a tree card without moving the card", async () => {
+    wiki = new TestWiki();
+    await openDesktopPath(wiki.rootPath);
+    const at = (parent: string, order: string) => ({ "tree-root": "Trip", "tree-parent": parent, "tree-order": order });
+
+    await twPutTiddler("Card", { text: "old", ...at("Trip", "1000") });
+    await twPutTiddler("Card", { text: "new", ...at("Hotel", "3000") });
+
+    const oldest = (await historyListVersions("Card")).at(-1)!;
+    await historyRestoreVersion("Card", oldest.id);
+
+    expect(await twGetTiddler("Card")).toMatchObject({ text: "old", ...at("Hotel", "3000") });
+  });
+
   it("snapshots a delete so the pre-delete fields can be recovered", async () => {
     wiki = new TestWiki();
     await openDesktopPath(wiki.rootPath);
@@ -62,6 +78,27 @@ describe("version history", () => {
     await historyRestoreVersion("Gone", versions[0].id);
     const resurrected = await twGetTiddler("Gone");
     expect(resurrected.text).toBe("still here");
+  });
+
+  it("runs the on-save workflows of a restored note once, as for any save", async () => {
+    wiki = new TestWiki();
+    await openDesktopPath(wiki.rootPath);
+    await setWorkflowsEnabled(true);
+    await twPutTiddler("Note", { text: "one" });
+    const [first] = await historyListVersions("Note");
+    await twPutTiddler("Flow", {
+      tags: "$:/tags/Workflow",
+      type: "application/json",
+      "workflow-enabled": "yes",
+      "workflow-trigger": "onSave",
+      "workflow-onsave-filter": "Note",
+      text: JSON.stringify({ actions: [{ type: "createTiddler", title: "Made", text: "" }] }),
+    });
+
+    await historyRestoreVersion("Note", first.id);
+
+    expect(await workflowHistory("Flow")).toHaveLength(1);
+    await setWorkflowsEnabled(false);
   });
 
   it("scopes history per wiki root", async () => {

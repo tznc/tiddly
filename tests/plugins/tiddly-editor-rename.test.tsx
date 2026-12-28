@@ -62,6 +62,35 @@ describe("typing on after a note gets its name", () => {
     await expectSaved("Food", "See [[Food]] or [[this|Food]]");
   });
 
+  it.each([
+    ["[me](<#Shopping>)", "[me](<#Food bank>)"],
+    ["[me](Shopping)", "[me](<Food bank>)"],
+  ])("points a Markdown note's link to itself at its new title: %s", async (before, after) => {
+    const { iframeBody, iframeWin, user } = await wiki.open();
+    const { wiki: tw } = (iframeWin as unknown as TwWindow).$tw;
+    tw.addTiddler({ title: "Shopping", text: before, type: "text/x-markdown" });
+    tw.addTiddler({ title: "$:/StoryList", list: "Shopping" });
+    await inNote(iframeBody, "Shopping", ".ProseMirror a");
+    await user.click(await inNote(iframeBody, "Shopping", ".tc-title"));
+    await user.keyboard("{Control>}a{/Control}Food bank{Enter}");
+    await inNote(iframeBody, "Food bank", ".ProseMirror a");
+
+    await expectSaved("Food bank", after);
+  });
+
+  it("leaves a wikitext link to a title that only looks like the old one percent-encoded", async () => {
+    const { iframeBody, iframeWin, user } = await wiki.open();
+    const { wiki: tw } = (iframeWin as unknown as TwWindow).$tw;
+    tw.addTiddler({ title: "My Shop", text: "[[a|My%20Shop]] [[My Shop]]", type: "text/vnd.tiddlywiki" });
+    tw.addTiddler({ title: "$:/StoryList", list: "[[My Shop]]" });
+    await inNote(iframeBody, "My Shop", ".ProseMirror a");
+    await user.click(await inNote(iframeBody, "My Shop", ".tc-title"));
+    await user.keyboard("{Control>}a{/Control}Food{Enter}");
+    await inNote(iframeBody, "Food", ".ProseMirror a");
+
+    await expectSaved("Food", "[[a|My%20Shop]] [[Food]]");
+  });
+
   it("types where the tap was", async () => {
     const { iframeBody, iframeWin, user } = await wiki.open();
     const { wiki: tw } = (iframeWin as unknown as TwWindow).$tw;

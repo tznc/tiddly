@@ -25,20 +25,24 @@ const savedAs = async (title: string, index: number, info: string, code: string)
 
 const BabelCodeBlockView = ({ node, updateAttributes, editor, getPos, extension }: NodeViewProps) => {
   const [running, setRunning] = useState(false);
+  const [stop, setStop] = useState<(() => void) | null>(null);
   const info = String(node.attrs.language ?? "");
   const { lang, args } = splitInfo(info);
   const title = String(extension.options.title ?? "");
+  const org = extension.options.org !== false;
   const pos = typeof getPos === "function" ? getPos() : undefined;
   const index = pos === undefined ? -1 : babelIndexAt(editor.state.doc, pos);
-  const canRun = index >= 0 && title && (lang === "filter" || !isMobileUserAgent(navigator.userAgent));
+  const canRun = org && index >= 0 && title && (lang === "filter" || !isMobileUserAgent(navigator.userAgent));
 
   const run = async () => {
     setRunning(true);
     try {
-      if (await savedAs(title, index, info, node.textContent)) await runAndReport(title, index);
+      if (await savedAs(title, index, info, node.textContent))
+        await runAndReport(title, index, (next) => setStop(() => next));
       else await showMessage("Code block not saved yet", "Wait a moment and click Run again.");
     } finally {
       setRunning(false);
+      setStop(null);
     }
   };
 
@@ -60,27 +64,33 @@ const BabelCodeBlockView = ({ node, updateAttributes, editor, getPos, extension 
           placeholder="language"
           className="w-20 bg-transparent text-foreground outline-none"
         />
-        <input
-          aria-label="Header args"
-          value={args}
-          disabled={!editor.isEditable}
-          onChange={(event) =>
-            updateAttributes({
-              language: joinInfo(lang, event.target.value) || null,
-            })
-          }
-          placeholder={index >= 0 ? ":results output" : ""}
-          className="min-w-0 flex-1 bg-transparent text-muted-foreground outline-none"
-        />
+        {org ? (
+          <input
+            aria-label="Header args"
+            value={args}
+            disabled={!editor.isEditable}
+            onChange={(event) =>
+              updateAttributes({
+                language: joinInfo(lang, event.target.value) || null,
+              })
+            }
+            placeholder={index >= 0 ? ":results output" : ""}
+            className="min-w-0 flex-1 bg-transparent text-muted-foreground outline-none"
+          />
+        ) : null}
         {canRun ? (
           <button
             type="button"
-            disabled={running}
-            onClick={() => void run()}
-            title={`Run this ${lang} block`}
+            disabled={running && !stop}
+            onClick={() => {
+              if (!stop) return void run();
+              stop();
+              setStop(null);
+            }}
+            title={`${stop ? "Stop" : "Run"} this ${lang} block`}
             className="rounded border border-border bg-background px-2 py-0.5 font-sans text-xs shadow-sm"
           >
-            {running ? "Running…" : "Run"}
+            {stop ? "Stop" : running ? "Running…" : "Run"}
           </button>
         ) : null}
       </div>
@@ -91,10 +101,13 @@ const BabelCodeBlockView = ({ node, updateAttributes, editor, getPos, extension 
   );
 };
 
-/** Code block with a language + header-args line and a Run button for babel languages. */
-export const BabelCodeBlock = BabelCodeBlockBase.extend<{ title: string }>({
+/** Code block with a language line; with `org` also header args, and a Run button for babel languages. */
+export const BabelCodeBlock = BabelCodeBlockBase.extend<{ title: string; org: boolean }>({
   addOptions() {
-    return { ...this.parent?.(), title: "" } as ReturnType<NonNullable<typeof this.parent>> & { title: string };
+    return { ...this.parent?.(), title: "", org: true } as ReturnType<NonNullable<typeof this.parent>> & {
+      title: string;
+      org: boolean;
+    };
   },
   addNodeView() {
     return ReactNodeViewRenderer(BabelCodeBlockView);

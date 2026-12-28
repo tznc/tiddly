@@ -41,8 +41,8 @@ const shareable = (item: CslItem) =>
   Object.fromEntries(Object.entries(item).filter(([key]) => !PRIVATE_FIELDS.has(key)));
 
 /**
- * The cite fields of a reference tiddler. `entry` stays HTML: it is shown through TiddlyWiki's own
- * parser (which drops unsafe elements), never assigned to innerHTML.
+ * The cite fields of a reference tiddler. `entry` stays HTML: show it only through `safeCiteHtml`,
+ * never through TiddlyWiki's parser (library text is not wikitext) or innerHTML.
  */
 export const referenceFields = (
   item: CslItem,
