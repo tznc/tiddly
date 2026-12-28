@@ -441,3 +441,9 @@ it("removes the address error when a note is picked", async () => {
   await user.keyboard("shop{Enter}");
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+it("shows the picture note of a wikitext address with spaces around the title", () => {
+  others.set("My cat.png", { fields: { title: "My cat.png", type: "image/png", text: "cat" } });
+  open("[img[Cat| My cat.png ]]");
+  expect(shown()).toBe("data:image/png;base64,cat");
+});
