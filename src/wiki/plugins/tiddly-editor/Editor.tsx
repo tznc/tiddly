@@ -72,6 +72,7 @@ import { createMissingLinks } from "./missing-links";
 import { EmbedBlock } from "./markdown-embed";
 import { PluginWidget } from "./markdown-widget";
 import { PasteMarkdown, readPasted, WIKITEXT_MARKS } from "./paste-markdown";
+import { LosslessMarkdown, setSource } from "./markdown-serialize";
 import { MarkdownSoftBreak } from "./soft-break-markdown";
 import { selectTitle } from "./title-editor";
 
@@ -610,11 +611,12 @@ const markdownToHtml = (tiddlerTitle: string) => (text: string) => {
   return html;
 };
 
-export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensions => {
+export const noteExtensions = (tiddlerTitle: string, markdown: boolean, source = ""): Extensions => {
   const org = orgParts(tiddlerTitle);
   return markdown
     ? [
         ...markdownContent(org.codeBlock),
+        LosslessMarkdown.configure({ source }),
         PasteMarkdown,
         EmbedBlock,
         PluginWidget,
@@ -661,7 +663,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
 /** The Markdown serializer escapes `[[Note]]`, which stops it being a link. Code is not escaped, so it stays as it is. */
 export const keepWikiLinks = (markdown: string): string =>
   markdown.replace(/\\`|(`+)[^]+?\1|\\\[\\\[([^[\]\n]+?)\\\]\\\]/g, (match, _ticks, link?: string) =>
-    link === undefined ? match : `[[${link.replace(/\\([\\*_`~])/g, "$1")}]]`,
+    link === undefined ? match : `[[${link.replace(/\\([\\*_`~&])/g, "$1")}]]`,
   );
 
 const noteText = (editor: TiptapEditor, markdown: boolean): string =>
@@ -677,7 +679,8 @@ const openNote = (title: string, fields: Record<string, unknown> | undefined): R
   const markdown = isMarkdownTiddler(fields);
   const read = (indents: boolean): RichNote => {
     const content = markdown ? text : (parseWikitextToDoc(text, indents) as JSONContent);
-    const editor = new TiptapEditor({ element: null, extensions: noteExtensions(title, markdown), content });
+    const extensions = noteExtensions(title, markdown, text);
+    const editor = new TiptapEditor({ element: null, extensions, content });
     const note = { content: editor.getJSON(), text: noteText(editor, markdown) };
     editor.destroy();
     return note;
@@ -820,7 +823,7 @@ export default function Editor(props: EditorProps) {
     editable: !readonly,
     // Not while someone types elsewhere: the Journal adds the new day at midnight.
     autofocus: unwritten && !document.activeElement?.matches("input, textarea, [contenteditable]") ? "end" : false,
-    extensions: noteExtensions(tiddlerTitle, markdown),
+    extensions: noteExtensions(tiddlerTitle, markdown, opened.text),
     content: opened.content,
     onUpdate: ({ editor: nextEditor }) => {
       forceToolbarUpdate((n) => n + 1);
@@ -863,6 +866,7 @@ export default function Editor(props: EditorProps) {
       const type = markdown ? "text/x-markdown" : "text/vnd.tiddlywiki";
       const before = openNote(tiddlerTitle, { text: stored.current, type }).content;
       stored.current = lastText.current = changed.text;
+      setSource(editor!, changed.text);
       if (!applyOutside(editor!, changed.content, before)) return;
       const text = noteText(editor!, markdown);
       if (text === changed.text) return;
