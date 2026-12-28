@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { collectAllTags, filterNoteSummaries, listAllNoteSummaries, type AllWikiLike } from "./all-core";
+import { collectAllTags, filterNoteSummaries, listAllNoteSummaries, mostUsedTags, type AllWikiLike } from "./all-core";
 
 function makeWiki(fields: Record<string, Record<string, unknown>>): AllWikiLike {
   return {
@@ -37,6 +37,17 @@ describe("all-core", () => {
       ["A", "B"],
     );
     expect(collectAllTags(notes)).toEqual(["alpha", "zeta"]);
+  });
+
+  it("mostUsedTags ranks tags by the number of notes, then by name", () => {
+    const notes = listAllNoteSummaries(
+      makeWiki({
+        A: { tags: "rare common beta" },
+        B: { tags: "common beta" },
+        C: { tags: "common [[two words]] [[two words]]" },
+      }),
+    );
+    expect(mostUsedTags(notes, 3)).toEqual(["common", "beta", "rare"]);
   });
 
   it("filterNoteSummaries matches title substring case-insensitively", () => {

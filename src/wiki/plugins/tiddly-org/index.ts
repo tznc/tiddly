@@ -7,6 +7,7 @@
  *   <$tiddly-org-agenda/>, <$tiddly-org-today/>                     Agenda page, Home tile
  *
  * Also registers Cmd+K palette commands for the current tiddler.
+ *   <$org-link link="id:…"/>                      opens the note an Org link names (org-link.ts)
  *   <$org-cookie [tiddler=…] [kind="/"|"%"] [empty="show"] [class=…]/>  progress cookie `[2/5]`
  */
 // @ts-nocheck — TW widget prototype inheritance does not satisfy strict TypeScript.
@@ -20,6 +21,7 @@ declare const $tw: {
   wiki: Wiki;
   Tiddler: new (...args: unknown[]) => unknown;
   rootWidget: { dispatchEvent: (e: Record<string, unknown>) => void };
+  utils: { nextTick: (run: () => void) => void };
 };
 
 import { createElement } from "react";
@@ -27,10 +29,13 @@ import { createRoot, type Root } from "react-dom/client";
 
 import { TodayTile } from "./today-tile";
 import { AgendaTab } from "./todo-board-ui";
-import { registerPaletteCommands } from "../tiddly-cmdk/commands";
-import { clearTaskPatch, dateOptions, keywordOptions } from "./org-commands";
+import { type PaletteCommand, registerPaletteCommands } from "../tiddly-cmdk/commands";
+import { clearTaskPatch, dateOptions, hasTaskFields, keywordOptions } from "./org-commands";
+import { orgViewCommands } from "./org-views";
 import { DEADLINE_FIELD, type FieldPatch, type Fields, SCHEDULED_FIELD } from "./org-core";
 import { cookieKind, formatCookie, progressFor } from "./cookies";
+import { defineOrgLink } from "./org-link";
+import { showTaskNotice } from "./task-notice";
 import { nextPriorityPatch, nextTodoPatch, readTodoSequence, toFloating, TODO_KEYWORDS_CONFIG } from "./todo-actions";
 
 type Wiki = {
@@ -46,6 +51,7 @@ interface ActionWidget {
   refreshSelf(): void;
   refreshChildren(changed: Record<string, boolean>): boolean;
   wiki: Wiki;
+  document: Document;
   actionTiddler?: string;
   actionState?: string;
 }
@@ -57,6 +63,7 @@ const writePatch = (wiki: Wiki, title: string, patch: (fields: Fields) => FieldP
   const tiddler = wiki.getTiddler(title);
   if (!tiddler) return;
   wiki.addTiddler(new $tw.Tiddler(tiddler, patch(tiddler.fields)));
+  showTaskNotice(title, tiddler.fields, patch === clearTaskPatch);
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
 };
 
@@ -88,11 +95,23 @@ const defineAction = (invoke: (widget: ActionWidget) => void) => {
   return ActionWidgetCtor;
 };
 
+/** The last state removes the chips, which would drop keyboard focus to the page: hand it to More. */
+const keepChipFocus = (doc: Document) => {
+  const chip = doc.activeElement;
+  if (!chip?.classList.contains("tiddly-org-chip")) return;
+  const bar = chip.closest(".tc-tiddler-controls");
+  // Queued behind the wiki's refresh, which was scheduled by the write.
+  $tw.utils.nextTick(() => {
+    if (!chip.isConnected) bar?.querySelector<HTMLElement>('[class*="more-tiddler-actions"]')?.focus();
+  });
+};
+
 exports["action-settodo"] = defineAction((widget) => {
   const seq = readTodoSequence(widget.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG));
   writePatch(widget.wiki, widget.actionTiddler!, (fields) =>
     nextTodoPatch(fields, seq, toFloating(new Date()), widget.actionState),
   );
+  keepChipFocus(widget.document);
 });
 
 exports["action-cyclepriority"] = defineAction((widget) => {
@@ -141,6 +160,7 @@ const readSeq = () => readTodoSequence($tw.wiki.getTiddlerText(TODO_KEYWORDS_CON
 const dateCommand = (id: string, label: string, field: string) => ({
   id,
   label,
+  keywords: "due date",
   placeholder: "Date: 2026-12-20 10:00 +1w, tomorrow, +3d…",
   options: (title: string, query: string) => {
     const current = $tw.wiki.getTiddler(title)?.fields[field];
@@ -149,11 +169,15 @@ const dateCommand = (id: string, label: string, field: string) => ({
   run: (title: string, value?: string) => writePatch($tw.wiki, title, () => ({ [field]: value || undefined })),
 });
 
+// An .org note's headings hold its tasks. Emacs does not read a task on the note itself.
+const isOrgNote = (title: string) => $tw.wiki.getTiddler(title)?.fields.type === "text/x-org";
+
 if ($tw.browser) {
-  registerPaletteCommands($tw as unknown as Record<string, unknown>, [
+  const taskCommands: PaletteCommand[] = [
     {
       id: "org-set-state",
       label: "Set task state…",
+      keywords: "todo to do done",
       placeholder: "Task state",
       options: (_title, query) => keywordOptions(readSeq(), query),
       run: (title, value) =>
@@ -170,7 +194,13 @@ if ($tw.browser) {
       id: "org-clear-task",
       label: "Clear task",
       run: (title) => writePatch($tw.wiki, title, clearTaskPatch),
+      // It shows while there is a task to remove, on an .org note too, such as one set before.
+      hidden: (title) => !hasTaskFields($tw.wiki.getTiddler(title)?.fields ?? {}),
     },
+  ];
+  registerPaletteCommands($tw as unknown as Record<string, unknown>, [
+    ...taskCommands.map((command) => ({ hidden: isOrgNote, ...command })),
+    ...orgViewCommands,
   ]);
 }
 
@@ -214,3 +244,4 @@ OrgCookieWidget.prototype.refresh = function (changed: object) {
 };
 
 exports["org-cookie"] = OrgCookieWidget;
+exports["org-link"] = defineOrgLink(Widget);

@@ -1,4 +1,5 @@
 import { type ConfirmRequest, confirmInWiki } from "../plugins/lib/confirm";
+import { savedCardsOf } from "../plugins/lib/tree-family";
 
 interface NavigatorEvent {
   param?: string;
@@ -11,6 +12,8 @@ interface NavigatorWidget {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     tiddlerExists(title: string): boolean;
     isShadowTiddler(title: string): boolean;
+    filterTiddlers(filter: string): string[];
+    findDraft(title: string): string | undefined;
   };
 }
 
@@ -38,10 +41,12 @@ interface Tw {
 
 type Fields = Record<string, unknown>;
 
-const QUESTIONS: Record<string, (title: string, fields: Fields) => ConfirmRequest> = {
-  handleDeleteTiddlerEvent: (title, fields) => ({
+const QUESTIONS: Record<string, (title: string, fields: Fields, cards: number) => ConfirmRequest> = {
+  handleDeleteTiddlerEvent: (title, fields, cards) => ({
     title: `Delete “${fields["draft.of"] || title}”?`,
-    text: "It does not go to Trash, so you cannot restore it from there.",
+    text: cards
+      ? `${cards === 1 ? "Its card goes" : `Its ${cards} cards go`} with it. Nothing goes to Trash, so you cannot restore them from there.`
+      : "It does not go to Trash, so you cannot restore it from there.",
     action: "Delete note",
   }),
   handleCancelTiddlerEvent: (title, fields) => ({
@@ -72,27 +77,44 @@ export const installCoreConfirm = ($tw: Tw): void => {
     const handler = prototype[name];
     prototype[name] = function (event) {
       const view = event.event?.view ?? window;
-      const run = (confirm: (message?: string) => boolean): unknown => {
+      const run = (confirm: (message?: string) => boolean, sent = event): unknown => {
         const original = view.confirm;
         view.confirm = confirm;
         try {
-          return handler.call(this, event);
+          return handler.call(this, sent);
         } finally {
           view.confirm = original;
         }
       };
 
-      let asked: string | undefined;
-      const result = run((message) => {
-        asked = message;
-        return false;
-      });
-      if (asked === undefined) return result;
-
       const title = event.param || event.tiddlerTitle || "";
+      // Core deletes one note. Its tree cards go too.
+      const cardsNow = (): string[] => {
+        if (name !== "handleDeleteTiddlerEvent") return [];
+        const note = String(this.wiki.getTiddler(title)?.fields["draft.of"] || title);
+        return this.wiki.tiddlerExists(note) ? savedCardsOf(this.wiki, note) : [];
+      };
+      const named = cardsNow();
+      const count = named.length;
+
+      let asked: string | undefined;
+      // Core does not ask about a note without text, such as a tree, so with cards it does not run yet.
+      const result = count
+        ? false
+        : run((message) => {
+            asked = message;
+            return false;
+          });
+      if (!count && asked === undefined) return result;
+
       const isThere = () => this.wiki.tiddlerExists(title) || this.wiki.isShadowTiddler(title);
-      void confirmInWiki(question(title, this.wiki.getTiddler(title)?.fields ?? {})).then((confirmed) => {
-        if (confirmed && isThere()) run((message) => message === asked);
+      void confirmInWiki(question(title, this.wiki.getTiddler(title)?.fields ?? {}, count)).then((confirmed) => {
+        if (!confirmed || !isThere()) return;
+        // Read before the note goes: its tree fields say which cards are under it.
+        // One that came in, or moved in, while the question was open was not in it, so it stays.
+        const cards = cardsNow().filter((card) => named.includes(card));
+        run((message) => asked === undefined || message === asked);
+        for (const card of cards) run(() => true, { ...event, param: this.wiki.findDraft(card) ?? card });
       });
       return result;
     };
