@@ -111,6 +111,23 @@ pub fn grant(
         .map_err(|error| error.to_string())
 }
 
+/// Blocks trusted on this device, in all wikis.
+pub fn trusted_count(connection: &Connection) -> Result<usize, String> {
+    connection
+        .query_row("SELECT COUNT(*) FROM babel_trust", [], |row| {
+            row.get::<_, i64>(0)
+        })
+        .map(|count| count as usize)
+        .map_err(|error| error.to_string())
+}
+
+/// Drops the trust in every block, so each asks again. Returns how many were dropped.
+pub fn forget_all(connection: &Connection) -> Result<usize, String> {
+    connection
+        .execute("DELETE FROM babel_trust", [])
+        .map_err(|error| error.to_string())
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BabelRunRecord {
@@ -243,6 +260,24 @@ mod tests {
         assert!(!is_trusted(&connection, "w1", "B", &hash).unwrap());
         let edited = block_hash("sh", "", "echo hi2");
         assert!(!is_trusted(&connection, "w1", "A", &edited).unwrap());
+    }
+
+    #[test]
+    fn forgetting_drops_trust_in_every_wiki_and_keeps_the_setting_and_run_log() {
+        let connection = conn();
+        let hash = block_hash("sh", "", "echo hi");
+        assert_eq!(forget_all(&connection).unwrap(), 0);
+        set_enabled(&connection, true).unwrap();
+        grant(&connection, "w1", "A", &hash, "now").unwrap();
+        grant(&connection, "w2", "B", &hash, "now").unwrap();
+        record_run(&connection, "w1", &run("A", Some(0))).unwrap();
+        assert_eq!(trusted_count(&connection).unwrap(), 2);
+        assert_eq!(forget_all(&connection).unwrap(), 2);
+        assert_eq!(trusted_count(&connection).unwrap(), 0);
+        assert!(!is_trusted(&connection, "w1", "A", &hash).unwrap());
+        assert!(!is_trusted(&connection, "w2", "B", &hash).unwrap());
+        assert!(is_enabled(&connection).unwrap());
+        assert_eq!(list_runs(&connection, "w1", None, 10).unwrap().len(), 1);
     }
 
     #[test]
