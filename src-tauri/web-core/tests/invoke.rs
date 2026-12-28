@@ -391,7 +391,7 @@ fn reports_sync_status_before_sign_in() {
     let status = call(&mut core, "sync_status", json!({}));
     assert_eq!(
         status,
-        json!({ "signedIn": false, "keysReady": false, "linkedWikiId": null, "pending": 0, "nextRoundAt": null, "queuePosition": null })
+        json!({ "signedIn": false, "keysReady": false, "linkedWikiId": null, "pending": 0, "nextRoundAt": null, "queuePosition": null, "unreadableFile": null })
     );
 }
 
