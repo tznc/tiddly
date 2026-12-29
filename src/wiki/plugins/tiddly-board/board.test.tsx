@@ -548,6 +548,81 @@ describe("BoardView", () => {
     await waitFor(() => expect(cards("Doing")).toEqual(["paint"]));
   });
 
+  it("leaves notes on the board out before it cuts the suggestions to six", async () => {
+    const names = [1, 2, 3, 4, 5, 6, 7, 8].map((number) => `Item ${number}`);
+    for (const title of names) tw.wiki.addTiddler({ title, text: "" });
+    const user = await open("! Todo\n* [[Item 1]]\n\n! Doing\n* [[Item 2]]\n");
+    await user.type(await openField(user, "Doing"), "item");
+    expect(
+      column("Doing")
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual([...names.slice(2), "Create “item”"]);
+  });
+
+  it.each([
+    ["  buy   PAINT ", "Buy paint"],
+    ["gone", "Gone"],
+  ])("says at once that %j is on the board, and Enter adds nothing", async (typed, title) => {
+    const user = await open();
+    const input = await openField(user, "Doing");
+    await user.type(input, typed);
+    const said = `“${title}” is already on this board.`;
+    expect(column("Doing").getByRole("alert").textContent).toBe(said);
+    expect(column("Doing").queryAllByRole("option")).toEqual([]);
+    await user.keyboard("{Enter}");
+    expect(column("Doing").getByRole("alert").textContent).toBe(said);
+    expect((input as HTMLInputElement).value).toBe(typed);
+    expect(text()).toBe(START);
+  });
+
+  it("still suggests a note that only contains the typed text", async () => {
+    tw.wiki.addTiddler({ title: "Buy paint brush", text: "" });
+    const user = await open();
+    await user.type(await openField(user, "Doing"), "buy paint");
+    expect(
+      column("Doing")
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["Buy paint brush"]);
+    expect(selected("Doing")).toBeUndefined();
+  });
+
+  it("adds a note that differs only in case from a card, when its title is typed", async () => {
+    tw.wiki.addTiddler({ title: "buy paint", text: "" });
+    const user = await open();
+    const input = await openField(user, "Doing");
+    await user.type(input, "buy paint");
+    expect(column("Doing").queryByRole("alert")).toBeNull();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(cards("Doing")).toEqual(["buy paint"]));
+  });
+
+  it("keeps a note that differs only in case from a card within reach", async () => {
+    tw.wiki.addTiddler({ title: "buy paint", text: "" });
+    const user = await open();
+    const input = await openField(user, "Doing");
+    for (const typed of ["Buy paint", "BUY PAINT"]) {
+      fireEvent.change(input, { target: { value: typed } });
+      expect(column("Doing").getByRole("alert").textContent).toBe("“Buy paint” is already on this board.");
+      expect(selected("Doing")).toBeUndefined();
+    }
+    await user.click(column("Doing").getByRole("option", { name: "buy paint" }));
+    await waitFor(() => expect(cards("Doing")).toEqual(["buy paint"]));
+  });
+
+  it("does not create a card that reads like one put on the board meanwhile", async () => {
+    const user = await open();
+    const input = await openField(user, "Doing");
+    await user.type(input, "sand");
+    const changed = `${START}* [[Sand]]\n`;
+    tw.wiki.addTiddler({ title: "Plan", tags: BOARD_TAG, text: changed });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(await column("Doing").findByText("“Sand” is already on this board.")).toBeTruthy();
+    expect(text()).toBe(changed);
+    expect(tw.wiki.tiddlerExists("sand")).toBe(false);
+  });
+
   it("scrolls a new card into view without animation and says that it was added", async () => {
     const scrolled = vi.fn();
     Element.prototype.scrollIntoView = scrolled;
@@ -573,6 +648,40 @@ describe("BoardView", () => {
     expect(column("Doing").getByRole("combobox")).toBe(input);
     expect((input as HTMLInputElement).value).toBe("にほ");
     expect(text()).toBe(START);
+  });
+
+  it("makes the row under a moving mouse the one that Enter adds", async () => {
+    const user = await open();
+    const input = await openField(user, "Doing");
+    await user.type(input, "o");
+    const [first, second] = column("Doing").getAllByRole("option");
+    expect(selected("Doing")).toBe(first.textContent);
+    fireEvent.mouseOver(second);
+    fireEvent.mouseEnter(second);
+    expect(selected("Doing")).toBe(first.textContent);
+    await user.hover(second);
+    expect(selected("Doing")).toBe(second.textContent);
+    expect(input.getAttribute("aria-activedescendant")).toBe(second.id);
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(cards("Doing")).toEqual(["o"]));
+  });
+
+  it("does not scroll the suggestions under the mouse, but does for the arrow keys", async () => {
+    for (const title of ["Row 1", "Row 2", "Row 3"]) tw.wiki.addTiddler({ title, text: "" });
+    const user = await open();
+    await user.type(await openField(user, "Doing"), "row");
+    const list = column("Doing").getByRole("listbox");
+    Object.defineProperties(list, { clientHeight: { value: 50 }, scrollTop: { value: 0, writable: true } });
+    const rows = column("Doing").getAllByRole("option");
+    rows.forEach((row, index) => {
+      Object.defineProperties(row, { offsetHeight: { value: 30 }, offsetTop: { value: index * 30 } });
+    });
+    await user.hover(rows[1]);
+    expect(selected("Doing")).toBe("Row 2");
+    expect(list.scrollTop).toBe(0);
+    await user.keyboard("{ArrowDown}");
+    expect(selected("Doing")).toBe("Row 3");
+    expect(list.scrollTop).toBe(40);
   });
 
   const trash = (value: unknown) =>
