@@ -264,5 +264,16 @@
    "an export that succeeds after closing now gives a notice too",
    "the notice does not give the reason of the failure"
   ]
+ },
+ "export-md-pictures": {
+  "pr": 1341,
+  "html": "results/decisions-search-and-all/html/1341-export-md-pictures.html",
+  "verdict": "pass",
+  "open": [
+   "a Markdown export holds a large JPEG at 1120 px wide, not at full size",
+   "a picture in Markdown whose address has angle brackets, a reference or parentheses is still not found in the wiki, as before",
+   "pictures in PDF tables are still tiny until the table fix",
+   "checked in LibreOffice, not Microsoft Word"
+  ]
  }
 }
