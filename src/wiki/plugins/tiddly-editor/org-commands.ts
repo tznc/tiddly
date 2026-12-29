@@ -84,11 +84,13 @@ export const openDatePicker = (
   input.type = "date";
   input.setAttribute("aria-label", field === "deadline" ? "Deadline date" : "Scheduled date");
   input.value = DATE.exec(current)?.[0] ?? toFloating(new Date()).slice(0, 10);
+  input.className = "pointer-coarse:min-h-[44px]";
   const button = (label: string) => {
     const el = document.createElement("button");
     el.type = label === "Set" ? "submit" : "button";
     el.textContent = label;
-    el.className = "cursor-pointer rounded-[6px] border border-border bg-transparent px-2 py-0.5";
+    el.className =
+      "cursor-pointer rounded-[6px] border border-border bg-transparent px-2 py-0.5 pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]";
     return el;
   };
   const set = button("Set");

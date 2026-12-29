@@ -25,6 +25,16 @@ type: text/css
   border-style: dashed;
   opacity: 0.75;
 }
+/* A finger gets a taller target while the chip keeps its size. */
+@media (pointer: coarse) {
+  .tc-tiddler-controls button.tiddly-org-chip { position: relative; }
+  .tc-tiddler-controls button.tiddly-org-chip::after {
+    content: "";
+    position: absolute;
+    inset: calc(50% - 22px) 0 auto;
+    height: 44px;
+  }
+}
 
 /* Rendered text/x-org tiddlers: the same chips, inline in headings. */
 .tiddly-org-body .tiddly-org-chip {

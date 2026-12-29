@@ -4,6 +4,7 @@ import { useState } from "react";
 import { findCodeBlocks } from "../tiddly-org/babel-core";
 import { runAndReport } from "../tiddly-org/babel-deps";
 import { showMessage } from "../tiddly-org/babel-ui";
+import { holdRunFocus } from "../tiddly-org/run-focus";
 import { BabelCodeBlockBase, babelIndexAt, isMobileUserAgent, joinInfo, splitInfo } from "./babel-codeblock";
 
 declare const $tw: {
@@ -35,11 +36,16 @@ const BabelCodeBlockView = ({ node, updateAttributes, editor, getPos, extension 
   const canRun = org && index >= 0 && title && (lang === "filter" || !isMobileUserAgent(navigator.userAgent));
 
   const run = async () => {
+    // Read before the button is disabled, which drops its focus.
+    const opener = document.activeElement;
     setRunning(true);
     try {
       if (await savedAs(title, index, info, node.textContent))
-        await runAndReport(title, index, (next) => setStop(() => next));
-      else await showMessage("Code block not saved yet", "Wait a moment and click Run again.");
+        await runAndReport(title, index, (next) => setStop(() => next), opener);
+      else {
+        holdRunFocus(opener)();
+        await showMessage("Code block not saved yet", "Wait a moment and click Run again.");
+      }
     } finally {
       setRunning(false);
       setStop(null);
@@ -88,7 +94,7 @@ const BabelCodeBlockView = ({ node, updateAttributes, editor, getPos, extension 
               setStop(null);
             }}
             title={`${stop ? "Stop" : "Run"} this ${lang} block`}
-            className="rounded border border-border bg-background px-2 py-0.5 font-sans text-xs shadow-sm"
+            className="tiddly-babel-run rounded border border-border bg-background px-2 py-0.5 font-sans text-xs shadow-sm"
           >
             {stop ? "Stop" : running ? "Running…" : "Run"}
           </button>

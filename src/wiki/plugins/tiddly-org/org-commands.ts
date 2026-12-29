@@ -47,6 +47,9 @@ const moveTo = (value: string, current: string): string => {
   return ts && /^\d{4}-\d{2}-\d{2}$/.test(value) ? formatTimestamp({ ...ts, date: value }) : value;
 };
 
+/** What the date commands accept, for text they cannot read. */
+export const dateHint = (today: string): string => `Type a date like ${shiftDate(today, 7, "d")}, tomorrow or +3d.`;
+
 /** Choices for "Schedule…" / "Set deadline…"; value "" removes the field. */
 export const dateOptions = (query: string, today: string, current: string): Option[] => {
   if (query.trim()) {

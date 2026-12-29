@@ -1,4 +1,14 @@
-import { memo, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import {
+  memo,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+  type Ref,
+} from "react";
 
 import { Anchor } from "../components/anchor";
 import { cn } from "../lib/utils";
@@ -34,10 +44,21 @@ export interface KanbanColumn {
   footer?: ReactNode;
 }
 
+export interface KanbanHandle {
+  /** Moves a card as a drag does, and says where it went. */
+  move: (card: string, drop: Drop) => void;
+  /** Says a change in the board's status line. */
+  say: (text: string) => void;
+}
+
 interface KanbanProps {
+  handle?: Ref<KanbanHandle>;
   columns: KanbanColumn[];
-  /** `index` is the card's new place among the column's other cards. */
-  onMove: (card: string, column: string, index: number) => void;
+  /**
+   * `index` is the card's new place among the column's other cards. Return the card's new id if the
+   * move changed it, or null if nothing moved.
+   */
+  onMove: (card: string, column: string, index: number) => string | null | void;
   /** The board keeps its cards in an order of its own, so they only move between columns. */
   sorted?: boolean;
   /** Plugin anchor rendered after the columns. */
@@ -118,9 +139,10 @@ const ColumnView = memo(function ColumnView({ column, dropIndex, dragged, sorted
  * Columns of cards that move by mouse, by touch (after a short hold) and by keyboard: arrow keys
  * walk between cards, and Alt with an arrow key moves the focused one.
  */
-export function Kanban({ columns, onMove, sorted = false, anchor, children }: KanbanProps) {
+export function Kanban({ columns, onMove, handle, sorted = false, anchor, children }: KanbanProps) {
   const root = useRef<HTMLDivElement>(null);
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState({ text: "", count: 0 });
+  const say = (text: string) => setStatus(({ count }) => ({ text, count: count + 1 }));
   /** A moved card is a new element in its new column, so it needs its focus back. */
   const refocus = useRef<string | null>(null);
 
@@ -137,10 +159,13 @@ export function Kanban({ columns, onMove, sorted = false, anchor, children }: Ka
     const target = columns.find((column) => column.id === drop.column);
     const card = columns.flatMap((column) => column.cards).find((entry) => entry.id === id);
     if (!target || !card) return;
-    onMove(id, drop.column, drop.index);
+    const moved = onMove(id, drop.column, drop.index);
+    if (moved === null) return;
+    if (moved) refocus.current = moved;
     const total = target.cards.filter((entry) => entry.id !== id).length + 1;
-    setStatus(`${card.name} moved to ${target.name}${sorted ? "" : `, ${drop.index + 1} of ${total}`}`);
+    say(`${card.name} moved to ${target.name}${sorted ? "" : `, ${drop.index + 1} of ${total}`}`);
   };
+  useImperativeHandle(handle, () => ({ move, say }));
   const { drag, onPointerDown, takeClick } = useCardDrag(root, (id, drop) => {
     refocus.current = id;
     move(id, drop);
@@ -220,7 +245,8 @@ export function Kanban({ columns, onMove, sorted = false, anchor, children }: Ka
         {children}
       </div>
       <p className="sr-only" role="status">
-        {status}
+        {/* A new element each time, so the same words are read out again. */}
+        <span key={status.count}>{status.text}</span>
       </p>
     </div>
   );

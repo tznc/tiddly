@@ -5,6 +5,8 @@
  */
 
 import { parseTwList } from "../shared-tags";
+import { CANVAS_TAG } from "../tiddly-canvas/canvas-core";
+import { canvasNameTaken } from "../tiddly-canvas/canvas-wiki";
 
 export const NOTE_TYPE_TAG = "$:/tags/tiddly/note-type";
 /** Window event that asks the shell for a new note; `detail` is a `NewNoteDetail`. */
@@ -56,6 +58,7 @@ export interface NoteTypeTw {
   wiki: NoteTypeWiki & {
     addTiddler(tiddler: unknown): void;
     tiddlerExists(title: string): boolean;
+    getTiddlerText(title: string, defaultText?: string): string;
     isShadowTiddler(title: string): boolean;
     getCreationFields(): Fields;
     getModificationFields(): Fields;
@@ -188,7 +191,9 @@ export const createNote = (
     userTitle(type.titlePattern, formatDate) ||
     (type.reuse === "any" && userTitle(type.name, formatDate)) ||
     UNTITLED;
-  const taken = (title: string) => wiki.tiddlerExists(title) || wiki.isShadowTiddler(title);
+  const canvasTaken = parseTwList(type.fields.tags).includes(CANVAS_TAG) ? canvasNameTaken(wiki) : undefined;
+  const taken = (title: string) =>
+    wiki.tiddlerExists(title) || wiki.isShadowTiddler(title) || Boolean(canvasTaken?.(title));
   const reusable = (title: string) =>
     !type.actions && (type.reuse === "any" || (type.reuse === "blank" && isBlank(wiki.getTiddler(title)?.fields)));
   let title = base;

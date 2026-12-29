@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   addCanvasLink,
+  canLinkTo,
   CANVAS_TAG,
   cardExcerpt,
   parseLayout,
@@ -10,6 +11,7 @@ import {
   removeCanvasLink,
   removeNode,
   renameCanvasLinks,
+  renameLinkTargets,
   renameNode,
   rewriteLayout,
   serializeLayout,
@@ -161,6 +163,24 @@ describe("canvas links in tiddler text", () => {
     expect(performance.now() - start).toBeLessThan(2000);
   });
 
+  it("changes only the renamed target of a block, and keeps the words around it", () => {
+    const block = (inner: string) => `<div class="tiddly-canvas-links" data-canvas="Map">${inner}</div>`;
+    const inner = (title: string) => `See [[the money|${title}]],  then <$link to="Venue">the hall</$link> [[Plan]]\n`;
+    expect(renameLinkTargets(block(inner("Budget")), "Budget", "Costs")).toBe(block(inner("Costs")));
+    expect(renameLinkTargets(block(inner("Budget")), "Venue", "Hall")).toBe(
+      block(inner("Budget").replace('to="Venue"', 'to="Hall"')),
+    );
+    expect(renameLinkTargets(block(inner("Budget")), "Budget", "A [1]")).toBe(
+      block(inner("Budget").replace("[[the money|Budget]]", '<$link to="A [1]">the money</$link>')),
+    );
+    expect(renameLinkTargets(block("x [[A]] y [[B]]"), "A", 'Q "[[" z')).toBe(
+      block(`x <$link to="""Q "[[" z"""/> y [[B]]`),
+    );
+    expect(renameLinkTargets(block("[[A]] and [[B]]"), "A", "B")).toBe(block("and [[B]]"));
+    expect(renameLinkTargets(block("[[my words|A]], [[B]] end"), "A", "B")).toBe(block("[[my words|B]], end"));
+    expect(renameLinkTargets(block("[[x|A]] [[y|B]]"), "A", "B")).toBe(block("[[x|B]] y"));
+  });
+
   it("keeps the whole of a label that starts with the title", () => {
     const block = (inner: string) => `<div class="tiddly-canvas-links" data-canvas="Map">${inner}</div>`;
     for (const link of ["[[Paris in spring|Paris]]", '<$link to="Paris">Paris in spring</$link>']) {
@@ -224,6 +244,144 @@ describe("canvas links in tiddler text", () => {
   it("leaves ordinary links outside the block alone", () => {
     const text = addCanvasLink("See [[A]].", "Map", "A");
     expect(removeCanvasLink(text, "Map", "A")).toBe("See [[A]].");
+  });
+});
+
+describe("canvas links in a Markdown note", () => {
+  const md = "text/x-markdown";
+  const link = (text: string, canvas: string, target: string) => addCanvasLink(text, canvas, target, md);
+
+  it("are a plain Markdown paragraph of links to the notes", () => {
+    const one = link("Body", "Board", "Budget");
+    expect(one).toBe("Body\n\nCanvas links (Board): [Budget](<#Budget>)");
+    const two = link(one, "Board", "Venue plan");
+    expect(two).toBe("Body\n\nCanvas links (Board): [Budget](<#Budget>) [Venue plan](<#Venue plan>)");
+    expect(link(two, "Board", "Budget")).toBe(two);
+    expect(removeCanvasLink(removeCanvasLink(two, "Board", "Budget", md), "Board", "Venue plan", md)).toBe("Body");
+  });
+
+  it("keep brackets, parentheses, angle brackets and backslashes through every change", () => {
+    const odd = "a [b] (c) <d> \\e | f]";
+    const text = link(link("Body", odd, odd), odd, "B");
+    expect(readCanvasLinks(text, odd)).toEqual([odd, "B"]);
+    const renamed = renameLinkTargets(renameCanvasLinks(text, odd, `${odd} 2`, md), odd, `${odd} 3`, md);
+    expect(readCanvasLinks(renamed, `${odd} 2`)).toEqual([`${odd} 3`, "B"]);
+    expect(removeCanvasLink(removeCanvasLink(renamed, `${odd} 2`, "B", md), `${odd} 2`, `${odd} 3`, md)).toBe("Body");
+    expect(canLinkTo(odd, md)).toBe(true);
+    expect(canLinkTo("two\nlines", md)).toBe(false);
+  });
+
+  it("are read as the rich editor saves them", () => {
+    const saved = "Canvas links (Q &lt;3&gt; \\[x\\]): [a (b)](#a%20\\(b\\)) [My Note](#My%20Note)\r\n\r\nAfter";
+    expect(readCanvasLinks(saved, "Q <3> [x]")).toEqual(["a (b)", "My Note"]);
+    expect(removeCanvasLink(saved, "Q <3> [x]", "a (b)", md)).toBe(saved.replace("[a (b)](#a%20\\(b\\)) ", ""));
+  });
+
+  it("keep words that the rich editor put into a link's label", () => {
+    const typed = "Canvas links (Board): [Budget Decided: book the hall.](<#Budget>)";
+    const both = "Canvas links (Board): [Budget Decided: book the hall.](<#Budget>) [Venue](<#Venue>)";
+    expect(link(typed, "Board", "Venue")).toBe(both);
+    expect(renameCanvasLinks(typed, "Board", "Plan", md)).toBe(typed.replace("Board", "Plan"));
+    expect(renameLinkTargets(typed, "Budget", "Costs", md)).toBe(typed.replace("#Budget", "#Costs"));
+    expect(removeCanvasLink(typed, "Board", "Budget", md)).toBe("Budget Decided: book the hall.");
+    expect(removeCanvasLink(both, "Board", "Budget", md)).toBe(
+      "Canvas links (Board): [Venue](<#Venue>)\n\nBudget Decided: book the hall.",
+    );
+    expect(renameLinkTargets(both, "Venue", "Budget", md)).toBe(typed);
+    const own = "Canvas links (Board): [the **money**](<#Budget>)";
+    expect(removeCanvasLink(own, "Board", "Budget", md)).toBe("the **money**");
+  });
+
+  it("keep a canvas name that holds the text of an entity", () => {
+    for (const name of ["x &lt; y", "&gt;", "a\\<b"]) {
+      const text = link(link("Body", name, "T"), name, "U");
+      expect(readCanvasLinks(text, name)).toEqual(["T", "U"]);
+      expect(removeCanvasLink(removeCanvasLink(text, name, "T", md), name, "U", md)).toBe("Body");
+    }
+  });
+
+  it("do not read a link inside a label", () => {
+    const text = link(link("Body", "x", "a](#b)"), "x", "Z");
+    expect(readCanvasLinks(text, "x")).toEqual(["a](#b)", "Z"]);
+  });
+
+  it("are read after the rich editor joins spaces or writes [[ ]] without backslashes", () => {
+    const saved = "Canvas links (my board): [a b](#a%20%20b) [[[w]]](#%5B%5Bw%5D%5D)";
+    expect(readCanvasLinks(saved, "my  board")).toEqual(["a  b", "[[w]]"]);
+    expect(removeCanvasLink(saved, "my  board", "a  b", md)).toBe(saved.replace("[a b](#a%20%20b) ", ""));
+  });
+
+  it("replace a block in the old HTML form at the next write", () => {
+    const old = 'Body\n\n<div class="tiddly-canvas-links" data-canvas="Map">[[A]] [[B]]</div>';
+    expect(readCanvasLinks(old, "Map")).toEqual(["A", "B"]);
+    expect(link(old, "Map", "C")).toBe("Body\n\nCanvas links (Map): [A](<#A>) [B](<#B>) [C](<#C>)");
+    expect(removeCanvasLink(old, "Map", "A", md)).toBe("Body\n\nCanvas links (Map): [B](<#B>)");
+    expect(removeCanvasLink(removeCanvasLink(old, "Map", "A", md), "Map", "B", md)).toBe("Body");
+    expect(renameCanvasLinks(old, "Map", "Plan", md)).toBe("Body\n\nCanvas links (Plan): [A](<#A>) [B](<#B>)");
+    expect(renameLinkTargets(old, "A", "Z", md)).toBe("Body\n\nCanvas links (Map): [Z](<#Z>) [B](<#B>)");
+  });
+
+  it("stand on their own lines when they replace an old block inside a line", () => {
+    const old = 'See <div class="tiddly-canvas-links" data-canvas="Map">[[A]]</div> tail';
+    const text = link(old, "Map", "B");
+    expect(text).toBe("See\n\nCanvas links (Map): [A](<#A>) [B](<#B>)\n\ntail");
+    expect(readCanvasLinks(text, "Map")).toEqual(["A", "B"]);
+    expect(renameLinkTargets(old, "A", "Z", md)).toBe("See\n\nCanvas links (Map): [Z](<#Z>)\n\ntail");
+  });
+
+  it("keeps words around the links of the paragraph, through every change", () => {
+    const line = (rest: string) => `Canvas links (Board): ${rest}`;
+    const a = "[A](<#A>)";
+    for (const rest of [`${a}.`, `${a} and more`, `${a}\\`, `see ${a}`, `${a}, then [B](#B) too`]) {
+      const text = `Body\n\n${line(rest)}\nnext`;
+      expect(readCanvasLinks(text, "Board")[0], rest).toBe("A");
+      const added = link(text, "Board", "C");
+      expect(added.match(/Canvas links/g), rest).toHaveLength(1);
+      expect(readCanvasLinks(added, "Board").at(-1), rest).toBe("C");
+      expect(removeCanvasLink(added, "Board", "C", md), rest).toBe(text);
+      expect(renameCanvasLinks(text, "Board", "Plan", md)).toBe(text.replace("Board", "Plan"));
+      expect(renameLinkTargets(text, "A", "Z", md)).toBe(text.replace(a, "[Z](<#Z>)"));
+    }
+    expect(link(line(`${a}\\`), "Board", "C")).toBe(line(`${a} [C](<#C>)\\`));
+    expect(removeCanvasLink(line(`see ${a} and [B](#B).`), "Board", "A", md)).toBe(line("see and [B](#B)."));
+    const emptied = removeCanvasLink(line(`${a} decided`), "Board", "A", md);
+    expect(emptied).toBe(line("decided"));
+    expect(link(emptied, "Board", "B")).toBe(line("decided [B](<#B>)"));
+    expect(renameLinkTargets(line(`${a} and [B](<#B>)`), "A", "B", md)).toBe(line("and [B](<#B>)"));
+  });
+
+  it("reads a large note in little time, also one full of openers", () => {
+    for (const piece of ["[", "[a](", "[](<#", "[](#", "Canvas links (Board): [", "Canvas links (Board): ):", "):"]) {
+      const text = `Canvas links (Board): ${piece.repeat(Math.ceil(1_000_000 / piece.length))}`;
+      const start = performance.now();
+      readCanvasLinks(text, "Board");
+      cardExcerpt({ type: "application/pdf", text });
+      addCanvasLink(text, "Board", "Z", md);
+      expect(performance.now() - start, piece).toBeLessThan(500);
+    }
+  });
+
+  it("never cut a word from a label, or join the paragraphs around a removed line", () => {
+    const typed = "Canvas links (Board): [Paris in spring](<#Paris>)";
+    expect(removeCanvasLink(`Before\n\n${typed}\nAfter`, "Board", "Paris", md)).toBe(
+      "Before\n\nParis in spring\nAfter",
+    );
+    const bare = "Canvas links (Board): [Paris](<#Paris>)";
+    expect(removeCanvasLink(`Before\n\n${bare}\nAfter`, "Board", "Paris", md)).toBe("Before\n\nAfter");
+  });
+
+  it("find a canvas with both kinds of quote again, also after an old block", () => {
+    const canvas = `Bob's "big" map`;
+    const two = link(link("Body", canvas, "A"), canvas, "B");
+    expect(two.match(/Canvas links/g)).toHaveLength(1);
+    expect(readCanvasLinks(two, canvas)).toEqual(["A", "B"]);
+    const old = '<div class="tiddly-canvas-links" data-canvas="Bob\'s &quot;big&quot; map">[[A]]</div>';
+    expect(link(old, canvas, "B")).toBe(two.replace("Body\n\n", ""));
+    expect(readCanvasLinks(renameLinkTargets(old, "A", "Z", md), canvas)).toEqual(["Z"]);
+  });
+
+  it("are left out of a card's excerpt", () => {
+    expect(cardExcerpt({ type: md, text: link("Body", "Map", "B") })).toBe("Body");
   });
 });
 
