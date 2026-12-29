@@ -182,9 +182,12 @@ const noteTitleOf = (board: Element | null): string =>
 const titleBoxOf = (board: Element | null): HTMLElement | null =>
   board?.closest(".tc-tiddler-frame")?.querySelector<HTMLElement>(".tc-title[contenteditable]") ?? null;
 
-/** "+ Add first card", or the board once it has cards. */
+/** The card that Tab stops at, or "+ Add first card". The board itself takes no focus. */
 const focusStart = (board: HTMLElement): void =>
-  (board.querySelector<HTMLElement>(":scope > div > button") ?? board).focus();
+  board
+    .querySelector<HTMLElement>(':scope > div > button, :scope > [data-column] [data-card][tabindex="0"]')
+    // The columns scroll by themselves.
+    ?.focus({ preventScroll: true });
 
 interface BoardProps {
   rootTitle: string;
@@ -210,6 +213,7 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
   // The card under the first press of a click or double-click. Closing an editor and selecting a card both move the
   // cards, so another card can be under the pointer by the release or the second click.
   const pressedCardRef = useRef<string | null>(null);
+  const pressingRef = useRef(false);
   // Where a card was before a toolbar button moved it up or down.
   const keepTopRef = useRef<number>();
   // Counts those moves. Selecting the selected card again commits nothing, so the effect below would not run.
@@ -231,6 +235,10 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
 
   // The card of each column that lines up with the selected one: its ancestors, then its first descendants.
   const lineUp = columns.map((_, depth) => path[depth] ?? cardColumns[depth].find((title) => branch.has(title)));
+  // Tab stops at one card: the selected one, or else the last one that was.
+  const lastSelectedRef = useRef("");
+  if (selected) lastSelectedRef.current = selected;
+  const tabStop = selected || (nodes[lastSelectedRef.current] ? lastSelectedRef.current : (cardColumns[0]?.[0] ?? ""));
   const { rootRef, height } = usePaneHeight();
   const lastChildRef = useRef(new Map<string, string>());
   const position = selected ? `${path.join("\n")}\n${childrenOf(nodes, nodes[selected].parent).indexOf(selected)}` : "";
@@ -242,9 +250,30 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [container, height, position, moves]);
 
+  // The focus goes to the card once the board is drawn with the new selection.
+  const [focusRequest, setFocusRequest] = useState(0);
   const focusBoard = (): void => {
-    container?.focus();
+    // Leaving the text ends the edit.
+    editorRef.current?.closest<HTMLElement>("[data-card]")?.focus({ preventScroll: true });
+    setFocusRequest((count) => count + 1);
   };
+  useLayoutEffect(() => {
+    if (container && focusRequest) focusStart(container);
+    // Only when asked.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusRequest]);
+
+  // The focus follows the selection, also when the focused card is drawn again in another column or goes away.
+  const hadFocus =
+    document.activeElement?.closest("[data-board]") === container && document.activeElement?.matches("[data-card]");
+  const shownRef = useRef("");
+  useLayoutEffect(() => {
+    const changed = selected !== "" && selected !== shownRef.current;
+    shownRef.current = selected;
+    // An editor that opens takes the focus itself.
+    if (container && hadFocus && !editingTitle && (changed || document.activeElement === document.body))
+      focusStart(container);
+  });
 
   useEffect(() => () => window.clearTimeout(hoverTimerRef.current), []);
   const hover = (title: string | null): void => {
@@ -526,7 +555,7 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
       }
       case "Enter": {
         // An "+ Add card" button has the focus and adds to its own group.
-        if (event.target !== event.currentTarget) break;
+        if (!(event.target as Element).matches("[data-card]")) break;
         event.preventDefault();
         if (event.metaKey || event.ctrlKey) {
           if (selected) addSiblingAfter(selected);
@@ -568,13 +597,16 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
     },
     leaveEditor: focusBoard,
     showParent: (parent) => {
-      // Leaving the text first ends an edit.
       focusBoard();
       select(parent);
     },
     editBlur: handleEditBlur,
     leaveToToolbar: focusToolbar,
     hover,
+    // Tab reached a card with none selected. A press also gives the focus, but only its click selects.
+    focusCard: (title) => {
+      if (!selected && !pressingRef.current) select(title);
+    },
     editorRef,
     cursorRef,
     draftRef,
@@ -592,15 +624,13 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
     );
   }
 
-  // The arrow keys move the selection, not the focus, so a screen reader hears the selected card from a live region.
-  let announcement = "";
-  const column = cardColumns[path.length - 1];
-  // Not while editing: each save would read the card again, over the typing.
-  if (!editingTitle && selected) {
-    const count = childrenOf(nodes, selected).length;
-    const text = boardText(selected) || "Empty card";
-    announcement = `${text}, card ${column.indexOf(selected) + 1} of ${column.length}, ${count} child card${count === 1 ? "" : "s"}`;
-  }
+  // What a screen reader says for the card that gets the focus.
+  const describeCard = (title: string): string => {
+    const column = cardColumns.find((cards) => cards.includes(title)) ?? [];
+    const count = childrenOf(nodes, title).length;
+    const text = boardText(title) || "Empty card";
+    return `${text}, card ${column.indexOf(title) + 1} of ${column.length}, ${count} child card${count === 1 ? "" : "s"}`;
+  };
 
   return (
     <div ref={rootRef} className="@container/tree flex h-full flex-col overflow-hidden">
@@ -614,13 +644,16 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
       </div>
       <div
         ref={setContainer}
-        tabIndex={0}
         role="group"
         aria-label={`Cards of ${rootTitle}`}
         data-board
         aria-description="Press Escape, then Tab to leave the board."
         onKeyDown={handleKeyDown}
         onMouseDownCapture={({ detail, target, currentTarget }) => {
+          pressingRef.current = true;
+          setTimeout(() => {
+            pressingRef.current = false;
+          });
           if (detail !== 1) return;
           const element = target as Element;
           const card = takesClick(currentTarget, element) ? null : element.closest<HTMLElement>("[data-card]");
@@ -640,7 +673,7 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
           if (event.detail === 2) beginEdit(pressedCardRef.current);
           else select(pressedCardRef.current);
         }}
-        className="@container flex min-h-0 flex-1 gap-[56px] overflow-x-auto overflow-y-hidden bg-muted/25 py-4 pl-5 pr-[56px] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="@container flex min-h-0 flex-1 gap-[56px] overflow-x-auto overflow-y-hidden bg-muted/25 py-4 pl-5 pr-[56px]"
       >
         {columns.length === 0 ? (
           <div className="flex w-full items-center justify-center">
@@ -666,15 +699,15 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
               childCounts={childCounts}
               selectedTitle={selected}
               editingTitle={editingTitle}
+              tabStop={tabStop}
+              // Not while editing: each save would read the card again, over the typing.
+              tabStopLabel={tabStop && !editingTitle ? describeCard(tabStop) : undefined}
               branch={branch}
               canAdd={isTree}
               handlersRef={handlersRef}
             />
           ))
         )}
-      </div>
-      <div aria-live="polite" className="sr-only">
-        {announcement}
       </div>
       {toolbarTitle && (
         <CardToolbar
@@ -714,6 +747,7 @@ interface CardHandlers {
   editBlur: (event: ReactFocusEvent<HTMLElement>) => void;
   leaveToToolbar: () => void;
   hover: (title: string | null) => void;
+  focusCard: (title: string) => void;
   editorRef: RefObject<HTMLTextAreaElement>;
   cursorRef: MutableRefObject<Cursor | null>;
   draftRef: MutableRefObject<string>;
@@ -726,6 +760,8 @@ interface ColumnProps {
   childCounts: ReadonlyMap<string, number>;
   selectedTitle: string;
   editingTitle: string | null;
+  tabStop: string;
+  tabStopLabel: string | undefined;
   branch: ReadonlySet<string>;
   canAdd: boolean;
   handlersRef: RefObject<CardHandlers>;
@@ -744,6 +780,8 @@ function Column({
   childCounts,
   selectedTitle,
   editingTitle,
+  tabStop,
+  tabStopLabel,
   branch,
   canAdd,
   handlersRef,
@@ -780,6 +818,8 @@ function Column({
                 childCount={childCounts.get(title) ?? 0}
                 selected={title === selectedTitle}
                 editing={title === editingTitle}
+                tabStop={title === tabStop}
+                label={title === tabStop ? tabStopLabel : undefined}
                 dimmed={selectedTitle !== "" && !branch.has(title)}
                 handlersRef={handlersRef}
               />
@@ -814,13 +854,15 @@ interface CardProps {
   childCount: number;
   selected: boolean;
   editing: boolean;
+  tabStop: boolean;
+  label: string | undefined;
   dimmed: boolean;
   handlersRef: RefObject<CardHandlers>;
 }
 
 /** Drawn again only when its own props change. `handlersRef` keeps the handlers current without a new prop. */
 const Card = memo(function Card(props: CardProps): ReactElement {
-  const { title, empty, childCount, selected, editing, dimmed, handlersRef } = props;
+  const { title, empty, childCount, selected, editing, tabStop, label, dimmed, handlersRef } = props;
   const board = () => handlersRef.current as CardHandlers;
 
   // Browsers focus a new textarea with the cursor at the start. Runs only when editing starts, so a later click
@@ -843,9 +885,16 @@ const Card = memo(function Card(props: CardProps): ReactElement {
   return (
     <div
       data-card={title}
+      role="group"
+      aria-label={label}
+      tabIndex={tabStop ? 0 : -1}
+      onFocus={(event) => {
+        if (event.target === event.currentTarget) board().focusCard(title);
+      }}
       aria-current={selected || undefined}
       className={
         "rounded-lg border border-l-4 border-border bg-background px-3 py-2.5 text-[13px] leading-[1.45] text-foreground" +
+        " focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring" +
         " transition-[opacity,box-shadow,border-color] duration-150 " +
         (selected || editing
           ? "border-l-primary shadow-md forced-colors:outline-2 forced-colors:outline-[Highlight]"
