@@ -591,7 +591,7 @@ export const CanvasSurface = ({
         onCloseAutoFocus={() => !links.length && keepFocus()}
         className="max-md:top-auto max-md:bottom-0 max-md:max-w-none max-md:rounded-b-none max-md:pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:max-w-md"
       >
-        <DialogHeader className="flex-row items-center justify-between gap-2 space-y-0 text-left">
+        <DialogHeader className="flex items-center justify-between gap-2 space-y-0 text-left">
           <DialogTitle className="wrap-anywhere">Links from {selected}</DialogTitle>
           <DialogClose asChild>
             <Button variant="ghost" size="icon" aria-label="Close">
