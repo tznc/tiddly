@@ -588,15 +588,19 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
             <ColumnName onDone={nameColumn} others={otherNames()} value="" />
           ) : (
             <Button
-              className="w-full justify-start gap-1 px-2 py-1.5 pointer-coarse:min-h-(--control-h)"
+              aria-label="Add column"
+              // In line with the menu buttons of the columns.
+              className={board.columns.length ? "mt-2" : "gap-1 px-2 py-1.5 pointer-coarse:min-h-(--control-h)"}
               data-title-next={board.columns.length ? undefined : title}
               onClick={() => setNaming("")}
               ref={addColumnButton}
+              size={board.columns.length ? "icon" : "default"}
+              title="Add column"
               type="button"
               variant="ghost"
             >
               <Plus aria-hidden />
-              Add column
+              {!board.columns.length && "Add column"}
             </Button>
           )}
         </div>
