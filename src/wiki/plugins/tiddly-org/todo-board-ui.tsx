@@ -7,10 +7,11 @@ import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { cn } from "../lib/utils";
 import { AgendaPage, howToAdd, useAgendaView, useWikiVersion } from "./agenda-ui";
 import { effectiveTodo, type Fields } from "./org-core";
+import { ProgressPills, taskTitle, useHeadingName } from "./heading-name";
 import { useOrgHeadings } from "./org-headings";
 import { useOrgViewMode } from "./org-views";
 import { showTaskNotice } from "./task-notice";
-import { buildTodoBoard, cardName, TODO_ITEMS_FILTER } from "./todo-board";
+import { buildTodoBoard, type TodoCard, TODO_ITEMS_FILTER } from "./todo-board";
 import { nextTodoPatch, readTodoSequence, TODO_KEYWORDS_CONFIG, toFloating } from "./todo-actions";
 
 declare const $tw: {
@@ -25,6 +26,39 @@ declare const $tw: {
 };
 
 const CARD_MIME = "text/x-tiddly-org-task";
+
+interface TaskCardProps {
+  card: TodoCard;
+  done: boolean;
+  dragKey: string;
+  navigate: (title: string) => void;
+}
+
+export function TaskCard({ card, done, dragKey, navigate }: TaskCardProps): ReactElement {
+  const { title, priority, heading } = card;
+  const { name = title, progress } = useHeadingName(heading);
+  return (
+    <Card
+      className={cn("cursor-grab text-[12px]", done && "opacity-70")}
+      data-todo-card={title}
+      {...dragCardProps(CARD_MIME, dragKey)}
+    >
+      <CardContent className="flex flex-wrap items-start gap-1.5 p-2.5">
+        {priority && <Badge>#{priority}</Badge>}
+        <ProgressPills progress={progress} />
+        <button
+          type="button"
+          className="group min-w-0 flex-1 basis-20 text-left break-words pointer-coarse:min-h-[44px]"
+          onClick={() => navigate(title)}
+          title={taskTitle(title, heading)}
+        >
+          <span className={cn("block font-medium group-hover:underline", done && "line-through")}>{name}</span>
+          {heading && <span className="block text-muted-foreground">{title}</span>}
+        </button>
+      </CardContent>
+    </Card>
+  );
+}
 
 /** Kanban of tiddlers with a `todo` field and of `.org` headings; dropping a card sets its state like the chip does. */
 export function TodoBoard({ navigate }: { navigate: (title: string) => void }): ReactElement {
@@ -77,29 +111,7 @@ export function TodoBoard({ navigate }: { navigate: (title: string) => void }): 
             const { heading } = card;
             const key = heading ? headingKey(card.title, heading.start) : card.title;
             const done = heading ? heading.done : column.done;
-            return (
-              <Card
-                key={key}
-                className={cn("cursor-grab text-[12px]", done && "opacity-70")}
-                data-todo-card={card.title}
-                {...dragCardProps(CARD_MIME, key)}
-              >
-                <CardContent className="flex flex-wrap items-start gap-1.5 p-2.5">
-                  {card.priority && <Badge>#{card.priority}</Badge>}
-                  <button
-                    type="button"
-                    className="group min-w-0 flex-1 basis-20 text-left break-words pointer-coarse:min-h-[44px]"
-                    onClick={() => navigate(card.title)}
-                    title={heading ? `${card.title}: ${heading.path.join(" / ")}` : card.title}
-                  >
-                    <span className={cn("block font-medium group-hover:underline", done && "line-through")}>
-                      {cardName(card)}
-                    </span>
-                    {heading && <span className="block text-muted-foreground">{card.title}</span>}
-                  </button>
-                </CardContent>
-              </Card>
-            );
+            return <TaskCard card={card} done={done} dragKey={key} key={key} navigate={navigate} />;
           }),
         }))}
       />

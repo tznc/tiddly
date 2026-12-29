@@ -4,12 +4,11 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
-import { orgSnippet } from "../lib/snippet";
 import { cn } from "../lib/utils";
 import { type AgendaEntry, buildAgenda, entryLabel, startOfWeek } from "./agenda-core";
 import { loadAgendaItems, loadTodoSequence } from "./agenda-wiki";
 import type { OrgItem } from "../../../lib/types";
-import { useHeadingName } from "./heading-name";
+import { ProgressPills, taskTitle, useHeadingName } from "./heading-name";
 import { headingItems, useOrgHeadings } from "./org-headings";
 import { DEADLINE_FIELD, type Fields, SCHEDULED_FIELD, shiftDate } from "./org-core";
 import { showTaskNotice } from "./task-notice";
@@ -200,14 +199,10 @@ export function EntryRow({
         </span>
       </button>
       {entry.priority && <Badge>#{entry.priority}</Badge>}
-      {progress.map((count, index) => (
-        <Badge className="tabular-nums" key={index} title="Subtasks done">
-          {count}
-        </Badge>
-      ))}
+      <ProgressPills progress={progress} />
       <button
         type="button"
-        title={heading ? `${entry.title}: ${heading.path.map((part) => orgSnippet(part)).join(" / ")}` : entry.title}
+        title={taskTitle(entry.title, heading)}
         className={titleClassName}
         onClick={() => navigate(entry.title)}
       >
