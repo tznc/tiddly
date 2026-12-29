@@ -45,7 +45,6 @@
 .btn {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
   height: 44px;
   padding: 0 24px;
   border-radius: var(--r-md);
@@ -76,6 +75,20 @@
   padding: 0 14px;
   border-radius: var(--r-md);
   font: 500 var(--t-small) / 1 var(--font-text);
+}
+
+.community {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 8px;
+  color: var(--color-muted);
+  font-size: var(--t-small);
+}
+
+.community:hover {
+  color: var(--color-ink);
 }
 
 .preview {
@@ -171,6 +184,9 @@
 }
 .hero > :nth-child(7) {
   animation-delay: 340ms;
+}
+.hero > :nth-child(8) {
+  animation-delay: 380ms;
 }
 .phone {
   animation: enter var(--dur-enter) var(--ease-out) 420ms both;

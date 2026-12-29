@@ -26,9 +26,9 @@ test("home: the hero", async ({ page }, info) => {
   expect(l!.y + l!.height).toBeLessThanOrEqual(h!.y);
   expect(Math.abs(l!.x + l!.width / 2 - (h!.x + h!.width / 2))).toBeLessThan(2);
   const hero = page.getByTestId("hero-actions");
-  await expect(hero.getByRole("link")).toHaveText(["Open Tiddly Web", "Join the Community", "Read the docs"]);
+  await expect(hero.getByRole("link")).toHaveText(["Open Tiddly Web", "Read the docs"]);
   await expect(hero.getByRole("link", { name: "Open Tiddly Web" })).toHaveAttribute("href", "/web/");
-  await expect(hero.getByRole("link", { name: "Join the Community" })).toHaveAttribute("href", DISCORD_INVITE_URL);
+  await expect(page.getByRole("link", { name: "Join the Community" })).toHaveAttribute("href", DISCORD_INVITE_URL);
   for (const [name, id] of [
     ["macOS", "macos"],
     ["Windows", "windows"],
@@ -69,7 +69,7 @@ test("home: the hero", async ({ page }, info) => {
     name: `home-01-hero-${info.project.name}`,
     expectations: [
       "The kitten logo sits centred above the h1, with no version label.",
-      "The h1 reads as a knowledge base and fits without an orphaned word. The sub-line says Tiddly is built on TiddlyWiki, fully programmable and fully customizable, then says Tiddly is fully Markdown compatible and opens Obsidian vaults. Under it: a plum Open Tiddly Web button, an outlined Join the Community button with the Discord mark, an outlined Read the docs button, then 'Or download the full app:' over a button for each of the five platforms with its own mark (Apple, Windows, Tux, Apple, Android), iOS and Android each with a small Preview tag.",
+      "The h1 reads as a knowledge base and fits without an orphaned word. The sub-line says Tiddly is built on TiddlyWiki, fully programmable and fully customizable, then says Tiddly is fully Markdown compatible and opens Obsidian vaults. Under it: a plum Open Tiddly Web button, an outlined Read the docs button, then 'Or download the full app:' over a button for each of the five platforms with its own mark (Apple, Windows, Tux, Apple, Android), iOS and Android each with a small Preview tag. Last, a small muted Join the Community text link with the Discord mark.",
       "The phone app overlaps the desktop window at every width, on a phone too. Both are shown whole, with no fade or clipped edge.",
     ],
   });
