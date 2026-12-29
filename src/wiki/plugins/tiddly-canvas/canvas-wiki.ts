@@ -15,10 +15,18 @@ declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
 };
 
+const draftOf = (title: string): unknown => $tw.wiki.getTiddler(title)?.fields["draft.of"];
+
+/** A note and its open drafts. A write must reach them all, or saving a draft would undo it. */
+const withDrafts = (title: string): string[] => [
+  title,
+  ...$tw.wiki.filterTiddlers("[has[draft.of]]").filter((draft) => draftOf(draft) === title),
+];
+
 export const listCanvases = (): string[] =>
   $tw.wiki
     .getTiddlersWithTag(CANVAS_TAG)
-    .slice()
+    .filter((title) => !draftOf(title))
     .sort((a, b) => a.localeCompare(b));
 
 export const readOpenCanvas = (): string => $tw.wiki.getTiddlerText(CANVAS_OPEN_STATE_TITLE, "").trim();
@@ -37,20 +45,26 @@ export const createCanvas = (): string => {
   return title;
 };
 
-/** Rewrites a canvas's layout, keeping its other fields. Leaves a canvas it cannot read as it is. */
+/** Rewrites a canvas's layout and its drafts', keeping their other fields. Leaves one it cannot read as it is. */
 export const updateLayout = (canvas: string, change: (layout: Layout) => Layout): void => {
-  const prev = $tw.wiki.getTiddler(canvas);
-  const text = rewriteLayout($tw.wiki.getTiddlerText(canvas, "{}"), change);
-  if (text === null) return;
-  $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title: canvas, text }));
+  for (const each of withDrafts(canvas)) {
+    const prev = $tw.wiki.getTiddler(each);
+    const text = rewriteLayout($tw.wiki.getTiddlerText(each, "{}"), change);
+    if (text !== null) $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title: each, text }));
+  }
 };
 
-/** Rewrites a tiddler's text, keeping its other fields and stamping it as modified. Never creates one. */
+/**
+ * Rewrites a tiddler's text, keeping its other fields and stamping it as modified, and gives its open
+ * drafts the same change. Never creates a tiddler.
+ */
 export const updateText = (title: string, change: (text: string) => string): void => {
   if (!$tw.wiki.tiddlerExists(title)) return;
-  const prev = $tw.wiki.getTiddler(title);
-  const text = change($tw.wiki.getTiddlerText(title, ""));
-  $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title, text }, $tw.wiki.getModificationFields?.()));
+  for (const each of withDrafts(title)) {
+    const prev = $tw.wiki.getTiddler(each);
+    const text = change($tw.wiki.getTiddlerText(each, ""));
+    $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title: each, text }, $tw.wiki.getModificationFields?.()));
+  }
 };
 
 /** Keeps a renamed canvas open, and the links drawn on it. Does nothing for a note that is no canvas. */
