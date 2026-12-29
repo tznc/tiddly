@@ -41,8 +41,11 @@ A link to a note that does not exist is in italics with a dashed underline.
 | Enter | Empty indented paragraph | Outdents it |
 | Backspace | Start of an indented block | Outdents it |
 | Enter or Shift+Enter | Table cell | Starts a new line in the cell, saved as `<br>` |
+| Tab or Shift+Tab | List item or code block in a table cell | Indents or outdents the item. The caret stays in the cell. |
 
 ## Storage
+
+A table row is one line of text. A list in a cell is saved as HTML (`<ul>`, `<ol>`, `<li>`), which TiddlyWiki and Markdown draw.
 
 When `$:/config/tiddly/MarkdownStorage` contains `yes`, a `tiddly-save-transform` module converts eligible wikitext to Markdown for disk. The open tiddler can still contain wikitext until reload. Inspect the disk copy before relying on a source format. See [Markdown](./tiddlywiki-markdown.md) and [save transforms](../plugin-api/modules.md).
 

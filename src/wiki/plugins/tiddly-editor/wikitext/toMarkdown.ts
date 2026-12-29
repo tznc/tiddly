@@ -101,6 +101,7 @@ function table(node: WikiNodeJSON): string {
   const cellText = (cell: WikiNodeJSON) => {
     const lines: WikiNodeJSON[][] = [];
     for (const paragraph of cell.content ?? []) {
+      if (paragraph.type !== "paragraph") throw new Unsupported();
       lines.push([]);
       for (const part of paragraph.content ?? []) {
         if (part.type === "hardBreak") lines.push([]);

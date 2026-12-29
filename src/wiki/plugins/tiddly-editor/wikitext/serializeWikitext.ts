@@ -1,3 +1,4 @@
+import { cellSource as cellBlocks } from "../cell-blocks";
 import { isAddress, outsideTokens, serializeInline, stopAddresses } from "./inline";
 import { isBlockStart, parseBlocks } from "./parseWikitext";
 import { meaning, type ParseNode } from "./roundTrip";
@@ -90,7 +91,7 @@ function withoutBars(node: WikiNodeJSON): WikiNodeJSON {
 
 /** One cell of a row, with an entity for what TiddlyWiki would read as the table's own syntax. */
 function cellSource(cell: WikiNodeJSON, column: number): string {
-  const lines = inlineText((cell.content ?? []).map(withoutBars));
+  const lines = cellBlocks((cell.content ?? []).map(withoutBars), (node) => inlineText([node]));
   // The empty comment ends a web address before the entity.
   const text = outsideTokens(lines, (part) => stopAddresses(part).replaceAll("|", "&#124;"));
   if (cell.type === "tableHeader") return `!${text}`;

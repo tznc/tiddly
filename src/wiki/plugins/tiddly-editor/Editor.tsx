@@ -411,7 +411,8 @@ const TitleKey = Extension.create({
         const parents = Array.from({ length: $from.depth }, (_, depth) => $from.node(depth).type.name);
         const items = parents.filter((name) => name === "listItem" || name === "taskItem");
         // A selection that goes on into an indented block outdents that block first.
-        return items.length === 1 && (shiftIndent(this.editor, -1) || selectTitle(this.editor.view.dom));
+        const cell = this.editor.isActive("table");
+        return !cell && items.length === 1 && (shiftIndent(this.editor, -1) || selectTitle(this.editor.view.dom));
       },
     };
   },

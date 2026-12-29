@@ -1,4 +1,5 @@
-import { isAddress, outsideTokens, parseInline } from "./inline";
+import { cellNodes, cellTag, cellTree } from "../cell-blocks";
+import { isAddress, outsideTokens, parseInline, splitAtTokens } from "./inline";
 import { serializeDocToWikitext } from "./serializeWikitext";
 import { paragraph, textNode, type WikiDocJSON, type WikiNodeJSON } from "./types";
 
@@ -174,7 +175,19 @@ function readBarred(node: WikiNodeJSON): WikiNodeJSON[] {
   return nodes;
 }
 
-/** The text of a table cell, with the entities that the save writes for `|`, `!`, `~`, `>` and `<` read back. */
+/** The lines of text of a table cell, or of an item in it, as paragraphs: a `<br>` in no mark ends one. */
+function cellLines(text: string): WikiNodeJSON[] {
+  const lines: WikiNodeJSON[][] = [[]];
+  for (const node of parseInline(text).flatMap(readBarred)) {
+    if (node.type === "hardBreak" && !node.marks?.length) lines.push([]);
+    else if (node.text === undefined || node.marks?.some((mark) => mark.type === "code" || mark.type === "link"))
+      lines.at(-1)!.push(node);
+    else lines.at(-1)!.push({ ...node, text: outsideTokens(node.text, (part) => part.replaceAll("&#124;", "|")) });
+  }
+  return lines.map(paragraph);
+}
+
+/** A table cell, with the entities that the save writes for `|`, `!`, `~`, `>` and `<` read back. */
 function parseCell(source: string, isHeader: boolean, column: number): WikiNodeJSON[] {
   // The save puts an empty comment between a web address and the entity for a `|`.
   let text = source.replaceAll("<!---->&#124;", "&#124;");
@@ -184,22 +197,11 @@ function parseCell(source: string, isHeader: boolean, column: number): WikiNodeJ
     // A `<` in the first column merges with nothing, so it needs no entity.
     if (alone && (column > 0 || alone[1] !== "60")) text = String.fromCharCode(Number(alone[1]));
   }
-  const nodes = parseInline(text).flatMap(readBarred);
-  return nodes.map((node) =>
-    node.text === undefined || node.marks?.some((mark) => mark.type === "code" || mark.type === "link")
-      ? node
-      : { ...node, text: outsideTokens(node.text, (part) => part.replaceAll("&#124;", "|")) },
+  const tree = cellTree(
+    splitAtTokens(text, (token) => cellTag(token) !== null),
+    cellTag,
   );
-}
-
-/** The paragraphs of a cell: a `<br>` in no mark ends one. */
-function cellLines(nodes: WikiNodeJSON[]): WikiNodeJSON[] {
-  const lines: WikiNodeJSON[][] = [[]];
-  for (const node of nodes) {
-    if (node.type === "hardBreak" && !node.marks?.length) lines.push([]);
-    else lines.at(-1)!.push(node);
-  }
-  return lines.map(paragraph);
+  return tree?.length ? cellNodes(tree, cellLines) : cellLines(text);
 }
 
 function parseTable(lines: string[], startIdx: number): { node: WikiNodeJSON; nextIdx: number } {
@@ -217,7 +219,7 @@ function parseTable(lines: string[], startIdx: number): { node: WikiNodeJSON; ne
       const cellText = isHeader ? cell.slice(1) : cell;
       return {
         type: isHeader ? "tableHeader" : "tableCell",
-        content: cellLines(parseCell(cellText, isHeader, column)),
+        content: parseCell(cellText, isHeader, column),
       };
     });
     rows.push({ type: "tableRow", attrs: { rowType }, content: cells });

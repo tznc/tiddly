@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { Editor, type JSONContent } from "@tiptap/core";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -16,7 +17,12 @@ type Tw = { preloadTiddlers: Record<string, string>[]; boot: { argv: string[]; b
 
 beforeAll(async () => {
   const tw = require("tiddlywiki").TiddlyWiki() as Tw;
-  tw.preloadTiddlers = [{ title: "$:/config/markdown/renderWikiText", text: "true" }];
+  // As the app draws Markdown: only these wikitext rules run.
+  const pragma = readFileSync("src/wiki/template/tiddlers/$__config_markdown_renderWikiTextPragma.tid", "utf8");
+  tw.preloadTiddlers = [
+    { title: "$:/config/markdown/renderWikiText", text: "true" },
+    { title: "$:/config/markdown/renderWikiTextPragma", text: pragma.split("\n\n")[1] },
+  ];
   tw.boot.argv = ["+plugins/tiddlywiki/markdown", "--version"];
   await new Promise<void>((resolve) => tw.boot.boot(resolve));
   const { window } = new (require("jsdom").JSDOM)("", { pretendToBeVisual: true });
@@ -416,5 +422,113 @@ describe("Markdown storage of a wikitext table", () => {
     const fields = { text: `|!h1|!h2|\n${row}` };
     const render = (text: string, type: string) => $tw.wiki.renderText("text/html", type, text);
     expect(markdownStorageFields("Note", fields, render)?.text).toBe(`| h1 | h2 |\n| --- | --- |\n${expected}`);
+  });
+});
+
+/** Saves, opens again, and expects the same nodes and the same text. */
+function expectSameNodes(editor: Editor, format: string): string {
+  const text = saved(editor, format);
+  const again = open(text, format);
+  expect(again.getJSON().content![0]).toEqual(editor.getJSON().content![0]);
+  expect(saved(again, format)).toBe(text);
+  return text;
+}
+
+function drawnCell(text: string, format: string): HTMLElement {
+  const page = document.createElement("div");
+  page.innerHTML = $tw.wiki.renderText("text/html", format, text);
+  return page.querySelector("td")!;
+}
+
+/** The caret in an empty first body cell. */
+function intoEmptyCell(format: string): Editor {
+  const editor = intoCell(open(EMPTY[format as typeof WIKITEXT], format));
+  const { from } = editor.state.selection;
+  editor.commands.deleteRange({ from: from - 2, to: from });
+  return editor;
+}
+
+/** Types as a keyboard does, so that input rules run. */
+function keys(editor: Editor, text: string): void {
+  for (const char of text) {
+    const at = editor.state.selection.from;
+    const insert = () => editor.state.tr.insertText(char, at, at);
+    if (!editor.view.someProp("handleTextInput", (handle) => handle(editor.view, at, at, char, insert)))
+      editor.view.dispatch(insert());
+  }
+}
+
+describe.each([WIKITEXT, MARKDOWN] as const)("lists in a %s cell", (format) => {
+  it.each([
+    ["ul", "toggleBulletList", "listItem"],
+    ["ol", "toggleOrderedList", "listItem"],
+    ["ul", "toggleTaskList", "taskItem"],
+  ] as const)("keeps a nested %s made with %s", (tag, command, item) => {
+    const editor = intoCell(open(EMPTY[format], format));
+    editor.commands[command]();
+    press(editor, "Enter");
+    type(editor, "two **not** a|b");
+    editor.commands.sinkListItem(item);
+    const text = expectSameNodes(editor, format);
+    expect(drawnCell(text, format).querySelectorAll(`${tag} ${tag} > li`)).toHaveLength(1);
+    expect(drawnCell(text, format).textContent).toContain("two **not** a|b");
+  });
+
+  it("keeps a list typed on a new line, between two lines of text", () => {
+    const editor = intoCell(open(EMPTY[format], format));
+    press(editor, "Enter");
+    keys(editor, "- item");
+    press(editor, "Enter");
+    press(editor, "Enter");
+    type(editor, "after");
+    const text = expectSameNodes(editor, format);
+    expect(text).toContain("c1<ul><li>item</li></ul>after");
+  });
+
+  it("keeps a ticked task and the number a list starts at", () => {
+    const editor = intoEmptyCell(format);
+    keys(editor, "3. three");
+    press(editor, "Enter");
+    press(editor, "Enter");
+    keys(editor, "[x] done");
+    const text = expectSameNodes(editor, format);
+    expect(text).toContain('<ol start="3"><li>three</li></ol>');
+    expect(text).toContain("<ul><li>[x] done</li></ul>");
+  });
+
+  it("indents and outdents an item with Tab and Shift+Tab, and stays in the cell", () => {
+    const editor = intoCell(open(EMPTY[format], format));
+    editor.commands.toggleBulletList();
+    press(editor, "Tab");
+    press(editor, "Enter");
+    type(editor, "b");
+    press(editor, "Tab");
+    press(editor, "Tab");
+    const html = () => editor.getHTML().replace(/ (class|data-tight)="[^"]*"/g, "");
+    expect(html()).toContain("<ul><li><p>c1</p><ul><li><p>b</p></li></ul></li></ul>");
+    press(editor, "Shift-Tab");
+    type(editor, "!");
+    expect(html()).toContain("<li><p>c1</p></li><li><p>b!</p></li>");
+    expectSameNodes(editor, format);
+  });
+});
+
+describe("HTML in a cell that the editor did not write", () => {
+  it.each([
+    '<ul onclick="x()"><li>a</li></ul>',
+    "<ul><li>a</li>",
+    "<ul>a</ul>",
+    "<li>a</li>",
+    '<ul><li><img src="x" onerror="y()"></li></ul>',
+    "<script>z()</script>",
+  ])("keeps %s as it is", (cell) => {
+    for (const format of [WIKITEXT, MARKDOWN] as const) {
+      const text = EMPTY[format].replace("c1", cell);
+      const note = readRichNote("Note", { text, type: format });
+      if (!note) continue;
+      expect(JSON.stringify(note.content)).not.toContain("bulletList");
+      const words = (source: string) => source.replace(/\\|&lt;|&gt;|[<>]/g, "");
+      expect(words(note.text)).toContain(words(cell));
+    }
   });
 });

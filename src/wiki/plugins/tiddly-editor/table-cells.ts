@@ -6,6 +6,9 @@ import { Fragment, Slice, type Node, type ResolvedPos } from "@tiptap/pm/model";
 import { Plugin } from "@tiptap/pm/state";
 import { TableMap } from "@tiptap/pm/tables";
 
+import { cellSource, cellTag, cellTree } from "./cell-blocks";
+import type { WikiNodeJSON } from "./wikitext/types";
+
 const CELLS = new Set(["tableCell", "tableHeader"]);
 
 /** True in a text block that sits right in a cell. */
@@ -58,11 +61,11 @@ export const MarkdownHardBreak = HardBreak.extend({
   }),
 });
 
-/** All that a cell holds as one line: a list, a code block or a nested table keeps its text, one line each. */
-function cellLine(cell: Node): Node {
-  const { schema } = cell.type;
+/** A paragraph as it is, or all the text of another block: a code block or a nested table, one line each. */
+function cellLine(block: Node): Node {
+  const { schema } = block.type;
   const lines: (readonly Node[])[] = [];
-  cell.descendants((node) => {
+  const read = (node: Node) => {
     if (node.type.name === "embedBlock") {
       const { title, syntax } = node.attrs;
       lines.push([schema.text(syntax === "wikilink" ? `![[${title}]]` : `{{${title}}}`)]);
@@ -72,9 +75,9 @@ function cellLine(cell: Node): Node {
       const code = node.textContent.split("\n").filter(Boolean);
       lines.push(...code.map((line) => [schema.text(line, [schema.marks.code.create()])]));
     } else if (node.isTextblock) lines.push(node.content.content);
-    else return true;
-    return false;
-  });
+    else node.forEach(read);
+  };
+  read(block);
   const br = schema.nodes.hardBreak.create();
   return schema.nodes.paragraph.create(
     null,
@@ -82,29 +85,65 @@ function cellLine(cell: Node): Node {
   );
 }
 
-/** Writes a cell's line, with each `|` as `\|`. */
-function writeCell(state: SerializerState, line: Node): void {
+/** Writes a cell, with each `|` as `\|`. */
+function writeCell(state: SerializerState, cell: Node): void {
   const from = state.out.length;
-  state.renderInline(line);
-  state.out = state.out.slice(0, from) + state.out.slice(from).replaceAll("|", "\\|");
+  // tiptap-markdown writes into one string, so each line is taken back out of it.
+  const line = (json: WikiNodeJSON) => {
+    const at = state.out.length;
+    state.renderInline(cellLine(cell.type.schema.nodeFromJSON(json)));
+    const written = state.out.slice(at);
+    state.out = state.out.slice(0, at);
+    return written;
+  };
+  const source = cellSource(cell.toJSON().content, line);
+  state.out = state.out.slice(0, from) + source.replaceAll("|", "\\|");
 }
 
 type Token = { type: string; content: string; children: Token[] | null };
 type CoreState = { tokens: Token[]; Token: new (type: string, tag: string, nesting: number) => Token };
 type MarkdownIt = { core: { ruler: { before(name: string, rule: string, run: (state: CoreState) => void): void } } };
 
-/** Reads `<br>` in a table cell as a break. Elsewhere, and in code, it stays text. */
-function readCellBreaks({ tokens, Token }: CoreState): void {
+const HTML_RE = /(<br\s*\/?>|<\/?(?:ul|ol|li)(?: start="\d+")?>)/i;
+const isTag = (token: Token) => (token.type === "html_inline" ? cellTag(token.content) : null);
+
+/** Marks each list whose items all start with a box, as a task list. */
+function readTasks(tokens: Token[]): void {
+  const lists: { open: Token; items: [Token, Token | undefined][] }[] = [];
+  tokens.forEach((token, i) => {
+    const tag = isTag(token);
+    if (tag?.name === "li" && !tag.closing) lists.at(-1)!.items.push([token, tokens[i + 1]]);
+    else if (tag && tag.name !== "li" && !tag.closing) lists.push({ open: token, items: [] });
+    else if (tag && tag.name !== "li") {
+      const { open, items } = lists.pop()!;
+      const boxes = items.map(([, text]) => (text?.type === "text" ? /^\[([ x])\] /.exec(text.content) : null));
+      if (tag.name !== "ul" || !boxes.every(Boolean)) return;
+      open.content = '<ul data-type="taskList">';
+      items.forEach(([item, text], at) => {
+        item.content = `<li data-type="taskItem" data-checked="${boxes[at]![1] === "x"}">`;
+        text!.content = text!.content.slice(4);
+      });
+    }
+  });
+}
+
+/** Reads `<br>` and the blocks the save writes, in a table cell. Elsewhere, and in code, they stay text. */
+function readCells({ tokens, Token }: CoreState): void {
   tokens.forEach((token, i) => {
     if (token.type !== "inline" || !/^t[hd]_open$/.test(tokens[i - 1]?.type)) return;
-    token.children = token.children!.flatMap((child) => {
+    const children = token.children!.flatMap((child) => {
       // `&lt;br&gt;`, as a typed `<br>` is saved, is a `text_special` token here.
       if (child.type !== "text") return [child];
-      return child.content.split(/<br\s*\/?>/i).flatMap((content, part) => {
-        const text = Object.assign(new Token("text", "", 0), { content });
-        return part > 0 ? [new Token("hardbreak", "br", 0), text] : [text];
+      return child.content.split(HTML_RE).flatMap((content, part) => {
+        if (!content) return [];
+        const type = part % 2 === 0 ? "text" : /^<br/i.test(content) ? "hardbreak" : "html_inline";
+        return [Object.assign(new Token(type, "", 0), { content })];
       });
     });
+    if (cellTree(children, isTag)) readTasks(children);
+    // Not nested as the save nests them, so they are text.
+    else for (const child of children) if (child.type === "html_inline") child.type = "text";
+    token.children = children;
   });
 }
 
@@ -112,14 +151,20 @@ const parsers = new WeakSet<MarkdownIt>();
 
 /** A break that is in no mark ends a paragraph of the cell. */
 function splitLines(page: HTMLElement): void {
-  for (const cell of page.querySelectorAll("td, th")) {
+  for (const cell of page.querySelectorAll("table :is(td, th, li)")) {
     if (!cell.querySelector(":scope > br")) continue;
-    const lines = [page.ownerDocument.createElement("p")];
+    const blocks: Element[] = [];
+    let line: Element | undefined = page.ownerDocument.createElement("p");
     for (const child of [...cell.childNodes]) {
-      if (child.nodeName === "BR") lines.push(page.ownerDocument.createElement("p"));
-      else lines.at(-1)!.append(child);
+      const block = /^(UL|OL)$/.test(child.nodeName);
+      if (block || child.nodeName === "BR") {
+        if (line) blocks.push(line);
+        line = block ? undefined : page.ownerDocument.createElement("p");
+        if (block) blocks.push(child as Element);
+      } else (line ??= page.ownerDocument.createElement("p")).append(child);
     }
-    cell.replaceChildren(...lines);
+    if (line) blocks.push(line);
+    cell.replaceChildren(...blocks);
   }
 }
 
@@ -141,8 +186,10 @@ export const MarkdownTable = Table.extend({
             const at = map[row * width + column];
             if ((column > 0 && map[row * width + column - 1] === at) || map[(row - 1) * width + column] === at)
               continue;
-            const line = cellLine(node.nodeAt(at)!);
-            if (line.content.content.some((child) => !child.isText || child.text!.trim())) writeCell(state, line);
+            const cell = node.nodeAt(at)!;
+            // An empty cell stays empty.
+            if (cell.textContent.trim() || cell.content.childCount > 1 || cell.firstChild!.content.childCount)
+              writeCell(state, cell);
           }
           state.write(" |");
           state.ensureNewLine();
@@ -158,7 +205,7 @@ export const MarkdownTable = Table.extend({
         setup(markdownit: MarkdownIt) {
           if (parsers.has(markdownit)) return;
           parsers.add(markdownit);
-          markdownit.core.ruler.before("text_join", "tableCellBreaks", readCellBreaks);
+          markdownit.core.ruler.before("text_join", "tableCells", readCells);
         },
         updateDOM: splitLines,
       },

@@ -206,6 +206,23 @@ export function outsideTokens(text: string, change: (part: string) => string): s
   return result + change(text.slice(last));
 }
 
+/** `text` in pieces: each token that `wanted` takes is a piece of its own, and no other token is looked into. */
+export function splitAtTokens(text: string, wanted: (token: string) => boolean): string[] {
+  const tokenEnd = cellTokens(text);
+  const pieces: string[] = [];
+  let last = 0;
+  for (let at = 0; at < text.length; ) {
+    const end = tokenEnd(at);
+    if (end && wanted(text.slice(at, end))) {
+      pieces.push(text.slice(last, at), text.slice(at, end));
+      last = end;
+    }
+    at = end || at + 1;
+  }
+  pieces.push(text.slice(last));
+  return pieces.filter((piece) => piece !== "");
+}
+
 // `@@color:red; text@@` and `@@.class text@@`: the style is not text to look for marks in.
 const HIGHLIGHT_STYLE_RE = /(?:[^.\s:]+:[^\r\n;]+;)*(?:\.\S+\s+)?/y;
 
