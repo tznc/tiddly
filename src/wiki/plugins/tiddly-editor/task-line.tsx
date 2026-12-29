@@ -1,6 +1,7 @@
 import type { MouseEvent } from "react";
 
 import { Badge } from "../components/ui/badge";
+import { repeatWords } from "../tiddly-org/repeat-words";
 import { openDatePicker, runOrgCommand } from "./org-commands";
 
 declare const $tw: { wiki: { getTiddler(title: string): { fields: Record<string, unknown> } | undefined } };
@@ -34,7 +35,7 @@ export function TaskLine({ title, fields }: { title: string; fields: Record<stri
     if (!text(field)) continue;
     chips.push({
       field,
-      label: `${word} ${dayLabel(text(field))}`,
+      label: `${word} ${dayLabel(text(field))}${repeatWords(text(field))}`,
       press: ({ currentTarget }) => {
         const next = currentTarget.nextElementSibling as HTMLElement | null;
         const heading = currentTarget.closest(".tc-tiddler-frame")?.querySelector<HTMLElement>(".tc-title");
@@ -51,7 +52,7 @@ export function TaskLine({ title, fields }: { title: string; fields: Record<stri
     <div aria-label="Task" className="my-1 flex flex-wrap gap-x-1.5 md:gap-y-1.5" role="group">
       {chips.map(({ field, label, press }) => (
         <button
-          className="inline-flex min-h-[44px] cursor-pointer items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-0"
+          className="inline-flex min-h-[44px] cursor-pointer items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-0 pointer-coarse:min-h-[44px]"
           key={field}
           onClick={press}
           type="button"

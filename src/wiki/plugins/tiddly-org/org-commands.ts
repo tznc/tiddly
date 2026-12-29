@@ -6,6 +6,7 @@ import {
   type Fields,
   formatTimestamp,
   LAST_REPEAT_FIELD,
+  OUTLINE_DONE_FIELD,
   parseTimestamp,
   PRIORITY_FIELD,
   SCHEDULED_FIELD,
@@ -46,6 +47,9 @@ const moveTo = (value: string, current: string): string => {
   return ts && /^\d{4}-\d{2}-\d{2}$/.test(value) ? formatTimestamp({ ...ts, date: value }) : value;
 };
 
+/** What the date commands accept, for text they cannot read. */
+export const dateHint = (today: string): string => `Type a date like ${shiftDate(today, 7, "d")}, tomorrow or +3d.`;
+
 /** Choices for "Schedule…" / "Set deadline…"; value "" removes the field. */
 export const dateOptions = (query: string, today: string, current: string): Option[] => {
   if (query.trim()) {
@@ -75,6 +79,10 @@ export const keywordOptions = (seq: TodoSequence, query: string): Option[] => {
 
 const TASK_FIELDS = [TODO_FIELD, PRIORITY_FIELD, SCHEDULED_FIELD, DEADLINE_FIELD, CLOSED_FIELD, LAST_REPEAT_FIELD];
 
-/** Removes every Org task field (state, priority, dates, closing stamps). */
-export const clearTaskPatch = (_fields: Fields): FieldPatch =>
-  Object.fromEntries(TASK_FIELDS.map((f) => [f, undefined]));
+export const hasTaskFields = (fields: Fields): boolean => TASK_FIELDS.some((f) => Boolean(fields[f]));
+
+/** Removes every Org task field (state, priority, dates, closing stamps) and the outline's done mark. */
+export const clearTaskPatch = (fields: Fields): FieldPatch =>
+  Object.fromEntries(
+    [...TASK_FIELDS, ...(OUTLINE_DONE_FIELD in fields ? [OUTLINE_DONE_FIELD] : [])].map((f) => [f, undefined]),
+  );

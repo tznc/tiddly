@@ -7,6 +7,7 @@
  * - link nodes become tiddlers titled by their URL.
  * - edges become canvas links in the source tiddler's text; an edge is skipped when the source
  *   cannot hold one (PDF, drawing) or the target's title cannot be written as a link.
+ * - nodes titled `$:/…` are skipped: they could replace parts of the app.
  * - groups are skipped: tiddly-canvas has no frames yet.
  */
 
@@ -25,7 +26,7 @@ export type ImportedTiddler = { title: string; text: string; type?: string; tags
 export type JsonCanvasImport = {
   canvas: ImportedTiddler & { tags: string; type: string };
   tiddlers: ImportedTiddler[];
-  skipped: { groups: number; edges: number };
+  skipped: { nodes: number; groups: number; edges: number };
 };
 
 /** Reads a tiddler from the wiki on disk; `undefined` when it, or the field, does not exist. */
@@ -47,8 +48,16 @@ type RawEdge = { fromNode?: unknown; toNode?: unknown };
 
 const NOT_JSON_CANVAS = "Not a JSON Canvas file.";
 
+// A line break adds header lines to the `.tid` file. The note editor trims a title, so an untrimmed one
+// would open as another tiddler: check a title only after this.
+export const importTitle = (raw: string): string =>
+  raw
+    .trim()
+    .split(/[\r\n]/, 1)[0]
+    .trim();
+
 const noteTitleFromFile = (file: string): string => {
-  const name = file.split("/").pop() ?? file;
+  const name = importTitle(file.split("/").pop() ?? file);
   return name.toLowerCase().endsWith(".md") ? name.slice(0, -3) : name;
 };
 
@@ -75,7 +84,8 @@ export const importJsonCanvas = async (
 
   const out = new Map<string, ImportedTiddler>();
   const titleById = new Map<string, string>();
-  const taken = async (title: string) => out.has(title) || (await wiki.getText(title)) !== undefined;
+  const taken = async (title: string) =>
+    title === canvasTitle || out.has(title) || (await wiki.getText(title)) !== undefined;
   const freshTitle = async (base: string) => {
     let title = base;
     for (let n = 2; await taken(title); n++) title = `${base} (${n})`;
@@ -84,20 +94,34 @@ export const importJsonCanvas = async (
 
   let layout: Layout = {};
   let groups = 0;
+  let skippedNodes = 0;
   for (const node of nodes) {
     let title: string | undefined;
     if (node.type === "file" && typeof node.file === "string") {
       title = noteTitleFromFile(node.file);
     } else if (node.type === "text" && typeof node.text === "string") {
-      title = await freshTitle(firstLineTitle(node.text));
-      out.set(title, { title, type: "text/x-markdown", text: node.text });
+      title = firstLineTitle(node.text);
     } else if (node.type === "link" && typeof node.url === "string") {
       title = node.url;
-      if (!(await taken(title))) out.set(title, { title, text: node.url });
     } else if (node.type === "group") {
       groups++;
     }
+    title = title && importTitle(title);
     if (!title) continue;
+    if (title.startsWith("$:/")) {
+      skippedNodes++;
+      continue;
+    }
+    if (node.type === "text") {
+      const text = node.text as string;
+      title = await freshTitle(title);
+      out.set(title, { title, type: "text/x-markdown", text });
+    } else {
+      const url = title;
+      // A card never takes the canvas title: editing it would overwrite the card positions.
+      if (title === canvasTitle) title = await freshTitle(title);
+      if (node.type === "link" && !(await taken(title))) out.set(title, { title, text: url });
+    }
     if (typeof node.id === "string") titleById.set(node.id, title);
     layout = placeNode(layout, title, { x: Number(node.x) || 0, y: Number(node.y) || 0 });
   }
@@ -108,17 +132,24 @@ export const importJsonCanvas = async (
     const to = titleById.get(String(edge.toNode));
     const fromText = from === undefined ? undefined : (out.get(from)?.text ?? (await wiki.getText(from)));
     const type = from === undefined || out.has(from) ? out.get(from ?? "")?.type : await wiki.getType(from);
-    if (from === undefined || to === undefined || fromText === undefined || !canLinkTo(to) || !canHoldLinks(type)) {
+    if (
+      from === undefined ||
+      to === undefined ||
+      fromText === undefined ||
+      !canLinkTo(to, type) ||
+      !canHoldLinks(type)
+    ) {
       skippedEdges++;
       continue;
     }
-    const existing = out.get(from) ?? { title: from, text: fromText };
-    out.set(from, { ...existing, text: addCanvasLink(fromText, canvasTitle, to) });
+    // The type stays with the note, for the next edge that starts there.
+    const existing = out.get(from) ?? { title: from, text: fromText, ...(type ? { type } : {}) };
+    out.set(from, { ...existing, text: addCanvasLink(fromText, canvasTitle, to, type) });
   }
 
   return {
     canvas: { title: canvasTitle, tags: CANVAS_TAG, type: "application/json", text: serializeLayout(layout) },
     tiddlers: [...out.values()],
-    skipped: { groups, edges: skippedEdges },
+    skipped: { nodes: skippedNodes, groups, edges: skippedEdges },
   };
 };

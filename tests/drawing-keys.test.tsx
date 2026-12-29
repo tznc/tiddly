@@ -39,7 +39,7 @@ describe("keys while the drawing editor is open", () => {
         modal = doc.body.appendChild(doc.createElement("div"));
         modal.className = "excalidraw excalidraw-modal-container";
         modal.innerHTML = "<input />";
-        return () => modal?.remove();
+        return { setDark: () => {}, unmount: () => modal?.remove() };
       },
     };
     const add = (fields: Record<string, string | string[]>) => win.$tw.wiki.addTiddler(new win.$tw.Tiddler(fields));
@@ -86,7 +86,7 @@ describe("keys while the drawing editor is open", () => {
     }
 
     expect(heardByShortcuts).toEqual([]);
-    expect(doc.querySelector("[cmdk-input]")).toBeNull();
+    expect(doc.querySelector('[role="dialog"] [cmdk-input]')).toBeNull();
   });
 
   it("leaves typing and the keys Excalidraw listens for on the page", async () => {

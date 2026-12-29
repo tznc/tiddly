@@ -30,14 +30,21 @@ import {
 } from "lucide-react";
 
 import { installCoreConfirm } from "./core-confirm";
+import { installHistoryRename } from "./history-rename";
+import { installTreeClone } from "./tree-clone";
+import { installDraftMerge } from "./draft-merge";
+import { installOrgTitle } from "./org-title";
+import { installOrgPlainText, OrgOffNotice } from "../plugins/components/org-off-notice";
 import { fitHeaderEnd } from "./header-fit";
 import { installNoteLinks } from "./note-links";
 import { installNoteMenu } from "./note-menu";
+import { installNoteView } from "./note-view";
 import { installNoteWindow } from "./note-window";
 import { runPreview } from "./plugin-preview";
 import { Anchor, HostWidget, Wikitext } from "../plugins/components/anchor";
 import { NewMenu } from "../plugins/components/new-menu";
 import { installConfirmDialog } from "../plugins/components/confirm-dialog";
+import { installConflictNotice } from "../plugins/components/conflict-notice";
 import { installNotice } from "../plugins/components/notice";
 import { choseToStay, installLeaveWiki, type LeaveWiki } from "./leave-wiki";
 import { installMarkdownConvert } from "./markdown-convert";
@@ -74,7 +81,6 @@ import {
 import { loadDeadlineWarnings } from "../plugins/tiddly-org/agenda-wiki";
 import { SRS_REVIEW_VIEW_TITLE } from "../plugins/tiddly-srs/srs-core";
 import { loadDueCards } from "../plugins/tiddly-srs/wiki-cards";
-import { TREE_VIEW_TITLE } from "../plugins/tiddly-tree/tree-core";
 import { WORKFLOWS_VIEW_TITLE } from "../plugins/tiddly-workflows/shared";
 import { BROWSER_PANE_TITLE, openBrowser } from "../plugins/tiddly-browser/browser-state";
 import { WORKSHOP_VIEW_TITLE } from "../plugins/tiddly-workshop/shared";
@@ -109,6 +115,7 @@ import { Tabs, TabsTrigger } from "../plugins/components/ui/tabs";
 import { useIsCompact, useIsMobile } from "../plugins/hooks/use-mobile";
 import { confirmInWiki } from "../plugins/lib/confirm";
 import { onShellMessage } from "../plugins/lib/messages";
+import { currentNote } from "../plugins/lib/note-view";
 import { cn } from "../plugins/lib/utils";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../../components/sheet";
 import {
@@ -127,11 +134,20 @@ import { openDetailsPanel } from "./details-panel";
 import { DetailsPanelFrame } from "./details-panel-frame";
 import { useResizableWidth } from "../plugins/hooks/use-resizable-width";
 import { focusNoteText } from "../plugins/lib/focus-note";
-import { createNote, listNoteTypes, NEW_NOTE_EVENT, type NoteType, type NoteTypeTw } from "../plugins/lib/note-types";
+import {
+  createNote,
+  listNoteTypes,
+  NEW_NOTE_EVENT,
+  type NewNoteDetail,
+  type NoteType,
+  type NoteTypeTw,
+} from "../plugins/lib/note-types";
+import { registerPaletteCommands } from "../plugins/tiddly-cmdk/commands";
 import { DetailsPanelToggle, EdgeTab } from "./details-panel-toggle";
 import { formatInspectorTimestamp } from "./inspector-timestamp";
 import type { TwRequire } from "../plugins/lib/tw-widget";
 import { searchableText } from "../plugins/tiddly-excalidraw/excalidraw-core";
+import { orgBacklinkSnippet } from "../plugins/lib/snippet";
 import { collectDrawingSvgs, loadSceneRenderer } from "../plugins/tiddly-excalidraw/export-svgs";
 
 const NAVIGATE_OPEN_SOLO_MESSAGE = "tiddly:navigate-open-solo";
@@ -143,6 +159,7 @@ const DETAILS_TITLE = "$:/temp/tiddly-shell/details";
 
 declare const $tw: {
   browser: boolean;
+  Wiki: { parsers: Record<string, unknown> };
   tiddlyAi?: TiddlyAiApi;
   Tiddler: new (...parts: unknown[]) => { fields: Record<string, unknown> };
   utils: {
@@ -191,7 +208,6 @@ const VIEW_CRUMB_LABELS: Record<string, string> = {
   [TRASH_VIEW_TITLE]: "Trash",
   [GRAPH_VIEW_TITLE]: "Graph",
   [CALENDAR_VIEW_TITLE]: "Calendar",
-  [TREE_VIEW_TITLE]: "Trees",
   [WORKFLOWS_VIEW_TITLE]: "Workflows",
   [BOARD_VIEW_TITLE]: "Board",
   [JOURNAL_VIEW_TITLE]: "Journal",
@@ -255,12 +271,15 @@ function errorMessage(error: unknown): string {
   return String(error);
 }
 
-function reloadPage(): void {
-  try {
-    window.location.reload();
-  } catch {
-    // Ignore environments (like JSDOM) where navigation APIs are incomplete.
-  }
+/**
+ * Loads the wiki anew, after a change of the folder under it. The syncer stays off and the promise
+ * never settles, so that no note of this page goes into the new folder if the reload does not happen.
+ */
+function reloadPage(): Promise<never> {
+  const { syncadaptor } = $tw.syncer as { syncadaptor: { hasStatus: boolean } };
+  syncadaptor.hasStatus = false;
+  ($tw as unknown as { reloadWiki: () => void }).reloadWiki();
+  return new Promise(() => {});
 }
 
 let leaveWiki: LeaveWiki = (change) => change();
@@ -492,6 +511,50 @@ function Header({
     applyThemeMode(effectiveDarkMode);
   }, [effectiveDarkMode]);
 
+  const themeLabel = nextIsDarkMode ? "Switch to dark" : "Switch to light";
+  const toggleColorScheme = () => {
+    localStorage.setItem(THEME_MODE_STORAGE_KEY, String(!nextIsDarkMode));
+    applyThemeModeClass(nextIsDarkMode);
+    setIsDarkMode(nextIsDarkMode);
+  };
+
+  // The pages and the theme switch in the command palette.
+  useEffect(() => {
+    const page = (label: string, view: string) => ({
+      id: `tiddly-go:${label}`,
+      label,
+      scope: "goto" as const,
+      searchOnly: true,
+      disabled: !hasView(view),
+      run: () => navigateOpenSolo(view),
+    });
+    registerPaletteCommands($tw as unknown as Record<string, unknown>, [
+      {
+        id: "tiddly-color-scheme",
+        label: themeLabel,
+        scope: "app",
+        searchOnly: true,
+        disabled: !canToggleColorScheme,
+        run: toggleColorScheme,
+      },
+      page("Home", HOME_VIEW_TITLE),
+      page("All", ALL_VIEW_TITLE),
+      page("Inbox", INBOX_VIEW_TITLE),
+      page("Journal", JOURNAL_VIEW_TITLE),
+      page("Calendar", CALENDAR_VIEW_TITLE),
+      page("Zettelkasten", ZETTELKASTEN_VIEW_TITLE),
+      page("Graph", GRAPH_VIEW_TITLE),
+      page("Trash", TRASH_VIEW_TITLE),
+      {
+        id: "tiddly-go:Settings",
+        label: "Settings",
+        scope: "goto",
+        searchOnly: true,
+        run: () => window.parent.postMessage({ type: "tiddly:open-settings" }, "*"),
+      },
+    ]);
+  });
+
   useEffect(() => {
     if (!$tw.browser) return;
     let raw: string | null = null;
@@ -663,17 +726,19 @@ function Header({
         )}
       </nav>
       <div className="tb-spacer" />
-      <button
-        className="tb-search [-webkit-app-region:no-drag]"
-        onClick={openCmdk}
-        type="button"
-        aria-label="Open command menu"
-        data-tiddly-part="header:search"
-      >
-        <Search aria-hidden className="tb-search-ico" />
-        <span>Search, jump, or run a command…</span>
-        <span className="kbd">⌘K</span>
-      </button>
+      {$tw.wiki.isShadowTiddler("$:/plugins/tiddly-cmdk/cmdk.js") && (
+        <button
+          className="tb-search [-webkit-app-region:no-drag]"
+          onClick={openCmdk}
+          type="button"
+          aria-label="Open command menu"
+          data-tiddly-part="header:search"
+        >
+          <Search aria-hidden className="tb-search-ico" />
+          <span>Search, jump, or run a command…</span>
+          <span className="kbd">⌘K</span>
+        </button>
+      )}
       <div className="tb-end" ref={endRef}>
         {saveState && (
           <div className="tb-save [-webkit-app-region:no-drag]">
@@ -712,13 +777,9 @@ function Header({
               variant="ghost"
               className="tb-icon tb-icon-only"
               type="button"
-              aria-label={nextIsDarkMode ? "Switch to dark" : "Switch to light"}
-              title={nextIsDarkMode ? "Switch to dark" : "Switch to light"}
-              onClick={() => {
-                localStorage.setItem(THEME_MODE_STORAGE_KEY, String(!nextIsDarkMode));
-                applyThemeModeClass(nextIsDarkMode);
-                setIsDarkMode(nextIsDarkMode);
-              }}
+              aria-label={themeLabel}
+              title={themeLabel}
+              onClick={toggleColorScheme}
             >
               {nextIsDarkMode ? <Moon aria-hidden /> : <Sun aria-hidden />}
             </Button>
@@ -816,7 +877,7 @@ function Header({
                   void leaveWiki(() => add(createName.trim(), createPath.trim()))
                     .then(() => {
                       setCreateOpen(false);
-                      reloadPage();
+                      void reloadPage();
                     })
                     .catch((error) => {
                       if (!choseToStay(error)) setCreateError(errorMessage(error));
@@ -932,7 +993,7 @@ function Header({
                   void leaveWiki(() => configure(configureId, configureName.trim(), configurePath.trim()))
                     .then(() => {
                       setConfigureOpen(false);
-                      reloadPage();
+                      void reloadPage();
                     })
                     .catch((error) => {
                       if (!choseToStay(error)) setConfigureError(errorMessage(error));
@@ -1846,7 +1907,7 @@ const getAgentStore = (api: TiddlyAiApi): AgentStore => {
   if (agentStore) return agentStore;
   const store = createAgentStore(api, {
     systemPrompt: (chat) => {
-      const focused = $tw.wiki.filterTiddlers("[list[$:/StoryList]]")[0];
+      const focused = currentNote($tw.wiki);
       const board =
         chat.kind === "task" ? "" : `\n${boardPrompt(chat, agentStore?.getSnapshot() ?? [], readTasks($tw.wiki))}`;
       const base = `${WIKI_SYSTEM_PROMPT}\n${PLUGIN_INSTRUCTIONS}\n${rolePrompt(chat)}${board}\n${OPTIONS_INSTRUCTIONS}`;
@@ -2076,7 +2137,9 @@ function InspectorPanel({ focusedTitle, navigate, className }: InspectorPanelPro
               ) : (
                 backlinkTitles.map((title) => {
                   // A drawing is quoted by its words, not by its scene JSON.
-                  const sourceText = searchableText(wiki.getTiddler(title)?.fields ?? {});
+                  const source = wiki.getTiddler(title)?.fields ?? {};
+                  const sourceText = searchableText(source);
+                  const snippet = source.type === "text/x-org" ? orgBacklinkSnippet : buildBacklinkSnippet;
                   return (
                     <div key={title} className="bl-item" onClick={() => navigate(title)}>
                       <div className="bl-item-title">
@@ -2085,7 +2148,7 @@ function InspectorPanel({ focusedTitle, navigate, className }: InspectorPanelPro
                         </span>{" "}
                         {title}
                       </div>
-                      <div className="bl-item-ctx">{buildBacklinkSnippet(sourceText, focusedTitle)}</div>
+                      <div className="bl-item-ctx">{snippet(sourceText, focusedTitle)}</div>
                     </div>
                   );
                 })
@@ -2334,13 +2397,6 @@ class ReactWidget extends BaseWidget {
         tiddlerTitle: GRAPH_VIEW_TITLE,
       });
     }
-    if (title !== TREE_VIEW_TITLE) {
-      this.dispatchEvent({
-        type: "tm-close-tiddler",
-        param: TREE_VIEW_TITLE,
-        tiddlerTitle: TREE_VIEW_TITLE,
-      });
-    }
     if (title !== JOURNAL_VIEW_TITLE) {
       this.dispatchEvent({
         type: "tm-close-tiddler",
@@ -2390,9 +2446,11 @@ class HeaderWidget extends ReactWidget {
 
   /** The command palette asks for a new note by its kind. */
   private onNewNote = (event: Event): void => {
-    const id = (event as CustomEvent<string>).detail;
+    const { detail } = event as CustomEvent<NewNoteDetail>;
+    const { id, title } = typeof detail === "string" ? { id: detail, title: "" } : detail;
     const type = listNoteTypes($tw.wiki).find((entry) => entry.id === id);
-    if (type) this.createFromType(type);
+    // A note that already has its name is ready for its text.
+    if (type) this.createFromType(title ? { ...type, focus: "text" } : type, title);
   };
 
   private ensureListeners = (): void => {
@@ -2417,19 +2475,21 @@ class HeaderWidget extends ReactWidget {
   }
 
   /** Creates a note of this kind and opens it. Returns true when the note takes the focus. */
-  private createFromType = (type: NoteType): boolean => {
+  private createFromType = (type: NoteType, typed = ""): boolean => {
     const { wiki } = $tw;
-    this.leaveGraph();
-    const topBefore = getStoryTitles(wiki)[0];
+    // A "none" kind's own actions open a page, which leaves the graph then, or only a dialog.
+    if (type.focus !== "none" || !type.actions) this.leaveGraph();
+    const topBefore = currentNote(wiki);
     const historyBefore = wiki.getTiddler(HISTORY_TITLE);
-    const created = createNote($tw as unknown as NoteTypeTw, this, type);
+    const created = createNote($tw as unknown as NoteTypeTw, this, type, new Date(), typed);
     if (created) this.navigate(created);
-    const top = getStoryTitles(wiki)[0];
+    const top = currentNote(wiki);
     const navigated = top !== topBefore || wiki.getTiddler(HISTORY_TITLE) !== historyBefore;
     const title = created ?? (navigated ? top : undefined);
     if (title && type.focus === "text") focusNoteText(document, title);
     else if (title && type.focus === "title") wiki.addTiddler(new $tw.Tiddler({ title: NAME_NOTE_TITLE, text: title }));
-    return Boolean(title);
+    // A "none" kind that opens no note has put up a dialog, which keeps the focus.
+    return type.focus === "none" || Boolean(title);
   };
 
   private openCmdk = (): void => {
@@ -2508,7 +2568,7 @@ class HeaderWidget extends ReactWidget {
     await leaveWiki(async () => {
       const { subwikis } = await bridge.subwiki_list();
       if (subwikis?.some((entry) => entry.id === active.id)) await bridge.subwiki_delete(active.id);
-      reloadPage();
+      await reloadPage();
     });
   };
 
@@ -2547,7 +2607,7 @@ class HeaderWidget extends ReactWidget {
   protected renderReact(): ReactElement {
     const wiki = $tw.wiki;
     const siteTitle = String(wiki.getTiddler("$:/SiteTitle")?.fields?.text ?? "");
-    const currentTiddler = wiki.filterTiddlers("[list[$:/StoryList]]")[0] ?? "";
+    const currentTiddler = currentNote(wiki);
     return (
       <Header
         siteTitle={siteTitle}
@@ -2707,7 +2767,7 @@ class RiverHeaderWidget extends ReactWidget {
 class SidebarWidget extends ReactWidget {
   protected renderReact(): ReactElement {
     const wiki = $tw.wiki;
-    const activeTiddler = wiki.filterTiddlers("[list[$:/StoryList]]")[0] ?? "";
+    const activeTiddler = currentNote(wiki);
     const inboxCount = listInboxTitles(wiki).length;
     const remindersStore = parseReminderStore(wiki.getTiddlerText(REMINDERS_STORE_TITLE, ""));
     const remindersCount =
@@ -2718,7 +2778,7 @@ class SidebarWidget extends ReactWidget {
         activeTiddler={activeTiddler}
         inboxCount={inboxCount}
         remindersCount={remindersCount}
-        reviewCount={loadDueCards().length}
+        reviewCount={hasView(SRS_REVIEW_VIEW_TITLE) ? loadDueCards().length : 0}
         navigate={closingDrawer(this.navigate)}
         navigateOpenSolo={closingDrawer(this.navigateOpenSolo)}
         navigateHome={closingDrawer(this.navigateHome)}
@@ -2743,7 +2803,7 @@ class InspectorWidget extends ReactWidget {
   protected renderReact(): ReactElement {
     const wiki = $tw.wiki;
     const story = wiki.filterTiddlers("[list[$:/StoryList]]");
-    const focusedTitle = story[0] ?? "";
+    const focusedTitle = currentNote(wiki);
     const detailsTitle = wiki.getTiddlerText(DETAILS_TITLE, "");
     return (
       <Inspector
@@ -2823,6 +2883,21 @@ class AiActionsWidget extends BaseWidget {
   }
 }
 
+/** `<$tiddly-org-off-notice/>`: above an Org note while Org-mode is off. */
+class OrgOffNoticeWidget extends ReactWidget {
+  protected renderReact(): ReactElement {
+    return (
+      <OrgOffNotice
+        // A note window has one note and no way to reload the main window's wiki.
+        canOpenSettings={!$tw.wiki.getTiddler("$:/state/tiddly-shell/note-window")}
+        onDismiss={() =>
+          $tw.wiki.addTiddler(new $tw.Tiddler({ title: "$:/config/tiddly-org/off-callout", text: "hide" }))
+        }
+      />
+    );
+  }
+}
+
 // ─── Register ───────────────────────────────────────────────────────────────
 
 if ($tw.browser) {
@@ -2839,6 +2914,8 @@ if ($tw.browser) {
       openWindow: (title) => shell.postMessage({ type: "tiddly:open-note-window", title }, "*"),
       closeWindow: () => shell.postMessage({ type: "tiddly:close-window" }, "*"),
     });
+    // After the note window, which takes a new note out of the story before the note view reads it.
+    installNoteView($tw as unknown as Parameters<typeof installNoteView>[0]);
     installNoteMenu(
       (callback) => $tw.hooks?.addHook("th-page-refreshed", callback),
       () => $tw.popup,
@@ -2852,10 +2929,17 @@ if ($tw.browser) {
   exports["tiddly-ai-actions"] = AiActionsWidget;
   exports["tiddly-agent-board"] = AgentBoardWidget;
   exports["tiddly-agent-dock"] = AgentDockWidget;
+  exports["tiddly-org-off-notice"] = OrgOffNoticeWidget;
   watchAgentBoard(installTiddlyAi($tw));
   installConfirmDialog();
   installNotice();
+  installConflictNotice();
   installCoreConfirm($tw as unknown as Parameters<typeof installCoreConfirm>[0]);
+  installHistoryRename(window, $tw as unknown as Parameters<typeof installHistoryRename>[1]);
+  installOrgPlainText($tw.Wiki.parsers);
+  installOrgTitle($tw as unknown as Parameters<typeof installOrgTitle>[0]);
+  installTreeClone($tw as unknown as Parameters<typeof installTreeClone>[0]);
+  installDraftMerge($tw as unknown as Parameters<typeof installDraftMerge>[0]);
   // The declared $tw type covers the shell only; the full wiki has allTitles/getPluginInfo.
   installPluginTools(window, $tw as unknown as Parameters<typeof installPluginTools>[1]);
   leaveWiki = installLeaveWiki(window, () => $tw.syncer as ReturnType<Parameters<typeof installLeaveWiki>[1]>);

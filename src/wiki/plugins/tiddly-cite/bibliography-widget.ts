@@ -38,15 +38,18 @@ class BibliographyWidget extends BaseWidget {
     parent.insertBefore(container, nextSibling);
     this.domNodes.push(container);
 
-    const show = (entries: string[]) =>
-      container.replaceChildren(
-        ...entries.map((html) => {
-          const entry = document.createElement("div");
-          entry.className = "tiddly-bibliography-entry";
-          entry.append(...safeCiteHtml(html));
-          return entry;
-        }),
-      );
+    const page = this.document;
+    const show = (entries: string[]) => {
+      const nodes = entries.map((html) => {
+        const entry = page.createElement("div");
+        entry.className = "tiddly-bibliography-entry";
+        for (const node of safeCiteHtml(html, page)) entry.appendChild(node);
+        return entry;
+      });
+      // TiddlyWiki's fake DOM has no `replaceChildren`, and renders only once, into an empty container.
+      if (page.isTiddlyWikiFakeDom) for (const node of nodes) container.appendChild(node);
+      else container.replaceChildren(...nodes);
+    };
     const cached = (title: string) => wiki.getTiddler(title)?.fields["cite-entry"] as string | undefined;
 
     const reference = this.getAttribute("entry", "");
@@ -72,7 +75,7 @@ class BibliographyWidget extends BaseWidget {
       show(cachedEntries(keys, (title, name) => wiki.getTiddler(title)?.fields[name] as string | undefined));
     };
     const api = citeBridge();
-    if (!api?.cite_render) {
+    if (!api?.cite_render || this.document.isTiddlyWikiFakeDom) {
       showCached();
       return;
     }

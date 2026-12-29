@@ -5,7 +5,6 @@ import { withCitations, type CiteWiki } from "./citations";
 
 const wiki = (enabled: boolean): CiteWiki => ({
   getTiddler: () => (enabled ? { fields: {} } : undefined),
-  renderText: () => "",
 });
 
 const cite_render = vi.fn(async (groups: CiteItem[][]) => ({

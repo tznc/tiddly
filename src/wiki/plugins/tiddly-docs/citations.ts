@@ -10,7 +10,7 @@ import { savedReferences } from "../tiddly-cite/references";
 import { safeCiteHtml } from "../tiddly-cite/safe-html";
 import type { DocWiki } from "./assemble";
 
-export type CiteWiki = DocWiki & { filterTiddlers?(filter: string): string[] };
+export type CiteWiki = Pick<DocWiki, "getTiddler"> & Partial<Pick<DocWiki, "filterTiddlers">>;
 
 export type CiteBridge = {
   cite_render?: (groups: CiteItem[][], style?: string, saved?: CslItem[]) => Promise<CiteRendered>;

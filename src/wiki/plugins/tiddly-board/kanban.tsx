@@ -1,4 +1,14 @@
-import { memo, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import {
+  memo,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+  type Ref,
+} from "react";
 
 import { Anchor } from "../components/anchor";
 import { cn } from "../lib/utils";
@@ -34,10 +44,21 @@ export interface KanbanColumn {
   footer?: ReactNode;
 }
 
+export interface KanbanHandle {
+  /** Moves a card as a drag does, and says where it went. */
+  move: (card: string, drop: Drop) => void;
+  /** Says a change in the board's status line. */
+  say: (text: string) => void;
+}
+
 interface KanbanProps {
+  handle?: Ref<KanbanHandle>;
   columns: KanbanColumn[];
-  /** `index` is the card's new place among the column's other cards. */
-  onMove: (card: string, column: string, index: number) => void;
+  /**
+   * `index` is the card's new place among the column's other cards. Return the card's new id if the
+   * move changed it, or null if nothing moved.
+   */
+  onMove: (card: string, column: string, index: number) => string | null | void;
   /** The board keeps its cards in an order of its own, so they only move between columns. */
   sorted?: boolean;
   /** Plugin anchor rendered after the columns. */
@@ -73,13 +94,17 @@ const ColumnView = memo(function ColumnView({ column, dropIndex, dragged, sorted
       data-kanban-droppable={column.droppable}
       data-tiddly-part={`board:column:${column.part}`}
     >
-      <div className="flex min-h-7 items-center gap-1 px-1 text-xs">
+      <div className="flex min-h-7 items-center gap-1 px-1 text-[14px] leading-snug">
         {column.title ?? <h3 className="min-w-0 flex-1 break-words font-medium">{column.name}</h3>}
-        <span className="text-muted-foreground">{column.cards.length}</span>
+        <span className="text-[12px] text-muted-foreground">{column.cards.length}</span>
         {column.actions}
       </div>
       {column.intro}
-      <div className="min-h-2 max-h-[calc(100dvh-16rem)] space-y-2 overflow-y-auto p-0.5" data-kanban-list role="list">
+      <div
+        className="min-h-2 max-h-[calc(100dvh-16rem)] space-y-2 overflow-y-auto px-0.5 py-1"
+        data-kanban-list
+        role="list"
+      >
         {column.cards.map((card) => {
           const line = !sorted && card.id !== dragged && place++ === dropIndex;
           return (
@@ -89,7 +114,7 @@ const ColumnView = memo(function ColumnView({ column, dropIndex, dragged, sorted
                 aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"
                 aria-label={card.name}
                 className={cn(
-                  "cursor-grab select-none rounded-lg border bg-card text-xs text-card-foreground shadow-sm outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring",
+                  "cursor-grab select-none rounded-lg border bg-card text-[14px] leading-snug text-card-foreground shadow-sm outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring",
                   card.className,
                   card.id === dragged && "opacity-40",
                 )}
@@ -114,16 +139,18 @@ const ColumnView = memo(function ColumnView({ column, dropIndex, dragged, sorted
  * Columns of cards that move by mouse, by touch (after a short hold) and by keyboard: arrow keys
  * walk between cards, and Alt with an arrow key moves the focused one.
  */
-export function Kanban({ columns, onMove, sorted = false, anchor, children }: KanbanProps) {
+export function Kanban({ columns, onMove, handle, sorted = false, anchor, children }: KanbanProps) {
   const root = useRef<HTMLDivElement>(null);
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState({ text: "", count: 0 });
+  const say = (text: string) => setStatus(({ count }) => ({ text, count: count + 1 }));
   /** A moved card is a new element in its new column, so it needs its focus back. */
   const refocus = useRef<string | null>(null);
 
   useLayoutEffect(() => {
     if (!refocus.current) return;
     const card = findCardElement(root.current, refocus.current);
-    if (!card || card === document.activeElement) return;
+    if (!card) return;
+    // Done even if the card kept its focus, or a later redraw would take focus from wherever it is then.
     refocus.current = null;
     card.focus();
   });
@@ -132,16 +159,23 @@ export function Kanban({ columns, onMove, sorted = false, anchor, children }: Ka
     const target = columns.find((column) => column.id === drop.column);
     const card = columns.flatMap((column) => column.cards).find((entry) => entry.id === id);
     if (!target || !card) return;
-    onMove(id, drop.column, drop.index);
+    const moved = onMove(id, drop.column, drop.index);
+    if (moved === null) return;
+    if (moved) refocus.current = moved;
     const total = target.cards.filter((entry) => entry.id !== id).length + 1;
-    setStatus(`${card.name} moved to ${target.name}${sorted ? "" : `, ${drop.index + 1} of ${total}`}`);
+    say(`${card.name} moved to ${target.name}${sorted ? "" : `, ${drop.index + 1} of ${total}`}`);
   };
-  const { drag, onPointerDown, takeClick } = useCardDrag(root, move);
+  useImperativeHandle(handle, () => ({ move, say }));
+  const { drag, onPointerDown, takeClick } = useCardDrag(root, (id, drop) => {
+    refocus.current = id;
+    move(id, drop);
+  });
 
   const onClick = (event: MouseEvent) => {
     const target = event.target as Element;
     const card = target.closest(CARD);
-    if (takeClick()) {
+    // A click from the keyboard has a detail of 0, and never ends a drag.
+    if (takeClick() && event.detail !== 0) {
       event.preventDefault();
       event.stopPropagation();
       return;
@@ -211,7 +245,8 @@ export function Kanban({ columns, onMove, sorted = false, anchor, children }: Ka
         {children}
       </div>
       <p className="sr-only" role="status">
-        {status}
+        {/* A new element each time, so the same words are read out again. */}
+        <span key={status.count}>{status.text}</span>
       </p>
     </div>
   );
