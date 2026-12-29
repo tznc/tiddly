@@ -385,7 +385,7 @@ export const CanvasSurface = ({
                     y2={ends.to.y}
                     pointerEvents="stroke"
                     strokeWidth={16 / view.zoom}
-                    onPointerEnter={onLinkEnter(from, to)}
+                    onPointerOver={onLinkEnter(from, to)}
                     onPointerLeave={onLinkLeave}
                   />
                 )}

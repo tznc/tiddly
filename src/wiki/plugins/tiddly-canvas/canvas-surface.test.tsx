@@ -465,10 +465,12 @@ describe("CanvasSurface", () => {
       seed({ A: "0,0", B: "620,0", C: "0,300", D: "300,300" }, { A: text, B: "", C: "", D: "" });
       const onDisconnect = vi.fn();
       render(<CanvasSurface canvas="Map" onDisconnect={onDisconnect} />);
+      // As after a removal: the button that was under the pointer is gone, so no pointerout comes first.
+      const relatedTarget = screen.getByTestId("canvas-world");
       const enter = (to: string) =>
         fireEvent(
           screen.getByTestId(`hover A→${to}`),
-          new MouseEvent("pointerover", { bubbles: true, clientX: 300, clientY: 44 }),
+          new MouseEvent("pointerover", { bubbles: true, clientX: 300, clientY: 44, relatedTarget }),
         );
       const button = () => screen.queryByRole("button", { name: /^Remove link/ });
       expect(button()).toBeNull();
