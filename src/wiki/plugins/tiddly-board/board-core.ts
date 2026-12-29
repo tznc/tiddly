@@ -4,6 +4,7 @@
  * move or replace whole lines, so two people's edits to a board merge line by line.
  */
 
+import { toPlainSnippet } from "../lib/snippet";
 import { moveLines } from "./move-lines";
 
 export const BOARD_TAG = "$:/tags/Board";
@@ -54,7 +55,7 @@ interface Syntax {
   nested(line: string, indent: number): boolean;
   /** Whether lists can be indented, and their items can hold paragraphs after a blank line. */
   indents?: boolean;
-  /** A line of a card as it reads without the markup's escapes. */
+  /** The words of a card's line, without the markup. */
   plain(text: string): string;
   /** A column name as it reads in a heading, and as it is written there. */
   name(heading: string): string;
@@ -111,11 +112,24 @@ const escapeWikitext = (name: string) =>
     return lone ? match : (ENTITIES[match] ?? match);
   });
 
+/** Private characters, one for each ASCII sign, that no rule for markup looks for. */
+const HIDE = 0xe000;
+const hide = (text: string) =>
+  text.replace(/[!-/:-@[-`{-~]/g, (sign) => String.fromCharCode(HIDE + sign.charCodeAt(0)));
+const unhide = (text: string) =>
+  text.replace(/[\ue000-\ue07f]/g, (sign) => String.fromCharCode(sign.charCodeAt(0) - HIDE).replace("\0", ""));
+/** The words of a line in which `hide` has been used on what is text. A line of only markup stays as it is. */
+const words = (text: string) => {
+  // The mark in front keeps a number such as "2." from being read as the start of a list.
+  const plain = toPlainSnippet(String.fromCharCode(HIDE) + text);
+  return unhide(plain).trim() || unhide(text);
+};
+
 export const WIKITEXT_SYNTAX: Syntax = {
   heading: /^(!{1,6}(?:\.[^\s.]+)*)\s*(.*)$/,
   item: /^(\*)(?![*#;:>])\s*(.*)$/,
   nested: (line) => /^\*[*#;:>]/.test(line),
-  plain: (text) => text,
+  plain: (text) => words(text.replace(/(``?)(.+?)\1/g, (_match, _mark, code: string) => hide(code))),
   name: (heading) => heading.replace(WIKITEXT_ESCAPED, (match) => CHARACTERS[match] ?? match),
   escape: escapeWikitext,
   fence: /^()(```)/,
@@ -137,9 +151,16 @@ export const WIKITEXT_SYNTAX: Syntax = {
 
 export const escapeMarkdown = (text: string) => text.replace(/[\\`*_[\]<>~|&]/g, "\\$&");
 export const unescapeMarkdown = (text: string) => text.replace(/\\([!-/:-@[-`{-~])/g, "$1");
-/** Takes the escapes away, except in code spans, where a backslash is text. */
 const plainMarkdown = (text: string) =>
-  text.replace(/\\([!-/:-@[-`{-~])|(`+)(?!`).*?(?<!`)\2(?!`)/g, (match, escaped?: string) => escaped ?? match);
+  words(
+    text
+      .replace(
+        /\\([!-/:-@[-`{-~])|(`+)(?!`)(.*?)(?<!`)\2(?!`)/g,
+        (_match, escaped?: string, _mark?: string, code = "") => hide(escaped ?? code),
+      )
+      // An address in angle brackets can hold spaces.
+      .replace(/\]\(<[^<>]*>\)/g, "]()"),
+  );
 const indentOf = (line: string) => /^\s*/.exec(line)![0].replace(/\t/g, "    ").length;
 /** `line` as it reads inside a list item whose text starts `columns` in. */
 const outdent = (line: string, columns: number) =>
