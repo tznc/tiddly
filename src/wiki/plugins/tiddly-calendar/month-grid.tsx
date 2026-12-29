@@ -33,8 +33,6 @@ interface MonthGridProps {
   today: Date;
   /** The chosen day. */
   selected?: Date;
-  /** Focus the chosen day, or today, on mount. */
-  autoFocus?: boolean;
   /** Days are local `YYYY-MM-DD` keys. */
   describeDay: (day: string) => MonthGridDay;
   onSelectDay: (day: string) => void;

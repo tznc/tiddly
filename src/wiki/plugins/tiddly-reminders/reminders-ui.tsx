@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 
+import { DateField } from "../components/date-field";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
@@ -142,16 +143,39 @@ function isImeKey(e: KeyboardEvent): boolean {
   return e.nativeEvent.isComposing || e.keyCode === 229;
 }
 
-function DateError(): ReactElement {
-  return <span className="text-destructive">Pick a date and time</span>;
-}
-
 function withTime(at: string, time: string): string {
   const date = at.slice(0, 10) || toDatetimeLocalValue(new Date().toISOString()).slice(0, 10);
   return `${date}T${time}`;
 }
 
 const timeOf = (at: string) => at.slice(11, 16);
+const isInvalid = (at: string) => Number.isNaN(new Date(at).getTime());
+
+/** A date and a time, held as one `datetime-local` value. */
+function DateTimeField({ label, at, onChange }: { label: string; at: string; onChange: (at: string) => void }) {
+  return (
+    <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+      {label}
+      <div className="flex flex-wrap gap-2">
+        <DateField
+          className="min-w-44 flex-1"
+          label={label}
+          onChange={(day) => onChange(`${day}T${timeOf(at)}`)}
+          value={at.slice(0, 10)}
+        />
+        <Input
+          aria-invalid={isInvalid(at)}
+          aria-label="Time"
+          className="w-40 grow"
+          onChange={(e) => onChange(withTime(at, e.target.value))}
+          type="time"
+          value={timeOf(at)}
+        />
+      </div>
+      {isInvalid(at) && <span className="text-destructive">Pick a date and time</span>}
+    </div>
+  );
+}
 
 export function defaultEditorState(text = "", schedule?: ReminderSchedule): EditorState {
   const inOneHour = new Date(Date.now() + 60 * 60 * 1000).toISOString();
@@ -214,8 +238,7 @@ export function ScheduleEditorDialog({
   onSave,
 }: ScheduleEditorDialogProps): ReactElement {
   const [state, setState] = useState<EditorState>(initial);
-  const dateValue = state.mode === "weekly" ? null : state.at;
-  const dateInvalid = dateValue !== null && Number.isNaN(new Date(dateValue).getTime());
+  const dateInvalid = state.mode !== "weekly" && isInvalid(state.at);
   const noWeekday = state.mode === "weekly" && state.weeklyDays.size === 0;
   const canSave = state.text.trim() !== "" && !dateInvalid && !noWeekday;
   const save = () => onSave(state.text.trim(), editorStateToSchedule(state));
@@ -277,30 +300,12 @@ export function ScheduleEditorDialog({
           </div>
 
           {state.mode === "once" && (
-            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-              Date &amp; time
-              <Input
-                type="datetime-local"
-                value={state.at}
-                aria-invalid={dateInvalid}
-                onChange={(e) => setState((s) => ({ ...s, at: e.target.value }))}
-              />
-              {dateInvalid && <DateError />}
-            </label>
+            <DateTimeField at={state.at} label="Date" onChange={(at) => setState((s) => ({ ...s, at }))} />
           )}
 
           {state.mode === "interval" && (
             <div className="flex flex-col gap-3">
-              <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                Starting
-                <Input
-                  type="datetime-local"
-                  value={state.at}
-                  aria-invalid={dateInvalid}
-                  onChange={(e) => setState((s) => ({ ...s, at: e.target.value }))}
-                />
-                {dateInvalid && <DateError />}
-              </label>
+              <DateTimeField at={state.at} label="Starting" onChange={(at) => setState((s) => ({ ...s, at }))} />
               <label className="flex items-center gap-2 text-xs text-muted-foreground">
                 Every
                 <Input
