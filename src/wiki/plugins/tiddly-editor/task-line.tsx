@@ -52,7 +52,7 @@ export function TaskLine({ title, fields }: { title: string; fields: Record<stri
     <div aria-label="Task" className="my-1 flex flex-wrap gap-x-1.5 md:gap-y-1.5" role="group">
       {chips.map(({ field, label, press }) => (
         <button
-          className="inline-flex min-h-[44px] cursor-pointer items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-0"
+          className="inline-flex min-h-[44px] cursor-pointer items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-0 pointer-coarse:min-h-[44px]"
           key={field}
           onClick={press}
           type="button"

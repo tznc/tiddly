@@ -1,5 +1,6 @@
 import { LinkIcon, MinusIcon, PlusIcon, UnlinkIcon, XIcon } from "lucide-react";
 import {
+  Fragment,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -44,6 +45,8 @@ const ZOOM_STEP = 1.2;
 const TITLE_ONLY_BELOW = 0.4;
 /** Pointer travel, in screen px, before a press on a card becomes a move instead of a click. */
 const MOVE_THRESHOLD = 3;
+/** From the pointer to the remove button on a hovered link, in screen px. */
+const HOVER_GAP = 28;
 /** One arrow key press: a card moves in world px, the view pans in screen px. With Shift, five times as far. */
 const MOVE_STEP = 10;
 const PAN_STEP = 40;
@@ -132,6 +135,9 @@ export const CanvasSurface = ({
   const [connectFrom, setConnectFrom] = useState("");
   const [refused, setRefused] = useState("");
   const [linksOpen, setLinksOpen] = useState(false);
+  /** The drawn link under the pointer, and how far along its line the remove button is, from 0 to 1. */
+  const [hovered, setHovered] = useState<{ from: string; to: string; at: number } | null>(null);
+  const unhover = useRef(0);
   const cardDrag = useRef<CardDrag | null>(null);
   const [dragPos, setDragPos] = useState<{ title: string; point: Point } | null>(null);
   const [, setRenders] = useState(0);
@@ -215,7 +221,7 @@ export const CanvasSurface = ({
   }, []);
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    const background = event.target === event.currentTarget;
+    const background = event.target === event.currentTarget || (event.target as Element).matches("line");
     let drag = cardDrag.current;
     // A card that left the layout mid-drag gets no release, and its drag must not block this press.
     if (drag && !(drag.title in layout)) {
@@ -428,6 +434,30 @@ export const CanvasSurface = ({
   );
   if (linksOpen && !links.length) setLinksOpen(false);
 
+  const canDisconnect = onDisconnect && !connectFrom;
+  const onLinkEnter = (from: string, to: string) => (event: PointerEvent) => {
+    if (event.pointerType === "touch") return; // Touch has the Links button.
+    clearTimeout(unhover.current);
+    const rect = surfaceRef.current!.getBoundingClientRect();
+    const point = screenToWorld(view, { x: event.clientX - rect.left, y: event.clientY - rect.top });
+    const ends = edgeEnds(cards[from], cards[to]);
+    const [dx, dy] = [ends.to.x - ends.from.x, ends.to.y - ends.from.y];
+    const length = Math.hypot(dx, dy) || 1;
+    const pointer = ((point.x - ends.from.x) * dx + (point.y - ends.from.y) * dy) / length ** 2;
+    // Beside the pointer, towards the longer part of the line, so that a click meant for the line removes nothing.
+    const at = pointer + ((pointer < 0.5 ? 1 : -1) * HOVER_GAP) / view.zoom / length;
+    setHovered({ from, to, at: Math.min(1, Math.max(0, at)) });
+  };
+  /** Waits a moment, so that the pointer can go from the line to the button. */
+  const onLinkLeave = () => {
+    clearTimeout(unhover.current);
+    unhover.current = window.setTimeout(() => setHovered(null), 300);
+  };
+  const removable = edges.find(
+    ({ from, to, kind }) => canDisconnect && kind === "canvas" && from === hovered?.from && to === hovered.to,
+  );
+  const removableEnds = removable && edgeEnds(cards[removable.from], cards[removable.to]);
+
   const surface = (
     <div
       ref={surfaceRef}
@@ -455,22 +485,59 @@ export const CanvasSurface = ({
           {edges.map(({ from, to, kind }) => {
             const ends = edgeEnds(cards[from], cards[to]);
             return (
-              <line
-                key={`${from}→${to}`}
-                data-testid={`edge ${from}→${to}`}
-                data-kind={kind}
-                x1={ends.from.x}
-                y1={ends.from.y}
-                x2={ends.to.x}
-                y2={ends.to.y}
-                style={{ stroke: "var(--muted-foreground)" }}
-                strokeWidth={kind === "canvas" ? 2 : 1.5}
-                strokeDasharray={kind === "link" ? "4 5" : undefined}
-                opacity={kind === "link" ? 0.7 : 1}
-              />
+              <Fragment key={`${from}→${to}`}>
+                <line
+                  data-testid={`edge ${from}→${to}`}
+                  data-kind={kind}
+                  x1={ends.from.x}
+                  y1={ends.from.y}
+                  x2={ends.to.x}
+                  y2={ends.to.y}
+                  style={{ stroke: "var(--muted-foreground)" }}
+                  strokeWidth={kind === "canvas" ? 2 : 1.5}
+                  strokeDasharray={kind === "link" ? "4 5" : undefined}
+                  opacity={kind === "link" ? 0.7 : 1}
+                />
+                {canDisconnect && kind === "canvas" && (
+                  <line
+                    data-testid={`hover ${from}→${to}`}
+                    x1={ends.from.x}
+                    y1={ends.from.y}
+                    x2={ends.to.x}
+                    y2={ends.to.y}
+                    pointerEvents="stroke"
+                    strokeWidth={16 / view.zoom}
+                    onPointerOver={onLinkEnter(from, to)}
+                    onPointerLeave={onLinkLeave}
+                  />
+                )}
+              </Fragment>
             );
           })}
         </svg>
+        {hovered && removable && removableEnds && (
+          <Button
+            variant="ghost"
+            aria-label={`Remove link from ${removable.from} to ${removable.to}`}
+            title={`Remove link to ${removable.to}`}
+            data-leaves
+            size="icon"
+            className="pointer-events-auto absolute rounded-full bg-card shadow-sm transition-colors"
+            style={{
+              left: `${removableEnds.from.x + (removableEnds.to.x - removableEnds.from.x) * hovered.at}px`,
+              top: `${removableEnds.from.y + (removableEnds.to.y - removableEnds.from.y) * hovered.at}px`,
+              transform: `translate(-50%, -50%) scale(${1 / view.zoom})`,
+            }}
+            onPointerEnter={() => clearTimeout(unhover.current)}
+            onPointerLeave={onLinkLeave}
+            onClick={() => {
+              keepFocus();
+              onDisconnect?.(removable.from, removable.to);
+            }}
+          >
+            <XIcon aria-hidden />
+          </Button>
+        )}
         {Object.entries(layout).map(([title, placed]) => {
           const exists = $tw.wiki.tiddlerExists(title);
           const { x, y } = positions[title];
@@ -490,7 +557,8 @@ export const CanvasSurface = ({
                 setSelected(title);
                 setRefused("");
                 if (connectFrom) {
-                  if (connectFrom !== title && !canLinkTo(title)) setRefused(title);
+                  const type = $tw.wiki.getTiddler(connectFrom)?.fields.type;
+                  if (connectFrom !== title && !canLinkTo(title, type)) setRefused(title);
                   else if (connectFrom !== title) onConnect?.(connectFrom, title);
                   setConnectFrom("");
                   return;

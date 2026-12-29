@@ -101,8 +101,8 @@ export const CanvasPane = ({
     );
   };
   const disconnect = (from: string, to: string) => {
-    updateText(from, (text) => removeCanvasLink(text, open, to));
-    const restore = () => updateText(from, (text) => addCanvasLink(text, open, to));
+    updateText(from, (text, type) => removeCanvasLink(text, open, to, type));
+    const restore = () => updateText(from, (text, type) => addCanvasLink(text, open, to, type));
     notify(`Removed the link from “${from}” to “${to}”.`, restore, from, to);
   };
   const layout = parseLayout($tw.wiki.getTiddlerText(open, "{}"));
@@ -150,7 +150,7 @@ export const CanvasPane = ({
             onPlace={place}
             onMove={place}
             onRemove={remove}
-            onConnect={(from, to) => updateText(from, (text) => addCanvasLink(text, open, to))}
+            onConnect={(from, to) => updateText(from, (text, type) => addCanvasLink(text, open, to, type))}
             onDisconnect={disconnect}
           />
         )}

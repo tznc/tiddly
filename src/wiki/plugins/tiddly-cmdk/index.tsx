@@ -400,7 +400,8 @@ function Palette({ navigate }: PaletteProps): ReactElement {
     // The text of such a note is data, not words.
     const preview = /^(application|image|audio|video)\//.test(String(fields.type ?? ""))
       ? ""
-      : notePreview({ type: fields.type, text: excerpt || fields.text });
+      : // An excerpt can be all markup, such as an Org title line.
+        (excerpt && notePreview({ type: fields.type, text: excerpt })) || notePreview(fields);
     const tree = treeOf($tw.wiki, title);
     const tags = parseTwList(fields.tags).filter((tag) => !tag.startsWith("$:/"));
     return (
@@ -573,7 +574,7 @@ function Palette({ navigate }: PaletteProps): ReactElement {
             )}
             {(pending || searched) && (
               <Command.Empty className="py-2.5 px-2 text-[12.5px] text-muted-foreground text-center">
-                No results found.
+                {pending?.emptyText?.() ?? "No results found."}
               </Command.Empty>
             )}
           </Command.List>

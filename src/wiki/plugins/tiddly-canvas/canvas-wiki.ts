@@ -1,6 +1,16 @@
 /** Canvas reads and writes against the live `$tw.wiki`. */
 
-import { CANVAS_OPEN_STATE_TITLE, CANVAS_TAG, type Layout, renameCanvasLinks, rewriteLayout } from "./canvas-core";
+import { parseStore, TRASH_STORE_TITLE } from "../tiddly-trash/trash-core";
+import {
+  CANVAS_OPEN_STATE_TITLE,
+  CANVAS_TAG,
+  type Layout,
+  readCanvasLinks,
+  renameCanvasLinks,
+  renameLinkTargets,
+  renameNode,
+  rewriteLayout,
+} from "./canvas-core";
 
 declare const $tw: {
   wiki: {
@@ -38,9 +48,24 @@ export const writeState = (stateTitle: string, text: string): void => {
 
 export const openCanvas = (title: string): void => writeState(CANVAS_OPEN_STATE_TITLE, title);
 
+const notes = (wiki: Pick<typeof $tw.wiki, "filterTiddlers"> = $tw.wiki): string[] =>
+  wiki.filterTiddlers("[all[tiddlers]!is[system]]");
+
+/** Says whether a new canvas would take over the name, or the links, of one that was deleted. */
+export const canvasNameTaken = (
+  wiki: Pick<typeof $tw.wiki, "filterTiddlers" | "getTiddlerText" | "tiddlerExists"> = $tw.wiki,
+): ((name: string) => boolean) => {
+  const { items } = parseStore(wiki.getTiddlerText(TRASH_STORE_TITLE, ""));
+  const trashed = new Set(Object.values(items).map((item) => item.fields.title));
+  const texts = notes(wiki).map((note) => wiki.getTiddlerText(note, ""));
+  return (name) =>
+    wiki.tiddlerExists(name) || trashed.has(name) || texts.some((text) => readCanvasLinks(text, name).length > 0);
+};
+
 export const createCanvas = (): string => {
+  const taken = canvasNameTaken();
   let title = "Untitled";
-  for (let n = 2; $tw.wiki.tiddlerExists(title); n++) title = `Untitled ${n}`;
+  for (let n = 2; taken(title); n++) title = `Untitled ${n}`;
   $tw.wiki.addTiddler(new $tw.Tiddler({ title, tags: CANVAS_TAG, type: "application/json", text: "{}" }));
   return title;
 };
@@ -58,21 +83,36 @@ export const updateLayout = (canvas: string, change: (layout: Layout) => Layout)
  * Rewrites a tiddler's text, keeping its other fields and stamping it as modified, and gives its open
  * drafts the same change. Never creates a tiddler.
  */
-export const updateText = (title: string, change: (text: string) => string): void => {
+export const updateText = (title: string, change: (text: string, type: unknown) => string): void => {
   if (!$tw.wiki.tiddlerExists(title)) return;
   for (const each of withDrafts(title)) {
     const prev = $tw.wiki.getTiddler(each);
-    const text = change($tw.wiki.getTiddlerText(each, ""));
+    const text = change($tw.wiki.getTiddlerText(each, ""), prev?.fields.type);
     $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title: each, text }, $tw.wiki.getModificationFields?.()));
   }
 };
 
-/** Keeps a renamed canvas open, and the links drawn on it. Does nothing for a note that is no canvas. */
-export const followCanvasRename = (from: string, to: string): void => {
-  if (!listCanvases().includes(from)) return;
-  for (const title of $tw.wiki.filterTiddlers("[all[tiddlers]!is[system]]")) {
+const rewriteNotes = (change: (text: string, type: unknown) => string): void => {
+  for (const title of notes()) {
     const text = $tw.wiki.getTiddlerText(title, "");
-    if (renameCanvasLinks(text, from, to) !== text) updateText(title, (old) => renameCanvasLinks(old, from, to));
+    if (change(text, $tw.wiki.getTiddler(title)?.fields.type) !== text) updateText(title, change);
   }
-  if (readOpenCanvas() === from) openCanvas(to);
+};
+
+/** Keeps a renamed note's cards and drawn links, and a renamed canvas open with the links drawn on it. */
+export const followCanvasRename = (from: string, to: string): void => {
+  const canvases = listCanvases();
+  for (const canvas of canvases) updateLayout(canvas, (layout) => renameNode(layout, from, to));
+  const isCanvas = canvases.includes(from);
+  rewriteNotes((text, type) => {
+    const next = renameLinkTargets(text, from, to, type);
+    return isCanvas ? renameCanvasLinks(next, from, to, type) : next;
+  });
+  if (isCanvas && readOpenCanvas() === from) openCanvas(to);
+};
+
+/** A canvas restored under a new title takes its drawn links along, unless another canvas has the old one. */
+export const followCanvasRestore = (tags: string | undefined, from: string, to: string): void => {
+  if (from === to || !tags?.includes(CANVAS_TAG) || listCanvases().includes(from)) return;
+  rewriteNotes((text, type) => renameCanvasLinks(text, from, to, type));
 };

@@ -54,7 +54,7 @@ const RunConfirm = ({ prompt, close }: { prompt: ConfirmPrompt; close: (choice: 
     "aria-describedby": seen ? undefined : statusId,
   };
   return (
-    <DialogContent className="sm:max-w-2xl">
+    <DialogContent data-babel-dialog className="sm:max-w-2xl">
       <DialogHeader>
         <DialogTitle>Run this code block?</DialogTitle>
         <DialogDescription>
@@ -123,7 +123,7 @@ const BabelDialogs = () => {
   return (
     <Dialog open={pending !== null} onOpenChange={(open) => !open && close("cancel")}>
       {pending?.kind === "message" && (
-        <DialogContent className="sm:max-w-md">
+        <DialogContent data-babel-dialog className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{pending.title}</DialogTitle>
             <DialogDescription className="break-words whitespace-pre-wrap">{pending.text}</DialogDescription>
