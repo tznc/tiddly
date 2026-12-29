@@ -26,6 +26,10 @@ Export and the document preview write a canvas as a list of links to its cards, 
 
 `<$tiddly-canvas-pane/>` uses `$:/state/tiddly-canvas/open` for the open canvas title. Empty text means closed. Opening a canvas note from anywhere sets it, and the note itself shows its title and toolbar in the river, not its JSON. The pane consumes a card title from `$:/state/tiddly-canvas/locate`, pans to it and clears the value.
 
+## Keyboard
+
+Arrow keys move the focused card, or pan when the canvas itself has the focus. Hold Shift for larger steps. Escape leaves link mode, then clears the selection.
+
 ## Example
 
 ```text
