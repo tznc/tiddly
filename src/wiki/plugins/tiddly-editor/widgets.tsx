@@ -25,6 +25,7 @@ declare const $tw: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     getTiddlerText(title: string): string | undefined;
     addTiddler(tiddler: unknown): void;
+    addToHistory(title: string): void;
     deleteTiddler(title: string): void;
     getTiddlerList(title: string): string[];
     getTiddlerDataCached(title: string, fallback: unknown[]): unknown[];
@@ -357,12 +358,15 @@ class TiddlyTitleEditorWidget extends BaseWidget {
     // place then, and the story view closes the old card and goes to that one.
     const open = story.includes(newTitle);
     // Renames in place: navigating would move the note where the reader's settings open links.
-    if (story.includes(oldTitle) && !open) {
+    const inPlace = story.includes(oldTitle) && !open;
+    if (inPlace) {
       swapAtOnce(this as unknown as ListItem, oldTitle, newTitle);
       const list = story.map((title) => (title === oldTitle ? newTitle : title));
       $tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(storyTitle), { list }));
     }
-    this.dispatchEvent({ type: "tm-navigate", navigateTo: newTitle, navigateFromTitle: oldTitle });
+    // Navigating would move the note to where the viewing style opens notes.
+    if (inPlace) $tw.wiki.addToHistory(newTitle);
+    else this.dispatchEvent({ type: "tm-navigate", navigateTo: newTitle, navigateFromTitle: oldTitle });
     this.dispatchEvent({ type: "tm-close-tiddler", tiddlerTitle: oldTitle });
     // Runs after the refresh, for a note whose body is not a text editor.
     setTimeout(() => (renaming = undefined));

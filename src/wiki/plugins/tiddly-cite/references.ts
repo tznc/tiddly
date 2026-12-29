@@ -4,6 +4,7 @@
  * citations. The user's own notes on a source live in its text and are never overwritten.
  */
 import type { CiteItem, CiteRendered, CslItem } from "../../bridge";
+import { parseStore, TRASH_STORE_TITLE } from "../tiddly-trash/trash-core";
 import { findCitations } from "./citations";
 
 import { REFERENCE_TAG } from "./config";
@@ -74,6 +75,14 @@ export interface SyncDeps {
   style: string;
 }
 
+/** Titles held in the trash, tree cards included. */
+const trashedTitles = (wiki: ReferenceWiki): Set<string> =>
+  new Set(
+    Object.values(parseStore(wiki.getFields(TRASH_STORE_TITLE)?.text).items).flatMap(({ fields, cards = [] }) =>
+      [fields, ...cards].map((note) => note.title ?? ""),
+    ),
+  );
+
 /** Creates or refreshes the reference tiddlers of `keys` that are in the library. */
 export const syncReferences = async (keys: string[], { wiki, library, render, style }: SyncDeps): Promise<void> => {
   if (keys.length === 0) return;
@@ -82,10 +91,16 @@ export const syncReferences = async (keys: string[], { wiki, library, render, st
   if (known.length === 0) return;
   const rendered = await render(known.map((key) => [{ key }]));
   const entries = new Map(rendered.bibliography.map((entry) => [entry.key, entry.html]));
+  const trashed = trashedTitles(wiki);
   known.forEach((key, index) => {
     const next = referenceFields(byKey.get(key)!, rendered.citations[index] ?? "", entries.get(key) ?? "", style);
     const existing = wiki.getFields(next.title);
-    const tags = existing?.tags?.includes(REFERENCE_TAG) ? existing.tags : next.tags;
+    // A new empty note would take the place of the trashed one, and of the user's text on restore.
+    if (!existing && trashed.has(next.title)) return;
+    // The note can be the user's own, so its tags stay.
+    const tags = existing?.tags?.includes(REFERENCE_TAG)
+      ? existing.tags
+      : [existing?.tags, next.tags].filter(Boolean).join(" ");
     const merged: Record<string, string> = { ...existing, ...next, tags };
     const changed = !existing || Object.keys(merged).some((field) => merged[field] !== existing[field]);
     if (changed) wiki.putFields(merged);
