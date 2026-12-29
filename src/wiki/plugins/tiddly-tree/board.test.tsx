@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import { installConfirmDialog } from "../components/confirm-dialog";
 import { SAVE_NOW_EVENT } from "../lib/save-now";
+import { cardsOf, type TreeWiki } from "../lib/tree-family";
 import { TRASH_STORE_TITLE, serializeStore } from "../tiddly-trash/trash-core";
 import { TitleEditor } from "../tiddly-editor/title-editor";
 import { TREE_ORDER_FIELD, TREE_PARENT_FIELD, TREE_ROOT_FIELD } from "./tree-core";
@@ -223,7 +224,7 @@ describe("Board: every column shows every card", () => {
     expect(live?.textContent).toBe("Alpha more, card 1 of 3, 2 child cards");
   });
 
-  it("keeps the board, and announces nothing, when a change from outside puts the selected card in a cycle", async () => {
+  it("keeps the board and the selected card when a change from outside puts it in a cycle", async () => {
     const store = installFakeWiki();
     seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
     seedCard(store, "Root/Card 1a", "Alpha one", "Root/Card 1", 1000);
@@ -232,7 +233,8 @@ describe("Board: every column shows every card", () => {
     seedCard(store, "Root/Card 1", "Alpha", "Root/Card 1a", 1000);
     view.rerender(<Board rootTitle="Root" />);
     expect(screen.getByRole("group", { name: "Cards of Root" })).toBeTruthy();
-    expect(document.querySelector('[aria-live="polite"]')?.textContent).toBe("");
+    expect(selected()).toBe("Root/Card 1a");
+    expect(document.querySelector('[aria-live="polite"]')?.textContent).toContain("Alpha one, card 1 of 1");
   });
 
   it("moves up and down across groups, and left and right between parent and last visited child", async () => {
@@ -903,6 +905,27 @@ describe("Board: leaving a card and the board", () => {
   });
 });
 
+describe("Board: damaged trees", () => {
+  beforeEach(() => stubLayout());
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("shows cards that are each other's parent, and a tree that is its own parent only once", () => {
+    const store = installFakeWiki();
+    seedCard(store, "Root", "the tree itself", "Root", 1);
+    seedCard(store, "Root/Card 1", "Alpha", "Root/Card 2", 1000);
+    seedCard(store, "Root/Card 2", "Beta", "Root/Card 1", 1000);
+    render(<Board rootTitle="Root" />);
+    const columns = [...document.querySelectorAll("[data-column]")].map((column) =>
+      [...column.querySelectorAll<HTMLElement>("[data-card]")].map((card) => card.dataset.card),
+    );
+    expect(columns).toEqual([["Root/Card 1"], ["Root/Card 2"]]);
+  });
+});
+
 describe("Board: deleting cards", () => {
   beforeEach(() => stubLayout());
 
@@ -924,7 +947,7 @@ describe("Board: deleting cards", () => {
       invokeActionString: (_actions: string, _widget: unknown, _event: unknown, { card }: { card: string }) => {
         trashed.push(card);
         trashedText.push(store.get(card)?.fields.text);
-        store.delete(card);
+        for (const title of [card, ...cardsOf($tw.wiki as TreeWiki, card)]) store.delete(title);
         const items = Object.fromEntries(trashed.map((title) => [title, { fields: { title }, trashedAt: "" }]));
         store.set(
           TRASH_STORE_TITLE,
@@ -940,12 +963,13 @@ describe("Board: deleting cards", () => {
     await user.click(screen.getByRole("button", { name: "Delete card" }));
   };
 
-  it("moves a card and its nested cards to Trash", async () => {
+  it("moves a card and its nested cards to Trash in one action", async () => {
     const { store, trashed, user } = setup(true);
     await remove(user, "Alpha");
     expect(trashed).toEqual([]);
     await user.click(await screen.findByRole("button", { name: "Move to Trash" }));
-    await waitFor(() => expect(trashed).toEqual(["Root/Card 1", "Root/Card 1a"]));
+    await waitFor(() => expect(trashed).toEqual(["Root/Card 1"]));
+    expect(store.has("Root/Card 1a")).toBe(false);
     expect(store.has("Root/Card 2")).toBe(true);
   });
 
@@ -993,7 +1017,7 @@ describe("Board: deleting cards", () => {
     await waitFor(() => expect(document.activeElement).toBe(board));
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(document.activeElement).toBe(board);
-    expect(trashed).toEqual(["Root/Card 1", "Root/Card 1a"]);
+    expect(trashed).toEqual(["Root/Card 1"]);
   });
 
   it("uses the cards as they are after the answer, not as they were before the question", async () => {

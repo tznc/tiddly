@@ -1,5 +1,6 @@
 import { parseTwList, stringifyTwList } from "../shared-tags";
 import { ARCHIVE_LABEL, INBOX_LABEL, SNOOZE_UNTIL_FIELD } from "../tiddly-trash/trash-core";
+import { treeOf } from "../lib/tree-family";
 import { isProtectedTitle } from "../shared-utils";
 import { AGENT_TASK_TAG } from "../tiddly-ai/orchestrator";
 import { BOARD_TAG } from "../tiddly-board/board-core";
@@ -88,7 +89,8 @@ export function isInboxCandidate(wiki: InboxWiki, title: string, nowIso: string)
   if ([AGENT_TASK_TAG, BOARD_TAG, CANVAS_TAG, DASHBOARD_TAG, REFERENCE_TAG].some((tag) => systemTags.includes(tag)))
     return false;
   if (isSnoozedUntilFuture(fields[SNOOZE_UNTIL_FIELD], nowIso)) return false;
-  if (isAppNote(title, fields)) return tagsFromFields(fields).includes(INBOX_LABEL);
+  // A tree card is sorted in its tree.
+  if (isAppNote(title, fields) || treeOf(wiki, title)) return tagsFromFields(fields).includes(INBOX_LABEL);
   return effectiveInboxTags(fields).includes(INBOX_LABEL);
 }
 
