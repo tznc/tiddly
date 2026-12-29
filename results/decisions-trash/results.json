@@ -157,7 +157,7 @@
   "verdict": "pass",
   "stackedOn": null,
   "openProblems": [
-   "Draft."
+   "Merged."
   ]
  },
  "trash-dashboard-return": {
@@ -166,7 +166,7 @@
   "verdict": "pass",
   "stackedOn": 1350,
   "openProblems": [
-   "Merged into the branch of #1350, not into main."
+   "Merged with #1350."
   ]
  },
  "trash-row-details": {
@@ -185,7 +185,7 @@
   "verdict": "pass",
   "stackedOn": null,
   "openProblems": [
-   "Draft."
+   "Merged."
   ]
  }
 }
