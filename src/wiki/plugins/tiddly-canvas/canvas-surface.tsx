@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type DragEvent,
+  type KeyboardEvent,
   type PointerEvent,
   type ReactElement,
 } from "react";
@@ -43,6 +44,28 @@ const ZOOM_STEP = 1.2;
 const TITLE_ONLY_BELOW = 0.4;
 /** Pointer travel, in screen px, before a press on a card becomes a move instead of a click. */
 const MOVE_THRESHOLD = 3;
+/** One arrow key press: a card moves in world px, the view pans in screen px. With Shift, five times as far. */
+const MOVE_STEP = 10;
+const PAN_STEP = 40;
+const ARROWS: Record<string, Point> = {
+  ArrowLeft: { x: -1, y: 0 },
+  ArrowRight: { x: 1, y: 0 },
+  ArrowUp: { x: 0, y: -1 },
+  ArrowDown: { x: 0, y: 1 },
+};
+
+/** How far an arrow key goes. Null for other keys, and for arrows with Ctrl, Cmd or Alt. */
+const arrowBy = (event: KeyboardEvent, step: number): Point | null => {
+  const way = event.ctrlKey || event.metaKey || event.altKey ? undefined : ARROWS[event.key];
+  const by = step * (event.shiftKey ? 5 : 1);
+  return way ? { x: way.x * by, y: way.y * by } : null;
+};
+
+/** Keeps a handled key from the page and from TiddlyWiki's shortcuts. */
+const takeKey = (event: KeyboardEvent) => {
+  event.preventDefault();
+  event.stopPropagation();
+};
 
 /** The title in TiddlyWiki's drag data (`text/vnd.tiddler`), else the plain text. */
 const droppedTitle = (data: DataTransfer): string => {
@@ -120,6 +143,12 @@ export const CanvasSurface = ({
 
   const size = () => ({ width: surfaceRef.current?.clientWidth ?? 0, height: surfaceRef.current?.clientHeight ?? 0 });
   const centre = () => ({ x: size().width / 2, y: size().height / 2 });
+  const focusOn = (element?: HTMLElement | null) => element?.focus({ preventScroll: true });
+  /** For a focused button that is about to leave: the selected card takes the focus, else the surface. */
+  const keepFocus = () =>
+    focusOn(surfaceRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? surfaceRef.current);
+  // Its card can leave the canvas during link mode, and a link must not be written into it then.
+  if (connectFrom && !(connectFrom in layout)) setConnectFrom("");
   /** The cards with their real height, for geometry. */
   const boxes = (at: Layout) =>
     Object.fromEntries(Object.entries(at).map(([title, point]) => [title, { ...point, ...grown.current[title] }]));
@@ -268,6 +297,40 @@ export const CanvasSurface = ({
     setDragPos(null);
   };
 
+  /** Centres a card that is not wholly in the pane above the bottom bar. */
+  const reveal = (card: Point & { height?: number }) => {
+    if (!size().width) return; // No size yet, so nothing to judge by.
+    setView((v) => {
+      const [left, top] = [v.x + card.x * v.zoom, v.y + card.y * v.zoom];
+      const [right, bottom] = [left + CARD_WIDTH * v.zoom, top + (card.height ?? CARD_HEIGHT) * v.zoom];
+      const shown = left >= 0 && top >= 0 && right <= size().width && bottom <= size().height - barHeight - 16;
+      return shown ? v : centreOn(v, card, size());
+    });
+  };
+  const onCardKeyDown = (title: string, from: Point) => (event: KeyboardEvent) => {
+    const by = arrowBy(event, MOVE_STEP);
+    if (!by || !onMove) return;
+    takeKey(event);
+    const to = { x: from.x + by.x, y: from.y + by.y };
+    onMove(title, to);
+    setSelected(title);
+    reveal({ ...cards[title], ...to });
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape" && (connectFrom || selected)) {
+      takeKey(event);
+      // Cancel and the selected card's buttons leave on this key.
+      if ((event.target as Element).closest("[data-leaves]")) keepFocus();
+      if (connectFrom) setConnectFrom("");
+      else setSelected("");
+      return;
+    }
+    const by = event.target === event.currentTarget ? arrowBy(event, PAN_STEP) : null;
+    if (!by) return;
+    takeKey(event);
+    setView((v) => ({ ...v, x: v.x - by.x, y: v.y - by.y }));
+  };
+
   const titleOnly = view.zoom < TITLE_ONLY_BELOW;
   const positions: Layout = dragPos ? { ...layout, [dragPos.title]: dragPos.point } : layout;
   const cards = boxes(positions);
@@ -336,6 +399,7 @@ export const CanvasSurface = ({
     <Button
       key={label}
       aria-label={label}
+      data-leaves
       size="icon"
       className={buttons && "pointer-events-auto absolute origin-top-left transition-colors"}
       style={buttons && pinned(buttons.x + dx, buttons.y)}
@@ -349,10 +413,13 @@ export const CanvasSurface = ({
       action(`Link ${selected} to another card`, LinkIcon, 0, () => {
         setRefused("");
         setConnectFrom(selected);
+        // This button leaves with link mode, and the keys must stay on the canvas.
+        keepFocus();
       }),
     onRemove &&
       action(`Remove ${selected} from canvas`, XIcon, icon + 4, () => {
         setSelected("");
+        focusOn(surfaceRef.current);
         onRemove(selected);
       }),
   ];
@@ -365,7 +432,10 @@ export const CanvasSurface = ({
     <div
       ref={surfaceRef}
       data-testid="canvas-background"
-      className="relative h-full w-full cursor-grab touch-none select-none overflow-hidden bg-background bg-[radial-gradient(var(--border)_1px,transparent_1px)] bg-[length:24px_24px] active:cursor-grabbing"
+      role="group"
+      aria-label="Canvas cards"
+      tabIndex={0}
+      className="relative h-full w-full cursor-grab touch-none select-none overflow-clip focus-visible:outline-none bg-background bg-[radial-gradient(var(--border)_1px,transparent_1px)] bg-[length:24px_24px] active:cursor-grabbing"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerEnd}
@@ -373,6 +443,7 @@ export const CanvasSurface = ({
       onLostPointerCapture={onPointerEnd}
       onDragOver={(event) => event.preventDefault()}
       onDrop={onDrop}
+      onKeyDown={onKeyDown}
     >
       <div
         ref={worldRef}
@@ -412,6 +483,8 @@ export const CanvasSurface = ({
               onPointerMove={onCardPointerMove}
               onPointerUp={onCardPointerUp}
               onPointerCancel={onCardPointerCancel}
+              onKeyDown={onCardKeyDown(title, placed)}
+              onFocus={(event) => event.currentTarget.matches(":focus-visible") && reveal(cards[title])}
               onClick={() => {
                 if (cardDrag.current?.moved) return;
                 setSelected(title);
@@ -453,7 +526,15 @@ export const CanvasSurface = ({
       {connectFrom && (
         <div className="absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-xs shadow-sm">
           <span>Click a card to link {connectFrom} to it</span>
-          <Button variant="ghost" className="h-6 px-2" onClick={() => setConnectFrom("")}>
+          <Button
+            variant="ghost"
+            className="h-6 px-2"
+            data-leaves
+            onClick={() => {
+              keepFocus();
+              setConnectFrom("");
+            }}
+          >
             Cancel
           </Button>
         </div>
@@ -493,7 +574,7 @@ export const CanvasSurface = ({
         )}
         {links.length > 0 && (
           <DialogTrigger asChild>
-            <Button>Links ({links.length})</Button>
+            <Button data-leaves>Links ({links.length})</Button>
           </DialogTrigger>
         )}
       </div>
@@ -506,6 +587,8 @@ export const CanvasSurface = ({
       {/* Beside the surface, not in it, so that no press or key in the dialog reaches the canvas. */}
       <DialogContent
         aria-describedby={undefined}
+        // Without links the Links button is gone, so the focus cannot go back to it.
+        onCloseAutoFocus={() => !links.length && keepFocus()}
         className="max-md:top-auto max-md:bottom-0 max-md:max-w-none max-md:rounded-b-none max-md:pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:max-w-md"
       >
         <DialogHeader className="flex items-center justify-between gap-2 space-y-0 text-left">
