@@ -1,11 +1,11 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ops::Range;
 use std::sync::LazyLock;
 
 use regex_lite::Regex;
 use rusqlite::{params, Connection, OptionalExtension};
 
-use crate::app_core::{indexable_text, org_link_aliases};
+use crate::app_core::{indexable_text, org_link_aliases, org_words, ORG_TYPE};
 use crate::sync::store::atomic;
 use crate::TwFields;
 
@@ -427,17 +427,38 @@ pub fn node_detail(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| error.to_string())?;
 
+    let mut aliases_stmt = connection
+        .prepare("SELECT alias FROM graph_aliases WHERE wiki_root = ?1 AND title = ?2")
+        .map_err(|error| error.to_string())?;
+    let aliases = aliases_stmt
+        .query_map(params![wiki_root, title], |row| row.get::<_, String>(0))
+        .map_err(|error| error.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| error.to_string())?;
+    let org_titles: BTreeSet<&str> = notes
+        .iter()
+        .filter(|(_, fields)| fields.get("type").map(String::as_str) == Some(ORG_TYPE))
+        .map(|(note_title, _)| note_title.as_str())
+        .collect();
+    let states = text_by_title
+        .get("$:/config/tiddly-org/todo-keywords")
+        .map_or("", String::as_str);
+
     let backlinks = backlink_titles
         .into_iter()
-        .map(|backlink_title| GraphBacklink {
-            snippet: build_backlink_snippet(
-                text_by_title
-                    .get(backlink_title.as_str())
-                    .map(String::as_str)
-                    .unwrap_or_default(),
-                title,
-            ),
-            title: backlink_title,
+        .map(|backlink_title| {
+            let text = text_by_title
+                .get(backlink_title.as_str())
+                .map(String::as_str)
+                .unwrap_or_default();
+            GraphBacklink {
+                snippet: if org_titles.contains(backlink_title.as_str()) {
+                    org_backlink_snippet(text, title, &aliases, states)
+                } else {
+                    build_backlink_snippet(text, title)
+                },
+                title: backlink_title,
+            }
         })
         .collect();
 
@@ -919,10 +940,36 @@ fn build_backlink_snippet(text: &str, focused_title: &str) -> String {
             })?;
             Some(plain_words(&text[..place]).len())
         })
-        .unwrap_or(0)
-        .min(compact.len());
+        .unwrap_or(0);
+    excerpt(&compact, idx, focused_title.len())
+}
+
+/// An Org link shows its label, and may name the note by its id, so go by the link's place.
+fn org_backlink_snippet(
+    text: &str,
+    focused_title: &str,
+    aliases: &[String],
+    states: &str,
+) -> String {
+    let compact = org_words(text, states);
+    if compact.is_empty() {
+        return "No preview available.".to_string();
+    }
+    let link = text.match_indices("[[").find(|(at, _)| {
+        let target = text[at + 2..].split(']').next().unwrap_or_default();
+        target.split('#').next() == Some(focused_title) || aliases.iter().any(|a| a == target)
+    });
+    let idx = link
+        .map(|(at, _)| org_words(&text[..at], states).len())
+        .or_else(|| compact.find(focused_title))
+        .unwrap_or(0);
+    excerpt(&compact, idx, focused_title.len())
+}
+
+fn excerpt(compact: &str, idx: usize, len: usize) -> String {
+    let idx = idx.min(compact.len());
     let start = compact.floor_char_boundary(idx.saturating_sub(48));
-    let end = compact.floor_char_boundary(idx + focused_title.len() + 48);
+    let end = compact.floor_char_boundary(idx + len + 48);
     let excerpt = compact[start..end].trim();
     format!(
         "{}{}{}",
@@ -1324,6 +1371,43 @@ mod tests {
                 snippet.contains("near") && snippet.contains("after"),
                 "{snippet}"
             );
+        }
+    }
+
+    #[test]
+    fn org_backlinks_show_words_around_the_link() {
+        let conn = open_db();
+        let org = |title: &str, id: &str, text: String| {
+            let note = [
+                ("title", title),
+                ("type", "text/x-org"),
+                ("id", id),
+                ("text", &text),
+            ];
+            (title.to_string(), fields(&note))
+        };
+        let far = "word ".repeat(100);
+        let mut notes = vec![
+            org("Plan", "abc", String::new()),
+            (
+                "$:/config/tiddly-org/todo-keywords".to_string(),
+                fields(&[("text", "HOLD | DROPPED")]),
+            ),
+        ];
+        for (title, link) in [
+            ("By id", "[[id:abc][the roses]]"),
+            ("By title", "[[Plan][the roses]]"),
+        ] {
+            let text = format!("#+TITLE: x\n* HOLD [#A] {far}\nnear {link} *after*\n{far}");
+            notes.push(org(title, "", text));
+        }
+        full_reindex(&conn, "w", &notes, "20260101000000000", "startup").unwrap();
+        let backlinks = node_detail(&conn, "w", "Plan", &notes).unwrap().backlinks;
+        assert_eq!(backlinks.len(), 2);
+        for found in backlinks {
+            let snippet = found.snippet;
+            assert!(snippet.contains("near the roses after word"), "{snippet}");
+            assert!(!snippet.contains("HOLD"), "{snippet}");
         }
     }
 
