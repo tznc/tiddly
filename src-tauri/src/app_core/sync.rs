@@ -615,6 +615,7 @@ mod tests {
             text: None,
             asset: None,
             text_asset: None,
+            entries: Default::default(),
         }
     }
 

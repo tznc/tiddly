@@ -101,6 +101,10 @@ pub enum Op {
         /// asset storage as UTF-8. Older versions ignore it and keep their text.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         text_asset: Option<AssetRef>,
+        /// The Trash entries that changed (`sync::trash`). Older versions ignore them and
+        /// take the whole text.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        entries: BTreeMap<String, Option<String>>,
     },
     Delete,
 }
