@@ -46,7 +46,7 @@ export interface Board {
 }
 
 interface Syntax {
-  /** Groups: marker with any classes, name. */
+  /** Groups: marker with any classes, name, closing marker. */
   heading: RegExp;
   /** Groups: indent with list marker, the rest of the line. */
   item: RegExp;
@@ -154,14 +154,15 @@ export const decodeTitle = (text: string) => {
 };
 
 export const MARKDOWN_SYNTAX: Syntax = {
-  heading: /^(#{1,6})\s+(.*)$/,
+  // As in Markdown, # signs after a space at the end are no part of the name.
+  heading: /^(#{1,6})\s+(.*?)(\s+#+\s*)?$/,
   item: /^( {0,3}[-*+])\s+(.*)$/,
   nested: (line, indent) => Boolean(line.trim()) && indentOf(line) > indent,
   indents: true,
   plain: plainMarkdown,
   name: (heading) =>
     heading.replace(MARKDOWN_ESCAPED, (match, escaped?: string) => escaped ?? CHARACTERS[match] ?? match),
-  escape: escapeMarkdown,
+  escape: (name) => escapeMarkdown(name).replace(/(^|\s)(#+)$/, "$1\\$2"),
   // Backticks further along the line make it inline code, not a fence.
   fence: /^( {0,3})(`{3,}(?!.*`)|~{3,})/,
   closes: (line, marker) => /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line)?.[1].startsWith(marker) ?? false,
@@ -418,7 +419,8 @@ const renameHeading = (syntax: Syntax, raw: string, name: string): string => {
   const changed = name.slice(head, name.length - tail);
   // In a code span the new text goes in as typed. A name that would read differently is written without markup.
   const written = [syntax.escape(changed), changed].map((text) => raw.slice(0, start) + text + raw.slice(end));
-  return written.find((text) => syntax.name(text) === name) ?? syntax.escape(name);
+  const reads = (text: string) => syntax.heading.exec(`${syntax.marker} ${text}`)?.[2] === text;
+  return written.find((text) => syntax.name(text) === name && reads(text)) ?? syntax.escape(name);
 };
 
 export const renameColumn = (source: BoardSource, key: string, name: string): string => {
@@ -429,8 +431,8 @@ export const renameColumn = (source: BoardSource, key: string, name: string): st
   const lines = linesOf(source);
   const syntax = syntaxOf(source);
   lines[column.start] = rewrite(lines[column.start], (line) => {
-    const [, marker, raw] = syntax.heading.exec(line)!;
-    return `${marker} ${renameHeading(syntax, oneLine(raw), title)}`;
+    const [, marker, raw, close = ""] = syntax.heading.exec(line)!;
+    return `${marker} ${renameHeading(syntax, oneLine(raw), title)}${close}`;
   });
   return lines.join("\n");
 };
