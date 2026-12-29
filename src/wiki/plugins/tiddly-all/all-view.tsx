@@ -8,6 +8,8 @@ import { Input } from "../components/ui/input";
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
 import { NoteKind } from "../components/note-type-icon";
 import { listNoteTypes, noteTypeOf, type NoteType } from "../lib/note-types";
+import { notePreview } from "../lib/snippet";
+import { treeOf } from "../lib/tree-family";
 import { ExportNotesButton } from "../tiddly-docs/export-dialog";
 import { WikitextPreview } from "../tiddly-editor/wikitext/WikitextPreview";
 import {
@@ -107,6 +109,7 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
   }, [open, loaded, stored, note.title]);
 
   const tags = note.tags.filter((tag) => !kind || !tag.startsWith("$:/"));
+  const tree = treeOf($tw.wiki, note.title);
 
   return (
     <Collapsible.Root
@@ -133,11 +136,16 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
         <button
           type="button"
           dir="auto"
-          className="min-w-0 flex-1 cursor-pointer self-stretch truncate rounded-sm px-1 py-2 text-left font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+          className={`min-w-0 cursor-pointer self-stretch truncate rounded-sm px-1 py-2 text-left font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring ${tree ? "max-w-[60%]" : "flex-1"}`}
           onClick={() => navigate(note.title)}
         >
           {note.title}
         </button>
+        {tree && (
+          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+            {[`in ${tree}`, notePreview(stored?.fields ?? {})].filter(Boolean).join(" · ")}
+          </span>
+        )}
         <span className="ml-1 flex max-w-[33%] min-w-0 items-center justify-end gap-1 md:max-w-[50%]">
           {tags.slice(0, 2).map((tag, i) => (
             <Badge

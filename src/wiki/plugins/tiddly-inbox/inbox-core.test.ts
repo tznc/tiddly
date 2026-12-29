@@ -70,6 +70,17 @@ describe("listInboxTitles", () => {
     expect(listInboxTitles(wiki)).toEqual(["Note"]);
   });
 
+  it("leaves the cards of a tree out, unless the user put one in or its tree is gone", () => {
+    const card = (title: string, root: string, more = {}) => ({ title, "tree-root": root, ...more });
+    const wiki = wikiOf({
+      Trip: { title: "Trip", tags: "$:/tags/TreeRoot" },
+      "Trip/Card 1": card("Trip/Card 1", "Trip"),
+      "Trip/Card 2": card("Trip/Card 2", "Trip", { tag: "inbox" }),
+      "Lost/Card 1": card("Lost/Card 1", "Lost"),
+    });
+    expect(listInboxTitles(wiki)).toEqual(["Lost/Card 1", "Trip", "Trip/Card 2"].sort());
+  });
+
   it("leaves only the empty lines of an outline out", () => {
     let tree = insertChild(createTree(), ROOT_ID, "Untitled");
     tree = renameNode(tree, "Untitled", "call the bank");
