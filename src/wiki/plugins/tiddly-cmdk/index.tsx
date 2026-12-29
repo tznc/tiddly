@@ -101,6 +101,8 @@ function Palette({ navigate }: PaletteProps): ReactElement {
   const chosen = useRef("");
   // True while cmdk handles a key or the pointer: it also changes the selection by itself.
   const picking = useRef(false);
+  // A row can open another note, so the focus must not go back to where the menu was opened.
+  const ran = useRef(false);
   const entries = useMemo(() => buildSearchEntries($tw.wiki), [open]);
   const recent = useMemo(() => recentTitles($tw.wiki), [open]);
 
@@ -306,6 +308,7 @@ function Palette({ navigate }: PaletteProps): ReactElement {
   }, [open, rowValues, selected]);
 
   const closeAndReset = () => {
+    ran.current = true;
     setOpen(false);
     setQuery("");
     setPending(null);
@@ -463,7 +466,14 @@ function Palette({ navigate }: PaletteProps): ReactElement {
     >
       <DialogContent
         className="p-0 outline-none"
-        onPointerDownOutside={closeAndReset}
+        onPointerDownOutside={() => {
+          closeAndReset();
+          ran.current = false;
+        }}
+        onCloseAutoFocus={(event) => {
+          if (ran.current) event.preventDefault();
+          ran.current = false;
+        }}
         onKeyDown={() => (picking.current = false)}
         onPointerMove={() => (picking.current = false)}
       >

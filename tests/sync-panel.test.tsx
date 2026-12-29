@@ -142,6 +142,9 @@ describe("SyncPanel", () => {
     const unlinks = screen.getAllByRole("button", { name: "Unlink" });
     expect(unlinks).toHaveLength(1);
     await user.click(unlinks[0]);
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+    await vi.waitFor(() => expect(document.activeElement).toBe(unlinks[0]));
+    await user.click(unlinks[0]);
     expect(await screen.findByText(/can no longer read anything written after this/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Unlink device" }));
     expect(a.unlinkDevice).toHaveBeenCalledWith("d-old");
