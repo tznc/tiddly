@@ -192,6 +192,16 @@ function parseCell(source: string, isHeader: boolean, column: number): WikiNodeJ
   );
 }
 
+/** The paragraphs of a cell: a `<br>` in no mark ends one. */
+function cellLines(nodes: WikiNodeJSON[]): WikiNodeJSON[] {
+  const lines: WikiNodeJSON[][] = [[]];
+  for (const node of nodes) {
+    if (node.type === "hardBreak" && !node.marks?.length) lines.push([]);
+    else lines.at(-1)!.push(node);
+  }
+  return lines.map(paragraph);
+}
+
 function parseTable(lines: string[], startIdx: number): { node: WikiNodeJSON; nextIdx: number } {
   let endIdx = startIdx;
   while (endIdx + 1 < lines.length && TABLE_ROW_RE.test(lines[endIdx + 1].trim())) endIdx++;
@@ -207,7 +217,7 @@ function parseTable(lines: string[], startIdx: number): { node: WikiNodeJSON; ne
       const cellText = isHeader ? cell.slice(1) : cell;
       return {
         type: isHeader ? "tableHeader" : "tableCell",
-        content: [paragraph(parseCell(cellText, isHeader, column))],
+        content: cellLines(parseCell(cellText, isHeader, column)),
       };
     });
     rows.push({ type: "tableRow", attrs: { rowType }, content: cells });

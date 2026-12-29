@@ -74,6 +74,7 @@ import { PluginWidget } from "./markdown-widget";
 import { PasteMarkdown, readPasted, WIKITEXT_MARKS } from "./paste-markdown";
 import { LosslessMarkdown, setSource } from "./markdown-serialize";
 import { MarkdownSoftBreak } from "./soft-break-markdown";
+import { CellLines, MarkdownHardBreak, MarkdownTable } from "./table-cells";
 import { selectTitle } from "./title-editor";
 
 declare const $tw: UnwrittenNoteTw & {
@@ -589,14 +590,16 @@ const SelectedDividers = Extension.create({
 /** What a Markdown note is made of. */
 const markdownContent = (codeBlock: Extensions[number]): Extensions => [
   // Markdown has no underline: the note would lose it on save.
-  StarterKit.configure({ codeBlock: false, underline: false, link: false }),
+  StarterKit.configure({ codeBlock: false, underline: false, link: false, hardBreak: false }),
+  MarkdownHardBreak,
   NoteLink.configure({ openOnClick: false, autolink: true }),
   codeBlock,
   TaskList,
   TaskItem.configure({ nested: true }),
   // As a block of its own, an image is saved on the same line as the block after it.
   MarkdownImage.configure({ inline: true }),
-  TableKit.configure({ table: { resizable: false, renderWrapper: true } }),
+  TableKit.configure({ table: false }),
+  MarkdownTable.configure({ resizable: false, renderWrapper: true }),
   Placeholder.configure({ placeholder: "Type '/' for commands" }),
   Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
   MarkdownSoftBreak,
@@ -623,6 +626,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean, source =
         SelectedDividers,
         createMissingLinks(true),
         ListNesting,
+        CellLines,
         TitleKey,
         createSlashExtension([...SLASH_ITEMS, ...org.slashItems]),
         ...org.shortcuts,
@@ -648,6 +652,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean, source =
         SelectedDividers,
         createMissingLinks(false),
         ListNesting,
+        CellLines,
         TitleKey,
         createSlashExtension([...WIKITEXT_SLASH_ITEMS, ...org.slashItems]),
         ...org.shortcuts,

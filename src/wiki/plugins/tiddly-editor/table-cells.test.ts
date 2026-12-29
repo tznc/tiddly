@@ -6,6 +6,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { noteExtensions, readRichNote, serializeEditorContent } from "./Editor";
 import { outsideTokens, stopAddresses } from "./wikitext/inline";
 import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
+import { markdownStorageFields } from "./wikitext/toMarkdown";
 import type { WikiDocJSON } from "./wikitext/types";
 
 declare const $tw: { wiki: { renderText(output: string, type: string, text: string): string } };
@@ -30,7 +31,8 @@ const WIKITEXT = "text/vnd.tiddlywiki";
 const MARKDOWN = "text/x-markdown";
 
 function editorCells(node: JSONContent): string[][] {
-  if (node.type === "tableRow") return [(node.content ?? []).map((cell) => cellText(cell))];
+  if (node.type === "tableRow")
+    return [(node.content ?? []).map((cell) => (cell.content ?? []).map(cellText).join("\n"))];
   return (node.content ?? []).flatMap(editorCells);
 }
 const cellText = (node: JSONContent): string => {
@@ -91,8 +93,38 @@ function press(editor: Editor, shortcut: string): void {
 }
 const firstBodyCell = (editor: Editor) => editorCells(editor.getJSON())[1][0];
 
-describe.each([WIKITEXT] as const)("table cells in %s", (format) => {
+describe.each([WIKITEXT, MARKDOWN] as const)("table cells in %s", (format) => {
   const empty = EMPTY[format];
+
+  it.each(["Enter", "Shift-Enter"])("keeps a line break made with %s", (key) => {
+    const editor = intoCell(open(empty, format));
+    press(editor, key);
+    type(editor, "x");
+    expect(firstBodyCell(editor)).toBe("c1\nx");
+    expect(expectSameAfterReload(editor, format)).toContain("c1<br>x");
+  });
+
+  it("keeps an empty line, and breaks at the start and the end", () => {
+    const editor = intoCell(open(empty, format), true);
+    press(editor, "Enter");
+    editor.commands.setTextSelection(editor.state.selection.from + 2);
+    press(editor, "Enter");
+    press(editor, "Enter");
+    type(editor, "x");
+    press(editor, "Enter");
+    expect(firstBodyCell(editor)).toBe("\nc1\n\nx\n");
+    expect(saved(editor, format)).toContain("<br>c1<br><br>x<br>");
+    const again = open(saved(editor, format), format);
+    expect(firstBodyCell(again)).toBe("\nc1\n\nx\n");
+  });
+
+  it("opens again in the rich editor after a space typed next to a break", () => {
+    const editor = intoCell(open(empty, format));
+    type(editor, " ");
+    press(editor, "Enter");
+    type(editor, " x");
+    expect(readRichNote("Note", { text: saved(editor, format), type: format })).toBeDefined();
+  });
 
   it("moves between cells with Tab and Shift+Tab", () => {
     const editor = intoCell(open(empty, format));
@@ -101,6 +133,17 @@ describe.each([WIKITEXT] as const)("table cells in %s", (format) => {
     press(editor, "Shift-Tab");
     type(editor, "one");
     expect(editorCells(editor.getJSON())[1]).toEqual(["one", "two"]);
+  });
+
+  it.each([
+    ["plain lines", "one\ntwo\n\nthree\n", undefined, "c1one\ntwo\n\nthree"],
+    ["paragraphs of HTML", "", "<p>one</p><p>two</p>", "c1one\ntwo"],
+  ])("pastes %s as lines of the cell", (_label, text, html, cell) => {
+    const editor = intoCell(open(empty, format));
+    if (html) editor.view.pasteHTML(html);
+    else editor.view.pasteText(text);
+    expect(firstBodyCell(editor)).toBe(cell);
+    expectSameAfterReload(editor, format);
   });
 
   it.each(["a|b", "|", "[[a", "x | y || z", "!x", "!", "~", ">", "<", "~x", "> x", "<x y"])(
@@ -117,6 +160,39 @@ describe.each([WIKITEXT] as const)("table cells in %s", (format) => {
       expect(editorCells(editor.getJSON())[1]).toEqual([typed, typed]);
     },
   );
+
+  it.each(["bold", "italic", "strike", "code"])("keeps %s across a break", (mark) => {
+    const editor = intoCell(open(empty, format));
+    press(editor, "Enter");
+    type(editor, "x|y");
+    const end = editor.state.selection.from;
+    editor.commands.setTextSelection({ from: end - 6, to: end });
+    editor.commands.setMark(mark);
+    expect(expectSameAfterReload(editor, format)).toContain("<br>");
+  });
+
+  it("keeps a link with its own text, also bold and across a break", () => {
+    const editor = intoCell(open(empty, format));
+    press(editor, "Enter");
+    type(editor, "label");
+    const end = editor.state.selection.from;
+    editor.commands.setTextSelection({ from: end - 8, to: end });
+    editor.commands.setMark("link", { href: "Note" });
+    editor.commands.setMark("bold");
+    expectSameAfterReload(editor, format);
+    expect(editorCells(open(saved(editor, format), format).getJSON())).toEqual([
+      ["h1", "h2"],
+      ["c1\nlabel", "c2"],
+    ]);
+  });
+
+  it("keeps a cell that holds only an image", () => {
+    const editor = intoCell(open(empty, format));
+    editor.commands.setTextSelection({ from: editor.state.selection.from - 2, to: editor.state.selection.from });
+    editor.commands.insertContent({ type: "image", attrs: { src: "x.png" } });
+    expect(firstBodyCell(editor)).toBe("*");
+    expectSameAfterReload(editor, format);
+  });
 });
 
 describe("text that looks like a tag in a wikitext cell", () => {
@@ -159,6 +235,49 @@ describe("text that looks like a tag in a wikitext cell", () => {
   });
 });
 
+describe("formatting in a Markdown cell", () => {
+  it.each(["bold", "italic", "strike"])("keeps %s after several `|`", (mark) => {
+    const editor = intoCell(open(EMPTY[MARKDOWN], MARKDOWN));
+    type(editor, " A|B|C|D see notes");
+    const end = editor.state.selection.from;
+    editor.commands.setTextSelection({ from: end - 5, to: end });
+    editor.commands.setMark(mark);
+    expectSameAfterReload(editor, MARKDOWN);
+  });
+
+  it("keeps the words of a cell after one with `|` and nested marks", () => {
+    const editor = intoCell(open(EMPTY[MARKDOWN], MARKDOWN));
+    type(editor, " a|b|c|d x");
+    const end = editor.state.selection.from;
+    editor.commands.setTextSelection({ from: end - 1, to: end });
+    editor.commands.setMark("bold");
+    editor.commands.setMark("italic");
+    editor.commands.setTextSelection(end);
+    press(editor, "Tab");
+    type(editor, "bee see");
+    expectSameAfterReload(editor, MARKDOWN);
+  });
+
+  it.each(["bold", "italic", "strike"])("keeps %s that starts or ends at a break", (mark) => {
+    for (const [first, last] of [
+      [3, 0],
+      [0, 3],
+    ]) {
+      const editor = intoCell(open(EMPTY[MARKDOWN], MARKDOWN), true);
+      const { from } = editor.state.selection;
+      editor.commands.setTextSelection({ from, to: from + 2 });
+      type(editor, "foo");
+      press(editor, "Enter");
+      press(editor, "Enter");
+      type(editor, "bar");
+      editor.commands.setTextSelection({ from: from + 3 - first, to: from + 5 + (first ? 3 : last) });
+      editor.commands.setMark(mark);
+      expectSameAfterReload(editor, MARKDOWN);
+      expect(firstBodyCell(editor)).toBe("foo\n\nbar");
+    }
+  });
+});
+
 describe("stored tables", () => {
   it.each([
     "[[h1|Note]]",
@@ -177,6 +296,15 @@ describe("stored tables", () => {
     expect(editorCells(open(text, WIKITEXT).getJSON())[1]).toHaveLength(2);
     expect(drawnCells(text, WIKITEXT)[1]).toHaveLength(2);
   });
+
+  it.each(["a\\|b", "`a\\|b`", "[[text\\|note]]", "[t\\|u](url)", "![i](x.png)", "c1<br>**x**<br><br>y", "`<br>`"])(
+    "saves the Markdown cell %s as it was",
+    (cell) => {
+      const text = `| h1 | h2 |\n| --- | --- |\n| ${cell} | c2 |`;
+      expect(readRichNote("Note", { text, type: MARKDOWN })?.text).toBe(`${text}\n`);
+      expect(drawnCells(text, MARKDOWN)[1]).toHaveLength(2);
+    },
+  );
 
   it.each(["|a|~|\n|b|c|", "|a|b|\n|~|c|", "|>|b|", "|a|<|"])("keeps the source of %j", (text) => {
     const json = readRichNote("Note", { text, type: WIKITEXT })?.content;
@@ -226,5 +354,67 @@ describe("splitting a hostile row into cells", () => {
 
   it.each(["<$a x={{{y}}}>|</$a>", "a|<<now b|c>>|{{d||e}}|`f|g`|[[h|i]]"])("still keeps %s whole", (row) => {
     expect(split(row)).toBe(row.startsWith("<") ? 2 : 5);
+  });
+});
+
+describe("a Markdown table after an edit that breaks its shape", () => {
+  const TABLE = "before\n\n| h1 | h2 |\n| --- | --- |\n| c1 | c2 |\n| d1 | d2 |\n\nafter";
+
+  function select(editor: Editor, first: string, last = first): void {
+    const at = (text: string) => {
+      let found = 0;
+      editor.state.doc.descendants((node, pos) => {
+        if (node.text === text) found = pos + 1;
+      });
+      return found;
+    };
+    editor.commands.setTextSelection({ from: at(first), to: at(last) });
+  }
+
+  it.each<[string, string, string, (editor: Editor) => void]>([
+    ["Delete row on the header", "h1", "h1", (e) => e.commands.deleteRow()],
+    ["typing over a selection into the table", "before", "h2", (e) => type(e, "x")],
+    ["Delete on a selection into the table", "before", "c2", (e) => press(e, "Delete")],
+    ["Enter on a selection into the table", "before", "d1", (e) => press(e, "Enter")],
+    ["Delete on a selection out of the table", "c1", "after", (e) => press(e, "Delete")],
+    ["a list made from a selection into the table", "before", "c2", (e) => e.commands.toggleBulletList()],
+    ["a list in a cell", "c1", "c1", (e) => e.commands.toggleBulletList()],
+    ["a code block in a cell", "c1", "c1", (e) => e.commands.toggleCodeBlock()],
+    ["a pasted list", "c1", "c1", (e) => e.view.pasteHTML("<ul><li>p</li><li>q</li></ul>")],
+    ["a pasted table", "c1", "c1", (e) => e.view.pasteHTML("<table><tr><td>p</td><td>q</td></tr></table>")],
+    ["merged cells", "c1", "c2", (e) => e.commands.mergeCells()],
+  ])("saves a table after %s", (_label, first, last, act) => {
+    const editor = open(TABLE, MARKDOWN);
+    select(editor, first, last);
+    act(editor);
+    const text = saved(editor, MARKDOWN);
+    expect(text).not.toContain("[table]");
+    const words = editor.state.doc.textBetween(0, editor.state.doc.content.size, " ").match(/\w+/g)!;
+    for (const word of words) expect(text).toContain(word);
+    const again = open(text, MARKDOWN);
+    expect(JSON.stringify(again.getJSON())).toContain('"tableRow"');
+    expect(saved(again, MARKDOWN)).toBe(text);
+  });
+
+  it("keeps each cell of a pasted table with merged cells in its column", () => {
+    const editor = open("x", MARKDOWN);
+    editor.commands.selectAll();
+    editor.view.pasteHTML(
+      '<table><tr><th>a</th><th colspan="2">b</th></tr><tr><td rowspan="2">c</td><td>d</td><td>e</td></tr>' +
+        "<tr><td>f</td><td>g</td></tr></table>",
+    );
+    expect(saved(editor, MARKDOWN)).toContain("| a | b |  |\n| --- | --- | --- |\n| c | d | e |\n|  | f | g |");
+  });
+});
+
+describe("Markdown storage of a wikitext table", () => {
+  it.each([
+    ["|c1<br>x<br><br>y|c2|", "| c1<br>x<br><br>y | c2 |"],
+    ["|a&#124;b|`c|d`|", "| a\\|b | `c\\|d` |"],
+    ["|''one''<br>//two//|c2|", "| **one**<br>*two* | c2 |"],
+  ])("saves the row %s as Markdown", (row, expected) => {
+    const fields = { text: `|!h1|!h2|\n${row}` };
+    const render = (text: string, type: string) => $tw.wiki.renderText("text/html", type, text);
+    expect(markdownStorageFields("Note", fields, render)?.text).toBe(`| h1 | h2 |\n| --- | --- |\n${expected}`);
   });
 });

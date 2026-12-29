@@ -40,6 +40,7 @@ A link to a note that does not exist is in italics with a dashed underline.
 | Tab | Body | Indents the selected blocks of a wikitext note, up to 6 levels; a block that the saved text cannot indent shows none. In a list it indents the item, and in a table it moves to the next cell. Otherwise it only keeps the focus in the note. |
 | Enter | Empty indented paragraph | Outdents it |
 | Backspace | Start of an indented block | Outdents it |
+| Enter or Shift+Enter | Table cell | Starts a new line in the cell, saved as `<br>` |
 
 ## Storage
 
