@@ -20,6 +20,8 @@ Drawing an edge changes the source note's text. The links live in a `div` with c
 
 Only a note of type `text/vnd.tiddlywiki`, `text/x-markdown`, `text/markdown` or no type can be the source of a drawn link, so a PDF or drawing card has no link button. Except in a Markdown note, a link cannot point to a title that holds `[[`, `]]`, `|`, `<` or a line break, or that ends with `]`. Importing a `.canvas` file skips such edges.
 
+Export and the document preview write a canvas as a list of links to its cards, in the order of its data. The drawn links from a card are nested below it.
+
 ## tiddly-canvas-pane
 
 `<$tiddly-canvas-pane/>` uses `$:/state/tiddly-canvas/open` for the open canvas title. Empty text means closed. Opening a canvas note from anywhere sets it, and the note itself shows its title and toolbar in the river, not its JSON. The pane consumes a card title from `$:/state/tiddly-canvas/locate`, pans to it and clears the value.

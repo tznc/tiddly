@@ -1,5 +1,6 @@
 import type { DocRequest, DocSection } from "../../../lib/api";
 import { parseTwList } from "../shared-tags";
+import { CANVAS_TAG, parseLayout, readCanvasLinks } from "../tiddly-canvas/canvas-core";
 import { imageSource } from "../tiddly-editor/note-image";
 import { EXCALIDRAW_TYPE } from "../tiddly-excalidraw/excalidraw-core";
 import { orgEnabled } from "../tiddly-org/enabled";
@@ -102,6 +103,30 @@ export const splitBlocks = (text: string): Block[] => {
   return blocks;
 };
 
+const isCanvas = (wiki: DocWiki, title: string): boolean =>
+  parseTwList(wiki.getTiddler(title)?.fields.tags).includes(CANVAS_TAG);
+
+const textOf = (wiki: DocWiki, title: string): string => String(wiki.getTiddler(title)?.fields.text ?? "");
+
+const escapeHtml = (text: string): string => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+
+const link = (title: string): string => `<a href="#${encodeURIComponent(title)}">${escapeHtml(title)}</a>`;
+
+/** A canvas holds positions, so it is written as its cards, each with the links drawn from it. */
+const writeCanvas = (wiki: DocWiki, canvas: string): string => {
+  const layout = parseLayout(textOf(wiki, canvas));
+  if (!layout) return "<p>This canvas could not be read.</p>";
+  const cards = Object.keys(layout);
+  if (!cards.length) return "<p>This canvas has no cards.</p>";
+  const list = (items: string[]) =>
+    items.length ? `<ul>${items.map((item) => `<li>${item}</li>`).join("")}</ul>` : "";
+  const items = cards.map((card) => {
+    const drawn = readCanvasLinks(textOf(wiki, card), canvas).filter((to) => to !== card && cards.includes(to));
+    return link(card) + list(drawn.map(link));
+  });
+  return list(items);
+};
+
 const MULTILINE_DEFINITION = /^\\(define|procedure|function|widget)\s+\S+\([^)]*\)\s*$/;
 
 /** The pragma lines (`\define`, `\whitespace`, …) at the top of a wikitext body. */
@@ -197,8 +222,9 @@ const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
   }
   // A drawing's text is scene JSON: its widget writes the picture instead.
   if (tiddler.fields.type === EXCALIDRAW_TYPE) return [renderWikitext(wiki, title, "<$excalidraw/>", path)];
+  const canvas = isCanvas(wiki, title);
   const file = isFile(wiki, title, tiddler.fields.type);
-  const body = file ? "" : String(tiddler.fields.text ?? "");
+  const body = file || canvas ? "" : String(tiddler.fields.text ?? "");
   const format = sectionFormat(tiddler.fields.type);
   const pragmas = format === "html" ? leadingPragmas(body) : "";
   const task = orgEnabled(wiki) ? taskLine(tiddler.fields) : "";
@@ -225,6 +251,7 @@ const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
     const text = pragmas && !block.text.startsWith(pragmas) ? `${pragmas}\n${block.text}` : block.text;
     return [renderWikitext(wiki, title, text, trees)];
   });
+  if (canvas) sections.unshift({ title: null, format: "html", source: writeCanvas(wiki, title) });
   // The picture widget writes a picture, or else the note's name.
   if (file) sections.unshift(renderWikitext(wiki, title, "<$excalidraw/>", path));
   return task ? [{ title: null, format: "markdown", source: task }, ...sections] : sections;
@@ -249,17 +276,24 @@ export const buildDocRequest = (wiki: DocWiki, title: string): DocRequest => {
 
 /**
  * Every title a tiddler's export depends on: itself and, depth first, each tiddler
- * (and template) it transcludes at block level. No rendering, so cheap enough to
- * decide on each wiki change whether a preview needs refreshing.
+ * (and template) it transcludes at block level, and the cards of a canvas. No rendering, so cheap enough to
+ * decide on each wiki change whether a preview needs refreshing. `walked` holds those whose own
+ * transclusions are in the list: a canvas's cards are not, until something transcludes them.
  */
-export const docTitles = (wiki: DocWiki, title: string, seen: string[] = []): string[] => {
-  if (seen.includes(title)) return seen;
-  seen.push(title);
+export const docTitles = (wiki: DocWiki, title: string, seen: string[] = [], walked = new Set<string>()): string[] => {
+  if (walked.has(title)) return seen;
+  walked.add(title);
+  if (!seen.includes(title)) seen.push(title);
+  if (isCanvas(wiki, title)) {
+    const cards = Object.keys(parseLayout(textOf(wiki, title)) ?? {});
+    seen.push(...cards.filter((card) => !seen.includes(card)));
+    return seen;
+  }
   const fields = wiki.getTiddler(title)?.fields;
-  const addCards = (root: string) => treeCards(wiki, root).forEach((card) => docTitles(wiki, card, seen));
+  const addCards = (root: string) => treeCards(wiki, root).forEach((card) => docTitles(wiki, card, seen, walked));
   for (const block of splitBlocks(String(fields?.text ?? ""))) {
     if (block.kind === "text") continue;
-    docTitles(wiki, block.title, seen);
+    docTitles(wiki, block.title, seen, walked);
     if (block.kind === "board") addCards(block.title);
     else if (block.template && !seen.includes(block.template)) seen.push(block.template);
   }
