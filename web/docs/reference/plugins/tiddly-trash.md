@@ -22,7 +22,7 @@ Supply `$tiddler` for one exact title or `$filter` for a selection. The actions 
 | `action-restorefromtrash` | Reinstates a stored copy. Title collisions can produce a `(from trash)` suffix with a number if needed. |
 | `action-deleteforeverfromtrash` | Removes the stored copy from Trash. A live note of the same name stays. Require explicit confirmation in your own UI before invoking this action. |
 
-While Trash is on, the trash can in edit mode also moves a saved note to Trash, together with any unsaved changes. **Undo** and **Restore** bring both back. A note that was never saved and a system note keep TiddlyWiki's **Delete**.
+While Trash is on, the trash can in edit mode also moves a saved note to Trash, together with any unsaved changes. **Undo** and **Restore** bring both back. A dashboard that was the start page becomes the start page again, unless you chose another. A note that was never saved and a system note keep TiddlyWiki's **Delete**.
 
 Trash keeps every deletion. A second note with the same title is stored as `<title> (from trash)`; use that name to restore or delete it. The manager lists it under its own title, and it comes back under that title when the title is free.
 
