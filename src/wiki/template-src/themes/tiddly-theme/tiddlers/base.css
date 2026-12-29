@@ -203,6 +203,11 @@ a {
   white-space: normal;
 }
 
+.tiddly-trash-preview > .tiddly-trash-preview-match {
+  flex: none;
+  max-width: 60%;
+}
+
 .tiddly-trash-preview-tags > span {
   display: inline-block;
   max-width: 100%;
@@ -225,6 +230,14 @@ a {
 
 /* On a phone the tags would leave the words no room, so they go below. */
 @media (max-width: 639px) {
+  .tiddly-trash-table td:nth-child(2) {
+    width: 100%;
+  }
+
+  .tiddly-trash-table td:nth-child(3) {
+    white-space: nowrap;
+  }
+
   .tiddly-trash-preview {
     flex-wrap: wrap;
   }
@@ -233,8 +246,9 @@ a {
     flex: 1 0 100%;
   }
 
-  .tiddly-trash-preview > .tiddly-trash-preview-tags {
+  .tiddly-trash-preview > :is(.tiddly-trash-preview-tags, .tiddly-trash-preview-match) {
     max-width: 100%;
+    white-space: normal;
   }
 }
 

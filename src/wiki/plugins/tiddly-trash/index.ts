@@ -171,9 +171,8 @@ function previewLine(entry: Trashed, matched = ""): HTMLElement {
   line.className = "tiddly-trash-preview";
   const tree = fields[TREE_ROOT_FIELD];
   const cards = cardCount([entry]);
-  const words = [matched, tree && `in ${tree}`, cards && `+ ${cards}`, notePreview(fields).slice(0, 200)].filter(
-    Boolean,
-  );
+  const words = [tree && `in ${tree}`, cards && `+ ${cards}`, notePreview(fields).slice(0, 200)].filter(Boolean);
+  if (matched) line.appendChild(span(matched, "tiddly-trash-preview-match"));
   line.appendChild(span(words.join(" · ") || "(No text)"));
   const tags = ($tw.utils.parseStringArray(fields.tags ?? "") ?? []).filter((tag) => !tag.startsWith("$:/"));
   if (tags.length) {

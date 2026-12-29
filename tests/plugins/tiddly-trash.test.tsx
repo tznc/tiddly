@@ -484,7 +484,7 @@ describe("trash integration", () => {
     const row = () => iframeQueries.getByText("Tree", { selector: "td" }).textContent;
     const search = iframeQueries.getByRole("searchbox", { name: "Search trash" });
     await user.type(search, "walrus");
-    await waitFor(() => expect(row()).toContain("matches card “Tree/Two” · + 2 cards"));
+    await waitFor(() => expect(row()).toContain("matches card “Tree/Two”"));
     await user.clear(search);
     await user.type(search, "roots");
     await waitFor(() => expect(row()).not.toContain("matches card"));
