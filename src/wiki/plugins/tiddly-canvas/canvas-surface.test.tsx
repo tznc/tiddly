@@ -465,12 +465,16 @@ describe("CanvasSurface", () => {
       seed({ A: "0,0", B: "620,0", C: "0,300", D: "300,300" }, { A: text, B: "", C: "", D: "" });
       const onDisconnect = vi.fn();
       render(<CanvasSurface canvas="Map" onDisconnect={onDisconnect} />);
-      // As after a removal: the button that was under the pointer is gone, so no pointerout comes first.
-      const relatedTarget = screen.getByTestId("canvas-world");
+      const underRemovedButton = screen.getByTestId("canvas-world");
       const enter = (to: string) =>
         fireEvent(
           screen.getByTestId(`hover A→${to}`),
-          new MouseEvent("pointerover", { bubbles: true, clientX: 300, clientY: 44, relatedTarget }),
+          new MouseEvent("pointerover", {
+            bubbles: true,
+            clientX: 300,
+            clientY: 44,
+            relatedTarget: underRemovedButton,
+          }),
         );
       const button = () => screen.queryByRole("button", { name: /^Remove link/ });
       expect(button()).toBeNull();
@@ -478,7 +482,6 @@ describe("CanvasSurface", () => {
 
       enter("B");
       expect(button()!.getAttribute("aria-label")).toBe("Remove link from A to B");
-      // On the line, but not under the pointer.
       expect([button()!.style.left, button()!.style.top]).toEqual(["328px", "44px"]);
       fireEvent.pointerLeave(screen.getByTestId("hover A→B"));
       fireEvent.pointerEnter(button()!);
