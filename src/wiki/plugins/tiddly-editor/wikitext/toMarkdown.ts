@@ -3,7 +3,7 @@
 // `markdownStorageFields`) accepts a conversion only when TiddlyWiki renders both versions
 // to the same HTML, so a converted note never looks different.
 import { parseWikitextToDoc } from "./parseWikitext";
-import type { WikiNodeJSON } from "./types";
+import { writeCodes, type WikiNodeJSON } from "./types";
 
 export const MARKDOWN_TYPE = "text/x-markdown";
 const WIKITEXT_TYPE = "text/vnd.tiddlywiki";
@@ -24,7 +24,7 @@ const BLOCK_TYPES = new Set([
   "horizontalRule",
   "table",
 ]);
-const MARK_TYPES = new Set(["bold", "italic", "strike", "code", "link"]);
+const MARK_TYPES = new Set(["bold", "italic", "strike", "code", "link", "entity"]);
 const URL_RE = /(?:file|https?|mailto|ftp):[^\s<>{}[\]`|"\\^]+/g;
 
 class Unsupported extends Error {}
@@ -54,7 +54,7 @@ function inline(nodes: WikiNodeJSON[] = []): string {
       if (marks.some((mark) => !MARK_TYPES.has(mark.type))) throw new Unsupported();
       const raw = node.text ?? "";
       const has = (type: string) => marks.some((mark) => mark.type === type);
-      let text = has("code") ? `\`${raw}\`` : inlineText(raw);
+      let text = has("code") ? `\`${raw}\`` : has("entity") ? writeCodes(raw) : inlineText(raw);
       if (has("strike")) text = `~~${text}~~`;
       if (has("italic")) text = `*${text}*`;
       if (has("bold")) text = `**${text}**`;
