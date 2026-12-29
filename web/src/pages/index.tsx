@@ -3,7 +3,7 @@ import useBaseUrl from "@docusaurus/useBaseUrl";
 import useDocusaurusContext from "@docusaurus/useDocusaurusContext";
 import Layout from "@theme/Layout";
 import ThemedImage from "@theme/ThemedImage";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import AppWindow, { PhoneWindow } from "../components/AppWindow";
 import JsonLd from "../components/JsonLd";
 import { Hosted, LocalFiles, Workshop } from "../components/Highlights";
@@ -11,6 +11,7 @@ import { AiNative, Close, Demo, Questions } from "../components/HomeSections";
 import { DISCORD_INVITE_URL } from "../discord";
 import { APP_SHELL_BASE } from "../lib/app-shell";
 import type { DemoVideo } from "../lib/demo-video";
+import { onlineCount } from "../lib/discord-online";
 import { STORES_LIVE, type PlatformId } from "../lib/downloads";
 import { PLATFORM_ICONS } from "../lib/platform-icons";
 import { organization, website } from "../lib/structured-data";
@@ -37,6 +38,15 @@ const PlatformGlyph = ({ id }: { id: PlatformId }): ReactNode => (
     <path d={PLATFORM_ICONS[id]} />
   </svg>
 );
+
+// Shown only once Discord answers with someone online.
+const OnlinePill = (): ReactNode => {
+  const [count, setCount] = useState<number | null>(null);
+  useEffect(() => {
+    void onlineCount().then(setCount);
+  }, []);
+  return count ? <span className={styles.online}>{count.toLocaleString("en")} online</span> : null;
+};
 
 // Layout F: the centred night layout on the light paper theme.
 export default function Home(): ReactNode {
@@ -93,7 +103,8 @@ export default function Home(): ReactNode {
           </ul>
           <Link className={styles.community} href={DISCORD_INVITE_URL}>
             <DiscordGlyph />
-            Join the Community
+            <span className={styles.communityLabel}>Join the Community</span>
+            <OnlinePill />
           </Link>
           <div className={styles.stage} data-testid="hero-stage">
             <div className={styles.canvas}>

@@ -3,7 +3,21 @@ import { existsSync } from "node:fs";
 import { capture } from "./capture";
 import { DISCORD_INVITE_URL } from "../../../web/src/discord";
 
+const DISCORD_API = "https://discord.com/api/**";
+
+test("home: no online pill when Discord does not answer", async ({ page }) => {
+  await page.route(DISCORD_API, (route) => route.abort());
+  const failed = page.waitForEvent("requestfailed", (request) => request.url().includes("discord.com/api"));
+  await page.goto("/");
+  await failed;
+  await expect(page.getByRole("link", { name: "Join the Community", exact: true })).toBeVisible();
+  await expect(page.getByText(/online$/)).toHaveCount(0);
+});
+
 test("home: the hero", async ({ page }, info) => {
+  await page.route(DISCORD_API, (route) =>
+    route.fulfill({ json: { approximate_presence_count: 1234 }, headers: { "access-control-allow-origin": "*" } }),
+  );
   await page.goto("/");
   const h1 = page.getByRole("heading", { level: 1 });
   await expect(h1).toHaveText("Your knowledge base in every app and on every device");
@@ -29,6 +43,7 @@ test("home: the hero", async ({ page }, info) => {
   await expect(hero.getByRole("link")).toHaveText(["Open Tiddly Web", "Read the docs"]);
   await expect(hero.getByRole("link", { name: "Open Tiddly Web" })).toHaveAttribute("href", "/web/");
   await expect(page.getByRole("link", { name: "Join the Community" })).toHaveAttribute("href", DISCORD_INVITE_URL);
+  await expect(page.getByRole("link", { name: "Join the Community" })).toContainText("1,234 online");
   for (const [name, id] of [
     ["macOS", "macos"],
     ["Windows", "windows"],
@@ -69,7 +84,7 @@ test("home: the hero", async ({ page }, info) => {
     name: `home-01-hero-${info.project.name}`,
     expectations: [
       "The kitten logo sits centred above the h1, with no version label.",
-      "The h1 reads as a knowledge base and fits without an orphaned word. The sub-line says Tiddly is built on TiddlyWiki, fully programmable and fully customizable, then says Tiddly is fully Markdown compatible and opens Obsidian vaults. Under it: a plum Open Tiddly Web button, an outlined Read the docs button, then 'Or download the full app:' over a button for each of the five platforms with its own mark (Apple, Windows, Tux, Apple, Android), Android with a small Preview tag and iOS greyed out with a Soon tag. Last, a Join the Community link button with the Discord mark, underlined and in the link colour.",
+      "The h1 reads as a knowledge base and fits without an orphaned word. The sub-line says Tiddly is built on TiddlyWiki, fully programmable and fully customizable, then says Tiddly is fully Markdown compatible and opens Obsidian vaults. Under it: a plum Open Tiddly Web button, an outlined Read the docs button, then 'Or download the full app:' over a button for each of the five platforms with its own mark (Apple, Windows, Tux, Apple, Android), Android with a small Preview tag and iOS greyed out with a Soon tag. Last, a Join the Community link button with the Discord mark, underlined and in the link colour, then a 1,234 online pill with a green dot, not underlined.",
       "The phone app overlaps the desktop window at every width, on a phone too. Both are shown whole, with no fade or clipped edge.",
     ],
   });
