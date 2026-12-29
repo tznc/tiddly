@@ -489,6 +489,14 @@ describe("a Markdown board as it is written", () => {
   });
 });
 
+describe("a card for a note whose title ends in a space", () => {
+  it("links to that note in Markdown", () => {
+    const text = addCard(markdown("# A\n"), column(markdown("# A\n"), "A"), "trail  ");
+    expect(text).toContain("(<#trail%20%20>)");
+    expect(shape(markdown(text))).toEqual([["A", ["trail  "]]]);
+  });
+});
+
 describe("a card moved in and out of a column with text", () => {
   const round = (source: BoardSource, to: string) => {
     const inside = { ...source, text: moveCard(source, card(source, "x"), column(source, to), 0) };

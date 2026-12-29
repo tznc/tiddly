@@ -62,7 +62,8 @@ function inline(nodes: WikiNodeJSON[] = []): string {
       if (link) {
         const href = String(link.attrs?.href ?? "");
         if (/^[a-z]+:/i.test(href)) text = `[${text}](${href})`;
-        else text = `[${text}](<#${href}>)`;
+        // Markdown drops spaces at the end of an address.
+        else text = `[${text}](<#${href.replace(/\s+$/, encodeURIComponent)}>)`;
       }
       return text;
     })
