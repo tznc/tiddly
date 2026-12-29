@@ -2,6 +2,7 @@ import { parseTwList } from "../shared-tags";
 import {
   buildNodeMap,
   descendantsOf,
+  rehomeLost,
   TREE_PARENT_FIELD,
   TREE_ROOT_FIELD,
   TREE_ROOT_TAG,
@@ -35,7 +36,10 @@ export function cardsOf(wiki: TreeWiki, title: string): string[] {
     if (known) known.push(card);
     else byRoot.set(tree, [card]);
   }
-  const found = new Set([title, ...descendantsOf(buildNodeMap(byRoot.get(root) ?? []), title)]);
+  const nodes = buildNodeMap(byRoot.get(root) ?? []);
+  // As on the board, so a deletion takes the cards that show under this one.
+  rehomeLost(nodes, root);
+  const found = new Set([title, ...descendantsOf(nodes, title)]);
   // A set also visits what is added during the loop. A card whose parent is lost still belongs to its tree.
   for (const tree of found) {
     for (const card of byRoot.get(tree) ?? []) found.add(card.title);
