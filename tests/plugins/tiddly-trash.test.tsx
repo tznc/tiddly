@@ -512,6 +512,33 @@ describe("trash integration", () => {
     expect(line("Blank")).toEqual(["(No text)"]);
   });
 
+  it.each(['{"version":1,"items":{"Lost":', '{"version":2,"items":{}}'])(
+    "keeps a Trash it cannot read: %s",
+    async (text) => {
+      render(<App />);
+      wiki = new TestWiki();
+      const { iframeQueries, iframeWin, user } = await openWiki();
+      const { $tw } = iframeWin as Window & { $tw?: any };
+      $tw.wiki.addTiddler({ title: "$:/TiddlyTrash", type: "application/json", text });
+      $tw.wiki.addTiddler({ title: "ToTrash", text: "body" });
+      await user.click(await iframeQueries.findByText("Trash", { selector: "button *" }));
+      await iframeQueries.findByText(/^Trash is damaged/);
+
+      $tw.rootWidget.invokeActionString('<$action-movetotrash $tiddler="ToTrash"/>');
+
+      await iframeQueries.findByText(/^Trash was damaged\. A copy from .+ is kept\.$/);
+      await iframeQueries.findByRole("button", { name: "Restore “ToTrash”" });
+      const copies = () => $tw.wiki.filterTiddlers("[prefix[$:/TiddlyTrash/damaged/]]");
+      expect(copies().map((title: string) => $tw.wiki.getTiddlerText(title))).toEqual([text]);
+
+      await user.click(iframeQueries.getByRole("button", { name: "Delete copy" }));
+      const dialog = await iframeQueries.findByRole("alertdialog");
+      await user.click(within(dialog).getByRole("button", { name: "Delete forever" }));
+      await waitFor(() => expect(copies()).toEqual([]));
+      expect(iframeQueries.queryByText(/^Trash was damaged/)).toBeNull();
+    },
+  );
+
   it("empties trash from the Trash view", async () => {
     const session = await openTrashWith(["Plan", "Draft"]);
     const { iframeQueries, user } = session;

@@ -1,8 +1,8 @@
-import { act, cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { addCanvasLink, CANVAS_TAG } from "./canvas-core";
+import { addCanvasLink, CANVAS_TAG, removeCanvasLink } from "./canvas-core";
 import { CanvasSurface } from "./canvas-surface";
 import { dropOn, FakeTiddler, installFakeWiki } from "./test-wiki";
 
@@ -16,7 +16,10 @@ const seed = (layout: Record<string, string>, notes: Record<string, string>) => 
   return store;
 };
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 type Press = "pointerdown" | "pointermove" | "pointerup" | "pointercancel";
 const press = (type: Press, target: Element, pointerId: number, clientX = 0, clientY = 0, button = 0) => {
@@ -311,14 +314,39 @@ describe("CanvasSurface", () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
-  it("removes a canvas link from the selected card", async () => {
-    seed({ A: "0,0", B: "300,0" }, { A: addCanvasLink("", "Map", "B"), B: "" });
-    const onDisconnect = vi.fn();
-    render(<CanvasSurface canvas="Map" onDisconnect={onDisconnect} />);
-    expect(screen.queryByRole("button", { name: "Remove link from A to B" })).toBeNull();
+  it("lists the drawn links of the selected card in a dialog behind one button, and removes them there", async () => {
+    const links = ["B", "C"].reduce((text, to) => addCanvasLink(text, "Map", to), "See [[D]].");
+    const store = seed({ A: "0,0", B: "300,0", C: "0,300", D: "300,300" }, { A: links, B: "", C: "", D: "" });
+    const textOf = (title: string) => String(store.get(title)?.fields.text);
+    const onDisconnect = vi.fn((from: string, to: string) =>
+      store.set(from, new FakeTiddler({ title: from, text: removeCanvasLink(textOf(from), "Map", to) })),
+    );
+    const { rerender } = render(<CanvasSurface canvas="Map" onDisconnect={onDisconnect} />);
+    expect(screen.queryByRole("button", { name: /^Links/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /^D/ }));
+    expect(screen.queryByRole("button", { name: /^Links/ })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: /^A/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Remove link from A to B" }));
-    expect(onDisconnect).toHaveBeenCalledWith("A", "B");
+    expect(screen.queryByRole("button", { name: /^Remove link/ })).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Links (2)" }));
+    const dialog = screen.getByRole("dialog", { name: "Links from A" });
+    expect(
+      within(dialog)
+        .getAllByRole("listitem")
+        .map((item) => item.firstChild!.textContent),
+    ).toEqual(["B", "C"]);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove link from A to B" }));
+    rerender(<CanvasSurface canvas="Map" onDisconnect={onDisconnect} />);
+    expect(within(screen.getByRole("dialog")).getAllByRole("listitem")).toHaveLength(1);
+    await userEvent.click(screen.getByRole("button", { name: "Remove link from A to C" }));
+    rerender(<CanvasSurface canvas="Map" onDisconnect={onDisconnect} />);
+    expect(onDisconnect.mock.calls).toEqual([
+      ["A", "B"],
+      ["A", "C"],
+    ]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^A/ })));
+    expect(screen.queryByRole("button", { name: /^Links/ })).toBeNull();
   });
 
   it("leaves link mode on Escape, then clears the selection, and keeps those keys from the page", async () => {
@@ -348,7 +376,7 @@ describe("CanvasSurface", () => {
     await userEvent.click(screen.getByRole("button", { name: "Link A to another card" }));
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(document.activeElement).toBe(card);
-    for (const name of ["Link A to another card", "Remove A from canvas", "Remove link from A to B"]) {
+    for (const name of ["Link A to another card", "Remove A from canvas", "Links (1)"]) {
       await userEvent.click(card);
       screen.getByRole("button", { name }).focus();
       await userEvent.keyboard("{Escape}");
@@ -428,5 +456,55 @@ describe("CanvasSurface", () => {
     expect(screen.queryByText("Click a card to link A to it")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: /^B/ }));
     expect(onConnect).not.toHaveBeenCalled();
+  });
+
+  it("shows one remove button on a drawn link while the pointer is on its line or on the button", () => {
+    vi.useFakeTimers();
+    try {
+      const text = ["B", "C"].reduce((all, to) => addCanvasLink(all, "Map", to), "See [[D]].");
+      seed({ A: "0,0", B: "620,0", C: "0,300", D: "300,300" }, { A: text, B: "", C: "", D: "" });
+      const onDisconnect = vi.fn();
+      render(<CanvasSurface canvas="Map" onDisconnect={onDisconnect} />);
+      const underRemovedButton = screen.getByTestId("canvas-world");
+      const enter = (to: string) =>
+        fireEvent(
+          screen.getByTestId(`hover A→${to}`),
+          new MouseEvent("pointerover", {
+            bubbles: true,
+            clientX: 300,
+            clientY: 44,
+            relatedTarget: underRemovedButton,
+          }),
+        );
+      const button = () => screen.queryByRole("button", { name: /^Remove link/ });
+      expect(button()).toBeNull();
+      expect(screen.queryByTestId("hover A→D")).toBeNull();
+
+      enter("B");
+      expect(button()!.getAttribute("aria-label")).toBe("Remove link from A to B");
+      expect([button()!.style.left, button()!.style.top]).toEqual(["328px", "44px"]);
+      fireEvent.pointerLeave(screen.getByTestId("hover A→B"));
+      fireEvent.pointerEnter(button()!);
+      act(() => void vi.runAllTimers());
+      fireEvent.click(button()!);
+      expect(onDisconnect.mock.calls).toEqual([["A", "B"]]);
+
+      enter("C");
+      expect(button()!.getAttribute("aria-label")).toBe("Remove link from A to C");
+      fireEvent.pointerLeave(screen.getByTestId("hover A→C"));
+      act(() => void vi.runAllTimers());
+      expect(button()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("pans when the canvas is dragged by a drawn link", () => {
+    seed({ A: "0,0", B: "620,0" }, { A: addCanvasLink("", "Map", "B"), B: "" });
+    render(<CanvasSurface canvas="Map" onDisconnect={vi.fn()} />);
+    const line = screen.getByTestId("hover A→B");
+    press("pointerdown", line, 1, 300, 44);
+    press("pointermove", line, 1, 330, 54);
+    expect(world()).toBe("translate(30px, 10px) scale(1)");
   });
 });

@@ -178,6 +178,14 @@ a {
   box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
 }
 
+.tiddly-trash-damaged {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
 /* A trashed note's first words and tags, under its title. */
 .tiddly-trash-preview {
   display: flex;
