@@ -135,8 +135,8 @@ export const WIKITEXT_SYNTAX: Syntax = {
   },
 };
 
-const escapeMarkdown = (text: string) => text.replace(/[\\`*_[\]<>~|&]/g, "\\$&");
-const unescapeMarkdown = (text: string) => text.replace(/\\([!-/:-@[-`{-~])/g, "$1");
+export const escapeMarkdown = (text: string) => text.replace(/[\\`*_[\]<>~|&]/g, "\\$&");
+export const unescapeMarkdown = (text: string) => text.replace(/\\([!-/:-@[-`{-~])/g, "$1");
 /** Takes the escapes away, except in code spans, where a backslash is text. */
 const plainMarkdown = (text: string) =>
   text.replace(/\\([!-/:-@[-`{-~])|(`+)(?!`).*?(?<!`)\2(?!`)/g, (match, escaped?: string) => escaped ?? match);

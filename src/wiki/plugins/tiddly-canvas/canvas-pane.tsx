@@ -86,8 +86,8 @@ export const CanvasPane = ({
             onPlace={place}
             onMove={place}
             onRemove={(title) => updateLayout(open, (layout) => removeNode(layout, title))}
-            onConnect={(from, to) => updateText(from, (text) => addCanvasLink(text, open, to))}
-            onDisconnect={(from, to) => updateText(from, (text) => removeCanvasLink(text, open, to))}
+            onConnect={(from, to) => updateText(from, (text, type) => addCanvasLink(text, open, to, type))}
+            onDisconnect={(from, to) => updateText(from, (text, type) => removeCanvasLink(text, open, to, type))}
           />
         )}
         {cardCount === 0 && (

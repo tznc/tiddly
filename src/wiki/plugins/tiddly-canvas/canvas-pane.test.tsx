@@ -9,7 +9,9 @@ import {
   parseLayout,
   readCanvasLinks,
 } from "./canvas-core";
+import { followRename } from "../lib/follow-rename";
 import { CanvasPane } from "./canvas-pane";
+import { followCanvasRename } from "./canvas-wiki";
 import { dropOn, FakeTiddler, installFakeWiki } from "./test-wiki";
 
 const seedCanvas = (store: Map<string, FakeTiddler>, title: string, text = "{}") =>
@@ -49,6 +51,17 @@ describe("CanvasPane", () => {
     await userEvent.click(screen.getByRole("button", { name: "New canvas" }));
     expect(store.get("Untitled 2")?.fields.tags).toBe(CANVAS_TAG);
     expect(openState(store)).toBe("Untitled 2");
+  });
+
+  it("gives a new canvas no title that drawn links or Trash still use", async () => {
+    const store = installFakeWiki();
+    const text = '<div class="tiddly-canvas-links" data-canvas="Untitled">[[A]]</div>';
+    store.set("Plan", new FakeTiddler({ title: "Plan", text }));
+    const items = { "Untitled 2": { fields: { title: "Untitled 2" }, trashedAt: "2026-01-01" } };
+    store.set("$:/TiddlyTrash", new FakeTiddler({ text: JSON.stringify({ version: 1, items }) }));
+    render(<CanvasPane />);
+    await userEvent.click(screen.getByRole("button", { name: "New canvas" }));
+    expect(openState(store)).toBe("Untitled 3");
   });
 
   it("closes the pane", async () => {
@@ -220,6 +233,17 @@ describe("CanvasPane", () => {
     expect(screen.getByRole("button", { name: "Link A to another card" })).toBeTruthy();
   });
 
+  it("draws a link from a Markdown note to a title that wikitext could not hold", async () => {
+    const store = openAlpha('{"A":"0,0","Pros | Cons":"300,0"}', [
+      { title: "A", text: "Body", type: "text/x-markdown" },
+      { title: "Pros | Cons", text: "" },
+    ]);
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link A to another card" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Pros/ }));
+    expect(store.get("A")?.fields.text).toBe("Body\n\nCanvas links (Alpha): [Pros \\| Cons](<#Pros | Cons>)");
+  });
+
   it("names the closing ] when it refuses a title that ends in one", async () => {
     openAlpha('{"A":"0,0","Note [1]":"300,0"}', [{ title: "A" }, { title: "Note [1]" }]);
     await userEvent.click(screen.getByRole("button", { name: /^A/ }));
@@ -273,5 +297,41 @@ describe("CanvasPane", () => {
     await userEvent.click(screen.getByRole("button", { name: "Remove link from A to B" }));
     for (const [title, text] of Object.entries(drafts)) expect(store.get(title)?.fields.text).toBe(text);
     expect(store.get("A")?.fields.text).toBe("Saved.");
+  });
+
+  it("renames a drawn link's target in a note and its draft, keeping what was typed", () => {
+    const store = installFakeWiki();
+    const block = (inner: string) => `<div class="tiddly-canvas-links" data-canvas="Alpha">${inner}</div>`;
+    store.set("A", new FakeTiddler({ title: "A", text: block("[[B]] saved") }));
+    const typed = block(`[[B]] typed, <$link to="B">labelled</$link>`);
+    store.set("Draft of 'A'", new FakeTiddler({ title: "Draft of 'A'", text: typed, "draft.of": "A" }));
+    followCanvasRename("B", "C");
+    expect(store.get("A")?.fields.text).toBe(block("[[C]] saved"));
+    expect(store.get("Draft of 'A'")?.fields.text).toBe(block(`typed, <$link to="C">labelled</$link>`));
+  });
+
+  it("moves a renamed note's card on a canvas in Trash, and leaves an unreadable store as it is", () => {
+    const store = installFakeWiki();
+    const item = (tags: string, text: string) => ({ fields: { tags, text }, trashedAt: "2026-01-01" });
+    const items = {
+      Map: item(CANVAS_TAG, '{"Old":"1,2"}'),
+      Damaged: item(CANVAS_TAG, '{"Old":"1,2",}'),
+      Data: item("", '{"Old":"1,2"}'),
+    };
+    store.set(
+      "$:/TiddlyTrash",
+      new FakeTiddler({ title: "$:/TiddlyTrash", text: JSON.stringify({ version: 1, items }) }),
+    );
+    followRename("Old", "New");
+    const after = JSON.parse(String(store.get("$:/TiddlyTrash")?.fields.text)).items;
+    expect(parseLayout(after.Map.fields.text)).toEqual({ New: { x: 1, y: 2 } });
+    expect(after.Damaged).toEqual(items.Damaged);
+    expect(after.Data).toEqual(items.Data);
+
+    for (const text of ["not json", '{"version":2,"items":{}}']) {
+      store.set("$:/TiddlyTrash", new FakeTiddler({ title: "$:/TiddlyTrash", text }));
+      followRename("Old", "New");
+      expect(store.get("$:/TiddlyTrash")?.fields.text).toBe(text);
+    }
   });
 });
