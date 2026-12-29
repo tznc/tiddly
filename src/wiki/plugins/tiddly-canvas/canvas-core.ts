@@ -259,7 +259,9 @@ export const renameLinkTargets = (text: string, from: string, to: string): strin
 };
 
 /** Preview of a tiddler for a card: its words or its kind, without canvas link blocks. */
-export const cardExcerpt = (fields: { type?: unknown; text?: unknown }, max = 120): string => {
+export const cardExcerpt = (fields: { type?: unknown; tags?: unknown; text?: unknown }, max = 120): string => {
+  const tags = Array.isArray(fields.tags) ? fields.tags : String(fields.tags ?? "").match(/\[\[.*?\]\]|\S+/g);
+  if (tags?.some((tag) => tag === CANVAS_TAG || tag === `[[${CANVAS_TAG}]]`)) return "Canvas";
   const plain = notePreview({ type: fields.type, text: String(fields.text ?? "").replace(BLOCK_RE, "") });
   if (plain.length <= max) return plain;
   const cut = plain.slice(0, max - 1);

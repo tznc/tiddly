@@ -41,3 +41,14 @@ it("keeps a password in a shared address out of the note", () => {
   expect(store.get("Secret")?.fields.text).toContain("https://a.test/x");
   expect(store.get("Secret")?.fields.text).not.toContain("test-password");
 });
+
+it("opens the note of a saved page at the bottom in the bottom style", () => {
+  for (const name of ["Inside", "Outside"]) {
+    const title = `$:/config/Navigation/openLinkFrom${name}River`;
+    store.set(title, { fields: { title, text: "bottom" } });
+  }
+  store.set("$:/StoryList", { fields: { title: "$:/StoryList", list: ["Other"] } });
+  installShare();
+  shareAsTheShell({ action: "save", url: "https://a.test/", title: "Shared", text: "" });
+  expect((store.get("$:/StoryList")?.fields.list as string[])[0]).toBe("Other");
+});

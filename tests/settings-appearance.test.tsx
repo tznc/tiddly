@@ -249,4 +249,39 @@ describe("settings appearance", () => {
 
     await waitFor(async () => expect(await textOf("$:/theme")).toBe(DUSK));
   }, 30000);
+
+  it("saves how notes open, and shows TiddlyWiki's own setting when it matches no style", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeWin } = await wiki.open();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    const inWiki = () =>
+      ["openLinkFromInsideRiver", "openLinkFromOutsideRiver"].map((name) =>
+        $tw.wiki.getTiddlerText(`$:/config/Navigation/${name}`),
+      );
+    const focusedInWiki = () => $tw.wiki.getTiddlerText("$:/config/Tiddly/FocusedNote");
+
+    let dialog = await openSettings();
+    await user.click(within(dialog).getByRole("tab", { name: "Appearance" }));
+    const notes = await within(dialog).findByRole("radiogroup", { name: "Notes" });
+    const radio = (name: RegExp) => within(notes).getByRole("radio", { name });
+    await waitFor(() => expect(radio(/^Top/).getAttribute("aria-checked")).toBe("true"));
+    expect(within(notes).getAllByRole("radio")).toHaveLength(3);
+
+    await user.click(radio(/^Bottom/));
+    await waitFor(() => expect(inWiki()).toEqual(["bottom", "bottom"]));
+    await user.click(radio(/^Focused/));
+    await waitFor(() => expect([...inWiki(), focusedInWiki()]).toEqual(["top", "top", "yes"]));
+    await user.click(radio(/^Top/));
+    await waitFor(() => expect(focusedInWiki()).toBe("no"));
+
+    await twPutTiddler("$:/config/Navigation/openLinkFromInsideRiver", { text: "above" });
+    await user.click(within(dialog).getByRole("tab", { name: "Behaviour" }));
+    await user.click(within(dialog).getByRole("tab", { name: "Appearance" }));
+    dialog = await screen.findByRole("dialog", { name: "Settings" });
+    await within(dialog).findByText(/set in TiddlyWiki's settings/);
+    const again = within(dialog).getByRole("radiogroup", { name: "Notes" });
+    expect(within(again).queryByRole("radio", { checked: true })).toBeNull();
+  }, 30000);
 });

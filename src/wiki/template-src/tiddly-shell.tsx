@@ -114,6 +114,7 @@ import { Tabs, TabsTrigger } from "../plugins/components/ui/tabs";
 import { useIsCompact, useIsMobile } from "../plugins/hooks/use-mobile";
 import { confirmInWiki } from "../plugins/lib/confirm";
 import { onShellMessage } from "../plugins/lib/messages";
+import { currentNote } from "../plugins/lib/note-view";
 import { cn } from "../plugins/lib/utils";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../../components/sheet";
 import {
@@ -1903,7 +1904,7 @@ const getAgentStore = (api: TiddlyAiApi): AgentStore => {
   if (agentStore) return agentStore;
   const store = createAgentStore(api, {
     systemPrompt: (chat) => {
-      const focused = $tw.wiki.filterTiddlers("[list[$:/StoryList]]")[0];
+      const focused = currentNote($tw.wiki);
       const board =
         chat.kind === "task" ? "" : `\n${boardPrompt(chat, agentStore?.getSnapshot() ?? [], readTasks($tw.wiki))}`;
       const base = `${WIKI_SYSTEM_PROMPT}\n${PLUGIN_INSTRUCTIONS}\n${rolePrompt(chat)}${board}\n${OPTIONS_INSTRUCTIONS}`;
@@ -2473,11 +2474,11 @@ class HeaderWidget extends ReactWidget {
     const { wiki } = $tw;
     // A "none" kind's own actions open a page, which leaves the graph then, or only a dialog.
     if (type.focus !== "none" || !type.actions) this.leaveGraph();
-    const topBefore = getStoryTitles(wiki)[0];
+    const topBefore = currentNote(wiki);
     const historyBefore = wiki.getTiddler(HISTORY_TITLE);
     const created = createNote($tw as unknown as NoteTypeTw, this, type, new Date(), typed);
     if (created) this.navigate(created);
-    const top = getStoryTitles(wiki)[0];
+    const top = currentNote(wiki);
     const navigated = top !== topBefore || wiki.getTiddler(HISTORY_TITLE) !== historyBefore;
     const title = created ?? (navigated ? top : undefined);
     if (title && type.focus === "text") focusNoteText(document, title);
@@ -2601,7 +2602,7 @@ class HeaderWidget extends ReactWidget {
   protected renderReact(): ReactElement {
     const wiki = $tw.wiki;
     const siteTitle = String(wiki.getTiddler("$:/SiteTitle")?.fields?.text ?? "");
-    const currentTiddler = wiki.filterTiddlers("[list[$:/StoryList]]")[0] ?? "";
+    const currentTiddler = currentNote(wiki);
     return (
       <Header
         siteTitle={siteTitle}
@@ -2761,7 +2762,7 @@ class RiverHeaderWidget extends ReactWidget {
 class SidebarWidget extends ReactWidget {
   protected renderReact(): ReactElement {
     const wiki = $tw.wiki;
-    const activeTiddler = wiki.filterTiddlers("[list[$:/StoryList]]")[0] ?? "";
+    const activeTiddler = currentNote(wiki);
     const inboxCount = listInboxTitles(wiki).length;
     const remindersStore = parseReminderStore(wiki.getTiddlerText(REMINDERS_STORE_TITLE, ""));
     const remindersCount =
@@ -2797,7 +2798,7 @@ class InspectorWidget extends ReactWidget {
   protected renderReact(): ReactElement {
     const wiki = $tw.wiki;
     const story = wiki.filterTiddlers("[list[$:/StoryList]]");
-    const focusedTitle = story[0] ?? "";
+    const focusedTitle = currentNote(wiki);
     const detailsTitle = wiki.getTiddlerText(DETAILS_TITLE, "");
     return (
       <Inspector

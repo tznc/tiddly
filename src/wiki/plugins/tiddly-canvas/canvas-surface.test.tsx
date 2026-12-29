@@ -172,6 +172,12 @@ describe("CanvasSurface", () => {
     expect(onPlace).toHaveBeenCalledWith("Note", { x: 290, y: 256 });
   });
 
+  it("previews a card that is itself a canvas by its kind", () => {
+    seed({ Map: "0,0" }, {});
+    render(<CanvasSurface canvas="Map" />);
+    expect(screen.getByRole("button", { name: /^Map/ }).textContent).toBe("MapCanvas");
+  });
+
   it("falls back to a plain-text title", () => {
     seed({}, { Note: "" });
     const onPlace = vi.fn();
@@ -225,6 +231,19 @@ describe("CanvasSurface", () => {
     press("pointerup", background, 2, 300, 100);
     expect(world()).toBe("translate(-100px, -100px) scale(2)");
     expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it("paints the selected, the dragged and then the dropped card on top, without moving them in the DOM", async () => {
+    seed({ A: "0,0", B: "300,0", C: "600,0" }, { A: "", B: "", C: "" });
+    render(<CanvasSurface canvas="Map" onMove={vi.fn()} />);
+    const cards = [/^A/, /^B/, /^C/].map((name) => screen.getByRole("button", { name }));
+    await userEvent.click(cards[0]);
+    press("pointerdown", cards[1], 1);
+    press("pointermove", cards[1], 1, 50, 20);
+    expect(cards.map((card) => card.style.zIndex)).toEqual(["1", "2", ""]);
+    expect([...screen.getByTestId("canvas-world").querySelectorAll("button")]).toEqual(cards);
+    press("pointerup", cards[1], 1, 50, 20);
+    expect(cards.map((card) => card.style.zIndex)).toEqual(["", "1", ""]);
   });
 
   it("saves nothing when the pointer is cancelled", () => {

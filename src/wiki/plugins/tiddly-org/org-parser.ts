@@ -534,7 +534,9 @@ class Converter {
         });
       (inBody ? body : head).push(el("tr", cells));
     }
-    return el("table", [...(head.length ? [el("thead", head)] : []), el("tbody", body)]);
+    const table = el("table", [...(head.length ? [el("thead", head)] : []), el("tbody", body)]);
+    // The wrapper scrolls a wide table. A table that scrolls itself can lose its role.
+    return el("div", [table], { class: "tiddly-org-table" });
   }
 
   orgBlock(node: OrgNode): TwNode[] {

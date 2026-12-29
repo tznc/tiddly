@@ -14,9 +14,10 @@ const code = buildSync({
 }).outputFiles[0].text;
 
 const openTrash = (
-  notes: Record<string, { text: string; title?: string; type?: string }>,
+  notes: Record<string, { text: string; [field: string]: string }>,
   trashedAt: Record<string, string | undefined> = {},
-  cards: Record<string, { title: string; text: string; type?: string }[]> = {},
+  cards: Record<string, { title: string; text: string; [field: string]: string }[]> = {},
+  live: string[] = [],
 ) => {
   const { window } = new JSDOM("<div id=root></div>");
   vi.stubGlobal("window", window);
@@ -34,7 +35,7 @@ const openTrash = (
   );
   const tiddlers = new Map([["$:/TiddlyTrash", JSON.stringify({ version: 1, items })]]);
   const wiki = {
-    getTiddler: () => undefined,
+    getTiddler: (title: string) => (live.includes(title) ? { fields: { title } } : undefined),
     getTiddlerText: (title: string, fallback: string) => tiddlers.get(title) ?? fallback,
     getTiddlerList: () => [],
     filterTiddlers: () => [],
@@ -59,6 +60,9 @@ const openTrash = (
       }
     },
     rootWidget: { dispatchEvent: () => {} },
+    Story: class {
+      navigateTiddler = () => {};
+    },
   });
   const root = window.document.getElementById("root");
   new exports["tiddly-trash-manager"]().render(root, null);
@@ -220,5 +224,77 @@ describe("two trashed notes with one title", () => {
     click("Delete “Plan” forever", 1);
     expect(request?.title).toBe("Delete “Plan” forever?");
     expect(request?.text.replace(/\s/g, " ")).toMatch(`Deleted ${times[1]}. You cannot restore notes that are deleted`);
+  });
+});
+
+describe("tree cards in Trash", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const TREE = { text: "", tags: "$:/tags/TreeRoot" };
+  const card = (title: string, text = "", more = {}) => ({ title, text, "tree-root": "Trip", ...more });
+  const preview = (trash: ReturnType<typeof openTrash>, title: string) =>
+    [...trash.document.querySelectorAll("tbody td:nth-child(2)")]
+      .find((td) => td.firstChild?.textContent === title)
+      ?.querySelector(".tiddly-trash-preview")?.textContent;
+  const listen = (trash: ReturnType<typeof openTrash>) => {
+    const asked: string[] = [];
+    const notices: { text: string; action: { label: string; run: () => void } }[] = [];
+    trash.window.addEventListener("tiddly:confirm", (event: CustomEvent) => {
+      event.preventDefault();
+      asked.push(event.detail.request.text);
+    });
+    trash.window.addEventListener("tiddly:notice", (event: CustomEvent) => notices.push(event.detail));
+    return { asked, notices };
+  };
+
+  it("says which tree a card was in, and how many cards went with it, without their drafts", () => {
+    const trash = openTrash(
+      { "Trip/Card 2": card("Trip/Card 2", "Pack bags"), Thesis: TREE, Plain: { text: "words" } },
+      {},
+      {
+        "Trip/Card 2": [card("Trip/Card 3"), card("Draft of 'Trip/Card 3'", "", { "draft.of": "Trip/Card 3" })],
+        Thesis: [card("a"), card("b")],
+      },
+    );
+    expect(preview(trash, "Trip/Card 2")).toBe("in Trip · + 1 card · Pack bags");
+    expect(preview(trash, "Thesis")).toBe("+ 2 cards");
+    expect(preview(trash, "Plain")).toBe("words");
+  });
+
+  it("counts the cards that a permanent deletion takes along", () => {
+    const trash = openTrash(
+      { Trip: TREE, Plan: TREE, Plain: { text: "" } },
+      {},
+      { Trip: [card("a")], Plan: [card("b")] },
+    );
+    const { asked } = listen(trash);
+    trash.click("Delete “Trip” forever");
+    expect(asked.pop()).toContain("This also deletes 1 card.");
+    trash.click("Delete “Plain” forever");
+    expect(asked.pop()).not.toContain("also deletes");
+    for (const title of ["Trip", "Plan", "Plain"]) trash.tick(title);
+    trash.click("Delete 3 selected notes forever");
+    expect(asked.pop()).toContain("This also deletes 2 cards.");
+  });
+
+  it("offers the tree when a card comes back without it", () => {
+    const trash = openTrash({ "Trip/Card 2": card("Trip/Card 2"), Trip: TREE });
+    const { notices } = listen(trash);
+    trash.click("Restore “Trip/Card 2”");
+    expect(notices[0].text).toBe("Restored “Trip/Card 2”. Its tree “Trip” is still in Trash.");
+    expect(notices[0].action.label).toBe("Restore tree");
+    notices[0].action.run();
+    expect(notices[1]).toMatchObject({ text: "Restored “Trip”", action: { label: "Open" } });
+  });
+
+  it.each([
+    ["the tree is live", { Trip: TREE }, ["Trip"]],
+    ["the tree is gone", {}, []],
+    ["the note in Trash is no tree", { Trip: { text: "" } }, []],
+  ])("only says that the card is back when %s", (_when, tree, live) => {
+    const trash = openTrash({ "Trip/Card 2": card("Trip/Card 2"), ...tree }, {}, {}, live);
+    const { notices } = listen(trash);
+    trash.click("Restore “Trip/Card 2”");
+    expect(notices[0]).toMatchObject({ text: "Restored “Trip/Card 2”", action: { label: "Open" } });
   });
 });
