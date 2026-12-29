@@ -56,7 +56,13 @@ const widgetBundleCases: WidgetBundleCase[] = [
   },
   {
     moduleTitle: "$:/plugins/tiddly-shell/widgets",
-    browserExportKeys: ["tiddly-header", "tiddly-ai-actions", "tiddly-agent-board", "tiddly-agent-dock"],
+    browserExportKeys: [
+      "tiddly-header",
+      "tiddly-ai-actions",
+      "tiddly-agent-board",
+      "tiddly-agent-dock",
+      "tiddly-org-off-notice",
+    ],
   },
   {
     moduleTitle: "$:/plugins/tiddly-board/board.js",
@@ -196,6 +202,7 @@ function evalWidgetBundle(
     rootWidget: { dispatchEvent: () => void };
     modules: { execute: () => unknown };
     hooks: { addHook: () => void };
+    Wiki: { parsers: object };
     wiki: {
       addTiddler: () => void;
       addEventListener: () => void;
@@ -233,6 +240,7 @@ for (const { moduleTitle, browserExportKeys } of widgetBundleCases) {
         rootWidget: { dispatchEvent: () => {} },
         modules: { execute: () => ({ navigator: { prototype: {} }, "action-confirm": { prototype: {} } }) },
         hooks: { addHook: () => {} },
+        Wiki: { parsers: {} },
         wiki: {
           addTiddler: () => {},
           addEventListener: () => {},

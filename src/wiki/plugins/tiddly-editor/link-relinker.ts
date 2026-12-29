@@ -1,4 +1,5 @@
 import { MARKDOWN_SYNTAX, WIKITEXT_SYNTAX } from "../tiddly-board/board-core";
+import { orgEnabled } from "../tiddly-org/enabled";
 import { EXCALIDRAW_TYPE, linkToTitle, titleToLink } from "../tiddly-excalidraw/excalidraw-core";
 import { addressFor, targetTitle } from "./note-links";
 
@@ -17,6 +18,7 @@ export interface RelinkWiki {
   each(callback: (tiddler: { fields: Fields }, title: string) => void): void;
   tiddlerExists(title: string): boolean;
   getTiddler(title: string): { fields: Fields } | undefined;
+  getTiddlerText(title: string): string | undefined;
   getModificationFields(): Fields;
   addTiddler(fields: Fields): void;
 }
@@ -38,7 +40,9 @@ const linksIn = (wiki: RelinkWiki, type: string, text: string): Node[] => {
         : []),
       ...collect(node.children),
     ]);
-  return collect(wiki.parseText(type, text).tree);
+  // With Org-mode off an Org note parses as plain text, but a rename must still reach its links.
+  const read = type === ORG && !orgEnabled(wiki) ? WIKITEXT : type;
+  return collect(wiki.parseText(read, text).tree);
 };
 const target = (link: Node) => {
   if (link.type === "link") return link.attributes!.to.value;
@@ -223,8 +227,10 @@ export const relinkText = (
 export const relink = (wiki: RelinkWiki, from: string, to: string): void => {
   const titles = new Set(wiki.getTiddlerBacklinks(from));
   // The old title is gone by now, so TiddlyWiki no longer reads a link without "#" as one.
+  // With Org-mode off it reads no link at all in an Org note, which shows as plain text.
+  const unread = orgEnabled(wiki) ? MARKDOWN : [...MARKDOWN, ORG];
   wiki.each((tiddler, title) => {
-    if (MARKDOWN.includes(String(tiddler.fields.type)) && !title.startsWith("$:/")) titles.add(title);
+    if (unread.includes(String(tiddler.fields.type)) && !title.startsWith("$:/")) titles.add(title);
   });
   for (const title of titles) {
     const fields = wiki.tiddlerExists(title) ? wiki.getTiddler(title)?.fields : undefined;
