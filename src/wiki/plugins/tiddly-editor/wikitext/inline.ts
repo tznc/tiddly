@@ -1,4 +1,12 @@
-import { srsMarkerSource, textNode, type WikiMarkJSON, type WikiNodeJSON } from "./types";
+import {
+  CODE_RE,
+  readCodes,
+  srsMarkerSource,
+  textNode,
+  writeCodes,
+  type WikiMarkJSON,
+  type WikiNodeJSON,
+} from "./types";
 
 const DELIMITERS: Record<string, string> = {
   bold: "''",
@@ -27,6 +35,7 @@ const TOKEN_RE = new RegExp(
     "``(?!``)(?<wideCode>[^]+?)``",
     "`(?!`)(?<code>[^`]+)`",
     String.raw`(?<lineBreak><br\s*\/?>)`,
+    `(?<entities>${CODE_RE})`,
     `~?${ADDRESS}`,
     String.raw`\[ext\[[^]*?\]\]`,
     String.raw`\[img[^\[\]]*\[[^\]]+\]\]`,
@@ -243,6 +252,7 @@ function tokenNode(groups: Record<string, string | undefined>, marks: WikiMarkJS
   }
   if (label !== undefined) return textNode(label, [...marks, { type: "link", attrs: { href: target || label } }]);
   if (code !== undefined) return textNode(code, [...marks, { type: "code" }]);
+  if (groups.entities) return textNode(readCodes(groups.entities), [...marks, { type: "entity" }]);
   if (lineBreak !== undefined) return withMarks({ type: "hardBreak" }, marks);
   return null;
 }
@@ -323,7 +333,8 @@ function leafText(node: WikiNodeJSON): string {
     const href = String(link.attrs?.href ?? "");
     return href && href !== text ? `[[${text}|${href}]]` : `[[${text}]]`;
   }
-  if (!node.marks?.some((mark) => mark.type === "code")) return text;
+  const has = (type: string) => node.marks?.some((mark) => mark.type === type);
+  if (!has("code")) return has("entity") ? writeCodes(text) : text;
   return text.includes("`") ? `\`\`${text}\`\`` : `\`${text}\``;
 }
 

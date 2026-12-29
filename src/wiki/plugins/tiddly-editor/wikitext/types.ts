@@ -31,5 +31,15 @@ export function textNode(text: string, marks?: WikiMarkJSON[]): WikiNodeJSON {
   return marks && marks.length > 0 ? { type: "text", text, marks } : { type: "text", text };
 }
 
+/** Characters that a note can hold as a code, so that TiddlyWiki reads no markup in them. */
+const CODES: Record<string, string> = { "<": "&lt;", ">": "&gt;", "&": "&amp;", "{": "&#123;", "}": "&#125;" };
+export const CODE_RE = `(?:${Object.values(CODES).join("|")})+`;
+const CHARACTERS = Object.fromEntries(Object.entries(CODES).map(([character, code]) => [code, character]));
+
+/** The text of codes that CODE_RE found, and back. */
+export const readCodes = (source: string): string => source.replace(/&#?\w+;/g, (code) => CHARACTERS[code] ?? code);
+export const writeCodes = (text: string): string =>
+  [...text].map((character) => CODES[character] ?? character).join("");
+
 export const srsMarkerSource = (attrs: Record<string, unknown> = {}): string =>
   `${String(attrs.space)}<!--srs:${String(attrs.id)}-->`;
