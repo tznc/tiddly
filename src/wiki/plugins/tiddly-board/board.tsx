@@ -467,7 +467,15 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
         ) : undefined,
       actions: <Menu items={columnMenu(column, index)} label={`Column actions for ${column.name}`} />,
       intro: <BoardText render={renderText} text={column.text} type={type} />,
-      footer: <AddCard board={title} onAdd={(name) => add(column, name)} onBoard={onBoard} wiki={wiki} />,
+      footer: (
+        <AddCard
+          board={title}
+          onAdd={(name) => add(column, name)}
+          onBoard={onBoard}
+          titleNext={index ? undefined : title}
+          wiki={wiki}
+        />
+      ),
       cards: column.cards.map((card) => ({
         id: card.key,
         name: card.title,
@@ -517,6 +525,7 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
           ) : (
             <Button
               className="w-full justify-start gap-1 px-2 py-1.5"
+              data-title-next={board.columns.length ? undefined : title}
               onClick={() => setNaming("")}
               ref={addColumnButton}
               type="button"
