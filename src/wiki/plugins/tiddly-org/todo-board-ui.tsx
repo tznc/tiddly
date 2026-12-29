@@ -88,7 +88,7 @@ export function TodoBoard({ navigate }: { navigate: (title: string) => void }): 
                   {card.priority && <Badge>#{card.priority}</Badge>}
                   <button
                     type="button"
-                    className="group min-w-0 flex-1 basis-20 text-left break-words"
+                    className="group min-w-0 flex-1 basis-20 text-left break-words pointer-coarse:min-h-[44px]"
                     onClick={() => navigate(card.title)}
                     title={heading ? `${card.title}: ${heading.path.join(" / ")}` : card.title}
                   >
