@@ -45,6 +45,13 @@ describe("cardsOf", () => {
     expect(cardsOf(circle, "A")).toEqual(["B"]);
   });
 
+  it("reads a circle of parents as the board shows it", () => {
+    const circle = wiki({ Book: null, One: ["Book", "Two"], Two: ["Book", "One"] });
+    expect(cardsOf(circle, "One")).toEqual(["Two"]);
+    expect(cardsOf(circle, "Two")).toEqual([]);
+    expect(cardsOf(circle, "Book").sort()).toEqual(["One", "Two"]);
+  });
+
   it("gives a plain or missing note nothing", () => {
     expect(cardsOf(trees, "Plain")).toEqual([]);
     expect(cardsOf(trees, "Nowhere")).toEqual([]);

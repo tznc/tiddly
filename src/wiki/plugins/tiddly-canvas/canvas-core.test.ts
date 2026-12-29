@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   addCanvasLink,
+  CANVAS_TAG,
   cardExcerpt,
   parseLayout,
   placeNode,
@@ -90,6 +91,7 @@ describe("canvas links in tiddler text", () => {
     const text = addCanvasLink(addCanvasLink("Body", canvas, "A"), canvas, "B");
     expect(readCanvasLinks(text, canvas)).toEqual(["A", "B"]);
     expect(text.match(/<div/g)).toHaveLength(1);
+    expect(text).not.toContain("&quot;");
     expect(removeCanvasLink(removeCanvasLink(text, canvas, "A"), canvas, "B")).toBe("Body");
   });
 
@@ -99,8 +101,107 @@ describe("canvas links in tiddler text", () => {
     }
   });
 
-  it("reads back a target with a single bracket inside", () => {
-    expect(readCanvasLinks(addCanvasLink("", "Map", "[a] b"), "Map")).toEqual(["[a] b"]);
+  it("keeps a target with a ']' inside through a second link and a canvas rename", () => {
+    const text = addCanvasLink(addCanvasLink("", "Map", "[Draft] Budget"), "Map", "Venue");
+    expect(readCanvasLinks(renameCanvasLinks(text, "Map", "Plan"), "Plan")).toEqual(["[Draft] Budget", "Venue"]);
+  });
+
+  it("keeps the block after a rename wrote a link widget or a '<' into it", () => {
+    const written = `<$link to="Venue [2]"/> [[Cost <x>]] <$link to="""A "b" [3]"""/>`;
+    const block = `<div class="tiddly-canvas-links" data-canvas="Map">${written}</div>`;
+    const links = ["Venue [2]", "Cost <x>", 'A "b" [3]'];
+    expect(readCanvasLinks(block, "Map")).toEqual(links);
+    const next = addCanvasLink(block, "Map", "Hall");
+    expect(next).toBe(`<div class="tiddly-canvas-links" data-canvas="Map">${written} [[Hall]]</div>`);
+  });
+
+  it("reads a label and its title apart", () => {
+    const written = `[[the money|Budget]] <$link to="Venue">the hall</$link> <$link to='Plan'/>`;
+    const block = `<div class="tiddly-canvas-links" data-canvas="Map">${written}</div>`;
+    expect(readCanvasLinks(block, "Map")).toEqual(["Budget", "Venue", "Plan"]);
+    expect(addCanvasLink(block, "Map", "Venue")).toBe(block);
+  });
+
+  it("reads a widget whose title ends with a quote", () => {
+    const block = `<div class="tiddly-canvas-links" data-canvas="Map"><$link to="""a|say "hi""""/></div>`;
+    expect(readCanvasLinks(block, "Map")).toEqual(['a|say "hi"']);
+  });
+
+  it("changes only the link it adds or removes, or the canvas name", () => {
+    const block = (inner: string, canvas = "Map") =>
+      `A\n\n<div class="tiddly-canvas-links" data-canvas="${canvas}">${inner}</div>\n\nZ`;
+    const words = `See [[the money|Budget]],  then <$link to="Venue">the hall</$link>.`;
+    expect(addCanvasLink(block(words), "Map", "Hall")).toBe(block(`${words} [[Hall]]`));
+    expect(addCanvasLink(block("\n[[A]]\n"), "Map", "B")).toBe(block("\n[[A]] [[B]]\n"));
+    expect(removeCanvasLink(block("[[A]] and [[B]]."), "Map", "A")).toBe(block("and [[B]]."));
+    expect(removeCanvasLink(block("[[A]] and [[B]]."), "Map", "B")).toBe(block("[[A]] and."));
+    expect(removeCanvasLink(block(words), "Map", "Budget")).toBe(
+      block(words.replace("[[the money|Budget]]", "the money")),
+    );
+    expect(removeCanvasLink(block("see [[A]]"), "Map", "A")).toBe(block("see"));
+    expect(removeCanvasLink(block("[[A]] [[A]]"), "Map", "A")).toBe("A\n\nZ");
+    expect(renameCanvasLinks(block(` ${words}\n`), "Map", "Plan")).toBe(block(` ${words}\n`, "Plan"));
+  });
+
+  it("reads a large note in little time, also one full of openers", () => {
+    const opener = '<div class="tiddly-canvas-links" data-canvas="Map">';
+    for (const piece of ["[", "[[", "[[a", "[[|", "<", '<$link to="', '<$link to="a">', "word "]) {
+      const text = `${opener}${piece.repeat(Math.ceil(1_000_000 / piece.length))}</div>`;
+      const start = performance.now();
+      readCanvasLinks(text, "Map");
+      readCanvasLinks(piece.repeat(Math.ceil(1_000_000 / piece.length)), "Map");
+      expect(performance.now() - start, piece).toBeLessThan(500);
+    }
+  });
+
+  it("removes very many links in one pass", () => {
+    const text = `<div class="tiddly-canvas-links" data-canvas="Map">${"[[a]] ".repeat(170_000)}</div>`;
+    const start = performance.now();
+    expect(removeCanvasLink(text, "Map", "a")).toBe("");
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+
+  it("keeps the whole of a label that starts with the title", () => {
+    const block = (inner: string) => `<div class="tiddly-canvas-links" data-canvas="Map">${inner}</div>`;
+    for (const link of ["[[Paris in spring|Paris]]", '<$link to="Paris">Paris in spring</$link>']) {
+      expect(removeCanvasLink(block(`${link} [[B]]`), "Map", "Paris")).toBe(block("Paris in spring [[B]]"));
+    }
+  });
+
+  it("reads a block whose canvas name an older version wrote with entities", () => {
+    const canvas = `Bob's "big" map`;
+    const old = '<div class="tiddly-canvas-links" data-canvas="Bob\'s &quot;big&quot; map">[[A]]</div>';
+    expect(readCanvasLinks(old, canvas)).toEqual(["A"]);
+    expect(addCanvasLink(old, canvas, "B")).toBe(old.replace("[[A]]", "[[A]] [[B]]"));
+    expect(removeCanvasLink(old, canvas, "A")).toBe("");
+    expect(readCanvasLinks(renameCanvasLinks(old, canvas, "Plan"), "Plan")).toEqual(["A"]);
+  });
+
+  it("keeps the paragraphs around a removed block apart", () => {
+    const block = '<div class="tiddly-canvas-links" data-canvas="Map">[[A]]</div>';
+    for (const gap of ["\n", "\n\n", "\r\n\r\n"]) {
+      expect(removeCanvasLink(`Before\n\n${block}${gap}After`, "Map", "A")).toBe("Before\n\nAfter");
+    }
+    expect(removeCanvasLink(`${block}\nAfter`, "Map", "A")).toBe("After");
+    expect(removeCanvasLink(`See ${block} here`, "Map", "A")).toBe("See here");
+  });
+
+  it("reads a block with a renamed title that holds a div tag", () => {
+    const block = '<div class="tiddly-canvas-links" data-canvas="Map">[[a <div> b</div>]] [[C]]</div>';
+    expect(readCanvasLinks(block, "Map")).toEqual(["a <div> b</div>", "C"]);
+    expect(cardExcerpt({ text: `Body ${block}` })).toBe("Body");
+  });
+
+  it("reads blocks that never end, full of '<' or openers inside [[ ]], in little time", () => {
+    const opener = '<div class="tiddly-canvas-links" data-canvas="C">';
+    const start = performance.now();
+    for (const inner of [`${"[[x < y]] ".repeat(30)}<div>`, `[[${"<b ".repeat(30)}]]`]) {
+      expect(readCanvasLinks(opener + inner, "C")).toEqual([]);
+      expect(cardExcerpt({ text: opener + inner })).not.toBe("");
+    }
+    expect(readCanvasLinks(`${opener}${"[[x < y]] ".repeat(30)}</div>`, "C")).toEqual(["x < y"]);
+    expect(readCanvasLinks(`[[${`]][[${opener}`.repeat(2000)}]]`, "C")).toEqual([]);
+    expect(performance.now() - start).toBeLessThan(1000);
   });
 
   it("removes a link, and the block when it is empty", () => {
@@ -140,5 +241,15 @@ describe("cardExcerpt", () => {
     const text = addCanvasLink("JVBERi0xLjcKJeLjz9MK".repeat(100), "Map", "B");
     expect(cardExcerpt({ type: "application/pdf", text })).toBe("PDF");
     expect(cardExcerpt({ type: "image/png", text: "iVBORw0KGgoAAAANSUhEUg==" })).toBe("Image");
+    expect(cardExcerpt({ type: "application/json", tags: [CANVAS_TAG], text: '{"A":"0,0"}' })).toBe("Canvas");
+  });
+
+  it("knows a canvas by its exact tag, in an array or a string", () => {
+    for (const tags of [CANVAS_TAG, `[[a b]] ${CANVAS_TAG}`, `[[${CANVAS_TAG}]]`, ["a", CANVAS_TAG]]) {
+      expect(cardExcerpt({ tags, text: "Body" })).toBe("Canvas");
+    }
+    for (const tags of [`${CANVAS_TAG}X`, [`${CANVAS_TAG}X`], `[[not ${CANVAS_TAG} either]]`]) {
+      expect(cardExcerpt({ tags, text: "Body" })).toBe("Body");
+    }
   });
 });

@@ -16,6 +16,7 @@ import {
   nextSelectionAfterDelete,
   orderBetween,
   pathToRoot,
+  rehomeLost,
   siblingsOf,
   type TreeNodeMap,
 } from "./tree-core";
@@ -231,5 +232,30 @@ describe("tree-core", () => {
       ],
     });
     expect(computeAddSiblingAfter(nodes, "B")).not.toHaveProperty("renumber");
+  });
+});
+
+describe("rehomeLost", () => {
+  const parents = (entries: Record<string, string>) => {
+    const nodes = tree(
+      Object.fromEntries(Object.entries(entries).map(([title, parent]) => [title, { parent, order: 1 }])),
+    );
+    rehomeLost(nodes, ROOT);
+    return Object.fromEntries(Object.entries(nodes).map(([title, node]) => [title, node.parent]));
+  };
+
+  it("puts one card of a circle in the first column, and keeps the others and their branches under it", () => {
+    const circle = { B: "A", C: "B", A: "C", Side: "C", Fine: ROOT, Self: "Self" };
+    const mended = { A: ROOT, B: "A", C: "B", Side: "C", Fine: ROOT, Self: ROOT };
+    expect(parents(circle)).toEqual(mended);
+    expect(parents(Object.fromEntries(Object.entries(circle).reverse()))).toEqual(mended);
+  });
+
+  it("puts a card whose parent is gone in the first column, and leaves a sound tree alone", () => {
+    expect(parents({ A: "Gone", B: "A", C: ROOT })).toEqual({ A: ROOT, B: "A", C: ROOT });
+  });
+
+  it("never makes the tree a card of itself", () => {
+    expect(parents({ [ROOT]: ROOT, A: ROOT, B: "A" })).toEqual({ A: ROOT, B: "A" });
   });
 });

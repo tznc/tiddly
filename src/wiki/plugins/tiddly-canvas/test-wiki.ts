@@ -19,6 +19,9 @@ export const installFakeWiki = (): Map<string, FakeTiddler> => {
     wiki: {
       getTiddlersWithTag: (tag: string) =>
         [...store.values()].filter((t) => String(t.fields.tags ?? "").includes(tag)).map((t) => String(t.fields.title)),
+      // Only the one filter canvas-wiki.ts needs to find drafts.
+      filterTiddlers: (filter: string) =>
+        filter === "[has[draft.of]]" ? [...store.keys()].filter((title) => store.get(title)?.fields["draft.of"]) : [],
       getTiddler: (title: string) => store.get(title),
       getTiddlerText: (title: string, defaultText = "") => String(store.get(title)?.fields.text ?? defaultText),
       tiddlerExists: (title: string) => store.has(title),

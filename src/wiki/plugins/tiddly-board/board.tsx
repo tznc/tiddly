@@ -305,6 +305,12 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
     undoSteps.set(title, [...valid, { before: current.text, after, created }].slice(-UNDO_MAX));
     write(after);
   };
+  /** Returns the card's key at its new place: moving one of two cards for a note renumbers them. */
+  const move = (key: string, column: string, index: number) => {
+    edit((current) => moveCard(current, key, column, index));
+    const columns = parseBoard(readSource(wiki, title)).columns;
+    return columns.find((entry) => entry.key === column)?.cards[index]?.key;
+  };
   /** Moves focus to `target` if a redraw took it away. */
   const rescueFocus = (target: () => HTMLElement | null | undefined) =>
     requestAnimationFrame(() => {
@@ -389,8 +395,9 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
               .map((entry): [string, () => void] => [
                 `Move to ${entry.name}`,
                 () => {
-                  edit((current) => moveCard(current, card.key, entry.key, entry.cards.length));
-                  rescueFocus(() => findCardElement(root.current, card.key));
+                  const moved = move(card.key, entry.key, entry.cards.length) ?? card.key;
+                  // The menu's button now belongs to the other card for this note, if there is one.
+                  requestAnimationFrame(() => findCardElement(root.current, moved)?.focus());
                 },
               ]),
             ["Remove from board", () => editAndOfferUndo((current) => removeCard(current, card.key))],
@@ -507,10 +514,7 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
           No columns yet. Add a column, then add notes to it as cards.
         </p>
       )}
-      <Kanban
-        columns={columns}
-        onMove={(card, column, index) => edit((current) => moveCard(current, card, column, index))}
-      >
+      <Kanban columns={columns} onMove={move}>
         <div className={cn("w-48 shrink-0", !board.columns.length && "w-64")}>
           {naming === "" ? (
             <ColumnName onDone={nameColumn} others={otherNames()} value="" />

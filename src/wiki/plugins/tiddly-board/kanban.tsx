@@ -36,8 +36,11 @@ export interface KanbanColumn {
 
 interface KanbanProps {
   columns: KanbanColumn[];
-  /** `index` is the card's new place among the column's other cards. */
-  onMove: (card: string, column: string, index: number) => void;
+  /**
+   * `index` is the card's new place among the column's other cards. Return the card's new id if the
+   * move changed it.
+   */
+  onMove: (card: string, column: string, index: number) => string | void;
   /** The board keeps its cards in an order of its own, so they only move between columns. */
   sorted?: boolean;
   /** Plugin anchor rendered after the columns. */
@@ -137,7 +140,8 @@ export function Kanban({ columns, onMove, sorted = false, anchor, children }: Ka
     const target = columns.find((column) => column.id === drop.column);
     const card = columns.flatMap((column) => column.cards).find((entry) => entry.id === id);
     if (!target || !card) return;
-    onMove(id, drop.column, drop.index);
+    const moved = onMove(id, drop.column, drop.index);
+    if (moved) refocus.current = moved;
     const total = target.cards.filter((entry) => entry.id !== id).length + 1;
     setStatus(`${card.name} moved to ${target.name}${sorted ? "" : `, ${drop.index + 1} of ${total}`}`);
   };

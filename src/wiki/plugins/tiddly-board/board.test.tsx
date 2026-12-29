@@ -318,6 +318,62 @@ describe("BoardView", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
   });
 
+  const TWICE = "! A\n* [[Plain note]] one\n\n! B\n* [[Plain note]] two\n";
+  const twice = (first: string, second: string) => `! A\n${first}\n! B\n${second}`;
+  const one = "* [[Plain note]] one\n";
+  const two = "* [[Plain note]] two\n";
+  const copy = (name: string, at = 0) => column(name).getAllByRole("listitem")[at];
+  const holdsFocus = (note: string) =>
+    waitFor(() => {
+      expect(document.activeElement?.getAttribute("role")).toBe("listitem");
+      expect(document.activeElement?.textContent).toContain(note);
+    });
+
+  it("keeps the focus on the card that Alt and the arrows move, when a note is listed twice", async () => {
+    const user = await open(TWICE);
+    copy("B").focus();
+    for (const [key, moved] of [
+      ["ArrowLeft", twice(`${two}${one}`, "")],
+      ["ArrowDown", twice(`${one}${two}`, "")],
+      ["ArrowUp", twice(`${two}${one}`, "")],
+      ["ArrowRight", twice(one, two)],
+    ]) {
+      await user.keyboard(`{Alt>}{${key}}{/Alt}`);
+      await waitFor(() => expect(text().trimEnd()).toBe(moved.trimEnd()));
+      await holdsFocus("two");
+    }
+  });
+
+  it("keeps the focus on the card moved from its menu, when a note is listed twice", async () => {
+    const user = await open(TWICE);
+    await user.click(within(copy("A")).getByRole("button", { name: "Card actions for Plain note" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Move to B" }));
+    await waitFor(() => expect(cards("B")).toHaveLength(2));
+    await holdsFocus("one");
+  });
+
+  it("keeps the focus on the dragged card, when a note is listed twice", async () => {
+    vi.stubGlobal(
+      "PointerEvent",
+      class extends MouseEvent {
+        pointerType = "mouse";
+        isPrimary = true;
+      },
+    );
+    await open(TWICE);
+    const rects = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const at = [...document.querySelectorAll("[data-kanban-column]")].indexOf(this.closest("[data-kanban-column]")!);
+      return at < 0 ? new DOMRect(0, 0, 200, 500) : new DOMRect(at * 100, 0, 100, 40);
+    });
+    fireEvent.pointerDown(copy("B"), { clientX: 150, clientY: 10, button: 0 });
+    fireEvent.pointerMove(window, { clientX: 50, clientY: 5 });
+    await act(async () => void fireEvent.pointerUp(window, { clientX: 50, clientY: 5 }));
+    expect(cards("A")).toHaveLength(2);
+    await holdsFocus("two");
+    rects.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
   it("walks a menu with the arrow keys, with the destructive entry set apart at the end", async () => {
     const user = await open();
     screen.getByRole("button", { name: "Column actions for Doing" }).focus();
@@ -540,6 +596,40 @@ describe("BoardView", () => {
     expect(column("Doing").getByRole("combobox")).toBe(input);
     expect((input as HTMLInputElement).value).toBe("にほ");
     expect(text()).toBe(START);
+  });
+
+  it("makes the row under a moving mouse the one that Enter adds", async () => {
+    const user = await open();
+    const input = await openField(user, "Doing");
+    await user.type(input, "o");
+    const [first, second] = column("Doing").getAllByRole("option");
+    expect(selected("Doing")).toBe(first.textContent);
+    fireEvent.mouseOver(second);
+    fireEvent.mouseEnter(second);
+    expect(selected("Doing")).toBe(first.textContent);
+    await user.hover(second);
+    expect(selected("Doing")).toBe(second.textContent);
+    expect(input.getAttribute("aria-activedescendant")).toBe(second.id);
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(cards("Doing")).toEqual(["o"]));
+  });
+
+  it("does not scroll the suggestions under the mouse, but does for the arrow keys", async () => {
+    for (const title of ["Row 1", "Row 2", "Row 3"]) tw.wiki.addTiddler({ title, text: "" });
+    const user = await open();
+    await user.type(await openField(user, "Doing"), "row");
+    const list = column("Doing").getByRole("listbox");
+    Object.defineProperties(list, { clientHeight: { value: 50 }, scrollTop: { value: 0, writable: true } });
+    const rows = column("Doing").getAllByRole("option");
+    rows.forEach((row, index) => {
+      Object.defineProperties(row, { offsetHeight: { value: 30 }, offsetTop: { value: index * 30 } });
+    });
+    await user.hover(rows[1]);
+    expect(selected("Doing")).toBe("Row 2");
+    expect(list.scrollTop).toBe(0);
+    await user.keyboard("{ArrowDown}");
+    expect(selected("Doing")).toBe("Row 3");
+    expect(list.scrollTop).toBe(40);
   });
 
   const trash = (value: unknown) =>

@@ -13,6 +13,7 @@ export const installWiki = (): Map<string, FakeTiddler> => {
     // The only filter the plugin uses: notes with a reference in their text.
     filterTiddlers: () => [...store.keys()].filter((title) => String(store.get(title)?.fields.text).includes(":~:")),
     getTiddler: (title: string) => store.get(title),
+    getTiddlerText: (title: string, fallback = "") => (store.get(title)?.fields.text as string) ?? fallback,
     getTiddlerList: (title: string) => (store.get(title)?.fields.list as string[]) ?? [],
     addTiddler: add,
     addToHistory: () => {},
