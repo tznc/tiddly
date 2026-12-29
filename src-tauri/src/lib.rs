@@ -48,6 +48,7 @@ mod leaving;
 #[cfg(desktop)]
 mod note_window;
 mod pdf_writeback;
+mod pipe_tables;
 pub mod plugin_guide;
 mod publish;
 mod rag;

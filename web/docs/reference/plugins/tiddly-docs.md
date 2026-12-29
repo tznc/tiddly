@@ -20,7 +20,7 @@ An export cannot run a widget that needs the app, such as a calendar. A line in 
 
 ## Assembly
 
-A transclusion on a line of its own, such as `{{Results}}` or `{{Results||Summary}}`, separates sections. Inline transclusions stay in the surrounding text. Markdown, LaTeX, Typst and Org sections can pass through in source format. TiddlyWiki renders wikitext sections to HTML first. A [tree](./tiddly-tree.md) becomes one linear document: the text of the note, then each card followed by its children. A `<$tiddly-tree-board/>` on a line of its own becomes the same text.
+A transclusion on a line of its own, such as `{{Results}}` or `{{Results||Summary}}`, separates sections. Inline transclusions stay in the surrounding text. Markdown, LaTeX, Typst and Org sections can pass through in source format. TiddlyWiki renders wikitext sections to HTML first. It also renders a Markdown table with a list, heading, quote, code block, divider or embed in a cell, so that the export shows them. A Markdown export writes each table as a pipe table. A cell with lines or blocks holds them as inline HTML on its row, such as `<br>` and `<ul><li>`, as the editor saves it. A [tree](./tiddly-tree.md) becomes one linear document: the text of the note, then each card followed by its children. A `<$tiddly-tree-board/>` on a line of its own becomes the same text.
 
 A note with task fields (`todo`, `priority`, `scheduled`, `deadline` or `closed`) gets one plain line with them above its text, also when another note transcludes it without a template. With Org-mode off, it gets no such line. In Org notes, planning lines and `:LOGBOOK:` entries are exported as plain text. The notes and `.org` files do not change.
 
