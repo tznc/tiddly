@@ -74,7 +74,7 @@ import { PluginWidget } from "./markdown-widget";
 import { PasteMarkdown, readPasted, WIKITEXT_MARKS } from "./paste-markdown";
 import { LosslessMarkdown, setSource } from "./markdown-serialize";
 import { MarkdownSoftBreak } from "./soft-break-markdown";
-import { CellLines, MarkdownHardBreak, MarkdownTable } from "./table-cells";
+import { CellLines, cellSlashItems, MarkdownHardBreak, MarkdownTable } from "./table-cells";
 import { selectTitle } from "./title-editor";
 
 declare const $tw: UnwrittenNoteTw & {
@@ -468,7 +468,7 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
             const isName = !/\s/.test(query) || (!/^\s/.test(query) && matches(query).length > 0);
             return canOpenSlashCommand(state, range) && isName;
           },
-          items: ({ query }) => matches(query),
+          items: ({ editor, query }) => cellSlashItems(editor, matches(query)),
           command: ({ editor, range, props }) => props.run(editor, range),
           render: () => {
             let root: HTMLDivElement | null = null;

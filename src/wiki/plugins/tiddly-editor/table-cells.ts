@@ -1,5 +1,5 @@
 // Each line of a table cell is a paragraph, and both formats store the break between two as `<br>`.
-import { Extension } from "@tiptap/core";
+import { type Editor, Extension } from "@tiptap/core";
 import { HardBreak } from "@tiptap/extension-hard-break";
 import { Table } from "@tiptap/extension-table";
 import { Fragment, Slice, type Node, type ResolvedPos } from "@tiptap/pm/model";
@@ -13,6 +13,12 @@ const CELLS = new Set(["tableCell", "tableHeader"]);
 
 /** True in a text block that sits right in a cell. */
 const inCell = ($pos: ResolvedPos) => $pos.depth > 1 && CELLS.has($pos.node(-1).type.name);
+
+/** The slash commands for where the caret is: a cell holds no table, and nothing edited as a source of its own. */
+export function cellSlashItems<Item extends { id: string }>(editor: Editor, items: Item[]): Item[] {
+  const left = ["table", "custom", "snippet:data", "snippet:list", "htmlBlock", "widgetBlock", "outlineBlock"];
+  return editor.isActive("table") ? items.filter((item) => !left.includes(item.id)) : items;
+}
 
 export const CellLines = Extension.create({
   name: "cellLines",
@@ -87,24 +93,40 @@ function cellLine(block: Node): Node {
 
 /** Writes a cell, with each `|` as `\|`. */
 function writeCell(state: SerializerState, cell: Node): void {
-  const from = state.out.length;
-  // tiptap-markdown writes into one string, so each line is taken back out of it.
-  const line = (json: WikiNodeJSON) => {
+  // tiptap-markdown writes into one string. A cell is written into a short one of its own: to cut each cell back out
+  // of the whole note would copy the note for every cell.
+  const before = state.out;
+  state.out = " ";
+  const source = cellText(state, cell);
+  state.out = before + source.replaceAll("|", "\\|");
+}
+
+function cellText(state: SerializerState, cell: Node): string {
+  const blocks = cell.content.content.some((node) => node.type.name !== "paragraph");
+  const render = (node: Node): string => {
     const at = state.out.length;
-    state.renderInline(cellLine(cell.type.schema.nodeFromJSON(json)));
+    state.renderInline(node);
     const written = state.out.slice(at);
     state.out = state.out.slice(0, at);
     return written;
   };
-  const source = cellSource(cell.toJSON().content, line);
-  state.out = state.out.slice(0, from) + source.replaceAll("|", "\\|");
+  // Most cells are one paragraph, which needs no copy of the cell as JSON.
+  if (cell.childCount === 1 && !blocks) return render(cell.firstChild!).replaceAll("\n", "<br>");
+  return cellSource(cell.toJSON().content, (json: WikiNodeJSON) => {
+    const written = render(cellLine(cell.type.schema.nodeFromJSON(json)));
+    // Beside a block, a space at the end of a line is not read back.
+    return blocks ? written.trim() : written;
+  });
 }
 
 type Token = { type: string; content: string; children: Token[] | null };
 type CoreState = { tokens: Token[]; Token: new (type: string, tag: string, nesting: number) => Token };
 type MarkdownIt = { core: { ruler: { before(name: string, rule: string, run: (state: CoreState) => void): void } } };
 
-const HTML_RE = /(<br\s*\/?>|<\/?(?:ul|ol|li)(?: start="\d+")?>)/i;
+// No `<dl>`: a Markdown note has no definition lists.
+// Only `<br>` takes capitals: `cellTag` reads the others in lower case alone.
+const HTML_RE =
+  /(<[bB][rR]\s*\/?>|<\/?(?:ul|ol(?: start="\d+")?|li|h[1-6]|blockquote|pre|code(?: class="language-[^"<>|\s]*")?|hr)>)/;
 const isTag = (token: Token) => (token.type === "html_inline" ? cellTag(token.content) : null);
 
 /** Marks each list whose items all start with a box, as a task list. */
@@ -113,8 +135,9 @@ function readTasks(tokens: Token[]): void {
   tokens.forEach((token, i) => {
     const tag = isTag(token);
     if (tag?.name === "li" && !tag.closing) lists.at(-1)!.items.push([token, tokens[i + 1]]);
-    else if (tag && tag.name !== "li" && !tag.closing) lists.push({ open: token, items: [] });
-    else if (tag && tag.name !== "li") {
+    else if (tag?.name !== "ul" && tag?.name !== "ol") return;
+    else if (!tag.closing) lists.push({ open: token, items: [] });
+    else {
       const { open, items } = lists.pop()!;
       const boxes = items.map(([, text]) => (text?.type === "text" ? /^\[([ x])\] /.exec(text.content) : null));
       if (tag.name !== "ul" || !boxes.every(Boolean)) return;
@@ -151,17 +174,26 @@ const parsers = new WeakSet<MarkdownIt>();
 
 /** A break that is in no mark ends a paragraph of the cell. */
 function splitLines(page: HTMLElement): void {
-  for (const cell of page.querySelectorAll("table :is(td, th, li)")) {
+  // In code, each `<br>` is a new line of it.
+  for (const br of page.querySelectorAll("table pre br")) br.replaceWith("\n");
+  for (const cell of page.querySelectorAll("table :is(td, th, li, blockquote)")) {
+    // An item starts with a paragraph, or the block that is all it holds would leave it.
+    if (cell.nodeName === "LI" && /^(UL|OL|H[1-6]|BLOCKQUOTE|PRE|HR)$/.test(cell.firstChild?.nodeName ?? ""))
+      cell.prepend(page.ownerDocument.createElement("p"));
     if (!cell.querySelector(":scope > br")) continue;
     const blocks: Element[] = [];
-    let line: Element | undefined = page.ownerDocument.createElement("p");
+    const paragraph = () => page.ownerDocument.createElement("p");
+    // None before the first text, and right after a block: a `<br>` there is an empty line of its own.
+    let line: Element | undefined;
     for (const child of [...cell.childNodes]) {
-      const block = /^(UL|OL)$/.test(child.nodeName);
-      if (block || child.nodeName === "BR") {
+      if (/^(UL|OL|H[1-6]|BLOCKQUOTE|PRE|HR)$/.test(child.nodeName)) {
         if (line) blocks.push(line);
-        line = block ? undefined : page.ownerDocument.createElement("p");
-        if (block) blocks.push(child as Element);
-      } else (line ??= page.ownerDocument.createElement("p")).append(child);
+        blocks.push(child as Element);
+        line = undefined;
+      } else if (child.nodeName === "BR") {
+        blocks.push(line ?? paragraph());
+        line = paragraph();
+      } else (line ??= paragraph()).append(child);
     }
     if (line) blocks.push(line);
     cell.replaceChildren(...blocks);
@@ -179,6 +211,9 @@ export const MarkdownTable = Table.extend({
       serialize(state: SerializerState, node: Node) {
         const { map, width, height } = TableMap.get(node);
         state.inTable = true;
+        // By position, once: `nodeAt` would walk the rows again for each cell.
+        const cells = new Map<number, Node>();
+        node.forEach((line, row) => line.forEach((cell, offset) => cells.set(row + 1 + offset, cell)));
         for (let row = 0; row < height; row++) {
           state.write("| ");
           for (let column = 0; column < width; column++) {
@@ -186,10 +221,10 @@ export const MarkdownTable = Table.extend({
             const at = map[row * width + column];
             if ((column > 0 && map[row * width + column - 1] === at) || map[(row - 1) * width + column] === at)
               continue;
-            const cell = node.nodeAt(at)!;
+            const cell = cells.get(at)!;
             // An empty cell stays empty.
-            if (cell.textContent.trim() || cell.content.childCount > 1 || cell.firstChild!.content.childCount)
-              writeCell(state, cell);
+            const [first] = cell.content.content;
+            if (cell.childCount > 1 || first.type.name !== "paragraph" || first.content.size) writeCell(state, cell);
           }
           state.write(" |");
           state.ensureNewLine();

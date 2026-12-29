@@ -17,7 +17,7 @@ const HIDDEN_RE = /<!--[\s\S]*?-->|^\[[^\]\n]+\]:.*|\$\$[\s\S]*?\$\$/gm;
 const plainText = (node: ParseNode): string | undefined => {
   if (node.type === "text") return String(node.text);
   const code = node.type === "entity" ? /^&#(\d+);$/.exec(String(node.entity)) : null;
-  return code ? String.fromCodePoint(Number(code[1])) : undefined;
+  return code && Number(code[1]) <= 0x10ffff ? String.fromCodePoint(Number(code[1])) : undefined;
 };
 
 /** The nodes, with bold and the like kept as a list on each text, so that the order of nesting does not count. */
