@@ -166,6 +166,7 @@ describe("CanvasPane", () => {
     expect(store.get("A")?.fields.tags).toBe("Idea");
 
     await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Links (1)" }));
     await userEvent.click(screen.getByRole("button", { name: "Remove link from A to B" }));
     expect(store.get("A")?.fields.text).toBe("Body of A.");
   });
@@ -270,6 +271,7 @@ describe("CanvasPane", () => {
     }
 
     await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Links (1)" }));
     await userEvent.click(screen.getByRole("button", { name: "Remove link from A to B" }));
     for (const [title, text] of Object.entries(drafts)) expect(store.get(title)?.fields.text).toBe(text);
     expect(store.get("A")?.fields.text).toBe("Saved.");
