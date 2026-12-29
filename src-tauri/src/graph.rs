@@ -129,6 +129,7 @@ pub fn full_reindex(
             continue;
         }
         insert_aliases(&tx, wiki_root, title, fields)?;
+        insert_card_edge(&tx, wiki_root, title, fields)?;
         let text = indexable_text(fields);
         docs.insert(
             title.clone(),
@@ -205,6 +206,7 @@ pub fn incremental_upsert(
             )
             .map_err(|error| error.to_string())?;
 
+            insert_card_edge(tx, wiki_root, title, fields)?;
             for tag in parse_tag_list(fields.get("tags")) {
                 tx.execute(
                 "INSERT OR IGNORE INTO graph_edges (wiki_root, source_title, target_title, relation_type) VALUES (?1, ?2, ?3, 'tag')",
@@ -483,6 +485,25 @@ fn insert_aliases(
             .execute(
                 "INSERT OR IGNORE INTO graph_aliases (wiki_root, alias, title) VALUES (?1, ?2, ?3)",
                 params![wiki_root, alias, title],
+            )
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+/// Joins a card of a tree to its parent, which can be saved after the card.
+fn insert_card_edge(
+    connection: &Connection,
+    wiki_root: &str,
+    title: &str,
+    fields: &TwFields,
+) -> Result<(), String> {
+    let field = |name: &str| fields.get(name).filter(|value| !value.is_empty());
+    if let (Some(_), Some(parent)) = (field("tree-root"), field("tree-parent")) {
+        connection
+            .execute(
+                "INSERT OR IGNORE INTO graph_edges (wiki_root, source_title, target_title, relation_type) VALUES (?1, ?2, ?3, 'card')",
+                params![wiki_root, title, parent],
             )
             .map_err(|error| error.to_string())?;
     }

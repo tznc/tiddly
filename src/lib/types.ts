@@ -84,7 +84,7 @@ export interface GraphNode {
 export interface GraphEdge {
   source: string;
   target: string;
-  relation: "wikilink" | "tag";
+  relation: "wikilink" | "tag" | "card";
 }
 
 export interface GraphNetworkResponse {
