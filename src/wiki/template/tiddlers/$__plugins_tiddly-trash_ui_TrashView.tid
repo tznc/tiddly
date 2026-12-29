@@ -5,6 +5,6 @@ editor.readonly: yes
 
 ! Trash
 
-Items below are removed from the wiki until you restore them. Multiselect rows to restore or delete forever.
+Items below are removed from the wiki until you restore them. Tick rows to restore or delete several at once.
 
 <$tiddly-trash-manager/>

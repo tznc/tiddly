@@ -4,12 +4,16 @@ import { createRoot, type Root } from "react-dom/client";
 import type { JSONContent, Editor as TiptapEditor, TiptapEditorHTMLElement } from "@tiptap/core";
 import { Selection } from "@tiptap/pm/state";
 
-import Editor, { readRichNote, TEXT_STYLES } from "./Editor";
+import Editor, { readRichNote } from "./Editor";
+import { addressFor, targetTitle } from "./note-links";
 import { TaskLine } from "./task-line";
 import { TitleEditor } from "./title-editor";
 import { PreviewHost } from "./wikitext/WikitextPreview";
+import { TEXT_STYLES } from "../lib/text-styles";
 import type { TwRequire } from "../lib/tw-widget";
 import { NAME_NOTE_TITLE } from "../shared-utils";
+import { orgEnabled } from "../tiddly-org/enabled";
+import { readUnwrittenNote, type UnwrittenNoteTw } from "../unwritten-note";
 
 declare const require: TwRequire;
 
@@ -21,6 +25,7 @@ declare const $tw: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     getTiddlerText(title: string): string | undefined;
     addTiddler(tiddler: unknown): void;
+    addToHistory(title: string): void;
     deleteTiddler(title: string): void;
     getTiddlerList(title: string): string[];
     getTiddlerDataCached(title: string, fallback: unknown[]): unknown[];
@@ -52,13 +57,23 @@ const textEditorIn = (element: Element | null): TiptapEditor | undefined =>
   element?.querySelector<TiptapEditorHTMLElement>(".ProseMirror")?.editor ?? undefined;
 
 /** Points the links in an editor's body at a note's new title, as `relinkText` does for its source. */
-const relinkBody = (body: JSONContent, from: string, to: string): JSONContent => {
-  const isLink = body.marks?.some((mark) => mark.type === "link" && mark.attrs?.href === from);
+const relinkBody = (body: JSONContent, from: string, to: string, markdown: boolean): JSONContent => {
+  // A Markdown note also has "#Title" and "My%20Title".
+  const linksFrom = (mark: { type: string; attrs?: Record<string, unknown> }) => {
+    const href = String(mark.attrs?.href);
+    return mark.type === "link" && (markdown ? targetTitle(href) : href) === from;
+  };
+  const renamed = (mark: NonNullable<JSONContent["marks"]>[number]) => {
+    const old = String(mark.attrs?.href);
+    // An address with a space came from `<…>`, which the editor writes again.
+    return { ...mark, attrs: { ...mark.attrs, href: markdown ? addressFor(old, to, /\s/.test(old)) : to } };
+  };
+  const isLink = body.marks?.some(linksFrom);
   return {
     ...body,
-    ...(body.content && { content: body.content.map((node) => relinkBody(node, from, to)) }),
+    ...(body.content && { content: body.content.map((node) => relinkBody(node, from, to, markdown)) }),
     ...(isLink && {
-      marks: body.marks!.map((mark) => (mark.type === "link" ? { ...mark, attrs: { ...mark.attrs, href: to } } : mark)),
+      marks: body.marks!.map((mark) => (linksFrom(mark) ? renamed(mark) : mark)),
       text: body.text === from ? to : body.text,
     }),
   };
@@ -181,7 +196,7 @@ class TiddlyEditorWidget extends BaseWidget {
     const readonly = this.getAttribute("readonly") === "yes";
     const tiddler = title ? $tw.wiki.getTiddler(title) : undefined;
     this.title = title;
-    this.editorText = String(tiddler?.fields.text ?? "");
+    this.editorText = this.noteText();
     this.type = tiddler?.fields.type;
 
     const note = this.sourceOpen ? undefined : readRichNote(title, tiddler?.fields);
@@ -192,25 +207,37 @@ class TiddlyEditorWidget extends BaseWidget {
       this.setVariable("tiddly-source-mode", this.sourceOpen ? "edit" : readonly ? "readonly" : "view");
       this.makeChildWidgets([SOURCE_NOTE]);
       this.renderChildren(container, null);
+      if (this.sourceOpen) container.addEventListener("keydown", this.onSourceKey);
       return;
     }
 
     this.root = createRoot(container);
     const editor = (
-      <Editor tiddlerTitle={title} tiddler={tiddler} note={note} readonly={readonly} onSave={this.onSave} />
+      <Editor
+        tiddlerTitle={title}
+        tiddler={tiddler}
+        note={note}
+        readonly={readonly}
+        onSave={this.onSave}
+        onOpenNote={this.openNote}
+      />
     );
     if (renaming?.to !== title) {
       this.root.render(<PreviewHost.Provider value={this}>{editor}</PreviewHost.Provider>);
       return;
     }
-    const body = renaming.editor && relinkBody(renaming.editor.getJSON(), renaming.from, renaming.to);
+    const markdown = Boolean(this.type) && this.type !== "text/vnd.tiddlywiki";
+    const body = renaming.editor && relinkBody(renaming.editor.getJSON(), renaming.from, renaming.to, markdown);
     const caret = renaming.editor && caretIn(renaming.editor);
     // False when the user went from the title to the app around the wiki, or to another window.
     const takeFocus = renaming.toBody && document.hasFocus();
     drawThen(this.root, <PreviewHost.Provider value={this}>{editor}</PreviewHost.Provider>, () => {
       const target = textEditorIn(container);
       if (!target) return;
-      if (body && JSON.stringify(body) !== JSON.stringify(target.getJSON())) target.commands.setContent(body);
+      // The new body has the source as the relinker spelled it: keep it unless more than a spelling differs.
+      const read = (doc: JSONContent) =>
+        JSON.stringify(doc, (key, value) => (markdown && key === "href" ? (targetTitle(value) ?? value) : value));
+      if (body && read(body) !== read(target.getJSON())) target.commands.setContent(body);
       const { state, view } = target;
       if (caret !== undefined) {
         const at = state.doc.resolve(Math.min(caret, state.doc.content.size));
@@ -220,8 +247,19 @@ class TiddlyEditorWidget extends BaseWidget {
     });
   }
 
+  /** A blank note's text is the template it was prepared with, so creating it is no outside change. */
+  noteText(): string {
+    const fields =
+      $tw.wiki.getTiddler(this.title)?.fields ?? readUnwrittenNote($tw.wiki as UnwrittenNoteTw["wiki"], this.title);
+    return String(fields?.text ?? "");
+  }
+
   onSave = (text: string) => {
     this.editorText = text;
+  };
+
+  openNote = (title: string) => {
+    this.dispatchEvent({ type: "tm-navigate", navigateTo: title, navigateFromTitle: this.title });
   };
 
   onSourceButton = ({ param }: { param?: string }): boolean => {
@@ -234,6 +272,15 @@ class TiddlyEditorWidget extends BaseWidget {
     return false;
   };
 
+  onSourceKey = (event: KeyboardEvent) => {
+    // An input method takes Escape to drop what it is composing.
+    // WebKit reports the Escape that ends a composition with keyCode 229.
+    if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.onSourceButton({ param: "close" });
+  };
+
   sourceField = () => (this.sourceOpen ? this.findFirstDomNode()?.querySelector("textarea") : undefined);
 
   refresh(changedTiddlers: Record<string, boolean>) {
@@ -241,8 +288,7 @@ class TiddlyEditorWidget extends BaseWidget {
     this.editorText = this.sourceField()?.value ?? this.editorText;
     // Re-render when the text changes from outside the editor: a sync from
     // disk, or the shadow tiddler that the file on disk replaces.
-    const changedOutside =
-      changedTiddlers[this.title] && String($tw.wiki.getTiddler(this.title)?.fields.text ?? "") !== this.editorText;
+    const changedOutside = changedTiddlers[this.title] && this.noteText() !== this.editorText;
     if (Object.keys(changedAttributes).length > 0 || (changedOutside && !this.showOutside())) {
       this.refreshSelf();
       return true;
@@ -312,12 +358,15 @@ class TiddlyTitleEditorWidget extends BaseWidget {
     // place then, and the story view closes the old card and goes to that one.
     const open = story.includes(newTitle);
     // Renames in place: navigating would move the note where the reader's settings open links.
-    if (story.includes(oldTitle) && !open) {
+    const inPlace = story.includes(oldTitle) && !open;
+    if (inPlace) {
       swapAtOnce(this as unknown as ListItem, oldTitle, newTitle);
       const list = story.map((title) => (title === oldTitle ? newTitle : title));
       $tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(storyTitle), { list }));
     }
-    this.dispatchEvent({ type: "tm-navigate", navigateTo: newTitle, navigateFromTitle: oldTitle });
+    // Navigating would move the note to where the viewing style opens notes.
+    if (inPlace) $tw.wiki.addToHistory(newTitle);
+    else this.dispatchEvent({ type: "tm-navigate", navigateTo: newTitle, navigateFromTitle: oldTitle });
     this.dispatchEvent({ type: "tm-close-tiddler", tiddlerTitle: oldTitle });
     // Runs after the refresh, for a note whose body is not a text editor.
     setTimeout(() => (renaming = undefined));
@@ -362,7 +411,8 @@ class TiddlyTaskLineWidget extends BaseWidget {
   }
 
   draw(): void {
-    this.root?.render(<TaskLine title={this.title} fields={$tw.wiki.getTiddler(this.title)?.fields ?? {}} />);
+    const fields = orgEnabled($tw.wiki) ? $tw.wiki.getTiddler(this.title)?.fields : undefined;
+    this.root?.render(<TaskLine title={this.title} fields={fields ?? {}} />);
   }
 
   refresh(changedTiddlers: Record<string, boolean>) {
