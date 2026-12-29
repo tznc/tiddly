@@ -451,6 +451,24 @@ describe("BoardView", () => {
     await waitFor(() => expect(text()).toBe(START));
   });
 
+  it.each(["", START])("opens a column at once, with its name to type and its menu off, on %j", async (source) => {
+    const user = await open(source);
+    await user.click(screen.getByRole("button", { name: "Add column" }));
+    const opened = within(screen.getByRole("region", { name: "New column" }));
+    expect(document.activeElement).toBe(opened.getByRole("textbox", { name: "Column name" }));
+    expect((opened.getByRole("button", { name: "Column actions" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText(/^No columns yet/)).toBeNull();
+    expect(text()).toBe(source);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("region", { name: "New column" })).toBeNull();
+    expect(text()).toBe(source);
+    await user.click(screen.getByRole("button", { name: "Add column" }));
+    await user.type(field(), "Later");
+    await user.click(screen.getByRole("button", { name: "Add column" }));
+    expect(screen.getByRole("region", { name: "Later" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "New column" })).toBeTruthy();
+  });
+
   it("says what to do on a board without columns", async () => {
     const user = await open("");
     const line = "No columns yet. Add a column, then add notes to it as cards.";
