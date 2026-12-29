@@ -128,7 +128,7 @@
   "verdict": "pass",
   "stackedOn": null,
   "openProblems": [
-   "Draft."
+   "Merged."
   ]
  },
  "trash-keeps-highlight-images": {
@@ -166,7 +166,7 @@
   "verdict": "pass",
   "stackedOn": 1350,
   "openProblems": [
-   "Draft."
+   "Merged into the branch of #1350, not into main."
   ]
  },
  "trash-row-details": {
@@ -175,8 +175,17 @@
   "verdict": "pass",
   "stackedOn": null,
   "openProblems": [
-   "Draft.",
+   "Merged.",
    "Zoom on iOS not tested."
+  ]
+ },
+ "trash-phone-list": {
+  "pr": 1354,
+  "artifact": null,
+  "verdict": "pass",
+  "stackedOn": null,
+  "openProblems": [
+   "Draft."
   ]
  }
 }
