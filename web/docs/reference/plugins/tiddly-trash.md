@@ -30,7 +30,7 @@ A [tree](./tiddly-tree.md) goes to Trash with all its cards, and a card with the
 
 ## Manager
 
-`<$tiddly-trash-manager/>` lists trashed titles, each with the first words of the note (or its kind, such as PDF or Drawing) and its tags. A tree card also names its tree, and an entry says how many cards went with it. From 10 notes, **Search trash** filters the list by title and text, the cards of a tree included, and the buttons on a ticked row act only on the ticked rows it shows. **Restore** there leaves you in Trash and shows a notice with **Open** for 8 seconds. If a card comes back while its tree is still in Trash, the notice offers **Restore tree** instead. Prefer its controls for interactive [recovery](../../guides/restore-tiddlers.md). Deleting a file outside Tiddly bypasses the move action.
+`<$tiddly-trash-manager/>` lists trashed titles, each with the first words of the note (or its kind, such as PDF or Drawing) and its tags. A tree card also names its tree, and an entry says how many cards went with it. From 10 notes, **Search trash** filters the list by title and text, the cards of a tree included (the row then names the card that matched), and the buttons on a ticked row act only on the ticked rows it shows. **Restore** there leaves you in Trash and shows a notice with **Open** for 8 seconds. If a card comes back while its tree is still in Trash, the notice offers **Restore tree** instead. Prefer its controls for interactive [recovery](../../guides/restore-tiddlers.md). Deleting a file outside Tiddly bypasses the move action.
 
 ## Example
 
