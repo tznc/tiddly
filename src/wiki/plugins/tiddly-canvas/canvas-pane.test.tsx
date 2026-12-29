@@ -246,6 +246,7 @@ describe("CanvasPane", () => {
       { title: "B", text: "" },
     ]);
     await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Links (1)" }));
     await userEvent.click(screen.getByRole("button", { name: "Remove link from A to B" }));
     expect(notices.at(-1)?.text).toBe("Removed the link from “A” to “B”.");
     store.set("A", new FakeTiddler({ title: "A", text: "Body, rewritten" }));
@@ -272,6 +273,7 @@ describe("CanvasPane", () => {
     ]);
     zoomBarAt(() => 42);
     await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Links (1)" }));
     await userEvent.click(screen.getByRole("button", { name: "Remove link from A to B" }));
     store.delete(title);
     await act(async () => notices.at(-1)!.action!.run());
@@ -288,8 +290,8 @@ describe("CanvasPane", () => {
       { title: "A", text: '<div class="tiddly-canvas-links" data-canvas="Alpha">[[B]]</div>' },
       { title: "B", text: "" },
     ]);
-    const unlinkButtonIsUp = () => screen.queryByRole("button", { name: "Remove link from A to B" });
-    zoomBarAt(() => (unlinkButtonIsUp() ? 100 : 42));
+    const linksButtonIsUp = () => screen.queryByRole("button", { name: "Links (1)" });
+    zoomBarAt(() => (linksButtonIsUp() ? 100 : 42));
     await press(/^A/, "{ArrowRight}");
     expect(notices.map((notice) => notice.bottom)).toEqual([108]);
   });
