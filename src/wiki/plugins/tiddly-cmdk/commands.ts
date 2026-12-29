@@ -23,6 +23,8 @@ export type PaletteCommand = {
   options?: (title: string, query: string) => PaletteOption[];
   /** Input placeholder while `options` are shown. */
   placeholder?: string;
+  /** Shown instead of "No results found." while `options` returns none. */
+  emptyText?: () => string;
   run: (title: string, value?: string) => void;
 };
 
