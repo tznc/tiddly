@@ -40,17 +40,15 @@ test("home: the hero", async ({ page }, info) => {
       `/download/?platform=${id}`,
     );
   }
-  // iOS has no App Store listing yet, so it is shown but not linked.
   await expect(page.getByRole("list", { name: "Platforms" }).getByRole("link")).toHaveCount(4);
-  await expect(page.locator("[aria-disabled=true]")).toHaveText("iOS Soon");
+  await expect(page.locator("[aria-disabled=true]"), "iOS is shown but not linked").toHaveText("iOS Soon");
   await expect(page.getByText("Or download the full app:", { exact: true })).toBeVisible();
   const icons = await page
     .getByRole("list", { name: "Platforms" })
     .locator("svg path")
     .evaluateAll((paths) => paths.map((path) => path.getAttribute("d")));
   expect(icons).toHaveLength(5);
-  // macOS and iOS share the Apple mark.
-  expect(new Set(icons).size).toBe(4);
+  expect(new Set(icons).size, "macOS and iOS share the Apple mark").toBe(4);
   await expect(page.getByRole("img", { name: /^The Tiddly phone app/ })).toBeVisible();
   await expect(page.getByRole("img", { name: /^The Tiddly window/ })).toBeVisible();
   const stage = page.getByTestId("hero-stage");
