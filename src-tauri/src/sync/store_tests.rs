@@ -34,6 +34,7 @@ fn put(title: &str, wall_ms: u64, fields: &[(&str, Option<&str>)]) -> Change {
             text: None,
             asset: None,
             text_asset: None,
+            entries: Default::default(),
         },
     }
 }
@@ -47,6 +48,7 @@ fn text_put(title: &str, wall_ms: u64, update: Vec<u8>) -> Change {
             text: Some(update),
             asset: None,
             text_asset: None,
+            entries: Default::default(),
         },
     }
 }

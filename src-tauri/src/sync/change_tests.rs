@@ -154,6 +154,7 @@ fn change_round_trips_through_bytes() {
             text: None,
             asset: None,
             text_asset: None,
+            entries: Default::default(),
         },
     };
     assert_eq!(Change::from_bytes(&change.to_bytes()).unwrap(), change);
@@ -179,6 +180,7 @@ fn text_updates_round_trip_and_payloads_without_one_still_parse() {
             text: Some(vec![0, 1, 2, 255]),
             asset: None,
             text_asset: None,
+            entries: Default::default(),
         },
     };
     let bytes = change.to_bytes();
