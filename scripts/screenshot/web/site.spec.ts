@@ -41,6 +41,14 @@ test("home: the hero", async ({ page }, info) => {
       `/download/?platform=${id}`,
     );
   }
+  await expect(page.getByText("Or download the full app:", { exact: true })).toBeVisible();
+  const icons = await page
+    .getByRole("list", { name: "Platforms" })
+    .locator("svg path")
+    .evaluateAll((paths) => paths.map((path) => path.getAttribute("d")));
+  expect(icons).toHaveLength(5);
+  // macOS and iOS share the Apple mark.
+  expect(new Set(icons).size).toBe(4);
   await expect(page.getByRole("img", { name: /^The Tiddly phone app/ })).toBeVisible();
   await expect(page.getByRole("img", { name: /^The Tiddly window/ })).toBeVisible();
   const stage = page.getByTestId("hero-stage");
@@ -61,7 +69,7 @@ test("home: the hero", async ({ page }, info) => {
     name: `home-01-hero-${info.project.name}`,
     expectations: [
       "The kitten logo sits centred above the h1, with no version label.",
-      "The h1 reads as a knowledge base and fits without an orphaned word. The sub-line says Tiddly is built on TiddlyWiki, fully programmable and fully customizable, then says Tiddly is fully Markdown compatible and opens Obsidian vaults. Under it: a plum Open Tiddly Web button, an outlined Join the Community button with the Discord mark, an outlined Read the docs button, then a download button for each of the five platforms, iOS and Android each with a small Preview tag.",
+      "The h1 reads as a knowledge base and fits without an orphaned word. The sub-line says Tiddly is built on TiddlyWiki, fully programmable and fully customizable, then says Tiddly is fully Markdown compatible and opens Obsidian vaults. Under it: a plum Open Tiddly Web button, an outlined Join the Community button with the Discord mark, an outlined Read the docs button, then 'Or download the full app:' over a button for each of the five platforms with its own mark (Apple, Windows, Tux, Apple, Android), iOS and Android each with a small Preview tag.",
       "The phone app overlaps the desktop window at every width, on a phone too. Both are shown whole, with no fade or clipped edge.",
     ],
   });

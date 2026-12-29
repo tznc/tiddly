@@ -52,12 +52,18 @@
   font: 500 16px / 1 var(--font-text);
 }
 
+.platformsLabel {
+  margin: 24px 0 0;
+  color: var(--color-muted);
+  font-size: var(--t-small);
+}
+
 .platforms {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
-  margin: 18px 0 0;
+  margin: 10px 0 0;
   padding: 0;
   list-style: none;
 }
@@ -162,6 +168,9 @@
 }
 .hero > :nth-child(6) {
   animation-delay: 300ms;
+}
+.hero > :nth-child(7) {
+  animation-delay: 340ms;
 }
 .phone {
   animation: enter var(--dur-enter) var(--ease-out) 420ms both;

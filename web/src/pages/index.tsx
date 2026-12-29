@@ -11,12 +11,14 @@ import { AiNative, Close, Demo, Questions } from "../components/HomeSections";
 import { DISCORD_INVITE_URL } from "../discord";
 import { APP_SHELL_BASE } from "../lib/app-shell";
 import type { DemoVideo } from "../lib/demo-video";
+import type { PlatformId } from "../lib/downloads";
+import { PLATFORM_ICONS } from "../lib/platform-icons";
 import { organization, website } from "../lib/structured-data";
 import Plugins from "../components/Plugins";
 import Tour from "../components/Tour";
 import styles from "./index.module.css";
 
-const PLATFORMS = [
+const PLATFORMS: { id: PlatformId; name: string; preview?: boolean }[] = [
   { id: "macos", name: "macOS" },
   { id: "windows", name: "Windows" },
   { id: "linux", name: "Linux" },
@@ -30,19 +32,9 @@ const DiscordGlyph = (): ReactNode => (
   </svg>
 );
 
-const DownloadGlyph = (): ReactNode => (
-  <svg
-    width="16"
-    height="16"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M12 3v12m-5-5 5 5 5-5M4 20h16" />
+const PlatformGlyph = ({ id }: { id: PlatformId }): ReactNode => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d={PLATFORM_ICONS[id]} />
   </svg>
 );
 
@@ -80,6 +72,7 @@ export default function Home(): ReactNode {
               Read the docs
             </Link>
           </div>
+          <p className={styles.platformsLabel}>Or download the full app:</p>
           <ul className={styles.platforms} aria-label="Platforms">
             {PLATFORMS.map(({ id, name, preview }) => (
               <li key={id}>
@@ -88,7 +81,7 @@ export default function Home(): ReactNode {
                   to={`/download/?platform=${id}`}
                   aria-label={`Download for ${name}${preview ? " Preview" : ""}`}
                 >
-                  <DownloadGlyph />
+                  <PlatformGlyph id={id} />
                   {name} {preview ? <span className={styles.preview}>Preview</span> : null}
                 </Link>
               </li>
