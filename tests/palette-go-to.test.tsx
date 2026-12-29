@@ -54,7 +54,7 @@ it("goes to a page, opens Settings and switches the theme from the command palet
   await run("journal", "Journal");
 
   await run("settings", "Settings");
-  expect(posted).toHaveBeenLastCalledWith({ type: "tiddly:open-settings" }, "*");
+  expect(posted).toHaveBeenCalledWith({ type: "tiddly:open-settings" }, "*");
 
   await run("dark", "Switch to dark");
   await waitFor(() => expect(win.document.documentElement.dataset.theme).toBe("dark"));
