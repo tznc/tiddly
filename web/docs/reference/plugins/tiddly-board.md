@@ -15,7 +15,7 @@ A board shows existing notes as cards in columns. The board itself is an ordinar
 ## Make a board
 
 - Select **New…**, then **Board**.
-- Select **Add column** and type its name.
+- To add a column, select **+** beside the last one and type its name.
 - To turn a note you already have into a board, add the tag `$:/tags/Board` to it.
 
 ## Use a board
