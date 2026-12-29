@@ -4,6 +4,8 @@ import { createRequire } from "node:module";
 import { Editor, type JSONContent } from "@tiptap/core";
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { embedContent } from "./drawing";
+import { relinkText, type RelinkWiki } from "./link-relinker";
 import { noteExtensions, readRichNote, serializeEditorContent, SLASH_ITEMS, WIKITEXT_SLASH_ITEMS } from "./Editor";
 import { cellSlashItems } from "./table-cells";
 import { outsideTokens, stopAddresses } from "./wikitext/inline";
@@ -699,6 +701,76 @@ describe("the slash menu in a cell", () => {
     const ids = cellSlashItems(editor, SLASH_ITEMS).map((item) => item.id);
     for (const id of ["table", "custom", "snippet:data", "snippet:list"]) expect(ids).not.toContain(id);
     expect(ids).toContain("heading1");
+  });
+});
+
+const chips = (editor: Editor) =>
+  [...editor.view.dom.querySelectorAll(".tiddly-embed-chip")].map((chip) => chip.textContent);
+
+describe.each([WIKITEXT, MARKDOWN] as const)("embeds in a %s cell", (format) => {
+  it.each(["Note", "My_note *2*", "a b.excalidraw"])("inserts %s, shows its name and saves it", (title) => {
+    const editor = intoEmptyCell(format);
+    editor.commands.insertContent(embedContent(editor, title));
+    const text = expectSameNodes(editor, format);
+    const again = open(text, format);
+    expect(chips(again)).toEqual([title]);
+    expect(editorCells(again.getJSON())[1][0]).toBe(`{{${title}}}`);
+  });
+
+  it("keeps an embed in a list item and a heading", () => {
+    for (const block of ["- ", "## "]) {
+      const editor = intoEmptyCell(format);
+      keys(editor, block);
+      editor.commands.insertContent(embedContent(editor, "Note"));
+      const again = open(expectSameNodes(editor, format), format);
+      expect(chips(again)).toEqual(["Note"]);
+    }
+  });
+
+  it("shows the name of a drawing", () => {
+    const wiki = $tw.wiki as unknown as { addTiddler(fields: Record<string, string>): void };
+    wiki.addTiddler({ title: "Sketch", type: "application/vnd.excalidraw+json" });
+    const editor = intoEmptyCell(format);
+    editor.commands.insertContent(embedContent(editor, "Sketch"));
+    expect(chips(open(saved(editor, format), format))).toEqual(["Sketch"]);
+  });
+
+  it("points its links and embeds at a renamed note", () => {
+    const editor = intoEmptyCell(format);
+    type(editor, "see ");
+    editor.commands.insertContent(embedContent(editor, "Old"));
+    type(editor, " and ");
+    const link = {
+      type: "text",
+      text: "that",
+      marks: [{ type: "link", attrs: { href: format === WIKITEXT ? "Old" : "#Old" } }],
+    };
+    editor.commands.insertContent(link);
+    const text = saved(editor, format);
+    const renamed = relinkText($tw.wiki as unknown as RelinkWiki, { text, type: format }, "Old", "New");
+    expect(renamed).not.toContain("Old");
+    expect(editorCells(open(renamed, format).getJSON())[1][0]).toBe("see {{New}} and that");
+  });
+});
+
+describe("transclusions and macro calls in a wikitext cell", () => {
+  it.each([
+    ["{{Note!!caption}}", "transcludeBlock"],
+    ["{{Note||Card}}", "transcludeBlock"],
+    ["{{!!caption}}", "transcludeBlock"],
+    ['<<now "DD|MM">>', "macroCallBlock"],
+  ])("opens %s as its block, alone or between lines", (source, block) => {
+    for (const cell of [source, `a<br>${source}<br>b`, `<ul><li>x<br>${source}</li></ul>`]) {
+      const text = `|!h1|!h2|\n|${cell}|c2|`;
+      expect(readRichNote("Note", { text, type: WIKITEXT })?.text).toBe(text);
+      expect(JSON.stringify(open(text, WIKITEXT).getJSON())).toContain(`"type":"${block}"`);
+    }
+  });
+
+  it("renames the note of a template transclusion", () => {
+    const text = "|!h1|\n|{{Old||Card}}<br>{{Old!!caption}}<br>{{Older}}|";
+    const renamed = relinkText($tw.wiki as unknown as RelinkWiki, { text, type: WIKITEXT }, "Old", "New");
+    expect(renamed).toBe("|!h1|\n|{{New||Card}}<br>{{New!!caption}}<br>{{Older}}|");
   });
 });
 

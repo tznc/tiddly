@@ -17,7 +17,7 @@ Embed a title or body editor and control how wikitext reaches disk.
 | Widget | Inputs | Result |
 | --- | --- | --- |
 | `tiddly-editor` | `tiddler` defaults to `currentTiddler`. Set `readonly="yes"` for display. | Mounts the body editor |
-| `tiddly-title-editor` | `tiddler` defaults to `currentTiddler` | Edits the title. Confirming a rename can move the file. Links to the note in other wikitext, Markdown and Org notes and drawings follow the new title. |
+| `tiddly-title-editor` | `tiddler` defaults to `currentTiddler` | Edits the title. Confirming a rename can move the file. Links to the note in other wikitext, Markdown and Org notes and drawings follow the new title. Embeds (`{{Title}}`) in wikitext and Markdown notes follow it too. |
 
 ## Plain source
 
@@ -45,7 +45,7 @@ A link to a note that does not exist is in italics with a dashed underline.
 
 ## Storage
 
-A table row is one line of text. Lists, headings, quotes, code blocks and dividers in a cell are saved as HTML (`<ul>`, `<h2>`, `<blockquote>`, `<pre><code>`, `<hr>`), which TiddlyWiki and Markdown draw. The editor reads back only these tags.
+A table row is one line of text. Lists, headings, quotes, code blocks and dividers in a cell are saved as HTML (`<ul>`, `<h2>`, `<blockquote>`, `<pre><code>`, `<hr>`), which TiddlyWiki and Markdown draw. The editor reads back only these tags. An embed in a cell shows the name of its note. Ctrl+click or Cmd+click on the name opens the note.
 
 When `$:/config/tiddly/MarkdownStorage` contains `yes`, a `tiddly-save-transform` module converts eligible wikitext to Markdown for disk. The open tiddler can still contain wikitext until reload. Inspect the disk copy before relying on a source format. See [Markdown](./tiddlywiki-markdown.md) and [save transforms](../plugin-api/modules.md).
 

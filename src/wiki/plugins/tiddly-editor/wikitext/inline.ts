@@ -223,6 +223,9 @@ export function splitAtTokens(text: string, wanted: (token: string) => boolean):
   return pieces.filter((piece) => piece !== "");
 }
 
+/** `{{Title}}`: not a filter, a template, a field, an index or a `{{c1::cloze}}`. */
+export const EMBED_RE = /(?<!\{)\{\{(?!\{)((?:(?!!!|##|::)[^{}|])+)\}\}(?!\})/g;
+
 // `@@color:red; text@@` and `@@.class text@@`: the style is not text to look for marks in.
 const HIGHLIGHT_STYLE_RE = /(?:[^.\s:]+:[^\r\n;]+;)*(?:\.\S+\s+)?/y;
 

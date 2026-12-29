@@ -1,7 +1,7 @@
 // Can the rich editor save this note without changing what TiddlyWiki reads in it? Compares
 // TiddlyWiki's own parse trees, not rendered HTML: HTML leaves out the text of a closed
 // <$reveal> or an empty <$list>, so a loss there would go unseen.
-import { serializeInline } from "./inline";
+import { EMBED_RE, serializeInline } from "./inline";
 import type { WikiNodeJSON } from "./types";
 
 export type ParseNode = { type?: string; tag?: string; text?: string; children?: ParseNode[]; [key: string]: unknown };
@@ -86,13 +86,15 @@ const isSource = (node: ParseNode): boolean =>
   (node.children ?? []).some(isSource);
 
 /** True when the rich editor would show the source of a macro, widget, transclusion or plugin rule in `node`. */
-export function showsSource(node: WikiNodeJSON, parseInline: (text: string) => ParseNode[]): boolean {
+export function showsSource(node: WikiNodeJSON, parseInline: (text: string) => ParseNode[], inCell = false): boolean {
   // A widget block draws its own content.
   if (node.type === "widgetBlock" || node.type === "codeBlock") return false;
   const content = node.content ?? [];
   const text = content.filter(({ type }) => type === "text" || type === "softBreak");
-  if (text.length === 0) return content.some((child) => showsSource(child, parseInline));
-  const source = serializeInline(text);
+  const cell = inCell || node.type === "tableCell" || node.type === "tableHeader";
+  if (text.length === 0) return content.some((child) => showsSource(child, parseInline, cell));
+  // In a table cell an embed is drawn with its note's name, not as its source.
+  const source = cell ? serializeInline(text).replace(EMBED_RE, "") : serializeInline(text);
   // Letters, digits and plain punctuation need no parser.
   if (!/[^\p{L}\p{N}\s.,;:'"()?!-]/u.test(source)) return false;
   const nodes = parseInline(source);

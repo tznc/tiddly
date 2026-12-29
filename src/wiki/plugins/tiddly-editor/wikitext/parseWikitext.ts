@@ -184,7 +184,16 @@ function cellLines(text: string): WikiNodeJSON[] {
       lines.at(-1)!.push(node);
     else lines.at(-1)!.push({ ...node, text: outsideTokens(node.text, (part) => part.replaceAll("&#124;", "|")) });
   }
-  return lines.map(paragraph);
+  return lines.map((line) => lineBlock(line) ?? paragraph(line));
+}
+
+/** A line that is only a macro call, or a transclusion with a field or template, is its block, as outside a table. */
+function lineBlock(line: WikiNodeJSON[]): WikiNodeJSON | null {
+  const [only, ...rest] = line;
+  if (rest.length || only?.marks?.length || !only?.text) return null;
+  const source = only.text.trim();
+  // A plain `{{Title}}` stays text: the cell shows it with the note's name.
+  return macroCallCandidate(source) ?? (/\|\||!!|##/.test(source) ? transcludeCandidate(source) : null);
 }
 
 /** A table cell, with the entities that the save writes for `|`, `!`, `~`, `>` and `<` read back. */

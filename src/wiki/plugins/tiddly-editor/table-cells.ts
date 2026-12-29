@@ -73,8 +73,8 @@ function cellLine(block: Node): Node {
   const lines: (readonly Node[])[] = [];
   const read = (node: Node) => {
     if (node.type.name === "embedBlock") {
-      const { title, syntax } = node.attrs;
-      lines.push([schema.text(syntax === "wikilink" ? `![[${title}]]` : `{{${title}}}`)]);
+      // `{{ }}` also for an `![[ ]]` embed, which only a line of its own is read as.
+      lines.push([schema.text(`{{${node.attrs.title}}}`)]);
     } else if (node.type.name === "pluginWidget") {
       lines.push([schema.text(node.attrs.source)]);
     } else if (node.type.name === "codeBlock") {
@@ -185,7 +185,7 @@ function splitLines(page: HTMLElement): void {
     const paragraph = () => page.ownerDocument.createElement("p");
     // None before the first text, and right after a block: a `<br>` there is an empty line of its own.
     let line: Element | undefined;
-    for (const child of [...cell.childNodes]) {
+    for (const child of Array.from(cell.childNodes)) {
       if (/^(UL|OL|H[1-6]|BLOCKQUOTE|PRE|HR)$/.test(child.nodeName)) {
         if (line) blocks.push(line);
         blocks.push(child as Element);
