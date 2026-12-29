@@ -171,7 +171,7 @@ export function EntryRow({
   return (
     <li
       ref={row}
-      className="@container flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 pointer-coarse:gap-y-0"
+      className="@container flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 pointer-coarse:gap-y-0 pointer-coarse:py-0"
       data-agenda-entry={entry.title}
       data-row={[date, entry.kind, entry.title, heading?.path.join("/")].join("\n")}
     >
@@ -187,12 +187,14 @@ export function EntryRow({
         type="button"
         title="Cycle task state"
         onClick={() => (heading ? cycle(heading) : cycleState(entry.title))}
-        className={cn(
-          "min-w-12 cursor-pointer rounded border border-current px-1.5 py-0.5 text-[11px] font-semibold pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]",
-          !entry.todo && "border-dashed opacity-50",
-        )}
+        // On touch the button is a finger tall, and the chip inside keeps its size.
+        className="min-w-12 cursor-pointer rounded p-0 text-[11px] font-semibold pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]"
       >
-        {entry.todo || "—"}
+        <span
+          className={cn("block rounded border border-current px-1.5 py-0.5", !entry.todo && "border-dashed opacity-50")}
+        >
+          {entry.todo || "—"}
+        </span>
       </button>
       {entry.priority && <Badge>#{entry.priority}</Badge>}
       <button
