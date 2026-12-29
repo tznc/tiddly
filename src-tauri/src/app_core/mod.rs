@@ -59,6 +59,7 @@ pub(crate) use exports::{ExportMode, ExportSubwikiResponse, ExportTheme};
 pub(crate) use markdown::{MarkdownStorageState, SETTING_TITLE as MARKDOWN_STORAGE_SETTING};
 pub(crate) use obsidian::parse_tw_tags_field;
 pub(crate) use org::link_aliases as org_link_aliases;
+pub(crate) use org::{org_words, ORG_TYPE};
 pub(crate) use org::{OrgItem, OrgItemUpdate};
 pub(crate) use plugin_approvals::{
     approval_key, user_approval_key, ApprovalKey, PluginBootState, PluginReview,

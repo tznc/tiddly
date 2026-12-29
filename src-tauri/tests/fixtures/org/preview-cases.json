@@ -1,0 +1,58 @@
+[
+  {
+    "name": "file keywords, comments and block markers",
+    "text": "#+TITLE: Trip\n#+filetags: :a:\n# private\n#+BEGIN_QUOTE\nSee the sea\n#+END_QUOTE",
+    "words": "See the sea"
+  },
+  {
+    "name": "heading marks",
+    "text": "* TODO [#A] Buy paint [1/3]   :home:errand:\n** DONE Sand [33%]\n* TODOS stay",
+    "words": "Buy paint Sand TODOS stay"
+  },
+  {
+    "name": "the note's own states",
+    "text": "#+TODO: NEXT(n) WAIT(w@) | GONE\n* NEXT Call\n* WAIT Bob\n* GONE Ann",
+    "words": "Call Bob Ann"
+  },
+  {
+    "name": "the wiki's states",
+    "config": "HOLD(h) | DROPPED",
+    "text": "* HOLD Call\n* DROPPED Bob\n* TODO Ann",
+    "words": "Call Bob Ann"
+  },
+  {
+    "name": "drawers, planning and clocks",
+    "text": "* Paint\nDEADLINE: <2026-01-02 Fri> SCHEDULED: <2026-01-01 Thu>\n:PROPERTIES:\n:ID: abc\n:END:\n:LOGBOOK:\n- State \"DONE\" from \"TODO\" [2026-01-01 Thu]\nCLOCK: [2026-01-01 Thu 10:00]\n:END:\nWalls",
+    "words": "Paint Walls"
+  },
+  { "name": "a drawer cut off", "text": "Walls\n:LOGBOOK:\n- State \"DONE\" from \"TODO\"", "words": "Walls" },
+  {
+    "name": "a drawer without an end stops at the next heading",
+    "text": ":PROPERTIES:\n:ID: abc\n* Walls",
+    "words": "Walls"
+  },
+  { "name": "an excerpt from inside a drawer", "text": ":ID: abc\n:END:\nWalls", "words": "Walls" },
+  { "name": "a line that only looks like a drawer", "text": ":note:\nWalls", "words": "Walls" },
+  {
+    "name": "lists and check boxes",
+    "text": "- [ ] one\n+ [X] two\n1. [-] three\n  * four\n: five",
+    "words": "one two three four five"
+  },
+  {
+    "name": "links",
+    "text": "[[id:abc][the roses]] [[file:a/b.org]] [[Plan]] [[https://e.com/a_b/][site]]",
+    "words": "the roses file:a/b.org Plan site"
+  },
+  {
+    "name": "emphasis",
+    "text": "*bold* /italic/ _under_ =verb= ~code~ +gone+ */both/*, (*in*).",
+    "words": "bold italic under verb code gone both, (in)."
+  },
+  {
+    "name": "marks that are not emphasis",
+    "text": "a/b/c snake_case_name 2+2+2 https://e.com/x/ 2 * 3 * 4",
+    "words": "a/b/c snake_case_name 2+2+2 https://e.com/x/ 2 * 3 * 4"
+  },
+  { "name": "code in a block", "text": "#+begin_src python\n# add\nx = a_b\n#+end_src", "words": "# add x = a_b" },
+  { "name": "markup only", "text": "#+TITLE: x\n:PROPERTIES:\n:ID: a\n:END:\n* \n", "words": "" }
+]
