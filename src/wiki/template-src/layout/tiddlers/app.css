@@ -100,6 +100,15 @@ main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"], .tc-tiddler-frame
   flex: none;
 }
 
+/* The title of an Org note is not a field, but has the size of one. */
+.tc-tiddler-frame:where(:has(.tiddly-org-body)) h2.tc-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 2.25rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
 /* The title is a field. It fills the row up to the note's edges (the frame's padding) and its buttons. */
 .tc-titlebar > :has(.tc-title[contenteditable]) {
   flex: 1 1 14rem;
