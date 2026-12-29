@@ -89,22 +89,30 @@ describe("calendar reminders", () => {
     await user.click(await iframeQueries.findByLabelText("Calendar view"));
     await user.click(await iframeQueries.findByText("New reminder", { selector: "button" }));
     await user.type(await iframeQueries.findByPlaceholderText("Remind me to…"), "Stretch");
-    await user.clear(field("datetime-local"));
-    await user.type(field("datetime-local"), "2031-05-20T14:35");
+    await user.click(await iframeQueries.findByRole("button", { name: /^Date/ }));
+    await user.click(await iframeQueries.findByRole("button", { name: /next month/i }));
+    await user.click(await iframeQueries.findByRole("button", { name: /\b20, \d{4}$/ }));
+    await user.clear(field("time"));
+    await user.type(field("time"), "14:35");
+    const now = new Date();
+    const at = (hours: number, minutes: number) =>
+      new Date(now.getFullYear(), now.getMonth() + 1, 20, hours, minutes).toISOString();
 
     await tab("Recurring");
-    expect(field("datetime-local").value).toBe("2031-05-20T14:35");
+    expect((await iframeQueries.findByRole("button", { name: /^Starting/ })).textContent).toContain(" 20, ");
+    expect(field("time").value).toBe("14:35");
     await tab("Days of week");
     expect(field("time").value).toBe("14:35");
     await user.clear(field("time"));
     await user.type(field("time"), "16:10");
     await tab("Once");
-    expect(field("datetime-local").value).toBe("2031-05-20T16:10");
+    expect((await iframeQueries.findByRole("button", { name: /^Date/ })).textContent).toContain(" 20, ");
+    expect(field("time").value).toBe("16:10");
     await tab("Recurring");
     await tab("Save");
 
     const tw = (iframeWin as unknown as { $tw: { wiki: { getTiddlerText(t: string): string } } }).$tw;
-    await waitFor(() => expect(tw.wiki.getTiddlerText(STORE)).toContain(new Date("2031-05-20T16:10").toISOString()));
+    await waitFor(() => expect(tw.wiki.getTiddlerText(STORE)).toContain(at(16, 10)));
   }, 30000);
 
   it("cannot save a reminder due now after the weekly time is cleared", async () => {
@@ -122,7 +130,7 @@ describe("calendar reminders", () => {
     await tab("Once");
 
     await iframeQueries.findByText("Pick a date and time");
-    expect(field("datetime-local").value).toBe("");
+    expect(field("time").value).toBe("");
     expect((await iframeQueries.findByText("Save", { selector: "button" })).closest("button")?.disabled).toBe(true);
     await tab("Recurring");
     expect((await iframeQueries.findByText("Save", { selector: "button" })).closest("button")?.disabled).toBe(true);

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { serializeStore, type ReminderSchedule } from "./reminders-core";
@@ -67,7 +67,10 @@ it("shows the new start date after an edit of a reminder that was ticked early",
 
   await user.click(screen.getByRole("checkbox", { name: "Mark reminder done" }));
   await user.click(screen.getByRole("button", { name: /edit/i }));
-  fireEvent.change(screen.getByLabelText("Starting"), { target: { value: "2026-12-27T09:00" } });
+  await user.click(screen.getByRole("button", { name: /^Starting/ }));
+  while (!screen.queryByRole("grid", { name: "December 2026" }))
+    await user.click(screen.getByRole("button", { name: /previous month/i }));
+  await user.click(screen.getByRole("button", { name: /December 27, 2026/ }));
   await user.click(screen.getByRole("button", { name: "Save" }));
 
   expect(screen.getByText("Due Sun, Dec 27")).toBeTruthy();
