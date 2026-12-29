@@ -1,5 +1,5 @@
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 
 import { findCodeBlocks } from "../tiddly-org/babel-core";
 import { runAndReport } from "../tiddly-org/babel-deps";
@@ -24,6 +24,10 @@ const savedAs = async (title: string, index: number, info: string, code: string)
   return false;
 };
 
+/** A read-only note shows what a field holds as text. */
+const ReadText = ({ value, className }: ComponentProps<"input">) =>
+  value ? <span className={className}>{value}</span> : null;
+
 const BabelCodeBlockView = ({ node, updateAttributes, editor, getPos, extension }: NodeViewProps) => {
   const [running, setRunning] = useState(false);
   const [stop, setStop] = useState<(() => void) | null>(null);
@@ -33,7 +37,10 @@ const BabelCodeBlockView = ({ node, updateAttributes, editor, getPos, extension 
   const org = extension.options.org !== false;
   const pos = typeof getPos === "function" ? getPos() : undefined;
   const index = pos === undefined ? -1 : babelIndexAt(editor.state.doc, pos);
-  const canRun = org && index >= 0 && title && (lang === "filter" || !isMobileUserAgent(navigator.userAgent));
+  const canRun =
+    editor.isEditable && org && index >= 0 && title && (lang === "filter" || !isMobileUserAgent(navigator.userAgent));
+
+  const Field = (editor.isEditable ? "input" : ReadText) as "input";
 
   const run = async () => {
     // Read before the button is disabled, which drops its focus.
@@ -56,12 +63,11 @@ const BabelCodeBlockView = ({ node, updateAttributes, editor, getPos, extension 
     <NodeViewWrapper data-block="babelCodeBlock" className="my-2 rounded-[8px] border border-border bg-foreground/2">
       <div
         contentEditable={false}
-        className="flex items-center gap-2 border-b border-border px-2 py-1 font-mono text-xs"
+        className="flex items-center gap-2 border-b border-border px-2 py-1 font-mono text-xs empty:hidden"
       >
-        <input
+        <Field
           aria-label="Language"
           value={lang}
-          disabled={!editor.isEditable}
           onChange={(event) =>
             updateAttributes({
               language: joinInfo(event.target.value, args) || null,
@@ -71,10 +77,9 @@ const BabelCodeBlockView = ({ node, updateAttributes, editor, getPos, extension 
           className="w-20 bg-transparent text-foreground outline-none"
         />
         {org ? (
-          <input
+          <Field
             aria-label="Header args"
             value={args}
-            disabled={!editor.isEditable}
             onChange={(event) =>
               updateAttributes({
                 language: joinInfo(lang, event.target.value) || null,

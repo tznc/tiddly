@@ -12,6 +12,8 @@ import { notePreview } from "../lib/snippet";
 import { treeOf } from "../lib/tree-family";
 import { ExportNotesButton } from "../tiddly-docs/export-dialog";
 import { WikitextPreview } from "../tiddly-editor/wikitext/WikitextPreview";
+import { DRAWN_STYLES } from "../lib/text-styles";
+import { isMarkdownTiddlerType } from "../shared-utils";
 import {
   ALL_VIEW_TITLE,
   collectAllTags,
@@ -194,7 +196,13 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
         {body && kind && !body.type.startsWith("text/") ? (
           <div className="text-xs text-muted-foreground">{kind.description}</div>
         ) : body ? (
-          <WikitextPreview text={body.text} title={note.title} className="tiddly-all-body max-w-none text-sm" />
+          <WikitextPreview
+            reading
+            text={body.text}
+            type={isMarkdownTiddlerType(body) ? body.type : undefined}
+            title={note.title}
+            className={`tiddly-all-body max-w-none ${DRAWN_STYLES}`}
+          />
         ) : null}
       </Collapsible.Content>
     </Collapsible.Root>

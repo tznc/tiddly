@@ -25,10 +25,13 @@ const CONTAINERS = new Set([
 ]);
 
 const chip = (title: string, view: EditorView, from: number) => {
-  const element = document.createElement("span");
-  element.className = "tiddly-embed-chip cursor-text rounded-[4px] bg-foreground/5 px-1";
+  // In a read-only note it is a link to the note it names.
+  const element = document.createElement(view.editable ? "span" : "a");
+  if (!view.editable) element.setAttribute("href", title);
+  element.className = "tiddly-embed-chip cursor-text rounded-[4px] bg-foreground/5 px-1 text-inherit! no-underline!";
   element.textContent = title;
   element.addEventListener("mousedown", (event) => {
+    if (!view.editable) return;
     event.preventDefault();
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from + 2)));
     view.focus();
@@ -36,7 +39,7 @@ const chip = (title: string, view: EditorView, from: number) => {
   return element;
 };
 
-const decorations = ({ doc, selection }: EditorState) => {
+const decorations = ({ doc, selection }: EditorState, editable: boolean) => {
   const found: Decoration[] = [];
   doc.descendants((node, pos) => {
     if (!node.isText || !node.text || node.marks.some((mark) => mark.type.name === "code")) return;
@@ -47,7 +50,7 @@ const decorations = ({ doc, selection }: EditorState) => {
       const title = match[1].trim();
       const from = pos + match.index;
       const to = from + match[0].length;
-      if (selection.from <= to && selection.to >= from) continue;
+      if (editable && selection.from <= to && selection.to >= from) continue;
       if ($tw.wiki.getTiddler(title)?.fields.type === EXCALIDRAW_TYPE) continue;
       found.push(
         Decoration.inline(from, to, { style: "display:none" }),
@@ -64,5 +67,7 @@ const decorations = ({ doc, selection }: EditorState) => {
 
 export const EmbedChips = Extension.create({
   name: "embedChips",
-  addProseMirrorPlugins: () => [new Plugin({ props: { decorations } })],
+  addProseMirrorPlugins() {
+    return [new Plugin({ props: { decorations: (state) => decorations(state, this.editor.isEditable) } })];
+  },
 });
