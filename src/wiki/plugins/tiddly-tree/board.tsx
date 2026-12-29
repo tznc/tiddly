@@ -628,14 +628,19 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
         }}
         onClickCapture={(event) => {
           // A click from the keyboard or a screen reader has no press, so the last pressed card is not its target.
-          if (event.detail === 0 || pressedCardRef.current === null) return;
+          if (event.detail === 0) return;
+          if (pressedCardRef.current === null) {
+            // The empty board lets go of the selected card.
+            if (!inside(event.currentTarget, event.target as Element, `[data-card], ${CONTROLS}`)) select("");
+            return;
+          }
           // A press on a card leaves its title behind.
           if (event.detail < 2 && takesClick(event.currentTarget, event.target as Element)) return;
           event.stopPropagation();
           if (event.detail === 2) beginEdit(pressedCardRef.current);
           else select(pressedCardRef.current);
         }}
-        className="@container flex min-h-0 flex-1 gap-[56px] overflow-x-auto overflow-y-hidden bg-muted/25 py-4 pl-5 pr-[56px] outline-none"
+        className="@container flex min-h-0 flex-1 gap-[56px] overflow-x-auto overflow-y-hidden bg-muted/25 py-4 pl-5 pr-[56px] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         {columns.length === 0 ? (
           <div className="flex w-full items-center justify-center">
@@ -843,8 +848,8 @@ const Card = memo(function Card(props: CardProps): ReactElement {
         "rounded-lg border border-l-4 border-border bg-background px-3 py-2.5 text-[13px] leading-[1.45] text-foreground" +
         " transition-[opacity,box-shadow,border-color] duration-150 " +
         (selected || editing
-          ? "border-l-primary shadow-md"
-          : `border-l-transparent shadow-sm ${dimmed ? "opacity-70 hover:opacity-100" : ""}`)
+          ? "border-l-primary shadow-md forced-colors:outline-2 forced-colors:outline-[Highlight]"
+          : `border-l-transparent shadow-sm forced-colors:border-l-[Canvas] ${dimmed ? "opacity-70 hover:opacity-100" : ""}`)
       }
       onPointerMove={({ pointerType, nativeEvent }: ReactPointerEvent) => {
         // Selecting a card scrolls the column. A card that slides under a still pointer is not hovered.

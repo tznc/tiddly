@@ -237,6 +237,21 @@ describe("Board: every column shows every card", () => {
     expect(document.querySelector('[aria-live="polite"]')?.textContent).toContain("Alpha one, card 1 of 1");
   });
 
+  it("lets go of the selected card on a click on the empty board, not on a control or another card", async () => {
+    stubLayout();
+    const { user } = setup();
+    await user.click(screen.getByText("Beta"));
+    await user.click(screen.getByText("Gamma one"));
+    expect(selected()).toBe("Root/Card 3a");
+    await user.click(screen.getByRole("group", { name: "Cards of Root" }));
+    expect(selected()).toBeUndefined();
+    await user.click(screen.getByText("Beta"));
+    await user.click(action("Move up"));
+    expect(selected()).toBe("Root/Card 2");
+    await user.click(document.querySelector("[data-column]") as Element);
+    expect(selected()).toBeUndefined();
+  });
+
   it("moves up and down across groups, and left and right between parent and last visited child", async () => {
     const { user } = setup();
     await user.click(screen.getByText("Alpha two"));
