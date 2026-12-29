@@ -133,3 +133,11 @@ describe("markdownStorageFields (round-trip with real TiddlyWiki rendering)", ()
     expect(markdownStorageFields("Note", { text: "''b''" }, render)?.text).toBe("**b**");
   });
 });
+
+describe("a link to a title that ends in a space", () => {
+  it.each(["* [[trail ]]", "[[label|trail  ]]", "! Board\n\n* [[ both ]]\n* [[plain]]"])("is stored: %s", (text) => {
+    const stored = markdownStorageFields("Plan", { text }, render);
+    expect(stored).not.toBeNull();
+    expect(stored!.text).toMatch(/%20>\)/);
+  });
+});
