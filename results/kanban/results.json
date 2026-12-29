@@ -1152,7 +1152,7 @@
    "branch": "claude/kanban-trailing-space",
    "group": "trailing-space",
    "pr": 1334,
-   "state": "draft"
+   "state": "merged"
   },
   {
    "branch": "claude/kanban-touch-size",
@@ -1170,7 +1170,7 @@
    "branch": "claude/kanban-boards-help",
    "group": "boards-help",
    "pr": 1337,
-   "state": "draft"
+   "state": "merged"
   },
   {
    "branch": "claude/kanban-add-column-icon",
