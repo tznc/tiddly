@@ -612,7 +612,7 @@ describe("CanvasSurface", () => {
       ["A", "C"],
     ]);
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^A/ }));
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^A/ })));
     expect(screen.queryByRole("button", { name: /^Links/ })).toBeNull();
   });
 });
