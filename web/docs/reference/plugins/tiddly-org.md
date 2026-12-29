@@ -67,6 +67,8 @@ A click on an `id:` or `denote:` link opens the note that holds that ID or ident
 
 In the desktop app, the agenda and Today card also list the open headings of `.org` files that have a `SCHEDULED` or `DEADLINE` date. A heading row opens its note. Its state button moves to the next keyword of the file's `#+TODO:` lines (`TODO`, `DONE` without them) and writes it to the file.
 
+The row shows the heading as the note does, with its bold, italic and code. A `[1/3]` or `[33%]` count shows as a pill, counted from the note as it is now.
+
 An `.org` note keeps its tasks in its headings. Its note menu and Cmd+K have no commands that set a state, priority or date on the note itself.
 
 The task board shows every heading with a keyword, done ones too, in that keyword's column. Dropping a heading card on a column writes that keyword to the file. A keyword that the file does not have is not written.

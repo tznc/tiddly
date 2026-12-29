@@ -4,10 +4,12 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
+import { orgSnippet } from "../lib/snippet";
 import { cn } from "../lib/utils";
 import { type AgendaEntry, buildAgenda, entryLabel, startOfWeek } from "./agenda-core";
 import { loadAgendaItems, loadTodoSequence } from "./agenda-wiki";
 import type { OrgItem } from "../../../lib/types";
+import { useHeadingName } from "./heading-name";
 import { headingItems, useOrgHeadings } from "./org-headings";
 import { DEADLINE_FIELD, type Fields, SCHEDULED_FIELD, shiftDate } from "./org-core";
 import { showTaskNotice } from "./task-notice";
@@ -162,6 +164,7 @@ export function EntryRow({
   titleClassName?: string;
 }): ReactElement {
   const { heading } = entry;
+  const { name = entry.title, progress } = useHeadingName(heading);
   const row = useRef<HTMLLIElement>(null);
   useLayoutEffect(() => {
     const li = row.current!;
@@ -197,13 +200,18 @@ export function EntryRow({
         </span>
       </button>
       {entry.priority && <Badge>#{entry.priority}</Badge>}
+      {progress.map((count, index) => (
+        <Badge className="tabular-nums" key={index} title="Subtasks done">
+          {count}
+        </Badge>
+      ))}
       <button
         type="button"
-        title={heading ? `${entry.title}: ${heading.path.join(" / ")}` : entry.title}
+        title={heading ? `${entry.title}: ${heading.path.map((part) => orgSnippet(part)).join(" / ")}` : entry.title}
         className={titleClassName}
         onClick={() => navigate(entry.title)}
       >
-        {heading ? heading.path[heading.path.length - 1] : entry.title}
+        {name}
         {heading && showNote && <span className="ml-2 text-muted-foreground">{entry.title}</span>}
       </button>
     </li>
