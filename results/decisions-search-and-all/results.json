@@ -244,5 +244,16 @@
    "conflicts with #1180 in docs.rs: whichever merges second must keep the picture handling of #1180 to Typst"
   ],
   "base": "claude/fix-export-picture-gaps"
+ },
+ "dialog-focus": {
+  "pr": 1339,
+  "html": "results/decisions-search-and-all/html/1339-dialog-focus.html",
+  "verdict": "pass",
+  "open": [
+   "New\u2026 menu then Reminder still loses focus: #1300 covers it",
+   "a dialog opened from a command menu row or a context menu still loses focus",
+   "an opener that is gone, such as a deleted row, leaves focus on the page",
+   "checked in Chromium, not WebKit"
+  ]
  }
 }
