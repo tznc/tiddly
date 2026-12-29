@@ -34,6 +34,7 @@ import { installHistoryRename } from "./history-rename";
 import { installTreeClone } from "./tree-clone";
 import { installDraftMerge } from "./draft-merge";
 import { installOrgTitle } from "./org-title";
+import { installOrgPlainText, OrgOffNotice } from "../plugins/components/org-off-notice";
 import { fitHeaderEnd } from "./header-fit";
 import { installNoteLinks } from "./note-links";
 import { installNoteMenu } from "./note-menu";
@@ -146,6 +147,7 @@ import { DetailsPanelToggle, EdgeTab } from "./details-panel-toggle";
 import { formatInspectorTimestamp } from "./inspector-timestamp";
 import type { TwRequire } from "../plugins/lib/tw-widget";
 import { searchableText } from "../plugins/tiddly-excalidraw/excalidraw-core";
+import { orgBacklinkSnippet } from "../plugins/lib/snippet";
 import { collectDrawingSvgs, loadSceneRenderer } from "../plugins/tiddly-excalidraw/export-svgs";
 
 const NAVIGATE_OPEN_SOLO_MESSAGE = "tiddly:navigate-open-solo";
@@ -157,6 +159,7 @@ const DETAILS_TITLE = "$:/temp/tiddly-shell/details";
 
 declare const $tw: {
   browser: boolean;
+  Wiki: { parsers: Record<string, unknown> };
   tiddlyAi?: TiddlyAiApi;
   Tiddler: new (...parts: unknown[]) => { fields: Record<string, unknown> };
   utils: {
@@ -2134,7 +2137,9 @@ function InspectorPanel({ focusedTitle, navigate, className }: InspectorPanelPro
               ) : (
                 backlinkTitles.map((title) => {
                   // A drawing is quoted by its words, not by its scene JSON.
-                  const sourceText = searchableText(wiki.getTiddler(title)?.fields ?? {});
+                  const source = wiki.getTiddler(title)?.fields ?? {};
+                  const sourceText = searchableText(source);
+                  const snippet = source.type === "text/x-org" ? orgBacklinkSnippet : buildBacklinkSnippet;
                   return (
                     <div key={title} className="bl-item" onClick={() => navigate(title)}>
                       <div className="bl-item-title">
@@ -2143,7 +2148,7 @@ function InspectorPanel({ focusedTitle, navigate, className }: InspectorPanelPro
                         </span>{" "}
                         {title}
                       </div>
-                      <div className="bl-item-ctx">{buildBacklinkSnippet(sourceText, focusedTitle)}</div>
+                      <div className="bl-item-ctx">{snippet(sourceText, focusedTitle)}</div>
                     </div>
                   );
                 })
@@ -2878,6 +2883,21 @@ class AiActionsWidget extends BaseWidget {
   }
 }
 
+/** `<$tiddly-org-off-notice/>`: above an Org note while Org-mode is off. */
+class OrgOffNoticeWidget extends ReactWidget {
+  protected renderReact(): ReactElement {
+    return (
+      <OrgOffNotice
+        // A note window has one note and no way to reload the main window's wiki.
+        canOpenSettings={!$tw.wiki.getTiddler("$:/state/tiddly-shell/note-window")}
+        onDismiss={() =>
+          $tw.wiki.addTiddler(new $tw.Tiddler({ title: "$:/config/tiddly-org/off-callout", text: "hide" }))
+        }
+      />
+    );
+  }
+}
+
 // ─── Register ───────────────────────────────────────────────────────────────
 
 if ($tw.browser) {
@@ -2909,12 +2929,14 @@ if ($tw.browser) {
   exports["tiddly-ai-actions"] = AiActionsWidget;
   exports["tiddly-agent-board"] = AgentBoardWidget;
   exports["tiddly-agent-dock"] = AgentDockWidget;
+  exports["tiddly-org-off-notice"] = OrgOffNoticeWidget;
   watchAgentBoard(installTiddlyAi($tw));
   installConfirmDialog();
   installNotice();
   installConflictNotice();
   installCoreConfirm($tw as unknown as Parameters<typeof installCoreConfirm>[0]);
   installHistoryRename(window, $tw as unknown as Parameters<typeof installHistoryRename>[1]);
+  installOrgPlainText($tw.Wiki.parsers);
   installOrgTitle($tw as unknown as Parameters<typeof installOrgTitle>[0]);
   installTreeClone($tw as unknown as Parameters<typeof installTreeClone>[0]);
   installDraftMerge($tw as unknown as Parameters<typeof installDraftMerge>[0]);

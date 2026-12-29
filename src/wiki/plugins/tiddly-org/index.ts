@@ -30,7 +30,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { TodayTile } from "./today-tile";
 import { AgendaTab } from "./todo-board-ui";
 import { type PaletteCommand, registerPaletteCommands } from "../tiddly-cmdk/commands";
-import { clearTaskPatch, dateOptions, hasTaskFields, keywordOptions } from "./org-commands";
+import { clearTaskPatch, dateHint, dateOptions, hasTaskFields, keywordOptions } from "./org-commands";
 import { orgViewCommands } from "./org-views";
 import { DEADLINE_FIELD, type FieldPatch, type Fields, SCHEDULED_FIELD } from "./org-core";
 import { cookieKind, formatCookie, progressFor } from "./cookies";
@@ -162,6 +162,7 @@ const dateCommand = (id: string, label: string, field: string) => ({
   label,
   keywords: "due date",
   placeholder: "Date: 2026-12-20 10:00 +1w, tomorrow, +3d…",
+  emptyText: () => dateHint(toFloating(new Date()).slice(0, 10)),
   options: (title: string, query: string) => {
     const current = $tw.wiki.getTiddler(title)?.fields[field];
     return dateOptions(query, toFloating(new Date()).slice(0, 10), typeof current === "string" ? current : "");
