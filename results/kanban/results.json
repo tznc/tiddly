@@ -1080,7 +1080,7 @@
    "branch": "claude/kanban-announce-changes",
    "group": "announce-changes",
    "pr": 1291,
-   "state": "draft"
+   "state": "merged"
   },
   {
    "branch": "claude/kanban-already-on-board",
