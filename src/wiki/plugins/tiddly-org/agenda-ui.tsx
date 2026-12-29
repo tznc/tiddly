@@ -136,7 +136,7 @@ export function EntryRow({
   cycle,
   date,
   showNote = true,
-  titleClassName = "min-w-0 cursor-pointer truncate text-left hover:underline",
+  titleClassName = "min-w-0 basis-full cursor-pointer wrap-break-word text-left hover:underline @lg:max-w-fit @lg:basis-0 @lg:grow @lg:truncate",
 }: {
   entry: AgendaEntry;
   navigate: (title: string) => void;
@@ -157,13 +157,13 @@ export function EntryRow({
   return (
     <li
       ref={row}
-      className="flex items-center gap-3 py-1.5"
+      className="@container flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5"
       data-agenda-entry={entry.title}
       data-row={[date, entry.kind, entry.title, heading?.path.join("/")].join("\n")}
     >
       <span
         className={cn(
-          "w-28 shrink-0 text-[12px] tabular-nums text-muted-foreground",
+          "shrink-0 text-[12px] tabular-nums text-muted-foreground @lg:w-40",
           urgent(entry) && "font-medium text-destructive",
         )}
       >
