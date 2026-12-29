@@ -20,12 +20,16 @@ exports.name = "tiddly-pdf-snapshot-gc";
 exports.after = ["startup"];
 exports.synchronous = true;
 exports.startup = () => {
-  let prevTrashRefs = trashRefs();
+  let prevTrashRefs = trashRefs() ?? new Set<string>();
+  let wasDamaged = false;
   $tw.wiki.addEventListener("change", (changes) => {
     const deleted = new Set(Object.keys(changes).filter((title) => changes[title].deleted));
     const storeChanged = Boolean(changes[TRASH_STORE_TITLE]);
     if (!deleted.size && !storeChanged) return;
-    const nowTrashRefs = storeChanged ? trashRefs() : prevTrashRefs;
+    const read = storeChanged ? trashRefs() : prevTrashRefs;
+    // A damaged store says nothing about its notes, and the store that replaces it lacks them.
+    const nowTrashRefs = read && !wasDamaged ? read : new Set([...prevTrashRefs, ...(read ?? [])]);
+    if (storeChanged) wasDamaged ||= !read;
     const doomed = snapshotsToDelete({
       deleted,
       snapshots: $tw.wiki.filterTiddlers("[has[pdf-annotation-of]]").map((title) => ({
