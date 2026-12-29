@@ -121,5 +121,62 @@
   "openProblems": [
    "Merged."
   ]
+ },
+ "trash-damaged": {
+  "pr": 1347,
+  "artifact": null,
+  "verdict": "pass",
+  "stackedOn": null,
+  "openProblems": [
+   "Draft."
+  ]
+ },
+ "trash-keeps-highlight-images": {
+  "pr": 1348,
+  "artifact": null,
+  "verdict": "pass",
+  "stackedOn": null,
+  "openProblems": [
+   "Draft."
+  ]
+ },
+ "sync-trash-by-entry": {
+  "pr": 1349,
+  "artifact": null,
+  "verdict": "pass",
+  "stackedOn": null,
+  "openProblems": [
+   "Draft.",
+   "An app version without the fix still replaces the whole Trash.",
+   "Tested with simulated devices, not over a real sync."
+  ]
+ },
+ "trash-many-drafts": {
+  "pr": 1350,
+  "artifact": null,
+  "verdict": "pass",
+  "stackedOn": null,
+  "openProblems": [
+   "Draft."
+  ]
+ },
+ "trash-dashboard-return": {
+  "pr": 1351,
+  "artifact": null,
+  "verdict": "pass",
+  "stackedOn": 1350,
+  "openProblems": [
+   "Draft."
+  ]
+ },
+ "trash-row-details": {
+  "pr": 1352,
+  "artifact": null,
+  "verdict": "pass",
+  "stackedOn": null,
+  "openProblems": [
+   "Draft.",
+   "Zoom on iOS not tested."
+  ]
  }
 }
