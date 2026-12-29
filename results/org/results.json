@@ -2060,6 +2060,86 @@
         "The focused Org editor is invisible in dark theme"
       ],
       "state": "merged"
+    },
+    {
+      "branch": "claude/org-palette-test",
+      "pullRequest": 1310,
+      "findings": [
+        "The command palette test no longer fails at random"
+      ],
+      "state": "merged"
+    },
+    {
+      "branch": "claude/org-calendar-overdue",
+      "pullRequest": 1315,
+      "findings": [
+        "Calendar shows \"Overdue\" once"
+      ],
+      "state": "merged"
+    },
+    {
+      "branch": "claude/org-off-view",
+      "pullRequest": 1316,
+      "findings": [
+        "With Org-mode off, .org notes show as plain text with a callout"
+      ],
+      "state": "merged"
+    },
+    {
+      "branch": "claude/org-touch-and-calendar",
+      "pullRequest": 1317,
+      "findings": [
+        "Task buttons have 44 px tap areas on touch screens"
+      ],
+      "state": "merged"
+    },
+    {
+      "branch": "claude/org-date-hint",
+      "pullRequest": 1318,
+      "findings": [
+        "A hint for a date that cannot be read"
+      ],
+      "state": "merged"
+    },
+    {
+      "branch": "claude/org-run-focus",
+      "pullRequest": 1319,
+      "findings": [
+        "Focus returns to Run after its dialog"
+      ],
+      "state": "merged"
+    },
+    {
+      "branch": "claude/org-previews",
+      "pullRequest": 1320,
+      "findings": [
+        "Previews show the words of an Org note"
+      ],
+      "state": "merged"
+    },
+    {
+      "branch": "claude/org-backlink-previews",
+      "pullRequest": 1321,
+      "findings": [
+        "Graph backlinks show the words of an Org note"
+      ],
+      "state": "merged"
+    },
+    {
+      "branch": "claude/org-date-picker",
+      "pullRequest": 1326,
+      "findings": [
+        "A calendar sets a task date"
+      ],
+      "state": "open"
+    },
+    {
+      "branch": "claude/org-natural-dates",
+      "pullRequest": 1327,
+      "findings": [
+        "Task dates typed in plain words"
+      ],
+      "state": "open"
     }
   ],
   "pullRequests": [
@@ -2121,7 +2201,17 @@
     1301,
     1302,
     1303,
-    1304
+    1304,
+    1310,
+    1315,
+    1316,
+    1317,
+    1318,
+    1319,
+    1320,
+    1321,
+    1326,
+    1327
   ],
   "gallery": "https://claude.ai/artifact/BRNB1cM8NGksWoQxMZvbLb"
 }
