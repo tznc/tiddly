@@ -363,7 +363,7 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
     if (edit((current) => moveColumn(current, column.key, to))) {
       kanban.current?.say(`Column ${column.name} moved to ${to + 1} of ${board.columns.length}`);
     }
-    requestAnimationFrame(() => columnMenuButton(to)?.focus());
+    rescueFocus(() => columnMenuButton(to));
   };
 
   const add = (column: BoardColumn, name: string): string | null => {

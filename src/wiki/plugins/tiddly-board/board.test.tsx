@@ -469,6 +469,18 @@ describe("BoardView", () => {
     expect(screen.getByRole("region", { name: "New column" })).toBeTruthy();
   });
 
+  it("leaves a menu open that was opened right after a column moved", async () => {
+    const user = await open();
+    const frames: FrameRequestCallback[] = [];
+    const later = vi.spyOn(window, "requestAnimationFrame").mockImplementation((run) => frames.push(run));
+    await pick(user, "Column actions for Todo", "Move right");
+    await user.click(screen.getByRole("button", { name: "Column actions for Todo" }));
+    expect(frames.length).toBeGreaterThan(0);
+    act(() => frames.forEach((run) => run(0)));
+    later.mockRestore();
+    expect(await screen.findByRole("menuitem", { name: "Move left" })).toBeTruthy();
+  });
+
   it("says what to do on a board without columns", async () => {
     const user = await open("");
     const line = "No columns yet. Add a column, then add notes to it as cards.";
