@@ -1110,7 +1110,7 @@
    "branch": "claude/kanban-new-board-focus",
    "group": "new-board-focus",
    "pr": 1296,
-   "state": "draft"
+   "state": "merged"
   },
   {
    "branch": "claude/kanban-column-names",
@@ -1123,6 +1123,12 @@
    "group": "card-field",
    "pr": 1322,
    "state": "merged"
+  },
+  {
+   "branch": "claude/kanban-column-description",
+   "group": "column-description",
+   "pr": 1325,
+   "state": "draft"
   }
  ]
 }
