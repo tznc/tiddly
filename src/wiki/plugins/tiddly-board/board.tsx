@@ -583,7 +583,7 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
         </p>
       )}
       <Kanban columns={columns} handle={kanban} onMove={move}>
-        <div className={cn("w-48 shrink-0", !board.columns.length && "w-64")}>
+        <div className={cn("shrink-0", !board.columns.length ? "w-64" : naming === "" && "w-48")}>
           {naming === "" ? (
             <ColumnName onDone={nameColumn} others={otherNames()} value="" />
           ) : (
