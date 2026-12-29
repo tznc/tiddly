@@ -11,18 +11,18 @@ import { AiNative, Close, Demo, Questions } from "../components/HomeSections";
 import { DISCORD_INVITE_URL } from "../discord";
 import { APP_SHELL_BASE } from "../lib/app-shell";
 import type { DemoVideo } from "../lib/demo-video";
-import type { PlatformId } from "../lib/downloads";
+import { STORES_LIVE, type PlatformId } from "../lib/downloads";
 import { PLATFORM_ICONS } from "../lib/platform-icons";
 import { organization, website } from "../lib/structured-data";
 import Plugins from "../components/Plugins";
 import Tour from "../components/Tour";
 import styles from "./index.module.css";
 
-const PLATFORMS: { id: PlatformId; name: string; preview?: boolean }[] = [
+const PLATFORMS: { id: PlatformId; name: string; preview?: boolean; soon?: boolean }[] = [
   { id: "macos", name: "macOS" },
   { id: "windows", name: "Windows" },
   { id: "linux", name: "Linux" },
-  { id: "ios", name: "iOS", preview: true },
+  { id: "ios", name: "iOS", preview: true, soon: !STORES_LIVE },
   { id: "android", name: "Android", preview: true },
 ];
 
@@ -70,16 +70,24 @@ export default function Home(): ReactNode {
           </div>
           <p className={styles.platformsLabel}>Or download the full app:</p>
           <ul className={styles.platforms} aria-label="Platforms">
-            {PLATFORMS.map(({ id, name, preview }) => (
+            {PLATFORMS.map(({ id, name, preview, soon }) => (
               <li key={id}>
-                <Link
-                  className={`button ${styles.secondary} ${styles.platform}`}
-                  to={`/download/?platform=${id}`}
-                  aria-label={`Download for ${name}${preview ? " Preview" : ""}`}
-                >
-                  <PlatformGlyph id={id} />
-                  {name} {preview ? <span className={styles.preview}>Preview</span> : null}
-                </Link>
+                {soon ? (
+                  // No store listing yet: shown, not linked.
+                  <span className={`button ${styles.platform} ${styles.unavailable}`} aria-disabled="true">
+                    <PlatformGlyph id={id} />
+                    {name} <span className={styles.preview}>Soon</span>
+                  </span>
+                ) : (
+                  <Link
+                    className={`button ${styles.secondary} ${styles.platform}`}
+                    to={`/download/?platform=${id}`}
+                    aria-label={`Download for ${name}${preview ? " Preview" : ""}`}
+                  >
+                    <PlatformGlyph id={id} />
+                    {name} {preview ? <span className={styles.preview}>Preview</span> : null}
+                  </Link>
+                )}
               </li>
             ))}
           </ul>

@@ -11,7 +11,7 @@ test("home: the hero", async ({ page }, info) => {
     "macOS",
     "Windows",
     "Linux",
-    "iOS Preview",
+    "iOS Soon",
     "Android Preview",
   ]);
   await expect(page.getByText("Version 0.1")).toHaveCount(0);
@@ -33,7 +33,6 @@ test("home: the hero", async ({ page }, info) => {
     ["macOS", "macos"],
     ["Windows", "windows"],
     ["Linux", "linux"],
-    ["iOS Preview", "ios"],
     ["Android Preview", "android"],
   ]) {
     await expect(page.getByRole("link", { name: `Download for ${name}`, exact: true })).toHaveAttribute(
@@ -41,6 +40,9 @@ test("home: the hero", async ({ page }, info) => {
       `/download/?platform=${id}`,
     );
   }
+  // iOS has no App Store listing yet, so it is shown but not linked.
+  await expect(page.getByRole("list", { name: "Platforms" }).getByRole("link")).toHaveCount(4);
+  await expect(page.locator("[aria-disabled=true]")).toHaveText("iOS Soon");
   await expect(page.getByText("Or download the full app:", { exact: true })).toBeVisible();
   const icons = await page
     .getByRole("list", { name: "Platforms" })
@@ -69,7 +71,7 @@ test("home: the hero", async ({ page }, info) => {
     name: `home-01-hero-${info.project.name}`,
     expectations: [
       "The kitten logo sits centred above the h1, with no version label.",
-      "The h1 reads as a knowledge base and fits without an orphaned word. The sub-line says Tiddly is built on TiddlyWiki, fully programmable and fully customizable, then says Tiddly is fully Markdown compatible and opens Obsidian vaults. Under it: a plum Open Tiddly Web button, an outlined Read the docs button, then 'Or download the full app:' over a button for each of the five platforms with its own mark (Apple, Windows, Tux, Apple, Android), iOS and Android each with a small Preview tag. Last, a small muted Join the Community text link with the Discord mark.",
+      "The h1 reads as a knowledge base and fits without an orphaned word. The sub-line says Tiddly is built on TiddlyWiki, fully programmable and fully customizable, then says Tiddly is fully Markdown compatible and opens Obsidian vaults. Under it: a plum Open Tiddly Web button, an outlined Read the docs button, then 'Or download the full app:' over a button for each of the five platforms with its own mark (Apple, Windows, Tux, Apple, Android), Android with a small Preview tag and iOS greyed out with a Soon tag. Last, a Join the Community link button with the Discord mark, underlined and in the link colour.",
       "The phone app overlaps the desktop window at every width, on a phone too. Both are shown whole, with no fade or clipped edge.",
     ],
   });

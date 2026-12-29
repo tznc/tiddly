@@ -77,18 +77,28 @@
   font: 500 var(--t-small) / 1 var(--font-text);
 }
 
+/* Dashed and muted, like a store button on the download page. Only the icon fades, so the text stays legible. */
+.unavailable,
+.unavailable:hover {
+  border: 1px dashed var(--color-line);
+  background: none;
+  color: var(--color-muted);
+  cursor: not-allowed;
+}
+
+.unavailable svg {
+  opacity: 0.5;
+}
+
 .community {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   min-height: 44px;
   margin-top: 8px;
-  color: var(--color-muted);
-  font-size: var(--t-small);
-}
-
-.community:hover {
-  color: var(--color-ink);
+  font: 500 16px / 1 var(--font-text);
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 
 .preview {
