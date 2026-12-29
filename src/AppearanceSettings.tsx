@@ -17,9 +17,17 @@ import {
 } from "./themes/contract";
 import { FIRST_PARTY_THEMES, type FirstPartyTheme, THEME_CONFIG_TITLE, TIDDLYWIKI_PALETTE } from "./themes/first-party";
 import UiZoomSettings from "./UiZoomSettings";
+import { FOCUSED_TITLE, INSIDE_TITLE, OUTSIDE_TITLE, styleOf, type ViewStyle } from "./wiki/plugins/lib/note-view";
 import { THEME_TIDDLER_TITLE } from "./wiki/theme-mode";
 
 const LAYOUT_TITLE = "$:/layout";
+const VIEW_TITLE = "$:/view";
+
+const VIEW_STYLES: Option[] = [
+  { value: "top", name: "Top", description: "The note you open goes to the top." },
+  { value: "bottom", name: "Bottom", description: "A new note opens at the bottom, and the page scrolls to it." },
+  { value: "focused", name: "Focused", description: "One note shows at a time. The others stay open." },
+];
 /** RadioGroup values cannot be empty; this stands for TiddlyWiki's standard layout. */
 const STANDARD_LAYOUT = "standard";
 
@@ -107,6 +115,22 @@ const AppearanceSettings = ({ onWikiChanged }: AppearanceSettingsProps) => {
   const [themes, setThemes] = useState<ThemeManifest[]>(BUNDLED_THEMES);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notes, setNotes] = useState<{ style: ViewStyle; zoomin: boolean } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([textOf(INSIDE_TITLE), textOf(OUTSIDE_TITLE), textOf(FOCUSED_TITLE), textOf(VIEW_TITLE)]).then(
+      ([inside, outside, focused, view]) => {
+        if (cancelled) return;
+        // TiddlyWiki's zoomin view shows one note too.
+        const zoomin = view === "zoomin";
+        setNotes({ style: zoomin ? "focused" : styleOf(inside || "top", outside || "top", focused), zoomin });
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -140,6 +164,27 @@ const AppearanceSettings = ({ onWikiChanged }: AppearanceSettingsProps) => {
     setSelection(next);
     setError(null);
     applyUiTheme(tiddlySlug({ theme: next.theme, style: next.style, legacy: "" }));
+    lastSave = lastSave.then(async () => {
+      try {
+        for (const [title, text] of titles) await twPutTiddler(title, { title, text });
+        onWikiChanged();
+      } catch (err) {
+        setError(String(err));
+      }
+    });
+  };
+
+  const chooseViewStyle = (value: string) => {
+    const style = value as ViewStyle;
+    const placement = style === "bottom" ? "bottom" : "top";
+    setNotes({ style, zoomin: false });
+    setError(null);
+    const titles: [string, string][] = [
+      [INSIDE_TITLE, placement],
+      [OUTSIDE_TITLE, placement],
+      [FOCUSED_TITLE, style === "focused" ? "yes" : "no"],
+      ...(notes?.zoomin ? [[VIEW_TITLE, "classic"] as [string, string]] : []),
+    ];
     lastSave = lastSave.then(async () => {
       try {
         for (const [title, text] of titles) await twPutTiddler(title, { title, text });
@@ -185,6 +230,18 @@ const AppearanceSettings = ({ onWikiChanged }: AppearanceSettingsProps) => {
         </p>
       )}
       <UiZoomSettings />
+      <OptionGroup
+        label="Notes"
+        value={notes && notes.style !== "custom" ? notes.style : ""}
+        disabled={notes === null}
+        onValueChange={chooseViewStyle}
+        options={VIEW_STYLES}
+      />
+      {notes?.style === "custom" && (
+        <p className="text-xs text-muted-foreground">
+          Where notes open is set in TiddlyWiki's settings. Choose an option to replace it.
+        </p>
+      )}
       <OptionGroup
         label="Style"
         value={activeLook?.value ?? ""}

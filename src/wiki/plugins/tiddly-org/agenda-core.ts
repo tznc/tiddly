@@ -142,16 +142,16 @@ export const buildAgenda = (items: AgendaItem[], opts: AgendaOptions): AgendaDay
   }));
 };
 
+const dayCount = (days: number): string => `${days} ${days === 1 ? "day" : "days"}`;
+
 /** Short label shown before an entry, in the spirit of Org's agenda leaders. */
 export const entryLabel = (entry: AgendaEntry): string => {
-  const days = Math.abs(entry.daysDelta);
   switch (entry.kind) {
     case "scheduled-overdue":
-      return `Sched. ${days} d. ago`;
+      return `Scheduled ${dayCount(-entry.daysDelta)} ago`;
     case "deadline-overdue":
-      return `${days} d. ago`;
     case "deadline-upcoming":
-      return `In ${days} d.`;
+      return deadlineLabel(entry);
     default:
       return entry.time ?? (entry.kind === "deadline" ? "Deadline" : "Scheduled");
   }
@@ -177,6 +177,6 @@ export const deadlineWarnings = (
     .entries.filter((e) => e.kind.startsWith("deadline"))
     .sort((a, b) => a.daysDelta - b.daysDelta || a.title.localeCompare(b.title));
 
-/** "Due in 3 d." style text for a deadline warning shown outside the agenda. */
+/** "Due in 3 days" style text for a deadline that is past or ahead. */
 export const deadlineLabel = ({ daysDelta: d }: AgendaEntry): string =>
-  d < 0 ? `Overdue by ${-d} d.` : d === 0 ? "Due today" : d === 1 ? "Due tomorrow" : `Due in ${d} d.`;
+  d < 0 ? `Overdue by ${dayCount(-d)}` : d === 0 ? "Due today" : d === 1 ? "Due tomorrow" : `Due in ${dayCount(d)}`;

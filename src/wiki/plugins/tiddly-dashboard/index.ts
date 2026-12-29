@@ -595,7 +595,6 @@ HomeGridWidget.prototype.renderHeader = function (
   const nameOnOpen = arriving?.page === page ? arriving.name : undefined;
   if (nameOnOpen) arriving = undefined;
   const moveToTrash = () => {
-    if (isStartPage(wiki, page)) setStartPage(wiki, HOME_VIEW_TITLE);
     this.invokeActionString("<$action-movetotrash $tiddler=<<dashboard>>/>", this, null, { dashboard: page });
     openAlone(HOME_VIEW_TITLE);
   };
