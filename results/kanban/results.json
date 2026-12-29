@@ -1134,19 +1134,19 @@
    "branch": "claude/kanban-note-editor-entities",
    "group": "note-editor-entities",
    "pr": 1331,
-   "state": "draft"
+   "state": "merged"
   },
   {
    "branch": "claude/kanban-markdown-column-names",
    "group": "markdown-column-names",
    "pr": 1332,
-   "state": "draft"
+   "state": "merged"
   },
   {
    "branch": "claude/kanban-card-text",
    "group": "card-text",
    "pr": 1333,
-   "state": "draft"
+   "state": "merged"
   },
   {
    "branch": "claude/kanban-trailing-space",
@@ -1158,18 +1158,24 @@
    "branch": "claude/kanban-touch-size",
    "group": "touch-size",
    "pr": 1335,
-   "state": "draft"
+   "state": "merged"
   },
   {
    "branch": "claude/kanban-add-column-width",
    "group": "add-column-width",
    "pr": 1336,
-   "state": "draft"
+   "state": "merged"
   },
   {
    "branch": "claude/kanban-boards-help",
    "group": "boards-help",
    "pr": 1337,
+   "state": "draft"
+  },
+  {
+   "branch": "claude/kanban-add-column-icon",
+   "group": "add-column-icon",
+   "pr": 1343,
    "state": "draft"
   }
  ]
