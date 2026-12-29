@@ -1229,7 +1229,8 @@
   }
  ],
  "unfinishedBranches": [
-  "Trash: rows, counts and restore of tree cards: not started, waits for other sessions' Trash work (#882, #890).",
-  "Inbox and All: rows that name a card's tree: not started, waits for other sessions' Inbox and All work."
+  "claude/tree-trash-cards: draft #1307, Trash rows, counts and restore of tree cards.",
+  "claude/tree-inbox-all: draft #1308, tree cards out of Inbox and named in All.",
+  "claude/tree-damaged: draft #1309, damaged trees and deleting a large branch."
  ]
 }
