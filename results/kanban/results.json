@@ -1074,7 +1074,7 @@
    "branch": "claude/kanban-moved-copy",
    "group": "moved-copy",
    "pr": 1290,
-   "state": "draft"
+   "state": "merged"
   },
   {
    "branch": "claude/kanban-announce-changes",
@@ -1086,19 +1086,19 @@
    "branch": "claude/kanban-already-on-board",
    "group": "already-on-board",
    "pr": 1292,
-   "state": "draft"
+   "state": "merged"
   },
   {
    "branch": "claude/kanban-suggestion-hover",
    "group": "suggestion-hover",
    "pr": 1293,
-   "state": "draft"
+   "state": "merged"
   },
   {
    "branch": "claude/kanban-short-placeholder",
    "group": "short-placeholder",
    "pr": 1294,
-   "state": "draft"
+   "state": "merged"
   },
   {
    "branch": "claude/kanban-text-style",
@@ -1116,6 +1116,12 @@
    "branch": "claude/kanban-column-names",
    "group": "column-names",
    "pr": 1297,
+   "state": "merged"
+  },
+  {
+   "branch": "claude/kanban-card-field",
+   "group": "card-field",
+   "pr": 1322,
    "state": "draft"
   }
  ]
