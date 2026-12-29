@@ -135,6 +135,7 @@ export const CanvasSurface = ({
     focusOn(surfaceRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? surfaceRef.current);
   // Its card can leave the canvas during link mode, and a link must not be written into it then.
   if (connectFrom && !(connectFrom in layout)) setConnectFrom("");
+
   // Fit once per canvas, when the surface has a size to fit into.
   useEffect(() => {
     if (size().width > 0) fit();
