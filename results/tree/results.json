@@ -1228,10 +1228,5 @@
    "pictures": "results/tree/html/1158-tree-child-hint.html"
   }
  ],
- "unfinishedBranches": [
-  "claude/tree-dates-words: draft #1311, card dates and tree word count.",
-  "claude/tree-help: draft #1312, help page.",
-  "claude/tree-looks: draft #1313, focus ring, button names on touch, high contrast, deselect.",
-  "claude/tree-graph: draft #1314, cards joined to their parent."
- ]
+ "unfinishedBranches": []
 }
