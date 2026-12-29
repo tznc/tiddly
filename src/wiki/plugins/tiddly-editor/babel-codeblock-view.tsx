@@ -60,10 +60,14 @@ const BabelCodeBlockView = ({ node, updateAttributes, editor, getPos, extension 
   };
 
   return (
-    <NodeViewWrapper data-block="babelCodeBlock" className="my-2 rounded-[8px] border border-border bg-foreground/2">
+    <NodeViewWrapper
+      data-block="babelCodeBlock"
+      className="my-2 min-w-40 rounded-[8px] border border-border bg-foreground/2"
+    >
+      {/* The header takes no part in a table column's width: only the editor has all of its controls. */}
       <div
         contentEditable={false}
-        className="flex items-center gap-2 border-b border-border px-2 py-1 font-mono text-xs empty:hidden"
+        className="[contain:inline-size] flex items-center gap-2 border-b border-border px-2 py-1 font-mono text-xs empty:hidden"
       >
         <Field
           aria-label="Language"
