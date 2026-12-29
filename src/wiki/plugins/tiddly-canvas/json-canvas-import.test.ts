@@ -82,6 +82,33 @@ describe("importJsonCanvas", () => {
     expect(readCanvasLinks(c?.text ?? "", "Map")).toEqual(["A"]);
   });
 
+  it("writes the edges of a Markdown note as Markdown links", async () => {
+    const wiki = {
+      getText: async (title: string) => (title === "A" ? "Body of A." : undefined),
+      getType: async (title: string) => (title === "A" ? "text/x-markdown" : undefined),
+    };
+    const result = await importJsonCanvas(
+      canvasFile(
+        [
+          fileNode("a", "A.md"),
+          fileNode("b", "B.md"),
+          fileNode("c", "C.md"),
+          { id: "t", type: "text", text: "T", x: 0, y: 0 },
+        ],
+        [
+          { id: "e1", fromNode: "a", toNode: "b" },
+          { id: "e2", fromNode: "a", toNode: "c" },
+          { id: "e3", fromNode: "t", toNode: "b" },
+        ],
+      ),
+      "Map",
+      wiki,
+    );
+    const textOf = (title: string) => result.tiddlers.find((t) => t.title === title)?.text;
+    expect(textOf("A")).toBe("Body of A.\n\nCanvas links (Map): [B](<#B>) [C](<#C>)");
+    expect(textOf("T")).toBe("T\n\nCanvas links (Map): [B](<#B>)");
+  });
+
   it("skips groups, and edges from notes that are not in the wiki", async () => {
     const result = await importJsonCanvas(
       canvasFile(
