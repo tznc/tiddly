@@ -22,6 +22,8 @@ export type TrashItemV1 = {
   cards?: Record<string, string | undefined>[];
   /** Snapshot of the draft, when the tiddler went to trash with unsaved changes. */
   draft?: Record<string, string | undefined>;
+  /** The dashboard was the start page when it went to trash. */
+  start?: true;
 };
 
 //@ skip
