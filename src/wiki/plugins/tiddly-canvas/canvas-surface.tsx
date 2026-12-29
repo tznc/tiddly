@@ -8,7 +8,6 @@ import {
   type KeyboardEvent,
   type PointerEvent,
   type ReactElement,
-  type ReactNode,
 } from "react";
 
 import { Button } from "../components/ui/button";
@@ -85,15 +84,6 @@ const edgesOf = (canvas: string, layout: Layout): Edge[] =>
     ];
   });
 
-/** A card's text preview: no height of its own, and the whole lines, two at most, that fit below the title. */
-const Preview = ({ children }: { children: ReactNode }): ReactElement => (
-  <span className="relative -mt-1 min-h-0 flex-1">
-    <span className="absolute inset-x-0 top-1 line-clamp-2 max-h-[round(down,100%_-_4px,1lh)] text-xs leading-snug text-muted-foreground">
-      {children}
-    </span>
-  </span>
-);
-
 type CardDrag = { pointerId: number; title: string; start: Point; origin: Point; moved: boolean };
 
 type CanvasSurfaceProps = {
@@ -136,7 +126,7 @@ export const CanvasSurface = ({
   const [dragPos, setDragPos] = useState<{ title: string; point: Point } | null>(null);
   const [, setRenders] = useState(0);
   const worldRef = useRef<HTMLDivElement>(null);
-  /** The cards with a title that needs more room than usual: their height, and where the title ends. */
+  /** The cards that need more room than usual: their height, and where the title ends. */
   const grown = useRef<Record<string, { height: number; titleEnd: number }>>({});
   const barRef = useRef<HTMLDivElement>(null);
   const [bar, setBar] = useState({ key: "", height: 0 });
@@ -154,7 +144,7 @@ export const CanvasSurface = ({
     Object.fromEntries(Object.entries(at).map(([title, point]) => [title, { ...point, ...grown.current[title] }]));
   const fit = () => setView(fitView(boxes(layout), size()));
 
-  // A card's height follows its title only, so measuring again after the render it causes settles at once.
+  // A card's height follows its title and text, not the view, so the render that measuring causes settles at once.
   useLayoutEffect(() => {
     const cards = worldRef.current!.querySelectorAll<HTMLElement>("button[aria-pressed]");
     const next: typeof grown.current = {};
@@ -532,16 +522,16 @@ export const CanvasSurface = ({
               style={{ left: `${x}px`, top: `${y}px`, width: `${CARD_WIDTH}px`, minHeight: `${CARD_HEIGHT}px` }}
             >
               <span className="font-display text-[15px] leading-tight font-medium">{title}</span>
-              {!titleOnly && (
-                <Preview>
-                  {exists
-                    ? cardExcerpt({
-                        type: $tw.wiki.getTiddler(title)?.fields.type,
-                        text: $tw.wiki.getTiddlerText(title, ""),
-                      })
-                    : "Missing tiddler"}
-                </Preview>
-              )}
+              <span
+                className={`line-clamp-3 text-xs leading-snug text-muted-foreground ${titleOnly ? "invisible" : ""}`}
+              >
+                {exists
+                  ? cardExcerpt({
+                      type: $tw.wiki.getTiddler(title)?.fields.type,
+                      text: $tw.wiki.getTiddlerText(title, ""),
+                    })
+                  : "Missing tiddler"}
+              </span>
             </button>,
             selected === title && buttons && actions,
           ];

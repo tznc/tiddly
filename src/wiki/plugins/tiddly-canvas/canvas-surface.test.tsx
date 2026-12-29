@@ -45,13 +45,15 @@ describe("CanvasSurface", () => {
     expect(screen.getByRole("button", { name: /Missing/ }).textContent).toContain("Missing tiddler");
   });
 
-  it("shows a card's whole title, and lets the preview take only the room that is left", () => {
+  it("shows a card's whole title and the first three lines of its text, whatever their height", () => {
     const title = "A title much too long for one line of a card";
     seed({ [title]: "0,0" }, { [title]: "Body" });
     render(<CanvasSurface canvas="Map" />);
     const card = screen.getByRole("button", { name: /^A title/ });
     expect([card.style.height, card.style.minHeight]).toEqual(["", "88px"]);
     expect(card.firstElementChild!.className).not.toMatch(/truncate|clamp/);
+    expect(screen.getByText("Body").className).toMatch(/line-clamp-3/);
+    expect(screen.getByText("Body").className).not.toMatch(/absolute|max-h/);
   });
 
   it("uses a grown card's real height, keeps buttons off its title, and renders once per pan", async () => {
@@ -84,11 +86,12 @@ describe("CanvasSurface", () => {
     expect(screen.getByText("100%")).toBeTruthy();
   });
 
-  it("shows titles only when zoomed out below 40%", async () => {
+  it("hides the text but keeps its room when zoomed out below 40%", async () => {
     seed({ A: "0,0" }, { A: "Body text" });
     render(<CanvasSurface canvas="Map" />);
+    expect(screen.getByText("Body text").className).not.toMatch(/invisible/);
     for (let i = 0; i < 6; i++) await userEvent.click(screen.getByRole("button", { name: "Zoom out" }));
-    expect(screen.queryByText("Body text")).toBeNull();
+    expect(screen.getByText("Body text").className).toMatch(/invisible/);
     expect(screen.getByRole("button", { name: /^A/ })).toBeTruthy();
   });
 
