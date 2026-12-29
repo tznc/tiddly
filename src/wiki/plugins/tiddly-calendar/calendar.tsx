@@ -513,10 +513,12 @@ function ReminderCard({
         </button>
         <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground @lg:h-5">
           {item.overdue ? (
-            <Badge className="border-transparent bg-destructive/15 text-destructive">Overdue</Badge>
+            <Badge className="border-transparent bg-destructive/15 text-destructive">
+              {item.kind === "deadline" ? reminderWhen(item) : "Overdue"}
+            </Badge>
           ) : null}
           {item.kind === "reminder" && item.recurring ? <RepeatIcon aria-label="Repeats" className="shrink-0" /> : null}
-          <span>{reminderWhen(item)}</span>
+          {item.kind === "deadline" && item.overdue ? null : <span>{reminderWhen(item)}</span>}
         </div>
       </div>
     </Card>

@@ -324,6 +324,28 @@ describe("reminders inside the calendar", () => {
     );
   }, 30000);
 
+  it("says once that a deadline is overdue", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
+    const late = new Date();
+    late.setDate(late.getDate() - 3);
+    (iframeWin as unknown as { $tw: { wiki: { addTiddler(fields: object): void } } }).$tw.wiki.addTiddler({
+      title: "File taxes",
+      todo: "TODO",
+      deadline: late.toLocaleDateString("sv"),
+    });
+
+    await user.click(await iframeQueries.findByLabelText("Calendar view"));
+    const card = await waitFor(() => {
+      const el = iframeDoc.querySelector('[data-tiddly-part="calendar:reminder"]');
+      if (!el) throw new Error("no deadline card");
+      return el;
+    });
+    expect(card.textContent?.match(/Overdue/g)).toHaveLength(1);
+    expect(within(card as HTMLElement).getByText("Overdue by 3 days").className).toContain("text-destructive");
+  }, 30000);
+
   it("has one reminder form on the Reminders tab, whose full dialog takes the typed text and saves on Enter", async () => {
     render(<App />);
     wiki = new TestWiki();
