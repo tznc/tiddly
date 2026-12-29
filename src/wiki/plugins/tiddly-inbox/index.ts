@@ -63,6 +63,7 @@ import { showNotice } from "../lib/notice";
 import { reopen } from "../lib/reopen";
 import { notePreview } from "../lib/snippet";
 import { stashNotes } from "../lib/stash-notes";
+import { writeStore } from "../lib/trash-store";
 import { tileButton, tileGroup, tileText } from "../lib/tile-dom";
 import { isProtectedTitle } from "../shared-utils";
 import {
@@ -156,12 +157,6 @@ function readTrashStore(wiki: Wiki) {
   return parseStore(wiki.getTiddlerText(TRASH_STORE_TITLE, ""));
 }
 
-function writeTrashStore(wiki: Wiki, store: ReturnType<typeof parseStore>): void {
-  const prev = wiki.getTiddler(TRASH_STORE_TITLE);
-  const text = serializeStore(store);
-  wiki.addTiddler(new $tw.Tiddler(prev, { title: TRASH_STORE_TITLE, type: "application/json", text }));
-}
-
 function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[]): void {
   if (!titles.length) return;
   // The Trash plugin's action also offers Undo. The code below is for a wiki with that plugin off.
@@ -172,7 +167,7 @@ function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[]): vo
     return;
   }
   const { store, removed } = stashNotes(readTrashStore(wiki), wiki, titles, tiddlerFieldsToSerializable);
-  writeTrashStore(wiki, store);
+  writeStore(wiki, store);
   for (const title of removed) {
     removeTitleFromStoryList(wiki, storyTitle, title);
     wiki.deleteTiddler(title);
