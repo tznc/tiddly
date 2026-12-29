@@ -200,12 +200,13 @@ function removeTitleFromStoryList(wiki: Wiki, storyTitle: string, title: string)
 
 type Draft = NonNullable<ReturnType<Wiki["getTiddler"]>>;
 
-function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[], draft?: Draft): void {
+function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[], drafts: Draft[] = []): void {
   const before = readStore(wiki);
   const story = wiki.getTiddlerList(storyTitle);
   const { store, removed } = stashNotes(before, wiki, titles, tiddlerFieldsToSerializable);
   const keys = Object.keys(store.items).filter((key) => !Object.keys(before.items).includes(key));
-  if (draft && wiki.isDraftModified(String(draft.fields.title))) {
+  for (const draft of drafts) {
+    if (!wiki.isDraftModified(String(draft.fields.title))) continue;
     const edited = keys.find((key) => store.items[key].fields.title === draft.fields["draft.of"]);
     const unsaved = { ...tiddlerFieldsToSerializable(draft.fields), title: String(draft.fields.title) };
     if (edited) store.items[edited] = { ...store.items[edited], draft: unsaved };
@@ -216,7 +217,7 @@ function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[], dra
   // A page without a tiddler has nothing to keep, so trashing it only closes it.
   for (const title of new Set([...titles, ...removed])) removeTitleFromStoryList(wiki, storyTitle, title);
   for (const title of removed) wiki.deleteTiddler(title);
-  if (draft) {
+  for (const draft of drafts) {
     removeTitleFromStoryList(wiki, storyTitle, String(draft.fields.title));
     wiki.deleteTiddler(String(draft.fields.title));
   }
@@ -225,14 +226,14 @@ function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[], dra
   const what = keys.length === 1 ? `“${short(String(store.items[keys[0]].fields.title))}”` : `${keys.length} notes`;
   const undo = () => {
     // A new note may have taken the title since: the draft would then save over it.
-    const back = draft && !wiki.getTiddler(String(draft.fields["draft.of"])) ? draft : undefined;
+    const back = drafts.filter((draft) => !wiki.getTiddler(String(draft.fields["draft.of"])));
     const restored = restoreTitles(wiki, storyTitle, keys, false);
     const page = restored.find(({ from }) => from === start);
     if (page && isStartPage(wiki, HOME_VIEW_TITLE)) setStartPage(wiki, page.to);
-    const drafts = restored.flatMap((note) => note.draft ?? []);
-    if (back) wiki.addTiddler(back);
+    const unsaved = restored.flatMap((note) => note.draft ?? []);
+    for (const draft of back) wiki.addTiddler(draft);
     reopen(wiki, storyTitle, story, [
-      ...new Set([...removed, ...drafts, ...(back ? [String(back.fields.title)] : [])]),
+      ...new Set([...removed, ...unsaved, ...back.map((draft) => String(draft.fields.title))]),
     ]);
   };
   showNotice({ text: `Moved ${what} to Trash`, action: { label: "Undo", run: undo } });
@@ -377,16 +378,17 @@ MoveToTrashWidget.prototype.refresh = function (this: WidgetInstance, changedTid
 MoveToTrashWidget.prototype.invokeAction = function (this: WidgetInstance & MoveAttrs) {
   const requested = [...new Set(collectActionTitles(this.wiki, this, this.actionFilter, this.actionTiddler))];
   // The draft of a saved note stands for that note, and goes with it.
-  let draft: Draft | undefined;
+  const drafts: Draft[] = [];
   const notes = requested.map((title) => {
     const tiddler = this.wiki.getTiddler(title);
     const original = tiddler?.fields["draft.of"];
-    if (typeof original !== "string" || isProtectedTitle(original) || !this.wiki.getTiddler(original)) return title;
-    draft = tiddler;
+    if (!tiddler || typeof original !== "string" || isProtectedTitle(original) || !this.wiki.getTiddler(original))
+      return title;
+    drafts.push(tiddler);
     return original;
   });
   const titles = notes.filter((title) => !isProtectedTitle(title));
-  if (titles.length) moveTitlesToTrash(this.wiki, this.storyTitle, titles, draft);
+  if (titles.length) moveTitlesToTrash(this.wiki, this.storyTitle, titles, drafts);
   return true;
 };
 

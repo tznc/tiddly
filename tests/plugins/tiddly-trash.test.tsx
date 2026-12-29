@@ -181,6 +181,31 @@ describe("trash integration", () => {
     await waitFor(() => expect($tw.wiki.getTiddlerList("$:/StoryList")).toContain(draft));
   });
 
+  it("keeps the unsaved edit of every note that goes to Trash at once", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, iframeWin, user } = await openWiki();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    const drafts = ["One", "Two"].map((title) => {
+      const draft = `Draft of '${title}'`;
+      $tw.wiki.addTiddler({ title, text: `saved ${title}` });
+      $tw.wiki.addTiddler({ title: draft, "draft.of": title, "draft.title": title, text: `unsaved ${title}` });
+      return draft;
+    });
+    $tw.wiki.addTiddler({ title: "$:/StoryList", list: drafts });
+    $tw.rootWidget.invokeActionString('<$action-movetotrash $filter="[has[draft.of]]"/>');
+
+    const { items } = JSON.parse($tw.wiki.getTiddlerText("$:/TiddlyTrash"));
+    expect([items.One.draft.text, items.Two.draft.text]).toEqual(["unsaved One", "unsaved Two"]);
+    expect(drafts.map((title) => $tw.wiki.tiddlerExists(title))).toEqual([false, false]);
+    expect($tw.wiki.getTiddlerList("$:/StoryList")).toEqual([]);
+
+    await iframeQueries.findByText("Moved 2 notes to Trash");
+    await user.click(iframeQueries.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect($tw.wiki.getTiddlerList("$:/StoryList")).toEqual(drafts));
+    expect(drafts.map((title) => $tw.wiki.getTiddlerText(title))).toEqual(["unsaved One", "unsaved Two"]);
+  });
+
   it("stores no draft for an edit that changed nothing", async () => {
     render(<App />);
     wiki = new TestWiki();
