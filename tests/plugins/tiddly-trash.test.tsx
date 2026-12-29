@@ -108,6 +108,39 @@ describe("trash integration", () => {
     expect(start()).toBe(expected);
   });
 
+  it("makes a dashboard the start page again when it is restored from the list", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, iframeWin, user } = await openWiki();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    const start = () => $tw.wiki.getTiddlerText("$:/DefaultTiddlers");
+    $tw.wiki.addTiddler({ title: "My dashboard", tags: "$:/tags/Dashboard", text: "<$tiddly-dashboard/>" });
+    $tw.wiki.addTiddler({ title: "$:/DefaultTiddlers", text: "[[My dashboard]]" });
+    $tw.rootWidget.invokeActionString('<$action-movetotrash $tiddler="My dashboard"/>');
+    expect(start()).toBe(HOME_START);
+    await user.click(await iframeQueries.findByText("Trash", { selector: "button *" }));
+    await user.click(await iframeQueries.findByRole("button", { name: "Restore “My dashboard”" }));
+    expect(start()).toBe("[[My dashboard]]");
+  });
+
+  it.each([
+    [[HOME_VIEW_TITLE], ["My dashboard"]],
+    [["Another"], ["My dashboard", "Another"]],
+  ])("Undo shows a dashboard as it was, with %j open since", async (now, expected) => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, iframeWin, user } = await openWiki();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    $tw.wiki.addTiddler({ title: "My dashboard", tags: "$:/tags/Dashboard", text: "<$tiddly-dashboard/>" });
+    $tw.wiki.addTiddler({ title: "Another", text: "note" });
+    $tw.wiki.addTiddler({ title: "$:/StoryList", list: ["My dashboard"] });
+    $tw.rootWidget.invokeActionString('<$action-movetotrash $tiddler="My dashboard"/>');
+    $tw.wiki.addTiddler({ title: "$:/StoryList", list: now });
+    await iframeQueries.findByText("Moved “My dashboard” to Trash");
+    await user.click(iframeQueries.getByRole("button", { name: "Undo" }));
+    expect($tw.wiki.getTiddlerList("$:/StoryList")).toEqual(expected);
+  });
+
   it("moves a note to Trash from edit mode without a question, and Undo brings back the unsaved edit", async () => {
     render(<App />);
     wiki = new TestWiki();

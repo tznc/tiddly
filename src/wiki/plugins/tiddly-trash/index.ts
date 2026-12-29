@@ -211,8 +211,13 @@ function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[], dra
     const unsaved = { ...tiddlerFieldsToSerializable(draft.fields), title: String(draft.fields.title) };
     if (edited) store.items[edited] = { ...store.items[edited], draft: unsaved };
   }
+  const start = keys.find((key) => {
+    const title = String(store.items[key].fields.title);
+    return isDashboard(wiki, title) && isStartPage(wiki, title);
+  });
+  if (start) store.items[start] = { ...store.items[start], start: true };
+  const wasAlone = story.length === 1 && isDashboard(wiki, story[0]) && removed.includes(story[0]);
   if (removed.length) writeStore(wiki, store);
-  const start = removed.find((title) => isDashboard(wiki, title) && isStartPage(wiki, title));
   if (start) setStartPage(wiki, HOME_VIEW_TITLE);
   // A page without a tiddler has nothing to keep, so trashing it only closes it.
   for (const title of new Set([...titles, ...removed])) removeTitleFromStoryList(wiki, storyTitle, title);
@@ -228,8 +233,9 @@ function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[], dra
     // A new note may have taken the title since: the draft would then save over it.
     const back = drafts.filter((draft) => !wiki.getTiddler(String(draft.fields["draft.of"])));
     const restored = restoreTitles(wiki, storyTitle, keys, false);
-    const page = restored.find(({ from }) => from === start);
-    if (page && isStartPage(wiki, HOME_VIEW_TITLE)) setStartPage(wiki, page.to);
+    // Home took the place of a dashboard that was open on its own.
+    const [shown, ...others] = wiki.getTiddlerList(storyTitle);
+    if (wasAlone && shown === HOME_VIEW_TITLE && !others.length) removeTitleFromStoryList(wiki, storyTitle, shown);
     const unsaved = restored.flatMap((note) => note.draft ?? []);
     for (const draft of back) wiki.addTiddler(draft);
     reopen(wiki, storyTitle, story, [
@@ -275,6 +281,7 @@ function restoreTitles(wiki: Wiki, storyTitle: string, titles: string[], open = 
     }
     followCanvasRestore(entry.fields.tags, title, target);
     wiki.addTiddler(new $tw.Tiddler(entry.fields, { title: target }));
+    if (entry.start && isStartPage(wiki, HOME_VIEW_TITLE)) setStartPage(wiki, target);
     let draft: string | undefined;
     if (entry.draft) {
       draft = claim(String(entry.draft.title));
