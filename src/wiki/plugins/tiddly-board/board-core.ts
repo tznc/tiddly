@@ -54,9 +54,11 @@ interface Syntax {
   nested(line: string, indent: number): boolean;
   /** Whether lists can be indented, and their items can hold paragraphs after a blank line. */
   indents?: boolean;
-  /** A line, and a column name, as they read without and with the markup's escapes. */
+  /** A line of a card as it reads without the markup's escapes. */
   plain(text: string): string;
-  escape(text: string): string;
+  /** A column name as it reads in a heading, and as it is written there. */
+  name(heading: string): string;
+  escape(name: string): string;
   /** Groups: indent, the marker that opens a code block. */
   fence: RegExp;
   closes(line: string, marker: string): boolean;
@@ -83,12 +85,39 @@ const readBrackets = (text: string): CardLink | null => {
   return { title, label: match[2] ? match[1] : undefined, rest: match[3] };
 };
 
+/** Code spans and links show their text as it is written. */
+const AS_WRITTEN = /(``?)[\s\S]*?(?:\1|$)|\[(?:ext)?\[.*?\]\]/.source;
+/**
+ * What TiddlyWiki would read as an element, a macro, a transclusion or an entity instead of as typed.
+ * Markdown storage also refuses a `>>` or `}}`.
+ */
+const WIKITEXT_LIVE = new RegExp(`${AS_WRITTEN}|[<{]|&(?=#?[a-zA-Z0-9]{2,8};)|>>|\\}\\}`, "g");
+const ENTITIES: Record<string, string> = {
+  "<": "&lt;",
+  "{": "&#123;",
+  "&": "&amp;",
+  ">>": "&gt;&gt;",
+  "}}": "&#125;&#125;",
+};
+const CHARACTERS: Record<string, string> = { "&lt;": "<", "&gt;": ">", "&#123;": "{", "&#125;": "}", "&amp;": "&" };
+const ENTITY = Object.keys(CHARACTERS).join("|");
+const WIKITEXT_ESCAPED = new RegExp(`${AS_WRITTEN}|${ENTITY}`, "g");
+const MARKDOWN_ESCAPED = new RegExp(`\\\\([!-/:-@[-\`{-~])|(\`+)(?!\`).*?(?<!\`)\\2(?!\`)|${ENTITY}`, "g");
+
+const escapeWikitext = (name: string) =>
+  name.replace(WIKITEXT_LIVE, (match) => {
+    // A lone `>>` or `}}` is no markup, and stays.
+    const lone = (match === ">>" && !name.includes("<")) || (match === "}}" && !name.includes("{"));
+    return lone ? match : (ENTITIES[match] ?? match);
+  });
+
 export const WIKITEXT_SYNTAX: Syntax = {
   heading: /^(!{1,6}(?:\.[^\s.]+)*)\s*(.*)$/,
   item: /^(\*)(?![*#;:>])\s*(.*)$/,
   nested: (line) => /^\*[*#;:>]/.test(line),
   plain: (text) => text,
-  escape: (text) => text,
+  name: (heading) => heading.replace(WIKITEXT_ESCAPED, (match) => CHARACTERS[match] ?? match),
+  escape: escapeWikitext,
   fence: /^()(```)/,
   closes: (line) => line.startsWith("```"),
   marker: "!",
@@ -130,6 +159,8 @@ export const MARKDOWN_SYNTAX: Syntax = {
   nested: (line, indent) => Boolean(line.trim()) && indentOf(line) > indent,
   indents: true,
   plain: plainMarkdown,
+  name: (heading) =>
+    heading.replace(MARKDOWN_ESCAPED, (match, escaped?: string) => escaped ?? CHARACTERS[match] ?? match),
   escape: escapeMarkdown,
   // Backticks further along the line make it inline code, not a fence.
   fence: /^( {0,3})(`{3,}(?!.*`)|~{3,})/,
@@ -217,7 +248,7 @@ export const parseBoard = (source: BoardSource): Board => {
     if (heading && (!level || levelOf(heading[1]) <= level)) {
       level ||= levelOf(heading[1]);
       if (column) column.end = index;
-      const name = syntax.plain(oneLine(heading[2]));
+      const name = syntax.name(oneLine(heading[2]));
       const next = {
         key: columnKey(name),
         name,
@@ -374,20 +405,20 @@ export const addColumn = (source: BoardSource, name: string): string => {
 
 /** A heading that reads as `name`, with the markup of `raw` around the part of the name that changed. */
 const renameHeading = (syntax: Syntax, raw: string, name: string): string => {
-  const shown = syntax.plain(raw);
+  const shown = syntax.name(raw);
   let head = 0;
   while (head < Math.min(shown.length, name.length) && shown[head] === name[head]) head++;
   let tail = 0;
   while (tail < Math.min(shown.length, name.length) - head && shown.at(-1 - tail) === name.at(-1 - tail)) tail++;
   // Where those parts end and start in `raw`, which also holds the escapes.
   let start = raw.length;
-  while (start && syntax.plain(raw.slice(0, start)) !== name.slice(0, head)) start--;
+  while (start && syntax.name(raw.slice(0, start)) !== name.slice(0, head)) start--;
   let end = 0;
-  while (end < raw.length && syntax.plain(raw.slice(end)) !== name.slice(name.length - tail)) end++;
+  while (end < raw.length && syntax.name(raw.slice(end)) !== name.slice(name.length - tail)) end++;
   const changed = name.slice(head, name.length - tail);
   // In a code span the new text goes in as typed. A name that would read differently is written without markup.
   const written = [syntax.escape(changed), changed].map((text) => raw.slice(0, start) + text + raw.slice(end));
-  return written.find((text) => syntax.plain(text) === name) ?? syntax.escape(name);
+  return written.find((text) => syntax.name(text) === name) ?? syntax.escape(name);
 };
 
 export const renameColumn = (source: BoardSource, key: string, name: string): string => {

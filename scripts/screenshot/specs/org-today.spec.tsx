@@ -49,7 +49,7 @@ it("shows today's agenda on Home and deadline warnings on the Reminders tab", as
   await captureDocument(iframeDoc, {
     name: "org-today-01-home-tile",
     expectations: [
-      "The Home grid's first tile is 'Today', listing 'Lab meeting' at 10:00, 'Submit grant report' ('2 d. ago', TODO, #A) and 'Conference abstract' ('In 3 d.', TODO).",
+      "The Home grid's first tile is 'Today', listing 'Lab meeting' at 10:00, 'Submit grant report' ('Overdue by 2 days', TODO, #A) and 'Conference abstract' ('Due in 3 days', TODO).",
       "'Thesis draft' (deadline 40 days out) is not in the Today tile.",
     ],
   });
@@ -72,14 +72,14 @@ it("shows today's agenda on Home and deadline warnings on the Reminders tab", as
     if (!el) throw new Error("deadlines section not mounted");
     return within(el);
   });
-  deadlines.getByText("Overdue by 2 d.");
-  deadlines.getByText("Due in 3 d.");
+  deadlines.getByText("Overdue by 2 days");
+  deadlines.getByText("Due in 3 days");
   expect(deadlines.queryByText("Thesis draft")).toBeNull();
 
   await captureDocument(iframeDoc, {
     name: "org-today-02-reminders-deadlines",
     expectations: [
-      "The Calendar's Reminders tab shows a 'Deadlines' section with 'Submit grant report' (NEXT, red 'Overdue by 2 d.') and 'Conference abstract' (TODO, 'Due in 3 d.').",
+      "The Calendar's Reminders tab shows a 'Deadlines' section with 'Submit grant report' (NEXT, red 'Overdue by 2 days') and 'Conference abstract' (TODO, 'Due in 3 days').",
       "The sidebar's Calendar entry carries a badge counting the 2 deadlines.",
     ],
   });

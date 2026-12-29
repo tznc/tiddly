@@ -30,6 +30,7 @@ const renderWithStandInWiki = (text: string) => {
     getTiddlerText: (title: string, fallback: string) => tiddlers.get(title)?.fields.text ?? fallback,
     getTiddlerList: () => [],
     addTiddler: vi.fn(),
+    addToHistory: vi.fn(),
     addEventListener: (_type: string, listener: typeof notify) => (notify = listener),
     removeEventListener: () => {},
     getCreationFields: () => ({}),
@@ -51,16 +52,30 @@ const renderWithStandInWiki = (text: string) => {
     getAttribute = (name: string) => (name === "tiddler" ? "D" : undefined);
     getVariable = () => "D";
   }
+  const navigateTiddler = vi.fn();
+  const Story = class {
+    navigateTiddler = navigateTiddler;
+  };
   const exports: Record<string, new () => { render(parent: Element, next: null): void }> = {};
   new Function("exports", "require", "$tw", code)(
     exports,
     (title: string) => (title.endsWith("widget.js") ? { widget: Widget } : lib),
-    { browser: true, wiki, notifier, Tiddler: class {} },
+    { browser: true, wiki, notifier, Story, Tiddler: class {} },
   );
   const root = window.document.getElementById("root");
   new exports.excalidraw().render(root, null);
   const click = (selector: string) => window.document.querySelector(selector)?.click();
-  const ready = { window, document: window.document, wiki, lib, notifier, dispatchEvent, click, tiddlers };
+  const ready = {
+    navigateTiddler,
+    window,
+    document: window.document,
+    wiki,
+    lib,
+    notifier,
+    dispatchEvent,
+    click,
+    tiddlers,
+  };
   return { ...ready, notify: () => notify({ D: {} }) };
 };
 
@@ -99,6 +114,15 @@ describe("drawing widget with a broken file", () => {
     props.onChange({ elements: [], appState: {}, files: {} });
     props.onClose();
     expect(wiki.addTiddler).toHaveBeenCalledOnce();
+  });
+
+  it("opens a linked note as the story does", () => {
+    const { click, lib, navigateTiddler, wiki } = renderWithStandInWiki(damaged);
+    click(".tiddly-excalidraw-edit");
+    const [, props] = lib.mountEditor.mock.calls[0] as never as [unknown, Record<string, (arg?: unknown) => void>];
+    props.onOpenLink("#Linked");
+    expect(wiki.addToHistory).toHaveBeenCalledExactlyOnceWith("Linked");
+    expect(navigateTiddler).toHaveBeenCalledExactlyOnceWith("Linked");
   });
 
   it("closes a failed editor, removes its layer and says so", () => {

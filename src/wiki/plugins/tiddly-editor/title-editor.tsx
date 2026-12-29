@@ -10,6 +10,7 @@ import {
 import type { TiptapEditorHTMLElement } from "@tiptap/core";
 
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
+import { focusNoteText, titleNext } from "../lib/focus-note";
 import { followRename } from "../lib/follow-rename";
 import { TAG_NOTE_TITLE } from "../shared-utils";
 
@@ -194,6 +195,10 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
         if (ref.current) window.getSelection()?.selectAllChildren(ref.current);
         return;
       }
+      // A note without a text editor, such as a board, can name what comes after its title.
+      const frame = ref.current?.closest<HTMLElement>(".tc-tiddler-frame");
+      const hasNext = !body && !!frame && !!titleNext(frame);
+      const nextNote = typedTitle() || getTitle();
       // The rich editor puts its cursor back where it was. A plain focus() goes to the first letter.
       if (body?.editor) {
         const { view } = body.editor;
@@ -202,6 +207,8 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
       } else body?.focus();
       // A read-only body does not take the focus.
       ref.current?.blur();
+      // After the blur: a rename builds the note again, under its new title.
+      if (hasNext) focusNoteText(document, nextNote, titleNext);
     }
     if (e.key === "Escape") {
       showSavedTitle();
