@@ -20,6 +20,7 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 import { NoteKind } from "../components/note-type-icon";
+import { currentNote } from "../lib/note-view";
 import {
   listNoteTypes,
   NEW_NOTE_EVENT,
@@ -103,9 +104,9 @@ function Palette({ navigate }: PaletteProps): ReactElement {
   const entries = useMemo(() => buildSearchEntries($tw.wiki), [open]);
   const recent = useMemo(() => recentTitles($tw.wiki), [open]);
 
-  // Registered commands act on the tiddler at the top of the story (as the Inspector shows).
+  // Registered commands act on the current note (as the Inspector shows).
   const target = useMemo(() => {
-    const top = $tw.wiki.filterTiddlers("[list[$:/StoryList]]")[0] ?? "";
+    const top = currentNote($tw.wiki as unknown as Parameters<typeof currentNote>[0]);
     return top && !top.startsWith("$:/") ? top : "";
   }, [open]);
   const [pending, setPending] = useState<PaletteCommand | null>(null);

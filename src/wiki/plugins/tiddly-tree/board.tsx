@@ -40,6 +40,7 @@ import {
   groupedColumns,
   nextCardTitle,
   nextSelectionAfterDelete,
+  rehomeLost,
   pathToRoot,
   type CardGroup,
   type Placement,
@@ -69,8 +70,7 @@ function loadNodes(rootTitle: string): TreeNodeMap {
     // A draft of a card has the card's tree fields, but it is not a second card.
     .filter((t) => String(t.fields[TREE_ROOT_FIELD] ?? "") === rootTitle && t.fields["draft.of"] === undefined);
   const nodes = buildNodeMap(tiddlers);
-  // The parent can still be in Trash. Until it is back, the card shows in the first column instead of nowhere.
-  for (const node of Object.values(nodes)) if (!nodes[node.parent]) node.parent = rootTitle;
+  rehomeLost(nodes, rootTitle);
   return nodes;
 }
 
@@ -116,11 +116,10 @@ function createCard(rootTitle: string, placement: Placement, text = "", type: un
 const hasTrash = (): boolean => $tw.wiki.isShadowTiddler(TRASH_VIEW_TITLE);
 
 function deleteCardCascade(title: string): void {
-  for (const card of [title, ...cardsOf($tw.wiki, title)]) {
-    if (hasTrash()) {
-      $tw.rootWidget.invokeActionString("<$action-movetotrash $tiddler=<<card>>/>", null, null, { card });
-    } else $tw.wiki.deleteTiddler(card);
-  }
+  // Trash takes the nested cards along.
+  if (hasTrash()) {
+    $tw.rootWidget.invokeActionString("<$action-movetotrash $tiddler=<<card>>/>", null, null, { card: title });
+  } else for (const card of [title, ...cardsOf($tw.wiki, title)]) $tw.wiki.deleteTiddler(card);
 }
 
 /** Time for the pointer to cross other cards on its way to the toolbar, or to come back to it. */
@@ -595,10 +594,9 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
 
   // The arrow keys move the selection, not the focus, so a screen reader hears the selected card from a live region.
   let announcement = "";
-  // A card in a `tree-parent` cycle, made by a change from outside, is in no column.
   const column = cardColumns[path.length - 1];
   // Not while editing: each save would read the card again, over the typing.
-  if (!editingTitle && column?.includes(selected)) {
+  if (!editingTitle && selected) {
     const count = childrenOf(nodes, selected).length;
     const text = boardText(selected) || "Empty card";
     announcement = `${text}, card ${column.indexOf(selected) + 1} of ${column.length}, ${count} child card${count === 1 ? "" : "s"}`;

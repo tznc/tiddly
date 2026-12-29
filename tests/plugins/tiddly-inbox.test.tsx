@@ -520,6 +520,11 @@ describe("inbox integration", () => {
         new $tw.Tiddler({ title, text: "* one\n* two\n* three", tag: "inbox", "inbox-snooze-until": until }),
       );
     }
+    await waitFor(() => {
+      for (const title of ["Later A", "Later B", "Later C"]) {
+        expect($tw.wiki.getTiddler(title).fields.modified).toBeTruthy();
+      }
+    });
     const scrolled: string[] = [];
     (iframeWin as unknown as typeof globalThis).HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
       if (this.tagName === "LI") scrolled.push(this.dataset.tiddlyTitle ?? `bullet ${this.textContent}`);

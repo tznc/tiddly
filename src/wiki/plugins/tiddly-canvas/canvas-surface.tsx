@@ -252,7 +252,10 @@ export const CanvasSurface = ({
   const onCardPointerUp = (event: PointerEvent<HTMLButtonElement>) => {
     const drag = cardDrag.current;
     if (drag?.pointerId !== event.pointerId) return;
-    if (drag.moved && dragPos) onMove?.(drag.title, dragPos.point);
+    if (drag.moved && dragPos) {
+      onMove?.(drag.title, dragPos.point);
+      setSelected(drag.title); // A dropped card stays on top of the one under it.
+    }
     setDragPos(null);
     // Keep the drag until the click that follows this pointerup has been seen.
     setTimeout(() => {
@@ -306,12 +309,11 @@ export const CanvasSurface = ({
       const [right, bottom] = [left + (CARD_WIDTH - 24) * view.zoom, top + keep * view.zoom];
       return x + width <= left || x >= right || y + icon <= top || y > bottom;
     });
-  /** Style for a button that keeps its screen size at every zoom, above all cards. */
+  /** Style for a button that keeps its screen size at every zoom. */
   const pinned = (x: number, y: number) => ({
     left: (x - view.x) / view.zoom,
     top: (y - view.y) / view.zoom,
     transform: `scale(${1 / view.zoom})`,
-    zIndex: 3,
   });
 
   // Link and Remove sit side by side above the selected card, or below it. Without room they join the bottom bar.
@@ -375,7 +377,7 @@ export const CanvasSurface = ({
       <div
         ref={worldRef}
         data-testid="canvas-world"
-        className="pointer-events-none absolute top-0 left-0 origin-top-left"
+        className="pointer-events-none absolute top-0 left-0 origin-top-left [&>button:not([aria-pressed])]:z-3"
         style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}
       >
         <svg aria-hidden className="absolute top-0 left-0 overflow-visible" width="1" height="1">
@@ -423,7 +425,13 @@ export const CanvasSurface = ({
                 onOpen?.(title);
               }}
               className="pointer-events-auto absolute flex flex-col gap-1 rounded-xl border border-border bg-card p-3 text-left wrap-anywhere shadow-sm aria-pressed:ring-2 aria-pressed:ring-ring"
-              style={{ left: `${x}px`, top: `${y}px`, width: `${CARD_WIDTH}px`, minHeight: `${CARD_HEIGHT}px` }}
+              style={{
+                left: `${x}px`,
+                top: `${y}px`,
+                width: `${CARD_WIDTH}px`,
+                minHeight: `${CARD_HEIGHT}px`,
+                zIndex: dragPos?.title === title ? 2 : selected === title ? 1 : undefined,
+              }}
             >
               <span className="font-display text-[15px] leading-tight font-medium">{title}</span>
               <span
@@ -432,6 +440,7 @@ export const CanvasSurface = ({
                 {exists
                   ? cardExcerpt({
                       type: $tw.wiki.getTiddler(title)?.fields.type,
+                      tags: $tw.wiki.getTiddler(title)?.fields.tags,
                       text: $tw.wiki.getTiddlerText(title, ""),
                     })
                   : "Missing tiddler"}
