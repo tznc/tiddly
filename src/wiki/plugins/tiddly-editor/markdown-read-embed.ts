@@ -4,11 +4,13 @@
  * Built to `$:/plugins/tiddly-editor/markdown-read-embed.js` (module-type: startup).
  */
 import type MarkdownIt from "markdown-it";
+import { markCodeLanguages } from "./drawn";
 import { embedTitle, matchEmbed } from "./markdown-embed-match";
 
 declare const $tw: {
   Wiki: { parsers: Record<string, { prototype: { md?: MarkdownIt } } | undefined> };
   wiki: { getTiddlerText(title: string, fallback: string): string };
+  modules: { execute(name: string): { codeblock: { prototype: { postRender?: () => void } } } };
 };
 
 export const addReadEmbeds = (md: MarkdownIt): void => {
@@ -44,6 +46,7 @@ export const after = ["load-modules"];
 export const synchronous = true;
 
 export const startup = (): void => {
+  markCodeLanguages($tw.modules.execute("$:/core/modules/widgets/codeblock.js").codeblock.prototype);
   const md = $tw.Wiki.parsers["text/x-markdown"]?.prototype.md;
   // With wikitext off, the parser would show `{{Title}}` as text.
   const wikitext = $tw.wiki.getTiddlerText("$:/config/markdown/renderWikiText", "").trim().toLowerCase() === "true";

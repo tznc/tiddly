@@ -36,11 +36,18 @@ function followLink(href: string, markdown: boolean, onOpenNote: OpenNote): void
   (window as Shell).__TW_TAURI_BRIDGE__?.open_url(href);
 }
 
-/** The link under a Ctrl+click or Meta+click. A rendered block inside the note handles its own links. */
-function pressedLink(editor: HTMLElement, event: Event): Element | null {
+type NoteView = { dom: HTMLElement; editable?: boolean };
+
+/**
+ * The link under a Ctrl+click or Meta+click, or under any click in a read-only note. A rendered block inside
+ * the note handles its own links.
+ */
+function pressedLink({ dom: editor, editable }: NoteView, event: Event): Element | null {
   const { button, ctrlKey, metaKey, target } = event as MouseEvent;
-  const link = button === 0 && (ctrlKey || metaKey) ? (target as Element).closest("a[href]") : null;
-  const block = link?.closest("[contenteditable=false]");
+  const follows = button === 0 && (ctrlKey || metaKey || editable === false);
+  const link = follows ? (target as Element).closest("a[href]") : null;
+  // An embed chip is a widget of the editor, which ProseMirror marks as not editable.
+  const block = link?.matches(".tiddly-embed-chip") ? null : link?.closest("[contenteditable=false]");
   return !block || block === editor ? link : null;
 }
 
@@ -48,15 +55,19 @@ function pressedLink(editor: HTMLElement, event: Event): Element | null {
 export const noteClickEvents = (markdown: boolean, onOpenNote: OpenNote) => ({
   ...blockControlEvents,
   // ProseMirror would select the paragraph on a Mod press.
-  mousedown: (view: { dom: HTMLElement }, event: Event) => {
-    if (!pressedLink(view.dom, event)) return blockControlEvents.mousedown(view, event);
+  mousedown: (view: NoteView, event: Event) => {
+    // In a read-only note the browser alone takes a press, to select text: ProseMirror would select the block.
+    if (view.editable === false) return true;
+    if (!pressedLink(view, event)) return blockControlEvents.mousedown(view, event);
     event.preventDefault();
     return true;
   },
-  click: (view: { dom: HTMLElement }, event: Event) => {
-    const link = pressedLink(view.dom, event);
+  click: (view: NoteView, event: Event) => {
+    const link = pressedLink(view, event);
     if (!link) return false;
     event.preventDefault();
+    // A drag over the link's words selects them.
+    if (view.editable === false && window.getSelection()?.isCollapsed === false) return true;
     followLink(link.getAttribute("href")!, markdown, onOpenNote);
     return true;
   },

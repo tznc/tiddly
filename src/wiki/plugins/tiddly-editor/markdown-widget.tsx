@@ -44,11 +44,11 @@ const setupMarkdownIt = (md: MarkdownIt) => {
     `<div data-type="pluginWidget" data-source="${md.utils.escapeHtml(tokens[index].content)}"></div>\n`;
 };
 
-const PluginWidgetView = ({ node, selected }: NodeViewProps) => (
+const PluginWidgetView = ({ node, selected, editor }: NodeViewProps) => (
   <NodeViewWrapper
     data-block="pluginWidget"
     contentEditable={false}
-    className={selected ? "rounded-[8px] outline-2 outline-primary" : "rounded-[8px]"}
+    className={selected && editor.isEditable ? "rounded-[8px] outline-2 outline-primary" : "rounded-[8px]"}
   >
     <WikitextPreview text={String(node.attrs.source)} />
   </NodeViewWrapper>
