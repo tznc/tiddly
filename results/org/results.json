@@ -2030,7 +2030,7 @@
         "Agenda labels are shorthand and do not say what is due",
         "On a phone the Agenda cuts task names to a few words"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "branch": "claude/org-agenda-empty",
@@ -2040,7 +2040,7 @@
         "Empty agenda, board and tile do not say how to add a task, and use field names",
         "An empty week says 'Nothing scheduled' and asks for dates although dated tasks exist"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "branch": "claude/org-note-look",
@@ -2050,7 +2050,7 @@
         "Heading levels 3 to 5 look the same, at body-text size",
         "A wide .org table overflows the note on a phone"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "branch": "claude/org-editor-focus",
@@ -2059,7 +2059,7 @@
         "The Org source editor opens without focus and has no accessible name",
         "The focused Org editor is invisible in dark theme"
       ],
-      "state": "open"
+      "state": "merged"
     }
   ],
   "pullRequests": [
