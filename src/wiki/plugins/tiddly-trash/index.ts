@@ -38,8 +38,10 @@ import { confirmInWiki } from "../lib/confirm";
 import { showNotice } from "../lib/notice";
 import { reopen } from "../lib/reopen";
 import { notePreview } from "../lib/snippet";
+import { parseTwList } from "../shared-tags";
 import { isProtectedTitle } from "../shared-utils";
 import { isDashboard, isStartPage, setStartPage } from "../tiddly-dashboard/dashboard-actions";
+import { TREE_ROOT_FIELD, TREE_ROOT_TAG } from "../tiddly-tree/tree-core";
 import { HOME_VIEW_TITLE } from "../../template-src/shell-home";
 import { whenLabel } from "../tiddly-inbox/inbox-core";
 import { ArchiveRestore, createElement as createIcon, type IconNode, Trash2 } from "lucide";
@@ -84,6 +86,7 @@ interface RestoreAttrs extends FilterAttrs {
 
 /** The title a note had when it was trashed, and the one it came back under. */
 interface Restored {
+  key: string;
   from: string;
   to: string;
   /** Title of the draft that came back with it. */
@@ -146,8 +149,17 @@ function collectActionTitles(wiki: Wiki, self: WidgetInstance, filterAttr?: stri
   return titles;
 }
 
-/** The first words of the note, then its tags, muted under its title. */
-function previewLine(fields: Record<string, string | undefined>): HTMLElement {
+type Trashed = TrashStoreV1["items"][string];
+
+/** "3 cards": what went to Trash inside these entries, without unsaved drafts. "" when there is nothing. */
+function cardCount(entries: Trashed[]): string {
+  const count = entries.flatMap(({ cards = [] }) => cards).filter((card) => !card["draft.of"]).length;
+  return count ? `${count} card${count === 1 ? "" : "s"}` : "";
+}
+
+/** A tree card's tree and the cards that went with the note, its first words, then its tags, muted under its title. */
+function previewLine(entry: Trashed): HTMLElement {
+  const { fields } = entry;
   const span = (text: string, className = "") => {
     const el = document.createElement("span");
     el.textContent = text;
@@ -156,7 +168,10 @@ function previewLine(fields: Record<string, string | undefined>): HTMLElement {
   };
   const line = document.createElement("div");
   line.className = "tiddly-trash-preview";
-  line.appendChild(span(notePreview(fields).slice(0, 200) || "(No text)"));
+  const tree = fields[TREE_ROOT_FIELD];
+  const cards = cardCount([entry]);
+  const words = [tree && `in ${tree}`, cards && `+ ${cards}`, notePreview(fields).slice(0, 200)].filter(Boolean);
+  line.appendChild(span(words.join(" · ") || "(No text)"));
   const tags = ($tw.utils.parseStringArray(fields.tags ?? "") ?? []).filter((tag) => !tag.startsWith("$:/"));
   if (tags.length) {
     const chips = span("", "tiddly-trash-preview-tags");
@@ -264,7 +279,7 @@ function restoreTitles(wiki: Wiki, storyTitle: string, titles: string[], open = 
       const pointers = { title: draft, "draft.of": target, "draft.title": named === title ? target : named };
       wiki.addTiddler(new $tw.Tiddler(entry.draft, pointers));
     }
-    restored.push({ from: title, to: target, draft });
+    restored.push({ key, from: title, to: target, draft });
     if (open) openRestored(wiki, storyTitle, draft ?? target);
     store = removeTitles(store, [key]);
   }
@@ -289,8 +304,21 @@ function restoredText(restored: Restored[]): string {
   return `Restored ${count} notes. ${renamed} ${why} taken.`;
 }
 
+/** The entries of trees that are still in Trash while a card of theirs is back. */
+function treesLeftBehind(wiki: Wiki, restored: Restored[], before: TrashStoreV1): string[] {
+  const { items } = readStore(wiki);
+  const cards = restored.map(({ key }) => before.items[key].fields[TREE_ROOT_FIELD] ?? "");
+  const roots = new Set(cards.filter((root) => root && !wiki.getTiddler(root)));
+  // Newest first, so a tree that was trashed twice gives its last version.
+  const trees = listTrashedTitles({ version: 1, items }).filter((key) =>
+    parseTwList(items[key].fields.tags).includes(TREE_ROOT_TAG),
+  );
+  return [...roots].flatMap((root) => trees.find((key) => items[key].fields.title === root) ?? []);
+}
+
 /** Restores from the Trash list. The notes stay closed, so the next row is where the eye is. */
 function restoreInPlace(wiki: Wiki, storyTitle: string, keys: string[]): void {
+  const before = readStore(wiki);
   const restored = restoreTitles(wiki, storyTitle, keys, false);
   if (!restored.length) return;
   const openThem = () => {
@@ -301,7 +329,21 @@ function restoreInPlace(wiki: Wiki, storyTitle: string, keys: string[]): void {
   };
   const unsaved = restored.some(({ draft }) => draft) ? ". Unsaved changes are back too." : "";
   const what = restoredText(restored);
-  showNotice({ text: unsaved ? what.replace(/\.$/, "") + unsaved : what, action: { label: "Open", run: openThem } });
+  const text = unsaved ? what.replace(/\.$/, "") + unsaved : what;
+  const trees = treesLeftBehind(wiki, restored, before);
+  if (!trees.length) return showNotice({ text, action: { label: "Open", run: openThem } });
+  const [{ fields }] = trees.map((key) => before.items[key]);
+  const left =
+    trees.length > 1
+      ? `${trees.length} of their trees are`
+      : `${restored.length > 1 ? "The" : "Its"} tree “${short(fields.title ?? "")}” is`;
+  showNotice({
+    text: `${text.replace(/\.$/, "")}. ${left} still in Trash.`,
+    action: {
+      label: trees.length > 1 ? "Restore trees" : "Restore tree",
+      run: () => restoreInPlace(wiki, storyTitle, trees),
+    },
+  });
 }
 
 function MoveToTrashWidget(this: WidgetInstance, parseTreeNode: unknown, options: unknown) {
@@ -510,7 +552,8 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
   const confirmDelete = async (title: string, action: string, picked: string[]) => {
     const at = picked.length === 1 ? store.items[picked[0]]?.trashedAt : undefined;
     // The time tells notes with one name apart.
-    const text = `${at ? `Deleted ${whenLabel(at)}. ` : ""}You cannot restore notes that are deleted from the trash.`;
+    const cards = cardCount(picked.flatMap((key) => store.items[key] ?? []));
+    const text = `${at ? `Deleted ${whenLabel(at)}. ` : ""}${cards && `This also deletes ${cards}. `}You cannot restore notes that are deleted from the trash.`;
     if (await confirmInWiki({ title, text, action })) deleteForever(picked);
   };
 
@@ -576,7 +619,7 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
 
     const td1 = document.createElement("td");
     td1.textContent = name;
-    td1.appendChild(previewLine(store.items[title].fields));
+    td1.appendChild(previewLine(store.items[title]));
 
     const td2 = document.createElement("td");
     td2.style.cssText = "padding-right:8px;";
