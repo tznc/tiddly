@@ -435,6 +435,51 @@ export const renameColumn = (source: BoardSource, key: string, name: string): st
   return lines.join("\n");
 };
 
+/**
+ * Writes `description`, in the board's own markup, at the top of a column in place of its other text. A heading in
+ * it stays below the column's. A list line that starts with a link is a card, as anywhere on a board.
+ */
+export const describeColumn = (source: BoardSource, key: string, description: string): string => {
+  const board = parseBoard(source);
+  const column = findColumn(board, key);
+  const text = description.replace(/\r/g, "").trim();
+  if (!column || text === column.text) return source.text;
+  const lines = linesOf(source);
+  const marker = syntaxOf(source).marker;
+  const cr = lines[column.start].endsWith("\r") ? "\r" : "";
+  const isCard = (line: number) => column.cards.some((card) => line >= card.start && line < card.end);
+  const first = column.cards[0]?.start ?? column.end;
+  const top = column.start + 1;
+  // Markdown has a blank line under its headings.
+  const lead = first > top && isBlank(lines[top]) && column.cards.length ? [lines[top]] : [];
+  const cards = lines.slice(first, column.end).filter((line, index) => isBlank(line) || isCard(first + index));
+  const write = (own: string[]) => {
+    const body = own.length ? [...own.map((line) => line + cr), cr] : [];
+    const above = [...lines.slice(0, top), ...lead, ...body];
+    // The empty piece after the final newline is no line of its own.
+    const rest = [...cards, ...lines.slice(column.end)];
+    return (rest.length || !own.length ? [...above, ...rest] : above).join("\n");
+  };
+  const place = board.columns.indexOf(column);
+  const fits = (own: string[]) => {
+    const next = parseBoard({ ...source, text: write(own) });
+    const kept = next.columns[place].cards.slice(-column.cards.length || Infinity);
+    const same = kept.every((card, index) => card.title === column.cards[index].title);
+    return same && kept.length === column.cards.length && (!next.openFence || Boolean(board.openFence));
+  };
+  const own = text ? text.split("\n") : [];
+  for (let tries = own.length; tries > 0; tries--) {
+    const { columns } = parseBoard({ ...source, text: write(own) });
+    if (columns.length <= board.columns.length) break;
+    const line = columns[place + 1].start - top - lead.length;
+    if (!own[line]) return source.text;
+    own[line] = marker.repeat(levelOf(lines[column.start])) + own[line];
+  }
+  // An open code block or comment would take the cards below it in.
+  const closed = [own, [...own, "```"], [...own, "~~~"], [...own, "-->"]].find(fits);
+  return closed ? write(closed) : source.text;
+};
+
 /** Moves a column. `index` is its place among the other columns. */
 export const moveColumn = (source: BoardSource, key: string, index: number): string => {
   const { columns } = parseBoard(source);

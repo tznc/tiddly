@@ -431,7 +431,7 @@ describe("BoardView", () => {
     screen.getByRole("button", { name: "Column actions for Doing" }).focus();
     await user.keyboard("{Enter}");
     await waitFor(() => expect(focused()).toBe("Rename"));
-    await user.keyboard("{ArrowDown}{ArrowDown}");
+    await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}");
     expect(focused()).toBe("Move right");
     await user.keyboard("{ArrowDown}");
     const last = document.activeElement!;
