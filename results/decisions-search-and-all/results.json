@@ -255,5 +255,14 @@
    "an opener that is gone, such as a deleted row, leaves focus on the page",
    "checked in Chromium, not WebKit"
   ]
+ },
+ "export-late-error": {
+  "pr": 1340,
+  "html": "results/decisions-search-and-all/html/1340-export-late-error.html",
+  "verdict": "pass",
+  "open": [
+   "an export that succeeds after closing now gives a notice too",
+   "the notice does not give the reason of the failure"
+  ]
  }
 }
