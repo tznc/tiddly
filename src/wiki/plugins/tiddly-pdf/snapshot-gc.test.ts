@@ -42,6 +42,16 @@ describe("snapshotRefsInTrash", () => {
       items: { a: { fields: { "pdf-snapshot": "S1" }, trashedAt: "" }, b: { fields: { title: "b" }, trashedAt: "" } },
     });
     expect(snapshotRefsInTrash(store)).toEqual(new Set(["S1"]));
-    expect(snapshotRefsInTrash("not json")).toEqual(new Set());
+    expect(snapshotRefsInTrash("")).toEqual(new Set());
+  });
+
+  it("reads it from the cards and the unsaved draft that went with a note", () => {
+    const item = { fields: { title: "a" }, cards: [{ "pdf-snapshot": "S1" }], draft: { "pdf-snapshot": "S2" } };
+    expect(snapshotRefsInTrash(JSON.stringify({ version: 1, items: { a: item } }))).toEqual(new Set(["S1", "S2"]));
+  });
+
+  it("tells a damaged store from an empty one", () => {
+    expect(snapshotRefsInTrash("not json")).toBeNull();
+    expect(snapshotRefsInTrash('{"version":1}')).toBeNull();
   });
 });
