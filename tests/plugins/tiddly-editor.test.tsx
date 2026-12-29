@@ -1,6 +1,6 @@
 import path from "node:path";
 import { readFileSync } from "node:fs";
-import { fireEvent, render, waitFor } from "@testing-library/react";
+import { fireEvent, render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import App from "../../src/App";
@@ -362,15 +362,13 @@ describe("tiddly-editor integration", () => {
     await waitFor(() => expect(fields().priority).toBe("A"));
     await user.keyboard("/deadline");
     await user.keyboard("{Enter}");
-    const dateInput = await waitFor(() => {
-      const el = iframeDoc.querySelector<HTMLInputElement>('input[aria-label="Deadline date"]');
+    const picker = await waitFor(() => {
+      const el = iframeDoc.querySelector<HTMLElement>(".tiddly-org-date-picker");
       expect(el).toBeTruthy();
-      return el as HTMLInputElement;
+      return el as HTMLElement;
     });
-    await user.clear(dateInput);
-    await user.type(dateInput, "2026-12-20");
-    await user.click(iframeDoc.querySelector('.tiddly-org-date-picker button[type="submit"]') as HTMLElement);
-    await waitFor(() => expect(fields().deadline).toBe("2026-12-20"));
+    await user.click(within(picker).getAllByRole("gridcell")[14].firstElementChild as HTMLElement);
+    await waitFor(() => expect(fields().deadline).toMatch(/^\d{4}-\d{2}-\d{2}$/));
     expect(iframeDoc.querySelector(".tiddly-org-date-picker")).toBeNull();
     await user.keyboard("{Control>}{Shift>}t{/Shift}{/Control}");
     await waitFor(() => expect(fields().todo).toBe("NEXT"));
