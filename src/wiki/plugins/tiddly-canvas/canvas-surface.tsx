@@ -11,6 +11,15 @@ import {
 
 import { Button } from "../components/ui/button";
 import {
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "../components/ui/dialog";
+import {
   canHoldLinks,
   canLinkTo,
   cardExcerpt,
@@ -99,6 +108,7 @@ export const CanvasSurface = ({
   const [selected, setSelected] = useState("");
   const [connectFrom, setConnectFrom] = useState("");
   const [refused, setRefused] = useState("");
+  const [linksOpen, setLinksOpen] = useState(false);
   const cardDrag = useRef<CardDrag | null>(null);
   const [dragPos, setDragPos] = useState<{ title: string; point: Point } | null>(null);
   const [, setRenders] = useState(0);
@@ -159,10 +169,6 @@ export const CanvasSurface = ({
   useEffect(() => {
     const surface = surfaceRef.current!;
     const onWheel = (event: WheelEvent) => {
-      // A bottom bar with more rows than it shows scrolls them itself.
-      const rows = barRef.current!;
-      const overBar = rows.contains(event.target as Node) && rows.scrollHeight > rows.clientHeight;
-      if (overBar && !event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
       if (event.ctrlKey || event.metaKey) {
         const rect = surface.getBoundingClientRect();
@@ -290,12 +296,9 @@ export const CanvasSurface = ({
           y: Math.max(0, Math.min(y, pane.height - Math.min(barHeight, 2 * icon + 8) - 8 - icon)),
         }
       : { x, y };
-  /** The button boxes placed so far. */
-  const taken: (Point & { width: number })[] = [];
-  /** Whether a box covers no other button, no bar, and no card's title or middle, so takes no click meant for them. */
+  /** Whether a box covers no bar and no card's title or middle, so takes no click meant for them. */
   const clear = ({ x, y }: Point, width: number) =>
     !(inPane(x, y, width, icon) && y + icon > barTop) &&
-    taken.every((box) => x + width <= box.x || x >= box.x + box.width || y + icon <= box.y || y >= box.y + icon) &&
     Object.entries(positions).every(([title, card]) => {
       const left = view.x + (card.x + 12) * view.zoom;
       const top = view.y + (card.y + 12) * view.zoom;
@@ -325,7 +328,6 @@ export const CanvasSurface = ({
       .filter((at, below) => below || at >= 0)
       .map((at) => place(left + width - group, at, group, inPane(left, top, width, height)))
       .find((at) => clear(at, group));
-    if (buttons) taken.push({ ...buttons, width: group });
   }
   /** Link and Remove for the selected card: beside it, or without a place in the bottom bar. */
   const action = (label: string, Icon: typeof XIcon, dx: number, onClick: () => void) => (
@@ -352,35 +354,12 @@ export const CanvasSurface = ({
         onRemove(selected);
       }),
   ];
-  const unlinks = edges
-    .filter((edge) => edge.kind === "canvas" && edge.from === selected && onDisconnect && !connectFrom)
-    .map(({ from, to }) => {
-      const ends = edgeEnds(cards[from], cards[to]);
-      const x = view.x + ((ends.from.x + ends.to.x) / 2) * view.zoom;
-      const y = view.y + ((ends.from.y + ends.to.y) / 2) * view.zoom;
-      const at = place(x - icon / 2, y - icon / 2, icon, inPane(x, y));
-      if (!clear(at, icon)) return { from, to };
-      taken.push({ ...at, width: icon });
-      return { from, to, at };
-    });
-  /** Removes a canvas link: on its line, or without a place there in the bottom bar, named by its target. */
-  const unlink = ({ from, to, at }: { from: string; to: string; at?: Point }) => (
-    <Button
-      key={`${from}→${to}-remove`}
-      variant={at && "ghost"}
-      aria-label={`Remove link from ${from} to ${to}`}
-      title={to}
-      size={at ? "icon" : "default"}
-      className={at && "pointer-events-auto absolute origin-top-left rounded-full bg-card transition-colors"}
-      style={at && pinned(at.x, at.y)}
-      onClick={() => onDisconnect?.(from, to)}
-    >
-      {at ? <XIcon aria-hidden /> : <UnlinkIcon aria-hidden />}
-      {!at && <span className="min-w-0 wrap-anywhere">{to}</span>}
-    </Button>
+  const links = edges.filter(
+    (edge) => edge.kind === "canvas" && edge.from === selected && onDisconnect && !connectFrom,
   );
+  if (linksOpen && !links.length) setLinksOpen(false);
 
-  return (
+  const surface = (
     <div
       ref={surfaceRef}
       data-testid="canvas-background"
@@ -419,7 +398,6 @@ export const CanvasSurface = ({
             );
           })}
         </svg>
-        {unlinks.filter((link) => link.at).map(unlink)}
         {Object.entries(layout).map(([title, placed]) => {
           const exists = $tw.wiki.tiddlerExists(title);
           const { x, y } = positions[title];
@@ -486,7 +464,7 @@ export const CanvasSurface = ({
       )}
       <div
         ref={barRef}
-        className="pointer-events-none absolute bottom-2 left-2 flex max-h-1/2 max-w-[calc(100%-1rem)] scroll-p-1 flex-wrap-reverse items-center gap-1 overflow-y-auto p-1 overscroll-contain *:pointer-events-auto"
+        className="pointer-events-none absolute bottom-2 left-2 flex max-w-[calc(100%-1rem)] flex-wrap-reverse items-center gap-1 p-1 *:pointer-events-auto"
       >
         <Button size="icon" aria-label="Zoom out" onClick={() => setView((v) => zoomAt(v, centre(), 1 / ZOOM_STEP))}>
           <MinusIcon aria-hidden />
@@ -504,8 +482,45 @@ export const CanvasSurface = ({
             {actions}
           </>
         )}
-        {unlinks.filter((link) => !link.at).map(unlink)}
+        {links.length > 0 && (
+          <DialogTrigger asChild>
+            <Button>Links ({links.length})</Button>
+          </DialogTrigger>
+        )}
       </div>
     </div>
+  );
+
+  return (
+    <Dialog open={linksOpen} onOpenChange={setLinksOpen}>
+      {surface}
+      {/* Beside the surface, not in it, so that no press or key in the dialog reaches the canvas. */}
+      <DialogContent
+        aria-describedby={undefined}
+        className="max-md:top-auto max-md:bottom-0 max-md:max-w-none max-md:rounded-b-none max-md:pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:max-w-md"
+      >
+        <DialogHeader className="flex-row items-center justify-between gap-2 space-y-0 text-left">
+          <DialogTitle className="wrap-anywhere">Links from {selected}</DialogTitle>
+          <DialogClose asChild>
+            <Button variant="ghost" size="icon" aria-label="Close">
+              <XIcon aria-hidden />
+            </Button>
+          </DialogClose>
+        </DialogHeader>
+        <DialogBody>
+          <ul>
+            {links.map(({ from, to }) => (
+              <li key={to} className="flex items-center justify-between gap-3 border-t border-border py-2 text-sm">
+                <span className="min-w-0 wrap-anywhere">{to}</span>
+                <Button aria-label={`Remove link from ${from} to ${to}`} onClick={() => onDisconnect?.(from, to)}>
+                  <UnlinkIcon aria-hidden />
+                  Remove
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </DialogBody>
+      </DialogContent>
+    </Dialog>
   );
 };

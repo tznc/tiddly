@@ -145,6 +145,7 @@ describe("CanvasPane", () => {
     expect(store.get("A")?.fields.tags).toBe("Idea");
 
     await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Links (1)" }));
     await userEvent.click(screen.getByRole("button", { name: "Remove link from A to B" }));
     expect(store.get("A")?.fields.text).toBe("Body of A.");
   });
