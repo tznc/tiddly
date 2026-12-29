@@ -18,6 +18,7 @@ A board shows existing notes as cards in columns. The board itself is an ordinar
 - Drag a card to move it. On a touch screen, hold the card first.
 - With the keyboard, use the arrow keys to go from card to card. Hold Alt and press an arrow key to move the card.
 - Select **Add card** and type. Pick a note from the list, or create one with that title.
+- To say what a column is for, open its menu and select **Add description**. Press Escape or click elsewhere when you are done.
 - Select **Undo**, or press Ctrl+Z or Cmd+Z, to take back a change to the board.
 
 Moving or removing a card never changes its note. **Remove from board** also removes the text after the card's link and the lines nested under it from the board. Deleting a column takes its cards off the board and keeps the notes, but deletes that text and other text in the column.
