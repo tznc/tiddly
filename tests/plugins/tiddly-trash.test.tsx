@@ -136,8 +136,8 @@ describe("trash integration", () => {
     $tw.wiki.addTiddler({ title: "$:/StoryList", list: ["My dashboard"] });
     $tw.rootWidget.invokeActionString('<$action-movetotrash $tiddler="My dashboard"/>');
     $tw.wiki.addTiddler({ title: "$:/StoryList", list: now });
-    await iframeQueries.findByText("Moved “My dashboard” to Trash");
-    await user.click(iframeQueries.getByRole("button", { name: "Undo" }));
+    const notice = (await iframeQueries.findByText("Moved “My dashboard” to Trash")).closest("[role=status]");
+    await user.click(within(notice as HTMLElement).getByRole("button", { name: "Undo" }));
     expect($tw.wiki.getTiddlerList("$:/StoryList")).toEqual(expected);
   });
 
@@ -233,8 +233,8 @@ describe("trash integration", () => {
     expect(drafts.map((title) => $tw.wiki.tiddlerExists(title))).toEqual([false, false]);
     expect($tw.wiki.getTiddlerList("$:/StoryList")).toEqual([]);
 
-    await iframeQueries.findByText("Moved 2 notes to Trash");
-    await user.click(iframeQueries.getByRole("button", { name: "Undo" }));
+    const notice = (await iframeQueries.findByText("Moved 2 notes to Trash")).closest("[role=status]");
+    await user.click(within(notice as HTMLElement).getByRole("button", { name: "Undo" }));
     await waitFor(() => expect($tw.wiki.getTiddlerList("$:/StoryList")).toEqual(drafts));
     expect(drafts.map((title) => $tw.wiki.getTiddlerText(title))).toEqual(["unsaved One", "unsaved Two"]);
   });
