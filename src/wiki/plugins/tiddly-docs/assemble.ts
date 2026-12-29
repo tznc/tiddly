@@ -157,13 +157,19 @@ const withPictures = (wiki: DocWiki, markdown: string): string =>
     return source && source !== src ? `${open}${source}` : match;
   });
 
+/** A table cell holds the lines of its code as `<br>`, which a reader of HTML drops in code. */
+const codeLines = (html: string): string =>
+  html.replace(/<pre[^]*?<\/pre>/g, (code) => code.replace(/<br\s*\/?>/g, "\n"));
+
 /** `trees` are the trees that the document already writes, so a board of one of them adds nothing. */
 const renderWikitext = (wiki: DocWiki, owner: string, text: string, trees: string[]): DocSection => ({
   title: null,
   format: "html",
-  source: wiki.renderText("text/html", "text/vnd.tiddlywiki", text, {
-    variables: { currentTiddler: owner, [TREES_VARIABLE]: JSON.stringify(trees) },
-  }),
+  source: codeLines(
+    wiki.renderText("text/html", "text/vnd.tiddlywiki", text, {
+      variables: { currentTiddler: owner, [TREES_VARIABLE]: JSON.stringify(trees) },
+    }),
+  ),
 });
 
 const isTree = (fields: Record<string, unknown>): boolean => [fields.tags].flat().includes(TREE_ROOT_TAG);
@@ -212,6 +218,37 @@ const writeBoards = (wiki: DocWiki, owner: string, text: string, trees: string[]
     return `\n${drawn}\n${!indent && JOINS_LIST.test(text.slice(at + part.length)) ? "\n<!-- -->\n" : ""}`;
   });
 
+/** A code block, which is skipped, or a table. */
+const FENCE_OR_TABLE = /^ {0,3}(```|~~~)[^]*?^ {0,3}\1|((?:^\|.*(?:\n|$))+)/gm;
+/** What only TiddlyWiki draws in a table cell: a block written as HTML, or an embed. */
+const DRAWN_BY_WIKI = /<(?:ul|ol|h[1-6]|blockquote|pre|hr)[ >]|(?<!\{)\{\{(?!c\d+::)[^{}]+\}\}/;
+/** A footnote or link definition. Its text cannot be read in pieces. */
+const DEFINITION = /^ {0,3}\[[^\]\n]+\]:/m;
+
+/** Markdown, with each table that needs TiddlyWiki drawn to HTML by it. */
+const drawTables = (wiki: DocWiki, owner: string, source: string): DocSection[] => {
+  const sections: DocSection[] = [];
+  let last = 0;
+  const keep = (end: number) => {
+    const text = source.slice(last, end).trim();
+    if (text) sections.push({ title: null, format: "markdown", source: text });
+  };
+  for (const match of DEFINITION.test(source) ? [] : source.matchAll(FENCE_OR_TABLE)) {
+    const table = match[2];
+    if (!table || !DRAWN_BY_WIKI.test(table)) continue;
+    keep(match.index);
+    const drawn = wiki.renderText("text/html", "text/x-markdown", table, { variables: { currentTiddler: owner } });
+    // Without the wrapper and attributes of the read view, which a Markdown export would show.
+    const bare = drawn
+      .replace(/^<div class="markdown">|<\/div>$/g, "")
+      .replace(/ (?:rel|target|class(?!="language-))="[^"]*"/g, "");
+    sections.push({ title: null, format: "html", source: codeLines(bare) });
+    last = match.index + table.length;
+  }
+  keep(source.length);
+  return sections;
+};
+
 const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
   const inside = enter(path, title);
   const tiddler = wiki.getTiddler(title);
@@ -242,7 +279,8 @@ const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
     }
     if (format !== "html") {
       let source = block.text;
-      if (format === "markdown") source = withPictures(wiki, writeBoards(wiki, title, source, trees).trim());
+      if (format === "markdown")
+        return drawTables(wiki, title, withPictures(wiki, writeBoards(wiki, title, source, trees).trim()));
       if (format === "org") source = orgTasksAsText(source);
       const images = format === "org" ? orgImages(wiki, source) : {};
       return [{ title: null, format, source, ...(Object.keys(images).length && { images }) }];

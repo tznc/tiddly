@@ -64,6 +64,41 @@ describe("buildDocRequest", () => {
     );
   });
 
+  it("has TiddlyWiki draw a Markdown table that holds blocks or embeds, and leaves the rest as Markdown", () => {
+    const rich = "| a |\n| - |\n| <ul><li>one</li></ul> |\n";
+    const embed = "| b |\n| - |\n| x {{Other}} |\n";
+    const plain = "| c |\n| - |\n| two<br>lines |\n";
+    const code = "```\n| <ul><li>as code</li></ul> |\n```";
+    const cloze = "| d |\n| - |\n| {{c1::word}} |\n";
+    const wiki = fakeWiki({
+      Note: { type: "text/x-markdown", text: `before\n\n${rich}\n${plain}\n${cloze}\n${code}\n\n${embed}\nafter` },
+    });
+    const html = (source: string) => ({ title: null, format: "html", source: `<html of="Note">${source}</html>` });
+    const markdown = (source: string) => ({ title: null, format: "markdown", source });
+    expect(buildDocRequest(wiki, "Note").sections).toEqual([
+      markdown("before"),
+      html(rich),
+      markdown(`${plain}\n${cloze}\n${code}`),
+      html(embed),
+      markdown("after"),
+    ]);
+  });
+
+  it("keeps the lines of code in a table cell, and drops what only the read view needs", () => {
+    const wiki = fakeWiki({ Note: { type: "text/x-markdown", text: "| <pre>x</pre> |" } });
+    wiki.renderText = () =>
+      '<div class="markdown"><pre><code class="language-js">a<br>b</code></pre><a class="x" rel="r" target="_blank" href="#A">A</a><br></div>';
+    expect(buildDocRequest(wiki, "Note").sections[0].source).toBe(
+      '<pre><code class="language-js">a\nb</code></pre><a href="#A">A</a><br>',
+    );
+  });
+
+  it("keeps a Markdown note with a footnote in one piece", () => {
+    const text = "| a |\n| - |\n| <ul><li>one[^1]</li></ul> |\n\n[^1]: note";
+    const wiki = fakeWiki({ Note: { type: "text/x-markdown", text } });
+    expect(buildDocRequest(wiki, "Note").sections).toEqual([{ title: null, format: "markdown", source: text }]);
+  });
+
   it("exports a plain tiddler as one section in its own format", () => {
     const wiki = fakeWiki({ Note: { type: "text/x-markdown", text: "# Hi" } });
     expect(buildDocRequest(wiki, "Note")).toEqual({

@@ -15,6 +15,7 @@ interface Node {
 export interface RelinkWiki {
   parseText(type: string, text: string): { tree: Node[] };
   getTiddlerBacklinks(title: string): string[];
+  getTiddlerBacktranscludes(title: string): string[];
   each(callback: (tiddler: { fields: Fields }, title: string) => void): void;
   tiddlerExists(title: string): boolean;
   getTiddler(title: string): { fields: Fields } | undefined;
@@ -34,6 +35,7 @@ const linksIn = (wiki: RelinkWiki, type: string, text: string): Node[] => {
   const collect = (nodes: Node[] = []): Node[] =>
     nodes.flatMap((node) => [
       ...(node.type === "link" && node.attributes?.to?.type === "string" ? [node] : []),
+      ...(isEmbed(node) && node.attributes?.tiddler?.value ? [node] : []),
       // A Markdown link without "#" to a title that no note has, such as the old one after a rename.
       ...(String(node.attributes?.class?.value).includes("_codified_") && node.attributes?.href?.type === "string"
         ? [node]
@@ -44,7 +46,11 @@ const linksIn = (wiki: RelinkWiki, type: string, text: string): Node[] => {
   const read = type === ORG && !orgEnabled(wiki) ? WIKITEXT : type;
   return collect(wiki.parseText(read, text).tree);
 };
+/** A `{{Title}}` transclusion, also of a field or through a template. */
+const isEmbed = (node: Node) => node.type === "tiddler" && /^transclude(inline|block)$/.test(node.rule ?? "");
+
 const target = (link: Node) => {
+  if (isEmbed(link)) return link.attributes!.tiddler.value;
   if (link.type === "link") return link.attributes!.to.value;
   const href = String(link.attributes!.href.value);
   return targetTitle(href) ?? href;
@@ -54,6 +60,12 @@ const relinkWikitext = (text: string, links: Node[], from: string, to: string): 
   let next = text;
   // From the end, so that the earlier positions stay right.
   for (const link of links.filter((entry) => target(entry) === from).reverse()) {
+    if (isEmbed(link)) {
+      // The title is the first thing in the braces.
+      next =
+        next.slice(0, link.start) + next.slice(link.start, link.end).replace(from, () => to) + next.slice(link.end);
+      continue;
+    }
     const at = link.attributes!.to;
     const isWidget = link.rule !== "prettylink";
     const hasLabel = text.slice(link.start, at.start).includes("|");
@@ -80,6 +92,8 @@ const MARKDOWN_PARTS = new RegExp(
     String.raw`^ {0,3}(\`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[\`~]*[ \t]*$|$(?![\s\S]))`,
     String.raw`(?<!\`)(\`+)(?!\`)[\s\S]*?(?<!\`)\2(?!\`)`,
     String.raw`\[\[[^\]\n]+\]\]`,
+    // A transclusion: not a filter, or a flashcard's cloze, whose links are read on their own.
+    String.raw`(?<!\{)\{\{(?!\{|c\d+::)(?:(?!\[\[)[^{}\n])*\}\}`,
     // The definition of a reference link: `[r]: Title`.
     String.raw`^( {0,3}\[(?:\\.|[^[\]\\\n])+\]:[ \t]*)(${TARGET})(${TIP})(?=[ \t]*$)`,
     String.raw`(!?)\[(${LABEL})\]\((?:[ \t]*\n)?[ \t]*(${TARGET})(${TIP})[ \t]*\)`,
@@ -102,6 +116,11 @@ const rewritten = (address: string, to: string) => {
 const relinkMarkdown = (text: string, from: string, pick: () => string | undefined): string =>
   text.replace(MARKDOWN_PARTS, (part, ...groups: (string | undefined)[]) => {
     const [, , definition, defined, definedTip, image, label, address, tip] = groups;
+    if (part.startsWith("{{")) {
+      const title = /^\{\{([^]*?)(?:\}\}|\\?\||!!|##)/.exec(part)?.[1].trim();
+      const written = title === from ? pick() : undefined;
+      return written === undefined ? part : part.replace(from, () => written);
+    }
     if (part.startsWith("[[")) {
       const link = MARKDOWN_SYNTAX.readLink(part);
       const to = link?.title === from ? pick() : undefined;
@@ -132,7 +151,7 @@ const relinkRead = (wiki: RelinkWiki, type: string, text: string, from: string, 
   const read = new Set<number>();
   const visit = (nodes: Node[] = []) => {
     for (const node of nodes) {
-      for (const key of ["to", "href", "src", "source"]) {
+      for (const key of ["to", "href", "src", "source", "tiddler"]) {
         const place = /tiddlyplace(\d+)x/.exec(String(node.attributes?.[key]?.value));
         if (place) read.add(Number(place[1]));
       }
@@ -211,10 +230,13 @@ export const relinkText = (
   // A rename asks every Markdown note, so parse one only when its text would change.
   const markdown = type === WIKITEXT ? undefined : relinkRead(wiki, type, text, from, to);
   if (markdown === text) return text;
-  const links = linksIn(wiki, type, text);
+  // A title that braces cannot hold leaves the embeds of the note as they are.
+  const links = linksIn(wiki, type, text).filter((link) => !isEmbed(link) || !/[{}|]|!!|##/.test(to));
   const next = markdown ?? relinkWikitext(text, links, from, to);
   if (next === text) return text;
-  const found = linksIn(wiki, type, next).map(target);
+  const found = linksIn(wiki, type, next)
+    .filter((link) => !isEmbed(link) || !/[{}|]|!!|##/.test(to))
+    .map(target);
   const right = links.every((link, index) => {
     const was = target(link);
     // A plain form that the rewrite does not read stays, and does not hold back the others.
@@ -225,7 +247,7 @@ export const relinkText = (
 
 /** TiddlyWiki `relinker` module: links in other notes and drawings follow a renamed note. */
 export const relink = (wiki: RelinkWiki, from: string, to: string): void => {
-  const titles = new Set(wiki.getTiddlerBacklinks(from));
+  const titles = new Set([...wiki.getTiddlerBacklinks(from), ...wiki.getTiddlerBacktranscludes(from)]);
   // The old title is gone by now, so TiddlyWiki no longer reads a link without "#" as one.
   // With Org-mode off it reads no link at all in an Org note, which shows as plain text.
   const unread = orgEnabled(wiki) ? MARKDOWN : [...MARKDOWN, ORG];

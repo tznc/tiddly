@@ -97,7 +97,19 @@ function table(node: WikiNodeJSON): string {
     if (row.attrs?.rowType) throw new Unsupported();
     return row.content ?? [];
   });
-  const cellText = (cell: WikiNodeJSON) => inline(cell.content?.[0]?.content).replace(/\|/g, "\\|");
+  // A line break is `<br>` in both formats. Text already has its `|` escaped; a code span does not.
+  const cellText = (cell: WikiNodeJSON) => {
+    const lines: WikiNodeJSON[][] = [];
+    for (const paragraph of cell.content ?? []) {
+      if (paragraph.type !== "paragraph") throw new Unsupported();
+      lines.push([]);
+      for (const part of paragraph.content ?? []) {
+        if (part.type === "hardBreak") lines.push([]);
+        else lines.at(-1)!.push(part);
+      }
+    }
+    return lines.map((line) => inline(line).replace(/(?<!\\)\|/g, "\\|")).join("<br>");
+  };
   const [header, ...body] = rows;
   if (!header?.every((cell) => cell.type === "tableHeader")) throw new Unsupported();
   if (body.some((row) => row.some((cell) => cell.type !== "tableCell") || row.length !== header.length)) {
@@ -133,7 +145,8 @@ function block(node: WikiNodeJSON): string {
 
 /** Markdown for `text`, or null when the wikitext uses anything Markdown cannot express. */
 export function wikitextToMarkdown(text: string): string | null {
-  if (WIKITEXT_ONLY_RE.test(text)) return null;
+  // `<br>` is the one tag both formats read. Outside a table it stays unsupported: the parser makes it a break node.
+  if (WIKITEXT_ONLY_RE.test(text.replaceAll("<br>", ""))) return null;
   try {
     return parseWikitextToDoc(text)
       .content.map(block)

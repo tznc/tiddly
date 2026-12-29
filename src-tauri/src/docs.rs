@@ -205,14 +205,18 @@ pub fn assemble(
         let mut options = ReaderOptions::default();
         options.extensions = spec.extensions_with_mode(MODE).map_err(|_| unknown())?;
         options.native_features = true;
+        let held = (target == "markdown" && spec.name == "markdown")
+            .then(|| crate::pipe_tables::hold_cell_code(&section.source));
+        let source = held.as_ref().map_or(&section.source, |(source, _)| source);
         let part = reader
-            .read(
-                &Sources::from_text(section.source.as_str()),
-                &options,
-                &mut context,
-            )
+            .read(&Sources::from_text(source.as_str()), &options, &mut context)
             .map_err(|error| format!("{name}: {error}"))?;
         let mut blocks = part.blocks;
+        read_line_breaks(&mut blocks);
+        if target == "markdown" {
+            let code = held.as_ref().map(|(_, code)| code.as_slice());
+            crate::pipe_tables::one_line_cells(&mut blocks, code);
+        }
         if !section.images.is_empty() {
             let (images, others): (HashMap<_, _>, HashMap<_, _>) = section
                 .images
@@ -316,6 +320,19 @@ fn show_image(inline: &mut Inline, images: &HashMap<String, String>) {
     }
 }
 
+/// `<br>` is how a Markdown table cell holds a line break. As raw HTML, most targets drop it.
+fn read_line_breaks(blocks: &mut Vec<Block>) {
+    walk_inlines_mut(blocks, |inline| {
+        let Inline::RawInline(raw) = inline else {
+            return;
+        };
+        let tag = raw.1.to_ascii_lowercase().replace([' ', '/'], "");
+        if tag == "<br>" {
+            *inline = Inline::LineBreak;
+        }
+    });
+}
+
 /// Renders the document as a standalone file for one of [`TARGETS`].
 pub fn render(request: &DocRequest, target: &str) -> Result<Vec<u8>, String> {
     render_beside(request, target, None)
@@ -338,7 +355,12 @@ fn render_beside(
         return weavon_pdf::write_embedded_pdf_from_writer_options(&doc, &options, &mut context)
             .map_err(|error| format!("pdf: {error}"));
     }
-    let spec = format_spec_with_mode(target, MODE);
+    // Pipe tables are the ones that GitHub, Obsidian and the editor read.
+    let format = match target {
+        "markdown" => "markdown-simple_tables-multiline_tables-grid_tables",
+        other => other,
+    };
+    let spec = format_spec_with_mode(format, MODE);
     let writer = writer_with_mode(&spec.name, MODE)
         .ok_or_else(|| format!("unknown export target '{target}'"))?;
     options.extensions = spec
@@ -804,6 +826,78 @@ mod tests {
             refused.error.as_deref(),
             Some("unknown export target 'exe'")
         );
+    }
+
+    #[test]
+    fn keeps_a_line_break_in_a_markdown_table_cell() {
+        let note = request(vec![section("markdown", "| h |\n| --- |\n| a<br>b |")]);
+        let latex = render_text(&note, "latex");
+        assert!(latex.contains(r"\strut b}"), "{latex}");
+        let md = render_text(&note, "markdown");
+        assert!(!md.contains("{=html}"), "{md}");
+    }
+
+    /// The rows of the pipe tables, without the padding that lines the columns up.
+    fn rows(markdown: &str) -> Vec<String> {
+        markdown
+            .lines()
+            .filter(|line| line.starts_with('|') && !line.starts_with("|-"))
+            .map(|line| {
+                let mut row = line.to_string();
+                while row.contains("  |") {
+                    row = row.replace("  |", " |");
+                }
+                row
+            })
+            .collect()
+    }
+
+    fn markdown(format: &str, source: &str) -> String {
+        render_text(&request(vec![section(format, source)]), "markdown")
+    }
+
+    #[test]
+    fn writes_a_table_with_lines_and_blocks_as_a_markdown_pipe_table() {
+        let note = markdown("markdown", "| h | i |\n| --- | --- |\n| a<br>b | c |");
+        assert_eq!(rows(&note), ["| h | i |", "| a<br>b | c |"], "{note}");
+
+        // What TiddlyWiki draws, from a note of either kind.
+        let html = concat!(
+            "<table><tbody><tr><th>h</th><th>i</th></tr>",
+            "<tr><td><ul><li><strong>x</strong><br>y<ul><li>z</li></ul></li></ul></td>",
+            "<td><ol start=\"3\"><li>[ ] t</li></ol></td></tr>",
+            "<tr><td><h3>T</h3><blockquote><p>q</p><p>r</p></blockquote><hr></td>",
+            "<td><pre><code class=\"language-a|b\">aB|c\n  *d*</code></pre></td></tr>",
+            "<tr><td><u>u</u> x<sup>2</sup> <a class=\"tc-tiddlylink\" href=\"#N\">N</a></td>",
+            "<td>e<table><tr><td>1</td><td>2</td></tr></table></td></tr>",
+            "</tbody></table>",
+        );
+        let note = markdown("html", html);
+        assert_eq!(
+            rows(&note),
+            [
+                "| h | i |",
+                "| <ul><li>**x**<br>y<ul><li>z</li></ul></li></ul> | <ol start=\"3\"><li>[ ] t</li></ol> |",
+                "| <h3>T</h3><blockquote>q<br>r</blockquote><hr> | <pre><code class=\"language-a-b\">a&#66;&#124;c<br>  &#42;d&#42;</code></pre> |",
+                "| <u>u</u> x<sup>2</sup> [N](#N) | e<br>1 / 2 |",
+            ],
+            "{note}"
+        );
+    }
+
+    #[test]
+    fn keeps_pipe_tables_in_a_markdown_note_with_definitions() {
+        let source = "| h |\n| --- |\n| <ul><li>one[^1]</li></ul> {{Other note}} {{c1::x}} `{{code}}` |\n\n[^1]: note";
+        let note = markdown("markdown", source);
+        assert_eq!(
+            rows(&note),
+            [
+                "| h |",
+                "| <ul><li>one[^1]</li></ul> [Other note](#Other%20note) {{c1::x}} `{{code}}` |"
+            ],
+            "{note}"
+        );
+        assert!(note.contains("[^1]: note"), "{note}");
     }
 
     #[test]

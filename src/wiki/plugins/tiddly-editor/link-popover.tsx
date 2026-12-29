@@ -51,7 +51,14 @@ function pressedLink({ dom: editor, editable }: NoteView, event: Event): Element
   return !block || block === editor ? link : null;
 }
 
-/** The editor's DOM events, with Mod+click on a link. */
+/** The name of the embedded note under a Ctrl+click or Meta+click. */
+function pressedEmbed(event: Event): string | undefined {
+  const { button, ctrlKey, metaKey, target } = event as MouseEvent;
+  if (button !== 0 || !(ctrlKey || metaKey)) return undefined;
+  return (target as Element).closest(".tiddly-embed-chip")?.textContent ?? undefined;
+}
+
+/** The editor's DOM events, with Mod+click on a link or an embedded note's name. */
 export const noteClickEvents = (markdown: boolean, onOpenNote: OpenNote) => ({
   ...blockControlEvents,
   // ProseMirror would select the paragraph on a Mod press.
@@ -63,6 +70,12 @@ export const noteClickEvents = (markdown: boolean, onOpenNote: OpenNote) => ({
     return true;
   },
   click: (view: NoteView, event: Event) => {
+    const embed = pressedEmbed(event);
+    if (embed !== undefined) {
+      event.preventDefault();
+      onOpenNote?.(embed);
+      return true;
+    }
     const link = pressedLink(view, event);
     if (!link) return false;
     event.preventDefault();
