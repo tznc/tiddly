@@ -1,0 +1,577 @@
+From 6a83f6c21cf7e6f6664f64da8e03df7e07e6e494 Mon Sep 17 00:00:00 2001
+From: Ziinc <Ziinc@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 16:20:49 +0000
+Subject: [PATCH] fix(pdf): size pictures in table cells and break their rows
+ by height
+
+---
+ src/embedded/layout/measure.rs |   4 +-
+ src/embedded/layout/table.rs   | 182 +++++++++++++++++++++----
+ tests/embedded_pdf/images.rs   | 234 +++++++++++++++++++++++++++++++++
+ 3 files changed, 389 insertions(+), 31 deletions(-)
+
+diff --git a/src/embedded/layout/measure.rs b/src/embedded/layout/measure.rs
+index 2437e65..e231bf5 100644
+--- a/src/embedded/layout/measure.rs
++++ b/src/embedded/layout/measure.rs
+@@ -342,14 +342,14 @@ impl<'d> Layout<'d, '_> {
+             return Ok(0.0);
+         }
+         let mut built =
+-            self.build_table_flows(table, &sections, base_size, base_pad, depth, true)?;
++            self.build_table_flows(table, &sections, base_size, base_pad, w, depth, true)?;
+         if built.columns == 0 || built.flows.is_empty() {
+             return Ok(0.0);
+         }
+         let (eff_size, eff_pad) =
+             select_table_density(built.columns, &built.minimum, w, base_size, base_pad);
+         if (eff_size - base_size).abs() > 0.05 {
+-            built = self.build_table_flows(table, &sections, eff_size, eff_pad, depth, true)?;
++            built = self.build_table_flows(table, &sections, eff_size, eff_pad, w, depth, true)?;
+         }
+         let table_lh = eff_size * 1.35;
+         let widths = column_widths(table, &built.natural, &built.minimum, w, 2.0 * eff_pad);
+diff --git a/src/embedded/layout/table.rs b/src/embedded/layout/table.rs
+index 0ab79f2..c3b04b4 100644
+--- a/src/embedded/layout/table.rs
++++ b/src/embedded/layout/table.rs
+@@ -9,6 +9,38 @@ pub(super) struct TableGeometry<'a> {
+     pub(super) pad: f64,
+ }
+ 
++fn has_picture(line: &Line) -> bool {
++    line.segs
++        .iter()
++        .any(|seg| matches!(seg.boxed, Some(SegBox::Image(_))))
++}
++
++fn row_has_picture(row: &RowLayout) -> bool {
++    row.cells
++        .iter()
++        .any(|cell| cell.lines.iter().any(has_picture))
++}
++
++/// Scales each picture of `rows` that is taller than `room` down to it.
++fn shrink_pictures(rows: &mut [RowLayout], room: f64) {
++    let cells = rows.iter_mut().flat_map(|row| &mut row.cells);
++    for line in cells.flat_map(|cell| &mut cell.lines) {
++        for seg in &mut line.segs {
++            if let Some(SegBox::Image(image)) = &mut seg.boxed
++                && image.height > room
++                && room > 0.0
++            {
++                let scale = room / image.height;
++                line.width -= seg.width * (1.0 - scale);
++                seg.width *= scale;
++                seg.raw_width = seg.width;
++                image.height = room;
++                image.baseline = image.baseline.map(|baseline| baseline * scale);
++            }
++        }
++    }
++}
++
+ impl<'d> Layout<'d, '_> {
+     pub(super) fn table(&mut self, table: &'d Table, x: f64, w: f64, depth: usize) -> Result<()> {
+         let tbl_idx = self.table_counter;
+@@ -34,7 +66,7 @@ impl<'d> Layout<'d, '_> {
+         // padding or step font size smoothly without duplicating links/notes.
+         let (eff_size, eff_pad) = if est_cols > 1 && est_cols <= 24 {
+             let probe =
+-                self.build_table_flows(table, &sections, base_size, base_pad, depth, true)?;
++                self.build_table_flows(table, &sections, base_size, base_pad, w, depth, true)?;
+             select_table_density(probe.columns, &probe.minimum, w, base_size, base_pad)
+         } else {
+             (base_size, base_pad)
+@@ -49,7 +81,7 @@ impl<'d> Layout<'d, '_> {
+             natural,
+             minimum,
+             spanned_metrics,
+-        } = self.build_table_flows(table, &sections, size, eff_pad, depth, false)?;
++        } = self.build_table_flows(table, &sections, size, eff_pad, w, depth, false)?;
+         if columns == 0 {
+             return Ok(());
+         }
+@@ -135,22 +167,13 @@ impl<'d> Layout<'d, '_> {
+                 left += width;
+             }
+ 
+-            let layouts = self.band_row_layouts(&flows, band, &widths, pad, size);
++            let mut layouts = self.band_row_layouts(&flows, band, &widths, pad, size);
++            // A line cannot split between pages, so a picture fits in one,
++            // below the header rows.
++            let picture_room = page_room - 2.0 * pad - 0.5 * lh;
++            let (head, body) = layouts.split_at_mut(head_count.min(flows.len()));
++            shrink_pictures(head, picture_room);
+ 
+-            let head_height: f64 = layouts
+-                .get(..head_count)
+-                .unwrap_or(&[])
+-                .iter()
+-                .map(|row| {
+-                    let lines = row.cells.iter().map(|cell| cell.lines.len()).max();
+-                    lines.unwrap_or(0).max(1) as f64 * lh + 2.0 * pad
+-                })
+-                .sum();
+-            let repeat_count = if page_room - head_height >= lh + 2.0 * pad {
+-                head_count
+-            } else {
+-                0
+-            };
+             let geometry = TableGeometry {
+                 lefts: &lefts,
+                 widths: &widths,
+@@ -158,6 +181,23 @@ impl<'d> Layout<'d, '_> {
+                 lh,
+                 pad,
+             };
++            let head_height: f64 = head.iter().map(|row| self.row_height(row, &geometry)).sum();
++            shrink_pictures(body, picture_room - head_height);
++            let repeat_count = if page_room - head_height >= lh + 2.0 * pad {
++                head_count
++            } else {
++                0
++            };
++            // The header rows stay with a first row that has a picture.
++            if let Some(row) = layouts.get(head_count)
++                && head_count > 0
++                && row_has_picture(row)
++            {
++                let height = head_height + self.row_height(row, &geometry);
++                if height <= page_room {
++                    self.ensure(height)?;
++                }
++            }
+             for (index, row) in layouts.iter().enumerate() {
+                 self.ctx.check_deadline()?;
+                 let repeat = if index >= head_count {
+@@ -271,12 +311,17 @@ impl<'d> Layout<'d, '_> {
+         layouts
+     }
+ 
++    #[expect(
++        clippy::too_many_arguments,
++        reason = "the width joins the metrics of a table"
++    )]
+     pub(super) fn build_table_flows(
+         &mut self,
+         table: &'d Table,
+         sections: &[Vec<(&'d Row, RowHeads)>],
+         size: f64,
+         pad: f64,
++        width: f64,
+         depth: usize,
+         measure: bool,
+     ) -> Result<BuiltTableFlows> {
+@@ -386,11 +431,29 @@ impl<'d> Layout<'d, '_> {
+                         (None, None) => header.map(|_| TABLE_HEAD),
+                         (cell_fill, row_fill) => cell_fill.flatten().or(row_fill.flatten()),
+                     };
+-                    let pieces = if measure {
++                    let mut pieces = if measure {
+                         self.measure_flow(&cell.content, &cell_style, depth)?
+                     } else {
+                         self.flow(&cell.content, &cell_style, depth)?
+                     };
++                    // A picture in a cell is not a glyph of a line of text: it
++                    // takes its own size, up to the share of its columns.
++                    let specs = &table.col_specs;
++                    let share: f64 = (col..col + col_span)
++                        .map(|at| match specs.get(at).map(|spec| &spec.width) {
++                            Some(&ColWidth::ColWidth(share)) => share,
++                            _ => 1.0 / specs.len().max(1) as f64,
++                        })
++                        .sum();
++                    let room = width * share - 2.0 * pad;
++                    for piece in &mut pieces {
++                        if let Piece::Image(image) = piece {
++                            image.align.get_or_insert(VerticalAlign::Middle);
++                            let (w, h) = fit((image.width, image.height), room, f64::INFINITY);
++                            image.baseline = image.baseline_at(h);
++                            (image.width, image.height) = (w, h);
++                        }
++                    }
+                     let measure_cfg = self.table_cell_break_config(f64::INFINITY, size, align);
+                     let (cell_nat, cell_min) =
+                         knuth_plass::measure_cell_bounds(&pieces, measure_cfg, &mut self.ts);
+@@ -460,15 +523,41 @@ impl<'d> Layout<'d, '_> {
+             .max()
+             .unwrap_or(0)
+             .max(1);
+-        let page_lines =
+-            ((self.top() - self.bottom() - 2.0 * self.reserved_bottom_pad() - 2.0 * pad) / lh)
+-                .floor();
++        // Rows of text break by their count of lines. A row with a picture
++        // breaks by the real height of its lines.
++        let pictured = row_has_picture(row);
++        let lines_in = |layout: &Self, from: usize, room: f64| {
++            if !pictured {
++                return ((room - 2.0 * pad) / lh).floor();
++            }
++            let (mut fits, mut over) = (0, total - from + 1);
++            while over - fits > 1 {
++                let middle = usize::midpoint(fits, over);
++                let (_, height) = layout.segment_metrics(row, geometry, from, from + middle);
++                if height <= room + 0.01 {
++                    fits = middle;
++                } else {
++                    over = middle;
++                }
++            }
++            fits as f64
++        };
++        let header: f64 = if pictured {
++            repeat
++                .iter()
++                .map(|header| self.row_height(header, geometry))
++                .sum()
++        } else {
++            0.0
++        };
++        let page = self.top() - self.bottom() - 2.0 * self.reserved_bottom_pad() - header;
++        let page_lines = lines_in(self, 0, page);
+         let mut start = 0;
+         // After a page break, the row draws at least one line once no earlier
+         // note continues, so the loop always ends.
+         let mut fresh = false;
+         loop {
+-            let fit = ((self.y - self.content_bottom() - 2.0 * pad) / lh).floor();
++            let fit = lines_in(self, start, self.y - self.content_bottom());
+             let remaining = total - start;
+             let whole = remaining as f64 <= fit;
+             let whole_row_fits_on_new_page = start == 0 && remaining as f64 <= page_lines;
+@@ -497,6 +586,12 @@ impl<'d> Layout<'d, '_> {
+         }
+     }
+ 
++    fn row_height(&self, row: &RowLayout, geometry: &TableGeometry<'_>) -> f64 {
++        let lines = row.cells.iter().map(|cell| cell.lines.len()).max();
++        let lines = lines.unwrap_or(0).max(1);
++        self.segment_metrics(row, geometry, 0, lines).1
++    }
++
+     /// Returns how many of the `count` lines from `start` stay on this page
+     /// with room for the notes that they call, or `None` when the row must
+     /// go to the next page. With `force`, the lines stay unless an earlier
+@@ -567,10 +662,10 @@ impl<'d> Layout<'d, '_> {
+         } = *geometry;
+         let top = self.y;
+         let (line_offsets, height) = self.segment_metrics(row, geometry, from, to);
+-        let line_tops: Vec<f64> = line_offsets.iter().map(|offset| top - offset).collect();
+         let mut grid = String::new();
+         let mut fills = String::new();
+-        for cell in &row.cells {
++        for (index, cell) in row.cells.iter().enumerate() {
++            let offsets = line_offsets.get(index).or_else(|| line_offsets.first());
+             let cell_x = lefts.get(cell.col).copied().unwrap_or(0.0);
+             let cell_w: f64 = widths
+                 .get(cell.col..cell.col + cell.span)
+@@ -590,10 +685,9 @@ impl<'d> Layout<'d, '_> {
+                 .iter()
+                 .enumerate()
+             {
+-                let line_top = line_tops
+-                    .get(offset)
+-                    .copied()
+-                    .unwrap_or(top - pad - offset as f64 * lh);
++                let line_top = offsets
++                    .and_then(|offsets| offsets.get(offset))
++                    .map_or(top - pad - offset as f64 * lh, |below| top - below);
+                 self.draw_line(
+                     line,
+                     cell_x + pad,
+@@ -660,18 +754,48 @@ impl<'d> Layout<'d, '_> {
+ 
+     /// Returns the top of each line of a row slice below the row top, and
+     /// the height of the slice with the vertical extras of tall content.
++    /// The cells of a row share their baselines, so one list serves all of
++    /// them. In a row with a picture each cell keeps its own line heights, as
++    /// in Word, so that text beside a picture stays together.
+     fn segment_metrics(
+         &self,
+         row: &RowLayout,
+         geometry: &TableGeometry<'_>,
+         from: usize,
+         to: usize,
++    ) -> (Vec<Vec<f64>>, f64) {
++        if !row_has_picture(row) {
++            let (offsets, height) = self.stack_lines(&row.cells, geometry, from, to);
++            return (vec![offsets], height);
++        }
++        let mut height = 0.0f64;
++        let offsets = row
++            .cells
++            .iter()
++            .map(|cell| {
++                let cell = std::slice::from_ref(cell);
++                let end = cell.first().map_or(0, |cell| cell.lines.len());
++                let (offsets, needed) = self.stack_lines(cell, geometry, from, to.min(end));
++                height = height.max(needed);
++                offsets
++            })
++            .collect();
++        (offsets, height)
++    }
++
++    /// Returns the line tops and the height of the lines that `cells` share.
++    fn stack_lines(
++        &self,
++        cells: &[CellLayout],
++        geometry: &TableGeometry<'_>,
++        from: usize,
++        to: usize,
+     ) -> (Vec<f64>, f64) {
+         let TableGeometry { size, lh, pad, .. } = *geometry;
+         let line_count = to.saturating_sub(from);
+         let mut line_above = vec![0.0f64; line_count];
+         let mut line_below = vec![0.0f64; line_count];
+-        for cell in &row.cells {
++        for cell in cells {
+             let end = to.min(cell.lines.len());
+             for (offset, line) in cell
+                 .lines
+diff --git a/tests/embedded_pdf/images.rs b/tests/embedded_pdf/images.rs
+index cf482d8..846b5cd 100644
+--- a/tests/embedded_pdf/images.rs
++++ b/tests/embedded_pdf/images.rs
+@@ -929,3 +929,237 @@ fn the_alt_text_of_a_missing_image_reports_its_missing_glyphs() {
+         );
+     }
+ }
++
++#[test]
++fn table_rows_with_pictures_break_by_height_and_a_tall_picture_shrinks() {
++    let cell = |content: Vec<Block>| Cell {
++        attr: Attr::default(),
++        align: Alignment::AlignDefault,
++        row_span: 1,
++        col_span: 1,
++        content,
++    };
++    let picture = |width: u32, height: u32| {
++        let rows = vec![vec![128u8; width as usize]; height as usize];
++        let png = png_rows(width, 0, &rows, 0);
++        Block::Plain(vec![Inline::Image(Box::new((
++            Attr::default(),
++            vec![],
++            Target {
++                url: format!("data:image/png;base64,{}", base64(&png)).into(),
++                title: "".into(),
++            },
++        )))])
++    };
++    let row = |image: Block| Row {
++        attr: Attr::default(),
++        cells: vec![cell(vec![image]), cell(vec![para("first"), para("second")])],
++    };
++    let mut body: Vec<Row> = (0..6).map(|_| row(picture(200, 200))).collect();
++    body.push(row(picture(20, 2000)));
++    let table = Table {
++        attr: Attr::default(),
++        caption: Caption::default(),
++        col_specs: vec![
++            ColSpec {
++                align: Alignment::AlignDefault,
++                width: ColWidth::ColWidthDefault,
++            };
++            2
++        ],
++        head: TableHead {
++            attr: Attr::default(),
++            rows: vec![Row {
++                attr: Attr::default(),
++                cells: vec![cell(vec![para("Picture")]), cell(vec![para("Words")])],
++            }],
++        },
++        bodies: vec![TableBody {
++            attr: Attr::default(),
++            row_head_columns: 0,
++            head: vec![],
++            body,
++        }],
++        foot: TableFoot::default(),
++    };
++    let options = EmbeddedPdfOptions {
++        page_size: PageSize::Custom {
++            width_pt: 400.0,
++            height_pt: 500.0,
++        },
++        margin_pt: 50.0,
++        ..EmbeddedPdfOptions::default()
++    };
++    let pdf = write_embedded_pdf(
++        &doc(&[], vec![Block::Table(Box::new(table))]),
++        &options,
++        &mut Context::pure(),
++    )
++    .unwrap();
++    // Each picture is drawn as `q width 0 0 height x y cm /Name Do Q`.
++    let mut sizes = Vec::new();
++    for content in content_streams(&pdf) {
++        let words: Vec<&str> = content.split_whitespace().collect();
++        for at in words.windows(9).filter(|at| at[6] == "cm" && at[8] == "Do") {
++            let n: Vec<f64> = at[..6].iter().map(|word| word.parse().unwrap()).collect();
++            let (width, height, bottom) = (n[0], n[3], n[5]);
++            assert!(bottom >= 49.9 && bottom + height <= 450.1, "{at:?}");
++            sizes.push((width.round(), height));
++        }
++    }
++    assert_eq!(sizes.len(), 7, "{sizes:?}");
++    // The two lines of words beside a picture stay together.
++    let body = content_streams(&pdf).join("\n");
++    let y_of = |word: &str| -> Vec<f64> {
++        let shown = format!("({word}) Tj");
++        body.match_indices(&shown)
++            .map(|(at, _)| {
++                let before = &body[..body[..at].rfind(" Td").unwrap()];
++                before.split_whitespace().last().unwrap().parse().unwrap()
++            })
++            .collect()
++    };
++    let (first, second) = (y_of("first"), y_of("second"));
++    assert_eq!(first.len(), 7);
++    assert!(
++        first.iter().zip(&second).all(|(a, b)| a - b < 20.0),
++        "{first:?} {second:?}"
++    );
++    // 200 pixels are 150 points: a column is 150 points wide, less padding.
++    assert!(sizes[..6].iter().all(|size| size.0 > 100.0), "{sizes:?}");
++    assert!(sizes[6].1 > 250.0 && sizes[6].1 < 400.0, "{sizes:?}");
++}
++
++#[test]
++fn the_header_row_moves_with_a_table_row_that_holds_a_picture() {
++    let rows = vec![vec![128u8; 200]; 200];
++    let png = png_rows(200, 0, &rows, 0);
++    let cell = |content: Vec<Block>| Cell {
++        attr: Attr::default(),
++        align: Alignment::AlignDefault,
++        row_span: 1,
++        col_span: 1,
++        content,
++    };
++    let row = |content: Vec<Block>| Row {
++        attr: Attr::default(),
++        cells: vec![cell(content)],
++    };
++    let picture = Block::Plain(vec![Inline::Image(Box::new((
++        Attr::default(),
++        vec![],
++        Target {
++            url: format!("data:image/png;base64,{}", base64(&png)).into(),
++            title: "".into(),
++        },
++    )))]);
++    let table = Table {
++        attr: Attr::default(),
++        caption: Caption::default(),
++        col_specs: vec![ColSpec {
++            align: Alignment::AlignDefault,
++            width: ColWidth::ColWidthDefault,
++        }],
++        head: TableHead {
++            attr: Attr::default(),
++            rows: vec![row(vec![para("Picture")])],
++        },
++        bodies: vec![TableBody {
++            attr: Attr::default(),
++            row_head_columns: 0,
++            head: vec![],
++            body: vec![row(vec![picture])],
++        }],
++        foot: TableFoot::default(),
++    };
++    let options = EmbeddedPdfOptions {
++        page_size: PageSize::Custom {
++            width_pt: 400.0,
++            height_pt: 500.0,
++        },
++        margin_pt: 50.0,
++        ..EmbeddedPdfOptions::default()
++    };
++    let mut blocks = vec![para("before"); 8];
++    blocks.push(para("last"));
++    blocks.push(Block::Table(Box::new(table)));
++    let pdf = write_embedded_pdf(&doc(&[], blocks), &options, &mut Context::pure()).unwrap();
++    let pages = content_streams(&pdf);
++    assert_eq!(pages.len(), 2);
++    assert!(
++        !pages[0].contains("(Picture) Tj"),
++        "the header stays behind"
++    );
++    assert!(pages[1].contains("(Picture) Tj"));
++}
++
++#[test]
++fn a_long_cell_beside_a_picture_fills_the_page_before_it_splits() {
++    let rows = vec![vec![128u8; 200]; 200];
++    let png = png_rows(200, 0, &rows, 0);
++    let cell = |content: Vec<Block>| Cell {
++        attr: Attr::default(),
++        align: Alignment::AlignDefault,
++        row_span: 1,
++        col_span: 1,
++        content,
++    };
++    let row = |cells: Vec<Vec<Block>>| Row {
++        attr: Attr::default(),
++        cells: cells.into_iter().map(cell).collect(),
++    };
++    let picture = Block::Plain(vec![Inline::Image(Box::new((
++        Attr::default(),
++        vec![],
++        Target {
++            url: format!("data:image/png;base64,{}", base64(&png)).into(),
++            title: "".into(),
++        },
++    )))]);
++    let table = Table {
++        attr: Attr::default(),
++        caption: Caption::default(),
++        col_specs: vec![
++            ColSpec {
++                align: Alignment::AlignDefault,
++                width: ColWidth::ColWidthDefault,
++            };
++            2
++        ],
++        head: TableHead {
++            attr: Attr::default(),
++            rows: vec![],
++        },
++        bodies: vec![TableBody {
++            attr: Attr::default(),
++            row_head_columns: 0,
++            head: vec![],
++            body: vec![row(vec![vec![picture], vec![para("line"); 60]])],
++        }],
++        foot: TableFoot::default(),
++    };
++    let options = EmbeddedPdfOptions {
++        page_size: PageSize::Custom {
++            width_pt: 400.0,
++            height_pt: 500.0,
++        },
++        margin_pt: 50.0,
++        ..EmbeddedPdfOptions::default()
++    };
++    let pdf = write_embedded_pdf(
++        &doc(&[], vec![Block::Table(Box::new(table))]),
++        &options,
++        &mut Context::pure(),
++    )
++    .unwrap();
++    // The lowest line of the first page is near its bottom margin.
++    let first = &content_streams(&pdf)[0];
++    let lowest = first
++        .match_indices("(line) Tj")
++        .map(|(at, _)| {
++            let before = &first[..first[..at].rfind(" Td").unwrap()];
++            before.split_whitespace().last().unwrap().parse().unwrap()
++        })
++        .fold(f64::INFINITY, f64::min);
++    assert!(lowest < 90.0, "{lowest}");
++}
+-- 
+2.43.0
+
