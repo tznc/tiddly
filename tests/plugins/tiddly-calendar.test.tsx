@@ -420,6 +420,16 @@ describe("calendar event names", () => {
     return { ...opened, fields };
   };
 
+  it("gives the focus back to New event when its dialog closes", async () => {
+    const { iframeWin, iframeQueries, user } = await openCalendarWithNote();
+    const opener = await iframeQueries.findByText("New event", { selector: "button" });
+    opener.focus();
+    await user.keyboard("{Enter}");
+    await iframeQueries.findByRole("dialog", { name: "New event" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(iframeWin.document.activeElement).toBe(opener));
+  }, 30000);
+
   it("does not overwrite a note when a new event has its name", async () => {
     const { iframeQueries, user, fields } = await openCalendarWithNote();
 
