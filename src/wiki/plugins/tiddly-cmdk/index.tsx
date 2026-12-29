@@ -574,7 +574,7 @@ function Palette({ navigate }: PaletteProps): ReactElement {
             )}
             {(pending || searched) && (
               <Command.Empty className="py-2.5 px-2 text-[12.5px] text-muted-foreground text-center">
-                No results found.
+                {pending?.emptyText?.() ?? "No results found."}
               </Command.Empty>
             )}
           </Command.List>
