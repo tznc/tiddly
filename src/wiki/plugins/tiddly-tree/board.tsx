@@ -56,6 +56,8 @@ declare const $tw: {
     deleteTiddler(title: string): void;
     isShadowTiddler(title: string): boolean;
     getTiddlersWithTag(tag: string): string[];
+    getCreationFields(): Record<string, unknown>;
+    getModificationFields(): Record<string, unknown>;
   };
   rootWidget: {
     invokeActionString(actions: string, widget: null, event: null, variables: Record<string, string>): void;
@@ -81,7 +83,9 @@ function writeNodeFields(title: string, changes: Partial<{ text: string; parent:
   if (changes.parent !== undefined) fields[TREE_PARENT_FIELD] = changes.parent;
   if (changes.order !== undefined) fields[TREE_ORDER_FIELD] = String(changes.order);
   // The card keeps its type: a Markdown card read as wikitext would be damaged.
-  $tw.wiki.addTiddler(new $tw.Tiddler({ type: "text/vnd.tiddlywiki" }, prev, { title, ...fields }));
+  $tw.wiki.addTiddler(
+    new $tw.Tiddler({ type: "text/vnd.tiddlywiki" }, prev, { title, ...fields }, $tw.wiki.getModificationFields()),
+  );
 }
 
 /** Writes only the order, so a sibling keeps its parent (which can be in Trash) and its type. */
@@ -100,14 +104,18 @@ function createCard(rootTitle: string, placement: Placement, text = "", type: un
   const title = nextCardTitle(rootTitle, new Set([...$tw.wiki.filterTiddlers("[all[tiddlers]]"), ...trashed]));
   renumberSiblings(placement);
   $tw.wiki.addTiddler(
-    new $tw.Tiddler({
-      title,
-      type,
-      text,
-      [TREE_ROOT_FIELD]: rootTitle,
-      [TREE_PARENT_FIELD]: placement.parent,
-      [TREE_ORDER_FIELD]: String(placement.order),
-    }),
+    new $tw.Tiddler(
+      $tw.wiki.getCreationFields(),
+      {
+        title,
+        type,
+        text,
+        [TREE_ROOT_FIELD]: rootTitle,
+        [TREE_PARENT_FIELD]: placement.parent,
+        [TREE_ORDER_FIELD]: String(placement.order),
+      },
+      $tw.wiki.getModificationFields(),
+    ),
   );
   return title;
 }
