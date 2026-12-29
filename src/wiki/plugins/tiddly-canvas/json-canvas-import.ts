@@ -3,7 +3,7 @@
  * tiddly-canvas tiddlers. Pure: the caller writes the result.
  *
  * - file nodes place the note named by the file (`Notes/Idea.md` → `Idea`).
- * - text nodes become new markdown tiddlers titled by their first line.
+ * - text nodes become new markdown tiddlers titled by the words of their first line.
  * - link nodes become tiddlers titled by their URL.
  * - edges become canvas links in the source tiddler's text; an edge is skipped when the source
  *   cannot hold one (PDF, drawing) or the target's title cannot be written as a link.
@@ -11,6 +11,7 @@
  * - groups are skipped: tiddly-canvas has no frames yet.
  */
 
+import { toPlainSnippet } from "../lib/snippet";
 import {
   addCanvasLink,
   CANVAS_TAG,
@@ -61,11 +62,32 @@ const noteTitleFromFile = (file: string): string => {
   return name.toLowerCase().endsWith(".md") ? name.slice(0, -3) : name;
 };
 
-const firstLineTitle = (text: string): string =>
-  (text.split("\n").find((line) => line.trim()) ?? "Untitled")
-    .replace(/^#+\s*/, "")
-    .trim()
-    .slice(0, 60) || "Untitled";
+// How far into a text card to look for a title. Room for a long link; `toPlainSnippet` is slow on much more.
+const TITLE_SEARCH_LENGTH = 4_000;
+
+// The words of the first line that has any, without its Markdown marks: the title is also a file name.
+const firstLineTitle = (text: string): string => {
+  // `%%` starts and ends an Obsidian comment, which can span lines. In a code span it is only text.
+  const visible = text.replace(/`[^`\r\n]+`|%%[\s\S]*?%%/g, (match) => (match.startsWith("%") ? "" : match));
+  for (const line of visible.slice(0, TITLE_SEARCH_LENGTH).split(/[\r\n]/)) {
+    // Code spans are literal: keep them away from the mark rules.
+    const code: string[] = [];
+    const words = toPlainSnippet(
+      line
+        .replace(/`([^`]+)`/g, (_match, span: string) => `\uE000${code.push(span) - 1}\uE001`)
+        // Obsidian syntax: quote, callout and task marks, image sizes, `[[Note|shown text]]` and `==highlight==`.
+        .replace(/^[\s>]*(?:(?:[-*+]|\d+[.)])\s+\[[ xX]\](?!\S)|\[![\w-]+\][+-]?)?/, "")
+        .replace(/(!\[\[?[^[\]|]*)\|\d+(?:x\d+)?(?=\]\]|\]\()/g, "$1")
+        .replace(/!?\[\[(?:[^[\]|]*\|)?([^[\]|]+)\]\]/g, "$1")
+        .replace(/(?<![\w=])==(?=\S)(.*?\S)==(?![\w=])/g, "$1")
+        // A `<…>` link destination would be read as an HTML tag.
+        .replace(/\]\(<[^<>]*>/g, "]("),
+    ).replace(/\uE000(\d+)\uE001/g, (_match, index) => code[Number(index)]);
+    // A line of nothing but marks, such as `**`, is no title. Cut by characters, so an emoji stays whole.
+    if (/[\p{L}\p{N}\p{S}]/u.test(words)) return [...words].slice(0, 60).join("");
+  }
+  return "Untitled";
+};
 
 export const importJsonCanvas = async (
   source: string,
@@ -84,8 +106,14 @@ export const importJsonCanvas = async (
 
   const out = new Map<string, ImportedTiddler>();
   const titleById = new Map<string, string>();
+  // A file card can name a note the wiki does not have yet: a text card must not take that name.
+  const fileTitles = new Set(
+    nodes.flatMap((n) =>
+      n.type === "file" && typeof n.file === "string" ? [importTitle(noteTitleFromFile(n.file))] : [],
+    ),
+  );
   const taken = async (title: string) =>
-    title === canvasTitle || out.has(title) || (await wiki.getText(title)) !== undefined;
+    title === canvasTitle || fileTitles.has(title) || out.has(title) || (await wiki.getText(title)) !== undefined;
   const freshTitle = async (base: string) => {
     let title = base;
     for (let n = 2; await taken(title); n++) title = `${base} (${n})`;

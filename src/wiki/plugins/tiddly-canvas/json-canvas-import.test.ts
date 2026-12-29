@@ -43,6 +43,47 @@ describe("importJsonCanvas", () => {
     expect(Object.keys(parseLayout(result.canvas.text) ?? {})).toEqual(["Do naps count?", "Do naps count? (2)"]);
   });
 
+  it.each([
+    ["**Goals** for _Q1_", "Goals for Q1"],
+    ["- [ ] Call the `printer`", "Call the printer"],
+    ["> - [x] ==Send== it", "Send it"],
+    ["> [!tip]- Read [the spec](https://example.com/spec)", "Read the spec"],
+    ["> [!note]\n> Naps count", "Naps count"],
+    ["![[Plan 2027|The plan]] and [[Budget]]", "The plan and Budget"],
+    ["---\n\n#  \n## Later", "Later"],
+    ["**\n> [!note]", "Untitled"],
+    ["#idea if a==b and c==d", "#idea if a==b and c==d"],
+    ["**$:/SiteTitle**", undefined],
+    [`[Spec](https://example.com/${"q".repeat(600)})`, "Spec"],
+    ["![[photo.png|300]]", "photo.png"],
+    ["![photo|300x200](a.png)", "photo"],
+    ["`Vec<String>` and `__init__.py`", "Vec<String> and __init__.py"],
+    ["- [x]\nSent", "Sent"],
+    [`${"x".repeat(59)}\u{1F600}tail`, `${"x".repeat(59)}\u{1F600}`],
+    ["[x](<my file.md>)", "x"],
+    ["%%private\nnote%%\nReal", "Real"],
+    ["`%%time` vs `%%timeit`", "%%time vs %%timeit"],
+  ])("titles a text card %j without its Markdown marks", async (text, title) => {
+    const result = await importJsonCanvas(canvasFile([{ type: "text", text }]), "Map", noWiki);
+    expect(result.tiddlers).toEqual(title ? [{ title, type: "text/x-markdown", text }] : []);
+  });
+
+  it("looks for a title only near the start of a text card, so a large card cannot block the window", async () => {
+    const text = `${`${"{".repeat(10_000)}\n`.repeat(100)}Too late`;
+    const result = await importJsonCanvas(canvasFile([{ type: "text", text }]), "Map", noWiki);
+    expect(result.tiddlers.map((t) => t.title)).toEqual(["Untitled"]);
+  });
+
+  it.each(["[[Budget]]", "**Budget**", "Budget"])(
+    "keeps a text card %j apart from the file card Budget",
+    async (text) => {
+      const nodes = [{ id: "t", type: "text", text }, fileNode("f", "Budget.md", 300)];
+      const result = await importJsonCanvas(canvasFile(nodes, [{ fromNode: "t", toNode: "f" }]), "Money", noWiki);
+      expect(Object.keys(parseLayout(result.canvas.text) ?? {})).toEqual(["Budget (2)", "Budget"]);
+      expect(readCanvasLinks(result.tiddlers[0].text, "Money")).toEqual(["Budget"]);
+    },
+  );
+
   it("does not reuse the title of an existing tiddler for a text node", async () => {
     const wiki = { ...noWiki, getText: async (title: string) => (title === "Idea" ? "old" : undefined) };
     const result = await importJsonCanvas(
