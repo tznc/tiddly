@@ -36,6 +36,8 @@ function installFakeWiki() {
     hooks: { invokeHook: (_: string, value: unknown) => value },
     Wiki: { parsers: { "text/x-markdown": { prototype: { md: new MarkdownIt({ html: true }) } } } },
     wiki: {
+      getCreationFields: () => ({ created: "now" }),
+      getModificationFields: () => ({ modified: "now" }),
       filterTiddlers: () => [...store.keys()],
       getTiddler: (title: string) => store.get(title),
       getTiddlerText: (title: string, defaultText = "") => String(store.get(title)?.fields.text ?? defaultText),
@@ -165,6 +167,22 @@ describe("Board: every column shows every card", () => {
       (card) => card.dataset.card,
     );
     expect(dimmed).toEqual(["Root/Card 2", "Root/Card 3", "Root/Card 3a"]);
+  });
+
+  it("dates a new card, and a card whose text or place changes, but not the cards around it", async () => {
+    stubLayout();
+    const { store, user } = setup();
+    const dates = (title: string) => [store.get(title)?.fields.created, store.get(title)?.fields.modified];
+    await user.click(screen.getAllByRole("button", { name: "+ Add card" })[0]);
+    expect(dates("Root/Card 4")).toEqual(["now", "now"]);
+    await user.keyboard("{Escape}");
+    await user.dblClick(screen.getByText("Beta"));
+    await user.keyboard(" more{Escape}");
+    expect(dates("Root/Card 2")).toEqual([undefined, "now"]);
+    await user.click(screen.getByText("Gamma"));
+    await user.click(action("Move up"));
+    expect(dates("Root/Card 3")).toEqual([undefined, "now"]);
+    expect(dates("Root/Card 1")).toEqual([undefined, undefined]);
   });
 
   it("adds a card at the end of its own group", async () => {

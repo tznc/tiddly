@@ -72,6 +72,8 @@ import { ALL_VIEW_TITLE } from "../plugins/tiddly-all/all-core";
 import { CALENDAR_VIEW_TITLE } from "../plugins/tiddly-calendar/calendar-core";
 import { ZETTELKASTEN_VIEW_TITLE } from "../plugins/tiddly-zettelkasten/zettel-core";
 import { GRAPH_VIEW_TITLE } from "../plugins/tiddly-graph/shared";
+import { savedCardsOf } from "../plugins/lib/tree-family";
+import { TREE_ROOT_TAG } from "../plugins/tiddly-tree/tree-core";
 import {
   countActiveReminders,
   parseStore as parseReminderStore,
@@ -2030,11 +2032,13 @@ function InspectorPanel({ focusedTitle, navigate, className }: InspectorPanelPro
   const fields = wiki.getTiddler(focusedTitle)?.fields ?? {};
   const name = String(fields["draft.title"] ?? focusedTitle);
   const rawText = String(fields.text ?? "");
-  const wordCount = getWordCount(rawText);
   const rawFields = wiki.getTiddler(focusedTitle)?.getFieldStrings({ exclude: ["text"] }) ?? {};
 
   const tagsField = fields.tags;
   const tags = parseTwList(tagsField).filter((tag) => tag && !tag.startsWith("$:/"));
+  // The text of a tree is in its cards.
+  const cards = parseTwList(tagsField).includes(TREE_ROOT_TAG) ? savedCardsOf(wiki, focusedTitle) : [];
+  const wordCount = getWordCount([rawText, ...cards.map((card) => wiki.getTiddlerText(card, ""))].join("\n"));
   const createdTimestamp = formatInspectorTimestamp(fields.created);
   const modifiedTimestamp = formatInspectorTimestamp(fields.modified);
 
