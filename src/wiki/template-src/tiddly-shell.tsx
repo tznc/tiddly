@@ -146,6 +146,7 @@ import { DetailsPanelToggle, EdgeTab } from "./details-panel-toggle";
 import { formatInspectorTimestamp } from "./inspector-timestamp";
 import type { TwRequire } from "../plugins/lib/tw-widget";
 import { searchableText } from "../plugins/tiddly-excalidraw/excalidraw-core";
+import { orgBacklinkSnippet } from "../plugins/lib/snippet";
 import { collectDrawingSvgs, loadSceneRenderer } from "../plugins/tiddly-excalidraw/export-svgs";
 
 const NAVIGATE_OPEN_SOLO_MESSAGE = "tiddly:navigate-open-solo";
@@ -2134,7 +2135,9 @@ function InspectorPanel({ focusedTitle, navigate, className }: InspectorPanelPro
               ) : (
                 backlinkTitles.map((title) => {
                   // A drawing is quoted by its words, not by its scene JSON.
-                  const sourceText = searchableText(wiki.getTiddler(title)?.fields ?? {});
+                  const source = wiki.getTiddler(title)?.fields ?? {};
+                  const sourceText = searchableText(source);
+                  const snippet = source.type === "text/x-org" ? orgBacklinkSnippet : buildBacklinkSnippet;
                   return (
                     <div key={title} className="bl-item" onClick={() => navigate(title)}>
                       <div className="bl-item-title">
@@ -2143,7 +2146,7 @@ function InspectorPanel({ focusedTitle, navigate, className }: InspectorPanelPro
                         </span>{" "}
                         {title}
                       </div>
-                      <div className="bl-item-ctx">{buildBacklinkSnippet(sourceText, focusedTitle)}</div>
+                      <div className="bl-item-ctx">{snippet(sourceText, focusedTitle)}</div>
                     </div>
                   );
                 })

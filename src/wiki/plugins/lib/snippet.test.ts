@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { notePreview, toPlainSnippet } from "./snippet";
+import cases from "../../../../src-tauri/tests/fixtures/org/preview-cases.json";
+import { notePreview, orgBacklinkSnippet, orgSnippet, toPlainSnippet } from "./snippet";
 
 describe("toPlainSnippet", () => {
   it("unescapes escaped brackets and flattens wiki links", () => {
@@ -78,4 +79,32 @@ describe("notePreview", () => {
   it("leaves code as it is", () => {
     expect(notePreview({ type: "application/javascript", text: "// note\nx = a ** 2;" })).toBe("// note x = a ** 2;");
   });
+});
+
+/** The cases are shared with the Rust backlink preview, in `app_core/org/words.rs`. */
+describe("orgSnippet", () => {
+  it.each(cases)("$name", ({ text, config, words }) => {
+    expect(orgSnippet(text, config)).toBe(words);
+  });
+
+  it("is what an Org note previews as, with the wiki's states", () => {
+    vi.stubGlobal("$tw", { wiki: { getTiddlerText: () => "HOLD | DROPPED" } });
+    expect(notePreview({ type: "text/x-org", text: "#+TITLE: x\n* HOLD Call" })).toBe("Call");
+    vi.unstubAllGlobals();
+  });
+
+  it("reads hostile text quickly", () => {
+    const start = performance.now();
+    for (const piece of ["*a ", ":a:\n", "[[", " \t", "#+begin_x\n"]) orgSnippet(piece.repeat(20_000));
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+
+  it.each(["[[Plan]]", "[[Plan][the roses]]", "[[file:dir/Plan.org::*Beds][the roses]]"])(
+    "centres a backlink excerpt on %s",
+    (link) => {
+      const far = "word ".repeat(100);
+      const snippet = orgBacklinkSnippet(`* TODO ${far}\nnear ${link} after\n${far}`, "Plan");
+      expect(snippet).toMatch(/^\.\.\. .*near (Plan|the roses) after.* \.\.\.$/);
+    },
+  );
 });
