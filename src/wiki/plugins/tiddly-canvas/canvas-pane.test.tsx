@@ -32,6 +32,15 @@ describe("CanvasPane", () => {
     expect(openState(store)).toBe("Beta");
   });
 
+  it("lists no draft of a canvas as a canvas of its own", () => {
+    const store = installFakeWiki();
+    seedCanvas(store, "Alpha");
+    store.set("Draft", new FakeTiddler({ title: "Draft", tags: CANVAS_TAG, "draft.of": "Alpha" }));
+    store.set(CANVAS_OPEN_STATE_TITLE, new FakeTiddler({ title: CANVAS_OPEN_STATE_TITLE, text: "Alpha" }));
+    render(<CanvasPane />);
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Alpha"]);
+  });
+
   it("creates a new canvas with a free title and opens it", async () => {
     const store = installFakeWiki();
     seedCanvas(store, "Untitled");
@@ -117,6 +126,18 @@ describe("CanvasPane", () => {
     expect(store.get("Alpha")?.fields.tags).toBe(CANVAS_TAG);
   });
 
+  it("adds a dropped card to a draft of the canvas too, so that saving the draft keeps it", () => {
+    const store = installFakeWiki();
+    seedCanvas(store, "Alpha");
+    store.set("Draft", new FakeTiddler({ title: "Draft", text: '{"Typed":"5,5"}', "draft.of": "Alpha" }));
+    store.set(CANVAS_OPEN_STATE_TITLE, new FakeTiddler({ title: CANVAS_OPEN_STATE_TITLE, text: "Alpha" }));
+    render(<CanvasPane />);
+    act(() => dropOn(screen.getByTestId("canvas-background"), { "text/plain": "Note" }, 110, 44));
+    const draft = parseLayout(String(store.get("Draft")?.fields.text));
+    expect(draft).toEqual({ Typed: { x: 5, y: 5 }, Note: { x: 0, y: 0 } });
+    expect(parseLayout(String(store.get("Alpha")?.fields.text))).toEqual({ Note: { x: 0, y: 0 } });
+  });
+
   it("removes a card from the canvas without deleting the tiddler", async () => {
     const store = installFakeWiki();
     seedCanvas(store, "Alpha", '{"Note":"0,0"}');
@@ -145,6 +166,7 @@ describe("CanvasPane", () => {
     expect(store.get("A")?.fields.tags).toBe("Idea");
 
     await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Links (1)" }));
     await userEvent.click(screen.getByRole("button", { name: "Remove link from A to B" }));
     expect(store.get("A")?.fields.text).toBe("Body of A.");
   });
@@ -226,5 +248,32 @@ describe("CanvasPane", () => {
     store.delete("A");
     await userEvent.click(screen.getByRole("button", { name: /^B/ }));
     expect(store.has("A")).toBe(false);
+  });
+
+  it("adds and removes a drawn link in every draft of the source too, keeping what was typed", async () => {
+    const store = installFakeWiki();
+    seedCanvas(store, "Alpha", '{"A":"0,0","B":"300,0"}');
+    store.set("A", new FakeTiddler({ title: "A", text: "Saved." }));
+    store.set("B", new FakeTiddler({ title: "B", text: "" }));
+    const drafts = { "Draft of 'A'": "Saved. Typed.", "Draft 2 of 'A'": "Other draft." };
+    for (const [title, text] of Object.entries(drafts)) {
+      store.set(title, new FakeTiddler({ title, text, "draft.of": "A", "draft.title": "A" }));
+    }
+    store.set(CANVAS_OPEN_STATE_TITLE, new FakeTiddler({ title: CANVAS_OPEN_STATE_TITLE, text: "Alpha" }));
+    render(<CanvasPane />);
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link A to another card" }));
+    await userEvent.click(screen.getByRole("button", { name: /^B/ }));
+    for (const [title, text] of Object.entries(drafts)) {
+      const draft = String(store.get(title)?.fields.text);
+      expect(draft.startsWith(text)).toBe(true);
+      expect(readCanvasLinks(draft, "Alpha")).toEqual(["B"]);
+    }
+
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Links (1)" }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove link from A to B" }));
+    for (const [title, text] of Object.entries(drafts)) expect(store.get(title)?.fields.text).toBe(text);
+    expect(store.get("A")?.fields.text).toBe("Saved.");
   });
 });

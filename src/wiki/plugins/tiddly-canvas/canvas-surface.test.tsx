@@ -1,9 +1,9 @@
-import { act, cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Profiler } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { addCanvasLink, CANVAS_TAG } from "./canvas-core";
+import { addCanvasLink, CANVAS_TAG, removeCanvasLink } from "./canvas-core";
 import { CanvasSurface } from "./canvas-surface";
 import { dropOn, FakeTiddler, installFakeWiki } from "./test-wiki";
 
@@ -209,6 +209,12 @@ describe("CanvasSurface", () => {
     expect(onPlace).toHaveBeenCalledWith("Note", { x: 290, y: 256 });
   });
 
+  it("previews a card that is itself a canvas by its kind", () => {
+    seed({ Map: "0,0" }, {});
+    render(<CanvasSurface canvas="Map" />);
+    expect(screen.getByRole("button", { name: /^Map/ }).textContent).toBe("MapCanvas");
+  });
+
   it("falls back to a plain-text title", () => {
     seed({}, { Note: "" });
     const onPlace = vi.fn();
@@ -264,6 +270,19 @@ describe("CanvasSurface", () => {
     expect(onMove).not.toHaveBeenCalled();
   });
 
+  it("paints the selected, the dragged and then the dropped card on top, without moving them in the DOM", async () => {
+    seed({ A: "0,0", B: "300,0", C: "600,0" }, { A: "", B: "", C: "" });
+    render(<CanvasSurface canvas="Map" onMove={vi.fn()} />);
+    const cards = [/^A/, /^B/, /^C/].map((name) => screen.getByRole("button", { name }));
+    await userEvent.click(cards[0]);
+    press("pointerdown", cards[1], 1);
+    press("pointermove", cards[1], 1, 50, 20);
+    expect(cards.map((card) => card.style.zIndex)).toEqual(["1", "2", ""]);
+    expect([...screen.getByTestId("canvas-world").querySelectorAll("button")]).toEqual(cards);
+    press("pointerup", cards[1], 1, 50, 20);
+    expect(cards.map((card) => card.style.zIndex)).toEqual(["", "1", ""]);
+  });
+
   it("saves nothing when the pointer is cancelled", () => {
     seed({ A: "0,0" }, { A: "" });
     const onMove = vi.fn();
@@ -306,14 +325,13 @@ describe("CanvasSurface", () => {
     expect(document.activeElement).toBe(screen.getByTestId("canvas-background"));
   });
 
-  it("keeps the card and link buttons their size on screen, above the cards", async () => {
+  it("keeps the card buttons their size on screen", async () => {
     seed({ A: "0,200", B: "300,200" }, { A: addCanvasLink("", "Map", "B"), B: "" });
     render(<CanvasSurface canvas="Map" onRemove={vi.fn()} onConnect={vi.fn()} onDisconnect={vi.fn()} />);
     await userEvent.click(screen.getByRole("button", { name: /^A/ }));
     await userEvent.click(screen.getByRole("button", { name: "Zoom out" }));
-    for (const name of ["Remove A from canvas", "Link A to another card", "Remove link from A to B"]) {
-      const { transform, zIndex } = screen.getByRole("button", { name }).style;
-      expect([transform, zIndex]).toEqual(["scale(1.2)", "3"]);
+    for (const name of ["Remove A from canvas", "Link A to another card"]) {
+      expect(screen.getByRole("button", { name }).style.transform).toBe("scale(1.2)");
     }
   });
 
@@ -342,9 +360,6 @@ describe("CanvasSurface", () => {
     expect(parseFloat(screen.getByRole("button", { name: "Remove C from canvas" }).style.top)).toBeGreaterThan(216);
     await userEvent.click(screen.getByRole("button", { name: /^B/ }));
     expect(inWorld("Remove B from canvas")).toBe(false);
-    expect(inWorld("Remove link from B to C")).toBe(false);
-    expect(screen.getByRole("button", { name: "Remove link from B to C" }).textContent).toBe("C");
-    expect(screen.getByRole("button", { name: "Remove link from B to C" }).title).toBe("C");
   });
 
   it("keeps the card buttons above a bottom bar that has wrapped", () => {
@@ -361,26 +376,6 @@ describe("CanvasSurface", () => {
     barHeight = 100;
     fireEvent.wheel(screen.getByTestId("canvas-background"), { deltaX: 1 });
     expect(inWorld("Remove A from canvas")).toBe(false);
-  });
-
-  it("leaves the wheel to a bottom bar that has rows to scroll", async () => {
-    let contentHeight = 100;
-    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(100);
-    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(() => contentHeight);
-    seed({}, {});
-    render(<CanvasSurface canvas="Map" />);
-    const wheel = (init: WheelEventInit) => {
-      const button = screen.getByRole("button", { name: "Zoom in" });
-      const event = createEvent.wheel(button, init);
-      fireEvent(button, event);
-      return event.defaultPrevented;
-    };
-    expect(wheel({ deltaY: 10 })).toBe(true);
-    expect(world()).toBe("translate(0px, -10px) scale(1)");
-    contentHeight = 300;
-    expect(wheel({ deltaY: 10 })).toBe(false);
-    expect(world()).toBe("translate(0px, -10px) scale(1)");
-    expect(wheel({ deltaY: -10, ctrlKey: true })).toBe(true);
   });
 
   it("renders once per pan or zoom, and settles when the bar's height follows the buttons", () => {
@@ -409,21 +404,12 @@ describe("CanvasSurface", () => {
     expect(commits({ deltaY: 1 })).toBeLessThan(4);
   });
 
-  it("does not stack a link's button and the card buttons on each other", async () => {
-    seed({ C: "0,0", A: "0,178" }, { C: "", A: addCanvasLink("", "Map", "C") });
-    render(<CanvasSurface canvas="Map" onRemove={vi.fn()} onConnect={vi.fn()} onDisconnect={vi.fn()} />);
-    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
-    await zoomOut(4);
-    expect(inWorld("Remove A from canvas")).toBe(true);
-    expect(inWorld("Remove link from A to C")).toBe(false);
-  });
-
   it("draws no card or unlink buttons while linking", async () => {
     seed({ A: "0,200", B: "300,200" }, { A: addCanvasLink("", "Map", "B"), B: "" });
     render(<CanvasSurface canvas="Map" onRemove={vi.fn()} onConnect={vi.fn()} onDisconnect={vi.fn()} />);
     await userEvent.click(screen.getByRole("button", { name: /^A/ }));
     await userEvent.click(screen.getByRole("button", { name: "Link A to another card" }));
-    expect(screen.queryByRole("button", { name: /^Remove|^Link A/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Remove|^Link/ })).toBeNull();
   });
 
   it("leaves link mode on Escape, then clears the selection, and keeps those keys from the page", async () => {
@@ -453,7 +439,7 @@ describe("CanvasSurface", () => {
     await userEvent.click(screen.getByRole("button", { name: "Link A to another card" }));
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(document.activeElement).toBe(card);
-    for (const name of ["Link A to another card", "Remove A from canvas", "Remove link from A to B"]) {
+    for (const name of ["Link A to another card", "Remove A from canvas", "Links (1)"]) {
       await userEvent.click(card);
       screen.getByRole("button", { name }).focus();
       await userEvent.keyboard("{Escape}");
@@ -595,13 +581,38 @@ describe("CanvasSurface", () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
-  it("removes a canvas link from the selected card", async () => {
-    seed({ A: "0,0", B: "300,0" }, { A: addCanvasLink("", "Map", "B"), B: "" });
-    const onDisconnect = vi.fn();
-    render(<CanvasSurface canvas="Map" onDisconnect={onDisconnect} />);
-    expect(screen.queryByRole("button", { name: "Remove link from A to B" })).toBeNull();
+  it("lists the drawn links of the selected card in a dialog behind one button, and removes them there", async () => {
+    const links = ["B", "C"].reduce((text, to) => addCanvasLink(text, "Map", to), "See [[D]].");
+    const store = seed({ A: "0,0", B: "300,0", C: "0,300", D: "300,300" }, { A: links, B: "", C: "", D: "" });
+    const textOf = (title: string) => String(store.get(title)?.fields.text);
+    const onDisconnect = vi.fn((from: string, to: string) =>
+      store.set(from, new FakeTiddler({ title: from, text: removeCanvasLink(textOf(from), "Map", to) })),
+    );
+    const { rerender } = render(<CanvasSurface canvas="Map" onDisconnect={onDisconnect} />);
+    expect(screen.queryByRole("button", { name: /^Links/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /^D/ }));
+    expect(screen.queryByRole("button", { name: /^Links/ })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: /^A/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Remove link from A to B" }));
-    expect(onDisconnect).toHaveBeenCalledWith("A", "B");
+    expect(screen.queryByRole("button", { name: /^Remove link/ })).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Links (2)" }));
+    const dialog = screen.getByRole("dialog", { name: "Links from A" });
+    expect(
+      within(dialog)
+        .getAllByRole("listitem")
+        .map((item) => item.firstChild!.textContent),
+    ).toEqual(["B", "C"]);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove link from A to B" }));
+    rerender(<CanvasSurface canvas="Map" onDisconnect={onDisconnect} />);
+    expect(within(screen.getByRole("dialog")).getAllByRole("listitem")).toHaveLength(1);
+    await userEvent.click(screen.getByRole("button", { name: "Remove link from A to C" }));
+    rerender(<CanvasSurface canvas="Map" onDisconnect={onDisconnect} />);
+    expect(onDisconnect.mock.calls).toEqual([
+      ["A", "B"],
+      ["A", "C"],
+    ]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^A/ }));
+    expect(screen.queryByRole("button", { name: /^Links/ })).toBeNull();
   });
 });

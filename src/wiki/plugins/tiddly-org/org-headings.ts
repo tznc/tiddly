@@ -55,7 +55,7 @@ export const headingItems = (headings: OrgItem[]) =>
 
 /** One list for the Agenda and the Today tile. Home rebuilds its tiles on any change, so it outlives them. */
 const createStore = () => {
-  let state = { headings: [] as OrgItem[], loadError: "" };
+  let state = { headings: [] as OrgItem[], loadError: "", loaded: false };
   let notes = new Set<string>();
   let stale = true;
   let latest = 0;
@@ -64,8 +64,8 @@ const createStore = () => {
   const busy = new Set<string>();
   let loading = Promise.resolve();
 
-  const publish = (next: typeof state) => {
-    state = next;
+  const publish = (next: Omit<typeof state, "loaded">) => {
+    state = { ...next, loaded: true };
     for (const view of views) view();
   };
 
@@ -137,7 +137,7 @@ const undoHeading = async (file: string, before: string, written: string | undef
 
 export const useOrgHeadings = () => {
   const store = storeFor($tw.wiki);
-  const { headings, loadError } = useSyncExternalStore(store.subscribe, store.get);
+  const { headings, loadError, loaded } = useSyncExternalStore(store.subscribe, store.get);
   const [writeError, setWriteError] = useState("");
 
   /** Moves a heading to `target`, or to its file's next state, and writes it to the file. */
@@ -185,5 +185,5 @@ export const useOrgHeadings = () => {
     [store],
   );
 
-  return { headings, error: writeError || loadError, cycle };
+  return { headings, loaded, error: writeError || loadError, cycle };
 };
