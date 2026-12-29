@@ -43,7 +43,7 @@ describe("dateOptions", () => {
       "",
     ]);
     expect(dateOptions("2026-12-30", today, current)).toEqual([
-      { label: "Set to 2026-12-30T09:00 +1m -2d", value: "2026-12-30T09:00 +1m -2d" },
+      { label: "Set to Wed, Dec 30, 2026 09:00 · every month · 2 days early", value: "2026-12-30T09:00 +1m -2d" },
     ]);
     expect(dateOptions("+3d", today, "<2026-12-28 Mon +1m>")[0].value).toBe("2026-12-21 +1m");
   });
@@ -52,9 +52,20 @@ describe("dateOptions", () => {
     expect(dateOptions("+3d 10:00", today, "2026-12-28 +1m")[0].value).toBe("2026-12-21T10:00");
   });
 
+  it("reads a date in words, and keeps the time and repeat of the current one", () => {
+    expect(dateOptions("next tuesday", `${today}T10:00`, "2026-12-28T09:00 +1w")).toEqual([
+      { label: "Set to Tue, Dec 22, 2026 09:00 · every week", value: "2026-12-22T09:00 +1w" },
+    ]);
+    expect(dateOptions("in 2 hours", `${today}T10:00`, "")[0].value).toBe("2026-12-18T12:00");
+    expect(dateOptions("every monday", `${today}T10:00`, "2026-12-28")[0].value).toBe("2026-12-21 +1w");
+  });
+
   it("offers the typed date once it parses", () => {
-    expect(dateOptions("+3d", today, "")).toEqual([{ label: "Set to 2026-12-21", value: "2026-12-21" }]);
+    expect(dateOptions("+3d", today, "")).toEqual([{ label: "Set to Mon, Dec 21, 2026", value: "2026-12-21" }]);
     expect(dateOptions("nonsense", today, "")).toEqual([]);
+    expect(dateOptions("2026-12-20 10:00 +1w -2d", today, "")[0].label).toBe(
+      "Set to Sun, Dec 20, 2026 10:00 · every week · 2 days early",
+    );
   });
 });
 
