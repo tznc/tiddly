@@ -142,7 +142,7 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
           {note.title}
         </button>
         {tree && (
-          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+          <span className="ml-1 min-w-0 flex-1 truncate text-xs text-muted-foreground">
             {[`in ${tree}`, notePreview(stored?.fields ?? {})].filter(Boolean).join(" · ")}
           </span>
         )}
