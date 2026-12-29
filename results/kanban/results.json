@@ -1104,7 +1104,7 @@
    "branch": "claude/kanban-text-style",
    "group": "text-style",
    "pr": 1295,
-   "state": "draft"
+   "state": "merged"
   },
   {
    "branch": "claude/kanban-new-board-focus",
