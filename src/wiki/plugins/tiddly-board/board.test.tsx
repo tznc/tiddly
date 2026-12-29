@@ -318,6 +318,62 @@ describe("BoardView", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
   });
 
+  const TWICE = "! A\n* [[Plain note]] one\n\n! B\n* [[Plain note]] two\n";
+  const twice = (first: string, second: string) => `! A\n${first}\n! B\n${second}`;
+  const one = "* [[Plain note]] one\n";
+  const two = "* [[Plain note]] two\n";
+  const copy = (name: string, at = 0) => column(name).getAllByRole("listitem")[at];
+  const holdsFocus = (note: string) =>
+    waitFor(() => {
+      expect(document.activeElement?.getAttribute("role")).toBe("listitem");
+      expect(document.activeElement?.textContent).toContain(note);
+    });
+
+  it("keeps the focus on the card that Alt and the arrows move, when a note is listed twice", async () => {
+    const user = await open(TWICE);
+    copy("B").focus();
+    for (const [key, moved] of [
+      ["ArrowLeft", twice(`${two}${one}`, "")],
+      ["ArrowDown", twice(`${one}${two}`, "")],
+      ["ArrowUp", twice(`${two}${one}`, "")],
+      ["ArrowRight", twice(one, two)],
+    ]) {
+      await user.keyboard(`{Alt>}{${key}}{/Alt}`);
+      await waitFor(() => expect(text().trimEnd()).toBe(moved.trimEnd()));
+      await holdsFocus("two");
+    }
+  });
+
+  it("keeps the focus on the card moved from its menu, when a note is listed twice", async () => {
+    const user = await open(TWICE);
+    await user.click(within(copy("A")).getByRole("button", { name: "Card actions for Plain note" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Move to B" }));
+    await waitFor(() => expect(cards("B")).toHaveLength(2));
+    await holdsFocus("one");
+  });
+
+  it("keeps the focus on the dragged card, when a note is listed twice", async () => {
+    vi.stubGlobal(
+      "PointerEvent",
+      class extends MouseEvent {
+        pointerType = "mouse";
+        isPrimary = true;
+      },
+    );
+    await open(TWICE);
+    const rects = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const at = [...document.querySelectorAll("[data-kanban-column]")].indexOf(this.closest("[data-kanban-column]")!);
+      return at < 0 ? new DOMRect(0, 0, 200, 500) : new DOMRect(at * 100, 0, 100, 40);
+    });
+    fireEvent.pointerDown(copy("B"), { clientX: 150, clientY: 10, button: 0 });
+    fireEvent.pointerMove(window, { clientX: 50, clientY: 5 });
+    await act(async () => void fireEvent.pointerUp(window, { clientX: 50, clientY: 5 }));
+    expect(cards("A")).toHaveLength(2);
+    await holdsFocus("two");
+    rects.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
   it("walks a menu with the arrow keys, with the destructive entry set apart at the end", async () => {
     const user = await open();
     screen.getByRole("button", { name: "Column actions for Doing" }).focus();
