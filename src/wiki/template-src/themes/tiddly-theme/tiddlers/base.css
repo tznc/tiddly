@@ -228,14 +228,44 @@ a {
   }
 }
 
-/* On a phone the tags would leave the words no room, so they go below. */
+/* A phone has no room for columns: each row is a list item, with the date under the words and the tags. */
 @media (max-width: 639px) {
-  .tiddly-trash-table td:nth-child(2) {
-    width: 100%;
+  .tiddly-trash-table,
+  .tiddly-trash-table tbody {
+    display: block;
+  }
+
+  .tiddly-trash-table thead {
+    display: none;
+  }
+
+  .tiddly-trash-table tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: 8px;
+    align-items: center;
+    padding: 10px 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .tiddly-trash-table td {
+    padding: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .tiddly-trash-table td:is(:first-child, :last-child) {
+    grid-row: 1 / span 2;
   }
 
   .tiddly-trash-table td:nth-child(3) {
-    white-space: nowrap;
+    grid-area: 2 / 2;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--muted-foreground);
+  }
+
+  .tiddly-trash-table td:nth-child(3)::before {
+    content: "Trashed: ";
   }
 
   .tiddly-trash-preview {
