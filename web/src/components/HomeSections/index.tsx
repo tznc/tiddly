@@ -155,7 +155,7 @@ export function AiNative(): ReactNode {
 const QUESTIONS: [string, string, string?, string?][] = [
   [
     "Which devices does Tiddly run on?",
-    "macOS, Windows and Linux on desktop, and iOS and Android on phones and tablets. The wiki format is the same on all of them.",
+    "macOS, Windows and Linux. The iOS and Android apps are in preview. The wiki format is the same on all of them.",
   ],
   [
     "Is my wiki still a normal TiddlyWiki?",
@@ -172,7 +172,7 @@ const QUESTIONS: [string, string, string?, string?][] = [
   ["Do I need an account?", "You can use a local wiki without an account. Notes are files on your device."],
   [
     "Does Tiddly sync between devices?",
-    "Check File → Sync on desktop for availability in your build. For a local wiki, you can also use a folder sync tool. Avoid simultaneous edits.",
+    "Yes. Sync is encrypted: open File → Sync… and sign in with Google. The Free plan syncs 2 wikis, up to 10 MB, every hour. The Sync plan syncs more wikis, instantly.",
     "/docs/service/sync/",
     "Set up device sync",
   ],

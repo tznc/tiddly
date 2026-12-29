@@ -25,7 +25,11 @@ const SECTIONS: [segment: string, heading: string][] = [
 ];
 
 const PRODUCT = [
-  { title: "Download", path: "/download/", description: "Get Tiddly for macOS, Windows, Linux, iOS and Android." },
+  {
+    title: "Download",
+    path: "/download/",
+    description: "Get Tiddly for macOS, Windows and Linux. The iOS and Android apps are in preview.",
+  },
   {
     title: "Pricing",
     path: "/pricing/",
