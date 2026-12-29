@@ -116,7 +116,7 @@ export const renderComponent = async (base) => {
     guide.push(indent(js));
   }
   for (const [name, own] of Object.entries(props)) {
-    web.push(`### \`${name}\`\n\n${propsTable(own)}`);
+    web.push(`## \`${name}\`\n\n${propsTable(own)}`);
     guide.push(`\`${name}\` props:\n\n${propsList(own)}`);
   }
   const page = `---\ntitle: ${titleOf(base)}\n---\n\n${GENERATED}\n\nimport KitPlayground from '@site/src/components/KitPlayground';\n\n# ${titleOf(base)}\n\n${web.join("\n\n")}\n`;
@@ -148,14 +148,19 @@ export const renderGuide = async (file) => {
   return { path: `${WEB_DIR}/${slug}.md`, page, guide: guide.join("\n\n") };
 };
 
-/** `page` with its first sentence as the frontmatter description, which search engines show. */
+// Search engines replace a very short description with text of their own.
+const MIN_DESCRIPTION = 50;
+
+/** `page` with its first sentence, or as many as fill a search result, as the frontmatter description. */
 export const withDescription = (page) => {
   const [, paragraph] = page.match(/^# .+\n\n(.+)/m);
-  const [sentence] = paragraph
+  const sentences = paragraph
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/`/g, "")
-    .match(/^.+?[.](?= |$)|^.+/);
-  return page.replace("\n---\n", `\ndescription: ${JSON.stringify(sentence)}\n---\n`);
+    .match(/.+?[.](?= |$)|.+$/g);
+  let description = "";
+  for (const sentence of sentences) if (description.length < MIN_DESCRIPTION) description += sentence;
+  return page.replace("\n---\n", `\ndescription: ${JSON.stringify(description)}\n---\n`);
 };
 
 /** Renders every doc; with `write`, saves the stale ones. Returns each file and whether it was current. */
