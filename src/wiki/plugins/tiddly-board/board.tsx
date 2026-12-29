@@ -30,16 +30,19 @@ import {
   addColumn,
   BOARD_TAG,
   deleteColumn,
+  describeColumn,
   MARKDOWN,
   moveCard,
   moveColumn,
   parseBoard,
   removeCard,
   renameColumn,
+  type Board,
   type BoardCard,
   type BoardColumn,
   type BoardSource,
 } from "./board-core";
+import { ColumnDescription } from "./column-description";
 import { findCardElement } from "./card-elements";
 import { Kanban, type KanbanHandle } from "./kanban";
 
@@ -66,7 +69,7 @@ export interface BoardWiki {
   removeEventListener(type: "change", listener: Listener): void;
 }
 
-interface BoardViewProps {
+export interface BoardViewProps {
   title: string;
   wiki: BoardWiki;
   Tiddler: new (...parts: unknown[]) => unknown;
@@ -107,6 +110,8 @@ const trashedTitles = (wiki: BoardWiki): Set<string> => {
     }),
   );
 };
+
+const findColumnText = (board: Board, key: string) => board.columns.find((column) => column.key === key)?.text;
 
 interface BoardTextProps extends BoardSource {
   render: BoardViewProps["renderText"];
@@ -277,6 +282,10 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
   const [version, setVersion] = useState(0);
   /** The column whose name is being typed; "" for a new one. */
   const [naming, setNaming] = useState<string | null>(null);
+  /** The column whose description is being typed. */
+  const [describing, setDescribing] = useState<string | null>(null);
+  /** The board's text after the last save of that description. */
+  const described = useRef<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const undoButton = useRef<HTMLButtonElement>(null);
   const addColumnButton = useRef<HTMLButtonElement>(null);
@@ -311,7 +320,8 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
     const current = readSource(wiki, title);
     const after = change(current);
     if (after === current.text) return false;
-    const valid = steps[steps.length - 1]?.after === current.text ? steps : [];
+    const all = undoSteps.get(title) ?? [];
+    const valid = all[all.length - 1]?.after === current.text ? all : [];
     undoSteps.set(title, [...valid, { before: current.text, after, created }].slice(-UNDO_MAX));
     write(after);
     return true;
@@ -428,6 +438,30 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
     setNaming(null);
     rescueFocus(() => columnMenuButton(index) ?? addColumnButton.current);
   };
+  const describe = (key: string, value: string) => {
+    const again = described.current === readSource(wiki, title).text;
+    if (!edit((current) => describeColumn(current, key, value))) return;
+    described.current = readSource(wiki, title).text;
+    if (!again) return;
+    // The saves of one visit to the editor are one step for Undo.
+    const all = undoSteps.get(title)!;
+    const [first, last] = all.slice(-2);
+    const whole = first.before === last.after ? [] : [{ ...last, before: first.before }];
+    undoSteps.set(title, [...all.slice(0, -2), ...whole]);
+    // Typed back to how it was: the next save starts a step of its own.
+    if (!whole.length) described.current = null;
+  };
+  /** Saves what is typed so far, unless the board would hold it in another way, such as a list line as a card. */
+  const describeSoFar = (key: string, value: string) => {
+    const current = readSource(wiki, title);
+    const next = parseBoard({ ...current, text: describeColumn(current, key, value) });
+    if (findColumnText(next, key) === value.trim()) describe(key, value);
+  };
+  const finishDescribing = (key: string, index: number, value: string) => {
+    describe(key, value);
+    setDescribing(null);
+    rescueFocus(() => columnMenuButton(index));
+  };
   const deleteAndSay = ({ key, name }: BoardColumn) =>
     editAndOfferUndo((current) => deleteColumn(current, key), `Column ${name} deleted`);
   const askToDelete = async (column: BoardColumn, index: number) => {
@@ -448,6 +482,13 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
   };
   const columnMenu = (column: BoardColumn, index: number): [string, () => void][] => [
     ["Rename", () => setNaming(column.key)],
+    [
+      column.text ? "Edit description" : "Add description",
+      () => {
+        described.current = null;
+        setDescribing(column.key);
+      },
+    ],
     ...(index > 0 ? [["Move left", () => shiftColumn(column, index - 1)] as [string, () => void]] : []),
     ...(index < board.columns.length - 1
       ? [["Move right", () => shiftColumn(column, index + 1)] as [string, () => void]]
@@ -472,7 +513,21 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
           <ColumnName onDone={nameColumn} others={otherNames(column)} value={column.name} />
         ) : undefined,
       actions: <Menu items={columnMenu(column, index)} label={`Column actions for ${column.name}`} />,
-      intro: <BoardText render={renderText} text={column.text} type={type} />,
+      intro:
+        describing === column.key ? (
+          <ColumnDescription
+            Tiddler={Tiddler}
+            label={`Description of ${column.name}`}
+            onDone={(value) => finishDescribing(column.key, index, value)}
+            onSave={(value) => describeSoFar(column.key, value)}
+            renderText={renderText}
+            text={column.text}
+            type={type}
+            wiki={wiki}
+          />
+        ) : (
+          <BoardText render={renderText} text={column.text} type={type} />
+        ),
       footer: (
         <AddCard
           board={title}
@@ -489,13 +544,13 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
         onOpen: () => navigate(card.title),
       })),
     }));
-  }, [board, version, naming, title]);
+  }, [board, version, naming, describing, title]);
 
   return (
     <div
       className="tiddly-board tiddly-wide space-y-2"
       onKeyDown={(event) => {
-        const typing = (event.target as Element).closest("input, textarea");
+        const typing = (event.target as Element).closest("input, textarea, [contenteditable=true]");
         if (typing || event.key.toLowerCase() !== "z" || !(event.metaKey || event.ctrlKey) || event.shiftKey) return;
         event.preventDefault();
         undo();

@@ -6,6 +6,7 @@ import {
   addCard,
   addColumn,
   deleteColumn,
+  describeColumn,
   MARKDOWN,
   moveCard,
   moveColumn,
@@ -619,5 +620,69 @@ describe("a column name in a wikitext board", () => {
     expect(parseBoard(source).columns[0].cards[0].note).toBe("&lt; b");
     const moved = moveColumn(source, parseBoard(source).columns[1].key, 0);
     expect(moved).toBe('! <<now>>\n\n! <$text text="x"/>\n* [[A]] &lt; b\n');
+  });
+});
+
+describe("a column's description", () => {
+  const describeIt = (source: BoardSource, name: string, text: string) =>
+    describeColumn(source, column(source, name), text);
+
+  it.each([
+    ["above its cards", wiki("! A\n* [[x]]\n\n! B\n"), "A", "Max 3", "! A\nMax 3\n\n* [[x]]\n\n! B\n"],
+    ["in an empty column", wiki("! A\n\n! B\n"), "A", "Max 3", "! A\nMax 3\n\n! B\n"],
+    ["in an empty last column", wiki("! A\n\n! B\n"), "B", "Max 3", "! A\n\n! B\nMax 3\n"],
+    ["without a last newline", wiki("! A"), "A", "Max 3", "! A\nMax 3\n"],
+    ["after a blank line", markdown("# A\n\n- [[x]]\n"), "A", "Max 3", "# A\n\nMax 3\n\n- [[x]]\n"],
+    ["with CRLF", wiki("! A\r\n* [[x]]\r\n"), "A", "a\nb", "! A\r\na\r\nb\r\n\r\n* [[x]]\r\n"],
+    ["with a list", markdown("# A\n- [[x]]\n"), "A", "- one\n- two", "# A\n- one\n- two\n\n- [[x]]\n"],
+    ["with a smaller heading", wiki("! A\n* [[x]]\n"), "A", "!! Rules", "! A\n!! Rules\n\n* [[x]]\n"],
+  ])("is written %s, and removed again", (_name, source, name, text, expected) => {
+    const described = describeIt(source, name, text);
+    expect(described).toBe(expected);
+    const next = { ...source, text: described };
+    expect(parseBoard(next).columns.find((entry) => entry.name === name)?.text).toBe(text);
+    const removed = { ...source, text: describeIt(next, name, "  ") };
+    expect(shape(removed)).toEqual(shape(source));
+    expect(parseBoard(removed).columns.every((entry) => !entry.text)).toBe(true);
+  });
+
+  it("replaces text around the cards, and keeps the cards with what is under them", () => {
+    const source = wiki("! A\nOld\n\n* [[x]] note\n** nested\n\nBetween\n\n* [[y]]\n\nAfter\n\n! B\nOther\n");
+    const next = wiki(describeIt(source, "A", "New"));
+    expect(shape(next)).toEqual(shape(source));
+    expect(parseBoard(next).columns.map((entry) => entry.text)).toEqual(["New", "Other"]);
+    expect(parseBoard(next).columns[0].cards[0].note).toBe("note\nnested");
+  });
+
+  it("changes nothing when it is saved as it was, or its column is gone", () => {
+    const source = wiki("! A\n* [[x]]\n\nAfter\n");
+    expect(describeIt(source, "A", "After\n")).toBe(source.text);
+    expect(describeColumn(source, "0:Gone", "New")).toBe(source.text);
+  });
+
+  it.each([
+    ["wikitext", wiki("! A\n* [[x]]\n\n! B\n"), "one\n! two\n```\n! code\n```", "one\n!! two\n```\n! code\n```"],
+    ["Markdown", markdown("## A\n\n- [[x]]\n\n## B\n"), "# one\n\n## two", "### one\n\n#### two"],
+  ])("keeps its headings below the column's in %s", (_name, source, text, expected) => {
+    const next = { ...source, text: describeIt(source, "A", text) };
+    expect(shape(next)).toEqual(shape(source));
+    expect(parseBoard(next).columns[0].text).toBe(expected);
+  });
+
+  it("turns list lines that start with a link into cards above the others", () => {
+    const next = wiki(describeIt(wiki("! A\n* [[x]]\n"), "A", "See:\n* [[y]]\n* plain"));
+    expect(shape(next)).toEqual([["A", ["y", "x"]]]);
+    expect(parseBoard(next).columns[0].text).toBe("See:\n* plain");
+  });
+
+  it.each([
+    ["code block", wiki("! A\n* [[x]]\n"), "```\ncode"],
+    ["code block in the last column", markdown("# A\n"), "~~~\ncode"],
+    ["comment", wiki("! A\n* [[x]]\n\n! B\n<!-- b -->\n* [[y]]\n"), "<!-- a"],
+  ])("closes an open %s, so that it hides no card", (_name, source, text) => {
+    const next = { ...source, text: describeIt(source, "A", text) };
+    expect(next.text).toContain(text);
+    expect(shape(next)).toEqual(shape(source));
+    expect(parseBoard(next).openFence).toBeUndefined();
   });
 });
