@@ -141,7 +141,7 @@ export const useRowFocus = (ref: RefObject<HTMLDivElement | null>): void =>
     const rows = rowsOf(root);
     const next = lost!.rows.map((id) => rows.find((r) => r.dataset.row === id)).find(Boolean);
     lost = undefined;
-    const target = next?.querySelector("button") ?? root.querySelector<HTMLElement>("[data-today]");
+    const target = next?.querySelector<HTMLElement>("[data-state]") ?? root.querySelector<HTMLElement>("[data-today]");
     target?.focus({ preventScroll: true });
   });
 
@@ -151,7 +151,7 @@ export function EntryRow({
   cycle,
   date,
   showNote = true,
-  titleClassName = "min-w-0 basis-full cursor-pointer wrap-break-word text-left hover:underline @lg:max-w-fit @lg:basis-0 @lg:grow @lg:truncate pointer-coarse:min-h-[44px]",
+  titleClassName = "min-w-0 basis-full cursor-pointer wrap-break-word text-left hover:underline pointer-coarse:min-h-[44px]",
 }: {
   entry: AgendaEntry;
   navigate: (title: string) => void;
@@ -173,13 +173,22 @@ export function EntryRow({
   return (
     <li
       ref={row}
-      className="@container flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 pointer-coarse:gap-y-0 pointer-coarse:py-0"
+      className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 pointer-coarse:gap-y-0 pointer-coarse:py-0"
       data-agenda-entry={entry.title}
       data-row={[date, entry.kind, entry.title, heading?.path.join("/")].join("\n")}
     >
+      <button
+        type="button"
+        title={taskTitle(entry.title, heading)}
+        className={titleClassName}
+        onClick={() => navigate(entry.title)}
+      >
+        {name}
+        {heading && showNote && <span className="ml-2 text-muted-foreground">{entry.title}</span>}
+      </button>
       <span
         className={cn(
-          "shrink-0 text-[12px] tabular-nums text-muted-foreground @lg:w-40",
+          "shrink-0 text-[12px] tabular-nums text-muted-foreground",
           urgent(entry) && "font-medium text-destructive",
         )}
       >
@@ -188,6 +197,7 @@ export function EntryRow({
       <button
         type="button"
         title="Cycle task state"
+        data-state={entry.todo}
         onClick={() => (heading ? cycle(heading) : cycleState(entry.title))}
         // On touch the button is a finger tall, and the chip inside keeps its size.
         className="min-w-12 cursor-pointer rounded p-0 text-[11px] font-semibold pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]"
@@ -200,15 +210,6 @@ export function EntryRow({
       </button>
       {entry.priority && <Badge>#{entry.priority}</Badge>}
       <ProgressPills progress={progress} />
-      <button
-        type="button"
-        title={taskTitle(entry.title, heading)}
-        className={titleClassName}
-        onClick={() => navigate(entry.title)}
-      >
-        {name}
-        {heading && showNote && <span className="ml-2 text-muted-foreground">{entry.title}</span>}
-      </button>
     </li>
   );
 }

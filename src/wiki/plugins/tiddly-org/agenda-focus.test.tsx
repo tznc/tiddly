@@ -45,7 +45,7 @@ afterEach(async () => {
 const agenda = () => render(<AgendaTab navigate={() => {}} />);
 const tile = () => render(<TodayTile navigate={() => {}} />);
 const state = (title: string) =>
-  screen.getByRole("button", { name: title }).closest("li")!.querySelector("button") as HTMLButtonElement;
+  screen.getByRole("button", { name: title }).closest("li")!.querySelector("[data-state]") as HTMLButtonElement;
 const finish = (title: string) => {
   state(title).focus();
   fireEvent.click(state(title));

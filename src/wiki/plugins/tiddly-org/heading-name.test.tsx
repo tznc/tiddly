@@ -39,7 +39,7 @@ const show = (item: OrgItem) => {
     heading: item,
   } as unknown as AgendaEntry;
   render(<EntryRow cycle={() => {}} entry={entry} navigate={() => {}} showNote={false} />);
-  return screen.getAllByRole("button")[1];
+  return screen.getAllByRole("button")[0];
 };
 
 beforeEach(async () => {

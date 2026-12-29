@@ -43,18 +43,18 @@ export function TaskCard({ card, done, dragKey, navigate }: TaskCardProps): Reac
       data-todo-card={title}
       {...dragCardProps(CARD_MIME, dragKey)}
     >
-      <CardContent className="flex flex-wrap items-start gap-1.5 p-2.5">
-        {priority && <Badge>#{priority}</Badge>}
-        <ProgressPills progress={progress} />
+      <CardContent className="flex flex-wrap items-center gap-1.5 p-2.5">
         <button
           type="button"
-          className="group min-w-0 flex-1 basis-20 text-left break-words pointer-coarse:min-h-[44px]"
+          className="group min-w-0 basis-full text-left break-words pointer-coarse:min-h-[44px]"
           onClick={() => navigate(title)}
           title={taskTitle(title, heading)}
         >
           <span className={cn("block font-medium group-hover:underline", done && "line-through")}>{name}</span>
           {heading && <span className="block text-muted-foreground">{title}</span>}
         </button>
+        {priority && <Badge>#{priority}</Badge>}
+        <ProgressPills progress={progress} />
       </CardContent>
     </Card>
   );
