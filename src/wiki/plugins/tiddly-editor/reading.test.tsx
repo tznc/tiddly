@@ -129,3 +129,107 @@ describe("a preview of a note to read", () => {
     await waitFor(() => expect(container.querySelector('[role="checkbox"]')).toBeTruthy());
   });
 });
+
+const CELLS = [
+  ["lists", '<ul><li>a<ul><li>b</li></ul></li></ul><ol start="3"><li>c</li></ol>'],
+  ["tasks", "<ul><li>[ ] open</li><li>[x] done</li></ul>"],
+  ["blocks", "<h2>Head</h2><blockquote>quoted</blockquote><hr>"],
+  ["code", '<pre><code class="language-js">x<br>  y</code></pre>'],
+  ["embeds", "see {{Other}}<br>{{Sketch}}"],
+];
+const RICH = {
+  wikitext: `|!h1|!h2|\n${CELLS.map(([name, cell]) => `|${name}|${cell}|`).join("\n")}\n|pipe|a&#124;b<br>two|`,
+  Markdown: `| h1 | h2 |\n| --- | --- |\n${CELLS.map(([name, cell]) => `| ${name} | ${cell} |`).join("\n")}\n| pipe | a\\|b<br>two |`,
+};
+
+const stubNotes = (text: string, type?: string) => {
+  const fields = stubWiki(text, type);
+  const wiki = (globalThis as unknown as { $tw: { wiki: { getTiddler(title: string): unknown } } }).$tw.wiki;
+  const note = wiki.getTiddler;
+  wiki.getTiddler = (title) =>
+    title === "Sketch" ? { fields: { title, type: "application/vnd.excalidraw+json" } } : note(title);
+  return fields;
+};
+
+const shape = (root: Element) =>
+  [...root.querySelectorAll("td, th")].map((cell) =>
+    [...cell.querySelectorAll("p, ul, ol, li, h2, blockquote, hr, pre, a, input, .tiddly-embed-chip")]
+      .filter((part) => !part.closest('[data-block="babelCodeBlock"] > div'))
+      .map((part) => {
+        if (part.matches("input")) return `box ${(part as HTMLInputElement).checked}`;
+        const name = part.matches(".tiddly-embed-chip") ? "chip" : part.tagName;
+        return `${name} ${part.textContent}`;
+      }),
+  );
+
+describe.each([
+  ["wikitext", undefined, RICH.wikitext],
+  ["Markdown", "text/x-markdown", RICH.Markdown],
+])("a rich table in a read-only %s note", (_kind, type, text) => {
+  const show = async (readonly: boolean, onSave = vi.fn()) => {
+    const fields = stubNotes(text, type);
+    const view = render(
+      <Editor tiddler={{ fields }} tiddlerTitle="Note" readonly={readonly} onSave={onSave} onOpenNote={opened} />,
+    );
+    await waitFor(() => expect(view.container.querySelector("table pre")).toBeTruthy());
+    return { ...view, fields, dom: view.container.querySelector<HTMLElement>(".ProseMirror")! };
+  };
+
+  it("shows what the editor shows", async () => {
+    const edited = shape((await show(false)).container);
+    cleanup();
+    const read = shape((await show(true)).container);
+    expect(read).toEqual(edited);
+    expect(read.flat()).toEqual(
+      expect.arrayContaining(["box true", "chip Other", "chip Sketch", "H2 Head", "BLOCKQUOTE quoted", "HR "]),
+    );
+    expect(read.flat().join()).toContain("a|b");
+  });
+
+  it("takes no edit, and leaves the stored text as it is", async () => {
+    const onSave = vi.fn();
+    const { container, dom, fields } = await show(true, onSave);
+    const before = shape(container);
+    const { editor } = dom as unknown as { editor: import("@tiptap/core").Editor };
+    const stored = JSON.stringify(editor.getJSON().content![0]);
+    const cells = [...container.querySelectorAll("td")];
+    for (const target of [dom, ...cells, ...container.querySelectorAll("li, pre, h2, input")]) {
+      fireEvent.mouseDown(target);
+      fireEvent.click(target);
+      fireEvent.doubleClick(target);
+      for (const key of ["Tab", "Enter", "Backspace", "Delete"]) fireEvent.keyDown(target, { key });
+    }
+    fireEvent.mouseDown(cells.at(-1)!, { shiftKey: true });
+    editor.commands.setCellSelection({ anchorCell: cellAt(editor, 0), headCell: cellAt(editor, 3) });
+    for (const key of ["Tab", "Enter", "Backspace", "Delete"]) fireEvent.keyDown(dom, { key });
+    await new Promise((done) => setTimeout(done, 20));
+    expect(JSON.stringify(editor.getJSON().content![0])).toBe(stored);
+    expect(shape(container)).toEqual(before);
+    expect(container.querySelector("textarea, input:not([type=checkbox])")).toBeNull();
+    expect(onSave).not.toHaveBeenCalled();
+    expect(saved).not.toHaveBeenCalled();
+    expect(fields.text).toBe(text);
+  });
+
+  it("opens an embedded note or drawing from its name on a plain click, also under a selection", async () => {
+    const { container, dom } = await show(true);
+    const { editor } = dom as unknown as { editor: import("@tiptap/core").Editor };
+    editor.commands.selectAll();
+    const chips = [...container.querySelectorAll<HTMLElement>(".tiddly-embed-chip")];
+    expect(chips.map((chip) => chip.tagName)).toEqual(["A", "A"]);
+    window.getSelection()?.removeAllRanges();
+    for (const chip of chips) {
+      chip.setAttribute("contenteditable", "false");
+      fireEvent.click(chip);
+    }
+    expect(opened.mock.calls).toEqual([["Other"], ["Sketch"]]);
+  });
+});
+
+function cellAt(editor: import("@tiptap/core").Editor, index: number): number {
+  const found: number[] = [];
+  editor.state.doc.descendants((node, pos) => {
+    if (node.type.name === "tableCell") found.push(pos);
+  });
+  return found[index];
+}

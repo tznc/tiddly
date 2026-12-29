@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { Editor, type JSONContent } from "@tiptap/core";
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { drawLikeEditor } from "./drawn";
 import { embedContent } from "./drawing";
 import { relinkText, type RelinkWiki } from "./link-relinker";
 import { noteExtensions, readRichNote, serializeEditorContent, SLASH_ITEMS, WIKITEXT_SLASH_ITEMS } from "./Editor";
@@ -828,4 +829,30 @@ describe.each([WIKITEXT, MARKDOWN] as const)("hostile input in a %s cell", (form
       for (const [tag] of source.matchAll(/[a-z]+(?=>)/gi)) expect(written).toContain(tag.toLowerCase());
     },
   );
+});
+
+describe.each([WIKITEXT, MARKDOWN] as const)("a %s cell that TiddlyWiki draws", (format) => {
+  const cell = (content: string) => `${EMPTY[format].split("c1")[0]}${content}${EMPTY[format].split("c1")[1]}`;
+
+  it("shows task boxes and names the code's language once, with its lines", () => {
+    const page = document.createElement("div");
+    page.innerHTML = $tw.wiki.renderText(
+      "text/html",
+      format,
+      cell('<ul><li>[ ] open</li><li>[x] done</li></ul><pre><code class="language-js">x<br>  y</code></pre>'),
+    );
+    const stop = drawLikeEditor(page);
+    drawLikeEditor(page)();
+    stop();
+    expect([...page.querySelectorAll('[role="checkbox"]')].map((box) => box.getAttribute("aria-checked"))).toEqual([
+      "false",
+      "true",
+    ]);
+    expect(page.querySelector("ul")!.textContent).toBe("opendone");
+    expect([...page.querySelectorAll("[data-language]")].map((pre) => pre.getAttribute("data-language"))).toEqual([
+      "js",
+    ]);
+    expect(page.querySelectorAll("pre br")).toHaveLength(1);
+    expect(page.querySelector("pre")!.textContent).toBe("x  y");
+  });
 });

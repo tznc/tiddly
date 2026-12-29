@@ -5,6 +5,7 @@ import { Editor, type JSONContent } from "@tiptap/core";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { docsRender } from "../src/lib/api";
+import { markCodeLanguages } from "../src/wiki/plugins/tiddly-editor/drawn";
 import { buildDocRequest, type DocWiki } from "../src/wiki/plugins/tiddly-docs/assemble";
 import { noteExtensions, readRichNote } from "../src/wiki/plugins/tiddly-editor/Editor";
 
@@ -33,6 +34,9 @@ beforeAll(async () => {
   const bound = (name: string) => (/^[a-z]/.test(name) ? window[name].bind(window) : window[name]);
   for (const name of names) Object.assign(globalThis, { [name]: bound(name) });
   Object.assign(globalThis, { $tw: tw, window, document: window.document, Node: window.Node });
+  const { modules } = tw as unknown as { modules: { execute(title: string): { codeblock: { prototype: object } } } };
+  markCodeLanguages(modules.execute("$:/core/modules/widgets/codeblock.js").codeblock.prototype);
+  tw.wiki.addTiddler({ title: "Fenced note", text: "```js\nlet a;\nlet b;\n```" });
   tw.wiki.addTiddler({ title: "Other note", text: "A ''short'' note." });
   tw.wiki.addTiddler({ title: "Long note", text: "<h2>Part</h2><ul><li>one</li><li>two</li></ul>" });
 });
@@ -92,6 +96,14 @@ describe.each([WIKITEXT, MARKDOWN])("the Markdown export of a %s table", (type) 
     if (type === MARKDOWN) return;
     const out = await exported(note(type, "__under__ @@marked@@ ^^up^^ ,,down,,"), type);
     expect(out).toContain("<u>under</u> <mark>marked</mark> <sup>up</sup> <sub>down</sub>");
+  });
+
+  it("holds none of the marks that the read view adds", async () => {
+    const source = note(type, "<ul><li>[x] done</li></ul>{{Fenced note}}");
+    const out = await exported(source, type);
+    expect(JSON.stringify(buildDocRequest(tw.wiki, "Note"))).not.toMatch(/data-(language|task)|role=/);
+    expect(out).not.toMatch(/data-(language|task)|role=|checkbox/);
+    expect(out).toContain("<li>[x] done</li>");
   });
 
   it("writes what a cell embeds on its row", async () => {

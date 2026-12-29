@@ -25,7 +25,7 @@ const CONTAINERS = new Set([
 
 const chip = (title: string, view: EditorView, from: number) => {
   // In a read-only note it is a link to the note it names.
-  const element = document.createElement(view.editable ? "span" : "a");
+  const element: HTMLElement = document.createElement(view.editable ? "span" : "a");
   if (!view.editable) element.setAttribute("href", title);
   element.className = "tiddly-embed-chip cursor-text rounded-[4px] bg-foreground/5 px-1 text-inherit! no-underline!";
   element.textContent = title;
