@@ -1,3 +1,4 @@
+import { placeInStory, wikiStyle } from "../plugins/lib/note-view";
 import { GRAPH_VIEW_TITLE } from "../plugins/tiddly-graph/shared";
 
 /* Permalinks and permaviews. TiddlyWiki makes them from the address of its own page, which is an
@@ -18,6 +19,7 @@ interface Tw {
     addTiddler(fields: { title: string; text: string; list: string[] }): void;
     addToHistory(title: string): void;
     getTiddlerList(title: string): string[];
+    getTiddlerText(title: string, defaultText?: string): string;
     addEventListener(type: "change", listener: () => void): void;
     removeEventListener(type: "change", listener: () => void): void;
   };
@@ -52,8 +54,10 @@ export const installNoteLinks = (tw: Tw, shell: Shell) => {
     if (!target) return;
     const notes = list === undefined ? wiki.getTiddlerList(STORY_TITLE) : (utils.parseStringArray(list) ?? []);
     const story = notes.filter((title) => title !== GRAPH_VIEW_TITLE || title === target);
-    if (!story.includes(target)) story.unshift(target);
-    wiki.addTiddler({ title: STORY_TITLE, text: "", list: story });
+    const style = wikiStyle(wiki);
+    // A list of notes keeps its order, unless only its first one shows.
+    const keep = list !== undefined && style !== "focused" && story.includes(target);
+    wiki.addTiddler({ title: STORY_TITLE, text: "", list: keep ? story : placeInStory(story, target, style) });
     wiki.addToHistory(target);
   };
 
