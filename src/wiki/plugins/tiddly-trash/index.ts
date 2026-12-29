@@ -153,8 +153,8 @@ function cardCount(entries: Trashed[]): string {
   return count ? `${count} card${count === 1 ? "" : "s"}` : "";
 }
 
-/** A tree card's tree and the cards that went with the note, its first words, then its tags, muted under its title. */
-function previewLine(entry: Trashed): HTMLElement {
+/** What the search matched, a tree card's tree, the cards that went with the note, its first words, then its tags. */
+function previewLine(entry: Trashed, matched = ""): HTMLElement {
   const { fields } = entry;
   const span = (text: string, className = "") => {
     const el = document.createElement("span");
@@ -167,6 +167,7 @@ function previewLine(entry: Trashed): HTMLElement {
   const tree = fields[TREE_ROOT_FIELD];
   const cards = cardCount([entry]);
   const words = [tree && `in ${tree}`, cards && `+ ${cards}`, notePreview(fields).slice(0, 200)].filter(Boolean);
+  if (matched) line.appendChild(span(matched, "tiddly-trash-preview-match"));
   line.appendChild(span(words.join(" · ") || "(No text)"));
   const tags = ($tw.utils.parseStringArray(fields.tags ?? "") ?? []).filter((tag) => !tag.startsWith("$:/"));
   if (tags.length) {
@@ -503,14 +504,16 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
   const query = this.search.value.trim().toLowerCase();
   // A second note with a taken title is stored under another key, which the user never sees.
   const nameOf = (key: string) => store.items[key]?.fields.title || key;
-  const matches = (title: string) => {
-    const { fields, cards = [] } = store.items[title];
-    const words = [fields, ...cards].flatMap(({ title: name, text, type }) =>
-      $tw.config.contentTypeInfo[type ?? ""]?.encoding === "base64" ? [name] : [name, text],
+  const matches = ({ title: name, text, type }: Trashed["fields"]) =>
+    ($tw.config.contentTypeInfo[type ?? ""]?.encoding === "base64" ? [name] : [name, text]).some((value) =>
+      value?.toLowerCase().includes(query),
     );
-    return [nameOf(title), ...words].some((value) => value?.toLowerCase().includes(query));
-  };
-  const shown = query ? titles.filter(matches) : titles;
+  const noteMatches = (key: string) => matches({ ...store.items[key].fields, title: nameOf(key) });
+  const cardMatch = (key: string) => store.items[key].cards?.find(matches);
+  const shown = query ? titles.filter((key) => noteMatches(key) || cardMatch(key)) : titles;
+  /** Names the card that a row is listed for, when the note itself does not match. */
+  const reason = (key: string) =>
+    query && !noteMatches(key) ? `matches card “${short(String(cardMatch(key)?.title))}”` : "";
   container.replaceChildren();
 
   const mkBtn = (label: string, onClick: () => void, danger?: boolean) => {
@@ -637,7 +640,7 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
 
     const td1 = document.createElement("td");
     td1.textContent = name;
-    td1.appendChild(previewLine(store.items[title]));
+    td1.appendChild(previewLine(store.items[title], reason(title)));
 
     const td2 = document.createElement("td");
     td2.style.cssText = "padding-right:8px;";

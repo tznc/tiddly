@@ -472,6 +472,24 @@ describe("trash integration", () => {
     await iframeQueries.findByText("Moved “Minutes of the long meeting of the long…ong meeting in March” to Trash");
   });
 
+  it("names the card that a search found, unless the note itself matches", async () => {
+    const titles = Array.from({ length: 10 }, (_, i) => `Note ${i + 1}`);
+    const { iframeQueries, user, items, setTrash } = await openTrashWith(titles);
+    const cards = [
+      { title: "Tree/One", text: "nothing" },
+      { title: "Tree/Two", text: "a walrus" },
+    ];
+    const tree = { fields: { title: "Tree", text: "roots" }, trashedAt: "2026-01-01T00:00:00Z", cards };
+    setTrash({ ...items, Tree: tree });
+    const row = () => iframeQueries.getByText("Tree", { selector: "td" }).textContent;
+    const search = iframeQueries.getByRole("searchbox", { name: "Search trash" });
+    await user.type(search, "walrus");
+    await waitFor(() => expect(row()).toContain("matches card “Tree/Two”"));
+    await user.clear(search);
+    await user.type(search, "roots");
+    await waitFor(() => expect(row()).not.toContain("matches card"));
+  });
+
   it("shows the first words or the kind of each trashed note, and its tags", async () => {
     const { iframeQueries, setTrash } = await openTrashWith(["Plan"]);
     const trashedAt = "2026-01-01T00:00:00Z";
