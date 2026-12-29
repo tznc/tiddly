@@ -147,7 +147,7 @@ export function AddCard({ board, wiki, onBoard, onAdd }: AddCardProps): ReactEle
             close();
           }
         }}
-        placeholder="Find a note or type a new title"
+        placeholder="Find or create a note"
         role="combobox"
         value={text}
       />
