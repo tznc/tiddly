@@ -1,4 +1,4 @@
-From 6a83f6c21cf7e6f6664f64da8e03df7e07e6e494 Mon Sep 17 00:00:00 2001
+From a5f71536396136f015d8c04886ae16d09dda23de Mon Sep 17 00:00:00 2001
 From: Ziinc <Ziinc@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 16:20:49 +0000
 Subject: [PATCH] fix(pdf): size pictures in table cells and break their rows
@@ -6,9 +6,9 @@ Subject: [PATCH] fix(pdf): size pictures in table cells and break their rows
 
 ---
  src/embedded/layout/measure.rs |   4 +-
- src/embedded/layout/table.rs   | 182 +++++++++++++++++++++----
- tests/embedded_pdf/images.rs   | 234 +++++++++++++++++++++++++++++++++
- 3 files changed, 389 insertions(+), 31 deletions(-)
+ src/embedded/layout/table.rs   | 185 +++++++++++++++---
+ tests/embedded_pdf/images.rs   | 338 +++++++++++++++++++++++++++++++++
+ 3 files changed, 496 insertions(+), 31 deletions(-)
 
 diff --git a/src/embedded/layout/measure.rs b/src/embedded/layout/measure.rs
 index 2437e65..e231bf5 100644
@@ -32,7 +32,7 @@ index 2437e65..e231bf5 100644
          let table_lh = eff_size * 1.35;
          let widths = column_widths(table, &built.natural, &built.minimum, w, 2.0 * eff_pad);
 diff --git a/src/embedded/layout/table.rs b/src/embedded/layout/table.rs
-index 0ab79f2..c3b04b4 100644
+index 0ab79f2..7a8a73d 100644
 --- a/src/embedded/layout/table.rs
 +++ b/src/embedded/layout/table.rs
 @@ -9,6 +9,38 @@ pub(super) struct TableGeometry<'a> {
@@ -121,17 +121,18 @@ index 0ab79f2..c3b04b4 100644
              let geometry = TableGeometry {
                  lefts: &lefts,
                  widths: &widths,
-@@ -158,6 +181,23 @@ impl<'d> Layout<'d, '_> {
+@@ -158,6 +181,24 @@ impl<'d> Layout<'d, '_> {
                  lh,
                  pad,
              };
 +            let head_height: f64 = head.iter().map(|row| self.row_height(row, &geometry)).sum();
-+            shrink_pictures(body, picture_room - head_height);
 +            let repeat_count = if page_room - head_height >= lh + 2.0 * pad {
 +                head_count
 +            } else {
 +                0
 +            };
++            let repeated = if repeat_count > 0 { head_height } else { 0.0 };
++            shrink_pictures(body, picture_room - repeated);
 +            // The header rows stay with a first row that has a picture.
 +            if let Some(row) = layouts.get(head_count)
 +                && head_count > 0
@@ -145,7 +146,7 @@ index 0ab79f2..c3b04b4 100644
              for (index, row) in layouts.iter().enumerate() {
                  self.ctx.check_deadline()?;
                  let repeat = if index >= head_count {
-@@ -271,12 +311,17 @@ impl<'d> Layout<'d, '_> {
+@@ -271,12 +312,17 @@ impl<'d> Layout<'d, '_> {
          layouts
      }
  
@@ -163,7 +164,7 @@ index 0ab79f2..c3b04b4 100644
          depth: usize,
          measure: bool,
      ) -> Result<BuiltTableFlows> {
-@@ -386,11 +431,29 @@ impl<'d> Layout<'d, '_> {
+@@ -386,11 +432,31 @@ impl<'d> Layout<'d, '_> {
                          (None, None) => header.map(|_| TABLE_HEAD),
                          (cell_fill, row_fill) => cell_fill.flatten().or(row_fill.flatten()),
                      };
@@ -182,7 +183,9 @@ index 0ab79f2..c3b04b4 100644
 +                            _ => 1.0 / specs.len().max(1) as f64,
 +                        })
 +                        .sum();
-+                    let room = width * share - 2.0 * pad;
++                    // A column can be narrower than its padding. A picture in
++                    // it stays as large as in a line of text.
++                    let room = (width * share - 2.0 * pad).max(size * line::INLINE_IMAGE_CAP);
 +                    for piece in &mut pieces {
 +                        if let Piece::Image(image) = piece {
 +                            image.align.get_or_insert(VerticalAlign::Middle);
@@ -194,7 +197,7 @@ index 0ab79f2..c3b04b4 100644
                      let measure_cfg = self.table_cell_break_config(f64::INFINITY, size, align);
                      let (cell_nat, cell_min) =
                          knuth_plass::measure_cell_bounds(&pieces, measure_cfg, &mut self.ts);
-@@ -460,15 +523,41 @@ impl<'d> Layout<'d, '_> {
+@@ -460,15 +526,41 @@ impl<'d> Layout<'d, '_> {
              .max()
              .unwrap_or(0)
              .max(1);
@@ -240,7 +243,7 @@ index 0ab79f2..c3b04b4 100644
              let remaining = total - start;
              let whole = remaining as f64 <= fit;
              let whole_row_fits_on_new_page = start == 0 && remaining as f64 <= page_lines;
-@@ -497,6 +586,12 @@ impl<'d> Layout<'d, '_> {
+@@ -497,6 +589,12 @@ impl<'d> Layout<'d, '_> {
          }
      }
  
@@ -253,7 +256,7 @@ index 0ab79f2..c3b04b4 100644
      /// Returns how many of the `count` lines from `start` stay on this page
      /// with room for the notes that they call, or `None` when the row must
      /// go to the next page. With `force`, the lines stay unless an earlier
-@@ -567,10 +662,10 @@ impl<'d> Layout<'d, '_> {
+@@ -567,10 +665,10 @@ impl<'d> Layout<'d, '_> {
          } = *geometry;
          let top = self.y;
          let (line_offsets, height) = self.segment_metrics(row, geometry, from, to);
@@ -266,7 +269,7 @@ index 0ab79f2..c3b04b4 100644
              let cell_x = lefts.get(cell.col).copied().unwrap_or(0.0);
              let cell_w: f64 = widths
                  .get(cell.col..cell.col + cell.span)
-@@ -590,10 +685,9 @@ impl<'d> Layout<'d, '_> {
+@@ -590,10 +688,9 @@ impl<'d> Layout<'d, '_> {
                  .iter()
                  .enumerate()
              {
@@ -280,7 +283,7 @@ index 0ab79f2..c3b04b4 100644
                  self.draw_line(
                      line,
                      cell_x + pad,
-@@ -660,18 +754,48 @@ impl<'d> Layout<'d, '_> {
+@@ -660,18 +757,48 @@ impl<'d> Layout<'d, '_> {
  
      /// Returns the top of each line of a row slice below the row top, and
      /// the height of the slice with the vertical extras of tall content.
@@ -331,10 +334,10 @@ index 0ab79f2..c3b04b4 100644
              for (offset, line) in cell
                  .lines
 diff --git a/tests/embedded_pdf/images.rs b/tests/embedded_pdf/images.rs
-index cf482d8..846b5cd 100644
+index cf482d8..ecb922f 100644
 --- a/tests/embedded_pdf/images.rs
 +++ b/tests/embedded_pdf/images.rs
-@@ -929,3 +929,237 @@ fn the_alt_text_of_a_missing_image_reports_its_missing_glyphs() {
+@@ -929,3 +929,341 @@ fn the_alt_text_of_a_missing_image_reports_its_missing_glyphs() {
          );
      }
  }
@@ -571,6 +574,110 @@ index cf482d8..846b5cd 100644
 +        })
 +        .fold(f64::INFINITY, f64::min);
 +    assert!(lowest < 90.0, "{lowest}");
++}
++
++/// Draws `table` on a 400 by 500 point page with margins of 50 points, and
++/// returns the width of each picture after it checks that it is in the margins.
++fn picture_widths(table: Table) -> Vec<f64> {
++    let options = EmbeddedPdfOptions {
++        page_size: PageSize::Custom {
++            width_pt: 400.0,
++            height_pt: 500.0,
++        },
++        margin_pt: 50.0,
++        ..EmbeddedPdfOptions::default()
++    };
++    let document = doc(&[], vec![Block::Table(Box::new(table))]);
++    let pdf = write_embedded_pdf(&document, &options, &mut Context::pure()).unwrap();
++    let mut widths = Vec::new();
++    for content in content_streams(&pdf) {
++        let words: Vec<&str> = content.split_whitespace().collect();
++        for at in words.windows(9).filter(|at| at[6] == "cm" && at[8] == "Do") {
++            let n: Vec<f64> = at[..6].iter().map(|word| word.parse().unwrap()).collect();
++            let (width, height, left, bottom) = (n[0], n[3], n[4], n[5]);
++            assert!(bottom >= 49.9 && bottom + height <= 450.1, "{at:?}");
++            assert!(left >= 49.9 && left + width <= 350.1, "{at:?}");
++            widths.push(width);
++        }
++    }
++    widths
++}
++
++fn gray_picture(width: u32, height: u32) -> Block {
++    let rows = vec![vec![128u8; width as usize]; height as usize];
++    let png = png_rows(width, 0, &rows, 0);
++    Block::Plain(vec![Inline::Image(Box::new((
++        Attr::default(),
++        vec![],
++        Target {
++            url: format!("data:image/png;base64,{}", base64(&png)).into(),
++            title: "".into(),
++        },
++    )))])
++}
++
++fn grid(columns: usize, head: Vec<Vec<Block>>, body: Vec<Vec<Block>>) -> Table {
++    let row = |mut cells: Vec<Block>| {
++        cells.resize(columns, para("x"));
++        Row {
++            attr: Attr::default(),
++            cells: cells
++                .into_iter()
++                .map(|content| Cell {
++                    attr: Attr::default(),
++                    align: Alignment::AlignDefault,
++                    row_span: 1,
++                    col_span: 1,
++                    content: vec![content],
++                })
++                .collect(),
++        }
++    };
++    Table {
++        attr: Attr::default(),
++        caption: Caption::default(),
++        col_specs: vec![
++            ColSpec {
++                align: Alignment::AlignDefault,
++                width: ColWidth::ColWidthDefault,
++            };
++            columns
++        ],
++        head: TableHead {
++            attr: Attr::default(),
++            rows: head.into_iter().map(row).collect(),
++        },
++        bodies: vec![TableBody {
++            attr: Attr::default(),
++            row_head_columns: 0,
++            head: vec![],
++            body: body.into_iter().map(row).collect(),
++        }],
++        foot: TableFoot::default(),
++    }
++}
++
++#[test]
++fn a_tall_picture_below_a_header_picture_taller_than_the_page_still_shrinks() {
++    let tall = || gray_picture(20, 2000);
++    let widths = picture_widths(grid(1, vec![vec![tall()]], vec![vec![tall()]]));
++    assert_eq!(widths.len(), 2, "{widths:?}");
++}
++
++#[test]
++fn a_picture_in_a_narrow_column_is_as_small_as_a_line_of_text() {
++    for columns in [24, 70] {
++        let table = grid(columns, vec![], vec![vec![gray_picture(200, 200)]]);
++        let widths = picture_widths(table);
++        assert!(
++            matches!(widths[..], [width] if width > 5.0 && width < 20.0),
++            "{columns}: {widths:?}"
++        );
++        let inner = grid(2, vec![], vec![vec![gray_picture(200, 200)]]);
++        let table = grid(columns, vec![], vec![vec![Block::Table(Box::new(inner))]]);
++        // The engine draws a table in a cell as its words.
++        assert_eq!(picture_widths(table), Vec::<f64>::new());
++    }
 +}
 -- 
 2.43.0
