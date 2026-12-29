@@ -178,8 +178,14 @@ export const MARKDOWN_SYNTAX: Syntax = {
     const label = unescapeMarkdown(match[1]);
     return title ? { title, label: label === title ? undefined : label, rest: match[4] } : null;
   },
-  writeLink: (title, label = title) =>
-    `[${escapeMarkdown(label)}](<#${title.replace(/%/g, "%25").replace(/[\\<>&]/g, "\\$&")}>)`,
+  writeLink: (title, label = title) => {
+    // Markdown drops spaces at the end of an address.
+    const address = title
+      .replace(/%/g, "%25")
+      .replace(/[\\<>&]/g, "\\$&")
+      .replace(/\s+$/, encodeURIComponent);
+    return `[${escapeMarkdown(label)}](<#${address}>)`;
+  },
 };
 
 /** The label of a wikitext card for a title with `|`, which a label cannot hold. */
