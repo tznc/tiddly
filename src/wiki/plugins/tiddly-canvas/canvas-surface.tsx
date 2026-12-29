@@ -1,7 +1,16 @@
-import { LinkIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
+import { LinkIcon, MinusIcon, PlusIcon, UnlinkIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent, type PointerEvent, type ReactElement } from "react";
 
 import { Button } from "../components/ui/button";
+import {
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "../components/ui/dialog";
 import {
   canHoldLinks,
   canLinkTo,
@@ -91,6 +100,7 @@ export const CanvasSurface = ({
   const [selected, setSelected] = useState("");
   const [connectFrom, setConnectFrom] = useState("");
   const [refused, setRefused] = useState("");
+  const [linksOpen, setLinksOpen] = useState(false);
   const cardDrag = useRef<CardDrag | null>(null);
   const [dragPos, setDragPos] = useState<{ title: string; point: Point } | null>(null);
 
@@ -220,7 +230,12 @@ export const CanvasSurface = ({
   const positions: Layout = dragPos ? { ...layout, [dragPos.title]: dragPos.point } : layout;
   const edges = edgesOf(canvas, layout);
 
-  return (
+  const links = edges.filter(
+    (edge) => edge.kind === "canvas" && edge.from === selected && onDisconnect && !connectFrom,
+  );
+  if (linksOpen && !links.length) setLinksOpen(false);
+
+  const surface = (
     <div
       ref={surfaceRef}
       data-testid="canvas-background"
@@ -258,27 +273,6 @@ export const CanvasSurface = ({
             );
           })}
         </svg>
-        {edges
-          .filter((edge) => edge.kind === "canvas" && edge.from === selected && onDisconnect)
-          .map(({ from, to }) => {
-            const ends = edgeEnds(positions[from], positions[to]);
-            return (
-              <Button
-                key={`${from}→${to}-remove`}
-                variant="ghost"
-                aria-label={`Remove link from ${from} to ${to}`}
-                size="icon"
-                className="pointer-events-auto absolute rounded-full bg-card"
-                style={{
-                  left: `calc(${(ends.from.x + ends.to.x) / 2}px - var(--icon-button) / 2)`,
-                  top: `calc(${(ends.from.y + ends.to.y) / 2}px - var(--icon-button) / 2)`,
-                }}
-                onClick={() => onDisconnect?.(from, to)}
-              >
-                <XIcon aria-hidden />
-              </Button>
-            );
-          })}
         {Object.entries(layout).map(([title, placed]) => {
           const exists = $tw.wiki.tiddlerExists(title);
           const { x, y } = positions[title];
@@ -390,7 +384,45 @@ export const CanvasSurface = ({
           <PlusIcon aria-hidden />
         </Button>
         <Button onClick={fit}>Fit</Button>
+        {links.length > 0 && (
+          <DialogTrigger asChild>
+            <Button>Links ({links.length})</Button>
+          </DialogTrigger>
+        )}
       </div>
     </div>
+  );
+
+  return (
+    <Dialog open={linksOpen} onOpenChange={setLinksOpen}>
+      {surface}
+      {/* Beside the surface, not in it, so that no press or key in the dialog reaches the canvas. */}
+      <DialogContent
+        aria-describedby={undefined}
+        className="max-md:top-auto max-md:bottom-0 max-md:max-w-none max-md:rounded-b-none max-md:pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:max-w-md"
+      >
+        <DialogHeader className="flex-row items-center justify-between gap-2 space-y-0 text-left">
+          <DialogTitle className="wrap-anywhere">Links from {selected}</DialogTitle>
+          <DialogClose asChild>
+            <Button variant="ghost" size="icon" aria-label="Close">
+              <XIcon aria-hidden />
+            </Button>
+          </DialogClose>
+        </DialogHeader>
+        <DialogBody>
+          <ul>
+            {links.map(({ from, to }) => (
+              <li key={to} className="flex items-center justify-between gap-3 border-t border-border py-2 text-sm">
+                <span className="min-w-0 wrap-anywhere">{to}</span>
+                <Button aria-label={`Remove link from ${from} to ${to}`} onClick={() => onDisconnect?.(from, to)}>
+                  <UnlinkIcon aria-hidden />
+                  Remove
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </DialogBody>
+      </DialogContent>
+    </Dialog>
   );
 };
