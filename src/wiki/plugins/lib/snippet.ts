@@ -94,9 +94,15 @@ export function orgSnippet(input: string, states = ""): string {
   return words.join(" ").replace(/\s+/g, " ").trim();
 }
 
+const wikiStates = (): string | undefined => {
+  const { $tw } = globalThis as { $tw?: { wiki?: { getTiddlerText?: (title: string) => string | undefined } } };
+  return $tw?.wiki?.getTiddlerText?.("$:/config/tiddly-org/todo-keywords");
+};
+
 /** The words around an Org note's link to `title`, for its backlinks. */
 export function orgBacklinkSnippet(text: string, title: string): string {
-  const compact = orgSnippet(text);
+  const states = wikiStates();
+  const compact = orgSnippet(text, states);
   if (!compact) return "No preview available.";
   // `[[file:dir/Title.org::*Heading]]` links to the note `Title`.
   const link = [...text.matchAll(ORG_LINK)].find(
@@ -106,7 +112,7 @@ export function orgBacklinkSnippet(text: string, title: string): string {
         .replace(/(?:\.org)?(?:::.*)?$/i, "")
         .split("#")[0] === title,
   );
-  const at = link ? orgSnippet(text.slice(0, link.index)).length : Math.max(0, compact.indexOf(title));
+  const at = link ? orgSnippet(text.slice(0, link.index), states).length : Math.max(0, compact.indexOf(title));
   const start = Math.max(0, at - 48);
   const end = Math.min(compact.length, at + title.length + 48);
   return `${start > 0 ? "... " : ""}${compact.slice(start, end).trim()}${end < compact.length ? " ..." : ""}`;
@@ -125,10 +131,7 @@ export function notePreview(fields: { type?: unknown; text?: unknown }): string 
   if (type.startsWith("video/")) return "Video";
   // A preview needs only the start, and notes can be large.
   const text = typeof fields.text === "string" ? fields.text.slice(0, 10_000) : "";
-  if (type === "text/x-org") {
-    const { $tw } = globalThis as { $tw?: { wiki?: { getTiddlerText?: (title: string) => string | undefined } } };
-    return orgSnippet(text, $tw?.wiki?.getTiddlerText?.("$:/config/tiddly-org/todo-keywords"));
-  }
+  if (type === "text/x-org") return orgSnippet(text, wikiStates());
   if (!MARKUP_TYPES.includes(type)) return text.replace(/\s+/g, " ").trim();
   const words = toPlainSnippet(text);
   return !words && text.includes("<$tiddly-bullets-outline") ? "Outline" : words;

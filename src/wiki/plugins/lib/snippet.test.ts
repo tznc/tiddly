@@ -90,6 +90,7 @@ describe("orgSnippet", () => {
   it("is what an Org note previews as, with the wiki's states", () => {
     vi.stubGlobal("$tw", { wiki: { getTiddlerText: () => "HOLD | DROPPED" } });
     expect(notePreview({ type: "text/x-org", text: "#+TITLE: x\n* HOLD Call" })).toBe("Call");
+    expect(orgBacklinkSnippet("* HOLD Call [[Plan]]", "Plan")).toBe("Call Plan");
     vi.unstubAllGlobals();
   });
 
