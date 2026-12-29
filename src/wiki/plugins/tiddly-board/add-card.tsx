@@ -115,6 +115,7 @@ export function AddCard({ board, wiki, onBoard, onAdd }: AddCardProps): ReactEle
   }
   return (
     <div
+      className="px-0.5"
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) close();
       }}
@@ -125,7 +126,8 @@ export function AddCard({ board, wiki, onBoard, onAdd }: AddCardProps): ReactEle
         aria-expanded={options.length > 0}
         aria-label="Card title"
         autoFocus
-        className="h-8 text-sm"
+        // The field looks like a card in the column above it.
+        className="h-11.5 border-border bg-card px-2 text-[14px] font-medium leading-snug text-card-foreground shadow-sm placeholder:font-normal focus-visible:ring-2 focus-visible:ring-ring md:text-[14px] dark:bg-card"
         onChange={(event) => {
           setText(event.target.value);
           setMoved(null);
