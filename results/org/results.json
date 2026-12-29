@@ -2131,7 +2131,7 @@
       "findings": [
         "A calendar sets a task date"
       ],
-      "state": "open"
+      "state": "merged"
     },
     {
       "branch": "claude/org-natural-dates",
@@ -2139,7 +2139,7 @@
       "findings": [
         "Task dates typed in plain words"
       ],
-      "state": "open"
+      "state": "merged"
     }
   ],
   "pullRequests": [
