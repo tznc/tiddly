@@ -2140,6 +2140,30 @@
         "Task dates typed in plain words"
       ],
       "state": "merged"
+    },
+    {
+      "branch": "claude/org-date-fields",
+      "pullRequest": 1344,
+      "findings": [
+        "Date fields in the event, reminder and agent board forms open the calendar"
+      ],
+      "state": "merged"
+    },
+    {
+      "branch": "claude/org-today-markup",
+      "pullRequest": 1345,
+      "findings": [
+        "Task names are formatted and progress is a pill in the Today tile and the Agenda"
+      ],
+      "state": "merged"
+    },
+    {
+      "branch": "claude/org-docs",
+      "pullRequest": 1346,
+      "findings": [
+        "Org-mode docs: dates, code blocks, renaming, plain-text view"
+      ],
+      "state": "merged"
     }
   ],
   "pullRequests": [
@@ -2211,7 +2235,10 @@
     1320,
     1321,
     1326,
-    1327
+    1327,
+    1344,
+    1345,
+    1346
   ],
   "gallery": "https://claude.ai/artifact/BRNB1cM8NGksWoQxMZvbLb"
 }
