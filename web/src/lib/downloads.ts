@@ -120,7 +120,13 @@ const PLATFORMS: { id: PlatformId; name: string; installers: InstallerSpec[] }[]
   },
 ];
 
-// Groups the installers by platform, the visitor's platform first. A platform with no store
+/** The platform a link asks for: `/download/?platform=windows`. */
+export const pickedPlatform = (search: string): PlatformId | null => {
+  const id = new URLSearchParams(search).get("platform");
+  return PLATFORMS.find((p) => p.id === id)?.id ?? null;
+};
+
+// Groups the installers by platform, the `current` platform first. A platform with no store
 // link and no file in the assets is left out.
 export const listPlatforms = (assets: ReleaseAsset[], current: PlatformId | null): PlatformDownloads[] => {
   const platforms = PLATFORMS.map(({ id, name, installers }) => ({
