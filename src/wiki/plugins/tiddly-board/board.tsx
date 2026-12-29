@@ -191,7 +191,10 @@ function Menu({ label, items }: { label: string; items: [name: string, run: () =
             <Fragment key={index}>
               {last && index > 0 && <DropdownMenuPrimitive.Separator className="-mx-1 my-1 h-px bg-border" />}
               <DropdownMenuItem
-                className={cn("[overflow-wrap:anywhere]", last && "text-destructive focus:text-destructive")}
+                className={cn(
+                  "pointer-coarse:min-h-(--control-h) [overflow-wrap:anywhere]",
+                  last && "text-destructive focus:text-destructive",
+                )}
                 onSelect={() => (picked.current = run)}
               >
                 {name}
@@ -227,7 +230,7 @@ function ColumnName({ value, others, onDone }: ColumnNameProps): ReactElement {
         aria-invalid={Boolean(problem)}
         aria-label="Column name"
         autoFocus
-        className="h-7 text-[14px] md:text-[14px]"
+        className="h-7 text-[14px] pointer-coarse:h-(--control-h) md:text-[14px]"
         onBlur={save}
         onChange={(event) => {
           setName(event.target.value);
@@ -563,7 +566,7 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
         </div>
         <Button
           aria-disabled={!canUndo}
-          className="gap-1 px-2 py-1"
+          className="gap-1 px-2 py-1 pointer-coarse:min-h-(--control-h)"
           disabled={!canUndo}
           onClick={undo}
           ref={undoButton}
@@ -585,7 +588,7 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
             <ColumnName onDone={nameColumn} others={otherNames()} value="" />
           ) : (
             <Button
-              className="w-full justify-start gap-1 px-2 py-1.5"
+              className="w-full justify-start gap-1 px-2 py-1.5 pointer-coarse:min-h-(--control-h)"
               data-title-next={board.columns.length ? undefined : title}
               onClick={() => setNaming("")}
               ref={addColumnButton}

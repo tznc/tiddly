@@ -102,7 +102,7 @@ export function AddCard({ board, wiki, onBoard, onAdd, titleNext }: AddCardProps
     return (
       <Button
         autoFocus={escaped.current}
-        className="w-full justify-start gap-1 px-2 py-1 text-muted-foreground"
+        className="w-full justify-start gap-1 px-2 py-1 text-muted-foreground pointer-coarse:min-h-(--control-h)"
         data-title-next={titleNext}
         onClick={() => {
           escaped.current = false;
@@ -160,7 +160,10 @@ export function AddCard({ board, wiki, onBoard, onAdd, titleNext }: AddCardProps
         {options.map((option, index) => (
           <div
             aria-selected={index === active}
-            className={cn("cursor-pointer break-words rounded-sm px-2 py-1 text-sm", index === active && "bg-accent")}
+            className={cn(
+              "cursor-pointer break-words rounded-sm px-2 py-1 text-sm pointer-coarse:py-[calc((var(--control-h)-1.25rem)/2)]",
+              index === active && "bg-accent",
+            )}
             id={`${id}-${index}`}
             key={`${option.isNew}${option.title}`}
             onMouseDown={(event) => event.preventDefault()}
