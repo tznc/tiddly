@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-import { NOTICE_EVENT, type Notice } from "../lib/notice";
+import { NOTICE_EVENT, NOTICE_MS, type Notice } from "../lib/notice";
 import { Button } from "./ui/button";
-
-const NOTICE_MS = 8000;
 
 /** The live region is always there, because screen readers miss a region that arrives with its text. */
 const NoticeRegion = () => {
@@ -52,7 +50,11 @@ const NoticeRegion = () => {
   }, []);
 
   return (
-    <div role="status" className="pointer-events-none fixed inset-x-4 bottom-4 z-[1001] flex justify-center">
+    <div
+      role="status"
+      className="pointer-events-none fixed inset-x-4 bottom-4 z-[1001] flex justify-center"
+      style={{ bottom: notice?.bottom }}
+    >
       {notice && (
         <div
           className="pointer-events-auto flex min-w-0 items-center gap-3 rounded-md border border-border bg-popover py-2 pr-2 pl-3 text-sm text-popover-foreground shadow-lg"
