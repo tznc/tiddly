@@ -25,15 +25,16 @@ declare const $tw: {
 import {
   TRASH_STORE_TITLE,
   type TrashStoreV1,
+  isReadable,
   listTrashedTitles,
   parseStore,
   removeTitles,
-  serializeStore,
   TRASH_VIEW_TITLE,
   uniqueRestoreTitle,
 } from "./trash-core";
 import { followCanvasRestore } from "../tiddly-canvas/canvas-wiki";
 import { stashNotes } from "../lib/stash-notes";
+import { DAMAGED_TRASH_PREFIX, writeStore } from "../lib/trash-store";
 import { repointCard } from "../lib/tree-family";
 import { confirmInWiki } from "../lib/confirm";
 import { showNotice } from "../lib/notice";
@@ -131,12 +132,6 @@ function tiddlerFieldsToSerializable(fields: Record<string, unknown>): Record<st
 
 function readStore(wiki: Wiki): TrashStoreV1 {
   return parseStore(wiki.getTiddlerText(TRASH_STORE_TITLE, ""));
-}
-
-function writeStore(wiki: Wiki, store: TrashStoreV1): void {
-  const prev = wiki.getTiddler(TRASH_STORE_TITLE);
-  const text = serializeStore(store);
-  wiki.addTiddler(new $tw.Tiddler(prev, { title: TRASH_STORE_TITLE, type: "application/json", text }));
 }
 
 function collectActionTitles(wiki: Wiki, self: WidgetInstance, filterAttr?: string, tiddlerAttr?: string): string[] {
@@ -491,7 +486,8 @@ TrashManagerWidget.prototype.execute = function () {
 };
 
 TrashManagerWidget.prototype.refresh = function (this: TrashManager, changedTiddlers: Record<string, boolean>) {
-  if (changedTiddlers[TRASH_STORE_TITLE] && this.list) this.renderList(this.list);
+  const isTrash = (title: string) => title === TRASH_STORE_TITLE || title.startsWith(DAMAGED_TRASH_PREFIX);
+  if (Object.keys(changedTiddlers).some(isTrash) && this.list) this.renderList(this.list);
   return false;
 };
 
@@ -576,10 +572,30 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
     for (const relabel of relabels) relabel(count);
   };
 
+  for (const copy of wiki.filterTiddlers(`[all[tiddlers]prefix[${DAMAGED_TRASH_PREFIX}]]`)) {
+    const line = document.createElement("div");
+    line.className = "tiddly-trash-damaged";
+    const words = document.createElement("span");
+    words.textContent = `Trash was damaged. A copy from ${whenLabel(copy.slice(DAMAGED_TRASH_PREFIX.length))} is kept.`;
+    const remove = async () => {
+      const text = "Notes that are only in this copy are lost.";
+      const agreed = await confirmInWiki({ title: "Delete the damaged copy forever?", text, action: "Delete forever" });
+      if (agreed) wiki.deleteTiddler(copy);
+    };
+    line.append(
+      words,
+      mkBtn("Open", () => openRestored(wiki, storyListTitle, copy)),
+      mkBtn("Delete copy", () => void remove(), true),
+    );
+    container.appendChild(line);
+  }
+
   if (!titles.length) {
     const empty = document.createElement("p");
     empty.className = "tiddly-trash-empty";
-    empty.textContent = "Trash is empty.";
+    empty.textContent = isReadable(wiki.getTiddlerText(TRASH_STORE_TITLE, "") ?? "")
+      ? "Trash is empty."
+      : "Trash is damaged, so its notes cannot be shown. The next note you delete starts a new Trash, and a copy of this one is kept.";
     container.appendChild(empty);
     return;
   }
