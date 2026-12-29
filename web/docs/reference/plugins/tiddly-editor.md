@@ -1,6 +1,6 @@
 ---
 description: "Embed a title or body editor and control how wikitext reaches disk."
-title: "Editor plugin API for TiddlyWiki"
+title: "Editor plugin for TiddlyWiki"
 sidebar_label: "Editor"
 ---
 

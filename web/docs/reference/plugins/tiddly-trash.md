@@ -1,6 +1,6 @@
 ---
 description: "Move notes to Trash, restore them or permanently remove stored copies."
-title: "Trash plugin API for TiddlyWiki"
+title: "Trash plugin for TiddlyWiki"
 sidebar_label: "Trash"
 ---
 

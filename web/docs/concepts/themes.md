@@ -1,8 +1,10 @@
 ---
+title: "TiddlyWiki themes in Tiddly"
+sidebar_label: Themes
 description: "How Tiddly themes work, and how to write one with styles, layouts and light or dark color schemes."
 ---
 
-# Themes
+# TiddlyWiki themes in Tiddly
 
 A theme in Tiddly is a TiddlyWiki theme plugin: a plugin tiddler with `plugin-type: theme`. The tiddler `$:/theme` holds the title of the active theme. Tiddly ships three themes: Tiddly (`$:/themes/tiddly-theme`), and TiddlyWiki's own Snow White and Vanilla.
 

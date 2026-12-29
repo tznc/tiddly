@@ -1,6 +1,6 @@
 ---
 description: "The bundled TiddlyWiki Markdown plugin renders Markdown notes with selected wikitext rules enabled."
-title: "Markdown plugin API for TiddlyWiki"
+title: "Markdown plugin for TiddlyWiki"
 sidebar_label: "Markdown"
 ---
 

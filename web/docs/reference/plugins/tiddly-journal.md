@@ -1,6 +1,6 @@
 ---
 description: "Open the journal page and set the title, tags and text of new daily entries."
-title: "Journal plugin API for TiddlyWiki"
+title: "Journal plugin for TiddlyWiki"
 sidebar_label: "Journal"
 ---
 

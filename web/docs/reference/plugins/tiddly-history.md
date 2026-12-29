@@ -1,6 +1,6 @@
 ---
 description: "Open a tiddler’s saved versions, inspect changes and restore a snapshot."
-title: "Version history plugin API for TiddlyWiki"
+title: "Version history plugin for TiddlyWiki"
 sidebar_label: "Version history"
 ---
 

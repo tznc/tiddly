@@ -1,12 +1,12 @@
 ---
-description: "Add calendar tabs and query event tiddlers by their calendar fields."
-title: "Calendar plugin API for TiddlyWiki"
+description: "Keep events, tasks and reminders beside your notes, add calendar tabs and query events by their fields."
+title: "Calendar plugin for TiddlyWiki"
 sidebar_label: "Calendar"
 ---
 
 # Calendar
 
-Add calendar tabs and query event tiddlers by their calendar fields.
+Keep events, tasks and reminders beside your notes, add calendar tabs and query events by their fields.
 
 **Plugin**  `$:/plugins/tiddly-calendar`
 

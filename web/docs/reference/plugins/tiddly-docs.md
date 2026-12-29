@@ -1,6 +1,6 @@
 ---
 description: "Assemble sections from transclusions and expose document preview and export controls."
-title: "Documents plugin API for TiddlyWiki"
+title: "Documents plugin for TiddlyWiki"
 sidebar_label: "Documents"
 ---
 

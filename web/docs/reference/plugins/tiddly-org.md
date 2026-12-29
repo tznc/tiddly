@@ -1,6 +1,6 @@
 ---
 description: "Change Org task state and priority, render progress and inspect agenda fields."
-title: "Org-mode plugin API for TiddlyWiki"
+title: "Org-mode plugin for TiddlyWiki"
 sidebar_label: "Org-mode"
 ---
 

@@ -1,6 +1,6 @@
 ---
 description: "Add a card to the Home grid with a tagged tiddler. The grid includes both ordinary and shadow tiddlers."
-title: "Dashboard plugin API for TiddlyWiki"
+title: "Dashboard plugin for TiddlyWiki"
 sidebar_label: "Dashboards"
 ---
 
