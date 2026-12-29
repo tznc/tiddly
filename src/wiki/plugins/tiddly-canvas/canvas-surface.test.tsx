@@ -1,5 +1,6 @@
 import { act, cleanup, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Profiler } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { addCanvasLink, CANVAS_TAG, removeCanvasLink } from "./canvas-core";
@@ -18,6 +19,7 @@ const seed = (layout: Record<string, string>, notes: Record<string, string>) => 
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -43,6 +45,37 @@ describe("CanvasSurface", () => {
     expect(screen.getByRole("button", { name: /Missing/ }).textContent).toContain("Missing tiddler");
   });
 
+  it("shows a card's whole title and the first three lines of its text, whatever their height", () => {
+    const title = "A title much too long for one line of a card";
+    seed({ [title]: "0,0" }, { [title]: "Body" });
+    render(<CanvasSurface canvas="Map" />);
+    const card = screen.getByRole("button", { name: /^A title/ });
+    expect([card.style.height, card.style.minHeight]).toEqual(["", "88px"]);
+    expect(card.firstElementChild!.className).not.toMatch(/truncate|clamp/);
+    expect(screen.getByText("Body").className).toMatch(/line-clamp-3/);
+    expect(screen.getByText("Body").className).not.toMatch(/absolute|max-h/);
+  });
+
+  it("uses a grown card's real height, keeps buttons off its title, and renders once per pan", async () => {
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+      if (this.hasAttribute("aria-pressed")) return 150;
+      return this.matches("[aria-pressed] > :first-child") ? 120 : 0;
+    });
+    seed({ A: "0,0", B: "0,140", C: "0,600" }, { A: addCanvasLink("", "Map", "C"), B: "", C: "" });
+    const onRender = vi.fn();
+    render(
+      <Profiler id="surface" onRender={onRender}>
+        <CanvasSurface canvas="Map" onRemove={vi.fn()} />
+      </Profiler>,
+    );
+    expect(screen.getByTestId("edge A→C").getAttribute("y1")).toBe("150");
+    await userEvent.click(screen.getByRole("button", { name: /^B/ }));
+    expect(screen.getByRole("button", { name: "Remove B from canvas" }).style.top).toBe("294px");
+    onRender.mockClear();
+    fireEvent.wheel(screen.getByTestId("canvas-background"), { deltaX: 1 });
+    expect(onRender).toHaveBeenCalledTimes(1);
+  });
+
   it("zooms in and out with the zoom buttons", async () => {
     seed({ A: "0,0" }, { A: "" });
     render(<CanvasSurface canvas="Map" />);
@@ -53,11 +86,12 @@ describe("CanvasSurface", () => {
     expect(screen.getByText("100%")).toBeTruthy();
   });
 
-  it("shows titles only when zoomed out below 40%", async () => {
+  it("hides the text but keeps its room when zoomed out below 40%", async () => {
     seed({ A: "0,0" }, { A: "Body text" });
     render(<CanvasSurface canvas="Map" />);
+    expect(screen.getByText("Body text").className).not.toMatch(/invisible/);
     for (let i = 0; i < 6; i++) await userEvent.click(screen.getByRole("button", { name: "Zoom out" }));
-    expect(screen.queryByText("Body text")).toBeNull();
+    expect(screen.getByText("Body text").className).toMatch(/invisible/);
     expect(screen.getByRole("button", { name: /^A/ })).toBeTruthy();
   });
 
@@ -288,6 +322,130 @@ describe("CanvasSurface", () => {
     await userEvent.click(screen.getByRole("button", { name: /^A/ }));
     await userEvent.click(screen.getByRole("button", { name: "Remove A from canvas" }));
     expect(onRemove).toHaveBeenCalledWith("A");
+    expect(document.activeElement).toBe(screen.getByTestId("canvas-background"));
+  });
+
+  it("keeps the card buttons their size on screen", async () => {
+    seed({ A: "0,200", B: "300,200" }, { A: addCanvasLink("", "Map", "B"), B: "" });
+    render(<CanvasSurface canvas="Map" onRemove={vi.fn()} onConnect={vi.fn()} onDisconnect={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    for (const name of ["Remove A from canvas", "Link A to another card"]) {
+      expect(screen.getByRole("button", { name }).style.transform).toBe("scale(1.2)");
+    }
+  });
+
+  it("puts the card buttons above the card, or below it at the top edge of the pane", async () => {
+    seed({ A: "0,200", B: "300,0" }, { A: "", B: "" });
+    render(<CanvasSurface canvas="Map" onRemove={vi.fn()} />);
+    const top = async (name: string) => {
+      await userEvent.click(screen.getByRole("button", { name: new RegExp(`^${name}`) }));
+      return screen.getByRole("button", { name: `Remove ${name} from canvas` }).style.top;
+    };
+    expect(await top("A")).toBe("172px");
+    expect(await top("B")).toBe("92px");
+  });
+
+  const zoomOut = async (times: number) => {
+    for (let i = 0; i < times; i++) await userEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+  };
+
+  const inWorld = (name: string) => screen.getByTestId("canvas-world").contains(screen.getByRole("button", { name }));
+
+  it("puts no button over a card's title or middle: without room it joins the bottom bar", async () => {
+    seed({ A: "0,0", B: "0,108", C: "0,216" }, { A: "", B: addCanvasLink("", "Map", "C"), C: "" });
+    render(<CanvasSurface canvas="Map" onRemove={vi.fn()} onDisconnect={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: /^C/ }));
+    await zoomOut(6);
+    expect(parseFloat(screen.getByRole("button", { name: "Remove C from canvas" }).style.top)).toBeGreaterThan(216);
+    await userEvent.click(screen.getByRole("button", { name: /^B/ }));
+    expect(inWorld("Remove B from canvas")).toBe(false);
+  });
+
+  it("keeps the card buttons above a bottom bar that has wrapped", () => {
+    let barHeight = 24;
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(() => barHeight);
+    seed({ A: "0,0" }, { A: "" });
+    render(<CanvasSurface canvas="Map" onRemove={vi.fn()} />);
+    const fromFittedTop256ToTop540 = -284;
+    fireEvent.wheel(screen.getByTestId("canvas-background"), { deltaY: fromFittedTop256ToTop540 });
+    fireEvent.click(screen.getByRole("button", { name: /^A/ }));
+    expect(inWorld("Remove A from canvas")).toBe(true);
+    barHeight = 100;
+    fireEvent.wheel(screen.getByTestId("canvas-background"), { deltaX: 1 });
+    expect(inWorld("Remove A from canvas")).toBe(false);
+  });
+
+  it("renders once per pan or zoom, and settles when the bar's height follows the buttons", () => {
+    let barHeight = () => 40;
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(() => barHeight());
+    seed({ A: "0,0" }, { A: "" });
+    const onRender = vi.fn();
+    render(
+      <Profiler id="surface" onRender={onRender}>
+        <CanvasSurface canvas="Map" onRemove={vi.fn()} />
+      </Profiler>,
+    );
+    const commits = (init: WheelEventInit) => {
+      onRender.mockClear();
+      fireEvent.wheel(screen.getByTestId("canvas-background"), init);
+      return onRender.mock.calls.length;
+    };
+    fireEvent.click(screen.getByRole("button", { name: /^A/ }));
+    expect(commits({ deltaX: 1 })).toBe(1);
+    expect(commits({ deltaY: -10, ctrlKey: true })).toBe(1);
+    const tallWhileTheButtonIsBesideTheCard = () => (inWorld("Remove A from canvas") ? 400 : 40);
+    barHeight = tallWhileTheButtonIsBesideTheCard;
+    expect(commits({ deltaY: 100 })).toBeLessThan(4);
+    expect(commits({ deltaY: 1 })).toBeLessThan(4);
+  });
+
+  it("draws no card or unlink buttons while linking", async () => {
+    seed({ A: "0,200", B: "300,200" }, { A: addCanvasLink("", "Map", "B"), B: "" });
+    render(<CanvasSurface canvas="Map" onRemove={vi.fn()} onConnect={vi.fn()} onDisconnect={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link A to another card" }));
+    expect(screen.queryByRole("button", { name: /^Remove|^Link/ })).toBeNull();
+  });
+
+  it("keeps the buttons of a cut-off card inside the pane, also after the pane is resized", async () => {
+    let width = 800;
+    let resized = () => {};
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    const oneRowOfTheBar = 40;
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(oneRowOfTheBar);
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resized = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    seed({ A: "0,0" }, { A: "" });
+    render(<CanvasSurface canvas="Map" onRemove={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    const startLeft = 290;
+    const left = () => parseFloat(screen.getByRole("button", { name: "Remove A from canvas" }).style.left) + startLeft;
+    const pan = (deltaX: number) => fireEvent.wheel(screen.getByTestId("canvas-background"), { deltaX });
+    pan(-500);
+    expect(left() + 500).toBe(800 - 24);
+    pan(1000);
+    expect(left() - 500).toBe(28);
+    pan(-1100);
+    expect(left() + 600).toBe(890 + 220 - 24);
+    width = 900;
+    act(() => resized());
+    expect(left() + 600).toBe(900 - 24);
+    fireEvent.wheel(screen.getByTestId("canvas-background"), { deltaY: -330 });
+    expect(parseFloat(screen.getByRole("button", { name: "Remove A from canvas" }).style.top) + 586).toBe(528);
   });
 
   it("draws canvas links solid and other links between cards dashed", () => {
@@ -441,7 +599,7 @@ describe("CanvasSurface", () => {
     render(<CanvasSurface canvas="Map" />);
     fireEvent.wheel(screen.getByTestId("canvas-background"), { deltaY: -180 });
     act(() => screen.getByRole("button", { name: /^A/ }).focus());
-    expect(world()).toBe("translate(290px, 256px) scale(1)");
+    expect(world()).toBe("translate(290px, 225px) scale(1)");
   });
 
   it("ends link mode when the card it started from leaves the canvas", async () => {
