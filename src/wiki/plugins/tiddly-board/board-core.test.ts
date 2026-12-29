@@ -686,3 +686,31 @@ describe("a column's description", () => {
     expect(parseBoard(next).openFence).toBeUndefined();
   });
 });
+
+describe("a Markdown heading that ends in # signs", () => {
+  const board = markdown("## To do ##\n\n- [[x]]\n\n## Done #  \n\n## C#\n\n## D \\#\n");
+
+  it("names its column without them", () => {
+    expect(shape(board)).toEqual([
+      ["To do", ["x"]],
+      ["Done", []],
+      ["C#", []],
+      ["D #", []],
+    ]);
+  });
+
+  it("keeps them when the column is renamed or moved", () => {
+    const renamed = renameColumn(board, column(board, "To do"), "Next");
+    expect(renamed.split("\n")[0]).toBe("## Next ##");
+    expect(moveColumn(board, column(board, "To do"), 1)).toContain("## To do ##\n\n- [[x]]\n");
+  });
+
+  it.each(["C #", "##", "a # b ##", "C#"])("keeps a column called %s", (name) => {
+    expect(parseBoard(markdown(addColumn(markdown(""), name))).columns[0].name).toBe(name);
+    for (const from of ["# A\n", "# C #a\n", "# A #\n"]) {
+      const source = markdown(from);
+      const renamed = renameColumn(source, parseBoard(source).columns[0].key, name);
+      expect(parseBoard(markdown(renamed)).columns[0].name).toBe(name);
+    }
+  });
+});
